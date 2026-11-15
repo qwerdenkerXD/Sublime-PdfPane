@@ -3992,6 +3992,293 @@ def _():
         restored_doc()
 
 
+# v3.12's rows (P4, P5, P7, P8, P11, P17, P18): the panel's status line,
+# the transient helper, the reserved column, the one-call batch write.
+
+NOT_IN_FRONT = "PdfPane: fake doc.pdf is not in front -- Enter brings it"
+
+
+def covered(s):
+    """Another tab in front of the PDF in its group (the PDF unselected),
+    the keyboard in the list."""
+    other = PdfTab()
+    s.window.add(other)
+    s.focus(s.panel())
+    return other
+
+
+def told(s, since=0):
+    """What the list's window was told since `since`."""
+    return s.window.messages[since:]
+
+
+@row("P4")
+def _():
+    """B3, the panel form (v3.12): a tab covers the PDF, the caret on row
+    30 of a list longer than the panel, then three more refused moves:
+    each posts the not-in-front line through the list's own window, the
+    header and the foot carry it, and no pdfpane_find key is set (P17).
+    Then each arm that brings the PDF back -- a click on its tab (or
+    ctrl+Tab: the activation), Enter, the poll after the cover went --
+    takes the message down once, in _front's set -> None edge; a
+    successful move clears nothing. Reverts: the clear in _sight_ok ->
+    the tab click leaves the message; the key set as before -> P17;
+    sublime.status_message -> the list's window is told nothing."""
+    for arm in ("tab click", "Enter", "poll"):
+        s = Scene(needles={p: 3 for p in range(40)}, n_pages=40)
+        try:
+            other = covered(s)
+            key = s.view._st.get("pdfpane_find")
+            mark = len(s.window.messages)
+            for index in (30, 31, 32, 33):
+                at_row(s, index)
+            lst = s.lst()
+            ends = head_foot(s.panel())
+            check("P4 %s: every refused move tells the list's window" % arm,
+                  told(s, mark) == [NOT_IN_FRONT] * 4
+                  and M._TRANSIENTS[s.window.id()][0] == M.NOT_IN_FRONT,
+                  repr(told(s, mark)))
+            check("P4 %s: the header and the foot carry it" % arm,
+                  len(ends) == 2 and all(
+                      "fake doc.pdf is not in front -- Enter brings it" in end
+                      for end in ends), repr(ends))
+            check("P17 %s: no pdfpane_find key on the not-in-front path"
+                  % arm, s.view._st.get("pdfpane_find") == key,
+                  repr(s.view._st.get("pdfpane_find")))
+            mark = len(s.window.messages)
+            if arm == "tab click":
+                s.focus(s.view)             # its activation, as ctrl+Tab
+            elif arm == "Enter":
+                P.PdfPaneMatchesFollowCommand(s.panel()).run(None)
+            else:
+                s.window.selected[0] = {s.view.id()}    # the cover closed
+                M.tick()
+            sublime.drain()
+            gone = told(s, mark).count("")
+            check("P4 %s: the message taken down once, the note gone" % arm,
+                  gone == 1 and lst.front_note is None
+                  and not any("not in front" in end
+                              for end in head_foot(s.panel())),
+                  repr(told(s, mark)))
+            s.window.remove(other)
+            s.focus(s.panel())
+            mark = len(s.window.messages)
+            at_row(s, 35)
+            at_row(s, 36)
+            check("P4 %s: a successful move clears nothing" % arm,
+                  told(s, mark) == [] and s.v._previewed is not None,
+                  repr(told(s, mark)))
+        finally:
+            s.close()
+
+
+@row("P11")
+def _():
+    """The not-in-front note in the header survives an index chunk
+    delivery's re-say: it is composed by _head_text. Revert: the note
+    written into the header by its own writer -> erased by the re-say."""
+    s = Scene()
+    try:
+        covered(s)
+        at_row(s, 2)
+        lst = s.lst()
+        s.v._list_say(lst.sub, again=True)      # what each chunk's say does
+        head = head_foot(s.panel())[0]
+        check("P11 the header keeps the note through a re-say",
+              "fake doc.pdf is not in front" in head, repr(head))
+    finally:
+        s.close()
+
+
+@row("P18")
+def _():
+    """The transient helper: a post goes to the window named; a clear
+    takes down only its own -- never another kind, another window, another
+    owner's, or one 5 s old or more. Revert: an unconditional
+    status_message("") -> another kind's line wiped."""
+    one, two = FakeWindow(), FakeWindow()
+    real = M._clock
+    now = [1000.0]
+    M._clock = lambda: now[0]
+    try:
+        M.post(one, "PdfPane: x", M.NOT_IN_FRONT, "panel:1")
+        check("P18 a post goes to its window only",
+              one.messages == ["PdfPane: x"] and two.messages == [],
+              repr((one.messages, two.messages)))
+        M.clear(two, M.NOT_IN_FRONT, "panel:1")
+        M.clear(one, M.FIND_ALL, "panel:1")
+        M.clear(one, M.NOT_IN_FRONT, "panel:2")
+        check("P18 another window, kind or owner: nothing cleared",
+              one.messages == ["PdfPane: x"] and two.messages == [],
+              repr((one.messages, two.messages)))
+        M.post(one, "PdfPane: y", M.FIND_ALL, "panel:1")
+        M.clear(one, M.NOT_IN_FRONT, "panel:1")
+        check("P18 a newer line of another kind stands",
+              one.messages[-1] == "PdfPane: y", repr(one.messages))
+        now[0] += M.TRANSIENT_S
+        M.clear(one, M.FIND_ALL, "panel:1")
+        check("P18 5 s old: not cleared (another message may stand)",
+              one.messages[-1] == "PdfPane: y", repr(one.messages))
+        M.post(one, "PdfPane: z", M.FIND_ALL, "panel:1")
+        now[0] += M.TRANSIENT_S - 0.1
+        M.clear(one, M.FIND_ALL, "panel:1")
+        M.clear(one, M.FIND_ALL, "panel:1")
+        check("P18 its own, young: cleared, once",
+              one.messages[-2:] == ["PdfPane: z", ""], repr(one.messages))
+    finally:
+        M._clock = real
+        for window in (one, two):
+            if window in sublime._windows:
+                sublime._windows.remove(window)
+
+
+LISTED = 'PdfPane: Find All "needle" -- the list is in the panel below'
+
+
+@row("P7")
+def _():
+    """B7 (v3.12), the panel form: every Find All that reaches _perform
+    posts a PdfPane line through its own window -- the list's line, never
+    Sublime's `Found N` left standing; the empty-field line for a
+    whitespace-only field (rig Q-WS: the build left `Found 21 matches`).
+    Escape, or the handoff's find panel taking the slot, within 5 s takes
+    the find-all line down; a landing's note that won is not taken down;
+    nor is the line after 5 s. Reverts: open() returning "" -> no list
+    line; no fallback -> nothing said for the whitespace field; Escape
+    clearing any kind -> the note wiped; sublime.status_message -> the
+    window is told nothing."""
+    s = Scene(press=False)
+    real = M._clock
+    try:
+        mark = len(s.window.messages)
+        s.find_all()
+        lst = s.lst()
+        check("P7 Find All: the list's line, through its own window",
+              told(s, mark)[-1:] == [LISTED]
+              and M._TRANSIENTS[s.window.id()][::2] == (M.FIND_ALL,
+                                                       lst.token),
+              repr(told(s, mark)))
+        mark = len(s.window.messages)
+        lst.escape()
+        M.tick()
+        check("P7 Escape within 5 s: the find-all line taken down",
+              told(s, mark) == [""], repr(told(s, mark)))
+        s.focus(s.view)
+        s.find_all()
+        s.window.run_command("show_panel", {"panel": "find"})
+        mark = len(s.window.messages)
+        M.tick()
+        check("P7 the handoff's find panel takes the slot: taken down",
+              told(s, mark) == [""], repr(told(s, mark)))
+        s.focus(s.view)
+        mark = len(s.window.messages)
+        F._perform(s.window, "all", None, note="PdfPane: the landing's note")
+        settle(s.v, s.finished, 20)
+        s.lst().escape()
+        M.tick()
+        check("P7 a landing's note wins and is not taken down",
+              told(s, mark) == ["PdfPane: the landing's note"],
+              repr(told(s, mark)))
+        s.focus(s.view)
+        s.find_all()
+        later = real() + M.TRANSIENT_S + 1
+        M._clock = lambda: later
+        mark = len(s.window.messages)
+        s.lst().escape()
+        M.tick()
+        check("P7 after 5 s the line is not taken down",
+              told(s, mark) == [], repr(told(s, mark)))
+        M._clock = real
+        s.focus(s.view)
+        for text in ("   ", ""):
+            field(s.window, text)
+            mark = len(s.window.messages)
+            F.act(s.window, "all")
+            sublime.drain()
+            check("P7 a field of %r: the empty-field line, not Found N"
+                  % text, told(s, mark) == [F.FIND_ALL_FIRST],
+                  repr(told(s, mark)))
+    finally:
+        M._clock = real
+        field(s.window, "needle")
+        s.close()
+
+
+@row("P5")
+def _():
+    """B4 (v3.12): with a link column (a sidecar), every row is written
+    with the reserved run -- 24 spaces and two -- right after its padded
+    label, in the row's own write, so the snippet starts in one column on
+    every row (labels p. 2: and p. 12: alike) and the outline covers the
+    match; with no sidecar (C14) there is no run. Revert: no reserved run
+    -> the snippet's column is the label's."""
+    for sidecar in (True, False):
+        s = Scene(press=False, needles={p: 1 for p in range(1, 12)})
+        real_tool = V.synctex_tool
+        try:
+            s.v.sync_usable = lambda: sidecar
+            V.synctex_tool = lambda: None
+            writes = []
+            s.find_all()
+            lst = s.lst()
+            panel = s.panel()
+            lines = [line for line in rows_text(panel)[2:] if line]
+            column = lst.width + 2 + (len(M.RESERVED) if sidecar else 0)
+            gap = " " * (column - lst.width)
+            outlines = [panel.substr(region) for key in panel.regions
+                        if key.startswith(M.REGION_PREFIX)
+                        for region in panel.get_regions(key)]
+            check("P5 sidecar=%s: every row's snippet at column %d" % (
+                sidecar, column), len(lines) == 11 and all(
+                    line[lst.width:column] == gap
+                    and line[column:] == row.text and line[column] != " "
+                    for line, row in zip(lines, lst.rows))
+                  and len(M.RESERVED) == 26
+                  and outlines == ["needle"] * 11,
+                  repr(lines[:2] + outlines[:1]))
+        finally:
+            V.synctex_tool = real_tool
+            s.close()
+
+
+@row("P8")
+def _():
+    """Sched A's pin: after every list_rows and list_status call the List's
+    written rows equal its subscription's count, and `done` is never said
+    with rows unwritten (600 matches in batches). Revert: a deferred write
+    of part of a handed batch -> done over rows not written."""
+    seen = []
+    real_rows, real_status = M.List.list_rows, M.List.list_status
+
+    def after(self, what):
+        if self.drawn and self.sub is not None and not self.retired:
+            written = len([line for line in rows_text(self.panel)[2:]
+                           if line])
+            seen.append((what, written, self.sub.count,
+                         self.status.state if self.status else None))
+
+    def rows(self, batch):
+        real_rows(self, batch)
+        after(self, "rows")
+
+    def status(self, said):
+        real_status(self, said)
+        after(self, "status")
+    M.List.list_rows, M.List.list_status = rows, status
+    s = None
+    try:
+        s = Scene(needles={p: 10 for p in range(60)}, n_pages=60)
+        bad = [entry for entry in seen if entry[1] != entry[2]]
+        done = [entry for entry in seen if entry[3] == listing.DONE]
+        check("P8 written rows equal the subscription's count after each call",
+              seen and not bad and done and done[-1][1] == 600,
+              "%d calls, %d off, e.g. %r" % (len(seen), len(bad), bad[:2]))
+    finally:
+        M.List.list_rows, M.List.list_status = real_rows, real_status
+        if s is not None:
+            s.close()
+
+
 def run(rows):
     """Run `rows` (name, function), those named on the command line or
     all; the probe's folder removed after. tab_probe.py runs its own rows
