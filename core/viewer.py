@@ -7756,7 +7756,11 @@ class Viewer:
                 or not listing.rows_valid(sink.identity, self.claim):
             self._list_gone(sub, listing.CHANGED)
             return None
-        sink.move_identity(viewer=self, doc_gen=self.doc_gen, search_gen=None)
+        # The path too: a rename between the carry and this adoption left
+        # the carried list unsubscribed, out of set_path's reach (review 6,
+        # F1); the buffer, which was compared, is the same PDF.
+        sink.move_identity(viewer=self, doc_gen=self.doc_gen, search_gen=None,
+                           path=self.path)
         if sub.reading:
             sub.stopped = listing.RELOADED
         list_release(token, listing.REPLACED, keep=self)
@@ -8000,7 +8004,7 @@ class Viewer:
             if sub.token not in self._lists \
                     and listing.rows_valid(sub.identity, self.claim):
                 sub.sink.move_identity(viewer=self, doc_gen=self.doc_gen,
-                                       search_gen=None)
+                                       search_gen=None, path=self.path)
                 self._lists[sub.token] = sub
             else:
                 self._list_gone(sub, listing.CHANGED)
