@@ -66,11 +66,8 @@ SETTING = "pdf_pane_matches"
 #: ... and only the panel this: its Escape and the find-key handoff (F2).
 PANEL_SETTING = "pdf_pane_matches_panel"
 SYNTAX = "PdfPane Matches.sublime-syntax"
-#: The gap before a link, on a wrapper outside the <a> (C24, R5).
-LINK_GAP_PX = 24
 #: Phantom colours are var(--...) only, so a scheme switch redraws them in
 #: the new scheme's colours (S10, C44).
-DIM = "color(var(--foreground) alpha(0.5))"
 SOFT = "color(var(--foreground) alpha(0.7))"
 #: How far the PDF's viewport may sit from where a preview put it before
 #: that is his own scroll (0.6 (b)): a pixel or two of the editor's own
@@ -80,13 +77,28 @@ MOVED_PX = 2.0
 #: the page's own yellow match band (M9, C18).
 REGION_PREFIX = "pdfpane_m_"
 REGION_SCOPE = "region.yellowish"
-HEAD_KEY, FOOT_KEY, LINK_KEY = "pdfpane_mh", "pdfpane_mf", "pdfpane_ml"
+HEAD_KEY, FOOT_KEY = "pdfpane_mh", "pdfpane_mf"
 #: Every row of a list with a link column is written with this run right
 #: after its padded label, in the same write as the row (8.2, v3.12): the
-#: column a found link's text will take, 24 characters, and the two spaces
+#: column a found link's text takes, 24 characters, and the two spaces
 #: after it. The snippet's column is fixed from the start, in any font.
 LINK_WIDTH = 24
 RESERVED = " " * LINK_WIDTH + "  "
+#: A found link is that text, underlined by a region (8.2, v3.13): only the
+#: underline drawn, in the link scope -- or, for a sidecar older than the
+#: build, in a dim one, chosen when the list opens (C79). One key per write
+#: that underlines, as the outlines have one per batch (M10).
+LINKS_PREFIX = "pdfpane_l_"
+LINK_SCOPE = "markup.underline.link"
+LINK_DIM_SCOPE = "comment"
+LINK_FLAGS = (sublime.DRAW_NO_FILL | sublime.DRAW_NO_OUTLINE
+              | sublime.DRAW_SOLID_UNDERLINE)
+#: What a run says when it holds no link: written as text, the same length
+#: as the run, and dimmed by the syntax (a comment scope), not a region.
+NO_SOURCE = "no source"
+NOT_LOOKED_UP = "not looked up"
+#: A row's label, frozen or not: what a run's place is read from.
+_LABEL_AT = re.compile(r"p\. (\d+)(?: \(old\))?:")
 #: How long a status message of the list's stands (4-5 s, rig UI-G): a
 #: clear later than this would wipe whatever came after it (4.3, P18).
 TRANSIENT_S = 5.0
@@ -207,6 +219,50 @@ def _one_line(text):
 
 def _escape(text):
     return html.escape(text, quote=True)
+
+
+def _link_text(answer):
+    """A run's text for `answer` (8.2, P15): `trees.tex:12`, or `no source`,
+    padded to LINK_WIDTH; a longer name cut in the middle so `:line` stays
+    (`pgfmanual-…shapes.tex:1234`). With how much of it is the link (0 for
+    `no source`)."""
+    if answer[0] != "source":
+        return NO_SOURCE.ljust(LINK_WIDTH), 0
+    label = "%s:%d" % (listing._base(answer[1]), answer[2])
+    if len(label) > LINK_WIDTH:
+        tail = min(LINK_WIDTH - 1,
+                   max(LINK_WIDTH // 2, len(":%d" % answer[2]) + 1))
+        label = label[:LINK_WIDTH - 1 - tail] + "…" + label[-tail:]
+    return label.ljust(LINK_WIDTH), len(label)
+
+
+def _link_scope(viewer):
+    """The scope a new list's link underlines are drawn in (C79): dim when
+    the sidecar is older than the build the rows come from, decided once,
+    here; the header's note says why at the first answer (U15, S6)."""
+    if viewer is None or not viewer.sync_usable():
+        return LINK_SCOPE
+    return LINK_DIM_SCOPE if _staleness(viewer)[0] else LINK_SCOPE
+
+
+def _staleness(viewer):
+    """(stale, seconds behind) of the Viewer's sidecar against the build
+    the rows come from (its built_ns: our own marks save is no build,
+    S11); (False, 0.0) when it cannot be told."""
+    try:
+        return V.synctex.staleness(viewer.path, viewer.sync_sidecar,
+                                   V.build_time(viewer.path, viewer))
+    except (OSError, TypeError):
+        return False, 0.0
+
+
+def _erase_numbered(view, prefix):
+    """Every region key `prefix` 1, 2, ... in `view` erased, up to the first
+    that holds none (keys are made in that order and erased together)."""
+    batch = 1
+    while view.get_regions(prefix + str(batch)):
+        view.erase_regions(prefix + str(batch))
+        batch += 1
 
 
 # -- the status bar's transient (4.3, v3.12 finding 8) -----------------------
@@ -346,9 +402,11 @@ class List(listing.Holder):
         self.pdf_view_id = view.id()
         self.n_pages = viewer.n_pages()
         self.width = len("p. %d:" % max(1, self.n_pages))
-        # A link column (C14: none for a PDF with no sidecar): every row
-        # then carries the reserved run (8.2).
-        self.reserved = viewer.sync_usable()
+        # A link column (8.3: none with no sidecar, C14, or no synctex
+        # tool): every row then carries the reserved run (8.2); its links'
+        # scope is chosen now (C79).
+        self.reserved = self.link_state(viewer) in (None, "waiting")
+        self.link_scope = _link_scope(viewer)
         self.sub = None
         self.rows = []
         self.starts = []            # the point each row's line starts at
@@ -372,13 +430,14 @@ class List(listing.Holder):
         # Links (8).
         self.head_id = None
         self.foot_id = None
-        self.links = {}             # row index -> phantom id
+        self.link_keys = {}         # row index -> its underline's region key
+        self.link_batches = 0
         self.sources = {}           # row index -> ("source", ...)/("none", why)
-        self.waiting = set()        # rows showing the dim "..."
+        self.waiting = set()        # rows on screen waiting for a lookup
         self.asked = None           # the row in flight
         self.asked_under = None     # (Viewer, doc_gen) it was asked under
         self.notes = {}             # header notes: "tool", "stale"
-        self.claimed = None         # the reads state the status was said in
+        self.claimed = None         # the reads state the ends were said in
         self.front_note = None      # the not-in-front line: header and foot
         self.header = ""
         self.generation = 0         # bumped by _reset: late answers check it
@@ -521,11 +580,12 @@ class List(listing.Holder):
         if self.stale:
             self.relist()
 
-    def _write(self, text, clear=False, span=None, points=None):
+    def _write(self, text, clear=False, span=None, points=None, edits=None):
         """One write (0.5): read-only around it, the undo stack cleared,
         and inside the busy flag, which the write's own selection event
         meets (RT3). With `points`, a results tab's freeze: `text` inserted
-        at each of them, in one command (C47)."""
+        at each of them, in one command (C47). With `edits`, [begin, end,
+        text] replaces of the same length: link runs (8.2)."""
         panel = self.panel
         self.busy = True
         try:
@@ -537,6 +597,8 @@ class List(listing.Holder):
             args = {"text": text, "clear": clear}
             if span is not None:
                 args["span"] = list(span)
+            if edits is not None:
+                args["edits"] = edits
             panel.run_command("pdf_pane_matches_write", args)
         finally:
             panel.set_read_only(True)
@@ -587,10 +649,12 @@ class List(listing.Holder):
         if self.keep is not None:
             self._restore_caret()
 
-    def _add_regions(self, key, regions):
-        """One batch's outlines (M10), on the panel's one view."""
-        self.panel.add_regions(key, regions, REGION_SCOPE, "",
-                               sublime.DRAW_NO_FILL)
+    def _add_regions(self, key, regions, scope=REGION_SCOPE,
+                     flags=sublime.DRAW_NO_FILL):
+        """One batch's regions -- outlines (M10), or a write's underlines --
+        on every view that carries the list's regions."""
+        for view in self._region_views():
+            view.add_regions(key, regions, scope, "", flags)
 
     def list_status(self, status):
         if self.retired:
@@ -606,7 +670,7 @@ class List(listing.Holder):
             self._gone(status.state)
             return
         self.status = self.last_status = status
-        self.claimed = self._claimed_now()
+        self.claimed = self._reads_now()
         self._say()
         self._said()
 
@@ -649,7 +713,16 @@ class List(listing.Holder):
         built = self.identity.built if self.identity is not None else None
         if built is None or not self._has_links() or not self._dated():
             return ""
-        return "source links: from the build of %s -- " % _when(built)
+        return "source links: from the build of %s%s -- " % (
+            _when(built), self._links_later())
+
+    def _links_later(self):
+        """`; new ones after a Reload` while the PDF's newer version is
+        declined: rows waiting for a link stay blank till then (8.3,
+        v3.13)."""
+        viewer = self.viewer()
+        declined = viewer is not None and viewer.reading_state() == "changed"
+        return "; new ones after a Reload" if declined else ""
 
     def _has_links(self):
         """A link column: a sidecar the tool can read, or a link found."""
@@ -659,6 +732,22 @@ class List(listing.Holder):
     def _dated(self):
         """Is the links' build said: outside `claimed` (C27, C73)."""
         return not self._claimed_now()
+
+    def _reads_now(self):
+        """The PDF's reads state (None: claimed), or "gone" with no
+        Viewer: what the header and foot's links line depends on."""
+        viewer = self.viewer()
+        return viewer.reading_state() if viewer is not None else "gone"
+
+    def _reads_follow(self):
+        """A reads state that changed under a list that says no new status
+        (a finished one): the header and the foot said again, for their
+        `source links: from the build of …` (T18). No link text or region
+        is written: a link never changes with the state (C73, P14)."""
+        now = self._reads_now()
+        if now != self.claimed:
+            self.claimed = now
+            self._say()
 
     def _claimed_now(self):
         viewer = self.viewer()
@@ -936,7 +1025,7 @@ class List(listing.Holder):
             self.relist()
         else:
             self.stale = True
-            self._redraw_links()
+            self._erase_links()         # S7: one erase, no text written
             self._say()
 
     def relist(self):
@@ -950,7 +1039,7 @@ class List(listing.Holder):
         if session is None or session.query != self.identity.query \
                 or session.flags != self.identity.flags:
             self.inert = True
-            self._redraw_links()
+            self._erase_links()
             self._say()
             return
         index = self.row_at_caret()
@@ -958,7 +1047,8 @@ class List(listing.Holder):
             if index is not None else None
         self.n_pages = viewer.n_pages()
         self.width = len("p. %d:" % max(1, self.n_pages))
-        self.reserved = viewer.sync_usable()
+        self.reserved = self.link_state(viewer) in (None, "waiting")
+        self.link_scope = _link_scope(viewer)
         self._reset()
         self.drawn = False
         self.status = None
@@ -991,13 +1081,13 @@ class List(listing.Holder):
         panel = self.panel
         if panel is None:
             return
-        for phantom_id in list(self.links.values()) + [self.head_id,
-                                                       self.foot_id]:
+        for phantom_id in (self.head_id, self.foot_id):
             if phantom_id is not None:
                 panel.erase_phantom_by_id(phantom_id)
         for batch in range(1, self.batches + 1):
             panel.erase_regions(REGION_PREFIX + str(batch))
-        self.links, self.sources, self.waiting = {}, {}, set()
+        self._erase_links()
+        self.sources, self.waiting = {}, set()
         self.head_id = self.foot_id = None
         self.asked = None
         self.rows, self.starts, self.batches = [], [], 0
@@ -1056,7 +1146,7 @@ class List(listing.Holder):
         # finding 12).
         post(self.window, _listed_line(kept), FIND_ALL, kept.token)
 
-    # -- links (8)
+    # -- links (8): text in the reserved run, underlined by a region
 
     def link_state(self, viewer):
         """None when a link column is drawn and may be looked up; else
@@ -1074,6 +1164,10 @@ class List(listing.Holder):
         """The views whose screen says which rows are on it."""
         return [self.panel]
 
+    def _region_views(self):
+        """The views that carry the list's regions: the panel's one."""
+        return [self.panel]
+
     def visible_rows(self):
         """The rows on screen, in row order (8.2)."""
         rows = set()
@@ -1086,7 +1180,8 @@ class List(listing.Holder):
 
     def _links_tick(self):
         """S2: rows on screen with no answer are queued, top first, one
-        lookup at a time; a row scrolled away before its turn is dropped."""
+        lookup at a time; a row scrolled away before its turn is dropped. A
+        waiting row is its reserved spaces, in every state (8.2)."""
         if self.stale or self.inert or not self.rows:
             return
         viewer = self.viewer()
@@ -1104,14 +1199,12 @@ class List(listing.Holder):
         for index in sorted(self.waiting - on_screen):
             if index != self.asked:
                 self.waiting.discard(index)
-                self._erase_link(index)
         if self.sub is None \
                 or viewer.list_subscription(self.token) is not self.sub:
             return                  # a carried list not adopted yet
         for index in visible:
-            if index not in self.sources and index not in self.waiting:
+            if index not in self.sources:
                 self.waiting.add(index)
-                self._draw_link(index)
         if self.asked is not None and self.asked_under != (viewer,
                                                            viewer.doc_gen):
             # The Viewer drops an answer read under another version (a
@@ -1121,7 +1214,7 @@ class List(listing.Holder):
             self.asked = None
         if self.asked is not None or why == "waiting":
             # Reads closed: no lookup (the sidecar may be the next
-            # build's); a waiting row keeps its "…" (C73).
+            # build's); a waiting row stays spaces (C73).
             return
         for index in visible:
             if index in self.waiting and index not in self.sources:
@@ -1145,10 +1238,8 @@ class List(listing.Holder):
             if answer[0] == "source" and answer[4] \
                     and "stale" not in self.notes:
                 self.notes["stale"] = self._stale_note(viewer)
-                self._redraw_links()
                 self._say()
-            else:
-                self._draw_link(index)
+            self._write_links([index])
             self._answered(index)
 
         why = viewer.source_of_hit(self.token, row, done)
@@ -1156,111 +1247,124 @@ class List(listing.Holder):
             self.asked = None
 
     def _answered(self, index):
-        """After an answer is drawn: a results tab keeps it and asks the
+        """After an answer is written: a results tab keeps it and asks the
         next row (4.5.6). The panel asks at its tick."""
 
     def _stale_note(self, viewer):
         """How far the sidecar is behind the build the rows come from (the
         Viewer's built_ns: our own marks save is no build, S11)."""
-        try:
-            behind = V.synctex.staleness(
-                viewer.path, viewer.sync_sidecar,
-                V.build_time(viewer.path, viewer))[1]
-        except (OSError, TypeError):
-            behind = 0.0
+        behind = _staleness(viewer)[1]
         return ("  (SyncTeX data is %s older than the PDF -- links may be "
                 "off; rebuild it)" % V._duration(max(0.0, behind)))
 
-    def _claimed_follow(self):
-        """A reads state that changed under a list that says no new status
-        (a finished one): the header and the foot said again, for their
-        `source links: from the build of …` (T18). No link is redrawn: a
-        link's text never changes with the state (C73, P14)."""
-        claimed = self._claimed_now()
-        if claimed != self.claimed:
-            self.claimed = claimed
-            self._say()
-
-    def _redraw_links(self):
-        for index in list(self.links):
-            if index in self.sources or index in self.waiting:
-                self._draw_link(index)
-            else:
-                self._erase_link(index)
-
-    def _erase_link(self, index):
-        phantom_id = self.links.pop(index, None)
-        if phantom_id is not None:
-            self.panel.erase_phantom_by_id(phantom_id)
-
-    def link_html(self, index):
-        """The link column's phantom of row `index`: the 24 px gap on a
-        wrapper outside the <a>, so the hand stays on the label (S8);
-        colours var(--...) only (S10); the label and the title escaped
-        (S3); no href on rows that cannot follow (S7)."""
-        gap = "padding-left: %dpx" % LINK_GAP_PX
-        answer = self.sources.get(index)
-        viewer = self.viewer()
-        if answer is None:
-            return ('<body id="pdfpane-matches-link"><span style="%s; '
-                    'color: %s">%s</span></body>'
-                    % (gap, DIM, _escape(self._unanswered(viewer))))
-        if answer[0] != "source":
-            return ('<body id="pdfpane-matches-link"><span style="%s; '
-                    'color: %s" title="%s">no source</span></body>'
-                    % (gap, DIM, _escape(answer[1])))
-        _kind, path, line, _column, _stale = answer
-        # Either separator: a Windows path read on any platform (S3). The
-        # same text and title in every reads state (C73): the build they
-        # come from is the header's and the foot's.
-        label = "%s:%d" % (listing._base(path), line)
-        title = "%s, line %d" % (path, line)
-        style = ' style="color: %s"' % DIM if "stale" in self.notes else ""
-        if not self._links_live():
-            return ('<body id="pdfpane-matches-link"><span style="%s; '
-                    'color: %s" title="%s">%s</span></body>'
-                    % (gap, DIM, _escape(title), _escape(label)))
-        return ('<body id="pdfpane-matches-link"><span style="%s">'
-                '<a href="src/%d" title="%s"%s>%s</a></span></body>'
-                % (gap, index, _escape(title), style, _escape(label)))
-
-    def _unanswered(self, viewer):
-        """A row with no answer yet: a dim "…", the same in every reads
-        state (C73, finding 5: no marker changes with the state)."""
-        return "…"
-
     def _links_live(self):
-        """May a found link be pressed: not on a stale or inert panel
-        (U16)."""
+        """May a found link be opened: not on a stale or inert panel
+        (U16, S7)."""
         return not (self.stale or self.inert)
 
-    def _row_end(self, index):
-        """Where row `index`'s line ends: its link's point."""
-        start = self.starts[index]
-        return start + len(self.panel.substr(self.panel.line(start)))
+    def _column(self, index, view=None):
+        """Where row `index`'s reserved run starts in `view` (the list's
+        own by default), read from the row's text -- its label, frozen or
+        not, padded to the list's width, then two spaces -- or None when
+        the row has no room for one."""
+        view = view or self.panel
+        line = view.line(view.text_point(self.FIRST_ROW_LINE + index, 0))
+        found = _LABEL_AT.match(view.substr(line))
+        if found is None:
+            return None
+        pad = max(0, self.width - len("p. %s:" % found.group(1)))
+        at = line.a + found.end() + pad + 2
+        return at if at + len(RESERVED) <= line.b else None
 
-    def _draw_link(self, index):
-        self._erase_link(index)
-        end = self._row_end(index)
-        self.links[index] = self.panel.add_phantom(
-            LINK_KEY, sublime.Region(end), self.link_html(index),
-            sublime.LAYOUT_INLINE,
-            sublime._live(self.navigate, lambda *_a: sublime.say_late()))
+    def _write_links(self, indices, marker=None):
+        """Rows' link texts written into their reserved runs (8.2): each the
+        same length as the run, so nothing after it moves -- a found link,
+        cut in the middle to fit, or `no source`; with `marker`, that text
+        in every run still blank (a freeze's `not looked up`). One
+        TextCommand, inside the busy flag; the found links underlined in
+        one new region key."""
+        view = self.panel
+        if view is None:
+            return
+        edits, regions = [], []
+        for index in indices:
+            at = self._column(index)
+            if at is None:
+                continue
+            here = view.substr(sublime.Region(at, at + len(RESERVED)))
+            if marker is not None:
+                if here != RESERVED:
+                    continue
+                text, under = marker.ljust(LINK_WIDTH), 0
+            else:
+                answer = self.sources.get(index)
+                if answer is None or here[LINK_WIDTH:] != "  ":
+                    continue
+                text, under = _link_text(answer)
+            edits.append([at, at + LINK_WIDTH, text])
+            if under:
+                regions.append((index, sublime.Region(at, at + under)))
+        if edits:
+            self._write("", edits=edits)
+        self._underline(regions)
 
-    def navigate(self, href):
-        """A press on a link: the .tex at its line, as inverse search opens
-        it (`_inverse_done`). Reads nothing of the PDF, in every reads
-        state (C27, T18)."""
-        if self.retired:
+    def _underline(self, regions):
+        """(row, region) pairs underlined as links, in one new key on every
+        view of the list (8.2); the hook finds a row's key here."""
+        if not regions:
             return
-        if href == "keep":
-            self.keep_in_tab()
+        self.link_batches += 1
+        key = LINKS_PREFIX + str(self.link_batches)
+        self._add_regions(key, [region for _index, region in regions],
+                          self.link_scope, LINK_FLAGS)
+        for index, _region in regions:
+            self.link_keys[index] = key
+
+    def _relink(self):
+        """Every found link underlined again from the sources, its text
+        already in the rows (a restore: regions do not survive a restart,
+        RT2; a list kept in a tab); what was underlined before is erased
+        first."""
+        self._erase_links()
+        view = self.panel
+        if view is None:
             return
-        if not self._links_live() or not href.startswith("src/"):
-            return
-        try:
-            index = int(href[4:])
-        except ValueError:
+        regions = []
+        for index, answer in sorted(self.sources.items()):
+            at = self._column(index)
+            if at is None or answer[0] != "source":
+                continue
+            text, under = _link_text(answer)
+            if view.substr(sublime.Region(at, at + LINK_WIDTH)) == text:
+                regions.append((index, sublime.Region(at, at + under)))
+        self._underline(regions)
+
+    def _erase_links(self):
+        """Every link region erased by key -- a stale or inert panel's (S7,
+        U16), a reset's, a restore's leftovers -- and the hook knows none."""
+        for view in self._region_views():
+            _erase_numbered(view, LINKS_PREFIX)
+        self.link_keys = {}
+        self.link_batches = 0
+
+    def link_index(self, view, point):
+        """The row whose found link's region holds `point` in `view`, or
+        None -- also on a stale or inert list, whose links are dead (S7)."""
+        if not self._links_live():
+            return None
+        index = view.rowcol(point)[0] - self.FIRST_ROW_LINE
+        key = self.link_keys.get(index)
+        if key is None:
+            return None
+        if any(region.contains(point) for region in view.get_regions(key)):
+            return index
+        return None
+
+    def open_source(self, index):
+        """A double-click on a found link (8.2, v3.13): the .tex at its
+        line, as inverse search opens it (`_inverse_done`), from the answer
+        found -- never a new lookup -- in every reads state (C27, T18)."""
+        if self.retired or not self._links_live():
             return
         answer = self.sources.get(index)
         if answer is None or answer[0] != "source":
@@ -1272,8 +1376,18 @@ class List(listing.Holder):
             self._line("PdfPane: %s is no longer at %s"
                        % (listing._base(path), path))
             return
-        self.window.open_file("%s:%d:%d" % (path, line, column),
-                              sublime.ENCODED_POSITION)
+        window = self.window
+        if window is None:
+            return
+        window.open_file("%s:%d:%d" % (path, line, column),
+                         sublime.ENCODED_POSITION)
+
+    def navigate(self, href):
+        """A press on the header's `keep in a tab`."""
+        if self.retired:
+            return
+        if href == "keep":
+            self.keep_in_tab()
 
     # -- the tick
 
@@ -1295,7 +1409,7 @@ class List(listing.Holder):
         self._front_seen()
         # A reads state that changed under a finished list says no new
         # status, so its header and foot follow it here (T18).
-        self._claimed_follow()
+        self._reads_follow()
         self._tick_moved()
         if is_shown:
             self._links_tick()
@@ -1346,9 +1460,14 @@ class List(listing.Holder):
             "sources": [[index] + list(answer)
                         for index, answer in sorted(self.sources.items())],
             "phantoms": [phantom_id for phantom_id in
-                         list(self.links.values()) + [self.head_id,
-                                                      self.foot_id]
+                         (self.head_id, self.foot_id)
                          if phantom_id is not None],
+            # Regions outlive a plugin reload in their view: the next
+            # generation keeps their keys.
+            "link_keys": [[index, key] for index, key
+                          in sorted(self.link_keys.items())],
+            "link_batches": self.link_batches,
+            "link_scope": self.link_scope,
             "header": self.header,
             "frontier": sub.frontier if sub is not None else (
                 status.frontier if status is not None else 0),
@@ -1412,8 +1531,9 @@ class List(listing.Holder):
             if self.status.state not in (listing.CHANGED, listing.CLOSED):
                 self.last_status = self.status
         self.drawn = True
-        for index in self.sources:
-            self._draw_link(index)
+        self.link_keys = {int(index): key
+                          for index, key in data.get("link_keys") or ()}
+        self.link_batches = data.get("link_batches") or 0
         self._say()
 
     def _blank(self, window, data):
@@ -1428,6 +1548,7 @@ class List(listing.Holder):
         self.n_pages = data["n_pages"]
         self.width = len("p. %d:" % max(1, self.n_pages))
         self.reserved = bool(data.get("reserved"))
+        self.link_scope = data.get("link_scope") or LINK_SCOPE
         self.sub = None
         self.rows, self.starts, self.batches = [], [], 0
         self.status = None
@@ -1439,7 +1560,8 @@ class List(listing.Holder):
         self.stale = self.inert = False
         self.keep = None
         self.head_id = self.foot_id = None
-        self.links, self.sources, self.waiting = {}, {}, set()
+        self.link_keys, self.link_batches = {}, 0
+        self.sources, self.waiting = {}, set()
         self.asked = None
         self.asked_under = None
         self.notes = {}
@@ -1463,9 +1585,6 @@ TAB_STATUS = "pdfpane_matches"
 #: The sources setting is written in batches this far apart, not per
 #: answer (4.5.6), and at the freeze.
 SOURCES_EVERY = 2.0
-#: Link phantoms drawn per UI tick when a tab draws many at once (a freeze,
-#: a restore): 500 take ~0.15 s (R6, RT9), so the UI never stalls on 10,000.
-LINK_CHUNK = 500
 _clock = time.monotonic
 #: A row label of a list not frozen yet, `p. 126` before its colon (C47).
 _LABEL = re.compile(r"^p\. \d+(?=:)", re.M)
@@ -1801,7 +1920,8 @@ class TabList(List):
             self.column = True
         if self.frozen is None:
             self._store(dict(self.state or {}, facts=self._facts(),
-                             notes=dict(self.notes), column=self.column))
+                             notes=dict(self.notes), column=self.column,
+                             link_scope=self.link_scope))
 
     def _facts(self):
         # The last state's facts (TAB-3): a gone status (CHANGED, CLOSED)
@@ -1882,12 +2002,10 @@ class TabList(List):
             _place(window, window.get_view_index(tab)[0], tab,
                    self.buffer_id)
 
-    def _add_regions(self, key, regions):
-        """Each batch on every view of the buffer (4.5.5: a clone has no
-        regions of its own, RT4)."""
-        for view in self.views():
-            view.add_regions(key, regions, REGION_SCOPE, "",
-                             sublime.DRAW_NO_FILL)
+    def _region_views(self):
+        """Every view of the buffer (4.5.5: a clone has no regions of its
+        own, RT4)."""
+        return self.views()
 
     def _visible_views(self):
         return self.views() or [self.panel]
@@ -1903,7 +2021,8 @@ class TabList(List):
     def adopt_view(self, view):
         """A view of the buffer that is no results tab yet -- a Split View
         clone, at the first of its on_activated and on_clone (RT4): the
-        settings, every outline batch so far and the one-shot line."""
+        settings, every outline batch and link underline so far and the
+        one-shot line."""
         if view.settings().get(TAB_SETTING) or self.retired:
             return
         self._dress(view)
@@ -1913,6 +2032,9 @@ class TabList(List):
                 key = REGION_PREFIX + str(batch)
                 view.add_regions(key, primary.get_regions(key), REGION_SCOPE,
                                  "", sublime.DRAW_NO_FILL)
+            for key in sorted(set(self.link_keys.values())):
+                view.add_regions(key, primary.get_regions(key),
+                                 self.link_scope, "", LINK_FLAGS)
         if self.tab_line is not None:
             view.set_status(TAB_STATUS, self.tab_line)
 
@@ -2066,16 +2188,14 @@ class TabList(List):
 
     # -- links
 
-    def _unanswered(self, viewer):
-        if self.frozen is not None:
-            return "source not looked up before %s" % _froze_words(
-                self.frozen)[1]
-        return List._unanswered(self, viewer)
-
     def _has_links(self):
         """A link column was drawn (a frozen tab's Viewer may be gone), or
         a link was found."""
         return self.column or List._has_links(self)
+
+    def _links_later(self):
+        """A frozen tab looks up nothing more, whatever the PDF does."""
+        return "" if self.frozen is not None else List._links_later(self)
 
     def _dated(self):
         """A frozen tab says its links' build always (4.5.4, C30)."""
@@ -2084,18 +2204,11 @@ class TabList(List):
     def _links_live(self):
         return True                 # a frozen tab's links stay live
 
-    def _row_end(self, index):
-        if index < len(self.starts):
-            return List._row_end(self, index)
-        tab = self.panel
-        return tab.line(tab.text_point(self.FIRST_ROW_LINE + index, 0)).end()
-
     def _links_tick(self):
         """4.5.6: every row looked up, one at a time, rows on screen first
         -- while the list reads too, as in the panel -- then the rest in row
         order, in the background: those only while the text worker has
-        nothing to do. The dim "…" only on rows on screen. None outside
-        `claimed`."""
+        nothing to do. None outside `claimed`."""
         if self.frozen is not None or not self.rows:
             return
         viewer = self.viewer()
@@ -2115,11 +2228,9 @@ class TabList(List):
         for index in sorted(self.waiting - on_screen):
             if index != self.asked:
                 self.waiting.discard(index)
-                self._erase_link(index)
         for index in visible:
-            if index not in self.sources and index not in self.waiting:
+            if index not in self.sources:
                 self.waiting.add(index)
-                self._draw_link(index)
         self._lookup_next(viewer, why, visible)
 
     def _lookup_next(self, viewer, why, visible):
@@ -2174,29 +2285,14 @@ class TabList(List):
             view.settings().set(SOURCES_SETTING, out)
         self.dirty_since = None
 
-    def _redraw_all(self):
-        """A frozen tab's link column: every found link and, where a column
-        was drawn, a mark on every row never looked up (TAB-7); in chunks,
-        so 10,000 rows never stall the UI."""
-        rows = set(self.sources)
+    def _mark_unlooked(self):
+        """A freeze's link column (TAB-7): `not looked up` written into the
+        run of every row never looked up, in one TextCommand (RT9: 10,000
+        such writes in 0.14-0.26 s); a found link's text stays as it is."""
         if self.column:
-            rows |= set(range(self.n_rows))
-        for index in list(self.links):
-            if index not in rows:
-                self._erase_link(index)
-        self._draw_links(sorted(rows))
-
-    def _draw_links(self, indices):
-        first, rest = indices[:LINK_CHUNK], indices[LINK_CHUNK:]
-        for index in first:
-            self._draw_link(index)
-        if rest:
-            generation = self.generation
-
-            def more():
-                if not self.retired and self.generation == generation:
-                    self._draw_links(rest)
-            sublime.set_timeout(more, 0)
+            self._write_links([index for index in range(self.n_rows)
+                               if index not in self.sources],
+                              marker=NOT_LOOKED_UP)
 
     # -- the tick
 
@@ -2205,7 +2301,7 @@ class TabList(List):
             return
         if self.sub is None:
             self._adopt()
-        self._claimed_follow()
+        self._reads_follow()
         self._tick_moved()
         self._links_tick()
         if self.dirty_since is not None \
@@ -2261,7 +2357,7 @@ class TabList(List):
         if self.tab_line is not None:
             self._tab_status(None)
         if self.drawn:
-            self._redraw_all()
+            self._mark_unlooked()
         self._store(dict(self.state or {}, frozen=self.frozen))
         self._flush_sources()
         self._say()
@@ -2326,10 +2422,11 @@ class TabList(List):
                 settings.erase(key)
             for batch in range(1, self.batches + 1):
                 view.erase_regions(REGION_PREFIX + str(batch))
+            _erase_numbered(view, LINKS_PREFIX)
             view.erase_status(TAB_STATUS)
             view.set_read_only(False)
         if tab is not None:
-            for key in (HEAD_KEY, FOOT_KEY, LINK_KEY):
+            for key in (HEAD_KEY, FOOT_KEY):
                 try:
                     tab.erase_phantoms(key)
                 except Exception:
@@ -2350,7 +2447,8 @@ class TabList(List):
         self._window = lst.window
         self.rows, self.starts = list(lst.rows), list(lst.starts)
         self.sources, self.notes = dict(lst.sources), dict(lst.notes)
-        self.links, self.waiting, self.queued = {}, set(), []
+        self.link_keys, self.link_batches = {}, 0
+        self.waiting, self.queued = set(), []
         self.head_id = self.foot_id = None
         self.busy = self.armed = False
         self.asked = self.asked_under = None
@@ -2381,8 +2479,7 @@ class TabList(List):
         self.column = bool(self.sources) or lst.link_state(viewer) in (
             None, "waiting")
         _TABS[self.tab_buffer] = self
-        for index in self.sources:
-            self._draw_link(index)
+        self._relink()              # its found links, underlined in the tab
         self._say()
         self._said()
         self._flush_sources()
@@ -2434,7 +2531,7 @@ class TabList(List):
         cls._blank(self, view.window() or sublime.active_window(), data)
         self.state = dict(state) if usable else {}
         self._tab_init(view)
-        for key in (HEAD_KEY, FOOT_KEY, LINK_KEY):
+        for key in (HEAD_KEY, FOOT_KEY):
             try:
                 view.erase_phantoms(key)
             except Exception:
@@ -2448,12 +2545,15 @@ class TabList(List):
             return self
         self.notes = dict(state.get("notes") or {})
         self.column = bool(state.get("column"))
+        self.link_scope = state.get("link_scope") or LINK_SCOPE
         self.sources = _sources_in(settings.get(SOURCES_SETTING))
+        # The links' text came back with the tab; their underlines did not
+        # (RT2), so they are drawn again from the sources (P16).
+        self._relink()
         frozen = state.get("frozen")
         if isinstance(frozen, dict):
             self.frozen = dict(frozen)
             self.n_rows = self._row_lines()
-            self._redraw_all()
             self._say()
         else:
             self.freeze({"restart": FROZE_RESTART,
@@ -2494,15 +2594,13 @@ def _clear(panel):
     """A panel a list was drawn in before, by this generation or one whose
     List is gone: its text, every outline key and every phantom of ours
     (L30: a create_output_panel would collapse them to 0, R2)."""
-    for key in (HEAD_KEY, FOOT_KEY, LINK_KEY):
+    for key in (HEAD_KEY, FOOT_KEY):
         try:
             panel.erase_phantoms(key)
         except Exception:
             pass
-    batch = 1
-    while panel.get_regions(REGION_PREFIX + str(batch)):
-        panel.erase_regions(REGION_PREFIX + str(batch))
-        batch += 1
+    _erase_numbered(panel, REGION_PREFIX)
+    _erase_numbered(panel, LINKS_PREFIX)
 
 
 # -- the tick ----------------------------------------------------------------
@@ -2558,6 +2656,28 @@ def follow(view):
             lst.follow(view)
         else:
             lst.follow()
+
+
+def link_at(view, event):
+    """The row of the found link a double-click's second press lands on in
+    `view` -- its event point (window_to_text) inside the link's underline
+    region -- or None: no event, no list, no link there, or a stale or
+    inert list's (8.2, v3.13; rig Q-LC)."""
+    lst = list_of(view)
+    if lst is None or not isinstance(event, dict):
+        return None
+    try:
+        point = view.window_to_text((event["x"], event["y"]))
+    except Exception:
+        return None
+    return lst.link_index(view, point)
+
+
+def open_link(view, index):
+    """The source of row `index`'s found link, opened (8.2)."""
+    lst = list_of(view)
+    if lst is not None:
+        lst.open_source(index)
 
 
 def follows(view):

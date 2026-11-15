@@ -2234,6 +2234,7 @@ class Viewer:
         # and why the index failed, for a list's stopped line (0.3).
         self._lists = {}
         self._listing = False       # some list reads: snippets are made
+        self._snippet_width = pdftext.SNIPPET_WIDTH
         self._list_store = {}
         self._previewed = None
         self._index_error = None
@@ -4688,8 +4689,9 @@ class Viewer:
                 job = self._next_text_job()
                 doc_gen, search_gen = self.doc_gen, self.search_gen
                 query, flags = self._text_query, self._text_flags
-                # Snippets only while a list reads (find-all 7, F9).
-                listing_now = self._listing
+                # Snippets only while a list reads (find-all 7, F9), as
+                # wide as its rows have room for: 0 for none.
+                listing_now = self._listing and self._snippet_width
                 version = self.version      # what this job reads (0.2)
             if not job:
                 continue
@@ -4780,9 +4782,10 @@ class Viewer:
                                 % (lo + 1, hi + 1))
         return pdftext.parse_json(raw)
 
-    def _read_hits(self, pages, query, flags=pdftext.PLAIN, snippets=False):
+    def _read_hits(self, pages, query, flags=pdftext.PLAIN, snippets=0):
         """Exact hits and rects for `pages`, in stext units, and with
-        `snippets` each hit's row of text for Find All (pdftext.snippet):
+        `snippets`, a width, each hit's row of text for Find All
+        (pdftext.snippet):
         {page: (width_pt, hits, rects, snippets or None)}.
 
         Matching and rect building happen here rather than on delivery: a
@@ -4811,7 +4814,8 @@ class Viewer:
             hits = pdftext.search_page(page, query, index, flags)
             out[index] = (page.width, hits,
                           [pdftext.hit_rects(page, hit) for hit in hits],
-                          [pdftext.snippet(page, hit) for hit in hits]
+                          [pdftext.snippet(page, hit, snippets)
+                           for hit in hits]
                           if snippets else None)
         return out
 
@@ -7837,6 +7841,12 @@ class Viewer:
         """After any change to the lists: whether snippets are made, and
         nothing queued or kept for lists that no longer read."""
         self._listing = any(sub.reading for sub in self._lists.values())
+        # A list with a link column has 26 characters less for its text
+        # (find-all 7, 8.2): its snippets are cut to SNIPPET_LINKED.
+        self._snippet_width = pdftext.SNIPPET_LINKED if any(
+            getattr(sub.sink, "reserved", False)
+            for sub in self._lists.values() if sub.reading) \
+            else pdftext.SNIPPET_WIDTH
         if not self._listing:
             self._list_store = {}
             with self.text_cond:

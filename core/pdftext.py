@@ -1558,13 +1558,15 @@ def scale_rects(rects, page_width, target_width_px, pad=0.0):
 # lines fit whole, a short one says too little on its own, and 90 leaves a
 # panel row room for its page label and its source link.
 SNIPPET_WIDTH = 90      # characters of text, not counting a cut's "…"
+#: ... and beside a link column, which takes 26 of the row (find-all 7).
+SNIPPET_LINKED = 80
 SNIPPET_BEFORE = 30     # at most this much of it before the match
 SNIPPET_SHORT = 40      # a line shorter than this borrows its neighbours
 SNIPPET_REACH = 2 * SNIPPET_WIDTH   # the first window either side
 ELLIPSIS = "\u2026"
 
 
-def snippet(page, hit):
+def snippet(page, hit, width=SNIPPET_WIDTH):
     """A match as one row of text: (text, start, end), where text[start:end]
     is the match as it reads, so an outline drawn over that span covers
     exactly the match.
@@ -1584,7 +1586,8 @@ def snippet(page, hit):
     raw offsets would put the outline off by one character for every
     ligature spelled out or accent put back before the match. The cut comes
     after the export, so the limits count what the row shows: a row longer
-    than SNIPPET_WIDTH characters is cut to that, with at most
+    than `width` characters (SNIPPET_WIDTH, or SNIPPET_LINKED beside a link
+    column) is cut to that, with at most
     SNIPPET_BEFORE of them before the match, each cut made at a space where
     one is in reach, and a "…" at a cut end. The match is never cut: a match
     longer than SNIPPET_WIDTH is the whole row, longer than the limit.
@@ -1619,8 +1622,8 @@ def snippet(page, hit):
         after = after[1:]
 
     head = tail = ""
-    if len(before) + len(match) + len(after) > SNIPPET_WIDTH:
-        room = max(0, min(SNIPPET_BEFORE, SNIPPET_WIDTH - len(match)))
+    if len(before) + len(match) + len(after) > width:
+        room = max(0, min(SNIPPET_BEFORE, width - len(match)))
         if len(before) > room:
             cut = len(before) - room
             kept = before[cut:]
@@ -1629,7 +1632,7 @@ def snippet(page, hit):
                 if space != -1:
                     kept = kept[space + 1:]
             before, head = kept, ELLIPSIS
-        room = max(0, SNIPPET_WIDTH - len(before) - len(match))
+        room = max(0, width - len(before) - len(match))
         if len(after) > room:
             kept = after[:room]
             if after[room] != " ":

@@ -144,6 +144,11 @@ class FakePanel(BufferView):
         self.undo_clears += 1
         del self.edits[:]
 
+    def window_to_text(self, xy):
+        """A press's text point. The fake's events carry it as x (and y 0):
+        a row's text has no pixels here."""
+        return int(xy[0])
+
     def rowcol(self, point):
         return (self.text.count("\n", 0, point),
                 point - (self.text.rfind("\n", 0, point) + 1))
@@ -161,19 +166,21 @@ class FakePanel(BufferView):
     def add_regions(self, key, regions, scope="", icon="", flags=0):
         self.regions[key] = [(r.begin(), r.end()) for r in regions]
         self.region_args[key] = (scope, icon, flags)
+        if key.startswith(M.LINKS_PREFIX):
+            self.link_adds = getattr(self, "link_adds", 0) + 1
 
     def get_regions(self, key):
         return [sublime.Region(a, b) for a, b in self.regions.get(key, [])]
 
     def erase_regions(self, key):
+        if key.startswith(M.LINKS_PREFIX) and key in self.regions:
+            self.link_erases = getattr(self, "link_erases", 0) + 1
         self.regions.pop(key, None)
 
     def add_phantom(self, key, region, content, layout, on_navigate=None):
         phantom_id = BufferView.add_phantom(self, key, region, content,
                                             layout, on_navigate)
         self.phantom_info[phantom_id] = (key, content, layout, on_navigate)
-        if key == M.LINK_KEY:
-            self.link_adds = getattr(self, "link_adds", 0) + 1
         return phantom_id
 
     def erase_phantom_by_id(self, phantom_id):
@@ -196,6 +203,8 @@ class FakePanel(BufferView):
     def run_command(self, name, args=None):
         if name == "pdf_pane_matches_write":
             self.writes += 1
+            if (args or {}).get("edits") is not None:
+                self.link_writes = getattr(self, "link_writes", 0) + 1
             P.PdfPaneMatchesWriteCommand(self).run(None, **(args or {}))
             return
         BufferView.run_command(self, name, args)
@@ -618,12 +627,16 @@ class Scene:
     the find field holding `query`, and Find All pressed (act)."""
 
     def __init__(self, needles=None, n_pages=12, query="needle",
-                 flags=pdftext.PLAIN, press=True, window=None):
+                 flags=pdftext.PLAIN, press=True, window=None,
+                 sidecar=False):
         self.window = window or FakeWindow()
         self.backend = FakeBackend(needles if needles is not None
                                    else {1: 2, 3: 1, 5: 3, 8: 1})
         self.view, self.v = fake_tab(self.window, n_pages, self.backend)
         self.query = query
+        # `sidecar`: SyncTeX data and the tool from the start, so the list
+        # has a link column (8.2), its lookups answered on demand (look).
+        self.look = Lookups(self.v).install() if sidecar else None
         F._state(self.window).options = flags
         self.focus(self.view)
         if press:
@@ -655,6 +668,8 @@ class Scene:
         lst = self.lst()
         if lst is not None:
             lst.retire(destroy=True)
+        if self.look is not None:
+            V.synctex_tool = REAL_TOOL
         done_closing(self.v)
         # A closed tab leaves its window's views (a later lookup by path,
         # find_view, must not meet it).
@@ -1299,9 +1314,10 @@ def _():
 @row("L26")
 def _():
     """A caret on the last row's end stays there through an append (rows
-    end in "\\n"); link phantoms and outlines stay on their rows. Revert:
-    rows written as "\\n" + row."""
-    s = Scene(press=False, needles={p: 1 for p in range(20)}, n_pages=20)
+    end in "\\n"); links and outlines stay on their rows. Revert: rows
+    written as "\\n" + row."""
+    s = Scene(press=False, needles={p: 1 for p in range(20)}, n_pages=20,
+              sidecar=True)
     try:
         s.backend.delay = 0.03
         F.act(s.window, "all")
@@ -1312,9 +1328,7 @@ def _():
         n = len(lst.rows)
         end = panel.line(lst.starts[n - 1]).end()
         panel.selection[:] = [sublime.Region(end)]
-        lst.sources[n - 1] = ("source", "/a/b.tex", 3, 1, False)
-        lst._draw_link(n - 1)
-        link = lst.links[n - 1]
+        plant(lst, n - 1, ("source", "/a/b.tex", 3, 1, False))
         outline = panel.regions[M.REGION_PREFIX + str(lst.batches)][-1]
         settle(s.v, s.finished, 20)
         check("L26 more rows came", len(lst.rows) > n, "%d -> %d"
@@ -1323,10 +1337,10 @@ def _():
               panel.selection[-1].b == end, "%d vs %d"
               % (panel.selection[-1].b, end))
         check("L26 the link and the outline stay on the row",
-              panel.phantom_at.get(link) == end
+              underlined(panel, lst, n - 1) == ["b.tex:3"]
               and outline in [r for v in panel.regions.values() for r in v]
               and panel.text[outline[0]:outline[1]] == "needle",
-              "link at %s" % panel.phantom_at.get(link))
+              repr(underlined(panel, lst, n - 1)))
     finally:
         s.close()
 
@@ -1467,14 +1481,13 @@ def _():
 @row("L30")
 def _():
     """A new list erases the previous list's phantoms by id and its
-    pdfpane_m_* keys before writing (R2: a create would collapse them to
-    0). Revert: the erasing left to create_output_panel."""
-    s = Scene()
+    pdfpane_m_* and link keys before writing (R2: a create would collapse
+    them to 0). Revert: the erasing left to create_output_panel."""
+    s = Scene(sidecar=True)
     try:
         panel = s.panel()
         lst = s.lst()
-        lst.sources[0] = ("source", "/a/b.tex", 3, 1, False)
-        lst._draw_link(0)
+        plant(lst, 0, ("source", "/a/b.tex", 3, 1, False))
         old_ids = [i for i, _p, _c, _n in panel.phantoms()]
         old_keys = [k for k in panel.regions]
         s.focus(s.view)
@@ -1538,14 +1551,23 @@ def _():
     s = Scene()
     try:
         M.tick()
-        check("S1 no sidecar: no link column, no note", s.lst().links == {}
+        check("S1 no sidecar: no link column, no note",
+              s.lst().link_keys == {} and not s.lst().reserved
+              and M.RESERVED not in s.panel().text
               and "synctex" not in s.lst()._head_text(), "")
         s.v.sync_usable = lambda: True
         V.synctex_tool = lambda: None
         M.tick()
         check("S1 no tool: no column, the header says why",
-              s.lst().links == {} and "the synctex tool was not found"
+              s.lst().link_keys == {} and "the synctex tool was not found"
               in s.lst()._head_text(), s.lst()._head_text())
+        s.focus(s.view)
+        field(s.window, "hay")
+        F.act(s.window, "all")
+        settle(s.v, s.finished, 20)
+        check("S1 a list made with no tool has no reserved run (8.3)",
+              not s.lst().reserved and M.RESERVED not in s.panel().text, "")
+        field(s.window, "needle")
     finally:
         V.synctex_tool = REAL_TOOL
         s.close()
@@ -1556,9 +1578,9 @@ def _():
     """The panel looks up only the rows on screen, one at a time, newest
     viewport first; rows scrolled away before their turn are dropped.
     Revert: the whole list looked up."""
-    s = Scene(needles={p: 1 for p in range(40)}, n_pages=40)
+    s = Scene(needles={p: 1 for p in range(40)}, n_pages=40, sidecar=True)
     try:
-        look = Lookups(s.v).install()
+        look = s.look
         panel = s.panel()
         M.tick()
         visible = s.lst().visible_rows()
@@ -1573,7 +1595,7 @@ def _():
         on_screen = set(s.lst().visible_rows())
         check("S2 rows scrolled away before their turn are dropped",
               not (s.lst().waiting - on_screen - {s.lst().asked})
-              and (waiting - {visible[0]}) & set(s.lst().links) == set(),
+              and (waiting - {visible[0]}) & set(s.lst().link_keys) == set(),
               "waiting=%s" % sorted(s.lst().waiting))
         for _ in range(20):
             look.answer_all(("source", "/a/x.tex", 1, 1, False))
@@ -1606,30 +1628,24 @@ M._isfile = lambda path: path in ON_DISK or _REAL_ISFILE(path)
 
 @row("S3")
 def _():
-    """A link press opens path:line:col with ENCODED_POSITION, for a folder
-    with a space, a Windows path with its drive colon, a name with & and
-    "; the label and the title are escaped. Revert: the escape removed."""
-    s = Scene()
+    """A double-click on a link opens path:line:col with ENCODED_POSITION,
+    for a folder with a space, a Windows path with its drive colon, a name
+    with & and "; the link's text is the base name and line as they are.
+    Revert: the opened path built from the label."""
+    s = Scene(sidecar=True)
     try:
         lst = s.lst()
         panel = s.panel()
         for index, path in enumerate(HOSTILE):
-            lst.sources[index] = ("source", path, 12, 1, False)
-            lst._draw_link(index)
-            phantom = lst.links[index]
-            content = panel.phantom_info[phantom][1]
-            nav = panel.phantom_info[phantom][3]
-            title = re.search(r'title="([^"]*)"', content)
-            label = re.search(r'<a [^>]*>([^<]*)</a>', content)
+            plant(lst, index, ("source", path, 12, 1, False))
             base = ntpath.basename(path) if "\\" in path \
                 else os.path.basename(path)
-            check("S3 %s: the title and label survive the markup" % base,
-                  title is not None and html.unescape(title.group(1))
-                  .startswith(path) and label is not None
-                  and html.unescape(label.group(1)).startswith(base + ":"),
-                  content)
+            check("S3 %s: the link's text is the name and line" % base,
+                  run_of(panel, lst, index).rstrip() == base + ":12"
+                  and underlined(panel, lst, index) == [base + ":12"],
+                  repr(run_of(panel, lst, index)))
             del s.window.opened[:]
-            nav("src/%d" % index)
+            double_click(panel, link_point(panel, lst, index))
             check("S3 %s: the press opens path:12:1, encoded" % base,
                   s.window.opened == [("%s:12:1" % path,
                                        sublime.ENCODED_POSITION)],
@@ -1641,31 +1657,30 @@ def _():
 @row("S5")
 def _():
     """Declined: no new lookups; a found link opens directly, its text and
-    a waiting row's as in every state (C73), the header and the foot say
-    `source links: from the build of ...`; rows preview and follow with no
-    dialog, nothing read (T18, C27). Revert: a lookup in the declined
-    state."""
-    s = Scene(needles={p: 1 for p in range(20)}, n_pages=20)
+    a waiting row's blank run as in every state (C73), the header and the
+    foot say `source links: from the build of ...; new ones after a
+    Reload` (v3.13); rows preview and follow with no dialog, nothing read
+    (T18, C27). Revert: a lookup in the declined state."""
+    s = Scene(needles={p: 1 for p in range(20)}, n_pages=20, sidecar=True)
     try:
-        look = Lookups(s.v).install()
+        look = s.look
         lst = s.lst()
-        lst.sources[0] = ("source", "/a/b.tex", 7, 1, False)
-        lst._draw_link(0)
+        panel = s.panel()
+        plant(lst, 0, ("source", "/a/b.tex", 7, 1, False))
+        del look.asked[:]
         s.v._enter(declined.CHANGED, s.v.disk[1])
         M.tick()
-        content = s.panel().phantom_info[lst.links[0]][1]
-        waiting = [s.panel().phantom_info[lst.links[i]][1]
-                   for i in lst.waiting if i in lst.links]
         check("S5 declined: no lookup", look.asked == [], repr(look.asked))
-        ends = head_foot(s.panel())
+        ends = head_foot(panel)
         check("S5 a found link reads b.tex:7, the header and foot the build",
-              ">b.tex:7<" in content and "(build of" not in content
-              and 'href="src/0"' in content and all(
-                  "source links: from the build of 14 Nov " in end
-                  for end in ends), "%s %r" % (content, ends))
-        check("S5 a waiting row is the dim … of every state (C73)",
-              waiting and all(">…<" in w for w in waiting),
-              repr(waiting[:1]))
+              run_of(panel, lst, 0) == "b.tex:7".ljust(M.LINK_WIDTH)
+              and all("source links: from the build of 14 Nov " in end
+                      and "; new ones after a Reload -- " in end
+                      for end in ends), "%r %r" % (run_of(panel, lst, 0),
+                                                   ends))
+        check("S5 a waiting row is its blank run (C73)",
+              all(run_of(panel, lst, i) == " " * M.LINK_WIDTH
+                  for i in range(1, 5)), repr(run_of(panel, lst, 1)))
         reads = len(s.backend.reads)
         renders = s.backend.renders
         asked = []
@@ -1673,7 +1688,7 @@ def _():
         s.focus(s.panel())
         at_row(s, 3)
         P.PdfPaneMatchesFollowCommand(s.panel()).run(None)
-        lst.navigate("src/0")
+        double_click(panel, link_point(panel, lst, 0))
         check("T18 changed: a row previews and follows, the link opens, "
               "no dialog, nothing read", asked == []
               and len(s.backend.reads) == reads
@@ -1688,35 +1703,44 @@ def _():
 
 @row("S6")
 def _():
-    """A stale sidecar: the header says so once, and links are drawn dim.
-    Revert: the note only in a title."""
-    s = Scene()
-    try:
-        look = Lookups(s.v).install()
-        M.tick()
-        look.answer_all(("source", "/a/b.tex", 3, 1, True))
-        M.tick()
-        lst = s.lst()
-        content = s.panel().phantom_info[lst.links[0]][1]
-        check("S6 the header says the SyncTeX data is older",
-              "older than the PDF -- links may be off; rebuild it"
-              in lst._head_text(), lst._head_text())
-        check("S6 the links are dim", "<a href" in content
-              and M.DIM in content, content)
-    finally:
-        V.synctex_tool = REAL_TOOL
-        s.close()
+    """A stale sidecar: the header says so once, and the links' underline
+    is drawn in a dim scope, chosen when the list opens (C79); a fresh
+    one's in the link scope. Revert: the scope fixed."""
+    real = V.synctex.staleness
+    for stale in (True, False):
+        V.synctex.staleness = lambda *a, stale=stale: (stale, 600.0)
+        s = Scene(sidecar=True)
+        try:
+            look = s.look
+            M.tick()
+            look.answer_all(("source", "/a/b.tex", 3, 1, stale))
+            M.tick()
+            lst = s.lst()
+            key = lst.link_keys.get(0)
+            scope = s.panel().region_args.get(key, (None,))[0]
+            want = M.LINK_DIM_SCOPE if stale else M.LINK_SCOPE
+            check("S6 stale=%s: the header's note" % stale,
+                  ("older than the PDF -- links may be off; rebuild it"
+                   in lst._head_text()) == stale, lst._head_text())
+            check("S6 stale=%s: the underline's scope is %s" % (stale, want),
+                  scope == want and s.panel().region_args[key][2]
+                  == M.LINK_FLAGS, repr(s.panel().region_args.get(key)))
+        finally:
+            V.synctex.staleness = real
+            s.close()
 
 
 @row("T8b")
 def _():
     """His Q2, the panel: the PDF changed while shown -> re-listed, the
-    caret kept by (page, ordinal); while hidden -> stale, links with no
-    href, a caret move previews nothing (S7), re-listed when the poll sees
-    it shown, nothing read until then. Revert: the poll check removed."""
-    s = Scene(needles={p: 1 for p in range(20)}, n_pages=20)
+    caret kept by (page, ordinal); while hidden -> stale: its link regions
+    erased, a double-click on a link opens nothing, a caret move previews
+    nothing (S7, v3.13), re-listed when the poll sees it shown, nothing
+    read until then. Reverts: the poll check removed; the regions kept and
+    the hook opening a stale row's link."""
+    s = Scene(needles={p: 1 for p in range(20)}, n_pages=20, sidecar=True)
     try:
-        look = Lookups(s.v).install()
+        look = s.look
         M.tick()
         look.answer_all(("source", "/a/b.tex", 3, 1, False))
         lst = s.lst()
@@ -1731,18 +1755,36 @@ def _():
               and lst.rows[s.panel().caret_line() - 2][:2] == keep,
               "line %d" % s.panel().caret_line())
         # Hidden at the change.
-        lst.sources[0] = ("source", "/a/b.tex", 3, 1, False)
-        lst._draw_link(0)
+        panel = s.panel()
+        plant(lst, 0, ("source", "/a/b.tex", 3, 1, False))
+        point = link_point(panel, lst, 0)
         s.focus(s.view)
         s.window.run_command("hide_panel", {"panel": M.PANEL})
         reads = len(s.backend.xml_pages())
+        calls = link_calls(panel)
+        erases = getattr(panel, "link_erases", 0)
         new_version(s.v)
         s.v._lists_reclaimed()
         pump(s.v, 0.2)
         M.tick()
-        content = s.panel().phantom_info[lst.links[0]][1]
-        check("S7 stale: the links have no href", lst.stale
-              and "href" not in content and "b.tex:3" in content, content)
+        check("S7 stale: its link regions erased, the text kept",
+              lst.stale and lst.link_keys == {}
+              and not [k for k in panel.regions
+                       if k.startswith(M.LINKS_PREFIX)]
+              and run_of(panel, lst, 0).rstrip() == "b.tex:3",
+              repr(sorted(panel.regions)))
+        check("P14 a hidden panel's build: one erase, no link written",
+              link_calls(panel) == calls
+              and getattr(panel, "link_erases", 0) == erases + 1,
+              "%r -> %r, erases %d -> %d" % (
+                  calls, link_calls(panel), erases,
+                  getattr(panel, "link_erases", 0)))
+        del s.window.opened[:]
+        answer = double_click(panel, point)
+        check("S7 a double-click on a stale row's link opens nothing",
+              s.window.opened == [] and (answer is None
+                                         or answer[0] != "pdf_pane_matches_open"),
+              "%r %r" % (answer, s.window.opened))
         y = s.view.viewport_position()
         s.panel().press(4)
         caret_tick()
@@ -1764,46 +1806,46 @@ def _():
 
 @row("S8")
 def _():
-    """The link's HTML: the 24 px gap on a wrapper outside the <a>; the
-    waiting "..." has the same padding. Revert: the padding inside the
-    <a>."""
-    s = Scene()
+    """(v3.12) The link's text and `no source` are plain text, HTML-free: a
+    `.tex` named `a & "b".tex` is written as it is; a double-click opens
+    the stored absolute path. Revert: the label escaped as markup."""
+    s = Scene(sidecar=True)
     try:
         lst = s.lst()
-        lst.sources[0] = ("source", "/a/b.tex", 3, 1, False)
-        link = lst.link_html(0)
-        lst.waiting.add(1)
-        waiting = lst.link_html(1)
-        check("S8 the gap is on the wrapper, outside the <a>",
-              re.search(r'<span style="padding-left: 24px"><a href', link)
-              is not None and "padding" not in re.search(
-                  r"<a [^>]*>", link).group(0), link)
-        check("S8 the waiting row has the same gap",
-              "padding-left: 24px" in waiting and "…" in waiting, waiting)
+        panel = s.panel()
+        plant(lst, 0, ("source", HOSTILE[2], 3, 1, False))
+        plant(lst, 1, ("none", "SyncTeX could not place that line"))
+        check("S8 the texts are as they are, no markup",
+              run_of(panel, lst, 0).rstrip() == 'a & "b".tex:3'
+              and run_of(panel, lst, 1).rstrip() == M.NO_SOURCE
+              and "&amp;" not in panel.text and "<" not in panel.text,
+              repr((run_of(panel, lst, 0), run_of(panel, lst, 1))))
+        del s.window.opened[:]
+        double_click(panel, link_point(panel, lst, 0))
+        check("S8 a double-click opens the stored absolute path",
+              s.window.opened == [(HOSTILE[2] + ":3:1",
+                                   sublime.ENCODED_POSITION)],
+              repr(s.window.opened))
     finally:
         s.close()
 
 
 @row("S10")
 def _():
-    """Every phantom's colours are var(--...): the link, the dim "...",
-    `no source`, the status phantoms, the header. Revert: a literal
-    colour. (A scheme switch redrawing them is RT14's.)"""
+    """Every phantom's colours are var(--...): the status phantoms, the
+    header (v3.13: links are text, coloured by their scopes). Revert: a
+    literal colour. (A scheme switch redrawing them is RT14's.)"""
     s = Scene()
     try:
         lst = s.lst()
-        lst.sources[0] = ("source", "/a/b.tex", 3, 1, True)
         lst.notes["stale"] = "  (stale)"
-        lst.sources[1] = ("none", "SyncTeX could not place that line")
-        lst.waiting.add(2)
-        for index in range(3):
-            lst._draw_link(index)
+        lst._say()
         contents = [c for _i, _p, c, _n in s.panel().phantoms()]
         literal = [c for c in contents
                    if re.search(r"#[0-9a-fA-F]{3,8}\b|rgb\(|color: *[a-z]+;",
                                 c)]
         check("S10 every phantom's colour is a var(--...)",
-              len(contents) >= 5 and not literal
+              len(contents) >= 2 and not literal
               and all("var(--" in c for c in contents if "color" in c),
               repr(literal[:1]))
     finally:
@@ -1818,43 +1860,44 @@ def _():
     across a put-back, and the link's text never changes nor is redrawn
     (C73, P14). Revert: the state check kept for links."""
     for state in ("changed", "writing", "reloading", "gone", "paused"):
-        s = Scene()
+        s = Scene(sidecar=True)
         try:
             lst = s.lst()
-            lst.sources[0] = ("source", "/a/b.tex", 7, 1, False)
-            lst._draw_link(0)
-            plain = s.panel().phantom_info[lst.links[0]][1]
+            panel = s.panel()
+            plant(lst, 0, ("source", "/a/b.tex", 7, 1, False))
+            plain = run_of(panel, lst, 0)
             ends_before = head_foot(s.panel())
-            drawn = count_link_phantoms(s.panel())
+            drawn = link_calls(panel)
             if state == "paused":
                 s.v._pause()
             else:
                 s.v._enter(state, s.v.disk[1])
             M.tick()
-            out = s.panel().phantom_info[lst.links[0]][1]
+            out = run_of(panel, lst, 0)
             ends_during = head_foot(s.panel())
             reads = len(s.backend.reads)
-            lst.navigate("src/0")
+            double_click(panel, link_point(panel, lst, 0))
             s.focus(s.panel())
             at_row(s, 1)
             P.PdfPaneMatchesFollowCommand(s.panel()).run(None)
             s.v._enter(declined.CLAIMED, s.v.disk[1])
             M.tick()
-            back = s.panel().phantom_info[lst.links[0]][1]
+            back = run_of(panel, lst, 0)
             ends_after = head_foot(s.panel())
             line = "source links: from the build of 14 Nov "
             check("T18 %s: the link opens, the row follows, nothing read; "
                   "the build in the header and foot, and back" % state,
                   s.window.opened and s.window.opened[-1][0] ==
                   "/a/b.tex:7:1" and len(s.backend.reads) == reads
-                  and plain == out == back and ">b.tex:7<" in out
+                  and plain == out == back
+                  and out == "b.tex:7".ljust(M.LINK_WIDTH)
                   and not any(line in end for end in ends_before + ends_after)
                   and all(line in end for end in ends_during)
                   and s.window.focused is s.view,
                   "%r | %r | %r" % (ends_before, ends_during, ends_after))
-            check("P14 %s: no link phantom drawn at the state's edges"
-                  % state, count_link_phantoms(s.panel()) == drawn,
-                  "%d -> %d" % (drawn, count_link_phantoms(s.panel())))
+            check("P14 %s: no link text written, no region added at the "
+                  "state's edges" % state, link_calls(panel) == drawn,
+                  "%r -> %r" % (drawn, link_calls(panel)))
         finally:
             s.close()
 
@@ -2864,6 +2907,54 @@ def _():
         s.close()
 
 
+def run_of(view, lst, index):
+    """Row `index`'s link run as written in `view` (24 characters), or None
+    when the row has no room for one."""
+    at = lst._column(index, view)
+    if at is None:
+        return None
+    return view.substr(sublime.Region(at, at + M.LINK_WIDTH))
+
+
+def underlined(view, lst, index):
+    """The texts underlined as row `index`'s link in `view`."""
+    key = lst.link_keys.get(index)
+    if key is None:
+        return []
+    return [view.substr(region) for region in view.get_regions(key)
+            if view.rowcol(region.a)[0] - M.List.FIRST_ROW_LINE == index]
+
+
+def plant(lst, index, answer):
+    """A lookup's answer for row `index`, written as a lookup writes it."""
+    lst.sources[index] = answer
+    lst._write_links([index])
+
+
+def link_point(view, lst, index):
+    """A point inside row `index`'s link text."""
+    return lst._column(index, view) + 1
+
+
+def double_click(view, point):
+    """A double-click whose second press lands on `point` (rig Q-LC): the
+    hook's answer for drag_select {by: words}, and the command it swaps
+    in, run. Returns the hook's answer."""
+    instead = listener.on_text_command(
+        sublime.fresh(view), "drag_select",
+        {"by": "words", "event": {"x": point, "y": 0}})
+    if instead and instead[0] == "pdf_pane_matches_open":
+        P.PdfPaneMatchesOpenCommand(view).run(None, **instead[1])
+    elif instead and instead[0] == "pdf_pane_matches_follow":
+        P.PdfPaneMatchesFollowCommand(view).run(None)
+    return instead
+
+
+def link_calls(view):
+    """(link texts written, link regions added) in `view` so far (P14)."""
+    return (getattr(view, "link_writes", 0), getattr(view, "link_adds", 0))
+
+
 def head_foot(view):
     """The header's and the foot's phantom texts, tags stripped."""
     return [re.sub(r"<[^>]+>", "", content).replace("&nbsp;", " ")
@@ -2871,24 +2962,16 @@ def head_foot(view):
             for _i, _at, content, _nav in view.phantoms(key)]
 
 
-def count_link_phantoms(view):
-    """How many link phantoms were ever added to `view` (P14): the fake
-    counts each add_phantom on the link key."""
-    return getattr(view, "link_adds", 0)
-
-
 def label_of(lst, v, index=0):
     """What a list says of its links' build outside `claimed` (the
     declined state): its header and foot texts (C73, v3.12: the ID-1
-    guards check that line, I7, B1, B4, B10), and row `index`'s link, a
-    found source planted."""
+    guards check that line, I7, B1, B4, B10), a found source planted."""
     lst.sources[index] = ("source", os.path.join(TMP, "ch 1", "trees.tex"),
                           12, 1, False)
     real = v.reading_state
     v.reading_state = lambda: "changed"
     try:
-        return " | ".join((lst._head_text(), lst._foot_text(),
-                           lst.link_html(index)))
+        return " | ".join((lst._head_text(), lst._foot_text()))
     finally:
         v.reading_state = real
 
@@ -3041,8 +3124,8 @@ def _():
         check("I18 no claim: built None, no build label",
               lst is not None and lst.identity.claim is None
               and lst.identity.built is None
-              and "source links: from the build of" not in html_
-              and "trees.tex:12" in html_, repr(lst and lst.identity.built))
+              and "source links: from the build of" not in html_,
+              repr(lst and lst.identity.built))
     finally:
         s.close()
 
@@ -3082,23 +3165,21 @@ def _():
     header's file name follows (the path mover), the rows, outlines and
     links staying on their lines. [the attack's id_path.py] Revert: the
     path compared in same_list -> a new List, pages read again."""
-    s = Scene()
+    s = Scene(sidecar=True)
     try:
         lst = s.lst()
         reads, line = at_row_kept(s)
-        lst.sources[2] = ("source", "/a/b.tex", 7, 1, False)
-        lst._draw_link(2)
+        plant(lst, 2, ("source", "/a/b.tex", 7, 1, False))
         row_text = s.panel().text.split("\n")[2 + 2]
         followed, new = renamed(s, "renamed doc.pdf")
         lines = s.panel().text.split("\n")
         outline = s.panel().regions[M.REGION_PREFIX + "1"][2]
-        link_at = s.panel().phantom_at[lst.links[2]]
         check("I12 the header follows the rename; rows, outlines and links "
               "stay on their lines", followed and lst.identity.path == new
               and lines[0].endswith("in renamed doc.pdf")
               and lines[2 + 2] == row_text
               and s.panel().text[outline[0]:outline[1]] == "needle"
-              and s.panel().rowcol(link_at)[0] == 2 + 2
+              and underlined(s.panel(), lst, 2) == ["b.tex:7"]
               and s.panel().caret_line() == line, repr(lines[0]))
         same_again(s, lst, reads, line,
                    "I12 rename: Find All gives the same List, reads nothing")
@@ -3297,12 +3378,10 @@ def _():
         our_save(s.v, minutes=33)
         lst = s.lst()
         answered = looked_up(lst)
-        content = s.panel().phantom_info[lst.links[0]][1] \
-            if 0 in lst.links else ""
         stale, line = inverse()
         check("S11 after our save: no stale note, links not dim, inverse "
               "search does not warn", answered and "stale" not in lst.notes
-              and "<a href" in content and M.DIM not in content
+              and lst.link_scope == M.LINK_SCOPE
               and not stale and "older" not in line and "fake doc.tex:12"
               in line, "%r | %r" % (lst._head_text(), line))
         s.window.panel = M.PANEL            # shown: the rebuild re-lists
@@ -3313,6 +3392,7 @@ def _():
         stale, line = inverse()
         check("S11 after a real rebuild with no new sidecar: both warn",
               answered and "older than the PDF" in lst._head_text()
+              and lst.link_scope == M.LINK_DIM_SCOPE
               and stale and "older than the PDF" in line,
               "%r | %r" % (lst._head_text(), line))
     finally:
@@ -4290,28 +4370,32 @@ def _():
 
 @row("P5")
 def _():
-    """B4 (v3.12): with a link column (a sidecar), every row is written
-    with the reserved run -- 24 spaces and two -- right after its padded
-    label, in the row's own write, so the snippet starts in one column on
-    every row (labels p. 2: and p. 12: alike) and the outline covers the
-    match; with no sidecar (C14) there is no run. Revert: no reserved run
-    -> the snippet's column is the label's."""
+    """B4 (v3.12, v3.13): with a link column (a sidecar and the tool),
+    every row is written with the reserved run -- 24 spaces and two --
+    right after its padded label, in the row's own write, so the snippet
+    starts in one column on every row (labels p. 2: and p. 12: alike) and
+    the outline covers the match; with no sidecar (C14) there is no run.
+    A found link is a same-length replace: the buffer's size, every row's
+    snippet column, the outlines and the row map are unchanged. Reverts:
+    no reserved run -> the snippet's column is the label's; a link written
+    longer than the run -> the snippet shifts and the outline moves."""
     for sidecar in (True, False):
-        s = Scene(press=False, needles={p: 1 for p in range(1, 12)})
-        real_tool = V.synctex_tool
+        s = Scene(press=False, needles={p: 1 for p in range(1, 12)},
+                  sidecar=sidecar)
         try:
-            s.v.sync_usable = lambda: sidecar
-            V.synctex_tool = lambda: None
-            writes = []
             s.find_all()
             lst = s.lst()
             panel = s.panel()
-            lines = [line for line in rows_text(panel)[2:] if line]
+
+            def layout():
+                lines = [line for line in rows_text(panel)[2:] if line]
+                outlines = [panel.substr(region) for key in panel.regions
+                            if key.startswith(M.REGION_PREFIX)
+                            for region in panel.get_regions(key)]
+                return lines, outlines
+            lines, outlines = layout()
             column = lst.width + 2 + (len(M.RESERVED) if sidecar else 0)
             gap = " " * (column - lst.width)
-            outlines = [panel.substr(region) for key in panel.regions
-                        if key.startswith(M.REGION_PREFIX)
-                        for region in panel.get_regions(key)]
             check("P5 sidecar=%s: every row's snippet at column %d" % (
                 sidecar, column), len(lines) == 11 and all(
                     line[lst.width:column] == gap
@@ -4320,9 +4404,104 @@ def _():
                   and len(M.RESERVED) == 26
                   and outlines == ["needle"] * 11,
                   repr(lines[:2] + outlines[:1]))
+            if not sidecar:
+                continue
+            size = panel.size()
+            starts = list(lst.starts)
+            plant(lst, 0, ("source", "/a/" + "x" * 40 + ".tex", 1234, 1,
+                           False))
+            plant(lst, 1, ("source", "/a/b.tex", 7, 1, False))
+            plant(lst, 2, ("none", "SyncTeX could not place that line"))
+            after, outlines = layout()
+            check("P5 a found link is a same-length replace: nothing moves",
+                  panel.size() == size and lst.starts == starts
+                  and outlines == ["needle"] * 11
+                  and all(line[column:] == row.text
+                          for line, row in zip(after, lst.rows))
+                  and after[1][lst.width + 2:lst.width + 2 + M.LINK_WIDTH]
+                  .rstrip() == "b.tex:7", repr(after[:3]))
         finally:
-            V.synctex_tool = real_tool
             s.close()
+
+
+@row("P5w")
+def _():
+    """Snippets beside a link column are cut to 80 characters (8.2, 7),
+    without one to 90: a row's text never pushes the snippet past where a
+    row with no link column would end. Revert: 90 with a link column."""
+    for sidecar, width in ((True, pdftext.SNIPPET_LINKED),
+                           (False, pdftext.SNIPPET_WIDTH)):
+        s = Scene(needles={1: 30, 3: 30}, sidecar=sidecar)
+        try:
+            texts = [row.text for row in s.lst().rows]
+            longest = max(len(text.strip("…")) for text in texts)
+            check("P5w sidecar=%s: snippets cut to %d" % (sidecar, width),
+                  texts and longest == width, "longest %d" % longest)
+        finally:
+            s.close()
+
+
+@row("P15")
+def _():
+    """Link texts are cut in the middle keeping `:line`, always exactly 24
+    characters with their padding; `no source` and `not looked up` the
+    same. Revert: an end cut -> the line number lost."""
+    long = ("source", "/a/pgfmanual-en-library-shapes.tex", 1234, 1, False)
+    text, under = M._link_text(long)
+    short, n = M._link_text(("source", "C:\\x\\b.tex", 7, 1, False))
+    none, zero = M._link_text(("none", "why"))
+    check("P15 a long name: cut in the middle, :1234 kept, 24 wide",
+          len(text) == M.LINK_WIDTH == under and "…" in text
+          and text.endswith(":1234") and text.startswith("pgfmanual"),
+          repr(text))
+    check("P15 a short one as it is, padded; no source the same width",
+          short == "b.tex:7".ljust(M.LINK_WIDTH) and n == len("b.tex:7")
+          and none == M.NO_SOURCE.ljust(M.LINK_WIDTH) and zero == 0,
+          repr((short, none)))
+
+
+@row("P9")
+def _():
+    """v3.13, the double-click: one whose second press lands in a found
+    link's region opens its .tex exactly once (and only the by-words press
+    is swapped); one elsewhere on the row -- the snippet, the label, the
+    run's padding -- follows to the PDF; a single click on a link is
+    Sublime's (it moves the caret, the row previews) and opens nothing.
+    Reverts: no point test -> a double-click on a link follows; the first
+    press swapped -> a single click opens."""
+    s = Scene(sidecar=True)
+    try:
+        lst = s.lst()
+        panel = s.panel()
+        plant(lst, 2, ("source", "/a/b.tex", 7, 1, False))
+        point = link_point(panel, lst, 2)
+        del s.window.opened[:]
+        single = listener.on_text_command(
+            sublime.fresh(panel), "drag_select",
+            {"event": {"x": point, "y": 0}})
+        check("P9 a single click on a link is Sublime's: nothing opens",
+              single is None and s.window.opened == [], repr(single))
+        answer = double_click(panel, point)
+        check("P9 a double-click on a link opens its source once",
+              answer == ("pdf_pane_matches_open", {"index": 2})
+              and s.window.opened == [("/a/b.tex:7:1",
+                                       sublime.ENCODED_POSITION)],
+              "%r %r" % (answer, s.window.opened))
+        line = panel.line(panel.text_point(2 + 2, 0))
+        elsewhere = {"the label": line.a + 1,
+                     "the run's padding": lst._column(2) + 12,
+                     "the snippet": line.b - 2}
+        for where, at in elsewhere.items():
+            del s.window.opened[:]
+            s.focus(s.panel())
+            at_row(s, 2)
+            answer = double_click(panel, at)
+            check("P9 a double-click on %s follows to the PDF" % where,
+                  answer == ("pdf_pane_matches_follow", {})
+                  and s.window.opened == [] and s.window.focused is s.view,
+                  "%r %r" % (answer, s.window.opened))
+    finally:
+        s.close()
 
 
 @row("P8")

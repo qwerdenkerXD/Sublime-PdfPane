@@ -5078,7 +5078,7 @@ class TestClones(unittest.TestCase):
                             in ("PhantomSet", "add_phantom"):
                         made.append((name,))
         self.assertEqual(sorted(set(made)), [
-            ("matches.py",), ("matches.py", "List", "_draw_link"),
+            ("matches.py",),
             ("matches.py", "List", "_foot"), ("matches.py", "List", "_say"),
             ("viewer.py",), ("viewer.py", "Viewer", "__init__")])
         on = {ast.unparse(node.func.value)
@@ -5086,7 +5086,9 @@ class TestClones(unittest.TestCase):
               if isinstance(node, ast.Call)
               and isinstance(node.func, ast.Attribute)
               and node.func.attr == "add_phantom"}
-        self.assertEqual(on, {"panel", "self.panel"})
+        # The header and the foot: the only phantoms Find All draws now
+        # that its links are text (v3.13).
+        self.assertEqual(on, {"panel"})
 
     def test_attach_makes_no_second_live_viewer_of_a_buffer(self):
         code = _code(self.VIEWER["attach"])

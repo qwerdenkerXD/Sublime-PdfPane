@@ -1028,11 +1028,18 @@ class PdfPaneMatchesWriteCommand(sublime_plugin.TextCommand):
     """Internal: one write of Find All's list (core/matches.py, design 0.5):
     `text` appended at the panel's end, or with `clear` in place of all of
     it, or with `span`, [begin, end], in place of that (the header, after
-    a rename: 0.1's path mover). The caller lifts read-only around it and
+    a rename: 0.1's path mover), or with `edits`, [begin, end, text] runs
+    in place of those (the link runs, 8.2). The caller lifts read-only around it and
     clears the undo stack."""
 
-    def run(self, edit, text, clear=False, span=None):
+    def run(self, edit, text, clear=False, span=None, edits=None):
         view = self.view
+        if edits is not None:
+            # Link runs, each [begin, end, text] the same length as what it
+            # replaces (8.2), so no offset moves; last first all the same.
+            for begin, end, run in sorted(edits, reverse=True):
+                view.replace(edit, sublime.Region(begin, end), run)
+            return
         if clear:
             view.replace(edit, sublime.Region(0, view.size()), text)
         elif span is not None:
@@ -1072,6 +1079,18 @@ class PdfPaneMatchesFollowCommand(sublime_plugin.TextCommand):
 
     def run(self, edit):
         matches.follow(self.view)
+
+    def is_enabled(self):
+        return True
+
+
+class PdfPaneMatchesOpenCommand(sublime_plugin.TextCommand):
+    """A double-click on a found source link in Find All's list: its .tex
+    opened at the line found (design 8.2, v3.13). The hook swaps the
+    double-click's second press for this; `index` is the link's row."""
+
+    def run(self, edit, index):
+        matches.open_link(self.view, index)
 
     def is_enabled(self):
         return True
@@ -1601,15 +1620,24 @@ class PdfPaneListener(sublime_plugin.EventListener):
 
     @staticmethod
     def _matches_instead(view, command_name, args):
-        """A double-click in Find All's list follows its row (4.3): its
-        second press arrives as drag_select {"by": "words"} from the list's
-        view, and the first, an ordinary click, has previewed [rig: R4]."""
+        """A double-click in Find All's list (4.3, 8.2): its second press
+        arrives as drag_select {"by": "words"} from the list's view, and
+        the first, an ordinary click, has moved the caret and previewed
+        [rig: R4]. On a found link -- the press's point in its underline --
+        it opens the link's source; anywhere else it follows the row
+        [rig: Q-LC: swapped, the command runs once and nothing ends
+        selected]. The first press is never swapped: a single click on a
+        link only moves the caret (his answer, v3.13)."""
         if command_name == "drag_select" and view is not None \
                 and (args or {}).get("by") == "words" \
-                and view.settings().get(matches.SETTING) \
-                and matches.follows(view):
-            # A frozen tab's double-click is Sublime's word selection (T24).
-            return ("pdf_pane_matches_follow", {})
+                and view.settings().get(matches.SETTING):
+            index = matches.link_at(view, (args or {}).get("event"))
+            if index is not None:
+                return ("pdf_pane_matches_open", {"index": index})
+            if matches.follows(view):
+                # A frozen tab's double-click is Sublime's word selection
+                # (T24).
+                return ("pdf_pane_matches_follow", {})
         return None
 
     def _refuse_save(self, view, command_name, replacement):

@@ -131,6 +131,7 @@ class FakeTab(BufferView):
         del self.edits[:]
 
     rowcol = MP.FakePanel.rowcol
+    window_to_text = MP.FakePanel.window_to_text
     visible_region = MP.FakePanel.visible_region
     add_regions = MP.FakePanel.add_regions
     get_regions = MP.FakePanel.get_regions
@@ -178,6 +179,8 @@ class FakeTab(BufferView):
     def run_command(self, name, args=None):
         if name == "pdf_pane_matches_write":
             self.writes += 1
+            if (args or {}).get("edits") is not None:
+                self.link_writes = getattr(self, "link_writes", 0) + 1
             P.PdfPaneMatchesWriteCommand(self).run(None, **(args or {}))
             return
         if name == "pdf_pane_matches_freeze":
@@ -362,11 +365,12 @@ class TabScene(MP.Scene):
     pressed."""
 
     def __init__(self, needles=None, n_pages=12, query="needle",
-                 flags=pdftext.PLAIN, press=True, window=None, form="tab"):
+                 flags=pdftext.PLAIN, press=True, window=None, form="tab",
+                 sidecar=False):
         setting(form)
         MP.Scene.__init__(self, needles=needles, n_pages=n_pages, query=query,
                           flags=flags, press=False,
-                          window=window or TabWindow())
+                          window=window or TabWindow(), sidecar=sidecar)
         if press:
             self.find_all()
 
@@ -408,8 +412,9 @@ def plain(content):
 
 
 def link_of(tab, lst, index):
-    phantom = lst.links.get(index)
-    return tab.store.ph_info.get(phantom, (None, ""))[1] if phantom else None
+    """Row `index`'s link run in `tab`, its padding stripped, or None."""
+    run = MP.run_of(tab, lst, index)
+    return run.rstrip() if run is not None else None
 
 
 def ticks(n=1):
@@ -571,7 +576,8 @@ def _():
     finally:
         s.close()
     # Stopped by another search, then continued from its frontier.
-    s = TabScene(press=False, needles={p: 1 for p in range(60)}, n_pages=60)
+    s = TabScene(press=False, needles={p: 1 for p in range(60)}, n_pages=60,
+                 sidecar=True)
     try:
         s.backend.delay = 0.02
         s.focus(s.view)
@@ -583,8 +589,7 @@ def _():
         s.v.start_search("hay")             # another search: it stops
         sublime.drain()
         frontier = lst.sub.frontier if lst.sub else lst.status.frontier
-        lst.sources[0] = ("source", "/a/b.tex", 3, 1, False)
-        lst._draw_link(0)
+        MP.plant(lst, 0, ("source", "/a/b.tex", 3, 1, False))
         tab.press(4)
         caret_tick()
         line = tab.caret_line()
@@ -607,7 +612,7 @@ def _():
               and queued and min(queued) >= frontier
               and lst.rows[:len(first)] == first
               and all(a is b for a, b in zip(lst.rows, first))
-              and tab.caret_line() == line and 0 in lst.links
+              and tab.caret_line() == line and 0 in lst.link_keys
               and len(M._TABS) == 1, "frontier %d, the list asked from %s"
               % (frontier, min(queued) if queued else None))
     finally:
@@ -853,13 +858,13 @@ def _():
     it freezes -- `… (old)`, the cause with its date and time AND the last
     state's facts, `p. N (old):`, found links live as `ch 1.tex:12` with
     the build's time first in the header and the foot and the freeze's
-    after its cause (v3.12, finding 7), rows not looked up marked, rows
-    inert, row data dropped, never reused. Reverts: facts not kept; labels
-    not rewritten."""
+    after its cause (v3.12, finding 7), rows not looked up marked `not
+    looked up` in their runs, rows inert, row data dropped, never reused.
+    Reverts: facts not kept; labels not rewritten."""
     for when in ("done", "reading", "capped"):
         needles = {p: 1 for p in range(60)} if when != "capped" else \
             {p: 3 for p in range(30)}
-        s = TabScene(press=False, needles=needles,
+        s = TabScene(press=False, needles=needles, sidecar=True,
                      n_pages=60 if when != "capped" else 30)
         try:
             Lookups(s.v).install()
@@ -875,8 +880,7 @@ def _():
                 settle(s.v, s.finished, 20)
             lst = s.lst()
             tab = s.tab()
-            lst.sources[1] = ("source", HOSTILE[0], 12, 1, False)
-            lst._draw_link(1)
+            MP.plant(lst, 1, ("source", HOSTILE[0], 12, 1, False))
             tab.press(3 + M.List.FIRST_ROW_LINE)
             caret_tick()
             caret = tab.caret_line()
@@ -894,7 +898,7 @@ def _():
                   lst._foot_text(), lst._foot_text())
             found = plain(link_of(tab, lst, 1))
             check("T8 %s: a found link live, ch 1.tex:12" % when,
-                  'href="src/1"' in link_of(tab, lst, 1)
+                  MP.underlined(tab, lst, 1) == ["ch 1.tex:12"]
                   and found == "ch 1.tex:12", found)
             built = "source links: from the build of %s -- frozen: as read " \
                 "before the PDF changed (" % M._when(lst.identity.built)
@@ -904,10 +908,9 @@ def _():
                   and M._when(lst.identity.built) != M._when(
                       int(lst.frozen["when"])), lst._foot_text())
             marks = [plain(link_of(tab, lst, i)) for i in (0, 2)]
-            check("T8 %s: rows not looked up say so, no href" % when,
-                  all(m == "source not looked up before the PDF changed"
-                      for m in marks)
-                  and "href" not in link_of(tab, lst, 0), repr(marks))
+            check("T8 %s: rows not looked up say so, not as links" % when,
+                  all(m == M.NOT_LOOKED_UP for m in marks)
+                  and MP.underlined(tab, lst, 0) == [], repr(marks))
             check("T8 %s: the caret on its row, the outlines moved with the "
                   "text, undo stack clear" % when,
                   tab.caret_line() == caret and tab.edits == []
@@ -972,9 +975,9 @@ def _():
                       "open it and Find All again")
         check("T9 frozen inside PdfPane's own on_pre_close (RT7)",
               seen.get("in on_pre_close") is True, repr(seen))
-        marks = plain(link_of(tab, lst, 0)) if 0 in lst.links else None
         check("T9 no link column for a PDF without SyncTeX data (S1)",
-              marks is None, repr(marks))
+              lst.link_keys == {} and M.RESERVED not in tab.text
+              and M.NOT_LOOKED_UP not in tab.text, "")
     finally:
         s.close()
 
@@ -1009,15 +1012,16 @@ def _():
     case -> `reopened without its list`; settings missing -> the "could not
     be kept" header, no links. Reverts: cause re-derived; handling only at
     on_load."""
-    s = TabScene()
+    s = TabScene(sidecar=True)
     try:
-        look = Lookups(s.v).install()
+        look = s.look
         lst = s.lst()
         tab = s.tab()
         look.pending[:] = []
         lst.sources = {0: ("source", HOSTILE[0], 3, 1, False),
                        2: ("none", "no line there")}
         lst.column = True
+        lst._write_links([0, 2])
         lst._flush_sources()
         lst._said()
         frozen_one = None
@@ -1028,6 +1032,7 @@ def _():
         frozen_one = s.lst()
         frozen_tab = s.tab()
         frozen_one.sources = {0: ("source", HOSTILE[2], 9, 2, False)}
+        frozen_one._write_links([0])
         frozen_one.column = True
         frozen_one.freeze(M.FROZE_CHANGED)
         sublime.drain()
@@ -1044,12 +1049,12 @@ def _():
                   "pages 1–12 of 12, finished, 7 matches on 4 pages")
               and tab.name().endswith("(old)"), again and again._foot_text())
         content = link_of(tab, again, 0) or ""
-        check("T10 its links drawn again from the sources",
-              'href="src/0"' in content and plain(content) == "ch 1.tex:3"
-              and plain(link_of(tab, again, 2)) == "no source"
-              and plain(link_of(tab, again, 1)) ==
-              "source not looked up before Sublime was closed",
-              plain(content))
+        check("T10 its links underlined again from the sources (P16)",
+              content == "ch 1.tex:3"
+              and MP.underlined(tab, again, 0) == ["ch 1.tex:3"]
+              and link_of(tab, again, 2) == M.NO_SOURCE
+              and MP.underlined(tab, again, 2) == []
+              and link_of(tab, again, 1) == M.NOT_LOOKED_UP, content)
         other = M._TABS.get(frozen_tab.buffer_id())
         check("T10 a tab frozen before: labels and header untouched",
               other is not None and frozen_tab.text == text_frozen
@@ -1057,14 +1062,16 @@ def _():
               and other.frozen["cause"] == "changed"
               and (after_links(other._foot_text()) or "").startswith(
                   "frozen: as read before the PDF changed (")
-              and 'href="src/0"' in (link_of(frozen_tab, other, 0) or ""),
-              other and other._foot_text())
+              and MP.underlined(frozen_tab, other, 0)
+              == ['a & "b".tex:9'], other and other._foot_text())
         # Idempotent at the front tab's activation.
         phantoms = len(tab.store.ph_info)
+        keys = sorted(tab.regions)
         listener.on_activated(sublime.fresh(tab))
         check("T10 the front tab's on_activated: handled once only",
               M._TABS.get(tab.buffer_id()) is again
-              and len(tab.store.ph_info) == phantoms, "")
+              and len(tab.store.ph_info) == phantoms
+              and sorted(tab.regions) == keys, "")
         # The project switch: a new view with the settings, on_activated
         # before on_load (RT2).
         state = dict(tab.settings().get(M.STATE_SETTING))
@@ -1093,7 +1100,7 @@ def _():
         M.carry_in(None)
         gone = M._TABS.get(lost.buffer_id())
         check("T10 settings missing: the 'could not be kept' header, no "
-              "links", gone is not None and gone.links == {}
+              "links", gone is not None and gone.link_keys == {}
               and "this list's state could not be kept" in gone._head_text(),
               gone and gone._head_text())
     finally:
@@ -1105,9 +1112,11 @@ def _():
 def _():
     """A plugin reload carries the panel's and every tab's List (rows,
     sources, state, token); the old generation's phantoms are erased and
-    drawn again; a reading list stops with "PdfPane was reloaded -- …
+    drawn again, the links' regions kept with their keys; a reading list
+    stops with "PdfPane was reloaded -- …
     Find All again to finish it". Revert: the carry removed."""
-    s = TabScene(press=False, needles={p: 1 for p in range(60)}, n_pages=60)
+    s = TabScene(press=False, needles={p: 1 for p in range(60)}, n_pages=60,
+                 sidecar=True)
     try:
         s.backend.delay = 0.02
         s.focus(s.view)
@@ -1116,8 +1125,7 @@ def _():
                < 40, 20)
         lst = s.lst()
         tab = s.tab()
-        lst.sources[0] = ("source", HOSTILE[0], 3, 1, False)
-        lst._draw_link(0)
+        MP.plant(lst, 0, ("source", HOSTILE[0], 3, 1, False))
         text = tab.text
         old = [i for i, _p, _c, _n in tab.phantoms()]
         regions = dict(tab.regions)
@@ -1135,7 +1143,7 @@ def _():
         left = [i for i in old if i in tab.store.ph_info]
         check("T11 the old phantoms erased by id, drawn again",
               left == [] and new.head_id in tab.store.ph_info
-              and 0 in new.links, repr(left))
+              and 0 in new.link_keys, repr(left))
         check("T11 a reading list says it stopped, and how to finish it",
               "PdfPane was reloaded" in new._foot_text()
               and "Find All again to finish it" in new._foot_text(),
@@ -1153,20 +1161,19 @@ def _():
     """A frozen or a declined link press opens its stored absolute path
     at line:col, for the hostile paths of S3. Revert: a re-lookup instead
     of the stored answer."""
-    s = TabScene()
+    s = TabScene(sidecar=True)
     try:
         look = Lookups(s.v).install()
         lst = s.lst()
         tab = s.tab()
         look.pending[:] = []
         for index, path in enumerate(HOSTILE):
-            lst.sources[index] = ("source", path, 12, 1, False)
-            lst._draw_link(index)
+            MP.plant(lst, index, ("source", path, 12, 1, False))
         s.v._enter(declined.CHANGED, s.v.disk[1])
         asked = len(look.asked)
         for index, path in enumerate(HOSTILE):
             del s.window.opened[:]
-            tab.store.ph_info[lst.links[index]][3]("src/%d" % index)
+            MP.double_click(tab, MP.link_point(tab, lst, index))
             check("T12 declined: %s opens at 12:1" % ntpath.basename(path),
                   s.window.opened == [("%s:12:1" % path,
                                        sublime.ENCODED_POSITION)],
@@ -1178,15 +1185,14 @@ def _():
         for index, path in enumerate(HOSTILE):
             del s.window.opened[:]
             content = link_of(tab, lst, index)
-            tab.store.ph_info[lst.links[index]][3]("src/%d" % index)
-            title = re.search(r'title="([^"]*)"', content)
-            check("T12 frozen: %s opens at 12:1, its title escaped"
+            MP.double_click(tab, MP.link_point(tab, lst, index))
+            base = ntpath.basename(path) if "\\" in path \
+                else os.path.basename(path)
+            check("T12 frozen: %s opens at 12:1, its text as it is"
                   % ntpath.basename(path),
                   s.window.opened == [("%s:12:1" % path,
                                        sublime.ENCODED_POSITION)]
-                  and title is not None
-                  and M.html.unescape(title.group(1)).startswith(path),
-                  repr(s.window.opened))
+                  and content == base + ":12", repr(s.window.opened))
         check("T12 nothing looked up again", len(look.asked) == asked,
               "%d -> %d" % (asked, len(look.asked)))
     finally:
@@ -1450,9 +1456,9 @@ def _():
     stale panel the tab opens frozen, "the PDF changed". Reverts: panel
     emptied, not destroyed; links not written."""
     s = TabScene(form="panel", needles={p: 1 for p in range(30)},
-                 n_pages=30)
+                 n_pages=30, sidecar=True)
     try:
-        look = Lookups(s.v).install()
+        look = s.look
         lst = M._LISTS[s.window.id()]
         panel = s.window.panels[M.NAME]
         M.tick()
@@ -1488,7 +1494,10 @@ def _():
               "%d stored, mirror=%s" % (len(stored), mirror))
         check("T17 the caret's row and the links kept",
               tab.caret_line() == 3 + M.List.FIRST_ROW_LINE
-              and set(found) <= set(new.links), "")
+              and set(found) <= set(new.link_keys)
+              and all(MP.underlined(tab, new, i) == ["ch 1.tex:%d"
+                                                     % found[i][2]]
+                      for i in found), "")
         asked = len(look.asked)
         M.tick()
         check("T17 the background lookups start", len(look.asked) > asked
@@ -1526,12 +1535,11 @@ def _():
     of ...` outside claimed and not inside (C73); in a frozen tab rows
     inert and only links open. Revert: the state check kept for links."""
     for state in ("changed", "writing", "reloading", "gone", "paused"):
-        s = TabScene()
+        s = TabScene(sidecar=True)
         try:
             lst = s.lst()
             tab = s.tab()
-            lst.sources[0] = ("source", "/a/b.tex", 7, 1, False)
-            lst._draw_link(0)
+            MP.plant(lst, 0, ("source", "/a/b.tex", 7, 1, False))
             before = plain(link_of(tab, lst, 0))
             ends_before = lst._head_text() + lst._foot_text()
             if state == "paused":
@@ -1545,7 +1553,7 @@ def _():
             asked = []
             P.sublime.ok_cancel_dialog = lambda *a, **k: asked.append(a) \
                 or True
-            tab.store.ph_info[lst.links[0]][3]("src/0")
+            MP.double_click(tab, MP.link_point(tab, lst, 0))
             at_tab_row(s, 2)
             P.PdfPaneMatchesFollowCommand(tab).run(None)
             s.v._enter(declined.CLAIMED, s.v.disk[1])
@@ -1611,12 +1619,11 @@ def _():
     different claim it freezes "before the PDF changed". Revert: freeze on
     every hand-over."""
     for variant in ("same", "changed"):
-        s = TabScene()
+        s = TabScene(sidecar=True)
         try:
             lst = s.lst()
             tab = s.tab()
-            lst.sources[0] = ("source", "/a/b.tex", 7, 1, False)
-            lst._draw_link(0)
+            MP.plant(lst, 0, ("source", "/a/b.tex", 7, 1, False))
             clone = clone_of(s.window, s.view, group=1)
             s.window.selected[1] = {clone.id()}
             s.v._list_heir = lambda: clone
@@ -1637,7 +1644,7 @@ def _():
             check("T20 the claim unchanged: carried, rebound to the heir, "
                   "previews", lst.frozen is None and len(lst.rows) == 7
                   and heir.list_subscription(lst.token) is lst.sub
-                  and lst.identity.viewer is heir and 0 in lst.links
+                  and lst.identity.viewer is heir and 0 in lst.link_keys
                   and clone.viewport_position() != y, "")
             P.PdfPaneMatchesFollowCommand(tab).run(None)
             check("T20 and follows into the heir", s.window.focused is clone
@@ -1701,15 +1708,14 @@ def _():
     """A press on a link whose .tex is gone: no open_file, the line
     `PdfPane: ch 9.tex is no longer at <path>`. Revert: the isfile check
     removed."""
-    s = TabScene()
+    s = TabScene(sidecar=True)
     try:
         lst = s.lst()
         tab = s.tab()
         gone = os.path.join(MP.TMP, "Git Repos", "ch 9.tex")
-        lst.sources[0] = ("source", gone, 3, 1, False)
-        lst._draw_link(0)
+        MP.plant(lst, 0, ("source", gone, 3, 1, False))
         del s.window.opened[:]
-        tab.store.ph_info[lst.links[0]][3]("src/0")
+        MP.double_click(tab, MP.link_point(tab, lst, 0))
         check("T21 a .tex that is gone: nothing opened, the line says where",
               s.window.opened == [] and tab._st.get(M.TAB_STATUS) ==
               "PdfPane: ch 9.tex is no longer at %s" % gone,
@@ -1722,12 +1728,14 @@ def _():
 def _():
     """Background lookups in a live tab: every row, on-screen first, one
     at a time; none while the text worker has a job; none outside claimed
-    or in a frozen tab; at a freeze the rows not reached say `source not
-    looked up before …`. Reverts: S2's on-screen-only rule run in a tab;
+    or in a frozen tab; at a freeze the rows not reached say `not looked
+    up` in their runs. Reverts: S2's on-screen-only rule run in a tab;
     lookups during text work."""
-    s = TabScene(needles={p: 1 for p in range(40)}, n_pages=40)
+    s = TabScene(needles={p: 1 for p in range(40)}, n_pages=40, sidecar=True)
     try:
-        look = Lookups(s.v).install()
+        look = s.look
+        look.asked[:], look.pending[:] = [], []
+        s.lst().asked = None
         lst = s.lst()
         tab = s.tab()
         tab.top, tab.height = 20, 5             # rows 18-23 on screen
@@ -1774,8 +1782,7 @@ def _():
                  if i not in lst.sources]
         check("T22 frozen: no lookup; the rows not reached say so",
               len(look.asked) == asked and marks and all(
-                  m == "source not looked up before the PDF changed"
-                  for m in marks), "%d marks" % len(marks))
+                  m == M.NOT_LOOKED_UP for m in marks), "%d marks" % len(marks))
     finally:
         V.synctex_tool = REAL_TOOL
         s.close()
@@ -1963,17 +1970,13 @@ def _():
 
 @row("S10t")
 def _():
-    """The tab's phantoms (links, the dim marks, the frozen status) use
-    var(--...) colours only. Revert: a literal colour."""
+    """The tab's phantoms (the header's and the frozen status) use
+    var(--...) colours only (v3.13: links are text, coloured by their
+    scopes). Revert: a literal colour."""
     s = TabScene()
     try:
         lst = s.lst()
         tab = s.tab()
-        lst.sources[0] = ("source", HOSTILE[0], 3, 1, False)
-        lst.sources[1] = ("none", "no line")
-        lst.column = True
-        lst._draw_link(0)
-        lst._draw_link(1)
         new_version(s.v)
         s.v._lists_reclaimed()
         sublime.drain()
@@ -2506,28 +2509,28 @@ def _():
 
 @row("R8-big-freeze")
 def _():
-    """Review 8b: a freeze of 600 rows with a link column, more than one
-    chunk of marks (LINK_CHUNK 500): right after the freeze only the first
-    chunk is drawn, after the UI's next ticks every row has its mark or its
-    link, every label relabelled, the row data dropped. Revert: the marks
-    drawn once, without their later chunks."""
+    """Review 8b, v3.13: a freeze of 600 rows with a link column: every row
+    relabelled, every row never looked up gets `not looked up` in its run
+    in ONE write (RT9: 10,000 in 0.14-0.26 s), every found link's text and
+    underline kept, the row data dropped. Revert: a write per row."""
     n = 600
     s = TabScene(press=False, needles={p: 6 for p in range(100)},
-                 n_pages=100)
+                 n_pages=100, sidecar=True)
     try:
-        Lookups(s.v).install()
         s.backend.delay = 0.0
         s.focus(s.view)
         F.act(s.window, "all")
         settle(s.v, s.finished, 120)
         lst = s.lst()
         tab = s.tab()
-        for i in range(0, n, 7):
+        found = list(range(0, n, 7))
+        for i in found:
             lst.sources[i] = ("source", HOSTILE[0], i + 1, 1, False)
+        lst._write_links(found)
         lst.column = True
+        writes = getattr(tab, "link_writes", 0)
         new_version(s.v)
         s.v._lists_reclaimed()
-        at_once = len(lst.links)
         sublime.drain()
         rows = [l for l in tab.text.split("\n") if l.startswith("p. ")]
         old = [l for l in rows if re.match(r"p\. \d+ \(old\):", l)]
@@ -2535,11 +2538,16 @@ def _():
               % len(rows), len(rows) == n and len(old) == n
               and lst.rows == [] and lst.n_rows == n, "%d/%d" % (len(old),
                                                                 len(rows)))
-        check("R8-big-freeze the marks in chunks: %d at once, every row after"
-              % at_once, at_once == M.LINK_CHUNK and len(lst.links) == n,
-              "links=%d" % len(lst.links))
+        runs = [link_of(tab, lst, i) for i in range(n)]
+        check("R8-big-freeze every row's run, in one write: its link or "
+              "`not looked up`", getattr(tab, "link_writes", 0) == writes + 1
+              and all(runs[i] == ("ch 1.tex:%d" % (i + 1) if i in found
+                                  else M.NOT_LOOKED_UP) for i in range(n))
+              and all(MP.underlined(tab, lst, i) == [runs[i]]
+                      for i in found[:5]),
+              "writes %d -> %d, %r" % (writes, getattr(tab, "link_writes", 0),
+                                       runs[:2]))
     finally:
-        V.synctex_tool = REAL_TOOL
         s.close()
 
 
@@ -2743,6 +2751,52 @@ def _():
               and s.window.focused is c, repr(sorted(selected(s))))
     finally:
         field(s.window, "needle")
+        s.close()
+
+
+@row("P16")
+def _():
+    """Restart (v3.12, v3.13): a restored results tab's link text came back
+    with the session; its underlines are re-added from
+    pdf_pane_matches_sources, and a double-click on a link opens the
+    stored path; a Split View clone of a live tab gets the underlines too;
+    in the frozen tab a reads-state edge writes no link text and adds no
+    region (P14). Revert: regions not re-added at the restore -> the
+    double-click does not open."""
+    s = TabScene(sidecar=True)
+    try:
+        lst = s.lst()
+        tab = s.tab()
+        MP.plant(lst, 1, ("source", HOSTILE[0], 12, 1, False))
+        clone = s.window.split_view(tab)
+        check("P16 a Split View clone gets the link's underline",
+              MP.underlined(clone, lst, 1) == ["ch 1.tex:12"],
+              repr(MP.underlined(clone, lst, 1)))
+        s.window.close_view(clone)
+        lst._flush_sources()
+        restart([tab])
+        sublime.drain()
+        again = M._TABS.get(tab.buffer_id())
+        check("P16 restored: the text from the session, the underline "
+              "re-added", again is not None and again.frozen is not None
+              and link_of(tab, again, 1) == "ch 1.tex:12"
+              and MP.underlined(tab, again, 1) == ["ch 1.tex:12"],
+              repr(again and MP.underlined(tab, again, 1)))
+        del s.window.opened[:]
+        answer = MP.double_click(tab, MP.link_point(tab, again, 1))
+        check("P16 a double-click on the restored link opens its path",
+              s.window.opened == [(HOSTILE[0] + ":12:1",
+                                   sublime.ENCODED_POSITION)],
+              "%r %r" % (answer, s.window.opened))
+        calls = MP.link_calls(tab)
+        s.v._enter(declined.CHANGED, s.v.disk[1])
+        M.tick()
+        s.v._enter(declined.CLAIMED, s.v.disk[1])
+        M.tick()
+        check("P14 a frozen tab: no link text or region at a state edge",
+              MP.link_calls(tab) == calls, "%r -> %r"
+              % (calls, MP.link_calls(tab)))
+    finally:
         s.close()
 
 
