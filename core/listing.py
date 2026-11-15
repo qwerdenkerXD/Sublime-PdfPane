@@ -99,6 +99,8 @@ CLOSED = "closed"
 READING = "reading"
 WAITING = "waiting"
 STOPPED = "stopped"
+#: ... and while the list waits on the text index (6.2, v3.10 B1).
+INDEX_WAIT = "waiting for the index"
 
 
 def rows_valid(identity, claim):
@@ -253,15 +255,18 @@ def _base(path):
 
 Facts = collections.namedtuple(
     "Facts", "path n_pages reads index index_error has_text unreadable "
-    "index_failed_at")
-Facts.__new__.__defaults__ = (None,)
+    "index_failed_at indexed reading_now")
+Facts.__new__.__defaults__ = (None, 0, frozenset())
 Facts.__doc__ = """What the Viewer knows when a status is said:
 `reads` its reading_state() (None, "changed", "writing", "reloading",
 "gone" or "paused"), `index` its index_state, `index_error` why the index
 failed, `has_text` whether any page has text, `unreadable` the 0-based
 pages whose text could not be read (the index's and the XML's),
 `index_failed_at` the 0-based (first, last) pages of the chunk the index
-failed on, when it did."""
+failed on, when it did; `indexed` how many pages the session has indexed
+(len(session.indexed), never chunks x 64, which ends past n_pages), and
+`reading_now` the 0-based pages whose XML is being read now: queued in
+_xml_want, _xml_urgent or _xml_solo, or in flight (6.2, v3.12 C76)."""
 
 Status = collections.namedtuple(
     "Status", "state header line valid frontier count pages")
@@ -356,11 +361,22 @@ def status(sub, session, facts):
                         "reading -- %s%s%s; %s, so the list stops at page %d"
                         % (_listed(sub, n_pages), so_far, listed_note,
                            _index_failure(facts), gap + 1))
-    waits = ("page %d is not indexed yet; " % at
-             if sub.frontier not in session.indexed else "")
+    if facts.index == "building" and sub.frontier < n_pages \
+            and sub.frontier not in facts.reading_now:
+        # The list waits on the index (6.2, B1; C76): its frontier is
+        # unindexed or its XML queued below the index chunks. The count is
+        # part of the line, so each chunk's re-say writes a new one and the
+        # line moves; any reading list says it, a second one on the Viewer
+        # too, whose frontier XML is never queued.
+        return made(READING, INDEX_WAIT,
+                    "reading -- waiting for the text index: %s of %s pages "
+                    "indexed; %s%s%s"
+                    % ("{:,}".format(facts.indexed),
+                       "{:,}".format(n_pages), _listed(sub, n_pages), so_far,
+                       listed_note))
     return made(READING, READING,
-                "reading -- %s%s%s%s"
-                % (waits, _listed(sub, n_pages), so_far, listed_note))
+                "reading -- %s%s%s"
+                % (_listed(sub, n_pages), so_far, listed_note))
 
 
 def _index_failure(facts):

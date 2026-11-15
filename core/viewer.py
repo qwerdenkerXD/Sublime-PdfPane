@@ -7901,12 +7901,19 @@ class Viewer:
 
     def _list_facts(self):
         session = self.search
+        with self.text_cond:
+            # The pages whose XML is being read now (C76): what the list's
+            # frontier waits on is not the index while its page is here.
+            reading_now = frozenset(self._xml_want) | frozenset(
+                self._xml_urgent) | frozenset(self._xml_solo) \
+                | frozenset(self._xml_inflight)
         return listing.Facts(
             self.path, self.n_pages(), self.reading_state(),
             self.index_state, self._index_error, self.has_text,
             self.unreadable_pages
             | (session.failed if session is not None else set()),
-            self._index_failed_at if self.index_state == "failed" else None)
+            self._index_failed_at if self.index_state == "failed" else None,
+            len(session.indexed) if session is not None else 0, reading_now)
 
     def _list_say(self, sub, again=False):
         """Say `sub`'s status if it changed (`again`: in any case)."""

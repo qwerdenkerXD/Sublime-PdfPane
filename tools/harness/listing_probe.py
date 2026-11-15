@@ -799,6 +799,91 @@ def _():
         done_closing(v)
 
 
+class Witness(Sink):
+    """A Sink that notes, at each status it is told, how many pages the
+    session had indexed then and the index's state (P1)."""
+
+    def __init__(self, v):
+        Sink.__init__(self)
+        self.v = v
+        self.seen = []                  # (status, indexed, index_state)
+
+    def list_status(self, status):
+        Sink.list_status(self, status)
+        session = self.v.search
+        self.seen.append((status, len(session.indexed) if session else -1,
+                          self.v.index_state))
+
+
+def waiting_counts(seen):
+    """The N of every `waiting for the text index: N of ...` said."""
+    out = []
+    for status, _indexed, _state in seen:
+        if "waiting for the text index: " in status.line:
+            out.append(int(status.line.split("waiting for the text index: ")
+                           [1].split(" of ")[0].replace(",", "")))
+    return out
+
+
+@row("P1")
+def _():
+    """B1 (v3.12, finding 9), as an observable sequence: a fake 1,321-page
+    document, the reader on its last page (so the index reads the short
+    last chunk first), Find All. While the index builds and the frontier's
+    XML is not being read, the status says `waiting for the text index: N
+    of 1,321 pages indexed`; N is the pages the session has indexed when
+    it is said, strictly rises across the chunk deliveries and stays below
+    1,321; the say after the last chunk is the ordinary line; a second
+    reading list on the same Viewer (resumed further on, so its frontier's
+    XML is never queued) says the waiting line through the whole wait
+    (finding 10). Reverts: the old arm (`page N is not indexed yet`) -> no
+    waiting line; the count from len(_index_read) x 64 -> N is not the
+    pages indexed; a waiting line after `complete` -> a wait claimed that
+    is over; the arm keyed on an unindexed frontier -> the second list
+    says the static line once its page is indexed."""
+    n = 1321
+    needles = {p: 1 for p in range(1, n, 3)}
+    backend = FakeBackend(needles=needles, delay=0.004)
+    v = fake_tab(n, backend, page=n)
+    try:
+        v.start_search("needle")
+        first = Witness(v)
+        sub, _line = v.list_open("w1", first)
+        second = Witness(v)
+        second._set_identity(first.identity)
+        v.list_open("w2", second, resume=(700, 0, 0))
+        settle(v, lambda: v.index_state == "complete", 60)
+        settle(v, first.finished, 90)
+        counts = waiting_counts(first.seen)
+        truthful = all(int(st.line.split("index: ")[1].split(" of ")[0]
+                           .replace(",", "")) == indexed
+                       for st, indexed, _s in first.seen
+                       if "waiting for the text index: " in st.line)
+        check("P1 the waiting line moves: N strictly rises, below 1,321, "
+              "and is the pages indexed when said",
+              len(counts) >= 5 and truthful
+              and all(a < b for a, b in zip(counts, counts[1:]))
+              and max(counts) < n and listing.INDEX_WAIT in [
+                  st.header for st, _i, _s in first.seen],
+              "%d waiting lines, truthful=%s: %s" % (
+                  len(counts), truthful, counts[:4] + ["..."] + counts[-3:]))
+        after = [st for st, _i, state in first.seen if state == "complete"]
+        check("P1 the say after the last chunk is the ordinary line",
+              after and "waiting for the text index" not in after[0].line
+              and after[0].line.startswith(("reading -- listed pages",
+                                            "reading -- no page")),
+              repr(after[0].line if after else None))
+        building = [st for st, _i, state in second.seen
+                    if state == "building"]
+        check("P1 a second reading list says the waiting line through the "
+              "wait", len(building) >= 3 and all(
+                  "waiting for the text index: " in st.line
+                  for st in building[1:]),
+              repr([st.line[:60] for st in building[-2:]]))
+    finally:
+        done_closing(v)
+
+
 @row("L6")
 def _():
     """Poppler: today's line, no list; a failed index at the start: no

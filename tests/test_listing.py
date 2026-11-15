@@ -59,9 +59,10 @@ def sub_for(query="anchor", frontier=0, count=0, pages=0):
 
 
 def facts(n, reads=None, index="complete", error=None, has_text=True,
-          unreadable=()):
+          unreadable=(), indexed=0, reading_now=()):
     return listing.Facts("/tmp/a doc.pdf", n, reads, index, error, has_text,
-                         set(unreadable))
+                         set(unreadable), None, indexed,
+                         frozenset(reading_now))
 
 
 class TestTheFrontier(unittest.TestCase):
@@ -303,25 +304,43 @@ class TestTheStatus(unittest.TestCase):
         doc.read(5, 2)
         sub = sub_for()
         listing.advance(sub, doc.session, doc.store)
-        status = listing.status(sub, doc.session, facts(1321,
-                                                        index="building"))
+        status = listing.status(sub, doc.session, facts(
+            1321, index="building", indexed=len(doc.session.indexed)))
         self.assertEqual(status.state, listing.READING)
-        self.assertEqual(status.line, "reading -- page 340 is not indexed "
-                         "yet; listed pages 1–339 of 1,321, 2 matches "
-                         "so far")
+        self.assertEqual(status.header, listing.INDEX_WAIT)
+        self.assertEqual(status.line, "reading -- waiting for the text "
+                         "index: 339 of 1,321 pages indexed; listed pages "
+                         "1–339 of 1,321, 2 matches so far")
         doc.index(339)
-        status = listing.status(sub, doc.session, facts(1321,
-                                                        index="building"))
+        # Its XML being read now: the list waits on that, not the index.
+        status = listing.status(sub, doc.session, facts(
+            1321, index="building", indexed=340, reading_now={339}))
+        self.assertEqual(status.header, listing.READING)
         self.assertEqual(status.line, "reading -- listed pages 1–339 of "
                          "1,321, 2 matches so far")
+
+    def test_the_index_wait_moves_and_ends(self):
+        """P1 (v3.12): the waiting line carries the index count, so each
+        chunk's re-say is a new line; never above n_pages; once the index
+        is complete the line is the ordinary one."""
+        doc = Doc(1321, {5})
+        sub = sub_for()
+        lines = [listing.status(sub, doc.session, facts(
+            1321, index="building", indexed=n)).line
+            for n in (64, 640, 1320)]
+        self.assertEqual(len(set(lines)), 3)
+        self.assertIn("640 of 1,321 pages indexed", lines[1])
+        done = listing.status(sub, doc.session, facts(1321, indexed=1321))
+        self.assertEqual(done.line, "reading -- no page of 1,321 listed yet")
 
     def test_nothing_listed_yet(self):
         doc = Doc(10, {0})
         sub = sub_for()
         status = listing.status(sub, doc.session, facts(10, index="building"))
         # Review 2, F4: not "no page listed yet, of 10 so far".
-        self.assertEqual(status.line, "reading -- page 1 is not indexed yet; "
-                         "no page of 10 listed yet")
+        self.assertEqual(status.line, "reading -- waiting for the text "
+                         "index: 0 of 10 pages indexed; no page of 10 listed "
+                         "yet")
         self.assertNotIn("1–0", status.line)
 
     def test_done(self):
