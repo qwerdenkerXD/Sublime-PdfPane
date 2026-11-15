@@ -12,6 +12,13 @@ this module holds:
     has its own inode, so it is never taken for the document.
     **identity_text** and **identity_of_text** keep it as a view setting,
     as strings, every digit of a 128-bit inode included.
+  * **own saves** -- the record of PdfPane's own saves (find-all 0.7):
+    one per document, by the file's identity after our save, holding the
+    build's time; **own_save_record**, **own_save_records** (a tolerant
+    read), **own_save_upsert** (one per document, the bound) and
+    **own_save_build** (the record a file now matches), compared through
+    **same_file_masked** (same_file, st_dev masked to its low 32 bits on
+    Windows, as identity_answer does).
   * **only_page_lines** -- a Save As's outcome, read from its target: does
     it hold nothing but what Sublime's write of the page lines could have
     put there (design 14.23.17.18 C), with **page_line_bounds**; and
@@ -143,6 +150,84 @@ def same_file(recorded, st):
     if recorded[1] and now[1]:
         return tuple(recorded) == now
     return tuple(recorded[2:]) == now[2:]
+
+
+#: Windows' volume serial, which CPython gives in two encodings (F3): the
+#: low 32 bits are the serial in both (identity_answer's mask).
+DEV_MASK = 0xFFFFFFFF
+
+
+def same_file_masked(recorded, st, windows=os.name == "nt"):
+    """same_file, with st_dev masked to its low 32 bits on Windows (find-all
+    C61): a record written under one of CPython's encodings of the volume
+    serial matches a stat taken under the other. Elsewhere same_file."""
+    if recorded is None:
+        return False
+    now = identity(st)
+    if windows:
+        recorded = (recorded[0] & DEV_MASK,) + tuple(recorded[1:])
+        now = (now[0] & DEV_MASK,) + now[1:]
+    if recorded[1] and now[1]:
+        return tuple(recorded) == tuple(now)
+    return tuple(recorded[2:]) == tuple(now[2:])
+
+
+def own_save_record(path, st, built_ns):
+    """One own-saves record (find-all 0.7): the document's absolute path,
+    its identity after our save, and the build's time -- numbers as decimal
+    strings, as identity_text keeps them."""
+    return {"after": identity_text(identity(st)),
+            "built": str(int(built_ns)), "path": path}
+
+
+def own_save_records(loaded):
+    """own-saves.json's records as loaded, every one that is not a record
+    dropped: a corrupt or foreign file is an empty list."""
+    if not isinstance(loaded, list):
+        return []
+    out = []
+    for record in loaded:
+        try:
+            if identity_of_text(record["after"]) is not None \
+                    and isinstance(record["path"], str):
+                int(record["built"])
+                out.append(record)
+        except (TypeError, KeyError, ValueError):
+            continue
+    return out
+
+
+def _same_document(a, b, windows):
+    """Are two records one document: the same path, or the same file by a
+    non-zero (masked) st_dev and a non-zero st_ino (find-all C63)."""
+    if a["path"] == b["path"]:
+        return True
+    ia, ib = identity_of_text(a["after"]), identity_of_text(b["after"])
+    if ia is None or ib is None:
+        return False
+    mask = DEV_MASK if windows else -1
+    devs, inos = (ia[0] & mask, ib[0] & mask), (ia[1], ib[1])
+    return all(devs) and all(inos) and devs[0] == devs[1] \
+        and inos[0] == inos[1]
+
+
+def own_save_upsert(records, record, bound, windows=os.name == "nt"):
+    """`records` with `record` the newest, every older record of the same
+    document gone (find-all OS-1: the bound counts documents), and the
+    oldest saves out past `bound`."""
+    kept = [old for old in records
+            if not _same_document(old, record, windows)]
+    kept.append(record)
+    return kept[-bound:] if bound > 0 else []
+
+
+def own_save_build(records, st, windows=os.name == "nt"):
+    """The build's time (ns) of the newest record the file `st` describes
+    now matches -- the identity after one of our own saves -- or None."""
+    for record in reversed(records):
+        if same_file_masked(identity_of_text(record["after"]), st, windows):
+            return int(record["built"])
+    return None
 
 
 # How near two read-backs of one mark's rects must be, on every side, to be

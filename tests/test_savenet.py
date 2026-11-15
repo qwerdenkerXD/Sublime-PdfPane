@@ -36,6 +36,110 @@ def raising(winerror):
     return opener
 
 
+class TestOwnSaves(unittest.TestCase):
+    """find-all rule 0.7: the own-saves record's rules (B3, B5). One record
+    per document, the bound counting documents; a record matches the file
+    only by the identity after our save, st_dev masked on Windows."""
+
+    def test_the_bound_counts_documents(self):
+        """B3 (a): document a saved once, then document b saved 1000 times:
+        2 records, and a still matches [the attack's dedupe_probe]."""
+        a = fake_stat(ino=10, size=100, mtime_ns=1000)
+        records = savenet.own_save_upsert(
+            [], savenet.own_save_record("/p/a.pdf", a, 1), 250, False)
+        for n in range(1000):
+            b = fake_stat(ino=20, size=200 + n, mtime_ns=2000 + n)
+            records = savenet.own_save_upsert(
+                records, savenet.own_save_record("/p/b.pdf", b, 2), 250,
+                False)
+        self.assertEqual(len(records), 2)
+        self.assertEqual(savenet.own_save_build(records, a, False), 1)
+        self.assertEqual(savenet.own_save_build(records, b, False), 2)
+
+    def test_the_bound_drops_the_oldest_document(self):
+        """B3 (b): 251 documents saved once each: 250, the oldest out."""
+        records = []
+        for n in range(251):
+            st = fake_stat(ino=100 + n, mtime_ns=10 + n)
+            records = savenet.own_save_upsert(
+                records, savenet.own_save_record("/p/%d.pdf" % n, st, n),
+                250, False)
+        self.assertEqual(len(records), 250)
+        self.assertEqual(records[0]["path"], "/p/1.pdf")
+        self.assertEqual(records[-1]["path"], "/p/250.pdf")
+
+    def test_a_second_spelling_of_one_file_replaces_its_record(self):
+        """B3 (c): the same non-zero (dev, ino) under another path is the
+        same document; with a zero dev or ino it is not."""
+        first = fake_stat(dev=3, ino=40, mtime_ns=1)
+        again = fake_stat(dev=3, ino=40, mtime_ns=2)
+        records = savenet.own_save_upsert(
+            [], savenet.own_save_record("/p/Thesis.pdf", first, 1), 250,
+            False)
+        records = savenet.own_save_upsert(
+            records, savenet.own_save_record("/p/thesis.pdf", again, 2), 250,
+            False)
+        self.assertEqual([r["path"] for r in records], ["/p/thesis.pdf"])
+        share = fake_stat(dev=3, ino=0, mtime_ns=3)
+        records = savenet.own_save_upsert(
+            records, savenet.own_save_record("/q/x.pdf", share, 3), 250,
+            False)
+        records = savenet.own_save_upsert(
+            records, savenet.own_save_record("/q/y.pdf", share, 4), 250,
+            False)
+        self.assertEqual(len(records), 3, "st_ino 0 never joins two paths")
+
+    def test_a_corrupt_or_foreign_file_loads_empty(self):
+        """B3 (d), the rule half: anything that is not a record is dropped."""
+        for loaded in (None, {}, "x", [1, {"after": ["1"], "built": "2",
+                                           "path": "/p"}],
+                       [{"after": ["1", "2", "3", "4"], "built": "x",
+                         "path": "/p"}]):
+            self.assertEqual(savenet.own_save_records(loaded), [], loaded)
+        good = savenet.own_save_record("/p/a.pdf", fake_stat(), 5)
+        self.assertEqual(savenet.own_save_records(
+            json.loads(json.dumps([good, "junk"]))), [good])
+
+    def test_9p_compares_all_four_fields(self):
+        """B5: 9p gives st_dev 0 on both sides and a real st_ino: another
+        ino with the same size and mtime is another file."""
+        saved = fake_stat(dev=0, ino=555, size=10, mtime_ns=99)
+        records = [savenet.own_save_record("/mnt/w/a.pdf", saved, 7)]
+        self.assertEqual(savenet.own_save_build(records, saved, False), 7)
+        self.assertIsNone(savenet.own_save_build(
+            records, fake_stat(dev=0, ino=556, size=10, mtime_ns=99), False))
+
+    def test_a_share_with_no_inode_matches_by_size_and_mtime(self):
+        """B5: st_ino 0 (some SMB shares): size and mtime_ns decide."""
+        saved = fake_stat(dev=9, ino=0, size=10, mtime_ns=99)
+        records = [savenet.own_save_record("//s/a.pdf", saved, 7)]
+        self.assertEqual(savenet.own_save_build(
+            records, fake_stat(dev=9, ino=0, size=10, mtime_ns=99), False), 7)
+        self.assertIsNone(savenet.own_save_build(
+            records, fake_stat(dev=9, ino=0, size=11, mtime_ns=99), False))
+
+    def test_windows_volume_serial_in_either_encoding(self):
+        """B5: on Windows CPython gives st_dev in two encodings (F3); the
+        low 32 bits match. Elsewhere st_dev is compared in full."""
+        serial = 0x1234ABCD
+        saved = fake_stat(dev=serial, ino=77, mtime_ns=5)
+        other = fake_stat(dev=(0xFF << 32) | serial, ino=77, mtime_ns=5)
+        records = [savenet.own_save_record("C:/a.pdf", saved, 3)]
+        self.assertEqual(savenet.own_save_build(records, other, True), 3)
+        self.assertIsNone(savenet.own_save_build(records, other, False))
+
+    def test_big_numbers_survive_the_round_trip(self):
+        """B5: a 128-bit st_ino and an st_mtime_ns past 2**53, through JSON
+        as decimal strings, still match exactly."""
+        saved = fake_stat(dev=5, ino=(1 << 127) + 3,
+                          mtime_ns=1794691586554383678)
+        records = json.loads(json.dumps(
+            [savenet.own_save_record("/p/a.pdf", saved, 1794691586554383001)]))
+        self.assertEqual(savenet.own_save_build(
+            savenet.own_save_records(records), saved, False),
+            1794691586554383001)
+
+
 class TestSameFile(unittest.TestCase):
 
     def test_equal(self):
