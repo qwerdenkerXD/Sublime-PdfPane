@@ -1982,6 +1982,7 @@ def _():
     so plugin_loaded passes matches.carry_in(None)) or whose matches part
     raised (pdfpane.carry_out prints and leaves it out): what does the tab
     say happened?"""
+    V.started_before()      # the host started once before (plugin_loaded)
     for how in ("dropped", "matches part raised", "one tab's carry raised"):
         s = TabScene()
         try:
@@ -2332,6 +2333,197 @@ def _():
                   s.v.search.cursor, (target.page, target.ordinal),
                   (lst.rows[5].page, lst.rows[5].ordinal)))
     finally:
+        s.close()
+
+
+@row("R8-restart-marker")
+def _():
+    """A NEW plugin host (sublime_plugin a fresh module, no marker)
+    restoring a live tab is a restart -- 'before Sublime was closed',
+    undated -- and it marks the host for the next start."""
+    s = TabScene()
+    try:
+        tab = s.tab()
+        lst = s.lst()
+        M.shutdown()
+        s.v.list_close(lst.token)
+        tab.lost_at_restart()
+        V.sublime_plugin.__dict__.pop(V.STARTED, None)
+        M.carry_in(None)
+        new = M._TABS.get(tab.buffer_id())
+        foot = new._foot_text()
+        check("R8-restart-marker a new host: 'before Sublime was closed', "
+              "no date", foot.startswith("frozen: as read before Sublime "
+                                         "was closed --"), repr(foot))
+        check("R8-restart-marker the marker set for the next start",
+              V.STARTED in V.sublime_plugin.__dict__, "")
+    finally:
+        s.close()
+
+
+@row("R8-many-tabs")
+def _():
+    """40 Find Alls of different queries in one PDF (one tab each), half
+    closed mid-read, half after: nothing left behind in _TABS,
+    _CARRIED_TABS, the Viewer's lists; the Viewer stops listing."""
+    s = TabScene(press=False, needles={p: 1 for p in range(30)}, n_pages=30)
+    try:
+        made = []
+        for k in range(40):
+            # a different flag set per tab would be another list; use the
+            # same query but a new session each time is reuse -- so use
+            # different claims? Simplest: the same query, each tab
+            # finished then frozen by a new version before the next.
+            s.backend.delay = 0.004 if k % 2 else 0.0
+            s.focus(s.view)
+            F.act(s.window, "all")
+            if k % 2:
+                settle(s.v, lambda: s.lst() is not None
+                       and s.lst() not in made and len(s.lst().rows) > 2, 10)
+            else:
+                settle(s.v, lambda: s.lst() is not None
+                       and s.lst() not in made and s.lst().status is not None
+                       and s.lst().status.state == listing.DONE, 10)
+            lst = s.lst()
+            made.append(lst)
+            if k % 2:
+                s.window.close_view(lst.panel)       # closed mid-read
+            else:
+                new_version(s.v)                     # frozen, then closed
+                s.v._lists_reclaimed()
+                sublime.drain()
+                s.window.close_view(lst.panel)
+        sublime.drain()
+        left = [t for t in M._TABS.values()]
+        check("R8-many-tabs 40 tabs opened",
+              len(made) == 40 and len({id(t) for t in made}) == 40,
+              "%d" % len(made))
+        check("R8-many-tabs nothing left: _TABS, _CARRIED_TABS, the "
+              "Viewer's lists, its listing flag",
+              left == [] and not M._CARRIED_TABS and not s.v._lists
+              and not s.v._listing and not s.v._xml_list,
+              "tabs=%d carried=%d lists=%d listing=%s" % (
+                  len(left), len(M._CARRIED_TABS), len(s.v._lists),
+                  s.v._listing))
+    finally:
+        s.close()
+
+
+@row("R8-keep-reading")
+def _():
+    """`keep in a tab` while the panel list is still reading: the tab
+    goes on reading to the end, every page read once, the rows the
+    panel's plus the rest, the panel destroyed, the tab's header without
+    `keep in a tab`."""
+    s = TabScene(form="panel", press=False, needles={p: 1 for p in range(60)},
+                 n_pages=60)
+    try:
+        s.backend.delay = 0.02
+        s.focus(s.view)
+        F.act(s.window, "all")
+        settle(s.v, lambda: s.window.id() in M._LISTS
+               and 5 < len(M._LISTS[s.window.id()].rows) < 30, 20)
+        lst = M._LISTS[s.window.id()]
+        panel = s.window.panels[M.NAME]
+        first = list(lst.rows)
+        panel.phantom_info[lst.head_id][3]("keep")
+        new = list(M._TABS.values())[-1]
+        settle(s.v, lambda: new.status is not None
+               and new.status.state == listing.DONE, 30)
+        reads = [p for p in s.backend.reads]
+        tab = unwrap(new.panel)
+        head = [c for _i, _p, c, _n in tab.phantoms(M.HEAD_KEY)]
+        check("R8-keep-reading the tab finished, 60 rows, the first ones "
+              "the panel's", new.status is not None
+              and new.status.state == listing.DONE and len(new.rows) == 60
+              and all(a is b for a, b in zip(new.rows, first)),
+              "rows=%d state=%s" % (len(new.rows), new.status
+                                    and new.status.state))
+        check("R8-keep-reading no page read twice",
+              len(reads) == len(set(map(repr, reads))),
+              "%d reads, %d distinct" % (len(reads),
+                                         len(set(map(repr, reads)))))
+        check("R8-keep-reading the tab's header has no 'keep in a tab'",
+              head and not any("keep" in c for c in head), repr(head))
+    finally:
+        s.close()
+
+
+@row("R8-big-freeze")
+def _():
+    """Review 8b: a freeze of 600 rows with a link column, more than one
+    chunk of marks (LINK_CHUNK 500): right after the freeze only the first
+    chunk is drawn, after the UI's next ticks every row has its mark or its
+    link, every label relabelled, the row data dropped. Revert: the marks
+    drawn once, without their later chunks."""
+    n = 600
+    s = TabScene(press=False, needles={p: 6 for p in range(100)},
+                 n_pages=100)
+    try:
+        Lookups(s.v).install()
+        s.backend.delay = 0.0
+        s.focus(s.view)
+        F.act(s.window, "all")
+        settle(s.v, s.finished, 120)
+        lst = s.lst()
+        tab = s.tab()
+        for i in range(0, n, 7):
+            lst.sources[i] = ("source", HOSTILE[0], i + 1, 1, False)
+        lst.column = True
+        new_version(s.v)
+        s.v._lists_reclaimed()
+        at_once = len(lst.links)
+        sublime.drain()
+        rows = [l for l in tab.text.split("\n") if l.startswith("p. ")]
+        old = [l for l in rows if re.match(r"p\. \d+ \(old\):", l)]
+        check("R8-big-freeze %d rows frozen, all relabelled, row data dropped"
+              % len(rows), len(rows) == n and len(old) == n
+              and lst.rows == [] and lst.n_rows == n, "%d/%d" % (len(old),
+                                                                len(rows)))
+        check("R8-big-freeze the marks in chunks: %d at once, every row after"
+              % at_once, at_once == M.LINK_CHUNK and len(lst.links) == n,
+              "links=%d" % len(lst.links))
+    finally:
+        V.synctex_tool = REAL_TOOL
+        s.close()
+
+
+@row("R8-carried-inert-keep")
+def _():
+    """Review 8b's x4: a FINISHED panel list carried by a plugin reload;
+    before its Viewer adopts it the PDF is rebuilt and another search is
+    typed, so the adoption tells it CHANGED and the shown panel goes inert;
+    then `keep in a tab`. Its facts come from the carried status (_fill's
+    last_status): finished, not unfinished. Revert: _fill keeps no
+    last_status."""
+    s = TabScene(form="panel", needles={p: 1 for p in range(12)})
+    try:
+        lst = M._LISTS[s.window.id()]
+        state0 = lst.status.state
+        data = V._require_plain(M.carry_out(), "matches")
+        M.shutdown()
+        s.v.list_close(lst.token)
+        M.carry_in(json.loads(json.dumps(data)))
+        new = M._LISTS[s.window.id()]
+        panel = s.window.panels[M.NAME]
+        field(s.window, "hay")
+        s.v.start_search("hay")
+        sublime.drain()
+        s.window.run_command("show_panel", {"panel": M.PANEL})
+        new_version(s.v)
+        M.tick()                            # adopted: CHANGED, re-listed
+        sublime.drain()
+        inert = new.inert
+        panel.phantom_info[new.head_id][3]("keep")
+        tab = list(M._TABS.values())[-1]
+        foot = tab._foot_text()
+        check("R8-carried-inert-keep setup: finished, carried, then inert",
+              state0 == listing.DONE and inert, "%s inert=%s" % (state0,
+                                                               inert))
+        check("R8-carried-inert-keep the frozen tab's facts say finished",
+              "finished" in foot and "unfinished" not in foot, repr(foot))
+    finally:
+        field(s.window, "needle")
         s.close()
 
 
