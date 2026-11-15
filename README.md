@@ -290,13 +290,15 @@ and why.
 Find All, the find panel's button or `alt+enter`, lists every match in the
 document: a header naming the search, then one row per match — its page and
 the line of text around it, the match outlined — and, in a LaTeX build with
-SyncTeX data, the `.tex` line it came from at the row's end.
+SyncTeX data, the `.tex` line it came from, in a column of its own between
+the page and the text.
 
 ```
 Find All  "anchor"  in pgfmanual.pdf  — reading
 
-p. 12:   …the node's anchor is placed at the given coordinate…   shapes.tex:88
-p. 126:  [parent anchor=east,child anchor=west,grow=east,        trees.tex:12
+p. 12:    shapes.tex:88             …the node's anchor is placed at the given coordinate…
+p. 126:   trees.tex:12              [parent anchor=east,child anchor=west,grow=east,
+p. 131:                             the anchor of a node is where it is placed…
 reading -- listed pages 1–131 of 1321, 4 matches so far
 ```
 
@@ -320,12 +322,17 @@ again goes on from where it stopped.
 Going on reading instead — the wheel, a click on the page, another tab —
 keeps the match you looked at, and back returns to where you were before.
 
-A source link like `trees.tex:12` opens that file at that line, the right
-file of a multi-file project — a chapter brought in by `\include`, one in a
-subfolder too — as inverse search does; its tooltip names the full path. Links fill in for the rows you can see. A link whose file is no
-longer there says so instead of opening an empty tab. If the SyncTeX data
-is older than the PDF's build, the header says so and the links are drawn
-dim.
+A source link like `trees.tex:12`, underlined, opens that file at that
+line with a **double-click**, the right file of a multi-file project — a
+chapter brought in by `\include`, one in a subfolder too — as inverse
+search does. A single click on it only moves to its row, and a
+double-click anywhere else on the row goes to the match, as before. A long
+name is cut in the middle so the line number stays. The links are text:
+you can copy them and find them. They fill in for the rows you can see; a
+row whose source could not be found says `no source`. A link whose file is
+no longer there says so instead of opening an empty tab. If the SyncTeX
+data is older than the PDF's build, the header says so and the links are
+underlined dim.
 
 **In the bottom panel**, the default. It opens where the find panel was,
 one per window, and comes back with Find All or Sublime's panel switcher.
@@ -365,7 +372,8 @@ makes it an ordinary file.
 While a PDF has changed on disk and its tab still shows the version it read
 (see the first list above), a list's rows still go to their page and its
 found links still open, the list's header and last line saying `source
-links: from the build of …`; nothing more is read until the PDF is.
+links: from the build of …; new ones after a Reload`; nothing more is read
+until the PDF is.
 
 ### From another package
 
@@ -848,7 +856,7 @@ they are not going to be fixed:
   it inside the selection and says it found nothing there, before PdfPane
   hears of it.
 - **A link names only the file**, so two `intro.tex` in different folders
-  read the same; the tooltip tells them apart. A *no source* from a moment
+  read the same until you open one. A *no source* from a moment
   the `synctex` tool failed stays until you Find All again.
 - **A results tab looks up every row's source one at a time**, after
   everything else the document needs: near 10,000 matches that can take

@@ -2728,13 +2728,23 @@ day**: see *"A page mutool stops at no longer takes the document's text with it"
       tab replaces only that one if it is still selected beside the PDF
       (`select_sheets` with every group's selection, then `focus_view`), so the
       group no longer fills with panes (rig RT10) and tabs he selected stay;
-    - with a SyncTeX sidecar every row carries a reserved run of 24 + 2 spaces after
-      its label, the column the link's text will take (the link step, waiting on his
-      answer on how a link is shown and clicked, draws it; until then the link
-      phantoms stay at the row's end).
+    - with a SyncTeX sidecar and the tool every row carries a reserved run of 24 + 2
+      spaces after its label, the column a link's text takes; snippets beside it are
+      cut to 80 characters.
     - review 9's fixes: a reused results tab already selected only takes the keyboard
-      and the record, letting nothing go (F2); the not-in-front line also goes when the
-      list is hidden or ends (F3).
+      and leaves PdfPane's record alone, letting nothing go (F2, F6; since 146231a);
+      the not-in-front line also goes when the list is hidden or ends (F3).
+  - **v3.13, the links** (his answer 2026-11-15, "as recommended"; rig Q-LC): a found
+    link is underlined text in its row's run (`trees.tex:12`, cut in the middle so
+    `:line` stays), written by a same-length replace, so nothing after it moves; it is
+    opened by a double-click -- the hook swaps the double-click's second press when
+    it lands in the link's underline region, which Q-LC measured to run the command
+    once with nothing selected -- and a single click only moves the caret. `no source`
+    and a frozen tab's `not looked up` are text too, dimmed by the list's syntax. A
+    sidecar older than the build at the list's opening dims the underline (C79). A
+    stale panel's underlines are erased; a restored tab's are drawn again from its
+    sources. The link phantoms, their title and tooltip, the per-row `…` and every
+    redraw of them are gone; no hand pointer.
     - declared, class 3 (review 9, F1): the 5 s clear can wipe a later status line that
       did not go through `post` -- PdfPane's own landing or reload note, or another
       plugin's -- posted within those 5 s.

@@ -839,7 +839,8 @@ and J4 to J9b of the design on 2026-11-12, and J2b on 2026-11-13 (*Answered*).
 
 ## 13. Find All as a list — new, 2026-11-15
 
-Built (find-all design v3.9, with v3.12's status lines and tab placement;
+Built (find-all design v3.9, with v3.12's status lines and tab placement
+and v3.13's links as underlined text;
 `docs/PLAN.md`'s *Find All as a list of every match*). Your eye first, on a LaTeX project with SyncTeX data: Find a word
 that appears on a few dozen pages, then Find All.
 
@@ -851,9 +852,12 @@ that appears on a few dozen pages, then Find All.
       `region.yellowish` (Mariana drew it orange, Monokai yellow, on the rig).
       **Working:** it reads as the same kind of mark as the yellow band on the
       page.
-- [ ] **The gap before a source link** (`trees.tex:12`, 24 px after the row's
-      text). **Working:** the link reads as a link, apart from the text, the
-      pointer a hand over the label only.
+- [ ] **A source link, underlined** (`trees.tex:12` in its column between
+      the page and the text; no hand pointer, no tooltip). **Working:** it
+      reads as a link, apart from the text; a double-click on it opens the
+      `.tex` at that line, a single click only moves to its row, and a
+      double-click elsewhere on the row goes to the match; `no source` and
+      a frozen tab's `not looked up` read dim on your scheme.
 - [ ] **Does Escape feel like "back"?** Move through a few rows, then Escape.
       **Working:** the page is where you were before the first row, and in the
       panel the list closes.
