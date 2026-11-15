@@ -1521,6 +1521,7 @@ class Lookups:
         self.pending = []
         self.answer = answer
         v.sync_usable = lambda: True
+        v.has_sidecar = lambda: True
         V.synctex_tool = lambda: "synctex"
 
     def install(self):
@@ -1546,8 +1547,10 @@ REAL_TOOL = V.synctex_tool
 
 @row("S1")
 def _():
-    """No sidecar: no column, no note. No tool: no column, the note.
-    Revert: the column drawn without a sidecar."""
+    """No sidecar: no column, no note. A sidecar and no tool (the load's
+    probe found none): the column reserved all the same, and the source
+    links line says what helps (v3.15, L7, L2). Revert: the column drawn
+    without a sidecar."""
     s = Scene()
     try:
         M.tick()
@@ -1555,21 +1558,21 @@ def _():
               s.lst().link_keys == {} and not s.lst().reserved
               and M.RESERVED not in s.panel().text
               and "synctex" not in s.lst()._head_text(), "")
-        s.v.sync_usable = lambda: True
-        V.synctex_tool = lambda: None
-        M.tick()
-        check("S1 no tool: no column, the header says why",
-              s.lst().link_keys == {} and "the synctex tool was not found"
-              in s.lst()._head_text(), s.lst()._head_text())
+        s.v.has_sidecar = lambda: True
+        s.v.sync_absent = True              # the load's probe found none
         s.focus(s.view)
         field(s.window, "hay")
         F.act(s.window, "all")
         settle(s.v, s.finished, 20)
-        check("S1 a list made with no tool has no reserved run (8.3)",
-              not s.lst().reserved and M.RESERVED not in s.panel().text, "")
+        M.tick()
+        head = s.lst()._head_text()
+        check("S1 a sidecar and no tool: the run reserved, the line says "
+              "what helps, nothing looked up", s.lst().reserved
+              and M.RESERVED in s.panel().text and s.lst().link_keys == {}
+              and "source links: " + M.PAUSED["tool"] in head
+              and "Find All again" not in head, head)
         field(s.window, "needle")
     finally:
-        V.synctex_tool = REAL_TOOL
         s.close()
 
 
@@ -1913,6 +1916,7 @@ def _():
     real_probe = V.synctex.probe_point_at
     try:
         s.v.sync_usable = lambda: True
+        s.v.has_sidecar = lambda: True
         V.synctex_tool = lambda: "synctex"
         calls = []
 
@@ -2476,6 +2480,7 @@ def _():
         older = s.v.built_ns - 600 * 10 ** 9
         os.utime(sidecar, ns=(older, older))
         s.v.sync_usable = lambda: True
+        s.v.has_sidecar = lambda: True
         s.v.sync_sidecar = sidecar
         V.synctex_tool = lambda: types.SimpleNamespace(mode="native",
                                                        argv=["synctex"])
@@ -3371,6 +3376,7 @@ def _():
         build = s.v.built_ns
         os.utime(sidecar, ns=(build, build))
         s.v.sync_usable = lambda: True
+        s.v.has_sidecar = lambda: True
         s.v.sync_sidecar = sidecar
         V.synctex_tool = lambda: types.SimpleNamespace(mode="native",
                                                        argv=["synctex"])
@@ -3433,6 +3439,7 @@ class Sync:
 
     def attach(self, v):
         v.sync_usable = lambda: True
+        v.has_sidecar = lambda: True
         v.sync_sidecar = self.sidecar
 
     def header(self):
@@ -4608,6 +4615,696 @@ def _():
         M.List.list_rows, M.List.list_status = real_rows, real_status
         if s is not None:
             s.close()
+
+
+# v3.15's rows (X1, X2, X5, Y1-Y15): a lookup is answered only by a clean
+# run. Fake synctex tools are small Python scripts (the attack's
+# classify_probe.py cases).
+
+SYNC_BANNER = "This is SyncTeX command line utility, version 1.5\n"
+SYNC_TEX = os.path.join(TMP, "y chap.tex")
+open(SYNC_TEX, "w").close()
+
+
+def sync_record(path=SYNC_TEX):
+    return ("SyncTeX result begin\nOutput:x.pdf\nInput:%s\nLine:12\n"
+            "Column:-1\nOffset:0\nContext:\nSyncTeX result end\n" % path)
+
+
+def fake_synctex(name, out="", err="", rc=0, kill=False, sleep=0.0,
+                 utf16=False):
+    """A fake synctex: prints `out` (UTF-16 as wsl.exe does, with
+    `utf16`) and `err`, then sleeps, is killed, or exits with `rc`."""
+    path = os.path.join(TMP, "fake synctex %s.py" % name)
+    data = out.encode("utf-16-le") if utf16 else out.encode()
+    body = ["import os, sys, time, signal",
+            "sys.stdout.buffer.write(%r); sys.stdout.flush()" % data,
+            "sys.stderr.write(%r); sys.stderr.flush()" % err]
+    if sleep:
+        body.append("time.sleep(%r)" % sleep)
+    if kill:
+        body.append("os.kill(os.getpid(), signal.SIGKILL)")
+    body.append("sys.exit(%d)" % rc)
+    with open(path, "w") as f:
+        f.write("\n".join(body) + "\n")
+    return R.ToolSpec("synctex", [sys.executable, path], "native",
+                      "synctex 1.5")
+
+
+#: Y1's cases: (name, the fake's arguments, the timeout, the reason or None).
+SYNC_CASES = [
+    ("rc 1 after its output", dict(out=SYNC_BANNER, rc=1), 20,
+     "exited with code 1"),
+    ("wsl.exe's UTF-16 on stdout", dict(
+        out="The Windows Subsystem for Linux instance has terminated.\r\n",
+        rc=1, utf16=True), 20, "WSL reported an error"),
+    ("rc 0, nothing on stdout", dict(), 20, "printed nothing"),
+    ("killed after its banner", dict(out=SYNC_BANNER, kill=True), 20,
+     "exited with code -9"),
+    ("the timeout", dict(out=SYNC_BANNER, sleep=4.0), 1, "timed out"),
+    ("a SyncTeX ERROR line", dict(out=SYNC_BANNER, rc=255,
+                                  err="SyncTeX ERROR: bad\nusage\n"), 20,
+     "SyncTeX reported an error"),
+    ("rc 0, the banner only (a no-answer)", dict(out=SYNC_BANNER), 20, None),
+    ("rc 0, a record", dict(out=SYNC_BANNER + sync_record()), 20, None),
+    ("rc 0, a record and a warning", dict(
+        out=SYNC_BANNER + sync_record(), err="SyncTeX Warning: x\n"), 20,
+     None),
+]
+
+
+@row("Y1")
+def _():
+    """run_synctex's rule (v3.15, L1): answered only for rc 0, no SyncTeX
+    ERROR line, something on stdout, not wsl.exe's UTF-16; everything else
+    failed with its short reason -- the launch error too. Revert: the old
+    rule -> four failures answered as no-answer."""
+    got = {}
+    for name, how, timeout, want in SYNC_CASES:
+        spec = fake_synctex(name, **how)
+        got[name] = V.run_synctex(spec, ["edit", "-o", "x"], timeout)[1]
+    missing = R.ToolSpec("synctex", [os.path.join(TMP, "no such synctex")],
+                         "native", "synctex 1.5")
+    got["could not be started"] = V.run_synctex(missing, ["edit"])[1]
+    want = {name: reason for name, _h, _t, reason in SYNC_CASES}
+    want["could not be started"] = "could not be started"
+    bad = {name: (got[name], want[name]) for name in want
+           if got[name] != want[name]
+           or (want[name] is not None
+               and not isinstance(got[name], V.SyncProblem))}
+    check("Y1 each run answered or failed with its reason", not bad,
+          repr(bad))
+
+
+def sync_viewer(window, name):
+    """A PDF with a sidecar beside it (a file of that name), for the rows
+    that run _lookup_source and forward search for real."""
+    view, v = fake_tab(window, 4, FakeBackend(), name=name)
+    sidecar = os.path.splitext(v.path)[0] + ".synctex.gz"
+    open(sidecar, "wb").close()
+    v.sync_sidecar = sidecar
+    return view, v, sidecar
+
+
+@row("X1")
+def _():
+    """What a lookup says (v3.14, v3.15): an answered run with no record ->
+    `no source`; a record whose .tex is missing -> `no source`; every
+    failed run (Y1's cases), a plumbing exception and a failed probe ->
+    `lookup failed`; the tool absent -> no answer (blank, the pause); a
+    record -> the link. Revert: today's mapping -> `no source` for a
+    failed run."""
+    window = FakeWindow()
+    view, v, sidecar = sync_viewer(window, "x1 doc.pdf")
+    real = V.synctex_tool
+    try:
+        got = {}
+        for name, how, timeout, _want in SYNC_CASES:
+            spec = fake_synctex(name, **how)
+            V.synctex_tool = lambda spec=spec: spec
+            real_run = V.run_synctex
+            V.run_synctex = lambda spec, args, timeout=20, _t=timeout: \
+                real_run(spec, args, _t)
+            try:
+                got[name] = V._lookup_answer(v._lookup_source(0, 1.0, 1.0))
+            finally:
+                V.run_synctex = real_run
+        spec = fake_synctex("off", out=SYNC_BANNER + sync_record(
+            "/nowhere/x.tex"))
+        V.synctex_tool = lambda: spec
+        got["a .tex not here"] = V._lookup_answer(
+            v._lookup_source(0, 1.0, 1.0))
+        got["an exception"] = V._lookup_answer(
+            ("raised", R.RendererError("C:\\x is a UNC path")))
+        V.forget_synctex()
+        got["the probe absent"] = V._lookup_answer(("tool",))
+        kinds = {name: answer[0] for name, answer in got.items()}
+        want = {name: ("failed" if reason else "none")
+                for name, _h, _t, reason in SYNC_CASES}
+        want["rc 0, a record"] = want["rc 0, a record and a warning"] = \
+            "source"
+        want["a .tex not here"] = "none"
+        want["an exception"] = "failed"
+        want["the probe absent"] = "failed"     # unknown: not "absent"
+        check("X1 each outcome's kind", kinds == want,
+              repr({k: (kinds[k], want[k]) for k in want
+                    if kinds[k] != want[k]}))
+        check("X1 the exception's reason is short and path-free",
+              got["an exception"][1]
+              == "a path could not be converted for WSL", repr(got))
+        V._synctex_probed, V._synctex_spec = True, None     # absent, cached
+        check("X1 the tool absent: no answer",
+              V._lookup_answer(("tool",)) == ("absent",), "")
+    finally:
+        V.synctex_tool = real
+        V.forget_synctex()
+        done_closing(v)
+        os.remove(sidecar)
+    s = Scene(sidecar=True, needles={p: 1 for p in range(4)}, n_pages=4)
+    try:
+        lst = s.lst()
+        panel = s.panel()
+        panel.height = 30                    # every row on screen
+        M.tick()
+        answers = [("source", "/a/b.tex", 7, 1, False), ("none", "why"),
+                   ("failed", "timed out", "", None), ("absent",)]
+        for answer in answers:
+            settle(s.v, lambda: s.look.pending, 2)
+            if answer == ("absent",):
+                # The worker's probe found none: the cache says so too.
+                V._synctex_probed, V._synctex_spec = True, None
+            s.look.pending.pop(0)(answer)
+            M.tick()
+        runs = [(run_of(panel, lst, i) or "").rstrip() for i in range(4)]
+        check("X1 the rows: the link, no source, lookup failed, blank",
+              runs == ["b.tex:7", M.NO_SOURCE, M.LOOKUP_FAILED, ""]
+              and lst.pause == ("tool", None), repr((runs, lst.pause)))
+    finally:
+        V.forget_synctex()
+        s.close()
+
+
+def failing(s, reason="timed out"):
+    """Answer every pending lookup of the scene as failed."""
+    while s.look.pending:
+        s.look.pending.pop(0)(("failed", reason, "", None))
+
+
+@row("X2")
+def _():
+    """The bound (v3.14, v3.15): with a dead tool the lookups stop at 3 per
+    list (3 failures in a row pause it), the line says why and how to retry;
+    a failed row is tried at most twice, never within 10 s; Find All again
+    asks the failed rows again. Revert: no pause -> unbounded retries."""
+    real = M._clock
+    now = [1000.0]
+    M._clock = lambda: now[0]
+    s = Scene(sidecar=True, needles={p: 1 for p in range(40)}, n_pages=40)
+    try:
+        lst = s.lst()
+        for _ in range(30):
+            M.tick()
+            failing(s)
+            now[0] += 11.0
+        asked = len(s.look.asked)
+        head = lst._head_text()
+        check("X2 a dead tool: 3 lookups, then the list pauses",
+              asked == 3 and lst.pause == ("failures", "timed out")
+              and "lookups failed (timed out) -- Find All again to retry"
+              in head, "asked %d %r" % (asked, head))
+        s.focus(s.view)
+        s.find_all()
+        for _ in range(5):
+            M.tick()
+            failing(s)
+            now[0] += 11.0
+        check("X2 Find All again asks again, bounded again",
+              len(s.look.asked) == asked + 3, "%d" % len(s.look.asked))
+        lst._retry_all()
+        lst.sources[0] = ("failed", "x")
+        lst.attempts[0], lst.failed_at[0] = 1, now[0]
+        check("X2 a failed row: not within 10 s, then once more, not after "
+              "two", not lst._wants(0, now[0] + 9.9)
+              and lst._wants(0, now[0] + 10.0)
+              and (lst.attempts.__setitem__(0, 2) or True)
+              and not lst._wants(0, now[0] + 100.0), "")
+    finally:
+        M._clock = real
+        s.close()
+
+
+@row("Y12")
+def _():
+    """The gap and the cap (L11, L12): a row's second attempt comes no
+    sooner than 10 s after its first failure, on screen; with failures
+    alternating with successes the list pauses at 10 failures in all.
+    Reverts: no gap -> back to back; no total cap -> no pause."""
+    real = M._clock
+    now = [1000.0]
+    M._clock = lambda: now[0]
+    s = Scene(sidecar=True, needles={1: 1}, n_pages=4)
+    try:
+        lst = s.lst()
+        M.tick()
+        first = s.look.asked[-1]
+        failing(s)
+        M.tick()
+        now[0] += 5.0
+        M.tick()
+        pending_before = list(s.look.asked)
+        now[0] += 5.0
+        M.tick()
+        again = s.look.asked.count(first)
+        check("Y12 the failed row's retry waits 10 s",
+              again == 2 and pending_before.count(first) == 1,
+              "asked %r" % s.look.asked)
+    finally:
+        M._clock = real
+        s.close()
+    s = Scene(sidecar=True, needles={p: 1 for p in range(60)}, n_pages=60)
+    try:
+        lst = s.lst()
+        lst.panel.height = 60                # every row on screen
+        good = True
+        for _ in range(40):
+            M.tick()
+            if not s.look.pending:
+                break
+            answer = ("failed", "timed out", "", None) if good is False \
+                else ("source", "/a/b.tex", 1, 1, False)
+            good = not good
+            s.look.pending.pop(0)(answer)
+        check("Y12 failures between successes: paused at 10 in all",
+              lst.pause == ("failures", "timed out") and lst.fail_total == 10
+              and lst.fail_run == 1, "%r total %d" % (lst.pause,
+                                                     lst.fail_total))
+    finally:
+        s.close()
+
+
+@row("Y7")
+def _():
+    """The column and the note (L7): a PDF with a sidecar whose load probe
+    found no tool (sync_absent) gets the reserved column and the tool's
+    pause part; sync_usable() False does not take them away. Revert: the
+    column keyed on sync_usable() -> neither."""
+    s = Scene(press=False)
+    try:
+        s.v.sync_sidecar = os.path.join(TMP, "fake doc.synctex.gz")
+        s.v.sync_absent = True
+        s.find_all()
+        M.tick()
+        head = s.lst()._head_text()
+        check("Y7 a sidecar, the tool absent: the column and the note",
+              not s.v.sync_usable() and s.lst().reserved
+              and M.RESERVED in s.panel().text
+              and M.PAUSED["tool"] in head, head)
+    finally:
+        s.close()
+
+
+@row("Y8")
+def _():
+    """Cause-true pause parts (L2): the tool absent -> what helps, no
+    "Find All again", and a changed synctex_path (the cache dropped) lets
+    the lookups resume at the next tick; the sidecar gone -> rebuild, then
+    Find All again, which looks again; failures -> Find All again to
+    retry, which asks the failed rows. Revert: one line for every cause."""
+    s = Scene(sidecar=True, needles={p: 1 for p in range(8)}, n_pages=8)
+    try:
+        lst = s.lst()
+        V._synctex_probed, V._synctex_spec = True, None     # absent, cached
+        M.tick()
+        head = lst._head_text()
+        tool = (lst.pause == ("tool", None) and M.PAUSED["tool"] in head
+                and "Find All again" not in head)
+        asked = len(s.look.asked)
+        V.forget_synctex()                       # synctex_path changed
+        M.tick()
+        resumed = lst.pause is None and len(s.look.asked) > asked
+        check("Y8 the tool absent: what helps; a changed path resumes",
+              tool and resumed, "%r" % head)
+        s.look.pending.pop(0)(("failed", "the SyncTeX data is gone", "",
+                               "data"))
+        head = lst._head_text()
+        asked = len(s.look.asked)
+        s.focus(s.view)
+        s.find_all()
+        M.tick()
+        check("Y8 the sidecar gone: rebuild, then Find All again, which "
+              "looks again", M.PAUSED["data"] in head
+              and len(s.look.asked) > asked, head)
+        failing(s)
+        for _ in range(4):
+            M.tick()
+            failing(s)
+        head = lst._head_text()
+        asked = len(s.look.asked)
+        s.focus(s.view)
+        s.find_all()
+        M.tick()
+        check("Y8 failures: Find All again to retry, which asks them",
+              "Find All again to retry" in head and len(s.look.asked) > asked,
+              head)
+    finally:
+        V.forget_synctex()
+        s.close()
+
+
+@row("Y9")
+def _():
+    """Find All again's reset (L4): failed answers dropped, counts reset,
+    the pause cleared; found and `no source` rows untouched, and asked no
+    more; the failed rows' text stays until answered again. Revert: again()
+    keeping the failed answers -> never asked again."""
+    s = Scene(sidecar=True, needles={p: 1 for p in range(8)}, n_pages=8)
+    try:
+        lst = s.lst()
+        panel = s.panel()
+        panel.height = 30                    # every row on screen
+        M.tick()
+        s.look.pending.pop(0)(("source", "/a/b.tex", 1, 1, False))
+        M.tick()
+        s.look.pending.pop(0)(("none", "why"))
+        for _ in range(4):
+            M.tick()
+            failing(s)
+        paused = lst.pause
+        s.focus(s.view)
+        s.find_all()
+        check("Y9 Find All again: failed dropped, counts reset, pause gone",
+              paused is not None and lst.pause is None
+              and all(a[0] != "failed" for a in lst.sources.values())
+              and lst.attempts == {} and lst.fail_total == 0
+              and lst.sources[0][0] == "source" and lst.sources[1][0] == "none"
+              and run_of(panel, lst, 2).rstrip() == M.LOOKUP_FAILED,
+              repr((paused, lst.sources)))
+        M.tick()
+        asked = [page for page, _o in s.look.asked[-1:]]
+        check("Y9 the failed rows are asked, the answered ones not",
+              asked and asked[0] not in (lst.rows[0].page, lst.rows[1].page),
+              repr(s.look.asked))
+    finally:
+        s.close()
+
+
+@row("Y10")
+def _():
+    """_reset's reset (L6): a panel paused before a reload is re-listed
+    with counts and pause cleared, and looks up its new rows. Revert: the
+    pause kept across _reset."""
+    s = Scene(sidecar=True, needles={p: 1 for p in range(8)}, n_pages=8)
+    try:
+        lst = s.lst()
+        for _ in range(4):
+            M.tick()
+            failing(s)
+        paused = lst.pause
+        s.window.panel = M.PANEL
+        new_version(s.v)
+        s.v._lists_reclaimed()
+        settle(s.v, s.finished, 20)
+        asked = len(s.look.asked)
+        M.tick()
+        check("Y10 re-listed: no pause, no counts, its rows looked up",
+              paused is not None and lst.pause is None and lst.fail_total == 0
+              and len(s.look.asked) > asked, repr(lst.pause))
+    finally:
+        s.close()
+
+
+@row("Y14")
+def _():
+    """The dim rule (L15): `lookup failed` in a run is dimmed like `no
+    source`. Revert: the old regex."""
+    path = os.path.join(PKG, "PdfPane Matches.sublime-syntax")
+    text = open(path, encoding="utf-8").read()
+    rule = re.compile(re.search(r"- match: '(\^\(p.*)'\n", text).group(1))
+    row_ = "p. 7:  " + M.LOOKUP_FAILED.ljust(M.LINK_WIDTH) + "  the anchor"
+    found = rule.match(row_)
+    check("Y14 lookup failed dimmed", found is not None
+          and found.group(2) == M.LOOKUP_FAILED, row_)
+
+
+@row("Y2")
+def _():
+    """Inverse search after the change: a failed run says `PdfPane:
+    SyncTeX failed -- <reason>`; an answered run with no record says it
+    could not place that line; a record off this machine says so; a record
+    opens its line. Revert: `could not place that line` for a failed
+    run."""
+    window = FakeWindow()
+    view, v, sidecar = sync_viewer(window, "y2 doc.pdf")
+    real = V.synctex_tool
+    cases = [
+        ("failed", dict(out=SYNC_BANNER, rc=1),
+         "PdfPane: SyncTeX failed -- exited with code 1"),
+        ("no record", dict(out=SYNC_BANNER),
+         "PdfPane: SyncTeX could not place that line in the source"),
+        ("off this machine", dict(out=SYNC_BANNER + sync_record(
+            "/nowhere/x.tex")), "is not on this machine"),
+    ]
+    try:
+        bad = []
+        for name, how, want in cases:
+            spec = fake_synctex("y2 " + name, **how)
+            V.synctex_tool = lambda spec=spec: spec
+            v._run_inverse(v.doc_gen, 0, 1.0, 1.0)
+            sublime.drain()
+            said = view._st.get("pdfpane_sync") or ""
+            if want not in said:
+                bad.append((name, said))
+        spec = fake_synctex("y2 record", out=SYNC_BANNER + sync_record())
+        V.synctex_tool = lambda: spec
+        del window.opened[:]
+        v._run_inverse(v.doc_gen, 0, 1.0, 1.0)
+        sublime.drain()
+        check("Y2 inverse search: each outcome's line, a record opens",
+              not bad and window.opened
+              and window.opened[-1][0].startswith(SYNC_TEX),
+              repr((bad, window.opened)))
+    finally:
+        V.synctex_tool = real
+        done_closing(v)
+        os.remove(sidecar)
+
+
+@row("Y3")
+def _():
+    """Forward search after the change: a failed run says `PdfPane:
+    SyncTeX failed -- <reason>`; a run with no record and a `No tag for`
+    say what they said; the status command prints `FAILED: <reason>` for a
+    failed run. Revert: a failed run with output parsed as an answer."""
+    window = FakeWindow()
+    view, v, sidecar = sync_viewer(window, "y3 doc.pdf")
+    real = V.synctex_tool
+    cases = [
+        ("failed", dict(out=SYNC_BANNER, rc=1),
+         "PdfPane: SyncTeX failed -- exited with code 1"),
+        ("no record", dict(out=SYNC_BANNER), "SyncTeX has nothing for"),
+        ("no tag", dict(out=SYNC_BANNER + "SyncTeX Warning: No tag for "
+                        "x.tex\n"), "is not part of"),
+    ]
+    try:
+        bad = []
+        for name, how, want in cases:
+            spec = fake_synctex("y3 " + name, **how)
+            V.synctex_tool = lambda spec=spec: spec
+            v._run_forward(v.doc_gen, SYNC_TEX, 3, 1, False)
+            sublime.drain()
+            said = view._st.get("pdfpane_sync") or ""
+            if want not in said:
+                bad.append((name, said))
+        check("Y3 forward search: each outcome's line", not bad, repr(bad))
+        spec = fake_synctex("y3 status", out=SYNC_BANNER, rc=1)
+        V.synctex_probe = lambda: ("present", spec, None)
+        tex = PdfTab()
+        tex.file_name = lambda: SYNC_TEX
+        tex.is_scratch = lambda: False
+        tex.rowcol = lambda point: (2, 0)
+        real_for = V.for_view
+        V.for_view = lambda _view: v
+        import io
+        import contextlib
+        out = io.StringIO()
+        try:
+            command = P.PdfPaneSynctexStatusCommand(window)
+            command._show = lambda text: None      # its tab: not modelled
+            with contextlib.redirect_stdout(out):
+                command._collect(tex)
+                sublime.drain()
+        finally:
+            V.for_view = real_for
+        text = out.getvalue()
+        check("Y3 the status command: FAILED: <reason>, not the output",
+              "FAILED: exited with code 1" in text
+              and "| This is SyncTeX" not in text, text[-400:])
+    finally:
+        V.synctex_probe = REAL_PROBE
+        V.synctex_tool = real
+        done_closing(v)
+        os.remove(sidecar)
+
+
+REAL_PROBE = V.synctex_probe
+REAL_FIND_TOOL = V.find_tool
+REAL_DISTRO = V.wsl_distro
+
+
+@row("Y4")
+def _():
+    """The probe, three-way (L3): a `-v` that outlives its timeout is a
+    failure, reported; a failed probe is not cached and the next caller
+    probes again; no candidate is absent, cached; a settings change drops
+    the cache. Revert: a failed probe cached as absent."""
+    slow = os.path.join(TMP, "slow synctex")
+    with open(slow, "w") as f:
+        f.write("#!/bin/sh\nsleep 3\necho 'This is SyncTeX command line "
+                "utility, version 1.5'\n")
+    os.chmod(slow, 0o755)
+    report = []
+    got = R._version_of("synctex", [slow], timeout=1, report=report)
+    check("Y4 a `-v` past its timeout: no version, reported",
+          got is None and report == ["timed out"], repr(report))
+    calls = []
+
+    def failing_probe(name, override=None, probe_login_shell=True,
+                      report=None):
+        calls.append(name)
+        if report is not None:
+            report.append("timed out")
+        return None
+    try:
+        V.find_tool = failing_probe
+        V.forget_synctex()
+        first = V.synctex_probe()
+        known = V.synctex_known()[0]
+        V.synctex_probe()
+        check("Y4 failed: not cached, probed again",
+              first == ("failed", None, "timed out") and known == "unknown"
+              and len(calls) == 2, repr((first, known, calls)))
+        V.find_tool = lambda name, override=None, probe_login_shell=True, \
+            report=None: calls.append(name)
+        V.forget_synctex()
+        absent = V.synctex_probe()
+        n = len(calls)
+        V.synctex_probe()
+        check("Y4 absent: cached", absent == ("absent", None, None)
+              and len(calls) == n and V.synctex_known()[0] == "absent",
+              repr(absent))
+        V.forget_synctex()
+        check("Y4 a settings change drops it",
+              V.synctex_known()[0] == "unknown", "")
+    finally:
+        V.find_tool = REAL_FIND_TOOL
+        V.forget_synctex()
+
+
+@row("Y5")
+def _():
+    """One probe at a time (L9): two concurrent callers -> one probe, and
+    both have its result. Revert: no guard -> two probes."""
+    calls = []
+    spec = R.ToolSpec("synctex", ["synctex"], "native", "synctex 1.5")
+
+    def slow(name, override=None, probe_login_shell=True, report=None):
+        calls.append(threading.current_thread().name)
+        time.sleep(0.4)
+        return spec
+    results = []
+    try:
+        V.find_tool = slow
+        V.forget_synctex()
+        threads = [threading.Thread(
+            target=lambda: results.append(V.synctex_probe()), name=name)
+            for name in ("load", "lookup")]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join(10)
+        check("Y5 one probe for two callers, both answered",
+              len(calls) == 1 and len(results) == 2
+              and all(r == ("present", spec, None) for r in results),
+              repr((calls, results)))
+    finally:
+        V.find_tool = REAL_FIND_TOOL
+        V.forget_synctex()
+
+
+@row("Y15")
+def _():
+    """The distro (L10): a failed wsl_distro() is not cached; the next
+    probe asks again, and a .tex inside WSL then converts. Revert: "" cached
+    -> every WSL .tex fails for the session."""
+    spec = R.ToolSpec("synctex", ["wsl.exe", "-e", "synctex"], "wsl",
+                      "synctex 1.5")
+    asked = []
+
+    def distro(report=None):
+        asked.append(1)
+        if len(asked) == 1:
+            if report is not None:
+                report.append("WSL reported an error")
+            return ""
+        return "Ubuntu"
+    try:
+        V.find_tool = lambda name, override=None, probe_login_shell=True, \
+            report=None: spec
+        V.wsl_distro = distro
+        V.forget_synctex()
+        V.synctex_probe()
+        try:
+            V.from_tool(spec, "/home/x/a.tex")
+            first = "converted"
+        except R.RendererError:
+            first = "raised"
+        V.synctex_probe()
+        second = V.from_tool(spec, "/home/x/a.tex")
+        check("Y15 a failed distro asked again, then the path converts",
+              first == "raised" and len(asked) == 2
+              and second == "\\\\wsl.localhost\\Ubuntu\\home\\x\\a.tex",
+              repr((first, asked, second)))
+    finally:
+        V.find_tool = REAL_FIND_TOOL
+        V.wsl_distro = REAL_DISTRO
+        V.forget_synctex()
+
+
+@row("X5")
+def _():
+    """F2 and L8 (v3.14, v3.15): Find All with the probe not yet run, its
+    re-list and its ticks: no probe on the UI thread; the column reserved;
+    the first lookup's worker probes; with the tool absent the line says
+    what helps and no row is answered; with it present the lookups run.
+    Revert: synctex_tool() called on the UI thread."""
+    on_ui = []
+    main = threading.main_thread()
+
+    def probe(answer):
+        def find(name, override=None, probe_login_shell=True, report=None):
+            if threading.current_thread() is main:
+                on_ui.append(name)
+            time.sleep(0.05)
+            return answer
+        return find
+    sidecar = os.path.join(TMP, "fake doc.synctex.gz")
+    open(sidecar, "wb").close()
+    s = Scene(press=False)
+    try:
+        s.v.sync_sidecar = sidecar
+        V.find_tool = probe(None)
+        V.forget_synctex()
+        s.find_all()
+        lst = s.lst()
+        for _ in range(20):
+            M.tick()
+            pump(s.v, 0.05)
+        head = lst._head_text()
+        check("X5 absent: nothing on the UI thread, the column, the line, "
+              "no row answered", on_ui == [] and lst.reserved
+              and M.PAUSED["tool"] in head and lst.sources == {},
+              repr((on_ui, head)))
+        spec = fake_synctex("x5", out=SYNC_BANNER + sync_record())
+        V.find_tool = probe(spec)
+        V.forget_synctex()
+        s.window.panel = M.PANEL
+        new_version(s.v)
+        s.v._lists_reclaimed()
+        settle(s.v, s.finished, 20)
+        for _ in range(30):
+            M.tick()
+            pump(s.v, 0.05)
+            if any(a[0] == "source" for a in lst.sources.values()):
+                break
+        check("X5 present: the lookups run, still nothing on the UI thread",
+              on_ui == [] and any(a[0] == "source"
+                                  for a in lst.sources.values()),
+              repr((on_ui, lst.sources)))
+    finally:
+        V.find_tool = REAL_FIND_TOOL
+        V.forget_synctex()
+        s.close()
+        os.remove(sidecar)
 
 
 def run(rows):

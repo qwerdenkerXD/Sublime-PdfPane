@@ -48,6 +48,7 @@ import ntpath
 import os
 import re
 import sys
+import threading
 import types
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -1236,8 +1237,10 @@ def _():
               early == [] and len(stored) >= 3, "early=%s stored=%s"
               % (early, stored))
         check("T13 absolute paths as found, another drive and UNC fine",
-              [entry[1] for entry in stored[:3]] == answers
-              and [entry[2] for entry in stored[:3]] == [4, 5, 6], repr(stored))
+              [entry[1] for entry in stored[:3]] == ["source"] * 3
+              and [entry[2] for entry in stored[:3]] == answers
+              and [entry[3] for entry in stored[:3]] == [4, 5, 6],
+              repr(stored))
         settle(s.v, lambda: look.pending, 2)
         look.pending.pop(0)(("source", answers[0], 9, 1, False))
         M.os = real_os
@@ -1246,7 +1249,7 @@ def _():
         sublime.drain()
         at_freeze = tab.settings().get(M.SOURCES_SETTING)
         check("T13 at the freeze, every answer stored", len(at_freeze) == 4
-              and at_freeze[3][2] == 9, repr(at_freeze))
+              and at_freeze[3][3] == 9, repr(at_freeze))
     finally:
         M._clock, M.os = real_clock, real_os
         V.synctex_tool = REAL_TOOL
@@ -2872,6 +2875,92 @@ def _():
               repr(bad[:3]))
     finally:
         M._isfile = real
+        s.close()
+
+
+@row("Y11")
+def _():
+    """Frozen (L5): a tab paused for failures freezes; its header has no
+    `Find All again to retry`, its failed rows keep `lookup failed`, and
+    a restore reads them back as failed, never `no source` (Y13: the
+    saved kind). Reverts: the pause kept at the freeze; failed answers
+    saved in no-source's shape."""
+    s = TabScene(sidecar=True, needles={p: 1 for p in range(12)},
+                 n_pages=12)
+    try:
+        lst = s.lst()
+        tab = s.tab()
+        for _ in range(6):
+            M.tick()
+            MP.failing(s)
+        paused = lst.pause
+        failed = sorted(i for i, a in lst.sources.items()
+                        if a[0] == "failed")
+        lst._flush_sources()
+        stored = tab.settings().get(M.SOURCES_SETTING)
+        new_version(s.v)
+        s.v._lists_reclaimed()
+        sublime.drain()
+        ends = lst._head_text() + lst._foot_text()
+        check("Y11 frozen: no retry tail, its failed rows keep their text",
+              paused is not None and lst.frozen is not None
+              and "Find All again to retry" not in ends and failed
+              and all(link_of(tab, lst, i) == M.LOOKUP_FAILED
+                      for i in failed), ends)
+        check("Y13 the sources keep the kind",
+              all(entry[1] == "failed" for entry in stored
+                  if entry[0] in failed), repr(stored))
+        restart([tab])
+        sublime.drain()
+        again = M._TABS.get(tab.buffer_id())
+        check("Y13 restored: read back as failed, never no source",
+              again is not None and all(
+                  again.sources.get(i, ("?",))[0] == "failed" for i in failed)
+              and "Find All again to retry" not in again._head_text(),
+              repr(again and again.sources))
+    finally:
+        s.close()
+
+
+@row("Y6")
+def _():
+    """No UI-thread probe (L8): a results tab's construction, ticks,
+    _said, _answered, freeze and restore, with nothing cached: the probe
+    never runs on the UI thread. Revert: link_state calling
+    synctex_tool()."""
+    main = threading.main_thread()
+    on_ui = []
+
+    def find(name, override=None, probe_login_shell=True, report=None):
+        if threading.current_thread() is main:
+            on_ui.append(name)
+        return None
+    real = V.find_tool
+    s = TabScene(press=False, needles={p: 1 for p in range(8)}, n_pages=8)
+    try:
+        s.v.has_sidecar = lambda: True
+        V.find_tool = find
+        V.forget_synctex()
+        s.find_all()
+        lst = s.lst()
+        tab = s.tab()
+        for _ in range(5):
+            M.tick()
+            pump(s.v, 0.05)
+        lst._said()
+        lst._answered(0)
+        new_version(s.v)
+        s.v._lists_reclaimed()
+        sublime.drain()
+        V.forget_synctex()
+        restart([tab])
+        sublime.drain()
+        M.tick()
+        check("Y6 nothing probed on the UI thread", on_ui == [],
+              repr(on_ui))
+    finally:
+        V.find_tool = real
+        V.forget_synctex()
         s.close()
 
 

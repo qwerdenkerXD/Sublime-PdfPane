@@ -1734,6 +1734,7 @@ def _():
         answered = []
         release = threading.Event()
         a.sync_usable = lambda: True
+        a.has_sidecar = lambda: True
         orig_tool = V.synctex_tool
         V.synctex_tool = lambda: ("native", "synctex")
         a._lookup_source = lambda page, x, y: (release.wait(10) and None) or \

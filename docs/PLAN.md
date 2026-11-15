@@ -2752,6 +2752,17 @@ day**: see *"A page mutool stops at no longer takes the document's text with it"
     sources. The link phantoms, their title and tooltip, the per-row `…` and every
     redraw of them are gone; no hand pointer. Underlines live in region keys of up to
     256 links, and a freeze or a restore reads the tab's text once (review 10, F1).
+  - **v3.15, a lookup is answered only by a clean run** (his decision through the
+    coordinator: a failure shown as `no source` was a lying line). `run_synctex`
+    answers only for rc 0, no `SyncTeX ERROR`, something on stdout and not wsl.exe's
+    UTF-16; anything else is failed with a short reason (`timed out`, `exited with code
+    N`, ...), which inverse search, forward search and the SyncTeX status command now
+    say as `SyncTeX failed -- <reason>` / `FAILED:`. A failed lookup says `lookup
+    failed`, dim, and is retried (twice a row, 10 s apart; 3 in a row or 10 in all
+    pause the list, with a cause-true line; Find All again retries). The synctex probe
+    is present, absent (cached) or failed (not cached), one at a time, and the UI
+    thread only reads its cache. A sidecar alone gives the link column; with the tool
+    absent the line says what helps.
   - **Declared class 3** (the coordinator's calls under his severity rule):
     - review 9, F1: the 5 s clear can wipe a later status line that did not go through
       `post` -- PdfPane's own landing or reload note, or another plugin's -- posted

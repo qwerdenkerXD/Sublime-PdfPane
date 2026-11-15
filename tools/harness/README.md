@@ -557,7 +557,12 @@ job in flight — that is how the links race above was reproduced.
   it, elsewhere follows, a single click opens nothing), P15/P15b (the
   middle cut; the syntax dims `no source` and `not looked up`), S7 and
   P14 (a stale panel's regions erased, nothing written at an edge), S8
-  (plain text). A `Scene(sidecar=True)` has a link column and its lookups
+  (plain text). Design v3.15's lookups: Y1 (run_synctex's rule on fake
+  synctex scripts), X1 (what a lookup says), X2/Y12 (the bound, the gap,
+  the cap), X5 (no probe on the UI thread), Y2/Y3 (inverse, forward and
+  the status command on a failed run), Y4/Y5/Y15 (the probe: three-way,
+  one at a time, the distro not cached), Y7-Y10 (the column, the
+  cause-true pause, the resets), Y14 (the dim rule). A `Scene(sidecar=True)` has a link column and its lookups
   answered on demand; a fake press's text point is its event's x.
 
 ## Why this is not in `tests/`

@@ -315,10 +315,11 @@ check("and says why", "-synctex=1" in (v2.view._status.get("pdfpane_sync")
 from PdfPane.core.renderer import ToolSpec
 
 real_find_tool = V.find_tool
-V.find_tool = lambda name, override=None, probe_login_shell=True: ToolSpec(
+V.find_tool = lambda name, override=None, probe_login_shell=True, \
+    report=None: ToolSpec(
     name, list(V.synctex_tool.__globals__.get("_argv_for_probe", ["synctex"])),
     "wsl", "synctex 1.5")
-V.wsl_distro = lambda: "Ubuntu"
+V.wsl_distro = lambda report=None: "Ubuntu"
 V.forget_synctex()
 
 spec = V.synctex_tool()
@@ -353,7 +354,7 @@ if have_latex:
                     "main.tex"], cwd=wsl_project, capture_output=True)
 
 if have_latex and os.path.isfile(os.path.join(wsl_project, "main.synctex.gz")):
-    V.wsl_distro = lambda: ""
+    V.wsl_distro = lambda report=None: ""
     V.forget_synctex()
     inside = os.path.join(wsl_project, "main.pdf")
     v3 = V.Viewer(FakeView(), inside, backend)

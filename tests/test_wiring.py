@@ -4368,7 +4368,7 @@ STATE = {
                 # status message's record, the last list Find All showed,
                 # and the one-tab record; the next open then just adds.
                 "_TRANSIENTS": "restart", "_OPENED": "restart",
-                "_PLACED": "restart"},
+                "_PLACED": "restart", "PAUSED": "constant"},
     "pdfpane": {"PdfPaneMenuFindCommand.DO": "constant",
                 "_SLOT": "restart", "_CHECKING": "restart",
                 "_declined": "restart",

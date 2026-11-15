@@ -328,13 +328,17 @@ chapter brought in by `\include`, one in a subfolder too — as inverse
 search does. A single click on it only moves to its row, and a
 double-click anywhere else on the row goes to the match. A long
 name is cut in the middle so the line number stays. The links are text:
-you can copy them and find them. They fill in for the rows you can see; a
-row whose source could not be found says `no source`. A link whose file is
-no longer there says so instead of opening an empty tab. If the SyncTeX
-data is older than the PDF's build, the header says so and the links are
-underlined dim. With SyncTeX data but no `synctex` tool, there is no link
-column, and the header says `(no source links: the synctex tool was not
-found)`.
+you can copy them and find them. They fill in for the rows you can see. A
+row SyncTeX has no answer for, or whose `.tex` is not on this machine, says
+`no source`. A lookup that failed -- `synctex` timed out, exited with an
+error, or could not be started -- says `lookup failed` and is tried again,
+at most twice a row and 10 s apart; after three failures in a row, or ten
+in all, the list stops looking, and its header says why and that Find All
+again retries. A link whose file is no longer there says so instead of
+opening an empty tab. If the SyncTeX data is older than the PDF's build,
+the header says so and the links are underlined dim. With SyncTeX data but
+no `synctex` tool, the header says `source links: synctex was not found --
+install it (TeX Live or MiKTeX) and restart Sublime, or set synctex_path`.
 
 **In the bottom panel**, the default. It opens where the find panel was,
 one per window, and comes back with Find All or Sublime's panel switcher.
@@ -866,8 +870,8 @@ they are not going to be fixed:
   Sublime keeps them inside the selection and says it found nothing there,
   before PdfPane hears of it.
 - **A link names only the file**, so two `intro.tex` in different folders
-  read the same until you open one. A *no source* from a moment
-  the `synctex` tool failed stays until you Find All again.
+  read the same until you open one. A *no source* is SyncTeX's own answer
+  for that row and stays for that list's life.
 - **A results tab looks up every row's source one at a time**: the rows on
   screen first, the rest after everything else the document needs. On a
   big list that can take a long time. It stops when the tab freezes or

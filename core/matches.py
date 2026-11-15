@@ -103,6 +103,23 @@ LINK_FLAGS = (sublime.DRAW_NO_FILL | sublime.DRAW_NO_OUTLINE
 #: as the run, and dimmed by the syntax (a comment scope), not a region.
 NO_SOURCE = "no source"
 NOT_LOOKED_UP = "not looked up"
+LOOKUP_FAILED = "lookup failed"
+#: The bound on failed lookups (find-all 8.2, v3.14, v3.15): a row is
+#: tried at most twice, never sooner than RETRY_GAP_S after its last
+#: failure; FAIL_RUN failures in a row, or FAIL_CAP in all, pause the list
+#: until Find All again.
+ROW_ATTEMPTS = 2
+RETRY_GAP_S = 10.0
+FAIL_RUN = 3
+FAIL_CAP = 10
+#: The source-links line's pause part, by cause, each true for its cause
+#: (v3.15, L2).
+PAUSED = {
+    "tool": ("synctex was not found -- install it (TeX Live or MiKTeX) and "
+             "restart Sublime, or set synctex_path"),
+    "data": "the SyncTeX data is gone -- rebuild, then Find All again",
+    "failures": "lookups failed (%s) -- Find All again to retry",
+}
 #: A row's label, frozen or not: what a run's place is read from.
 _LABEL_AT = re.compile(r"p\. (\d+)(?: \(old\))?:")
 #: How long a status message of the list's stands (4-5 s, rig UI-G): a
@@ -228,10 +245,12 @@ def _escape(text):
 
 
 def _link_text(answer):
-    """A run's text for `answer` (8.2, P15): `trees.tex:12`, or `no source`,
-    padded to LINK_WIDTH; a longer name cut in the middle so `:line` stays
+    """A run's text for `answer` (8.2, P15): `trees.tex:12`, `no source`, or
+    `lookup failed` (v3.14), padded to LINK_WIDTH; a longer name cut in the middle so `:line` stays
     (`pgfmanual-…shapes.tex:1234`). With how much of it is the link (0 for
     `no source`)."""
+    if answer[0] == "failed":
+        return LOOKUP_FAILED.ljust(LINK_WIDTH), 0
     if answer[0] != "source":
         return NO_SOURCE.ljust(LINK_WIDTH), 0
     label = "%s:%d" % (listing._base(answer[1]), answer[2])
@@ -246,7 +265,7 @@ def _link_scope(viewer):
     """The scope a new list's link underlines are drawn in (C79): dim when
     the sidecar is older than the build the rows come from, decided once,
     here; the header's note says why at the first answer (U15, S6)."""
-    if viewer is None or not viewer.sync_usable():
+    if viewer is None or not viewer.has_sidecar():
         return LINK_SCOPE
     return LINK_DIM_SCOPE if _staleness(viewer)[0] else LINK_SCOPE
 
@@ -408,10 +427,11 @@ class List(listing.Holder):
         self.pdf_view_id = view.id()
         self.n_pages = viewer.n_pages()
         self.width = len("p. %d:" % max(1, self.n_pages))
-        # A link column (8.3: none with no sidecar, C14, or no synctex
-        # tool): every row then carries the reserved run (8.2); its links'
-        # scope is chosen now (C79).
-        self.reserved = self.link_state(viewer) in (None, "waiting")
+        # A link column (8.3: none with no sidecar, C14): every row then
+        # carries the reserved run (8.2) -- with the tool absent too, whose
+        # pause part says so (v3.15, L7); its links' scope is chosen now
+        # (C79).
+        self.reserved = viewer.has_sidecar()
         self.link_scope = _link_scope(viewer)
         self.sub = None
         self.rows = []
@@ -442,7 +462,9 @@ class List(listing.Holder):
         self.waiting = set()        # rows on screen waiting for a lookup
         self.asked = None           # the row in flight
         self.asked_under = None     # (Viewer, doc_gen) it was asked under
-        self.notes = {}             # header notes: "tool", "stale"
+        self.notes = {}             # header notes: "stale"
+        self.told = set()           # failure reasons said on the console
+        self._fresh_counts()
         self.claimed = None         # the reads state the ends were said in
         self.front_note = None      # the not-in-front line: header and foot
         self.header = ""
@@ -492,8 +514,10 @@ class List(listing.Holder):
         """Find All for the same list (L18, 0.1): shown and focused; one
         stopped for a reason that is not final continues from its frontier
         with its rows (C41, C42); a finished one reads nothing, and under a
-        new session of the same query becomes live on it."""
+        new session of the same query becomes live on it. Its failed
+        lookups are asked again (v3.15, L4)."""
         self.pdf_view_id = view.id()
+        self._retry_all()
         # Asked from the PDF: the note goes if it is in sight. The view's
         # activation has usually taken it already; kept so a Find All never
         # shows a stale note until the next poll (review 4, N1).
@@ -715,12 +739,27 @@ class List(listing.Holder):
         """`source links: from the build of 14 Nov 14:02 -- `, or "" (C73,
         8.3): the build the found links come from, said outside `claimed`
         (a found link opens in every reads state, TAB-6), for a list with
-        a link column and a build's time (I18: none with no claim)."""
-        built = self.identity.built if self.identity is not None else None
-        if built is None or not self._has_links() or not self._dated():
+        a link column and a build's time (I18: none with no claim); and
+        why lookups are paused, when they are (v3.15)."""
+        if not self._has_links():
             return ""
-        return "source links: from the build of %s%s -- " % (
-            _when(built), self._links_later())
+        built = self.identity.built if self.identity is not None else None
+        parts = []
+        if built is not None and self._dated():
+            parts.append("from the build of %s%s" % (_when(built),
+                                                     self._links_later()))
+        if self.pause is not None:
+            parts.append(self._pause_text())
+        if not parts:
+            return ""
+        # One composed line (v3.15, L2, L16): the build part, then the
+        # pause part, each only when it applies.
+        return "source links: %s -- " % "; ".join(parts)
+
+    def _pause_text(self):
+        cause, reason = self.pause
+        text = PAUSED[cause]
+        return text % reason if cause == "failures" else text
 
     def _links_later(self):
         """`; new ones after a Reload` while the PDF's newer version is
@@ -731,8 +770,8 @@ class List(listing.Holder):
         return "; new ones after a Reload" if declined else ""
 
     def _has_links(self):
-        """A link column: a sidecar the tool can read, or a link found."""
-        return (self.reserved and "tool" not in self.notes) or any(
+        """A link column (a sidecar, v3.15), or a link found."""
+        return self.reserved or any(
             answer[0] == "source" for answer in self.sources.values())
 
     def _dated(self):
@@ -760,7 +799,7 @@ class List(listing.Holder):
         return viewer is not None and viewer.reading_state() is None
 
     def _notes_text(self):
-        return "".join(self.notes[key] for key in ("tool", "stale")
+        return "".join(self.notes[key] for key in ("stale",)
                        if key in self.notes)
 
     def _header_links(self):
@@ -1053,7 +1092,7 @@ class List(listing.Holder):
             if index is not None else None
         self.n_pages = viewer.n_pages()
         self.width = len("p. %d:" % max(1, self.n_pages))
-        self.reserved = self.link_state(viewer) in (None, "waiting")
+        self.reserved = viewer.has_sidecar()
         self.link_scope = _link_scope(viewer)
         self._reset()
         self.drawn = False
@@ -1094,6 +1133,7 @@ class List(listing.Holder):
             panel.erase_regions(REGION_PREFIX + str(batch))
         self._erase_links()
         self.sources, self.waiting = {}, set()
+        self._fresh_counts()        # v3.15, L6
         self.head_id = self.foot_id = None
         self.asked = None
         self.rows, self.starts, self.batches = [], [], 0
@@ -1158,9 +1198,12 @@ class List(listing.Holder):
         """None when a link column is drawn and may be looked up; else
         "no sidecar" (S1: no column, no note), "no tool" (the note), or
         "waiting" (reads closed: lookups wait)."""
-        if viewer is None or not viewer.sync_usable():
+        # The probe's cache only, never a probe: this runs on the UI thread
+        # (v3.15, L8). With nothing cached, lookups go ahead, and the first
+        # one's worker probes.
+        if viewer is None or not viewer.has_sidecar():
             return "no sidecar"
-        if V.synctex_tool() is None:
+        if viewer.tool_absent():
             return "no tool"
         if not viewer.reads_open:
             return "waiting"
@@ -1192,13 +1235,7 @@ class List(listing.Holder):
             return
         viewer = self.viewer()
         why = self.link_state(viewer)
-        if why == "no sidecar":
-            return
-        if why == "no tool":
-            if "tool" not in self.notes:
-                self.notes["tool"] = ("  (no source links: the synctex tool "
-                                      "was not found)")
-                self._say()
+        if not self._may_look(why):
             return
         visible = self.visible_rows()
         on_screen = set(visible)
@@ -1208,8 +1245,9 @@ class List(listing.Holder):
         if self.sub is None \
                 or viewer.list_subscription(self.token) is not self.sub:
             return                  # a carried list not adopted yet
+        now = _clock()
         for index in visible:
-            if index not in self.sources:
+            if self._wants(index, now):
                 self.waiting.add(index)
         if self.asked is not None and self.asked_under != (viewer,
                                                            viewer.doc_gen):
@@ -1223,9 +1261,91 @@ class List(listing.Holder):
             # build's); a waiting row stays spaces (C73).
             return
         for index in visible:
-            if index in self.waiting and index not in self.sources:
+            if index in self.waiting and self._wants(index, now):
                 self._ask(viewer, index)
                 return
+
+    # -- the bound on failed lookups (8.2, v3.14, v3.15)
+
+    def _fresh_counts(self):
+        """No failure counted, nothing paused."""
+        self.pause = None           # (cause, reason): "tool", "data", "failures"
+        self.attempts = {}          # row -> its failed lookups
+        self.failed_at = {}         # row -> when it last failed (_clock)
+        self.fail_run = 0           # failures in a row, for the list
+        self.fail_total = 0         # failures in all
+        self.retry_from = 0         # a tab's retry pass: the next failed row
+
+    def _may_look(self, why):
+        """May lookups go on now, given link_state's `why`? The tool absent
+        pauses the list until the cache says otherwise (a changed
+        synctex_path at the next tick, v3.15); failures and the sidecar
+        gone pause it until Find All again."""
+        if why == "no sidecar":
+            return False
+        if why == "no tool":
+            self._pause_for("tool")
+            return False
+        if self.pause is not None and self.pause[0] == "tool":
+            self.pause = None
+            self._say()
+            self._said()
+        return self.pause is None
+
+    def _wants(self, index, now):
+        """Is row `index` to be looked up: never asked, or failed and
+        within the bound -- fewer than ROW_ATTEMPTS failures, the last one
+        RETRY_GAP_S ago or more. A found or `no source` row never again."""
+        answer = self.sources.get(index)
+        if answer is None:
+            return True
+        if answer[0] != "failed":
+            return False
+        return (self.attempts.get(index, 0) < ROW_ATTEMPTS
+                and now - self.failed_at.get(index, now) >= RETRY_GAP_S)
+
+    def _pause_for(self, cause, reason=None):
+        """The list's lookups paused, its source-links line saying why, and
+        one console line (v3.15)."""
+        if self.pause == (cause, reason):
+            return
+        self.pause = (cause, reason)
+        print("PdfPane: Find All's source links paused -- %s"
+              % self._pause_text())
+        self._say()
+
+    def _retry_all(self):
+        """Find All again for the same list (v3.15, L4): every failed
+        answer dropped (its `lookup failed` text stays until a new answer
+        replaces it), the counts reset, the pause cleared -- the tool's is
+        set again at the next tick if the cache still says absent -- and a
+        tab's passes re-armed over the rows not answered."""
+        failed = [i for i, a in self.sources.items() if a[0] == "failed"]
+        for index in failed:
+            del self.sources[index]
+        paused = self.pause is not None
+        self._fresh_counts()
+        if paused or failed:
+            self._say()
+
+    def _failed(self, index, answer):
+        """A failed lookup of row `index`: kept as failed, counted, said on
+        the console once per reason per list, and the list paused at the
+        bound or at once for the sidecar gone."""
+        _kind, reason, detail, cause = (tuple(answer) + (None, None))[:4]
+        self.sources[index] = ("failed", reason)
+        self.attempts[index] = self.attempts.get(index, 0) + 1
+        self.failed_at[index] = _clock()
+        self.fail_run += 1
+        self.fail_total += 1
+        if reason not in self.told:
+            self.told.add(reason)
+            print("PdfPane: SyncTeX lookup failed -- %s%s"
+                  % (reason, " (%s)" % detail if detail else ""))
+        if cause == "data":
+            self._pause_for("data")
+        elif self.fail_run >= FAIL_RUN or self.fail_total >= FAIL_CAP:
+            self._pause_for("failures", reason)
 
     def _ask(self, viewer, index):
         self.asked = index
@@ -1240,7 +1360,16 @@ class List(listing.Holder):
             # one lands on a newer ask (C22: no test for it, review 4).
             self.asked = None
             self.waiting.discard(index)
-            self.sources[index] = answer
+            if answer[0] == "absent":
+                # The worker's probe found no synctex: no answer, the row
+                # stays blank, the list says why (v3.15).
+                self._pause_for("tool")
+                return
+            if answer[0] == "failed":
+                self._failed(index, answer)
+            else:
+                self.fail_run = 0
+                self.sources[index] = answer
             if answer[0] == "source" and answer[4] \
                     and "stale" not in self.notes:
                 self.notes["stale"] = self._stale_note(viewer)
@@ -1605,6 +1734,8 @@ class List(listing.Holder):
         self.asked = None
         self.asked_under = None
         self.notes = {}
+        self.told = set()
+        self._fresh_counts()
         self.claimed = None
         self.front_note = None
         self.header = ""
@@ -1799,11 +1930,20 @@ def _plain_of_mirror(mirror, buffer):
 
 
 def _sources_in(entries):
-    """pdf_pane_matches_sources read back: row -> answer."""
+    """pdf_pane_matches_sources read back: row -> answer. Each entry names
+    its kind (v3.15, L14): [row, "source", path, line, col], [row, "none",
+    why] or [row, "failed", why]; an entry of the earlier shape ([row,
+    path, line, col] or [row, None, why]) is read as it was written."""
     out = {}
     for entry in entries or ():
         try:
-            if entry[1] is None:
+            kind = entry[1]
+            if kind in ("none", "failed"):
+                out[int(entry[0])] = (kind, str(entry[2]))
+            elif kind == "source":
+                out[int(entry[0])] = ("source", str(entry[2]), int(entry[3]),
+                                      int(entry[4]), False)
+            elif kind is None:
                 out[int(entry[0])] = ("none", str(entry[2]))
             else:
                 out[int(entry[0])] = ("source", str(entry[1]), int(entry[2]),
@@ -1955,8 +2095,8 @@ class TabList(List):
         link column applies (a sidecar and the tool): a freeze at the PDF's
         close, its Viewer gone, still marks the rows never looked up."""
         viewer = self.viewer()
-        if viewer is not None and self.link_state(viewer) in (None,
-                                                              "waiting"):
+        if self.reserved or (viewer is not None and self.link_state(viewer)
+                             in (None, "waiting")):
             self.column = True
         if self.frozen is None:
             self._store(dict(self.state or {}, facts=self._facts(),
@@ -2253,14 +2393,7 @@ class TabList(List):
             return
         viewer = self.viewer()
         why = self.link_state(viewer)
-        if why == "no sidecar":
-            return
-        if why == "no tool":
-            if "tool" not in self.notes:
-                self.notes["tool"] = ("  (no source links: the synctex tool "
-                                      "was not found)")
-                self._say()
-                self._said()
+        if not self._may_look(why):
             return
         self.column = True
         visible = self.visible_rows()
@@ -2268,8 +2401,9 @@ class TabList(List):
         for index in sorted(self.waiting - on_screen):
             if index != self.asked:
                 self.waiting.discard(index)
+        now = _clock()
         for index in visible:
-            if index not in self.sources:
+            if self._wants(index, now):
                 self.waiting.add(index)
         self._lookup_next(viewer, why, visible)
 
@@ -2280,7 +2414,8 @@ class TabList(List):
         if self.asked is not None and self.asked_under != (viewer,
                                                            viewer.doc_gen):
             self.asked = None
-        if self.asked is not None or why == "waiting":
+        if self.asked is not None or why == "waiting" \
+                or self.pause is not None:
             return
         if any(other is not self and other.asked is not None
                for other in list(_TABS.values())):
@@ -2288,21 +2423,39 @@ class TabList(List):
         # Rows on screen as the panel looks them up, while reading too (the
         # coordinator's call, review 8: else "…" stands for the whole read);
         # only the rows off screen wait for an idle text worker (4.5.6).
-        index = next((i for i in visible if i not in self.sources), None)
+        now = _clock()
+        index = next((i for i in visible if self._wants(i, now)), None)
         if index is None:
             if not viewer.text_idle():
                 return              # below everything else (4.5.6)
             while self.scan < len(self.rows) and self.scan in self.sources:
                 self.scan += 1
-            if self.scan >= len(self.rows):
+            if self.scan < len(self.rows):
+                index = self.scan
+            else:
+                index = self._retry_next(now)
+            if index is None:
                 return
-            index = self.scan
         self._ask(viewer, index)
+
+    def _retry_next(self, now):
+        """The tab's one retry pass, after the background pass (v3.14): the
+        next failed row within the bound, in row order; None when none is
+        due now (a row's gap not over yet waits for a later tick)."""
+        failed = sorted(i for i, a in self.sources.items()
+                        if a[0] == "failed")
+        due = [i for i in failed if i >= self.retry_from
+               and self._wants(i, now)]
+        if not due:
+            return None
+        self.retry_from = due[0]
+        return due[0]
 
     def _answered(self, index):
         if self.dirty_since is None:
             self.dirty_since = _clock()
-        if self.frozen is None and not self.retired:
+        if self.frozen is None and not self.retired \
+                and self.pause is None:
             viewer = self.viewer()
             why = self.link_state(viewer)
             if why in (None, "waiting"):
@@ -2312,9 +2465,11 @@ class TabList(List):
         out = []
         for index, answer in sorted(self.sources.items()):
             if answer[0] == "source":
-                out.append([index, answer[1], answer[2], answer[3]])
+                out.append([index, "source", answer[1], answer[2],
+                            answer[3]])
             else:
-                out.append([index, None, answer[1]])
+                # "none" or "failed", with the kind (v3.15, L14).
+                out.append([index, answer[0], answer[1]])
         return out
 
     def _flush_sources(self):
@@ -2379,10 +2534,15 @@ class TabList(List):
             viewer.preview_clear(self.token)
             if self.link_state(viewer) in (None, "waiting"):
                 self.column = True
+        if self.reserved:
+            self.column = True
         V.list_release(self.token, None, sink=self)
         self.sub = None
         self.anchor, self.previewed = None, False
         self.asked = None
+        # A frozen tab looks nothing up again: no pause part, whose retry
+        # tail would be false here; its rows' `lookup failed` stands (L5).
+        self.pause = None
         self.n_rows = len(self.rows) or self._row_lines()
         self.frozen = {
             "cause": cause,
@@ -2487,6 +2647,8 @@ class TabList(List):
         self._window = lst.window
         self.rows, self.starts = list(lst.rows), list(lst.starts)
         self.sources, self.notes = dict(lst.sources), dict(lst.notes)
+        self.attempts, self.failed_at = dict(lst.attempts), dict(lst.failed_at)
+        self.told = set(lst.told)
         self.link_keys, self.link_batches = {}, 0
         self.waiting, self.queued = set(), []
         self.head_id = self.foot_id = None
@@ -2516,8 +2678,8 @@ class TabList(List):
             self.sub = None
         if lst.window_id in _CARRIED:
             _CARRIED_TABS[self.tab_buffer] = _CARRIED.pop(lst.window_id)
-        self.column = bool(self.sources) or lst.link_state(viewer) in (
-            None, "waiting")
+        self.column = bool(self.sources) or lst.reserved \
+            or lst.link_state(viewer) in (None, "waiting")
         _TABS[self.tab_buffer] = self
         self._relink()              # its found links, underlined in the tab
         self._say()
