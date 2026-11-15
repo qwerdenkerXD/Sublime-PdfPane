@@ -1908,4 +1908,43 @@ def _():
         s.close()
 
 
+# ----------------------------------------------------------------------
+# Review 8's rows (review8/evidence/probes/r8_rows.py), kept as written
+# ----------------------------------------------------------------------
+
+@row("R8-inert-keep")
+def _():
+    """Review 8, class 1: a FINISHED panel list, another search typed, the PDF rebuilt while
+    the panel is shown -> inert (rows of an old version, no re-list). Then
+    `keep in a tab`: a frozen tab. Do its facts say what the list was
+    (finished), or 'unfinished'?"""
+    s = TabScene(form="panel", needles={p: 1 for p in range(12)})
+    try:
+        lst = M._LISTS[s.window.id()]
+        panel = s.window.panels[M.NAME]
+        before = lst._foot_text()
+        state0 = lst.status.state
+        field(s.window, "hay")
+        s.v.start_search("hay")
+        sublime.drain()
+        s.window.run_command("show_panel", {"panel": M.PANEL})
+        new_version(s.v)
+        s.v._lists_reclaimed()
+        sublime.drain()
+        inert = lst.inert
+        panel.phantom_info[lst.head_id][3]("keep")
+        new = M._TABS and list(M._TABS.values())[-1]
+        foot = new._foot_text() if new else None
+        check("R8-inert-keep setup: finished, then inert",
+              state0 == listing.DONE and inert, "%s inert=%s" % (state0,
+                                                               inert))
+        check("R8-inert-keep the frozen tab's facts say finished",
+              foot is not None and "finished" in foot
+              and "unfinished" not in foot,
+              "before=%r | frozen=%r" % (before, foot))
+    finally:
+        field(s.window, "needle")
+        s.close()
+
+
 MP.run(ROWS)

@@ -248,6 +248,9 @@ class List(listing.Holder):
     everything here, its subscription included."""
 
     FIRST_ROW_LINE = 2          # the header, a blank line, then the rows
+    #: The last status that was not a gone one (CHANGED, CLOSED): the
+    #: facts a frozen tab keeps (TAB-3).
+    last_status = None
 
     def __init__(self, window, view, viewer):
         self.window = window
@@ -511,7 +514,7 @@ class List(listing.Holder):
             self.status = status
             self._gone(status.state)
             return
-        self.status = status
+        self.status = self.last_status = status
         self._labels_follow()
         self._say()
         self._said()
@@ -1262,6 +1265,8 @@ class List(listing.Holder):
                 listing.STOPPED if stopped else state[1], line,
                 not (self.stale or self.inert), data["frontier"],
                 data["count"], data["pages"])
+            if self.status.state not in (listing.CHANGED, listing.CLOSED):
+                self.last_status = self.status
         self.drawn = True
         for index in self.sources:
             self._draw_link(index)
@@ -1582,7 +1587,13 @@ class TabList(List):
                              notes=dict(self.notes), column=self.column))
 
     def _facts(self):
+        # The last state's facts (TAB-3): a gone status (CHANGED, CLOSED)
+        # says only that the rows are old, never how far they went -- a
+        # panel made inert and then kept says what it had read (review 8).
         status = self.status
+        if status is not None and status.state in (listing.CHANGED,
+                                                   listing.CLOSED):
+            status = self.last_status
         sub = self.sub
         if status is not None:
             frontier, count, pages = status.frontier, status.count, \
