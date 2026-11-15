@@ -172,6 +172,8 @@ class FakePanel(BufferView):
         phantom_id = BufferView.add_phantom(self, key, region, content,
                                             layout, on_navigate)
         self.phantom_info[phantom_id] = (key, content, layout, on_navigate)
+        if key == M.LINK_KEY:
+            self.link_adds = getattr(self, "link_adds", 0) + 1
         return phantom_id
 
     def erase_phantom_by_id(self, phantom_id):
@@ -256,9 +258,23 @@ class FakeWindow:
         self.commands = []
         self.opened = []
         self.shows = 0
+        self.messages = []                  # Window.status_message, in order
         sublime._windows.append(self)
 
     def id(self): return self._id
+
+    def status_message(self, text):
+        """This window's status message (find-all v3.12 findings 8, 14):
+        kept per window, so a check can say which window was told; and on
+        the harness's one bar, where the rows that ask what was said look."""
+        self.messages.append(text)
+        BAR.message(text)
+
+    @property
+    def bar(self):
+        """The transient line this window shows now: the last one posted
+        ("" took it down)."""
+        return self.messages[-1] if self.messages else ""
 
     def add(self, view, group=0, select=True):
         view._window = self
@@ -1068,8 +1084,9 @@ def _():
 @row("L13")
 def _():
     """Another tab in front of the PDF: a caret move does not scroll it,
-    the line says so on the PDF tab's find key; Enter brings it forward
-    and follows. Revert: the in-sight test removed."""
+    the line says so as the window's status message (v3.12: no longer on
+    the PDF tab's find key, P17); Enter brings it forward and follows.
+    Revert: the in-sight test removed."""
     s = Scene()
     try:
         other = PdfTab()
@@ -1077,7 +1094,7 @@ def _():
         s.focus(s.panel())
         y = s.view.viewport_position()
         at_row(s, 2)
-        line = s.view._st.get("pdfpane_find")
+        line = s.window.bar
         check("L13 a covered PDF is not scrolled; the line says why",
               s.view.viewport_position() == y and s.v._previewed is None
               and line == "PdfPane: fake doc.pdf is not in front -- Enter "
@@ -1409,9 +1426,10 @@ def _():
 
 @row("L29")
 def _():
-    """The follow, not-live, not-in-front and stale lines go on the PDF
-    tab's pdfpane_find key; nothing is set on the panel view (T19, the
-    panel's half). Revert: set on the panel view."""
+    """The follow, not-live and stale lines go on the PDF tab's
+    pdfpane_find key; the not-in-front line is the window's status message
+    and no key (v3.12, finding 1); nothing is set on the panel view (T19,
+    the panel's half). Revert: set on the panel view."""
     s = Scene()
     try:
         panel = s.panel()
@@ -1427,17 +1445,19 @@ def _():
         other = PdfTab()
         s.window.add(other)
         s.focus(panel)
+        key = s.view._st.get("pdfpane_find")
         at_row(s, 3)
-        front = s.view._st.get("pdfpane_find")
+        front = s.window.bar
         check("L29 the follow line on the PDF tab's find key",
               follow is not None and "match" in follow, repr(follow))
         check("L29 a list that is not live says whose its rows are",
               not_live == 'PdfPane: "needle" (the list) -- page %d; the find '
               'panel now searches "hay"' % (s.lst().rows[2].page + 1),
               repr(not_live))
-        check("L29 not in front, on the PDF tab's key",
+        check("L29 not in front: the window's message, the key unmoved",
               front == "PdfPane: fake doc.pdf is not in front -- Enter "
-              "brings it", repr(front))
+              "brings it" and s.view._st.get("pdfpane_find") == key,
+              repr(front))
         check("L29 nothing set on the panel view", panel.panel_status == {},
               repr(panel.panel_status))
     finally:
@@ -1620,10 +1640,11 @@ def _():
 
 @row("S5")
 def _():
-    """Declined: no new lookups; a waiting row says `source after a
-    Reload`; a found link opens directly, labelled (build of ...); rows
-    preview and follow with no dialog, nothing read (T18, C27). Revert: a
-    lookup in the declined state."""
+    """Declined: no new lookups; a found link opens directly, its text and
+    a waiting row's as in every state (C73), the header and the foot say
+    `source links: from the build of ...`; rows preview and follow with no
+    dialog, nothing read (T18, C27). Revert: a lookup in the declined
+    state."""
     s = Scene(needles={p: 1 for p in range(20)}, n_pages=20)
     try:
         look = Lookups(s.v).install()
@@ -1636,11 +1657,14 @@ def _():
         waiting = [s.panel().phantom_info[lst.links[i]][1]
                    for i in lst.waiting if i in lst.links]
         check("S5 declined: no lookup", look.asked == [], repr(look.asked))
-        check("S5 a found link reads (build of 14 Nov ...)",
-              "b.tex:7 (build of " in content and 'href="src/0"' in content,
-              content)
-        check("S5 a waiting row says source after a Reload",
-              waiting and all("source after a Reload" in w for w in waiting),
+        ends = head_foot(s.panel())
+        check("S5 a found link reads b.tex:7, the header and foot the build",
+              ">b.tex:7<" in content and "(build of" not in content
+              and 'href="src/0"' in content and all(
+                  "source links: from the build of 14 Nov " in end
+                  for end in ends), "%s %r" % (content, ends))
+        check("S5 a waiting row is the dim … of every state (C73)",
+              waiting and all(">…<" in w for w in waiting),
               repr(waiting[:1]))
         reads = len(s.backend.reads)
         renders = s.backend.renders
@@ -1789,9 +1813,10 @@ def _():
 @row("T18")
 def _():
     """In every reads state a found link opens, a live row's follow goes,
-    with no dialog and nothing read; the label says (build of ...) outside
-    claimed and not inside, both ways across a put-back. Revert: the state
-    check kept for links."""
+    with no dialog and nothing read; the header and the foot say `source
+    links: from the build of ...` outside claimed and not inside, both ways
+    across a put-back, and the link's text never changes nor is redrawn
+    (C73, P14). Revert: the state check kept for links."""
     for state in ("changed", "writing", "reloading", "gone", "paused"):
         s = Scene()
         try:
@@ -1799,12 +1824,15 @@ def _():
             lst.sources[0] = ("source", "/a/b.tex", 7, 1, False)
             lst._draw_link(0)
             plain = s.panel().phantom_info[lst.links[0]][1]
+            ends_before = head_foot(s.panel())
+            drawn = count_link_phantoms(s.panel())
             if state == "paused":
                 s.v._pause()
             else:
                 s.v._enter(state, s.v.disk[1])
             M.tick()
             out = s.panel().phantom_info[lst.links[0]][1]
+            ends_during = head_foot(s.panel())
             reads = len(s.backend.reads)
             lst.navigate("src/0")
             s.focus(s.panel())
@@ -1813,14 +1841,20 @@ def _():
             s.v._enter(declined.CLAIMED, s.v.disk[1])
             M.tick()
             back = s.panel().phantom_info[lst.links[0]][1]
+            ends_after = head_foot(s.panel())
+            line = "source links: from the build of 14 Nov "
             check("T18 %s: the link opens, the row follows, nothing read; "
-                  "(build of ...) and back" % state,
+                  "the build in the header and foot, and back" % state,
                   s.window.opened and s.window.opened[-1][0] ==
                   "/a/b.tex:7:1" and len(s.backend.reads) == reads
-                  and "(build of" not in plain and "(build of 14 Nov" in out
-                  and "(build of" not in back and s.window.focused is s.view,
-                  "%s | %s" % (re.sub(r"<[^>]+>", "", out),
-                               re.sub(r"<[^>]+>", "", back)))
+                  and plain == out == back and ">b.tex:7<" in out
+                  and not any(line in end for end in ends_before + ends_after)
+                  and all(line in end for end in ends_during)
+                  and s.window.focused is s.view,
+                  "%r | %r | %r" % (ends_before, ends_during, ends_after))
+            check("P14 %s: no link phantom drawn at the state's edges"
+                  % state, count_link_phantoms(s.panel()) == drawn,
+                  "%d -> %d" % (drawn, count_link_phantoms(s.panel())))
         finally:
             s.close()
 
@@ -2361,7 +2395,7 @@ def _():
 @row("G1")
 def _():
     """After our save and a plugin reload, the adopted List's slot holds
-    the build's time from the carry, and a declined-state label says it.
+    the build's time from the carry, and a declined-state header says it.
     [review 6: carried-built-restored] Revert: _identity_in dropping the
     carried build."""
     s = Scene()
@@ -2371,11 +2405,11 @@ def _():
         new, _data = plugin_reload(s)
         pump(s.v, 0.3)
         link = label_of(new, s.v)
-        check("G1 the carried build restored into the slot and its label",
+        check("G1 the carried build restored into the slot and its line",
               new is not None and new.identity.built == build
-              and "(build of %s)" % M._when(build) in link,
+              and built_line(build) in link,
               "%s %r" % (new and new.identity.built,
-                         link[link.find("(build"):][:30]))
+                         link[link.find("source links"):][:50]))
     finally:
         s.close()
 
@@ -2830,17 +2864,38 @@ def _():
         s.close()
 
 
+def head_foot(view):
+    """The header's and the foot's phantom texts, tags stripped."""
+    return [re.sub(r"<[^>]+>", "", content).replace("&nbsp;", " ")
+            for key in (M.HEAD_KEY, M.FOOT_KEY)
+            for _i, _at, content, _nav in view.phantoms(key)]
+
+
+def count_link_phantoms(view):
+    """How many link phantoms were ever added to `view` (P14): the fake
+    counts each add_phantom on the link key."""
+    return getattr(view, "link_adds", 0)
+
+
 def label_of(lst, v, index=0):
-    """Row `index`'s link as drawn outside `claimed` (the declined state),
-    where its label says `(build of ...)`: a found source planted."""
+    """What a list says of its links' build outside `claimed` (the
+    declined state): its header and foot texts (C73, v3.12: the ID-1
+    guards check that line, I7, B1, B4, B10), and row `index`'s link, a
+    found source planted."""
     lst.sources[index] = ("source", os.path.join(TMP, "ch 1", "trees.tex"),
                           12, 1, False)
     real = v.reading_state
     v.reading_state = lambda: "changed"
     try:
-        return lst.link_html(index)
+        return " | ".join((lst._head_text(), lst._foot_text(),
+                           lst.link_html(index)))
     finally:
         v.reading_state = real
+
+
+def built_line(when_ns):
+    """The header/foot line of the build at `when_ns` (C73)."""
+    return "source links: from the build of %s" % M._when(when_ns)
 
 
 def listed_now(s, query, flags=pdftext.PLAIN):
@@ -2867,10 +2922,10 @@ def _():
     s = Scene()
     try:
         build = s.v.built_ns            # the scene's file may be a save
-        want = "(build of %s)" % M._when(build)
+        want = built_line(build)
         before = s.lst()
         our_save(s.v)
-        saved = "(build of %s)" % M._when(s.v.claim[0])
+        saved = built_line(s.v.claim[0])
         labels = {"at the save": label_of(before, s.v)}
         labels["another word"] = label_of(listed_now(s, "hay"), s.v)
         labels["a toggled flag"] = label_of(
@@ -2962,7 +3017,7 @@ def _():
               "frontier %d, read from %s" % (frontier, min(listed)
                                              if listed else None))
         check("I7 a resumed list's link says the build's time",
-              "(build of %s)" % M._when(build) in label_of(lst, s.v),
+              built_line(build) in label_of(lst, s.v),
               label_of(lst, s.v))
     finally:
         s.close()
@@ -2971,7 +3026,8 @@ def _():
 @row("I18")
 def _():
     """No claim (the file gone, _claim(None)): a list created then has
-    built None and draws no `(build of ...)` label; nothing raises.
+    built None and draws no `source links: from the build of ...` line;
+    nothing raises.
     Revert: `built` taken whatever the claim -> a label on rows of no
     file's build."""
     s = Scene(press=False)
@@ -2984,7 +3040,8 @@ def _():
         html_ = label_of(lst, s.v) if lst is not None else ""
         check("I18 no claim: built None, no build label",
               lst is not None and lst.identity.claim is None
-              and lst.identity.built is None and "(build of" not in html_
+              and lst.identity.built is None
+              and "source links: from the build of" not in html_
               and "trees.tex:12" in html_, repr(lst and lst.identity.built))
     finally:
         s.close()
@@ -3367,8 +3424,9 @@ def _():
     """Review 6's reopen-after-save: a build at T1, our save at T2, the tab
     closed, the PDF opened again: built_ns = T1 from own-saves.json; no
     stale note, links not dim, inverse and forward search say no "older",
-    the label reads (build of T1). Revert: the record not asked at the
-    claim -> stale=(True, True, True), (build of T2)."""
+    the header/foot line reads `source links: from the build of T1`.
+    Revert: the record not asked at the claim -> stale=(True, True, True),
+    `from the build of T2`."""
     restored_doc()
     s = Scene()
     sync = None
@@ -3381,10 +3439,10 @@ def _():
         link = label_of(s.lst(), s.v)
         check("B1 reopened after our save: the build's time, nothing stale",
               s.v.built_ns == build and got == (False, False, False)
-              and "(build of %s)" % M._when(build) in link,
+              and built_line(build) in link,
               "built %s vs %s stale=%s %r" % (
                   s.v.built_ns, build, got,
-                  link[link.find("(build"):][:30]))
+                  link[link.find("source links"):][:50]))
     finally:
         if sync is not None:
             sync.close()
@@ -3503,7 +3561,8 @@ def restore_case(s, keep_open):
 def _():
     """Review 6's F4, reopened: the restored file matches our save's record
     again (kept, not dropped at the rebuild): built_ns = T1, the label
-    (build of T1). Revert: records dropped when they stop matching -> T2,
+    `source links: from the build of T1`. Revert: records dropped when they
+    stop matching -> T2,
     the save's time."""
     restored_doc()
     s = Scene()
@@ -3512,7 +3571,7 @@ def _():
         link = label_of(s.lst(), s.v)
         check("B4 restored in place, reopened: the build's time",
               rebuilt == t3 and restored == build
-              and "(build of %s)" % M._when(build) in link,
+              and built_line(build) in link,
               "%s / %s vs T1 %s" % (rebuilt, restored, build))
     finally:
         s.close()
@@ -3522,15 +3581,19 @@ def _():
 @row("B10")
 def _():
     """B4 with the tab open (OS-3): the open tab's reload of the restored
-    file asks the record: built_ns = T1, as a reopen gives. Revert: the
-    record asked at a first claim only -> T2."""
+    file asks the record: built_ns = T1, as a reopen gives, and the list's
+    header/foot line says `source links: from the build of T1`. Revert:
+    the record asked at a first claim only -> T2."""
     restored_doc()
     s = Scene()
     try:
         s, rebuilt, restored, build, t3 = restore_case(s, keep_open=True)
+        link = label_of(s.lst(), s.v)
         check("B10 restored in place, the open tab reloaded: the build's time",
-              rebuilt == t3 and restored == build,
-              "%s / %s vs T1 %s" % (rebuilt, restored, build))
+              rebuilt == t3 and restored == build
+              and built_line(build) in link,
+              "%s / %s vs T1 %s %r" % (rebuilt, restored, build,
+                                       link[link.find("source links"):][:50]))
     finally:
         s.close()
         restored_doc()

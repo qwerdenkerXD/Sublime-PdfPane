@@ -75,6 +75,15 @@ MOVED_PX = 2.0
 REGION_PREFIX = "pdfpane_m_"
 REGION_SCOPE = "region.yellowish"
 HEAD_KEY, FOOT_KEY, LINK_KEY = "pdfpane_mh", "pdfpane_mf", "pdfpane_ml"
+#: Every row of a list with a link column is written with this run right
+#: after its padded label, in the same write as the row (8.2, v3.12): the
+#: column a found link's text will take, 24 characters, and the two spaces
+#: after it. The snippet's column is fixed from the start, in any font.
+LINK_WIDTH = 24
+RESERVED = " " * LINK_WIDTH + "  "
+#: How long a status message of the list's stands (4-5 s, rig UI-G): a
+#: clear later than this would wipe whatever came after it (4.3, P18).
+TRANSIENT_S = 5.0
 _MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep",
            "Oct", "Nov", "Dec")
 
@@ -194,19 +203,80 @@ def _escape(text):
     return html.escape(text, quote=True)
 
 
+# -- the status bar's transient (4.3, v3.12 finding 8) -----------------------
+
+#: window id -> (kind, when, owner): the status message PdfPane's lists and
+#: Find All posted last in that window, through that window.
+_TRANSIENTS = {}
+#: window id -> the token of the list the last open() showed for it.
+_OPENED = {}
+# Kinds: the panel's not-in-front line, Find All's "the list is in ...",
+# a landing's note that won over it, and the panel's other refusals.
+NOT_IN_FRONT = "not-in-front"
+FIND_ALL = "find-all"
+NOTE = "note"
+REFUSED = "refused"
+
+
+def post(window, text, kind, owner=None):
+    """`text` on `window`'s status bar -- that window's, never the active
+    one (findings 8, 14) -- remembered as `kind`, posted now, for `owner`
+    (a list's token)."""
+    if window is None:
+        return
+    window.status_message(text)
+    _TRANSIENTS[window.id()] = (kind, _clock(), owner)
+
+
+def clear(window, kind, owner=None):
+    """`window`'s status message taken down, only if the one standing is
+    ours: the last posted there, of `kind`, for `owner` when one is named,
+    and under TRANSIENT_S old. Anything else -- another plugin's build
+    result, a note that won -- is left alone (P18)."""
+    if window is None:
+        return
+    standing = _TRANSIENTS.get(window.id())
+    if standing is None:
+        return
+    was, when, whose = standing
+    if was != kind or (owner is not None and whose != owner) \
+            or _clock() - when >= TRANSIENT_S:
+        return
+    del _TRANSIENTS[window.id()]
+    window.status_message("")
+
+
+def listed_by(window):
+    """The token of the list the last open() in `window` showed, or None:
+    what findui records a Find All line for (2.1)."""
+    return _OPENED.get(window.id()) if window is not None else None
+
+
+def _listed_line(lst):
+    """Find All's own line (2.1, v3.10 B7): where the list is, which is
+    true in every state the list can be in."""
+    where = "in its tab" if isinstance(lst, TabList) else "in the panel below"
+    return 'PdfPane: Find All "%s" -- the list is %s' % (
+        _one_line(lst.identity.query), where)
+
+
 # -- opening ---------------------------------------------------------------
 
 def open(window, view, viewer):
     """Find All: list the live search of `viewer` in `window`'s panel,
     asked from `view` (the PDF tab or a clone of it) -- or, with
     `find_all_results` "tab", in a results tab (_open_tab, 4.5). Returns
-    the line Find says, "" when the list is shown. The caller has already
-    checked that the live search is the find field's (U14).
+    the line Find says: where the list is when one is shown (2.1, B7: it
+    replaces Sublime's own `Found N matches`, which counts the decoys), and
+    `listed_by(window)` is then that list's token; else why nothing is
+    listed. The caller has already checked that the live search is the find
+    field's (U14).
 
     The same list again (0.1) is shown and focused and reads nothing more
     when it is finished; one stopped for a reason that is not final goes on
     from its frontier, its rows kept (L18, 4.5.2). Anything else replaces
     the window's list (0.4)."""
+    _OPENED.pop(window.id(), None)
     if _form() == "tab":
         return _open_tab(window, view, viewer)
     held = _LISTS.get(window.id())
@@ -223,9 +293,9 @@ def open(window, view, viewer):
             held.stale, held.inert = True, False
             held._front_seen()
             held.show()
-            return ""
+            return _shown(window, held)
         if held.same(viewer, session.query, session.flags):
-            return held.again(view, viewer)
+            return _shown(window, held, held.again(view, viewer))
     lst = List(window, view, viewer)
     sub, line = viewer.list_open(lst.token, lst)
     if sub is None:
@@ -237,7 +307,17 @@ def open(window, view, viewer):
     _LISTS[window.id()] = lst
     lst.draw()
     lst.show()
-    return ""
+    return _shown(window, lst)
+
+
+def _shown(window, lst, refused=""):
+    """What open() returns once `lst` was asked to show: its line, the list
+    recorded as the one shown in `window` -- or `refused`, the line of a
+    resume that could not start (again())."""
+    if refused or lst.retired:
+        return refused
+    _OPENED[window.id()] = lst.token
+    return _listed_line(lst)
 
 
 class List(listing.Holder):
@@ -260,6 +340,9 @@ class List(listing.Holder):
         self.pdf_view_id = view.id()
         self.n_pages = viewer.n_pages()
         self.width = len("p. %d:" % max(1, self.n_pages))
+        # A link column (C14: none for a PDF with no sidecar): every row
+        # then carries the reserved run (8.2).
+        self.reserved = viewer.sync_usable()
         self.sub = None
         self.rows = []
         self.starts = []            # the point each row's line starts at
@@ -289,8 +372,8 @@ class List(listing.Holder):
         self.asked = None           # the row in flight
         self.asked_under = None     # (Viewer, doc_gen) it was asked under
         self.notes = {}             # header notes: "tool", "stale"
-        self.claimed = None         # the reads state the labels were drawn in
-        self.front_note = None      # the not-in-front line, on the foot
+        self.claimed = None         # the reads state the status was said in
+        self.front_note = None      # the not-in-front line: header and foot
         self.header = ""
         self.generation = 0         # bumped by _reset: late answers check it
 
@@ -480,8 +563,10 @@ class List(listing.Holder):
         at = panel.size()
         regions = []
         lines = []
+        reserved = RESERVED if self.reserved else ""
         for row in rows:
-            label = ("p. %d:" % (row.page + 1)).ljust(self.width) + "  "
+            label = ("p. %d:" % (row.page + 1)).ljust(self.width) + "  " \
+                + reserved
             line = label + row.text + "\n"
             self.starts.append(at)
             regions.append(sublime.Region(at + len(label) + row.start,
@@ -515,7 +600,7 @@ class List(listing.Holder):
             self._gone(status.state)
             return
         self.status = self.last_status = status
-        self._labels_follow()
+        self.claimed = self._claimed_now()
         self._say()
         self._said()
 
@@ -534,6 +619,9 @@ class List(listing.Holder):
     # -- the status phantoms (0.3)
 
     def _head_text(self):
+        """The header's state phantom: `source links: from the build of …`
+        first (C73, finding 17), the state and its notes, and the
+        not-in-front line, composed here so every re-say keeps it (P11)."""
         status = self.status
         if self.inert:
             state = "the PDF changed"
@@ -543,7 +631,32 @@ class List(listing.Holder):
             state = listing.READING
         else:
             state = status.header
-        return "— %s%s" % (state, self._notes_text())
+        front = "" if self.front_note is None else " -- " + self.front_note
+        return "— %s%s%s%s" % (self._links_first(), state, self._notes_text(),
+                               front)
+
+    def _links_first(self):
+        """`source links: from the build of 14 Nov 14:02 -- `, or "" (C73,
+        8.3): the build the found links come from, said outside `claimed`
+        (a found link opens in every reads state, TAB-6), for a list with
+        a link column and a build's time (I18: none with no claim)."""
+        built = self.identity.built if self.identity is not None else None
+        if built is None or not self._has_links() or not self._dated():
+            return ""
+        return "source links: from the build of %s -- " % _when(built)
+
+    def _has_links(self):
+        """A link column: a sidecar the tool can read, or a link found."""
+        return (self.reserved and "tool" not in self.notes) or any(
+            answer[0] == "source" for answer in self.sources.values())
+
+    def _dated(self):
+        """Is the links' build said: outside `claimed` (C27, C73)."""
+        return not self._claimed_now()
+
+    def _claimed_now(self):
+        viewer = self.viewer()
+        return viewer is not None and viewer.reading_state() is None
 
     def _notes_text(self):
         return "".join(self.notes[key] for key in ("tool", "stale")
@@ -565,8 +678,8 @@ class List(listing.Holder):
             return ("the PDF changed -- these rows are the version read "
                     "before; they are listed again when this panel is shown")
         if self.status is None:
-            return listing.READING
-        return self.status.line
+            return self._links_first() + listing.READING
+        return self._links_first() + self.status.line
 
     def _say(self):
         panel = self.panel
@@ -607,13 +720,18 @@ class List(listing.Holder):
             self._front(None)
 
     def _front(self, note):
-        """The not-in-front line on the status phantom too (section 1):
-        the status bar shows the PDF tab's key only while that tab is the
-        window's active view, and a tab covering it is not (review 3, 3).
-        None takes it down."""
+        """The not-in-front line in the header and the foot (section 1,
+        4.3): the status bar shows the PDF tab's key only while that tab is
+        the window's active view, and a tab covering it is not (review 3,
+        3). None takes it down; on that set -> None edge, the one place
+        every arm passes (Enter's follow, a click on the PDF's tab or
+        ctrl+Tab, the poll), the list's own status message goes too, if it
+        is still the one standing (finding 8, P4)."""
         if note != self.front_note:
-            self.front_note = note
-            self._foot()
+            was, self.front_note = self.front_note, note
+            if note is None and was is not None:
+                clear(self.window, NOT_IN_FRONT, self.token)
+            self._say()
 
     def _line(self, text):
         """A one-shot line on the PDF tab's own find key, which the status
@@ -689,13 +807,25 @@ class List(listing.Holder):
                                     "is listed again now it is shown")
         return None
 
+    def _refused(self, text):
+        """A move the panel's rows refuse: the list's own status message,
+        in its own window, which is the place seen (finding 11)."""
+        post(self.window, text, REFUSED, self.token)
+
+    def _not_ready(self):
+        """The PDF not laid out (a reload in progress): said, not silent
+        (finding 11)."""
+        self._refused("PdfPane: %s is not ready yet"
+                      % os.path.basename(self.identity.path))
+
     def preview(self, index):
         why = self._usable()
         if why is not None:
-            self._line(why)
+            self._refused(why)
             return
         view, viewer, place = self.live_viewer()
         if place is None:
+            self._not_ready()
             return
         if not _in_sight(view):
             # A view not in sight is never scrolled (C28): L13.
@@ -712,11 +842,14 @@ class List(listing.Holder):
         self.preview_at = view.viewport_position()
 
     def _not_in_sight(self):
-        """A caret move whose PDF is not in sight: the line on the PDF
-        tab's key and on the status phantom (L13, L29)."""
+        """A caret move whose PDF is not in sight (L13, 4.3): the line as
+        the list's status message, at every refused move, and in the
+        header and the foot. No `pdfpane_find` key: the covered PDF's bar
+        shows it only once the PDF is in front, when it is false (finding
+        1, P17)."""
         line = ("PdfPane: %s is not in front -- Enter brings it"
                 % os.path.basename(self.identity.path))
-        self._line(line)
+        post(self.window, line, NOT_IN_FRONT, self.token)
         self._front(line[len("PdfPane: "):])
 
     def _sight_ok(self):
@@ -819,6 +952,7 @@ class List(listing.Holder):
             if index is not None else None
         self.n_pages = viewer.n_pages()
         self.width = len("p. %d:" % max(1, self.n_pages))
+        self.reserved = viewer.sync_usable()
         self._reset()
         self.drawn = False
         self.status = None
@@ -869,6 +1003,7 @@ class List(listing.Holder):
         """This list ends: its subscription let go and its drawing erased;
         with `destroy`, the panel too (M14: no empty switcher entry)."""
         self.retired = True
+        clear(self.window, FIND_ALL, self.token)
         viewer = self.viewer()
         if viewer is not None and self.sub is not None \
                 and viewer.list_subscription(self.token) is self.sub:
@@ -902,7 +1037,7 @@ class List(listing.Holder):
             self._line("PdfPane: the PDF of this list is not open")
             return
         tab = _new_tab(view)
-        TabList.kept(self, tab)
+        kept = TabList.kept(self, tab)
         self.retired = True
         if _LISTS.get(self.window_id) is self:
             del _LISTS[self.window_id]
@@ -910,6 +1045,9 @@ class List(listing.Holder):
             self.window.destroy_output_panel(NAME)
         except Exception:
             traceback.print_exc()
+        # "In the panel below" is false now: the tab's line instead (2.1,
+        # finding 12).
+        post(self.window, _listed_line(kept), FIND_ALL, kept.token)
 
     # -- links (8)
 
@@ -1026,15 +1164,15 @@ class List(listing.Holder):
         return ("  (SyncTeX data is %s older than the PDF -- links may be "
                 "off; rebuild it)" % V._duration(max(0.0, behind)))
 
-    def _labels_follow(self):
-        """A found link's label says `(build of ...)` outside `claimed`,
-        and not inside it: redrawn at the state's edge, both ways (T18)."""
-        viewer = self.viewer()
-        claimed = viewer is not None and viewer.reading_state() is None
+    def _claimed_follow(self):
+        """A reads state that changed under a list that says no new status
+        (a finished one): the header and the foot said again, for their
+        `source links: from the build of …` (T18). No link is redrawn: a
+        link's text never changes with the state (C73, P14)."""
+        claimed = self._claimed_now()
         if claimed != self.claimed:
             self.claimed = claimed
-            if self.sources or self.waiting:
-                self._redraw_links()
+            self._say()
 
     def _redraw_links(self):
         for index in list(self.links):
@@ -1065,15 +1203,11 @@ class List(listing.Holder):
                     'color: %s" title="%s">no source</span></body>'
                     % (gap, DIM, _escape(answer[1])))
         _kind, path, line, _column, _stale = answer
-        # Either separator: a Windows path read on any platform (S3).
+        # Either separator: a Windows path read on any platform (S3). The
+        # same text and title in every reads state (C73): the build they
+        # come from is the header's and the foot's.
         label = "%s:%d" % (listing._base(path), line)
         title = "%s, line %d" % (path, line)
-        built = self.identity.built
-        if self._labelled(viewer) and built is not None:
-            when = _when(built)
-            label += " (build of %s)" % when
-            title = ("%s: line %d in the build of %s; your edits since may "
-                     "have moved it" % (path, line, when))
         style = ' style="color: %s"' % DIM if "stale" in self.notes else ""
         if not self._links_live():
             return ('<body id="pdfpane-matches-link"><span style="%s; '
@@ -1084,15 +1218,9 @@ class List(listing.Holder):
                 % (gap, index, _escape(title), style, _escape(label)))
 
     def _unanswered(self, viewer):
-        """A row with no answer yet: a dim "…", or in the declined state
-        "source after a Reload" (8.3)."""
-        declined = viewer is not None and viewer.reading_state() == "changed"
-        return "source after a Reload" if declined else "…"
-
-    def _labelled(self, viewer):
-        """Does a found link say `(build of ...)`: outside `claimed` (T18,
-        TAB-5)."""
-        return not (viewer is not None and viewer.reading_state() is None)
+        """A row with no answer yet: a dim "…", the same in every reads
+        state (C73, finding 5: no marker changes with the state)."""
+        return "…"
 
     def _links_live(self):
         """May a found link be pressed: not on a stale or inert panel
@@ -1159,11 +1287,16 @@ class List(listing.Holder):
             self._adopt()
         self._front_seen()
         # A reads state that changed under a finished list says no new
-        # status, so the labels follow it here as well (T18).
-        self._labels_follow()
+        # status, so its header and foot follow it here (T18).
+        self._claimed_follow()
         self._tick_moved()
         if is_shown:
             self._links_tick()
+        else:
+            # Hidden or gone by any route -- Escape, the handoff's find
+            # panel taking the slot: Find All's "in the panel below" goes,
+            # if it is still the line standing (2.1, findings 12, 13).
+            clear(self.window, FIND_ALL, self.token)
 
     def _tick_moved(self):
         """0.6 (b): the previewed view's viewport moved by no preview."""
@@ -1219,6 +1352,7 @@ class List(listing.Holder):
             "status": [status.state, status.header, status.line]
             if status is not None else None,
             "stale": self.stale, "inert": self.inert, "notes": self.notes,
+            "reserved": self.reserved,
         }
 
     @classmethod
@@ -1283,6 +1417,7 @@ class List(listing.Holder):
         self._set_identity(_identity_in(data["identity"]))
         self.n_pages = data["n_pages"]
         self.width = len("p. %d:" % max(1, self.n_pages))
+        self.reserved = bool(data.get("reserved"))
         self.sub = None
         self.rows, self.starts, self.batches = [], [], 0
         self.status = None
@@ -1357,14 +1492,71 @@ def _form():
     return "panel"
 
 
+#: (window id, group) -> the sheet id of the results tab PdfPane itself put
+#: into that group's selection last (4.5.2, v3.12 findings 3, 4): the one
+#: tab a new or reused results tab takes the place of. Module memory only:
+#: a plugin reload or a restart loses it, and the next open just adds.
+_PLACED = {}
+
+
 def _new_tab(view):
     """A new results tab beside the PDF `view` in its group, as a selected
-    pair, with the keyboard (4.5.2, RT1 A8); beside a .tex | PDF pair it is
-    the third pane (A10). No fallback: the plain open collapses his pair
-    (A9)."""
+    pair (4.5.2, RT1 A8); beside a .tex | PDF pair it is the third pane
+    (A10). No fallback: the plain open collapses his pair (A9). It takes
+    the place of the results tab PdfPane put there last, if that is still
+    selected (_place), and gets the keyboard."""
     window = view.window()
     window.focus_view(view)
-    return window.new_file(sublime.ADD_TO_SELECTION)
+    group = window.get_view_index(view)[0]
+    tab = window.new_file(sublime.ADD_TO_SELECTION)
+    _place(window, group, tab, view.buffer_id())
+    return tab
+
+
+def _sheet_ids(sheets):
+    return [sheet.id() for sheet in sheets]
+
+
+def _holds_pdf(sheets, buffer):
+    """Does a group's selection hold a view of the PDF `buffer`? An image
+    or HTML sheet has no view (UI 17)."""
+    for sheet in sheets:
+        view = sheet.view()
+        if view is not None and view.buffer_id() == buffer:
+            return True
+    return False
+
+
+def _place(window, group, tab, buffer):
+    """`tab`, a results tab in `group` of `window`, selected and given the
+    keyboard (4.5.2, v3.12): where that group's selection holds a view of
+    the PDF `buffer`, the tab recorded for the group leaves the selection
+    if it is still in it, and `tab` joins it -- everything else selected
+    stays, results tabs he selected himself too. select_sheets gets every
+    group's current selection with only this group's changed, so it holds
+    whether it sets one group or the whole window (finding 16). In a group
+    without the PDF it is an ordinary focus_view (finding 15). Then
+    focus_view on the tab -- where the keyboard lands after select_sheets
+    varies (rig) -- and the record is the tab."""
+    sheet = tab.sheet()
+    if sheet is None or group < 0:
+        window.focus_view(tab)
+        return
+    groups = range(window.num_groups())
+    selection = {g: list(window.selected_sheets_in_group(g)) for g in groups}
+    mine = selection.get(group, [])
+    if _holds_pdf(mine, buffer):
+        recorded = _PLACED.get((window.id(), group))
+        wanted = [other for other in mine
+                  if other.id() != recorded or other.id() == sheet.id()]
+        if sheet.id() not in _sheet_ids(wanted):
+            wanted.append(sheet)
+        if _sheet_ids(wanted) != _sheet_ids(mine):
+            selection[group] = wanted
+            window.select_sheets([other for g in groups
+                                  for other in selection[g]])
+    window.focus_view(tab)
+    _PLACED[(window.id(), group)] = sheet.id()
 
 
 def _open_tab(window, view, viewer):
@@ -1377,7 +1569,7 @@ def _open_tab(window, view, viewer):
         for held in list(_TABS.values()):
             if held.frozen is None and not held.retired \
                     and held.same(viewer, session.query, session.flags):
-                return held.again(view, viewer)
+                return _shown(window, held, held.again(view, viewer))
     refused = viewer.list_refusal()
     if refused is not None:
         return refused
@@ -1395,7 +1587,7 @@ def _open_tab(window, view, viewer):
     _TABS[lst.tab_buffer] = lst
     lst.draw()
     lst.show()
-    return ""
+    return _shown(window, lst)
 
 
 def _projection(identity):
@@ -1659,11 +1851,15 @@ class TabList(List):
         _assign_syntax(tab)
 
     def show(self):
-        """The tab focused, in whatever window it is now."""
+        """The tab selected and focused, in whatever window it is now, by
+        _place's rule (4.5.2, P12): a reused tab that is not selected
+        takes the recorded tab's place beside the PDF; never focus_view
+        alone there, which collapses the selection (UI-F)."""
         tab = self.panel
         window = tab.window() if tab is not None else None
         if window is not None:
-            window.focus_view(tab)
+            _place(window, window.get_view_index(tab)[0], tab,
+                   self.buffer_id)
 
     def _add_regions(self, key, regions):
         """Each batch on every view of the buffer (4.5.5: a clone has no
@@ -1825,17 +2021,20 @@ class TabList(List):
         return self._frozen_line()
 
     def _frozen_line(self, head=False):
-        """`frozen: as read before the PDF changed (14 Nov 14:32) --
-        listed pages 1–339 of 1,321, unfinished, 2,880 matches -- Find All
-        lists the current version` (4.5.4); the header without the way
-        on."""
+        """`source links: from the build of 14 Nov 14:02 -- frozen: as read
+        before the PDF changed (14 Nov 14:32) -- listed pages 1–339 of
+        1,321, unfinished, 2,880 matches -- Find All lists the current
+        version` (4.5.4); the header without the way on."""
         frozen = self.frozen
         if frozen.get("cause") == FROZE_LOST:
             line = "frozen: this list's state could not be kept"
             return line if head else line + " -- Find All lists it again"
         phrase, _before, how = _froze_words(frozen)
         when = frozen.get("when")
-        line = "frozen: " + phrase
+        # Two times, named apart (v3.12, finding 7): the build the links
+        # come from first, so a narrow tab shows it (finding 17); the
+        # freeze's own after its cause (none after a restart).
+        line = self._links_first() + "frozen: " + phrase
         if when:
             line += " (%s)" % _when(int(when))
         facts = (self.state or {}).get("facts")
@@ -1852,8 +2051,14 @@ class TabList(List):
                 self.frozen)[1]
         return List._unanswered(self, viewer)
 
-    def _labelled(self, viewer):
-        return self.frozen is not None or List._labelled(self, viewer)
+    def _has_links(self):
+        """A link column was drawn (a frozen tab's Viewer may be gone), or
+        a link was found."""
+        return self.column or List._has_links(self)
+
+    def _dated(self):
+        """A frozen tab says its links' build always (4.5.4, C30)."""
+        return self.frozen is not None or List._dated(self)
 
     def _links_live(self):
         return True                 # a frozen tab's links stay live
@@ -1979,7 +2184,7 @@ class TabList(List):
             return
         if self.sub is None:
             self._adopt()
-        self._labels_follow()
+        self._claimed_follow()
         self._tick_moved()
         self._links_tick()
         if self.dirty_since is not None \
@@ -2064,6 +2269,7 @@ class TabList(List):
         """The list lets go: unsubscribed wherever it is, no more writes
         (its closed flag, C46, not is_valid())."""
         self.retired = True
+        clear(self.window, FIND_ALL, self.token)
         viewer = self.viewer()
         if viewer is not None and self.sub is not None \
                 and viewer.list_subscription(self.token) is self.sub:

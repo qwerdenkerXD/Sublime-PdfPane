@@ -234,6 +234,9 @@ class Window:
         sublime._windows.append(self)
 
     def id(self): return self._id
+    # Window.status_message: the same one bar (a window's own, find-all
+    # v3.12 finding 14; this harness has one window in front).
+    def status_message(self, text): sublime.status_message(text)
     # Fresh handles, as Sublime's are (sublime.Fresh).
     def views(self, include_transient=False): return [sublime.fresh(v) for v in self._views]
     def active_panel(self): return self.panel

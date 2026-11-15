@@ -1176,7 +1176,7 @@ def _perform(window, verb, query, note=None):
         if verb == "all" and viewer_of(window) is not None:
             # A tab whose document is not loaded -- locked, loading: Find
             # All says what a search there says (L7).
-            sublime.status_message("PdfPane: nothing loaded")
+            matches.post(window, "PdfPane: nothing loaded", matches.NOTE)
         return
     if query is None:
         query = field_query(window)
@@ -1216,6 +1216,7 @@ def _perform(window, verb, query, note=None):
                                                viewer.place(view)))
     elif verb in _STEP:
         messages.append(viewer.step_search(_STEP[verb], viewer.place(view)))
+    listed = None
     if verb == "all":
         # The list of every match, only when the live search is the find
         # field's (U14): a regex that does not compile leaves the old
@@ -1223,17 +1224,44 @@ def _perform(window, verb, query, note=None):
         # lists nothing.
         session = viewer.search
         if not query:
-            messages.append("PdfPane: search first, then Find All lists them")
+            messages.append(FIND_ALL_FIRST)
         elif session is not None and session.query == query \
                 and session.flags == flags:
-            messages.append(matches.open(window, view, viewer))
+            listed = matches.open(window, view, viewer)
+            messages.append(listed)
     message = next((m for m in reversed(messages) if m), "")
+    if verb == "all":
+        _said_find_all(window, note, message, listed)
+        return
     if note:
         # The landing's note wins: it says why the search behaved oddly,
         # which the search's own line ("no match for ...") does not.
         sublime.status_message(note)
     elif message:
         sublime.status_message(message)
+
+
+#: Find All with nothing to list and nothing else said (2.1, v3.12 finding
+#: 2): an empty field, or a whitespace-only one, whose start_search clears
+#: the search and says nothing.
+FIND_ALL_FIRST = "PdfPane: search first, then Find All lists them"
+
+
+def _said_find_all(window, note, message, listed):
+    """Every Find All that reaches _perform posts a PdfPane line (2.1, C72),
+    or Sublime's own `Found N matches`, counting the decoys, stays: through
+    _perform's own window (finding 14), recorded by kind (finding 13) --
+    the landing's note, which wins as before; else the list's line, kind
+    `find-all`, cleared when that list is closed or hidden within 5 s; else
+    the search's own line, or the empty-field line."""
+    if note:
+        matches.post(window, note, matches.NOTE)
+    elif message and message is listed \
+            and matches.listed_by(window) is not None:
+        matches.post(window, message, matches.FIND_ALL,
+                     matches.listed_by(window))
+    else:
+        matches.post(window, message or FIND_ALL_FIRST, matches.NOTE)
 
 
 # -- the decoys ----------------------------------------------------------------
@@ -2534,15 +2562,14 @@ class Prompt:
         target = self.target()
         viewer = self.viewer()
         if viewer is None or target is None or not viewer.layout:
-            sublime.status_message("PdfPane: nothing loaded")
+            matches.post(self.window, "PdfPane: nothing loaded", matches.NOTE)
             return
         flags = options(self.window)
         if text is None:
             text = viewer.search.query if viewer.search is not None \
                 else viewer.last_query or ""
         if not text:
-            sublime.status_message(
-                "PdfPane: search first, then Find All lists them")
+            matches.post(self.window, FIND_ALL_FIRST, matches.NOTE)
             return
         live = viewer.search
         message = ""
@@ -2550,10 +2577,12 @@ class Prompt:
             message = viewer.start_search(text, flags,
                                           *self._from_here(viewer))
         live = viewer.search
+        listed = None
         if live is not None and live.query == text and live.flags == flags:
-            message = matches.open(self.window, target, viewer) or message
-        if message:
-            sublime.status_message(message)
+            listed = matches.open(self.window, target, viewer)
+            message = listed or message
+        # The same lines as _perform's, through the same helper (2.1).
+        _said_find_all(self.window, None, message, listed)
 
     def done(self, text):
         """on_done: enter, IF the binding above did not take it first.

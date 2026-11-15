@@ -214,6 +214,7 @@ class TabWindow(MP.FakeWindow):
     def __init__(self):
         MP.FakeWindow.__init__(self)
         self.new_files = []
+        self.select_calls = []
 
     def _focus_to(self, target):
         before = self.focused
@@ -232,6 +233,29 @@ class TabWindow(MP.FakeWindow):
             return focused.sheet()
         selected = self.selected_sheets_in_group(group)
         return selected[0] if selected else None
+
+    def select_sheets(self, sheets):
+        """Window.select_sheets, as the rig measured it (Q-SG, 4215 + 4213):
+        each group named in `sheets` gets exactly those sheets selected; a
+        group with none of them passed is left alone. Where the keyboard
+        lands after it varies across runs, so here it lands on the first
+        sheet of the first group changed -- the harsh case, which only a
+        focus_view after it puts right."""
+        self.select_calls.append([sheet.id() for sheet in sheets])
+        wanted = {}
+        for sheet in sheets:
+            for group, views in self.groups.items():
+                if any(v.id() == sheet.id() for v in views):
+                    wanted.setdefault(group, set()).add(sheet.id())
+        first = None
+        for group, ids in wanted.items():
+            if ids != self.selected.get(group):
+                self.selected[group] = set(ids)
+                if first is None:
+                    first = next(v for v in self.groups[group]
+                                 if v.id() in ids)
+        if first is not None:
+            self._focus_to(first)
 
     def new_file(self, flags=0, syntax=""):
         self.new_files.append(flags)
@@ -787,6 +811,17 @@ def _():
         s.close()
 
 
+LINKS_FROM = re.compile(r"^source links: from the build of \d+ \w{3} "
+                        r"\d\d:\d\d -- ")
+
+
+def after_links(text):
+    """A frozen line with its `source links: from the build of ...` first
+    part taken off (v3.12, findings 7, 17), or None when it has none."""
+    found = LINKS_FROM.match(text or "")
+    return text[found.end():] if found else None
+
+
 def frozen_checks(label, s, lst, tab, cause_text, how_on):
     rows = tab.text.split("\n")
     labels = [line for line in rows[2:] if line.startswith("p. ")]
@@ -811,9 +846,11 @@ def frozen_checks(label, s, lst, tab, cause_text, how_on):
 def _():
     """The PDF changed (a different claim) while a tab lists or is done:
     it freezes -- `… (old)`, the cause with its date and time AND the last
-    state's facts, `p. N (old):`, found links live as (build of ...), rows
-    not looked up marked, rows inert, row data dropped, never reused.
-    Reverts: facts not kept; labels not rewritten."""
+    state's facts, `p. N (old):`, found links live as `ch 1.tex:12` with
+    the build's time first in the header and the foot and the freeze's
+    after its cause (v3.12, finding 7), rows not looked up marked, rows
+    inert, row data dropped, never reused. Reverts: facts not kept; labels
+    not rewritten."""
     for when in ("done", "reading", "capped"):
         needles = {p: 1 for p in range(60)} if when != "capped" else \
             {p: 3 for p in range(30)}
@@ -851,9 +888,16 @@ def _():
                   word in lst._foot_text() and "listed pages 1–" in
                   lst._foot_text(), lst._foot_text())
             found = plain(link_of(tab, lst, 1))
-            check("T8 %s: a found link live, (build of 14 Nov ...)" % when,
+            check("T8 %s: a found link live, ch 1.tex:12" % when,
                   'href="src/1"' in link_of(tab, lst, 1)
-                  and "ch 1.tex:12 (build of 14 Nov" in found, found)
+                  and found == "ch 1.tex:12", found)
+            built = "source links: from the build of %s -- frozen: as read " \
+                "before the PDF changed (" % M._when(lst.identity.built)
+            check("T8 %s: both times named apart, the build's first" % when,
+                  lst._foot_text().startswith(built)
+                  and lst._head_text().startswith("— " + built)
+                  and M._when(lst.identity.built) != M._when(
+                      int(lst.frozen["when"])), lst._foot_text())
             marks = [plain(link_of(tab, lst, i)) for i in (0, 2)]
             check("T8 %s: rows not looked up say so, no href" % when,
                   all(m == "source not looked up before the PDF changed"
@@ -990,14 +1034,14 @@ def _():
         check("T10 at plugin_loaded, no on_load: frozen 'before Sublime was "
               "closed', the stored facts kept", again is not None
               and again.frozen["cause"] == "restart"
-              and again._foot_text().startswith(
+              and (after_links(again._foot_text()) or "").startswith(
                   "frozen: as read before Sublime was closed -- listed "
                   "pages 1–12 of 12, finished, 7 matches on 4 pages")
               and tab.name().endswith("(old)"), again and again._foot_text())
         content = link_of(tab, again, 0) or ""
         check("T10 its links drawn again from the sources",
-              'href="src/0"' in content and "ch 1.tex:3 (build of" in
-              plain(content) and plain(link_of(tab, again, 2)) == "no source"
+              'href="src/0"' in content and plain(content) == "ch 1.tex:3"
+              and plain(link_of(tab, again, 2)) == "no source"
               and plain(link_of(tab, again, 1)) ==
               "source not looked up before Sublime was closed",
               plain(content))
@@ -1006,7 +1050,7 @@ def _():
               other is not None and frozen_tab.text == text_frozen
               and "(old) (old)" not in frozen_tab.text
               and other.frozen["cause"] == "changed"
-              and other._foot_text().startswith(
+              and (after_links(other._foot_text()) or "").startswith(
                   "frozen: as read before the PDF changed (")
               and 'href="src/0"' in (link_of(frozen_tab, other, 0) or ""),
               other and other._foot_text())
@@ -1031,7 +1075,7 @@ def _():
         switched = M._TABS.get(fresh_tab.buffer_id())
         check("T10 the project switch: 'reopened without its list'",
               switched is not None and switched.frozen["cause"] == "reopened"
-              and switched._foot_text().startswith(
+              and (after_links(switched._foot_text()) or "").startswith(
                   "frozen: this tab was reopened without its list (")
               and fresh_tab.text.count(" (old):") == 7,
               switched and switched._foot_text())
@@ -1472,9 +1516,10 @@ def _():
 @row("T18")
 def _():
     """The tab's half: in every reads state a found link opens and a live
-    row follows, no dialog, nothing read, the label (build of ...) outside
-    claimed and plain inside; in a frozen tab rows inert and only links
-    open. Revert: the state check kept for links."""
+    row follows, no dialog, nothing read; the link's text the same in
+    every state, the header and foot saying `source links: from the build
+    of ...` outside claimed and not inside (C73); in a frozen tab rows
+    inert and only links open. Revert: the state check kept for links."""
     for state in ("changed", "writing", "reloading", "gone", "paused"):
         s = TabScene()
         try:
@@ -1483,12 +1528,14 @@ def _():
             lst.sources[0] = ("source", "/a/b.tex", 7, 1, False)
             lst._draw_link(0)
             before = plain(link_of(tab, lst, 0))
+            ends_before = lst._head_text() + lst._foot_text()
             if state == "paused":
                 s.v._pause()
             else:
                 s.v._enter(state, s.v.disk[1])
             M.tick()
             during = plain(link_of(tab, lst, 0))
+            ends_during = lst._head_text() + lst._foot_text()
             reads, renders = len(s.backend.reads), s.backend.renders
             asked = []
             P.sublime.ok_cancel_dialog = lambda *a, **k: asked.append(a) \
@@ -1499,15 +1546,18 @@ def _():
             s.v._enter(declined.CLAIMED, s.v.disk[1])
             M.tick()
             after = plain(link_of(tab, lst, 0))
+            ends_after = lst._head_text() + lst._foot_text()
+            line = "source links: from the build of 14 Nov "
             check("T18 %s: the link opens, a row follows, nothing read; "
-                  "(build of ...) and back" % state,
+                  "the build in the header and foot, and back" % state,
                   s.window.opened[-1][0] == "/a/b.tex:7:1" and asked == []
                   and len(s.backend.reads) == reads
                   and s.backend.renders == renders
                   and s.window.focused is s.view
-                  and "(build of" not in before and "(build of 14 Nov"
-                  in during and "(build of" not in after,
-                  "%s | %s | %s" % (before, during, after))
+                  and before == during == after == "b.tex:7"
+                  and line not in ends_before and line not in ends_after
+                  and ends_during.count(line) == 2,
+                  "%s | %s | %s" % (ends_before, ends_during, ends_after))
         finally:
             s.close()
 

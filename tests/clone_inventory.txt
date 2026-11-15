@@ -771,6 +771,14 @@ core/matches.py:1715	TabList.live_viewer	id.keyed	in V.CLOSED	P	Find All's tab: 
 core/matches.py:1715	TabList.live_viewer	id.keyed	in seen	N	the view ids this one call has met, no view's state
 core/matches.py:1717	TabList.live_viewer	id.keyed	seen.add	N	the view ids this one call has met, no view's state
 core/matches.py:1547	TabList.views	id.keyed	in V.CLOSED	B	Find All's tab: the open views of the results tab's buffer, never a closed one (4.5.5)
+core/matches.py:1525	_holds_pdf	x.view	sheet.view	B	Find All's tab placement: a selected sheet showing any view of the PDF's buffer (4.5.2)
+core/matches.py:1551	_place	id.keyed	in _sheet_ids(wanted)	N	sheet ids of one group's selection, no view's state
+core/matches.py:318	_shown	id.keyed	_OPENED[id]	N	a window's (or a widget's) state, not a view's
+core/matches.py:239	clear	id.keyed	_TRANSIENTS.get	N	a window's (or a widget's) state, not a view's
+core/matches.py:245	clear	id.keyed	_TRANSIENTS[id]	N	a window's (or a widget's) state, not a view's
+core/matches.py:252	listed_by	id.keyed	_OPENED.get	N	a window's (or a widget's) state, not a view's
+core/matches.py:273	open	id.keyed	_OPENED.pop	N	a window's (or a widget's) state, not a view's
+core/matches.py:228	post	id.keyed	_TRANSIENTS[id]	N	a window's (or a widget's) state, not a view's
 core/pdfpane.py:4005	_find_all	settings.key	pdf_pane_path	T	pdf_pane_path names the keyed view, by design
 core/pdfpane.py:4006	_find_all	active_view	window.active_view	N	`focus`: the view Sublime activated last, any view
 core/pdfpane.py:4007	_find_all	settings.key	pdf_pane_path	T	pdf_pane_path names the keyed view, by design
