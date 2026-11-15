@@ -301,8 +301,12 @@ reading -- listed pages 1–131 of 1321, 4 matches so far
 ```
 
 The list fills in while the document is read, in page order, and the line
-under the last row says how far it has got; reading goes on in the
-background while you scroll, read or walk the matches with `f3`. It stops at 10,000 matches and
+under the last row says how far it has got — on a long PDF opened a moment
+ago, first `waiting for the text index: 640 of 1,321 pages indexed`, counting
+up; reading goes on in the
+background while you scroll, read or walk the matches with `f3`. The status
+bar says where the list is (`-- the list is in the panel below`, or `in its
+tab`), and Find All with nothing to list says `search first`. It stops at 10,000 matches and
 says so, with the real count. Searching for something else stops the
 reading; the rows stay and keep working, and Find All for the first search
 again goes on from where it stopped.
@@ -317,8 +321,8 @@ Going on reading instead — the wheel, a click on the page, another tab —
 keeps the match you looked at, and back returns to where you were before.
 
 A source link like `trees.tex:12` opens that file at that line, the right
-file of a multi-file project, as inverse search does; its tooltip names the
-full path. Links fill in for the rows you can see. A link whose file is no
+file of a multi-file project — a chapter brought in by `\include`, one in a
+subfolder too — as inverse search does; its tooltip names the full path. Links fill in for the rows you can see. A link whose file is no
 longer there says so instead of opening an empty tab. If the SyncTeX data
 is older than the PDF's build, the header says so and the links are drawn
 dim.
@@ -327,16 +331,19 @@ dim.
 one per window, and comes back with Find All or Sublime's panel switcher.
 `escape` also closes it, and in the PDF tab the first `escape` closes it
 before a second clears the highlights. The find keys pressed in the list go
-to the PDF: `ctrl+f` there searches the document, not the list. When the PDF
+to the PDF: `ctrl+f` there searches the document, not the list. When another
+tab covers the PDF, moving in the list says so on the status bar and in the
+list's header, and `enter` brings the PDF forward. When the PDF
 changes on disk the panel lists it again, keeping your place, at once if it
 is showing or else when you show it. **keep in a tab**, a link in its
 header, moves the list into a tab of its own, without reading anything
 again.
 
 **In a tab of its own**, with `"find_all_results": "tab"`. It opens beside
-the PDF, in the same group, both showing; one tab per Find All, so lists of
-different searches stay side by side, and the same search again brings its
-tab back. Moving in the list shows the match while the PDF is showing; when
+the PDF, in the same group, both showing; one tab per Find All, and each
+new one takes the place beside the PDF of the results tab PdfPane put there
+last, which stays open behind it — a results tab you put beside the PDF
+yourself stays where you put it. The same search again brings its tab back. Moving in the list shows the match while the PDF is showing; when
 the tab covers it, the status bar says so, and `enter` still goes there.
 `escape` puts the page back while you are looking through the list, and
 never closes the tab. Sublime's own find works in the tab: `ctrl+f` searches
@@ -345,9 +352,10 @@ ones you can see first, so the links are kept with the tab.
 
 **A tab freezes** when its PDF changes on disk or is closed: its name and
 every row say `(old)`, its header says why, when, and how far it had read,
-and the rows no longer move the page. Its links still open, marked
-`(build of 14 Nov 14:02)`, the build they were read from; a row never looked
-up says so. Find All lists the new version in a new tab. Reloading PdfPane,
+and the rows no longer move the page. Its links still open; its header and
+the line under its rows begin `source links: from the build of 14 Nov
+14:02`, the build their line numbers come from, apart from the time it
+froze. A row never looked up says so. Find All lists the new version in a new tab. Reloading PdfPane,
 or closing the PDF's tab while a Split View of it stays open, keeps the
 list as it is; one still being read stops there, and Find All goes on with
 it. After a restart a results tab comes back only when Sublime's `hot_exit` is on; then it comes
@@ -356,8 +364,8 @@ makes it an ordinary file.
 
 While a PDF has changed on disk and its tab still shows the version it read
 (see the first list above), a list's rows still go to their page and its
-found links still open, marked `(build of …)`; nothing more is read until
-the PDF is.
+found links still open, the list's header and last line saying `source
+links: from the build of …`; nothing more is read until the PDF is.
 
 ### From another package
 
