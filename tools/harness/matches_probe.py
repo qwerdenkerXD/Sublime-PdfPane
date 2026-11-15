@@ -3998,7 +3998,7 @@ def _():
 NOT_IN_FRONT = "PdfPane: fake doc.pdf is not in front -- Enter brings it"
 
 
-def covered(s):
+def put_in_front(s):
     """Another tab in front of the PDF in its group (the PDF unselected),
     the keyboard in the list."""
     other = PdfTab()
@@ -4027,7 +4027,7 @@ def _():
     for arm in ("tab click", "Enter", "poll"):
         s = Scene(needles={p: 3 for p in range(40)}, n_pages=40)
         try:
-            other = covered(s)
+            other = put_in_front(s)
             key = s.view._st.get("pdfpane_find")
             mark = len(s.window.messages)
             for index in (30, 31, 32, 33):
@@ -4079,7 +4079,7 @@ def _():
     written into the header by its own writer -> erased by the re-say."""
     s = Scene()
     try:
-        covered(s)
+        put_in_front(s)
         at_row(s, 2)
         lst = s.lst()
         s.v._list_say(lst.sub, again=True)      # what each chunk's say does
