@@ -2801,6 +2801,80 @@ def _():
         s.close()
 
 
+def counting(view, names):
+    """Count calls of `names` on the fake `view` (review 10's K1)."""
+    counts = {name: 0 for name in names}
+    for name in names:
+        real = getattr(view, name)
+
+        def wrapped(*a, _real=real, _name=name, **k):
+            counts[_name] += 1
+            return _real(*a, **k)
+        setattr(view, name, wrapped)
+    return counts
+
+
+VIEW_API = ("substr", "line", "text_point", "rowcol", "get_regions",
+            "add_regions", "erase_regions", "size")
+
+
+@row("F1t")
+def _():
+    """Review 10, F1 (the reviewer's K1): a 1,200-row results tab whose
+    links are answered one at a time, as the background lookups write
+    them: its underlines in a few keys, not one per answer; a Split View
+    clone gets them in a call or two a key; its freeze reads the text once
+    -- a bounded number of view calls, not three a row -- and every link
+    still opens its own row's source after the freeze's ` (old)` shifted
+    the text. Reverts: one key per answer; the runs read row by row."""
+    n = 1200
+    real = M._isfile
+    M._isfile = lambda path: path.startswith("/a/ch") or real(path)
+    s = TabScene(press=False, needles={p: 12 for p in range(100)},
+                 n_pages=100, sidecar=True)
+    try:
+        s.backend.delay = 0.0
+        s.focus(s.view)
+        F.act(s.window, "all")
+        settle(s.v, s.finished, 120)
+        lst = s.lst()
+        tab = s.tab()
+        found = [i for i in range(n) if i % 3]
+        for i in found:
+            lst.sources[i] = ("source", "/a/ch%d.tex" % i, i + 1, 1, False)
+            lst._write_links([i])
+        keys = len(set(lst.link_keys.values()))
+        clone = s.window.split_view(tab)
+        check("F1t %d answers: %d keys; a clone gets them in as many adds"
+              % (len(found), keys),
+              keys == -(-len(found) // M.LINKS_PER_KEY)
+              and getattr(clone, "link_adds", 0) == keys,
+              "keys %d, clone adds %d" % (keys,
+                                          getattr(clone, "link_adds", 0)))
+        s.window.close_view(clone)
+        lst.column = True
+        calls = counting(tab, VIEW_API)
+        new_version(s.v)
+        s.v._lists_reclaimed()
+        sublime.drain()
+        check("F1t the freeze's view calls are bounded, not per row",
+              sum(calls.values()) < 100 and calls["substr"] < 10
+              and lst.frozen is not None, repr(calls))
+        bad = []
+        for i in found[:40] + found[-40:]:
+            del s.window.opened[:]
+            MP.double_click(tab, MP.link_point(tab, lst, i))
+            if s.window.opened != [("/a/ch%d.tex:%d:1" % (i, i + 1),
+                                    sublime.ENCODED_POSITION)]:
+                bad.append((i, s.window.opened))
+        check("F1t after the freeze each link opens its own row's source",
+              not bad and link_of(tab, lst, 0) == M.NOT_LOOKED_UP,
+              repr(bad[:3]))
+    finally:
+        M._isfile = real
+        s.close()
+
+
 @row("P7t")
 def _():
     """B7's tab halves: Find All in the tab form says `-- the list is in its

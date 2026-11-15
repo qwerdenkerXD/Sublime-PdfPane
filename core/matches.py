@@ -88,9 +88,13 @@ LINK_WIDTH = 24
 RESERVED = " " * LINK_WIDTH + "  "
 #: A found link is that text, underlined by a region (8.2, v3.13): only the
 #: underline drawn, in the link scope -- or, for a sidecar older than the
-#: build, in a dim one, chosen when the list opens (C79). One key per write
-#: that underlines, as the outlines have one per batch (M10).
+#: build, in a dim one, chosen when the list opens (C79). Keys hold up to
+#: LINKS_PER_KEY links each (review 10, F1).
 LINKS_PREFIX = "pdfpane_l_"
+LINKS_PER_KEY = 256
+#: At most this many runs are read one by one; more, from one read of the
+#: whole text (review 10, F1).
+_FEW_RUNS = 8
 LINK_SCOPE = "markup.underline.link"
 LINK_DIM_SCOPE = "comment"
 LINK_FLAGS = (sublime.DRAW_NO_FILL | sublime.DRAW_NO_OUTLINE
@@ -213,9 +217,9 @@ def _when(mtime_ns):
 
 
 def _one_line(text):
-    """A query as the header's one line: a newline in a regex shown as
-    \\n, or the header takes two lines and every row sits one line below
-    where the caret's row is read (review 3, 6)."""
+    """A query -- or a file name (review 10, F5) -- as the header's one
+    line: a newline shown as \\n, or the header takes two lines and every
+    row sits one line below where the caret's row is read (review 3, 6)."""
     return text.replace("\r", "\\r").replace("\n", "\\n")
 
 
@@ -462,7 +466,7 @@ class List(listing.Holder):
     def _title(self):
         ident = self.identity
         return 'Find All  "%s"  in %s%s' % (
-            _one_line(ident.query), os.path.basename(ident.path),
+            _one_line(ident.query), _one_line(os.path.basename(ident.path)),
             _flag_words(ident.flags))
 
     def _retitle(self):
@@ -1271,29 +1275,54 @@ class List(listing.Holder):
         the row has no room for one."""
         view = view or self.panel
         line = view.line(view.text_point(self.FIRST_ROW_LINE + index, 0))
-        found = _LABEL_AT.match(view.substr(line))
+        return self._run_in(line.a, view.substr(line))
+
+    def _run_in(self, start, line):
+        """Where the reserved run starts in a row's `line` of text, which
+        starts at `start`, or None."""
+        found = _LABEL_AT.match(line)
         if found is None:
             return None
         pad = max(0, self.width - len("p. %s:" % found.group(1)))
-        at = line.a + found.end() + pad + 2
-        return at if at + len(RESERVED) <= line.b else None
+        at = found.end() + pad + 2
+        return start + at if at + len(RESERVED) <= len(line) else None
+
+    def _runs(self, indices):
+        """{row: (where its run starts, the run's text now)} for `indices`.
+        A few rows are read one by one; many -- a freeze, a restore -- from
+        one read of the whole text, the offsets counted here, so a 10,000-row
+        tab costs one call, not three a row (review 10, F1)."""
+        view = self.panel
+        out = {}
+        if len(indices) <= _FEW_RUNS:
+            for index in indices:
+                at = self._column(index)
+                if at is not None:
+                    out[index] = (at, view.substr(
+                        sublime.Region(at, at + len(RESERVED))))
+            return out
+        wanted = set(indices)
+        text = view.substr(sublime.Region(0, view.size()))
+        start = 0
+        for number, line in enumerate(text.split("\n")):
+            index = number - self.FIRST_ROW_LINE
+            if index in wanted:
+                at = self._run_in(start, line)
+                if at is not None:
+                    out[index] = (at, text[at:at + len(RESERVED)])
+            start += len(line) + 1
+        return out
 
     def _write_links(self, indices, marker=None):
         """Rows' link texts written into their reserved runs (8.2): each the
         same length as the run, so nothing after it moves -- a found link,
         cut in the middle to fit, or `no source`; with `marker`, that text
         in every run still blank (a freeze's `not looked up`). One
-        TextCommand, inside the busy flag; the found links underlined in
-        one new region key."""
-        view = self.panel
-        if view is None:
+        TextCommand, inside the busy flag; the found links underlined."""
+        if self.panel is None:
             return
         edits, regions = [], []
-        for index in indices:
-            at = self._column(index)
-            if at is None:
-                continue
-            here = view.substr(sublime.Region(at, at + len(RESERVED)))
+        for index, (at, here) in sorted(self._runs(indices).items()):
             if marker is not None:
                 if here != RESERVED:
                     continue
@@ -1311,33 +1340,42 @@ class List(listing.Holder):
         self._underline(regions)
 
     def _underline(self, regions):
-        """(row, region) pairs underlined as links, in one new key on every
-        view of the list (8.2); the hook finds a row's key here."""
-        if not regions:
-            return
-        self.link_batches += 1
-        key = LINKS_PREFIX + str(self.link_batches)
-        self._add_regions(key, [region for _index, region in regions],
-                          self.link_scope, LINK_FLAGS)
-        for index, _region in regions:
-            self.link_keys[index] = key
+        """(row, region) pairs underlined as links on every view of the list
+        (8.2), in region keys of up to LINKS_PER_KEY links each: the last
+        key is filled before a new one is made, so a tab whose every row is
+        answered one at a time holds a few keys, not one per answer, and a
+        clone, a close or a stale panel's erase costs a call a key (review
+        10, F1). The hook finds a row's key in link_keys."""
+        pending = list(regions)
+        while pending:
+            key = LINKS_PREFIX + str(self.link_batches)
+            have = self.panel.get_regions(key) if self.link_batches else []
+            room = LINKS_PER_KEY - len(have)
+            if not self.link_batches or room <= 0:
+                self.link_batches += 1
+                key = LINKS_PREFIX + str(self.link_batches)
+                have, room = [], LINKS_PER_KEY
+            taken, pending = pending[:room], pending[room:]
+            self._add_regions(key, have + [region for _i, region in taken],
+                              self.link_scope, LINK_FLAGS)
+            for index, _region in taken:
+                self.link_keys[index] = key
 
     def _relink(self):
         """Every found link underlined again from the sources, its text
         already in the rows (a restore: regions do not survive a restart,
         RT2; a list kept in a tab); what was underlined before is erased
-        first."""
+        first. The text is read once (F1)."""
         self._erase_links()
-        view = self.panel
-        if view is None:
+        if self.panel is None:
             return
+        found = {index: answer for index, answer in self.sources.items()
+                 if answer[0] == "source"}
+        runs = self._runs(sorted(found))
         regions = []
-        for index, answer in sorted(self.sources.items()):
-            at = self._column(index)
-            if at is None or answer[0] != "source":
-                continue
-            text, under = _link_text(answer)
-            if view.substr(sublime.Region(at, at + LINK_WIDTH)) == text:
+        for index, (at, here) in sorted(runs.items()):
+            text, under = _link_text(found[index])
+            if here[:LINK_WIDTH] == text:
                 regions.append((index, sublime.Region(at, at + under)))
         self._underline(regions)
 

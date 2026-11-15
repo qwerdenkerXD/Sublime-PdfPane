@@ -4486,6 +4486,48 @@ def _():
           repr([row for row in rows if got[row] != rows[row]]))
 
 
+@row("F1p")
+def _():
+    """Review 10, F1 (the reviewer's K2): a panel whose rows were looked up
+    one answer at a time as he scrolled keeps its underlines in keys of
+    LINKS_PER_KEY links, so its hidden reload erases them in one call a key
+    -- one call for up to 256 links (S7, P14) -- and every link still opens
+    its own row. Revert: one key per answer -> a call per link."""
+    real = M._isfile
+    M._isfile = lambda path: path.startswith("/a/r") or real(path)
+    for n in (200, 600):
+        s = Scene(sidecar=True, needles={p: 10 for p in range(70)},
+                  n_pages=70)
+        try:
+            lst = s.lst()
+            panel = s.panel()
+            for i in range(n):
+                plant(lst, i, ("source", "/a/r%d.tex" % i, i + 1, 1, False))
+            keys = len(set(lst.link_keys.values()))
+            want = -(-n // M.LINKS_PER_KEY)
+            bad = []
+            for i in (0, n // 2, n - 1):
+                del s.window.opened[:]
+                double_click(panel, link_point(panel, lst, i))
+                if s.window.opened != [("/a/r%d.tex:%d:1" % (i, i + 1),
+                                        sublime.ENCODED_POSITION)]:
+                    bad.append((i, s.window.opened))
+            s.focus(s.view)
+            s.window.run_command("hide_panel", {"panel": M.PANEL})
+            before = getattr(panel, "link_erases", 0)
+            new_version(s.v)
+            s.v._lists_reclaimed()
+            sublime.drain()
+            erases = getattr(panel, "link_erases", 0) - before
+            check("F1p %d links: %d keys, %d erase calls at the hidden "
+                  "reload, each opens its own row" % (n, want, want),
+                  keys == want and erases == want and lst.stale and not bad,
+                  "keys %d erases %d %r" % (keys, erases, bad[:2]))
+        finally:
+            s.close()
+    M._isfile = real
+
+
 @row("P9")
 def _():
     """v3.13, the double-click: one whose second press lands in a found
