@@ -2496,9 +2496,9 @@ day**: see *"A page mutool stops at no longer takes the document's text with it"
      - **Find All Under** (alt+F3, and ctrl+super+g on macOS, a key from memory that
        VERIFY asks about): **his decision, 2026-09-13:** F3's search, started from the
        first page, through `act` as a new verb `first`.
-       - At HEAD it counted every match. That count stays on the panel's Find All
-         button and in the palette.
-       - He then asked for Find All to become a list of every match (follow-ups).
+       - At HEAD it counted every match. That count stayed on the panel's Find All
+         button and in the palette until Find All became the list of every match,
+         which replaced it (2026-11-15, follow-ups).
        - From the Find menu it reaches the hook on 4213 and is answered as alt+f3 is
          (2026-10-10, *"Stage 1b, batch 1"*).
      - **Folds, copy and cut, undo, a restored session:**
@@ -2564,8 +2564,8 @@ day**: see *"A page mutool stops at no longer takes the document's text with it"
        the find input" rows, with their commands. **"Find diagnostics" stays** (his:
        *"still a WIP"*), captioned "(what the find panel did)", because VERIFY §8 runs it
        from the palette: the palette leaves the find panel alone, and the console takes
-       its place. "Count every match (Find All)" stays until Find All becomes a list
-       (follow-ups).
+       its place. "Count every match (Find All)" stayed until Find All became the
+       list, whose palette row replaced it (2026-11-15, follow-ups).
      - **The self-check** names the find UI per tab: Sublime's find panel, or the prompt
        and why (the build, vim, or a signal with that tab's own evidence, which
        `fall_back` now keeps per tab; his OK). The pasteable one-liner carries `find=…`.
@@ -2674,16 +2674,47 @@ day**: see *"A page mutool stops at no longer takes the document's text with it"
   `na¨ıve` offers `naeive`. Both only ADD hits. Plan it beside the geometry question under
   *"Decided too, 2026-09-23: the fifth"* — composing an accent from the glyph boxes instead
   of the string is the same layer, and it is the only thing that can fix `` \`a ``.
-- **Find All as a list of every match (his, 2026-09-13).** A quick panel with one row per
-  match: the page number and a snippet of the text around it. Moving through the rows
-  previews each match, Enter jumps there, and Escape puts the view back. It is bound to the
-  find panel's Find All, the button and its key, replacing today's count, which he calls
-  useless: *"we just highlight all matches with the same color, which is useless because
-  we highlight them anyway"*. The cost is the count's: the text of every candidate page
-  (seconds for a common word in a long document), so the rows arrive progressively or
-  after a counted wait. Whether the palette's "Count every match" stays is part of the
-  design. alt+F3 is settled separately, in step 6: F3's search, started from the first
-  page.
+- **Find All as a list of every match (his, 2026-09-13; built 2026-11-15).** He asked for a
+  row per match, page and snippet, preview on moving, Enter to go, Escape to put back,
+  bound to the find panel's Find All in place of the count he called useless. Built on
+  branch `find-all` from `~/.claude-scratch/pdfpane/find-all/design.md` v3.9, through
+  its attack, rig and review rounds; the design is the record of every rule and its
+  measurement.
+  - **What it is.** Find All (the button, alt+Enter, the palette's *List every match*,
+    the widget menu, and the prompt) lists the live search of the find field: a header,
+    one row per match in page order (`p. 126:` and a snippet of at most 90 characters,
+    the match outlined in `region.yellowish`), and the status as phantoms at both ends.
+    Rows come up to the first page not read (the frontier), from a queue of their own
+    below the index and the visible pages, so F3 and the screen are never kept waiting.
+    The cap is 10,000 matches, stopped at a page's end with the real count. The count
+    and its palette row are gone (his Q3).
+  - **Two forms** (his Q1, Q5, Q6): the bottom panel `Find All (PdfPane)`, one per
+    window (the default), or with `find_all_results: "tab"` a results tab per Find
+    All, opened beside the PDF in its group (`new_file(ADD_TO_SELECTION)`); the panel's
+    header has `keep in a tab`. One `List` in core/matches.py; `TabList` is its tab.
+  - **His decisions:** a changed PDF re-lists the panel (shown: at once; hidden: when
+    next shown) and freezes a tab, `(old)` on its name and labels, its found `.tex`
+    links still live as `(build of <date time>)`, rows never looked up marked (Q2); a
+    hand-over to a clone and a plugin reload carry a list unchanged; in a tab every
+    row's source is looked up in the background, the rows on screen first and during
+    reading too (the coordinator's call at review 8), the rest only while the text
+    worker is idle; inside a results tab the find keys are Sublime's own (in the panel
+    they hand off to the PDF); in the declined state a row's follow and a found link
+    go directly, with no dialog; Q7, a build's time carried in the PDF for marks saved
+    on another machine, stays a gap (the own-saves record is this machine's).
+  - **What came with it:** the build's time lives on the Viewer (`built_ns`) and in a
+    record of PdfPane's own saves (`own-saves.json`, rule 0.7), read through one
+    resolver, `build_time`, by every staleness check, so a marks save never makes the
+    build's own SyncTeX data look stale; a list's identity is one slot with eight
+    named movers, mirrored in a results tab's view settings for hot exit.
+  - **Tests:** `listing_probe.py`, `matches_probe.py`, `tab_probe.py` (the results tab,
+    on a fake built from the tab rig's RT1-RT11) and `include_probe.py` (`\include`
+    with the real pdflatex, mutool and synctex); every row revert-checked.
+  - **Open, on the rig:** R7 (pgfmanual timing), R8 (Windows' mutool and synctex
+    costs), R9 (the panel's find keys live, the switcher re-list), R10 (alt+Enter with
+    In selection on), RT10 (the tab form end to end), RT13 (`\include` live on
+    Windows, promised before the links ship), RT14 (re-theming), the RW jobs of rule
+    0.7; and his eye, `docs/VERIFY.md` §13.
 
 ### The three things this round should be remembered for
 
