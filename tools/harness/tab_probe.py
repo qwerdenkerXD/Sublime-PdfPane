@@ -2181,4 +2181,129 @@ def _():
         s.close()
 
 
+@row("R8-keep-band")
+def _():
+    """A preview in the panel, then `keep in a tab`, then the tab closed:
+    the preview band went with the list (list_move), so the tab's end takes
+    it down -- no band of a list that is gone stays on the page."""
+    s = TabScene(form="panel")
+    try:
+        lst = M._LISTS[s.window.id()]
+        panel = s.window.panels[M.NAME]
+        s.focus(panel)
+        panel.press(3 + M.List.FIRST_ROW_LINE)
+        caret_tick()
+        band = s.v._previewed
+        panel.phantom_info[lst.head_id][3]("keep")
+        new = list(M._TABS.values())[-1]
+        moved = s.v._previewed
+        s.window.close_view(new.panel)
+        sublime.drain()
+        check("R8-keep-band setup: a band under the panel's token",
+              band is not None and band[0] == lst.token, repr(band and
+                                                              band[0]))
+        check("R8-keep-band the band follows into the tab, and goes when "
+              "the tab closes", moved is not None and moved[0] == new.token
+              and s.v._previewed is None, "moved=%r after=%r" % (
+                  moved and moved[0], s.v._previewed and s.v._previewed[0]))
+    finally:
+        s.close()
+
+
+@row("R8-leaving-b-clone")
+def _():
+    """A preview into a Split View clone of the PDF (the original covered),
+    then the wheel scrolls the CLONE: leaving (b) -- the anchor goes on
+    Back and Escape no longer puts back."""
+    s = TabScene()
+    try:
+        tab = s.tab()
+        clone = clone_of(s.window, s.view, group=1)
+        s.window.selected[1] = {clone.id()}
+        s.window.selected[0] = {tab.id()}
+        at_tab_row(s, 4)
+        lst = s.lst()
+        held = lst.anchor is not None and lst.previewed
+        ticks(2)
+        check("R8-leaving-b-clone no scroll: the anchor still held after "
+              "two polls", lst.anchor is not None, "")
+        x, y = clone.viewport_position()
+        clone.set_viewport_position((x, y + 400.0))
+        ticks(2)
+        check("R8-leaving-b-clone setup: previewed into the clone",
+              held and lst.preview_view_id == clone.id(), repr(held))
+        check("R8-leaving-b-clone a wheel scroll in the clone is leaving: "
+              "no anchor held", lst.anchor is None,
+              "anchor=%s" % (lst.anchor is not None))
+    finally:
+        s.close()
+
+
+@row("R8-close-order")
+def _():
+    """A Split View clone of a reading tab closed FIRST, then the original:
+    the list ends at the buffer's last view (unsubscribed, out of _TABS),
+    whatever buffer().views() still answers for the closed clone."""
+    s = TabScene(press=False, needles={p: 1 for p in range(60)}, n_pages=60)
+    try:
+        s.backend.delay = 0.02
+        s.focus(s.view)
+        F.act(s.window, "all")
+        settle(s.v, lambda: s.lst() is not None and 5 < len(s.lst().rows)
+               < 40, 20)
+        lst = s.lst()
+        a = s.tab()
+        b = s.window.split_view(a)
+        s.window.close_view(b)
+        s.window.close_view(a)
+        sublime.drain()
+        check("R8-close-order clone then original: the list ended",
+              lst.retired and lst.closed
+              and a.buffer_id() not in M._TABS
+              and s.v.list_subscription(lst.token) is None,
+              "retired=%s closed=%s in_tabs=%s sub=%s" % (
+                  lst.retired, lst.closed, a.buffer_id() in M._TABS,
+                  s.v.list_subscription(lst.token)))
+    finally:
+        s.close()
+
+
+@row("R8-one-synctex")
+def _():
+    """Review 8's m01: one synctex lookup at a time across every tab (4.5.6),
+    two tabs of one PDF with rows on screen and no answer yet: one asks,
+    the other waits until that answer is in. Revert: each tab asks for
+    itself."""
+    s = TabScene()
+    try:
+        look = Lookups(s.v).install()
+        first = s.lst()
+        field(s.window, "hay")
+        s.focus(s.view)
+        s.find_all("hay")
+        second = s.lst()
+        look.asked[:] = []
+        look.pending[:] = []
+        first.asked = second.asked = None
+        most = 0
+        for _ in range(30):
+            ticks()
+            most = max(most, len(look.pending))
+            if not look.pending:
+                break
+            look.pending.pop(0)(("source", HOSTILE[0], 1, 1, False))
+            most = max(most, len(look.pending))
+        check("R8-one-synctex two tabs: never two lookups in flight, and "
+              "both tabs looked up", second is not first and most == 1
+              and len(first.sources) == len(first.rows)
+              and len(second.sources) == len(second.rows),
+              "most in flight %d; %d/%d and %d/%d" % (
+                  most, len(first.sources), len(first.rows),
+                  len(second.sources), len(second.rows)))
+    finally:
+        field(s.window, "needle")
+        V.synctex_tool = REAL_TOOL
+        s.close()
+
+
 MP.run(ROWS)
