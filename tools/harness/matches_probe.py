@@ -1568,9 +1568,20 @@ def _():
         s.close()
 
 
-HOSTILE = ["/home/x/Git Repos/ch 1.tex",
+# The .tex files a link may open (T21: a press checks the file is there
+# first). Real files where this machine can hold them -- a folder with a
+# space, a name with & and " -- and, for the paths it cannot (a Windows
+# drive path, the rows' short /a/b.tex), the one stub: M._isfile answers
+# them present, and nothing else.
+os.makedirs(os.path.join(TMP, "Git Repos"))
+HOSTILE = [os.path.join(TMP, "Git Repos", "ch 1.tex"),
            "C:\\Users\\x\\Git Repos\\ch 1.tex",
-           "/home/x/a & \"b\".tex"]
+           os.path.join(TMP, 'a & "b".tex')]
+for _path in (HOSTILE[0], HOSTILE[2]):
+    open(_path, "w").close()
+ON_DISK = {HOSTILE[1], "/a/b.tex"}
+_REAL_ISFILE = M._isfile
+M._isfile = lambda path: path in ON_DISK or _REAL_ISFILE(path)
 
 
 @row("S3")
@@ -3918,18 +3929,25 @@ def _():
         restored_doc()
 
 
-try:
-    for name, function in ROWS:
-        if not ONLY or name in ONLY:
-            try:
-                function()
-            except Exception as e:
-                import traceback
-                traceback.print_exc()
-                check("%s raised" % name, False, repr(e))
-finally:
-    shutil.rmtree(TMP, ignore_errors=True)
+def run(rows):
+    """Run `rows` (name, function), those named on the command line or
+    all; the probe's folder removed after. tab_probe.py runs its own rows
+    through this, on this probe's fakes."""
+    try:
+        for name, function in rows:
+            if not ONLY or name in ONLY:
+                try:
+                    function()
+                except Exception as e:
+                    import traceback
+                    traceback.print_exc()
+                    check("%s raised" % name, False, repr(e))
+    finally:
+        shutil.rmtree(TMP, ignore_errors=True)
+    print()
+    print("FAILED: %s" % FAIL if FAIL else "all passed")
+    sys.exit(1 if FAIL else 0)
 
-print()
-print("FAILED: %s" % FAIL if FAIL else "all passed")
-sys.exit(1 if FAIL else 0)
+
+if __name__ == "__main__":
+    run(ROWS)

@@ -4362,7 +4362,8 @@ STATE = {
                "_WINDOWS": "restart", "_vim": "restart"},
     # Find All's panel lists ride the hand-over (C34, L16); what a reload
     # handed this generation waits in _CARRIED for each list's Viewer.
-    "matches": {"_LISTS": "carried", "_CARRIED": "carried"},
+    "matches": {"_LISTS": "carried", "_CARRIED": "carried",
+                "_TABS": "carried", "_CARRIED_TABS": "carried"},
     "pdfpane": {"PdfPaneMenuFindCommand.DO": "constant",
                 "_SLOT": "restart", "_CHECKING": "restart",
                 "_declined": "restart",

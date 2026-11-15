@@ -766,6 +766,11 @@ core/matches.py:542	List._take_anchor	field.on.other	place.reader_position	P	Fin
 core/matches.py:601	List.follow	field.on.other	place.push_history	P	Find All's preview: the place of the view the list was asked from (4.4)
 core/matches.py:604	List.follow	field.on.other	place.take_focus	P	Find All's preview: the place of the view the list was asked from (4.4)
 core/matches.py:633	List.leaving	field.on.other	anchor['place'].push_history	P	Find All's anchor: the place it was taken in (0.6)
+core/matches.py:1948	TabList._draw_links	timer.any	more	N	not bound to a view (a window, the generation, a job, a search generation)
+core/matches.py:1715	TabList.live_viewer	id.keyed	in V.CLOSED	P	Find All's tab: a view of the PDF's buffer in sight, never a closed one (4.5.3)
+core/matches.py:1715	TabList.live_viewer	id.keyed	in seen	N	the view ids this one call has met, no view's state
+core/matches.py:1717	TabList.live_viewer	id.keyed	seen.add	N	the view ids this one call has met, no view's state
+core/matches.py:1547	TabList.views	id.keyed	in V.CLOSED	B	Find All's tab: the open views of the results tab's buffer, never a closed one (4.5.5)
 core/pdfpane.py:4005	_find_all	settings.key	pdf_pane_path	T	pdf_pane_path names the keyed view, by design
 core/pdfpane.py:4006	_find_all	active_view	window.active_view	N	`focus`: the view Sublime activated last, any view
 core/pdfpane.py:4007	_find_all	settings.key	pdf_pane_path	T	pdf_pane_path names the keyed view, by design

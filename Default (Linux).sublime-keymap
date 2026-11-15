@@ -348,6 +348,18 @@
         "keys": ["escape"], "command": "pdf_pane_matches_escape",
         "context": [{"key": "setting.pdf_pane_matches_panel", "operand": true}]
     },
+    // Escape in a results tab puts the PDF back while the list holds an
+    // anchor, and never closes the tab (C29); with Sublime's find panel, the
+    // console or any panel up it is Default's hide_panel, and with no anchor
+    // Sublime's own Escape (4.5.3).
+    {
+        "keys": ["escape"], "command": "pdf_pane_matches_put_back",
+        "context": [
+            {"key": "setting.pdf_pane_matches_tab", "operand": true},
+            {"key": "pdfpane_matches_anchor", "operand": true},
+            {"key": "panel_visible", "operand": false}
+        ]
+    },
     // The find keys in the panel hand off to the list's PDF view and run
     // there what they run in a PDF tab (C20, L28): a find panel opened over
     // the list would search nothing PdfPane owns (the rig's R2). The panel

@@ -1,0 +1,1911 @@
+"""Find All's results tab (find-all design v3.9 4.5, build step 3b): rows
+T1-T25, T7b, T20b, I9, I10 and S10 (the tab's half). `tab_probe.py T8 T17`
+runs those rows.
+
+The real core/matches.py, findui.py, pdfpane.py's commands and listener, and
+the Viewer's list driver, on matches_probe's fake Sublime (its window, PDF
+tabs, keymap and panel, as R1-R6 measured them), plus a results tab and the
+window calls around it as the tab rig measured them on 4215 and 4213
+(find-all rig/README.txt, "RT1-RT9 (results tab)"), and nothing kinder:
+
+  * FakeTab, a `new_file` tab, keeps its PHANTOMS on its buffer, so a
+    Split View clone shows the links (RT4); its REGIONS, settings and
+    statuses are each view's own, so a clone has none of them (RT4);
+    read-only, scratch, the name and the syntax are the buffer's;
+  * every API insert fires one on_selection_modified, synchronously, inside
+    the write, the caret unmoved -- here on every view of the buffer, the
+    harsher reading of an unmeasured clone (RT3); a phantom or a region at
+    size() stays put through an append (R5, RT3);
+  * `new_file(ADD_TO_SELECTION)` opens the tab beside the focused sheet as
+    a selected pair, the keyboard in it (RT1 A8); from a selected pair it is
+    the third (A10); without the flag the group's selection collapses to the
+    tab alone (A9);
+  * Split View: on_activated(clone) comes BEFORE on_clone (RT4);
+  * a drag fires on_pre_move / on_post_move, the view id kept and its
+    window followed; a keyed move_to_group fires none (RT5);
+  * closing: on_pre_close -> on_activated(next) -> on_close, window() None
+    at on_close; the closed view stays is_valid() and writable until the
+    next tab is made (RT7);
+  * hot exit keeps a tab's text, name and every view setting and loses its
+    phantoms, regions and statuses; a restart sends plugin_loaded and no
+    on_load; a project switch brings it back as a new view with on_load
+    (RT2).
+
+Not modelled: pixels, the hand pointer, a minimised window (in sight then is
+undecidable, TAB-15, declared). What only the rig can say is RT10's.
+
+    D=$(mktemp -d); ln -s "$PWD" "$D/PdfPane"; cp tools/harness/*.py "$D/"
+    cd "$D" && python3 tab_probe.py [ROW ...]
+"""
+import json
+import ntpath
+import os
+import re
+import sys
+import types
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import sublime
+import matches_probe as MP
+from matches_probe import (check, settle, pump, caret_tick, unwrap, keys,
+                           Lookups, REAL_TOOL, HOSTILE, new_version,
+                           clone_of, field, PdfTab, fake_tab, FakeBackend)
+from buffer_view import BufferView
+import PdfPane.core.viewer as V
+import PdfPane.core.pdfpane as P
+import PdfPane.core.findui as F
+import PdfPane.core.matches as M
+from PdfPane.core import declined, listing, pdftext
+
+listener = MP.listener
+SETTINGS = sublime.load_settings("PdfPane.sublime-settings")
+ROWS = []
+
+
+def row(name):
+    def register(function):
+        ROWS.append((name, function))
+        return function
+    return register
+
+
+# ----------------------------------------------------------------------
+# The results tab and the window around it (RT1-RT9)
+# ----------------------------------------------------------------------
+
+#: Views closed and still valid until the next tab is made (RT7).
+CLOSED_VALID = []
+
+
+def _buffer_field(name, default):
+    def get(self):
+        return getattr(self.store, "tab_" + name, default)
+
+    def put(self, value):
+        if getattr(self, "_ready", False):
+            setattr(self.store, "tab_" + name, value)
+    return property(get, put)
+
+
+class FakeTab(BufferView):
+    """A results tab, `window.new_file()`'s view (see the docstring)."""
+
+    read_only = _buffer_field("read_only", False)
+
+    def __init__(self, buffer=None):
+        BufferView.__init__(self, buffer)
+        store = self.store
+        if not hasattr(store, "ph_at"):
+            store.ph_at, store.ph_info, store.ph_next = {}, {}, [0]
+            store.tab_name, store.tab_scratch, store.tab_syntax = "", False, \
+                None
+        self._ready = True
+        self.regions = {}
+        self.region_args = {}
+        self.writes = 0
+        self.undo_clears = 0
+        self.top = 0
+        self.height = 30
+        self.closed = False
+
+    def clone(self):
+        return FakeTab(self.store)
+
+    def window(self):
+        return None if self.closed else self._window
+
+    def element(self): return ""
+    def set_name(self, name): self.store.tab_name = name
+    def name(self): return self.store.tab_name
+    def set_scratch(self, flag): self.store.tab_scratch = flag
+    def is_scratch(self): return self.store.tab_scratch
+    def assign_syntax(self, path): self.store.tab_syntax = path
+
+    def clear_undo_stack(self):
+        self.undo_clears += 1
+        del self.edits[:]
+
+    rowcol = MP.FakePanel.rowcol
+    visible_region = MP.FakePanel.visible_region
+    add_regions = MP.FakePanel.add_regions
+    get_regions = MP.FakePanel.get_regions
+    erase_regions = MP.FakePanel.erase_regions
+    press = MP.FakePanel.press
+    caret_line = MP.FakePanel.caret_line
+
+    # -- phantoms: the buffer's (RT4)
+
+    def add_phantom(self, key, region, content, layout, on_navigate=None):
+        store = self.store
+        store.ph_next[0] += 1
+        phantom_id = store.ph_next[0]
+        store.ph_at[phantom_id] = region.a
+        store.ph_info[phantom_id] = (key, content, layout, on_navigate)
+        return phantom_id
+
+    def query_phantoms(self, ids):
+        return [sublime.Region(self.store.ph_at.get(i, -1)) for i in ids]
+
+    def erase_phantom_by_id(self, phantom_id):
+        self.store.ph_at.pop(phantom_id, None)
+        self.store.ph_info.pop(phantom_id, None)
+
+    def erase_phantoms(self, key):
+        for phantom_id, info in list(self.store.ph_info.items()):
+            if info[0] == key:
+                self.erase_phantom_by_id(phantom_id)
+
+    def phantoms(self, key=None):
+        store = self.store
+        return [(i, store.ph_at.get(i), info[1], info[3])
+                for i, info in sorted(store.ph_info.items())
+                if key is None or info[0] == key]
+
+    def lost_at_restart(self):
+        """What a hot exit drops (RT2): phantoms, regions, statuses."""
+        self.store.ph_at.clear()
+        self.store.ph_info.clear()
+        self.regions.clear()
+        self._st.clear()
+
+    # -- writes: RT3, R5
+
+    def run_command(self, name, args=None):
+        if name == "pdf_pane_matches_write":
+            self.writes += 1
+            P.PdfPaneMatchesWriteCommand(self).run(None, **(args or {}))
+            return
+        if name == "pdf_pane_matches_freeze":
+            self.writes += 1
+            P.PdfPaneMatchesFreezeCommand(self).run(None, **(args or {}))
+            return
+        BufferView.run_command(self, name, args)
+
+    def _edit(self, a, b, text, undoable=True):
+        size = len(self.text)
+        at_end = a == b == size
+        tabs = [view for view in self.store._views
+                if isinstance(view, FakeTab)]
+        delta = len(text) - (b - a)
+
+        def moved(point):
+            if at_end:
+                return point            # R5: at size() it stays put
+            if point <= a:
+                return point
+            if point >= b:
+                return point + delta
+            return a
+        before = {id(view): {k: list(v) for k, v in view.regions.items()}
+                  for view in tabs}
+        phantoms = dict(self.store.ph_at)
+        BufferView._edit(self, a, b, text, undoable)
+        self.store.ph_at.update({i: moved(p) for i, p in phantoms.items()})
+        for view in tabs:
+            view.regions = {k: [(moved(x), moved(y)) for x, y in v]
+                            for k, v in before[id(view)].items()}
+        for view in tabs:                # RT3, on every view of it
+            listener.on_selection_modified(sublime.fresh(view))
+
+
+class TabWindow(MP.FakeWindow):
+    """matches_probe's window, with the tab's window calls (RT1-RT7)."""
+
+    def __init__(self):
+        MP.FakeWindow.__init__(self)
+        self.new_files = []
+
+    def _focus_to(self, target):
+        before = self.focused
+        if before is not None and before is not target:
+            listener.on_deactivated(sublime.fresh(before))
+        self.focused = target
+        if before is not target:
+            listener.on_activated(sublime.fresh(target))
+
+    def active_sheet_in_group(self, group):
+        """The FOCUSED sheet of the group only (RT1: A says hidden for a
+        PDF shown beside the focused tab)."""
+        focused = self.focused
+        if focused is not None and not isinstance(focused, MP.FakePanel) \
+                and self.get_view_index(focused)[0] == group:
+            return focused.sheet()
+        selected = self.selected_sheets_in_group(group)
+        return selected[0] if selected else None
+
+    def new_file(self, flags=0, syntax=""):
+        self.new_files.append(flags)
+        for old in list(CLOSED_VALID):      # RT7: until the next tab
+            old.valid = False
+            if old in old.store._views:
+                old.store._views.remove(old)
+            CLOSED_VALID.remove(old)
+        tab = FakeTab()
+        focused = self.focused
+        group = 0
+        if focused is not None and not isinstance(focused, MP.FakePanel):
+            group = max(0, self.get_view_index(focused)[0])
+        self.add(tab, group, select=False)
+        if flags & sublime.ADD_TO_SELECTION:
+            self.selected[group].add(tab.id())          # RT1 A8, A10
+        else:
+            self.selected[group] = {tab.id()}           # A9: collapsed
+        self._focus_to(tab)
+        return sublime.fresh(tab)
+
+    def split_view(self, view):
+        """File > Split View: clone_file {add_to_selection: true}; the
+        clone beside it with the keyboard, on_activated before on_clone
+        (RT4)."""
+        target = unwrap(view)
+        clone = target.clone()
+        if isinstance(target, PdfTab):
+            clone.extent = target.extent
+        group = max(0, self.get_view_index(target)[0])
+        self.add(clone, group, select=False)
+        self.selected[group].add(clone.id())
+        self._focus_to(clone)
+        listener.on_clone(sublime.fresh(clone))
+        return clone
+
+    def close_view(self, view):
+        """on_pre_close -> on_activated(next) -> on_close; window() None
+        at on_close; still valid until the next tab (RT7)."""
+        target = unwrap(view)
+        handle = sublime.fresh(target)
+        listener.on_pre_close(handle)
+        group = max(0, self.get_view_index(target)[0])
+        self.remove(target)
+        if self.focused is target:
+            self.focused = None
+            rest = self.groups.get(group) or [v for g in sorted(self.groups)
+                                              for v in self.groups[g]]
+            if rest:
+                nxt = rest[-1]
+                self.selected[group] = {nxt.id()}
+                self._focus_to(nxt)
+        if isinstance(target, FakeTab):
+            target.closed = True
+            CLOSED_VALID.append(target)
+        else:
+            target._window = None
+        listener.on_close(handle)
+
+    def drag_to(self, view, window, group=0):
+        """A drag of the tab to `window`'s tab bar (RT5): on_pre_move, the
+        PDF activated a moment, on_post_move; ids and settings kept."""
+        target = unwrap(view)
+        if hasattr(listener, "on_pre_move"):
+            listener.on_pre_move(sublime.fresh(target))
+        self.remove(target)
+        if self.focused is target:
+            self.focused = None
+        window.add(target, group, select=True)
+        window._focus_to(target)
+        listener.on_post_move(sublime.fresh(target))
+
+    def move_to_group(self, view, group):
+        """ctrl+shift+N: no move event at all (RT5)."""
+        target = unwrap(view)
+        self.remove(target)
+        self.add(target, group, select=True)
+        self._focus_to(target)
+
+
+def setting(value):
+    SETTINGS.set("find_all_results", value)
+
+
+class TabScene(MP.Scene):
+    """matches_probe's Scene in the tab form: a window with one PDF tab,
+    the find field holding `query`, `find_all_results` "tab", Find All
+    pressed."""
+
+    def __init__(self, needles=None, n_pages=12, query="needle",
+                 flags=pdftext.PLAIN, press=True, window=None, form="tab"):
+        setting(form)
+        MP.Scene.__init__(self, needles=needles, n_pages=n_pages, query=query,
+                          flags=flags, press=False,
+                          window=window or TabWindow())
+        if press:
+            self.find_all()
+
+    def tabs(self):
+        return [tab for tab in M._TABS.values()
+                if tab.identity is not None
+                and tab.identity.buffer == self.v.buffer_id()]
+
+    def lst(self):
+        tabs = self.tabs()
+        return tabs[-1] if tabs else None
+
+    def tab(self, lst=None):
+        lst = lst or self.lst()
+        return unwrap(lst.panel) if lst is not None else None
+
+    def close(self):
+        for tab in list(M._TABS.values()):
+            tab._end()
+        M._TABS.clear()
+        M._CARRIED_TABS.clear()
+        for window in sublime._windows:
+            for views in getattr(window, "groups", {}).values():
+                for view in views:
+                    if isinstance(view, FakeTab):
+                        view.valid = False
+        MP.Scene.close(self)
+        setting("panel")
+
+
+def at_tab_row(s, index, view=None):
+    """The tab's caret onto row `index`, as a key moves it, and the tick."""
+    (view or s.tab()).press(index + M.List.FIRST_ROW_LINE)
+    caret_tick()
+
+
+def plain(content):
+    return re.sub(r"<[^>]+>", "", content or "")
+
+
+def link_of(tab, lst, index):
+    phantom = lst.links.get(index)
+    return tab.store.ph_info.get(phantom, (None, ""))[1] if phantom else None
+
+
+def ticks(n=1):
+    for _ in range(n):
+        M.tick()
+        sublime.drain()
+
+
+# ----------------------------------------------------------------------
+# The rows
+# ----------------------------------------------------------------------
+
+@row("T1")
+def _():
+    """find_all_results "tab" opens a tab, "panel" the panel, an unknown
+    value the panel and one console line. Revert: the console line
+    removed."""
+    import io
+    import contextlib
+    for value, want in (("tab", "tab"), ("panel", "panel"),
+                        ("tabs", "panel")):
+        s = TabScene(press=False)
+        try:
+            setting(value)
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                s.focus(s.view)
+                F.act(s.window, "all")
+                settle(s.v, lambda: (s.lst() or M._LISTS.get(s.window.id()))
+                       is not None and ((s.lst() or M._LISTS.get(
+                           s.window.id())).status or listing.Status(
+                               None, 0, 0, 0, 0, 0, 0)).state
+                       == listing.DONE, 20)
+            got = "tab" if s.lst() is not None else (
+                "panel" if M._LISTS.get(s.window.id()) else None)
+            line = [text for text in out.getvalue().splitlines()
+                    if "find_all_results" in text]
+            check("T1 %r: the %s" % (value, want), got == want
+                  and (line == ['PdfPane: find_all_results "tabs" is not '
+                                '"panel" or "tab"; using "panel"']
+                       if value == "tabs" else line == []),
+                  "got=%s line=%s" % (got, line))
+        finally:
+            lst = M._LISTS.get(s.window.id())
+            if lst is not None:
+                lst.retire(destroy=True)
+            s.close()
+
+
+@row("T1b")
+def _():
+    """Placement (RT1 A8, A10): with the PDF focused the tab opens with
+    ADD_TO_SELECTION, beside it as a selected pair with the keyboard; from
+    a .tex | PDF pair the pair stays and the tab is the third. Revert: the
+    flag dropped (the plain open collapses the pair)."""
+    s = TabScene()
+    try:
+        tab = s.tab()
+        check("T1b from a lone PDF: ADD_TO_SELECTION, beside it, focused",
+              s.window.new_files == [sublime.ADD_TO_SELECTION]
+              and s.window.selected[0] == {s.view.id(), tab.id()}
+              and s.window.focused is tab and M._in_sight(s.view),
+              "flags=%s selected=%s" % (s.window.new_files,
+                                        s.window.selected[0]))
+    finally:
+        s.close()
+    s = TabScene(press=False)
+    try:
+        tex = PdfTab()
+        s.window.add(tex, 0, select=False)
+        s.window.selected[0] = {tex.id(), s.view.id()}      # .tex | PDF
+        s.focus(s.view)
+        s.find_all()
+        tab = s.tab()
+        check("T1b from a .tex | PDF pair: the pair kept, the tab the third",
+              s.window.selected[0] == {tex.id(), s.view.id(), tab.id()},
+              repr(s.window.selected[0]))
+    finally:
+        s.close()
+
+
+@row("T3")
+def _():
+    """The tab's name, scratch, read-only and settings (RT2: closing a
+    scratch tab asks nothing). Revert: not scratch."""
+    s = TabScene()
+    try:
+        tab = s.tab()
+        settings = tab.settings()
+        check("T3 name, scratch, read-only, its settings",
+              tab.name() == 'Find All "needle" — fake doc.pdf'
+              and tab.is_scratch() and tab.is_read_only()
+              and settings.get(M.SETTING) is True
+              and settings.get(M.TAB_SETTING) is True
+              and settings.get(M.PANEL_SETTING) is None
+              and settings.get("gutter") is False
+              and settings.get("line_numbers") is False
+              and settings.get("word_wrap") is False
+              and isinstance(settings.get(M.STATE_SETTING), dict)
+              and settings.get(M.SOURCES_SETTING) == []
+              and tab.store.tab_syntax is not None,
+              "name=%r scratch=%s ro=%s" % (tab.name(), tab.is_scratch(),
+                                            tab.is_read_only()))
+        rows = tab.text.split("\n")
+        check("T3 the header, a blank line, the rows",
+              rows[0] == 'Find All  "needle"  in fake doc.pdf'
+              and rows[1] == "" and rows[2].startswith("p. 2:")
+              and len(s.lst().rows) == 7, repr(rows[:3]))
+    finally:
+        s.close()
+
+
+@row("T2")
+def _():
+    """Reuse (0.1's one rule): the same list finished -> focused, nothing
+    read; stopped -> continued from its frontier, rows, caret and links
+    kept, no page before it read again; another query -> a new tab; a
+    frozen tab never reused; reuse finds the tab in another window.
+    Reverts: re-list from page 1; reuse limited to the window."""
+    s = TabScene(needles={p: 1 for p in range(40)}, n_pages=40)
+    try:
+        lst = s.lst()
+        tab = s.tab()
+        s.focus(s.view)
+        reads = len(s.backend.reads)
+        s.find_all()
+        check("T2 finished: the same tab focused, nothing read",
+              s.lst() is lst and len(M._TABS) == 1
+              and s.window.focused is tab
+              and len(s.backend.reads) == reads, "tabs=%d reads %d -> %d"
+              % (len(M._TABS), reads, len(s.backend.reads)))
+        # Another query: a new tab.
+        field(s.window, "hay")
+        s.focus(s.view)
+        s.find_all("hay")
+        check("T2 another query: a new tab", len(M._TABS) == 2
+              and s.lst() is not lst, "tabs=%d" % len(M._TABS))
+        field(s.window, "needle")
+        Scene_current = MP.Scene.current
+        # Dragged to another window, Find All from the PDF finds it there.
+        window2 = TabWindow()
+        s.window.drag_to(tab, window2)
+        s.focus(s.view)
+        s.find_all("needle")
+        check("T2 reuse finds the tab in another window",
+              len(M._TABS) == 2 and window2.focused is tab
+              and s.window.new_files == [sublime.ADD_TO_SELECTION] * 2,
+              "tabs=%d new=%d" % (len(M._TABS), len(s.window.new_files)))
+        # Frozen: never reused.
+        new_version(s.v)
+        s.v._lists_reclaimed()
+        settle(s.v, lambda: False, 0.1)
+        s.focus(s.view)
+        s.find_all("needle")
+        check("T2 a frozen tab is never reused: a new tab",
+              lst.frozen is not None and s.lst() is not lst
+              and len(M._TABS) == 3, "tabs=%d" % len(M._TABS))
+        del Scene_current
+    finally:
+        s.close()
+    # Stopped by another search, then continued from its frontier.
+    s = TabScene(press=False, needles={p: 1 for p in range(60)}, n_pages=60)
+    try:
+        s.backend.delay = 0.02
+        s.focus(s.view)
+        F.act(s.window, "all")
+        settle(s.v, lambda: s.lst() is not None and 5 < len(s.lst().rows)
+               < 40, 20)
+        lst = s.lst()
+        tab = s.tab()
+        s.v.start_search("hay")             # another search: it stops
+        sublime.drain()
+        frontier = lst.sub.frontier if lst.sub else lst.status.frontier
+        lst.sources[0] = ("source", "/a/b.tex", 3, 1, False)
+        lst._draw_link(0)
+        tab.press(4)
+        caret_tick()
+        line = tab.caret_line()
+        first = list(lst.rows)
+        queued = []
+        real_needed = listing.needed
+
+        def needed(session, frontier_, store, limit):
+            pages = real_needed(session, frontier_, store, limit)
+            queued.extend(pages)
+            return pages
+        V.listing.needed = needed
+        try:
+            s.focus(s.view)
+            s.find_all("needle")
+        finally:
+            V.listing.needed = real_needed
+        check("T2 stopped: continued from its frontier, rows, caret and "
+              "links kept", s.lst() is lst and len(lst.rows) == 60
+              and queued and min(queued) >= frontier
+              and lst.rows[:len(first)] == first
+              and all(a is b for a, b in zip(lst.rows, first))
+              and tab.caret_line() == line and 0 in lst.links
+              and len(M._TABS) == 1, "frontier %d, the list asked from %s"
+              % (frontier, min(queued) if queued else None))
+    finally:
+        s.close()
+
+
+@row("T4")
+def _():
+    """In sight = a selected sheet (RT1): the tab and the PDF side by side
+    in one group, the keyboard in the tab: a caret move previews; the tab
+    covering the PDF: no scroll and the not-in-sight line; a Split View
+    clone of the PDF in sight is used, its Viewer looked up by buffer.
+    Revert: active_sheet_in_group."""
+    s = TabScene()
+    try:
+        tab = s.tab()
+        check("T4 the pair is side by side, the keyboard in the tab",
+              s.window.focused is tab and M._in_sight(s.view), "")
+        y = s.view.viewport_position()
+        at_tab_row(s, 3)
+        check("T4 beside the PDF: a caret move previews",
+              s.v._previewed is not None
+              and s.v._previewed[1] == s.lst().rows[3].page
+              and s.view.viewport_position() != y, repr(s.v._previewed))
+        # The tab covering the PDF: the PDF not selected.
+        s.window.selected[0] = {tab.id()}
+        y = s.view.viewport_position()
+        at_tab_row(s, 5)
+        check("T4 covering the PDF: no scroll, the not-in-sight line on "
+              "the tab", s.view.viewport_position() == y
+              and s.v._previewed[1] == s.lst().rows[3].page
+              and tab._st.get(M.TAB_STATUS) == "PdfPane: the PDF is not in "
+              "sight -- Enter goes there; put this tab beside it to preview",
+              repr(tab._st.get(M.TAB_STATUS)))
+        # A Split View clone of the PDF in another group, in sight.
+        clone = clone_of(s.window, s.view, group=1)
+        s.window.selected[1] = {clone.id()}
+        s.window.selected[0] = {tab.id()}
+        y_clone = clone.viewport_position()
+        at_tab_row(s, 6)
+        check("T4 a clone of the PDF in sight is used, by its buffer",
+              V.for_view(clone) is None and s.v._previewed[1] ==
+              s.lst().rows[6].page and clone.viewport_position() != y_clone
+              and s.view.viewport_position() == y,
+              "clone %s -> %s" % (y_clone, clone.viewport_position()))
+    finally:
+        s.close()
+
+
+@row("T4b")
+def _():
+    """The not-in-sight line goes at the first working preview and at the
+    tab's on_deactivated (TAB-10). Revert: not erased."""
+    s = TabScene()
+    try:
+        tab = s.tab()
+        s.window.selected[0] = {tab.id()}
+        at_tab_row(s, 2)
+        said = tab._st.get(M.TAB_STATUS)
+        s.window.selected[0] = {tab.id(), s.view.id()}  # put beside it
+        at_tab_row(s, 3)
+        check("T4b erased at the first preview that works",
+              said is not None and M.TAB_STATUS not in tab._st
+              and s.v._previewed is not None, repr(tab._st))
+        s.window.selected[0] = {tab.id()}
+        at_tab_row(s, 4)
+        said = tab._st.get(M.TAB_STATUS)
+        listener.on_deactivated(sublime.fresh(tab))
+        check("T4b erased at the tab's deactivation", said is not None
+              and M.TAB_STATUS not in tab._st, repr(tab._st))
+    finally:
+        s.close()
+
+
+@row("T5")
+def _():
+    """Follow from a tab covering the PDF: the anchor taken at the follow,
+    Back returns to the place before; the follow's line on the PDF tab's
+    pdfpane_find. Reverts: no anchor at follow; the line on the tab."""
+    s = TabScene()
+    try:
+        tab = s.tab()
+        s.window.selected[0] = {tab.id()}       # covering the PDF
+        s.view.set_viewport_position((0.0, 0.0))
+        s.window.selected[0] = {tab.id()}
+        anchor = s.v.tab_place.reader_anchor()
+        tab.press(4 + M.List.FIRST_ROW_LINE)
+        caret_tick()
+        command, _args = keys(tab, "enter")
+        P.PdfPaneMatchesFollowCommand(tab).run(None)
+        target = s.lst().rows[4]
+        line = s.view._st.get("pdfpane_find")
+        check("T5 Enter follows from a covering tab: the PDF focused, on "
+              "the match", command == "pdf_pane_matches_follow"
+              and s.window.focused is s.view
+              and s.v.search.cursor == (target.page, target.ordinal),
+              "cursor=%s" % (s.v.search.cursor,))
+        check("T5 the follow's line is on the PDF tab's pdfpane_find",
+              line is not None and "needle" in line
+              and M.TAB_STATUS not in tab._st, repr(line))
+        s.v.tab_place.go_back()
+        check("T5 Back returns to where it was before",
+              s.v.tab_place.reader_anchor() == anchor,
+              "%s vs %s" % (s.v.tab_place.reader_anchor(), anchor))
+    finally:
+        s.close()
+
+
+@row("T6")
+def _():
+    """Escape in a tab (RT8; the panel_visible clause is RT10's): with an
+    anchor it puts back and keeps the tab; with a panel visible, Default's
+    hide_panel; without an anchor, Sublime's Escape; the panel's Escape
+    binding never matches in a tab. Reverts: the panel_visible context
+    removed; the panel's Escape bound on setting.pdf_pane_matches."""
+    for platform in ("Linux", "Windows", "OSX"):
+        s = TabScene()
+        try:
+            tab = s.tab()
+            check("T6 %s: no anchor -> Sublime's own Escape" % platform,
+                  keys(tab, "escape", platform) == ("sublime", None),
+                  repr(keys(tab, "escape", platform)))
+            y = s.view.viewport_position()
+            at_tab_row(s, 3)
+            moved = s.view.viewport_position()
+            panel_up = keys(tab, "escape", platform, panel_visible=True)
+            command, _args = keys(tab, "escape", platform)
+            check("T6 %s: an anchor, a panel visible -> Default's hide_panel"
+                  % platform, panel_up == ("sublime", None),
+                  repr(panel_up))
+            check("T6 %s: an anchor -> the put-back" % platform,
+                  command == "pdf_pane_matches_put_back", repr(command))
+            P.PdfPaneMatchesPutBackCommand(tab).run(None)
+            check("T6 %s: put back, the tab and the keyboard kept"
+                  % platform, moved != y
+                  and s.view.viewport_position() == y
+                  and s.v._previewed is None and tab.valid
+                  and not tab.closed and s.window.focused is tab
+                  and keys(tab, "escape", platform) == ("sublime", None),
+                  "%s -> %s" % (moved, s.view.viewport_position()))
+        finally:
+            s.close()
+
+
+@row("T7")
+def _():
+    """In a tab the find keys are Sublime's own: no handoff binding
+    matches (pdf_pane_matches_panel false there); in the panel they hand
+    off (L28). Revert: the handoff context on tabs too."""
+    finds = {"Linux": ("ctrl+f", "ctrl+i", "ctrl+shift+i", "ctrl+h", "f3",
+                       "shift+f3", "alt+f3"),
+             "Windows": ("ctrl+f", "ctrl+i", "ctrl+shift+i", "ctrl+h", "f3",
+                         "shift+f3", "alt+f3"),
+             "OSX": ("super+f", "super+i", "super+shift+i", "super+alt+f",
+                     "f3", "shift+f3", "ctrl+super+g")}
+    s = TabScene()
+    try:
+        tab = s.tab()
+        for platform, names in finds.items():
+            ours = {key: keys(tab, key, platform) for key in names}
+            check("T7 %s: every find key in a tab is Sublime's own"
+                  % platform,
+                  all(command == "sublime" for command, _a in ours.values()),
+                  repr({k: v[0] for k, v in ours.items()
+                        if v[0] != "sublime"}))
+    finally:
+        s.close()
+
+
+@row("T7b")
+def _():
+    """Sublime's own find in a tab moves the tab's caret from row to row:
+    each found row previews (the PDF in sight) and the first takes the
+    anchor; the first Escape closes the find panel, the second puts the PDF
+    back (C43). Revert: preview gated on PdfPane's own key events."""
+    s = TabScene()
+    try:
+        tab = s.tab()
+        rows = s.lst().rows
+        at_tab_row(s, 6)                    # a preview with a key first
+        y = s.view.viewport_position()      # where the search begins
+        # Ctrl+F: Sublime's find panel takes the keyboard (the tab's
+        # deactivation: leaving, 0.6 (a)); find-as-you-type selects the
+        # match in the tab's text: a selection event in the tab, as any
+        # caret move (RT11).
+        listener.on_deactivated(sublime.fresh(tab))
+        for index in (1, 4):
+            point = tab.text_point(index + M.List.FIRST_ROW_LINE, 4)
+            tab.selection[:] = [sublime.Region(point, point + 6)]
+            listener.on_selection_modified(sublime.fresh(tab))
+            caret_tick()
+            check("T7b a found row %d previews its match" % index,
+                  s.v._previewed is not None
+                  and s.v._previewed[1] == rows[index].page,
+                  repr(s.v._previewed))
+        first = keys(tab, "escape", panel_visible=True)
+        listener.on_activated(sublime.fresh(tab))   # the find panel hidden
+        second, _args = keys(tab, "escape")
+        P.PdfPaneMatchesPutBackCommand(tab).run(None)
+        check("T7b Escape: first the find panel's hide, then the put-back to "
+              "where the search began", first == ("sublime", None)
+              and second == "pdf_pane_matches_put_back"
+              and s.view.viewport_position() == y, "%s %s %s / %s" % (
+                  first, second, s.view.viewport_position(), y))
+    finally:
+        s.close()
+
+
+def frozen_checks(label, s, lst, tab, cause_text, how_on):
+    rows = tab.text.split("\n")
+    labels = [line for line in rows[2:] if line.startswith("p. ")]
+    check("%s: the name says (old)" % label,
+          tab.name() == 'Find All "needle" — fake doc.pdf (old)',
+          repr(tab.name()))
+    check("%s: every label p. N (old):, the rows inert" % label,
+          labels and all(re.match(r"p\. \d+ \(old\): ", line)
+                         for line in labels)
+          and lst.rows == [] and lst.n_rows == len(labels),
+          repr(labels[:2]))
+    head = lst._head_text()
+    foot = lst._foot_text()
+    check("%s: header and status say the cause and the facts" % label,
+          cause_text in head and cause_text in foot
+          and foot.endswith(how_on) and re.search(r"\(\d+ \w{3} \d\d:\d\d\)",
+                                                  foot) is not None,
+          foot)
+
+
+@row("T8")
+def _():
+    """The PDF changed (a different claim) while a tab lists or is done:
+    it freezes -- `… (old)`, the cause with its date and time AND the last
+    state's facts, `p. N (old):`, found links live as (build of ...), rows
+    not looked up marked, rows inert, row data dropped, never reused.
+    Reverts: facts not kept; labels not rewritten."""
+    for when in ("done", "reading", "capped"):
+        needles = {p: 1 for p in range(60)} if when != "capped" else \
+            {p: 3 for p in range(30)}
+        s = TabScene(press=False, needles=needles,
+                     n_pages=60 if when != "capped" else 30)
+        try:
+            Lookups(s.v).install()
+            if when == "capped":
+                M.listing.CAP, cap = 10, M.listing.CAP
+            s.backend.delay = 0.02 if when == "reading" else 0.001
+            s.focus(s.view)
+            F.act(s.window, "all")
+            if when == "reading":
+                settle(s.v, lambda: s.lst() is not None
+                       and 5 < len(s.lst().rows) < 40, 20)
+            else:
+                settle(s.v, s.finished, 20)
+            lst = s.lst()
+            tab = s.tab()
+            lst.sources[1] = ("source", HOSTILE[0], 12, 1, False)
+            lst._draw_link(1)
+            tab.press(3 + M.List.FIRST_ROW_LINE)
+            caret_tick()
+            caret = tab.caret_line()
+            regions = dict(tab.regions)
+            new_version(s.v)
+            s.v._lists_reclaimed()
+            sublime.drain()
+            word = {"done": "finished", "reading": "unfinished",
+                    "capped": "stopped at the limit of 10"}[when]
+            frozen_checks("T8 %s" % when, s, lst, tab,
+                          "frozen: as read before the PDF changed",
+                          "Find All lists the current version")
+            check("T8 %s: the last state's facts kept" % when,
+                  word in lst._foot_text() and "listed pages 1–" in
+                  lst._foot_text(), lst._foot_text())
+            found = plain(link_of(tab, lst, 1))
+            check("T8 %s: a found link live, (build of 14 Nov ...)" % when,
+                  'href="src/1"' in link_of(tab, lst, 1)
+                  and "ch 1.tex:12 (build of 14 Nov" in found, found)
+            marks = [plain(link_of(tab, lst, i)) for i in (0, 2)]
+            check("T8 %s: rows not looked up say so, no href" % when,
+                  all(m == "source not looked up before the PDF changed"
+                      for m in marks)
+                  and "href" not in link_of(tab, lst, 0), repr(marks))
+            check("T8 %s: the caret on its row, the outlines moved with the "
+                  "text, undo stack clear" % when,
+                  tab.caret_line() == caret and tab.edits == []
+                  and len(tab.regions) == len(regions), "")
+            tab.press(4)
+            caret_tick()
+            y = s.view.viewport_position()
+            P.PdfPaneMatchesFollowCommand(tab).run(None)
+            check("T8 %s: rows do nothing; Enter says it is frozen" % when,
+                  s.view.viewport_position() == y
+                  and tab._st.get(M.TAB_STATUS) == "PdfPane: this list is "
+                  "frozen -- Find All lists the current version",
+                  repr(tab._st.get(M.TAB_STATUS)))
+            state = tab.settings().get(M.STATE_SETTING)
+            check("T8 %s: the state setting says frozen, its cause" % when,
+                  state["frozen"]["cause"] == "changed"
+                  and state["facts"]["state"] in (listing.DONE,
+                                                  listing.READING,
+                                                  listing.CAPPED),
+                  repr(state.get("frozen")))
+        finally:
+            if when == "capped":
+                M.listing.CAP = cap
+            V.synctex_tool = REAL_TOOL
+            s.close()
+
+
+@row("T9")
+def _():
+    """The PDF's last view closed: a tab freezes `before fake doc.pdf was
+    closed … -- open it and Find All again`, in PdfPane's own on_pre_close
+    (RT7: a later listener finds the Viewer gone); the panel is destroyed.
+    Revert: the close path not wired to the freeze."""
+    s = TabScene()
+    try:
+        lst = s.lst()
+        tab = s.tab()
+        seen = {}
+        inside = [False]
+        real = M.TabList.freeze
+        real_pre = listener.on_pre_close
+
+        def watched(self, cause, dated=True):
+            seen.setdefault("in on_pre_close", inside[0])
+            return real(self, cause, dated)
+
+        def pre(view):
+            inside[0] = True
+            try:
+                real_pre(view)
+            finally:
+                inside[0] = False
+        M.TabList.freeze = watched
+        listener.on_pre_close = pre
+        try:
+            s.window.close_view(s.view)
+        finally:
+            M.TabList.freeze = real
+            del listener.on_pre_close
+        frozen_checks("T9", s, lst, tab,
+                      "frozen: as read before fake doc.pdf was closed",
+                      "open it and Find All again")
+        check("T9 frozen inside PdfPane's own on_pre_close (RT7)",
+              seen.get("in on_pre_close") is True, repr(seen))
+        marks = plain(link_of(tab, lst, 0)) if 0 in lst.links else None
+        check("T9 no link column for a PDF without SyncTeX data (S1)",
+              marks is None, repr(marks))
+    finally:
+        s.close()
+
+
+def restart(views):
+    """A hot exit and a restart (RT2): each tab keeps its text, name and
+    view settings, loses phantoms, regions and statuses; the generation
+    starts with plugin_loaded (carry None), and no on_load."""
+    for tab in list(M._TABS.values()):
+        tab.retired = True
+    M._TABS.clear()
+    M._CARRIED_TABS.clear()
+    for view in views:
+        view.lost_at_restart()
+    M.carry_in(None)
+
+
+@row("T10")
+def _():
+    """A restored tab (RT2): at plugin_loaded with no on_load, again
+    idempotently at the front tab's on_activated, and at on_load for the
+    project switch. Already frozen -> links drawn again, labels untouched
+    (no (old) (old)); not frozen at plugin_loaded with no carried List ->
+    `before Sublime was closed` with the stored facts; any other list-less
+    case -> `reopened without its list`; settings missing -> the "could not
+    be kept" header, no links. Reverts: cause re-derived; handling only at
+    on_load."""
+    s = TabScene()
+    try:
+        look = Lookups(s.v).install()
+        lst = s.lst()
+        tab = s.tab()
+        look.pending[:] = []
+        lst.sources = {0: ("source", HOSTILE[0], 3, 1, False),
+                       2: ("none", "no line there")}
+        lst.column = True
+        lst._flush_sources()
+        lst._said()
+        frozen_one = None
+        # A second tab, frozen before the restart.
+        field(s.window, "hay")
+        s.focus(s.view)
+        s.find_all("hay")
+        frozen_one = s.lst()
+        frozen_tab = s.tab()
+        frozen_one.sources = {0: ("source", HOSTILE[2], 9, 2, False)}
+        frozen_one.column = True
+        frozen_one.freeze(M.FROZE_CHANGED)
+        sublime.drain()
+        text_frozen = frozen_tab.text
+        field(s.window, "needle")
+        restart([tab, frozen_tab])
+        sublime.drain()
+        again = M._TABS.get(tab.buffer_id())
+        check("T10 at plugin_loaded, no on_load: frozen 'before Sublime was "
+              "closed', the stored facts kept", again is not None
+              and again.frozen["cause"] == "restart"
+              and again._foot_text().startswith(
+                  "frozen: as read before Sublime was closed -- listed "
+                  "pages 1–12 of 12, finished, 7 matches on 4 pages")
+              and tab.name().endswith("(old)"), again and again._foot_text())
+        content = link_of(tab, again, 0) or ""
+        check("T10 its links drawn again from the sources",
+              'href="src/0"' in content and "ch 1.tex:3 (build of" in
+              plain(content) and plain(link_of(tab, again, 2)) == "no source"
+              and plain(link_of(tab, again, 1)) ==
+              "source not looked up before Sublime was closed",
+              plain(content))
+        other = M._TABS.get(frozen_tab.buffer_id())
+        check("T10 a tab frozen before: labels and header untouched",
+              other is not None and frozen_tab.text == text_frozen
+              and "(old) (old)" not in frozen_tab.text
+              and other.frozen["cause"] == "changed"
+              and other._foot_text().startswith(
+                  "frozen: as read before the PDF changed (")
+              and 'href="src/0"' in (link_of(frozen_tab, other, 0) or ""),
+              other and other._foot_text())
+        # Idempotent at the front tab's activation.
+        phantoms = len(tab.store.ph_info)
+        listener.on_activated(sublime.fresh(tab))
+        check("T10 the front tab's on_activated: handled once only",
+              M._TABS.get(tab.buffer_id()) is again
+              and len(tab.store.ph_info) == phantoms, "")
+        # The project switch: a new view with the settings, on_activated
+        # before on_load (RT2).
+        state = dict(tab.settings().get(M.STATE_SETTING))
+        state.pop("frozen")
+        fresh_tab = FakeTab()
+        fresh_tab.store.text = tab.text.replace(" (old):", ":")
+        for key in (M.SETTING, M.TAB_SETTING, M.SOURCES_SETTING):
+            fresh_tab.settings().set(key, tab.settings().get(key))
+        fresh_tab.settings().set(M.STATE_SETTING, state)
+        s.window.add(fresh_tab)
+        listener.on_activated(sublime.fresh(fresh_tab))
+        listener.on_load(sublime.fresh(fresh_tab))
+        switched = M._TABS.get(fresh_tab.buffer_id())
+        check("T10 the project switch: 'reopened without its list'",
+              switched is not None and switched.frozen["cause"] == "reopened"
+              and switched._foot_text().startswith(
+                  "frozen: this tab was reopened without its list (")
+              and fresh_tab.text.count(" (old):") == 7,
+              switched and switched._foot_text())
+        # Settings that cannot be read.
+        lost = FakeTab()
+        lost.store.text = "Find All  \"x\"  in y.pdf\n\np. 1:  x\n"
+        lost.settings().set(M.TAB_SETTING, True)
+        lost.settings().set(M.STATE_SETTING, {"identity": "garbled"})
+        s.window.add(lost)
+        M.carry_in(None)
+        gone = M._TABS.get(lost.buffer_id())
+        check("T10 settings missing: the 'could not be kept' header, no "
+              "links", gone is not None and gone.links == {}
+              and "this list's state could not be kept" in gone._head_text(),
+              gone and gone._head_text())
+    finally:
+        V.synctex_tool = REAL_TOOL
+        s.close()
+
+
+@row("T11")
+def _():
+    """A plugin reload carries the panel's and every tab's List (rows,
+    sources, state, token); the old generation's phantoms are erased and
+    drawn again; a reading list stops with "PdfPane was reloaded -- …
+    Find All again to finish it". Revert: the carry removed."""
+    s = TabScene(press=False, needles={p: 1 for p in range(60)}, n_pages=60)
+    try:
+        s.backend.delay = 0.02
+        s.focus(s.view)
+        F.act(s.window, "all")
+        settle(s.v, lambda: s.lst() is not None and 5 < len(s.lst().rows)
+               < 40, 20)
+        lst = s.lst()
+        tab = s.tab()
+        lst.sources[0] = ("source", HOSTILE[0], 3, 1, False)
+        lst._draw_link(0)
+        text = tab.text
+        old = [i for i, _p, _c, _n in tab.phantoms()]
+        regions = dict(tab.regions)
+        data = V._require_plain(M.carry_out(), "matches")
+        M.shutdown()
+        s.v.list_close(lst.token)       # the generation's Viewer goes
+        M.carry_in(json.loads(json.dumps(data)))
+        new = M._TABS.get(tab.buffer_id())
+        check("T11 the tab's List carried: rows, text, sources, token",
+              new is not None and new is not lst and new.frozen is None
+              and len(new.rows) == len(lst.rows) and tab.text == text
+              and new.token == lst.token and 0 in new.sources
+              and tab.regions == regions, "rows=%s"
+              % (len(new.rows) if new else None))
+        left = [i for i in old if i in tab.store.ph_info]
+        check("T11 the old phantoms erased by id, drawn again",
+              left == [] and new.head_id in tab.store.ph_info
+              and 0 in new.links, repr(left))
+        check("T11 a reading list says it stopped, and how to finish it",
+              "PdfPane was reloaded" in new._foot_text()
+              and "Find All again to finish it" in new._foot_text(),
+              new._foot_text())
+        M.tick()
+        check("T11 adopted by its Viewer at the next poll, not reading",
+              s.v.list_subscription(new.token) is new.sub
+              and new.sub is not None and not new.sub.reading, "")
+    finally:
+        s.close()
+
+
+@row("T12")
+def _():
+    """A frozen or a declined link press opens its stored absolute path
+    at line:col, for the hostile paths of S3. Revert: a re-lookup instead
+    of the stored answer."""
+    s = TabScene()
+    try:
+        look = Lookups(s.v).install()
+        lst = s.lst()
+        tab = s.tab()
+        look.pending[:] = []
+        for index, path in enumerate(HOSTILE):
+            lst.sources[index] = ("source", path, 12, 1, False)
+            lst._draw_link(index)
+        s.v._enter(declined.CHANGED, s.v.disk[1])
+        asked = len(look.asked)
+        for index, path in enumerate(HOSTILE):
+            del s.window.opened[:]
+            tab.store.ph_info[lst.links[index]][3]("src/%d" % index)
+            check("T12 declined: %s opens at 12:1" % ntpath.basename(path),
+                  s.window.opened == [("%s:12:1" % path,
+                                       sublime.ENCODED_POSITION)],
+                  repr(s.window.opened))
+        s.v._enter(declined.CLAIMED, s.v.disk[1])
+        new_version(s.v)
+        s.v._lists_reclaimed()
+        sublime.drain()
+        for index, path in enumerate(HOSTILE):
+            del s.window.opened[:]
+            content = link_of(tab, lst, index)
+            tab.store.ph_info[lst.links[index]][3]("src/%d" % index)
+            title = re.search(r'title="([^"]*)"', content)
+            check("T12 frozen: %s opens at 12:1, its title escaped"
+                  % ntpath.basename(path),
+                  s.window.opened == [("%s:12:1" % path,
+                                       sublime.ENCODED_POSITION)]
+                  and title is not None
+                  and M.html.unescape(title.group(1)).startswith(path),
+                  repr(s.window.opened))
+        check("T12 nothing looked up again", len(look.asked) == asked,
+              "%d -> %d" % (asked, len(look.asked)))
+    finally:
+        V.synctex_tool = REAL_TOOL
+        s.close()
+
+
+@row("T13")
+def _():
+    """Every answer is in pdf_pane_matches_sources within 2 s, and at the
+    freeze; the paths absolute as found; a .tex on another drive and a UNC
+    path store fine -- fed through ntpath, so a relpath fails here too.
+    Revert: relpath reintroduced."""
+    s = TabScene(needles={p: 1 for p in range(10)}, n_pages=10)
+    clock = [1000.0]
+    real_clock, real_os = M._clock, M.os
+    try:
+        M._clock = lambda: clock[0]
+        # The module's os.path is Windows' for this row: what a link stores
+        # is checked against ntpath, so a relpath across drives raises here
+        # as it does on Windows (TAB-13).
+        M.os = types.SimpleNamespace(**{k: getattr(os, k) for k in dir(os)
+                                        if not k.startswith("__")})
+        M.os.path = ntpath
+        look = Lookups(s.v).install()
+        tab = s.tab()
+        answers = ["D:\\proj\\ch 1.tex", "\\\\wsl.localhost\\Ubuntu\\home\\x"
+                   "\\ch 2.tex", "C:\\Users\\x\\Git Repos\\ch 3.tex"]
+        M.tick()
+        for index, path in enumerate(answers):
+            settle(s.v, lambda: look.pending, 2)
+            look.pending.pop(0)(("source", path, 4 + index, 1, False))
+        clock[0] += 1.9
+        M.tick()
+        early = tab.settings().get(M.SOURCES_SETTING)
+        clock[0] += 0.1
+        M.tick()
+        stored = tab.settings().get(M.SOURCES_SETTING)
+        check("T13 batched, not per answer: in the setting within 2 s",
+              early == [] and len(stored) >= 3, "early=%s stored=%s"
+              % (early, stored))
+        check("T13 absolute paths as found, another drive and UNC fine",
+              [entry[1] for entry in stored[:3]] == answers
+              and [entry[2] for entry in stored[:3]] == [4, 5, 6], repr(stored))
+        settle(s.v, lambda: look.pending, 2)
+        look.pending.pop(0)(("source", answers[0], 9, 1, False))
+        M.os = real_os
+        new_version(s.v)
+        s.v._lists_reclaimed()
+        sublime.drain()
+        at_freeze = tab.settings().get(M.SOURCES_SETTING)
+        check("T13 at the freeze, every answer stored", len(at_freeze) == 4
+              and at_freeze[3][2] == 9, repr(at_freeze))
+    finally:
+        M._clock, M.os = real_clock, real_os
+        V.synctex_tool = REAL_TOOL
+        s.close()
+
+
+@row("T14")
+def _():
+    """A Split View clone of a tab (bare: no settings, regions or status,
+    RT4) gets them at the first of on_activated / on_clone; each later
+    batch reaches every view; closing the original with the clone left
+    keeps the list reading and its status true. Reverts: keyed by view;
+    re-apply only at on_clone."""
+    s = TabScene(press=False, needles={p: 1 for p in range(60)}, n_pages=60)
+    try:
+        s.backend.delay = 0.02
+        s.focus(s.view)
+        F.act(s.window, "all")
+        settle(s.v, lambda: s.lst() is not None and 3 < len(s.lst().rows)
+               < 30, 20)
+        lst = s.lst()
+        tab = s.tab()
+        at_activation = {}
+        real_clone = listener.on_clone
+
+        def on_clone(view):
+            # What on_activated(clone), which comes first (RT4), left.
+            at_activation.setdefault("settings", unwrap(view).settings().get(
+                M.TAB_SETTING))
+            at_activation.setdefault("regions", set(unwrap(view).regions))
+            real_clone(view)
+        listener.on_clone = on_clone
+        try:
+            clone = s.window.split_view(tab)
+        finally:
+            del listener.on_clone
+        lst._tab_status("PdfPane: a line")
+        check("T14 the clone dressed at its on_activated, before on_clone: "
+              "settings, outlines; a one-shot line on both views",
+              at_activation.get("settings") is True
+              and at_activation.get("regions") == set(tab.regions)
+              and clone.settings().get(M.SETTING) is True
+              and set(clone.regions) == set(tab.regions)
+              and clone._st.get(M.TAB_STATUS) == "PdfPane: a line"
+              and tab._st.get(M.TAB_STATUS) == "PdfPane: a line",
+              "%s regions %s/%s status %r" % (
+                  at_activation, sorted(clone.regions), sorted(tab.regions),
+                  clone._st.get(M.TAB_STATUS)))
+        settle(s.v, s.finished, 30)
+        check("T14 each later batch reaches every view",
+              set(clone.regions) == set(tab.regions)
+              and len(tab.regions) == lst.batches, "%d / %d" % (
+                  len(clone.regions), len(tab.regions)))
+        # The original closed mid-read, the clone left.
+        s2 = TabScene(press=False, needles={p: 1 for p in range(60)},
+                      n_pages=60, window=TabWindow())
+        s2.backend.delay = 0.02
+        s2.focus(s2.view)
+        F.act(s2.window, "all")
+        settle(s2.v, lambda: s2.lst() is not None and 3 < len(s2.lst().rows)
+               < 30, 20)
+        lst2 = s2.lst()
+        tab2 = s2.tab()
+        clone2 = s2.window.split_view(tab2)
+        s2.window.close_view(tab2)
+        settle(s2.v, s2.finished, 30)
+        check("T14 the original closed: the list reads on through the clone, "
+              "its status true", M._TABS.get(clone2.buffer_id()) is lst2
+              and not lst2.retired and lst2.status.state == listing.DONE
+              and unwrap(lst2.panel) is clone2
+              and "60 matches on 60 pages" in plain(
+                  clone2.store.ph_info[lst2.foot_id][1]), "")
+        s2.close()
+    finally:
+        s.close()
+
+
+@row("T15")
+def _():
+    """A tab dragged to another window keeps its List (the buffer token);
+    previews whenever its PDF is in sight -- asked at every preview, so a
+    keyed move_to_group, which fires no move event (RT5), needs no hook;
+    a panel list opened in the old window does not unsubscribe it. Revert:
+    the token keyed by window."""
+    s = TabScene(press=False, needles={p: 1 for p in range(60)}, n_pages=60)
+    try:
+        s.backend.delay = 0.02
+        s.focus(s.view)
+        F.act(s.window, "all")
+        settle(s.v, lambda: s.lst() is not None and 3 < len(s.lst().rows)
+               < 30, 20)
+        lst = s.lst()
+        tab = s.tab()
+        window2 = TabWindow()
+        s.window.drag_to(tab, window2)
+        check("T15 dragged: the same List, its window followed",
+              M._TABS.get(tab.buffer_id()) is lst and lst.window is window2
+              and s.v.list_subscription(lst.token) is lst.sub, "")
+        # A panel list in the old window: the tab keeps reading.
+        setting("panel")
+        s.focus(s.view)
+        F.act(s.window, "all")
+        settle(s.v, lambda: M._LISTS.get(s.window.id()) is not None, 5)
+        settle(s.v, s.finished, 30)
+        check("T15 a panel in the old window leaves the tab subscribed",
+              lst.status.state == listing.DONE and len(lst.rows) == 60,
+              "%s rows=%d" % (lst.status.state, len(lst.rows)))
+        M._LISTS[s.window.id()].retire(destroy=True)
+        y = s.view.viewport_position()
+        at_tab_row(s, 7)
+        check("T15 in window 2, the PDF in sight in window 1: it previews",
+              s.v._previewed is not None and s.view.viewport_position() != y,
+              "")
+        window2.move_to_group(tab, 1)
+        y = s.view.viewport_position()
+        at_tab_row(s, 9)
+        check("T15 a keyed move (no move event): still the same list, "
+              "previewing", M._TABS.get(tab.buffer_id()) is lst
+              and s.v._previewed[1] == lst.rows[9].page, "")
+    finally:
+        s.close()
+
+
+@row("T16")
+def _():
+    """The buffer's last view closed mid-read: unsubscribed at on_close,
+    the closed flag set, no more writes although the view stays
+    is_valid() (RT7); the Viewer with no subscribers stops listing; an
+    unsubscription that leaves a list unfinished re-says a stopped line.
+    Reverts: open tested by is_valid(); no state_changed at
+    unsubscription."""
+    s = TabScene(press=False, needles={p: 1 for p in range(60)}, n_pages=60)
+    try:
+        s.backend.delay = 0.02
+        s.focus(s.view)
+        F.act(s.window, "all")
+        settle(s.v, lambda: s.lst() is not None and 3 < len(s.lst().rows)
+               < 30, 20)
+        lst = s.lst()
+        tab = s.tab()
+        s.window.close_view(tab)
+        writes = tab.writes
+        reads = len(s.backend.xml_pages())
+        pump(s.v, 0.4)
+        check("T16 closed mid-read: unsubscribed, the closed flag, no write "
+              "though still valid", tab.is_valid() and lst.closed
+              and lst.retired and s.v.list_subscription(lst.token) is None
+              and tab.writes == writes and lst.token not in s.v._lists,
+              "valid=%s writes %d -> %d" % (tab.is_valid(), writes,
+                                            tab.writes))
+        check("T16 the Viewer with no subscribers stops listing",
+              not s.v._listing and not s.v._xml_list
+              and len(s.backend.xml_pages()) <= reads + 8, "%d -> %d"
+              % (reads, len(s.backend.xml_pages())))
+    finally:
+        s.close()
+    s = TabScene(press=False, needles={p: 1 for p in range(60)}, n_pages=60)
+    try:
+        s.backend.delay = 0.02
+        s.focus(s.view)
+        F.act(s.window, "all")
+        settle(s.v, lambda: s.lst() is not None and 3 < len(s.lst().rows)
+               < 30, 20)
+        lst = s.lst()
+        s.v.list_close(lst.token, listing.REPLACED)
+        check("T16 an unsubscription leaving it unfinished says stopped",
+              lst.status.state == listing.STOPPED
+              and listing.REPLACED in lst._foot_text(), lst._foot_text())
+    finally:
+        s.close()
+
+
+@row("T16b")
+def _():
+    """Find All in b.pdf with tab A of a.pdf reading in the same window: A
+    keeps its subscription and reads on (TAB-2). Revert: a window-keyed
+    token."""
+    s = TabScene(press=False, needles={p: 1 for p in range(60)}, n_pages=60)
+    try:
+        s.backend.delay = 0.02
+        s.focus(s.view)
+        F.act(s.window, "all")
+        settle(s.v, lambda: s.lst() is not None and 3 < len(s.lst().rows)
+               < 30, 20)
+        a = s.lst()
+        backend_b = FakeBackend({1: 1, 2: 1})
+        view_b, v_b = fake_tab(s.window, 4, backend_b, name="b doc.pdf")
+        s.focus(view_b)
+        F.act(s.window, "all")
+        settle(v_b, lambda: any(t.identity.buffer == v_b.buffer_id()
+                                for t in M._TABS.values()), 10)
+        settle(s.v, s.finished, 30)
+        check("T16b A keeps its subscription and finishes",
+              a.status.state == listing.DONE and len(a.rows) == 60
+              and len(M._TABS) == 2, "%s rows=%d tabs=%d" % (
+                  a.status.state, len(a.rows), len(M._TABS)))
+        MP.done_closing(v_b)
+        s.window.remove(view_b)
+    finally:
+        s.close()
+
+
+@row("T17")
+def _():
+    """`keep in a tab`: the List moves (no page read again), its links
+    written to the tab's sources at once, its identity mirror written
+    (ID-4, I9), the background lookups start, the panel destroyed; on a
+    stale panel the tab opens frozen, "the PDF changed". Reverts: panel
+    emptied, not destroyed; links not written."""
+    s = TabScene(form="panel", needles={p: 1 for p in range(30)},
+                 n_pages=30)
+    try:
+        look = Lookups(s.v).install()
+        lst = M._LISTS[s.window.id()]
+        panel = s.window.panels[M.NAME]
+        M.tick()
+        look.answer_all(("source", HOSTILE[0], 5, 1, False))
+        M.tick()
+        look.answer_all(("source", HOSTILE[0], 6, 1, False))
+        found = dict(lst.sources)
+        s.focus(panel)
+        panel.press(3 + M.List.FIRST_ROW_LINE)
+        caret_tick()
+        head = panel.phantom_info[lst.head_id]
+        check("T17 the panel's header carries `keep in a tab`",
+              'href="keep"' in head[1] and head[3] is not None, head[1])
+        reads = len(s.backend.reads)
+        text = panel.text
+        head[3]("keep")
+        new = s.lst()
+        tab = s.tab()
+        check("T17 the list moved into a tab, nothing read again",
+              new is not None and len(new.rows) == 30 and tab.text == text
+              and len(s.backend.reads) == reads
+              and s.v.list_subscription(new.token) is new.sub
+              and new.sub is not None and new.sub.sink is new,
+              "reads %d -> %d" % (reads, len(s.backend.reads)))
+        check("T17 the panel destroyed, not emptied",
+              M.NAME in s.window.destroyed and s.window.id() not in M._LISTS
+              and lst.retired, repr(s.window.destroyed))
+        stored = tab.settings().get(M.SOURCES_SETTING)
+        mirror = tab.settings().get(M.STATE_SETTING)["identity"]
+        check("T17 its links in the sources at once, its mirror written",
+              len(stored) == len(found) and mirror == M._projection(
+                  new.identity) and isinstance(mirror["claim"][0], str),
+              "%d stored, mirror=%s" % (len(stored), mirror))
+        check("T17 the caret's row and the links kept",
+              tab.caret_line() == 3 + M.List.FIRST_ROW_LINE
+              and set(found) <= set(new.links), "")
+        asked = len(look.asked)
+        M.tick()
+        check("T17 the background lookups start", len(look.asked) > asked
+              and look.asked[-1][0] not in [r.page for i, r in enumerate(
+                  new.rows) if i in found], repr(look.asked[asked:]))
+    finally:
+        V.synctex_tool = REAL_TOOL
+        s.close()
+    # A stale panel: the tab opens frozen.
+    s = TabScene(form="panel")
+    try:
+        lst = M._LISTS[s.window.id()]
+        panel = s.window.panels[M.NAME]
+        s.focus(s.view)
+        s.window.run_command("hide_panel", {"panel": M.PANEL})
+        new_version(s.v)
+        s.v._lists_reclaimed()
+        sublime.drain()
+        stale = lst.stale
+        panel.phantom_info[lst.head_id][3]("keep")
+        new = s.lst()
+        check("T17 a stale panel kept: a frozen tab, 'the PDF changed'",
+              stale and new is not None and new.frozen is not None
+              and new.frozen["cause"] == "changed"
+              and s.tab().name().endswith("(old)"), "")
+    finally:
+        s.close()
+
+
+@row("T18")
+def _():
+    """The tab's half: in every reads state a found link opens and a live
+    row follows, no dialog, nothing read, the label (build of ...) outside
+    claimed and plain inside; in a frozen tab rows inert and only links
+    open. Revert: the state check kept for links."""
+    for state in ("changed", "writing", "reloading", "gone", "paused"):
+        s = TabScene()
+        try:
+            lst = s.lst()
+            tab = s.tab()
+            lst.sources[0] = ("source", "/a/b.tex", 7, 1, False)
+            lst._draw_link(0)
+            before = plain(link_of(tab, lst, 0))
+            if state == "paused":
+                s.v._pause()
+            else:
+                s.v._enter(state, s.v.disk[1])
+            M.tick()
+            during = plain(link_of(tab, lst, 0))
+            reads, renders = len(s.backend.reads), s.backend.renders
+            asked = []
+            P.sublime.ok_cancel_dialog = lambda *a, **k: asked.append(a) \
+                or True
+            tab.store.ph_info[lst.links[0]][3]("src/0")
+            at_tab_row(s, 2)
+            P.PdfPaneMatchesFollowCommand(tab).run(None)
+            s.v._enter(declined.CLAIMED, s.v.disk[1])
+            M.tick()
+            after = plain(link_of(tab, lst, 0))
+            check("T18 %s: the link opens, a row follows, nothing read; "
+                  "(build of ...) and back" % state,
+                  s.window.opened[-1][0] == "/a/b.tex:7:1" and asked == []
+                  and len(s.backend.reads) == reads
+                  and s.backend.renders == renders
+                  and s.window.focused is s.view
+                  and "(build of" not in before and "(build of 14 Nov"
+                  in during and "(build of" not in after,
+                  "%s | %s | %s" % (before, during, after))
+        finally:
+            s.close()
+
+
+@row("T19")
+def _():
+    """One-shot lines: the not-in-sight line on the tab (RT6: it shows
+    while the tab has the keyboard), the follow's on the PDF tab's
+    pdfpane_find. Revert: the not-in-sight line put on the PDF tab."""
+    s = TabScene()
+    try:
+        tab = s.tab()
+        s.window.selected[0] = {tab.id()}
+        at_tab_row(s, 2)
+        check("T19 not in sight: the line on the tab, not on the PDF",
+              tab._st.get(M.TAB_STATUS, "").startswith(
+                  "PdfPane: the PDF is not in sight")
+              and "not in sight" not in (s.view._st.get("pdfpane_find")
+                                         or ""), repr(tab._st))
+        P.PdfPaneMatchesFollowCommand(tab).run(None)
+        check("T19 the follow's line on the PDF tab's pdfpane_find",
+              "needle" in (s.view._st.get("pdfpane_find") or ""),
+              repr(s.view._st.get("pdfpane_find")))
+    finally:
+        s.close()
+
+
+def heir_of(s, clone):
+    """The Viewer a hand-over gives the clone (finish_hand_over's attach):
+    its own claim of the file, its lists adopted at its load."""
+    heir = V.Viewer(clone, s.v.path, s.backend)
+    V.VIEWERS[clone.id()] = heir
+    heir.layout = s.v.layout
+    heir.width = s.v.width
+    heir._claim(os.stat(s.v.path))
+    heir._lists_adopt()
+    clone.settings().set("pdf_pane", True)
+    clone.settings().set("pdf_pane_path", s.v.path)
+    return heir
+
+
+@row("T20")
+def _():
+    """A hand-over to a clone with the claim unchanged: the tab carries
+    (rows, caret, links), rebinds to the heir, previews and follows; with a
+    different claim it freezes "before the PDF changed". Revert: freeze on
+    every hand-over."""
+    for variant in ("same", "changed"):
+        s = TabScene()
+        try:
+            lst = s.lst()
+            tab = s.tab()
+            lst.sources[0] = ("source", "/a/b.tex", 7, 1, False)
+            lst._draw_link(0)
+            clone = clone_of(s.window, s.view, group=1)
+            s.window.selected[1] = {clone.id()}
+            s.v._list_heir = lambda: clone
+            if variant == "changed":
+                new_version(s.v)        # the heir claims the new file
+            s.v.close()
+            s.window.remove(s.view)
+            V.CLOSED.add(s.view.id())
+            M.view_closed(sublime.fresh(s.view))
+            heir = heir_of(s, clone)
+            if variant == "changed":
+                check("T20 another claim: the tab freezes 'before the PDF "
+                      "changed'", lst.frozen is not None
+                      and lst.frozen["cause"] == "changed", "")
+                continue
+            y = clone.viewport_position()
+            at_tab_row(s, 3)
+            check("T20 the claim unchanged: carried, rebound to the heir, "
+                  "previews", lst.frozen is None and len(lst.rows) == 7
+                  and heir.list_subscription(lst.token) is lst.sub
+                  and lst.identity.viewer is heir and 0 in lst.links
+                  and clone.viewport_position() != y, "")
+            P.PdfPaneMatchesFollowCommand(tab).run(None)
+            check("T20 and follows into the heir", s.window.focused is clone
+                  and heir._previewed is not None, "")
+        finally:
+            V.VIEWERS.pop(clone.id(), None)
+            s.close()
+
+
+@row("T20b")
+def _():
+    """A hand-over (claim unchanged) while the tab reads: it stops with
+    `stopped at page N: the PDF moved to its other view -- search
+    "needle" and Find All again to finish it`; Find All continues it from
+    its frontier on the heir (C42). Revert: no stop line."""
+    s = TabScene(press=False, needles={p: 1 for p in range(60)}, n_pages=60)
+    try:
+        s.backend.delay = 0.02
+        s.focus(s.view)
+        F.act(s.window, "all")
+        settle(s.v, lambda: s.lst() is not None and 3 < len(s.lst().rows)
+               < 30, 20)
+        lst = s.lst()
+        clone = clone_of(s.window, s.view, group=1)
+        s.window.selected[1] = {clone.id()}
+        s.v._list_heir = lambda: clone
+        s.v.close()
+        s.window.remove(s.view)
+        V.CLOSED.add(s.view.id())
+        M.view_closed(sublime.fresh(s.view))
+        at_close = lst._foot_text()
+        check("T20b at the close, before the heir has loaded: stopped, not "
+              "reading", "the PDF moved to its other view" in at_close,
+              at_close)
+        heir = heir_of(s, clone)
+        line = lst._foot_text()
+        check("T20b it stopped, the way on said",
+              re.match(r'stopped at page \d+: the PDF moved to its other view'
+                       r' -- .* -- search "needle" and Find All again to '
+                       r'finish it$', line) is not None, line)
+        frontier = lst.status.frontier
+        before = len(s.backend.xml_pages())
+        heir.search = None
+        s.view = clone
+        s.v = heir
+        s.focus(clone)
+        heir.start_search("needle")
+        s.find_all("needle")
+        again = s.backend.xml_pages()[before:]
+        check("T20b Find All continues it on the heir from its frontier",
+              s.lst() is lst and len(lst.rows) == 60 and again
+              and min(again) >= frontier, "frontier %d, read from %s"
+              % (frontier, min(again) if again else None))
+    finally:
+        V.VIEWERS.pop(clone.id(), None)
+        s.close()
+
+
+@row("T21")
+def _():
+    """A press on a link whose .tex is gone: no open_file, the line
+    `PdfPane: ch 9.tex is no longer at <path>`. Revert: the isfile check
+    removed."""
+    s = TabScene()
+    try:
+        lst = s.lst()
+        tab = s.tab()
+        gone = os.path.join(MP.TMP, "Git Repos", "ch 9.tex")
+        lst.sources[0] = ("source", gone, 3, 1, False)
+        lst._draw_link(0)
+        del s.window.opened[:]
+        tab.store.ph_info[lst.links[0]][3]("src/0")
+        check("T21 a .tex that is gone: nothing opened, the line says where",
+              s.window.opened == [] and tab._st.get(M.TAB_STATUS) ==
+              "PdfPane: ch 9.tex is no longer at %s" % gone,
+              "%s %r" % (s.window.opened, tab._st.get(M.TAB_STATUS)))
+    finally:
+        s.close()
+
+
+@row("T22")
+def _():
+    """Background lookups in a live tab: every row, on-screen first, one
+    at a time; none while the text worker has a job; none outside claimed
+    or in a frozen tab; at a freeze the rows not reached say `source not
+    looked up before …`. Reverts: S2's on-screen-only rule run in a tab;
+    lookups during text work."""
+    s = TabScene(needles={p: 1 for p in range(40)}, n_pages=40)
+    try:
+        look = Lookups(s.v).install()
+        lst = s.lst()
+        tab = s.tab()
+        tab.top, tab.height = 20, 5             # rows 18-23 on screen
+        s.v._xml_urgent.append(3)               # a walk's page queued
+        M.tick()
+        check("T22 none while the text worker has a job", look.asked == [],
+              repr(look.asked))
+        del s.v._xml_urgent[:]
+        M.tick()
+        visible = lst.visible_rows()
+        check("T22 one at a time, a row on screen first",
+              len(look.asked) == 1 and look.asked[0][0] ==
+              lst.rows[visible[0]].page, repr(look.asked))
+        for _ in range(len(visible) + 4):
+            check_one = len(look.pending) == 1
+            look.pending.pop(0)(("source", HOSTILE[0], 1, 1, False))
+            if not check_one:
+                break
+        asked_pages = [page for page, _o in look.asked]
+        check("T22 then the rows below the screen, in row order, one at a "
+              "time", check_one and asked_pages == [
+                  lst.rows[i].page for i in visible + list(range(5))],
+              repr(asked_pages))
+        asked = len(look.asked)
+        look.pending[:] = []
+        lst.asked = None
+        s.v._enter(declined.CHANGED, s.v.disk[1])
+        M.tick()
+        check("T22 none outside claimed", len(look.asked) == asked,
+              "%d -> %d" % (asked, len(look.asked)))
+        s.v._enter(declined.CLAIMED, s.v.disk[1])
+        new_version(s.v)
+        s.v._lists_reclaimed()
+        sublime.drain()
+        M.tick()
+        marks = [plain(link_of(tab, lst, i)) for i in range(lst.n_rows)
+                 if i not in lst.sources]
+        check("T22 frozen: no lookup; the rows not reached say so",
+              len(look.asked) == asked and marks and all(
+                  m == "source not looked up before the PDF changed"
+                  for m in marks), "%d marks" % len(marks))
+    finally:
+        V.synctex_tool = REAL_TOOL
+        s.close()
+
+
+@row("T23")
+def _():
+    """A saved results tab (on_post_save) is let go: unsubscribed, its
+    settings removed, no further writes or freeze. Revert: no detach."""
+    s = TabScene(press=False, needles={p: 1 for p in range(60)}, n_pages=60)
+    try:
+        s.backend.delay = 0.02
+        s.focus(s.view)
+        F.act(s.window, "all")
+        settle(s.v, lambda: s.lst() is not None and 3 < len(s.lst().rows)
+               < 30, 20)
+        lst = s.lst()
+        tab = s.tab()
+        listener.on_post_save(sublime.fresh(tab))
+        text = tab.text
+        pump(s.v, 0.3)
+        new_version(s.v)
+        s.v._lists_reclaimed()
+        sublime.drain()
+        check("T23 saved: let go, no settings, no writes, no freeze",
+              lst.retired and tab.buffer_id() not in M._TABS
+              and s.v.list_subscription(lst.token) is None
+              and tab.settings().get(M.SETTING) is None
+              and tab.settings().get(M.TAB_SETTING) is None
+              and tab.settings().get(M.STATE_SETTING) is None
+              and tab.text == text and " (old)" not in tab.text
+              and not tab.is_read_only(), "")
+    finally:
+        s.close()
+
+
+@row("T24")
+def _():
+    """A double-click on a frozen row is Sublime's word selection; on a
+    live row it follows. Revert: the hook on frozen rows."""
+    s = TabScene()
+    try:
+        tab = s.tab()
+        args = {"by": "words", "event": {"x": 1, "y": 1}}
+        live = listener.on_text_command(sublime.fresh(tab), "drag_select",
+                                        args)
+        new_version(s.v)
+        s.v._lists_reclaimed()
+        sublime.drain()
+        frozen = listener.on_text_command(sublime.fresh(tab), "drag_select",
+                                          args)
+        check("T24 live: the follow; frozen: Sublime's own",
+              live == ("pdf_pane_matches_follow", {}) and frozen is None,
+              "%r %r" % (live, frozen))
+    finally:
+        s.close()
+
+
+@row("T25")
+def _():
+    """A plugin reload while a tab reads: C41's stopped line; Find All
+    continues from its frontier, no page before it read again. Revert: the
+    reading list re-listed from page 1 after the reload."""
+    s = TabScene(press=False, needles={p: 1 for p in range(60)}, n_pages=60)
+    try:
+        s.backend.delay = 0.02
+        s.focus(s.view)
+        F.act(s.window, "all")
+        settle(s.v, lambda: s.lst() is not None and 5 < len(s.lst().rows)
+               < 40, 20)
+        lst = s.lst()
+        tab = s.tab()
+        data = V._require_plain(M.carry_out(), "matches")
+        M.shutdown()
+        s.v.list_close(lst.token)
+        M.carry_in(json.loads(json.dumps(data)))
+        new = M._TABS.get(tab.buffer_id())
+        M.tick()
+        check("T25 the stopped line of C41",
+              "stopped at page" in new._foot_text()
+              and "PdfPane was reloaded" in new._foot_text(),
+              new._foot_text())
+        frontier = new.sub.frontier
+        before = len(s.backend.xml_pages())
+        s.focus(s.view)
+        s.find_all("needle")
+        again = s.backend.xml_pages()[before:]
+        check("T25 Find All continues from the frontier",
+              s.lst() is new and len(new.rows) == 60 and again
+              and min(again) >= frontier, "frontier %d, read from %s"
+              % (frontier, min(again) if again else None))
+    finally:
+        s.close()
+
+
+@row("I9")
+def _():
+    """The tab's mirror equals the slot's savable projection (digit
+    strings) after creation, every mover, `keep in a tab` (T17 checks
+    that), on every view of the buffer, a Split View clone included; a
+    restore rebuilds the slot from it alone. Reverts: the mirror written at
+    the freeze only; on the original only."""
+    s = TabScene()
+    try:
+        lst = s.lst()
+        tab = s.tab()
+
+        def mirrors():
+            return [view.settings().get(M.STATE_SETTING, {}).get("identity")
+                    for view in (unwrap(v) for v in lst.views())]
+        want = M._projection(lst.identity)
+        check("I9 after creation: the projection, digit strings",
+              mirrors() == [want] and isinstance(want["claim"][0], str)
+              and want["claim"][0] == str(s.v.claim[0])
+              and want["built"] == str(s.v.built_ns)
+              and want["flags"] == [False, False, False], repr(want))
+        clone = s.window.split_view(tab)
+        s.v.set_path(s.v.path)              # nothing moves
+        movers = {
+            "save": lambda: lst.move_identity(claim=(s.v.claim[0] + 1,
+                                                     s.v.claim[1])),
+            "reclaim": lambda: lst.move_identity(doc_gen=99),
+            "rebind": lambda: lst.move_identity(search_gen=77),
+            "path": lambda: lst.move_identity(path=s.v.path + " renamed"),
+        }
+        for name, move in movers.items():
+            move()
+            want = M._projection(lst.identity)
+            check("I9 after the %s mover: on every view" % name,
+                  mirrors() == [want, want] and lst.identity.claim ==
+                  tuple(int(n) for n in want["claim"]), repr(mirrors()))
+        check("I9 the path mover renames the tab",
+              tab.name().endswith("renamed") and clone.name() == tab.name(),
+              tab.name())
+        # A restore rebuilds the slot from the mirror alone.
+        state = tab.settings().get(M.STATE_SETTING)
+        lost = FakeTab()
+        lost.store.text = tab.text
+        for key, value in ((M.TAB_SETTING, True), (M.STATE_SETTING, state)):
+            lost.settings().set(key, value)
+        s.window.add(lost)
+        M.carry_in(None)
+        back = M._TABS.get(lost.buffer_id())
+        check("I9 a restore rebuilds the slot from the mirror",
+              back is not None and back.identity.claim == lst.identity.claim
+              and back.identity.built == lst.identity.built
+              and back.identity.query == "needle"
+              and back.identity.path == lst.identity.path
+              and back.identity.viewer is None, repr(back and back.identity))
+    finally:
+        s.close()
+
+
+@row("I10")
+def _():
+    """The tab's move_identity writes the mirror first, then the slot: a
+    raise in the mirror's write leaves the old value in both. Revert: the
+    slot first."""
+    s = TabScene()
+    try:
+        lst = s.lst()
+        tab = s.tab()
+        old_value = lst.identity
+        old_mirror = tab.settings().get(M.STATE_SETTING)["identity"]
+        real = tab.settings().set
+
+        def broken(key, value):
+            if key == M.STATE_SETTING:
+                raise OSError("the setting could not be written")
+            real(key, value)
+        tab.settings().set = broken
+        try:
+            lst.move_identity(claim=(1, 2))
+        except OSError:
+            pass
+        finally:
+            tab.settings().set = real
+        check("I10 a raise in the mirror's write: the old value in both",
+              lst.identity is old_value
+              and tab.settings().get(M.STATE_SETTING)["identity"] ==
+              old_mirror, repr(lst.identity.claim))
+    finally:
+        s.close()
+
+
+@row("S10t")
+def _():
+    """The tab's phantoms (links, the dim marks, the frozen status) use
+    var(--...) colours only. Revert: a literal colour."""
+    s = TabScene()
+    try:
+        lst = s.lst()
+        tab = s.tab()
+        lst.sources[0] = ("source", HOSTILE[0], 3, 1, False)
+        lst.sources[1] = ("none", "no line")
+        lst.column = True
+        lst._draw_link(0)
+        lst._draw_link(1)
+        new_version(s.v)
+        s.v._lists_reclaimed()
+        sublime.drain()
+        contents = [content for _i, _p, content, _n in tab.phantoms()]
+        colours = [c for content in contents
+                   for c in re.findall(r"color:\s*([^;\"]+)", content)]
+        check("S10t every colour in the tab's phantoms is a var(--...)",
+              colours and all("var(--" in c for c in colours)
+              and not any(re.search(r"#[0-9a-fA-F]{3,6}\b|rgb\(", content)
+                          for content in contents), repr(colours[:4]))
+    finally:
+        s.close()
+
+
+MP.run(ROWS)

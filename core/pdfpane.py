@@ -1041,6 +1041,31 @@ class PdfPaneMatchesWriteCommand(sublime_plugin.TextCommand):
             view.insert(edit, view.size(), text)
 
 
+class PdfPaneMatchesFreezeCommand(sublime_plugin.TextCommand):
+    """Internal: a results tab's freeze (core/matches.py, design 4.5.4,
+    C47): `text` inserted at each of `points`, last first, in this one
+    command, so outlines, links and the caret move with the text [rig:
+    RT9]. The caller lifts read-only around it and clears the undo
+    stack."""
+
+    def run(self, edit, points, text=" (old)"):
+        for point in sorted(points, reverse=True):
+            self.view.insert(edit, point, text)
+
+
+class PdfPaneMatchesPutBackCommand(sublime_plugin.TextCommand):
+    """Escape in a results tab with an anchor held: the PDF put back where
+    it was before the list moved it; the tab stays (4.5.3, C29). Bound on
+    setting.pdf_pane_matches_tab, pdfpane_matches_anchor and no panel
+    visible, so otherwise Escape is Sublime's own."""
+
+    def run(self, edit):
+        matches.put_back(self.view)
+
+    def is_enabled(self):
+        return True
+
+
 class PdfPaneMatchesFollowCommand(sublime_plugin.TextCommand):
     """Enter, keypad Enter and the double-click in Find All's list: the
     row under the caret, followed into its PDF (design 4.3, 4.4)."""
@@ -1581,7 +1606,9 @@ class PdfPaneListener(sublime_plugin.EventListener):
         view, and the first, an ordinary click, has previewed [rig: R4]."""
         if command_name == "drag_select" and view is not None \
                 and (args or {}).get("by") == "words" \
-                and view.settings().get(matches.SETTING):
+                and view.settings().get(matches.SETTING) \
+                and matches.follows(view):
+            # A frozen tab's double-click is Sublime's word selection (T24).
             return ("pdf_pane_matches_follow", {})
         return None
 
@@ -1864,8 +1891,11 @@ class PdfPaneListener(sublime_plugin.EventListener):
             findui.typed(view)
 
     def on_clone(self, view):
-        """A Split View clone of a PdfPane tab saves in place too (Y)."""
+        """A Split View clone of a PdfPane tab saves in place too (Y). A
+        clone of a results tab is dressed as one, if its on_activated has
+        not done it first (find-all 4.5.5, RT4)."""
         V.y_everywhere(view)
+        matches.view_seen(view)
 
     def on_activated(self, view):
         """Which tab a find panel would belong to, and where the panel is.
@@ -1897,8 +1927,11 @@ class PdfPaneListener(sublime_plugin.EventListener):
         if findui.stale_mark(view):
             findui.trace("a find-prompt mark outlived its prompt -- erased")
             findui.unmark(view)
-        # Find All's not-in-front note, once its PDF is in sight (N1).
+        # Find All's not-in-front note, once its PDF is in sight (N1); a
+        # Split View clone of a results tab dressed, a results tab with no
+        # list restored (find-all 4.5.4, 4.5.5).
         matches.activated(view)
+        matches.view_seen(view)
         # `focus`, and a release of a pending ask (the declined-reload
         # rule, 1.5): a box of Sublime's closing, his return from another
         # program. Last, after every repair above.
@@ -1983,6 +2016,9 @@ class PdfPaneListener(sublime_plugin.EventListener):
             # closes it first, through Default's hide_panel (0.2, U13).
             value = matches.shown(view.window() if view is not None
                                   else None)
+        elif key == "pdfpane_matches_anchor":
+            # A results tab's list holds an anchor: Escape puts back (4.5.3).
+            value = matches.anchored(view)
         elif key == "pdfpane_searching":
             viewer = V.viewer_of(view)
             value = viewer is not None and viewer.search is not None
@@ -2023,6 +2059,8 @@ class PdfPaneListener(sublime_plugin.EventListener):
         V.loaded_keyed(view)
         if not view.settings().get("pdf_pane_path"):
             open_natively(view)
+        # A results tab a project switch brought back (find-all 4.5.4).
+        matches.loaded(view)
 
     # A window's PDF tabs follow its project (box 25): V.SCHEME_ROUTES names
     # these three, and each hands one pass to the UI thread, where the
@@ -3302,6 +3340,9 @@ class PdfPaneListener(sublime_plugin.EventListener):
         Save As copy removed whatever that ending does (G rule 6). Then,
         with nothing of PdfPane's holding the PDF, the line reads its cause
         again (_read_cause_again)."""
+        # A results tab saved is his file now: its list lets go (find-all
+        # 4.5.5, C39). A results tab is never a PDF's buffer.
+        matches.saved(view)
         gap = V.SAVES.get(view.buffer_id())
         if gap is None:
             # A save of a stuck buffer whose record died with its generation

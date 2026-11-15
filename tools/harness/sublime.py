@@ -19,6 +19,9 @@ OP_NOT_EQUAL = 1
 # can import it; the real module's values.
 HIDE_ON_MINIMAP = 2
 DRAW_NO_FILL = 32
+# NewFileFlags: a new tab beside the focused sheet, as a selected pair
+# (Find All's results tab, find-all 4.5.2).
+ADD_TO_SELECTION = 32
 _pending = []
 _delayed = []
 # A delay is kept out of the ordinary queue rather than ignored: code that

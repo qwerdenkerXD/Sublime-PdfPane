@@ -7663,6 +7663,23 @@ class Viewer:
             session.query if session is not None else None,
             session.flags if session is not None else None)
 
+    def list_refusal(self):
+        """Why Find All lists nothing here, the line Find says, or None:
+        nothing loaded, no structured text, no search, an index that failed
+        before any page. list_open's own test, and asked before a results
+        tab is opened, so no tab opens for a list that cannot be (4.5.2)."""
+        if not self.layout:
+            return "PdfPane: nothing loaded"
+        if not self.backend.supports_stext:
+            return ("PdfPane: the %s backend cannot locate text, so search is "
+                    "unavailable" % self.backend.name)
+        session = self.search
+        if session is None:
+            return "PdfPane: search first, then Find All lists them"
+        if self.index_state == "failed" and not session.indexed:
+            return "PdfPane: the text of this document could not be read"
+        return None
+
     def list_open(self, token, sink, resume=None):
         """List every match of the live search for `sink` (an object with
         list_rows(rows) and list_status(status)) under `token`, its surface.
@@ -7677,16 +7694,9 @@ class Viewer:
         Viewer, gives way: a panel shows one list (0.4). A new list's
         identity is made here and put in its one slot (0.1): `sink` is a
         listing.Holder; a resumed one's moves (mover 7)."""
-        if not self.layout:
-            return None, "PdfPane: nothing loaded"
-        if not self.backend.supports_stext:
-            return None, ("PdfPane: the %s backend cannot locate text, so "
-                          "search is unavailable" % self.backend.name)
-        session = self.search
-        if session is None:
-            return None, "PdfPane: search first, then Find All lists them"
-        if self.index_state == "failed" and not session.indexed:
-            return None, "PdfPane: the text of this document could not be read"
+        refused = self.list_refusal()
+        if refused is not None:
+            return None, refused
         identity = self._list_identity()
         # I18 (F8): the step Find All's own start_search parked goes, or a
         # reload after it scrolls the view to a hit.
@@ -7724,6 +7734,33 @@ class Viewer:
             sub.stopped = cause
             self._list_say(sub)
         self._list_refresh()
+
+    def list_move(self, token, new_token, sink):
+        """`token`'s list goes on under `new_token` with `sink` (the panel's
+        `keep in a tab`, 4.5.1): the same subscription, its frontier and
+        progress, nothing read again; the preview band follows it. True if
+        there was one to move."""
+        sub = self._lists.pop(token, None)
+        if sub is None:
+            return False
+        sub.token = new_token
+        sub.sink = sink
+        self._lists[new_token] = sub
+        if self._previewed is not None and self._previewed[0] == token:
+            self._previewed = (new_token,) + tuple(self._previewed[1:])
+        return True
+
+    def text_idle(self):
+        """Has the text worker nothing queued or in flight -- no walk's
+        page, no index chunk, no XML for any list? A results tab's
+        background source lookups start only then (4.5.6: below
+        everything else)."""
+        with self.text_cond:
+            return not (self._xml_solo or self._xml_urgent or self._xml_want
+                        or self._xml_list or self._xml_inflight
+                        or self._index_want is not None
+                        or self._index_taken is not None
+                        or self._pending_step is not None)
 
     def list_status(self, token):
         """The status `token`'s list was last told, or None."""

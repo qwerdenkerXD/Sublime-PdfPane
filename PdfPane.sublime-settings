@@ -45,6 +45,12 @@
     // responsive and costs more idle CPU.
     "poll_ms": 120,
 
+    // Where Find All lists every match: "panel" -- the bottom panel, one per window,
+    // rebuilt when the PDF changes; "tab" -- a tab of its own beside the PDF, one per
+    // Find All, frozen when the PDF changes or closes. The panel's "keep in a tab"
+    // moves a panel list into a tab.
+    "find_all_results": "panel",
+
     // Re-render in place when the PDF changes on disk. This is the point of
     // the package if you are recompiling LaTeX: the scroll position is held
     // across the refresh. It does not when Sublime would ask first (the tab
