@@ -839,8 +839,8 @@ and J4 to J9b of the design on 2026-11-12, and J2b on 2026-11-13 (*Answered*).
 
 ## 13. Find All as a list — new, 2026-11-15
 
-Built (find-all design v3.9, `docs/PLAN.md`'s *Find All as a list of every
-match*). Your eye first, on a LaTeX project with SyncTeX data: Find a word
+Built (find-all design v3.9, with v3.12's status lines and tab placement;
+`docs/PLAN.md`'s *Find All as a list of every match*). Your eye first, on a LaTeX project with SyncTeX data: Find a word
 that appears on a few dozen pages, then Find All.
 
 - [ ] **Does the list read like Sublime's Find Results?** The header, a blank
@@ -857,11 +857,27 @@ that appears on a few dozen pages, then Find All.
 - [ ] **Does Escape feel like "back"?** Move through a few rows, then Escape.
       **Working:** the page is where you were before the first row, and in the
       panel the list closes.
-- [ ] **`(build of 14 Nov 14:02)`.** Set `"find_all_results": "tab"`, Find
-      All, then rebuild the PDF: the tab freezes. **Working:** the links read
-      `chap.tex:12 (build of …)` and the phrase says what it means to you
-      (the build the line numbers come from); its tooltip adds that your
-      edits since may have moved it.
+- [ ] **`source links: from the build of 14 Nov 14:02`.** Set
+      `"find_all_results": "tab"`, Find All, then rebuild the PDF: the tab
+      freezes. **Working:** its header and the line under its rows begin with
+      that phrase, and it says what it means to you (the build the links'
+      line numbers come from), apart from the time in brackets after the
+      cause, which is when it froze; the links themselves read
+      `chap.tex:12`, as before the rebuild.
+- [ ] **The status bar after Find All.** **Working:** it reads `PdfPane: Find
+      All "…" -- the list is in the panel below` (or `in its tab`), never
+      Sublime's `Found N matches`, and it goes when you close the list
+      within a few seconds. Find All with only spaces in the field says
+      `search first, then Find All lists them`.
+- [ ] **A covered PDF, the panel form.** Another tab in front of the PDF,
+      the keyboard in the list, `down`. **Working:** the bar says `… is not
+      in front -- Enter brings it`, and so does the list's header; a click
+      on the PDF's tab takes both away at once.
+- [ ] **Results tabs beside the PDF.** With `"find_all_results": "tab"`,
+      Find All three words, then `keep in a tab` from the panel. **Working:**
+      the group shows the PDF and the newest list, the keyboard in the list;
+      the older lists are tabs behind it, and one you put beside the PDF
+      yourself (ctrl+click) stays there.
 - [ ] **How a frozen tab reads.** **Working:** its name, its rows and its
       header make it plain that it is the old version, and its header says
       when and how far it had read.
@@ -870,31 +886,11 @@ that appears on a few dozen pages, then Find All.
       *SyncTeX data is … older* note is noticed, and the links are drawn dim.
 - [ ] [dev rig] **R7, on pgfmanual:** Find All `the` while reading page 900;
       F3 lands on page 900's match, scrolling stays smooth while the list
-      reads, and key repeat through 200 rows keeps up.
+      reads, and key repeat through 200 rows keeps up; while the index
+      builds, the list's line counts the pages indexed and moves (v3.12).
 - [ ] [dev rig] **R8, on Windows:** reading `anchor` and `the` with native
       mutool, and one `synctex edit` through `wsl.exe` and through a native
       synctex.exe on a 3 MB sidecar: how long each takes.
-- [ ] [dev rig] **R9, the panel's find keys:** each find key in the panel
-      lands in the PDF, and Ctrl+F, a word, Find All lists the new word;
-      Escape in the PDF tab with the panel up; a panel made stale while
-      hidden, shown from Sublime's panel switcher, is listed again with the
-      caret kept; `view.file_name()` against the tab's path after each way of
-      opening a PDF.
-- [ ] [dev rig] **R10:** alt+Enter with *In selection* on — does Find All
-      reach PdfPane at all?
-- [ ] [dev rig] **RT10, the results tab end to end** on a `.tex` project:
-      every row's link filled in the background with F3 and scrolling fluid;
-      a link opening while a build writes the PDF; the freeze, its marks and
-      live links; a second query's tab; `keep in a tab`; a plugin reload
-      keeping both; a restart with `hot_exit` restoring both frozen; Escape
-      with the console up; Sublime's own find in a tab previewing rows.
-- [ ] [dev rig] **RT13, `\include` live on Windows:** a `main.tex` that
-      `\include`s a chapter; the link names the chapter's file and line and
-      opens it there, through `wsl.exe synctex` and a native one.
-- [ ] [dev rig] **RT14, re-theming:** with the list open (panel and tab) and
-      links shown, switch the colour scheme light ↔ dark: do the links, the
-      dim `…` and `no source`, and the status redraw in the new colours, and
-      does the outline follow?
 - [ ] [dev rig] **A match after a math letter** (U+1D400 and its kin, outside
       the BMP) earlier on its line: is the row's outline on the match, or one
       character late per such letter?
@@ -947,6 +943,11 @@ in `docs/PLAN.md`; this is only an index so nothing looks unasked.
 | The toggles, regex included? | **Each searches again with the option**, and Sublime's regex engine agreed with the one the decoys are built with. |
 | Options set in another tab's find panel? | **Read by the calibration landing when the panel opens.** |
 | Find All, the button and its key? | **It counted every match in the document**, until Find All became the list of every match (2026-11-15, §13). |
+| [dev rig] R9, Find All's panel live: the find keys from the list, Escape in the PDF tab with the panel up, a stale panel shown from the switcher, `view.file_name()` per way of opening a PDF? | **Yes, each** (2026-11-15, 4215 and 4213): every find key lands in the PDF, and Ctrl+F, a word, alt+Enter lists the new word; Escape closes the list, a second clears the search; the stale panel is listed again with the caret on its row; the three spellings of the path agree on every route reached (File ▸ Open and drag and drop not reached). It also found the panel's *not in front* on screen nowhere, fixed the same day (v3.12, §13). Find-all rig README, *R9 -- the panel live*. |
+| [dev rig] R10: alt+Enter with *In selection* on — does Find All reach PdfPane? | **No**, as the button does not: the find panel closes and the list keeps the previous query. Find-all rig README, *R10*. |
+| [dev rig] RT10, the results tab end to end on a `.tex` project? | **Yes**: every row's source filled in the background in ~15 s with F3 and the wheel fluid, every link pressed through a build loop opened its line, the freeze, a second tab, `keep in a tab`, a plugin reload and a restart with `hot_exit` all as designed. It found every Find All adding a pane (four side by side), fixed the same day: PdfPane replaces only the results tab it put there last (v3.12, §13). Find-all rig README, *RT10*. |
+| [dev rig] RT13, `\include` live on Windows? | **Yes** (4215 and 4213, `pdflatex` on Windows, `synctex` through `wsl.exe`): a real click on `chap.tex:36` opened the `\include`d chapter at line 36, and `sub\chap2.tex:14` the subfolder's chapter at line 14. A native `synctex.exe` was not there to try. Find-all rig README, *RT13*. |
+| [dev rig] RT14, re-theming with the lists open? | **Everything redraws at once** through four schemes, light and dark — text, status, links, the dim `…`, and the outline's colour — and back on the first the colours are its own exactly. Your own schemes are yours to look at. Find-all rig README, *RT14*. |
 | enter, shift+enter and F3 in the panel, F3 and shift+F3 in the tab? | **They walk exactly as the buttons do**, the same matches in the same order. |
 | The Find menu's Find Next and Find Previous with the panel closed? | **One match each, Find Previous from its first press** — and the rig measured five presses giving five landings, panel open and closed. |
 | Find ▸ Find… from the menu, then a toggle and Find Prev? | **A re-search, then a step back.** |
