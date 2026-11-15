@@ -2017,4 +2017,68 @@ def _():
         s.close()
 
 
+@row("R8-clone-caret")
+def _():
+    """A Split View clone B of a results tab that is still reading. The
+    caret: row 7 in B, then row 2 in A (A is where he is). A batch is
+    appended (a write: RT3's selection event inside it). Enter in A: which
+    row does it follow?"""
+    s = TabScene(press=False, needles={p: 1 for p in range(80)}, n_pages=80)
+    try:
+        s.backend.delay = 0.03
+        s.focus(s.view)
+        F.act(s.window, "all")
+        settle(s.v, lambda: s.lst() is not None and 10 < len(s.lst().rows)
+               < 30, 20)
+        lst = s.lst()
+        a = s.tab()
+        b = s.window.split_view(a)
+        b.press(7 + M.List.FIRST_ROW_LINE)
+        caret_tick()
+        s.window._focus_to(a)
+        a.press(2 + M.List.FIRST_ROW_LINE)
+        caret_tick()
+        rows_before = len(lst.rows)
+        settle(s.v, lambda: len(lst.rows) > rows_before + 1, 10)
+        s.window._focus_to(a)
+        P.PdfPaneMatchesFollowCommand(a).run(None)
+        target = lst.rows[2]
+        got = s.v.search.cursor
+        check("R8-clone-caret Enter in A follows A's row (2), not B's (7)",
+              got == (target.page, target.ordinal),
+              "cursor=%s A's row=%s B's row=%s caret_view=%s A=%s B=%s" % (
+                  got, (target.page, target.ordinal),
+                  (lst.rows[7].page, lst.rows[7].ordinal),
+                  lst.caret_view_id, a.id(), b.id()))
+    finally:
+        s.close()
+
+
+@row("R8-clone-tick")
+def _():
+    """Review 8's (4), its other half: a caret move in A arms the preview
+    tick, and a write lands before the tick (its selection event, RT3, on
+    every view of the buffer): the tick previews A's row, never the clone
+    B's. Revert: the caret's view recorded inside the write's event."""
+    s = TabScene()
+    try:
+        lst = s.lst()
+        a = s.tab()
+        b = s.window.split_view(a)
+        b.press(5 + M.List.FIRST_ROW_LINE)
+        caret_tick()
+        s.window._focus_to(a)
+        a.press(2 + M.List.FIRST_ROW_LINE)      # armed, not yet previewed
+        lst._write("")                          # a write before the tick
+        caret_tick()
+        check("R8-clone-tick the tick previews A's row, not the clone's",
+              s.v._previewed is not None
+              and s.v._previewed[1] == lst.rows[2].page
+              and lst.caret_view_id == a.id(), "previewed page %s, A's %s, "
+              "B's %s" % (s.v._previewed and s.v._previewed[1],
+                          lst.rows[2].page, lst.rows[5].page))
+    finally:
+        s.close()
+
+
 MP.run(ROWS)

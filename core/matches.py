@@ -1747,7 +1747,9 @@ class TabList(List):
             self._tab_status(None)
 
     def selection_moved(self, view=None):
-        if self.frozen is not None:
+        # A write's own selection event (RT3) comes on every view of the
+        # buffer: it must not make another view the caret's (review 8).
+        if self.frozen is not None or self.busy or self.retired:
             return
         if view is not None:
             self.caret_view_id = view.id()
@@ -1759,10 +1761,14 @@ class TabList(List):
                 self.frozen)[2]
         return List._usable(self)
 
-    def follow(self):
+    def follow(self, view=None):
+        """Enter or a double-click in `view`: its own caret's row, in
+        whichever view of the tab it was pressed (review 8)."""
         if self.frozen is not None:
             self._line(self._usable())
             return
+        if view is not None:
+            self.caret_view_id = view.id()
         List.follow(self)
 
     def deactivated(self):
@@ -2317,7 +2323,10 @@ def deactivated(view):
 def follow(view):
     lst = list_of(view)
     if lst is not None:
-        lst.follow()
+        if isinstance(lst, TabList):
+            lst.follow(view)
+        else:
+            lst.follow()
 
 
 def follows(view):
