@@ -1774,6 +1774,42 @@ def _():
               repr(v.view._st.get("pdfpane_find")))
     finally:
         done_closing(v)
+    # While a walk waits on a later page, a late second failure of the page
+    # it already crossed does not put that page's line over "searching page
+    # 9..." (F3's gate lets a waiting walk's lines through; this is R1's).
+    backend = FakeBackend(needles={1: 1, 5: 1, 8: 1}, xml_fails={5})
+    v = fake_tab(12, backend)
+    gate = threading.Event()
+    real_stext = backend.stext
+
+    def stext(path, pages, form="json", *a, **k):
+        if form == "xml" and list(pages) == [9]:
+            gate.wait(20)
+        return real_stext(path, pages, form, *a, **k)
+    backend.stext = stext
+    try:
+        v.start_search("needle")
+        settle(v, lambda: v._pending_step is None, 20)
+        v.step_search(1, v.tab_place)
+        waiting = settle(v, lambda: 5 in v.search.failed
+                         and v._pending_step is not None
+                         and "searching page 9" in (
+                             v.view._st.get("pdfpane_find") or ""), 20)
+        line = v.view._st.get("pdfpane_find")
+        said = []
+        real_say = v._set_search_status
+        v._set_search_status = lambda text: said.append(text) or \
+            real_say(text)
+        v._deliver_hits([5], None, "a late failure")
+        pump(v, 0.1)
+        check("R1 a walk waits on page 9: a late failure of page 6 says "
+              "nothing of page 6", waiting and not any(
+                  "page 6" in (text or "") for text in said)
+              and v.view._st.get("pdfpane_find") == line,
+              repr((line, said)))
+    finally:
+        gate.set()
+        done_closing(v)
     # A walk that crosses a page whose XML fails still says so on its way
     # (the lines R1 and F3 keep off a finished answer are a walk's).
     backend = FakeBackend(needles={5: 1, 8: 1}, xml_fails={5})
