@@ -1044,6 +1044,28 @@ def run(argv, timeout=120, until_eof=False):
     return rc, _decode(out), err
 
 
+def run_raw(argv, timeout=120):
+    """A run as it happened, for a caller that must tell a failure from an
+    answer (find-all 8.2, v3.15): (rc, stdout bytes, stderr bytes, how),
+    `how` None for a run that ended by itself, "timed out", or "could not
+    be started: <OSError>" with rc None."""
+    try:
+        started = _Started(argv)
+    except OSError as e:
+        return None, b"", b"", "could not be started: %s: %s" % (
+            type(e).__name__, e)
+    rc, out, err, how, _stuck = started.collect(timeout)
+    if how is not None:
+        return rc, out, err, "timed out"
+    return rc, out, err, None
+
+
+def wsl_said(blob):
+    """Is this wsl.exe's own diagnostic -- UTF-16, as _decode recognises it
+    -- rather than the guest's output?"""
+    return bool(blob) and b"\x00" in blob[:64]
+
+
 def _run_login_shell(command, timeout=5.0):
     """Run `command` through a login shell and return its stdout.
 
@@ -1093,10 +1115,19 @@ _CANDIDATE_DIRS = {
 }
 
 
-def _version_of(name, argv, timeout=20):
-    """Probe `argv -v`; return the version string, or None if it isn't the tool."""
-    rc, out, err = run(list(argv) + ["-v"], timeout=timeout)
-    if rc != 0:
+def _version_of(name, argv, timeout=20, report=None):
+    """Probe `argv -v`; return the version string, or None if it isn't the
+    tool. With `report`, a list, a probe that FAILED -- timed out, killed,
+    could not start for a reason other than not being there, or WSL itself
+    reporting an error -- appends its short reason: that is not "no such
+    tool" (find-all 8.2, v3.15). The result is the same either way."""
+    rc, raw_out, raw_err, how = run_raw(list(argv) + ["-v"], timeout=timeout)
+    out, err = _decode(raw_out), _decode(raw_err)
+    if report is not None:
+        reason = _probe_failure(rc, raw_out, raw_err, how)
+        if reason is not None:
+            report.append(reason)
+    if how is not None or rc != 0:
         return None
     pattern = _VERSION_PATTERNS.get(name, re.escape(name) + r"[^\n]*?version\s+([0-9][^\s,]*)")
     m = re.search(pattern, out + "\n" + err, re.I)
@@ -1105,16 +1136,36 @@ def _version_of(name, argv, timeout=20):
     return "%s %s" % (name, m.group(1))
 
 
-def find_tool(name, override_path=None, probe_login_shell=True):
+def _probe_failure(rc, out, err, how):
+    """Why a `-v` probe failed, or None when it ran and answered (yes or
+    no): a timeout, a launch error other than "not there", a kill, or WSL's
+    own UTF-16 diagnostic."""
+    if how == "timed out":
+        return "timed out"
+    if how is not None:
+        return None if "FileNotFoundError" in how else "could not be started"
+    if wsl_said(out) or wsl_said(err):
+        return "WSL reported an error"
+    if rc is not None and rc < 0:
+        return "exited with code %d" % rc
+    return None
+
+
+def find_tool(name, override_path=None, probe_login_shell=True, report=None):
     """Locate `name`, returning a ToolSpec or None.
 
     Order: an explicit override, the bare name on PATH, the platform's usual
     install dirs, a macOS login shell, then WSL on Windows. Generalised over
     mutool/poppler/synctex because M4 needs exactly the same discovery and
     building it twice is how the two drift apart.
+
+    `report`, a list: each candidate whose probe FAILED (not "not this
+    tool") adds its reason, so None with an empty report is "absent" and
+    None with a reason is "failed" (find-all v3.15). The result is the same
+    with or without it.
     """
     if override_path:
-        version = _version_of(name, [override_path])
+        version = _version_of(name, [override_path], report=report)
         if version:
             return ToolSpec(name, [override_path], "native", version)
         # An explicit path is respected to the letter -- naming one and
@@ -1128,7 +1179,7 @@ def find_tool(name, override_path=None, probe_login_shell=True):
               "different %s." % (name, override_path, name, name))
         return None
 
-    version = _version_of(name, [name])
+    version = _version_of(name, [name], report=report)
     if version:
         return ToolSpec(name, [name], "native", version)
 
@@ -1136,7 +1187,7 @@ def find_tool(name, override_path=None, probe_login_shell=True):
         path = os.path.join(directory, name)
         if not os.path.isfile(path):
             continue
-        version = _version_of(name, [path])
+        version = _version_of(name, [path], report=report)
         if version:
             return ToolSpec(name, [path], "native", version)
 
@@ -1144,13 +1195,13 @@ def find_tool(name, override_path=None, probe_login_shell=True):
         path = _run_login_shell("command -v " + name).splitlines()
         path = path[0].strip() if path else ""
         if path and os.path.isfile(path):
-            version = _version_of(name, [path])
+            version = _version_of(name, [path], report=report)
             if version:
                 return ToolSpec(name, [path], "native", version)
 
     if sys.platform == "win32":
         argv = ["wsl.exe", "-e", name]
-        version = _version_of(name, argv)
+        version = _version_of(name, argv, report=report)
         if version:
             return ToolSpec(name, argv, "wsl", version)
 
@@ -1238,11 +1289,15 @@ def wsl_to_win(path, distro=None):
         "\\\\wsl.localhost path Windows can open." % path)
 
 
-def wsl_distro():
-    """Ask WSL which distro `wsl.exe -e` lands in. '' if we cannot tell."""
+def wsl_distro(report=None):
+    """Ask WSL which distro `wsl.exe -e` lands in. '' if we cannot tell;
+    with `report`, a list, a failed ask (rc != 0, a timeout) adds its
+    reason, so the caller does not keep the '' (find-all v3.15, L10)."""
     if sys.platform != "win32":
         return os.environ.get("WSL_DISTRO_NAME", "")
     rc, out, _ = run(["wsl.exe", "-e", "printenv", "WSL_DISTRO_NAME"], timeout=20)
+    if rc != 0 and report is not None:
+        report.append("timed out" if rc == -1 else "WSL reported an error")
     return out.strip() if rc == 0 else ""
 
 

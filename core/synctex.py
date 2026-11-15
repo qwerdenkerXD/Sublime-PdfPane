@@ -67,8 +67,10 @@ _END = "SyncTeX result end"
 # It goes to stdout, not stderr, and the exit code stays 0.
 _NO_TAG = re.compile(r"^SyncTeX Warning: No tag for (.*)$", re.M)
 
-# A hard error: only a malformed argument, or a missing synctex file on the
-# `edit` side, produces one. stdout is empty and the exit code is 255.
+# A hard error: a malformed argument, or a missing synctex file on the
+# `edit` side, produces one. The exit code is 255, and stdout still carries
+# the banner [measured: WSL's synctex 1.5, find-all attack v3.14]; the run
+# is failed by viewer.run_synctex's rule, which tests this line first.
 _ERROR = re.compile(r"^SyncTeX ERROR:.*$", re.M)
 
 

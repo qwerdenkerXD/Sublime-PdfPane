@@ -5447,9 +5447,13 @@ class PdfPaneSynctexStatusCommand(sublime_plugin.WindowCommand):
             say("  %-18s %r" % (key, settings.get(key)))
         say("")
 
-        spec = V.synctex_tool()
+        state, spec, reason = V.synctex_probe()
         say("The binary")
-        if spec is None:
+        if state == "failed":
+            # A probe that failed is not "not found" (find-all v3.15, L3).
+            say("  FAILED: %s -- not kept; it is asked again next time."
+                % reason)
+        elif spec is None:
             say("  NOT FOUND. Install TeX Live or MiKTeX, or set "
                 "\"synctex_path\".")
             say("  Searched: PATH, the platform's usual directories, and "
@@ -5595,22 +5599,27 @@ class PdfPaneSynctexStatusCommand(sublime_plugin.WindowCommand):
                 raw, error = V.run_synctex(spec, ["view", "-i", argument,
                                                   "-o", target])
                 say("")
-                for record_line in (raw or "(no output)").splitlines():
-                    say("  | %s" % record_line)
                 if error:
-                    say("  stderr: %s" % error)
-                records = V.synctex.parse_view(raw or "")
-                say("")
-                say("  parsed: %d record(s)%s"
-                    % (len(records),
-                       "" if records else " -- so nothing to scroll to"))
-                for record in records:
-                    say("    %r" % (record,))
-                untagged = V.synctex.no_tag(raw or "")
-                if untagged:
-                    say("  synctex does not know this file: %s" % untagged)
-                    say("  (it is not part of the document this PDF was "
-                        "built from)")
+                    # A failed run (v3.15, L1): its reason, not its output.
+                    detail = getattr(error, "detail", "")
+                    say("  FAILED: %s%s" % (error, " (%s)" % detail
+                                           if detail else ""))
+                else:
+                    for record_line in (raw or "(no output)").splitlines():
+                        say("  | %s" % record_line)
+                    records = V.synctex.parse_view(raw or "")
+                    say("")
+                    say("  parsed: %d record(s)%s"
+                        % (len(records),
+                           "" if records else " -- so nothing to scroll to"))
+                    for record in records:
+                        say("    %r" % (record,))
+                    untagged = V.synctex.no_tag(raw or "")
+                    if untagged:
+                        say("  synctex does not know this file: %s"
+                            % untagged)
+                        say("  (it is not part of the document this PDF "
+                            "was built from)")
             except Exception as e:
                 say("  the query itself failed: %s: %s"
                     % (type(e).__name__, e))

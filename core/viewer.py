@@ -66,7 +66,7 @@ from . import synctex
 from . import viewport
 from . import renderer as R
 from .renderer import (detect_backend, encode_png, find_tool, parse_color,
-                       run, solid_png, translucent_png, win_to_wsl,
+                       solid_png, translucent_png, win_to_wsl,
                        wsl_distro, wsl_to_win)
 
 # Every renderer EXCEPTION is named through the module, never imported by
@@ -918,6 +918,18 @@ _synctex_spec = None
 _synctex_probed = False
 _synctex_distro = ""
 _synctex_lock = threading.Lock()
+# The probe's three results (find-all 8.2, v3.15, L3): "present" and
+# "absent" are cached for the session (a settings change drops them,
+# forget_synctex); a FAILED probe is not, and its short reason is kept here
+# for what a list and a status line say. `_synctex_probing` is the Event of
+# the one probe running (L9); `_synctex_distro_ok` False keeps a failed
+# wsl_distro from being cached as "" (L10).
+_synctex_failed = None
+_synctex_probing = None
+_synctex_distro_ok = True
+#: How long a worker waits for another caller's probe: the probe's own
+#: timeout per candidate, a few candidates.
+SYNCTEX_PROBE_WAIT = 90.0
 
 
 def settings():
@@ -974,29 +986,120 @@ def synctex_tool():
 
     Cached because find_tool() costs several subprocesses and, on macOS, a
     login shell. forget_synctex() drops the cache when the settings change,
-    which is the only way a user can turn a "not found" into a "found".
+    which is the only way a user can turn a "not found" into a "found". A
+    probe that FAILED (synctex_probe) is not cached: None now, asked again
+    by the next caller.
     """
-    global _synctex_spec, _synctex_probed, _synctex_distro
+    return synctex_probe()[1]
+
+
+def synctex_probe():
+    """(state, spec, reason) of the synctex probe, running it if nothing is
+    cached (find-all 8.2, v3.15). Worker threads only -- it spawns.
+
+      * "present", the ToolSpec, None -- cached;
+      * "absent", None, None -- no candidate anywhere: cached;
+      * "failed", None, its short reason -- a candidate's `-v` timed out,
+        was killed or could not start, or WSL reported an error: NOT
+        cached, the next caller probes again (L3).
+
+    One probe at a time (L9): a caller that finds one running waits for
+    its result instead of starting a second. A WSL synctex's distro is
+    asked here too; a failed ask is not kept as "" but asked again by the
+    next caller (L10)."""
+    global _synctex_probing
+    while True:
+        with _synctex_lock:
+            if _synctex_probed:
+                spec = _synctex_spec
+                retry_distro = (spec is not None and spec.mode == "wsl"
+                                and not _synctex_distro_ok)
+                if not retry_distro:
+                    return ("present", spec, None) if spec is not None \
+                        else ("absent", None, None)
+            running = _synctex_probing
+            if running is None:
+                running = _synctex_probing = threading.Event()
+                mine = True
+            else:
+                mine = False
+        if not mine:
+            running.wait(SYNCTEX_PROBE_WAIT)
+            with _synctex_lock:
+                if _synctex_probed and (_synctex_distro_ok
+                                        or _synctex_spec is None
+                                        or _synctex_spec.mode != "wsl"):
+                    spec = _synctex_spec
+                    return ("present", spec, None) if spec is not None \
+                        else ("absent", None, None)
+                if _synctex_probing is running or _synctex_probing is None:
+                    return "failed", None, _synctex_failed or "timed out"
+            continue
+        try:
+            return _probe_synctex()
+        finally:
+            with _synctex_lock:
+                _synctex_probing = None
+            running.set()
+
+
+def _probe_synctex():
+    """The probe itself, by the one caller that runs it (synctex_probe)."""
+    global _synctex_spec, _synctex_probed, _synctex_distro, _synctex_failed
+    global _synctex_distro_ok
     with _synctex_lock:
-        if _synctex_probed:
-            return _synctex_spec
-    override = (settings().get("synctex_path") or "").strip()
-    found = find_tool("synctex", override or None)
+        cached = _synctex_spec if _synctex_probed else None
+    if cached is not None:
+        found, report = cached, []          # only the distro is asked again
+    else:
+        override = (settings().get("synctex_path") or "").strip()
+        report = []
+        found = find_tool("synctex", override or None, report=report)
+    if found is None and report:
+        with _synctex_lock:
+            _synctex_failed = report[0]
+        return "failed", None, report[0]
     # A synctex running inside WSL reports paths in WSL's namespace, and
     # turning /home/you/thesis.tex back into something Sublime can open needs
-    # the distro name. Asked for once, here, because it is a subprocess.
-    distro = wsl_distro() if (found is not None and found.mode == "wsl") else ""
+    # the distro name. Asked for here, because it is a subprocess.
+    asked = []
+    distro = wsl_distro(report=asked) \
+        if (found is not None and found.mode == "wsl") else ""
     with _synctex_lock:
         _synctex_spec, _synctex_probed = found, True
         _synctex_distro = distro
-    return found
+        _synctex_distro_ok = not asked
+        _synctex_failed = None
+    return ("present", found, None) if found is not None \
+        else ("absent", None, None)
+
+
+def synctex_known():
+    """("present", spec) / ("absent", None) / ("unknown", None): what the
+    probe's cache says, without probing -- every UI-thread caller asks
+    this, never synctex_tool(), which spawns (find-all 8.2, v3.15, L8). A
+    failed probe reads as unknown."""
+    with _synctex_lock:
+        if not _synctex_probed:
+            return "unknown", None
+        return ("present", _synctex_spec) if _synctex_spec is not None \
+            else ("absent", None)
+
+
+def synctex_failure():
+    """The last failed probe's short reason, or None."""
+    with _synctex_lock:
+        return _synctex_failed
 
 
 def forget_synctex():
-    global _synctex_spec, _synctex_probed, _synctex_distro
+    global _synctex_spec, _synctex_probed, _synctex_distro, _synctex_failed
+    global _synctex_distro_ok
     with _synctex_lock:
         _synctex_spec, _synctex_probed = None, False
         _synctex_distro = ""
+        _synctex_failed = None
+        _synctex_distro_ok = True
 
 
 def to_tool(spec, path):
@@ -1020,24 +1123,94 @@ def from_tool(spec, path):
     return wsl_to_win(path, distro or None)
 
 
+class SyncProblem(str):
+    """A failed synctex run's short, path-free reason (find-all 8.2, L13),
+    as a str, with the run's full `detail` -- its stderr's first line or
+    the launch error, paths included -- for the console only."""
+
+    def __new__(cls, reason, detail=""):
+        self = str.__new__(cls, reason)
+        self.detail = detail
+        return self
+
+
 def run_synctex(spec, args, timeout=20):
-    """(records-text, error-text). stdout and stderr stay separate.
+    """(records-text, problem). stdout and stderr stay separate.
 
     They have to: a missing synctex file makes `edit` print 2.6 KB of usage
     dump to stderr, and merging the streams would feed all of it to the
     record parser.
+
+    `problem` is None only for an ANSWERED run (find-all 8.2, v3.15, L1):
+    rc 0, no `SyncTeX ERROR` line, something on stdout, and stdout not
+    wsl.exe's own UTF-16 diagnostic. Anything else is FAILED, its problem
+    a SyncProblem with a short reason from a fixed table. The banner synctex
+    prints is not relied on: it is measured for WSL's synctex 1.5 only, so
+    a build that printed nothing for a no-answer would fail safe, as
+    "printed nothing". `view` with the synctex file missing still answers
+    (rc 0, its banner), and the caller reads that from the parsed output.
     """
-    rc, out, err = run(list(spec.argv) + [str(a) for a in args],
-                       timeout=timeout)
-    # Exit status is not a success test here. `view` answers exit 0 with an
-    # empty result when the synctex file is missing, and exit 0 with a
-    # warning when the .tex is not part of the document -- so the caller
-    # decides from the parsed output, and this only surfaces a hard error.
-    problem = synctex.error_line(err)
-    if problem is None and rc not in (0, None) and not out.strip():
-        problem = err.strip().splitlines()[0] if err.strip() else \
-            "synctex exited %s" % rc
-    return out, problem
+    argv = list(spec.argv) + [str(a) for a in args]
+    rc, raw_out, raw_err, how = R.run_raw(argv, timeout=timeout)
+    out, err = R._decode(raw_out), R._decode(raw_err)
+    detail = (err.strip().splitlines() or [""])[0]
+    if how == "timed out":
+        return out, SyncProblem("timed out", "after %gs: %s" % (timeout,
+                                                                argv[0]))
+    if how is not None:
+        return out, SyncProblem("could not be started", how)
+    error = synctex.error_line(err)
+    if error is not None:
+        return out, SyncProblem("SyncTeX reported an error", error)
+    if R.wsl_said(raw_out) or R.wsl_said(raw_err):
+        return out, SyncProblem("WSL reported an error",
+                                (out.strip().splitlines() or [detail])[0])
+    if rc != 0:
+        return out, SyncProblem("exited with code %s" % rc, detail)
+    if not out.strip():
+        return out, SyncProblem("printed nothing", detail)
+    return out, None
+
+
+def _lookup_answer(found):
+    """What one lookup of Find All says (find-all 8.2, v3.15), from
+    _lookup_source's result -- or ("raised", the exception) -- on the
+    lookup's worker thread."""
+    kind = found[0]
+    if kind == "raised":
+        error = found[1]
+        return ("failed", sync_reason(error), str(error), None)
+    if kind == "tool":
+        if synctex_known()[0] == "absent":
+            return ("absent",)
+        return ("failed", synctex_failure() or "the synctex probe failed",
+                "", None)
+    if kind == "data":
+        return ("failed", "the SyncTeX data is gone", "", "data")
+    _kind, hit, path, error, stale, _behind = found
+    if error:
+        return ("failed", str(error), getattr(error, "detail", ""), None)
+    if hit is None:
+        return ("none", "SyncTeX could not place that line")
+    if path is None:
+        return ("none", "%s is not on this machine" % hit.path)
+    return ("source", path, hit.line, hit.column if hit.column > 0 else 1,
+            stale)
+
+
+def _console_detail(problem):
+    """A failed run's full detail, paths included, on the console."""
+    detail = getattr(problem, "detail", "")
+    print("PdfPane: SyncTeX failed -- %s%s" % (
+        problem, " (%s)" % detail if detail else ""))
+
+
+def sync_reason(error):
+    """A plumbing exception's short, path-free reason (8.2, L13): a path
+    WSL could not be handed, or the exception's kind."""
+    if isinstance(error, R.RendererError):
+        return "a path could not be converted for WSL"
+    return "failed unexpectedly (%s)" % type(error).__name__
 
 
 def discover_backend(force=False):
@@ -6893,6 +7066,19 @@ class Viewer:
     def sync_enabled(self):
         return bool(settings().get("synctex", True))
 
+    def has_sidecar(self):
+        """Does this document have SyncTeX data beside it that PdfPane may
+        use -- what decides Find All's link column (find-all 8.2, v3.15,
+        L7). Not sync_usable(), which turns False once the load's probe
+        found no tool, and would leave neither column nor note."""
+        return (self.sync_enabled() and self.backend.supports_stext
+                and self.sync_sidecar is not None)
+
+    def tool_absent(self):
+        """Is synctex known to be absent: the probe's cache says so, or the
+        load's own probe found none (v3.15, L7). Reads the cache only."""
+        return self.sync_absent or synctex_known()[0] == "absent"
+
     def sync_usable(self):
         """Could inverse search work here at all?
 
@@ -6999,14 +7185,19 @@ class Viewer:
         gen = self.doc_gen
 
         def probe():
-            found = synctex_tool()
-            self._post(gen, lambda: self._sync_ready(found is not None))
+            state = synctex_probe()[0]
+            self._post(gen, lambda: self._sync_ready(state))
 
         threading.Thread(target=probe, daemon=True).start()
 
-    def _sync_ready(self, found):
-        self.sync_absent = not found
-        if found:
+    def _sync_ready(self, state):
+        """The load's probe answered: "present" starts the index, "absent"
+        marks the tool absent; a FAILED probe is neither -- nothing is
+        concluded from it, and the next use probes again (v3.15, L3)."""
+        if state is True or state is False:     # the old callers' bool
+            state = "present" if state else "absent"
+        self.sync_absent = state == "absent"
+        if state == "present":
             self.start_index()
 
     def start_index(self):
@@ -7071,9 +7262,11 @@ class Viewer:
             records = synctex.parse_view(out)
             untagged = synctex.no_tag(out)
         except Exception as e:
-            message = str(e) or e.__class__.__name__
+            print("PdfPane: SyncTeX failed -- %s" % (str(e) or
+                                                     e.__class__.__name__))
+            reason = sync_reason(e)
             return self._post(gen, lambda: self._set_sync_status(
-                "PdfPane: SyncTeX failed -- %s" % message))
+                "PdfPane: SyncTeX failed -- %s" % reason))
         # The reload this search was pressed for may have landed while
         # synctex was running. Ask again against the document that is now
         # loaded, once, rather than dropping the keypress in silence.
@@ -7118,6 +7311,12 @@ class Viewer:
                           long)
 
     def _sync_missing_tool(self, loud=False):
+        """No synctex to run: "not found" only when the probe found none; a
+        probe that FAILED says so, and is asked again next time (L3)."""
+        failure = synctex_failure()
+        if failure is not None and synctex_known()[0] != "absent":
+            return self._set_sync_status("PdfPane: SyncTeX failed -- %s"
+                                         % failure)
         self._sync_cannot(
             "tool",
             "PdfPane: synctex was not found -- install it or set "
@@ -7153,7 +7352,11 @@ class Viewer:
             "  (SyncTeX data is %s older than the PDF -- rebuild it)" \
             % _duration(behind)
         if error:
-            return self._set_sync_status("PdfPane: %s" % error)
+            # A failed run (run_synctex's rule, v3.15): never parsed as an
+            # answer.
+            _console_detail(error)
+            return self._set_sync_status("PdfPane: SyncTeX failed -- %s"
+                                         % error)
         if untagged is not None:
             # The one machine-readable "this file is not part of this
             # document" signal synctex gives, and it arrives on stdout with
@@ -7446,9 +7649,11 @@ class Viewer:
         try:
             found = self._lookup_source(page, x_pt, y_pt)
         except Exception as e:
-            message = str(e) or e.__class__.__name__
+            print("PdfPane: SyncTeX failed -- %s" % (str(e) or
+                                                     e.__class__.__name__))
+            reason = sync_reason(e)
             return self._post(gen, lambda: self._set_sync_status(
-                "PdfPane: SyncTeX failed -- %s" % message))
+                "PdfPane: SyncTeX failed -- %s" % reason))
         if found[0] == "tool":
             return self._post(gen, self._sync_missing_tool)
         if found[0] == "data":
@@ -7459,7 +7664,10 @@ class Viewer:
 
     def _inverse_done(self, hit, path, error, stale=False, behind=0.0):
         if error:
-            return self._set_sync_status("PdfPane: %s" % error)
+            # A failed run (v3.15): never "could not place that line".
+            _console_detail(error)
+            return self._set_sync_status("PdfPane: SyncTeX failed -- %s"
+                                         % error)
         if hit is None:
             return self._set_sync_status(
                 "PdfPane: SyncTeX could not place that line in the source")
@@ -8179,15 +8387,26 @@ class Viewer:
         """The .tex line of `row`'s match, from `synctex edit`, on its own
         thread; `done(answer)` on the UI thread, only while `token`'s list
         is still here and the document the same (0.4: a late answer for a
-        list that gave way writes nothing). `answer` is ("source", path,
-        line, column, stale) or ("none", why). Returns None when asked,
-        else why not: "not listed", "no sidecar", "no tool" or "waiting"
-        (reads closed: the sidecar may be the next build's)."""
+        list that gave way writes nothing). `answer` is one of (find-all
+        8.2, v3.14, v3.15):
+
+          * ("source", path, line, column, stale) -- found;
+          * ("none", why) -- an ANSWERED run with no record, or a record
+            whose .tex is not on this machine: kept;
+          * ("failed", reason, detail, cause) -- a failed run, any exception
+            in the lookup's plumbing, a failed probe (cause None), or the
+            sidecar gone (cause "data"): retried within the list's bound;
+          * ("absent",) -- the probe found no synctex: no answer.
+
+        Returns None when asked, else why not: "not listed", "no sidecar",
+        "no tool" or "waiting" (reads closed: the sidecar may be the next
+        build's). The UI thread reads the probe's cache only (L8): with
+        nothing cached yet, the worker probes."""
         if token not in self._lists:
             return "not listed"
-        if not self.sync_usable() or not self.layout:
+        if not self.has_sidecar() or not self.layout:
             return "no sidecar"
-        if synctex_tool() is None:
+        if self.tool_absent():
             return "no tool"
         if not self.reads_open:
             return "waiting"
@@ -8206,20 +8425,8 @@ class Viewer:
             try:
                 found = self._lookup_source(row.page, sx, sy)
             except Exception as e:
-                found = ("failed", str(e) or e.__class__.__name__)
-            if found[0] == "found":
-                _kind, hit, path, error, stale, _behind = found
-                if error or hit is None or path is None:
-                    result = ("none", error or (
-                        "SyncTeX could not place that line" if hit is None
-                        else "%s is not on this machine" % hit.path))
-                else:
-                    result = ("source", path, hit.line,
-                              hit.column if hit.column > 0 else 1, stale)
-            else:
-                result = ("none", {"tool": "the synctex tool was not found",
-                                   "data": "no SyncTeX data"}.get(
-                                       found[0], found[-1]))
+                found = ("raised", e)
+            result = _lookup_answer(found)
             sublime.set_timeout(lambda: answer(result), 0)
 
         threading.Thread(target=run, daemon=True).start()
