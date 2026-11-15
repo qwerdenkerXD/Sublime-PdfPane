@@ -2683,7 +2683,8 @@ day**: see *"A page mutool stops at no longer takes the document's text with it"
   - **What it is.** Find All (the button, alt+Enter, the palette's *List every match*,
     the widget menu, and the prompt) lists the live search of the find field: a header,
     one row per match in page order (`p. 126:` and a snippet of at most 90 characters,
-    the match outlined in `region.yellowish`), and the status as phantoms at both ends.
+    80 beside a link column, the match outlined in `region.yellowish`), and the
+    status as phantoms at both ends.
     Rows come up to the first page not read (the frontier), from a queue of their own
     below the index and the visible pages, so F3 and the screen are never kept waiting.
     The cap is 10,000 matches, stopped at a page's end with the real count. The count
@@ -2694,14 +2695,19 @@ day**: see *"A page mutool stops at no longer takes the document's text with it"
     header has `keep in a tab`. One `List` in core/matches.py; `TabList` is its tab.
   - **His decisions:** a changed PDF re-lists the panel (shown: at once; hidden: when
     next shown) and freezes a tab, `(old)` on its name and labels, its found `.tex`
-    links still live, rows never looked up marked (Q2); a
-    hand-over to a clone and a plugin reload carry a list unchanged; in a tab every
-    row's source is looked up in the background, the rows on screen first and during
-    reading too (the coordinator's call at review 8), the rest only while the text
-    worker is idle; inside a results tab the find keys are Sublime's own (in the panel
-    they hand off to the PDF); in the declined state a row's follow and a found link
-    go directly, with no dialog; Q7, a build's time carried in the PDF for marks saved
-    on another machine, stays a gap (the own-saves record is this machine's).
+    links still live, rows never looked up marked (Q2); a hand-over to a clone and a
+    plugin reload carry a results tab unchanged; in a tab every row's source is
+    looked up in the background, the rows on screen first, the rest only while the
+    text worker is idle; inside a results tab the find keys are Sublime's own; in the
+    declined state a row's follow and a found link go directly, with no dialog; Q7, a
+    build's time carried in the PDF for marks saved on another machine, stays a gap
+    (the own-saves record is this machine's); links as underlined text opened by a
+    double-click (v3.13, "as recommended").
+  - **The calls around them** (the designer's and the coordinator's, not his): the
+    panel carries across a plugin reload too (C34); the find keys in the panel hand
+    off to the PDF (C20); a tab looks up the rows on screen during reading too
+    (review 8); a stale sidecar's dim underline is chosen when a list opens (C79);
+    and every class-3 declaration below.
   - **What came with it:** the build's time lives on the Viewer (`built_ns`) and in a
     record of PdfPane's own saves (`own-saves.json`, rule 0.7), read through one
     resolver, `build_time`, by every staleness check, so a marks save never makes the
@@ -2744,20 +2750,35 @@ day**: see *"A page mutool stops at no longer takes the document's text with it"
     sidecar older than the build at the list's opening dims the underline (C79). A
     stale panel's underlines are erased; a restored tab's are drawn again from its
     sources. The link phantoms, their title and tooltip, the per-row `…` and every
-    redraw of them are gone; no hand pointer.
-    - declared, class 3 (review 9, F1): the 5 s clear can wipe a later status line that
-      did not go through `post` -- PdfPane's own landing or reload note, or another
-      plugin's -- posted within those 5 s.
-    - declared, class 3 (review 9, F4): the tab form says `<pdf> is not ready yet` on
-      the window's bar for a caret move during a reload, before the freeze.
+    redraw of them are gone; no hand pointer. Underlines live in region keys of up to
+    256 links, and a freeze or a restore reads the tab's text once (review 10, F1).
+  - **Declared class 3** (the coordinator's calls under his severity rule):
+    - review 9, F1: the 5 s clear can wipe a later status line that did not go through
+      `post` -- PdfPane's own landing or reload note, or another plugin's -- posted
+      within those 5 s;
+    - review 9, F4: the tab form says `<pdf> is not ready yet` on the window's bar for
+      a caret move during a reload, before the freeze;
+    - review 10, F3: a double-click on an inert panel's link reaches the follow, which
+      refuses with its true line ("the PDF changed since this list read it ..."),
+      instead of Sublime's word selection; nothing opens;
+    - review 10, F4: a snippet that began with `no source` or `not looked up` and two
+      spaces would be dimmed like a marker; a snippet's whitespace is collapsed, so it
+      cannot;
+    - review 10, F6: answers found in the last two seconds before a hot exit come back
+      as plain text, not underlined and not openable (the sources setting is written
+      every two seconds).
   - **Tests:** `listing_probe.py`, `matches_probe.py`, `tab_probe.py` (the results tab,
     on a fake built from the tab rig's RT1-RT11) and `include_probe.py` (`\include`
     with the real pdflatex, mutool and synctex); every row revert-checked.
-  - **Answered on the rig** (2026-11-15, `docs/VERIFY.md`'s Answered): R9, R10, RT10,
-    RT13 (`\include` live on Windows: the links open the chapter's line), RT14.
-  - **Open, on the rig:** R7's rerun (pgfmanual; the index line moving), R8 (Windows'
-    mutool and synctex costs), the RW jobs of rule 0.7, Q-LC (the link step's click);
-    and his eye, `docs/VERIFY.md` §13.
+  - **Answered on the rig** (2026-11-15, `docs/VERIFY.md`'s Answered, on d69c443 with
+    v3.9's phantom links): R9, R10, RT10, RT13 (`\include` live on Windows), RT14.
+  - **Open** (`docs/VERIFY.md` §13 has a box for each): R7's rerun (pgfmanual: the
+    index line moving and F3 landing; smooth scrolling waits for the GIL fix on
+    master, due right after Find All); R8 (Windows' mutool and synctex costs, with
+    native tools); Q-LC repeated on the build (the double-click on a real link in the
+    panel and a tab); RT14's underline through a live scheme switch; rule 0.7's RW
+    arms not reached (RW4, an elevated Sublime; FAT, exFAT, SMB and OneDrive); a match
+    after a math letter; and his eye.
 
 ### The three things this round should be remembered for
 

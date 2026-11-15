@@ -34,7 +34,7 @@ left, each answerable by a run of that rig (`../PdfPane-Rig`, frozen since
 2026-10-14) on its clean profile once its next build step (stage 1b) is in.
 Its first batch (2026-10-10) answered five, narrowed two, and found that a PDF
 tab never wears a project's scheme. Boxes marked [dev rig] are the dev rig's
-(`../PdfPane-DevRig`), the small rig agents drive while building: 13 are
+(`../PdfPane-DevRig`), the small rig agents drive while building: 16 are
 open, and Copy ▸ Image's jobs ran on it.
 Skip them in a sitting; a run that settles one moves it to
 *Answered* like any tick. Section 2 is gone from this list: it was a design
@@ -878,7 +878,8 @@ that appears on a few dozen pages, then Find All.
       in front -- Enter brings it`, and so does the list's header; a click
       on the PDF's tab takes both away at once.
 - [ ] **Results tabs beside the PDF.** With `"find_all_results": "tab"`,
-      Find All three words, then `keep in a tab` from the panel. **Working:**
+      Find All three words; then set it back to `"panel"`, Find All a fourth
+      word, and press `keep in a tab` in the panel's header. **Working:**
       the group shows the PDF and the newest list, the keyboard in the list;
       the older lists are tabs behind it, and one you put beside the PDF
       yourself (ctrl+click) stays there.
@@ -886,15 +887,28 @@ that appears on a few dozen pages, then Find All.
       header make it plain that it is the old version, and its header says
       when and how far it had read.
 - [ ] **Is the stale-sidecar note seen?** Build without SyncTeX after a
-      build with it, so the `.synctex.gz` is older. **Working:** the header's
-      *SyncTeX data is … older* note is noticed, and the links are drawn dim.
+      build with it, so the `.synctex.gz` is older, then Find All. **Working:**
+      the header's *SyncTeX data is … older* note is noticed, and the links
+      are underlined dim (the dim underline is chosen when a list opens; a
+      tab frozen by that build keeps its old one).
 - [ ] [dev rig] **R7, on pgfmanual:** Find All `the` while reading page 900;
-      F3 lands on page 900's match, scrolling stays smooth while the list
-      reads, and key repeat through 200 rows keeps up; while the index
-      builds, the list's line counts the pages indexed and moves (v3.12).
+      F3 lands on page 900's match, key repeat through 200 rows keeps up, and
+      while the index builds the list's line counts the pages indexed and
+      moves (v3.12). Smooth scrolling while the list reads waits for the GIL
+      fix on master, due right after Find All.
 - [ ] [dev rig] **R8, on Windows:** reading `anchor` and `the` with native
       mutool, and one `synctex edit` through `wsl.exe` and through a native
-      synctex.exe on a 3 MB sidecar: how long each takes.
+      synctex.exe on a 3 MB sidecar: how long each takes. Needs a native
+      mutool and synctex.exe on the rig, which it does not have yet.
+- [ ] [dev rig] **Q-LC on the build:** a real double-click on a link in the
+      panel and in a results tab (its first and last character, and the space
+      after it): the `.tex` opens once, nothing ends selected; elsewhere on
+      the row the double-click goes to the match.
+- [ ] [dev rig] **RT14's underline through a live scheme switch:** the
+      panel and a tab with links up, the scheme switched light ↔ dark: the
+      underline, `no source` and `not looked up` follow the new scheme.
+- [ ] [dev rig] **Rule 0.7's arms not reached:** RW4 (an elevated Sublime
+      beside a normal one) and our own saves on FAT, exFAT, SMB and OneDrive.
 - [ ] [dev rig] **A match after a math letter** (U+1D400 and its kin, outside
       the BMP) earlier on its line: is the row's outline on the match, or one
       character late per such letter?
@@ -947,11 +961,11 @@ in `docs/PLAN.md`; this is only an index so nothing looks unasked.
 | The toggles, regex included? | **Each searches again with the option**, and Sublime's regex engine agreed with the one the decoys are built with. |
 | Options set in another tab's find panel? | **Read by the calibration landing when the panel opens.** |
 | Find All, the button and its key? | **It counted every match in the document**, until Find All became the list of every match (2026-11-15, §13). |
-| [dev rig] R9, Find All's panel live: the find keys from the list, Escape in the PDF tab with the panel up, a stale panel shown from the switcher, `view.file_name()` per way of opening a PDF? | **Yes, each** (2026-11-15, 4215 and 4213): every find key lands in the PDF, and Ctrl+F, a word, alt+Enter lists the new word; Escape closes the list, a second clears the search; the stale panel is listed again with the caret on its row; the three spellings of the path agree on every route reached (File ▸ Open and drag and drop not reached). It also found the panel's *not in front* on screen nowhere, fixed the same day (v3.12, §13). Find-all rig README, *R9 -- the panel live*. |
-| [dev rig] R10: alt+Enter with *In selection* on — does Find All reach PdfPane? | **No**, as the button does not: the find panel closes and the list keeps the previous query. Find-all rig README, *R10*. |
-| [dev rig] RT10, the results tab end to end on a `.tex` project? | **Yes**: every row's source filled in the background in ~15 s with F3 and the wheel fluid, every link pressed through a build loop opened its line, the freeze, a second tab, `keep in a tab`, a plugin reload and a restart with `hot_exit` all as designed. It found every Find All adding a pane (four side by side), fixed the same day: PdfPane replaces only the results tab it put there last (v3.12, §13). Find-all rig README, *RT10*. |
-| [dev rig] RT13, `\include` live on Windows? | **Yes** (4215 and 4213, `pdflatex` on Windows, `synctex` through `wsl.exe`): a real click on `chap.tex:36` opened the `\include`d chapter at line 36, and `sub\chap2.tex:14` the subfolder's chapter at line 14. A native `synctex.exe` was not there to try. Find-all rig README, *RT13*. |
-| [dev rig] RT14, re-theming with the lists open? | **Everything redraws at once** through four schemes, light and dark — text, status, links, the dim `…`, and the outline's colour — and back on the first the colours are its own exactly. Your own schemes are yours to look at. Find-all rig README, *RT14*. |
+| [dev rig] R9, Find All's panel live: the find keys from the list, Escape in the PDF tab with the panel up, a stale panel shown from the switcher, `view.file_name()` per way of opening a PDF? | **Yes, each** (2026-11-15, 4215 and 4213): every find key lands in the PDF, and Ctrl+F, a word, alt+Enter lists the new word; Escape closes the list, a second clears the search; the stale panel is listed again with the caret on its row; the three spellings of the path agree on every route reached (File ▸ Open and drag and drop not reached). It also found the panel's *not in front* on screen nowhere, fixed the same day (v3.12, §13). Measured on d69c443; the find-all rig's README (`~/.claude-scratch/pdfpane/find-all/rig/README.txt`), *R9 -- the panel live*. |
+| [dev rig] R10: alt+Enter with *In selection* on — does Find All reach PdfPane? | **No**, as the button does not: the find panel closes and the list keeps the previous query. Measured on d69c443; the same README, *R10*. |
+| [dev rig] RT10, the results tab end to end on a `.tex` project? | **Yes, on d69c443 with design v3.9's phantom links**: every row's source filled in the background in ~15 s with F3 and the wheel fluid, every link (pressed through the list's handler) opened its line through a build loop, the freeze, a second tab, `keep in a tab`, a plugin reload and a restart with `hot_exit` all as designed then. It found every Find All adding a pane (four side by side), fixed the same day: PdfPane replaces only the results tab it put there last (v3.12, §13). The freeze's look and the link's gesture have changed since (v3.12, v3.13); §13's boxes cover them. The same README, *RT10*. |
+| [dev rig] RT13, `\include` live on Windows? | **Yes, on d69c443 with design v3.9's phantom links** (4215 and 4213, `pdflatex` on Windows, `synctex` through `wsl.exe`): a real single click on `chap.tex:36` opened the `\include`d chapter at line 36, and the subfolder's chapter link (pressed through the list's handler, not a click) opened `sub\chap2.tex` at line 14. A native `synctex.exe` was not there to try. Today a link is opened by a double-click: on the build that is still open (§13, Q-LC). The same README, *RT13*. |
+| [dev rig] RT14, re-theming with the lists open? | **On d69c443 with design v3.9's phantom links, everything redrew at once** through four schemes, light and dark — text, status, the links, and the outline's colour — and back on the first the colours were its own exactly. Links are underlined text now: the underline through a live scheme switch is still open (§13). Your own schemes are yours to look at. The same README, *RT14*. |
 | enter, shift+enter and F3 in the panel, F3 and shift+F3 in the tab? | **They walk exactly as the buttons do**, the same matches in the same order. |
 | The Find menu's Find Next and Find Previous with the panel closed? | **One match each, Find Previous from its first press** — and the rig measured five presses giving five landings, panel open and closed. |
 | Find ▸ Find… from the menu, then a toggle and Find Prev? | **A re-search, then a step back.** |

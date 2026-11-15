@@ -294,29 +294,29 @@ SyncTeX data, the `.tex` line it came from, in a column of its own between
 the page and the text.
 
 ```
-Find All  "anchor"  in pgfmanual.pdf  — reading
+Find All  "anchor"  in pgfmanual.pdf  — reading  keep in a tab
 
 p. 12:    shapes.tex:88             …the node's anchor is placed at the given coordinate…
 p. 126:   trees.tex:12              [parent anchor=east,child anchor=west,grow=east,
 p. 131:                             the anchor of a node is where it is placed…
-reading -- listed pages 1–131 of 1321, 4 matches so far
+reading -- listed pages 1–131 of 1,321, 3 matches so far
 ```
 
 The list fills in while the document is read, in page order, and the line
 under the last row says how far it has got — on a long PDF opened a moment
 ago, first `waiting for the text index: 640 of 1,321 pages indexed`, counting
-up; reading goes on in the
-background while you scroll, read or walk the matches with `f3`. The status
-bar says where the list is (`-- the list is in the panel below`, or `in its
-tab`), and Find All with nothing to list says `search first`. It stops at 10,000 matches and
+up; reading goes on in the background while you scroll, read or walk the
+matches with `f3`. The status bar says where the list is (`-- the list is in
+the panel below`, or `in its tab`), and Find All with nothing to list says
+`search first, then Find All lists them`. It stops at 10,000 matches and
 says so, with the real count. Searching for something else stops the
 reading; the rows stay and keep working, and Find All for the first search
 again goes on from where it stopped.
 
 | Key | In the list |
 | --- | --- |
-| `up` / `down`, `pageup` / `pagedown`, a click on a row | Show that match on the page, marked; with the search still live, `f3` goes on from it |
-| `enter`, keypad `enter`, a double-click | Go there: the PDF gets the keyboard, and back (`alt+left`) returns to where you were before you moved in the list |
+| `up` / `down`, `pageup` / `pagedown`, a click on a row | Show that match on the page, marked; with the search still live, `f3` in the PDF (or in the panel) goes on from it |
+| `enter`, keypad `enter`, a double-click | Go there: the PDF gets the keyboard, and back (`alt+left`, `ctrl+super+left` on a Mac) returns to where you were before you moved in the list |
 | `escape` | Put the page back where it was before you moved in the list |
 
 Going on reading instead — the wheel, a click on the page, another tab —
@@ -326,13 +326,15 @@ A source link like `trees.tex:12`, underlined, opens that file at that
 line with a **double-click**, the right file of a multi-file project — a
 chapter brought in by `\include`, one in a subfolder too — as inverse
 search does. A single click on it only moves to its row, and a
-double-click anywhere else on the row goes to the match, as before. A long
+double-click anywhere else on the row goes to the match. A long
 name is cut in the middle so the line number stays. The links are text:
 you can copy them and find them. They fill in for the rows you can see; a
 row whose source could not be found says `no source`. A link whose file is
 no longer there says so instead of opening an empty tab. If the SyncTeX
 data is older than the PDF's build, the header says so and the links are
-underlined dim.
+underlined dim. With SyncTeX data but no `synctex` tool, there is no link
+column, and the header says `(no source links: the synctex tool was not
+found)`.
 
 **In the bottom panel**, the default. It opens where the find panel was,
 one per window, and comes back with Find All or Sublime's panel switcher.
@@ -340,32 +342,40 @@ one per window, and comes back with Find All or Sublime's panel switcher.
 before a second clears the highlights. The find keys pressed in the list go
 to the PDF: `ctrl+f` there searches the document, not the list. When another
 tab covers the PDF, moving in the list says so on the status bar and in the
-list's header, and `enter` brings the PDF forward. When the PDF
-changes on disk the panel lists it again, keeping your place, at once if it
-is showing or else when you show it. **keep in a tab**, a link in its
-header, moves the list into a tab of its own, without reading anything
+list's header, and `enter` brings the PDF forward. When the PDF changes on
+disk, the panel lists it again, keeping your place, at once if it is showing
+or else when you show it — while its search is still the one in the find
+panel. Otherwise (you searched something else, or cleared the search with
+`escape`) its rows stop moving the page, its header says the PDF changed,
+and its last line says to search the word and Find All again. The panel closes
+when the PDF's last view in its window does. **keep in a tab**, a link in
+its header, moves the list into a tab of its own, without reading anything
 again.
 
 **In a tab of its own**, with `"find_all_results": "tab"`. It opens beside
 the PDF, in the same group, both showing; one tab per Find All, and each
 new one takes the place beside the PDF of the results tab PdfPane put there
 last, which stays open behind it — a results tab you put beside the PDF
-yourself stays where you put it. The same search again brings its tab back. Moving in the list shows the match while the PDF is showing; when
-the tab covers it, the status bar says so, and `enter` still goes there.
+yourself stays where you put it. Which tab PdfPane put there is kept in
+memory only: after reloading PdfPane or a restart, the next Find All adds a
+pane. The same search again brings its tab back. Moving in the list shows
+the match while the PDF is showing; when the tab covers it, the status bar
+says so, and `enter` still goes there.
 `escape` puts the page back while you are looking through the list, and
 never closes the tab. Sublime's own find works in the tab: `ctrl+f` searches
 the list itself. Every row's source is looked up in the background, the
 ones you can see first, so the links are kept with the tab.
 
-**A tab freezes** when its PDF changes on disk or is closed: its name and
-every row say `(old)`, its header says why, when, and how far it had read,
-and the rows no longer move the page. Its links still open; its header and
-the line under its rows begin `source links: from the build of 14 Nov
-14:02`, the build their line numbers come from, apart from the time it
-froze. A row never looked up says so. Find All lists the new version in a new tab. Reloading PdfPane,
-or closing the PDF's tab while a Split View of it stays open, keeps the
-list as it is; one still being read stops there, and Find All goes on with
-it. After a restart a results tab comes back only when Sublime's `hot_exit` is on; then it comes
+**A tab freezes** when PdfPane reads a changed PDF in, or the PDF is
+closed: its name and every row say `(old)`, its header says why, when, and
+how far it had read, and the rows no longer move the page. Its links still
+open; its header's state and the line under its rows begin `source links:
+from the build of 14 Nov 14:02`, the build their line numbers come from,
+apart from the time it froze. A row never looked up says so. Find All lists
+the new version in a new tab. Reloading PdfPane, or closing the PDF's tab
+while a Split View of it stays open, keeps the list as it is; one still
+being read stops there, and Find All goes on with it. After a restart a
+results tab comes back only when Sublime's `hot_exit` is on; then it comes
 back frozen, with the source links that were found. Saving a results tab
 makes it an ordinary file.
 
@@ -852,15 +862,16 @@ they are not going to be fixed:
 - **Find All's list has no filter**, and stops at 10,000 matches; a longer
   query narrows it. Two matches on one line are two rows of the same text,
   told apart by their outlines.
-- **Find All's button does nothing with *In selection* on**: Sublime keeps
-  it inside the selection and says it found nothing there, before PdfPane
-  hears of it.
+- **Find All's button and `alt+enter` do nothing with *In selection* on**:
+  Sublime keeps them inside the selection and says it found nothing there,
+  before PdfPane hears of it.
 - **A link names only the file**, so two `intro.tex` in different folders
   read the same until you open one. A *no source* from a moment
   the `synctex` tool failed stays until you Find All again.
-- **A results tab looks up every row's source one at a time**, after
-  everything else the document needs: near 10,000 matches that can take
-  half an hour. It stops when the tab freezes or closes.
+- **A results tab looks up every row's source one at a time**: the rows on
+  screen first, the rest after everything else the document needs. On a
+  big list that can take a long time. It stops when the tab freezes or
+  closes.
 - **A results tab restored after a restart is frozen** even if the PDF did
   not change, and its matches are no longer outlined.
 - **"Showing" cannot see a minimised or covered window**: a results tab

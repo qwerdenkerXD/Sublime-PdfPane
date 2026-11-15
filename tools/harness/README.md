@@ -380,7 +380,7 @@ job in flight — that is how the links race above was reproduced.
   while it waits on a candidate's XML. A hit beyond pages not indexed yet
   says how many it passed. Through the real MuPDF backend: nothing is read
   during a reload's geometry read and the first pick after it uses the new
-  numbering, a Find All there counts on the new document, a failed reload
+  numbering, a Find All there lists the new document, a failed reload
   holds the index at failed until a good one, a find parked before a
   reload is re-driven; on Poppler no index starts. And the SyncTeX status
   line and inverse search's line for a page with no index, in each state.

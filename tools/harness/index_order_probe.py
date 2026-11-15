@@ -15,7 +15,7 @@ his decision to Q-E, 2026-11-09; rows I1-I17).
     passed, in the past tense, singular for one (his Q1, (b); B4, B6).
   * I8-I10, I16, I17: the reload's hold. Nothing is read during the
     geometry read; the first pick after it uses the new numbering (A1); a
-    Find All in the window counts on the new document (A2, F6); a failed
+    Find All in the window lists the new document (A2, F6); a failed
     reload leaves the index failed until a good one, and every find, count
     and new query says so (A5, B2); a find parked before a reload is
     re-driven (B3).
