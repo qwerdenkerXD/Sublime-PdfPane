@@ -35,6 +35,8 @@ the panel's window, or the tab's buffer (0.4).
     `clear`; 2.1, 4.3).
   * **Links** are looked up for the rows on screen, one at a time, at the
     Viewers' own poll (8.2, `tick`): no timer of this module's (his rule).
+    A found one is text in its row's reserved run, underlined by a region,
+    and a double-click on it opens its source (v3.13; pdfpane.py's hook).
 
 UI thread only.
 

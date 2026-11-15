@@ -551,7 +551,14 @@ job in flight — that is how the links race above was reproduced.
   re-say), P18 (the transient helper), and the C73 checks in S5, T18 and
   the ID-1 guards I7, I18, B1, B4, B10, G1: `source links: from the build
   of ...` in the header and the foot, a link's text never changing. Each
-  fake window keeps its own `status_message`s (`window.messages`).
+  fake window keeps its own `status_message`s (`window.messages`). Design
+  v3.13's links as text: P5 (a found link a same-length replace), P5w
+  (snippets 80 beside a link column), P9 (a double-click on a link opens
+  it, elsewhere follows, a single click opens nothing), P15/P15b (the
+  middle cut; the syntax dims `no source` and `not looked up`), S7 and
+  P14 (a stale panel's regions erased, nothing written at an edge), S8
+  (plain text). A `Scene(sidecar=True)` has a link column and its lookups
+  answered on demand; a fake press's text point is its event's x.
 
 ## Why this is not in `tests/`
 

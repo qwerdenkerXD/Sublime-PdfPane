@@ -1,7 +1,8 @@
 """Find All's results tab (find-all design v3.9 4.5, build step 3b): rows
 T1-T25, T7b, T20b, I9, I10 and S10 (the tab's half); design v3.12's P6,
 P12, P13 (one results tab per window and group is PdfPane's) and P7t, P4t
-(B7's and B3's tab halves). `tab_probe.py T8 T17` runs those rows.
+(B7's and B3's tab halves); v3.13's P16 (a restored tab's links underlined
+again from its sources). `tab_probe.py T8 T17` runs those rows.
 
 The real core/matches.py, findui.py, pdfpane.py's commands and listener, and
 the Viewer's list driver, on matches_probe's fake Sublime (its window, PDF
