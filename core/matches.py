@@ -1545,8 +1545,9 @@ def _place(window, group, tab, buffer, new=False):
     stays, results tabs he selected himself too. select_sheets gets every
     group's current selection with only this group's changed, so it holds
     whether it sets one group or the whole window (finding 16). In a group
-    without the PDF, or for a reused tab already selected (review 9, F2),
-    it is an ordinary focus_view (finding 15). Then
+    without the PDF it is an ordinary focus_view (finding 15); a reused tab
+    already selected only gets the keyboard, the record left alone (review
+    9, F2, F6). Then
     focus_view on the tab -- where the keyboard lands after select_sheets
     varies (rig) -- and the record is the tab."""
     sheet = tab.sheet()
@@ -1556,11 +1557,15 @@ def _place(window, group, tab, buffer, new=False):
     groups = range(window.num_groups())
     selection = {g: list(window.selected_sheets_in_group(g)) for g in groups}
     mine = selection.get(group, [])
-    # A reused tab already selected needs no placing: the record moves to
-    # it and nothing else is let go (review 9, F2). A new tab is selected
-    # already by new_file(ADD_TO_SELECTION), and takes the record's place.
-    if (new or sheet.id() not in _sheet_ids(mine)) \
-            and _holds_pdf(mine, buffer):
+    if not new and sheet.id() in _sheet_ids(mine):
+        # A reused tab already selected needs no placing: it takes the
+        # keyboard and nothing else changes, the record included -- PdfPane
+        # did not put it there, so the record stays on the tab it did put
+        # there (review 9, F2, F6). A new tab is selected already by
+        # new_file(ADD_TO_SELECTION), and takes the record's place.
+        window.focus_view(tab)
+        return
+    if _holds_pdf(mine, buffer):
         recorded = _PLACED.get((window.id(), group))
         wanted = [other for other in mine
                   if other.id() != recorded or other.id() == sheet.id()]

@@ -2718,10 +2718,12 @@ def _():
 
 @row("P13b")
 def _():
-    """A reuse of a tab already selected (review 9, F2, the reviewer's X1):
-    [p, A, B] with B recorded and A ctrl+clicked by him; Find All for A's
-    query again keeps the selection as it was, the keyboard in A, the
-    record A. Revert: the swap applied to a selected tab -> B let go."""
+    """A reuse of a tab already selected (review 9, F2 and F6, the
+    reviewer's X1 and X3): [p, A, B] with B recorded and A ctrl+clicked by
+    him; Find All for A's query again keeps the selection as it was, the
+    keyboard in A, and the record on B, the tab PdfPane put there; so a new
+    Find All "c" replaces B: [p, A, C]. Reverts: the swap applied to a
+    selected tab -> B let go; the record moved to A -> "c" lets A go."""
     s = TabScene(press=False)
     try:
         a = listed_tab(s, "needle")
@@ -2733,8 +2735,12 @@ def _():
               again is a and selected(s) == before == {
                   s.view.id(), a.id(), b.id()}
               and s.window.focused is a
-              and M._PLACED.get((s.window.id(), 0)) == a.id(),
+              and M._PLACED.get((s.window.id(), 0)) == b.id(),
               "%s -> %s" % (sorted(before), sorted(selected(s))))
+        c = listed_tab(s, "nee")
+        check("P13b then a new Find All replaces B, PdfPane's, and keeps A",
+              selected(s) == {s.view.id(), a.id(), c.id()}
+              and s.window.focused is c, repr(sorted(selected(s))))
     finally:
         field(s.window, "needle")
         s.close()
