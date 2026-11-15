@@ -1339,6 +1339,7 @@ FROZE_CHANGED = "changed"
 FROZE_CLOSED = "closed"
 FROZE_RESTART = "restart"
 FROZE_REOPENED = "reopened"
+FROZE_RELOADED = "reloaded"
 FROZE_LOST = "lost"
 
 
@@ -1454,6 +1455,9 @@ def _froze_words(frozen):
                 "open it and Find All again")
     if cause == FROZE_RESTART:
         return ("as read before Sublime was closed", "Sublime was closed",
+                "Find All lists it again")
+    if cause == FROZE_RELOADED:
+        return ("as read before PdfPane was reloaded", "PdfPane was reloaded",
                 "Find All lists it again")
     return ("this tab was reopened without its list", "this tab was reopened",
             "Find All lists it again")
@@ -2168,8 +2172,9 @@ class TabList(List):
     @classmethod
     def restored(cls, view, route):
         """A results tab with no List (4.5.4, C48): Sublime's hot exit at a
-        restart (`route` "restart", at plugin_loaded), a project switch
-        (on_load) or anything else. Its phantoms are gone (RT2) or dead (a
+        restart (`route` "restart", at plugin_loaded), a reload that brought
+        no list for it ("reloaded", plugin_loaded too), a project switch
+        (on_load) or anything else ("reopened"). Its phantoms are gone (RT2) or dead (a
         reload), so ours are erased by key and drawn from the settings. A
         tab frozen before keeps its labels and header; any other is frozen
         now, with its route's cause. Settings that cannot be read give the
@@ -2213,8 +2218,10 @@ class TabList(List):
             self._redraw_all()
             self._say()
         else:
-            self.freeze(FROZE_RESTART if route == "restart"
-                        else FROZE_REOPENED, dated=route != "restart")
+            self.freeze({"restart": FROZE_RESTART,
+                         "reloaded": FROZE_RELOADED}.get(route,
+                                                         FROZE_REOPENED),
+                        dated=route != "restart")
         return self
 
     def carry(self):
@@ -2501,12 +2508,13 @@ def carry_in(carry):
 def _tabs_in(carry):
     """At plugin_loaded, every results tab (C48): a live tab the reload
     carried is rebuilt; any other is restored from its settings -- at a
-    restart (`carry` None) as "before Sublime was closed", after a reload
-    that carried no list for it as "reopened without its list". Sublime
-    has put every restored tab in window.views() already, and sends a
-    restart no on_load (RT2)."""
+    restart, the plugin host's first start, as "before Sublime was closed";
+    at a reload that brought no list for it (its hand-over dropped as
+    another version's, the carry or this tab's raising) as "before PdfPane
+    was reloaded" (review 8). Sublime has put every restored tab in
+    window.views() already, and sends a restart no on_load (RT2)."""
     tabs = (carry or {}).get("tabs") or {}
-    route = "restart" if carry is None else "reopened"
+    route = "reloaded" if V.started_before() else "restart"
     for window in sublime.windows():
         for view in window.views():
             try:

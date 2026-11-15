@@ -929,7 +929,14 @@ def restart(views):
     M._CARRIED_TABS.clear()
     for view in views:
         view.lost_at_restart()
+    new_plugin_host()
     M.carry_in(None)
+
+
+def new_plugin_host():
+    """A restart's plugin host: sublime_plugin is a fresh module, with no
+    generation's start marked on it (V.STARTED)."""
+    V.sublime_plugin.__dict__.pop(V.STARTED, None)
 
 
 @row("T10")
@@ -1945,6 +1952,46 @@ def _():
     finally:
         field(s.window, "needle")
         s.close()
+
+
+@row("R8-nohandoff")
+def _():
+    """A live, finished tab; a plugin reload whose hand-over is dropped
+    (boot._take_handoff: 'from another version -- it was dropped' -> None,
+    so plugin_loaded passes matches.carry_in(None)) or whose matches part
+    raised (pdfpane.carry_out prints and leaves it out): what does the tab
+    say happened?"""
+    for how in ("dropped", "matches part raised", "one tab's carry raised"):
+        s = TabScene()
+        try:
+            lst = s.lst()
+            tab = s.tab()
+            if how == "dropped":
+                handoff = None
+            elif how == "matches part raised":
+                real = M.carry_out
+                M.carry_out = lambda: 1 / 0
+                try:
+                    handoff = P.carry_out(False)
+                finally:
+                    M.carry_out = real
+            else:
+                real = M.TabList.carry
+                M.TabList.carry = lambda self: 1 / 0
+                try:
+                    handoff = P.carry_out(False)
+                finally:
+                    M.TabList.carry = real
+            M.shutdown()
+            s.v.list_close(lst.token)
+            M.carry_in((handoff or {}).get("matches"))
+            new = M._TABS.get(tab.buffer_id())
+            foot = new._foot_text() if new else None
+            check("R8-nohandoff %s: no line says Sublime was closed" % how,
+                  foot is not None and "Sublime was closed" not in foot,
+                  repr(foot))
+        finally:
+            s.close()
 
 
 MP.run(ROWS)

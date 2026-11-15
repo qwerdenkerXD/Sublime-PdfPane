@@ -11284,6 +11284,21 @@ DETACHED = "pdf_pane_detached"
 SAVE_AS_COPY = "pdf_pane_saveas_copy"
 
 
+#: Set on Sublime's own sublime_plugin module at each generation's start,
+#: so it lives as long as the plugin host does: a start that finds it is a
+#: reload of the package in a running Sublime, never a restart (find-all
+#: 4.5.4; review 8: a reload whose hand-over was dropped is no restart).
+STARTED = "_pdfpane_started"
+
+
+def started_before():
+    """Has a generation of PdfPane started in this plugin host before this
+    one? Asked once a start, by matches.carry_in, which marks it."""
+    seen = STARTED in sublime_plugin.__dict__
+    sublime_plugin.__dict__[STARTED] = True
+    return seen
+
+
 def process_token():
     """This plugin host's token, made at its first use (never at an
     import: an import that fails is discarded, L-8)."""
