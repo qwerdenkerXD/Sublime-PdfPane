@@ -8,6 +8,14 @@
 #                          ^^^^^^^^^^^^^ entity.name.filename.find-in-files
 #   p. 126:  [parent anchor=east,child anchor=west,grow=east,
 #   ^^^^^^^ constant.numeric.line-number.match.find-in-files
+#   p. 127:  no source                 the anchor ...
+#            ^^^^^^^^^ comment.line.marker.pdfpane-matches
+#
+# The second: a link run that holds no link (design 8.2, v3.13) -- `no
+# source`, or a frozen tab's `not looked up` -- dimmed as a comment. It is
+# the run's own text only when two spaces follow it: a snippet never holds
+# two spaces in a row (its whitespace is collapsed), so a snippet that
+# begins with those words is not taken for one.
 #
 # The match scope, not the context-line one: Monokai dims the context
 # scope, and Mariana and Breakers colour only the match one (M8). The
@@ -26,5 +34,7 @@ contexts:
     - match: '^(Find All  ".*"  in )(.+?)(  \[[^\]]*\])?$'
       captures:
         2: entity.name.filename.find-in-files
-    - match: '^p\. [0-9]+(?: \(old\))?:'
-      scope: constant.numeric.line-number.match.find-in-files
+    - match: '^(p\. [0-9]+(?: \(old\))?:)(?: +(no source|not looked up)(?=  ))?'
+      captures:
+        1: constant.numeric.line-number.match.find-in-files
+        2: comment.line.marker.pdfpane-matches

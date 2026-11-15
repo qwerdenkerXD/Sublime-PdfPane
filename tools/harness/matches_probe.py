@@ -4460,6 +4460,32 @@ def _():
           repr((short, none)))
 
 
+@row("P15b")
+def _():
+    """`no source` and `not looked up` in a run are dimmed by the syntax
+    (a comment scope) -- only as a run's own text, two spaces after it,
+    never a snippet that begins with those words, nor a link. Revert: the
+    lookahead dropped -> such a snippet dimmed."""
+    path = os.path.join(PKG, "PdfPane Matches.sublime-syntax")
+    text = open(path, encoding="utf-8").read()
+    pattern = re.search(r"- match: '(\^\(p.*)'\n", text).group(1)
+    rule = re.compile(pattern)
+    run = " " * M.LINK_WIDTH + "  "
+    rows = {
+        "p. 7:  " + M.NO_SOURCE.ljust(M.LINK_WIDTH) + "  the anchor": True,
+        "p. 7 (old):  " + M.NOT_LOOKED_UP.ljust(M.LINK_WIDTH) + "  x": True,
+        "p. 7:  " + run + "no source here and there": False,
+        "p. 7:  no source here": False,
+        "p. 7:  " + "b.tex:7".ljust(M.LINK_WIDTH) + "  no source": False,
+    }
+    got = {row: (rule.match(row) is not None
+                 and rule.match(row).group(2) is not None)
+           for row in rows}
+    check("P15b the markers dimmed, a snippet or a link never",
+          got == rows and all(rule.match(row) for row in rows),
+          repr([row for row in rows if got[row] != rows[row]]))
+
+
 @row("P9")
 def _():
     """v3.13, the double-click: one whose second press lands in a found
