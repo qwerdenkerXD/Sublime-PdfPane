@@ -20,7 +20,8 @@ says, what it reads -- never what a panel draws.
   * I5 a hand-over moves the identity (and I2's hand-over arm); I16 the
     heir keeps the build's time; I17 a restart reads it back; I18 no
     claim, no build; R1 a late failure of a failed page says nothing;
-    R6-F3 a list's reads never overwrite the walk's answer.
+    R6-F3 a list's reads never overwrite the walk's answer; R7-09 nor its
+    batch reads; R7-08 a parked list's path follows the heir's.
 
 The rows marked "real" run the shipped Viewer on the real MuPDF backend
 (Poppler for L6) and real files in folders whose names have spaces; the
@@ -1555,6 +1556,72 @@ def _():
     finally:
         for each in viewers:
             done_closing(each)
+
+
+@row("R7-09")
+def _():
+    """Review 7's r7-09: F3's guard on the batch line alone. The walk has
+    answered; a list's batch read then fails: "pages N-M could not be read
+    together -- trying them one at a time" is a walk's line, and must not
+    land on the answer either (the single page's line is R6-F3's). Revert:
+    the batch line said whatever read failed."""
+    backend = FakeBackend(needles={1: 1, 5: 1, 8: 1}, xml_fails={5})
+    v = fake_tab(12, backend)
+    said = []
+    try:
+        v.start_search("needle", page=0)
+        settle(v, lambda: v._pending_step is None, 20)
+        answer = v.view._st.get("pdfpane_find")
+        real = v._set_search_status
+        v._set_search_status = lambda text: said.append(text) or real(text)
+        v._deliver_hits([6, 7], None, "a list's batch")
+        pump(v, 0.2)
+        check("R7-09 after the answer, a list's batch failure says nothing",
+              not said and v.view._st.get("pdfpane_find") == answer,
+              repr((answer, said)))
+    finally:
+        done_closing(v)
+
+
+@row("R7-08")
+def _():
+    """Review 7's r7-08, the hand-over half of F1: the path changes while
+    the list is parked for the heir (the heir's Viewer made, not loaded
+    yet: set_path, the path mover, cannot reach a parked list); at the
+    heir's load the adoption moves the list's path to the heir's. Revert:
+    _lists_adopt not moving the path -> the slot keeps the old one."""
+    path = copy_of("handed and renamed.pdf")
+    other = os.path.join(os.path.dirname(path), "the new name.pdf")
+    os.link(path, other)                    # both names, one file
+    view, v, _backend = open_tab(path)
+    heir_viewer = None
+    saved = V._backend
+    V._backend = Counting()
+    try:
+        sink, _sub = listed(v, "w1", "the")
+        settle(v, sink.finished, 30)
+        heir = view.clone()
+        heir.extent = (900.0, 60000.0)
+        sublime.made(heir)
+        P.PdfPaneListener().on_pre_close(view)
+        view.close()
+        heir_viewer = V.for_view(heir)
+        parked = heir_viewer is not None and heir_viewer.layout is None \
+            and "w1" not in heir_viewer._lists
+        heir_viewer.set_path(other)         # the path moves while parked
+        settle(v, lambda: heir_viewer.layout is not None, 30)
+        pump(v, 0.2)
+        check("R7-08 a path change while parked: the adoption moves the "
+              "list's path to the heir's", parked
+              and "w1" in heir_viewer._lists
+              and sink.identity.path == other == heir_viewer.path,
+              "parked=%s %s vs %s" % (parked, sink.identity.path,
+                                      heir_viewer.path))
+    finally:
+        V._backend = saved
+        if heir_viewer is not None:
+            done_closing(heir_viewer)
+        done_closing(v)
 
 
 @row("L23")
