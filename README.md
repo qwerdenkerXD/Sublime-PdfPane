@@ -39,8 +39,9 @@ position.
 - Search the text and highlight the matches on the page itself, with
   Sublime's own find panel. It searches as you type, and its buttons and
   toggles work -- Find, Find Prev, Find All, regular expressions, case and
-  whole word -- as do enter, shift+enter and f3; Find All counts every match
-  in the document. Outside regex mode, typography and
+  whole word -- as do enter, shift+enter and f3. Find All lists every match
+  in the document, a row of text each, with the `.tex` line it came from in a
+  LaTeX build — see [Find All](#find-all). Outside regex mode, typography and
   spelling do not have to match:
   ligatures, curly quotes and dashes fold to what you type, and a German
   document is searchable in every spelling of its own words — `Größe`,
@@ -238,9 +239,8 @@ ask and PdfPane does the searching: typing searches from the page you are
 reading, the matches are highlighted on the page, and the view goes to each
 one in turn. `f3` with the panel closed walks the same matches, and after
 `escape` has cleared them it finds the query in the panel's field again.
-Find All, the panel's button and its key, counts every match in the
-document, and so does *PdfPane: Count every match (Find All)* in the
-palette.
+Find All, the panel's button and its key, lists every match (below), and so
+does *PdfPane: List every match (Find All)* in the palette.
 
 What the panel offers that means nothing over a page of pixels says so
 rather than doing nothing:
@@ -284,6 +284,80 @@ matches, `alt+r` / `alt+c` / `alt+w` (`super+alt+` on a Mac) toggle the
 modes, and its caption says
 which are on. **PdfPane: Self-check** says which of the two every tab uses,
 and why.
+
+### Find All
+
+Find All, the find panel's button or `alt+enter`, lists every match in the
+document: a header naming the search, then one row per match — its page and
+the line of text around it, the match outlined — and, in a LaTeX build with
+SyncTeX data, the `.tex` line it came from at the row's end.
+
+```
+Find All  "anchor"  in pgfmanual.pdf  — reading
+
+p. 12:   …the node's anchor is placed at the given coordinate…   shapes.tex:88
+p. 126:  [parent anchor=east,child anchor=west,grow=east,        trees.tex:12
+reading -- listed pages 1–131 of 1321, 4 matches so far
+```
+
+The list fills in while the document is read, in page order, and the line
+under the last row says how far it has got; reading goes on in the
+background while you scroll, read or walk the matches with `f3`. It stops at 10,000 matches and
+says so, with the real count. Searching for something else stops the
+reading; the rows stay and keep working, and Find All for the first search
+again goes on from where it stopped.
+
+| Key | In the list |
+| --- | --- |
+| `up` / `down`, `pageup` / `pagedown`, a click on a row | Show that match on the page, marked; with the search still live, `f3` goes on from it |
+| `enter`, keypad `enter`, a double-click | Go there: the PDF gets the keyboard, and back (`alt+left`) returns to where you were before you moved in the list |
+| `escape` | Put the page back where it was before you moved in the list |
+
+Going on reading instead — the wheel, a click on the page, another tab —
+keeps the match you looked at, and back returns to where you were before.
+
+A source link like `trees.tex:12` opens that file at that line, the right
+file of a multi-file project, as inverse search does; its tooltip names the
+full path. Links fill in for the rows you can see. A link whose file is no
+longer there says so instead of opening an empty tab. If the SyncTeX data
+is older than the PDF's build, the header says so and the links are drawn
+dim.
+
+**In the bottom panel**, the default. It opens where the find panel was,
+one per window, and comes back with Find All or Sublime's panel switcher.
+`escape` also closes it, and in the PDF tab the first `escape` closes it
+before a second clears the highlights. The find keys pressed in the list go
+to the PDF: `ctrl+f` there searches the document, not the list. When the PDF
+changes on disk the panel lists it again, keeping your place, at once if it
+is showing or else when you show it. **keep in a tab**, a link in its
+header, moves the list into a tab of its own, without reading anything
+again.
+
+**In a tab of its own**, with `"find_all_results": "tab"`. It opens beside
+the PDF, in the same group, both showing; one tab per Find All, so lists of
+different searches stay side by side, and the same search again brings its
+tab back. Moving in the list shows the match while the PDF is showing; when
+the tab covers it, the status bar says so, and `enter` still goes there.
+`escape` puts the page back while you are looking through the list, and
+never closes the tab. Sublime's own find works in the tab: `ctrl+f` searches
+the list itself. Every row's source is looked up in the background, the
+ones you can see first, so the links are kept with the tab.
+
+**A tab freezes** when its PDF changes on disk or is closed: its name and
+every row say `(old)`, its header says why, when, and how far it had read,
+and the rows no longer move the page. Its links still open, marked
+`(build of 14 Nov 14:02)`, the build they were read from; a row never looked
+up says so. Find All lists the new version in a new tab. Reloading PdfPane,
+or closing the PDF's tab while a Split View of it stays open, keeps the
+list as it is; one still being read stops there, and Find All goes on with
+it. After a restart a results tab comes back only when Sublime's `hot_exit` is on; then it comes
+back frozen, with the source links that were found. Saving a results tab
+makes it an ordinary file.
+
+While a PDF has changed on disk and its tab still shows the version it read
+(see the first list above), a list's rows still go to their page and its
+found links still open, marked `(build of …)`; nothing more is read until
+the PDF is.
 
 ### From another package
 
@@ -663,6 +737,8 @@ there. The ones worth knowing:
 - `poll_ms` — Sublime exposes no scroll event, so the viewer polls
 - `synctex` / `synctex_path` — LaTeX synchronisation, and where the binary
   is
+- `find_all_results` — `"panel"` (the default) lists Find All's matches in
+  the bottom panel, `"tab"` in a tab of its own beside the PDF
 - `centre_pages` — centre a page narrower than the window. minihtml's
   `text-align:center` does nothing to a block phantom, so this is a computed
   left padding; it drops to zero once the page is wider than the window
@@ -735,9 +811,10 @@ they are not going to be fixed:
   text of every page rather than of the pages a substring proposes.
 - **Search matches within a line.** mutool's lines are visual runs, so a
   phrase broken across a line ending is not found — as in most PDF readers.
-  There is also no "match 3 of 47": a total would mean reading the text of
-  every page that might match, which for a common word is the whole
-  document.
+  Walking the matches says which match of its page you are on, not "match 3
+  of 47": a total means reading the text of every page that might match,
+  which for a common word is the whole document. Find All does that, and its
+  list gives the total.
 - **Search, links, dark mode and SyncTeX need MuPDF.** poppler-utils ships
   no structured-text output and no way to enumerate link annotations, so on
   the Poppler backend pages render normally and everything built on the
@@ -756,6 +833,25 @@ they are not going to be fixed:
   not, and *Find in Files* over open files can match it. A regular
   expression anchored with `^` or `$` never lands there, so the panel's
   buttons and toggles do nothing for one; typing still searches.
+- **Find All's list has no filter**, and stops at 10,000 matches; a longer
+  query narrows it. Two matches on one line are two rows of the same text,
+  told apart by their outlines.
+- **Find All's button does nothing with *In selection* on**: Sublime keeps
+  it inside the selection and says it found nothing there, before PdfPane
+  hears of it.
+- **A link names only the file**, so two `intro.tex` in different folders
+  read the same; the tooltip tells them apart. A *no source* from a moment
+  the `synctex` tool failed stays until you Find All again.
+- **A results tab looks up every row's source one at a time**, after
+  everything else the document needs: near 10,000 matches that can take
+  half an hour. It stops when the tab freezes or closes.
+- **A results tab restored after a restart is frozen** even if the PDF did
+  not change, and its matches are no longer outlined.
+- **"Showing" cannot see a minimised or covered window**: a results tab
+  dragged to another window moves the page in the PDF's window even when
+  that window is behind it.
+- **The list's clicks and focus were measured on Windows**; macOS and Linux
+  should behave the same, and nobody has watched them.
 - **Zoom is discrete.** Each step re-rasterises; there is no smooth pinch.
 - **SyncTeX will answer for a line that produced no output.** `synctex view`
   snaps a comment or preamble line to the nearest thing it knows and reports
