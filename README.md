@@ -678,6 +678,12 @@ there. The ones worth knowing:
   answer `synctex` gave. If a press on the page seems to reach nothing at
   all, *PdfPane: Click test* draws four named bands and prints which one
   answered.
+- **What PdfPane keeps between sessions.** Two files in Sublime's cache
+  folder, under `PdfPane/`: `places.json`, the page each PDF was left at,
+  and `own-saves.json`, which file states are PdfPane's own saves of your
+  marks and the build each was saved over, so a reopened PDF's SyncTeX
+  data is not called stale because of a save. Deleting either costs only
+  that.
 - **One of PdfPane's keys does nothing, but the same command works from the
   palette.** Your own key bindings win: Sublime loads `Packages/User` last,
   and a binding there with no context beats a package's binding that has
