@@ -234,7 +234,7 @@ get exercised despite importing `sublime`, and it is the only layer that has
 ever caught a threading or lifecycle bug in this package. Both bugs it found
 were invisible to a full green suite *and* to reading the diff twice.
 
-Thirty-eight probes ship with it, and they are the only coverage the parts of
+Forty probes ship with it, and they are the only coverage the parts of
 this package that talk to Sublime have. `example_probe.py` drives a search
 with the backend faked; `nav_probe.py` holds the back/forward stack and the
 remembered reading place, including the ratchet that walked it backwards one
@@ -254,6 +254,21 @@ write, or onto the tests' fake xclip. No probe and no test can run the real
 xclip, wl-copy or osascript: `tools/harness/clipboard_guard.py` refuses any
 that is not one of the tests' fakes, because under WSLg the real ones write
 your Windows clipboard.
+
+Four drive Find All's list of every match. `listing_probe.py` holds the
+Viewer's list driver: the frontier, the list's own XML queue below the
+index, the cap, subscribers and the build's time. `matches_probe.py` holds
+the bottom panel over a fake built from the find-all rig's R1-R6 (a
+second `create_output_panel` empties a panel, every API insert fires one
+selection event inside the write). `tab_probe.py` holds the results tab, on
+`matches_probe.py`'s fakes plus a tab as the rig measured it (RT1-RT11:
+phantoms are the buffer's and regions each view's, a Split View clone
+arrives bare and is activated before its `on_clone`, a drag deactivates the
+tab first, a closed view stays valid until the next tab is made, hot exit
+keeps settings and drops phantoms). `include_probe.py` builds a `main.tex`
+that `\include`s a chapter with the real pdflatex, reads it with the real
+mutool and looks a listed match up with the real `synctex`; a missing tool
+fails it.
 
 `synctex_probe.py` drives the whole of M4 with the backend, the PDF
 and the `synctex` binary all real, and only `sublime` stubbed — index to
