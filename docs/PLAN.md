@@ -2694,7 +2694,7 @@ day**: see *"A page mutool stops at no longer takes the document's text with it"
     header has `keep in a tab`. One `List` in core/matches.py; `TabList` is its tab.
   - **His decisions:** a changed PDF re-lists the panel (shown: at once; hidden: when
     next shown) and freezes a tab, `(old)` on its name and labels, its found `.tex`
-    links still live as `(build of <date time>)`, rows never looked up marked (Q2); a
+    links still live, rows never looked up marked (Q2); a
     hand-over to a clone and a plugin reload carry a list unchanged; in a tab every
     row's source is looked up in the background, the rows on screen first and during
     reading too (the coordinator's call at review 8), the rest only while the text
@@ -2707,14 +2707,39 @@ day**: see *"A page mutool stops at no longer takes the document's text with it"
     resolver, `build_time`, by every staleness check, so a marks save never makes the
     build's own SyncTeX data look stale; a list's identity is one slot with eight
     named movers, mirrored in a results tab's view settings for hot exit.
+  - **v3.12, after the rig ran it on the build** (design v3.12's step back; its
+    attacks v310-ui, v310-scheduling, v311-rules; rig R7-RT14, Q-WS, Q-SG):
+    - every Find All posts a PdfPane line through its own window — `-- the list is in
+      the panel below` / `in its tab`, or `search first, then Find All lists them`,
+      the whitespace-only field too — where the build left Sublime's `Found N
+      matches`, which counts the decoys (class 1); it goes when the list is hidden or
+      closed within 5 s, and a landing's note that won is never taken down;
+    - the panel's *not in front* line is the list's own status message at every
+      refused move, and in the header and foot, and no longer the covered PDF's key,
+      which shows only once it is false; taken down on the one edge every way back
+      passes, only while it is ours and young (`post` / `clear`);
+    - while the index builds, the list's line says `waiting for the text index: N of
+      M pages indexed` and moves each chunk (rig R7 read a frozen `listed pages 1–1`
+      for 40 s);
+    - a link's text never changes with the reads state; `source links: from the build
+      of …` goes first in the header and the foot outside `claimed` and in a frozen
+      tab, which names the freeze's own time apart (C73);
+    - one results tab per window and group is PdfPane's, in memory: a new or reused
+      tab replaces only that one if it is still selected beside the PDF
+      (`select_sheets` with every group's selection, then `focus_view`), so the
+      group no longer fills with panes (rig RT10) and tabs he selected stay;
+    - with a SyncTeX sidecar every row carries a reserved run of 24 + 2 spaces after
+      its label, the column the link's text will take (the link step, waiting on his
+      answer on how a link is shown and clicked, draws it; until then the link
+      phantoms stay at the row's end).
   - **Tests:** `listing_probe.py`, `matches_probe.py`, `tab_probe.py` (the results tab,
     on a fake built from the tab rig's RT1-RT11) and `include_probe.py` (`\include`
     with the real pdflatex, mutool and synctex); every row revert-checked.
-  - **Open, on the rig:** R7 (pgfmanual timing), R8 (Windows' mutool and synctex
-    costs), R9 (the panel's find keys live, the switcher re-list), R10 (alt+Enter with
-    In selection on), RT10 (the tab form end to end), RT13 (`\include` live on
-    Windows, promised before the links ship), RT14 (re-theming), the RW jobs of rule
-    0.7; and his eye, `docs/VERIFY.md` §13.
+  - **Answered on the rig** (2026-11-15, `docs/VERIFY.md`'s Answered): R9, R10, RT10,
+    RT13 (`\include` live on Windows: the links open the chapter's line), RT14.
+  - **Open, on the rig:** R7's rerun (pgfmanual; the index line moving), R8 (Windows'
+    mutool and synctex costs), the RW jobs of rule 0.7, Q-LC (the link step's click);
+    and his eye, `docs/VERIFY.md` §13.
 
 ### The three things this round should be remembered for
 
