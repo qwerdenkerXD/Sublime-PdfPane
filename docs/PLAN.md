@@ -2732,6 +2732,14 @@ day**: see *"A page mutool stops at no longer takes the document's text with it"
       its label, the column the link's text will take (the link step, waiting on his
       answer on how a link is shown and clicked, draws it; until then the link
       phantoms stay at the row's end).
+    - review 9's fixes: a reused results tab already selected only takes the keyboard
+      and the record, letting nothing go (F2); the not-in-front line also goes when the
+      list is hidden or ends (F3).
+    - declared, class 3 (review 9, F1): the 5 s clear can wipe a later status line that
+      did not go through `post` -- PdfPane's own landing or reload note, or another
+      plugin's -- posted within those 5 s.
+    - declared, class 3 (review 9, F4): the tab form says `<pdf> is not ready yet` on
+      the window's bar for a caret move during a reload, before the freeze.
   - **Tests:** `listing_probe.py`, `matches_probe.py`, `tab_probe.py` (the results tab,
     on a fake built from the tab rig's RT1-RT11) and `include_probe.py` (`\include`
     with the real pdflatex, mutool and synctex); every row revert-checked.
