@@ -134,7 +134,9 @@ def identity_of_text(value):
     tab of an older build kept ints, which read back as themselves."""
     try:
         ident = tuple(int(n) for n in value)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
+        # OverflowError: an Infinity in a hand-edited or corrupt record
+        # (review 7, F-A).
         return None
     return ident if len(ident) == 4 else None
 
@@ -182,17 +184,21 @@ def own_save_record(path, st, built_ns):
 
 def own_save_records(loaded):
     """own-saves.json's records as loaded, every one that is not a record
-    dropped: a corrupt or foreign file is an empty list."""
+    dropped: a corrupt or foreign file is an empty list. Whatever a value
+    holds -- an Infinity or a NaN (json reads them as floats), a number of
+    5,000 digits -- the record is dropped, never raised on (review 7, F-A:
+    a raise here failed every PDF's open)."""
     if not isinstance(loaded, list):
         return []
     out = []
     for record in loaded:
         try:
             if identity_of_text(record["after"]) is not None \
-                    and isinstance(record["path"], str):
+                    and isinstance(record["path"], str) \
+                    and isinstance(record["built"], str):
                 int(record["built"])
                 out.append(record)
-        except (TypeError, KeyError, ValueError):
+        except Exception:
             continue
     return out
 

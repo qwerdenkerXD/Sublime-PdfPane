@@ -1,7 +1,7 @@
 """Find All's list in the bottom panel (find-all design v3.7, build step 3;
 rows L1-L3f, L6, L7, L11, L13-L16, L19, L25-L30, S1-S3, S5-S8, S10, T8b,
 T18 and T19, the panel's halves; v3.6/v3.7's one source for identity, I1-I4,
-I6, I7, I11-I15, I18, S11; review 5's N-a and N-b; review 6's G1-G4, F5; rule 0.7's B1-B4, B6-B12). `matches_probe.py L3 S2`
+I6, I7, I11-I15, I18, S11; review 5's N-a and N-b; review 6's G1-G4, F5; rule 0.7's B1-B4, B6-B12; review 7's R7-A, R7-01, R7-05). `matches_probe.py L3 S2`
 runs those rows.
 
 The real core/matches.py, findui.py, pdfpane.py's commands and listener, and
@@ -3745,6 +3745,175 @@ def _():
                   V.OWN_SAVES_FILE)).st_mtime_ns == stamp,
               repr(at_return)[:80])
     finally:
+        s.close()
+        restored_doc()
+
+
+# Review 7's round: a damaged store, and the rows only its probes caught.
+
+#: Review 7's damaged own-saves.json files (r7_store.py, r7_ui.py).
+DAMAGED = {
+    "truncated": '[{"after": ["1", "2", "3", "4"], "bui',
+    "not json": "{not json",
+    "a dict": '{"after": ["1","2","3","4"], "built": "5", "path": "x"}',
+    "garbage list": '[1, "x", null, [], {}, {"after": 3}]',
+    "invalid utf-8": b"[\xff\xfe\x00]",
+    "NUL bytes": b"\x00" * 64,
+    "built Infinity": '[{"after": ["1","2","3","4"], "built": Infinity, '
+                      '"path": "/x.pdf"}]',
+    "after Infinity": '[{"after": ["1","2",Infinity,"4"], "built": "5", '
+                      '"path": "/x.pdf"}]',
+    "built NaN": '[{"after": ["1","2","3","4"], "built": NaN, '
+                 '"path": "/x.pdf"}]',
+    "deep nesting": "[" * 200000 + "]" * 200000,
+    "huge digits": '[{"after": ["%s","2","3","4"], "built": "5", '
+                   '"path": "/x.pdf"}]' % ("9" * 5000),
+    "a float built": '[{"after": ["1","2","3","4"], "built": 1e400, '
+                     '"path": "/x.pdf"}]',
+}
+
+
+@row("R7-A")
+def _():
+    """Review 7, F-A: a damaged own-saves.json -- an Infinity or 1e400 where
+    a number goes, 200,000 brackets deep, not UTF-8 -- loads as empty with
+    one console line and raises nowhere: the PDF opens (its claim made),
+    build_time answers, and our next save writes a whole file. The same for
+    places.json, whose load had the same recursion hole. Revert: the
+    store's load or the records' filter catching only the errors they
+    expected -> every PDF's open raises."""
+    import contextlib
+    import io
+    bad = []
+    for label, body in DAMAGED.items():
+        restored_doc()
+        store = V._cache_file(V.OWN_SAVES_FILE)
+        os.makedirs(os.path.dirname(store), exist_ok=True)
+        with open(store, "wb" if isinstance(body, bytes) else "w") as f:
+            f.write(body)
+        out = io.StringIO()
+        s = None
+        try:
+            with contextlib.redirect_stdout(out):
+                empty = V.own_saves()
+                s = Scene()
+                answer = V.build_time(s.v.path)
+                our_save(s.v, 2)
+            with open(store) as f:
+                whole = json.load(f)
+            if not (empty == [] and s.v.claim is not None
+                    and answer == s.v.built_ns and isinstance(whole, list)
+                    and len(whole) == 1
+                    and out.getvalue().count("could not be read") <= 1):
+                bad.append((label, out.getvalue()[:60]))
+        except BaseException as e:
+            bad.append((label, repr(e)[:60]))
+        finally:
+            if s is not None:
+                s.close()
+    restored_doc()
+    places = V._cache_file(V.PLACES_FILE)
+    with open(places, "w") as f:
+        f.write("[" * 200000 + "]" * 200000)
+    V._places = None
+    try:
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            loaded = V.places()
+        places_ok = loaded == {} and "could not be read" in out.getvalue()
+    except BaseException as e:
+        places_ok = repr(e)
+    finally:
+        os.remove(places)
+        V._places = None
+    check("R7-A every damaged own-saves.json loads empty, nothing raises",
+          not bad, repr(bad[:3]))
+    check("R7-A a damaged places.json loads empty, one line",
+          places_ok is True, repr(places_ok))
+
+
+@row("R7-01")
+def _():
+    """Review 7's r7_carried: a carried claim of version X with no carried
+    build, while the file on disk is our earlier save restored in place (a
+    record matches it): X's build is X's mtime, not the record's -- the
+    record is asked only when the stat describes the claim. Revert: the
+    record asked for whatever stat -> X labelled with an older build."""
+    from PdfPane.core import declined
+    restored_doc()
+    s = Scene()
+    try:
+        path = s.v.path
+        our_save(s.v, 33)
+        backup = os.path.join(TMP, "b.pdf")
+        shutil.copy2(path, backup)
+        with open(path, "ab") as f:
+            f.write(b"% version X\n")
+        tx = os.stat(path).st_mtime_ns + 7200 * 10 ** 9
+        os.utime(path, ns=(tx, tx))
+        claim_x = V._state_of(os.stat(path))
+        shutil.copy2(backup, path)          # our save back, in place
+        os.remove(backup)
+        s.v.built_ns = None
+        s.v._claim_carried(s.v.claim_gen, claim_x, declined.CHANGED, None)
+        check("R7-01 a carried claim of X, our save on disk: X's own time",
+              s.v.built_ns == claim_x[0],
+              "%s vs X %s" % (s.v.built_ns, claim_x[0]))
+    finally:
+        s.close()
+        restored_doc()
+
+
+@row("R7-05")
+def _():
+    """Review 7's r7-05/r7-06: a record that cannot be written -- the cache
+    folder unwritable, or a directory where own-saves.json goes -- says one
+    console line, raises nothing, leaves no temporary file, and keeps every
+    other document's record whole. Reverts: the temporary file not removed
+    on a failed write; the record's failure raised into our save."""
+    import contextlib
+    import io
+    restored_doc()
+    s = Scene()
+    store = V._cache_file(V.OWN_SAVES_FILE)
+    folder = os.path.dirname(store)
+    results = {}
+    try:
+        our_save(s.v, 2)
+        before = open(store).read()
+        other = os.path.join(TMP, "unrecorded.pdf")
+        with open(other, "wb") as f:
+            f.write(b"%PDF-1.4 x\n")
+        for arm in ("unwritable", "a directory in the way"):
+            if arm == "unwritable":
+                os.chmod(folder, 0o500)
+            else:
+                os.remove(store)
+                os.makedirs(store)
+            out = io.StringIO()
+            try:
+                with contextlib.redirect_stdout(out):
+                    V.record_own_save(other, os.stat(other), 7)
+                raised = None
+            except BaseException as e:
+                raised = repr(e)
+            finally:
+                os.chmod(folder, 0o700)
+            left = [n for n in os.listdir(folder) if n.endswith(".tmp")]
+            kept = arm != "unwritable" or open(store).read() == before
+            results[arm] = (raised is None and out.getvalue().count(
+                "could not record") == 1 and not left and kept,
+                raised, out.getvalue().strip()[:60], left)
+            if arm != "unwritable":
+                shutil.rmtree(store)
+        os.remove(other)
+        check("R7-05 an unwritable cache, a directory in the way: one line, "
+              "no raise, no temporary file, the other records kept",
+              all(r[0] for r in results.values()), repr(results))
+    finally:
+        os.chmod(folder, 0o700)
+        if os.path.isdir(store):
+            shutil.rmtree(store)
         s.close()
         restored_doc()
 

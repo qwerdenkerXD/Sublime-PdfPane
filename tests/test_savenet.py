@@ -89,11 +89,33 @@ class TestOwnSaves(unittest.TestCase):
             False)
         self.assertEqual(len(records), 3, "st_ino 0 never joins two paths")
 
+    def test_on_9p_the_path_is_what_makes_one_document(self):
+        """Review 7's r7-13: st_dev 0 on 9p (his \\wsl.localhost case), so
+        the (dev, ino) half of the one-document rule never fires there:
+        the same path is what keeps one record per document."""
+        records = []
+        for n in range(3):
+            st = fake_stat(dev=0, ino=900 + n, size=10 + n, mtime_ns=5 + n)
+            records = savenet.own_save_upsert(
+                records, savenet.own_save_record(r"\\wsl.localhost\U\a.pdf",
+                                                 st, n), 250, True)
+        self.assertEqual(len(records), 1)
+        self.assertEqual(records[0]["built"], "2")
+
     def test_a_corrupt_or_foreign_file_loads_empty(self):
         """B3 (d), the rule half: anything that is not a record is dropped."""
+        inf = float("inf")
         for loaded in (None, {}, "x", [1, {"after": ["1"], "built": "2",
                                            "path": "/p"}],
                        [{"after": ["1", "2", "3", "4"], "built": "x",
+                         "path": "/p"}],
+                       # Review 7, F-A: what json reads Infinity, NaN and
+                       # 1e400 as, which int() overflows on.
+                       [{"after": ["1", "2", "3", "4"], "built": inf,
+                         "path": "/p"}],
+                       [{"after": ["1", "2", inf, "4"], "built": "5",
+                         "path": "/p"}],
+                       [{"after": ["1", "2", "3", "4"], "built": float("nan"),
                          "path": "/p"}]):
             self.assertEqual(savenet.own_save_records(loaded), [], loaded)
         good = savenet.own_save_record("/p/a.pdf", fake_stat(), 5)

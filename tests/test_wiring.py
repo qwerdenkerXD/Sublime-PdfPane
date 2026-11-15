@@ -4400,6 +4400,7 @@ STATE = {
                "_discovery_waiters": "restart", "_failed_at": "carried",
                "_hidden_panels": "restart", "_locked": "carried",
                "_places": "restart", "_places_dirty": "restart",
+               "_CACHE_SAID": "restart",
                "_reading": "carried", "_scheme_candidate": "restart",
                "_scheme_checked": "restart", "_scheme_fired": "restart",
                "_scheme_foreign": "restart", "_scheme_gen": "restart",
@@ -5940,3 +5941,11 @@ class TestOneSourceForIdentity(unittest.TestCase):
         self.assertNotIn("normcase", resolver)
         self.assertLess(resolver.index("_carried_build(path)"),
                         resolver.index("own_save_build("))
+
+    def test_the_own_saves_bound_is_places_bound(self):
+        """Review 7's r7-16: the own-saves bound is 250 documents, the
+        number places.json keeps (PLACES_MAX), pinned."""
+        bound = _module_assign("viewer.py", "OWN_SAVES_MAX")
+        self.assertEqual(ast.unparse(bound), "PLACES_MAX")
+        self.assertEqual(ast.literal_eval(
+            _module_assign("viewer.py", "PLACES_MAX")), 250)

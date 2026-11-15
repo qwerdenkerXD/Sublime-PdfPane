@@ -5116,7 +5116,10 @@ class Viewer:
         # The walk's progress lines below are said only while a walk waits:
         # once it has answered, a list's or the screen's read failing must
         # not overwrite that answer on the shared `pdfpane_find` key (review
-        # 6, F3); a list says its unreadable pages in its own status.
+        # 6, F3); a list says its unreadable pages in its own status. So a
+        # page whose XML first failed in a screen's or a list's read is not
+        # named by a later walk that skips it as failed: class 3, declared
+        # (review 7, F-C).
         walking = self._pending_step is not None
         if error or payload is None:
             if len(pages) > 1:
@@ -10229,13 +10232,32 @@ def _cache_file(name):
     return os.path.join(sublime.cache_path(), "PdfPane", name)
 
 
+#: The damaged cache files already said, (name, mtime_ns, size): one
+#: console line per damaged version, not one per read.
+_CACHE_SAID = set()
+
+
 def _cache_load(name):
     """The JSON value in the cache file `name`, or None: no file yet, or one
-    we did not write."""
+    we did not write. A damaged file -- not JSON, not UTF-8, nested past the
+    parser's recursion limit -- is None too, with one console line, never a
+    raise (review 7, F-A: a raise here failed every PDF's open)."""
+    path = _cache_file(name)
     try:
-        with open(_cache_file(name), encoding="utf-8") as f:
+        with open(path, encoding="utf-8") as f:
             return json.load(f)
-    except (OSError, ValueError):
+    except FileNotFoundError:
+        return None
+    except Exception as e:
+        try:
+            st = os.stat(path)
+            key = (name, st.st_mtime_ns, st.st_size)
+        except OSError:
+            key = (name, None, None)
+        if key not in _CACHE_SAID:
+            _CACHE_SAID.add(key)
+            print("PdfPane: %s could not be read (%s) -- it is taken as "
+                  "empty" % (path, e.__class__.__name__))
         return None
 
 
@@ -10330,6 +10352,10 @@ def save_places():
 # document (the same path, or the same file by its non-zero dev and ino),
 # in the order of saves, 250 documents; written only by our own save's
 # claim, synchronously, re-read before each write; read without writing.
+# Two Sublime processes sharing one cache folder (an elevated and a normal
+# one on Windows) whose read-and-write of this file overlap can lose one's
+# record: there is no lock file. Class 3, declared (review 7, F-B): such a
+# loss is the lost record's cost -- that PDF's next reopen reads its date.
 OWN_SAVES_FILE = "own-saves.json"
 OWN_SAVES_MAX = PLACES_MAX
 
@@ -10342,13 +10368,16 @@ def own_saves():
 def record_own_save(path, st, built_ns):
     """Our own save of `path` left the file `st` describes; its build is
     `built_ns`. Upserted into the file as it is on disk now, and on disk
-    before this returns. A failure says one console line."""
+    before this returns. A failure -- an unwritable cache, a full disk,
+    anything -- says one console line and never raises: it is inside our
+    save's claim (review 7, F-A). Not a lock: two processes overlapping
+    here can lose one's record (F-B, class 3)."""
     try:
         record = savenet.own_save_record(os.path.abspath(path), st, built_ns)
         records = savenet.own_save_upsert(own_saves(), record,
                                           OWN_SAVES_MAX)
         _cache_write(OWN_SAVES_FILE, records, unique=True)
-    except (OSError, ValueError, TypeError) as e:
+    except Exception as e:
         print("PdfPane: could not record the save of %s (%s)"
               % (os.path.basename(path), e))
 
