@@ -1010,6 +1010,7 @@ class List(listing.Holder):
         with `destroy`, the panel too (M14: no empty switcher entry)."""
         self.retired = True
         clear(self.window, FIND_ALL, self.token)
+        clear(self.window, NOT_IN_FRONT, self.token)    # review 9, F3
         viewer = self.viewer()
         if viewer is not None and self.sub is not None \
                 and viewer.list_subscription(self.token) is self.sub:
@@ -1301,8 +1302,11 @@ class List(listing.Holder):
         else:
             # Hidden or gone by any route -- Escape, the handoff's find
             # panel taking the slot: Find All's "in the panel below" goes,
-            # if it is still the line standing (2.1, findings 12, 13).
+            # if it is still the line standing (2.1, findings 12, 13), and
+            # so does "not in front -- Enter brings it": no list takes
+            # Enter now (review 9, F3).
             clear(self.window, FIND_ALL, self.token)
+            clear(self.window, NOT_IN_FRONT, self.token)
 
     def _tick_moved(self):
         """0.6 (b): the previewed view's viewport moved by no preview."""
@@ -1515,7 +1519,7 @@ def _new_tab(view):
     window.focus_view(view)
     group = window.get_view_index(view)[0]
     tab = window.new_file(sublime.ADD_TO_SELECTION)
-    _place(window, group, tab, view.buffer_id())
+    _place(window, group, tab, view.buffer_id(), new=True)
     return tab
 
 
@@ -1533,7 +1537,7 @@ def _holds_pdf(sheets, buffer):
     return False
 
 
-def _place(window, group, tab, buffer):
+def _place(window, group, tab, buffer, new=False):
     """`tab`, a results tab in `group` of `window`, selected and given the
     keyboard (4.5.2, v3.12): where that group's selection holds a view of
     the PDF `buffer`, the tab recorded for the group leaves the selection
@@ -1541,7 +1545,8 @@ def _place(window, group, tab, buffer):
     stays, results tabs he selected himself too. select_sheets gets every
     group's current selection with only this group's changed, so it holds
     whether it sets one group or the whole window (finding 16). In a group
-    without the PDF it is an ordinary focus_view (finding 15). Then
+    without the PDF, or for a reused tab already selected (review 9, F2),
+    it is an ordinary focus_view (finding 15). Then
     focus_view on the tab -- where the keyboard lands after select_sheets
     varies (rig) -- and the record is the tab."""
     sheet = tab.sheet()
@@ -1551,7 +1556,11 @@ def _place(window, group, tab, buffer):
     groups = range(window.num_groups())
     selection = {g: list(window.selected_sheets_in_group(g)) for g in groups}
     mine = selection.get(group, [])
-    if _holds_pdf(mine, buffer):
+    # A reused tab already selected needs no placing: the record moves to
+    # it and nothing else is let go (review 9, F2). A new tab is selected
+    # already by new_file(ADD_TO_SELECTION), and takes the record's place.
+    if (new or sheet.id() not in _sheet_ids(mine)) \
+            and _holds_pdf(mine, buffer):
         recorded = _PLACED.get((window.id(), group))
         wanted = [other for other in mine
                   if other.id() != recorded or other.id() == sheet.id()]

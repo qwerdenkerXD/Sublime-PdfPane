@@ -2716,6 +2716,30 @@ def _():
         s.close()
 
 
+@row("P13b")
+def _():
+    """A reuse of a tab already selected (review 9, F2, the reviewer's X1):
+    [p, A, B] with B recorded and A ctrl+clicked by him; Find All for A's
+    query again keeps the selection as it was, the keyboard in A, the
+    record A. Revert: the swap applied to a selected tab -> B let go."""
+    s = TabScene(press=False)
+    try:
+        a = listed_tab(s, "needle")
+        b = listed_tab(s, "hay")
+        ctrl_click(s, a)
+        before = selected(s)
+        again = listed_tab(s, "needle")
+        check("P13b a selected tab reused: the selection as it was",
+              again is a and selected(s) == before == {
+                  s.view.id(), a.id(), b.id()}
+              and s.window.focused is a
+              and M._PLACED.get((s.window.id(), 0)) == a.id(),
+              "%s -> %s" % (sorted(before), sorted(selected(s))))
+    finally:
+        field(s.window, "needle")
+        s.close()
+
+
 @row("P7t")
 def _():
     """B7's tab halves: Find All in the tab form says `-- the list is in its

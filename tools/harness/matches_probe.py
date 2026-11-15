@@ -4235,6 +4235,59 @@ def _():
         s.close()
 
 
+@row("P7p")
+def _():
+    """B7 on the prompt's route (Prompt.find_all; review 9, F5, the
+    reviewer's W4): the list's line through the prompt's window; a
+    whitespace-only prompt text: the empty-field line. Revert: the old
+    `if message: sublime.status_message(message)` -> the window told
+    nothing."""
+    for text, want in (("needle", LISTED), ("   ", F.FIND_ALL_FIRST)):
+        s = Scene(press=False, needles={p: 1 for p in range(10)}, n_pages=10)
+        try:
+            F._FALLBACK[s.view.id()] = "the probe's"
+            F.note_active(s.view)
+            bar = F.bar_for(s.window, create=True)
+            bar.open(s.view, s.v, text)
+            mark = len(s.window.messages)
+            bar.find_all()
+            sublime.drain()
+            settle(s.v, lambda: s.lst() is None or s.finished(), 10)
+            check("P7p prompt %r: %r" % (text, want),
+                  told(s, mark)[-1:] == [want], repr(told(s, mark)))
+        finally:
+            F._FALLBACK.pop(s.view.id(), None)
+            s.close()
+
+
+@row("P4c")
+def _():
+    """The not-in-front line goes with the list (review 9, F3): Escape
+    with the PDF still covered, and the list retired (its PDF closed),
+    take it down -- no list takes Enter then. Reverts: the hidden branch
+    of tick, or retire, clearing only find-all -> it stays up to 5 s."""
+    for arm in ("Escape", "retired"):
+        s = Scene()
+        try:
+            other = put_in_front(s)
+            # The view in front is the covering one, which the panel's
+            # hide gives the keyboard back to (the fake's default answer is
+            # the group's first view, the PDF, which would uncover it).
+            s.window.active_view = lambda: sublime.fresh(other)
+            at_row(s, 2)
+            lst = s.lst()
+            mark = len(s.window.messages)
+            if arm == "Escape":
+                lst.escape()
+                M.tick()
+            else:
+                lst.retire(destroy=True)
+            check("P4c %s with the PDF covered: the line taken down" % arm,
+                  told(s, mark) == [""], repr(told(s, mark)))
+        finally:
+            s.close()
+
+
 @row("P5")
 def _():
     """B4 (v3.12): with a link column (a sidecar), every row is written
