@@ -511,6 +511,9 @@ job in flight — that is how the links race above was reproduced.
   rows here: I5 (a hand-over moves the list's identity to the heir), I16
   (the heir keeps the build's time) and I17 (a restart reads it back); and
   R1, master's race: a late second failure of a page sets no find line.
+  Design v3.12's P1: while the index builds, the list's line says `waiting
+  for the text index: N of M pages indexed`, N the pages indexed when said,
+  rising each chunk; the ordinary line after the last; a second list too.
 
 - `matches_probe.py` — **Find All's list in the bottom panel** (find-all
   design v3.5, build step 3; rows L1-L3f, L6, L7, L11, L13-L16, L19,
@@ -538,7 +541,17 @@ job in flight — that is how the links race above was reproduced.
   after our save; the same PDF by buffer through a rename, a case adopt,
   a drive letter's case and Save As), S11 (SyncTeX staleness against the
   build, on the list and in inverse search), and review 5's N-a and N-b
-  (the not-in-front note's poll and stale-branch arms).
+  (the not-in-front note's poll and stale-branch arms). Design v3.12's
+  panel rows: P4/P17/P4b (the not-in-front line and the other refusals as
+  the list's own window's status message, no `pdfpane_find` key, taken
+  down on `_front`'s set -> None edge), P5 (the reserved column), P7 (every
+  Find All says a PdfPane line, the whitespace field too; cleared when the
+  list is hidden within 5 s, a winning note kept), P8 (written rows equal
+  the subscription's count), P11 (the header keeps the note through a
+  re-say), P18 (the transient helper), and the C73 checks in S5, T18 and
+  the ID-1 guards I7, I18, B1, B4, B10, G1: `source links: from the build
+  of ...` in the header and the foot, a link's text never changing. Each
+  fake window keeps its own `status_message`s (`window.messages`).
 
 ## Why this is not in `tests/`
 

@@ -4132,6 +4132,37 @@ def _():
                 sublime._windows.remove(window)
 
 
+@row("P4b")
+def _():
+    """Finding 11: the panel's other refused moves are said through the
+    list's window too -- an inert panel's reason, and a PDF that is not
+    laid out (`is not ready yet`), which said nothing. Revert: the PDF not
+    ready returns silently."""
+    s = Scene()
+    try:
+        lst = s.lst()
+        s.focus(s.panel())
+        lst.inert = True
+        mark = len(s.window.messages)
+        at_row(s, 1)
+        inert = told(s, mark)
+        lst.inert = False
+        layout, s.v.layout = s.v.layout, None
+        mark = len(s.window.messages)
+        at_row(s, 2)
+        s.v.layout = layout
+        ready = told(s, mark)
+        check("P4b an inert panel's refusal, through its window",
+              len(inert) == 1 and inert[0].startswith(
+                  "PdfPane: the PDF changed since this list read it"),
+              repr(inert))
+        check("P4b the PDF not laid out: `is not ready yet`",
+              ready == ["PdfPane: fake doc.pdf is not ready yet"],
+              repr(ready))
+    finally:
+        s.close()
+
+
 LISTED = 'PdfPane: Find All "needle" -- the list is in the panel below'
 
 

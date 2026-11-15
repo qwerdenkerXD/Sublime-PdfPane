@@ -1,6 +1,7 @@
 """Find All's results tab (find-all design v3.9 4.5, build step 3b): rows
-T1-T25, T7b, T20b, I9, I10 and S10 (the tab's half). `tab_probe.py T8 T17`
-runs those rows.
+T1-T25, T7b, T20b, I9, I10 and S10 (the tab's half); design v3.12's P6,
+P12, P13 (one results tab per window and group is PdfPane's) and P7t, P4t
+(B7's and B3's tab halves). `tab_probe.py T8 T17` runs those rows.
 
 The real core/matches.py, findui.py, pdfpane.py's commands and listener, and
 the Viewer's list driver, on matches_probe's fake Sublime (its window, PDF
@@ -16,6 +17,10 @@ window calls around it as the tab rig measured them on 4215 and 4213
     the write, the caret unmoved -- here on every view of the buffer, the
     harsher reading of an unmeasured clone (RT3); a phantom or a region at
     size() stays put through an append (R5, RT3);
+  * `select_sheets` sets the selection of each group named in it and
+    leaves any other group alone (rig Q-SG); where the keyboard lands
+    after it varied across runs, so here the first sheet of the first
+    group changed gets it, which only a focus_view after it puts right;
   * `new_file(ADD_TO_SELECTION)` opens the tab beside the focused sheet as
     a selected pair, the keyboard in it (RT1 A8); from a selected pair it is
     the third (A10); without the flag the group's selection collapses to the
