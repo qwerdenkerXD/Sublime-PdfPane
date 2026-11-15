@@ -1420,6 +1420,14 @@ def our_save(v, minutes=60):
     v._claim(os.stat(v.path), by_save=True, text_kept=True)
 
 
+def forget_own_saves():
+    """The own-saves record lost (the cache folder deleted, OS-6): only the
+    view's pdf_pane_built and the Viewer's own state can say then."""
+    path = V._cache_file(V.OWN_SAVES_FILE)
+    if os.path.exists(path):
+        os.remove(path)
+
+
 @row("I16")
 def _():
     """The heir of a hand-over gets the Viewer's build time: after a marks
@@ -1434,6 +1442,7 @@ def _():
     try:
         build = v.built_ns
         our_save(v)
+        forget_own_saves()          # the handed pdf_pane_built alone says it
         heir = view.clone()
         heir.extent = (900.0, 60000.0)
         sublime.made(heir)
@@ -1454,6 +1463,7 @@ def _():
         # G5 (review 6): the heir's own save records its claim as the
         # build's file, so a Reload of that unchanged file keeps the build.
         our_save(heir_viewer, minutes=30)
+        forget_own_saves()          # the Viewer's _built_claim alone says it
         heir_viewer._claim(os.stat(path))
         check("G5 a save on the heir, then a Reload of the unchanged file: "
               "the build's time kept", heir_viewer.built_ns == build,
@@ -1499,6 +1509,7 @@ def _():
     try:
         build = v.built_ns
         our_save(v)
+        forget_own_saves()          # the stored pdf_pane_built alone says it
         stored = view.settings().get("pdf_pane_built")
         check("I17 kept as digits beside the identity",
               stored == str(build), repr(stored))
