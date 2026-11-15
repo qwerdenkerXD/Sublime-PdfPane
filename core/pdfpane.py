@@ -5502,10 +5502,15 @@ class PdfPaneSynctexStatusCommand(sublime_plugin.WindowCommand):
                 for name in sidecars:
                     say("  %s   %d bytes" % (name, os.path.getsize(name)))
                 # Against the open document's build when a Viewer has it
-                # (our own marks save is no build: find-all ID-6).
-                opened = viewer if viewer is not None else next(
-                    (other for other in list(V.VIEWERS.values())
-                     if other.path == pdf), None)
+                # (our own marks save is no build: find-all ID-6), found as
+                # forward search finds the PDF's tab (find_view: the
+                # own-name rule), not by the path's exact spelling (review
+                # 6, F5).
+                if viewer is not None:
+                    opened = viewer
+                else:
+                    shown = V.find_view(view.window(), pdf)
+                    opened = V.for_view(shown) if shown is not None else None
                 stale, behind = V.synctex.staleness(
                     pdf, None,
                     opened.built_ns if opened is not None else None)

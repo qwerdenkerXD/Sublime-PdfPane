@@ -1,7 +1,7 @@
 """Find All's list in the bottom panel (find-all design v3.7, build step 3;
 rows L1-L3f, L6, L7, L11, L13-L16, L19, L25-L30, S1-S3, S5-S8, S10, T8b,
 T18 and T19, the panel's halves; v3.6/v3.7's one source for identity, I1-I4,
-I6, I7, I11-I15, I18, S11; review 5's N-a and N-b; review 6's G1-G4). `matches_probe.py L3 S2`
+I6, I7, I11-I15, I18, S11; review 5's N-a and N-b; review 6's G1-G4, F5). `matches_probe.py L3 S2`
 runs those rows.
 
 The real core/matches.py, findui.py, pdfpane.py's commands and listener, and
@@ -2471,6 +2471,81 @@ def _():
         if not os.path.exists(home):
             os.rename(s.v.path, home)
         s.v.path = home
+
+
+@row("F5")
+def _():
+    """The SyncTeX check run from the .tex finds the open PDF's Viewer as
+    forward search does (find_view, the own-name rule), not by the path's
+    exact spelling: the tab spells the PDF `Fake Doc.pdf`, the .tex
+    `fake doc.pdf`, one file to a folder that ignores case (names_the_pdf
+    answering "same file", as on Windows and macOS); after our save the
+    build's own sidecar reads fresh, against the Viewer's build. [review
+    6, F5(a)] Revert: the Viewer found by the exact path string -> none
+    found, the PDF's mtime, "STALE"."""
+    from PdfPane.core import savenet
+    import contextlib
+    import io
+    import types
+
+    class TexTab(BufferView):
+        def __init__(self, path):
+            BufferView.__init__(self)
+            self.path = path
+
+        def file_name(self):
+            return self.path
+
+        def rowcol(self, point):
+            return (self.text.count("\n", 0, point),
+                    point - (self.text.rfind("\n", 0, point) + 1))
+
+    s = Scene()
+    sidecar = os.path.join(TMP, "fake doc.synctex.gz")
+    tex = os.path.join(TMP, "fake doc.tex")
+    real = (V.synctex_tool, V.run_synctex, savenet.names_the_pdf)
+    home = os.path.join(TMP, "fake doc.pdf")
+    try:
+        savenet.names_the_pdf = lambda name, pdf, *a, **k: (
+            "exact" if name == pdf else "same file"
+            if name.lower() == pdf.lower() else "not")
+        with open(sidecar, "wb") as f:
+            f.write(b"x")
+        with open(tex, "w") as f:
+            f.write("x\n")
+        os.utime(sidecar, ns=(s.v.built_ns, s.v.built_ns))
+        our_save(s.v, minutes=33)
+        spelled = os.path.join(TMP, "Fake Doc.pdf")
+        s.v.path = spelled                  # the tab's spelling of it
+        s.view.settings().set("pdf_pane_path", spelled)
+        V.synctex_tool = lambda: types.SimpleNamespace(mode="native",
+                                                       argv=["synctex"])
+        V.run_synctex = lambda spec, args, timeout=20: ("", "")
+        source = TexTab(tex)
+        source.settings().set("pdf_pane_pdf", home)
+        s.window.add(source, select=False)
+        texts = []
+        command = P.PdfPaneSynctexStatusCommand(s.window)
+        command._show = texts.append
+        with contextlib.redirect_stdout(io.StringIO()):
+            command._collect(source)
+        sublime.drain()
+        lines = [line.strip() for text in texts for line in text.splitlines()
+                 if "STALE" in line or line.strip().startswith("fresh")]
+        chosen = [line.strip() for text in texts for line in text.splitlines()
+                  if "chosen:" in line]
+        check("F5 the check from the .tex: fresh against the open Viewer's "
+              "build", lines == ["fresh: not older than the PDF"]
+              and chosen and chosen[0].endswith("fake doc.pdf"),
+              repr((lines, chosen)))
+    finally:
+        V.synctex_tool, V.run_synctex, savenet.names_the_pdf = real
+        s.v.path = home
+        s.view.settings().set("pdf_pane_path", home)
+        for path in (sidecar, tex):
+            if os.path.exists(path):
+                os.remove(path)
+        s.close()
 
 
 @row("R4-2")
