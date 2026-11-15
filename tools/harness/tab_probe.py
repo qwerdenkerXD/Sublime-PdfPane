@@ -292,15 +292,26 @@ class TabWindow(MP.FakeWindow):
         listener.on_close(handle)
 
     def drag_to(self, view, window, group=0):
-        """A drag of the tab to `window`'s tab bar (RT5): on_pre_move, the
-        PDF activated a moment, on_post_move; ids and settings kept."""
+        """A drag of the tab to `window`'s tab bar (RT5, its raw logs): the
+        press deactivates the tab some 10-15 ms in, before on_pre_move; the
+        view left in front of the old group is activated a moment and
+        deactivated again; the tab is activated in its new place, then
+        on_post_move. View and sheet ids, settings, regions, links kept."""
         target = unwrap(view)
+        if self.focused is target:
+            listener.on_deactivated(sublime.fresh(target))
+            self.focused = None
         if hasattr(listener, "on_pre_move"):
             listener.on_pre_move(sublime.fresh(target))
+        group_from = max(0, self.get_view_index(target)[0])
         self.remove(target)
-        if self.focused is target:
-            self.focused = None
+        left = self.groups.get(group_from) or []
+        if left:
+            front = left[-1]
+            listener.on_activated(sublime.fresh(front))
+            listener.on_deactivated(sublime.fresh(front))
         window.add(target, group, select=True)
+        window.focused = None
         window._focus_to(target)
         listener.on_post_move(sublime.fresh(target))
 
@@ -1926,6 +1937,9 @@ def _():
 # Review 8's rows (review8/evidence/probes/r8_rows.py), kept as written
 # ----------------------------------------------------------------------
 
+NOT_IN_SIGHT = ("PdfPane: the PDF is not in sight -- Enter goes there; put "
+                "this tab beside it to preview")
+
 @row("R8-inert-keep")
 def _():
     """Review 8, class 1: a FINISHED panel list, another search typed, the PDF rebuilt while
@@ -2112,6 +2126,58 @@ def _():
               "reading=%s asked=%s" % (reading, look.asked))
     finally:
         V.synctex_tool = REAL_TOOL
+        s.close()
+
+
+@row("R8-drag")
+def _():
+    """The not-in-sight line, then the tab dragged to group 1 beside the
+    PDF (what the line asks for): RT5 sends no on_deactivated(tab) for a
+    drag, only on_activated(tab). Is the line still there, while the PDF
+    is in sight?"""
+    s = TabScene()
+    try:
+        tab = s.tab()
+        s.window.selected[0] = {tab.id()}          # the tab covers the PDF
+        at_tab_row(s, 2)
+        said = tab._st.get(M.TAB_STATUS)
+        s.window.drag_to(tab, s.window, group=1)
+        s.window.selected[0] = {s.view.id()}       # the PDF front of group 0
+        in_sight = M._in_sight(s.view)
+        now = tab._st.get(M.TAB_STATUS)
+        check("R8-drag the line was set while covered", said == NOT_IN_SIGHT,
+              repr(said))
+        check("R8-drag after the drag beside the PDF, the bar does not say "
+              "'not in sight'", not (in_sight and now == NOT_IN_SIGHT),
+              "in_sight=%s focused_is_tab=%s line=%r" % (
+                  in_sight, s.window.focused is tab, now))
+        at_tab_row(s, 3)
+        check("R8-drag (control) the next caret move erases it",
+              M.TAB_STATUS not in tab._st, repr(tab._st.get(M.TAB_STATUS)))
+    finally:
+        s.close()
+
+
+@row("R8-drag-anchor")
+def _():
+    """A drag deactivates the tab before its move (RT5's raw logs): a
+    preview's anchor goes on Back there and is dropped, so Escape in the
+    tab beside the PDF is Sublime's, and Back returns to where it was.
+    Revert (the fake): a drag with no deactivation keeps the anchor."""
+    s = TabScene()
+    try:
+        tab = s.tab()
+        anchor = s.v.tab_place.reader_anchor()
+        at_tab_row(s, 3)
+        held = s.lst().anchor is not None
+        s.window.drag_to(tab, s.window, group=1)
+        check("R8-drag-anchor the drag drops the anchor, Escape is Sublime's",
+              held and s.lst().anchor is None
+              and keys(tab, "escape") == ("sublime", None), "held=%s" % held)
+        s.v.tab_place.go_back()
+        check("R8-drag-anchor and Back returns to the place before",
+              s.v.tab_place.reader_anchor() == anchor, "")
+    finally:
         s.close()
 
 
