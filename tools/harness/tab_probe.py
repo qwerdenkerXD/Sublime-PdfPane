@@ -2306,4 +2306,33 @@ def _():
         s.close()
 
 
+@row("R8-clone-enter")
+def _():
+    """Review 8's (4), the follow half: A's caret on row 2, then B's (the
+    clone) on row 7, then he clicks back into A's tab -- no caret move --
+    and presses Enter there: A's row 2 is followed. Revert: the follow
+    reads the view whose caret moved last."""
+    s = TabScene()
+    try:
+        lst = s.lst()
+        a = s.tab()
+        b = s.window.split_view(a)
+        s.window._focus_to(a)
+        a.press(2 + M.List.FIRST_ROW_LINE)
+        caret_tick()
+        s.window._focus_to(b)
+        b.press(5 + M.List.FIRST_ROW_LINE)
+        caret_tick()
+        s.window._focus_to(a)
+        P.PdfPaneMatchesFollowCommand(a).run(None)
+        target = lst.rows[2]
+        check("R8-clone-enter Enter in A follows A's row, not the clone's",
+              s.v.search.cursor == (target.page, target.ordinal),
+              "cursor=%s A's=%s B's=%s" % (
+                  s.v.search.cursor, (target.page, target.ordinal),
+                  (lst.rows[5].page, lst.rows[5].ordinal)))
+    finally:
+        s.close()
+
+
 MP.run(ROWS)
