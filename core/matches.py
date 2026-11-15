@@ -1,6 +1,8 @@
 """Find All's list of every match, in the bottom panel or a results tab.
 
-The design is `find-all/design.md` v3.9: the panel 4.1-4.4, writing 0.5,
+The design is `find-all/design.md` v3.9, with v3.12's status line, the
+build's time in the header (C73), the one-tab placement (4.5.2) and the
+reserved link column (8.2): the panel 4.1-4.4, writing 0.5,
 leaving 0.6, the status 0.3, identity 0.1, a new version of the PDF (his
 Q2, section 5), rows 7, links 8; the results tab 4.5 (build step 3b), which
 `find_all_results` "tab" opens and the panel's `keep in a tab` moves a list
@@ -26,7 +28,11 @@ the panel's window, or the tab's buffer (0.4).
     the panel's deactivation or a move of the PDF's viewport that the
     preview did not make (0.6).
   * **The status** is two phantoms, after the header and under the last row
-    (0.3), said by listing.status at every edge of reading.
+    (0.3), said by listing.status at every edge of reading. What the status
+    BAR must say -- Find All's own line, the panel's not-in-front line --
+    goes through the list's window as a status message, remembered by
+    kind, and is taken down only while it is still ours and young (`post`,
+    `clear`; 2.1, 4.3).
   * **Links** are looked up for the rows on screen, one at a time, at the
     Viewers' own poll (8.2, `tick`): no timer of this module's (his rule).
 
@@ -1114,7 +1120,7 @@ class List(listing.Holder):
             self.asked = None
         if self.asked is not None or why == "waiting":
             # Reads closed: no lookup (the sidecar may be the next
-            # build's); a declined tab's rows say "source after a Reload".
+            # build's); a waiting row keeps its "…" (C73).
             return
         for index in visible:
             if index in self.waiting and index not in self.sources:
@@ -1694,7 +1700,8 @@ class TabList(List):
         tab's own status (RT6);
       * Escape puts back while an anchor is held and never closes it;
       * it FREEZES when its PDF changed or closed (his answer, 4.5.4): ` (old)`
-        on every label, its found links still live as `(build of ...)`;
+        on every label, its found links still live, the build they come
+        from first in its header and foot (C73);
       * its identity's projection is mirrored in `pdf_pane_matches_state`
         on every view, written before the slot (I9, I10), with the last
         state's facts beside it; every row's source is looked up in the
@@ -2210,9 +2217,9 @@ class TabList(List):
         """The rows no longer describe an open PDF: one rewrite (C47) --
         ` (old)` after every label, last row first, inside the busy flag,
         the undo stack cleared -- the name `… (old)`, the header and status
-        with the cause and the last state's facts, every found link live as
-        `(build of ...)`, rows never looked up marked, the row data
-        dropped. `dated`: the freeze's own date and time, unknown for a
+        with the cause, its time and the last state's facts after the
+        links' build (C73), every found link live, rows never looked up
+        marked, the row data dropped. `dated`: the freeze's own date and time, unknown for a
         restart."""
         if self.frozen is not None or self.retired:
             return
