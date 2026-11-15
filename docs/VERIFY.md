@@ -34,7 +34,7 @@ left, each answerable by a run of that rig (`../PdfPane-Rig`, frozen since
 2026-10-14) on its clean profile once its next build step (stage 1b) is in.
 Its first batch (2026-10-10) answered five, narrowed two, and found that a PDF
 tab never wears a project's scheme. Boxes marked [dev rig] are the dev rig's
-(`../PdfPane-DevRig`), the small rig agents drive while building: 10 are
+(`../PdfPane-DevRig`), the small rig agents drive while building: 18 are
 open, and Copy ▸ Image's jobs ran on it.
 Skip them in a sitting; a run that settles one moves it to
 *Answered* like any tick. Section 2 is gone from this list: it was a design
@@ -837,6 +837,68 @@ and J4 to J9b of the design on 2026-11-12, and J2b on 2026-11-13 (*Answered*).
       focus. Say whether `plugin_host` is a child subreaper, and send the
       self-check's Copy ▸ Image line with it.
 
+## 13. Find All as a list — new, 2026-11-15
+
+Built (find-all design v3.9, `docs/PLAN.md`'s *Find All as a list of every
+match*). Your eye first, on a LaTeX project with SyncTeX data: Find a word
+that appears on a few dozen pages, then Find All.
+
+- [ ] **Does the list read like Sublime's Find Results?** The header, a blank
+      line, one row per match (`p. 126:` and the text around the match), the
+      line under the last row saying how far it got. **Working:** you can tell
+      at a glance which page each row is on and where the match is in it.
+- [ ] **The outline colour on your scheme.** Each row's match is outlined in
+      `region.yellowish` (Mariana drew it orange, Monokai yellow, on the rig).
+      **Working:** it reads as the same kind of mark as the yellow band on the
+      page.
+- [ ] **The gap before a source link** (`trees.tex:12`, 24 px after the row's
+      text). **Working:** the link reads as a link, apart from the text, the
+      pointer a hand over the label only.
+- [ ] **Does Escape feel like "back"?** Move through a few rows, then Escape.
+      **Working:** the page is where you were before the first row, and in the
+      panel the list closes.
+- [ ] **`(build of 14 Nov 14:02)`.** Set `"find_all_results": "tab"`, Find
+      All, then rebuild the PDF: the tab freezes. **Working:** the links read
+      `chap.tex:12 (build of …)` and the phrase says what it means to you
+      (the build the line numbers come from); its tooltip adds that your
+      edits since may have moved it.
+- [ ] **How a frozen tab reads.** **Working:** its name, its rows and its
+      header make it plain that it is the old version, and its header says
+      when and how far it had read.
+- [ ] **Is the stale-sidecar note seen?** Build without SyncTeX after a
+      build with it, so the `.synctex.gz` is older. **Working:** the header's
+      *SyncTeX data is … older* note is noticed, and the links are drawn dim.
+- [ ] [dev rig] **R7, on pgfmanual:** Find All `the` while reading page 900;
+      F3 lands on page 900's match, scrolling stays smooth while the list
+      reads, and key repeat through 200 rows keeps up.
+- [ ] [dev rig] **R8, on Windows:** reading `anchor` and `the` with native
+      mutool, and one `synctex edit` through `wsl.exe` and through a native
+      synctex.exe on a 3 MB sidecar: how long each takes.
+- [ ] [dev rig] **R9, the panel's find keys:** each find key in the panel
+      lands in the PDF, and Ctrl+F, a word, Find All lists the new word;
+      Escape in the PDF tab with the panel up; a panel made stale while
+      hidden, shown from Sublime's panel switcher, is listed again with the
+      caret kept; `view.file_name()` against the tab's path after each way of
+      opening a PDF.
+- [ ] [dev rig] **R10:** alt+Enter with *In selection* on — does Find All
+      reach PdfPane at all?
+- [ ] [dev rig] **RT10, the results tab end to end** on a `.tex` project:
+      every row's link filled in the background with F3 and scrolling fluid;
+      a link opening while a build writes the PDF; the freeze, its marks and
+      live links; a second query's tab; `keep in a tab`; a plugin reload
+      keeping both; a restart with `hot_exit` restoring both frozen; Escape
+      with the console up; Sublime's own find in a tab previewing rows.
+- [ ] [dev rig] **RT13, `\include` live on Windows:** a `main.tex` that
+      `\include`s a chapter; the link names the chapter's file and line and
+      opens it there, through `wsl.exe synctex` and a native one.
+- [ ] [dev rig] **RT14, re-theming:** with the list open (panel and tab) and
+      links shown, switch the colour scheme light ↔ dark: do the links, the
+      dim `…` and `no source`, and the status redraw in the new colours, and
+      does the outline follow?
+- [ ] [dev rig] **A match after a math letter** (U+1D400 and its kin, outside
+      the BMP) earlier on its line: is the row's outline on the match, or one
+      character late per such letter?
+
 ## 7. Before release (M5), and only then
 
 - [ ] `selfcheck.py` still has no automated coverage beyond its find UI
@@ -884,7 +946,7 @@ in `docs/PLAN.md`; this is only an index so nothing looks unasked.
 | Find and Find Prev, the panel's own buttons? | **One match each, in the order clicked** — so the buttons do report their landings in his editor, which is what the whole design rests on. |
 | The toggles, regex included? | **Each searches again with the option**, and Sublime's regex engine agreed with the one the decoys are built with. |
 | Options set in another tab's find panel? | **Read by the calibration landing when the panel opens.** |
-| Find All, the button and its key? | **It counts every match in the document.** |
+| Find All, the button and its key? | **It counted every match in the document**, until Find All became the list of every match (2026-11-15, §13). |
 | enter, shift+enter and F3 in the panel, F3 and shift+F3 in the tab? | **They walk exactly as the buttons do**, the same matches in the same order. |
 | The Find menu's Find Next and Find Previous with the panel closed? | **One match each, Find Previous from its first press** — and the rig measured five presses giving five landings, panel open and closed. |
 | Find ▸ Find… from the menu, then a toggle and Find Prev? | **A re-search, then a step back.** |
