@@ -773,6 +773,7 @@ core/matches.py:1717	TabList.live_viewer	id.keyed	seen.add	N	the view ids this o
 core/matches.py:1547	TabList.views	id.keyed	in V.CLOSED	B	Find All's tab: the open views of the results tab's buffer, never a closed one (4.5.5)
 core/matches.py:1525	_holds_pdf	x.view	sheet.view	B	Find All's tab placement: a selected sheet showing any view of the PDF's buffer (4.5.2)
 core/matches.py:1551	_place	id.keyed	in _sheet_ids(wanted)	N	sheet ids of one group's selection, no view's state
+core/matches.py:1562	_place	id.keyed	in _sheet_ids(mine)	N	sheet ids of one group's selection, no view's state
 core/matches.py:318	_shown	id.keyed	_OPENED[id]	N	a window's (or a widget's) state, not a view's
 core/matches.py:239	clear	id.keyed	_TRANSIENTS.get	N	a window's (or a widget's) state, not a view's
 core/matches.py:245	clear	id.keyed	_TRANSIENTS[id]	N	a window's (or a widget's) state, not a view's
