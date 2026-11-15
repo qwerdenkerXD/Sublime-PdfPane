@@ -10427,18 +10427,13 @@ def own_save_build(st):
     return savenet.own_save_build(own_saves(), st)
 
 
-def _carried_build(path):
-    """The resolver's reserved second source: a build's time carried in the
-    PDF itself (find-all 0.7, Q7). Nothing writes one; None."""
-    return None
-
-
 def build_time(path, viewer=None):
     """When the PDF at `path` was built, mtime_ns, or None for "its mtime"
     (find-all 0.7): the one answer every staleness check takes. The first
     of: the open Viewer's built_ns (`viewer`, else the one find_view finds
-    by the one-document rule); a build's time carried in the PDF (reserved,
-    Q7); the own-saves record the file now matches."""
+    by the one-document rule); the own-saves record the file now matches.
+    A record is this machine's (Q7, his answer: a PDF marked elsewhere stays
+    a gap)."""
     if viewer is None and path:
         try:
             view = find_view(None, path)
@@ -10448,9 +10443,6 @@ def build_time(path, viewer=None):
             viewer = None
     if viewer is not None and viewer.built_ns is not None:
         return viewer.built_ns
-    carried = _carried_build(path)
-    if carried is not None:
-        return carried
     return own_save_build(_stat(path)) if path else None
 
 

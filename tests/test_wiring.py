@@ -5940,8 +5940,6 @@ class TestOneSourceForIdentity(unittest.TestCase):
         resolver = _code(defs["build_time"])
         self.assertIn("find_view(None, path)", resolver)
         self.assertNotIn("normcase", resolver)
-        self.assertLess(resolver.index("_carried_build(path)"),
-                        resolver.index("own_save_build("))
 
     def test_the_own_saves_bound_is_places_bound(self):
         """Review 7's r7-16: the own-saves bound is 250 documents, the

@@ -683,7 +683,8 @@ there. The ones worth knowing:
   and `own-saves.json`, which file states are PdfPane's own saves of your
   marks and the build each was saved over, so a reopened PDF's SyncTeX
   data is not called stale because of a save. Deleting either costs only
-  that.
+  that. That record is this machine's: a PDF marked on another machine and
+  synced here may show the SyncTeX warning until it is rebuilt.
 - **One of PdfPane's keys does nothing, but the same command works from the
   palette.** Your own key bindings win: Sublime loads `Packages/User` last,
   and a binding there with no context beats a package's binding that has
