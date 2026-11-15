@@ -2001,6 +2001,7 @@ class TabList(List):
         restart."""
         if self.frozen is not None or self.retired:
             return
+        _CARRIED_TABS.pop(self.tab_buffer, None)
         viewer = self.viewer()
         if viewer is not None:
             viewer.preview_clear(self.token)
@@ -2425,6 +2426,11 @@ def view_closed(view):
                       and candidate.buffer_id() == tab.buffer_id), None)
         if other is not None:
             tab.pdf_view_id = other.id()
+        elif tab.sub is None:
+            # Its PDF's last view, and no Viewer had adopted the list yet
+            # (a reload's carry before its tick): none will tell it the PDF
+            # closed, so it is frozen here (review 8).
+            tab.freeze(FROZE_CLOSED)
     for lst in list(_LISTS.values()):
         if lst.pdf_view_id != view.id():
             continue

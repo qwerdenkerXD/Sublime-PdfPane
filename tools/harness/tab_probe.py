@@ -1994,4 +1994,27 @@ def _():
             s.close()
 
 
+@row("R8-closed-before-adopt")
+def _():
+    """The implementer's declared class 3: a live tab carried by a plugin
+    reload, its PDF closed before the next tick adopts it. What does the
+    tab say then?"""
+    s = TabScene()
+    try:
+        lst = s.lst()
+        tab = s.tab()
+        data = V._require_plain(M.carry_out(), "matches")
+        M.shutdown()
+        s.v.list_close(lst.token)
+        M.carry_in(json.loads(json.dumps(data)))
+        new = M._TABS.get(tab.buffer_id())
+        s.window.close_view(s.view)
+        ticks(3)
+        check("R8-closed-before-adopt the tab is frozen 'closed'",
+              new.frozen is not None, "frozen=%s name=%r foot=%r" % (
+                  new.frozen, tab.name(), new._foot_text()))
+    finally:
+        s.close()
+
+
 MP.run(ROWS)
