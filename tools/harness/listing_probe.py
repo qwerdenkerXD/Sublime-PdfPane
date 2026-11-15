@@ -1451,6 +1451,13 @@ def _():
               and heir_viewer.claim[0] != build,
               "build %s heir %s list %s" % (build, heir_viewer.built_ns,
                                             sink.identity.built))
+        # G5 (review 6): the heir's own save records its claim as the
+        # build's file, so a Reload of that unchanged file keeps the build.
+        our_save(heir_viewer, minutes=30)
+        heir_viewer._claim(os.stat(path))
+        check("G5 a save on the heir, then a Reload of the unchanged file: "
+              "the build's time kept", heir_viewer.built_ns == build,
+              "%s vs %s" % (heir_viewer.built_ns, build))
     finally:
         V._backend = saved
         if heir_viewer is not None:

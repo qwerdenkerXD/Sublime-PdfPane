@@ -1,7 +1,7 @@
 """Find All's list in the bottom panel (find-all design v3.7, build step 3;
 rows L1-L3f, L6, L7, L11, L13-L16, L19, L25-L30, S1-S3, S5-S8, S10, T8b,
 T18 and T19, the panel's halves; v3.6/v3.7's one source for identity, I1-I4,
-I6, I7, I11-I15, I18, S11; review 5's N-a and N-b). `matches_probe.py L3 S2`
+I6, I7, I11-I15, I18, S11; review 5's N-a and N-b; review 6's G1-G4). `matches_probe.py L3 S2`
 runs those rows.
 
 The real core/matches.py, findui.py, pdfpane.py's commands and listener, and
@@ -2340,6 +2340,137 @@ def _():
               and "not in front" not in foot, "%s %s" % (calls, foot))
     finally:
         s.close()
+
+
+# Review 6's gap rows (G1-G4; G5 is listing_probe's I16 arm).
+
+@row("G1")
+def _():
+    """After our save and a plugin reload, the adopted List's slot holds
+    the build's time from the carry, and a declined-state label says it.
+    [review 6: carried-built-restored] Revert: _identity_in dropping the
+    carried build."""
+    s = Scene()
+    try:
+        build = s.lst().identity.built
+        our_save(s.v)
+        new, _data = plugin_reload(s)
+        pump(s.v, 0.3)
+        link = label_of(new, s.v)
+        check("G1 the carried build restored into the slot and its label",
+              new is not None and new.identity.built == build
+              and "(build of %s)" % M._when(build) in link,
+              "%s %r" % (new and new.identity.built,
+                         link[link.find("(build"):][:30]))
+    finally:
+        s.close()
+
+
+@row("G2")
+def _():
+    """The stale note's number is from the build: a sidecar 10 minutes
+    older than the build, then our save 33 minutes later -- the header says
+    10 minutes, not 43. [review 6: stale-note-number] Revert: the note's
+    minutes from the PDF's mtime."""
+    import types
+    s = Scene()
+    sidecar = os.path.join(TMP, "fake doc.synctex.gz")
+    tex = os.path.join(TMP, "fake doc.tex")
+    real = (V.synctex_tool, V.run_synctex)
+    try:
+        with open(sidecar, "wb") as f:
+            f.write(b"x")
+        with open(tex, "w") as f:
+            f.write("x\n")
+        older = s.v.built_ns - 600 * 10 ** 9
+        os.utime(sidecar, ns=(older, older))
+        s.v.sync_usable = lambda: True
+        s.v.sync_sidecar = sidecar
+        V.synctex_tool = lambda: types.SimpleNamespace(mode="native",
+                                                       argv=["synctex"])
+        V.run_synctex = lambda spec, args, timeout=20: (
+            "SyncTeX result begin\nOutput:x\nInput:%s\nLine:12\nColumn:-1\n"
+            "SyncTeX result end\n" % tex, "")
+        our_save(s.v, minutes=33)
+        lst = s.lst()
+        for _ in range(200):
+            M.tick()
+            pump(s.v, 0.02)
+            if lst.sources:
+                break
+        head = lst._head_text()
+        check("G2 the stale note counts from the build: 10 minutes",
+              "SyncTeX data is 10 minutes older" in head, repr(head))
+    finally:
+        V.synctex_tool, V.run_synctex = real
+        for path in (sidecar, tex):
+            if os.path.exists(path):
+                os.remove(path)
+        s.close()
+
+
+@row("G3")
+def _():
+    """The header rewritten in place by a rename, to a longer and then a
+    shorter name: every row's start still begins its row's text, and the
+    caret's row is the same row throughout. [review 6: retitle-rows]
+    Revert: the rows' starts not shifted."""
+    s = Scene()
+    home = os.path.join(TMP, "fake doc.pdf")
+    try:
+        lst = s.lst()
+        at_row_kept(s, 2)
+        rows = [lst.row_at_caret()]
+        ok = []
+        for name in ("a much longer name for the renamed doc.pdf", "x.pdf"):
+            followed, _new = renamed(s, name)
+            text = s.panel().text
+            ok.append(followed and all(
+                text[start:].startswith("p. %d:" % (row.page + 1))
+                for start, row in zip(lst.starts, lst.rows)))
+            rows.append(lst.row_at_caret())
+        check("G3 after each retitle: the starts begin their rows, the "
+              "caret's row kept", all(ok) and rows == [2, 2, 2],
+              "starts %s rows %s" % (ok, rows))
+    finally:
+        s.close()
+        if not os.path.exists(home):
+            os.rename(s.v.path, home)
+        s.v.path = home
+
+
+@row("G4")
+def _():
+    """A panel of an older version (hidden at a rebuild), then a rename,
+    then Find All of the same word: the stale branch keys on the buffer,
+    re-lists the same List on the new version, and the header names the
+    renamed PDF. [review 6: stale-panel-then-rename] Revert: the stale
+    branch keyed on the path."""
+    s = Scene()
+    home = os.path.join(TMP, "fake doc.pdf")
+    try:
+        lst = s.lst()
+        s.window.run_command("hide_panel", {"panel": M.PANEL})
+        new_version(s.v)
+        s.v._lists_reclaimed()
+        pump(s.v, 0.2)
+        stale = lst.stale
+        followed, _new = renamed(s, "renamed doc.pdf")
+        s.focus(s.view)
+        F.act(s.window, "all")
+        settle(s.v, s.finished, 20)
+        header = s.panel().text.split("\n")[0]
+        check("G4 stale, renamed, Find All: the same List re-listed, the "
+              "header renamed", stale and followed and s.lst() is lst
+              and not lst.stale and lst.identity.claim == s.v.claim
+              and lst.identity.path == s.v.path
+              and header.endswith("in renamed doc.pdf"),
+              "stale %s same %s %r" % (stale, s.lst() is lst, header))
+    finally:
+        s.close()
+        if not os.path.exists(home):
+            os.rename(s.v.path, home)
+        s.v.path = home
 
 
 @row("R4-2")
