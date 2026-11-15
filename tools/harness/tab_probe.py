@@ -2577,4 +2577,185 @@ def _():
         s.close()
 
 
+# v3.12's tab rows (P6, P12, P13, P4's and P7's tab halves): one results
+# tab per window and group is PdfPane's, the rest his.
+
+def listed_tab(s, query):
+    """Find All for `query` from the PDF in the tab form: its results tab."""
+    field(s.window, query)
+    s.focus(s.view)
+    s.find_all()
+    lst = next(tab for tab in reversed(s.tabs())
+               if tab.identity.query == query and tab.frozen is None)
+    return s.tab(lst)
+
+
+def selected(s, group=0):
+    return set(s.window.selected.get(group, set()))
+
+
+def ctrl_click(s, tab, group=0):
+    """He adds a tab to the group's selection himself (ctrl+click)."""
+    s.window.selected[group].add(tab.id())
+
+
+@row("P6")
+def _():
+    """B5 (v3.12): Find All in the tab form three times and `keep in a tab`
+    once, with no change of his: the selection is always the PDF and the
+    newest results tab, the keyboard in the newest, the record the newest.
+    Reverts: the record not updated -> four panes; no focus_view after
+    select_sheets -> the keyboard where select_sheets left it."""
+    s = TabScene(press=False)
+    try:
+        bad = []
+        for query in ("needle", "hay", "nee"):
+            tab = listed_tab(s, query)
+            if selected(s) != {s.view.id(), tab.id()} \
+                    or s.window.focused is not tab \
+                    or M._PLACED.get((s.window.id(), 0)) != tab.id():
+                bad.append((query, sorted(selected(s)), tab.id()))
+        setting("panel")
+        field(s.window, "needl")
+        s.focus(s.view)
+        F.act(s.window, "all")
+        settle(s.v, lambda: M._LISTS.get(s.window.id()) is not None
+               and M._LISTS[s.window.id()].status is not None, 20)
+        M._LISTS[s.window.id()].keep_in_tab()
+        kept = s.tab()
+        if selected(s) != {s.view.id(), kept.id()} \
+                or s.window.focused is not kept \
+                or M._PLACED.get((s.window.id(), 0)) != kept.id():
+            bad.append(("keep", sorted(selected(s)), kept.id()))
+        check("P6 always [PDF, the newest results tab], the keyboard in it",
+              not bad and len(M._TABS) == 4, repr(bad))
+    finally:
+        field(s.window, "needle")
+        s.close()
+
+
+@row("P12")
+def _():
+    """Reuse of an older results tab that is not selected (v3.12): in a
+    group whose selection holds the PDF, select_sheets (every group's
+    selection, this one's changed) before focus_view -- the PDF stays
+    selected, the recorded tab gives way; in a group without a view of the
+    PDF, an ordinary focus_view (finding 15). Reverts: focus_view alone ->
+    the selection collapses to the tab (UI-F); select_sheets in a group
+    without the PDF -> his .tex pane split."""
+    s = TabScene(press=False)
+    try:
+        first = listed_tab(s, "needle")
+        second = listed_tab(s, "hay")
+        calls = len(s.window.select_calls)
+        again = listed_tab(s, "needle")
+        check("P12 the reused tab beside the PDF, the newer one let go",
+              again is first and selected(s) == {s.view.id(), first.id()}
+              and len(s.window.select_calls) == calls + 1
+              and s.window.focused is first
+              and M._PLACED.get((s.window.id(), 0)) == first.id(),
+              "%s %s" % (sorted(selected(s)), s.window.select_calls[-1:]))
+        tex = BufferView()
+        s.window.add(tex, 1)
+        s.window.move_to_group(first, 1)
+        s.window.selected[1] = {tex.id()}
+        s.focus(s.view)
+        calls = len(s.window.select_calls)
+        again = listed_tab(s, "needle")
+        check("P12 a group without the PDF: an ordinary focus_view",
+              again is first and len(s.window.select_calls) == calls
+              and s.window.focused is first
+              and selected(s) == {s.view.id()}
+              and selected(s, 1) == {first.id()},
+              "%s %s %s" % (s.window.select_calls[calls:], sorted(selected(s)),
+                            sorted(selected(s, 1))))
+    finally:
+        field(s.window, "needle")
+        s.close()
+
+
+@row("P13")
+def _():
+    """The one-tab record (v3.12, finding 3): "a" -> [p, A]; "b" -> B
+    replaces A; he ctrl+clicks A -> [p, A, B]; "c" -> the record B is still
+    selected, so C replaces it and A stays; he ctrl+clicks B -> [p, A, B,
+    C]; "d" -> D replaces C. A tab he selected is never unselected; with the
+    record lost (a plugin reload) the next Find All adds. Revert: every
+    results tab of the group let go (v3.11's tuple) -> his pair unselected."""
+    s = TabScene(press=False)
+    try:
+        p = s.view.id()
+        bad = []
+
+        def step(name, want):
+            if selected(s) != want:
+                bad.append((name, sorted(selected(s)), sorted(want)))
+        a = listed_tab(s, "needle")
+        step("a", {p, a.id()})
+        b = listed_tab(s, "hay")
+        step("b", {p, b.id()})
+        ctrl_click(s, a)
+        c = listed_tab(s, "nee")
+        step("c", {p, a.id(), c.id()})
+        ctrl_click(s, b)
+        d = listed_tab(s, "needl")
+        step("d", {p, a.id(), b.id(), d.id()})
+        M._PLACED.clear()                   # a plugin reload
+        e = listed_tab(s, "eedle")
+        step("after the record was lost", {p, a.id(), b.id(), d.id(),
+                                           e.id()})
+        check("P13 only PdfPane's last tab is replaced; his stay selected",
+              not bad, repr(bad))
+    finally:
+        field(s.window, "needle")
+        s.close()
+
+
+@row("P7t")
+def _():
+    """B7's tab halves: Find All in the tab form says `-- the list is in its
+    tab` through its own window; `keep in a tab` says the tab's line in
+    place of the panel's; the tab closed within 5 s takes it down. In the
+    tab form no not-in-sight status message is posted (P4: the tab's own
+    status says it). Reverts: keep posting nothing -> "in the panel below"
+    stands over a destroyed panel; the tab's not-in-sight as a message."""
+    s = TabScene(press=False)
+    try:
+        mark = len(s.window.messages)
+        tab = listed_tab(s, "needle")
+        check("P7t the tab form: `the list is in its tab`",
+              s.window.messages[mark:][-1:] == [
+                  'PdfPane: Find All "needle" -- the list is in its tab'],
+              repr(s.window.messages[mark:]))
+        s.window.selected[0] = {tab.id()}
+        mark = len(s.window.messages)
+        at_tab_row(s, 2)
+        check("P4t the tab form posts no status message when not in sight",
+              s.window.messages[mark:] == []
+              and tab._st.get(M.TAB_STATUS, "").startswith(
+                  "PdfPane: the PDF is not in sight"),
+              repr(s.window.messages[mark:]))
+        setting("panel")
+        field(s.window, "hay")
+        s.focus(s.view)
+        F.act(s.window, "all")
+        settle(s.v, lambda: M._LISTS.get(s.window.id()) is not None, 20)
+        panel_line = s.window.messages[-1]
+        M._LISTS[s.window.id()].keep_in_tab()
+        kept = s.tab()
+        check("P7t keep in a tab: the tab's line in place of the panel's",
+              panel_line.endswith("-- the list is in the panel below")
+              and s.window.messages[-1] ==
+              'PdfPane: Find All "hay" -- the list is in its tab',
+              repr(s.window.messages[-2:]))
+        mark = len(s.window.messages)
+        s.window.close_view(kept)
+        check("P7t the tab closed within 5 s: its line taken down",
+              s.window.messages[mark:] == [""],
+              repr(s.window.messages[mark:]))
+    finally:
+        field(s.window, "needle")
+        s.close()
+
+
 MP.run(ROWS)
