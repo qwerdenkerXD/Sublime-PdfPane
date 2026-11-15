@@ -927,6 +927,11 @@ _synctex_lock = threading.Lock()
 _synctex_failed = None
 _synctex_probing = None
 _synctex_distro_ok = True
+#: Bumped by forget_synctex (a settings change): a Viewer's "the load's probe
+#: found no synctex" counts only within the generation that said it, so a
+#: changed synctex_path is probed again (find-all v3.15, the coordinator's
+#: call on Y8).
+_synctex_gen = 0
 #: How long a worker waits for another caller's probe: the probe's own
 #: timeout per candidate, a few candidates.
 SYNCTEX_PROBE_WAIT = 90.0
@@ -1092,10 +1097,17 @@ def synctex_failure():
         return _synctex_failed
 
 
+def synctex_generation():
+    """The probe cache's generation (forget_synctex bumps it)."""
+    with _synctex_lock:
+        return _synctex_gen
+
+
 def forget_synctex():
     global _synctex_spec, _synctex_probed, _synctex_distro, _synctex_failed
-    global _synctex_distro_ok
+    global _synctex_distro_ok, _synctex_gen
     with _synctex_lock:
+        _synctex_gen += 1
         _synctex_spec, _synctex_probed = None, False
         _synctex_distro = ""
         _synctex_failed = None
@@ -7066,6 +7078,20 @@ class Viewer:
     def sync_enabled(self):
         return bool(settings().get("synctex", True))
 
+    @property
+    def sync_absent(self):
+        """The load's probe found no synctex -- in the probe cache's current
+        generation only: after a settings change (forget_synctex) it is
+        unknown again, and the next worker lookup probes (v3.15)."""
+        return (self.__dict__.get("_sync_absent", False)
+                and self.__dict__.get("_sync_absent_gen")
+                == synctex_generation())
+
+    @sync_absent.setter
+    def sync_absent(self, value):
+        self._sync_absent = bool(value)
+        self._sync_absent_gen = synctex_generation()
+
     def has_sidecar(self):
         """Does this document have SyncTeX data beside it that PdfPane may
         use -- what decides Find All's link column (find-all 8.2, v3.15,
@@ -7185,18 +7211,22 @@ class Viewer:
         gen = self.doc_gen
 
         def probe():
+            generation = synctex_generation()
             state = synctex_probe()[0]
-            self._post(gen, lambda: self._sync_ready(state))
+            self._post(gen, lambda: self._sync_ready(state, generation))
 
         threading.Thread(target=probe, daemon=True).start()
 
-    def _sync_ready(self, state):
+    def _sync_ready(self, state, generation=None):
         """The load's probe answered: "present" starts the index, "absent"
-        marks the tool absent; a FAILED probe is neither -- nothing is
-        concluded from it, and the next use probes again (v3.15, L3)."""
+        marks the tool absent -- for the probe cache's `generation` it was
+        asked in; a FAILED probe is neither -- nothing is concluded from
+        it, and the next use probes again (v3.15, L3)."""
         if state is True or state is False:     # the old callers' bool
             state = "present" if state else "absent"
         self.sync_absent = state == "absent"
+        if generation is not None:
+            self._sync_absent_gen = generation
         if state == "present":
             self.start_index()
 

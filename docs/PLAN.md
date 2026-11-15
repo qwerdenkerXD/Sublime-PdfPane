@@ -2762,7 +2762,10 @@ day**: see *"A page mutool stops at no longer takes the document's text with it"
     pause the list, with a cause-true line; Find All again retries). The synctex probe
     is present, absent (cached) or failed (not cached), one at a time, and the UI
     thread only reads its cache. A sidecar alone gives the link column; with the tool
-    absent the line says what helps.
+    absent the line says what helps. The load's "no synctex" counts only within the
+    probe cache's generation (the coordinator's call): after a settings change Find
+    All's lookups and inverse search probe again instead of staying "missing" until
+    the tab reopens.
   - **Declared class 3** (the coordinator's calls under his severity rule):
     - review 9, F1: the 5 s clear can wipe a later status line that did not go through
       `post` -- PdfPane's own landing or reload note, or another plugin's -- posted

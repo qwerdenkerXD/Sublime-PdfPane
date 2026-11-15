@@ -2922,6 +2922,47 @@ def _():
         s.close()
 
 
+@row("X4")
+def _():
+    """Frozen and restored (v3.14): a row that failed before the freeze
+    keeps `lookup failed`, a row never tried gets `not looked up`, a found
+    one keeps its link; nothing is looked up in the frozen tab; after a
+    restart the texts are the session's. A `no source` row is never asked
+    again by the tab's passes (X3's tab half). Revert: failed rows written
+    as `no source`."""
+    s = TabScene(sidecar=True, needles={p: 1 for p in range(12)},
+                 n_pages=12)
+    try:
+        lst = s.lst()
+        tab = s.tab()
+        M.tick()
+        s.look.pending.pop(0)(("failed", "timed out", "", None))
+        M.tick()
+        s.look.pending.pop(0)(("none", "why"))
+        M.tick()
+        s.look.pending.pop(0)(("source", HOSTILE[0], 3, 1, False))
+        s.look.pending[:] = []
+        lst.asked = None
+        new_version(s.v)
+        s.v._lists_reclaimed()
+        sublime.drain()
+        asked = len(s.look.asked)
+        for _ in range(5):
+            M.tick()
+        runs = [link_of(tab, lst, i) for i in range(4)]
+        want = [M.LOOKUP_FAILED, M.NO_SOURCE, "ch 1.tex:3", M.NOT_LOOKED_UP]
+        check("X4 frozen: failed, no source, link, not looked up; nothing "
+              "asked", runs == want and len(s.look.asked) == asked,
+              repr(runs))
+        restart([tab])
+        sublime.drain()
+        again = M._TABS.get(tab.buffer_id())
+        check("X4 restored: the session's texts",
+              [link_of(tab, again, i) for i in range(4)] == want, "")
+    finally:
+        s.close()
+
+
 @row("Y6")
 def _():
     """No UI-thread probe (L8): a results tab's construction, ticks,

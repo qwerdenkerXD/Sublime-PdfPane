@@ -4951,6 +4951,94 @@ def _():
         s.close()
 
 
+@row("Y8b")
+def _():
+    """The tool's absence from the load's probe counts within its probe
+    generation only (the coordinator's call on Y8): a changed synctex_path
+    (forget_synctex) takes the note away and the lookups resume at the next
+    tick, and inverse search probes again. Revert: the generation ignored
+    -> the note stays and nothing is asked."""
+    s = Scene(sidecar=True, needles={p: 1 for p in range(8)}, n_pages=8)
+    real_find = V.find_tool
+    try:
+        lst = s.lst()
+        s.v.sync_sidecar = os.path.join(TMP, "fake doc.synctex.gz")
+        s.v._sync_ready("absent", V.synctex_generation())
+        M.tick()
+        noted = lst.pause == ("tool", None) and s.v.tool_absent()
+        asked = len(s.look.asked)
+        V.forget_synctex()                       # synctex_path changed
+        M.tick()
+        check("Y8b the load's absence, then a changed path: the note goes, "
+              "lookups resume", noted and lst.pause is None
+              and len(s.look.asked) > asked and not s.v.tool_absent(),
+              repr((noted, lst.pause, asked, len(s.look.asked),
+                    s.v.tool_absent())))
+        probed = []
+        V.find_tool = lambda name, override=None, probe_login_shell=True, \
+            report=None: probed.append(name)
+        V.synctex_tool = REAL_TOOL
+        del s.v.sync_usable                 # the Viewer's own, not Lookups'
+        usable = s.v.sync_usable()
+        s.v._lookup_source(0, 1.0, 1.0)
+        check("Y8b inverse search: usable again, and it probes again",
+              usable and probed == ["synctex"], repr((usable, probed)))
+    finally:
+        V.find_tool = real_find
+        V.forget_synctex()
+        s.close()
+
+
+@row("X3")
+def _():
+    """A `no source` row is never asked again: not when it comes back on
+    screen, not after 10 s, not by a tab's retry pass. Revert: retrying it
+    -> a lookup at every visit."""
+    real = M._clock
+    now = [1000.0]
+    M._clock = lambda: now[0]
+    s = Scene(sidecar=True, needles={1: 1}, n_pages=4)
+    try:
+        lst = s.lst()
+        panel = s.panel()
+        M.tick()
+        s.look.pending.pop(0)(("none", "SyncTeX could not place that line"))
+        for top in (5, 0, 5, 0):
+            panel.top = top
+            now[0] += 11.0
+            M.tick()
+        check("X3 the panel: asked once", len(s.look.asked) == 1,
+              repr(s.look.asked))
+    finally:
+        M._clock = real
+        s.close()
+
+
+@row("X6")
+def _():
+    """The console: one line per failure reason per list, and one at the
+    pause -- ten failed rows with one reason give one line. Revert: a line
+    per row."""
+    import io
+    import contextlib
+    s = Scene(sidecar=True, needles={p: 1 for p in range(12)}, n_pages=12)
+    try:
+        lst = s.lst()
+        lst.panel.height = 30
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            for index in range(10):
+                lst._failed(index, ("failed", "timed out", "detail", None))
+        lines = [l for l in out.getvalue().splitlines() if l]
+        check("X6 one line for the reason, one at the pause",
+              sum("SyncTeX lookup failed -- timed out" in l
+                  for l in lines) == 1
+              and sum("source links paused" in l for l in lines) == 1,
+              repr(lines))
+    finally:
+        s.close()
+
+
 @row("Y9")
 def _():
     """Find All again's reset (L4): failed answers dropped, counts reset,
