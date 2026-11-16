@@ -685,7 +685,8 @@ class TestParseXml(unittest.TestCase):
 
 def PLAIN_HOOK(obj):
     """An object_hook that changes nothing: with it json.loads is plain
-    json.loads, the decode before parse-stall's round 2."""
+    json.loads, the one-call decode T3 and T4 compare against (parse_json
+    decodes with _text_block since parse-stall's round 2)."""
     return obj
 
 
@@ -693,8 +694,8 @@ class TestParsesHandTheGilOver(unittest.TestCase):
     """The worker's two parses no longer stall the UI thread (parse-stall,
     2026-11-16). A single C call holds the GIL for its whole run, and a
     plain json.loads or ET.fromstring of one stext chunk was one: 70-110 ms
-    in which no Sublime callback could run. load_json's object_hook and
-    _xml_tree's pieces are the points where the interpreter hands the GIL
+    in which no Sublime callback could run. The JSON object_hook
+    (_hand_over) and _xml_tree's pieces are the points where the interpreter hands the GIL
     over. T1 and T2 prove the mechanism is in the path (revert either and
     its row fails); T3 and T4 guard that nothing else changed, and pass on
     the revert by design. The timing itself is parse_stall_probe.py's."""
@@ -763,7 +764,8 @@ class TestParsesHandTheGilOver(unittest.TestCase):
 
     @needs_mupdf
     def test_t2_the_json_parse_hands_over_at_every_object(self):
-        """Revert load_json to json.loads and the hook is never called."""
+        """Revert parse_json's decode to plain json.loads and the hook is
+        never called (since round 2 it runs inside _text_block)."""
         out = self.output(SLIDES, 4, "json")
         objects = json_objects(json.loads(out))
         self.assertGreater(objects, 100)        # the instrument has a range

@@ -186,7 +186,10 @@ job in flight — that is how the links race above was reproduced.
   stub reaches the code.
 - `hits_probe.py` — what a highlight band costs in phantom html at real
   densities (where `MAX_HIT_BANDS` comes from), and what one unreadable page
-  costs the seven batched with it.
+  costs the seven batched with it. Its section 6 holds parse-stall round 2's
+  T7 (`Viewer._read_hits` reaches `pdftext.courtesy` once per page and once
+  per hit) and T8 (one `viewer._tick` run on a thread adds that thread's id
+  to `pdftext._DEFER_TO`).
 - `close_probe.py` — that `close()` is final. `_ensure_text_worker()` cannot
   tell "the thread died" from "close() stopped it", and used to start
   another one on a tab that was gone.
@@ -501,6 +504,25 @@ job in flight — that is how the links race above was reproduced.
   either D is under 40 ms. Put `json.loads` back in `parse_json` or in
   `renderer._json_page_count`, or `ET.fromstring` in `parse_xml`, and that
   form's gap is about D + 10 ms.
+
+- `parse_convoy_probe.py` — **a parse steps aside while a UI thread runs
+  Python** (parse-stall round 2, 2026-11-16; P2). Headless, the real mutool:
+  verify.pdf's stext JSON repeated to ~3 MB; a worker loops stext's count
+  and `parse_json` on it while a Python thread registered with
+  `pdftext.defer_to` makes 20 `time.sleep(0)` calls every 120 ms, each
+  timed. Arm A empties `pdftext._DEFER_TO` (no stepping aside), arm B is as
+  built. PASS when A's per-call median is over 3 ms (the convoy formed) and
+  B's under 1 ms. Make `pdftext.courtesy` a no-op and B is A's ~5.4 ms.
+
+- `parse_gc_probe.py` — **the worker's parse leaves fewer objects for the
+  GC** (parse-stall round 2, 2026-11-16; P3). Headless, the real mutool, the
+  same ~3 MB: `gc.callbacks` count the gen-1 and gen-2 collections over ten
+  runs of stext's count and `parse_json` (keeping `probes_of` and
+  `span_boxes` per page, as the index does), first with the plain hand-over
+  hook in place of `pdftext._hollow` and `pdftext._text_block`, then as
+  built. PASS when as built makes at most 0.6 times as many (70 -> 34 on
+  3.14); it refuses to judge under 20. Put `load_json` back in either
+  decode and the ratio is 0.66 (the count's hook alone) or 0.83.
 
 - `listing_probe.py` — **Find All's list driver in the Viewer**
   (find-all design v3.5, build step 2; rows B4, L4-L12b, L18-L24, and L9c,

@@ -1,0 +1,156 @@
+"""P2: a parse steps aside while a UI thread runs Python (parse-stall round
+2, 2026-11-16; design ~/.claude-scratch/pdfpane/parse-stall/design-2.md,
+sections 2 and 6).
+
+A sublime_api call gives the GIL up, and a parsing worker waiting for it
+takes it; the UI thread then waits a whole switch interval (5 ms) to get it
+back, per call -- the convoy: a 20-call poll took ~130 ms beside a parse.
+pdftext.courtesy is the worker's answer: at its hand-over points, every
+YIELD_EVERY, it sleeps YIELD_SLEEP while a thread of _DEFER_TO is inside
+Python, so that thread gets the GIL at once.
+
+verify.pdf's stext JSON, read by the real mutool, is repeated to ~3 MB. A
+worker loops the text worker's path on it (stext's page count, then
+parse_json) while a Python thread registered with pdftext.defer_to plays the
+UI: every 120 ms (the viewport poll's period) 20 `time.sleep(0)` calls, each
+a stand-in for an API call that releases the GIL, each timed. Two arms in
+one run, on the same input:
+
+  A  _DEFER_TO emptied: the worker never steps aside (the convoy)
+  B  as shipped: the main thread, and the UI thread by defer_to
+
+  P2  the per-call median of B < 1 ms, and of A > 3 ms
+
+A > 3 ms is the instrument's own check: without it, a machine where the
+convoy does not form would pass B for nothing (measured here: A ~5.5 ms, one
+switch interval, B ~0.1-0.2 ms). A Python thread always has a frame, so this
+tests the step-aside, not the idle gate; test_pdftext's T5 holds the gate.
+Revert courtesy to a no-op and B ~ A: FAIL.
+
+    D=$(mktemp -d); ln -s "$PWD" "$D/PdfPane"; cp tools/harness/*.py "$D/"
+    cd "$D" && python3 parse_convoy_probe.py
+"""
+import json
+import os
+import statistics
+import sys
+import threading
+import time
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import sublime                                          # noqa: F401
+import PdfPane.core.renderer as R
+from PdfPane.core import pdftext
+
+FIX = os.path.join(os.path.realpath(os.path.join(
+    os.path.dirname(os.path.abspath(__file__)), "PdfPane")), "tests",
+    "fixtures")
+VERIFY = os.path.join(FIX, "verify.pdf")
+JSON_SIZE = 3 * 1000 * 1000     # characters, ~ a 64-page chunk of pgfmanual
+POLL = 0.120                    # s: the viewport poll's period (poll_ms)
+CALLS = 20                      # API calls per poll
+POLLS = 10
+FAIL = []
+
+
+def check(label, ok, detail=""):
+    print("%-44s %s %s" % (label, "PASS" if ok else "FAIL", detail))
+    if not ok:
+        FAIL.append(label)
+
+
+def repeated_json(raw, size):
+    """The document with its pages repeated to about `size` characters,
+    written as renderer._join_json writes one."""
+    doc = json.loads(raw)
+    times = -(-size // len(raw))
+    doc["pages"] = doc["pages"] * times
+    return json.dumps(doc), len(doc["pages"])
+
+
+def arm(text, pages, defer):
+    """The UI's calls, in ms, while a worker loops count + parse_json.
+    `defer(ui_ident)` sets _DEFER_TO for the arm."""
+    stop = threading.Event()
+    go = threading.Event()
+    rounds = []
+    calls = []
+
+    def work():
+        go.wait()
+        while not stop.is_set():
+            got = (R._json_page_count(text), len(pdftext.parse_json(text)))
+            rounds.append(got == (pages, pages))
+
+    def ui():
+        defer(threading.get_ident())
+        go.set()
+        for _ in range(POLLS):
+            time.sleep(POLL)
+            for _ in range(CALLS):
+                start = time.perf_counter()
+                time.sleep(0)
+                calls.append((time.perf_counter() - start) * 1000)
+        stop.set()
+
+    worker = threading.Thread(target=work)
+    player = threading.Thread(target=ui)
+    worker.start()
+    player.start()
+    player.join()
+    worker.join()
+    return calls, rounds
+
+
+def main():
+    backend = R.detect_backend("mupdf")
+    with open(os.path.join(FIX, "verify.json"), encoding="utf-8") as f:
+        count = json.load(f)["pages"]
+    text, pages = repeated_json(
+        backend.stext(VERIFY, list(range(1, count + 1)), "json",
+                      page_count=count), JSON_SIZE)
+    print("python %s; JSON %d chars, %d pages; %d polls of %d calls every "
+          "%d ms; YIELD_EVERY %.4f s, YIELD_SLEEP %.4f s" % (
+              sys.version.split()[0], len(text), pages, POLLS, CALLS,
+              POLL * 1000, pdftext.YIELD_EVERY, pdftext.YIELD_SLEEP))
+    shipped = pdftext._DEFER_TO
+
+    def none(_ident):
+        pdftext._DEFER_TO = frozenset()
+
+    def as_shipped(ident):
+        pdftext._DEFER_TO = shipped
+        pdftext.defer_to(ident)
+
+    medians = {}
+    try:
+        for label, defer in (("A", none), ("B", as_shipped)):
+            calls, rounds = arm(text, pages, defer)
+            if not rounds or not all(rounds):
+                check("P2 arm %s read every page" % label, False,
+                      "%d rounds, %d right" % (len(rounds), sum(rounds)))
+                return
+            ordered = sorted(calls)
+            medians[label] = statistics.median(calls)
+            print("arm %s: %d calls, per call median %.2f ms, p95 %.2f, max "
+                  "%.1f; the worker parsed %d times" % (
+                      label, len(calls), medians[label],
+                      ordered[int(0.95 * (len(ordered) - 1))], ordered[-1],
+                      len(rounds)))
+    finally:
+        pdftext._DEFER_TO = shipped     # the UI thread is gone; its id reused
+    check("P2 the convoy forms without the courtesy (A)", medians["A"] > 3.0,
+          "median %.2f ms, bar > 3 ms" % medians["A"])
+    check("P2 and the courtesy dissolves it (B)", medians["B"] < 1.0,
+          "median %.2f ms, bar < 1 ms" % medians["B"])
+
+
+try:
+    main()
+except Exception as e:
+    import traceback
+    traceback.print_exc()
+    check("parse_convoy_probe ran to its end", False, repr(e))
+print()
+print("FAILED: %s" % FAIL if FAIL else "all passed")
+sys.exit(1 if FAIL else 0)

@@ -2725,10 +2725,11 @@ def json_objects(value):
 
 class TestTheCountHandsTheGilOver(unittest.TestCase):
     """stext's page count and the resumed join parse the whole stext.json
-    too, so they go through pdftext.load_json, whose hook hands the GIL to
-    the UI thread once per object (pdftext's TestParsesHandTheGilOver has
-    the parse's rows). Revert either call to json.loads and its row sees 0
-    calls."""
+    too, so their decode runs pdftext._hand_over, which hands the GIL to
+    the UI thread once per object: the join through pdftext.load_json, the
+    count through pdftext._hollow since parse-stall's round 2 (T10 below)
+    (pdftext's TestParsesHandTheGilOver has the parse's rows). Revert
+    either decode to plain json.loads and its row sees 0 calls."""
 
     def calls(self, run):
         seen = []

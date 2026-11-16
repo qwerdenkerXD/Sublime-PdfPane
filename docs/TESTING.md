@@ -234,7 +234,7 @@ get exercised despite importing `sublime`, and it is the only layer that has
 ever caught a threading or lifecycle bug in this package. Both bugs it found
 were invisible to a full green suite *and* to reading the diff twice.
 
-Forty-two probes ship with it, and they are the only coverage the parts of
+Forty-four probes ship with it, and they are the only coverage the parts of
 this package that talk to Sublime have. `example_probe.py` drives a search
 with the backend faked; `nav_probe.py` holds the back/forward stack and the
 remembered reading place, including the ratchet that walked it backwards one
@@ -284,6 +284,23 @@ run, which absorbs a slower machine but not load: D is the best of three
 parses and the gap a median, so competing work raises the gap more than D
 and tightens the bar (~20 ms of margin on JSON); a FAIL on a busy machine is
 rerun idle before it is believed.
+
+`parse_convoy_probe.py` (P2) and `parse_gc_probe.py` (P3) hold parse-stall's
+round 2 on the same ~3 MB of JSON. P2: a Python thread registered with
+`pdftext.defer_to` plays the UI, 20 `time.sleep(0)` calls (each a stand-in
+for a `sublime_api` call that gives the GIL up) every 120 ms, while a worker
+loops the count and `parse_json`. With `_DEFER_TO` emptied each call waits a
+whole switch interval (arm A, must be over 3 ms: the convoy formed, so the
+instrument could see it); as built, the per-call median must be under 1 ms
+(arm B; ~5.4 against ~0.1 ms here). A Python thread always has a frame, so
+P2 tests the step-aside, not the idle gate, which `test_pdftext.py`'s T5
+holds. P3 counts the GC's gen-1 and gen-2 collections over ten runs of the
+count and `parse_json`, keeping what the index keeps, with the plain
+hand-over hook in place of `_hollow` and `_text_block` against as built: as
+built must make at most 0.6 times as many (70 -> 34 on 3.14, 207 -> 102 on
+3.12; the count's hook alone 0.66, `parse_json`'s alone 0.83 on 3.14 and
+0.85 on 3.12). The GC counts allocations, not time, so P3's counts repeat
+exactly and load cannot move them.
 
 `synctex_probe.py` drives the whole of M4 with the backend, the PDF
 and the `synctex` binary all real, and only `sublime` stubbed — index to
