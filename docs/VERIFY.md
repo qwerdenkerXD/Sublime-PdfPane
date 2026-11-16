@@ -894,8 +894,27 @@ that appears on a few dozen pages, then Find All.
 - [ ] [dev rig] **R7, on pgfmanual:** Find All `the` while reading page 900;
       F3 lands on page 900's match, key repeat through 200 rows keeps up, and
       while the index builds the list's line counts the pages indexed and
-      moves (v3.12). Smooth scrolling while the list reads waits for the GIL
-      fix on master, due right after Find All.
+      moves (v3.12). Smooth scrolling while the list reads: R-PS1 below.
+- [ ] [dev rig] **R-PS1, the parses stall nothing** (parse-stall; its
+      design's section 6). The dev rig's jobs `b-r7i-idle` and `b-r7i-find`
+      (`tools/mk_b.py`) on the build, 4215 and 4213: pgfmanual, p. 900, then
+      ctrl+f `the`, alt+Enter (Find All), the wheel, ~95 s; `fa_b.r7i_hooks`
+      unchanged (it wraps `renderer._json_page_count`, `pdftext.parse_json`
+      and `pdftext.parse_xml` by name), `tools/r7i.py RUN`. **Pass:** 0 gaps
+      over 50 ms attributed to "worker parse" (R7i: 42-77 of 50-100 ms and
+      2-11 over 100 ms per run); the parses' CPU medians within +15 % of
+      R7i's (`_json_page_count` 62-78, `parse_json` 420-470, `parse_xml`
+      170-190 ms); the index's "reading -- waiting" line ends no later than
+      10 % after the final build's (34.6 s on 4215, 33.0 s on 4213). The
+      "UI waiting" and "neither" gaps at the open and the goto are not this
+      item. Your eye: while the index builds, does the wheel scroll smoothly
+      where it hitched before?
+      **R-PS2, a question (no pass or fail):** a UI callback making 200
+      `view.size()` calls, timed 20 times with the worker idle and 20 times
+      while it loops `pdftext.parse_json` on a pgfmanual chunk. A ratio near
+      1: the API holds the GIL, done. Over 2: `sublime_api` releases it, and
+      callbacks with many API calls slow down beside any Python-heavy
+      worker -- reported to you as a separate item.
 - [ ] [dev rig] **R8, on Windows:** reading `anchor` and `the` with native
       mutool, and one `synctex edit` through `wsl.exe` and through a native
       synctex.exe on a 3 MB sidecar: how long each takes. Needs a native

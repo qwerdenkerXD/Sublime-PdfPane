@@ -2793,12 +2793,42 @@ day**: see *"A page mutool stops at no longer takes the document's text with it"
   - **Answered on the rig** (2026-11-15, `docs/VERIFY.md`'s Answered, on d69c443 with
     v3.9's phantom links): R9, R10, RT10, RT13 (`\include` live on Windows), RT14.
   - **Open** (`docs/VERIFY.md` §13 has a box for each): R7's rerun (pgfmanual: the
-    index line moving and F3 landing; smooth scrolling waits for the GIL fix on
-    master, due right after Find All); R8 (Windows' mutool and synctex costs, with
+    index line moving and F3 landing; smooth scrolling is R-PS1's, the parse-stall
+    item below); R8 (Windows' mutool and synctex costs, with
     native tools); Q-LC repeated on the build (the double-click on a real link in the
     panel and a tab); RT14's underline through a live scheme switch; rule 0.7's RW
     arms not reached (RW4, an elevated Sublime; FAT, exFAT, SMB and OneDrive); a match
     after a math letter; and his eye.
+- **The text worker's parses no longer stall the UI (parse-stall, built 2026-11-16 on
+  branch `parse-stall`; his "as recommended", 2026-11-15).** R7i's class-2 stall: on
+  pgfmanual the worker's parses held Sublime's UI callbacks 50-140 ms each, ~2 per index
+  chunk and ~1 per XML batch. **The mechanism, measured** (design
+  `~/.claude-scratch/pdfpane/parse-stall/design.md`, CPython 3.14 and 3.12): a single C
+  call holds the GIL for its whole run -- `json.loads` ~23 ms per MB, `ET.fromstring`
+  ~20 ms per MB -- while the pure-Python part of a parse, most of its CPU, hands the GIL
+  over every 5 ms and never stalls; `sys.setswitchinterval` cannot reach inside a C call.
+  **The fix** bounds every such call: `pdftext.load_json` (json.loads with an identity
+  `object_hook`, a hand-over per JSON object) in `parse_json`,
+  `renderer._json_page_count` and `renderer._join_json`; `pdftext._xml_tree` (expat fed
+  `XML_PIECE`, 64K characters, at a time) in `parse_xml`, behind `well_formed` as before.
+  Over 46 index chunks and 18 XML batches on 3.14: worst gap 170 -> 27.5 ms (JSON) and
+  120 -> 25 ms (XML), none over 50 ms; the cost within noise; every Page field identical
+  on all 85 inputs and the same error on 1,700 malformed ones. Kept on purpose: the
+  count's duplicate parse (design call 1; a speed item, ~4 % of pgfmanual's index, his
+  if he wants it). Declared (class 3): `_join_json`'s `json.dumps`, only on a resumed
+  batch, stays one C call (~10-30 ms).
+  - **Rows:** `test_pdftext.py`'s `TestParsesHandTheGilOver` -- T1 expat gets the XML
+    in pieces, T2 the hook runs once per JSON object, T3 every Page field of seven
+    fixtures equals the one-call parses' (and in 7-character pieces on the small ones),
+    T4 a cut output raises the same type and message; `test_renderer.py`'s
+    `TestTheCountHandsTheGilOver` (the count and the join go through `load_json`);
+    `parse_stall_probe.py` (P1, the gaps beside a 10 ms tick, against plain parses
+    timed in the same run). T1, T2, the count and join rows and P1 revert-checked; T3
+    and T4 pass on the revert by design.
+  - **Open** (`docs/VERIFY.md` §13): R-PS1, the stall gone in the plugin host (R7i's
+    method on the build, 4215 and 4213, and your eye on the wheel while the index
+    builds); R-PS2, a question: do `sublime_api` calls release the GIL, so that
+    API-heavy callbacks queue behind any Python-heavy worker -- a separate item if so.
 
 ### The three things this round should be remembered for
 
