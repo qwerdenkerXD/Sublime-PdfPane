@@ -2816,7 +2816,12 @@ day**: see *"A page mutool stops at no longer takes the document's text with it"
   on all 85 inputs and the same error on 1,700 malformed ones. Kept on purpose: the
   count's duplicate parse (design call 1; a speed item, ~4 % of pgfmanual's index, his
   if he wants it). Declared (class 3): `_join_json`'s `json.dumps`, only on a resumed
-  batch, stays one C call (~10-30 ms).
+  batch, stays one C call (~10-30 ms). The gap left grows with the chunk's size (the
+  decoded document freed in one cascade): real 64-page chunks stay at or under 31.4 ms;
+  only a chunk over ~6 MB (over ~100 KB of stext per page) nears 50 ms
+  (rotated-and-large's whole stext.json, 6.87 MB: 28-52 ms). The hook moves the JSON
+  nesting limit by 2-3 levels (52,130 -> 52,127 on 3.14), unreachable: mutool's
+  stext.json nests ~6 deep.
   - **Rows:** `test_pdftext.py`'s `TestParsesHandTheGilOver` -- T1 expat gets the XML
     in pieces, T2 the hook runs once per JSON object, T3 every Page field of seven
     fixtures equals the one-call parses' (and in 7-character pieces on the small ones),
@@ -2825,9 +2830,9 @@ day**: see *"A page mutool stops at no longer takes the document's text with it"
     `parse_stall_probe.py` (P1, the gaps beside a 10 ms tick, against plain parses
     timed in the same run). T1, T2, the count and join rows and P1 revert-checked; T3
     and T4 pass on the revert by design.
-  - **Open** (`docs/VERIFY.md` §13): R-PS1, the stall gone in the plugin host (R7i's
-    method on the build, 4215 and 4213, and your eye on the wheel while the index
-    builds); R-PS2, a question: do `sublime_api` calls release the GIL, so that
+  - **Open** (`docs/VERIFY.md` §13, a box each): R-PS1, the stall gone in the plugin
+    host (R7i's method on the build, 4215 and 4213, and your eye on the wheel while the
+    index builds); R-PS2, a question: do `sublime_api` calls release the GIL, so that
     API-heavy callbacks queue behind any Python-heavy worker -- a separate item if so.
 
 ### The three things this round should be remembered for

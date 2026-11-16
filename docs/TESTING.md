@@ -277,7 +277,10 @@ worker's count and parse may leave no gap longer than 15 ms plus half of
 what one plain `json.loads` or `ET.fromstring` of it takes in the same run
 (the median of three runs' worst gaps; it refuses to judge if a plain parse
 takes under 40 ms). The bar is a ratio against a time taken in the same
-run, so a loaded machine moves both sides alike.
+run, which absorbs a slower machine but not load: D is the best of three
+parses and the gap a median, so competing work raises the gap more than D
+and tightens the bar (~20 ms of margin on JSON); a FAIL on a busy machine is
+rerun idle before it is believed.
 
 `synctex_probe.py` drives the whole of M4 with the backend, the PDF
 and the `synctex` binary all real, and only `sublime` stubbed — index to

@@ -34,7 +34,7 @@ left, each answerable by a run of that rig (`../PdfPane-Rig`, frozen since
 2026-10-14) on its clean profile once its next build step (stage 1b) is in.
 Its first batch (2026-10-10) answered five, narrowed two, and found that a PDF
 tab never wears a project's scheme. Boxes marked [dev rig] are the dev rig's
-(`../PdfPane-DevRig`), the small rig agents drive while building: 17 are
+(`../PdfPane-DevRig`), the small rig agents drive while building: 18 are
 open, and Copy ▸ Image's jobs ran on it.
 Skip them in a sitting; a run that settles one moves it to
 *Answered* like any tick. Section 2 is gone from this list: it was a design
@@ -909,10 +909,11 @@ that appears on a few dozen pages, then Find All.
       "UI waiting" and "neither" gaps at the open and the goto are not this
       item. Your eye: while the index builds, does the wheel scroll smoothly
       where it hitched before?
-      **R-PS2, a question (no pass or fail):** a UI callback making 200
-      `view.size()` calls, timed 20 times with the worker idle and 20 times
-      while it loops `pdftext.parse_json` on a pgfmanual chunk. A ratio near
-      1: the API holds the GIL, done. Over 2: `sublime_api` releases it, and
+- [ ] [dev rig] **R-PS2, a question (no pass or fail)** (parse-stall;
+      its design's section 6): a UI callback making 200 `view.size()`
+      calls, timed 20 times with the worker idle and 20 times while it
+      loops `pdftext.parse_json` on a pgfmanual chunk. A ratio near 1: the
+      API holds the GIL, done. Over 2: `sublime_api` releases it, and
       callbacks with many API calls slow down beside any Python-heavy
       worker -- reported to you as a separate item.
 - [ ] [dev rig] **R8, on Windows:** reading `anchor` and `the` with native

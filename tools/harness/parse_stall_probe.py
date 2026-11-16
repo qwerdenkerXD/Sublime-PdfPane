@@ -21,7 +21,11 @@ is the time between two ticks.
 15 ms is the meter's own 10 ms tick plus one 5 ms switch interval. The worst
 gap is the median of ROUNDS runs' worst gaps, so one stray pause elsewhere
 in the machine does not decide. The bar is a ratio against D measured in the
-same run, so a loaded machine slows both sides alike. The probe refuses to
+same run, so a uniformly slower machine moves both sides alike. Load is not
+symmetric: D is the best of three plain parses and the gap a median, so
+competing work raises the gap more than D and tightens the bar (the margin
+seen on JSON is ~20 ms) -- on a heavily loaded machine a FAIL may be the
+load's; rerun it idle before believing it. The probe refuses to
 judge (FAIL "input too small") if either D is under 40 ms: the gap a revert
 leaves would then be too close to the meter's own.
 
