@@ -2535,9 +2535,15 @@ class TabList(List):
                 and not viewer.layout.settled(place.layout_extent()[1]):
             self.awaiting = token
             return
+        reask = self.awaiting == token
         self.awaiting = None
         self.pending = None
         clear(window, OPENING, self.token)
+        if place is None and reask and found is None:
+            # The poll's re-ask, and the PDF is gone: he closed it while
+            # its landing was owed. Dropped without a word -- "not ready
+            # yet" would be about a PDF he just closed (review 2, W4).
+            return
         if place is None:
             self._refuse(window, "PdfPane: %s is not ready yet" % name)
             return
@@ -3192,15 +3198,38 @@ def open_link(view, index):
         lst.open_source(index)
 
 
-def follows(view):
+def follows(view, event=None):
     """Does a double-click in `view` follow its row (4.3)? In a list, but
     not in a frozen tab, where it is Sublime's word selection (T24) --
     except a tab frozen because its PDF was closed that still holds its
-    rows, whose follow reopens the PDF (4.5.4, v3.16 A)."""
+    rows, whose follow reopens the PDF (4.5.4, v3.16 A), and a press on an
+    underlined page label in any frozen tab, which says the line Enter
+    says (his rule, 2026-11-16: "a link is a link, whether it works or
+    not"; review 2, W7). `event` is the press's (window_to_text)."""
     lst = list_of(view)
     if lst is None:
         return False
-    return getattr(lst, "frozen", None) is None or lst.reopens()
+    if getattr(lst, "frozen", None) is None or lst.reopens():
+        return True
+    return _on_label(view, event)
+
+
+def _on_label(view, event):
+    """Is the press `event` in `view` on a page label's underline?"""
+    if not isinstance(event, dict):
+        return False
+    try:
+        point = view.window_to_text((event["x"], event["y"]))
+    except Exception:
+        return False
+    batch = 1
+    while True:
+        regions = view.get_regions(LABEL_PREFIX + str(batch))
+        if not regions:
+            return False
+        if any(region.contains(point) for region in regions):
+            return True
+        batch += 1
 
 
 def frozen_saved(path, before, after):

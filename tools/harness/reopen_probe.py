@@ -1,7 +1,7 @@
 """Find All's closed-PDF reopen and the page label's underline (find-all
 design v3.18: 4.5.4 "Following a closed PDF's frozen row", 8.2 "The page
 label's underline", always drawn by his decision of 2026-11-16; rule 0.1's
-ninth mover; the rig's R-1): rows Z1-Z25, U1, U2, U5-U10 and Va1.
+ninth mover; the rig's R-1): rows Z1-Z25, U1, U2, U5-U11 and Va1.
 `reopen_probe.py Z1 U9` runs those rows.
 
 tab_probe's fake Sublime (its window, results tabs, clones, restarts and
@@ -1270,7 +1270,9 @@ def _():
     (matches.tick, listing_now): `opening …` stands, nothing lands, the
     landing still owed; a press meanwhile replaces the row (R3); once laid
     out, one landing, on its page, with its line. The PDF closed while it
-    waits: nothing owed after the next poll. Revert: land at on_ready."""
+    waits: nothing owed after the next poll, and no `not ready yet` about
+    it (review 2, W4). Reverts: land at on_ready; the re-ask's not-ready
+    line."""
     s, lst, tab = closed_scene(needles={2: 1, 9: 1, 10: 1}, n_pages=12)
     try:
         with Opens(s) as opens:
@@ -1316,10 +1318,15 @@ def _():
             waiting = lst.awaiting is not None
             s.window.close_view(view2)
             sublime.drain()
+            mark = len(s.window.messages)
             ticks(1)
-            check("Z25 the PDF closed while it waits: nothing owed",
-                  waiting and lst.awaiting is None and lst.pending is None,
-                  repr((lst.awaiting, lst.pending)))
+            said = s.window.messages[mark:]
+            check("Z25 the PDF closed while it waits: nothing owed, nothing "
+                  "said but `opening …` taken down (review 2, W4)",
+                  waiting and lst.awaiting is None and lst.pending is None
+                  and not any("not ready" in line for line in said)
+                  and s.window.bar == "",
+                  repr((lst.awaiting, lst.pending, said)))
     finally:
         s.close()
 
@@ -1484,6 +1491,49 @@ def _():
                   answer == ("pdf_pane_matches_follow", {})
                   and band(viewer, lst, 2) and s.window.opened == [],
                   repr(answer))
+    finally:
+        s.close()
+
+
+@row("U11")
+def _():
+    """His rule, 2026-11-16 ("a link is a link, whether it works or not.
+    If it doesn't work, it can still show the failing status"; review 2,
+    W7): a double-click on an underlined page label in a tab whose rows
+    cannot follow -- frozen by a change, restored after a restart -- says
+    the line Enter says; a double-click elsewhere on such a row is still
+    Sublime's word selection (T24). Revert: the label not asked."""
+    s = TabScene()
+    try:
+        lst, tab = s.lst(), s.tab()
+        MP.new_version(s.v)
+        s.v._lists_reclaimed()
+        sublime.drain()
+        line = tab.text.split("\n")[2 + M.List.FIRST_ROW_LINE]
+        start = tab.text_point(2 + M.List.FIRST_ROW_LINE, 0)
+        label = MP.double_click(tab, start + 1)
+        said = tab._st.get(M.TAB_STATUS)
+        tab.erase_status(M.TAB_STATUS)
+        elsewhere = MP.double_click(tab, start + len(line) - 2)
+        check("U11 frozen by a change: the label's double-click says the "
+              "frozen line, elsewhere Sublime's own",
+              label == ("pdf_pane_matches_follow", {})
+              and said == "PdfPane: this list is frozen -- Find All lists "
+              "the current version" and elsewhere is None
+              and tab._st.get(M.TAB_STATUS) is None,
+              repr((label, said, elsewhere)))
+    finally:
+        s.close()
+    s, lst, tab = closed_scene()
+    try:
+        restart([tab])
+        sublime.drain()
+        start = tab.text_point(1 + M.List.FIRST_ROW_LINE, 0)
+        label = MP.double_click(tab, start + 1)
+        check("U11 restored after a restart: the label says the restart "
+              "line", label == ("pdf_pane_matches_follow", {})
+              and tab._st.get(M.TAB_STATUS) == LINE_CLOSED % "the restart",
+              repr((label, tab._st.get(M.TAB_STATUS))))
     finally:
         s.close()
 

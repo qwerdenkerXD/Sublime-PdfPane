@@ -387,13 +387,13 @@ back frozen, with the source links that were found. Saving a results tab
 makes it an ordinary file.
 
 A row's page label (`p. 126`) is underlined like a link in every list, a
-frozen one too: `enter` or a double-click on the row goes to the PDF, and
+frozen one too: `enter`, or a double-click on the page, goes to the PDF;
 where it cannot, it says why. In a tab frozen because you closed its PDF,
 `enter` or a double-click on a row opens the PDF again beside the tab and
 goes to that match, as long as the file is still the version the list was
-made from; otherwise the status bar says why and nothing opens. After a restart, reloading PdfPane, or closing
-and reopening its project, a frozen list's rows no longer open the PDF: run
-Find All again.
+made from; otherwise the status bar says why and nothing opens. After a
+restart, reloading PdfPane, or closing and reopening its project, a frozen
+list's rows no longer open the PDF: run Find All again.
 
 While a PDF has changed on disk and its tab still shows the version it read
 (see the first list above), a list's rows still go to their page and its

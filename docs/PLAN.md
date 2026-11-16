@@ -2816,6 +2816,9 @@ day**: see *"A page mutool stops at no longer takes the document's text with it"
       himself and presses during its load, the press replaces that pending row,
       `opening <name> at p. N…` shows and expires with no landing, and the next press
       lands.
+    - **Declared class 3** (review 2): a landing owed until Sublime has laid the
+      reopened PDF out whole has no upper bound, and when it lands late it takes the
+      keyboard into the PDF, wherever he is in that window by then.
   - **Declared class 3** (the coordinator's calls under his severity rule):
     - review 9, F1: the 5 s clear can wipe a later status line that did not go through
       `post` -- PdfPane's own landing or reload note, or another plugin's -- posted

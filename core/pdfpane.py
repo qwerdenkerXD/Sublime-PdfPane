@@ -1641,10 +1641,11 @@ class PdfPaneListener(sublime_plugin.EventListener):
             index = matches.link_at(view, (args or {}).get("event"))
             if index is not None:
                 return ("pdf_pane_matches_open", {"index": index})
-            if matches.follows(view):
+            if matches.follows(view, (args or {}).get("event")):
                 # A frozen tab's double-click is Sublime's word selection
                 # (T24), but for a tab frozen when its PDF closed that still
-                # holds its rows: that one reopens the PDF (v3.16 A).
+                # holds its rows (it reopens the PDF, v3.16 A) and on an
+                # underlined page label (its follow says why it cannot).
                 return ("pdf_pane_matches_follow", {})
         return None
 
