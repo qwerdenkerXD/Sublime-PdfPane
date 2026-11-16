@@ -549,6 +549,34 @@ def _merge_spans(spans):
     return out
 
 
+def _hand_over(obj):
+    """The C JSON scanner calls this once per JSON object. Entering Python
+    code is where the interpreter checks whether another thread asked for
+    the GIL, so a 3 MB chunk no longer holds it for its whole ~75 ms: the
+    UI thread's callbacks run between two objects (measured: worst wait
+    ~25 ms instead of ~170 ms). Returning the object unchanged keeps the
+    result exactly json.loads'."""
+    return obj
+
+
+def load_json(text):
+    """json.loads of mutool's stext.json, with the GIL handed over as it goes.
+
+    WHY: a single C call holds the GIL for its whole run, and a plain
+    json.loads is one C call -- ~23 ms per MB, 73 ms on a 64-page chunk of
+    pgfmanual (3.1 MB) -- so every Sublime callback arriving meanwhile
+    (scrolling, typing) waited for its rest: 50-170 ms stalls, about two per
+    index chunk (the count's parse and parse_json's). The pure-Python work
+    around it never stalls (the interpreter hands over every 5 ms), so the
+    fix is only to break the C call: the object_hook is a hand-over point
+    per object. Measured on 46 index chunks, CPython 3.14 (3.12): worst gap
+    beside it 27.5 ms (31.7) instead of 170 ms (87), cost -0.5 % (+0.7 %),
+    i.e. noise; the result field-identical, malformed input raising the
+    same error. The design: ~/.claude-scratch/pdfpane/parse-stall/design.md.
+    """
+    return json.loads(text, object_hook=_hand_over)
+
+
 def parse_json(data):
     """mutool `-F stext.json` -> [Page]. Cheap, line-level, no page size.
 
@@ -563,7 +591,7 @@ def parse_json(data):
     """
     if isinstance(data, bytes):
         data = data.decode("utf-8", "replace")
-    doc = json.loads(data)
+    doc = load_json(data)
     pages = doc.get("pages", []) if isinstance(doc, dict) else doc
     out = []
     for page in pages:
@@ -871,6 +899,31 @@ def _rows_of(lines):
     return rows
 
 
+# How much XML expat reads per call. A call holds the GIL; at ~20 ms per MB,
+# 64K characters is ~1.5 ms, and the loop between two feeds is where another
+# thread may take it. Piece size costs nothing measurable (16K-1M: within noise).
+XML_PIECE = 1 << 16
+
+
+def _xml_tree(text):
+    """ET.fromstring(text), fed to expat in XML_PIECE pieces: the same parser,
+    the same tree, the same ParseError (expat counts lines across feeds).
+
+    WHY: a single C call holds the GIL for its whole run, and ET.fromstring
+    is one -- ~20 ms per MB, 90 ms on an 8-page batch of pgfmanual (4.5 MB)
+    -- so a Sublime callback arriving meanwhile waited for its rest (up to
+    120 ms beside the worker's XML path). Between two feeds the interpreter
+    may hand the GIL over. Measured on 18 XML batches, CPython 3.14 (3.12):
+    worst gap beside it 25 ms (24) instead of 120 ms (126), cost -2.6 %
+    (+1.7 %), i.e. noise; the tree identical, malformed input raising the
+    same error. The design: ~/.claude-scratch/pdfpane/parse-stall/design.md.
+    """
+    parser = ET.XMLParser(target=ET.TreeBuilder())
+    for at in range(0, len(text), XML_PIECE):
+        parser.feed(text[at:at + XML_PIECE])
+    return parser.close()
+
+
 def parse_xml(data):
     """mutool `-F stext` -> [Page] with a box per character and a page size.
 
@@ -880,7 +933,7 @@ def parse_xml(data):
     """
     if isinstance(data, bytes):
         data = data.decode("utf-8", "replace")
-    root = ET.fromstring(well_formed(data))
+    root = _xml_tree(well_formed(data))
     pages = []
     for page_el in root.iter("page"):
         merged = []

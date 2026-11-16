@@ -31,6 +31,7 @@ import sys
 import tempfile
 import unittest
 import zlib
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 CORE = os.path.join(os.path.dirname(HERE), "core")
@@ -2710,6 +2711,51 @@ class TestResumeShort(unittest.TestCase):
         with self.assertRaises(renderer.RendererError):
             renderer._resume_short([1, 2, 3], fetch, self.count, opens)
         self.assertEqual(len(calls), 1)
+
+
+def json_objects(value):
+    """How many JSON objects a decoded document holds: the number of times
+    pdftext.load_json's hook must run on it."""
+    if isinstance(value, dict):
+        return 1 + sum(json_objects(v) for v in value.values())
+    if isinstance(value, list):
+        return sum(json_objects(v) for v in value)
+    return 0
+
+
+class TestTheCountHandsTheGilOver(unittest.TestCase):
+    """stext's page count and the resumed join parse the whole stext.json
+    too, so they go through pdftext.load_json, whose hook hands the GIL to
+    the UI thread once per object (pdftext's TestParsesHandTheGilOver has
+    the parse's rows). Revert either call to json.loads and its row sees 0
+    calls."""
+
+    def calls(self, run):
+        seen = []
+
+        def hook(obj):
+            seen.append(1)
+            return obj
+        with mock.patch.object(pdftext, "_hand_over", hook):
+            run()
+        return len(seen)
+
+    @needs_mupdf
+    def test_the_count_parses_through_load_json(self):
+        out = MUPDF.stext(SLIDES, [1, 2, 3, 4], "json", page_count=4)
+        objects = json_objects(json.loads(out))
+        self.assertGreater(objects, 100)        # the instrument has a range
+        self.assertEqual(
+            self.calls(lambda: self.assertEqual(
+                renderer._json_page_count(out), 4)), objects)
+
+    @needs_mupdf
+    def test_the_join_parses_through_load_json(self):
+        out = MUPDF.stext(SLIDES, [1, 2, 3, 4], "json", page_count=4)
+        objects = json_objects(json.loads(out))
+        self.assertEqual(
+            self.calls(lambda: renderer._join_json([([1, 2, 3, 4], out)], [])),
+            objects)
 
 
 # ------------------------------------------------ why a page did not come back

@@ -15,11 +15,14 @@ wrong line while the count stays right.
 
 import array
 import collections
+import json
 import os
 import re
 import sys
 import unittest
 import unicodedata
+import xml.etree.ElementTree as ET
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(os.path.dirname(HERE), "core"))
@@ -30,9 +33,10 @@ from pdftext import (BadPattern, Flags, Hit, Line, Page, candidate_pages,
                      compile_query, fold, for_export, hit_rects,
                      page_numbers, parse_json, parse_xml, scale_rects,
                      search_page)
-from test_renderer import (INHERITED, ROTATED, ROTATED_PAGE, SLIDES,
-                           UPRIGHT_PAGE, MUPDF, POPPLER, VERIFY,
-                           decode_rgb_png, needs_mupdf, needs_poppler,
+from test_renderer import (INHERITED, OUTLINE, ROTATED,
+                           ROTATED_PAGE, SLIDES, TRUNCATED, UPRIGHT_PAGE,
+                           MUPDF, POPPLER, VERIFY, decode_rgb_png,
+                           json_objects, needs_mupdf, needs_poppler,
                            verify_manifest)
 
 # The two fixtures with no font in them, kept here rather than in
@@ -40,6 +44,7 @@ from test_renderer import (INHERITED, ROTATED, ROTATED_PAGE, SLIDES,
 # both are built by tests/fixtures/build-image-fixtures.py.
 SCANNED = os.path.join(HERE, "fixtures", "scanned.pdf")
 PHOTOGRAPH = os.path.join(HERE, "fixtures", "photograph.pdf")
+PICTURES = os.path.join(HERE, "fixtures", "pictures.pdf")
 
 
 class TestFold(unittest.TestCase):
@@ -674,6 +679,135 @@ class TestParseXml(unittest.TestCase):
                 '<block><line><char quad="0 0 1 0 0 1 1 1" c="page9"/>'
                 '</line></block></page></document>')
         self.assertEqual(page_numbers(text), [5])
+
+
+class TestParsesHandTheGilOver(unittest.TestCase):
+    """The worker's two parses no longer stall the UI thread (parse-stall,
+    2026-11-16). A single C call holds the GIL for its whole run, and a
+    plain json.loads or ET.fromstring of one stext chunk was one: 70-110 ms
+    in which no Sublime callback could run. load_json's object_hook and
+    _xml_tree's pieces are the points where the interpreter hands the GIL
+    over. T1 and T2 prove the mechanism is in the path (revert either and
+    its row fails); T3 and T4 guard that nothing else changed, and pass on
+    the revert by design. The timing itself is parse_stall_probe.py's."""
+
+    # Each fixture whole, except rotated-and-large's first 8 of 338 pages.
+    # verify.pdf's page 69 is one mutool stops at, so its JSON comes through
+    # renderer._join_json.
+    CASES = ((VERIFY, 70), (SLIDES, 4), (PICTURES, 33), (INHERITED, 21),
+             (ROTATED, 8), (OUTLINE, 3), (TRUNCATED, 4))
+    SMALL = (SLIDES, OUTLINE, TRUNCATED)        # also read in 7-char pieces
+    _outputs = {}
+
+    @classmethod
+    def output(cls, pdf, pages, form):
+        key = (pdf, form)
+        if key not in cls._outputs:
+            count = 338 if pdf == ROTATED else pages
+            cls._outputs[key] = MUPDF.stext(pdf, list(range(1, pages + 1)),
+                                            form, page_count=count)
+        return cls._outputs[key]
+
+    @staticmethod
+    def dump(pages):
+        return [([(l.text, l.box, l.chars) for l in p.lines], p.width,
+                 p.height, p.probes, p.spans, p.blocks, p.unreadable)
+                for p in pages]
+
+    @staticmethod
+    def outcome(parse, text):
+        try:
+            parse(text)
+        except Exception as e:
+            return type(e), str(e)
+        return None
+
+    def test_t1_xml_reaches_expat_in_pieces(self):
+        """Revert _xml_tree to ET.fromstring and expat gets one feed of the
+        whole text."""
+        base = ET.XMLParser
+        feeds = []
+
+        class Recording(base):
+            def feed(self, data):
+                feeds.append(len(data))
+                return base.feed(self, data)
+
+        rows = ["row %d: Größe & weite – %s" % (n, "x" * 30)
+                for n in range(150)]
+        lines = []
+        for y, row in enumerate(rows):
+            chars = "".join(
+                '<char quad="%d %d %d %d %d %d %d %d" x="0" y="0" c="%s"/>'
+                % (x, 20 * y, x + 1, 20 * y, x, 20 * y + 9, x + 1,
+                   20 * y + 9, {"&": "&amp;"}.get(c, c))
+                for x, c in enumerate(row))
+            lines.append('<line bbox="0 0 1 1">%s</line>' % chars)
+        text = ('<document name="a.pdf">\n<page id="page1" width="900" '
+                'height="3000"><block>%s</block></page></document>\n'
+                % "".join(lines))
+        self.assertGreater(len(text), 3 * pdftext.XML_PIECE)
+        with mock.patch.object(ET, "XMLParser", Recording):
+            pages = parse_xml(text)
+        self.assertEqual([l.text for l in pages[0].lines], rows)
+        self.assertGreaterEqual(len(feeds), 3, feeds)
+        self.assertLessEqual(max(feeds), pdftext.XML_PIECE, feeds)
+
+    @needs_mupdf
+    def test_t2_the_json_parse_hands_over_at_every_object(self):
+        """Revert load_json to json.loads and the hook is never called."""
+        out = self.output(SLIDES, 4, "json")
+        objects = json_objects(json.loads(out))
+        self.assertGreater(objects, 100)        # the instrument has a range
+        seen = []
+
+        def hook(obj):
+            seen.append(1)
+            return obj
+        with mock.patch.object(pdftext, "_hand_over", hook):
+            self.assertEqual(len(parse_json(out)), 4)
+        self.assertEqual(len(seen), objects)
+
+    @needs_mupdf
+    def test_t3_every_fixture_parses_as_before(self):
+        """Every Page field equal to the one-call parses': json.loads, and
+        expat fed the whole text at once (and in 7-character pieces on the
+        small ones, a boundary inside tags, references and multi-byte
+        characters)."""
+        for pdf, pages in self.CASES:
+            name = os.path.basename(pdf)
+            js, xml = (self.output(pdf, pages, "json"),
+                       self.output(pdf, pages, "xml"))
+            got_json, got_xml = self.dump(parse_json(js)), self.dump(
+                parse_xml(xml))
+            self.assertEqual(len(got_xml), pages, name)
+            with mock.patch.object(pdftext, "load_json", json.loads), \
+                    mock.patch.object(pdftext, "XML_PIECE", 10 ** 9):
+                self.assertEqual(got_json, self.dump(parse_json(js)), name)
+                self.assertEqual(got_xml, self.dump(parse_xml(xml)), name)
+            if pdf in self.SMALL:
+                with mock.patch.object(pdftext, "XML_PIECE", 7):
+                    self.assertEqual(got_xml, self.dump(parse_xml(xml)),
+                                     name + " in 7-character pieces")
+
+    @needs_mupdf
+    def test_t4_a_cut_output_raises_as_before(self):
+        """The type and message of the error, which reach the status line
+        through _run_text, equal plain json.loads' and ET.fromstring's."""
+        for pdf, pages in self.CASES:
+            for form, parse in (("json", parse_json), ("xml", parse_xml)):
+                text = self.output(pdf, pages, form)
+                for at in (len(text) // 3, len(text) // 2 + 1, len(text) - 9):
+                    where = "%s %s cut at %d" % (os.path.basename(pdf), form,
+                                                 at)
+                    got = self.outcome(parse, text[:at])
+                    with mock.patch.object(pdftext, "load_json",
+                                           json.loads), \
+                            mock.patch.object(pdftext, "_xml_tree",
+                                              ET.fromstring):
+                        plain = self.outcome(parse, text[:at])
+                    self.assertIsNotNone(plain, where)
+                    self.assertEqual(got, plain, where)
 
 
 class TestWhatMutoolDoesNotEscape(unittest.TestCase):

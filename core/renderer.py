@@ -1577,7 +1577,7 @@ def _json_page_count(out):
     if not out.strip():
         return 0
     try:
-        doc = json.loads(out)
+        doc = pdftext.load_json(out)    # hands the GIL over (pdftext)
     except ValueError:
         return None
     return len(doc.get("pages", []) if isinstance(doc, dict) else doc)
@@ -1590,7 +1590,7 @@ def _join_json(parts, unreadable):
     pages = []
     for i, (numbers, out) in enumerate(parts):
         if numbers:
-            doc = json.loads(out)
+            doc = pdftext.load_json(out)
             got = doc.get("pages", []) if isinstance(doc, dict) else doc
             pages.extend(got[:len(numbers)])
         if i < len(unreadable):
