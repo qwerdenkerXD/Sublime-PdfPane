@@ -1282,17 +1282,21 @@ def _():
 def _():
     """A double-click on the underlined label follows (live) or reopens
     (closed-frozen, same version); it never opens a source. Revert: label
-    keys counted as link keys."""
+    keys counted as link keys (the live half sees it; under variant (a) a
+    frozen tab has no label region to mistake)."""
     s = TabScene(sidecar=True)
     try:
         lst, tab = s.lst(), s.tab()
+        # Row 2 has a found link; row 3's label is pressed.
         MP.plant(lst, 2, ("source", "/a/b.tex", 7, 1, False))
-        point = tab.text_point(2 + M.List.FIRST_ROW_LINE, 1)
+        link = MP.double_click(tab, MP.link_point(tab, lst, 2))
+        point = tab.text_point(3 + M.List.FIRST_ROW_LINE, 1)
         del s.window.opened[:]
         answer = MP.double_click(tab, point)
-        check("U5 live: the label's double-click follows",
-              answer == ("pdf_pane_matches_follow", {})
-              and s.window.opened == [], repr(answer))
+        check("U5 live: the label's double-click follows; a link's opens",
+              link[0] == "pdf_pane_matches_open"
+              and answer == ("pdf_pane_matches_follow", {})
+              and s.window.opened == [], repr((link, answer)))
     finally:
         s.close()
     s, lst, tab = closed_scene()
