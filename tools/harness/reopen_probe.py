@@ -1,7 +1,7 @@
 """Find All's closed-PDF reopen and the page label's underline (find-all
 design v3.18: 4.5.4 "Following a closed PDF's frozen row", 8.2 "The page
 label's underline", always drawn by his decision of 2026-11-16; rule 0.1's
-ninth mover; the rig's R-1): rows Z1-Z25, U1, U2, U5-U12 and Va1.
+ninth mover; the rig's R-1, RC-1): rows Z1-Z26, U1, U2, U5-U12 and Va1.
 `reopen_probe.py Z1 U9` runs those rows.
 
 tab_probe's fake Sublime (its window, results tabs, clones, restarts and
@@ -1328,6 +1328,45 @@ def _():
                   and s.window.bar == "",
                   repr((lst.awaiting, lst.pending, said)))
     finally:
+        s.close()
+
+
+@row("Z26")
+def _():
+    """The rig's RC-1: a landing seconds late takes the keyboard only if it
+    is still in the view he pressed in or in the reopening PDF. Moved to
+    another tab meanwhile: it lands (band, Back, its line) and that tab
+    keeps the keyboard. Still in the PDF, or back in the results tab: the
+    PDF gets it. Revert: the keyboard taken always."""
+    s, lst, tab = closed_scene()
+    other = MP.PdfTab()
+    s.window.add(other, 0, select=False)
+    try:
+        with Opens(s, hold=True) as opens:
+            press(tab, 2)
+            sublime.drain()
+            view, viewer = pdf_of(lst.identity.path)
+            s.window.focus_view(other)          # he moves on
+            opens.release()
+            check("Z26 moved to another tab: it lands, that tab keeps the "
+                  "keyboard", band(viewer, lst, 2)
+                  and s.window.focused is other
+                  and find_line(view).endswith("page %d"
+                                               % (lst.rows[2].page + 1))
+                  and len(viewer.place(view).back) == 1,
+                  repr(s.window.focused))
+            s.window.close_view(view)
+            sublime.drain()
+            s.window.focus_view(tab)
+            press(tab, 4)
+            sublime.drain()
+            view, viewer = pdf_of(lst.identity.path)
+            opens.release()
+            check("Z26 still in the PDF: it gets the keyboard",
+                  band(viewer, lst, 4) and s.window.focused is unwrap(view),
+                  repr(s.window.focused))
+    finally:
+        s.window.remove(other)
         s.close()
 
 

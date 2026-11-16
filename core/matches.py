@@ -2094,6 +2094,9 @@ class TabList(List):
     # The token of an open whose PDF is loaded but not yet laid out whole by
     # Sublime: its landing waits for the Viewers' poll (`tick`; rig R-1).
     awaiting = None
+    # The view the latest reopen was pressed in (the tab or a clone): a
+    # late landing takes the keyboard only from it or from the PDF (RC-1).
+    pressed_from = None
     # The route a restore came by ("restart", "reloaded", "reopened"):
     # the one that lost a closed-frozen tab's rows (v3.17, F4).
     lost_by = None
@@ -2416,6 +2419,8 @@ class TabList(List):
         if index is None:
             return
         row = self.rows[index]
+        self.pressed_from = view.id() if view is not None else (
+            self.panel.id() if self.panel is not None else None)
         open_at = getattr(getattr(_package, "pdfpane", None), "open_at",
                           None)
         if open_at is None:
@@ -2560,7 +2565,12 @@ class TabList(List):
         if viewer.search is None:
             viewer.set_find_status('PdfPane: "%s" (the list) -- page %d'
                                    % (query, row.page + 1))
-        place.take_focus()
+        # The keyboard, only if it is still where he pressed or in the PDF
+        # (the rig's RC-1: a landing seconds late took it from a tab he had
+        # moved to meanwhile).
+        active = window.active_view()
+        if active is None or active.id() in (self.pressed_from, found.id()):
+            place.take_focus()
 
     def deactivated(self):
         """The tab's deactivation: leaving (0.6 (a)), and its one-shot

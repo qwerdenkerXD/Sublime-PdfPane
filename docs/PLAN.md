@@ -2817,8 +2817,12 @@ day**: see *"A page mutool stops at no longer takes the document's text with it"
       `opening <name> at p. N…` shows and expires with no landing, and the next press
       lands.
     - **Declared class 3** (review 2): a landing owed until Sublime has laid the
-      reopened PDF out whole has no upper bound, and when it lands late it takes the
-      keyboard into the PDF, wherever he is in that window by then.
+      reopened PDF out whole has no upper bound. It takes the keyboard into the PDF
+      only while the keyboard is still in the view he pressed in or in that PDF (the
+      rig's RC-1, fixed); otherwise it lands without it.
+    - **Declared class 3** (the rig's RC-2): the PDF closed while its landing waits
+      for the layout leaves `opening <name> at p. N…` standing until it expires (~3.5
+      s): with no Viewer left, no poll comes to take it down.
   - **Declared class 3** (the coordinator's calls under his severity rule):
     - review 9, F1: the 5 s clear can wipe a later status line that did not go through
       `post` -- PdfPane's own landing or reload note, or another plugin's -- posted
