@@ -72,7 +72,7 @@ class Holder:
         keeps none."""
 
     def move_identity(self, **changes):
-        """The one way a list's identity moves (0.1's eight movers): the
+        """The one way a list's identity moves (0.1's nine movers): the
         new value built, the mirror written, then the slot assigned, which
         cannot raise (I10)."""
         value = self.identity._replace(**changes)

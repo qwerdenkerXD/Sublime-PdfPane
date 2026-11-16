@@ -403,13 +403,18 @@ def turn_to(window, path, page):
     viewer.tab_place.goto(number)
 
 
-def open_at(window, path, page=None, on_ready=None):
+def open_at(window, path, page=None, on_ready=None, add_to_selection=False):
     """The one route into a tab: a tab already showing the document
     answers (R7), else unlock and open; then turn to `page`.
 
     `page` is 1-based and works whether the tab is already open or not --
     V.open_pdf calls on_ready either way -- and the jump goes on the back
     stack, so alt+left returns to where the reader was.
+
+    `add_to_selection` goes to both opens (past the password prompt too):
+    a new tab joins the active group's selection. Only Find All's reopen of
+    a closed PDF asks it (find-all v3.18, 4.5.4, R5); off for every other
+    caller, whose opens are unchanged.
     """
 
     def ready():
@@ -433,13 +438,15 @@ def open_at(window, path, page=None, on_ready=None):
         else:
             # The focus first (open_pdf's hand-off), then his act's tick,
             # which then finds the tab in front.
-            V.open_pdf(window, path, on_ready=ready)
+            V.open_pdf(window, path, on_ready=ready,
+                       add_to_selection=add_to_selection)
         if _locked_now(found):
             _explicit(found)
         return
     unlock(window, path,
            lambda password: V.open_pdf(window, path, on_ready=ready,
-                                       password=password))
+                                       password=password,
+                                       add_to_selection=add_to_selection))
 
 
 def prompt_password(window, path, view):
@@ -1636,7 +1643,8 @@ class PdfPaneListener(sublime_plugin.EventListener):
                 return ("pdf_pane_matches_open", {"index": index})
             if matches.follows(view):
                 # A frozen tab's double-click is Sublime's word selection
-                # (T24).
+                # (T24), but for a tab frozen when its PDF closed that still
+                # holds its rows: that one reopens the PDF (v3.16 A).
                 return ("pdf_pane_matches_follow", {})
         return None
 

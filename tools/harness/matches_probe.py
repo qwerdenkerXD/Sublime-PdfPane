@@ -781,8 +781,11 @@ def _():
         lst = M._LISTS.get(window.id())
         panel = window.panels[M.NAME]
         lines = rows_text(panel)[2:-1]
-        outlines = [r for key in sorted(panel.regions, key=lambda k: int(
-            k[len(M.REGION_PREFIX):])) for r in panel.regions[key]]
+        # The outline keys (the page labels' underline has its own keys).
+        outlines = [r for key in sorted(
+            (k for k in panel.regions if k.startswith(M.REGION_PREFIX)),
+            key=lambda k: int(k[len(M.REGION_PREFIX):]))
+            for r in panel.regions[key]]
         order = [(r.page, r.ordinal) for r in lst.rows]
         width = len("p. %d:" % v.n_pages())
         widths = {len(line) - len(r.text) for line, r in zip(lines,
@@ -1489,7 +1492,8 @@ def _():
         lst = s.lst()
         plant(lst, 0, ("source", "/a/b.tex", 3, 1, False))
         old_ids = [i for i, _p, _c, _n in panel.phantoms()]
-        old_keys = [k for k in panel.regions]
+        old_keys = [k for k in panel.regions
+                    if k.startswith((M.REGION_PREFIX, M.LINKS_PREFIX))]
         s.focus(s.view)
         field(s.window, "hay")
         F.act(s.window, "all")
@@ -1502,8 +1506,9 @@ def _():
               all(k not in panel.regions or panel.regions[k] !=
                   [] and s.lst().batches >= int(k[len(M.REGION_PREFIX):])
                   for k in old_keys)
-              and all(panel.text[a:b] == "hay" for v in
-                      panel.regions.values() for a, b in v),
+              and all(panel.text[a:b] == "hay" for k, v in
+                      panel.regions.items() if k.startswith(M.REGION_PREFIX)
+                      for a, b in v),
               repr(sorted(panel.regions)))
     finally:
         field(s.window, "needle")

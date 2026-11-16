@@ -834,16 +834,27 @@ def after_links(text):
     return text[found.end():] if found else None
 
 
-def frozen_checks(label, s, lst, tab, cause_text, how_on):
+def outlines(view):
+    """`view`'s outline keys (pdfpane_m_*): the page labels' underline and
+    the links have keys of their own."""
+    return {key: spans for key, spans in unwrap(view).regions.items()
+            if key.startswith(M.REGION_PREFIX)}
+
+
+def frozen_checks(label, s, lst, tab, cause_text, how_on, kept=False):
+    """`kept`: a CLOSED freeze keeps the row data, which reopens the PDF
+    (find-all v3.16 A, Z6); every other drops it."""
     rows = tab.text.split("\n")
     labels = [line for line in rows[2:] if line.startswith("p. ")]
     check("%s: the name says (old)" % label,
           tab.name() == 'Find All "needle" — fake doc.pdf (old)',
           repr(tab.name()))
-    check("%s: every label p. N (old):, the rows inert" % label,
+    check("%s: every label p. N (old):, the row data %s" % (
+              label, "kept" if kept else "dropped"),
           labels and all(re.match(r"p\. \d+ \(old\): ", line)
                          for line in labels)
-          and lst.rows == [] and lst.n_rows == len(labels),
+          and len(lst.rows) == (len(labels) if kept else 0)
+          and lst.n_rows == len(labels),
           repr(labels[:2]))
     head = lst._head_text()
     foot = lst._foot_text()
@@ -886,7 +897,7 @@ def _():
             tab.press(3 + M.List.FIRST_ROW_LINE)
             caret_tick()
             caret = tab.caret_line()
-            regions = dict(tab.regions)
+            regions = outlines(tab)
             new_version(s.v)
             s.v._lists_reclaimed()
             sublime.drain()
@@ -916,7 +927,7 @@ def _():
             check("T8 %s: the caret on its row, the outlines moved with the "
                   "text, undo stack clear" % when,
                   tab.caret_line() == caret and tab.edits == []
-                  and len(tab.regions) == len(regions), "")
+                  and len(outlines(tab)) == len(regions), "")
             tab.press(4)
             caret_tick()
             y = s.view.viewport_position()
@@ -974,7 +985,7 @@ def _():
             del listener.on_pre_close
         frozen_checks("T9", s, lst, tab,
                       "frozen: as read before fake doc.pdf was closed",
-                      "open it and Find All again")
+                      "open it and Find All again", kept=True)
         check("T9 frozen inside PdfPane's own on_pre_close (RT7)",
               seen.get("in on_pre_close") is True, repr(seen))
         check("T9 no link column for a PDF without SyncTeX data (S1)",
@@ -1301,7 +1312,7 @@ def _():
         settle(s.v, s.finished, 30)
         check("T14 each later batch reaches every view",
               set(clone.regions) == set(tab.regions)
-              and len(tab.regions) == lst.batches, "%d / %d" % (
+              and len(outlines(tab)) == lst.batches, "%d / %d" % (
                   len(clone.regions), len(tab.regions)))
         # The original closed mid-read, the clone left.
         s2 = TabScene(press=False, needles={p: 1 for p in range(60)},
@@ -3123,4 +3134,6 @@ def _():
         s.close()
 
 
-MP.run(ROWS)
+if __name__ == "__main__":
+    # reopen_probe.py imports this module's fakes and runs its own rows.
+    MP.run(ROWS)

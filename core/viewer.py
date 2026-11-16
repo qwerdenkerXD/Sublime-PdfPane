@@ -2925,6 +2925,18 @@ class Viewer:
         self.failed_at = self.failed_why = None
         self._enter(declined.CLAIMED if claim is not None
                     else declined.GONE, claim)
+        if by_save and text_kept and claim is not None:
+            # The ninth identity mover (find-all 0.1; v3.17 F9; v3.18 R7,
+            # R8): Find All's tabs frozen when this PDF closed hold no
+            # subscription here, yet their rows reopen it. Moved after the
+            # claim's own bookkeeping, keyed on the path after the save (at
+            # Save As the target), each list in its own try there.
+            matches = getattr(_package, "matches", None)
+            if matches is not None:
+                try:
+                    matches.frozen_saved(self.path, before, claim)
+                except Exception:
+                    traceback.print_exc()
 
     def _keep_built(self, claim, by_save, st=None):
         """The build's time across the claim `claim` (find-all 0.1, ID-1;
@@ -10699,14 +10711,19 @@ def build_time(path, viewer=None):
     return own_save_build(_stat(path)) if path else None
 
 
-def open_pdf(window, path, transient=False, on_ready=None, password=None):
+def open_pdf(window, path, transient=False, on_ready=None, password=None,
+             add_to_selection=False):
     """Open `path` in a PdfPane tab, or focus the tab already showing it.
 
     Callable from any thread: every view operation is marshalled onto the UI
-    thread.
+    thread. `add_to_selection`: a new tab joins the active group's
+    selection (new_file's ADD_TO_SELECTION) instead of collapsing it to the
+    PDF -- Find All's reopen of a closed PDF (find-all v3.18, 4.5.4, R5);
+    off for every other caller. A tab already showing it ignores it.
     """
     sublime.set_timeout(
-        lambda: _open_pdf(window, path, transient, on_ready, password), 0)
+        lambda: _open_pdf(window, path, transient, on_ready, password,
+                          add_to_selection), 0)
 
 
 #: This generation's own package object (PdfPane.core), captured at import.
@@ -10757,7 +10774,8 @@ def say_own_line(view):
     return bool(line)
 
 
-def _open_pdf(window, path, transient, on_ready, password=None):
+def _open_pdf(window, path, transient, on_ready, password=None,
+              add_to_selection=False):
     if sublime.retired:
         return made_late(path)
     path = os.path.abspath(path)
@@ -10794,14 +10812,16 @@ def _open_pdf(window, path, transient, on_ready, password=None):
             report_no_backend()
             return
         with_backend(lambda: _open_pdf(window, path, transient, on_ready,
-                                       password))
+                                       password, add_to_selection))
         return
 
     if not os.path.isfile(path):
         sublime.status_message("PdfPane: no such file: %s" % path)
         return
 
-    view = window.new_file(flags=sublime.TRANSIENT if transient else 0)
+    view = window.new_file(
+        flags=(sublime.TRANSIENT if transient else 0)
+        | (sublime.ADD_TO_SELECTION if add_to_selection else 0))
     view.set_name(os.path.basename(path))
     prepare_view(view, path)
     viewer = Viewer(view, path, _backend, password=password)

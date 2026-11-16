@@ -765,6 +765,8 @@ core/matches.py:524	List.selection_moved	timer.any	self._caret_tick	N	not bound 
 core/matches.py:542	List._take_anchor	field.on.other	place.reader_position	P	Find All's preview: the place of the view the list was asked from (4.4)
 core/matches.py:601	List.follow	field.on.other	place.push_history	P	Find All's preview: the place of the view the list was asked from (4.4)
 core/matches.py:604	List.follow	field.on.other	place.take_focus	P	Find All's preview: the place of the view the list was asked from (4.4)
+core/matches.py:2495	TabList._reopened	field.on.other	place.push_history	P	a closed-frozen tab's reopen: the place of the PDF view it reopened or found (4.5.4)
+core/matches.py:2501	TabList._reopened	field.on.other	place.take_focus	P	a closed-frozen tab's reopen: the place of the PDF view it reopened or found (4.5.4)
 core/matches.py:633	List.leaving	field.on.other	anchor['place'].push_history	P	Find All's anchor: the place it was taken in (0.6)
 core/matches.py:1948	TabList._draw_links	timer.any	more	N	not bound to a view (a window, the generation, a job, a search generation)
 core/matches.py:1715	TabList.live_viewer	id.keyed	in V.CLOSED	P	Find All's tab: a view of the PDF's buffer in sight, never a closed one (4.5.3)

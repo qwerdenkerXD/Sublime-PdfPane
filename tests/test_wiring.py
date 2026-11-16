@@ -5960,3 +5960,54 @@ class TestOneSourceForIdentity(unittest.TestCase):
         self.assertEqual(ast.unparse(bound), "PLACES_MAX")
         self.assertEqual(ast.literal_eval(
             _module_assign("viewer.py", "PLACES_MAX")), 250)
+
+
+class TestTheReopenFlag(unittest.TestCase):
+    """find-all v3.18 (R5, Z24): the one new open parameter,
+    `add_to_selection`, is off by default on open_at, open_pdf and
+    _open_pdf; in core/ it is passed only to forward it (open_at to both its
+    opens, open_pdf to _open_pdf, _open_pdf's own retry), and Find All's
+    reopen of a closed PDF alone asks for it. Every other open reaches
+    new_file with today's flags."""
+
+    ROUTE = ("open_at", "open_pdf", "_open_pdf")
+
+    def test_off_by_default(self):
+        for module, name in (("pdfpane.py", "open_at"),
+                             ("viewer.py", "open_pdf"),
+                             ("viewer.py", "_open_pdf")):
+            args = _defs(_tree(module))[name].args
+            self.assertEqual(args.args[-1].arg, "add_to_selection", name)
+            self.assertIs(args.defaults[-1].value, False, name)
+
+    def test_asked_once_and_forwarded_only(self):
+        passed = []
+        for module in _core_files():
+            for where, node in _defs(_tree(module)).items():
+                for call in ast.walk(node):
+                    if not isinstance(call, ast.Call):
+                        continue
+                    func = call.func
+                    callee = func.attr if isinstance(func, ast.Attribute) \
+                        else getattr(func, "id", None)
+                    if callee not in self.ROUTE:
+                        continue
+                    for keyword in call.keywords:
+                        if keyword.arg == "add_to_selection":
+                            passed.append((module, where, callee,
+                                           ast.unparse(keyword.value)))
+                    if callee == "_open_pdf" and len(call.args) >= 6:
+                        passed.append((module, where, callee,
+                                       ast.unparse(call.args[5])))
+        self.assertEqual(sorted(passed), sorted([
+            ("matches.py", "TabList._open", "open_at", "True"),
+            ("pdfpane.py", "open_at", "open_pdf", "add_to_selection"),
+            ("pdfpane.py", "open_at", "open_pdf", "add_to_selection"),
+            ("viewer.py", "_open_pdf", "_open_pdf", "add_to_selection"),
+            ("viewer.py", "open_pdf", "_open_pdf", "add_to_selection")]))
+
+    def test_new_files_flags(self):
+        body = _code(_defs(_tree("viewer.py"))["_open_pdf"])
+        self.assertIn("window.new_file(flags=(sublime.TRANSIENT if transient "
+                      "else 0) | (sublime.ADD_TO_SELECTION if "
+                      "add_to_selection else 0))", body)

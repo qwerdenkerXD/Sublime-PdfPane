@@ -110,7 +110,8 @@ win = FakeWindow()
 sublime._windows.append(win)
 opened = []
 real_open = V.open_pdf
-V.open_pdf = lambda w, p, transient=False, on_ready=None, password=None: \
+V.open_pdf = lambda w, p, transient=False, on_ready=None, password=None, \
+    add_to_selection=False: \
     opened.append(password)
 
 # The case that shipped broken: discovery has not answered yet, which is true

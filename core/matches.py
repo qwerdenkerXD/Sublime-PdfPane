@@ -51,6 +51,7 @@ has not been asked (docs/VERIFY.md's Find All boxes).
 import html
 import os
 import re
+import sys
 import time
 import traceback
 
@@ -99,6 +100,10 @@ LINK_SCOPE = "markup.underline.link"
 LINK_DIM_SCOPE = "comment"
 LINK_FLAGS = (sublime.DRAW_NO_FILL | sublime.DRAW_NO_OUTLINE
               | sublime.DRAW_SOLID_UNDERLINE)
+#: A row's page label `p. N` is underlined as a link exactly while
+#: following the row works (v3.16 B, 8.2): one key per written batch, as
+#: the outlines; never a link key, so a double-click on it follows.
+LABEL_PREFIX = "pdfpane_lbl_"
 #: What a run says when it holds no link: written as text, the same length
 #: as the run, and dimmed by the syntax (a comment scope), not a region.
 NO_SOURCE = "no source"
@@ -135,6 +140,11 @@ _MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep",
 #: A link's .tex is looked for before it is opened (T21); the probes' one
 #: way to say a Windows path "exists" on Linux.
 _isfile = os.path.isfile
+
+#: This generation's own package object (PdfPane.core), captured at import:
+#: a closed-frozen tab's reopen reaches pdfpane.open_at through it, looked
+#: up at the press as viewer.py looks up prompt_password (v3.18, R15).
+_package = sys.modules[__package__]
 
 #: window id -> List: one listed panel per window (C2).
 _LISTS = {}
@@ -307,6 +317,9 @@ NOT_IN_FRONT = "not-in-front"
 FIND_ALL = "find-all"
 NOTE = "note"
 REFUSED = "refused"
+# A closed-frozen tab's `opening <name> at p. N…` while its PDF reopens
+# (v3.17, F6): a transient, never a status key.
+OPENING = "opening"
 
 
 def post(window, text, kind, owner=None):
@@ -664,21 +677,27 @@ class List(listing.Holder):
         panel = self.panel
         at = panel.size()
         regions = []
+        labels = []
         lines = []
         reserved = RESERVED if self.reserved else ""
         for row in rows:
-            label = ("p. %d:" % (row.page + 1)).ljust(self.width) + "  " \
-                + reserved
+            page = "p. %d" % (row.page + 1)
+            label = (page + ":").ljust(self.width) + "  " + reserved
             line = label + row.text + "\n"
             self.starts.append(at)
             regions.append(sublime.Region(at + len(label) + row.start,
                                           at + len(label) + row.end))
+            labels.append(sublime.Region(at, at + len(page)))
             lines.append(line)
             at += len(line)
         self.rows.extend(rows)
         self._write("".join(lines))
         self.batches += 1
         self._add_regions(REGION_PREFIX + str(self.batches), regions)
+        # The page label's underline, with the rows in the same write's
+        # batch (v3.16 B, 8.2): `p. N` only, the link's scope and flags.
+        self._add_regions(LABEL_PREFIX + str(self.batches), labels,
+                          LINK_SCOPE, LINK_FLAGS)
         self._foot()
         if self.keep is not None:
             self._restore_caret()
@@ -1075,6 +1094,7 @@ class List(listing.Holder):
         else:
             self.stale = True
             self._erase_links()         # S7: one erase, no text written
+            self._erase_labels()        # its rows follow no more (U2)
             self._say()
 
     def relist(self):
@@ -1089,6 +1109,7 @@ class List(listing.Holder):
                 or session.flags != self.identity.flags:
             self.inert = True
             self._erase_links()
+            self._erase_labels()
             self._say()
             return
         index = self.row_at_caret()
@@ -1136,6 +1157,7 @@ class List(listing.Holder):
         for batch in range(1, self.batches + 1):
             panel.erase_regions(REGION_PREFIX + str(batch))
         self._erase_links()
+        self._erase_labels()
         self.sources, self.waiting = {}, set()
         self._fresh_counts()        # v3.15, L6
         self.head_id = self.foot_id = None
@@ -1521,6 +1543,15 @@ class List(listing.Holder):
             _erase_numbered(view, LINKS_PREFIX)
         self.link_keys = {}
         self.link_batches = 0
+
+    def _erase_labels(self):
+        """Every page label's underline erased, one call a key, on every
+        view of the list (v3.16 B, 8.2): following its rows stops working
+        here -- a stale or inert panel, a reset, a freeze, a saved tab, a
+        restore (U2, U7, U10, Va1)."""
+        for view in self._region_views():
+            if view is not None:
+                _erase_numbered(view, LABEL_PREFIX)
 
     def link_index(self, view, point):
         """The row whose found link's region holds `point` in `view`, or
@@ -2031,6 +2062,13 @@ class TabList(List):
     state = None                # pdf_pane_matches_state, as last written
     frozen = None               # {"cause", "name", "when"} once frozen
     closed = False              # its buffer's last view closed (C46)
+    # A closed-frozen tab's reopen (4.5.4, v3.16 A; v3.18): the landing owed
+    # by the latest open, (token, row, window), or None; each open's token.
+    pending = None
+    opens = 0
+    # The route a restore came by ("restart", "reloaded", "reopened"):
+    # the one that lost a closed-frozen tab's rows (v3.17, F4).
+    lost_by = None
 
     def __init__(self, window, view, viewer, tab):
         List.__init__(self, window, view, viewer)
@@ -2218,6 +2256,11 @@ class TabList(List):
                 key = REGION_PREFIX + str(batch)
                 view.add_regions(key, primary.get_regions(key), REGION_SCOPE,
                                  "", sublime.DRAW_NO_FILL)
+                # The page labels' underline, where it is drawn (U7).
+                key = LABEL_PREFIX + str(batch)
+                labels = primary.get_regions(key)
+                if labels:
+                    view.add_regions(key, labels, LINK_SCOPE, "", LINK_FLAGS)
             for key in sorted(set(self.link_keys.values())):
                 view.add_regions(key, primary.get_regions(key),
                                  self.link_scope, "", LINK_FLAGS)
@@ -2288,13 +2331,174 @@ class TabList(List):
 
     def follow(self, view=None):
         """Enter or a double-click in `view`: its own caret's row, in
-        whichever view of the tab it was pressed (review 8)."""
+        whichever view of the tab it was pressed (review 8). In a tab
+        frozen because its PDF was closed, holding its rows, the PDF is
+        reopened at the row's match (4.5.4, v3.16 A); any other frozen tab
+        says why its rows do nothing."""
         if self.frozen is not None:
-            self._line(self._usable())
+            if self.reopens():
+                self._reopen(view)
+            else:
+                self._line(self._frozen_refusal())
             return
         if view is not None:
             self.caret_view_id = view.id()
         List.follow(self)
+
+    # -- following a closed PDF's frozen row (4.5.4, v3.16 A; v3.17; v3.18)
+
+    def reopens(self):
+        """Does following a row reopen the PDF: frozen because its PDF was
+        closed, the row data still held -- a closed freeze in this session
+        and plugin generation (C87)."""
+        return self.frozen is not None and not self.retired \
+            and self.frozen.get("cause") == FROZE_CLOSED and bool(self.rows)
+
+    def _frozen_refusal(self):
+        """A frozen tab's line at Enter: a closed-frozen tab whose rows a
+        restart or a plugin reload lost names that route (v3.17, F4; v3.18:
+        every plugin reload); every other one says its cause's way on."""
+        frozen = self.frozen
+        across = {"restart": "the restart",
+                  "reloaded": "the plugin reload"}.get(self.lost_by)
+        if frozen.get("cause") == FROZE_CLOSED and across is not None:
+            return ("PdfPane: this list is frozen -- %s was closed, and its "
+                    "matches were not kept across %s -- open the PDF and "
+                    "Find All again" % (frozen.get("name") or "the PDF",
+                                        across))
+        return self._usable()
+
+    def _reopen(self, view):
+        """A follow pressed in `view` (the tab or a clone of it, whose own
+        caret says the row, review 8): the PDF reopened in the pressing
+        view's window (F16) through pdfpane.open_at, the one route into a
+        tab (F10), joining that group's selection (R5) -- only while the
+        PDF shows, or the file is, the version the list read (C88); else
+        the true line (Z15). Its landing is owed to `pending`, latest
+        wins (C89, R3)."""
+        if view is not None:
+            self.caret_view_id = view.id()
+        index = self.row_at_caret()
+        if index is None:
+            return
+        row = self.rows[index]
+        open_at = getattr(getattr(_package, "pdfpane", None), "open_at",
+                          None)
+        if open_at is None:
+            # A staged or stopped generation (R15): nothing posted, nothing
+            # owed.
+            self.pending = None
+            return
+        window = view.window() if view is not None else None
+        window = window or self.window
+        if window is None:
+            return
+        path = self.identity.path
+        name = os.path.basename(path)
+        found = V.find_view(window, path)
+        if found is None:
+            disk = V.file_state(path)
+            if listing.rows_valid(self.identity, disk):
+                self._open(open_at, window, path, row)
+            elif disk is None:
+                self._refuse(window, "PdfPane: %s is no longer at %s"
+                             % (name, path))
+            else:
+                self._refuse(window, "PdfPane: %s changed on disk since this "
+                             "list read it -- open it and Find All again"
+                             % name)
+            return
+        viewer = V.viewer_of(found)
+        if viewer is not None and viewer.layout \
+                and viewer.claim is not None:
+            if listing.rows_valid(self.identity, viewer.claim):
+                self._open(open_at, window, path, row)
+                return
+            # The open tab shows another version: one stat tells whether a
+            # reload would help (R1, C100).
+            disk = V.file_state(path)
+            if listing.rows_valid(self.identity, disk):
+                self._refuse(window, "PdfPane: the open %s is not the version "
+                             "this list read -- reload it, or Find All "
+                             "again" % name)
+            elif disk is None:
+                self._refuse(window, "PdfPane: %s is no longer at %s"
+                             % (name, path))
+            else:
+                self._refuse(window, "PdfPane: %s changed since this list "
+                             "read it -- Find All again" % name)
+            return
+        if found.get_status("pdfpane_err"):
+            # Locked, or kept with its error (R6, C102): focused, a locked
+            # one asks, and its own line says why. No landing waits.
+            self.pending = None
+            open_at(window, path)
+            return
+        if self.pending is not None:
+            # This list's own open still loading (R3, C101): the later row
+            # is the one it lands on.
+            self.pending = (self.pending[0], row, window)
+            self._opening(window, name, row)
+            return
+        # Still loading, and no open of this list's (he opened it, or
+        # another list did): said, nothing owed (C94).
+        self._refuse(window, "PdfPane: %s is not ready yet" % name)
+
+    def _open(self, open_at, window, path, row):
+        """The open (4.5.4): a fresh token owed the landing, the transient
+        said, then open_at with the flag that adds the PDF to the group's
+        selection (R5)."""
+        self.opens += 1
+        token = self.opens
+        self.pending = (token, row, window)
+        self._opening(window, os.path.basename(path), row)
+        open_at(window, path, on_ready=lambda: self._reopened(token),
+                add_to_selection=True)
+
+    def _opening(self, window, name, row):
+        post(window, "PdfPane: opening %s at p. %d…" % (name, row.page + 1),
+             OPENING, self.token)
+
+    def _refuse(self, window, text):
+        """A reopen's line, on the pressing window's bar (the list's own
+        status message, as `_refused`), replacing `opening …`."""
+        post(window, text, REFUSED, self.token)
+
+    def _reopened(self, token):
+        """open_at's on_ready for the open `token` (4.5.4, in order): a
+        token no longer owed does nothing (R3); `opening …` goes first, in
+        every outcome (R4); then a laid-out Viewer of the version read, or
+        the true line; then the landing -- Back pushed, the existing
+        non-live follow_hit (band, scroll, no cursor, no search, C90), its
+        own line where follow_hit's would say "the search was cleared"
+        (F3, R14), and the keyboard in the PDF, its selection kept. The tab
+        stays frozen (C86)."""
+        pending = self.pending
+        if self.retired or pending is None or pending[0] != token:
+            return
+        _token, row, window = pending
+        self.pending = None
+        clear(window, OPENING, self.token)
+        path = self.identity.path
+        name = os.path.basename(path)
+        found = V.find_view(window, path)
+        viewer = V.viewer_of(found) if found is not None else None
+        place = viewer.place(found) if viewer is not None \
+            and viewer.layout and viewer.claim is not None else None
+        if place is None:
+            self._refuse(window, "PdfPane: %s is not ready yet" % name)
+            return
+        if not listing.rows_valid(self.identity, viewer.claim):
+            self._refuse(window, "PdfPane: %s changed on disk while it was "
+                         "opening -- the match is not marked" % name)
+            return
+        place.push_history(place.reader_anchor())
+        query = self.identity.query
+        viewer.follow_hit(place, self.token, row, query)
+        if viewer.search is None:
+            viewer.set_find_status('PdfPane: "%s" (the list) -- page %d'
+                                   % (query, row.page + 1))
+        place.take_focus()
 
     def deactivated(self):
         """The tab's deactivation: leaving (0.6 (a)), and its one-shot
@@ -2537,8 +2741,9 @@ class TabList(List):
         the undo stack cleared -- the name `… (old)`, the header and status
         with the cause, its time and the last state's facts after the
         links' build (C73), every found link live, rows never looked up
-        marked, the row data dropped. `dated`: the freeze's own date and time, unknown for a
-        restart."""
+        marked, the row data dropped -- kept at a CLOSED freeze, whose rows
+        reopen the PDF (4.5.4, v3.16 A; Z6). `dated`: the freeze's own date
+        and time, unknown for a restart."""
         if self.frozen is not None or self.retired:
             return
         _CARRIED_TABS.pop(self.tab_buffer, None)
@@ -2563,7 +2768,10 @@ class TabList(List):
             if self.identity is not None else "",
             "when": str(time.time_ns()) if dated else None}
         self._relabel()
-        self.rows, self.starts = [], []
+        self._labels_at_freeze(cause)
+        if cause != FROZE_CLOSED:
+            self.rows = []
+        self.starts = []
         self.waiting = set()
         self.generation += 1
         self._rename()
@@ -2574,6 +2782,14 @@ class TabList(List):
         self._store(dict(self.state or {}, frozen=self.frozen))
         self._flush_sources()
         self._say()
+
+    def _labels_at_freeze(self, cause):
+        """The page labels' underline at a freeze (8.2, the two variants for
+        his answer). Built: variant (a) -- no frozen tab keeps it, whatever
+        the cause; a closed-frozen tab's follow still reopens or refuses
+        with the true line when pressed (4.5.4, Va1). Variant (b) replaces
+        this one method (and restored()'s and saved()'s erase stay)."""
+        self._erase_labels()
 
     def _row_lines(self):
         tab = self.panel
@@ -2593,17 +2809,34 @@ class TabList(List):
     # -- the end of a tab's list
 
     def retire(self, destroy=False):
+        try:
+            self._erase_labels()        # its rows follow no more (U2)
+        except Exception:
+            traceback.print_exc()
         self._end()
 
     def _end(self):
         """The list lets go: unsubscribed wherever it is, no more writes
-        (its closed flag, C46, not is_valid())."""
+        (its closed flag, C46, not is_valid()); a reopen's landing owed is
+        dropped (Z8), and a closed-frozen tab's band in the PDF it reopened
+        goes, that Viewer found by path (F18)."""
         self.retired = True
+        self.pending = None
         clear(self.window, FIND_ALL, self.token)
         viewer = self.viewer()
         if viewer is not None and self.sub is not None \
                 and viewer.list_subscription(self.token) is self.sub:
             viewer.preview_clear(self.token)
+        if self.frozen is not None \
+                and self.frozen.get("cause") == FROZE_CLOSED \
+                and self.identity is not None and self.identity.path:
+            try:
+                found = V.find_view(None, self.identity.path)
+                landed = V.viewer_of(found) if found is not None else None
+                if landed is not None:
+                    landed.preview_clear(self.token)
+            except Exception:
+                traceback.print_exc()
         V.list_release(self.token, None, sink=self)
         self.sub = None
         if _TABS.get(self.tab_buffer) is self:
@@ -2636,6 +2869,7 @@ class TabList(List):
             for batch in range(1, self.batches + 1):
                 view.erase_regions(REGION_PREFIX + str(batch))
             _erase_numbered(view, LINKS_PREFIX)
+            _erase_numbered(view, LABEL_PREFIX)     # U10
             view.erase_status(TAB_STATUS)
             view.set_read_only(False)
         if tab is not None:
@@ -2682,6 +2916,11 @@ class TabList(List):
         for batch in range(1, self.batches + 1):
             key = REGION_PREFIX + str(batch)
             self._add_regions(key, panel.get_regions(key))
+            # The page labels' underline with them (v3.17, F12; U9).
+            key = LABEL_PREFIX + str(batch)
+            labels = panel.get_regions(key)
+            if labels:
+                self._add_regions(key, labels, LINK_SCOPE, LINK_FLAGS)
         self._caret(caret)
         self.drawn = True
         viewer = lst.viewer()
@@ -2746,6 +2985,14 @@ class TabList(List):
         cls._blank(self, view.window() or sublime.active_window(), data)
         self.state = dict(state) if usable else {}
         self._tab_init(view)
+        # Its rows are not here: a closed-frozen tab's follow names the
+        # route that lost them (v3.17, F4); and no label is underlined (a
+        # plugin reload keeps regions in their view; Va1, U8).
+        self.lost_by = route
+        try:
+            self._erase_labels()
+        except Exception:
+            traceback.print_exc()
         for key in (HEAD_KEY, FOOT_KEY):
             try:
                 view.erase_phantoms(key)
@@ -2816,6 +3063,7 @@ def _clear(panel):
             pass
     _erase_numbered(panel, REGION_PREFIX)
     _erase_numbered(panel, LINKS_PREFIX)
+    _erase_numbered(panel, LABEL_PREFIX)
 
 
 # -- the tick ----------------------------------------------------------------
@@ -2897,9 +3145,36 @@ def open_link(view, index):
 
 def follows(view):
     """Does a double-click in `view` follow its row (4.3)? In a list, but
-    not in a frozen tab, where it is Sublime's word selection (T24)."""
+    not in a frozen tab, where it is Sublime's word selection (T24) --
+    except a tab frozen because its PDF was closed that still holds its
+    rows, whose follow reopens the PDF (4.5.4, v3.16 A)."""
     lst = list_of(view)
-    return lst is not None and getattr(lst, "frozen", None) is None
+    if lst is None:
+        return False
+    return getattr(lst, "frozen", None) is None or lst.reopens()
+
+
+def frozen_saved(path, before, after):
+    """The ninth identity mover's list side (0.1; v3.17 F9; v3.18 R7, R8):
+    our own text-free save claimed `path` (the path after the save) anew,
+    from the claim `before` to `after`. Every closed-frozen tab holding its
+    rows whose path names that PDF and whose claim is `before` moves to
+    `after` (move_identity: its mirror, then the slot) -- the same text, so
+    its rows still reopen it; its build's time stays. Each list in its own
+    try: a raise leaves that one at its old claim, one console line
+    (C103)."""
+    if before is None or after is None:
+        return
+    for tab in list(_TABS.values()):
+        try:
+            if not tab.reopens() or tab.identity.claim != before \
+                    or V.savenet.names_the_pdf(tab.identity.path,
+                                               path) == "not":
+                continue
+            tab.move_identity(claim=after)
+        except Exception as e:
+            print("PdfPane: a frozen Find All list of %s kept the version "
+                  "before the save (%s)" % (os.path.basename(path), e))
 
 
 def anchored(view):
