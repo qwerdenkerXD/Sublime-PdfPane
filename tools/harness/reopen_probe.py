@@ -1,7 +1,7 @@
 """Find All's closed-PDF reopen and the page label's underline (find-all
 design v3.18: 4.5.4 "Following a closed PDF's frozen row", 8.2 "The page
 label's underline", always drawn by his decision of 2026-11-16; rule 0.1's
-ninth mover; the rig's R-1): rows Z1-Z25, U1, U2, U5-U11 and Va1.
+ninth mover; the rig's R-1): rows Z1-Z25, U1, U2, U5-U12 and Va1.
 `reopen_probe.py Z1 U9` runs those rows.
 
 tab_probe's fake Sublime (its window, results tabs, clones, restarts and
@@ -1536,6 +1536,35 @@ def _():
               repr((label, tab._st.get(M.TAB_STATUS))))
     finally:
         s.close()
+
+
+@row("U12")
+def _():
+    """A live list, panel and tab: Enter while its PDF has no layout (a
+    reload under way) says `<name> is not ready yet`, the line a preview
+    says, instead of nothing. Revert: the silent return."""
+    for form in ("panel", "tab"):
+        s = MP.Scene() if form == "panel" else TabScene()
+        try:
+            lst = s.lst()
+            view = s.panel() if form == "panel" else s.tab()
+            layout, s.v.layout = s.v.layout, None
+            try:
+                # The caret onto the row first: its preview says the line
+                # too; only Enter's is asked here.
+                unwrap(view).press(1 + M.List.FIRST_ROW_LINE)
+                caret_tick()
+                mark = len(s.window.messages)
+                P.PdfPaneMatchesFollowCommand(view).run(None)
+                said = s.window.messages[mark:]
+            finally:
+                s.v.layout = layout
+            check("U12 %s: Enter with no layout says not ready" % form,
+                  (getattr(lst, "frozen", None) is None and not lst.stale)
+                  and said[-1:] == ["PdfPane: fake doc.pdf is not ready yet"],
+                  repr(said))
+        finally:
+            s.close()
 
 
 @row("U6")

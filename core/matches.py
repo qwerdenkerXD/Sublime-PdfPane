@@ -1035,6 +1035,9 @@ class List(listing.Holder):
             return
         view, viewer, place = self.live_viewer()
         if place is None:
+            # Mid-reload, no layout: said, as a preview says it (the README's
+            # "where it cannot, it says why"; the coordinator's call).
+            self._not_ready()
             return
         if not _in_sight(view):
             window = view.window()
