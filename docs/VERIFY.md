@@ -898,12 +898,13 @@ that appears on a few dozen pages, then Find All.
       `(old)`. With the PDF rewritten while closed, `enter` says it changed
       and opens nothing; after a restart it says the matches were not kept
       across the restart.
-- [ ] **The page label's underline** (find-all v3.18, RU; variant (a)
-      built: no underline in a frozen tab). **Working:** `p. 126` is
-      underlined like a source link in the panel and in a live tab, on a
-      light and a dark scheme; it goes when a hidden panel's PDF is rebuilt,
-      when a tab freezes (any cause, a closed PDF too) and when a tab is
-      saved; `keep in a tab` keeps it.
+- [ ] **The page label's underline** (find-all v3.18, RU; his decision
+      2026-11-16: always underlined). **Working:** `p. 126` is underlined
+      like a source link in the panel and in every tab, on a light and a
+      dark scheme: live, in a hidden panel whose PDF was rebuilt, in a tab
+      frozen for any cause (on `p. 126` only, not ` (old)`), after a
+      restart, in a saved tab, after `keep in a tab`, in a Split View clone;
+      `enter` on a row that cannot go to the PDF says why.
 - [ ] **Is the stale-sidecar note seen?** Build without SyncTeX after a
       build with it, so the `.synctex.gz` is older, then Find All. **Working:**
       the header's *SyncTeX data is … older* note is noticed, and the links

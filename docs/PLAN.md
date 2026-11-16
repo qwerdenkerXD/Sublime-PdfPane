@@ -2786,12 +2786,16 @@ day**: see *"A page mutool stops at no longer takes the document's text with it"
     first; the landing is the existing non-live `follow_hit` with Back pushed, its own
     line only where no find session would make `follow_hit`'s tail false. The tab
     stays frozen. A ninth identity mover keeps such a list on our own text-free save
-    of the reopened PDF. The live list's page label `p. N` is underlined in its own
-    keys (`pdfpane_lbl_<n>`, one per write), copied by `keep in a tab` and to a
-    clone, erased where following stops. **The frozen tab's underline waits for his
-    choice between variant (a), none in any frozen tab (built, the safe default),
-    and (b)**, kept while the file is the version read (design 8.2). Tests:
-    `reopen_probe.py` (Z1-Z24, U1-U10, Va1); open on the rig: RZ, RU (VERIFY §13).
+    of the reopened PDF. A row's page label `p. N` is underlined like a link in every
+    state (his decision 2026-11-16, in place of design 8.2's variants: "a link is a
+    link, whether it works or not"; a follow that cannot land says why): live in its
+    own keys (`pdfpane_lbl_<n>`, one per write), copied by `keep in a tab` and to a
+    clone, kept in a stale or inert panel and a saved tab, and drawn again from the
+    text (`_ROW`, keys of 256 rows) at a freeze -- whose ` (old)` goes in at the
+    label's end, RZ (2) unmeasured -- and at a restore. Only where the rows go (a
+    re-list, a retired panel) does it go. The source links' erase in a stale panel
+    (S7) is unchanged. Tests: `reopen_probe.py` (Z1-Z25, U1-U10, Va1); open on the
+    rig: RZ, RU (VERIFY §13).
     - The landing waits for Sublime to have laid the reopened PDF out whole (the rig's
       R-1 on f7ea55d: pgfmanual's view measured 1,180 px of 1,557,460 at the load's
       on_ready, the landing's scroll was clamped, and the view sat on page 1 under a

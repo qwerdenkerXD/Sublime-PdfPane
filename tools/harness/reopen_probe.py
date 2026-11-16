@@ -1,7 +1,8 @@
 """Find All's closed-PDF reopen and the page label's underline (find-all
 design v3.18: 4.5.4 "Following a closed PDF's frozen row", 8.2 "The page
-label's underline", variant (a); rule 0.1's ninth mover): rows Z1-Z24,
-U1, U2, U5-U10 and Va1. `reopen_probe.py Z1 U9` runs those rows.
+label's underline", always drawn by his decision of 2026-11-16; rule 0.1's
+ninth mover; the rig's R-1): rows Z1-Z25, U1, U2, U5-U10 and Va1.
+`reopen_probe.py Z1 U9` runs those rows.
 
 tab_probe's fake Sublime (its window, results tabs, clones, restarts and
 plugin reloads, as the tab rig measured them), and the REAL open route
@@ -1140,7 +1141,8 @@ def _():
     """A plugin reload with a closed-frozen tab holding rows: carry_out
     skips it; it comes back through restored() with no rows; Enter names
     the plugin reload; its setting keeps frozen, the cause and the facts;
-    no label key after it. Revert: a partial carry."""
+    its labels underlined from the text, the older generation's planted key
+    replaced. Revert: a partial carry."""
     s, lst, tab = closed_scene()
     try:
         # A label key a generation left in the view (regions survive).
@@ -1162,8 +1164,8 @@ def _():
               and tab._st.get(M.TAB_STATUS) == LINE_CLOSED
               % "the plugin reload"
               and state["frozen"]["cause"] == "closed" and state["facts"]
-              and labels_in(tab) == {},
-              repr((tab._st.get(M.TAB_STATUS), labels_in(tab))))
+              and underlined_all(tab)[0],
+              repr((tab._st.get(M.TAB_STATUS), underlined_all(tab))))
     finally:
         s.close()
 
@@ -1338,6 +1340,23 @@ def label_check(view, lst):
             and args == {(M.LINK_SCOPE, "", M.LINK_FLAGS)}), (texts[:3], args)
 
 
+def underlined_all(view):
+    """Every row line of `view` -- `p. N:` or a frozen `p. N (old):` -- has
+    its `p. N` underlined, nothing else is, in the link's scope and flags:
+    (ok, detail). The text says what the rows are, so it holds for any
+    state, a restored tab's too."""
+    raw = unwrap(view)
+    want = sorted((m.start(), m.end())
+                  for m in re.finditer(r"(?m)^p\. \d+", raw.text))
+    keys = [key for key, spans in raw.regions.items()
+            if key.startswith(M.LABEL_PREFIX) and spans]
+    have = sorted(tuple(span) for key in keys for span in raw.regions[key])
+    args = {raw.region_args.get(key) for key in keys}
+    return (bool(want) and have == want
+            and args == {(M.LINK_SCOPE, "", M.LINK_FLAGS)}), (
+        len(have), len(want), sorted(keys)[:3], args)
+
+
 @row("U1")
 def _():
     """A live list, panel and tab, in claimed, declined and writing: one
@@ -1375,9 +1394,11 @@ def _():
 
 @row("U2")
 def _():
-    """Erased in one sweep where following stops: a stale panel, an inert
-    one, a freeze by `changed`; `_reset` (a re-list) and retire leave none
-    of the old rows'. Revert: kept at those edges."""
+    """Underlined in every state of the list (his decision 2026-11-16: "a
+    link is a link, whether it works or not"): a stale panel, an inert one,
+    a tab frozen by `changed`; where the rows themselves go -- a re-list
+    (_reset), a retired panel -- the old underline goes with them. Revert:
+    the erase at stale, inert or freeze kept."""
     s = MP.Scene()
     try:
         lst, panel = s.lst(), s.panel()
@@ -1386,8 +1407,9 @@ def _():
         MP.new_version(s.v)
         s.v._lists_reclaimed()
         MP.pump(s.v, 0.1)
-        check("U2 a stale panel: no label underline", lst.stale
-              and labels_in(panel) == {}, repr(labels_in(panel)))
+        ok, detail = underlined_all(panel)
+        check("U2 a stale panel: still underlined", lst.stale and ok,
+              repr(detail))
         s.window.run_command("show_panel", {"panel": M.PANEL})
         M.tick()
         settle(s.v, s.finished, 20)
@@ -1398,12 +1420,12 @@ def _():
         s.v.start_search("hay")
         settle(s.v, lambda: s.v.search is not None
                and s.v.search.query == "hay", 5)
-        had = labels_in(panel)
         MP.new_version(s.v)
         s.v._lists_reclaimed()
         MP.pump(s.v, 0.1)
-        check("U2 an inert panel: none", had and lst.inert
-              and labels_in(panel) == {}, repr(labels_in(panel)))
+        ok, detail = underlined_all(panel)
+        check("U2 an inert panel: still underlined", lst.inert and ok,
+              repr(detail))
     finally:
         s.close()
     s = MP.Scene()
@@ -1411,18 +1433,19 @@ def _():
         lst, panel = s.lst(), s.panel()
         had = labels_in(panel)
         lst.retire(destroy=False)
-        check("U2 retired: none", had and labels_in(panel) == {}, "")
+        check("U2 retired (its rows erased): none", had
+              and labels_in(panel) == {}, "")
     finally:
         s.close()
     s = TabScene()
     try:
         lst, tab = s.lst(), s.tab()
-        had = labels_in(tab)
         MP.new_version(s.v)
         s.v._lists_reclaimed()
         sublime.drain()
-        check("U2 a freeze by changed: none", had and lst.frozen
-              and labels_in(tab) == {}, repr(labels_in(tab)))
+        ok, detail = underlined_all(tab)
+        check("U2 a freeze by changed: still underlined, `p. N` only",
+              lst.frozen and ok, repr(detail))
     finally:
         s.close()
 
@@ -1467,18 +1490,33 @@ def _():
 
 @row("U6")
 def _():
-    """The underline sits on `p. N` only: after ` (old)` is inserted at the
-    colon it still covers `p. 126`, not ` (old):` (the fake's regions keep
-    an end at the insert point, as RZ (2) asks of Sublime). Revert: a
-    region over the whole label."""
+    """The underline sits on `p. N` only, live and after a freeze's ` (old)`
+    insert -- which goes in at each label's end; whether Sublime stretches
+    a region over it is unmeasured (RZ (2)), so here the harsh reading is
+    planted: every label region stretched over ` (old):` before the freeze
+    redraws them from the text. Reverts: a region over the whole label; no
+    redraw at the freeze."""
     s = TabScene()
     try:
         lst, tab = s.lst(), s.tab()
-        lst._relabel()
         texts = [t for ts in labels_in(tab).values() for t in ts]
-        check("U6 `p. N` only, after the insert", texts and all(
-            re.match(r"^p\. \d+$", t) for t in texts)
-              and " (old):" in tab.text, repr(texts[:3]))
+        live = texts and all(re.match(r"^p\. \d+$", t) for t in texts)
+        real = M.TabList._relabel
+
+        def stretched(self):
+            real(self)
+            for key, spans in list(tab.regions.items()):
+                if key.startswith(M.LABEL_PREFIX):
+                    tab.regions[key] = [(a, b + len(" (old):"))
+                                        for a, b in spans]
+        M.TabList._relabel = stretched
+        try:
+            lst.freeze(M.FROZE_CHANGED)
+        finally:
+            M.TabList._relabel = real
+        ok, detail = underlined_all(tab)
+        check("U6 `p. N` only, live and after the freeze's insert", live
+              and ok and " (old):" in tab.text, repr((texts[:3], detail)))
     finally:
         s.close()
 
@@ -1486,8 +1524,10 @@ def _():
 @row("U7")
 def _():
     """A Split View clone of a results tab gets the label keys with the
-    other regions; an erase sweeps every view of the buffer. Revert: the
-    original's view only."""
+    other regions, and after a freeze both views are underlined (`p. N`
+    only); a clone made after a freeze or a restore gets the keys drawn
+    from the text. Reverts: the original's view only; a clone copying only
+    the live batches."""
     s = TabScene()
     try:
         lst, tab = s.lst(), s.tab()
@@ -1497,24 +1537,60 @@ def _():
         MP.new_version(s.v)
         s.v._lists_reclaimed()
         sublime.drain()
-        check("U7 the freeze's erase on both views", labels_in(tab) == {}
-              and labels_in(clone) == {}, repr(labels_in(clone)))
+        ok, detail = underlined_all(tab)
+        ok2, detail2 = underlined_all(clone)
+        check("U7 after a freeze both views underlined", ok and ok2,
+              repr((detail, detail2)))
+        later = s.window.split_view(tab)
+        ok3, detail3 = underlined_all(later)
+        check("U7 a clone made after the freeze underlined too", ok3,
+              repr(detail3))
+    finally:
+        s.close()
+    s = TabScene()
+    try:
+        tab = s.tab()
+        restart([tab])
+        sublime.drain()
+        clone = s.window.split_view(tab)
+        ok, detail = underlined_all(clone)
+        check("U7 a clone of a restored tab underlined too", ok,
+              repr(detail))
     finally:
         s.close()
 
 
 @row("U8")
 def _():
-    """A restored (restart) tab draws no label underline, and its follow
-    refuses with the restart named. Revert: labels drawn at a restore."""
+    """A tab restored after a restart (its regions lost, RT2) has every
+    label underlined again from its text, in keys of LABELS_PER_KEY rows --
+    600 rows, 3 keys -- and its follow refuses with the restart named.
+    Revert: no labels drawn at a restore."""
     s, lst, tab = closed_scene()
     try:
         restart([tab])
         sublime.drain()
         press(tab, 1)
-        check("U8 restored: no label, the restart named",
-              labels_in(tab) == {} and tab._st.get(M.TAB_STATUS)
-              == LINE_CLOSED % "the restart", repr(labels_in(tab)))
+        ok, detail = underlined_all(tab)
+        check("U8 restored: underlined again, the restart named",
+              ok and tab._st.get(M.TAB_STATUS)
+              == LINE_CLOSED % "the restart", repr(detail))
+    finally:
+        s.close()
+    s = TabScene(press=False, needles={p: 6 for p in range(100)},
+                 n_pages=100)
+    try:
+        s.backend.delay = 0.0
+        s.focus(s.view)
+        F.act(s.window, "all")
+        settle(s.v, s.finished, 120)
+        tab = s.tab()
+        restart([tab])
+        sublime.drain()
+        ok, detail = underlined_all(tab)
+        keys = [k for k in tab.regions if k.startswith(M.LABEL_PREFIX)]
+        check("U8 600 rows restored: underlined in 3 keys", ok
+              and len(keys) == 3, repr(detail))
     finally:
         s.close()
 
@@ -1539,66 +1615,69 @@ def _():
 
 @row("U10")
 def _():
-    """saved() erases every label key on every view. Revert: kept."""
+    """A saved results tab keeps its labels underlined on every view (his
+    decision: always underlined; the coordinator named saved() among the
+    erases to remove). Revert: the erase at saved() kept."""
     s = TabScene()
     try:
         lst, tab = s.lst(), s.tab()
         clone = s.window.split_view(tab)
-        had = labels_in(tab) and labels_in(clone)
         M.saved(sublime.fresh(tab))
-        check("U10 saved: no label key on any view", had
-              and labels_in(tab) == {} and labels_in(clone) == {}, "")
+        ok, detail = underlined_all(tab)
+        ok2, detail2 = underlined_all(clone)
+        check("U10 saved: still underlined on every view", ok and ok2,
+              repr((detail, detail2)))
     finally:
         s.close()
 
 
 @row("Va1")
 def _():
-    """Variant (a): every freeze, whatever its cause, erases every label
-    key on every view, and restored() does too; no frozen tab draws one;
-    a closed-frozen tab's follow still reopens. Revert: a closed freeze
-    keeping its labels."""
+    """Always underlined (his decision 2026-11-16, replacing the variants):
+    a freeze of every cause keeps every label underlined on every view,
+    `p. N` only; a closed-frozen row still reopens; restored() at a plugin
+    reload draws them from the text, the older generation's keys replaced.
+    Revert: a freeze erasing them."""
     for cause in (M.FROZE_CLOSED, M.FROZE_CHANGED, M.FROZE_RESTART,
                   M.FROZE_RELOADED, M.FROZE_REOPENED):
         s = TabScene(window=ReopenWindow())
         try:
             lst, tab = s.lst(), s.tab()
             clone = s.window.split_view(tab)
-            had = labels_in(tab) and labels_in(clone)
             if cause == M.FROZE_CLOSED:
                 s.window.close_view(s.view)
                 sublime.drain()
             else:
                 lst.freeze(cause)
-            check("Va1 a freeze by %s: no label key on any view" % cause,
-                  had and lst.frozen["cause"] == cause
-                  and labels_in(tab) == {} and labels_in(clone) == {}, "")
+            ok, detail = underlined_all(tab)
+            ok2, detail2 = underlined_all(clone)
+            check("Va1 a freeze by %s: underlined on every view" % cause,
+                  lst.frozen["cause"] == cause and ok and ok2,
+                  repr((detail, detail2)))
             if cause == M.FROZE_CLOSED:
                 with Opens(s):
                     press(tab, 1)
                     sublime.drain()
                     view, viewer = pdf_of(lst.identity.path)
                     check("Va1 a closed-frozen row still reopens",
-                          band(viewer, lst, 1) and labels_in(tab) == {}, "")
+                          band(viewer, lst, 1), "")
         finally:
             s.close()
     s = TabScene()
     try:
         lst, tab = s.lst(), s.tab()
         lst.freeze(M.FROZE_CHANGED)
-        # A label key in the view (an older generation's: regions outlive a
-        # plugin reload in their view), then a plugin reload.
-        at = tab.text.index("p. ")
-        tab.add_regions(M.LABEL_PREFIX + "1", [sublime.Region(at, at + 4)])
-        had = labels_in(tab)
+        # An older generation's label key in the view, wrong (regions
+        # outlive a plugin reload in their view), then a plugin reload.
+        tab.add_regions(M.LABEL_PREFIX + "1", [sublime.Region(0, 4)])
         data = V._require_plain(M.carry_out(), "matches")
         M.shutdown()
         V.sublime_plugin.__dict__[V.STARTED] = True
         M.carry_in(json.loads(json.dumps(data)))
         sublime.drain()
-        check("Va1 restored() at a plugin reload: none", had
-              and M._TABS.get(tab.buffer_id()) is not None
-              and labels_in(tab) == {}, repr(labels_in(tab)))
+        ok, detail = underlined_all(tab)
+        check("Va1 restored() at a plugin reload: drawn from the text",
+              M._TABS.get(tab.buffer_id()) is not None and ok, repr(detail))
     finally:
         s.close()
 

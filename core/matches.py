@@ -100,10 +100,14 @@ LINK_SCOPE = "markup.underline.link"
 LINK_DIM_SCOPE = "comment"
 LINK_FLAGS = (sublime.DRAW_NO_FILL | sublime.DRAW_NO_OUTLINE
               | sublime.DRAW_SOLID_UNDERLINE)
-#: A row's page label `p. N` is underlined as a link exactly while
-#: following the row works (v3.16 B, 8.2): one key per written batch, as
-#: the outlines; never a link key, so a double-click on it follows.
+#: A row's page label `p. N` is underlined as a link in every state of the
+#: list, live, stale, inert or frozen (his decision 2026-11-16: "a link is a
+#: link, whether it works or not"; a follow that cannot land says why): one
+#: key per written batch, as the outlines, or LABELS_PER_KEY rows a key when
+#: drawn again from the text; never a link key, so a double-click on it
+#: follows.
 LABEL_PREFIX = "pdfpane_lbl_"
+LABELS_PER_KEY = 256
 #: What a run says when it holds no link: written as text, the same length
 #: as the run, and dimmed by the syntax (a comment scope), not a region.
 NO_SOURCE = "no source"
@@ -1094,7 +1098,6 @@ class List(listing.Holder):
         else:
             self.stale = True
             self._erase_links()         # S7: one erase, no text written
-            self._erase_labels()        # its rows follow no more (U2)
             self._say()
 
     def relist(self):
@@ -1109,7 +1112,6 @@ class List(listing.Holder):
                 or session.flags != self.identity.flags:
             self.inert = True
             self._erase_links()
-            self._erase_labels()
             self._say()
             return
         index = self.row_at_caret()
@@ -1546,12 +1548,32 @@ class List(listing.Holder):
 
     def _erase_labels(self):
         """Every page label's underline erased, one call a key, on every
-        view of the list (v3.16 B, 8.2): following its rows stops working
-        here -- a stale or inert panel, a reset, a freeze, a saved tab, a
-        restore (U2, U7, U10, Va1)."""
+        view of the list: where its rows go away (a reset, a re-list), and
+        before they are drawn again from the text."""
         for view in self._region_views():
             if view is not None:
                 _erase_numbered(view, LABEL_PREFIX)
+
+    def _labels_from_text(self):
+        """Every row's `p. N` underlined again from the text, read once
+        (_ROW: a frozen label too), in keys of LABELS_PER_KEY rows, on
+        every view: at a restore (a restart loses regions, RT2; a plugin
+        reload leaves the older generation's) and after a freeze's ` (old)`,
+        which goes in at each label's end -- whether Sublime stretches a
+        region over text inserted there is unmeasured (RZ (2)), so the
+        underline is put back on `p. N` alone."""
+        tab = self.panel
+        if tab is None:
+            return
+        self._erase_labels()
+        text = tab.substr(sublime.Region(0, tab.size()))
+        regions = [sublime.Region(found.start(), found.end())
+                   for found in _ROW.finditer(text)]
+        for number, at in enumerate(range(0, len(regions), LABELS_PER_KEY),
+                                    1):
+            self._add_regions(LABEL_PREFIX + str(number),
+                              regions[at:at + LABELS_PER_KEY], LINK_SCOPE,
+                              LINK_FLAGS)
 
     def link_index(self, view, point):
         """The row whose found link's region holds `point` in `view`, or
@@ -2259,11 +2281,16 @@ class TabList(List):
                 key = REGION_PREFIX + str(batch)
                 view.add_regions(key, primary.get_regions(key), REGION_SCOPE,
                                  "", sublime.DRAW_NO_FILL)
-                # The page labels' underline, where it is drawn (U7).
+            # The page labels' underline, every key of it (U7): by batch
+            # while live, by LABELS_PER_KEY once drawn from the text.
+            batch = 1
+            while True:
                 key = LABEL_PREFIX + str(batch)
                 labels = primary.get_regions(key)
-                if labels:
-                    view.add_regions(key, labels, LINK_SCOPE, "", LINK_FLAGS)
+                if not labels:
+                    break
+                view.add_regions(key, labels, LINK_SCOPE, "", LINK_FLAGS)
+                batch += 1
             for key in sorted(set(self.link_keys.values())):
                 view.add_regions(key, primary.get_regions(key),
                                  self.link_scope, "", LINK_FLAGS)
@@ -2799,7 +2826,8 @@ class TabList(List):
             if self.identity is not None else "",
             "when": str(time.time_ns()) if dated else None}
         self._relabel()
-        self._labels_at_freeze(cause)
+        # The labels stay underlined, put back on `p. N` (his decision).
+        self._labels_from_text()
         if cause != FROZE_CLOSED:
             self.rows = []
         self.starts = []
@@ -2813,14 +2841,6 @@ class TabList(List):
         self._store(dict(self.state or {}, frozen=self.frozen))
         self._flush_sources()
         self._say()
-
-    def _labels_at_freeze(self, cause):
-        """The page labels' underline at a freeze (8.2, the two variants for
-        his answer). Built: variant (a) -- no frozen tab keeps it, whatever
-        the cause; a closed-frozen tab's follow still reopens or refuses
-        with the true line when pressed (4.5.4, Va1). Variant (b) replaces
-        this one method (and restored()'s and saved()'s erase stay)."""
-        self._erase_labels()
 
     def _row_lines(self):
         tab = self.panel
@@ -2896,7 +2916,6 @@ class TabList(List):
             for batch in range(1, self.batches + 1):
                 view.erase_regions(REGION_PREFIX + str(batch))
             _erase_numbered(view, LINKS_PREFIX)
-            _erase_numbered(view, LABEL_PREFIX)     # U10
             view.erase_status(TAB_STATUS)
             view.set_read_only(False)
         if tab is not None:
@@ -3013,11 +3032,11 @@ class TabList(List):
         self.state = dict(state) if usable else {}
         self._tab_init(view)
         # Its rows are not here: a closed-frozen tab's follow names the
-        # route that lost them (v3.17, F4); and no label is underlined (a
-        # plugin reload keeps regions in their view; Va1, U8).
+        # route that lost them (v3.17, F4). Its labels are underlined again
+        # from the text, as its links are from the sources (U8).
         self.lost_by = route
         try:
-            self._erase_labels()
+            self._labels_from_text()
         except Exception:
             traceback.print_exc()
         for key in (HEAD_KEY, FOOT_KEY):
