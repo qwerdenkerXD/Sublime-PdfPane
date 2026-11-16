@@ -1577,7 +1577,11 @@ def _json_page_count(out):
     if not out.strip():
         return 0
     try:
-        doc = pdftext.load_json(out)    # hands the GIL over (pdftext)
+        # load_json's hand-over, and every object but the one holding
+        # "pages" hollowed as it is decoded (pdftext._hollow): the count
+        # reads only len() and .get("pages"), and the rest dies young
+        # instead of feeding the worker's full GC passes.
+        doc = json.loads(out, object_hook=pdftext._hollow)
     except ValueError:
         return None
     return len(doc.get("pages", []) if isinstance(doc, dict) else doc)

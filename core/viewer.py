@@ -1535,6 +1535,11 @@ def _tick():
     everything it schedules that mutates a view goes through set_timeout.
     """
     global _ticking
+    # A parse on a worker steps aside while this thread runs Python
+    # (pdftext.courtesy). Its ident is the one stable name it has: Sublime
+    # made it outside `threading`, so current_thread() is a new Dummy each
+    # time (rig, Stream 5 round 2).
+    pdftext.defer_to(threading.get_ident())
     for viewer in list(VIEWERS.values()):
         try:
             viewer.poll()
@@ -5009,10 +5014,14 @@ class Viewer:
                 % (len(parsed), len(numbers)))
         out = {}
         for number, page in zip(numbers, parsed):
+            pdftext.courtesy()          # the UI first (pdftext.courtesy)
             index = number - 1
             hits = pdftext.search_page(page, query, index, flags)
-            out[index] = (page.width, hits,
-                          [pdftext.hit_rects(page, hit) for hit in hits],
+            rects = []
+            for hit in hits:
+                pdftext.courtesy()
+                rects.append(pdftext.hit_rects(page, hit))
+            out[index] = (page.width, hits, rects,
                           [pdftext.snippet(page, hit, snippets)
                            for hit in hits]
                           if snippets else None)

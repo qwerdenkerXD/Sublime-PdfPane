@@ -19,6 +19,8 @@ import json
 import os
 import re
 import sys
+import threading
+import time
 import unittest
 import unicodedata
 import xml.etree.ElementTree as ET
@@ -681,6 +683,12 @@ class TestParseXml(unittest.TestCase):
         self.assertEqual(page_numbers(text), [5])
 
 
+def PLAIN_HOOK(obj):
+    """An object_hook that changes nothing: with it json.loads is plain
+    json.loads, the decode before parse-stall's round 2."""
+    return obj
+
+
 class TestParsesHandTheGilOver(unittest.TestCase):
     """The worker's two parses no longer stall the UI thread (parse-stall,
     2026-11-16). A single C call holds the GIL for its whole run, and a
@@ -782,6 +790,7 @@ class TestParsesHandTheGilOver(unittest.TestCase):
                 parse_xml(xml))
             self.assertEqual(len(got_xml), pages, name)
             with mock.patch.object(pdftext, "load_json", json.loads), \
+                    mock.patch.object(pdftext, "_text_block", PLAIN_HOOK), \
                     mock.patch.object(pdftext, "XML_PIECE", 10 ** 9):
                 self.assertEqual(got_json, self.dump(parse_json(js)), name)
                 self.assertEqual(got_xml, self.dump(parse_xml(xml)), name)
@@ -803,11 +812,325 @@ class TestParsesHandTheGilOver(unittest.TestCase):
                     got = self.outcome(parse, text[:at])
                     with mock.patch.object(pdftext, "load_json",
                                            json.loads), \
+                            mock.patch.object(pdftext, "_text_block",
+                                              PLAIN_HOOK), \
                             mock.patch.object(pdftext, "_xml_tree",
                                               ET.fromstring):
                         plain = self.outcome(parse, text[:at])
                     self.assertIsNotNone(plain, where)
                     self.assertEqual(got, plain, where)
+
+
+def _ids(ids):
+    """A stand-in for sys._current_frames(): the given thread ids in Python."""
+    return lambda: dict.fromkeys(ids)
+
+
+class TestTheParseStepsAside(unittest.TestCase):
+    """Round 2 of parse-stall (design-2.md, sections 2 and 6): a sublime_api
+    call gives the GIL up and the parsing worker takes it, so the UI thread
+    waited a whole switch interval per call -- the convoy. At its hand-over
+    points the worker checks, every YIELD_EVERY, whether a thread it defers
+    to is inside Python, and if so sleeps YIELD_SLEEP. T5 holds the gate,
+    T6 the points, T9 that no result changes (it passes on the revert too,
+    by design). T7 and T8 are hits_probe.py's (viewer._read_hits, _tick);
+    the timing is parse_convoy_probe.py's (P2)."""
+
+    OTHER = -7                  # a thread id no thread has
+
+    def gate(self, steps, in_python, defer):
+        """courtesy() once at each of the fake clock's 0, 1, ... steps-1,
+        with YIELD_EVERY 4 of it -> (what it slept, frame reads)."""
+        now = [0.0]
+        slept, reads = [], []
+        frames = _ids(in_python)
+
+        def current_frames():
+            reads.append(1)
+            return frames()
+        with mock.patch.object(pdftext, "_clock", lambda: now[0]), \
+                mock.patch.object(pdftext, "YIELD_EVERY", 4.0), \
+                mock.patch.object(pdftext, "_next_check", 0.0), \
+                mock.patch.object(pdftext, "_DEFER_TO", frozenset(defer)), \
+                mock.patch.object(pdftext, "sys", mock.Mock(
+                    _current_frames=current_frames)), \
+                mock.patch.object(pdftext, "time",
+                                  mock.Mock(sleep=slept.append)):
+            for step in range(steps):
+                now[0] = float(step)
+                pdftext.courtesy()
+        return slept, len(reads)
+
+    def test_t5_the_shipped_values(self):
+        """It must really wait: sleep(0) releases the GIL without waiting on
+        Windows, and the model's UI then starved (500-800 ms a poll)."""
+        self.assertEqual(pdftext.YIELD_SLEEP, 0.0001)
+        self.assertGreater(pdftext.YIELD_SLEEP, 0)
+        self.assertEqual(pdftext.YIELD_EVERY, 0.001)
+        self.assertEqual(pdftext.OBJECTS_PER_CHECK, 64)
+        self.assertIn(threading.main_thread().ident, pdftext._DEFER_TO)
+
+    def test_t5a_nothing_in_python_nothing_slept(self):
+        slept, reads = self.gate(40, (), (self.OTHER,))
+        self.assertEqual(slept, [])
+        self.assertEqual(reads, 10)             # it did look, ten times
+
+    def test_t5b_one_sleep_per_period_while_a_ui_thread_is_in_python(self):
+        slept, reads = self.gate(40, (self.OTHER,), (self.OTHER,))
+        self.assertEqual(slept, [pdftext.YIELD_SLEEP] * 10)
+        self.assertEqual(reads, 10)
+
+    def test_t5c_a_deferred_to_thread_never_sleeps(self):
+        me = threading.get_ident()
+        slept, reads = self.gate(40, (self.OTHER, me), (self.OTHER, me))
+        self.assertEqual(slept, [])
+        self.assertEqual(reads, 0)
+
+    def test_t5d_inside_a_period_the_frames_are_not_even_read(self):
+        slept, reads = self.gate(4, (self.OTHER,), (self.OTHER,))
+        self.assertEqual((len(slept), reads), (1, 1))
+        slept, reads = self.gate(5, (self.OTHER,), (self.OTHER,))
+        self.assertEqual((len(slept), reads), (2, 2))
+
+    def test_t5_defer_to_replaces_the_set_once(self):
+        with mock.patch.object(pdftext, "_DEFER_TO", frozenset((1,))):
+            before = pdftext._DEFER_TO
+            pdftext.defer_to(2)
+            after = pdftext._DEFER_TO
+            pdftext.defer_to(2)
+            self.assertEqual((before, after), ({1}, {1, 2}))
+            self.assertIsNot(after, before)     # a reader's copy stays whole
+            self.assertIs(pdftext._DEFER_TO, after)
+
+    @staticmethod
+    def counted(run):
+        """How often run() reaches pdftext.courtesy, the hook's object
+        counter starting full."""
+        calls = []
+        with mock.patch.object(pdftext, "courtesy",
+                               lambda: calls.append(1)), \
+                mock.patch.object(pdftext, "_objects_left",
+                                  pdftext.OBJECTS_PER_CHECK):
+            run()
+        return len(calls)
+
+    @needs_mupdf
+    def test_t6_the_json_points(self):
+        """The hook every OBJECTS_PER_CHECK objects; parse_json once per
+        block on top. Revert either point and its count is short."""
+        out = TestParsesHandTheGilOver.output(VERIFY, 70, "json")
+        doc = json.loads(out)
+        objects = json_objects(doc)
+        blocks = sum(len(page.get("blocks", [])) for page in doc["pages"])
+        texts = sum(block.get("type") == "text" for page in doc["pages"]
+                    for block in page.get("blocks", []))
+        self.assertGreater(objects // pdftext.OBJECTS_PER_CHECK, 10)
+        self.assertGreater(texts, 100)          # the instrument has a range
+        self.assertEqual(self.counted(lambda: pdftext.load_json(out)),
+                         objects // pdftext.OBJECTS_PER_CHECK)
+        calls = self.counted(lambda: parse_json(out))
+        self.assertGreaterEqual(calls, texts)
+        self.assertEqual(calls, objects // pdftext.OBJECTS_PER_CHECK + blocks)
+
+    def test_t6_the_xml_points(self):
+        """_xml_tree once per feed; parse_xml once per block on top."""
+        text = ('<document><page id="page1" width="9" height="9">%s</page>'
+                '</document>' % ('<block><line><char quad="0 0 1 0 0 1 1 1"'
+                                 ' x="0" y="0" c="a"/></line></block>' * 3000))
+        feeds = len(range(0, len(text), pdftext.XML_PIECE))
+        self.assertGreaterEqual(feeds, 3)
+        self.assertEqual(self.counted(lambda: pdftext._xml_tree(text)), feeds)
+        self.assertEqual(self.counted(lambda: parse_xml(text)), feeds + 3000)
+
+    @needs_mupdf
+    def test_t9_a_parse_that_steps_aside_reads_the_same(self):
+        """Every check sleeps (YIELD_EVERY 0, the main thread deferred to
+        and in Python, in join): the count and both parses on a worker equal
+        the parses that never step aside, and it did sleep. Guards forever;
+        passes on the revert too, by design."""
+        import renderer
+        slept = []
+
+        def sleep(seconds):
+            slept.append(seconds)
+            time.sleep(seconds)
+
+        def on_worker(run):
+            box = {}
+            worker = threading.Thread(target=lambda: box.update(got=run()))
+            worker.start()
+            worker.join()
+            return box["got"]
+        dump = TestParsesHandTheGilOver.dump
+        for pdf, pages in TestParsesHandTheGilOver.CASES:
+            name = os.path.basename(pdf)
+            js = TestParsesHandTheGilOver.output(pdf, pages, "json")
+            xml = TestParsesHandTheGilOver.output(pdf, pages, "xml")
+
+            def run():
+                return (renderer._json_page_count(js), dump(parse_json(js)),
+                        dump(parse_xml(xml)))
+            with mock.patch.object(pdftext, "_DEFER_TO", frozenset()):
+                apart = on_worker(run)
+            before = len(slept)
+            with mock.patch.object(pdftext, "_DEFER_TO", frozenset(
+                    (threading.main_thread().ident,))), \
+                    mock.patch.object(pdftext, "YIELD_EVERY", 0.0), \
+                    mock.patch.object(pdftext, "time",
+                                      mock.Mock(sleep=sleep)):
+                aside = on_worker(run)
+            self.assertEqual(aside, apart, name)
+            self.assertGreater(len(slept), before, name + " never slept")
+
+
+class TestTextBlocksAndTheHollowCount(unittest.TestCase):
+    """Round 2 of parse-stall (design-2.md, section 3): the worker's own
+    allocations triggered the full GC passes, 32-37 ms each with the GIL
+    held, because everything a decode built stayed alive until the parse
+    ended. parse_json decodes with _text_block, so a text block's line
+    dicts die young (T11); the count decodes with _hollow (test_renderer's
+    T10). T12 guards that both give the outcome they gave with the plain
+    hand-over hook, on fixtures, malformed variants and odd shapes; it
+    passes on the revert too, by design."""
+
+    @needs_mupdf
+    def test_t11_parse_json_decodes_with_text_block(self):
+        """Once per object. Revert to load_json and it is never called."""
+        out = TestParsesHandTheGilOver.output(VERIFY, 70, "json")
+        objects = json_objects(json.loads(out))
+        real = pdftext._text_block
+        seen = []
+
+        def hook(obj):
+            seen.append(1)
+            return real(obj)
+        with mock.patch.object(pdftext, "_text_block", hook):
+            self.assertEqual(len(parse_json(out)), 70)
+        self.assertEqual(len(seen), objects)
+
+    @needs_mupdf
+    def test_t11_a_text_block_keeps_all_but_its_lines(self):
+        """Every key but "lines" kept, and spans: the (text, box) of each
+        line with a text, what parse_json read from the lines."""
+        out = TestParsesHandTheGilOver.output(VERIFY, 70, "json")
+        raw = json.loads(out)
+        got = json.loads(out, object_hook=pdftext._text_block)
+        texts = 0
+        for raw_page, page in zip(raw["pages"], got["pages"]):
+            for raw_block, block in zip(raw_page["blocks"], page["blocks"]):
+                if raw_block.get("type") != "text":
+                    self.assertIs(type(block), dict)
+                    self.assertEqual(block, raw_block)
+                    continue
+                texts += 1
+                self.assertIs(type(block), pdftext.TextBlock)
+                self.assertNotIn("lines", block)
+                self.assertEqual(dict(block), {
+                    k: v for k, v in raw_block.items() if k != "lines"})
+                self.assertEqual(block.spans, tuple(
+                    (line["text"], pdftext._box_from_json(
+                        line.get("bbox", {})))
+                    for line in raw_block.get("lines", [])
+                    if line.get("text", "")))
+        self.assertGreater(texts, 100)
+
+    def test_t11_an_odd_block_comes_back_as_it_came(self):
+        for odd in ({"type": "text", "lines": [{"text": "x",
+                                                "bbox": {"x": "seven"}}]},
+                    {"type": "text", "lines": [[1, 2]]},
+                    {"type": "text", "lines": {"a": 1}}):
+            self.assertIs(pdftext._text_block(odd), odd)
+
+    # ident3's hand-made shapes (design-2.md, section 3): the cases a hook
+    # that reads dicts by their keys could get wrong.
+    L = {"wmode": 0, "bbox": {"x": 1, "y": 2, "w": 3, "h": 4},
+         "font": {"name": "F"}, "x": 1, "y": 2, "text": "ab"}
+    ODD = {
+        "line without text": {"pages": [{"blocks": [
+            {"type": "text", "lines": [{"bbox": L["bbox"]}, L]}]}]},
+        "empty text": {"pages": [{"blocks": [
+            {"type": "text", "lines": [dict(L, text="")]}]}]},
+        "text a number": {"pages": [{"blocks": [
+            {"type": "text", "lines": [dict(L, text=5)]}]}]},
+        "no bbox": {"pages": [{"blocks": [
+            {"type": "text", "lines": [{"text": "x"}]}]}]},
+        "bbox partial": {"pages": [{"blocks": [
+            {"type": "text", "lines": [dict(L, bbox={"x": 7})]}]}]},
+        "bbox strings": {"pages": [{"blocks": [
+            {"type": "text", "lines": [dict(L, bbox={"x": "7",
+                                                     "y": "1e1"})]}]}]},
+        "bbox bad string": {"pages": [{"blocks": [
+            {"type": "text", "lines": [dict(L, bbox={"x": "seven"})]}]}]},
+        "lines a dict": {"pages": [{"blocks": [
+            {"type": "text", "lines": {"a": 1}}]}]},
+        "lines missing": {"pages": [{"blocks": [{"type": "text"}]}]},
+        "line a list": {"pages": [{"blocks": [
+            {"type": "text", "lines": [[1, 2]]}]}]},
+        "image block": {"pages": [{"blocks": [
+            {"type": "image", "bbox": L["bbox"]},
+            {"type": "text", "lines": [L]}]}]},
+        "type text nested in a font": {"pages": [{"blocks": [
+            {"type": "text", "lines": [dict(L, font={"type": "text"})]}]}]},
+        "type text as a page": {"pages": [{"type": "text", "blocks": [
+            {"type": "text", "lines": [L]}]}]},
+        "type text top level": {"type": "text", "pages": [{"blocks": [
+            {"type": "text", "lines": [L]}]}]},
+        "top-level list": [{"blocks": [{"type": "text", "lines": [L]}]}],
+        "pages key in a line": {"pages": [{"blocks": [
+            {"type": "text", "lines": [dict(L, pages=[1, 2])]}]}]},
+        "unreadable page": {"pages": [
+            {"blocks": [], "unreadable": True},
+            {"blocks": [{"type": "text", "lines": [L]}]}]},
+        "pages not a list": {"pages": {"blocks": []}},
+        "no pages": {"file": "x"},
+        "scalar": 5,
+    }
+
+    @staticmethod
+    def outcome(run, text):
+        try:
+            got = run(text)
+        except Exception as e:
+            return ("raise", type(e), str(e))
+        if isinstance(got, list):
+            got = TestParsesHandTheGilOver.dump(got)
+        return ("ok", got)
+
+    def both(self, text, where):
+        """The count and parse_json, against themselves with the plain
+        hand-over hook in place of _hollow and _text_block."""
+        import renderer
+        for run in (renderer._json_page_count, parse_json):
+            got = self.outcome(run, text)
+            with mock.patch.object(pdftext, "_hollow", pdftext._hand_over), \
+                    mock.patch.object(pdftext, "_text_block",
+                                      pdftext._hand_over):
+                plain = self.outcome(run, text)
+            self.assertEqual(got, plain, "%s, %s" % (where, run.__name__))
+
+    def test_t12_odd_shapes_read_as_with_the_plain_hook(self):
+        self.assertEqual(len(self.ODD), 20)
+        for label, shape in self.ODD.items():
+            self.both(json.dumps(shape), label)
+
+    @needs_mupdf
+    def test_t12_fixtures_and_their_malformed_variants(self):
+        """Each fixture whole, cut at 7 random points, a byte flipped,
+        doubled, and a stray bracket (ident3's variants)."""
+        import random
+        rnd = random.Random(1116)
+        for pdf, pages in TestParsesHandTheGilOver.CASES:
+            name = os.path.basename(pdf)
+            text = TestParsesHandTheGilOver.output(pdf, pages, "json")
+            mid = len(text) // 2
+            variants = [("whole", text)] + [
+                ("cut", text[:rnd.randrange(1, len(text))])
+                for _ in range(7)] + [
+                ("flip", text[:mid] + "\x01" + text[mid + 1:]),
+                ("doubled", text + text),
+                ("bracket", text[:mid] + "}" + text[mid:])]
+            for vname, variant in variants:
+                self.both(variant, "%s %s" % (name, vname))
 
 
 class TestWhatMutoolDoesNotEscape(unittest.TestCase):

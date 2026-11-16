@@ -29,6 +29,9 @@ import array
 import collections
 import json
 import re
+import sys
+import threading
+import time
 import unicodedata
 import xml.etree.ElementTree as ET
 
@@ -549,14 +552,135 @@ def _merge_spans(spans):
     return out
 
 
+# ------------------------------------------- the parse steps aside for the UI
+#
+# A sublime_api call gives the GIL up, and a parsing worker waiting for it
+# takes it; the UI thread then waits a whole switch interval (5 ms) to get it
+# back -- per call. A UI callback making 20 calls took ~130 ms beside a parse
+# (the convoy: Stream 5 measured 5-22 ms per call in the plugin host). So at
+# its hand-over points the worker checks, every YIELD_EVERY of its time,
+# whether one of the UI threads is inside Python -- running a callback, or
+# waiting in an API call for the GIL back -- and if one is, sleeps
+# YIELD_SLEEP: sleeping, it cannot take the GIL back before that thread has
+# it. Between callbacks the plugin host's main and async threads run no
+# Python and have no frame, so an idle UI costs only the check (<= 2 %).
+# Measured in a model of the host (C-made UI threads): a 20-call poll 126-140
+# -> 10 ms at its median, an API call 5.5 -> 0.08 ms. The design:
+# ~/.claude-scratch/pdfpane/parse-stall/design-2.md, section 2.
+
+# The threads a parse steps aside for, by id: a thread the host made outside
+# `threading` is a new Dummy object in every callback, so only its ident is
+# stable. The main thread from the start; the async thread from viewer._tick
+# (defer_to). Replaced, never mutated in place, so a reader needs no lock.
+_DEFER_TO = frozenset((threading.main_thread().ident,))
+
+YIELD_EVERY = 0.001     # s of worker time between two checks
+
+# What stepping aside sleeps. It must really WAIT: time.sleep(1e-4) waits
+# 0.53 ms in the plugin host, which covers a whole short callback. Never
+# sleep(0): on Windows it releases the GIL without waiting (0.4 us, measured
+# in the host), the worker takes it straight back, and since that counts as
+# a switch the waiting UI thread never even asks for it again -- the model's
+# 20-call poll went from 130 ms to 500-800 ms.
+YIELD_SLEEP = 0.0001
+
+_clock = time.perf_counter
+_next_check = 0.0
+
+# The JSON hook steps aside every this many objects: the hook runs once per
+# object, and a check per object would cost more than the parse it guards.
+OBJECTS_PER_CHECK = 64
+_objects_left = OBJECTS_PER_CHECK
+
+
+def defer_to(thread_id):
+    """Parses on other threads step aside while `thread_id` runs Python.
+    viewer._tick registers Sublime's async thread with its own ident."""
+    global _DEFER_TO
+    if thread_id not in _DEFER_TO:
+        _DEFER_TO = _DEFER_TO | {thread_id}
+
+
+def courtesy():
+    """A hand-over point (see above): at most one check per YIELD_EVERY, and
+    a sleep only while a thread of _DEFER_TO is inside Python. On a
+    deferred-to thread itself it never sleeps. It only ever sleeps, so no
+    result depends on it."""
+    global _next_check
+    now = _clock()
+    if now < _next_check:
+        return
+    defer = _DEFER_TO
+    if threading.get_ident() not in defer:
+        frames = sys._current_frames()
+        if any(t in frames for t in defer):
+            time.sleep(YIELD_SLEEP)
+    _next_check = _clock() + YIELD_EVERY
+
+
 def _hand_over(obj):
     """The C JSON scanner calls this once per JSON object. Entering Python
     code is where the interpreter checks whether another thread asked for
     the GIL, so a 3 MB chunk no longer holds it for its whole ~75 ms: the
     UI thread's callbacks run between two objects (measured: worst wait
-    ~25 ms instead of ~170 ms). Returning the object unchanged keeps the
-    result exactly json.loads'."""
+    ~25 ms instead of ~170 ms). Every OBJECTS_PER_CHECK objects it is also
+    a courtesy point. Returning the object unchanged keeps the result
+    exactly json.loads'."""
+    global _objects_left
+    _objects_left -= 1
+    if _objects_left <= 0:
+        _objects_left = OBJECTS_PER_CHECK
+        courtesy()
     return obj
+
+
+# ------------------------------------- fewer objects alive for the worker's GC
+#
+# Everything a decode builds is alive until the parse is done, so each index
+# chunk pushed ~52 k dicts (on 3.14 every dict is GC-tracked) into the old
+# generation, and the full collections that followed ran on the worker,
+# holding the GIL 32-37 ms each, 16-19 per job in the plugin host. These two
+# object_hooks let what the parse never reads die young: gen-2 passes 6 -> 3
+# and ~60 % shorter in the model, results identical (design-2.md, section 3).
+# Neither changes a process-wide setting: gc.freeze, thresholds and
+# setswitchinterval are one value for every package in the host.
+
+def _hollow(obj):
+    """The page count's object_hook (renderer._json_page_count): every
+    object without a "pages" key keeps its keys and drops its values, so
+    what it held dies the moment its parent is complete. The count reads
+    only len() and .get("pages"), which answer as before."""
+    _hand_over(obj)
+    return obj if "pages" in obj else dict.fromkeys(obj)
+
+
+class TextBlock(dict):
+    """A text block as parse_json reads it: every key of the block but
+    "lines", and `spans`, the (text, box) of each line with a text. Anything
+    reading it as a plain dict (it was a page, say) finds what it found
+    before, but "lines"."""
+    __slots__ = ("spans",)
+
+
+def _text_block(obj):
+    """parse_json's object_hook: a dict whose "type" is "text" -- parse_json's
+    own test for a text block -- becomes a TextBlock, so its line dicts die
+    young. On anything odd it returns the dict unchanged, and parse_json
+    meets it, and raises on it, exactly as before."""
+    _hand_over(obj)
+    if obj.get("type") != "text":
+        return obj
+    try:
+        spans = []
+        for line in obj.get("lines", []):
+            text = line.get("text", "")
+            if text:
+                spans.append((text, _box_from_json(line.get("bbox", {}))))
+    except Exception:
+        return obj
+    block = TextBlock((k, v) for k, v in obj.items() if k != "lines")
+    block.spans = tuple(spans)
+    return block
 
 
 def load_json(text):
@@ -591,7 +715,9 @@ def parse_json(data):
     """
     if isinstance(data, bytes):
         data = data.decode("utf-8", "replace")
-    doc = load_json(data)
+    # load_json's hand-over, and each text block compacted as it is decoded
+    # (_text_block), so its line dicts never reach the old GC generation.
+    doc = json.loads(data, object_hook=_text_block)
     pages = doc.get("pages", []) if isinstance(doc, dict) else doc
     out = []
     for page in pages:
@@ -604,13 +730,17 @@ def parse_json(data):
         page_spans = []
         blocks = []
         for block in page.get("blocks", []):
+            courtesy()
             if block.get("type") != "text":
                 continue                # an image block has no text to match
-            spans = []
-            for line in block.get("lines", []):
-                text = line.get("text", "")
-                if text:
-                    spans.append(Line(text, _box_from_json(line.get("bbox", {}))))
+            if type(block) is TextBlock:
+                spans = [Line(text, box) for text, box in block.spans]
+            else:               # a block _text_block found odd: as it came
+                spans = []
+                for line in block.get("lines", []):
+                    text = line.get("text", "")
+                    if text:
+                        spans.append(Line(text, _box_from_json(line.get("bbox", {}))))
             if not spans:
                 continue
             page_spans.extend(spans)
@@ -921,6 +1051,7 @@ def _xml_tree(text):
     parser = ET.XMLParser(target=ET.TreeBuilder())
     for at in range(0, len(text), XML_PIECE):
         parser.feed(text[at:at + XML_PIECE])
+        courtesy()
     return parser.close()
 
 
@@ -946,6 +1077,7 @@ def parse_xml(data):
         # XML match text the index will never propose, which is a search that
         # skips a page it can see. The suite asserts that invariant directly.
         for block_el in page_el.iter("block"):
+            courtesy()
             lines = []
             for line_el in block_el.iter("line"):
                 chars = []

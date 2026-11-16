@@ -4378,7 +4378,13 @@ STATE = {
     "pdftext": {"TYPOGRAPHIC_LIGATURES": "constant",
                 "_AMBIGUOUS_IN_OT1": "constant", "_COMBINING": "constant",
                 "_DOTLESS": "constant", "_LIGATURES": "constant",
-                "_SIMPLE": "constant"},
+                "_SIMPLE": "constant",
+                # parse-stall round 2's courtesy: the threads a parse steps
+                # aside for start as the main thread again, and _tick
+                # registers the async one at its first poll; the next check
+                # and the hook's object count start afresh.
+                "_DEFER_TO": "restart", "_next_check": "restart",
+                "_objects_left": "restart"},
     "clipboard": {"_OURS": "restart", "LINUX_TOOLS": "constant"},
     "printing": {"READER_STATE": "constant", "_instance": "restart",
                  "_job": "restart", "_last_stamp": "restart",

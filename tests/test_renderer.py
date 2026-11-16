@@ -2758,6 +2758,41 @@ class TestTheCountHandsTheGilOver(unittest.TestCase):
             objects)
 
 
+class TestTheCountHollows(unittest.TestCase):
+    """T10 (parse-stall round 2, design-2.md, section 3): the count decodes
+    with pdftext._hollow, which keeps every object's keys but drops its
+    values unless it holds "pages" -- the count reads only len() and
+    .get("pages") -- so a chunk's ~52 k dicts die young instead of feeding
+    the worker's full GC passes. Revert the count to load_json and _hollow
+    is never called; a hook that keeps the values fails the hollowness.
+    (Not gc.is_tracked: on 3.14 every dict is tracked.)"""
+
+    @needs_mupdf
+    def test_t10_every_page_is_hollow_and_keeps_its_keys(self):
+        out = MUPDF.stext(SLIDES, [1, 2, 3, 4], "json", page_count=4)
+        raw = json.loads(out)
+        doc = json.loads(out, object_hook=pdftext._hollow)
+        self.assertEqual(len(doc["pages"]), 4)
+        for raw_page, page in zip(raw["pages"], doc["pages"]):
+            self.assertTrue(raw_page.get("blocks"))  # there was something
+            self.assertEqual(list(page), list(raw_page))
+            self.assertTrue(all(v is None for v in page.values()), page)
+
+    @needs_mupdf
+    def test_t10_the_count_decodes_with_hollow(self):
+        out = MUPDF.stext(SLIDES, [1, 2, 3, 4], "json", page_count=4)
+        objects = json_objects(json.loads(out))
+        real = pdftext._hollow
+        seen = []
+
+        def hook(obj):
+            seen.append(1)
+            return real(obj)
+        with mock.patch.object(pdftext, "_hollow", hook):
+            self.assertEqual(renderer._json_page_count(out), 4)
+        self.assertEqual(len(seen), objects)
+
+
 # ------------------------------------------------ why a page did not come back
 
 import absurd_width

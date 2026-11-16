@@ -12,6 +12,9 @@ against the real backend and a real document:
     permanently -- while the status line named only the first of the eight,
     which was very likely one of the seven that were fine.
 
+Its section 6 holds parse-stall round 2's T7 and T8: _read_hits steps aside
+for the UI once per page and per hit, and a _tick run registers its thread.
+
     D=$(mktemp -d); ln -s "$PWD" "$D/PdfPane"; cp tools/harness/*.py "$D/"
     cd "$D" && python3 hits_probe.py
 """
@@ -334,6 +337,60 @@ check("twenty are counted, not listed -- no bible in the bar",
       v5._unreadable_note() == "  (the text of 20 pages could not be read)",
       v5._unreadable_note())
 v5.close()
+
+
+# ------------------------------------------------- 6. a hit read steps aside
+# parse-stall round 2 (design-2.md, T7 and T8): a parse on a worker steps
+# aside at its hand-over points while a UI thread runs Python
+# (pdftext.courtesy). _read_hits matches and builds rects on the worker, so
+# it is one too: once per page and once per hit (the XML parse's own points
+# are pdftext's rows, so only the calls made from _read_hits count here).
+# And _tick registers the async thread it runs on, by its ident.
+
+import threading                                        # noqa: E402
+from PdfPane.core import pdftext                        # noqa: E402
+
+v6 = make(real)
+courtesy = pdftext.courtesy
+from_read_hits = []
+
+
+def counting():
+    if sys._getframe(1).f_code.co_name == "_read_hits":
+        from_read_hits.append(1)
+
+
+pdftext.courtesy = counting
+try:
+    asked = list(range(min(8, v6.n_pages())))
+    got6 = v6._read_hits(asked, "e")
+finally:
+    pdftext.courtesy = courtesy
+v6.close()
+hits6 = sum(len(entry[1]) for entry in got6.values())
+check("T7 _read_hits steps aside per page and per hit",
+      len(got6) == len(asked) and hits6 > len(asked)
+      and len(from_read_hits) == len(got6) + hits6,
+      "%d calls, %d pages + %d hits" % (len(from_read_hits), len(got6),
+                                         hits6))
+
+before = pdftext._DEFER_TO
+ticked = {}
+
+
+def tick_once():
+    ticked["id"] = threading.get_ident()
+    V._tick()
+
+
+ticker = threading.Thread(target=tick_once)
+ticker.start()
+ticker.join()
+check("T8 a _tick run defers parses to its thread",
+      ticked["id"] not in before and ticked["id"] in pdftext._DEFER_TO
+      and threading.main_thread().ident in pdftext._DEFER_TO,
+      "%r -> %r" % (sorted(before), sorted(pdftext._DEFER_TO)))
+pdftext._DEFER_TO = before          # the ticker is gone; its id may be reused
 
 print()
 print("RESULT:", "PASS" if not FAIL else "FAIL -- %s" % ", ".join(FAIL))
