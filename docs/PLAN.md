@@ -2921,7 +2921,9 @@ day**: see *"A page mutool stops at no longer takes the document's text with it"
   In the design's host model: a 20-call poll 126-140 -> 10 ms (median), an API call 5.5
   -> 0.08 ms; gen-2 passes 6 -> 3 and ~60 % shorter, gen-1 time ~60 % less; cost within
   noise idle (the checks <= 2 %, the hooks +0.7-2.2 %), ~+5 % of parse wall time beside
-  a busy UI (an upper bound of ~+15 % at c80364d's in-Python shares). Results identical
+  a busy UI (an upper bound of ~+22 % at c80364d's in-Python shares: the gate true on
+  ~42 % of checks, 0.53 ms each per 1 ms of work; ~+7 % of the index, the parse being a
+  third of a chunk). Results identical
   on 3.14.7 and 3.12.3 -- the count, `parse_json`, `parse_xml`, the XML count and
   `_read_hits`, 2,218 outcomes: every `data/` input (57 JSON, 28 XML) whole and in 10
   malformed variants each, and 40 odd shapes; and the whole inputs again with every
@@ -2932,7 +2934,20 @@ day**: see *"A page mutool stops at no longer takes the document's text with it"
   no UI-side caching of API calls, the next lever only if R-PS3 still shows P:convoy.
   Declared, class 3 until R-PS3 says otherwise: a callback's first GIL take (<= 5 ms),
   C stretches of <= 17 ms, the GC passes left; threads other than main and async (other
-  packages' workers, PdfPane's render thread) are not deferred to.
+  packages' workers, PdfPane's render thread) are not deferred to. Declared after the
+  review of f4c1a1f, class 3, one line each:
+  - (a) while a UI thread stays in Python (another package's long callback on main or
+    async), every check yields ~0.53 ms per 1 ms of work: about +50 % parse time for that
+    stretch; R-PS3's index-end bar is where it would show.
+  - (c) P2's arm B came in at 0.62 ms once against its < 1 ms bar (17 of 18 runs 0.09-0.21
+    ms): a flake risk, not a wrong bar.
+  - (d) two PDFs indexing at once leave ~1.2 ms per API call (one worker ~0.1 ms; the
+    courtesy off 5.7 ms); not the shared `_next_check`'s doing.
+  - (e) the hooks' extra Python frames move the JSON nesting limit by 1-5 levels (count
+    52,121 -> 52,116, `parse_json` -> 52,117 on 3.14; 9,991 -> 9,990 on 3.12),
+    unreachable: mutool's stext.json nests ~6 deep.
+  - (f) `courtesy()` on a deferred-to thread (the main thread parsing) still moves
+    `_next_check`, delaying a worker's next check by <= 1 ms: harmless.
   - **Rows:** `test_pdftext.py`'s `TestTheParseStepsAside` -- T5 the gate (no sleep
     with no deferred-to thread in Python, one `YIELD_SLEEP` per period with one, never on
     a deferred-to thread, no frame read inside a period; the shipped values), T6 the
