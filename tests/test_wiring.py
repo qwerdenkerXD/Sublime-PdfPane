@@ -4420,6 +4420,7 @@ STATE = {
                # (find-all v3.15): a reload probes afresh.
                "_synctex_failed": "restart", "_synctex_probing": "restart",
                "_synctex_distro_ok": "restart", "_synctex_gen": "restart",
+               "_synctex_last": "restart",
                "_ticking": "restart", "_tried": "carried",
                "_carried": "restart", "_tried_before": "restart",
                "_viewed_before": "restart",
