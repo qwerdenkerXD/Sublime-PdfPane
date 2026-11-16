@@ -543,6 +543,12 @@ class PdfTab(BufferView):
     def file_name(self): return None
     def set_scratch(self, flag): pass
 
+    def get_regions(self, key):
+        """A PDF tab holds none of Find All's regions; a real View answers
+        [] for a key it has none of (a leftover fake given the results
+        tab's setting, L28, is erased by key at a restore)."""
+        return []
+
     def set_viewport_position(self, p, animate=True):
         """A view covered by another tab of its group does not move: what a
         preview may never do to it (C28), and what Enter must not rely on

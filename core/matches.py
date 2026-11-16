@@ -2356,16 +2356,17 @@ class TabList(List):
 
     def _frozen_refusal(self):
         """A frozen tab's line at Enter: a closed-frozen tab whose rows a
-        restart or a plugin reload lost names that route (v3.17, F4; v3.18:
-        every plugin reload); every other one says its cause's way on."""
+        restart, a plugin reload or a project switch lost names that route
+        (v3.17, F4; v3.18: every plugin reload; the review of a57ac5c: the
+        project switch); every other one says its cause's way on."""
         frozen = self.frozen
-        across = {"restart": "the restart",
-                  "reloaded": "the plugin reload"}.get(self.lost_by)
-        if frozen.get("cause") == FROZE_CLOSED and across is not None:
+        lost = {"restart": "across the restart",
+                "reloaded": "across the plugin reload",
+                "reopened": "when this tab was reopened"}.get(self.lost_by)
+        if frozen.get("cause") == FROZE_CLOSED and lost is not None:
             return ("PdfPane: this list is frozen -- %s was closed, and its "
-                    "matches were not kept across %s -- open the PDF and "
-                    "Find All again" % (frozen.get("name") or "the PDF",
-                                        across))
+                    "matches were not kept %s -- open the PDF and Find All "
+                    "again" % (frozen.get("name") or "the PDF", lost))
         return self._usable()
 
     def _reopen(self, view):
@@ -2809,10 +2810,6 @@ class TabList(List):
     # -- the end of a tab's list
 
     def retire(self, destroy=False):
-        try:
-            self._erase_labels()        # its rows follow no more (U2)
-        except Exception:
-            traceback.print_exc()
         self._end()
 
     def _end(self):

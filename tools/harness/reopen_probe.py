@@ -571,8 +571,11 @@ def _():
             check("Z8 a callback of another token does nothing",
                   lst.pending is before and viewer._previewed is None, "")
             opens.release()
-            check("Z8 one landing, on the second row", band(viewer, lst, 5)
-                  and lst.pending is None, repr(viewer._previewed))
+            check("Z8 one landing, on the second row; the keyboard back in "
+                  "the PDF he had left for the tab", band(viewer, lst, 5)
+                  and lst.pending is None
+                  and s.window.focused is unwrap(view),
+                  repr(viewer._previewed))
             s.window.close_view(view)
             sublime.drain()
             press(tab, 2)
@@ -684,13 +687,16 @@ def _():
             sublime.status_message = lambda text: told.append(text)
             try:
                 s.window.focus_view(tab)
+                # A landing owed from before (the review's X2): dropped.
+                lst.pending = (40, lst.rows[0], s.window)
                 press(tab, 2)
                 sublime.drain()
             finally:
                 P._explicit, P.open_at = real_explicit, real_open_at
                 sublime.status_message = real_status
                 V._locked.discard(view.id())
-            check("Z11 locked: open_at without a callback, focused, asked",
+            check("Z11 locked: open_at without a callback, focused, asked, "
+                  "a landing owed dropped",
                   len(at) == 1 and at[0][1].get("on_ready") is None
                   and not at[0][1].get("add_to_selection")
                   and asked == [view.id()]
@@ -746,9 +752,9 @@ def _():
 
 @row("Z13")
 def _():
-    """A closed-frozen tab restored after a restart, or after any plugin
-    reload, names the route that lost its rows. Revert: the stored cause
-    alone."""
+    """A closed-frozen tab restored after a restart, after any plugin
+    reload, or by a project switch (a new view with on_load, RT2) names the
+    route that lost its rows. Revert: the stored cause alone."""
     for route in ("restart", "reload"):
         s, lst, tab = closed_scene()
         try:
@@ -770,6 +776,27 @@ def _():
                   repr(tab._st.get(M.TAB_STATUS)))
         finally:
             s.close()
+    s, lst, tab = closed_scene()
+    try:
+        fresh = TP.FakeTab()
+        fresh.store.text = tab.text
+        for key in (M.SETTING, M.TAB_SETTING, M.SOURCES_SETTING,
+                    M.STATE_SETTING):
+            fresh.settings().set(key, tab.settings().get(key))
+        s.window.add(fresh)
+        listener.on_activated(sublime.fresh(fresh))
+        listener.on_load(sublime.fresh(fresh))
+        switched = M._TABS.get(fresh.buffer_id())
+        press(fresh, 1)
+        check("Z13 a project switch: the route named",
+              switched is not None and switched.rows == []
+              and switched.frozen["cause"] == "closed"
+              and fresh._st.get(M.TAB_STATUS) == "PdfPane: this list is "
+              "frozen -- fake doc.pdf was closed, and its matches were not "
+              "kept when this tab was reopened -- open the PDF and Find All "
+              "again", repr(fresh._st.get(M.TAB_STATUS)))
+    finally:
+        s.close()
 
 
 @row("Z14")
@@ -843,10 +870,14 @@ def _():
     """The ninth mover (F9, R7, R8): reopen, highlight, Ctrl+S -- our own
     text-free save -- moves every closed-frozen list of that PDF whose
     claim was the one before the save (mirror and slot), and a row still
-    lands; `built` stays; a list of another claim is untouched. Save As:
-    the lists of the TARGET path. A mover raising on one list: the claim's
-    own tail ran, the others moved, one console line. Reverts: no mover;
-    keyed on the source path; one shared try."""
+    lands; `built` stays; a list of another claim is untouched. A FreeText
+    save (the text not kept) moves none: the next press says it changed
+    (the review's X1). Save As: the lists of the TARGET path. A mover
+    raising on one list: the claim's own tail ran, the others moved, one
+    console line. A list naming the PDF by another spelling of it
+    (names_the_pdf "same file") moves too (the review's X11). Reverts: no
+    mover; the mover without its text_kept condition; keyed on the source
+    path; one shared try; an exact spelling only."""
     s = TabScene(window=ReopenWindow())
     try:
         a, a_tab = s.lst(), s.tab()
@@ -882,6 +913,23 @@ def _():
             sublime.drain()
             check("Z16 a row still lands after the save", band(viewer, a, 4),
                   repr(viewer._previewed))
+            # A FreeText save: the page's text is not the list's any more.
+            before = viewer.claim
+            with open(path, "ab") as f:
+                f.write(b"% a FreeText\n")
+            viewer.stat(by_save=True, text_kept=False)
+            viewer._previewed = None
+            mark = len(s.window.messages)
+            press(a_tab, 3)
+            sublime.drain()
+            check("Z16 a FreeText save moves no frozen list; the next press "
+                  "says it changed", a.identity.claim == before !=
+                  viewer.claim and viewer._previewed is None
+                  and s.window.messages[mark:] == [
+                      "PdfPane: fake doc.pdf changed since this list read "
+                      "it -- Find All again"],
+                  repr((a.identity.claim, s.window.messages[mark:])))
+            a.move_identity(claim=viewer.claim)
             # Save As: the target's lists are the ones tested.
             target = os.path.join(os.path.dirname(path), "copy doc.pdf")
             with open(target, "wb") as f:
@@ -924,6 +972,27 @@ def _():
                   and b.identity.claim == viewer.claim != pre
                   and a.identity.claim == pre and len(lines) == 1,
                   repr(lines))
+            # Another spelling of the PDF's path, which names_the_pdf takes
+            # for it ("same file": a case-folding filesystem's answer).
+            other = os.path.join(os.path.dirname(path), "Fake Doc.pdf")
+            b.move_identity(path=other, claim=viewer.claim)
+            pre = viewer.claim
+            real_names = V.savenet.names_the_pdf
+
+            def names(name, pdf, *args, **kw):
+                if name == other and pdf == path:
+                    return "same file"
+                return real_names(name, pdf, *args, **kw)
+            V.savenet.names_the_pdf = names
+            try:
+                with open(path, "ab") as f:
+                    f.write(b"% once more\n")
+                viewer.stat(by_save=True, text_kept=True)
+            finally:
+                V.savenet.names_the_pdf = real_names
+            check("Z16 a list naming the PDF by another spelling moves too",
+                  b.identity.claim == viewer.claim != pre,
+                  repr((b.identity.claim, viewer.claim)))
             os.remove(target)
         with open(path, "wb") as f:
             f.write(b"%PDF-1.4 the fake backend reads nothing here\n%%EOF\n")
@@ -1021,10 +1090,15 @@ def _():
             press(clone, 3)
             sublime.drain()
             view, viewer = pdf_of(lst.identity.path)
-            check("Z19 opened in the clone's window", opens.calls
+            standing = M._TRANSIENTS.get(other.id())
+            check("Z19 opened in the clone's window; its `opening …` taken "
+                  "down there", opens.calls
                   and opens.calls[0]["window"] is other
-                  and view.window() is other and band(viewer, lst, 3),
-                  repr([c["window"] for c in opens.calls]))
+                  and view.window() is other and band(viewer, lst, 3)
+                  and (standing is None or standing[0] != M.OPENING)
+                  and other.messages[-1:] == [""],
+                  repr(([c["window"] for c in opens.calls], standing,
+                        other.messages[-2:])))
     finally:
         s.close()
 

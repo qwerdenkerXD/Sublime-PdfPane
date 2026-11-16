@@ -2792,6 +2792,17 @@ day**: see *"A page mutool stops at no longer takes the document's text with it"
     choice between variant (a), none in any frozen tab (built, the safe default),
     and (b)**, kept while the file is the version read (design 8.2). Tests:
     `reopen_probe.py` (Z1-Z24, U1-U10, Va1); open on the rig: RZ, RU (VERIFY §13).
+    - A closed-frozen tab whose rows were lost names the route that lost them: the
+      restart, the plugin reload, or (the review of a57ac5c) a project switch, `…
+      was closed, and its matches were not kept when this tab was reopened -- open
+      the PDF and Find All again`.
+    - **Declared class 3** (design §15; the review of a57ac5c, finding 1, widening
+      §15's escaped-prompt line): a landing left owed by a reopen that never called
+      back -- its password prompt escaped, or its PDF tab closed during the load
+      (the closed Viewer drops on_ready) -- stays pending; if he then opens that PDF
+      himself and presses during its load, the press replaces that pending row,
+      `opening <name> at p. N…` shows and expires with no landing, and the next press
+      lands.
   - **Declared class 3** (the coordinator's calls under his severity rule):
     - review 9, F1: the 5 s clear can wipe a later status line that did not go through
       `post` -- PdfPane's own landing or reload note, or another plugin's -- posted
