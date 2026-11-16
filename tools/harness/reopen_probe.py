@@ -141,6 +141,11 @@ class Opens:
         self.stats = 0              # viewer.file_state's
         self.before_claim = None
         self.anchors = {}           # Viewer -> where its load left it
+        # `partial`: the view's layout_extent at the load's on_ready is this
+        # many px only, as Sublime's for a long PDF (rig R-1); complete()
+        # lays the rest out.
+        self.partial = None
+        self.full = {}              # Viewer -> its whole extent
 
     def __enter__(self):
         purge()
@@ -159,8 +164,10 @@ class Opens:
                                        chrome=24.0)
                 viewer.layout.set_width(800)
                 viewer.width = 800
-                unwrap(viewer.view).extent = (
-                    800.0, viewer.layout.total_height())
+                whole = (800.0, viewer.layout.total_height())
+                opens.full[viewer] = whole
+                unwrap(viewer.view).extent = whole if opens.partial is None \
+                    else (800.0, float(opens.partial))
                 viewer.write_buffer()
                 if opens.before_claim is not None:
                     opens.before_claim(viewer)
@@ -193,6 +200,11 @@ class Opens:
         for window in self.windows:
             window.pdf_mode = True
         return self
+
+    def complete(self):
+        """Sublime has laid every partly laid-out view out whole."""
+        for viewer, whole in self.full.items():
+            unwrap(viewer.view).extent = whole
 
     def release(self):
         held, self.held = self.held, []
@@ -1243,6 +1255,69 @@ def _():
                   repr(s.window.new_files[mark:]))
         for path in paths:
             os.remove(path)
+    finally:
+        s.close()
+
+
+@row("Z25")
+def _():
+    """The rig's R-1: a long PDF's view is laid out only in part at the
+    load's on_ready (pgfmanual: 1,180 px of 1,557,460), and a scroll then is
+    clamped. The landing waits until the view's layout_extent is the whole
+    document's (Layout.settled, calibrate's own test), at the Viewers' poll
+    (matches.tick, listing_now): `opening …` stands, nothing lands, the
+    landing still owed; a press meanwhile replaces the row (R3); once laid
+    out, one landing, on its page, with its line. The PDF closed while it
+    waits: nothing owed after the next poll. Revert: land at on_ready."""
+    s, lst, tab = closed_scene(needles={2: 1, 9: 1, 10: 1}, n_pages=12)
+    try:
+        with Opens(s) as opens:
+            opens.partial = 300
+            mark = len(s.window.messages)
+            press(tab, 1)                       # p. 10
+            sublime.drain()
+            view, viewer = pdf_of(lst.identity.path)
+            check("Z25 laid out in part at on_ready: no landing, the landing "
+                  "owed, `opening …` standing, the poll asked",
+                  viewer._previewed is None and lst.pending is not None
+                  and lst.awaiting == lst.pending[0] and M.listing_now()
+                  and s.window.messages[mark:][-1:] == [
+                      "PdfPane: opening fake doc.pdf at p. %d…"
+                      % (lst.rows[1].page + 1)]
+                  and find_line(view) == "",
+                  repr((viewer._previewed, s.window.messages[mark:])))
+            ticks(2)
+            check("Z25 a poll before the layout: still waiting",
+                  viewer._previewed is None and lst.awaiting is not None, "")
+            press(tab, 2)                       # p. 11, R3 while it waits
+            sublime.drain()
+            calls = len(opens.calls)
+            opens.complete()
+            ticks(1)
+            row = lst.rows[2]
+            check("Z25 laid out whole: one landing, the later row's, on its "
+                  "page, its line true", band(viewer, lst, 2)
+                  and scrolled_to(viewer, view, lst, 2) and calls == 1
+                  and lst.pending is None and lst.awaiting is None
+                  and find_line(view) == 'PdfPane: "needle" (the list) -- '
+                  "page %d" % (row.page + 1) and s.window.bar == ""
+                  and row.page in range(*(lambda first, last: (
+                      first, last + 1))(*viewer.layout.visible_range(
+                          view.viewport_position()[1],
+                          view.viewport_extent()[1]))),
+                  repr((viewer._previewed, find_line(view), calls)))
+            s.window.close_view(view)
+            sublime.drain()
+            press(tab, 0)
+            sublime.drain()
+            view2, viewer2 = pdf_of(lst.identity.path)
+            waiting = lst.awaiting is not None
+            s.window.close_view(view2)
+            sublime.drain()
+            ticks(1)
+            check("Z25 the PDF closed while it waits: nothing owed",
+                  waiting and lst.awaiting is None and lst.pending is None,
+                  repr((lst.awaiting, lst.pending)))
     finally:
         s.close()
 

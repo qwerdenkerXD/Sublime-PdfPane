@@ -194,18 +194,36 @@ class Layout:
         self.offsets()
         return self._total
 
+    def _chrome_of(self, measured_total_height):
+        """The per-page chrome one real layout_extent()[1] reading implies,
+        or None when it is nonsensical: a reading taken before the layout
+        has settled (or of a buffer that is not one line per page)."""
+        n = self.n_pages()
+        if n == 0 or not measured_total_height or measured_total_height <= 0:
+            return None
+        pages = float(sum(self._page_heights()))
+        chrome = (float(measured_total_height) - pages) / n
+        if chrome < 0.0 or chrome > MAX_CHROME:
+            return None
+        return chrome
+
+    def settled(self, measured_total_height):
+        """Does one real layout_extent()[1] reading describe the whole
+        document -- the reading calibrate() would take? Sublime lays a long
+        buffer's lines out over seconds after it is written (find-all
+        v3.18's rig R-1: pgfmanual's 1,321 pages measured 1,180 px at the
+        load's on_ready, the whole 1,557,460 px ~2 s later); a scroll before
+        then is clamped to the part laid out."""
+        return self._chrome_of(measured_total_height) is not None
+
     def calibrate(self, measured_total_height):
         """Correct `chrome` from one real layout_extent()[1] reading.
 
         Returns the chrome now in use. A reading taken before the layout has
         settled implies a nonsensical per-page chrome, so it is ignored.
         """
-        n = self.n_pages()
-        if n == 0 or not measured_total_height or measured_total_height <= 0:
-            return self.chrome
-        pages = float(sum(self._page_heights()))
-        chrome = (float(measured_total_height) - pages) / n
-        if chrome < 0.0 or chrome > MAX_CHROME:
+        chrome = self._chrome_of(measured_total_height)
+        if chrome is None:
             return self.chrome
         if chrome != self.chrome:
             self.chrome = chrome

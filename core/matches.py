@@ -2066,6 +2066,9 @@ class TabList(List):
     # by the latest open, (token, row, window), or None; each open's token.
     pending = None
     opens = 0
+    # The token of an open whose PDF is loaded but not yet laid out whole by
+    # Sublime: its landing waits for the Viewers' poll (`tick`; rig R-1).
+    awaiting = None
     # The route a restore came by ("restart", "reloaded", "reopened"):
     # the one that lost a closed-frozen tab's rows (v3.17, F4).
     lost_by = None
@@ -2412,6 +2415,13 @@ class TabList(List):
         viewer = V.viewer_of(found)
         if viewer is not None and viewer.layout \
                 and viewer.claim is not None:
+            if self.awaiting is not None and self.pending is not None \
+                    and self.awaiting == self.pending[0]:
+                # This list's own open, loaded but not yet laid out whole
+                # (rig R-1): still loading for R3 -- the later row lands.
+                self.pending = (self.pending[0], row, window)
+                self._opening(window, name, row)
+                return
             if listing.rows_valid(self.identity, viewer.claim):
                 self._open(open_at, window, path, row)
                 return
@@ -2473,19 +2483,34 @@ class TabList(List):
         non-live follow_hit (band, scroll, no cursor, no search, C90), its
         own line where follow_hit's would say "the search was cleared"
         (F3, R14), and the keyboard in the PDF, its selection kept. The tab
-        stays frozen (C86)."""
+        stays frozen (C86).
+
+        Not before Sublime has laid the whole document out (the rig's R-1:
+        a long PDF's view measures a fraction of its height at the load's
+        on_ready, and a scroll then is clamped there): until the view's
+        layout_extent is one Layout.settled takes -- calibrate's own test --
+        the landing stays owed, `opening …` stands, and the Viewers' poll
+        asks again (`tick`, `awaiting`)."""
         pending = self.pending
         if self.retired or pending is None or pending[0] != token:
+            if self.awaiting == token:
+                self.awaiting = None
             return
         _token, row, window = pending
-        self.pending = None
-        clear(window, OPENING, self.token)
         path = self.identity.path
         name = os.path.basename(path)
         found = V.find_view(window, path)
         viewer = V.viewer_of(found) if found is not None else None
         place = viewer.place(found) if viewer is not None \
             and viewer.layout and viewer.claim is not None else None
+        if place is not None \
+                and listing.rows_valid(self.identity, viewer.claim) \
+                and not viewer.layout.settled(place.layout_extent()[1]):
+            self.awaiting = token
+            return
+        self.awaiting = None
+        self.pending = None
+        clear(window, OPENING, self.token)
         if place is None:
             self._refuse(window, "PdfPane: %s is not ready yet" % name)
             return
@@ -2710,7 +2735,12 @@ class TabList(List):
     # -- the tick
 
     def tick(self):
-        if self.retired or self.frozen is not None or self.panel is None:
+        if self.retired or self.panel is None:
+            return
+        if self.frozen is not None:
+            # A reopen's landing waiting for the whole layout (rig R-1).
+            if self.awaiting is not None:
+                self._reopened(self.awaiting)
             return
         if self.sub is None:
             self._adopt()
@@ -2818,7 +2848,7 @@ class TabList(List):
         dropped (Z8), and a closed-frozen tab's band in the PDF it reopened
         goes, that Viewer found by path (F18)."""
         self.retired = True
-        self.pending = None
+        self.pending = self.awaiting = None
         clear(self.window, FIND_ALL, self.token)
         viewer = self.viewer()
         if viewer is not None and self.sub is not None \
@@ -3066,10 +3096,11 @@ def _clear(panel):
 # -- the tick ----------------------------------------------------------------
 
 def listing_now():
-    """Is any panel list open, or a results tab not frozen? Asked by the
+    """Is any panel list open, or a results tab not frozen, or a frozen
+    one's reopen waiting for its PDF's whole layout (rig R-1)? Asked by the
     Viewers' poll, on the async thread, before it hands `tick` to the UI
     thread."""
-    return bool(_LISTS) or any(tab.frozen is None
+    return bool(_LISTS) or any(tab.frozen is None or tab.awaiting is not None
                                for tab in list(_TABS.values()))
 
 

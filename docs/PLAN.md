@@ -2792,6 +2792,14 @@ day**: see *"A page mutool stops at no longer takes the document's text with it"
     choice between variant (a), none in any frozen tab (built, the safe default),
     and (b)**, kept while the file is the version read (design 8.2). Tests:
     `reopen_probe.py` (Z1-Z24, U1-U10, Va1); open on the rig: RZ, RU (VERIFY §13).
+    - The landing waits for Sublime to have laid the reopened PDF out whole (the rig's
+      R-1 on f7ea55d: pgfmanual's view measured 1,180 px of 1,557,460 at the load's
+      on_ready, the landing's scroll was clamped, and the view sat on page 1 under a
+      line naming page 90). It lands once the view's layout_extent is one
+      `Layout.settled` takes (calibrate's own test), asked at the Viewers' poll
+      (`matches.tick`); until then the landing stays owed and `opening …` stands. Master's
+      forward search into a freshly opened long PDF (`open_at(…, page)` -> `turn_to`)
+      has the same clamp in the harness (page 1, not the page asked); not changed here.
     - A closed-frozen tab whose rows were lost names the route that lost them: the
       restart, the plugin reload, or (the review of a57ac5c) a project switch, `…
       was closed, and its matches were not kept when this tab was reopened -- open
