@@ -1176,7 +1176,8 @@ def run_synctex(spec, args, timeout=20):
     if R.wsl_said(raw_out):
         # wsl.exe's own diagnostic, on stdout (8.2): its first line, which
         # names no path, is the reason (review 11, F2).
-        return out, SyncProblem(R.wsl_line(raw_out), "")
+        said = R.wsl_line(raw_out)
+        return out, SyncProblem(said, said.detail)
     if rc != 0:
         return out, SyncProblem("exited with code %s" % rc, detail)
     if not out.strip():
@@ -1195,8 +1196,9 @@ def _lookup_answer(found):
     if kind == "tool":
         if synctex_known()[0] == "absent":
             return ("absent",)
-        return ("failed", synctex_failure() or "the synctex probe failed",
-                "", "probe")
+        failure = synctex_failure()
+        return ("failed", failure or "the synctex probe failed",
+                getattr(failure, "detail", ""), "probe")
     if kind == "data":
         return ("failed", "the SyncTeX data is gone", "", "data")
     _kind, hit, path, error, stale, _behind = found
@@ -7343,6 +7345,7 @@ class Viewer:
         probe that FAILED says so, and is asked again next time (L3)."""
         failure = synctex_failure()
         if failure is not None and synctex_known()[0] != "absent":
+            _console_detail(failure)
             return self._set_sync_status("PdfPane: SyncTeX failed -- %s"
                                          % failure)
         self._sync_cannot(

@@ -1066,12 +1066,30 @@ def wsl_said(blob):
     return bool(blob) and b"\x00" in blob[:64]
 
 
+class Reason(str):
+    """A short, path-free reason, with the `detail` the console gets."""
+
+    def __new__(cls, reason, detail=""):
+        self = str.__new__(cls, reason)
+        self.detail = detail
+        return self
+
+
 def wsl_line(blob, width=60):
-    """wsl.exe's diagnostic as a short reason: its first line, cut to about
-    `width` characters (review 11, F2)."""
-    line = (_decode(blob).strip().splitlines() or ["WSL reported an error"])
-    line = line[0].strip()
-    return line if len(line) <= width else line[:width - 1].rstrip() + "…"
+    """wsl.exe's diagnostic as a short reason: its first line, cut at a
+    word to about `width` characters with "…" (review 11, F2; it follows
+    the Windows UI language, so it can run long: rig wsl-diag); the whole
+    diagnostic, every line and its language-independent error code, is
+    the reason's `detail`, for the console."""
+    lines = [line.strip() for line in _decode(blob).strip().splitlines()
+             if line.strip()]
+    line = lines[0] if lines else "WSL reported an error"
+    if len(line) > width:
+        cut = line[:width - 1]
+        if " " in cut:
+            cut = cut[:cut.rindex(" ")]
+        line = cut.rstrip(" ,;:") + "…"
+    return Reason(line, "\n".join(lines))
 
 
 def _run_login_shell(command, timeout=5.0):

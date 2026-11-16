@@ -5368,7 +5368,7 @@ def fake_wsl_candidate():
     return shell
 
 
-@row("F2")
+@row("R11-F2")
 def _():
     """A probe that FAILED (the coordinator's call on review 11's F2):
     wsl.exe's own diagnostic is the reason, its first line, path-free and
@@ -5391,7 +5391,7 @@ def _():
         V.forget_synctex()
         probe = V.synctex_probe()
         known = V.synctex_known()[0]
-        check("F2 the probe failed with wsl.exe's own line, not cached",
+        check("R11-F2 the probe failed with wsl.exe's own line, not cached",
               probe == ("failed", None, line) and known == "unknown",
               repr((probe, known)))
         answer = V._lookup_answer(("tool",))
@@ -5399,14 +5399,14 @@ def _():
         M.tick()
         s.look.pending.pop(0)(answer)
         head = lst._head_text()
-        check("F2 Find All: `synctex could not be run (<line>) -- install it "
+        check("R11-F2 Find All: `synctex could not be run (<line>) -- install it "
               "or set synctex_path, then Find All again`",
               "source links: synctex could not be run (%s) -- install it or "
               "set synctex_path, then Find All again" % line in head
               and "to retry" not in head, head)
         s.v._sync_missing_tool()
         said = s.view._st.get("pdfpane_sync") or ""
-        check("F2 inverse search: SyncTeX failed -- <that line>",
+        check("R11-F2 inverse search: SyncTeX failed -- <that line>",
               said == "PdfPane: SyncTeX failed -- %s" % line, repr(said))
         check("F3 a `-v`'s UTF-16 stderr alone is no failure",
               R._probe_failure(1, b"", "a warning\r\n".encode("utf-16-le"),
@@ -5417,7 +5417,51 @@ def _():
         s.close()
 
 
-@row("F5")
+WSL_DE = os.path.join(PKG, "tests", "fixtures", "wsl-nodistro.stdout")
+
+
+@row("W1")
+def _():
+    """wsl.exe's diagnostic in his UI language (rig wsl-diag, his machine's
+    captured bytes: German, UTF-16LE, rc -1): the reason is its first line
+    cut at a word with "…", and the console detail is the whole diagnostic,
+    the language-independent error code included -- in run_synctex, in the
+    probe's reason, and in Find All's console line. Reverts: a mid-word
+    cut; no detail."""
+    import io
+    import contextlib
+    data = open(WSL_DE, "rb").read()
+    said = R.wsl_line(data)
+    check("W1 the first line cut at a word, the whole text as detail",
+          str(said) == "Es ist keine Distribution mit dem angegebenen Namen…"
+          and "Fehlercode: Wsl/Service/WSL_E_DISTRO_NOT_FOUND" in said.detail
+          and "github.com/microsoft/WSL/issues" in said.detail,
+          repr((str(said), said.detail)))
+    script = os.path.join(TMP, "fake wsl de.py")
+    with open(script, "w") as f:
+        f.write("import sys\nsys.stdout.buffer.write(%r)\nsys.exit(1)\n"
+                % data)
+    spec = R.ToolSpec("synctex", [sys.executable, script], "native",
+                      "synctex 1.5")
+    problem = V.run_synctex(spec, ["edit", "-o", "x"])[1]
+    reason = R._probe_failure(4294967295, data, b"", None)
+    check("W1 run_synctex and the probe: that reason, the code in detail",
+          problem == str(said) and reason == str(said)
+          and "WSL_E_DISTRO_NOT_FOUND" in getattr(problem, "detail", "")
+          and "WSL_E_DISTRO_NOT_FOUND" in getattr(reason, "detail", ""),
+          repr((problem, reason)))
+    s = Scene(sidecar=True, needles={p: 1 for p in range(4)}, n_pages=4)
+    try:
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            s.lst()._failed(0, ("failed", str(said), said.detail, "probe"))
+        check("W1 Find All's console line carries the error code",
+              "WSL_E_DISTRO_NOT_FOUND" in out.getvalue(), out.getvalue())
+    finally:
+        s.close()
+
+
+@row("R11-F5")
 def _():
     """A caller that waited for a running probe gets the runner's own
     result (review 11, F5): here the runner found the tool and its distro
@@ -5447,7 +5491,7 @@ def _():
         threads[1].start()
         for thread in threads:
             thread.join(10)
-        check("F5 the waiter has the runner's result",
+        check("R11-F5 the waiter has the runner's result",
               results == [("present", spec, None)] * 2, repr(results))
     finally:
         V.find_tool = REAL_FIND_TOOL
@@ -5455,7 +5499,7 @@ def _():
         V.forget_synctex()
 
 
-@row("F6")
+@row("R11-F6")
 def _():
     """Forward and inverse search that RAISE say the exception's own
     message, as master did (review 11, F6: the short reasons are for run
@@ -5479,7 +5523,7 @@ def _():
         sublime.drain()
         inverse = view._st.get("pdfpane_sync")
         want = "PdfPane: SyncTeX failed -- %s" % message
-        check("F6 the exception's message, forward and inverse",
+        check("R11-F6 the exception's message, forward and inverse",
               forward == want and inverse == want, repr((forward, inverse)))
     finally:
         V.synctex_tool, V.run_synctex = real_tool, real_run

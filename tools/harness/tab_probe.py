@@ -3014,7 +3014,7 @@ def _():
         M._clock = real
 
 
-@row("F4")
+@row("R11-F4")
 def _():
     """The tab's retry pass gives every failed row its second attempt
     (review 11, F4): a lower row whose gap ends later is not skipped.
@@ -3028,7 +3028,7 @@ def _():
         first = lst._retry_next(10.0)
         lst.attempts[8], lst.failed_at[8] = 2, 10.5
         second = lst._retry_next(16.0)
-        check("F4 row 8 at t=10, then row 3 once its gap is over",
+        check("R11-F4 row 8 at t=10, then row 3 once its gap is over",
               (first, second) == (8, 3), repr((first, second)))
     finally:
         s.close()
