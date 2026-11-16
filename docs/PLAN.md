@@ -2948,6 +2948,10 @@ day**: see *"A page mutool stops at no longer takes the document's text with it"
     unreachable: mutool's stext.json nests ~6 deep.
   - (f) `courtesy()` on a deferred-to thread (the main thread parsing) still moves
     `_next_check`, delaying a worker's next check by <= 1 ms: harmless.
+  - (g) the longest gen-2 pass per job is longer with the courtesy than on c80364d: 56-64
+    ms against 43-50 (the rig's A/B of ac1b983 against the courtesy alone, 2026-11-17: the
+    courtesy alone shows it too, 61-64 ms, so it is the courtesy's, not the GC hooks');
+    class 3, its cause not measured.
   - **Rows:** `test_pdftext.py`'s `TestTheParseStepsAside` -- T5 the gate (no sleep
     with no deferred-to thread in Python, one `YIELD_SLEEP` per period with one, never on
     a deferred-to thread, no frame read inside a period; the shipped values), T6 the
