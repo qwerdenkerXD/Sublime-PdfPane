@@ -2864,7 +2864,8 @@ day**: see *"A page mutool stops at no longer takes the document's text with it"
   over every 5 ms and never stalls; `sys.setswitchinterval` cannot reach inside a C call.
   **The fix** bounds every such call: `pdftext.load_json` (json.loads with an identity
   `object_hook`, a hand-over per JSON object) in `parse_json`,
-  `renderer._json_page_count` and `renderer._join_json`; `pdftext._xml_tree` (expat fed
+  `renderer._json_page_count` and `renderer._join_json` (since round 2, below, the first
+  two decode with their own hooks, which run the same hand-over); `pdftext._xml_tree` (expat fed
   `XML_PIECE`, 64K characters, at a time) in `parse_xml`, behind `well_formed` as before.
   Over 46 index chunks and 18 XML batches on 3.14: worst gap 170 -> 27.5 ms (JSON) and
   120 -> 25 ms (XML), none over 50 ms; the cost within noise; every Page field identical
@@ -2889,6 +2890,66 @@ day**: see *"A page mutool stops at no longer takes the document's text with it"
     host (R7i's method on the build, 4215 and 4213, and your eye on the wheel while the
     index builds); R-PS2, a question: do `sublime_api` calls release the GIL, so that
     API-heavy callbacks queue behind any Python-heavy worker -- a separate item if so.
+- **Round 2: the convoy and the worker's GC (parse-stall, built 2026-11-16 on branch
+  `parse-stall-2`, on c80364d).** What round 1 left (the dev rig's Stream 5, c80364d,
+  4215 and 4213): 8-19 gaps over 50 ms per run beside a parse, in two halves. **P:convoy**:
+  a UI callback's 2-10 `sublime_api` calls each waited 5-22 ms -- a call gives the GIL
+  up, the parsing worker takes it, and the UI thread waits a whole switch interval to get
+  it back, per call. **P:gil**: most of those gaps contain a full (gen-2) GC pass, 16-19
+  per job, median 32-37 ms, and nearly all on the text worker: its own allocations
+  trigger them. Design `~/.claude-scratch/pdfpane/parse-stall/design-2.md` (revised
+  against the rig's host premises; `design-2a.md` the first version). **The fix**, in
+  three parts and no process-wide setting (`sys.setswitchinterval`, `gc.freeze`,
+  thresholds: one value for every package in the host, no owner):
+  - **`pdftext.courtesy`**: at the worker's hand-over points (the JSON hook every 64
+    objects, `parse_json` and `parse_xml` per block, `_xml_tree` per feed,
+    `Viewer._read_hits` per page and per hit), every `YIELD_EVERY` (1 ms) it checks
+    `sys._current_frames()`, and while a thread of `_DEFER_TO` is inside Python it sleeps
+    `YIELD_SLEEP` (1e-4 s; 0.53 ms in the host). `_DEFER_TO` holds thread ids: the main
+    thread's, and the async thread's, which `viewer._tick` registers (`defer_to`) --
+    the host's async thread is a new Dummy for `threading` in every callback, so only its
+    ident is stable. Idle UI threads have no frame, so an idle UI costs only the check.
+    Never `sleep(0)`: on Windows it releases the GIL without waiting (0.4 us in the host),
+    and in the model such a release starved the UI (a 20-call poll 500-800 ms against
+    c80364d's 126-140).
+  - **The count hollows** (`renderer._json_page_count` decodes with `pdftext._hollow`):
+    every object but the one holding `"pages"` keeps its keys and drops its values, so
+    the chunk's ~52 k dicts (on 3.14 every dict is GC-tracked) die young.
+  - **parse_json compacts its text blocks** (`pdftext._text_block`): a block keeps every
+    key but `"lines"` plus its `(text, box)` spans, so the line dicts die young; anything
+    odd comes back as it came and `parse_json` meets it as before.
+  In the design's host model: a 20-call poll 126-140 -> 10 ms (median), an API call 5.5
+  -> 0.08 ms; gen-2 passes 6 -> 3 and ~60 % shorter, gen-1 time ~60 % less; cost within
+  noise idle (the checks <= 2 %, the hooks +0.7-2.2 %), ~+5 % of parse wall time beside
+  a busy UI (an upper bound of ~+15 % at c80364d's in-Python shares). Results identical
+  on 3.14.7 and 3.12.3 -- the count, `parse_json`, `parse_xml`, the XML count and
+  `_read_hits`, 2,218 outcomes: every `data/` input (57 JSON, 28 XML) whole and in 10
+  malformed variants each, and 40 odd shapes; and the whole inputs again with every
+  check sleeping. Design calls
+  (his to overrule): `YIELD_SLEEP` 1e-4, never `sleep(0)`; `YIELD_EVERY` 1 ms (0.5 ms
+  barely better for twice the checks); the hooks keep every key but `"lines"` and fall
+  back to the raw dict; the XML pull parser not taken (+4-5 % per XML batch for little);
+  no UI-side caching of API calls, the next lever only if R-PS3 still shows P:convoy.
+  Declared, class 3 until R-PS3 says otherwise: a callback's first GIL take (<= 5 ms),
+  C stretches of <= 17 ms, the GC passes left; threads other than main and async (other
+  packages' workers, PdfPane's render thread) are not deferred to.
+  - **Rows:** `test_pdftext.py`'s `TestTheParseStepsAside` -- T5 the gate (no sleep
+    with no deferred-to thread in Python, one `YIELD_SLEEP` per period with one, never on
+    a deferred-to thread, no frame read inside a period; the shipped values), T6 the
+    points (hook, `parse_json`, `_xml_tree`, `parse_xml`), T9 the fixtures read the
+    same with every check sleeping; `TestTextBlocksAndTheHollowCount` -- T11 `parse_json`
+    decodes with `_text_block`, which keeps every key but `"lines"`, T12 the count and
+    `parse_json` give the plain hook's outcome on the 20 odd shapes and on the fixtures
+    with their malformed variants; `test_renderer.py`'s `TestTheCountHollows` (T10);
+    `hits_probe.py` section 6 (T7 `_read_hits`' points, T8 `_tick` registers its
+    thread); `parse_convoy_probe.py` (P2, the per-call wait beside a parse with and
+    without the courtesy) and `parse_gc_probe.py` (P3, gen-1 + gen-2 collections at
+    most 0.6 of the plain hook's: 70 -> 34). All revert-checked; T12 and T9's identity
+    pass on the revert by design.
+  - **Open** (`docs/VERIFY.md` §13, a box each): R-PS3, the convoy and the GC passes in
+    the plugin host (the s5-host job on the build against c80364d, 4215 and 4213, and
+    your eye on the wheel while pgfmanual indexes after Find All); R-PS3's `sleep(0)`
+    arm, a question: does `sleep(0)` hand the GIL over in the host after all.
 
 ### The three things this round should be remembered for
 

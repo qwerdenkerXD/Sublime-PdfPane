@@ -34,7 +34,7 @@ left, each answerable by a run of that rig (`../PdfPane-Rig`, frozen since
 2026-10-14) on its clean profile once its next build step (stage 1b) is in.
 Its first batch (2026-10-10) answered five, narrowed two, and found that a PDF
 tab never wears a project's scheme. Boxes marked [dev rig] are the dev rig's
-(`../PdfPane-DevRig`), the small rig agents drive while building: 19 are
+(`../PdfPane-DevRig`), the small rig agents drive while building: 21 are
 open, and Copy ▸ Image's jobs ran on it.
 Skip them in a sitting; a run that settles one moves it to
 *Answered* like any tick. Section 2 is gone from this list: it was a design
@@ -936,6 +936,32 @@ that appears on a few dozen pages, then Find All.
       API holds the GIL, done. Over 2: `sublime_api` releases it, and
       callbacks with many API calls slow down beside any Python-heavy
       worker -- reported to you as a separate item.
+- [ ] [dev rig] **R-PS3, the convoy and the worker's GC passes** (parse-stall
+      round 2; its design-2.md's section 7). The job `s5-host`
+      (`tools/mk_f.py host_job`: s5-find with `gc.callbacks`, the 10 s
+      samplers and the sleep timings), digested with `tools/apisum.py RUN`
+      and `tools/gcsum.py RUN`, on the build and on c80364d in the same
+      hour, 4215 and 4213, pgfmanual. **Pass:** 0 P:convoy gaps over 50 ms;
+      main-thread API calls of 1 ms or more during a parse, median <= 1.5 ms
+      (c80364d: 5-22 ms); gen-2 passes per job <= 10 on 4215 and <= 8 on
+      4213 (c80364d: 19 / 16), median <= 25 ms (32-37 ms); P:gil gaps over
+      50 ms that contain a gen-2 pass, at most half of c80364d's (5 / 8);
+      the index end within +5 % of c80364d's in the same hour. **Report**
+      (no bar): main's and async's in-Python shares while indexing (c80364d:
+      14-17 % / 31-33 %, expected lower without the convoy); yields per run
+      and the sleep's real length beside the UI; `len(gc.get_objects())` at
+      +20 s. Your eye: the wheel in pgfmanual right after Find All, while it
+      indexes, c80364d against the build -- does the scroll still hitch?
+- [ ] [dev rig] **R-PS3's `sleep(0)` arm, a question (no pass or fail)**
+      (parse-stall round 2; design-2.md, sections 2 and 7): R-PS2's 200
+      `view.size()` calls in a callback while a thread loops
+      `pdftext.parse_json` on a pgfmanual chunk, three ways: the courtesy off
+      (`pdftext._DEFER_TO` emptied), `YIELD_SLEEP = 1e-4` (as built), and
+      `YIELD_SLEEP = 0`. Expected: the 1e-4 arm far under off; the model
+      predicts the 0 arm at or above off (a release with no wait starves the
+      waiting thread). If the 0 arm comes in at or under 1e-4's, `sleep(0)`
+      does hand over on this host -- reported to you, and then worth a cost
+      comparison, since it is free when nothing waits.
 - [ ] [dev rig] **R8, on Windows:** reading `anchor` and `the` with native
       mutool, and one `synctex edit` through `wsl.exe` and through a native
       synctex.exe on a 3 MB sidecar: how long each takes. Needs a native
