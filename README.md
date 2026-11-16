@@ -331,10 +331,12 @@ name is cut in the middle so the line number stays. The links are text:
 you can copy them and find them. They fill in for the rows you can see. A
 row SyncTeX has no answer for, or whose `.tex` is not on this machine, says
 `no source`. A lookup that failed -- `synctex` timed out, exited with an
-error, or could not be started -- says `lookup failed` and is tried again,
-at most twice a row and 10 s apart; after three failures in a row, or ten
-in all, the list stops looking, and its header says why and that Find All
-again retries. A link whose file is no longer there says so instead of
+error, or could not be started -- says `lookup failed` and is tried once
+more (two attempts a row in all, 10 s apart); after three failures in a row,
+or ten in all, the list stops looking, and its header says why and that
+Find All again retries. If `synctex` itself could not be run, the header
+says `synctex could not be run (…) -- install it or set synctex_path, then
+Find All again`. A link whose file is no longer there says so instead of
 opening an empty tab. If the SyncTeX data is older than the PDF's build,
 the header says so and the links are underlined dim. With SyncTeX data but
 no `synctex` tool, the header says `source links: synctex was not found --

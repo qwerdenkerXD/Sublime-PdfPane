@@ -1066,6 +1066,14 @@ def wsl_said(blob):
     return bool(blob) and b"\x00" in blob[:64]
 
 
+def wsl_line(blob, width=60):
+    """wsl.exe's diagnostic as a short reason: its first line, cut to about
+    `width` characters (review 11, F2)."""
+    line = (_decode(blob).strip().splitlines() or ["WSL reported an error"])
+    line = line[0].strip()
+    return line if len(line) <= width else line[:width - 1].rstrip() + "…"
+
+
 def _run_login_shell(command, timeout=5.0):
     """Run `command` through a login shell and return its stdout.
 
@@ -1144,8 +1152,10 @@ def _probe_failure(rc, out, err, how):
         return "timed out"
     if how is not None:
         return None if "FileNotFoundError" in how else "could not be started"
-    if wsl_said(out) or wsl_said(err):
-        return "WSL reported an error"
+    if wsl_said(out):
+        # wsl.exe's own diagnostic on stdout (find-all 8.2); stderr is not
+        # read for it (review 11, F3).
+        return wsl_line(out)
     if rc is not None and rc < 0:
         return "exited with code %d" % rc
     return None

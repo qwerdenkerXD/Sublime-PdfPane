@@ -2765,7 +2765,10 @@ day**: see *"A page mutool stops at no longer takes the document's text with it"
     absent the line says what helps. The load's "no synctex" counts only within the
     probe cache's generation (the coordinator's call): after a settings change Find
     All's lookups and inverse search probe again instead of staying "missing" until
-    the tab reopens.
+    the tab reopens. A probe that could not run (not "absent") pauses the list with
+    `synctex could not be run (<reason>) -- install it or set synctex_path, then Find
+    All again`, wsl.exe's own first line as the reason (the coordinator's call,
+    review 11).
   - **Declared class 3** (the coordinator's calls under his severity rule):
     - review 9, F1: the 5 s clear can wipe a later status line that did not go through
       `post` -- PdfPane's own landing or reload note, or another plugin's -- posted
@@ -2778,6 +2781,9 @@ day**: see *"A page mutool stops at no longer takes the document's text with it"
     - review 10, F4: a snippet that began with `no source` or `not looked up` and two
       spaces would be dimmed like a marker; a snippet's whitespace is collapsed, so it
       cannot;
+    - review 11, F8: since the probe-generation rule, any PdfPane settings change makes
+      a no-synctex machine's sidecar PDF usable for inverse search again until a press
+      probes; it costs one probe, and what it then says is true;
     - review 10, F6: answers found in the last two seconds before a hot exit come back
       as plain text, not underlined and not openable (the sources setting is written
       every two seconds).

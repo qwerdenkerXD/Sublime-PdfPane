@@ -2927,9 +2927,8 @@ def _():
     """Frozen and restored (v3.14): a row that failed before the freeze
     keeps `lookup failed`, a row never tried gets `not looked up`, a found
     one keeps its link; nothing is looked up in the frozen tab; after a
-    restart the texts are the session's. A `no source` row is never asked
-    again by the tab's passes (X3's tab half). Revert: failed rows written
-    as `no source`."""
+    restart the texts are the session's. Revert: failed rows written as
+    `no source`."""
     s = TabScene(sidecar=True, needles={p: 1 for p in range(12)},
                  n_pages=12)
     try:
@@ -2959,6 +2958,78 @@ def _():
         again = M._TABS.get(tab.buffer_id())
         check("X4 restored: the session's texts",
               [link_of(tab, again, i) for i in range(4)] == want, "")
+    finally:
+        s.close()
+
+
+def _row_index(lst, asked):
+    page, ordinal = asked
+    return next((i for i, r in enumerate(lst.rows)
+                 if r.page == page and r.ordinal == ordinal), None)
+
+
+def _drive(s, lst, answer_for, now, ticks=400, step=11.0):
+    """Tick the tab, answering each pending lookup by its row (review
+    11's rows)."""
+    for _ in range(ticks):
+        M.tick()
+        sublime.drain()
+        while s.look.pending:
+            index = _row_index(lst, s.look.asked[-len(s.look.pending)])
+            s.look.pending.pop(0)(answer_for(index))
+        now[0] += step
+
+
+@row("Y9t")
+def _():
+    """Y9's tab half (review 11, F1): rows that failed twice off screen,
+    and rows of an outage that paused the tab, are asked again after Find
+    All again. Revert: the background pass not rewound -> never asked."""
+    real = M._clock
+    now = [1000.0]
+    M._clock = lambda: now[0]
+    ok = lambda i: ("source", "/a/ch%d.tex" % i, i + 1, 1, False)
+    bad = ("failed", "timed out", "", None)
+    try:
+        for dead in ({32, 37}, {30, 31, 32}):
+            s = TabScene(sidecar=True, needles={p: 1 for p in range(40)},
+                         n_pages=40)
+            try:
+                lst = s.lst()
+                _drive(s, lst, lambda i: bad if i in dead else ok(i), now)
+                off = not (dead & set(lst.visible_rows()))
+                before = len(s.look.asked)
+                s.focus(s.view)
+                s.find_all()
+                _drive(s, lst, ok, now)
+                asked = {_row_index(lst, a) for a in s.look.asked[before:]}
+                check("Y9t %s off screen%s: asked again after Find All again"
+                      % (sorted(dead), ", paused" if len(dead) == 3 else ""),
+                      off and dead <= asked and all(
+                          lst.sources[i][0] == "source" for i in dead),
+                      repr((sorted(asked)[:8], lst.scan)))
+            finally:
+                s.close()
+    finally:
+        M._clock = real
+
+
+@row("F4")
+def _():
+    """The tab's retry pass gives every failed row its second attempt
+    (review 11, F4): a lower row whose gap ends later is not skipped.
+    Revert: the pass's single sweep in row order -> it is."""
+    s = TabScene(sidecar=True, needles={p: 1 for p in range(4)}, n_pages=4)
+    try:
+        lst = s.lst()
+        lst.sources = {3: ("failed", "timed out"), 8: ("failed", "timed out")}
+        lst.attempts = {3: 1, 8: 1}
+        lst.failed_at = {3: 5.0, 8: 0.0}
+        first = lst._retry_next(10.0)
+        lst.attempts[8], lst.failed_at[8] = 2, 10.5
+        second = lst._retry_next(16.0)
+        check("F4 row 8 at t=10, then row 3 once its gap is over",
+              (first, second) == (8, 3), repr((first, second)))
     finally:
         s.close()
 

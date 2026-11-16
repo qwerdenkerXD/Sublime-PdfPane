@@ -926,6 +926,7 @@ _synctex_lock = threading.Lock()
 # wsl_distro from being cached as "" (L10).
 _synctex_failed = None
 _synctex_probing = None
+_synctex_last = None        # the last probe's own (state, spec, reason)
 _synctex_distro_ok = True
 #: Bumped by forget_synctex (a settings change): a Viewer's "the load's probe
 #: found no synctex" counts only within the generation that said it, so a
@@ -1012,7 +1013,7 @@ def synctex_probe():
     its result instead of starting a second. A WSL synctex's distro is
     asked here too; a failed ask is not kept as "" but asked again by the
     next caller (L10)."""
-    global _synctex_probing
+    global _synctex_probing, _synctex_last
     while True:
         with _synctex_lock:
             if _synctex_probed:
@@ -1029,22 +1030,20 @@ def synctex_probe():
             else:
                 mine = False
         if not mine:
-            running.wait(SYNCTEX_PROBE_WAIT)
-            with _synctex_lock:
-                if _synctex_probed and (_synctex_distro_ok
-                                        or _synctex_spec is None
-                                        or _synctex_spec.mode != "wsl"):
-                    spec = _synctex_spec
-                    return ("present", spec, None) if spec is not None \
-                        else ("absent", None, None)
-                if _synctex_probing is running or _synctex_probing is None:
-                    return "failed", None, _synctex_failed or "timed out"
-            continue
+            # The runner's own result (review 11, F5), not a guess.
+            if running.wait(SYNCTEX_PROBE_WAIT):
+                with _synctex_lock:
+                    if _synctex_last is not None:
+                        return _synctex_last
+            return "failed", None, "timed out"
+        result = ("failed", None, "the probe raised")
         try:
-            return _probe_synctex()
+            result = _probe_synctex()
+            return result
         finally:
             with _synctex_lock:
                 _synctex_probing = None
+                _synctex_last = result
             running.set()
 
 
@@ -1174,9 +1173,10 @@ def run_synctex(spec, args, timeout=20):
     error = synctex.error_line(err)
     if error is not None:
         return out, SyncProblem("SyncTeX reported an error", error)
-    if R.wsl_said(raw_out) or R.wsl_said(raw_err):
-        return out, SyncProblem("WSL reported an error",
-                                (out.strip().splitlines() or [detail])[0])
+    if R.wsl_said(raw_out):
+        # wsl.exe's own diagnostic, on stdout (8.2): its first line, which
+        # names no path, is the reason (review 11, F2).
+        return out, SyncProblem(R.wsl_line(raw_out), "")
     if rc != 0:
         return out, SyncProblem("exited with code %s" % rc, detail)
     if not out.strip():
@@ -1196,7 +1196,7 @@ def _lookup_answer(found):
         if synctex_known()[0] == "absent":
             return ("absent",)
         return ("failed", synctex_failure() or "the synctex probe failed",
-                "", None)
+                "", "probe")
     if kind == "data":
         return ("failed", "the SyncTeX data is gone", "", "data")
     _kind, hit, path, error, stale, _behind = found
@@ -7292,11 +7292,9 @@ class Viewer:
             records = synctex.parse_view(out)
             untagged = synctex.no_tag(out)
         except Exception as e:
-            print("PdfPane: SyncTeX failed -- %s" % (str(e) or
-                                                     e.__class__.__name__))
-            reason = sync_reason(e)
+            message = str(e) or e.__class__.__name__
             return self._post(gen, lambda: self._set_sync_status(
-                "PdfPane: SyncTeX failed -- %s" % reason))
+                "PdfPane: SyncTeX failed -- %s" % message))
         # The reload this search was pressed for may have landed while
         # synctex was running. Ask again against the document that is now
         # loaded, once, rather than dropping the keypress in silence.
@@ -7679,11 +7677,9 @@ class Viewer:
         try:
             found = self._lookup_source(page, x_pt, y_pt)
         except Exception as e:
-            print("PdfPane: SyncTeX failed -- %s" % (str(e) or
-                                                     e.__class__.__name__))
-            reason = sync_reason(e)
+            message = str(e) or e.__class__.__name__
             return self._post(gen, lambda: self._set_sync_status(
-                "PdfPane: SyncTeX failed -- %s" % reason))
+                "PdfPane: SyncTeX failed -- %s" % message))
         if found[0] == "tool":
             return self._post(gen, self._sync_missing_tool)
         if found[0] == "data":

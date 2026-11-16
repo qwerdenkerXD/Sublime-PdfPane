@@ -118,6 +118,10 @@ PAUSED = {
     "tool": ("synctex was not found -- install it (TeX Live or MiKTeX) and "
              "restart Sublime, or set synctex_path"),
     "data": "the SyncTeX data is gone -- rebuild, then Find All again",
+    # A probe that FAILED (not "absent"): true whatever the cause (the
+    # coordinator's call on review 11's F2).
+    "probe": ("synctex could not be run (%s) -- install it or set "
+              "synctex_path, then Find All again"),
     "failures": "lookups failed (%s) -- Find All again to retry",
 }
 #: A row's label, frozen or not: what a run's place is read from.
@@ -759,7 +763,7 @@ class List(listing.Holder):
     def _pause_text(self):
         cause, reason = self.pause
         text = PAUSED[cause]
-        return text % reason if cause == "failures" else text
+        return text % reason if cause in ("failures", "probe") else text
 
     def _links_later(self):
         """`; new ones after a Reload` while the PDF's newer version is
@@ -1274,7 +1278,6 @@ class List(listing.Holder):
         self.failed_at = {}         # row -> when it last failed (_clock)
         self.fail_run = 0           # failures in a row, for the list
         self.fail_total = 0         # failures in all
-        self.retry_from = 0         # a tab's retry pass: the next failed row
 
     def _may_look(self, why):
         """May lookups go on now, given link_state's `why`? The tool absent
@@ -1327,6 +1330,7 @@ class List(listing.Holder):
         self._fresh_counts()
         if paused or failed:
             self._say()
+        return failed
 
     def _failed(self, index, answer):
         """A failed lookup of row `index`: kept as failed, counted, said on
@@ -1344,6 +1348,8 @@ class List(listing.Holder):
                   % (reason, " (%s)" % detail if detail else ""))
         if cause == "data":
             self._pause_for("data")
+        elif cause == "probe":
+            self._pause_for("probe", reason)
         elif self.fail_run >= FAIL_RUN or self.fail_total >= FAIL_CAP:
             self._pause_for("failures", reason)
 
@@ -2439,17 +2445,24 @@ class TabList(List):
         self._ask(viewer, index)
 
     def _retry_next(self, now):
-        """The tab's one retry pass, after the background pass (v3.14): the
-        next failed row within the bound, in row order; None when none is
-        due now (a row's gap not over yet waits for a later tick)."""
+        """The tab's retry pass, after the background pass (v3.14): the
+        lowest failed row within the bound that is due now; None when none
+        is (a row whose gap is not over waits for a later tick, so every
+        failed row gets its second attempt -- review 11, F4)."""
         failed = sorted(i for i, a in self.sources.items()
                         if a[0] == "failed")
-        due = [i for i in failed if i >= self.retry_from
-               and self._wants(i, now)]
-        if not due:
-            return None
-        self.retry_from = due[0]
-        return due[0]
+        due = [i for i in failed if self._wants(i, now)]
+        return due[0] if due else None
+
+    def _retry_all(self):
+        """List's reset, and the tab's background pass rewound to the lowest
+        failed row dropped, so the rows off screen are asked again too
+        (review 11, F1: else Find All again retried only the rows on
+        screen)."""
+        failed = List._retry_all(self)
+        if failed:
+            self.scan = min(self.scan, min(failed))
+        return failed
 
     def _answered(self, index):
         if self.dirty_since is None:

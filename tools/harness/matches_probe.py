@@ -4632,14 +4632,17 @@ def sync_record(path=SYNC_TEX):
 
 
 def fake_synctex(name, out="", err="", rc=0, kill=False, sleep=0.0,
-                 utf16=False):
+                 utf16=False, err_utf16=""):
     """A fake synctex: prints `out` (UTF-16 as wsl.exe does, with
-    `utf16`) and `err`, then sleeps, is killed, or exits with `rc`."""
+    `utf16`) and `err` (and `err_utf16`, in UTF-16), then sleeps, is
+    killed, or exits with `rc`."""
     path = os.path.join(TMP, "fake synctex %s.py" % name)
     data = out.encode("utf-16-le") if utf16 else out.encode()
     body = ["import os, sys, time, signal",
             "sys.stdout.buffer.write(%r); sys.stdout.flush()" % data,
-            "sys.stderr.write(%r); sys.stderr.flush()" % err]
+            "sys.stderr.write(%r); sys.stderr.flush()" % err,
+            "sys.stderr.buffer.write(%r); sys.stderr.flush()"
+            % err_utf16.encode("utf-16-le")]
     if sleep:
         body.append("time.sleep(%r)" % sleep)
     if kill:
@@ -4657,7 +4660,8 @@ SYNC_CASES = [
      "exited with code 1"),
     ("wsl.exe's UTF-16 on stdout", dict(
         out="The Windows Subsystem for Linux instance has terminated.\r\n",
-        rc=1, utf16=True), 20, "WSL reported an error"),
+        rc=1, utf16=True), 20,
+     "The Windows Subsystem for Linux instance has terminated."),
     ("rc 0, nothing on stdout", dict(), 20, "printed nothing"),
     ("killed after its banner", dict(out=SYNC_BANNER, kill=True), 20,
      "exited with code -9"),
@@ -4670,6 +4674,12 @@ SYNC_CASES = [
     ("rc 0, a record and a warning", dict(
         out=SYNC_BANNER + sync_record(), err="SyncTeX Warning: x\n"), 20,
      None),
+    # A wsl.exe warning in UTF-16 on STDERR beside a clean run: answered;
+    # only stdout is read for wsl.exe's diagnostic (8.2; review 11, F3).
+    ("a UTF-16 line on stderr beside a clean run", dict(
+        out=SYNC_BANNER + sync_record(),
+        err_utf16="wsl: Detected localhost proxy configuration but not "
+                  "mirrored into WSL.\r\n"), 20, None),
 ]
 
 
@@ -4741,8 +4751,9 @@ def _():
         kinds = {name: answer[0] for name, answer in got.items()}
         want = {name: ("failed" if reason else "none")
                 for name, _h, _t, reason in SYNC_CASES}
-        want["rc 0, a record"] = want["rc 0, a record and a warning"] = \
-            "source"
+        for name in ("rc 0, a record", "rc 0, a record and a warning",
+                     "a UTF-16 line on stderr beside a clean run"):
+            want[name] = "source"
         want["a .tex not here"] = "none"
         want["an exception"] = "failed"
         want["the probe absent"] = "failed"     # unknown: not "absent"
@@ -4991,9 +5002,10 @@ def _():
 
 @row("X3")
 def _():
-    """A `no source` row is never asked again: not when it comes back on
-    screen, not after 10 s, not by a tab's retry pass. Revert: retrying it
-    -> a lookup at every visit."""
+    """A `no source` row in the panel is never asked again: not when it
+    comes back on screen, not after 10 s. (The tab's passes read the same
+    _wants; no row drives an unfrozen tab here.) Revert: retrying it -> a
+    lookup at every visit."""
     real = M._clock
     now = [1000.0]
     M._clock = lambda: now[0]
@@ -5336,6 +5348,143 @@ def _():
         V.find_tool = REAL_FIND_TOOL
         V.wsl_distro = REAL_DISTRO
         V.forget_synctex()
+
+
+WSL_NO_DISTRO = ("Windows Subsystem for Linux has no installed "
+                 "distributions.\r\n")
+
+
+def fake_wsl_candidate():
+    """A synctex candidate that is wsl.exe saying, in UTF-16 on stdout,
+    that it has no distro (renderer._decode's docstring), rc 1."""
+    script = os.path.join(TMP, "fake wsl.py")
+    with open(script, "w") as f:
+        f.write("import sys\nsys.stdout.buffer.write(%r)\nsys.exit(1)\n"
+                % WSL_NO_DISTRO.encode("utf-16-le"))
+    shell = os.path.join(TMP, "fake-wsl")
+    with open(shell, "w") as f:
+        f.write("#!/bin/sh\nexec %s '%s' \"$@\"\n" % (sys.executable, script))
+    os.chmod(shell, 0o755)
+    return shell
+
+
+@row("F2")
+def _():
+    """A probe that FAILED (the coordinator's call on review 11's F2):
+    wsl.exe's own diagnostic is the reason, its first line, path-free and
+    short; the probe is not cached; Find All pauses with `synctex could not
+    be run (<reason>) -- install it or set synctex_path, then Find All
+    again`; inverse search says `SyncTeX failed -- <that line>`; a UTF-16
+    line on a `-v`'s STDERR alone is no failure (F3). Reverts: the failure
+    read as a retry-able lookup; the generic reason."""
+    shell = fake_wsl_candidate()
+    line = WSL_NO_DISTRO.strip()
+    real_settings = V.settings
+
+    class Settings(dict):
+        def get(self, key, default=None):
+            return shell if key == "synctex_path" else dict.get(
+                self, key, default)
+    s = Scene(sidecar=True, needles={p: 1 for p in range(4)}, n_pages=4)
+    try:
+        V.settings = lambda: Settings()
+        V.forget_synctex()
+        probe = V.synctex_probe()
+        known = V.synctex_known()[0]
+        check("F2 the probe failed with wsl.exe's own line, not cached",
+              probe == ("failed", None, line) and known == "unknown",
+              repr((probe, known)))
+        answer = V._lookup_answer(("tool",))
+        lst = s.lst()
+        M.tick()
+        s.look.pending.pop(0)(answer)
+        head = lst._head_text()
+        check("F2 Find All: `synctex could not be run (<line>) -- install it "
+              "or set synctex_path, then Find All again`",
+              "source links: synctex could not be run (%s) -- install it or "
+              "set synctex_path, then Find All again" % line in head
+              and "to retry" not in head, head)
+        s.v._sync_missing_tool()
+        said = s.view._st.get("pdfpane_sync") or ""
+        check("F2 inverse search: SyncTeX failed -- <that line>",
+              said == "PdfPane: SyncTeX failed -- %s" % line, repr(said))
+        check("F3 a `-v`'s UTF-16 stderr alone is no failure",
+              R._probe_failure(1, b"", "a warning\r\n".encode("utf-16-le"),
+                               None) is None, "")
+    finally:
+        V.settings = real_settings
+        V.forget_synctex()
+        s.close()
+
+
+@row("F5")
+def _():
+    """A caller that waited for a running probe gets the runner's own
+    result (review 11, F5): here the runner found the tool and its distro
+    ask failed -- present, not "failed / timed out". Revert: the waiter
+    told a generic failure."""
+    spec = R.ToolSpec("synctex", ["wsl.exe", "-e", "synctex"], "wsl",
+                      "synctex 1.5")
+    results = []
+
+    def slow(name, override=None, probe_login_shell=True, report=None):
+        time.sleep(0.4)
+        return spec
+
+    def distro(report=None):
+        if report is not None:
+            report.append("WSL reported an error")
+        return ""
+    try:
+        V.find_tool = slow
+        V.wsl_distro = distro
+        V.forget_synctex()
+        threads = [threading.Thread(
+            target=lambda: results.append(V.synctex_probe()))
+            for _ in range(2)]
+        threads[0].start()
+        time.sleep(0.1)
+        threads[1].start()
+        for thread in threads:
+            thread.join(10)
+        check("F5 the waiter has the runner's result",
+              results == [("present", spec, None)] * 2, repr(results))
+    finally:
+        V.find_tool = REAL_FIND_TOOL
+        V.wsl_distro = REAL_DISTRO
+        V.forget_synctex()
+
+
+@row("F6")
+def _():
+    """Forward and inverse search that RAISE say the exception's own
+    message, as master did (review 11, F6: the short reasons are for run
+    outcomes and Find All's rows). Revert: the short reason."""
+    window = FakeWindow()
+    view, v, sidecar = sync_viewer(window, "f6 doc.pdf")
+    real_tool, real_run = V.synctex_tool, V.run_synctex
+    message = "cannot use the UNC path \\\\srv\\x.tex from WSL"
+    try:
+        V.synctex_tool = lambda: R.ToolSpec("synctex", ["synctex"],
+                                            "native", "synctex 1.5")
+
+        def boom(*a, **k):
+            raise R.RendererError(message)
+        V.run_synctex = boom
+        v._run_forward(v.doc_gen, SYNC_TEX, 3, 1, False)
+        sublime.drain()
+        forward = view._st.get("pdfpane_sync")
+        v._lookup_source = boom
+        v._run_inverse(v.doc_gen, 0, 1.0, 1.0)
+        sublime.drain()
+        inverse = view._st.get("pdfpane_sync")
+        want = "PdfPane: SyncTeX failed -- %s" % message
+        check("F6 the exception's message, forward and inverse",
+              forward == want and inverse == want, repr((forward, inverse)))
+    finally:
+        V.synctex_tool, V.run_synctex = real_tool, real_run
+        done_closing(v)
+        os.remove(sidecar)
 
 
 @row("X5")
