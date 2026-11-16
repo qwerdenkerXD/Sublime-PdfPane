@@ -491,6 +491,17 @@ job in flight — that is how the links race above was reproduced.
   number that does not pair: X1-X3), the walk's and the list's "no match"
   name the page, where they used to say nothing about it.
 
+- `parse_stall_probe.py` — **the text worker's parses leave the UI thread
+  its turn** (parse-stall, 2026-11-16; P1). Headless, the real mutool:
+  verify.pdf's stext JSON and XML repeated to ~3 MB and ~4 MB, plain
+  `json.loads` and `ET.fromstring` timed on them alone (D), then stext's
+  count and the parse run on a thread beside a 10 ms tick (R7i's meter,
+  started after a go-event). Each form passes when its worst gap (the
+  median of three runs') is under 15 ms + D/2; it refuses to judge if
+  either D is under 40 ms. Put `json.loads` back in `parse_json` or in
+  `renderer._json_page_count`, or `ET.fromstring` in `parse_xml`, and that
+  form's gap is about D + 10 ms.
+
 - `listing_probe.py` — **Find All's list driver in the Viewer**
   (find-all design v3.5, build step 2; rows B4, L4-L12b, L18-L24, and L9c,
   `listing_probe.py L5 L9` runs those only). The list's surface is step

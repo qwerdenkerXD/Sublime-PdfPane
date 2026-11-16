@@ -234,7 +234,7 @@ get exercised despite importing `sublime`, and it is the only layer that has
 ever caught a threading or lifecycle bug in this package. Both bugs it found
 were invisible to a full green suite *and* to reading the diff twice.
 
-Forty probes ship with it, and they are the only coverage the parts of
+Forty-one probes ship with it, and they are the only coverage the parts of
 this package that talk to Sublime have. `example_probe.py` drives a search
 with the backend faked; `nav_probe.py` holds the back/forward stack and the
 remembered reading place, including the ratchet that walked it backwards one
@@ -269,6 +269,15 @@ keeps settings and drops phantoms). `include_probe.py` builds a `main.tex`
 that `\include`s a chapter with the real pdflatex, reads it with the real
 mutool and looks a listed match up with the real `synctex`; a missing tool
 fails it.
+
+`parse_stall_probe.py` times the text worker's parses beside a thread that
+ticks every 10 ms, as the plugin host's UI thread would: verify.pdf's stext
+read by the real mutool and repeated to ~3 MB of JSON and ~4 MB of XML, the
+worker's count and parse may leave no gap longer than 15 ms plus half of
+what one plain `json.loads` or `ET.fromstring` of it takes in the same run
+(the median of three runs' worst gaps; it refuses to judge if a plain parse
+takes under 40 ms). The bar is a ratio against a time taken in the same
+run, so a loaded machine moves both sides alike.
 
 `synctex_probe.py` drives the whole of M4 with the backend, the PDF
 and the `synctex` binary all real, and only `sublime` stubbed — index to
