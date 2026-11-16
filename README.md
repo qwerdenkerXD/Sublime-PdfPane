@@ -374,7 +374,8 @@ ones you can see first, so the links are kept with the tab.
 
 **A tab freezes** when PdfPane reads a changed PDF in, or the PDF is
 closed: its name and every row say `(old)`, its header says why, when, and
-how far it had read, and the rows no longer move the page. Its links still
+how far it had read, and the rows no longer move the page (but for a PDF you
+closed, below). Its links still
 open; its header's state and the line under its rows begin `source links:
 from the build of 14 Nov 14:02`, the build their line numbers come from,
 apart from the time it froze. A row never looked up says so. Find All lists
@@ -384,6 +385,14 @@ being read stops there, and Find All goes on with it. After a restart a
 results tab comes back only when Sublime's `hot_exit` is on; then it comes
 back frozen, with the source links that were found. Saving a results tab
 makes it an ordinary file.
+
+A row's page label (`p. 126`) is underlined while `enter` or a double-click
+on the row goes to the PDF: in the panel and in a tab that is not frozen. In
+a tab frozen because you closed its PDF, `enter` or a double-click on a row
+opens the PDF again beside the tab and goes to that match, as long as the
+file is still the version the list was made from; otherwise the status bar
+says why and nothing opens. After a restart, or reloading PdfPane, a frozen
+list's rows no longer open the PDF: run Find All again.
 
 While a PDF has changed on disk and its tab still shows the version it read
 (see the first list above), a list's rows still go to their page and its

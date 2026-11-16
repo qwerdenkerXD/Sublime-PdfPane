@@ -2711,7 +2711,7 @@ day**: see *"A page mutool stops at no longer takes the document's text with it"
   - **What came with it:** the build's time lives on the Viewer (`built_ns`) and in a
     record of PdfPane's own saves (`own-saves.json`, rule 0.7), read through one
     resolver, `build_time`, by every staleness check, so a marks save never makes the
-    build's own SyncTeX data look stale; a list's identity is one slot with eight
+    build's own SyncTeX data look stale; a list's identity is one slot with nine
     named movers, mirrored in a results tab's view settings for hot exit.
   - **v3.12, after the rig ran it on the build** (design v3.12's step back; its
     attacks v310-ui, v310-scheduling, v311-rules; rig R7-RT14, Q-WS, Q-SG):
@@ -2769,6 +2769,29 @@ day**: see *"A page mutool stops at no longer takes the document's text with it"
     `synctex could not be run (<reason>) -- install it or set synctex_path, then Find
     All again`, wsl.exe's own first line as the reason (the coordinator's call,
     review 11).
+  - **v3.18, a closed PDF's frozen rows reopen it; the page label underlined** (his
+    requests 2026-11-16: "would be good, yes"; "the page link should also be underlined
+    as long as the link works"; design v3.16-v3.18, attacks v316-reopen, v317-reopen;
+    branch `reopen`). A tab frozen because its PDF was closed keeps its row data
+    (page, ordinal, width, rects; ≤ ~7 MB at the cap) until it closes, a plugin
+    reload or a restart; every other freeze drops it. Enter, keypad Enter or a
+    double-click off a link there reopens the PDF through `pdfpane.open_at` (so a
+    password prompt comes first) in the pressing view's window, with the one
+    master-path change: `add_to_selection`, off by default, through `open_at` ->
+    `open_pdf` -> `_open_pdf`, so `new_file(ADD_TO_SELECTION)` joins his selection
+    (`.tex | results | PDF`); every other open's flags are unchanged. It opens only
+    while the open tab, or the file on disk, is the version the list read; else one
+    true line per case (R1). One pending landing per list, latest wins, each open its
+    own token; `opening <name> at p. N…` is a transient that on_ready takes down
+    first; the landing is the existing non-live `follow_hit` with Back pushed, its own
+    line only where no find session would make `follow_hit`'s tail false. The tab
+    stays frozen. A ninth identity mover keeps such a list on our own text-free save
+    of the reopened PDF. The live list's page label `p. N` is underlined in its own
+    keys (`pdfpane_lbl_<n>`, one per write), copied by `keep in a tab` and to a
+    clone, erased where following stops. **The frozen tab's underline waits for his
+    choice between variant (a), none in any frozen tab (built, the safe default),
+    and (b)**, kept while the file is the version read (design 8.2). Tests:
+    `reopen_probe.py` (Z1-Z24, U1-U10, Va1); open on the rig: RZ, RU (VERIFY §13).
   - **Declared class 3** (the coordinator's calls under his severity rule):
     - review 9, F1: the 5 s clear can wipe a later status line that did not go through
       `post` -- PdfPane's own landing or reload note, or another plugin's -- posted
@@ -2788,8 +2811,9 @@ day**: see *"A page mutool stops at no longer takes the document's text with it"
       as plain text, not underlined and not openable (the sources setting is written
       every two seconds).
   - **Tests:** `listing_probe.py`, `matches_probe.py`, `tab_probe.py` (the results tab,
-    on a fake built from the tab rig's RT1-RT11) and `include_probe.py` (`\include`
-    with the real pdflatex, mutool and synctex); every row revert-checked.
+    on a fake built from the tab rig's RT1-RT11), `reopen_probe.py` (v3.18) and
+    `include_probe.py` (`\include` with the real pdflatex, mutool and synctex); every
+    row revert-checked.
   - **Answered on the rig** (2026-11-15, `docs/VERIFY.md`'s Answered, on d69c443 with
     v3.9's phantom links): R9, R10, RT10, RT13 (`\include` live on Windows), RT14.
   - **Open** (`docs/VERIFY.md` §13 has a box for each): R7's rerun (pgfmanual: the

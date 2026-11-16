@@ -34,7 +34,7 @@ left, each answerable by a run of that rig (`../PdfPane-Rig`, frozen since
 2026-10-14) on its clean profile once its next build step (stage 1b) is in.
 Its first batch (2026-10-10) answered five, narrowed two, and found that a PDF
 tab never wears a project's scheme. Boxes marked [dev rig] are the dev rig's
-(`../PdfPane-DevRig`), the small rig agents drive while building: 18 are
+(`../PdfPane-DevRig`), the small rig agents drive while building: 19 are
 open, and Copy ▸ Image's jobs ran on it.
 Skip them in a sitting; a run that settles one moves it to
 *Answered* like any tick. Section 2 is gone from this list: it was a design
@@ -886,6 +886,24 @@ that appears on a few dozen pages, then Find All.
 - [ ] **How a frozen tab reads.** **Working:** its name, its rows and its
       header make it plain that it is the old version, and its header says
       when and how far it had read.
+- [ ] **A closed PDF's frozen tab opens it again at the match** (find-all
+      v3.18, RZ). `"find_all_results": "tab"`, Find All, close the PDF; then
+      `enter` on a row, keypad `enter` on another, a double-click on a third
+      row's text. **Working:** each time the PDF opens beside the results tab
+      (with a `.tex | results` pair selected, as three panes), the keyboard
+      in the PDF, the yellow band on the match's word, the bar saying
+      `"…" (the list) -- page N` with no `opening …` left beside it; zoom in
+      twice and out once and follow two more rows: the band on the word each
+      time; alt+left goes back to where the PDF opened; the tab stays
+      `(old)`. With the PDF rewritten while closed, `enter` says it changed
+      and opens nothing; after a restart it says the matches were not kept
+      across the restart.
+- [ ] **The page label's underline** (find-all v3.18, RU; variant (a)
+      built: no underline in a frozen tab). **Working:** `p. 126` is
+      underlined like a source link in the panel and in a live tab, on a
+      light and a dark scheme; it goes when a hidden panel's PDF is rebuilt,
+      when a tab freezes (any cause, a closed PDF too) and when a tab is
+      saved; `keep in a tab` keeps it.
 - [ ] **Is the stale-sidecar note seen?** Build without SyncTeX after a
       build with it, so the `.synctex.gz` is older, then Find All. **Working:**
       the header's *SyncTeX data is … older* note is noticed, and the links
@@ -932,6 +950,19 @@ that appears on a few dozen pages, then Find All.
 - [ ] [dev rig] **A match after a math letter** (U+1D400 and its kin, outside
       the BMP) earlier on its line: is the row's outline on the match, or one
       character late per such letter?
+- [ ] [dev rig] **RZ's measurements** (find-all v3.18 §12): in on_ready of a
+      fresh open, is `layout_extent()` the whole document's and
+      `viewport_position()` the remembered place; a password-protected PDF:
+      the prompt, then the landing; the placement by `ADD_TO_SELECTION` (5a
+      a `.tex | results` pair: three panes, the PDF's strip position, the
+      keyboard in it, kept by a second follow; 5b a results tab alone:
+      `results | PDF`; 5c the PDF laid out at its final pane width; 5d a PDF
+      open but hidden in that group collapses the pair, as expected); a
+      second `enter` during a ≥ 3 s load lands once, on the second row; two
+      frozen tabs pressed back to back: the second says `not ready yet`; a
+      locked PDF tab not in front: the press focuses it and asks; a landing
+      deep in the document, then a pane-width change: the band still on
+      screen. If 5a–5c misbehave, it goes to him (no fallback).
 
 ## 7. Before release (M5), and only then
 
