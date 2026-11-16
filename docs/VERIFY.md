@@ -903,7 +903,8 @@ that appears on a few dozen pages, then Find All.
       like a source link in the panel and in every tab, on a light and a
       dark scheme: live, in a hidden panel whose PDF was rebuilt, in a tab
       frozen for any cause (on `p. 126` only, not ` (old)`), after a
-      restart, in a saved tab, after `keep in a tab`, in a Split View clone;
+      restart, after `keep in a tab`, in a Split View clone (a saved tab is
+      an ordinary file: no underline, as no link);
       `enter` on a row that cannot go to the PDF says why.
 - [ ] **Is the stale-sidecar note seen?** Build without SyncTeX after a
       build with it, so the `.synctex.gz` is older, then Find All. **Working:**

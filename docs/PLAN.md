@@ -2790,10 +2790,11 @@ day**: see *"A page mutool stops at no longer takes the document's text with it"
     state (his decision 2026-11-16, in place of design 8.2's variants: "a link is a
     link, whether it works or not"; a follow that cannot land says why): live in its
     own keys (`pdfpane_lbl_<n>`, one per write), copied by `keep in a tab` and to a
-    clone, kept in a stale or inert panel and a saved tab, and drawn again from the
+    clone, kept in a stale or inert panel, and drawn again from the
     text (`_ROW`, keys of 256 rows) at a freeze -- whose ` (old)` goes in at the
     label's end, RZ (2) unmeasured -- and at a restore. Only where the rows go (a
-    re-list, a retired panel) does it go. The source links' erase in a stale panel
+    re-list, a retired panel) or the tab stops being a list (saved: an ordinary file,
+    its links and outlines erased too) does it go. The source links' erase in a stale panel
     (S7) is unchanged. Tests: `reopen_probe.py` (Z1-Z25, U1-U10, Va1); open on the
     rig: RZ, RU (VERIFY §13).
     - The landing waits for Sublime to have laid the reopened PDF out whole (the rig's

@@ -2916,6 +2916,8 @@ class TabList(List):
             for batch in range(1, self.batches + 1):
                 view.erase_regions(REGION_PREFIX + str(batch))
             _erase_numbered(view, LINKS_PREFIX)
+            # An ordinary file now: nothing in it is a link (U10).
+            _erase_numbered(view, LABEL_PREFIX)
             view.erase_status(TAB_STATUS)
             view.set_read_only(False)
         if tab is not None:

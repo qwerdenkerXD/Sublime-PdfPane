@@ -1615,18 +1615,18 @@ def _():
 
 @row("U10")
 def _():
-    """A saved results tab keeps its labels underlined on every view (his
-    decision: always underlined; the coordinator named saved() among the
-    erases to remove). Revert: the erase at saved() kept."""
+    """A saved results tab is an ordinary file, no longer a list: its page
+    labels' underline goes on every view, with its source links and
+    outlines. Revert: the labels kept at saved()."""
     s = TabScene()
     try:
         lst, tab = s.lst(), s.tab()
         clone = s.window.split_view(tab)
+        had = underlined_all(tab)[0] and underlined_all(clone)[0]
         M.saved(sublime.fresh(tab))
-        ok, detail = underlined_all(tab)
-        ok2, detail2 = underlined_all(clone)
-        check("U10 saved: still underlined on every view", ok and ok2,
-              repr((detail, detail2)))
+        check("U10 saved: no label key on any view", had
+              and labels_in(tab) == {} and labels_in(clone) == {},
+              repr((labels_in(tab), labels_in(clone))))
     finally:
         s.close()
 
