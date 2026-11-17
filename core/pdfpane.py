@@ -4097,7 +4097,14 @@ def _find_all(window, view):
     findui.act like every find action. A tab on the prompt lists its own
     search (U1, his Q4: Prompt.find_all); a PdfPane tab with no document
     loaded says what Find says there (L7): the tab's own line, a clone
-    resolved to its tab (L-1)."""
+    resolved to its tab (L-1). A target still loading -- its Viewer has no
+    layout -- says so too, before act, which would only say "nothing
+    loaded" (review round 2)."""
+    target = findui.target_of(window)
+    loading = V.for_view(V.tab_of(target)) if target is not None else None
+    if loading is not None and loading.layout is None:
+        V.say_not_ready(target)
+        return
     if findui.act(window, "all"):
         return
     target = findui.target_of(window)

@@ -1135,16 +1135,29 @@ def _():
     window.focus_view(view)
     discovery = V._backend, V._backend_error
     try:
-        searched = v.start_search("needle")
+        # (a) the focused tab's Viewer still loading (no layout; its load
+        # thread not run): no panel, the load's own line -- not act's
+        # "nothing loaded" (review round 2). Revert: _find_all straight to
+        # act.
+        view.settings().set("pdf_pane_path", path)
+        real_thread = V.threading.Thread
+        V.threading.Thread = _NoThread
+        try:
+            v.start()
+        finally:
+            V.threading.Thread = real_thread
+        F.note_active(view)
         BAR.clear()
-        F.act(window, "all")
+        P.PdfPaneFindAllCommand(view).run(None)
         sublime.drain()
         said = BAR.messages[-1] if BAR.messages else None
-        check("L7 a locked tab: no panel, Find's own line",
-              window.panels == {} and said == searched
-              == "PdfPane: nothing loaded", "%r / %r" % (said, searched))
+        check("L7 (a) the focused tab loading: no panel, 'loading x.pdf...'",
+              v.layout is None and F.target_of(window) is not None
+              and F.target_of(window).id() == view.id()
+              and window.panels == {}
+              and said == "PdfPane: loading locked doc.pdf...", repr(said))
         V.VIEWERS.pop(view.id())
-        view.settings().set("pdf_pane_path", path)
+        view.erase_status("pdfpane")
         V.say_locked(view, path)
         locked = ("PdfPane: locked doc.pdf needs a password -- PdfPane: "
                   "Reload asks for it")

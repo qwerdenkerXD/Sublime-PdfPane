@@ -1852,10 +1852,23 @@ def _row_36():
         del BACKEND.stext
     # (h) the job ends on a moved file before any tick: _book_scan's own
     # _pause closes reads on the text thread with text_cond held (an RLock:
-    # no deadlock; its runner already gone, so a no-op).
+    # no deadlock; its runner already gone, so a no-op). No other reader may
+    # see the move first (review round 2: under load a render's deliver on
+    # the main thread saw the new file and closed reads before the job
+    # booked): the renders in flight landed, no new one starts for the arm,
+    # the index complete -- then the move.
     with held_scan("e36 h book.pdf") as (held, calls, path, view, viewer,
                                          said, started, pages):
         check("row 4.36 (h) a scan job is held", started and pages)
+        viewer._next_batch = lambda: []     # no render starts for the arm
+        quiet = wait_for(lambda: not viewer.inflight
+                         and viewer.index_state == "complete", 30)
+        run_for(200)                        # their deliveries land
+        check("row 4.36 (h) quiet before the move: no render in flight, the "
+              "index complete, reads open",
+              quiet and not viewer.inflight and viewer.reads_open,
+              repr((sorted(viewer.inflight), viewer.index_state,
+                    viewer.reads_open)))
         n = len(CLOSED_CALLS)
         replace_file(path, PLAIN)
         held.go.set()
@@ -1872,6 +1885,7 @@ def _row_36():
             viewer.text_cond.release()
         check("row 4.36 (h) no deadlock: text_cond free again, the text "
               "worker alive", free and viewer.text_worker.is_alive())
+        del viewer._next_batch              # renders as before
         viewer.close()
     check("row 4.36 (h) no caller of _reads_closed held self.cond "
           "(text_cond -> cond)",

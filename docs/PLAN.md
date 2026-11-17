@@ -417,7 +417,8 @@ third was closed with its marks, and the last showed the PDF's bytes as text.
     separate item), else the TAB's own line (`say_own_line(tab_of(view))`), else `reader_state(tab)`'s line from one table, `V.NOT_READY` ("loading": "X is still loading -- try again";
     "missing": say_missing's sentence, which now reads it; "no renderer"; "not open": "X is not open in this tab --
     PdfPane: Reload tries again"). Callers: `PdfPaneBase.loaded()` (F3/shift+F3 and every command that reaches it),
-    `_find_all`'s no-Viewer branch (a clone resolved through `tab_of`: no more "open one first" in a clone) and
+    `_find_all` -- its no-Viewer branch (a clone resolved through `tab_of`: no more "open one first" in a clone), and a
+    find target still loading, before `findui.act`, which said only "nothing loaded" there (review round 2) -- and
     `_find_first` (alt+F3) pressed on a PdfPane tab or clone with no loaded document -- no longer silent; from the find
     field with no target it stays silent. Print keeps its own table. **The ctrl+f half** (built 2026-11-17, on RIG-2
     (a)): ctrl+f, ctrl+i and ctrl+shift+i (super+ on macOS) pass `from_key`, as F3's do, and
@@ -778,7 +779,10 @@ decision of 2026-11-12). The open items:
   `text_cond` is an RLock, so `_book_scan`'s own `_pause` (text_cond held, its runner already gone) is a no-op; no
   caller holds `self.cond` (order text_cond -> cond). Rows: picture_scan_probe 4.36 (a)-(h) (4.35 was taken, by
   review 2's scenario G), with review3's `Held`; (h) records every `_reads_closed` and whether `cond` or `text_cond`
-  was held. F3: disk_probe's `Counting` counts `pictures` (in `KINDS`), and row D1s holds the second scan job of
+  was held. (h) runs quiet (review round 2: under load a render's deliver saw the move first and closed reads before
+  the job booked): renders stubbed off for the arm (`_next_batch` -> []), the move only once none is in flight and the
+  index is complete; 10 of 10 green under a parallel probe loop, both lock-arm reverts red. F3: disk_probe's
+  `Counting` counts `pictures` (in `KINDS`), and row D1s holds the second scan job of
   verify.pdf (70 pages, two chunks) across `replaced` -> `changed`: no scan call after it; red under the gate bypass,
   green under it without the KINDS entry (the plain entry alone was measured blind: the scan had finished before
   D1's change).

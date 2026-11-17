@@ -795,6 +795,7 @@ core/matches.py:245	clear	id.keyed	_TRANSIENTS[id]	N	a window's (or a widget's) 
 core/matches.py:252	listed_by	id.keyed	_OPENED.get	N	a window's (or a widget's) state, not a view's
 core/matches.py:273	open	id.keyed	_OPENED.pop	N	a window's (or a widget's) state, not a view's
 core/matches.py:228	post	id.keyed	_TRANSIENTS[id]	N	a window's (or a widget's) state, not a view's
+core/pdfpane.py:4104	_find_all	for_view	V.for_view(V.tab_of(target))	T	the keyed view, on purpose: the target's tab's Viewer, loading (one key per buffer)
 core/pdfpane.py:4005	_find_all	settings.key	pdf_pane_path	T	pdf_pane_path names the keyed view, by design
 core/pdfpane.py:4006	_find_all	active_view	window.active_view	N	`focus`: the view Sublime activated last, any view
 core/pdfpane.py:4007	_find_all	settings.key	pdf_pane_path	T	pdf_pane_path names the keyed view, by design
