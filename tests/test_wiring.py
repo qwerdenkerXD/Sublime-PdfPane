@@ -2461,9 +2461,10 @@ class TestTheSaveNet(unittest.TestCase):
 
     def test_the_save_as_outcome_is_read_from_the_target(self):
         """C1, C2, C4: the refusal while the buffer is not page lines
-        (the layout first), the text recorded after write_copy, the
-        verdict only_page_lines, an unreadable target its own verdict, and
-        no is_pdf_file labelling."""
+        (the layout first), the text recorded after write_copy -- by
+        on_pre_save's one capture after the pre's work (batch 1 item 1,
+        D-1), which the finish reads -- the verdict only_page_lines, an
+        unreadable target its own verdict, and no is_pdf_file labelling."""
         copy = _code(self.PDFPANE["PdfPaneListener._save_as_copy"])
         self.assertLess(copy.index("viewer.layout is None"),
                         copy.index("V.read_back_in_flight(view)"))
@@ -2472,9 +2473,20 @@ class TestTheSaveNet(unittest.TestCase):
         self.assertLess(copy.index("viewer.buffer_is_ours()"),
                         copy.index("viewer.write_copy(made, sizes)"))
         self.assertLess(copy.index("viewer.write_copy(made, sizes)"),
-                        copy.index("view.substr("))
+                        copy.index("gap.save_as ="))
+        self.assertNotIn("view.substr(", copy)
+        pre = _code(self.PDFPANE["PdfPaneListener.on_pre_save"])
+        self.assertLess(pre.index("self._pre_save(keyed, gap)"),
+                        pre.index("self._capture(keyed, gap)"))
+        self.assertLess(pre.index("self._fail_closed(keyed, gap)"),
+                        pre.index("self._capture(keyed, gap)"))
+        self.assertIn("view.substr(",
+                      _code(self.PDFPANE["PdfPaneListener._capture"]))
+        self.assertNotIn("text", _code(self.PDFPANE[
+            "PdfPaneListener._save_as_copy"]).split("gap.save_as =")[1])
         self.assertIn("_not_ready(view, ours)", copy)
         finish = _code(self.PDFPANE["PdfPaneListener._finish_save_as"])
+        self.assertIn("text, hexed = (gap.text, gap.hexed)", finish)
         self.assertLess(finish.index(
             "savenet.only_page_lines(target, text, hexed=hexed)"),
             finish.index("savenet.copy_over(made[0], target)"))

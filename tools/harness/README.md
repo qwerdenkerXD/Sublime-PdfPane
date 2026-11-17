@@ -332,8 +332,11 @@ job in flight — that is how the links race above was reproduced.
   ("UNREAL option", "[model]"). A hookless close (Close Selected Tabs,
   15g) is `hookless_close`: as measured, the view gone from its window and
   its buffer, `is_valid()` False and its settings empty; `lingering`, the
-  routes still being counted, guessed as R17's ctrl+w. `python3
-  savenet_probe.py 42 47` runs those rows only.
+  routes still being counted, guessed as R17's ctrl+w. A listener after
+  PdfPane's is `OTHER`; `later_listener` plants in it RIG-1's measured one,
+  which points the tab back at the PDF in its on_pre_save (row 247, the
+  write-nothing warning). `python3 savenet_probe.py 42 47` runs those rows
+  only.
 
   Liveness is a window listing the view (15g), so every probe's fake view
   is open in a window: `sublime.made(view)` puts it in the fake editor's

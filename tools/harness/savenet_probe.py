@@ -8503,7 +8503,10 @@ def _():
     # the save's gap: his new version is left, nothing said undone; (e) the
     # same in a Save As onto a target of unknown identity: not refused as
     # "that is X itself"; (f) its row 921, a survivor's save landing as page
-    # lines holding the real decoys.layout("%PDF") host line: X-API.
+    # lines holding the real decoys.layout("%PDF") host line: X-API. Neither
+    # (c)'s nor (f)'s plant is the measured route (batch 1 item 1, RIG-1):
+    # they assert nothing about the write-nothing warning, which row 247
+    # (a) and (i) carry.
     reset()
     path = copy_of("bom belt.pdf", SMALL)
     data = read(path)
@@ -14699,6 +14702,662 @@ def _():
         sublime_plugin.load_plugin(reloads.BOOT)
         sublime.drain()
     world_off()
+
+
+# --------------------------------------- the write-nothing warning (batch 1)
+
+OVERWRITTEN = "pdf_overwritten"
+
+
+def bar_plain(name, flushed=0):
+    """The plain save's bar line (batch 1 item 1, D-3's table), literal."""
+    return ("PdfPane: %s was overwritten with this tab's page text%s -- "
+            "probably another plugin's save; this save kept no copy: rebuild "
+            "it or restore a backup" % (
+                name, " (%d annotation changes lost)" % flushed
+                if flushed else ""))
+
+
+def bar_empty(name):
+    return ("PdfPane: %s is now empty -- if no build is writing it, probably "
+            "another plugin's save; this save kept no copy: rebuild it or "
+            "restore a backup" % name)
+
+
+def bar_save_as(name, neutral=False):
+    return ("PdfPane: %s was overwritten with this tab's page text -- %s; "
+            "your annotated copy is kept (see the console)" % (
+                name, "by this Save As or another plugin's save" if neutral
+                else "probably another plugin's save"))
+
+
+def later_listener(to, before=None):
+    """RIG-1's throwaway listener (find-all/rig/README.txt, 'Batch 1 rig
+    questions'): registered after PdfPane's, its on_pre_save points the tab
+    back at `to` -- once, for the save it was armed for. `before(view)`
+    runs first (a row's own look at the gap)."""
+    armed = [True]
+
+    def pre(view):
+        if not armed[0]:
+            return
+        armed[0] = False
+        if before is not None:
+            before(view)
+        if view.file_name() != to:
+            view.retarget(to)
+    OTHER.plant["on_pre_save"] = pre
+    return armed
+
+
+def overwritten(view):
+    return view.get_status(OVERWRITTEN)
+
+
+def one_page():
+    one = os.path.join(ROOT, "one page.pdf")
+    if not os.path.exists(one):
+        R.subprocess.run(["mutool", "merge", "-o", one, FIXTURE, "1"],
+                         capture_output=True)
+    return one
+
+
+def rig1(name="thesis.pdf", marks=1, source=FIXTURE, before=None,
+         cloned=True, act=None):
+    """Row 247 (a)'s plant, RIG-1's measured shape: a tab (70 pages) with
+    `marks` marks, a clone of it, the later listener, ctrl+s. Sublime's
+    write of the buffer's real text goes where the tab names: the PDF.
+    (path, view, viewer, the clone, what the console said)."""
+    path = copy_of(name, source)
+    view, viewer = open_tab(path)
+    for _ in range(marks):
+        mark(viewer)
+    other = None
+    if cloned:
+        other = clone(view)
+        L.on_clone(other)
+        L.on_activated(other)
+        activate(view)
+    later_listener(path, before)
+    printed = console(lambda: ((act or ctrl_s)(view), run_for(2500)))
+    return path, view, viewer, other, printed
+
+
+@row(247, [("(a)", "RIG-1's shape"), ("(b)", "no mark"),
+           ("(c)", "CRLF, UTF-16"), ("(d)", "already page text"),
+           ("(e)", "a second save"), ("(f)", "Hexadecimal 0 B"),
+           ("(g)", "0 B in the gap"), ("(h)", "ordinary saves"),
+           ("(i)", "1-F Save As"), ("(j)", "an alias Save As"),
+           ("(k)", "a normal Save As"), ("(l)", "the remedies"),
+           ("(m)", "a reload in flight"), ("(n)", "a fresh load"),
+           ("(o)", "a later clone"), ("(p)", "not the document"),
+           ("(q)", "a raise in the check"), ("(r)", "2-A"),
+           ("(s)", "no state at the pre"), ("(t)", "a refused Save As"),
+           ("(u)", "the crossing tick"), ("(v)", "a host line's %%EOF"),
+           ("(w)", "the wiring")])
+def _(arm, label):
+    # Batch 1 item 1 (his decision 2026-11-17: warn only): the write-nothing
+    # warning. A later listener's on_pre_save points the tab back at the
+    # PDF after PdfPane diverted the save (RIG-1, 4/4 on 4215 and 4213), or
+    # at the original during a Save As (RIG-4 1-F); Sublime writes the page
+    # text over it. PdfPane writes, protects and restores nothing: at the
+    # record's last post it says so, on its own key (pdf_overwritten), the
+    # bar short, the console full (D-1 to D-3), and the line goes when the
+    # file is a complete PDF again (D-4). Each arm's reverts are in
+    # design.md section 1's row table (savenet_probe 223 there: that number
+    # was taken).
+    name = "thesis.pdf"
+    tag = "row 247 %s %s" % (arm, label)
+    if arm == "(a)":
+        path, view, viewer, other, printed = rig1()
+        size = len(read(path))
+        check("%s: 69 B of '\\n' over the PDF (the plant took), the bar's "
+              "line with its bracket, on the tab and its clone" % tag,
+              read(path) == b"\n" * 69 and viewer.n_pages() == 70
+              and "wrote 1 annotation(s)" in printed
+              and overwritten(view) == bar_plain(name, 1)
+              and overwritten(other) == bar_plain(name, 1),
+              "size=%d bar=%r clone=%r" % (size, overwritten(view),
+                                           overwritten(other)))
+        full = ("PdfPane: after this save %s (%s) holds 69 bytes of this "
+                "tab's page text, not a PDF. A save PdfPane did not direct "
+                "wrote them there: probably another plugin's save handler (or "
+                "a script) pointed this tab back at %s after PdfPane had sent "
+                "the save elsewhere. The 1 annotation change(s) this save had "
+                "just written into it are gone with it. This save kept no copy "
+                "of it, and undo in the tab cannot bring it back (the tab "
+                "holds page text, never the PDF's bytes). If %s is built "
+                "(LaTeX), build it again; otherwise restore it from a backup. "
+                "Once it is a complete PDF again, the tab follows it as it "
+                "follows any change on disk." % (name, path, name, name))
+        check("%s: the console's full text, with the path and the size"
+              % tag, full in printed, printed[-700:])
+    elif arm == "(b)":
+        path, view, viewer, other, printed = rig1(marks=0, act=menu_save)
+        check("%s: the bar's line without a bracket" % tag,
+              read(path) == b"\n" * 69
+              and overwritten(view) == bar_plain(name)
+              and "annotation change" not in printed,
+              "bar=%r" % overwritten(view))
+    elif arm == "(c)":
+        for shape, size in (("CRLF", 138), ("UTF-16 LE with BOM", 140)):
+            reset()
+            SHAPE[0] = SHAPES[shape]
+            path, view, viewer, other, printed = rig1()
+            check("%s: Sublime's write as %s (%d B): the line" % (
+                      tag, shape, size),
+                  len(read(path)) == size
+                  and overwritten(view) == bar_plain(name, 1)
+                  and "holds %d bytes" % size in printed,
+                  "size=%d bar=%r" % (len(read(path)), overwritten(view)))
+    elif arm == "(d)":
+        for case in ("69 B of '\\n'", "0 B on a Hexadecimal tab"):
+            reset()
+            path = copy_of(name)
+            view, viewer = open_tab(path)
+            hexed = case.startswith("0 B")
+            if hexed:
+                view.buf.hexadecimal = True
+                SHAPE[0] = SHAPES["Hexadecimal (no bytes)"]
+            with open(path, "wb") as fh:
+                fh.write(b"" if hexed else b"\n" * 69)
+            printed = console(lambda: (menu_save(view), run_for(2500)))
+            check("%s: the PDF already %s BEFORE the save: no line"
+                  % (tag, case), not overwritten(view)
+                  and "overwritten" not in printed
+                  and "is now empty" not in printed,
+                  "bar=%r" % overwritten(view))
+    elif arm == "(e)":
+        path, view, viewer, other, printed = rig1()
+        first = overwritten(view)
+        again = console(lambda: (menu_save(view), run_for(2500)))
+        check("%s: a second save of the tab keeps the first line, bracket "
+              "and all" % tag, first == bar_plain(name, 1)
+              and overwritten(view) == first and overwritten(other) == first
+              and "overwritten" not in again,
+              "first=%r now=%r" % (first, overwritten(view)))
+    elif arm == "(f)":
+        path = copy_of(name)
+        view, viewer = open_tab(path)
+        view.buf.hexadecimal = True
+        SHAPE[0] = SHAPES["Hexadecimal (no bytes)"]
+        mark(viewer)
+        later_listener(path)
+        printed = console(lambda: (ctrl_s(view), run_for(2500)))
+        full = ("PdfPane: after this save %s (%s) is empty (0 bytes). If no "
+                "build is writing it, a save PdfPane did not direct wrote this "
+                "Hexadecimal tab's page text (Sublime writes it as 0 bytes) "
+                "over it: probably another plugin's save handler (or a "
+                "script) pointed this tab back at %s after PdfPane had sent "
+                "the save elsewhere. The 1 annotation change(s) this save had "
+                "just written into it are gone with it. This save kept no "
+                "copy of it" % (name, path, name))
+        check("%s: a Hexadecimal tab, the listener's 0-B write: \"is now "
+              "empty\" on the bar and the console" % tag,
+              read(path) == b"" and overwritten(view) == bar_empty(name)
+              and full in printed,
+              "size=%d bar=%r printed=%r" % (len(read(path)),
+                                             overwritten(view),
+                                             printed[-400:]))
+    elif arm == "(g)":
+        for case, source in (("one page", one_page()), ("70 pages", FIXTURE)):
+            reset()
+            path = copy_of(name, source)
+            view, viewer = open_tab(path)
+            mark(viewer)
+            done = []
+
+            def truncate(at, path=path):
+                if not done:
+                    done.append(at)
+                    open(path, "wb").close()
+            AFTER_WRITE.append(truncate)
+            printed = console(lambda: (ctrl_s(view), run_for(2500)))
+            check("%s: a plain tab of %s, the PDF truncated to 0 B in the "
+                  "gap (a build's truncate): no line" % (tag, case),
+                  done and read(path) == b"" and not overwritten(view)
+                  and "is now empty" not in printed,
+                  "pages=%d bar=%r" % (viewer.n_pages(), overwritten(view)))
+    elif arm == "(h)":
+        cases = ("an ordinary save with a mark", "nothing to write",
+                 "218 (d)'s newer PDF in the gap", "a half-written %PDF")
+        for case in cases:
+            reset()
+            path = copy_of(name)
+            view, viewer = open_tab(path)
+            if case != "nothing to write":
+                mark(viewer)
+            if case.startswith("218"):
+                newer = read(path) + b"\n% a newer version\n"
+                AFTER_WRITE.append(lambda at, path=path, newer=newer: open(
+                    path, "wb").write(newer))
+            elif case.startswith("a half"):
+                AFTER_WRITE.append(lambda at, path=path: open(
+                    path, "wb").write(b"%PDF-1.5\n%"))
+            printed = console(lambda: (menu_save(view), run_for(2500)))
+            del AFTER_WRITE[:]
+            check("%s: %s: no line" % (tag, case),
+                  not overwritten(view) and "overwritten" not in printed,
+                  "size=%d bar=%r" % (len(read(path)), overwritten(view)))
+    elif arm == "(i)":
+        path = copy_of(name)
+        view, viewer = open_tab(path)
+        mark(viewer)
+        target = os.path.join(folder(), "copy.pdf")
+        later_listener(path)
+        printed = console(lambda: save_as(view, target))
+        copies = [os.path.join(TEMP, n) for n in os.listdir(TEMP)
+                  if n.startswith("pdfpane-saveas-")]
+        copy = copies[0] if len(copies) == 1 else "?"
+        full = ("PdfPane: during the Save As to copy.pdf, %s (%s) was "
+                "overwritten with 69 bytes of this tab's page text: probably "
+                "another plugin's save handler (or a script) pointed this tab "
+                "back at %s. Your annotated PDF is kept in %s. Close this tab "
+                "without saving, copy that file over %s, then reopen it."
+                % (name, path, name, copy, name))
+        c6 = ("PdfPane: the Save As did not create copy.pdf -- nothing was "
+              "written there, and your marks are still unsaved; your "
+              "annotated PDF is kept in %s" % copy)
+        check("%s: RIG-4's shape (copy.pdf never created, the original 69 B):"
+              " the Save As bar and console line naming the copy, C-6's line "
+              "unchanged" % tag,
+              not os.path.exists(target) and read(path) == b"\n" * 69
+              and overwritten(view) == bar_save_as(name)
+              and full in printed and c6 in printed
+              and view.get_status("pdfpane_saveas") == c6,
+              "copies=%d bar=%r printed=%r" % (len(copies), overwritten(view),
+                                               printed[-600:]))
+    elif arm == "(j)":
+        for case in ("same", "unknown"):
+            reset()
+            path = copy_of(name)
+            view, viewer = open_tab(path)
+            mark(viewer)
+            target = os.path.join(folder(), "alias.pdf")
+            os.link(path, target)
+            if case == "unknown":
+                NINEP.update((target, path))
+            undo = copy_over_fails("at the open")
+            try:
+                printed = console(lambda: save_as(view, target))
+            finally:
+                undo()
+                NINEP.clear()
+            # Sublime's own "changed on disk" box (row 222 (g)'s route, at
+            # af64fd3 too): ours holds the page text under the dirty tab.
+            del CHANGED[:]
+            check("%s: an alias Save As onto ours (%s), its copy-over "
+                  "failing: C-6's line only, no warning" % (tag, case),
+                  read(path).startswith(b"\n")
+                  and "could not write alias.pdf" in printed
+                  and not overwritten(view)
+                  and "overwritten" not in printed,
+                  "answer=%s bar=%r printed=%r" % (
+                      _identity_in_model(target, path), overwritten(view),
+                      printed[-300:]))
+    elif arm == "(k)":
+        path = copy_of(name)
+        view, viewer = open_tab(path)
+        mark(viewer)
+        target = os.path.join(folder(), "other.pdf")
+        with open(target, "wb") as fh:
+            fh.write(b"his other file\n")
+        printed = console(lambda: save_as(view, target))
+        check("%s: a Save As onto a different existing file: no line" % tag,
+              "wrote other.pdf" in printed and not overwritten(view)
+              and "overwritten" not in printed, "bar=%r" % overwritten(view))
+    elif arm == "(l)":
+        for case in ("rebuilt, reload_on_change on",
+                     "rebuilt, reload_on_change off", "rebuilt, a dirty tab",
+                     "restored with its mtime and size (CLAIMED)"):
+            reset()
+            snap = []
+
+            def keep(view, snap=snap):
+                at = view.settings().get("pdf_pane_path")
+                snap.append((read(at), os.stat(at).st_mtime_ns))
+            path, view, viewer, other, printed = rig1(before=keep)
+            said = overwritten(view)
+            tick(viewer)
+            tick(viewer)
+            kept_at_69 = overwritten(view)
+            if "off" in case:
+                V.settings().set("reload_on_change", False)
+            if "dirty" in case:
+                # Dirty as Sublime counts it, so its box asks (CHANGED). A
+                # mark would not do it here: the put-back's read-back of
+                # page text never ends (RS-C4), and K0 waits for it.
+                view.set_scratch(False)
+                view.buf.modified = True
+            dirty = view.is_dirty()
+            try:
+                if case.startswith("rebuilt"):
+                    rewritten(path, read(FIXTURE))
+                else:
+                    data, stamp = snap[0]
+                    with open(path, "wb") as fh:
+                        fh.write(data)
+                    os.utime(path, ns=(stamp, stamp))
+                tick(viewer)
+                tick(viewer)
+                wait_for(lambda: viewer.disk[0] != "reloading")
+                run_for(500)
+            finally:
+                V.settings().erase("reload_on_change")
+            check("%s: %s: the line gone, on the tab and its clone"
+                  % (tag, case), said == bar_plain(name, 1)
+                  and dirty == ("dirty" in case)
+                  and kept_at_69 == said and not overwritten(view)
+                  and not overwritten(other),
+                  "said=%r at 69 B=%r now=%r state=%r dirty=%s" % (
+                      said[:40], kept_at_69[:40], overwritten(view),
+                      viewer.disk[0], dirty))
+    elif arm == "(m)":
+        path = copy_of(name)
+        view, viewer = open_tab(path)
+        hold = threading.Event()
+        real = BACKEND.geometry
+        read_at = []
+
+        def geometry(pdf, password=None):
+            boxes = real(pdf, password=password)    # the PDF, read now
+            read_at.append(len(read(pdf)))
+            hold.wait(30)
+            return boxes
+        BACKEND.geometry = geometry
+        try:
+            viewer.reload()
+            wait_for(lambda: read_at)
+            later_listener(path)
+            printed = console(lambda: (menu_save(view), run_for(2500)))
+            said = overwritten(view)
+        finally:
+            hold.set()
+            del BACKEND.geometry
+        wait_for(lambda: viewer.disk[0] != "reloading")
+        run_for(500)
+        check("%s: a reload in flight across the save, its success after the "
+              "post, the file still page text: the line stays" % tag,
+              read_at and read_at[0] > 1000 and read(path) == b"\n" * 69
+              and said == bar_plain(name) and overwritten(view) == said
+              and viewer.disk[0] != "reloading",
+              "read=%r said=%r now=%r state=%r" % (
+                  read_at, said, overwritten(view), viewer.disk[0]))
+    elif arm == "(n)":
+        path, view, viewer, other, printed = rig1()
+        said = overwritten(view)
+        viewer.close()                  # a kept tab: no Viewer
+        rewritten(path, read(FIXTURE))
+        reloaded = reload_tab(view)
+        wait_for(lambda: V.for_view(view) is not None
+                 and V.for_view(view).layout is not None)
+        run_for(500)
+        check("%s: after (a), the file restored, the kept tab's Reload (a "
+              "fresh load): the line gone" % tag,
+              said == bar_plain(name, 1) and reloaded
+              and V.for_view(view) is not viewer and not overwritten(view)
+              and not overwritten(other),
+              "said=%r now=%r" % (said[:40], overwritten(view)))
+    elif arm == "(o)":
+        path, view, viewer, other, printed = rig1(cloned=False)
+        later = clone(view)
+        L.on_clone(later)
+        L.on_activated(later)
+        sublime.drain()
+        placed = viewer.place(later) is not None
+        check("%s: a clone opened after the post carries the line" % tag,
+              overwritten(view) == bar_plain(name, 1) and placed
+              and overwritten(later) == overwritten(view),
+              "tab=%r clone=%r" % (overwritten(view)[:40],
+                                   overwritten(later)))
+    elif arm == "(p)":
+        for case, source in (("one page, a 0-B notes.txt", one_page()),
+                             ("70 pages, notes.txt written", FIXTURE)):
+            reset()
+            path = copy_of(name, source)
+            view, viewer = open_tab(path)
+            notes = os.path.join(os.path.dirname(path), "notes.txt")
+            open(notes, "wb").close()
+            real_test = L._is_save_as
+            L._is_save_as = lambda v, ours: False
+            view.retarget(notes)
+            if case.startswith("70"):
+                later_listener(notes)
+            try:
+                printed = console(lambda: (menu_save(view), run_for(2500)))
+            finally:
+                L._is_save_as = real_test
+            check("%s: a C-9 record (%s): no line" % (tag, case),
+                  "under a name it does not recognise" in printed
+                  and (read(notes) == b"\n" * 69 if case.startswith("70")
+                       else True)
+                  and not overwritten(view)
+                  and "overwritten" not in printed,
+                  "notes=%d bar=%r" % (len(read(notes)), overwritten(view)))
+        reset()
+        path = copy_of(name)
+        view, viewer = open_tab(path)
+        text = text_tab(os.path.join(folder(), "his notes.txt"))
+        printed = console(lambda: (menu_save(text), run_for(500)))
+        check("%s: another buffer's save: no line" % tag,
+              not overwritten(view) and not overwritten(text)
+              and "overwritten" not in printed)
+    elif arm == "(q)":
+        calls, saved = [], {}
+        for fn in ("relay_host", "u_owed_at_post", "post_refused"):
+            saved[fn] = real = getattr(V, fn)
+
+            def counted(*args, fn=fn, real=real, **kwargs):
+                calls.append(fn)
+                return real(*args, **kwargs)
+            setattr(V, fn, counted)
+        real_stat = os.stat
+        denied = set()
+
+        def stat(at, *args, **kwargs):
+            if at in denied:
+                raise PermissionError(13, "Permission denied (the probe)", at)
+            return real_stat(at, *args, **kwargs)
+        try:
+            path = copy_of(name)
+            view, viewer = open_tab(path)
+            mark(viewer)
+            # Another program rewrote the PDF: the flush fails "changed",
+            # the save is refused, and its post asks (post_refused).
+            replaced(path, FIXTURE)
+            AFTER_WRITE.append(lambda at, path=path: denied.add(path))
+            os.stat = stat
+            try:
+                printed = console(lambda: (ctrl_s(view), run_for(500)))
+            finally:
+                os.stat = real_stat
+            run_for(2000)
+        finally:
+            for fn, real in saved.items():
+                setattr(V, fn, real)
+        check("%s: the detector's stat raising PermissionError: one console "
+              "line, no bar line; relay_host, u_owed_at_post and "
+              "post_refused still run" % tag,
+              printed.count("PdfPane: could not check %s after the save ("
+                            % name) == 1
+              and not overwritten(view)
+              and {"relay_host", "u_owed_at_post", "post_refused"}
+              <= set(calls),
+              "calls=%r printed=%r" % (calls, printed[-400:]))
+        reset()
+        path = copy_of(name)
+        view, viewer = open_tab(path)
+        mark(viewer)
+        real_pdf_of = L._pdf_of
+
+        def raising(view):
+            raise RuntimeError("planted (the probe): before gap.pdf is set")
+        L._pdf_of = raising
+        try:
+            printed = console(lambda: (menu_save(view), run_for(2500)))
+        finally:
+            L._pdf_of = real_pdf_of
+        check("%s: a raise before gap.pdf is set (fail closed, gap.pdf None):"
+              " no check, no line" % tag,
+              unwritten(view) == 1 and annots(path) == annots(FIXTURE)
+              and not overwritten(view) and "could not check" not in printed,
+              "unwritten=%d printed=%r" % (unwritten(view), printed[-300:]))
+    elif arm == "(r)":
+        path = copy_of(name)
+        view, viewer = open_tab(path)
+        mark(viewer)
+        target = os.path.join(folder(), "copy.pdf")
+        os.link(path, target)
+        real = savenet.only_page_lines
+
+        def unreadable(at, *args, **kwargs):
+            if at == target:
+                raise PermissionError(13, "Permission denied (the probe)", at)
+            return real(at, *args, **kwargs)
+        savenet.only_page_lines = unreadable
+        try:
+            printed = console(lambda: save_as(view, target))
+        finally:
+            savenet.only_page_lines = _only_page_lines
+        copies = [os.path.join(TEMP, n) for n in os.listdir(TEMP)
+                  if n.startswith("pdfpane-saveas-")]
+        copy = copies[0] if len(copies) == 1 else "?"
+        full = ("PdfPane: during the Save As to copy.pdf, %s (%s) was "
+                "overwritten with 69 bytes of this tab's page text -- by this "
+                "Save As (if copy.pdf is another name for %s: PdfPane could "
+                "not read copy.pdf to tell) or by another plugin's save. Your "
+                "annotated PDF is kept in %s. Close this tab without saving, "
+                "copy that file over %s, then reopen it."
+                % (name, path, name, copy, name))
+        check("%s: a Save As whose target cannot be read (an alias of ours): "
+              "the cause-neutral bar and console line, the copy named" % tag,
+              read(path) == b"\n" * 69
+              and overwritten(view) == bar_save_as(name, neutral=True)
+              and full in printed,
+              "bar=%r printed=%r" % (overwritten(view), printed[-500:]))
+    elif arm == "(s)":
+        for case in ("missing at the pre", "a stat error at the pre"):
+            reset()
+            path = copy_of(name)
+            view, viewer = open_tab(path)
+            real_stat = V._stat
+            if case.startswith("missing"):
+                mark(viewer)
+                os.unlink(path)
+                later_listener(path)
+                act = menu_save
+            else:
+                # The capture's file_state reads a stat error as None, as
+                # it reads a missing file: the error, during PdfPane's pre.
+                V._stat = lambda at, real=real_stat, path=path: (
+                    None if at == path else real(at))
+                later_listener(path, before=lambda v, real=real_stat: (
+                    setattr(V, "_stat", real)))
+                act = menu_save
+            try:
+                printed = console(lambda: (act(view), run_for(2500)))
+            finally:
+                V._stat = real_stat
+            check("%s: %s, the listener's page text written there: no line"
+                  % (tag, case), read(path) == b"\n" * 69
+                  and not overwritten(view) and "overwritten" not in printed,
+                  "bar=%r size=%d" % (overwritten(view), len(read(path))))
+    elif arm == "(t)":
+        WINDOWS[0] = False              # no IX hold: the T-child
+        path = copy_of(name)
+        view, viewer = open_tab(path)
+        mark(viewer)
+        target = os.path.join(folder(), "copy.pdf")
+
+        def failing(*args, **kwargs):
+            raise RuntimeError("planted (the probe): write_copy")
+        viewer.write_copy = failing
+        later_listener(path)
+        try:
+            printed = console(lambda: save_as(view, target))
+        finally:
+            del viewer.write_copy
+            WINDOWS[0] = True
+        # Sublime's own "changed on disk" box: the write it was pointed at
+        # changed the file under a dirty tab (no guard against Sublime).
+        boxed = list(CHANGED)
+        del CHANGED[:]
+        check("%s: a refused Save As (write_copy failing), the listener's "
+              "page text over ours: the plain save's line on ours" % tag,
+              "could not write the copy copy.pdf" in printed
+              and read(path) == b"\n" * 69
+              and overwritten(view) == bar_plain(name),
+              "size=%d bar=%r boxes=%r printed=%r" % (
+                  len(read(path)), overwritten(view), boxed, printed[-300:]))
+    elif arm == "(u)":
+        path = copy_of(name)
+        view, viewer = open_tab(path)
+        mark(viewer)
+        tick(viewer)
+        stale = viewer.disk
+        posted = []
+
+        def crossing():
+            # The tick's two reads straddle the flush's _claim: `disk` from
+            # before it, `version` after; its stat before Sublime's write.
+            real = viewer.disk
+            viewer.disk = stale
+            try:
+                viewer._tick_disk()
+            finally:
+                viewer.disk = real
+            posted.append(viewer.version)
+        later_listener(path)
+        printed = console(lambda: (menu_save(view, after_first_pre=crossing),
+                                   run_for(500)))
+        check("%s: a tick crossing the save's claim, its decide(now = claim, "
+              "complete = True) after the post: the line stays" % tag,
+              posted and stale[1] != viewer.version[1]
+              and read(path) == b"\n" * 69
+              and overwritten(view) == bar_plain(name, 1),
+              "stale=%r claim=%r bar=%r" % (stale, viewer.version,
+                                            overwritten(view)))
+    elif arm == "(v)":
+        path = copy_of(name)
+        view, viewer = open_tab(path)
+        mark(viewer)
+        lay_host(view, viewer, "%%EOF")
+        viewer.clear_suffix = lambda *a, **k: None     # it survives the pre
+        later_listener(path)
+        try:
+            printed = console(lambda: (ctrl_s(view), run_for(2500)))
+        finally:
+            del viewer.clear_suffix
+        check("%s: a host line holding %%%%EOF surviving into the listener's "
+              "write: the line" % tag,
+              b"%%EOF" in read(path) and V.complete_on_disk(path)
+              and overwritten(view) == bar_plain(name, 1),
+              "size=%d bar=%r" % (len(read(path)), overwritten(view)))
+    else:
+        long_name = "Dissertation final draft.pdf"
+        path = os.path.join("C:\\Users\\Franz\\Documents", long_name)
+        widest = 0
+        for shape in ("plain", "bracket", "empty", "save as", "neutral"):
+            gap = P._Gap()
+            gap.flushed = 12 if shape in ("bracket", "empty") else 0
+            if shape in ("save as", "neutral"):
+                gap.save_as = (os.path.join(ROOT, "copy.pdf"), path,
+                               (os.path.join(TEMP, "pdfpane-saveas-x.pdf"),
+                                None), False, None)
+                gap.landed = None if shape == "neutral" else False
+            for leaf in (name, long_name):
+                at = os.path.join(os.path.dirname(path), leaf)
+                bar, full = L._overwritten_lines(
+                    gap, at, 0 if shape == "empty" else 69)
+                widest = max(widest, len(bar)) if leaf == name else widest
+                check("%s: %s, %s: the bar's line %d characters (<= 180 for "
+                      "thesis.pdf), its console twin names the path" % (
+                          tag, shape, leaf, len(bar)),
+                      bar.startswith("PdfPane: %s " % leaf)
+                      and (len(bar) <= 180 or leaf != name)
+                      and full.startswith("PdfPane: ") and at in full
+                      and len(full) > len(bar), bar)
+        print("INFO row 247 (w): the widest bar for thesis.pdf: %d" % widest)
 
 
 # ------------------------------------------------- the once-only option

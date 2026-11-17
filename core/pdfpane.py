@@ -1584,6 +1584,20 @@ class _Gap:
         self.owe = None         # the view whose pre was ours, from a loud
         #                          saver: owed U if the save is refused
         #                          (Call 20)
+        # The write-nothing warning (batch 1 item 1, D-1): what the keyed
+        # pre left, read at the last post (_check_overwritten).
+        self.is_document = False  # `pdf` is the document (not C-9's or
+        #                          _refuse_unrecognised's foreign name)
+        self.text = None        # the buffer's text as the pre left it:
+        #                          what Sublime writes (the Save As's too)
+        self.hexed = False      # the tab is loaded as Hexadecimal (R37)
+        self.before = None      # file_state of the document after the
+        #                          flush; None: missing, or a stat error
+        self.flushed = 0        # write_pending's count (removed + changed
+        #                          + added) the flush wrote into it
+        self.landed = None      # a Save As: True or False from the post's
+        #                          only_page_lines read of the target; None
+        #                          when that read raised (or never ran)
 
 
 class PdfPaneListener(sublime_plugin.EventListener):
@@ -2245,6 +2259,33 @@ class PdfPaneListener(sublime_plugin.EventListener):
         except Exception:
             traceback.print_exc()
             self._fail_closed(keyed, gap)
+        self._capture(keyed, gap)
+
+    @staticmethod
+    def _capture(view, gap):
+        """D-1 (batch 1 item 1): one site after the keyed pre's work, every
+        return path of it included -- refusals and _fail_closed too. For a
+        record that names the document: the buffer's text now, which is
+        what Sublime writes (the host line already cleared, or not, as the
+        pre left it); whether it is loaded as Hexadecimal; and the
+        document's file_state, read AFTER the flush. The document is ours
+        (`save_as[1]`) for a Save As, `pdf` otherwise -- a refused Save As
+        (save_as None) included. Its own try: a raise here leaves the
+        record as the pre made it, and the post then checks nothing."""
+        if not gap.is_document:
+            return
+        try:
+            gap.text = view.substr(sublime.Region(0, view.size()))
+            gap.hexed = _hexadecimal(view)
+            gap.before = V.file_state(PdfPaneListener._document_of(gap))
+        except Exception:
+            traceback.print_exc()
+
+    @staticmethod
+    def _document_of(gap):
+        """The document a record's save is for: ours for a Save As
+        (`save_as[1]`), `pdf` for every other record."""
+        return gap.save_as[1] if gap.save_as is not None else gap.pdf
 
     def _stuck_save(self, view):
         """S-5 (A'''): a save of a stuck buffer -- one whose save began under
@@ -2465,6 +2506,7 @@ class PdfPaneListener(sublime_plugin.EventListener):
                     sublime.status_message(message)
                 return
         gap.pdf = path
+        gap.is_document = True
         # THE DIVERT FIRST, and for every save that reaches a PdfPane tab.
         # The flush below changes the PDF on disk, and Sublime WATCHES the
         # file a view is pointed at: doing that while this tab still named
@@ -2524,6 +2566,7 @@ class PdfPaneListener(sublime_plugin.EventListener):
             elif viewer is not None and viewer.layout is not None:
                 try:
                     written = viewer.flush_pending()
+                    gap.flushed = written
                     message = ("PdfPane: wrote %d annotation(s) into %s"
                                % (written, os.path.basename(path)))
                     print(message)
@@ -2819,6 +2862,7 @@ class PdfPaneListener(sublime_plugin.EventListener):
         """
         target = view.file_name()
         gap.pdf = ours
+        gap.is_document = True
         gap.saving_as = True
         viewer = V.for_view(view)
         # C-1 and C-3 ((C), his decision 2026-10-30, F1 = (i) "allow"):
@@ -2906,13 +2950,12 @@ class PdfPaneListener(sublime_plugin.EventListener):
             return self._refuse(view, ours, reason, gap, named=target,
                                 own=False)
         gap.kind = "save as"
-        # LAST, after write_copy: the buffer's text, which is what Sublime
-        # is about to write (C1). Page lines by the test above, n - 1
-        # newlines since the clear; the post judges the target against it
-        # (savenet.only_page_lines).
+        # The buffer's text, which is what Sublime is about to write (C1),
+        # is on_pre_save's capture after this (gap.text, gap.hexed): page
+        # lines by the test above, n - 1 newlines since the clear; the post
+        # judges the target against it (savenet.only_page_lines).
         gap.save_as = (target, ours, (made, result), existed,
-                       view.substr(sublime.Region(0, view.size())),
-                       _hexadecimal(view), sizes[0] if sizes else None)
+                       sizes[0] if sizes else None)
 
     @staticmethod
     def _discard_copy(made):
@@ -2950,14 +2993,16 @@ class PdfPaneListener(sublime_plugin.EventListener):
         deletes the copy only then; every other outcome keeps it, and its
         line names it (C-6, _save_as_says).
         """
-        target, ours, made, existed, text, hexed = gap.save_as[:6]
+        target, ours, made, existed = gap.save_as[:4]
+        text, hexed = gap.text, gap.hexed
         answer = savenet.identity_answer(target, ours)
         unchanged = (" and %s is unchanged" % os.path.basename(ours)
                      if answer == "different" else "")
         viewer = V.for_view(view)
         name = os.path.basename(target)
         try:
-            landed = savenet.only_page_lines(target, text, hexed=hexed)
+            landed = gap.landed = savenet.only_page_lines(target, text,
+                                                          hexed=hexed)
         except OSError as e:
             # Unreadable (round 3, landed finding 2): an existing target's
             # \\wsl.localhost\...\mnt\c spelling raises PermissionError at
@@ -3057,7 +3102,8 @@ class PdfPaneListener(sublime_plugin.EventListener):
         does not hold the copy. Back on the document, the marks still
         pending; the line says what the target holds, read from it (F6,
         C4), and C-4 keeps the copy, which the line names."""
-        target, ours, made, existed, text, hexed = gap.save_as[:6]
+        target, ours, made, existed = gap.save_as[:4]
+        text, hexed = gap.text, gap.hexed
         name = os.path.basename(target)
         unchanged = (" and %s is unchanged" % os.path.basename(ours)
                      if answer == "different" else "")
@@ -3137,7 +3183,8 @@ class PdfPaneListener(sublime_plugin.EventListener):
         over the PDF only where the PDF itself holds what this Save As left
         (page lines, or part of the copy). Asked only on failure. Returns
         (the line, what the PDF holds)."""
-        target, ours, made, existed, text, hexed, pre = gap.save_as
+        target, ours, made, existed, pre = gap.save_as
+        text, hexed = gap.text, gap.hexed
         gap.said = True
         copy = made[0]
 
@@ -3448,6 +3495,7 @@ class PdfPaneListener(sublime_plugin.EventListener):
                 traceback.print_exc()
         self._attach_skipped(gap)
         self._read_cause_again(keyed, gap)
+        self._check_overwritten(keyed, gap)
         # X's end when no read-back follows (a refusal, a Save As that did
         # not land): the decoys the pre took away are laid again (C1).
         V.relay_host(keyed)
@@ -3533,6 +3581,104 @@ class PdfPaneListener(sublime_plugin.EventListener):
         line = V.set_save_status(view, cause or "writable now",
                                  os.path.basename(gap.pdf))
         print(line)
+
+    @classmethod
+    def _check_overwritten(cls, view, gap):
+        """D-2 (batch 1 item 1, his decision 2026-11-17: warn only): at the
+        record's last post, does the document hold this buffer's write? A
+        later listener's on_pre_save can point the tab back at the PDF
+        after PdfPane sent the save elsewhere, and Sublime then writes the
+        page text over it (RIG-1: 69 B of '\n'; a Save As's original,
+        RIG-4 1-F). PdfPane writes, protects and restores nothing: it says
+        so (D-3). It fires when the file changed since the pre's capture
+        (`gap.before`; None makes no claim), holds nothing but what the
+        write of `gap.text` could put there (only_page_lines), and is not
+        0 B unless the tab is Hexadecimal-loaded (a build's truncate reads
+        the same). A Save As's target that took the write (`landed` True)
+        is C-6's to say. Its own try: any raise is one console line, and
+        the post's work after it still runs."""
+        if not gap.is_document or gap.before is None:
+            return
+        try:
+            path = cls._document_of(gap)
+            if path is None or (gap.save_as is not None
+                                and gap.landed is True):
+                return
+            # The stat itself, not file_state, which reads a stat error as
+            # "missing": a sharing violation is this check's to say.
+            try:
+                now = V._state_of(os.stat(path))
+            except FileNotFoundError:
+                return
+            if now == gap.before:
+                return
+            if not savenet.only_page_lines(path, gap.text, hexed=gap.hexed):
+                return
+            if now[1] == 0 and not gap.hexed:
+                return
+            bar, full = cls._overwritten_lines(gap, path, now[1])
+            print(full)
+            V.say_overwritten(view, bar)
+        except Exception as e:
+            print("PdfPane: could not check %s after the save (%s)"
+                  % (os.path.basename(gap.pdf or ""), e))
+
+    @staticmethod
+    def _overwritten_lines(gap, path, size):
+        """D-3: (the bar's short line, the console's full text) for a
+        document Sublime's write of this buffer went over: what happened,
+        what probably did it, what he can do. A Save As's kept copy is
+        named, with C-7's instruction; "landed" None (the target could not
+        be read) blames no one."""
+        name = os.path.basename(path)
+        if gap.save_as is not None:
+            target, copy = os.path.basename(gap.save_as[0]), gap.save_as[2][0]
+            if gap.landed is None:
+                cause = "by this Save As or another plugin's save"
+                how = (" -- by this Save As (if %s is another name for %s: "
+                       "PdfPane could not read %s to tell) or by another "
+                       "plugin's save" % (target, name, target))
+            else:
+                cause = "probably another plugin's save"
+                how = (": probably another plugin's save handler (or a "
+                       "script) pointed this tab back at %s" % name)
+            return (
+                "PdfPane: %s was overwritten with this tab's page text -- "
+                "%s; your annotated copy is kept (see the console)"
+                % (name, cause),
+                "PdfPane: during the Save As to %s, %s (%s) was overwritten "
+                "with %d bytes of this tab's page text%s. Your annotated PDF "
+                "is kept in %s. Close this tab without saving, copy that "
+                "file over %s, then reopen it." % (
+                    target, name, path, size, how, copy, name))
+        remedy = "this save kept no copy: rebuild it or restore a backup"
+        rest = (
+            "probably another plugin's save handler (or a script) pointed "
+            "this tab back at %s after PdfPane had sent the save elsewhere."
+            "%s This save kept no copy of it, and undo in the tab cannot "
+            "bring it back (the tab holds page text, never the PDF's "
+            "bytes). If %s is built (LaTeX), build it again; otherwise "
+            "restore it from a backup. Once it is a complete PDF again, the "
+            "tab follows it as it follows any change on disk." % (
+                name, " The %d annotation change(s) this save had just "
+                "written into it are gone with it." % gap.flushed
+                if gap.flushed else "", name))
+        if size == 0:
+            return (
+                "PdfPane: %s is now empty -- if no build is writing it, "
+                "probably another plugin's save; %s" % (name, remedy),
+                "PdfPane: after this save %s (%s) is empty (0 bytes). If no "
+                "build is writing it, a save PdfPane did not direct wrote "
+                "this Hexadecimal tab's page text (Sublime writes it as 0 "
+                "bytes) over it: %s" % (name, path, rest))
+        return (
+            "PdfPane: %s was overwritten with this tab's page text%s -- "
+            "probably another plugin's save; %s" % (
+                name, " (%d annotation changes lost)" % gap.flushed
+                if gap.flushed else "", remedy),
+            "PdfPane: after this save %s (%s) holds %d bytes of this tab's "
+            "page text, not a PDF. A save PdfPane did not direct wrote them "
+            "there: %s" % (name, path, size, rest))
 
     @staticmethod
     def _keyed_view(view, gap):

@@ -807,3 +807,6 @@ core/pdfpane.py:4007	_find_all	settings.key	pdf_pane_path	T	pdf_pane_path names 
 core/pdfpane.py:3988	PdfPaneFindCommand.is_enabled	settings.key	pdf_pane_path	T	pdf_pane_path names the keyed view, by design (read on tab_of's tab)
 core/pdfpane.py:4168	_find_first	settings.key	pdf_pane_path	T	pdf_pane_path names the keyed view, by design
 core/viewer.py:1359	_tick	timer.any	matches.tick	N	not bound to a view (a window, the generation, a job, a search generation)
+core/viewer.py:3568	Viewer.place	viewer.self.view	get_status	T	the write-nothing warning is said on every view at once: the tab's copy is the buffer's, copied to a new clone (batch 1 item 1)
+core/viewer.py:3583	Viewer._overwritten_gone	viewer.self.view	get_status	T	the write-nothing warning is said on every view at once: the tab's copy is the buffer's (batch 1 item 1)
+core/viewer.py:3586	Viewer._overwritten_gone	viewer.bare.self.view	arg of buffer_views	B	every view of the buffer

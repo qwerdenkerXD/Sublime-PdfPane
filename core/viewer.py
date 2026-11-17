@@ -2992,6 +2992,7 @@ class Viewer:
         self.warning = warning
         if warning:
             print("PdfPane: %s" % warning)
+        self._overwritten_gone()
         self.announce_backend()
         self.layout = Layout(boxes)
         self.geometry_stamp = stamp
@@ -3431,6 +3432,10 @@ class Viewer:
         if self._closed or claim_gen != self.version[0] \
                 or self.disk[0] == declined.RELOADING:
             return
+        # D-4: whatever the verdict, the warning goes once the file is a
+        # PDF again -- read here, never the tick's `complete`, which a tick
+        # crossing the save's claim assumed (attack2 (3)).
+        self._overwritten_gone()
         if st is not None:
             self.identity = savenet.identity(st)
         own = self.view.settings()
@@ -3633,7 +3638,30 @@ class Viewer:
                 self._say_disk()
             except Exception:
                 traceback.print_exc()
+        # And the write-nothing warning, while the tab carries it (D-3).
+        try:
+            line = self.view.get_status(OVERWRITTEN)
+            if line:
+                place.set_status(OVERWRITTEN, line)
+        except Exception:
+            traceback.print_exc()
         return place
+
+    def _overwritten_gone(self):
+        """D-4 (batch 1 item 1): the warning goes when it stops being true
+        -- the file ends in %%EOF again, read now (complete_on_disk, 2 KB,
+        only while the tab carries the line). At the poll's decide and at
+        every successful read (_loaded, _reloaded); never at a render
+        delivery, never at close. Its own try: a raise here never stops
+        the load, the reload or the verdict it rides on."""
+        try:
+            if not self.view.get_status(OVERWRITTEN) \
+                    or not complete_on_disk(self.path):
+                return
+            for other in buffer_views(self.view):
+                other.erase_status(OVERWRITTEN)
+        except Exception:
+            traceback.print_exc()
 
     def live_places(self):
         """Every place whose view a window still lists, the tab's first. A
@@ -9557,6 +9585,7 @@ class Viewer:
             self._scan_read()
             return
         self.unsay("pdfpane_err")
+        self._overwritten_gone()
         self.warning = warning
 
         old_pages = self.n_pages()
@@ -11711,6 +11740,20 @@ def _kept(view, path, message, unlockable=True):
 # file it found it at -- the PDF, or a Save As's target, whose cause is the
 # target's (review F3). "" names the PDF (pdf_pane_path).
 SAVE_STATUS = "pdfpane_save"
+
+# The write-nothing warning (batch 1 item 1, D-3): a save PdfPane did not
+# direct wrote the tab's page text over the document. Its own key, which
+# sorts before every "pdfpane*" key, so the bar shows it first; on every
+# view of the buffer, and copied to a clone's place when it is made. It
+# goes only when the file is a complete PDF again (Viewer._overwritten_gone).
+OVERWRITTEN = "pdf_overwritten"
+
+
+def say_overwritten(view, line):
+    """The warning's short line on every view of `view`'s buffer."""
+    for other in buffer_views(view):
+        other.set_status(OVERWRITTEN, line)
+
 
 # What a clone takes from the original closing on it, besides the keys and
 # the marks.
