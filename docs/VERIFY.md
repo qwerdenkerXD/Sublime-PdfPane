@@ -1053,7 +1053,7 @@ a view that is not a reading of the pages. The headless half is
       partial layout.
 - [ ] [dev rig] **RIG-4b, a page centred in a narrower Split View**
       (batch1 item 4, F-1/F-2/F-3; `native_probe` 92, `landing_probe`
-      L-F1..L-F3, `nav_probe`'s tab pin). RIG-4's shape: the tab's vw 1104,
+      L-F1..L-F4, `nav_probe`'s tab pin). RIG-4's shape: the tab's vw 1104,
       its Split View in a group of its own at vw 412, on 4215 and 4213. (a)
       ctrl+0 in the clone: x = pad - (vw - width)/2, and 14 ± 1 px of
       background at both page edges [px]. (b) From there ctrl+- once, and

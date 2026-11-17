@@ -222,8 +222,9 @@ Bind them yourself with `{"fit": "page"}` or `{"fit": "height"}` on
 `pdf_pane_zoom` if you want them under a key.
 
 A Split View of a PDF tab shows the tab's own pages, so a zoom in either is a
-zoom in both. `ctrl+0` in a Split View fits the pages to that view, with the
-same margins the tab has, and they are that much narrower or wider in the tab.
+zoom in both. `ctrl+0` in a Split View fits the pages to that view, and they
+are that much narrower or wider in the tab; in a Split View narrower than the
+tab they have the tab's margins.
 A page that fits a Split View narrower than the tab is centred in it -- after a
 fit, a zoom out, a resize of the tab or a restart -- and a page wider than the
 view keeps the point you were reading across it. *Fit whole page* in a Split

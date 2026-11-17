@@ -1729,12 +1729,21 @@ class Place:
     def place_x(self):
         """The load's placement of a view set_viewport_y does not place
         (page 1, or no stored page): its x through fit_x, its y untouched,
-        nothing written when the x is already that. Not a destination of
-        the reader's (no `destinations`), and no y, so nothing is owed."""
+        nothing done when the x is already that. Not a destination of the
+        reader's (no `destinations`). Not laid out yet, it is parked as
+        set_viewport_y parks -- noted, owed, the view not touched -- and
+        settle writes it at the first reading (design 3: PdfPane moves no
+        view that is not a reading)."""
         x, y = self.view.viewport_position()
         fitted = self.fit_x(x)
-        if fitted != x:
-            self.view.set_viewport_position((fitted, y), False)
+        if fitted == x:
+            return
+        position = (fitted, y)
+        if self._waits():
+            self._note(position)
+            self.owed = True
+            return
+        self.view.set_viewport_position(position, False)
 
     def layout_extent(self):
         return self.view.layout_extent()

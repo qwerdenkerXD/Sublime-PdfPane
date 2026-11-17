@@ -619,17 +619,23 @@ third was closed with its marks, and the last showed the PDF's bytes as text.
   branch (the stored x, so a fit in the wait lands centred), the load's placement of every view (`set_viewport_y` for a
   stored page past 1, and `Place.place_x`, x only and its y untouched, for page 1 or no stored page, which
   `set_viewport_y` never placed: a hot-exit restore of a fitted clone came back at x 0 with about 60 of 401 px in view,
-  RIG-4 (3)) and `settle`'s owed landing (a PgDn parked in the wait). Sublime keeps the centred x through his wheel, PgDn, a click, a drag, a typed find, Enter,
+  RIG-4 (3); both park while the view is not laid out -- noted, owed, the view untouched, design 3's rule -- and the
+  landing writes them, review4 F-1) and `settle`'s owed landing (a PgDn parked in the wait). Sublime keeps the centred x through his wheel, PgDn, a click, a drag, a typed find, Enter,
   F3 and a Find All landing (RIG-4 (2)). Fit width in a clone then looks like the tab's: the page is the clone's width
   less the tab's margin, 14 px each side (row 78's zoom 0.4828 for 420 / 840). **Fit page in a clone** caps at
   `min(1.0, the clone's width fit)` (F-2): a narrower clone fits, a wider one never zooms past the tab's fit (attack 4-A:
   1.42 cut the tab). Rows: native_probe 92 (a)-(i'') (the design's "85": links-fix numbers 85-91), row 78, landing_probe
-  L-F1..L-F3, nav_probe's tab pin. **Declared (class 3):** **X-CLONE-FIND-FLASH** (while a find types or re-searches in
+  L-F1..L-F4, nav_probe's tab pin. **Declared (class 3):** **X-CLONE-FIND-FLASH** (while a find types or re-searches in
   a fitted clone x 0 flashes for 12-54 ms, then comes back: master's rule 4, findui.py's x-0 park; never at Enter, F3 or
   a Find All landing); **X-CLONE-RESIZE** (a resize of the clone alone does not re-centre it: the poll refits on the
   TAB's width only, so no reflow runs; a per-clone clamp at the poll would close it, not built); **X-CLONE-REFLOW-X**
   (in a fitting clone his sideways wheel is undone at the next reflow, an invert or a tint change included; that travel
-  is at most the margin plus 17 px); **X-CLONE-NOPLACE** (a clone with no Place yet, before its first poll, gets no
+  is at most the margin plus 17 px; so is a sideways key of his during the layout wait in a fitting clone, undone at the
+  landing by `settle`'s `fit_x`, inferred from the code); **X-CLONE-RESIZE-POINT** (master's arithmetic, seen in the
+  model only: at a tab resize `keep_anchor` already reads the pad re-computed for the new width, so a clone whose page
+  grows past the clone keeps a point off by about the pad's change -- tab 845 -> 900, a page 1 px wider than the clone,
+  shown cut by 29 px; F-1 hides it while the page still fits; what re-pads before the refit is not traced);
+  **X-CLONE-NOPLACE** (a clone with no Place yet, before its first poll, gets no
   F-1 at a reflow; its first placement at the load does). **Find per view:** the search and
   its hits are the buffer's; the decoys sit on `_SharedBuffer`, laid for one view (`owns_suffix(view)` at all six gates), the
   step and its reveal are the stepping place's, a repair relays for the view it took the line from, a splice reaches every

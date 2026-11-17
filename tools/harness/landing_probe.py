@@ -186,10 +186,12 @@ def scene(laid=False, n=N, clone=False):
     return (v, view) if not clone else (v, view, clones[0])
 
 
-def loaded(page=None, clone_page=None, n=N, zoom=None):
+def loaded(page=None, clone_page=None, n=N, zoom=None, clone_width=None):
     """A Viewer through the real _loaded (nav_probe's route): the
     session's pdf_pane_page `page` on the tab and `clone_page` on a clone,
-    else the store's, and its pdf_pane_zoom `zoom`. Not laid out."""
+    else the store's, and its pdf_pane_zoom `zoom`. A clone too, with no
+    stored page, when `clone_width` names its viewport's width. Not laid
+    out."""
     sublime._pending[:] = []
     del sublime._delayed[:]
     view = LView()
@@ -198,9 +200,12 @@ def loaded(page=None, clone_page=None, n=N, zoom=None):
         view.settings().set("pdf_pane_zoom", zoom)
     if page is not None:
         view.settings().set("pdf_pane_page", page)
-    if clone_page is not None:
+    if clone_page is not None or clone_width is not None:
         clone = view.clone()
-        clone.settings().set("pdf_pane_page", clone_page)
+        if clone_page is not None:
+            clone.settings().set("pdf_pane_page", clone_page)
+        if clone_width is not None:
+            clone.viewport_extent = lambda: (clone_width, 800.0)
         clone.row_tops = clone.rows
     v = V.Viewer(view, PDF, FakeBackend(n))
     V.VIEWERS[view.id()] = v
@@ -1404,6 +1409,31 @@ check("L-F2 owed by a PgDn in the wait (stored x 0, no reflow): it lands "
       and abs(clone.x - want) < 0.5 and view.x == 0.0,
       "parked %s, x %.1f, want %.1f, tab x %.1f"
       % (parked, clone.x, want, view.x))
+
+# L-F4: a restart with a fitted narrower clone on p. 1, or with no stored
+# page (set_viewport_y never places it; Place.place_x does), laid out late
+# as a real open is: the x is parked, the view not touched, and the landing
+# writes it centred (review4 F-1: it was written into the unlaid view).
+for arm, clone_page in (("p. 1", 1), ("no stored page", None)):
+    v, view, clone = loaded(page=4, clone_page=clone_page, zoom=FIT,
+                            clone_width=CLONE_W)
+    cp = v.place(clone)
+    want = centred_x(v, clone)
+    parked = (not cp.laid and cp.owed is not None and clone.x == 0.0
+              and cp.last_position is not None
+              and abs(cp.last_position[0] - want) < 0.5)
+    seen = (cp.laid, cp.owed, clone.x, cp.last_position)
+    tick(v)
+    view.complete()
+    tick(v)
+    tick(v)
+    check("L-F4 a restart with a fitted clone, %s, laid out late: its x "
+          "parked, then it lands centred on p. 1" % arm,
+          parked and cp.laid and cp.owed is None
+          and abs(clone.x - want) < 0.5 and page_shown(v, clone) == 1
+          and view.x == 0.0,
+          "at the load (laid, owed, x, stored) %r; x %.1f, want %.1f, p. %d"
+          % (seen, clone.x, want, page_shown(v, clone)))
 
 print("RESULT:", "PASS" if not FAIL else "FAIL -- %s" % ", ".join(FAIL))
 sys.exit(1 if FAIL else 0)
