@@ -643,11 +643,13 @@ restore it from a backup. After a *Save As* the line says your annotated copy
 is kept, and the console names it in your TEMP folder with the steps to put it
 back: close the tab without saving, copy that file over the original, reopen
 it. The line goes by itself once the file is a complete PDF again, and the tab
-then follows it as it follows any change on disk. Not caught: a write PdfPane
+then follows it as it follows any change on disk. While the line is up, a
+later save that overwrites the file again leaves the line as it is; the console
+reports each one. Not caught: a write PdfPane
 never sees the end of (PdfPane disabled, Sublime crashing), a PDF of one page
 left empty (it looks like a build truncating it), a file that could not be
 read when the save began, and a save made while the tab is reading the PDF
-back.
+back or is not showing its pages yet.
 
 ### When PdfPane is off, upgraded or reloaded
 

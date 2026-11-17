@@ -1111,13 +1111,23 @@ What a save of a PDF tab does now:
       (the buffer's text, what Sublime writes; the Save As reads it there too, so `save_as` no longer carries the text
       or the Hexadecimal flag), `gap.hexed`, and `gap.before`: `file_state` of the document -- `save_as[1]` for a Save
       As, `gap.pdf` otherwise, a refused Save As included -- read AFTER the flush. `gap.flushed` is the flush's count.
+      `gap.before` only while the buffer is PAGE LINES (review1 F1, class 1): the keyed view's Viewer has a layout and
+      `buffer_was_written()` (the buffer is what its `write_buffer` last wrote: the page count, the host line while one
+      is laid). Measured before the gate: a read-back's bytes standing in the buffer -- the PDF's own -- written back
+      onto the PDF by the later listener, byte for byte, passed `only_page_lines` (its ink is 4 per non-whitespace
+      character) and the bar said "was overwritten with this tab's page text". Not `read_back_in_flight`: after an
+      overwrite the put-back's read-back over page text never ends (RS-C4) while the buffer is page lines, so a later
+      overwrite would go unsaid.
     - **D-2, the detector:** `_check_overwritten` at the record's last post, after `_read_cause_again`, all in its
       own try (a raise is one console line, "could not check X after the save (...)"; `relay_host`, `u_owed_at_post`
       and `post_refused` still run). It fires when the file changed since the capture (`gap.before` None makes no
       claim), holds only what Sublime's write of `gap.text` could put there (`only_page_lines`, unchanged), and is
       not 0 B unless the tab is Hexadecimal. A Save As keeps `gap.landed` from `_finish_save_as`'s read (True, False,
       or None when the read raised): True is C-6's alone, False takes the Save As words, None the cause-neutral ones
-      ("by this Save As or another plugin's save"). Not `identity_answer == "different"`: the measured target is
+      ("by this Save As or another plugin's save"). A line already up is not said again (review1, class 3): it lives
+      only while the file is not a complete PDF, so it is still true, and with a listener armed for every save each
+      later save rewrites the page text and would say it again without the first one's lost annotation changes; the
+      console prints each overwrite's full text. Not `identity_answer == "different"`: the measured target is
       never created and reads "unknown", as every 9p file does. No `complete_on_disk` belt (whitespace cannot spell
       `%%EOF`; it could only add misses).
     - **D-3, the line:** its own key `pdf_overwritten`, which sorts before every `pdfpane*` key, on every view of the
@@ -1130,14 +1140,18 @@ What a save of a PDF tab does now:
       tick crossing the flush's `_claim` assumed), and at every successful read (`_loaded`, `_reloaded`); never at a
       render delivery, never at `close`.
     - Rows: savenet_probe 247 (a)-(w) (the design's "223" was taken), the model gaining RIG-1's later listener
-      (`later_listener`: `OTHER`'s on_pre_save retargets once); each revert of the design's table turns its arm red
-      but two, which could not: (b)'s "gap.flushed not kept" turns (a) red, and (b) is pinned by the bracket said
+      (`later_listener`: `OTHER`'s on_pre_save retargets once, or again per save), and (x) (review1 F1: a read-back's
+      bytes written back, no line; red without the page-lines gate). Each revert of the design's table turns its arm
+      red but three, which could not: (b)'s "gap.flushed not kept" turns (a) red, and (b) is pinned by the bracket said
       whatever the count; (c)'s "gap.text taken after relay_host" stays green (a host line in the text only widens
-      `ink`), and (c) is pinned by an exact-bytes test instead. 218 (c) and (f) keep "nothing put back" and assert
+      `ink`), and (c) is pinned by an exact-bytes test instead; (p)'s one-page 0-B notes.txt arm stays green under
+      "is_document ignored" (the change test and the 0-B gate carry it), and (p) is pinned by a 70-page arm whose
+      notes.txt the listener writes. (e) also arms the listener for every save: the bar keeps the first line. 218 (c) and (f) keep "nothing put back" and assert
       nothing about the warning. The rig's half: VERIFY §10, RIG-1b.
     - **Declared (class 3, his severity rule):** **X-API-0B** -- a one-page plain tab's 0-B overwrite stays silent: it
       reads like a build's truncate. **X-API-READBACK** -- an X-API save during a read-back writes the decoded bytes
-      back: large, ending in `%%EOF`, damaged, not page text, so missed. **X-API-NOPOST** -- a write with no PdfPane
+      back: not page text at the pre, so no check (review1 F1's gate) -- nor for a tab with no loaded Viewer at the
+      pre (a kept tab, a clone adopted there). **X-API-NOPOST** -- a write with no PdfPane
       post (PdfPane disabled, a crash) is missed. **X-API-UNREADABLE** -- a check refused by another program's handle
       says only a console line. **X-API-NOBEFORE** -- with no state at the pre (the file missing, or a stat error)
       there is no check: PdfPane makes no claim about a file that did not exist or could not be read.

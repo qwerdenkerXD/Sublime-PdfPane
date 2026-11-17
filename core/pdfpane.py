@@ -1592,7 +1592,8 @@ class _Gap:
         #                          what Sublime writes (the Save As's too)
         self.hexed = False      # the tab is loaded as Hexadecimal (R37)
         self.before = None      # file_state of the document after the
-        #                          flush; None: missing, or a stat error
+        #                          flush; None: missing, a stat error, or
+        #                          the buffer not page lines (no claim)
         self.flushed = 0        # write_pending's count (removed + changed
         #                          + added) the flush wrote into it
         self.landed = None      # a Save As: True or False from the post's
@@ -2271,13 +2272,26 @@ class PdfPaneListener(sublime_plugin.EventListener):
         document's file_state, read AFTER the flush. The document is ours
         (`save_as[1]`) for a Save As, `pdf` otherwise -- a refused Save As
         (save_as None) included. Its own try: a raise here leaves the
-        record as the pre made it, and the post then checks nothing."""
+        record as the pre made it, and the post then checks nothing.
+
+        The state only while the buffer is PAGE LINES (review1 F1): its
+        Viewer has a layout and the buffer is what its write_buffer last
+        wrote (buffer_was_written: the page count, and the host line while
+        one is laid). A read-back's bytes standing in it -- the PDF's own,
+        which only_page_lines' ink tolerance passes whole -- or a tab with
+        no loaded Viewer make no claim (X-API-READBACK): `before` stays
+        None. Not read_back_in_flight: after an overwrite a read-back over
+        page text never ends (RS-C4) while the buffer is page lines."""
         if not gap.is_document:
             return
         try:
             gap.text = view.substr(sublime.Region(0, view.size()))
             gap.hexed = _hexadecimal(view)
-            gap.before = V.file_state(PdfPaneListener._document_of(gap))
+            viewer = V.for_view(view)
+            if viewer is not None and viewer.layout is not None \
+                    and viewer.buffer_was_written():
+                gap.before = V.file_state(
+                    PdfPaneListener._document_of(gap))
         except Exception:
             traceback.print_exc()
 
@@ -3618,7 +3632,12 @@ class PdfPaneListener(sublime_plugin.EventListener):
                 return
             bar, full = cls._overwritten_lines(gap, path, now[1])
             print(full)
-            V.say_overwritten(view, bar)
+            # A line already up stays (review1, class 3): it lives only
+            # while the file is not a complete PDF, so it is still true, and
+            # a later overwrite (a listener armed for every save) would say
+            # it again without the first one's lost annotation changes.
+            if not view.get_status(V.OVERWRITTEN):
+                V.say_overwritten(view, bar)
         except Exception as e:
             print("PdfPane: could not check %s after the save (%s)"
                   % (os.path.basename(gap.pdf or ""), e))

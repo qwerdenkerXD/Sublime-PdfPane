@@ -14794,7 +14794,7 @@ def rig1(name="thesis.pdf", marks=1, source=FIXTURE, before=None,
            ("(q)", "a raise in the check"), ("(r)", "2-A"),
            ("(s)", "no state at the pre"), ("(t)", "a refused Save As"),
            ("(u)", "the crossing tick"), ("(v)", "a host line's %%EOF"),
-           ("(w)", "the wiring")])
+           ("(w)", "the wiring"), ("(x)", "a read-back's bytes")])
 def _(arm, label):
     # Batch 1 item 1 (his decision 2026-11-17: warn only): the write-nothing
     # warning. A later listener's on_pre_save points the tab back at the
@@ -14876,6 +14876,18 @@ def _(arm, label):
               and overwritten(view) == first and overwritten(other) == first
               and "overwritten" not in again,
               "first=%r now=%r" % (first, overwritten(view)))
+        # A listener armed for every save (review1, class 3): the second
+        # save really writes the page text again, and the console says so,
+        # but the bar keeps the first line with its lost annotation changes.
+        stamp = os.stat(path).st_mtime_ns
+        later_listener(path)
+        again = console(lambda: (menu_save(view), run_for(2500)))
+        check("%s: a listener armed for every save: the second overwrite is on "
+              "the console, the bar keeps the first line, bracket and all"
+              % tag, os.stat(path).st_mtime_ns != stamp
+              and "holds 69 bytes of this tab's page text" in again
+              and overwritten(view) == first and overwritten(other) == first,
+              "now=%r" % overwritten(view))
     elif arm == "(f)":
         path = copy_of(name)
         view, viewer = open_tab(path)
@@ -15333,6 +15345,28 @@ def _(arm, label):
               b"%%EOF" in read(path) and V.complete_on_disk(path)
               and overwritten(view) == bar_plain(name, 1),
               "size=%d bar=%r" % (len(read(path)), overwritten(view)))
+    elif arm == "(x)":
+        # Review1 F1 (its arm): a read-back's bytes standing in the buffer --
+        # the PDF's own, as Sublime's read left them before write_buffer --
+        # and the later listener sends the write onto the PDF, which comes
+        # back byte for byte. Not page lines at the pre: no claim
+        # (X-API-READBACK), never "overwritten with this tab's page text".
+        path = copy_of(name)
+        view, viewer = open_tab(path)
+        data = read(path)
+        V._reading[view.buffer_id()] = V._identity_now(path)
+        view.buf.text = data.decode("latin-1")      # latin-1: exact
+        later_listener(path)
+        try:
+            printed = console(lambda: (menu_save(view), run_for(300)))
+        finally:
+            V._reading.pop(view.buffer_id(), None)
+        check("%s: an X-API write of a read-back's bytes (the PDF back byte "
+              "for byte): no line" % tag,
+              read(path) == data and not overwritten(view)
+              and "overwritten" not in printed
+              and "page text, not a PDF" not in printed,
+              "bar=%r printed=%r" % (overwritten(view), printed[-300:]))
     else:
         long_name = "Dissertation final draft.pdf"
         path = os.path.join("C:\\Users\\Franz\\Documents", long_name)
