@@ -3076,9 +3076,11 @@ day**: see *"A page mutool stops at no longer takes the document's text with it"
       line and band are dropped;
     - a reveal inside a laid view's bytes window says its line ~0.5 s before the repair puts
       the view there (1 of 20 runs).
-  - **A1 stays a gate (class 2):** on a scaled display whose slope is not 1 every open would
-    wait `LAST_EXIT_S`; his display scaling not at 100 % is unmeasured, and attack-a Q1
-    comes before this lands there.
+  - **A1, measured and closed (2026-11-17):** at 125 % and 150 % Windows scaling (dev rig, 4215
+    and 4213) Sublime's layout units and minihtml's image pixels are the same DIPs (slope
+    1.000), `Layout.settled` holds on every whole extent, and the landings behave as at
+    100 % (rig README 'Display scaling at 125 %' / 'at 150 %'). Left for 1.0: on scaled
+    displays the page rasters render at the DIP width and look softer (his eye at 125 %).
   - **Untested on purpose:** `set_viewport_y`'s clear of `owed` on a laid write (R-1) has no
     row: only `_loaded`'s restores call it, before anything can park, so it cannot be
     reached today. It is kept so that "a laid write clears `owed`" holds for every writer.
