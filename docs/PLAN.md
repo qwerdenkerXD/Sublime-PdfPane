@@ -433,6 +433,23 @@ third was closed with its marks, and the last showed the PDF's bytes as text.
     `attach`, tab and clone); findui_probe's L-1 rows (the shipped Linux and macOS find keys' bindings and args, tab and
     clone, a locked tab and one loading again; the palette's greying; an ordinary file) and F1 rows; test_wiring's
     `TestTheFindKeyOnATabWithNoDocument` (every OS keymap passes `from_key`; run, is_enabled and is_visible take it).
+  - **2b-1, the password being checked says so** (batch1 design 'item 2b', 2026-11-18; class 1, rare: RIG-2 (b) on
+    the 10,368-page AES fixture, 4/4 on 4215 and 4213 -- for 7.4-10.3 s after Enter, at open and after Reload of the
+    kept tab, every find press said the stale "needs a password", since no Viewer exists until the check's verdict).
+    One writer: `_answered`, where `_CHECKING` takes the ask, calls `V.say_checking(view, path)` -- the tab's
+    `pdfpane_err` (say_locked's key, the tab only) becomes "PdfPane: checking the password for x.pdf...", so
+    `say_not_ready` (own line) and the bar say it with no change of theirs. One end: `_checked(ask)` wherever the ask
+    leaves `_CHECKING` (`_let_go`, and `_result`'s finally for a shown ask), compare-and-erase: only while the line is
+    still exactly the checking line (a "needs" verdict's say_locked, `_kept`'s "could not open" or say_missing are
+    never touched); a Viewer now -> erased (its "loading x.pdf..." shows), none -> `say_locked` again; a dead tab ->
+    nothing. No new state: the line lives as long as `_CHECKING`'s record. The no-tab open route (`unlock`) has no tab
+    to press, unchanged. **F1(b)** (a stale `pdfpane_err` beside "loading x.pdf..."): its unlock route -- the in-place
+    ask at open and after Reload of a locked kept tab -- is closed by this (Enter replaces "needs a password", a
+    password that works erases it as the Viewer is made); its other two routes stay open: a kept tab's Reload after
+    "could not open", and a missing file coming back. Rows: savenet_probe 990, 2b (a)-(g) (the check held by
+    `held_probes`; the load it starts held at `BACKEND.gate`): (a) the line and every press, tab and clone; (b) opens:
+    only "loading"; (c) a wrong password: "needs" and the Wrong password prompt; (d) the probe raising; (e) "other"
+    (`_kept`'s line stands) and the file gone at the verdict (say_missing's stands); (f) L5; (g) the tab closed.
   - **The facts it stands on** (measured on master 7533032, `pwfocus/rig/README.txt`, 2026-10-31; 3/3 or 6/6):
     - **P1 (RF-1):** a prompt shown inside `on_activated` loses the focus; one a tick later keeps it. At Escape the
       input widget deactivates, the tab is activated (4-9 ms), then `on_cancel`. **P2 (RF-2):** held ctrl+Tab and

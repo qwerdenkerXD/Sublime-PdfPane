@@ -11537,6 +11537,20 @@ def say_locked(view, path):
                     "PdfPane: Reload asks for it" % os.path.basename(path))
 
 
+def checking_line(path):
+    """2b-1: the tab's line while his typed password is being checked."""
+    return ("PdfPane: checking the password for %s..."
+            % os.path.basename(path))
+
+
+def say_checking(view, path):
+    """2b-1: his answer to the in-place prompt is being checked (a geometry
+    probe with it, seconds on a big PDF): the tab says so on its own line,
+    the key say_locked writes, so the stale "needs a password" is not what
+    a press or the bar reads meanwhile. Its one end is pdfpane._checked."""
+    view.set_status("pdfpane_err", checking_line(path))
+
+
 def say_missing(view, path):
     """attach's missing-file branch, and a declined prompt's stat (#3): the
     PDF is not there, the tab says so, and it is not locked any more --

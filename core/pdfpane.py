@@ -704,6 +704,25 @@ def _let_go(ask):
         _SLOT.pop(wid, None)
     if _CHECKING.get(ask.view.id()) is ask:
         _CHECKING.pop(ask.view.id(), None)
+        _checked(ask)
+
+
+def _checked(ask):
+    """2b-1: the one end of say_checking's line, wherever his answer's
+    check leaves _CHECKING (_result's finally, _let_go). Compare-and-erase:
+    only while the tab's line is still exactly the checking line -- a line
+    another writer put there since (say_locked's "needs", _kept's "could not
+    open", say_missing) is never touched. A Viewer now (the password
+    opened it): erased, the Viewer's "loading x.pdf..." shows. None (no
+    verdict, a dropped result): the tab back at its true state, locked."""
+    view = ask.view
+    if not V.live(view) \
+            or view.get_status("pdfpane_err") != V.checking_line(ask.path):
+        return
+    if V.for_view(view) is not None:
+        view.erase_status("pdfpane_err")
+    else:
+        V.say_locked(view, ask.path)
 
 
 def _result(ask, back, password, verdict):
@@ -731,6 +750,7 @@ def _result(ask, back, password, verdict):
             _let_go(ask)
         elif _CHECKING.get(view.id()) is ask:
             _CHECKING.pop(view.id(), None)
+            _checked(ask)
 
 
 def _show(ask, back, again=False):
@@ -781,6 +801,7 @@ def _answered(ask, back, text):
         return _let_go(ask)
     ask.state = "probing"
     _CHECKING[ask.view.id()] = ask
+    V.say_checking(ask.view, ask.path)      # 2b-1: ended by _checked
     _probe(ask, back, text)
 
 

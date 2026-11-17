@@ -146,6 +146,8 @@ core/pdfpane.py:692	_let_go	id.keyed	_CHECKING.get	T	pwfocus's check is the lock
 core/pdfpane.py:692	_let_go	x.view	ask.view.id	N	not a Viewer's view (pwfocus's ask, a sheet, a probe's own view)
 core/pdfpane.py:693	_let_go	id.keyed	_CHECKING.pop	T	pwfocus's check is the locked tab's (its ask names the tab)
 core/pdfpane.py:693	_let_go	x.view	ask.view.id	N	not a Viewer's view (pwfocus's ask, a sheet, a probe's own view)
+core/pdfpane.py:718	_checked	x.view	ask.view	N	not a Viewer's view (pwfocus's ask, a sheet, a probe's own view)
+core/pdfpane.py:722	_checked	for_view	V.for_view(view)	T	the keyed view, on purpose: the asked tab's Viewer, made by the answer's attach (one key per buffer)
 core/pdfpane.py:701	_result	x.view	ask.view	N	not a Viewer's view (pwfocus's ask, a sheet, a probe's own view)
 core/pdfpane.py:703	_result	id.keyed	_CHECKING.get	T	pwfocus's check is the locked tab's (its ask names the tab)
 core/pdfpane.py:707	_result	for_view	V.for_view(view)	T	the keyed view, on purpose: save net, hand-over, marks' state, loading (one key per buffer)

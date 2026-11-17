@@ -709,15 +709,18 @@ the review.
       PdfPane: Reload asks for it"; (b) the typed text appears in the prompt;
       (c) the prompt is still there and takes what you type. **Tell me:** what
       you saw in each, and any other package's text beside (a).
-- [ ] [dev rig] **RIG-2 (b), find keys on a locked tab** (L-1 with its
-      ctrl+f half, built 2026-11-17; `matches_probe` L7, `findui_probe` L-1).
-      On a locked fixture tab with the prompt cancelled, and on its clone:
-      F3, alt+F3, Find All, ctrl+f and ctrl+i; shot the bar after each; then
-      ctrl+f in an ordinary text file. **Working:** every press on the PDF
-      tab and the clone says "X needs a password -- PdfPane: Reload asks for
-      it", and no find panel opens; the text file's ctrl+f opens Sublime's
-      find panel as always. It also answers whether `pdf_pane_view` is set on
-      a kept tab's clone, so that its keys reach PdfPane at all.
+- [ ] [dev rig] **RIG-2 (b) again, the password being checked** (2b-1,
+      built 2026-11-18; `savenet_probe` 990). On the build with 2b, 4215 +
+      4213, lockedbig (the 10,368-page AES PDF): L4 (Enter on the prompt at
+      open) and L5 (Reload of the kept tab, then Enter), in the tab and its
+      clone, a press every 0.5 s during the check (F3, alt+F3, Find All,
+      ctrl+f, ctrl+i); shot the tab's bar and the clone's own bar.
+      **Working:** every press and the tab's bar read "PdfPane: checking the
+      password for lbA.pdf..."; at the verdict the bar shows "loading
+      lbA.pdf..." with no "needs a password" beside it; a wrong password
+      brings back "needs a password" and the Wrong password prompt.
+      `say_locked` and the checking line are written on the tab only:
+      whether the clone's bar shows the tab's line is the rig's to say.
 - [ ] [dev rig] **B3, K7 as built**, RC-K9's routes: a cut file, then whole; a
       real `latexmk`; F-BOX's Reload; and E2: the PDF missing at a restart,
       then back. **Working:** it reopens only when the file is complete and

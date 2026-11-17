@@ -62,6 +62,7 @@ folder.
     cd "$D" && python3 savenet_probe.py [ROW ...]
 """
 import atexit
+import io
 import contextlib
 import functools
 import os
@@ -14041,6 +14042,203 @@ def _(route, order):
               repr((reloads_, calls)))
     finally:
         undo()
+
+
+
+# -- 2b: 'checking the password' while his answer is checked (batch1 2b-1) --
+
+def checking_of(path):
+    return "PdfPane: checking the password for %s..." % os.path.basename(path)
+
+
+def needs_of(path):
+    return ("PdfPane: %s needs a password -- PdfPane: Reload asks for it"
+            % os.path.basename(path))
+
+
+def presses(view):
+    """Each find press's last line on `view` (a tab or a clone): F3,
+    alt+F3, ctrl+f and ctrl+i (pdf_pane_find with the key's from_key), and
+    Find All."""
+    out = {}
+    for name, press in (
+            ("F3", lambda: P.PdfPaneFindNextCommand(view).run(
+                None, forward=True, from_key=True)),
+            ("alt+F3", lambda: P.PdfPaneFindFirstCommand(view).run(None)),
+            ("ctrl+f", lambda: P.PdfPaneFindCommand(view).run(
+                None, from_key=True)),
+            ("ctrl+i", lambda: P.PdfPaneFindCommand(view).run(
+                None, from_key=True)),
+            ("Find All", lambda: P.PdfPaneFindAllCommand(view).run(None))):
+        del STATUS[:]
+        press()
+        out[name] = STATUS[-1] if STATUS else None
+    return out
+
+
+@row(990)
+def _():
+    # 2b (batch1 design 'item 2b', 2b-1): his typed password is being
+    # checked (the probe held: the check that takes 7-10 s on the rig's
+    # 10,368-page AES PDF) -- the tab's own line says so, and every find
+    # press in the tab and its clone with it; at the check's every exit
+    # _checked ends that line only (compare-and-erase): a Viewer -> erased,
+    # none -> "needs a password" again. Reverts in the build report.
+
+    # (a) + (b): the right password.
+    reset()
+    path, view = locked_front("2b right.pdf")
+    other = clone(view)
+    with held_probes() as works:
+        PANELS.answer(PASSWORD)
+        checking = checking_of(path)
+        tab_said, clone_said = presses(view), presses(other)
+        check("row 990 2b (a) checking: the tab's line, and every press in "
+              "the tab and its clone says it",
+              err(view) == checking and bool(works)
+              and set(tab_said.values()) == {checking}
+              and set(clone_said.values()) == {checking},
+              repr((err(view), tab_said, clone_said)))
+        try:
+            for work in list(works):
+                work()                  # the verdict, "opens", posted
+            BACKEND.gate.clear()        # the load it starts waits here
+            sublime.drain()
+            loading = V.for_view(view)
+            said = presses(view)
+            check("row 990 2b (b) it opens: the checking line gone, the "
+                  "Viewer's 'loading' only; a press says 'loading'",
+                  loading is not None and loading.layout is None
+                  and not err(view)
+                  and view.get_status("pdfpane") ==
+                  "PdfPane: loading 2b right.pdf..."
+                  and set(said.values()) ==
+                  {"PdfPane: loading 2b right.pdf..."},
+                  repr((err(view), view.get_status("pdfpane"), said)))
+        finally:
+            BACKEND.gate.set()
+
+    # (c) a wrong password: "needs" back, the "Wrong password." prompt.
+    reset()
+    path, view = locked_front("2b wrong.pdf")
+    with held_probes() as works:
+        PANELS.answer("not the password")
+        was = err(view)
+        for work in list(works):
+            run_probe(work)
+    check("row 990 2b (c) a wrong password: 'needs a password' back, the "
+          "Wrong password prompt shown",
+          was == checking_of(path) and err(view) == needs_of(path)
+          and PANELS.shown[-1:] == ["Wrong password. Password for "
+                                    "2b wrong.pdf:"],
+          repr((was, err(view), PANELS.shown)))
+    PANELS.cancel()
+
+    # (d) the probe raising (F7 -> _let_go): "needs a password" back.
+    reset()
+    path, view = locked_front("2b raises.pdf")
+    real_verdict = P._verdict
+
+    def raising(back, path_, password):
+        raise SystemExit("the probe raises (2b (d))")
+    P._verdict = raising
+    try:
+        with held_probes() as works:
+            PANELS.answer(PASSWORD)
+            was = err(view)
+            with contextlib.redirect_stderr(io.StringIO()):
+                for work in list(works):
+                    run_probe(work)
+    finally:
+        P._verdict = real_verdict
+    check("row 990 2b (d) the probe raising: 'needs a password' back, "
+          "nothing left checking",
+          was == checking_of(path) and err(view) == needs_of(path)
+          and not P._CHECKING, repr((was, err(view), list(P._CHECKING))))
+    PANELS.cancel()
+
+    # (e) a failure of another kind: the verdict "other" -> attach -> the
+    # load fails (_kept's "could not open" stands); and the file gone at
+    # the verdict (attach's say_missing stands).
+    reset()
+    path, view = locked_front("2b other.pdf")
+    with held_probes() as works:
+        PANELS.answer(PASSWORD)
+        BACKEND.geometry_fails = True
+        with contextlib.redirect_stdout(io.StringIO()):
+            for work in list(works):
+                run_probe(work)
+            wait_for(lambda: V.for_view(view) is None
+                     and "could not open" in (err(view) or ""), 20)
+            run_for(300)
+        BACKEND.geometry_fails = False
+    check("row 990 2b (e) a failure of another kind: _kept's 'could not "
+          "open' stands",
+          err(view) == "PdfPane: could not open 2b other.pdf -- see the "
+          "console; PdfPane: Reload tries again", repr(err(view)))
+    reset()
+    path, view = locked_front("2b gone.pdf")
+    with held_probes() as works:
+        PANELS.answer(PASSWORD)
+        with contextlib.redirect_stdout(io.StringIO()):
+            for work in list(works):
+                work()                          # the verdict: "opens"
+            os.remove(path)                     # gone before its attach
+            sublime.drain()
+    check("row 990 2b (e) the file gone at the verdict: attach's 'not there "
+          "right now' stands",
+          err(view) == "PdfPane: 2b gone.pdf is not there right now -- "
+          "PdfPane: Reload when it is back", repr(err(view)))
+
+    # (f) L5: the locked kept tab, the prompt cancelled, Reload asks again
+    # -- then as (a) and (b).
+    reset()
+    path, view = locked_front("2b reload.pdf")
+    PANELS.cancel()
+    ticks()
+    asked = len(PANELS.shown)
+    P.PdfPaneReloadCommand(view).run(None)
+    wait_for(lambda: PANELS.up is not None, 20)
+    with held_probes() as works:
+        PANELS.answer(PASSWORD)
+        was, said = err(view), presses(view)
+        try:
+            for work in list(works):
+                work()
+            BACKEND.gate.clear()
+            sublime.drain()
+            after = err(view), presses(view)
+        finally:
+            BACKEND.gate.set()
+    check("row 990 2b (f) L5, Reload of the locked kept tab: checking, then "
+          "'loading' only",
+          len(PANELS.shown) == asked + 1 and was == checking_of(path)
+          and set(said.values()) == {checking_of(path)}
+          and not after[0] and set(after[1].values()) ==
+          {"PdfPane: loading 2b reload.pdf..."},
+          repr((PANELS.shown[asked:], was, said, after)))
+
+    # (g) the tab closed during the check: nothing raises, nothing written
+    # to the dead view.
+    reset()
+    path, view = locked_front("2b closed.pdf")
+    with held_probes() as works:
+        PANELS.answer(PASSWORD)
+        close(view, "nein")
+        dead = not V.live(view)
+        before = err(view)
+        raised = []
+        locked_before = view.id() in V._locked
+        try:
+            for work in list(works):
+                run_probe(work)
+        except Exception as e:
+            raised.append(e)
+    check("row 990 2b (g) the tab closed during the check: nothing raises, "
+          "no line written to the dead view",
+          dead and not raised and err(view) == before
+          and (view.id() in V._locked) == locked_before and not P._CHECKING,
+          repr((dead, raised, before, err(view), view.id() in V._locked)))
 
 
 # The review's rows (changed-on-disk/review.md), adopted: its 901, 902,
