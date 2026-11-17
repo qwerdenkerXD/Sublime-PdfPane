@@ -2971,7 +2971,8 @@ day**: see *"A page mutool stops at no longer takes the document's text with it"
 - **Fresh-open landings: land when laid out (built 2026-11-17 on branch `fresh-open`, on
   7b92262; design `~/.claude-scratch/pdfpane/fwd-clamp/design.md`, design 3, after the
   attacks a, bc, de, f and g).** A fresh open of a long or byte-heavy PDF reaches on_ready
-  before Sublime has laid it out: `layout_extent` is a page prefix (2,460 px) for 1-5.6 s,
+  before Sublime has laid it out: `layout_extent` is a page prefix (2,460 px) for 1-5.6 s
+  (17-40 s for 141-282 MB scans, the third round),
   every scroll is clamped to it, and the read-back's last repair puts y at 0 and restores
   the poll's p. 1 -- FS-1 (the forward line over p. 1, class 1), FS-2 (the store and
   `pdf_pane_page` become 1, class 1), FS-3 (the page route lands p. 1, class 2); and RL-1
@@ -2996,6 +2997,12 @@ day**: see *"A page mutool stops at no longer takes the document's text with it"
     to one; the build's own call: a UI thread busy across ticks found one queued per
     tick); `settle` reads it again (all three, G-3), sets `laid` and writes the owed
     place with its `then`. `restore_anchor` consumes its anchor while something is owed.
+  - **The review of a6d9dd5** (R-1, R-2, class 1, fixed): `put_back` and `set_viewport_y`
+    clear `owed` after a laid write -- an Escape or outline cancel that was the first write on
+    the whole reading (the rig's RG4 order: keys pressed in the wait run just after the
+    whole, before the poll's settle) left the place owed for good; and `restore_anchor`'s
+    owed branch moves `last_position` to the new Layout from `last_anchor`, so an arrow key
+    after a zoom or refit in the wait acts from the target, not from the old Layout's y.
   - **No bound; one last exit.** The landing stays owed until it takes. A view that never
     qualifies gets one last exit `LAST_EXIT_S` after the poll's first tick that reached the
     check: with the buffer ours and the rows laid, `laid` is set and the owed place written
@@ -3042,10 +3049,19 @@ day**: see *"A page mutool stops at no longer takes the document's text with it"
   - **Declared, class 3** (design §4, one line each): A7, A8/E, C3, D5, D6(i), D7, D8, the
     zoom blanking, a key in a not-laid clone and the clone outline cancel, a click, a
     sideways key or the find panel in the wait, a wheel between a deferred restore's
-    capture and the restore, G-7. **A1 stays a gate:** on a scaled display whose slope is
+    capture and the restore, G-7. And from the review of a6d9dd5, one line each:
+    - `opening …` is no longer taken down when the PDF closes during the wait (W4): it fades
+      as a status message does;
+    - a zoom in the wait with nothing owed parks the view's own place: the bar reads
+      `Page 1 / 70 (laying out)` for the wait, and it lands where it was;
+    - `put_back` counting as a destination (F4) disarms `findui._Revealed` when an Escape
+      falls between a Sublime-find hook and its landing (~1 ms);
+    - `laid` starts False even for a view laid out by on_ready, so nothing is recorded from
+      it until the first `settle`, one poll tick later. **A1 stays a gate:** on a scaled display whose slope is
     not 1 every open would wait `LAST_EXIT_S` (class 2); attack-a Q1 before this lands
     there.
-  - **Tests:** `landing_probe.py` (L1-L16, B1, F1, F1b, F1c, F2, N1, N2, F3-F6, F8, C1;
+  - **Tests:** `landing_probe.py` (L1-L16, B1, F1, F1b, F1c, F2, N1, N2, F3-F6, F8, C1, and
+    the review's RV1, RV2, RV2b, RV3, RV7, RV8;
     F1c pins the rig's third-round transient stores in a rebuild's bytes window) and
     `reopen_probe.py`'s Z25′ (Z26 unchanged), each revert-checked. Step 0: the probe fakes
     that modelled a Sublime that never lays out (a constant extent, none, or no buffer)
@@ -3054,6 +3070,8 @@ day**: see *"A page mutool stops at no longer takes the document's text with it"
     `row_tops = LAID`; savenet's model tab (which native, picture_scan and copy_image
     run) its Layout's height over page lines and its bytes' rows over a read-back;
     boot_probe's place rows an honest buffer (`honest`); findui's tab open for a tick;
+    native_probe row 74 its own extent a few px off the Layout's (H-1: the model's new
+    extent had hidden a bottom taken from the Layout);
     native_probe row 81's plant moved to stand before the poll's new size question.
   - **Open:** the dev rig's *Fresh-open landings (BUILD)* (VERIFY §14); his eye on the
     wait, the jump and the wording.
