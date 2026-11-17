@@ -1700,6 +1700,9 @@ class Place:
         self.view.set_viewport_position(position, False)
         self._note(position)
         self.destinations += 1
+        # The write may be the first on a whole reading (_waits() laid it
+        # here, before the poll's settle): nothing is owed any more (R-1).
+        self.owed = None
 
     def set_viewport_y(self, layout_y):
         """Put the view at `layout_y`, a y of the Viewer's Layout, its x
@@ -1714,6 +1717,7 @@ class Place:
             return
         self.view.set_viewport_position(position, False)
         self._note(position, layout_y)
+        self.owed = None                # as put_back (R-1)
 
     def layout_extent(self):
         return self.view.layout_extent()
@@ -2179,6 +2183,12 @@ class Place:
             # calibrate's restore at the settling tick, a repair in the
             # wait, a zoom or refit -- consumed, and the landing stays.
             self.anchor = self.anchor_at = self.h_anchor = None
+            # And the stored position moved to the new Layout, from the
+            # anchor: a relative key in the wait reads it (R-2).
+            if self.last_anchor is not None and self.last_position:
+                y = viewer.layout.position_from_anchor(*self.last_anchor)
+                self.last_position = (self.last_position[0],
+                                      max(0.0, self.from_layout(y)))
             return
         if self.anchor and self.anchor_at is not None \
                 and self.anchor_at != self.destinations \

@@ -1082,5 +1082,138 @@ tick(v)
 check("C1 Escape: put back where he was (the top)",
       page_shown(v, view) == 1, "p. %d" % page_shown(v, view))
 
+# ======================================================== the review's RV rows
+# The review of a6d9dd5 (fwd-clamp/review/review.md): R-1, a put_back or
+# set_viewport_y that is the first write on a whole reading (the rig's RG4
+# order: keys pressed in the wait run just after the whole, before the
+# poll's settle) left the place owed for good; R-2, a zoom or refit in the
+# wait left the stored position in the old Layout, and an arrow key then
+# acted from it. Rows RV1, RV2, RV2b, RV3, RV7, RV8 are the reviewer's.
+# ===================================================================== RV1
+# put_back at the first qualifying reading, before the poll's settle:
+# `_waits()` turns `laid` True, put_back writes -- does `owed` clear?
+fresh_store(5)
+v, view = scene()
+p = v.tab_place
+tick(v)
+forward(v, 40)
+was = p.reader_position()
+p.goto(30, remember=False, keep_place=False)        # the outline's preview
+view.complete()                                     # whole, no poll yet
+p.put_back(was)                                     # ... its cancel
+for _ in range(5):
+    tick(v)
+check("RV1 put_back at the first whole reading: owed cleared, reads",
+      p.owed is None and p.reads(), "owed %r" % (p.owed,))
+# his wheel to p. 60
+view.y = p.from_layout(v.layout.page_top(59)) + 10
+for _ in range(3):
+    tick(v)
+check("RV1 a wheel to p. 60 after: bar and store follow",
+      bar(view).startswith("Page 60 / 70  ") and store() == 60,
+      "%r, store %s" % (bar(view), store()))
+p.step_page(1)
+check("RV1 PgDn after the wheel: p. 61",
+      page_shown(v, view) == 61, "p. %d" % page_shown(v, view))
+
+# ===================================================================== RV2
+# A zoom in the wait, then an arrow key (scroll_by) in the wait: the key
+# must act from the target, at the new zoom.
+for zoom in (2.0, 0.5):
+    fresh_store(1)
+    v, view = scene()
+    p = v.tab_place
+    tick(v)
+    forward(v, 40)
+    v.set_zoom(zoom)
+    tick(v)
+    p.scroll_by(40)
+    tick(v)
+    check("RV2 zoom %.1f then scroll_by(40) in the wait: still p. 40" % zoom,
+          stored_page(p) == 40, "stored p. %s" % stored_page(p))
+    view.complete()
+    tick(v)
+    tick(v)
+    check("RV2 zoom %.1f: lands on p. 40, store 40" % zoom,
+          page_shown(v, view) == 40 and store() == 40,
+          "p. %d, store %s" % (page_shown(v, view), store()))
+
+# ===================================================================== RV3
+# A refit (width change) in the wait, then scroll_by: same as RV2.
+fresh_store(1)
+v, view = scene()
+p = v.tab_place
+tick(v)
+forward(v, 40)
+v.layout.set_width(450)
+v.width = 450
+v.refit()
+tick(v)
+p.scroll_by(40)
+view.complete()
+tick(v)
+tick(v)
+check("RV3 refit in the wait, then scroll_by(40): lands on p. 40",
+      page_shown(v, view) == 40, "p. %d" % page_shown(v, view))
+
+# ===================================================================== RV7
+# A Find All preview + Escape across the first whole reading (the List's
+# own put_back path): owed must not survive.
+fresh_store(5)
+v, view = scene()
+p = v.tab_place
+tick(v)
+p.goto(20)
+pre = p.reader_position()
+p._scroll_to((0.0, p.from_layout(v.layout.page_top(44))))   # a preview
+view.complete()
+p.put_back(pre)                                           # Escape
+tick(v); tick(v)
+check("RV7 preview, whole, Escape before the poll: on p. 20, reads",
+      page_shown(v, view) == 20 and p.reads(),
+      "p. %d owed %r bar %r" % (page_shown(v, view), p.owed, bar(view)))
+
+
+# ===================================================================== RV8
+# The stuck state (RV1) across a read-back: does the repair put him back?
+fresh_store(5)
+v, view = scene()
+p = v.tab_place
+tick(v)
+forward(v, 40)
+was = p.reader_position()
+p.goto(30, remember=False, keep_place=False)
+view.complete()
+p.put_back(was)
+for _ in range(3):
+    tick(v)
+view.y = p.from_layout(v.layout.page_top(59)) + 10      # his wheel: p. 60
+for _ in range(3):
+    tick(v)
+view.bytes_h = 30000.0
+view.clobber()
+for _ in range(6):
+    tick(v)
+check("RV8 stuck place across a read-back: back on p. 60",
+      page_shown(v, view) == 60, "p. %d" % page_shown(v, view))
+
+# ===================================================================== RV2b
+# The rig's RG4 order: keys pressed in the wait run just AFTER the whole,
+# before the poll's settle. A zoom, then an arrow key, both queued.
+for zoom in (1.25, 2.0):
+    fresh_store(1)
+    v, view = scene()
+    p = v.tab_place
+    tick(v)
+    forward(v, 40)
+    view.complete()                     # the whole; no poll yet
+    v.set_zoom(zoom)                    # the queued ctrl+=
+    p.scroll_by(40)                     # the queued down arrow
+    tick(v)
+    tick(v)
+    check("RV2b zoom %.2f + arrow queued across the whole: on p. 40, store 40"
+          % zoom, page_shown(v, view) == 40 and store() == 40,
+          "p. %d, store %s" % (page_shown(v, view), store()))
+
 print("RESULT:", "PASS" if not FAIL else "FAIL -- %s" % ", ".join(FAIL))
 sys.exit(1 if FAIL else 0)
