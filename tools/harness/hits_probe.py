@@ -283,6 +283,7 @@ v5 = V.Viewer(FakeView(), VERIFY, real)
 v5.layout = Layout(real.geometry(VERIFY), chrome=24.0)
 v5.layout.set_width(800)
 v5.width = 800
+v5.write_buffer()                       # as the load does (step 0)
 v5.sync_wanted()
 v5.start_index()
 wait(v5, lambda: v5.index_state in ("complete", "failed"))
