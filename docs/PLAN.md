@@ -2829,7 +2829,9 @@ day**: see *"A page mutool stops at no longer takes the document's text with it"
     (P14) -- and a double-click on one opens the source stored for it, as a frozen
     tab's does: `path:line`, the isfile check, no new lookup; a file gone says `… is
     no longer at <path>`. A double-click elsewhere on such a row still says why it
-    cannot follow. The underlines go only where the rows go (a re-list's `_reset`, a
+    cannot follow. Its header and foot begin `source links: from the build of …` in
+    every reads state, as a frozen tab's do (`_dated`; the coordinator's call: the
+    lines it opens are that build's). The underlines go only where the rows go (a re-list's `_reset`, a
     retired panel, `_clear`) and at `saved()`. A stale panel is re-listed as soon as
     it is shown, so on screen this is the inert panel's. Tests: `matches_probe.py`
     S7, T8b, F1p.

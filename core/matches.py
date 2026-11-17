@@ -802,8 +802,10 @@ class List(listing.Holder):
             answer[0] == "source" for answer in self.sources.values())
 
     def _dated(self):
-        """Is the links' build said: outside `claimed` (C27, C73)."""
-        return not self._claimed_now()
+        """Is the links' build said: outside `claimed` (C27, C73), and on a
+        stale or inert panel, whose links open lines of the build its rows
+        were read from (S7, since c5640d6), as a frozen tab's do."""
+        return self.stale or self.inert or not self._claimed_now()
 
     def _reads_now(self):
         """The PDF's reads state (None: claimed), or "gone" with no
@@ -838,12 +840,14 @@ class List(listing.Holder):
 
     def _foot_text(self):
         if self.inert:
-            return ('the PDF changed -- these rows are the version read '
-                    'before; search "%s" and Find All again to list the '
-                    'current one' % self.identity.query)
+            return self._links_first() + (
+                'the PDF changed -- these rows are the version read '
+                'before; search "%s" and Find All again to list the '
+                'current one' % self.identity.query)
         if self.stale:
-            return ("the PDF changed -- these rows are the version read "
-                    "before; they are listed again when this panel is shown")
+            return self._links_first() + (
+                "the PDF changed -- these rows are the version read "
+                "before; they are listed again when this panel is shown")
         if self.status is None:
             return self._links_first() + listing.READING
         return self._links_first() + self.status.line

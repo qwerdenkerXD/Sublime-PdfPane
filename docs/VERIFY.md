@@ -910,7 +910,10 @@ that appears on a few dozen pages, then Find All.
       2026-11-17: the source links behave as the page labels). Panel form,
       Find All a word with source links, search another word, rebuild the
       PDF, then show the list from the panel switcher: its header says the
-      PDF changed. **Working:** `trees.tex:12` is still underlined as before;
+      PDF changed, and it and the line under the rows begin `source links:
+      from the build of …`, the build before the rebuild. **Working:** that
+      reads as where the links' lines come from; `trees.tex:12` is still
+      underlined as before;
       a double-click on it opens the `.tex` at that line, once; a
       double-click on the row's text says why it cannot go to the PDF.
 - [ ] **Is the stale-sidecar note seen?** Build without SyncTeX after a

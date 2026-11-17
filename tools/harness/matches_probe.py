@@ -1826,11 +1826,14 @@ def _():
     double-click on one opens the source stored for it exactly once, no
     lookup, as a frozen tab's link does; a file gone says `... is no
     longer at <path>` and opens nothing; `no source` stays its text; a
-    double-click elsewhere on the row still says why it cannot follow; a
+    double-click elsewhere on the row still says why it cannot follow;
+    the header and the foot say `source links: from the build of ...` in
+    the claimed state too, as a frozen tab's (the coordinator's call); a
     re-list (_reset) takes the old regions away with the rows, and the new
     rows' answers are underlined afresh. Reverts: the erase at stale, the
     erase at inert, the hook or the open declining a stale or inert list's
-    link, no erase at the re-list."""
+    link, no erase at the re-list, `_dated` false for a stale or inert
+    panel."""
     gone = os.path.join(TMP, "Git Repos", "ch 9.tex")
     for arm in ("stale", "inert"):
         s = Scene(needles={p: 1 for p in range(10)}, n_pages=10,
@@ -1842,6 +1845,8 @@ def _():
             plant(lst, 1, ("source", gone, 9, 1, False))
             plant(lst, 2, ("none", "SyncTeX could not place that line"))
             keys = dict(lst.link_keys)
+            live_ends = head_foot(panel)
+            built = lst.identity.built      # the build the links came from
             if arm == "stale":
                 s.focus(s.view)
                 s.window.run_command("hide_panel", {"panel": M.PANEL})
@@ -1871,6 +1876,14 @@ def _():
                   run_of(panel, lst, 2).rstrip() == M.NO_SOURCE
                   and underlined(panel, lst, 2) == [],
                   repr(run_of(panel, lst, 2)))
+            line = "source links: from the build of %s -- " % M._when(
+                lst.identity.built)
+            ends = head_foot(panel)
+            check("S7 %s: the header and the foot name the links' build"
+                  % arm, s.v.reading_state() is None and len(ends) == 2
+                  and built is not None and lst.identity.built == built
+                  and all(end.lstrip(" —").startswith(line) for end in ends)
+                  and not any(line in end for end in live_ends), repr(ends))
             asked = len(look.asked)
             reads = len(s.backend.reads)
             del s.window.opened[:]
