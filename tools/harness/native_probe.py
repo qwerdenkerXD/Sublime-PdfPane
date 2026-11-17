@@ -2841,6 +2841,13 @@ def _():
     tab = viewer.tab_place
     tops = [viewer.layout.page_top(i) for i in range(viewer.n_pages())]
     height = view.viewport_extent()[1]
+    # The view's own extent a few px off the Layout's, as Sublime's is
+    # until a calibrate (no poll runs in this row): the bottom PgDn goes to
+    # is the view's, and a bottom taken from the Layout must show. The
+    # model's tab answers the Layout's height since fresh-open landings'
+    # step 0, which hid that (the review of a6d9dd5, H-1).
+    laid = view.layout_extent()[1] + 7.0
+    view.layout_extent = lambda: (800.0, laid)
     view.y = tops[3] + 300.0
     key(view, by="page", amount=1)
     down = view.y
