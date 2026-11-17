@@ -318,6 +318,7 @@ core/viewer.py:1171	viewer_of	settings.key	pdf_pane_path	B	a keyed view is its o
 core/viewer.py:1174	viewer_of	for_view	for_view(keyed)	B	the resolution itself: a view to its buffer's Viewer (2.6b)
 core/viewer.py:1190	reader_state	for_view	for_view(view)	T	the keyed view, on purpose: save net, hand-over, marks' state, loading (one key per buffer)
 core/viewer.py:1194	reader_state	settings.key	pdf_pane_path	T	pdf_pane_path names the keyed view, by design
+core/viewer.py:11139	say_not_ready	for_view	for_view(tab)	T	the keyed view, on purpose: the tab's Viewer, loading (one key per buffer)
 core/viewer.py:11112	say_not_ready	settings.key	pdf_pane_path	T	pdf_pane_path names the keyed view, by design (read on tab_of's tab)
 core/viewer.py:1322	ensure_ticking	timer.any	_tick	N	not bound to a view (a window, the generation, a job, a search generation)
 core/viewer.py:1332	_tick	VIEWERS.direct	VIEWERS.values	B	every Viewer, by design

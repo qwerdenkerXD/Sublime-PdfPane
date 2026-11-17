@@ -4357,6 +4357,64 @@ check("L-1 F3 on a Viewer with no layout: 'PdfPane: loading x.pdf...'",
       repr(STATUS[-1:]))
 V.VIEWERS.pop(loading_tab.id(), None)
 os.remove(locked_path)
+# Review F1: a load in progress AFTER a failure line -- unlocked (the
+# password's answer), reloaded (a kept tab), the missing file back (Q-ACT):
+# the failure's line on the tab, then a new Viewer's start(), its load
+# thread not run (attach's own route is matches_probe L7 (e); this fake
+# window has no theme for its prepare_view). F3 and alt+F3, on the tab and a
+# clone, say the load's line, never the old one. Revert: the err line first.
+
+
+def _kept_line(view, path):
+    """_kept's other failure, as it writes it."""
+    view.set_status("pdfpane_err", (
+        "PdfPane: could not open %s -- see the console; "
+        "PdfPane: Reload tries again") % os.path.basename(path))
+
+
+for label, failure in (("unlocked", V.say_locked), ("reloaded", _kept_line),
+                       ("missing back", V.say_missing)):
+    fw = Window()
+    again = BufferView()
+    again._window = fw
+    fw._views.append(again)
+    for key in ("pdf_pane", "pdf_pane_view"):
+        again.settings().set(key, True)
+    again_path = os.path.join(os.environ.get("TMPDIR") or "/tmp",
+                              "%s f1.pdf" % label)
+    with open(again_path, "wb") as fh:
+        fh.write(b"%PDF-1.4\n%%EOF\n")
+    again.settings().set("pdf_pane_path", again_path)
+    with contextlib.redirect_stdout(io.StringIO()):
+        failure(again, again_path)
+    old = again.get_status("pdfpane_err")
+    V._locked.discard(again.id())       # the unlock's answer drops it
+    again_v = V.Viewer(again, again_path, FakeBackend())
+    V.VIEWERS[again.id()] = again_v
+    V.threading.Thread = _NoThread
+    try:
+        again_v.start()
+    finally:
+        V.threading.Thread = _real_thread
+    again_clone = again.clone()
+    again_clone._window = fw
+    fw._views.append(again_clone)
+    want = "PdfPane: loading %s f1.pdf..." % label
+    for where, pressed in (("the tab", again), ("a clone", again_clone)):
+        for key, press in (
+                ("F3", lambda: P.PdfPaneFindNextCommand(pressed).run(
+                    None, forward=True, from_key=True)),
+                ("alt+F3", lambda: P.PdfPaneFindFirstCommand(pressed).run(
+                    None))):
+            BAR.clear()
+            press()
+            check("F1 %s, then loading, %s: %s says the load's line"
+                  % (label, where, key),
+                  again_v.layout is None and bool(old)
+                  and again.get_status("pdfpane_err") == old
+                  and STATUS[-1:] == [want], repr(STATUS[-1:]))
+    V.VIEWERS.pop(again.id(), None)
+    os.remove(again_path)
 
 check("pwfocus: T1 and F's field ran here -- view_kind answered a kind",
       sum(1 for kind in KINDS if kind is not None) > 0,

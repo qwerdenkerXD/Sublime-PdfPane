@@ -11121,18 +11121,29 @@ NOT_READY = {
 
 def say_not_ready(view):
     """L-1: a press that needs the document, on a PdfPane tab -- or a clone
-    of one -- with no loaded document: the TAB's own line first
-    (say_own_line: written at the evidence, naming the remedy -- "needs a
-    password", "loading x.pdf..."), else reader_state's line from
+    of one -- with no loaded document. A load in progress (a Viewer, no
+    layout yet) says its "loading x.pdf...", before any older failure line
+    still on the tab; else the TAB's own line (say_own_line: written at the
+    evidence, naming the remedy -- "needs a password"), else reader_state's
+    line from
     NOT_READY, for a tab no line has reached yet (startup before discovery,
     a tick before rebuild_views). Never "still loading" on a tab that will
     not load until he acts."""
     tab = tab_of(view)
+    name = os.path.basename(tab.settings().get("pdf_pane_path")
+                            or tab.file_name() or "")
+    # A load in progress first (review F1): its Viewer's "loading x.pdf..."
+    # is true NOW, while the tab's pdfpane_err may still be the failure
+    # before it -- an unlock, a Reload, the missing file back -- which
+    # nothing erases when the new load starts.
+    loading = for_view(tab)
+    if loading is not None and loading.layout is None:
+        sublime.status_message(tab.get_status("pdfpane")
+                               or NOT_READY["loading"] % name)
+        return
     if say_own_line(tab):
         return
     line = NOT_READY.get(reader_state(tab), NOT_READY["loading"])
-    name = os.path.basename(tab.settings().get("pdf_pane_path")
-                            or tab.file_name() or "")
     sublime.status_message(line % name if "%s" in line else line)
 
 

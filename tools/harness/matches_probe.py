@@ -1059,6 +1059,63 @@ def _():
         s.close()
 
 
+class _NoThread(object):
+    """threading.Thread for a load that is not run: the Viewer stays with
+    no layout, as during a load."""
+    def __init__(self, *args, **kwargs): pass
+    def start(self): pass
+
+
+class _AttachTab(PdfTab):
+    def retarget(self, path): pass
+
+
+def _kept_line(view, path):
+    """_kept's other failure, as it writes it."""
+    view.set_status("pdfpane_err", (
+        "PdfPane: could not open %s -- see the console; "
+        "PdfPane: Reload tries again") % os.path.basename(path))
+
+
+def loading_failures():
+    """The three ways a tab with a failure line loads again (review F1):
+    unlocked (the password's answer), reloaded (a kept tab), the missing
+    file back (Q-ACT)."""
+    return (("unlocked", V.say_locked), ("reloaded", _kept_line),
+            ("missing back", V.say_missing))
+
+
+def loading_after(window, failure, label):
+    """A keyed tab in `window` with `failure`'s line, then the real
+    V.attach() as the password's answer, Reload and Q-ACT run it, its load
+    thread not started. (tab, a clone, the Viewer, the old line)."""
+    window.project_data = lambda: None
+    view = _AttachTab()
+    for key in ("pdf_pane", "pdf_pane_view"):
+        view.settings().set(key, True)
+    path = os.path.join(TMP, "%s doc.pdf" % label)
+    with open(path, "wb") as f:
+        f.write(b"%PDF-1.4 the fake backend reads nothing here\n%%EOF\n")
+    view.settings().set("pdf_pane_path", path)
+    window.add(view)
+    window.focus_view(view)
+    failure(view, path)
+    old = view.get_status("pdfpane_err")
+    saved = V._backend, V._backend_error
+    V._backend, V._backend_error = FakeBackend(), None
+    real = V.threading.Thread
+    V.threading.Thread = _NoThread
+    try:
+        loading = V.attach(view, "secret", unlockable=False,
+                           on_error=V._kept)
+    finally:
+        V.threading.Thread = real
+        V._backend, V._backend_error = saved
+    clone = window.add(view.clone())
+    window.focus_view(view)
+    return view, clone, loading, old
+
+
 @row("L7")
 def _():
     """A locked tab: no list; Find All says what a search there says.
@@ -1122,6 +1179,32 @@ def _():
         check("L7 (d) ... discovery pending: the 'loading' line",
               said == "PdfPane: locked doc.pdf is still loading -- try "
               "again", repr(said))
+        # (e) review F1: a load in progress AFTER a failure line -- the
+        # password's answer, a Reload of a kept tab, Q-ACT once the file is
+        # back: the real attach(), its load thread not run (a Viewer, no
+        # layout, "loading x.pdf..."), the old pdfpane_err still on the
+        # tab. Find All, on the tab and a clone, says the load's line.
+        # Revert: the err line first.
+        for label, failure in loading_failures():
+            tab, clone_view, loading, old = loading_after(window, failure,
+                                                          label)
+            try:
+                for where, pressed in (("the tab", tab),
+                                       ("a clone", clone_view)):
+                    BAR.clear()
+                    P.PdfPaneFindAllCommand(pressed).run(None)
+                    said = BAR.messages[-1] if BAR.messages else None
+                    check("L7 (e) %s, then loading, %s: Find All says the "
+                          "load's line, not the old one" % (label, where),
+                          loading is not None and loading.layout is None
+                          and tab.get_status("pdfpane_err") == old
+                          and said == "PdfPane: loading %s doc.pdf..."
+                          % label, repr(said))
+            finally:
+                V._locked.discard(tab.id())
+                V.VIEWERS.pop(tab.id(), None)
+                if loading is not None:
+                    done_closing(loading)
     finally:
         V._backend, V._backend_error = discovery
         V._locked.discard(view.id())
