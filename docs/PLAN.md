@@ -549,7 +549,8 @@ third was closed with its marks, and the last showed the PDF's bytes as text.
   *All text on this page* copies the clone's page, and its line shows in the clone too. **A press on a page acts in the view it
   landed in** (NO-CLONE2 on 78b53ff, F1 class 2, F2 class 3): a phantom's `subl:` command runs in the window's front view and the
   press names no view, but its window point lies inside exactly one view's viewport, the clicked one's (rig "Phantom click across
-  views", PdfPane off, 6/6). So `pdf_pane_page_click` first asks each group's visible view by its own `window_to_layout`; in a
+  views", PdfPane off, 6/6). So `pdf_pane_page_click` first asks every view on screen by its own `window_to_layout` (each group's
+  selected sheets and its active view, since 2026-11-17: *Links in side by side and Split View*, below); in a
   clone of the tab it focuses the clone (as a click on text would) and reads the press by the clone's own rows, and a link moves
   the clone (`Viewer.clone_goto`, by its rows), the tab's place, back stack and status untouched. The on_navigate minihtml calls
   after the command does not focus again once the command has (it pulled the keyboard back to the tab after a link in a clone:
@@ -3099,6 +3100,50 @@ day**: see *"A page mutool stops at no longer takes the document's text with it"
     native_probe row 81's plant moved to stand before the poll's new size question.
   - **Open:** the dev rig's *Fresh-open landings (BUILD)* (VERIFY §14); his eye on the
     wait, the jump and the wording.
+- **Links in side by side and Split View act on the first click (built 2026-11-17 on
+  branch `links-fix`, on a3b4906; design `~/.claude-scratch/pdfpane/links-fix/design.md`,
+  after its attack `links-fix/attack.md`).** His report (2026-11-17, his words): "1.
+  side-by-side with some text file F, with F's tab focussed: 2 clicks on a link (toc and
+  weblink, pdf created with pdflatex). First one takes focus, second one follows the link.
+  2. split-view of PDF P to P and P' with P focussed. Clicking a link in P' doesn't do
+  anything, neither taking focus nor following it". The dev rig reproduced both, 5/5 on
+  4215 and 4213 (rig fs-links; the find-all rig README, *Links in split and
+  side-by-side*). **The cause:** `PdfPanePageClickCommand.clicked()` asked only
+  `active_view_in_group(g)`, which names only the FOCUSED sheet of a group's selection;
+  side by side and Split View put both sheets in one group, so the other was never asked
+  and the press fell back to the front view: in (1) F, which has no Viewer, so the command
+  did not run and the phantom's on_navigate only focused P; in (2) P, whose own geometry
+  put the press off its page. **The rule:** a press with an event belongs to the one view
+  on screen whose own `window_to_layout` holds its window point; on screen is, for every
+  group of the command view's window, its selected sheets (`selected_sheets_in_group`, a
+  sheet without a view skipped) and its active view, in that order. A sheet not selected
+  (a background tab) is never asked: its geometry goes stale while hidden. The fallback is
+  master's, unchanged: with no view holding the point, the press is read in the front view
+  (the design's call C2; the attack's S1 found the design's throwaway probe dropping it, and
+  row 88 now pins it kept). Only `clicked()` changed; the focus code did not
+  (`focus_view` on a selected sheet keeps the selection, measured twice). **What changes
+  for him:** (1) and P | Q (two PDFs, Q focused) follow on the first click, the pane
+  clicked gets the keyboard and the pair stays selected; (2) the press in P' moves P', P
+  stays; F | P | P' likewise; F | P' with the tab P hidden in the group no longer focuses
+  the hidden tab (master's model collapsed his selection to P).
+  - **Declared, class 3** (the attack's, one line each): A1, a sheet listed as selected but
+    not drawn, with stale geometry before the drawn active view, would take the press
+    (RQ-T); A2, the opposite order's case, is right as built (RQ-IMG); no static order
+    is right for both, and the order matters only with stale geometry (the panes on screen
+    do not overlap, inferred from the rig's geometry; the attack's model fuzz: 0 wrong of 3000). A4, a clone in another window: if the command
+    runs in the other window's front view, that window's sheets are asked (RQ-W, master's
+    risk widened). The context menu reads the press in `self.view`, not by this rule
+    (RQ-CM). An image sheet focused beside a PDF may run no command at all (RQ-IMG).
+  - **Tests:** `native_probe.py` rows 85-91 (a new `press_in`: the `subl:` command in the
+    window's front view, then the PRESSED view's buffer's on_navigate), revert-checked:
+    master's candidates fail 85, 86, 87, 89, 90 (not its control); every view of the group
+    asked fails 87; the press read and focused in the tab fails 86, 87, 90, 91; the
+    mapping through the front view's place fails 85-87, 89, 90; the fallback dropped fails
+    88. `click_probe.py`'s FakeWindow answers `selected_sheets_in_group` with its one
+    view's sheet; the wiring test pins `selected_sheets_in_group` in `clicked()`.
+    Unchanged and still unreal (the design's C2, reported): click_probe's presses below its
+    fake pane and row 72's control pass only through the fallback.
+  - **Open:** the dev rig's LF-1 and the attack's rig questions (VERIFY §15).
 
 ### The three things this round should be remembered for
 

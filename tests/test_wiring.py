@@ -5203,9 +5203,12 @@ class TestClones(unittest.TestCase):
     def test_a_page_press_acts_in_the_view_it_landed_in(self):
         """NO-CLONE2 on 78b53ff, F1, F2: a phantom's subl: command runs in
         the front view, so the press finds its view by its window point, in
-        each group's visible view; a clone's press is read by its own rows,
-        takes the focus there, and a link moves the clone. No timers."""
+        each group's views on screen: its selected sheets (side by side, Split
+        View: rig fs-links 2026-11-17) and its active view; a clone's press is
+        read by its own rows, takes the focus there, and a link moves the
+        clone. No timers."""
         clicked = _code(self.PANE["PdfPanePageClickCommand.clicked"])
+        self.assertIn("window.selected_sheets_in_group(group)", clicked)
         self.assertIn("window.active_view_in_group(group)", clicked)
         self.assertIn("view.window_to_layout(", clicked)
         self.assertIn("self.clicked(event) or self.view",

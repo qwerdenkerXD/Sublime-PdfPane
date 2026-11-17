@@ -448,7 +448,12 @@ hand is a promise that a click will act and there it would not: nothing in
 a PDF is clickable by default, and in this editor the hand and the click
 are the same fact, so the one cannot be had without the other. The only
 live thing on a page is the document's own **hyperlinks**, which show a
-hand and a tooltip saying where they go before you follow them.
+hand and a tooltip saying where they go before you follow them. A link acts
+on the first click in whichever pane shows it, also when that pane is not
+the focused one: a PDF side by side with a text file or another PDF in one
+group, or either half of a *File ▸ Split View*. The pane you clicked
+follows the link and gets the keyboard, the other one stays where it is,
+and the tabs stay side by side.
 
 In a split window, **right-click the PDF to bring the pane forward** — a
 left click on a page does not reach Sublime at all, which is a property of

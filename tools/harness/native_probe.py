@@ -3401,6 +3401,275 @@ def _():
     viewer.layout = laid
 
 
+# ------------------------------------------- links in side by side, Split View
+# His report (2026-11-17), reproduced by the dev rig (fs-links): with two
+# sheets selected in ONE group (side by side, File > Split View), the first
+# click on a link in the unfocused one only took the focus, and a press in a
+# Split View clone did nothing. A press belongs to the one view on screen --
+# per group its selected sheets and its active view -- whose own viewport
+# holds the window point. Each row sets WIN.active = None before its own
+# focus_view: the model's View() makes a new view active without making it
+# its group's front, so the focus would otherwise be a no-op.
+
+
+def press_in(pressed, event):
+    """A press on an anchor in `pressed`: the subl: command in the window's
+    FRONT view with the window point, is_enabled first (measured, as
+    phantom_click), then the on_navigate of the PRESSED view's buffer with
+    the href alone (fs-links: LK-NAVIGATE on P's phantom). phantom_click
+    takes the front view's buffer, so it cannot model F | P. Whether the
+    command ran."""
+    window = pressed.window()
+    command = P.PdfPanePageClickCommand(window.active_view())
+    ran = command.is_enabled(event)
+    if ran:
+        command.run(None, event)
+    callback = next(p.on_navigate for p in shown(pressed.buf)
+                    if p.on_navigate is not None)
+    callback(V.CLICK_HREF)
+    sublime.drain()
+    return ran
+
+
+def a_link(viewer):
+    """A link at least two pages ahead of its own page."""
+    wait_for(lambda: viewer.links_by_page, 30)
+    return next(link for page in sorted(viewer.links_by_page)
+                for link in viewer.links_by_page[page]
+                if link.target is not None and link.target > link.page + 1)
+
+
+def link_point(viewer, link):
+    """The middle of `link`, in the tab's layout."""
+    return pt_to_layout(viewer, link.page, (link.box[0] + link.box[2]) / 2.0,
+                        (link.box[1] + link.box[3]) / 2.0)
+
+
+def tab_event(view, x, y):
+    """The window point of layout (x, y) in the tab `view`, scrolled so it
+    shows."""
+    view.y = y - 50.0
+    return {"x": x + view.left, "y": y - view.y, "button": 1,
+            "modifier_keys": {}}
+
+
+def at_target(viewer, view, target):
+    return abs(view.y - viewer.layout.page_top(target)) < 0.5
+
+
+def clone_event(viewer, other, link):
+    """The window point of `link` in the clone `other`, scrolled so it
+    shows, read by the clone's own rows."""
+    x, y = link_point(viewer, link)
+    other.y = other.text_to_layout(link.page)[1] - 50.0
+    ex, ey = in_clone(viewer, other, link.page, x, y)
+    return {"x": ex + other.left, "y": ey, "button": 1, "modifier_keys": {}}
+
+
+def image_top(viewer, other, target):
+    """Where page `target`'s image starts in the clone `other`."""
+    return other.text_to_layout(target + 1)[1] \
+        - viewer.layout._page_heights()[target]
+
+
+@row(85)
+def _():
+    # F | P in one group, F focused (his report 1): the first press on a
+    # link in P follows it. Reverts: master's candidates (each group's
+    # active view only); the press mapped through the front view's place.
+    view, viewer = open_tab(copy_of("lf one.pdf"))
+    f = text_tab(os.path.join(folder(), "F.txt"), "text\n")
+    f.left, view.left = 0.0, 840.0
+    select(WIN, f, view)
+    WIN.active = None
+    WIN.focus_view(f)
+    link = a_link(viewer)
+    x, y = link_point(viewer, link)
+    ran = press_in(view, tab_event(view, x, y))
+    check("row 85 F | P, F focused: the first press follows in P, P has the "
+          "keyboard, the pair stays selected",
+          ran and at_target(viewer, view, link.target)
+          and WIN.active_view().id() == view.id()
+          and selected(WIN) == {0: sorted([f.id(), view.id()])},
+          repr((ran, view.y, viewer.layout.page_top(link.target),
+                WIN.active_view().id(), view.id(), selected(WIN))))
+
+
+@row(86)
+def _():
+    # P | P' (Split View) in one group, P focused (his report 2): a press on
+    # a link in P' moves P' by its own rows. Reverts: master's candidates;
+    # the press read and focused in the tab; mapped through the front view.
+    path, view, viewer, other = cloned("lf split.pdf")
+    other.group, other.left = 0, 840.0
+    select(WIN, view, other)
+    WIN.active = None
+    WIN.focus_view(view)
+    link = a_link(viewer)
+    event = clone_event(viewer, other, link)
+    tab_at = view.y
+    ran = press_in(other, event)
+    top = image_top(viewer, other, link.target)
+    check("row 86 P | P', P focused: the press in P' moves P', P stays, P' has "
+          "the keyboard, the pair stays selected",
+          ran and abs(other.y - top) < 0.5 and view.y == tab_at
+          and WIN.active_view().id() == other.id()
+          and selected(WIN) == {0: sorted([view.id(), other.id()])},
+          repr((ran, other.y, top, view.y, tab_at,
+                WIN.active_view().id(), other.id(), selected(WIN))))
+
+
+@row(87)
+def _():
+    # F | P' with the tab P hidden (not selected) in the same group, before
+    # P' in tab order, its stale geometry holding the same point: the press
+    # resolves P', not P. Master focused the hidden tab, which collapsed his
+    # selection to P (P5). Reverts: master's candidates; every view of the
+    # group asked (hidden ones too); the press read and focused in the tab.
+    path, view, viewer, other = cloned("lf hidden.pdf")
+    f = text_tab(os.path.join(folder(), "F.txt"), "text\n")
+    other.group, other.left, view.left, f.left = 0, 840.0, 840.0, 0.0
+    select(WIN, f, other)
+    WIN.active = None
+    WIN.focus_view(f)
+    link = a_link(viewer)
+    x, y = link_point(viewer, link)
+    view.y = y - 50.0                   # stale: the hidden tab shows the link there
+    event = clone_event(viewer, other, link)
+    tab_at = view.y
+    ran = press_in(other, event)
+    top = image_top(viewer, other, link.target)
+    check("row 87 F | P', P hidden beside: P' moves, the hidden P stays, P' "
+          "has the keyboard, the pair stays selected",
+          ran and abs(other.y - top) < 0.5 and view.y == tab_at
+          and WIN.active_view().id() == other.id()
+          and selected(WIN) == {0: sorted([f.id(), other.id()])},
+          repr((ran, other.y, top, view.y, tab_at,
+                WIN.active_view().id(), other.id(), selected(WIN))))
+
+
+@row(88)
+def _():
+    # The fallback, kept as master (call C2): a point no view on screen
+    # holds is read in the front view. Never seen in the editor; a plant:
+    # the point below every pane, the front PDF P having a link at that
+    # layout point below its viewport, which P follows, as on master.
+    # Revert: no fallback (no holder, nothing runs).
+    path = copy_of("lf none.pdf")
+    view, viewer = open_tab(path)
+    select(WIN, view)
+    WIN.focus_view(view)
+    link = a_link(viewer)
+    x, y = link_point(viewer, link)
+    view.y = y - 950.0                  # the link 950 px down: below the 900 px pane
+    event = {"x": x, "y": y - view.y, "button": 1, "modifier_keys": {}}
+    held = P.PdfPanePageClickCommand(view).clicked(event)
+    ran = press_in(view, event)
+    check("row 88 a point no pane holds: read in the front view, as master "
+          "(call C2)",
+          held is None and ran and at_target(viewer, view, link.target),
+          repr((held, ran, view.y, viewer.layout.page_top(link.target))))
+
+
+@row(89)
+def _():
+    # P | Q, two PDFs in one group, Q focused: a link in P. Master gave the
+    # focus only, and left Q's press flag set. Revert: master's candidates.
+    view, viewer = open_tab(copy_of("lf p.pdf"))
+    q, qv = open_tab(copy_of("lf q.pdf"))
+    view.left, q.left = 0.0, 840.0
+    select(WIN, view, q)
+    WIN.active = None
+    WIN.focus_view(q)
+    link = a_link(viewer)
+    x, y = link_point(viewer, link)
+    q_at = q.y
+    ran = press_in(view, tab_event(view, x, y))
+    check("row 89 P | Q, Q focused: P follows on the first press, Q stays, P "
+          "has the keyboard, the pair stays selected, Q's press flag not left set",
+          ran and at_target(viewer, view, link.target) and q.y == q_at
+          and WIN.active_view().id() == view.id()
+          and selected(WIN) == {0: sorted([view.id(), q.id()])}
+          and not qv._press_focused,
+          repr((ran, view.y, q.y, q_at, WIN.active_view().id(), view.id(),
+                selected(WIN), qv._press_focused)))
+
+
+@row(90)
+def _():
+    # Three sheets F | P | P' in one group, F focused: a link in P' (the
+    # third pane). Then the control, P' focused; then a press off any link
+    # in P. Reverts: master's candidates; the press read and focused in the
+    # tab.
+    path, view, viewer, other = cloned("lf three.pdf")
+    f = text_tab(os.path.join(folder(), "F.txt"), "text\n")
+    f.left, view.left, other.left, other.group = 0.0, 840.0, 1680.0, 0
+    select(WIN, f, view, other)
+    WIN.active = None
+    WIN.focus_view(f)
+    link = a_link(viewer)
+    x, y = link_point(viewer, link)
+    view.y = y - 50.0                   # P shows the same link at the same height
+    event = clone_event(viewer, other, link)
+    tab_at = view.y
+    ran = press_in(other, event)
+    top = image_top(viewer, other, link.target)
+    all_three = {0: sorted([f.id(), view.id(), other.id()])}
+    check("row 90 F | P | P', F focused: P' moves, P stays, P' has the "
+          "keyboard, all three stay selected",
+          ran and abs(other.y - top) < 0.5 and view.y == tab_at
+          and WIN.active_view().id() == other.id() and selected(WIN) == all_three,
+          repr((ran, other.y, top, view.y, tab_at,
+                WIN.active_view().id(), other.id(), selected(WIN))))
+    # The control: the link in the focused P', as master.
+    event = clone_event(viewer, other, link)
+    WIN.focus_view(other)
+    ran = press_in(other, event)
+    check("row 90 control: the link in the focused P' follows there, as master",
+          ran and abs(other.y - top) < 0.5 and view.y == tab_at
+          and WIN.active_view().id() == other.id(), repr((ran, other.y)))
+    # A press on paper with no link (an anchor that is no link, e.g. a
+    # mark), in P while P' is focused: P takes the keyboard, nothing moves.
+    other_at = other.y
+    blank = {"x": view.left + viewer._pad + 2.0, "y": 450.0, "button": 1,
+             "modifier_keys": {}}
+    ran = press_in(view, blank)
+    check("row 90 a press off any link in P: P takes the keyboard, nothing "
+          "moves, all three stay selected",
+          ran and view.y == tab_at and other.y == other_at
+          and WIN.active_view().id() == view.id() and selected(WIN) == all_three,
+          repr((ran, view.y, other.y, WIN.active_view().id(), selected(WIN))))
+
+
+@row(91)
+def _():
+    # The clone in ANOTHER window: P in WIN, P' alone in a second window at
+    # the same pane geometry; the command runs in that window's front view
+    # (the inferred answer to RQ-W; passes on master too). P' follows, P
+    # stays. Revert: the press read and focused in the tab.
+    path, view, viewer, other_here = cloned("lf windows.pdf")
+    other_here.valid = False            # not the one under test
+    WIN.views_.remove(other_here)
+    w2 = Win()
+    other = View(view.buf, w2)
+    L.on_activated(other)
+    L.on_clone(other)
+    select(w2, other)
+    w2.active = None
+    w2.focus_view(other)
+    run_for(500)
+    link = a_link(viewer)
+    x, y = link_point(viewer, link)
+    view.y = y - 50.0
+    event = clone_event(viewer, other, link)
+    tab_at = view.y
+    ran = press_in(other, event)
+    top = image_top(viewer, other, link.target)
+    check("row 91 P' in another window: P' moves, P stays",
+          ran and abs(other.y - top) < 0.5 and view.y == tab_at,
+          repr((ran, other.y, top, view.y, tab_at)))
+
+
 # ------------------------------------------------------------------------ run
 
 wanted = [int(a) for a in sys.argv[1:] if a.isdigit()]

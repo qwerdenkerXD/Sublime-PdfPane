@@ -221,6 +221,7 @@ core/pdfpane.py:3607	PdfPaneScrollCommand.run	field.on.other	place.scroll_by	P	t
 core/pdfpane.py:3610	PdfPaneScrollCommand.run	field.on.other	place.scroll_by	P	the place of the view acted in (or each live place)
 core/pdfpane.py:4091	PdfPaneForwardSearchCommand.run	settings.key	pdf_pane_pdf	N	a .tex view's setting
 core/pdfpane.py:4104	PdfPaneForwardSearchCommand.run	for_view	V.for_view(view)	T	forward search lands in the tab (X-CLONE-FWD)
+core/pdfpane.py:4561	PdfPanePageClickCommand.clicked	x.view	sheet.view	N	a selected sheet's view, asked whether it holds the press (links-fix)
 core/pdfpane.py:4225	PdfPanePageClickCommand.run	field.on.other	place.take_focus	P	the place of the view acted in (or each live place)
 core/pdfpane.py:4231	PdfPanePageClickCommand.run	field.on.other	place.take_focus	P	the place of the view acted in (or each live place)
 core/pdfpane.py:4663	PdfPaneNoteHereCommand.run	settings.key	pdf_pane_path	R	the command resolves the tab (§2.6a)

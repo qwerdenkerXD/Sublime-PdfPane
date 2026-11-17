@@ -4536,21 +4536,39 @@ class PdfPanePageClickCommand(PdfPaneBase):
         whichever view of the buffer was clicked, and the press names no
         view; but its window point lies inside exactly one view's viewport,
         the clicked one's (rig "Phantom click across views", PdfPane off,
-        6/6). So each group's visible view is asked, by its own
+        6/6). So every view on screen is asked, by its own
         window_to_layout.
+
+        On screen means, per group, its selected sheets and its active view.
+        Side by side and File > Split View put both sheets in ONE group, and
+        `active_view_in_group` names only the focused one, so a press in the
+        other fell back to the front view: the first click on a link only
+        took the focus, and a press in a Split View clone did nothing (his
+        report and rig fs-links, 2026-11-17). A selected but unfocused sheet
+        reports its own on-screen geometry (the same run). A sheet without a
+        view (an image) is skipped; one not selected (a background tab) is
+        never asked, since its geometry goes stale while hidden.
         """
         window = self.view.window()
         if window is None or event is None:
             return None
+        point = (event["x"], event["y"])
         for group in range(window.num_groups()):
-            view = window.active_view_in_group(group)
-            if view is None:
-                continue
-            x, y = view.window_to_layout((event["x"], event["y"]))
-            left, top = view.viewport_position()
-            width, height = view.viewport_extent()
-            if left <= x < left + width and top <= y < top + height:
-                return view
+            # The selection in tab order, then the active view. The order
+            # matters only with stale geometry: the panes on screen do not
+            # overlap (inferred from fs-links' geometry), so at most one of
+            # them holds the point.
+            views = [sheet.view()
+                     for sheet in window.selected_sheets_in_group(group)]
+            views.append(window.active_view_in_group(group))
+            for view in views:
+                if view is None:
+                    continue
+                x, y = view.window_to_layout(point)
+                left, top = view.viewport_position()
+                width, height = view.viewport_extent()
+                if left <= x < left + width and top <= y < top + height:
+                    return view
         return None
 
     def pressed(self, event):

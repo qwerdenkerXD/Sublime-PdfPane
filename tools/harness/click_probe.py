@@ -90,9 +90,16 @@ class FakeWindow:
     def open_file(self, spec, flags=0, group=-1): self.opened.append(spec)
     def views(self, include_transient=False): return []
     def focus_view(self, view): self.focused.append(view)
-    # One group, its view the probe's one.
+    # One group, its view the probe's one, which is selected (as in Sublime,
+    # where the active view's sheet is always among the selected).
     def num_groups(self): return 1
     def active_view_in_group(self, group): return view
+    def selected_sheets_in_group(self, group): return [FakeSheet()]
+
+
+class FakeSheet:
+    """The probe's one view's sheet."""
+    def view(self): return view
 
 
 def press(x_layout, y_layout, modifiers=None, button=1, **kw):
