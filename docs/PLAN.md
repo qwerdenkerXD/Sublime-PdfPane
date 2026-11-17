@@ -419,9 +419,19 @@ third was closed with its marks, and the last showed the PDF's bytes as text.
     PdfPane: Reload tries again"). Callers: `PdfPaneBase.loaded()` (F3/shift+F3 and every command that reaches it),
     `_find_all`'s no-Viewer branch (a clone resolved through `tab_of`: no more "open one first" in a clone) and
     `_find_first` (alt+F3) pressed on a PdfPane tab or clone with no loaded document -- no longer silent; from the find
-    field with no target it stays silent. Print keeps its own table. The ctrl+f / ctrl+i half (bindings passing
-    `from_key`) waits for RIG-2 (a). Rows: matches_probe L7 (b)-(e) ((e): the three loads after a failure line, the
-    real `attach`, tab and clone); findui_probe's L-1 and F1 rows.
+    field with no target it stays silent. Print keeps its own table. **The ctrl+f half** (built 2026-11-17, on RIG-2
+    (a)): ctrl+f, ctrl+i and ctrl+shift+i (super+ on macOS) pass `from_key`, as F3's do, and
+    `PdfPaneFindCommand.is_enabled(from_key=True)` is True on a PdfPane tab or a clone of one (`tab_of`'s
+    `pdf_pane_path`), so `run` -> `loaded()` -> `say_not_ready` says why; with a loaded document nothing changes; the
+    palette (no `from_key`) keeps its greying, and an ordinary file's ctrl+f stays Sublime's (the binding's context
+    `setting.pdf_pane_view`, and `is_enabled` answers False there even with the key's args). Why: RIG-2 (a), the
+    designer's dev-rig run of 2026-11-17, found that on a locked tab PdfPane's binding's context matches, its command is
+    disabled, and the key does NOTHING (swallowed) -- not Sublime's find panel, as this design had inferred -- so it
+    was built unconditionally. A clone of a tab still loading was disabled the same way (`viewer_of` answers no Viewer
+    for a clone before the layout). Rows: matches_probe L7 (b)-(e) ((e): the three loads after a failure line, the real
+    `attach`, tab and clone); findui_probe's L-1 rows (the shipped Linux and macOS find keys' bindings and args, tab and
+    clone, a locked tab and one loading again; the palette's greying; an ordinary file) and F1 rows; test_wiring's
+    `TestTheFindKeyOnATabWithNoDocument` (every OS keymap passes `from_key`; run, is_enabled and is_visible take it).
   - **The facts it stands on** (measured on master 7533032, `pwfocus/rig/README.txt`, 2026-10-31; 3/3 or 6/6):
     - **P1 (RF-1):** a prompt shown inside `on_activated` loses the focus; one a tick later keeps it. At Escape the
       input widget deactivates, the tab is activated (4-9 ms), then `on_cancel`. **P2 (RF-2):** held ctrl+Tab and

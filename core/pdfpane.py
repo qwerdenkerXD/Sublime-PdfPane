@@ -3951,7 +3951,7 @@ class PdfPaneFindCommand(PdfPaneBase):
     says which page and which match on it.
     """
 
-    def run(self, edit, query=None):
+    def run(self, edit, query=None, from_key=False):
         viewer = self.loaded()
         if not viewer:
             return
@@ -3972,6 +3972,23 @@ class PdfPaneFindCommand(PdfPaneBase):
         # Sublime's own panel, or the prompt for a tab the fallback sent
         # there (docs/PLAN.md, item 1, step 6).
         findui.open_find(self.view, viewer)
+
+    def is_enabled(self, query=None, from_key=False):
+        """`from_key` is what ctrl+f, ctrl+i and ctrl+shift+i pass (L-1).
+        Disabled, a key bound to this does NOTHING on a PdfPane tab with no
+        loaded document: its binding's context matches, so Sublime's own
+        find never gets it, and a disabled command swallows the key (the
+        dev rig's RIG-2 (a), 2026-11-17). So a key is enabled on a PdfPane
+        tab or a clone of one, and run() says why it cannot search
+        (loaded() -> say_not_ready). Never on a view that is no PdfPane
+        tab's; the palette, with no `from_key`, keeps the greying."""
+        if self.viewer() is not None:
+            return True
+        return bool(from_key) and bool(
+            V.tab_of(self.view).settings().get("pdf_pane_path"))
+
+    def is_visible(self, query=None, from_key=False):
+        return self.viewer() is not None
 
 
 class PdfPaneFindNextCommand(PdfPaneBase):

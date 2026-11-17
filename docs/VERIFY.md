@@ -709,13 +709,14 @@ the review.
       PdfPane: Reload asks for it"; (b) the typed text appears in the prompt;
       (c) the prompt is still there and takes what you type. **Tell me:** what
       you saw in each, and any other package's text beside (a).
-- [ ] [dev rig] **RIG-2, find keys on a locked tab** (L-1, built 2026-11-17;
-      `matches_probe` L7, `findui_probe` L-1). (a) Before the ctrl+f half: on
-      a locked fixture tab with the prompt cancelled, press ctrl+f, then
-      ctrl+i; record which panel opens and what it searches. (b) F3, alt+F3
-      and Find All on a locked tab and on its clone; shot the bar.
-      **Working:** (b) every press says "X needs a password -- PdfPane:
-      Reload asks for it". (b) also answers whether `pdf_pane_view` is set on
+- [ ] [dev rig] **RIG-2 (b), find keys on a locked tab** (L-1 with its
+      ctrl+f half, built 2026-11-17; `matches_probe` L7, `findui_probe` L-1).
+      On a locked fixture tab with the prompt cancelled, and on its clone:
+      F3, alt+F3, Find All, ctrl+f and ctrl+i; shot the bar after each; then
+      ctrl+f in an ordinary text file. **Working:** every press on the PDF
+      tab and the clone says "X needs a password -- PdfPane: Reload asks for
+      it", and no find panel opens; the text file's ctrl+f opens Sublime's
+      find panel as always. It also answers whether `pdf_pane_view` is set on
       a kept tab's clone, so that its keys reach PdfPane at all.
 - [ ] [dev rig] **B3, K7 as built**, RC-K9's routes: a cut file, then whole; a
       real `latexmk`; F-BOX's Reload; and E2: the PDF missing at a restart,
@@ -1090,6 +1091,7 @@ in `docs/PLAN.md`; this is only an index so nothing looks unasked.
 | --- | --- |
 | Links side by side and in Split View (LF-1, 2026-11-17): does a link in an unfocused selected pane follow on the first click, with the selection kept? | **Yes**, every arm on 4215 and 4213; with an image sheet in front it stays two clicks — Sublime runs no command there. |
 | Does the context menu of an unfocused selected pane read the pane right-clicked (RQ-CM)? | **Yes** — Sublime focuses it first and runs the menu in it, as on master. |
+| RIG-2 (a): ctrl+f on a locked tab, the prompt cancelled -- which panel opens? | **None**: PdfPane's binding's context matched, its command was disabled, and the key did nothing (the designer's dev-rig run, 2026-11-17). So the ctrl+f half was built unconditionally (`docs/PLAN.md`, L-1). |
 | A page `mutool draw` refuses (`verify.pdf` page 69): does it look different from a page still loading, and does the bar say so only while you are on it? | **Yes** — confirmed in the editor, the §8 sitting. |
 | And the failed sheet in plain and in `invert: "on"`? | **Yes**, and there is none in scheme-matched dark mode, which is right: that renderer never counts separations and simply draws the page. |
 | Does search still work in a document with an unreadable page? | **Yes** — page 70's phrase is found, the *no match* line carries *"(page 69's text could not be read)"*, and Extract text shows page 70's text with page 69 empty. |

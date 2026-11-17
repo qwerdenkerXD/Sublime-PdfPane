@@ -40,7 +40,7 @@ view per window, shared with every other panel.
     D=$(mktemp -d); ln -s "$PWD" "$D/PdfPane"; cp tools/harness/*.py "$D/"
     cd "$D" && python3 findui_probe.py
 """
-import os, re, sys, time, types
+import json, os, re, sys, time, types
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sublime
 import laid_out
@@ -4415,6 +4415,114 @@ for label, failure in (("unlocked", V.say_locked), ("reloaded", _kept_line),
                   and STATUS[-1:] == [want], repr(STATUS[-1:]))
     V.VIEWERS.pop(again.id(), None)
     os.remove(again_path)
+
+# -- L-1's ctrl+f half: the shipped find keys pass `from_key`; on a PdfPane
+# tab or clone with no loaded document the press is enabled and says the
+# tab's line (loading first, e0f314c); with a document, ctrl+f as before;
+# never on a view that is no PdfPane tab's. Whether a KEPT tab's clone
+# carries setting.pdf_pane_view, so that the binding reaches it at all, is
+# RIG-2 (b): the clone's press runs with the tab's binding's args.
+
+
+def _find_binding(key, view, platform="Linux"):
+    """The shipped binding `key` reaches in `view` by its setting contexts
+    (the last matching one wins), or None: Sublime's own."""
+    path = os.path.join(os.path.dirname(os.path.realpath(V.__file__)),
+                        os.pardir, "Default (%s).sublime-keymap" % platform)
+    text = open(path, encoding="utf-8").read()
+    text = re.sub(r"^\s*//.*$", "", text, flags=re.M)
+    text = re.sub(r",(\s*[\]}])", r"\1", text)
+    found = None
+    for binding in json.loads(text):
+        if binding["keys"] != [key]:
+            continue
+        if all(c["key"].startswith("setting.") and view.settings().get(
+                c["key"][len("setting."):]) == c.get("operand", True)
+               for c in binding.get("context", [])):
+            found = binding
+    return found
+
+
+kw = Window()
+kept_tab = BufferView()
+kept_tab._window = kw
+kw._views.append(kept_tab)
+kept_path = os.path.join(os.environ.get("TMPDIR") or "/tmp", "locked kf.pdf")
+with open(kept_path, "wb") as fh:
+    fh.write(b"%PDF-1.4\n%%EOF\n")
+for key in ("pdf_pane", "pdf_pane_view"):
+    kept_tab.settings().set(key, True)
+kept_tab.settings().set("pdf_pane_path", kept_path)
+V.say_locked(kept_tab, kept_path)
+kept_clone = kept_tab.clone()
+kept_clone._window = kw
+kw._views.append(kept_clone)
+KF_LOCKED = ("PdfPane: locked kf.pdf needs a password -- PdfPane: Reload "
+             "asks for it")
+for platform, find_keys in (("Linux", ("ctrl+f", "ctrl+i", "ctrl+shift+i")),
+                            ("OSX", ("super+f", "super+i", "super+shift+i"))):
+    for key in find_keys:
+        binding = _find_binding(key, kept_tab, platform)
+        args = dict(binding.get("args") or {}) if binding else {}
+        for where, pressed in (("the tab", kept_tab), ("a clone", kept_clone)):
+            command = P.PdfPaneFindCommand(pressed)
+            enabled = command.is_enabled(**args)
+            BAR.clear()
+            if enabled:
+                command.run(None, **args)
+            check("L-1 %s (%s) on a locked tab, %s: enabled, the tab's line"
+                  % (key, platform, where),
+                  binding is not None
+                  and binding["command"] == "pdf_pane_find" and enabled
+                  and STATUS[-1:] == [KF_LOCKED],
+                  repr((binding and binding.get("args"), enabled,
+                        STATUS[-1:])))
+check("L-1 the palette's Find in document on a locked tab stays greyed",
+      not P.PdfPaneFindCommand(kept_tab).is_enabled()
+      and not P.PdfPaneFindCommand(kept_tab).is_visible())
+V._locked.discard(kept_tab.id())
+# A load in progress after the failure line: the load's line (e0f314c).
+kept_v = V.Viewer(kept_tab, kept_path, FakeBackend())
+V.VIEWERS[kept_tab.id()] = kept_v
+V.threading.Thread = _NoThread
+try:
+    kept_v.start()
+finally:
+    V.threading.Thread = _real_thread
+args = dict(_find_binding("ctrl+f", kept_tab)["args"])
+for where, pressed in (("the tab", kept_tab), ("a clone", kept_clone)):
+    BAR.clear()
+    command = P.PdfPaneFindCommand(pressed)
+    if command.is_enabled(**args):
+        command.run(None, **args)
+    check("L-1 ctrl+f while it loads again, %s: the load's line, not the "
+          "old one" % where,
+          STATUS[-1:] == ["PdfPane: loading locked kf.pdf..."],
+          repr(STATUS[-1:]))
+V.VIEWERS.pop(kept_tab.id(), None)
+os.remove(kept_path)
+# An ordinary file: no binding of ours reaches it, and the command is not
+# enabled there even with the key's args -- its ctrl+f is Sublime's.
+plain = BufferView()
+plain._window = kw
+kw._views.append(plain)
+BAR.clear()
+check("L-1 ctrl+f in an ordinary file: Sublime's (no binding of ours, the "
+      "command disabled with from_key)",
+      _find_binding("ctrl+f", plain) is None
+      and not P.PdfPaneFindCommand(plain).is_enabled(from_key=True)
+      and STATUS == [], repr(STATUS))
+# A loaded tab: ctrl+f with the key's args opens find, as it always did.
+s = Scene(open_panel=False)
+s.view.settings().set("pdf_pane_view", True)    # a loaded tab carries it
+args = dict(_find_binding("ctrl+f", s.view)["args"])
+command = P.PdfPaneFindCommand(s.view)
+shows = s.window.commands.count("show_panel")
+if command.is_enabled(**args):
+    command.run(None, **args)
+check("L-1 ctrl+f with the key's args on a loaded tab opens find, as before",
+      s.window.commands.count("show_panel") == shows + 1
+      and s.window.panel == "find", repr(s.window.panel))
 
 check("pwfocus: T1 and F's field ran here -- view_kind answered a kind",
       sum(1 for kind in KINDS if kind is not None) > 0,

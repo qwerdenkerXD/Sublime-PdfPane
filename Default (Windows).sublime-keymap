@@ -204,7 +204,11 @@
 
     // -- search -------------------------------------------------------------
     {
+        // `from_key`, as F3's: a key is enabled on a PdfPane tab with no
+        // loaded document, so it says why rather than being swallowed
+        // (the dev rig, RIG-2 (a): disabled, the key did nothing).
         "keys": ["ctrl+f"], "command": "pdf_pane_find",
+        "args": {"from_key": true},
         "context": [{"key": "setting.pdf_pane_view", "operand": true}]
     },
     {
@@ -212,10 +216,12 @@
         // in a PDF tab, so there is one panel to support, not two
         // (docs/PLAN.md, item 1, step 6).
         "keys": ["ctrl+i"], "command": "pdf_pane_find",
+        "args": {"from_key": true},
         "context": [{"key": "setting.pdf_pane_view", "operand": true}]
     },
     {
         "keys": ["ctrl+shift+i"], "command": "pdf_pane_find",
+        "args": {"from_key": true},
         "context": [{"key": "setting.pdf_pane_view", "operand": true}]
     },
     {

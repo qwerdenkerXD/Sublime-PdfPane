@@ -798,5 +798,6 @@ core/matches.py:228	post	id.keyed	_TRANSIENTS[id]	N	a window's (or a widget's) s
 core/pdfpane.py:4005	_find_all	settings.key	pdf_pane_path	T	pdf_pane_path names the keyed view, by design
 core/pdfpane.py:4006	_find_all	active_view	window.active_view	N	`focus`: the view Sublime activated last, any view
 core/pdfpane.py:4007	_find_all	settings.key	pdf_pane_path	T	pdf_pane_path names the keyed view, by design
+core/pdfpane.py:3988	PdfPaneFindCommand.is_enabled	settings.key	pdf_pane_path	T	pdf_pane_path names the keyed view, by design (read on tab_of's tab)
 core/pdfpane.py:4168	_find_first	settings.key	pdf_pane_path	T	pdf_pane_path names the keyed view, by design
 core/viewer.py:1359	_tick	timer.any	matches.tick	N	not bound to a view (a window, the generation, a job, a search generation)

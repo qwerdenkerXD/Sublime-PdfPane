@@ -1236,6 +1236,42 @@ class TestIncrementalFindOpensTheFindPanel(unittest.TestCase):
                                  "%s %s" % (os_name, key))
 
 
+class TestTheFindKeyOnATabWithNoDocument(unittest.TestCase):
+    """L-1's ctrl+f half: ctrl+f (super+f), and with it the incremental
+    keys (the class above holds them to its args), pass `from_key`, so a
+    press on a PdfPane tab with no loaded document is enabled and says why
+    -- disabled, the rig measured the key doing nothing (RIG-2 (a)). The
+    context stays setting.pdf_pane_view: an ordinary file's ctrl+f is
+    Sublime's."""
+
+    FIND = TestIncrementalFindOpensTheFindPanel.FIND
+
+    def test_every_os_keymap_passes_from_key(self):
+        for os_name, key in self.FIND.items():
+            entries = keymap("Default (%s).sublime-keymap" % os_name)
+            found = [e for e in entries if e.get("keys") == [key]
+                     and e.get("command") == "pdf_pane_find"]
+            self.assertEqual(len(found), 1, os_name)
+            self.assertEqual(found[0].get("args"), {"from_key": True},
+                             os_name)
+            self.assertEqual(found[0].get("context"),
+                             [{"key": "setting.pdf_pane_view",
+                               "operand": True}], os_name)
+
+    def test_run_is_enabled_and_is_visible_accept_what_the_key_passes(self):
+        tree = _tree("pdfpane.py")
+        methods = {}
+        for node in ast.walk(tree):
+            if isinstance(node, ast.ClassDef) \
+                    and node.name == "PdfPaneFindCommand":
+                methods = dict((f.name, f) for f in node.body
+                               if isinstance(f, ast.FunctionDef))
+        for method in ("run", "is_enabled", "is_visible"):
+            self.assertIn(method, methods)
+            params = set(a.arg for a in methods[method].args.args)
+            self.assertLessEqual({"query", "from_key"}, params, method)
+
+
 class TestTryTheNativeFindPanelAgain(unittest.TestCase):
     """The palette entry that undoes a fallback to the prompt (step 6)."""
 
