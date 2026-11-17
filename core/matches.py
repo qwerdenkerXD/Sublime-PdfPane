@@ -1006,7 +1006,9 @@ class List(listing.Holder):
         viewer.preview_hit(place, self.token, self.rows[index])
         self.previewed = True
         self.preview_view_id = view.id()
-        self.preview_at = view.viewport_position()
+        # Where the reader is, not the view (C1): a preview into a PDF
+        # Sublime has not laid out yet is parked, the view at its top.
+        self.preview_at = place.reader_position()
 
     def _not_in_sight(self):
         """A caret move whose PDF is not in sight (L13, 4.3): the line as
@@ -1654,12 +1656,15 @@ class List(listing.Holder):
             clear(self.window, NOT_IN_FRONT, self.token)
 
     def _tick_moved(self):
-        """0.6 (b): the previewed view's viewport moved by no preview."""
+        """0.6 (b): the previewed view's viewport moved by no preview --
+        read as its place's reader_position(), the side preview_at was
+        read on (C1)."""
         if self.anchor is not None and self.previewed:
             view = _view_by_id(self.preview_view_id) \
                 if self.preview_view_id is not None else self.pdf_view()
+            place = self.anchor["place"]
             if view is not None and self.preview_at is not None and max(
-                    abs(a - b) for a, b in zip(view.viewport_position(),
+                    abs(a - b) for a, b in zip(place.reader_position(),
                                                self.preview_at)) > MOVED_PX:
                 self.leaving()
 

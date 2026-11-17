@@ -341,6 +341,7 @@ core/viewer.py:1524	Place.read_visible	self.view(other class)	Place	P	the place'
 core/viewer.py:1526	Place.read_visible	self.view(other class)	Place	P	the place's own view (Place, 2.6b)
 core/viewer.py:1571	Place._scroll_to	self.view(other class)	Place	P	the place's own view (Place, 2.6b)
 core/viewer.py:1625	Place.step_page	self.view(other class)	Place	P	the place's own view: its bottom (PT2)
+core/viewer.py:1822	Place.bottom	self.view(other class)	Place	P	the place's own view: its bottom (PT2)
 core/viewer.py:1686	Place.scroll_by	self.view(other class)	Place	P	the place's own view (Place, 2.6b)
 core/viewer.py:1687	Place.scroll_by	self.view(other class)	Place	P	the place's own view (Place, 2.6b)
 core/viewer.py:1693	Place.scroll_by	self.view(other class)	Place	P	the place's own view (Place, 2.6b)
@@ -556,6 +557,9 @@ core/viewer.py:7050	Viewer.poll	field.on.other	place.reader_position	P	the place
 core/viewer.py:7054	Viewer.poll	field.on.other	place.landing_waits	P	the place of the view acted in (or each live place)
 core/viewer.py:7055	Viewer.poll	field.on.other	place.last_position	P	the place of the view acted in (or each live place)
 core/viewer.py:7056	Viewer.poll	field.on.other	place.last_anchor	P	the place of the view acted in (or each live place)
+core/viewer.py:9734	Viewer.poll	field.on.other	place.destinations	P	each live place's count, read before its anchor (N2, F5, F6)
+core/viewer.py:9819	Viewer.poll	timer.any	place.settle	P	each not-laid place's landing (fresh-open landings)
+core/viewer.py:9821	Viewer.poll	timer.any	lambda place=place: place.settle(expired=True)	P	each not-laid place's last exit (fresh-open landings)
 core/viewer.py:7062	Viewer.poll	viewer.self.view	viewport_extent	T	the poll's own reads: liveness, refit width, calibration and the titles' line height are the tab's (one set of pages)
 core/viewer.py:7067	Viewer.poll	viewer.self.field	last_refit	T	T-wrong-8 answered: refit by the tab's width; the retitle's line height stays the tab's (titles are buffer phantoms): X-CLONE-FONT
 core/viewer.py:7069	Viewer.poll	viewer.self.field	last_refit	T	T-wrong-8 answered: refit by the tab's width; the retitle's line height stays the tab's (titles are buffer phantoms): X-CLONE-FONT
@@ -763,6 +767,8 @@ core/matches.py:181	open	id.keyed	_LISTS.get	N	a window's (or a widget's) state,
 core/matches.py:202	open	id.keyed	_LISTS[id]	N	a window's (or a widget's) state, not a view's
 core/matches.py:524	List.selection_moved	timer.any	self._caret_tick	N	not bound to a view (a window, the generation, a job, a search generation)
 core/matches.py:542	List._take_anchor	field.on.other	place.reader_position	P	Find All's preview: the place of the view the list was asked from (4.4)
+core/matches.py:1011	List.preview	field.on.other	place.reader_position	P	Find All's preview: the place of the view the list was asked from (4.4); where it went, read on the place (C1)
+core/matches.py:1667	List._tick_moved	field.on.other	place.reader_position	P	Find All's preview: the anchor's place, the side preview_at was read on (C1)
 core/matches.py:601	List.follow	field.on.other	place.push_history	P	Find All's preview: the place of the view the list was asked from (4.4)
 core/matches.py:604	List.follow	field.on.other	place.take_focus	P	Find All's preview: the place of the view the list was asked from (4.4)
 core/matches.py:2495	TabList._reopened	field.on.other	place.push_history	P	a closed-frozen tab's reopen: the place of the PDF view it reopened or found (4.5.4)

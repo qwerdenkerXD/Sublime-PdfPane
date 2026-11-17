@@ -1,0 +1,1086 @@
+"""Fresh-open landings: land when laid out (design 3, 2026-11-17).
+
+A long or byte-heavy PDF is not laid out by Sublime when its load reaches
+on_ready: `layout_extent` is a page prefix (the rig's 2,460 px) for seconds,
+every scroll is clamped to it, and the last read-back repair puts y at 0.
+PdfPane must not move or record against such a view; what it wants to do
+then is held (`owed`) and done at the first reading that qualifies.
+
+The scene is a view that lays out as the rig measured it (LView, on the
+harness's BufferView: a real buffer, clones, row tops): `partial` px until
+complete(), which lays the rest out and puts y at 0 (measured); the bytes'
+extent while the buffer holds a read-back's bytes; every write clamped to
+the extent, as Sublime clamps; and `on_set`, a poll run from inside
+set_viewport_position (the B1 window). The poll is the real Viewer.poll,
+the clock a fake one (`CLOCK`). Rows are the design's (section 6); the
+reverts that turn each one RED are in the build notes.
+
+    D=$(mktemp -d); ln -s "$PWD" "$D/PdfPane"; cp tools/harness/*.py "$D/"
+    cd "$D" && python3 landing_probe.py
+"""
+import os
+import sys
+import time
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import sublime
+from buffer_view import BufferView
+import PdfPane.core.viewer as V
+from PdfPane.core.layout import Layout
+from PdfPane.core import synctex
+
+FAIL = []
+
+
+def check(label, ok, detail=""):
+    print("%-66s %s %s" % (label, "PASS" if ok else "FAIL", detail))
+    if not ok:
+        FAIL.append(label)
+
+
+# -- the fake clock: the poll's `now` (the last exit, 2.6) ------------------
+
+CLOCK = [1000.0]
+
+
+class _Time(object):
+    """time, with time() on the probe's clock."""
+    def __getattr__(self, name):
+        return getattr(time, name)
+
+    def time(self):
+        return CLOCK[0]
+
+
+V.time = _Time()
+
+
+class Box:
+    def __init__(self):
+        self.w_pt, self.h_pt = 595.0, 842.0
+        self.rot, self.ox_pt, self.oy_pt = 0, 0.0, 0.0
+
+
+class FakeBackend:
+    name = "mupdf"
+    supports_invert = supports_tint = supports_outline = True
+    # Nothing a reload would start a worker for: the landing is the row.
+    supports_links = supports_annotations = supports_stext = False
+    supports_pictures = False
+    speed_factor = 1.0
+
+    def __init__(self, n):
+        self.n = n
+
+    def outline(self, pdf, password=None):
+        return []
+
+    def geometry(self, pdf, password=None):
+        return [Box() for _ in range(self.n)]
+
+    def render(self, *args, **kwargs):
+        return {}                       # no rasters: the layout is the row
+
+
+N = 70
+PDF = os.path.join(os.environ.get("TMPDIR") or "/tmp", "landing probe.pdf")
+BYTES = "%PDF-1.5 a read-back's bytes\n" * 3000
+
+
+class LView(BufferView):
+    """A view laid out as the rig measured (see the module's docstring)."""
+
+    def __init__(self, buffer=None):
+        BufferView.__init__(self, buffer)
+        self.laid_chrome = None         # None: only `partial` laid out
+        self.partial = 2460.0
+        self.bytes_h = 2000000.0        # the bytes' extent (fig's: longer)
+        self.refused = None             # a whole extent settled refuses
+        self.on_set = None
+        self.layout = None              # the Viewer's, for clone rows
+        self.writes = 0
+
+    @property
+    def whole(self):
+        """The whole extent once laid out: the Layout's pages at their
+        current widths (Sublime lays a zoom out again) and the chrome
+        Sublime really draws (`laid_chrome`)."""
+        if self.laid_chrome is None or self.layout is None:
+            return None
+        return sum(self.layout._page_heights()) \
+            + self.layout.n_pages() * self.laid_chrome
+
+    def clone(self):
+        clone = LView(self.store)
+        clone.layout = self.layout
+        clone.partial = self.partial
+        return clone
+
+    def bytes_in(self):
+        return self.store.text.startswith("%PDF")
+
+    def layout_extent(self):
+        if self.bytes_in():
+            return (26638.0, self.bytes_h)
+        if self.refused is not None:
+            return (900.0, self.refused)
+        return (900.0, self.whole if self.whole is not None
+                else self.partial)
+
+    def set_viewport_position(self, p, animate=True):
+        if self.on_set is not None:
+            hook, self.on_set = self.on_set, None
+            hook()
+        self.writes += 1
+        top = max(0.0, self.layout_extent()[1] - self.viewport_extent()[1])
+        self.x, self.y = float(p[0]), min(max(0.0, float(p[1])), top)
+
+    def rows(self, row):
+        """A clone's row tops: the pages' once laid, rows of line_px over
+        the bytes or before its layout came."""
+        if self.bytes_in() or self.whole is None or self.layout is None:
+            return row * self.line_px
+        offsets = self.layout.offsets()
+        return offsets[min(row, len(offsets) - 1)]
+
+    def complete(self, chrome=None):
+        """Sublime lays the rest out: the whole extent, y to 0 (measured,
+        RQ1: inside the last repair, before the first whole reading)."""
+        chrome = self.layout.chrome if chrome is None else chrome
+        for view in self.store._views:
+            view.laid_chrome = chrome
+            view.y = 0.0
+
+    def clobber(self):
+        """A read-back's bytes land: the buffer is no page lines, every
+        view's y clamped to the bytes' extent (Sublime's)."""
+        self.store.text = BYTES
+        self.store.starts = None
+        for view in self.store._views:
+            top = max(0.0, view.bytes_h - view.viewport_extent()[1])
+            view.y = min(view.y, top)
+
+
+def scene(laid=False, n=N, clone=False):
+    """A Viewer on an LView, its load done as _loaded does it (layout,
+    write_buffer), not laid out yet unless `laid`."""
+    sublime._pending[:] = []
+    del sublime._delayed[:]
+    view = LView()
+    v = V.Viewer(view, PDF, FakeBackend(n))
+    V.VIEWERS[view.id()] = v
+    v.layout = Layout([Box() for _ in range(n)], chrome=24.0)
+    v.layout.set_width(900)
+    v.width = 900
+    view.layout = v.layout
+    v.write_buffer()
+    v.last_stat = time.time() + 1e9          # no disk tick
+    clones = []
+    if clone:
+        other = view.clone()
+        other.row_tops = other.rows
+        clones.append(other)
+    if laid:
+        view.complete()
+        tick(v)
+    return (v, view) if not clone else (v, view, clones[0])
+
+
+def loaded(page=None, clone_page=None, n=N):
+    """A Viewer through the real _loaded (nav_probe's route): the
+    session's pdf_pane_page `page` on the tab and `clone_page` on a clone,
+    else the store's. Not laid out."""
+    sublime._pending[:] = []
+    del sublime._delayed[:]
+    view = LView()
+    clone = None
+    if page is not None:
+        view.settings().set("pdf_pane_page", page)
+    if clone_page is not None:
+        clone = view.clone()
+        clone.settings().set("pdf_pane_page", clone_page)
+        clone.row_tops = clone.rows
+    v = V.Viewer(view, PDF, FakeBackend(n))
+    V.VIEWERS[view.id()] = v
+    v._loaded(v.generation, [Box() for _ in range(n)], "", None, False,
+              None, None)
+    view.layout = v.layout
+    if clone is not None:
+        clone.layout = v.layout
+    v.last_stat = time.time() + 1e9
+    return v, view, clone
+
+
+def tick(v, dt=0.12):
+    """One poll on the fake clock, then the UI queue."""
+    CLOCK[0] += dt
+    v.last_stat = time.time() + 1e9
+    v.poll()
+    sublime.drain()
+
+
+def page_shown(v, view):
+    place = v.place(view)
+    return v.layout.anchor_from(place.to_layout(view.y))[0] + 1
+
+
+def page_of(v, y):
+    return v.layout.anchor_from(y)[0] + 1
+
+
+def stored_page(place):
+    a = place.last_anchor
+    return None if a is None else a[0] + 1
+
+
+def store():
+    return V.remembered_page(PDF)
+
+
+def bar(view):
+    return view._st.get("pdfpane") or ""
+
+
+def sync_line(view):
+    return view._st.get("pdfpane_sync") or ""
+
+
+def record_on(page):
+    """A synctex view record a third down `page` (1-based)."""
+    return synctex.ViewRecord(page, 100.0, 300.0, 72.0, 300.0, 450.0, 10.0)
+
+
+def forward(v, page):
+    """The forward search's answer for `page` (1-based), as _forward_done
+    gets it from the worker."""
+    v._forward_done("/x/main.tex", 12, [record_on(page)], None, None,
+                    False, 0)
+
+
+def flashed(v):
+    return v.flash is not None
+
+
+def target_of(v, page):
+    """reveal_rect's y for a record on `page` (1-based)."""
+    i = page - 1
+    rect = synctex.record_box(record_on(page), v.layout.boxes[i])
+    w, _h = v.layout.page_size(i)
+    y = v.layout.offsets()[i] + v.layout.chrome \
+        + rect[1] * float(w) / v.layout.boxes[i].w_pt
+    return max(0.0, y - 800.0 / 3.0)
+
+
+def fresh_store(page):
+    V.remember_page(PDF, page)
+
+
+# ===================================================================== L1
+# FS-1: a forward search into a partial view. In the wait the view does not
+# move, no line, no flash, `(laying out)`, nothing recorded; at the whole:
+# the target, the line, the flash.
+fresh_store(5)
+v, view = scene()
+p = v.tab_place
+tick(v)
+forward(v, 40)
+writes = view.writes
+for _ in range(5):
+    tick(v)
+check("L1 in the wait: the view not written, y 0",
+      view.writes == writes and view.y == 0.0, "y %.0f" % view.y)
+check("L1 in the wait: no forward line, no flash",
+      "is on page" not in sync_line(view) and not flashed(v),
+      repr(sync_line(view)))
+check("L1 in the wait: the bar says (laying out) on the target",
+      bar(view).startswith("Page 40 / 70 " + V.LAYING_OUT), repr(bar(view)))
+check("L1 in the wait: nothing recorded (store, pdf_pane_page)",
+      store() == 5 and view.settings().get("pdf_pane_page") is None,
+      "store %s, page setting %s" % (store(),
+                                     view.settings().get("pdf_pane_page")))
+view.complete()
+tick(v)
+check("L1 at the whole: on the target, owed none",
+      abs(view.y - target_of(v, 40)) < 1.0 and p.owed is None and p.laid,
+      "y %.0f, target %.0f" % (view.y, target_of(v, 40)))
+check("L1 at the whole: the line and the flash, then",
+      "is on page 40" in sync_line(view) and flashed(v), repr(sync_line(view)))
+tick(v)
+check("L1 after: the bar and the store say 40",
+      bar(view).startswith("Page 40 / 70  ") and store() == 40,
+      "%r, store %s" % (bar(view), store()))
+
+# ===================================================================== L2
+# FS-2: store 9 stays 9 in the wait; it lands on p. 9 (the load's restore,
+# set_viewport_y, with the read-back's repairs between).
+fresh_store(9)
+v, view, _none = loaded()                       # the store's p. 9
+p = v.tab_place
+seen = set()
+for i in range(6):
+    if i in (1, 3):
+        view.clobber()                          # a read-back piece
+    tick(v)
+    seen.add(store())
+    seen.add(view.settings().get("pdf_pane_page"))
+check("L2 in the wait (with repairs): store 9, nothing else recorded",
+      seen <= {9, None} and store() == 9, repr(sorted(seen, key=str)))
+view.complete()
+tick(v)
+tick(v)
+check("L2 at the whole: on p. 9, store 9, pdf_pane_page 9",
+      page_shown(v, view) == 9 and store() == 9
+      and view.settings().get("pdf_pane_page") == 9,
+      "p. %d, store %s" % (page_shown(v, view), store()))
+
+# ===================================================================== L3
+# FS-3: the page route (open_at(page=10) -> turn_to -> goto).
+fresh_store(1)
+v, view = scene()
+p = v.tab_place
+p.goto(10)
+tick(v)
+check("L3 in the wait: (laying out), view at the top",
+      bar(view).startswith("Page 10 / 70 " + V.LAYING_OUT) and view.y == 0.0,
+      repr(bar(view)))
+view.complete()
+tick(v)
+check("L3 at the whole: on p. 10", page_shown(v, view) == 10,
+      "p. %d" % page_shown(v, view))
+
+# ===================================================================== L4
+# Settled at on_ready: the same call, the same lines and counts as master.
+fresh_store(1)
+v, view = scene(laid=False)
+view.complete()                                 # laid out before the press
+p = v.tab_place
+before = p.destinations
+forward(v, 40)
+check("L4 laid: lands in the same call, the line and the flash with it",
+      abs(view.y - target_of(v, 40)) < 1.0 and "is on page 40"
+      in sync_line(view) and flashed(v), "y %.0f" % view.y)
+check("L4 laid: one destination, nothing owed, laid, bar without the note",
+      p.destinations == before + 1 and p.owed is None and p.laid
+      and V.LAYING_OUT not in bar(view), "%d, %r" % (p.destinations - before,
+                                                     bar(view)))
+check("L4 laid: _hold_reveal armed as on master (one 60 ms timer)",
+      len([t for t in sublime._delayed if t[0] - sublime._now[0] == 60]) == 1,
+      repr([t[0] - sublime._now[0] for t in sublime._delayed]))
+p.goto(12)
+check("L4 laid: goto writes the view at once",
+      page_shown(v, view) == 12 and p.owed is None, "p. %d" % page_shown(v, view))
+
+# ===================================================================== L5
+# Replaced: a forward search, then turn_to p. 3 -> p. 3, the forward line
+# never said; two forwards -> the second's line only.
+v, view = scene()
+p = v.tab_place
+forward(v, 10)
+p.goto(3)
+view.complete()
+tick(v)
+tick(v)
+check("L5 forward then turn_to 3: lands p. 3, the forward line never said",
+      page_shown(v, view) == 3 and "is on page" not in sync_line(view)
+      and not flashed(v), "p. %d, %r" % (page_shown(v, view), sync_line(view)))
+v, view = scene()
+forward(v, 10)
+forward(v, 20)
+view.complete()
+said = []
+real = v._set_sync_status
+v._set_sync_status = lambda text, hold=False: (said.append(text),
+                                               real(text, hold))[1]
+tick(v)
+check("L5 two forwards: the second's line only",
+      [s for s in said if "is on page" in s] == [
+          "PdfPane: main.tex:12 is on page 20"], repr(said))
+
+# ===================================================================== L6
+# PdfPane's keys in the wait act on the target.
+v, view = scene()
+p = v.tab_place
+tick(v)
+forward(v, 10)                                  # Back pushed: the top
+p.step_page(1)
+check("L6 PgDn in the wait: the target moves to p. 11, the view does not",
+      stored_page(p) == 11 and view.y == 0.0, "stored p. %s" % stored_page(p))
+y = p.reader_position()[1]
+p.scroll_by(200)
+check("L6 scroll_by(+200) in the wait: not clamped to the partial",
+      abs(p.reader_position()[1] - (y + 200)) < 0.5,
+      "%.0f -> %.0f" % (y, p.reader_position()[1]))
+was = p.reader_position()
+p.goto(30, remember=False, keep_place=False)    # the outline's preview
+p.put_back(was)                                 # ... and its cancel
+check("L6 outline preview + cancel in the wait: the target put back",
+      abs(p.reader_position()[1] - was[1]) < 0.5 and view.y == 0.0
+      and p.owed is not None, "%.0f" % p.reader_position()[1])
+view.complete()
+tick(v)
+check("L6 at the whole: lands where the keys left it",
+      abs(view.y - was[1]) < 1.0, "y %.0f, want %.0f" % (view.y, was[1]))
+p.go_back()
+check("L6 Back: the place before the forward search (the top)",
+      page_shown(v, view) == 1, "p. %d" % page_shown(v, view))
+
+# ===================================================================== L7
+# A zoom-in in the wait: the guard keeps the place, it lands at the new
+# whole on the same page, with its line.
+v, view = scene()
+p = v.tab_place
+forward(v, 40)
+v.set_zoom(1.25)
+check("L7 zoom in the wait: still owed on p. 40",
+      p.owed is not None and stored_page(p) == 40 and view.y == 0.0,
+      "stored p. %s" % stored_page(p))
+view.complete()
+tick(v)
+check("L7 at the new whole: p. 40 with its line",
+      page_shown(v, view) == 40 and "is on page 40" in sync_line(view),
+      "p. %d, %r" % (page_shown(v, view), sync_line(view)))
+
+# ===================================================================== L8
+# Keep-owed: a partial tail of 25 fake s. Owed throughout, the store
+# untouched; it lands at the whole with its line (G-1's scene).
+fresh_store(50)
+v, view = scene()
+p = v.tab_place
+p.set_viewport_y(v.layout.page_top(49))
+forward(v, 40)
+start = CLOCK[0]
+stores = set()
+while CLOCK[0] - start < 25.0:
+    tick(v, 0.5)
+    stores.add(store())
+check("L8 a 25 s tail: owed throughout, store 50, view untouched",
+      p.owed is not None and stores == {50} and view.y == 0.0
+      and "is on page" not in sync_line(view), repr(stores))
+view.complete()
+tick(v)
+tick(v)
+check("L8 at the whole: p. 40, the line, store 40",
+      page_shown(v, view) == 40 and "is on page 40" in sync_line(view)
+      and store() == 40, "p. %d, store %s" % (page_shown(v, view), store()))
+
+# ==================================================================== L8b
+# The last exit: a view that never qualifies (a whole extent settled
+# refuses, A1's shape). Owed until LAST_EXIT_S; then one write, no line,
+# and recording resumes.
+fresh_store(50)
+v, view = scene()
+p = v.tab_place
+view.refused = sum(v.layout._page_heights()) + N * 260.0   # chrome > 200
+forward(v, 40)
+start = CLOCK[0]
+tick(v)
+while CLOCK[0] - start < V.LAST_EXIT_S - 1.0:
+    tick(v, 1.0)
+check("L8b before LAST_EXIT_S: still owed, store 50, view untouched",
+      p.owed is not None and not p.laid and store() == 50 and view.y == 0.0,
+      "laid %s, store %s" % (p.laid, store()))
+writes = view.writes
+for _ in range(3):
+    tick(v, 1.0)
+check("L8b at LAST_EXIT_S: laid, one write on the target, no line",
+      p.laid and p.owed is None and view.writes == writes + 1
+      and page_shown(v, view) == 40 and "is on page" not in sync_line(view)
+      and not flashed(v), "writes %d, p. %d, %r" % (
+          view.writes - writes, page_shown(v, view), sync_line(view)))
+p.step_page(1)
+tick(v)
+check("L8b after: master's -- keys move the view, the store records",
+      page_shown(v, view) == 41 and store() == 41,
+      "p. %d, store %s" % (page_shown(v, view), store()))
+
+# ==================================================================== L8c
+# G-3: the exit (and a normal settle) find the buffer not ours when they
+# run: they wait for the next tick.
+for expired in (False, True):
+    fresh_store(50)
+    v, view = scene()
+    p = v.tab_place
+    forward(v, 40)
+    tick(v)
+    if expired:
+        view.refused = sum(v.layout._page_heights()) + N * 260.0
+        CLOCK[0] += V.LAST_EXIT_S
+    else:
+        view.complete()
+        # A6's shape: a bytes extent that Layout.settled would take, so only
+        # the buffer question stops the landing over the bytes.
+        view.bytes_h = view.whole
+    v.last_stat = time.time() + 1e9
+    v.poll()                                    # posts settle
+    view.clobber()                              # a piece lands first
+    writes = view.writes
+    sublime.drain()                             # settle runs: not ours
+    check("L8c %s: settle over the bytes waits (not laid, owed, no write)"
+          % ("exit" if expired else "settle"),
+          not p.laid and p.owed is not None and view.writes == writes
+          and "is on page" not in sync_line(view),
+          "laid %s, writes %d" % (p.laid, view.writes - writes))
+    tick(v)                                     # the repair
+    tick(v)
+    tick(v)
+    check("L8c %s: lands at the next qualifying tick" % (
+        "exit" if expired else "settle"),
+        p.laid and p.owed is None and page_shown(v, view) == 40
+        and (("is on page 40" in sync_line(view)) != expired),
+        "p. %d, %r" % (page_shown(v, view), sync_line(view)))
+
+# ===================================================================== L9
+# Closed in the wait: nothing written, nothing said.
+fresh_store(50)
+v, view = scene()
+p = v.tab_place
+forward(v, 40)
+tick(v)
+v.close()
+view.complete()
+writes = view.writes
+p.settle()
+sublime.drain()
+check("L9 closed in the wait: nothing written, said or recorded",
+      view.writes == writes and "is on page" not in sync_line(view)
+      and not flashed(v) and store() == 50,
+      "writes %d, store %s" % (view.writes - writes, store()))
+
+# ==================================================================== L10
+# Clones at a restart: the tab on p. 4, the clone on p. 9 (each its own
+# pdf_pane_page), the clone laid out later. Each lands on its own page.
+v, view, clone = loaded(page=4, clone_page=9)
+p = v.tab_place
+cp = v.place(clone)
+tick(v)
+view.complete()
+clone.laid_chrome = None                        # the clone lays out later
+clone.y = 0.0
+tick(v)
+tick(v)
+check("L10 the tab lands on p. 4 while the clone waits",
+      page_shown(v, view) == 4 and p.laid and not cp.laid
+      and cp.owed is not None, "tab p. %d, clone laid %s" % (
+          page_shown(v, view), cp.laid))
+clone.laid_chrome = view.laid_chrome
+tick(v)
+tick(v)
+check("L10 the clone lands on its own p. 9",
+      page_shown(v, clone) == 9 and cp.laid and cp.owed is None,
+      "clone p. %d" % page_shown(v, clone))
+
+# ==================================================================== L11
+# Calibrate at the settling tick (the real chrome 25, not 24): the posted
+# restore and settle in one tick; lands on the target, the line once.
+v, view = scene()
+p = v.tab_place
+forward(v, 40)
+tick(v)
+said = []
+real = v._set_sync_status
+v._set_sync_status = lambda text, hold=False: (said.append(text),
+                                               real(text, hold))[1]
+view.complete(chrome=25.0)
+v.last_stat = time.time() + 1e9
+v.poll()
+queued = [getattr(f, "__name__", "lambda") for f in sublime._pending]
+sublime.drain()
+for _ in range(2):
+    tick(v)
+check("L11 the settling tick queues calibrate's restore, then settle",
+      queued[:2] == ["restore_anchor", "settle"], repr(queued))
+check("L11 lands on p. 40 at chrome 25, the line said once",
+      page_shown(v, view) == 40 and v.layout.chrome == 25.0
+      and len([s for s in said if "is on page" in s]) == 1,
+      "p. %d, chrome %s, %r" % (page_shown(v, view), v.layout.chrome, said))
+
+# ==================================================================== L13
+# A reload in the wait: it lands on the same content, the forward line is
+# not said (its doc_gen is gone).
+v, view = scene()
+p = v.tab_place
+forward(v, 40)
+tick(v)
+v.reload()
+for _ in range(100):                            # the geometry thread
+    sublime.drain()
+    if v.disk[0] != V.declined.RELOADING:
+        break
+    time.sleep(0.01)
+view.complete()
+tick(v)
+tick(v)
+check("L13 a reload in the wait: lands on p. 40, no forward line",
+      page_shown(v, view) == 40 and "is on page" not in sync_line(view)
+      and not flashed(v), "p. %d, %r" % (page_shown(v, view),
+                                         sync_line(view)))
+
+# ==================================================================== L14
+# A hand-over in the wait (D5, declared): the clone's place goes to its
+# heir, its own -- not the tab's landing.
+v, view, clone = scene(clone=True)
+p = v.tab_place
+cp = v.place(clone)
+forward(v, 40)
+v.taken_place(clone)
+left = clone.settings().get("pdf_pane_anchor")
+check("L14 hand-over in the wait: the heir gets the clone's own place",
+      left is not None and left[0] + 1 == 1 and stored_page(p) == 40,
+      repr(left))
+
+# ==================================================================== L15
+# A laid place's rebuild whose restore meets a partial extent is not
+# parked: master's clamp (the rig's 0 of 371; `laid` is one-way).
+v, view = scene(laid=True)
+p = v.tab_place
+p.goto(30)
+tick(v)
+view.laid_chrome = None                         # a partial at the restore
+writes = view.writes
+v.rebuild_buffer()
+check("L15 a laid place's rebuild on a partial: written (clamped), not owed",
+      p.laid and p.owed is None and view.writes == writes + 1
+      and view.y == view.partial - 800.0, "owed %r, y %.0f" % (p.owed, view.y))
+
+# ==================================================================== L16
+# (the build's own) A UI thread busy across ticks: the poll queues one
+# settle per place, not one per tick, and that one lands it.
+v, view = scene()
+p = v.tab_place
+forward(v, 40)
+view.complete()
+for _ in range(5):
+    v.last_stat = time.time() + 1e9
+    v.poll()                                    # no UI turn between
+queued = [getattr(f, "__name__", "?") for f in sublime._pending]
+sublime.drain()
+check("L16 five ticks over a busy UI: one settle queued, and it lands",
+      queued.count("settle") == 1 and page_shown(v, view) == 40
+      and p.owed is None, repr(queued))
+
+# ===================================================================== B1
+# A poll inside set_viewport_position (the async thread in the write's
+# IPC window): (i) during settle's write, (ii) during a key's write right
+# after the extent arrived, before any poll saw it (B1''). Never p. 1; it
+# ends on the key's page.
+fresh_store(50)
+v, view = scene()
+p = v.tab_place
+p.set_viewport_y(v.layout.page_top(49))
+for _ in range(3):
+    tick(v)
+view.complete()
+v.last_stat = time.time() + 1e9
+v.poll()                                        # posts settle
+seen = {}
+
+
+def in_window(v=v, view=view):
+    v.last_stat = time.time() + 1e9
+    v.poll()
+    seen.update(store=store(), setting=view.settings().get("pdf_pane_page"),
+                bar=bar(view))
+
+
+view.on_set = in_window
+sublime.drain()
+check("B1 (i) a poll inside settle's write: store, pdf_pane_page, bar never 1",
+      seen.get("store") == 50 and seen.get("setting") in (None, 50)
+      and not seen.get("bar", "").startswith("Page 1 "), repr(seen))
+tick(v)
+check("B1 (i) after the next tick: p. 50, store 50",
+      page_shown(v, view) == 50 and store() == 50,
+      "p. %d, store %s" % (page_shown(v, view), store()))
+fresh_store(50)
+v, view = scene()
+p = v.tab_place
+p.set_viewport_y(v.layout.page_top(49))
+tick(v)
+view.complete(chrome=25.0)                      # arrived; no poll saw it
+seen = {}
+
+
+def in_key_window(v=v):
+    v.last_stat = time.time() + 1e9
+    v.poll()
+    seen["queued"] = [getattr(f, "__name__", "?") for f in sublime._pending]
+    seen["store"] = store()
+
+
+view.on_set = in_key_window
+p.step_page(1)                                  # his PgDn
+sublime.drain()
+tick(v)
+tick(v)
+check("B1 (ii) a poll inside a key's write at the arrival: ends on the "
+      "key's p. 51, store 51, never 1",
+      page_shown(v, view) == 51 and store() == 51 and seen.get("store") != 1,
+      "p. %d, store %s, %r" % (page_shown(v, view), store(), seen))
+
+# ===================================================================== F1
+# A2: the bytes' extent SHORTER than his y (main.pdf's shape): PgDn,
+# scroll_by(+200), ctrl+= inside the bytes window act on his real place
+# (p. 60) and stay; the store with them.
+for label, act, want in (
+        ("PgDn", lambda p, v: p.step_page(1), 61),
+        ("scroll_by(+200)", lambda p, v: p.scroll_by(200), 60),
+        ("ctrl+= (zoom 1.25)", lambda p, v: v.set_zoom(1.25), 60)):
+    fresh_store(1)
+    v, view = scene(laid=True)
+    p = v.tab_place
+    p.goto(60)
+    tick(v)
+    view.bytes_h = 40000.0
+    view.clobber()                              # y clamped to the bytes
+    act(p, v)
+    tick(v)                                     # the repair
+    tick(v)
+    check("F1 short bytes, %s: ends p. %d, store with it" % (label, want),
+          page_shown(v, view) == want and store() == want,
+          "p. %d, store %s" % (page_shown(v, view), store()))
+
+# ==================================================================== F1c
+# The rig's third round: during a rebuild's bytes window master's store and
+# pdf_pane_page held wrong pages for a moment (56, 77, 268 on main.pdf at
+# p. 882). Here: anything that runs update_status inside the window (a
+# repair's, a key's, a zoom's) records nothing; the store stays on p. 60.
+for label, short in (("shorter", True), ("longer", False)):
+    fresh_store(1)
+    v, view = scene(laid=True)
+    p = v.tab_place
+    p.goto(60)
+    tick(v)
+    if short:
+        view.bytes_h = 40000.0
+    view.clobber()
+    seen = set()
+    for _ in range(3):
+        v.sync_wanted()
+        v.update_status()
+        seen.add(store())
+        seen.add(view.settings().get("pdf_pane_page"))
+    check("F1c bytes %s than y: no transient store in the window" % label,
+          seen == {60}, repr(sorted(seen, key=str)))
+
+# ==================================================================== F1b
+# The bytes LONGER than the document (fig's): y kept; the key is kept.
+v, view = scene(laid=True)
+p = v.tab_place
+p.goto(60)
+tick(v)
+view.clobber()
+p.step_page(1)
+tick(v)
+tick(v)
+check("F1b long bytes, PgDn: the key kept (p. 61)",
+      page_shown(v, view) == 61, "p. %d" % page_shown(v, view))
+
+# ===================================================================== F2
+# A far clone on p. 60: a key in it while the bytes are in maps through no
+# rows of pages (F2's B), and a repair whose own restore reads stale rows,
+# then a laid one, keeps p. 60.
+v, view, clone = scene(laid=True, clone=True)
+cp = v.place(clone)
+cp.goto(60)
+tick(v)
+view.clobber()
+cp.scroll_by(200)
+tick(v)
+tick(v)
+check("F2 (T3) a key in a far clone during the bytes: stays on p. 60",
+      page_shown(v, clone) == 60 and cp.last_anchor[0] + 1 == 60,
+      "clone p. %d" % page_shown(v, clone))
+v, view, clone = scene(laid=True, clone=True)
+cp = v.place(clone)
+cp.goto(60)
+tick(v)
+view.clobber()
+stale = [True]
+clone.row_tops = lambda row: row * clone.line_px if stale[0] \
+    else clone.rows(row)
+tick(v)                                         # repair; rows still stale
+tick(v)
+mid = cp.last_anchor
+stale[0] = False
+view.clobber()
+tick(v)
+tick(v)
+check("F2 (T3b) a repair over stale clone rows, then a laid one: p. 60",
+      page_shown(v, clone) == 60 and mid is not None and mid[0] + 1 == 60,
+      "between p. %s, ends p. %d" % (mid and mid[0] + 1,
+                                     page_shown(v, clone)))
+
+# ===================================================================== N1
+# RL-1: a move of ours on a laid p. 50, then a repair with no poll between:
+# the move stays, the store with it. The reveal before the bytes and
+# inside them; then each move of ours.
+
+
+def rl1(move, label, want, inside=False):
+    fresh_store(1)
+    v, view = scene(laid=True)
+    p = v.tab_place
+    p.goto(20)
+    tick(v)
+    p.goto(50)
+    tick(v)
+    if inside:
+        view.clobber()
+    move(v, p)
+    if not inside:
+        view.clobber()
+    v.ensure_buffer()                           # the late repair
+    sublime.drain()
+    shown = page_shown(v, view)
+    tick(v)
+    check("N1 %s, then a repair: p. %d, store with it" % (label, want),
+          shown == want and page_shown(v, view) == want and store() == want,
+          "p. %d, store %s" % (page_shown(v, view), store()))
+
+
+rl1(lambda v, p: forward(v, 10), "forward reveal before the bytes",
+    v.layout.anchor_from(target_of(v, 10))[0] + 1)
+rl1(lambda v, p: forward(v, 10), "forward reveal inside the bytes",
+    v.layout.anchor_from(target_of(v, 10))[0] + 1, inside=True)
+rl1(lambda v, p: p.step_page(1), "PgDn", 51)
+rl1(lambda v, p: p.go_back(), "Back", 20)
+rl1(lambda v, p: p.goto(33), "go to page", 33)
+rl1(lambda v, p: (p.goto(33, remember=False, keep_place=False),
+                  p.put_back(p.last_position)), "outline preview + cancel", 33)
+
+
+class Row(object):
+    def __init__(self, page):
+        self.page, self.width_pt, self.rects, self.ordinal = page, 595.0, [], 0
+
+
+# (a match a third down page 15 shows p. 14 at the top; likewise 17)
+rl1(lambda v, p: v.preview_hit(p, "probe", Row(14)), "Find All follow", 14)
+rl1(lambda v, p: v.reveal_hit(16, None), "the find reveal", 16)
+
+# ===================================================================== N2
+# A deferred restore takes a newer move of ours: calibrate's capture, a
+# reload's, _seen_rewrites'.
+v, view = scene(laid=True)
+p = v.tab_place
+p.goto(50)
+tick(v)
+view.laid_chrome -= 2.0                         # the chrome moves                           # the chrome moves
+v.last_stat = time.time() + 1e9
+v.poll()                                        # captures p. 50, posts
+p.step_page(1)
+sublime.drain()
+check("N2 calibrate capture, PgDn, drain: the PgDn's p. 51",
+      page_shown(v, view) == 51, "p. %d" % page_shown(v, view))
+v, view = scene(laid=True)
+p = v.tab_place
+p.goto(50)
+tick(v)
+v.reload()                                      # captures p. 50
+p.step_page(1)
+for _ in range(100):
+    sublime.drain()
+    if v.disk[0] != V.declined.RELOADING:
+        break
+    time.sleep(0.01)
+check("N2 reload, PgDn, _reloaded: the PgDn's p. 51",
+      page_shown(v, view) == 51, "p. %d" % page_shown(v, view))
+v, view = scene(laid=True)
+p = v.tab_place
+p.goto(50)
+tick(v)
+v._shared.rewrites += 1                         # a clone rewrote it
+v.last_stat = time.time() + 1e9
+v.poll()                                        # captures, posts follow
+p.step_page(1)
+sublime.drain()
+check("N2 _seen_rewrites, PgDn, _follow_rewrite: the PgDn's p. 51",
+      page_shown(v, view) == 51, "p. %d" % page_shown(v, view))
+
+# ===================================================================== F4
+# A preview, calibrate's capture of it, Escape (put_back), drain: the
+# Escape's place (T4).
+v, view = scene(laid=True)
+p = v.tab_place
+p.goto(10)
+tick(v)
+was = p.reader_position()
+p.goto(30, remember=False, keep_place=False)
+view.laid_chrome -= 2.0                         # the chrome moves
+v.last_stat = time.time() + 1e9
+v.poll()
+p.put_back(was)
+sublime.drain()
+check("F4 preview, calibrate capture, Escape, drain: the Escape's p. 10",
+      page_shown(v, view) == 10, "p. %d" % page_shown(v, view))
+
+# ===================================================================== F5
+# A PgDn between the async anchor read and the hold (inside calibrate()).
+v, view = scene(laid=True)
+p = v.tab_place
+p.goto(50)
+tick(v)
+view.laid_chrome -= 2.0                         # the chrome moves
+real_cal = v.layout.calibrate
+
+
+def cal(measured):
+    answer = real_cal(measured)
+    p.step_page(1)
+    return answer
+
+
+v.layout.calibrate = cal
+v.last_stat = time.time() + 1e9
+v.poll()
+del v.layout.calibrate
+sublime.drain()
+check("F5 PgDn between the anchor read and the hold: p. 51",
+      page_shown(v, view) == 51, "p. %d" % page_shown(v, view))
+
+# ===================================================================== F6
+# A reveal lands mid-poll (between its read and its write), then a repair
+# before the next tick: the reveal's page (T7).
+v, view = scene(laid=True)
+p = v.tab_place
+p.goto(50)
+tick(v)
+real_ra = p.reader_anchor
+fired = []
+
+
+def ra():
+    answer = real_ra()
+    if not fired:
+        fired.append(1)
+        forward(v, 10)                          # the UI thread, mid-poll
+    return answer
+
+
+p.reader_anchor = ra
+v.last_stat = time.time() + 1e9
+v.poll()
+del p.reader_anchor
+view.clobber()
+v.ensure_buffer()
+sublime.drain()
+want = v.layout.anchor_from(target_of(v, 10))[0] + 1
+check("F6 a reveal mid-poll, then a repair: the reveal's p. %d" % want,
+      page_shown(v, view) == want, "p. %d" % page_shown(v, view))
+
+# ===================================================================== F3
+# Calibrate captures p. 50, a forward search reveals p. 10, drain: the
+# reveal's page, and the line true (T8; reveal_rect writes no anchor).
+v, view = scene(laid=True)
+p = v.tab_place
+p.goto(50)
+tick(v)
+view.laid_chrome -= 2.0                         # the chrome moves
+v.last_stat = time.time() + 1e9
+v.poll()
+forward(v, 10)
+sublime.drain()
+want = v.layout.anchor_from(target_of(v, 10))[0] + 1
+check("F3 calibrate capture, forward reveal, drain: p. %d, the line true"
+      % want, page_shown(v, view) == want
+      and "is on page 10" in sync_line(view), "p. %d" % page_shown(v, view))
+
+# ===================================================================== F8
+# A lingering anchor (_reloaded's dropped answer), a wheel away, then
+# on_reload's rebuild_buffer: the view stays where the wheel left it.
+v, view = scene(laid=True)
+p = v.tab_place
+p.goto(50)
+tick(v)
+v.reload()                                      # holds p. 50
+v.doc_gen += 1                                  # ... its answer dropped
+for _ in range(100):
+    sublime.drain()
+    if v.disk[0] != V.declined.RELOADING:
+        break
+    time.sleep(0.01)
+view.set_viewport_position((0.0, v.layout.page_top(19)), False)   # wheel
+tick(v)
+view.clobber()
+v.rebuild_buffer()                              # on_reload
+sublime.drain()
+check("F8 a dropped reload's anchor, a wheel to p. 20, on_reload: p. 20",
+      page_shown(v, view) == 20, "p. %d" % page_shown(v, view))
+
+# ===================================================================== C1
+# Find All's live-list preview in the wait: no leaving(); Escape puts
+# back. Both sides read the place's reader_position().
+from PdfPane.core import matches as M
+
+
+class PreviewList(M.List):
+    """A List's own preview / _tick_moved / escape, its panel faked."""
+
+    class _Window(object):
+        def run_command(self, *a, **k):
+            pass
+
+        def focus_view(self, view):
+            pass
+
+    def __init__(self, view, viewer):
+        self.token = "panel:probe"
+        self.inert = self.stale = False
+        self.anchor = None
+        self.previewed = False
+        self.preview_at = None
+        self.preview_view_id = None
+        self.rows = [Row(39)]
+        self.keep = None
+        self.left = 0
+        self.window = self._Window()
+        self._view, self._viewer = view, viewer
+
+    def live_viewer(self):
+        return self._view, self._viewer, self._viewer.place(self._view)
+
+    def viewer(self):
+        return self._viewer
+
+    def pdf_view(self):
+        return self._view
+
+    def _sight_ok(self):
+        pass
+
+    def _front(self, line):
+        pass
+
+    def leaving(self):
+        self.left += 1
+        M.List.leaving(self)
+
+
+M._in_sight = lambda view: True
+M._view_by_id = lambda view_id: next(
+    (view for view in (LIVE_VIEW,) if view.id() == view_id), None)
+v, view = scene()
+LIVE_VIEW = view
+p = v.tab_place
+tick(v)
+lst = PreviewList(view, v)
+lst.preview(0)
+for _ in range(3):
+    tick(v)
+    lst._tick_moved()
+check("C1 a preview in the wait: owed, no leaving()",
+      p.owed is not None and lst.left == 0 and lst.anchor is not None,
+      "left %d" % lst.left)
+view.complete()
+tick(v)
+lst._tick_moved()
+check("C1 after the landing: the match a third down p. 40, no leaving()",
+      page_shown(v, view) == 39 and lst.left == 0, "p. %d, left %d" % (
+          page_shown(v, view), lst.left))
+lst.escape()
+tick(v)
+check("C1 Escape: put back where he was (the top)",
+      page_shown(v, view) == 1, "p. %d" % page_shown(v, view))
+
+print("RESULT:", "PASS" if not FAIL else "FAIL -- %s" % ", ".join(FAIL))
+sys.exit(1 if FAIL else 0)
