@@ -34,7 +34,7 @@ left, each answerable by a run of that rig (`../PdfPane-Rig`, frozen since
 2026-10-14) on its clean profile once its next build step (stage 1b) is in.
 Its first batch (2026-10-10) answered five, narrowed two, and found that a PDF
 tab never wears a project's scheme. Boxes marked [dev rig] are the dev rig's
-(`../PdfPane-DevRig`), the small rig agents drive while building: 21 are
+(`../PdfPane-DevRig`), the small rig agents drive while building: 22 are
 open, and Copy ▸ Image's jobs ran on it.
 Skip them in a sitting; a run that settles one moves it to
 *Answered* like any tick. Section 2 is gone from this list: it was a design
@@ -991,6 +991,41 @@ that appears on a few dozen pages, then Find All.
       locked PDF tab not in front: the press focuses it and asks; a landing
       deep in the document, then a pane-width change: the band still on
       screen. If 5a–5c misbehave, it goes to him (no fallback).
+
+## 14. Fresh-open landings — new, 2026-11-17
+
+Built (design `~/.claude-scratch/pdfpane/fwd-clamp/design.md`, design 3;
+`docs/PLAN.md`'s *Fresh-open landings*). A jump into a PDF Sublime has not
+laid out yet waits for the layout and lands once; nothing is recorded from
+a view that is not a reading of the pages. The headless half is
+`landing_probe.py` and `reopen_probe.py`'s Z25′.
+
+- [ ] [dev rig] **Fresh-open landings (BUILD).** Re-run fs-clamp, fs-bytes,
+      fs-reload and fs-fresh on the build, 3 × 4215 + 2 × 4213; the sampler
+      adds `laid`, `owed`, `reads()`, `anchor_at` and the sync key's first
+      sample. **Working:** R1 fig's forward search lands on p. 56, 5/5, the
+      line at or after the landing, y held 3 s; R2 the page routes
+      (pgfmanual p. 900, fig p. 56, v70big p. 50) land; R3 a reopen's store
+      is never 1; R4 a hidden tab lands; R5 the wheel in the wait (the clip);
+      R6 PgDn × 2 in the wait → p. 58; R7 / R7b ctrl+= / ctrl+- in a ≤ 600 px
+      group; R8 Find All's reopen: `opening …`, then the band and line at the
+      landing, one jump; R9 minimized: lands on 56, and after the restore a
+      refit within 10 s?; R10 PgDn during a rebuild's reload is not undone;
+      RL-1: fs-reload's forward arms 16/16 on p. 10, the bar true, store 10;
+      reloads: restores on a shorter extent stay 0; R-f1 main.pdf on p. 882,
+      rebuilt and ctrl+s, PgDn and ctrl+= inside the bytes window → 883 / 882
+      at the new zoom, the store with it; R-f2 `buffer_is_ours` at REVEAL in
+      the RL-1 arms; R-f3 a far clone across a rebuild and a read-back stays
+      on its page; RG1/RG2 the 10,000-page and 150/300 MB opens on the
+      build, with and without a build beside: they land and the store is
+      never the clamped page (`LAST_EXIT_S` = 120 s is set from the third
+      round's 37.9-39.9 s); controls unchanged, and nothing is ever owed
+      when `on_ready` was settled.
+- [ ] **Your eye, on the clips:** the wait (the top sheet blank, the
+      wheel), one clean jump, the wording `Page 56 / 71 (laying out)`
+      against `Page 1 / 71 (laying out; going to 56)`, RL-1's arms no
+      longer snapping back, a key in a rebuild's bytes window, and FS-4 (the
+      `.tex`'s silent bar with keep_focus).
 
 ## 7. Before release (M5), and only then
 

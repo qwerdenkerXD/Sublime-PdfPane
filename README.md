@@ -625,6 +625,14 @@ tab holds much less: about 62 MB and about 121 MB. A PDF of thousands of real pa
 Closing the tab gives it back. A tab *PdfPane: Open* makes itself, with no Sublime tab to take over, holds more on the same
 PDF: about 400 MB and 1.5 GB.
 
+Sublime also lays a long or heavy PDF out over a few seconds after it opens (measured: 1 to 5.6 s; longer for very long
+PDFs), and until then it knows only the first pages' height. A jump into it in that time — a forward search, a page
+asked for, the page you left it on, a Find All row — waits for that layout: the view stays at the top, the status bar
+says `Page 56 / 71 (laying out)`, and the pages there are drawn first; then the view goes there once, and a forward
+search's band and line come with it. PdfPane's own keys in that time move where it is going (PgDn goes to page 57); a
+mouse wheel moves the top a little and is overridden by the jump. Nothing is recorded as your reading place until the
+jump has happened.
+
 ### Copy ▸ Image
 
 Right-click a picture on a page and choose **Copy ▸ Image**. It goes on the

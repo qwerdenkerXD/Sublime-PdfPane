@@ -2800,11 +2800,10 @@ day**: see *"A page mutool stops at no longer takes the document's text with it"
     - The landing waits for Sublime to have laid the reopened PDF out whole (the rig's
       R-1 on f7ea55d: pgfmanual's view measured 1,180 px of 1,557,460 at the load's
       on_ready, the landing's scroll was clamped, and the view sat on page 1 under a
-      line naming page 90). It lands once the view's layout_extent is one
-      `Layout.settled` takes (calibrate's own test), asked at the Viewers' poll
-      (`matches.tick`); until then the landing stays owed and `opening …` stands. Master's
-      forward search into a freshly opened long PDF (`open_at(…, page)` -> `turn_to`)
-      has the same clamp in the harness (page 1, not the page asked); not changed here.
+      line naming page 90). Since fresh-open landings (below) this is the Viewer's own
+      rule: the place parks the match and its poll lands it, with the band, the line and
+      the keyboard as the landing's `then`; `awaiting` and `matches.tick`'s re-ask are
+      gone. The forward search and the page route into such a PDF land the same way.
     - A closed-frozen tab whose rows were lost names the route that lost them: the
       restart, the plugin reload, or (the review of a57ac5c) a project switch, `…
       was closed, and its matches were not kept when this tab was reopened -- open
@@ -2969,6 +2968,95 @@ day**: see *"A page mutool stops at no longer takes the document's text with it"
     the plugin host (the s5-host job on the build against c80364d, 4215 and 4213, and
     your eye on the wheel while pgfmanual indexes after Find All); R-PS3's `sleep(0)`
     arm, a question: does `sleep(0)` hand the GIL over in the host after all.
+- **Fresh-open landings: land when laid out (built 2026-11-17 on branch `fresh-open`, on
+  7b92262; design `~/.claude-scratch/pdfpane/fwd-clamp/design.md`, design 3, after the
+  attacks a, bc, de, f and g).** A fresh open of a long or byte-heavy PDF reaches on_ready
+  before Sublime has laid it out: `layout_extent` is a page prefix (2,460 px) for 1-5.6 s,
+  every scroll is clamped to it, and the read-back's last repair puts y at 0 and restores
+  the poll's p. 1 -- FS-1 (the forward line over p. 1, class 1), FS-2 (the store and
+  `pdf_pane_page` become 1, class 1), FS-3 (the page route lands p. 1, class 2); and RL-1
+  (master, 4 of 16 rig runs, class 1): a move during or right after a rebuild, undone by a
+  late repair restoring the poll's anchor from before it. **The rule:** PdfPane does not
+  move or record against a view that is not a reading of the pages; what it wants to do
+  then is held and done at the first reading that is one.
+  - **One predicate, one stored place.** `Place.reads()` = `laid` (one-way, set at the
+    first reading `qualifies()`: `Layout.settled` takes the extent, the buffer is ours, a
+    clone's rows are the pages') and nothing `owed` and the buffer ours and the rows laid.
+    The stored place is master's `last_position` / `last_anchor`: every move of ours writes
+    it at once (`_note`, N1), the poll from the view only while `reads()` and only if no
+    move of ours came during its read (F6). While not `reads()`, `reader_position`,
+    `reader_anchor`, `read_visible` and `bottom()` (the Layout's height) answer the stored
+    place, and `remember_place` records nothing.
+  - **Parking.** Not laid, `_scroll_to(position, then)` notes the place, sets `owed` (the
+    `then`, or True), counts a destination and leaves the view alone; `set_viewport_y`
+    (now a Layout y; `_loaded`'s clone call site drops its `from_layout`) and `put_back`
+    park too. Laid, the note comes before the write and `owed` is cleared only after it
+    (B1); a superseded `then` is dropped. The poll posts `settle()` at the first qualifying
+    reading -- one at a time per place (`_settling`, as `_repairing` keeps ensure_buffer
+    to one; the build's own call: a UI thread busy across ticks found one queued per
+    tick); `settle` reads it again (all three, G-3), sets `laid` and writes the owed
+    place with its `then`. `restore_anchor` consumes its anchor while something is owed.
+  - **No bound; one last exit.** The landing stays owed until it takes. A view that never
+    qualifies gets one last exit `LAST_EXIT_S` after the poll's first tick that reached the
+    check: with the buffer ours and the rows laid, `laid` is set and the owed place written
+    once, with no `then` (no line, no band). **`LAST_EXIT_S` = 120 s**, the design's rule
+    `max(60 s, 3 × the longest fresh-open wait to the whole)` on the dev rig's third round
+    (7b92262): the longest was 37.9-39.9 s (scan300, 400 pages, 282 MB; scan150, 141 MB,
+    17.2 s; the 10,368-page PDF was whole at on_ready).
+  - **Lines at the landing or not at all [coord].** The forward search's band and line are
+    `reveal_rect`'s `then`, guarded by the answer's `doc_gen`; on a laid view they come in
+    the same call as master, `_hold_reveal` unchanged there and not armed for a park.
+    `reveal_rect` no longer writes `place.anchor` (call 13; safe under N2, F3). The page
+    line while owed: `Page 56 / 71 (laying out)` -- **the designer's wording, pending his
+    choice** (the alternative `Page 1 / 71 (laying out; going to 56)`); one constant,
+    `viewer.LAYING_OUT`.
+  - **N2: a deferred restore takes a newer move of ours.** Every capture of `place.anchor`
+    goes through `hold_anchor(anchor, count)`; the async captures (calibrate,
+    `_seen_rewrites`) read `destinations` before the anchor (F5); `restore_anchor` puts
+    back `last_anchor` when the count moved and it is not None (F7); `put_back` counts as a
+    destination (F4); `rebuild_buffer` always takes `last_anchor` (F8).
+  - **Step 2: Find All's reopen on the same rule.** `_reopened` at on_ready keeps the stale-
+    token return and the refusals, then pushes Back and parks the match position with
+    `then = _landed` (master's landing body: `opening …` cleared, a claim changed in the
+    wait says 'changed on disk while it was opening', else `follow_hit`, the find line and
+    the keyboard under RC-1's check). A laid view lands in the same call, as master. R3, W4
+    and RC-1 are kept; `TabList.awaiting`, the press-while-awaiting branch, the settled gate
+    and its re-ask, `tick`'s frozen branch and `listing_now`'s clause are gone. C1:
+    `preview_at` and `_tick_moved` both read the place's `reader_position()`.
+  - **What changes on master, for him** (design §5): (1) a forward search, a page route or
+    his remembered page into a PDF not laid out at on_ready lands when the layout arrives,
+    however long that takes; until then the view stays at the top (a wheel moves it a
+    little and is overridden), the bar says `Page 56 / 71 (laying out)`, and the target's
+    pages render first; (2) the forward line and band come at the landing; a replaced,
+    reloaded-away or last-exited landing says nothing; (3) reopening such a PDF no longer
+    overwrites the stored place with p. 1; nothing is recorded while the view is no reading
+    of the pages; (4) PdfPane's keys in the wait act on the target, and Back after a
+    forward search into a fresh PDF returns to where he left the document; (5) RL-1 fixed:
+    a move during or right after a rebuild stays, the bar and the store true; (6) new: a
+    key or zoom in a rebuild's or save's bytes window (F1/A2) now moves from his real place
+    and stays -- master silently undid it; (7) a key, an Escape or an outline cancel in the
+    instant of a calibrate, or during a reload's read, is no longer undone (N2, F4); (8) a
+    view that never qualifies behaves as today after `LAST_EXIT_S` (120 s), silently; (9) Find
+    All's reopen shows 9ca563b's bar sequence and jumps once, not twice; (10) a fresh open
+    into a minimized or unfocused window lands on the right page.
+  - **Declared, class 3** (design §4, one line each): A7, A8/E, C3, D5, D6(i), D7, D8, the
+    zoom blanking, a key in a not-laid clone and the clone outline cancel, a click, a
+    sideways key or the find panel in the wait, a wheel between a deferred restore's
+    capture and the restore, G-7. **A1 stays a gate:** on a scaled display whose slope is
+    not 1 every open would wait `LAST_EXIT_S` (class 2); attack-a Q1 before this lands
+    there.
+  - **Tests:** `landing_probe.py` (L1-L16, B1, F1, F1b, F1c, F2, N1, N2, F3-F6, F8, C1;
+    F1c pins the rig's third-round transient stores in a rebuild's bytes window) and
+    `reopen_probe.py`'s Z25′ (Z26 unchanged), each revert-checked. Step 0: the probe fakes
+    that modelled a Sublime that never lays out (a constant extent, none, or no buffer)
+    answer the Layout's own height through `tools/harness/laid_out.py` (the harness's
+    sublime stub reports each Viewer made); BufferView's `extent = LAID` and
+    `row_tops = LAID`; savenet's model tab (which native, picture_scan and copy_image
+    run) its Layout's height over page lines and its bytes' rows over a read-back;
+    boot_probe's place rows an honest buffer (`honest`); findui's tab open for a tick;
+    native_probe row 81's plant moved to stand before the poll's new size question.
+  - **Open:** the dev rig's *Fresh-open landings (BUILD)* (VERIFY §14); his eye on the
+    wait, the jump and the wording.
 
 ### The three things this round should be remembered for
 
