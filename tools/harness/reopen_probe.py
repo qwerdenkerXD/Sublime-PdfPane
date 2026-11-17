@@ -1290,16 +1290,44 @@ import time as _time
 CLOCK = [_time.time()]
 
 
+def find_lines(viewer):
+    """Every pdfpane_find line `viewer` writes from now on, in order: what
+    the bar shows in turn, the passing ones too."""
+    said = []
+    real_say = viewer.say
+
+    def say(key, text):
+        if key == "pdfpane_find":
+            said.append(text)
+        return real_say(key, text)
+    viewer.say = say
+    return said
+
+
 def landings(viewer, view):
-    """Count the follow_hit landings, and the y values the view is written
-    to: one landing is one follow_hit and one distinct y."""
+    """Count the landings -- a follow_hit, or the preview_hit a landing with
+    no search draws by -- and the y values the view is written to: one
+    landing is one of them and one distinct y."""
     seen = {"follows": 0, "ys": []}
-    real_follow = viewer.follow_hit
+    real_follow, real_preview = viewer.follow_hit, viewer.preview_hit
+    inside = []
 
     def follow_hit(*args, **kwargs):
         seen["follows"] += 1
-        return real_follow(*args, **kwargs)
+        inside.append(1)
+        try:
+            return real_follow(*args, **kwargs)
+        finally:
+            inside.pop()
+
+    def preview_hit(place, token, row):
+        # A landing with no search draws through preview_hit itself; the
+        # probe's own scrolled_to asks with the token "probe".
+        if token != "probe" and not inside:
+            seen["follows"] += 1
+        return real_preview(place, token, row)
     viewer.follow_hit = follow_hit
+    viewer.preview_hit = preview_hit
     raw = unwrap(view)
     real_set = raw.set_viewport_position
 
@@ -1348,9 +1376,14 @@ def _():
             press(tab, 2)                       # p. 11, R3 while it waits
             sublime.drain()
             seen = landings(viewer, view)
+            lines = find_lines(viewer)
             opens.complete()
             polls(2)
             row = lst.rows[2]
+            check("Z25' the landing writes only its own line: never 'the "
+                  "search was cleared' (the rig on 50c402a; attack v316 F3)",
+                  lines == ['PdfPane: "needle" (the list) -- page %d'
+                            % (lst.rows[2].page + 1)], repr(lines))
             check("Z25' laid out whole: one landing, the later row's, one "
                   "jump, on its page, its line, the keyboard",
                   band(viewer, lst, 2)
@@ -1431,8 +1464,13 @@ def _():
             press(tab, 2)
             sublime.drain()
             view, viewer = pdf_of(lst.identity.path)
+            lines = find_lines(viewer)
             s.window.focus_view(other)          # he moves on
             opens.release()
+            check("Z26 a landing laid out at on_ready writes only its own "
+                  "line, never 'the search was cleared'",
+                  lines == ['PdfPane: "needle" (the list) -- page %d'
+                            % (lst.rows[2].page + 1)], repr(lines))
             check("Z26 moved to another tab: it lands, that tab keeps the "
                   "keyboard", band(viewer, lst, 2)
                   and s.window.focused is other

@@ -2554,9 +2554,10 @@ class TabList(List):
         """The reopen's landing, once the view is a reading of the pages
         (4.5.4): `opening …` goes; a claim changed in the wait says so and
         marks nothing; otherwise the existing non-live follow_hit (band,
-        scroll, no cursor, no search, C90), its own line where follow_hit's
-        would say "the search was cleared" (F3, R14), and the keyboard in
-        the PDF, its selection kept. The tab stays frozen (C86). Nothing
+        scroll, no cursor, no search, C90) -- with no search in the PDF its
+        half that draws (preview_hit) and this landing's own line instead
+        of follow_hit's "the search was cleared", which is never written
+        (F3, R14) -- and the keyboard in the PDF, its selection kept. The tab stays frozen (C86). Nothing
         for a token a later press superseded (R3)."""
         if self.retired or token != self.opens:
             return
@@ -2568,10 +2569,16 @@ class TabList(List):
                          "opening -- the match is not marked" % name)
             return
         query = self.identity.query
-        viewer.follow_hit(place, self.token, row, query)
         if viewer.search is None:
+            # No search in the PDF: the row's band and scroll (follow_hit's
+            # non-live half) and this landing's own line, never follow_hit's
+            # "the search was cleared" first -- nothing was cleared (attack
+            # v316 F3; the rig saw both lines in turn on fig, 50c402a).
+            viewer.preview_hit(place, self.token, row)
             viewer.set_find_status('PdfPane: "%s" (the list) -- page %d'
                                    % (query, row.page + 1))
+        else:
+            viewer.follow_hit(place, self.token, row, query)
         # The keyboard, only if it is still where he pressed or in the PDF
         # (the rig's RC-1: a landing seconds late took it from a tab he had
         # moved to meanwhile).

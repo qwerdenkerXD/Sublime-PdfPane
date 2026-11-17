@@ -3029,7 +3029,10 @@ day**: see *"A page mutool stops at no longer takes the document's text with it"
     the keyboard under RC-1's check). A laid view lands in the same call, as master. R3, W4
     and RC-1 are kept; `TabList.awaiting`, the press-while-awaiting branch, the settled gate
     and its re-ask, `tick`'s frozen branch and `listing_now`'s clause are gone. C1:
-    `preview_at` and `_tick_moved` both read the place's `reader_position()`.
+    `preview_at` and `_tick_moved` both read the place's `reader_position()`. After the
+    rig's run of 50c402a (fig's bar showed `… -- page 56; the search was cleared`, then
+    `… -- page 56`; master's attack-v316 F3, class 1): with no search in the PDF the
+    landing draws by `preview_hit` and writes only its own line, never follow_hit's.
   - **What changes on master, for him** (design §5): (1) a forward search, a page route or
     his remembered page into a PDF not laid out at on_ready lands when the layout arrives,
     however long that takes; until then the view stays at the top (a wheel moves it a
@@ -3058,6 +3061,11 @@ day**: see *"A page mutool stops at no longer takes the document's text with it"
       falls between a Sublime-find hook and its landing (~1 ms);
     - `laid` starts False even for a view laid out by on_ready, so nothing is recorded from
       it until the first `settle`, one poll tick later.
+    And from the rig's run of 50c402a, one line each:
+    - a Down (any move of ours) in the wait replaces the forward search's landing, so its
+      line and band are dropped;
+    - a reveal inside a laid view's bytes window says its line ~0.5 s before the repair puts
+      the view there (1 of 20 runs).
   - **A1 stays a gate (class 2):** on a scaled display whose slope is not 1 every open would
     wait `LAST_EXIT_S`; his display scaling not at 100 % is unmeasured, and attack-a Q1
     comes before this lands there.
