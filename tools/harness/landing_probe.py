@@ -1139,22 +1139,26 @@ for zoom in (2.0, 0.5):
           "p. %d, store %s" % (page_shown(v, view), store()))
 
 # ===================================================================== RV3
-# A refit (width change) in the wait, then scroll_by: same as RV2.
+# A refit in the wait -- the group narrowed to 500 px, so refit() lays
+# the pages out at its target_width() (472 px, not the scene's 900) --
+# then scroll_by: the key acts from the target in the new Layout (R-2).
 fresh_store(1)
 v, view = scene()
 p = v.tab_place
 tick(v)
 forward(v, 40)
-v.layout.set_width(450)
-v.width = 450
+view.viewport_extent = lambda: (500.0, 800.0)      # the narrower group
 v.refit()
+narrowed = v.width
 tick(v)
 p.scroll_by(40)
 view.complete()
 tick(v)
 tick(v)
-check("RV3 refit in the wait, then scroll_by(40): lands on p. 40",
-      page_shown(v, view) == 40, "p. %d" % page_shown(v, view))
+check("RV3 refit to a 500 px group in the wait, then scroll_by(40): "
+      "lands on p. 40", narrowed == v.target_width() < 900
+      and page_shown(v, view) == 40,
+      "width %s, p. %d" % (narrowed, page_shown(v, view)))
 
 # ===================================================================== RV7
 # A Find All preview + Escape across the first whole reading (the List's

@@ -3057,9 +3057,13 @@ day**: see *"A page mutool stops at no longer takes the document's text with it"
     - `put_back` counting as a destination (F4) disarms `findui._Revealed` when an Escape
       falls between a Sublime-find hook and its landing (~1 ms);
     - `laid` starts False even for a view laid out by on_ready, so nothing is recorded from
-      it until the first `settle`, one poll tick later. **A1 stays a gate:** on a scaled display whose slope is
-    not 1 every open would wait `LAST_EXIT_S` (class 2); attack-a Q1 before this lands
-    there.
+      it until the first `settle`, one poll tick later.
+  - **A1 stays a gate (class 2):** on a scaled display whose slope is not 1 every open would
+    wait `LAST_EXIT_S`; his display scaling not at 100 % is unmeasured, and attack-a Q1
+    comes before this lands there.
+  - **Untested on purpose:** `set_viewport_y`'s clear of `owed` on a laid write (R-1) has no
+    row: only `_loaded`'s restores call it, before anything can park, so it cannot be
+    reached today. It is kept so that "a laid write clears `owed`" holds for every writer.
   - **Tests:** `landing_probe.py` (L1-L16, B1, F1, F1b, F1c, F2, N1, N2, F3-F6, F8, C1, and
     the review's RV1, RV2, RV2b, RV3, RV7, RV8;
     F1c pins the rig's third-round transient stores in a rebuild's bytes window) and
