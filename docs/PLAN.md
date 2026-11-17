@@ -783,6 +783,11 @@ better in every one of them.
 
 ## Where 2026-09-23 left it — READ THIS FIRST
 
+**2026-11-17: a save another plugin points back at the PDF is said** (batch1 item 1, branch `batch1-warn`; his
+decision: warn only, nothing written, protected or restored). The bar's `pdf_overwritten` line, the console's full
+text, gone once the file is a complete PDF again: *The save net, stage 1*, "The write-nothing warning". Open: the
+dev rig's RIG-1b (VERIFY §10).
+
 **2026-11-14: typing no longer says "In selection"** (branch `insel-fix`). The dev rig
 measured on a39b3cb (2026-11-13, job fa-isel, 4213 and 4215, the record is
 `~/.claude-scratch/pdfpane/find-all/rig/README.txt`, "In-selection line on a39b3cb"): with
@@ -988,7 +993,9 @@ What a save of a PDF tab does now:
     the T-child (C-9). No plain save snapshots, so nothing is put back after one, and row 220 goes; 15e's Save As
     half keeps its snapshot until commit 2. **X-API (C-10), declared:** a write whose destination Sublime fixed
     before the pre, or that does not follow a retarget the name shows, is seen by no check, and nothing is said
-    (rows 218 (c) and (f)). Row 221 checks each retarget's mismatch.
+    (rows 218 (c) and (f)). Row 221 checks each retarget's mismatch. Since 2026-11-17 its measured route (a later
+    listener pointing the tab back at the PDF) is said, though nothing is put back: *the write-nothing warning*,
+    below.
   - **(C), commit 2 (C-1 to C-3, 2026-10-31): every Save As is native.** A Save As onto the PDF under any spelling
     ("same", "unknown" or "different") is the landed Save As: the copy (the PDF as read at the pre plus his marks)
     finished at the pre, Sublime's write, the copy over it at the post -- so the PDF ends annotated. D-12's refusal,
@@ -1087,6 +1094,57 @@ What a save of a PDF tab does now:
     mark pending (`_save_as_left` always reads back; the copy is kept and named); **X-ALIAS-VIEW** — after a Save As
     onto an alias spelling a forward search opens a second Viewer; the failure-only pin admits any `except OSError`
     handler in `_finish_save_as` (a test weakness; row 230 (a) catches the case it misses).
+  - **The write-nothing warning** (batch1 item 1, built 2026-11-17; design `~/.claude-scratch/pdfpane/batch1/design.md`
+    §1, attacks `attack.md` 'Item 1' and `attack2.md`). **X-API has a measured route** (the dev rig, 4/4 on 4215 and
+    4213, `find-all/rig/README.txt` 'Batch 1 rig questions' RIG-1 and 'Batch 1 RIG-4' 1-F): a listener registered
+    after PdfPane's points the tab back at the PDF in its own `on_pre_save`, after the divert; Sublime writes 69 B of
+    `\n` over the PDF (the mark just flushed goes with the document), the post enters and leaves on the PDF's name,
+    the decoy holds 0 B, and nothing was said. In a Save As the same listener points the tab back at the original:
+    it becomes 69 B, the target is never created, and C-6 spoke only of the target. **His decision, 2026-11-17: warn
+    only** -- "no restore and no write-protection. Some reviewer will surely bring the edge case up that Sublime
+    crashes before making it writable again, so you end up with a readonly file. Also, while writing this, it would
+    need a mechanism for checking whether it has been write protected before us". PdfPane writes, protects and
+    restores nothing; it notices and says so.
+    - **D-1, the capture:** one site, `_capture` in `on_pre_save` after `_pre_save` and its `_fail_closed`, for a
+      record that names the document (`gap.is_document`, set where `gap.pdf` becomes the document: the plain save's
+      path and `_save_as_copy`'s ours; never C-9's or `_refuse_unrecognised`'s foreign name). It keeps `gap.text`
+      (the buffer's text, what Sublime writes; the Save As reads it there too, so `save_as` no longer carries the text
+      or the Hexadecimal flag), `gap.hexed`, and `gap.before`: `file_state` of the document -- `save_as[1]` for a Save
+      As, `gap.pdf` otherwise, a refused Save As included -- read AFTER the flush. `gap.flushed` is the flush's count.
+    - **D-2, the detector:** `_check_overwritten` at the record's last post, after `_read_cause_again`, all in its
+      own try (a raise is one console line, "could not check X after the save (...)"; `relay_host`, `u_owed_at_post`
+      and `post_refused` still run). It fires when the file changed since the capture (`gap.before` None makes no
+      claim), holds only what Sublime's write of `gap.text` could put there (`only_page_lines`, unchanged), and is
+      not 0 B unless the tab is Hexadecimal. A Save As keeps `gap.landed` from `_finish_save_as`'s read (True, False,
+      or None when the read raised): True is C-6's alone, False takes the Save As words, None the cause-neutral ones
+      ("by this Save As or another plugin's save"). Not `identity_answer == "different"`: the measured target is
+      never created and reads "unknown", as every 9p file does. No `complete_on_disk` belt (whitespace cannot spell
+      `%%EOF`; it could only add misses).
+    - **D-3, the line:** its own key `pdf_overwritten`, which sorts before every `pdfpane*` key, on every view of the
+      buffer (`V.say_overwritten`), and copied to a clone's place when it is made (`Viewer.place`). The bar is short
+      (what happened, the probable cause, the remedy: at most 180 characters for thesis.pdf), the console has the full
+      text; "annotation changes", because the count includes removals and note edits; the 0-B words keep "if no build
+      is writing it".
+    - **D-4, when it goes:** when the file is a complete PDF again, `complete_on_disk` read then -- at the poll's
+      `decide` after its gate (any verdict, CLAIMED included; its own read, never the tick's `complete`, which a
+      tick crossing the flush's `_claim` assumed), and at every successful read (`_loaded`, `_reloaded`); never at a
+      render delivery, never at `close`.
+    - Rows: savenet_probe 247 (a)-(w) (the design's "223" was taken), the model gaining RIG-1's later listener
+      (`later_listener`: `OTHER`'s on_pre_save retargets once); each revert of the design's table turns its arm red
+      but two, which could not: (b)'s "gap.flushed not kept" turns (a) red, and (b) is pinned by the bracket said
+      whatever the count; (c)'s "gap.text taken after relay_host" stays green (a host line in the text only widens
+      `ink`), and (c) is pinned by an exact-bytes test instead. 218 (c) and (f) keep "nothing put back" and assert
+      nothing about the warning. The rig's half: VERIFY §10, RIG-1b.
+    - **Declared (class 3, his severity rule):** **X-API-0B** -- a one-page plain tab's 0-B overwrite stays silent: it
+      reads like a build's truncate. **X-API-READBACK** -- an X-API save during a read-back writes the decoded bytes
+      back: large, ending in `%%EOF`, damaged, not page text, so missed. **X-API-NOPOST** -- a write with no PdfPane
+      post (PdfPane disabled, a crash) is missed. **X-API-UNREADABLE** -- a check refused by another program's handle
+      says only a console line. **X-API-NOBEFORE** -- with no state at the pre (the file missing, or a stat error)
+      there is no check: PdfPane makes no claim about a file that did not exist or could not be read.
+      **X-API-SLOWCOPY** -- a slow copy of an incrementally saved PDF can be caught with an earlier revision's `%%EOF`
+      at its end: the line goes early and the tab reloads that revision, then again as the copy grows; true as past
+      tense. **X-API-STALESTAT** -- a redirector (9p, SMB) serving a cached stat at the post would hide the change;
+      `only_page_lines` misses on the same stale size, so the change test adds no new miss (RIG-1b (h)).
   - **15c:** auto-open never acts on a view of a PdfPane buffer, so a Split View clone stays through its first read
     (row 212). That bug ships: **master `7356f85` closes a Split View clone at the first save's re-read**, MEASURED
     3/3 (the rig's MASTER-CLONE run: both views get `on_load`, the clone closed about 45 ms later).

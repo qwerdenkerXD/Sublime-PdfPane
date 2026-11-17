@@ -34,7 +34,7 @@ left, each answerable by a run of that rig (`../PdfPane-Rig`, frozen since
 2026-10-14) on its clean profile once its next build step (stage 1b) is in.
 Its first batch (2026-10-10) answered five, narrowed two, and found that a PDF
 tab never wears a project's scheme. Boxes marked [dev rig] are the dev rig's
-(`../PdfPane-DevRig`), the small rig agents drive while building: 26 are
+(`../PdfPane-DevRig`), the small rig agents drive while building: 27 are
 open, and Copy ▸ Image's jobs ran on it.
 Skip them in a sitting; a run that settles one moves it to
 *Answered* like any tick. Section 2 is gone from this list: it was a design
@@ -803,6 +803,31 @@ between are your hands.
       clone -- the PDF's head afterwards. **Looks like:** the clone keeps its
       pages and its mark through every route, and the PDF's sha moves only
       at the save that writes the mark.
+- [ ] [dev rig] **RIG-1b, the write-nothing warning** (batch1 item 1, built
+      2026-11-17; `savenet_probe` row 247; 4215 and 4213, RIG-1's throwaway
+      listener, fixture copies only). (a) RIG-1 (i) again: a shot of the bar
+      at his window width -- does the `pdf_overwritten` line sort first, and
+      is its remedy readable? -- the console text, and a clone made after.
+      (b) The 1-F Save As: both lines (C-6's and the warning) in the bar, the
+      copy named. (c) The remedies: copy the original back with `cp -p`
+      (mtime kept) -- the line goes (CLAIMED); back with a new mtime -- the
+      line goes and the tab reloads. (d) A PdfPane plugin reload (a new
+      generation) after (a): does the key survive, and does the next
+      `_loaded` of a complete file erase it? (e) After (a): can a mark be
+      made, and what does a save of it say? Which lines share the bar
+      (`pdfpane_err` from a failed reload, the disk line)? (f) Sublime's own
+      save routes on a Hexadecimal and a text-decoded fixture: Save All, the
+      close prompt's Save, the exit prompt's Save, a build's `save_all`, a
+      focus-lost save -- if any lands on the PDF, "probably another plugin's
+      save" is the wrong guess and the line changes. (g) 2-A: a Save As onto
+      a `\\wsl.localhost\<distro>\mnt\c\…` spelling of an existing Windows file
+      (ours) whose stat raises PermissionError -- does Sublime's write go
+      through it? If not, the "landed" None branch cannot happen and stays a
+      belt. (h) On `\\wsl.localhost` and on an SMB share: does PdfPane's post
+      stat already see Sublime's 69 B, or a cached older state? **Working:**
+      (a) the warning first in the bar, its remedy inside the window; (b)
+      both lines, the copy's path in the console; (c) the line gone both
+      ways; (f) no route of Sublime's own lands on the PDF.
 
 ## 11. Native opening — new, 2026-11-07
 

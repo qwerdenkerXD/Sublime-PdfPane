@@ -625,6 +625,30 @@ marks, or your marks may be lost although the save said it wrote them. The
 tab may then show pages of two versions until you reload. This applies on
 every platform and file location.
 
+**If another plugin's save points the tab back at your PDF** — a save
+handler that runs after PdfPane's and puts the tab's old name back, after
+PdfPane had sent the save elsewhere — Sublime writes the tab's page text over
+the PDF: a few bytes of line breaks (69 for 70 pages), and the marks that
+save had just written go with the document. During a *Save As* the same handler can
+send that write onto the original instead of the file you named. PdfPane
+cannot stop it and does not undo it; it tells you. The status bar then shows
+*PdfPane: thesis.pdf was overwritten with this
+tab's page text (3 annotation changes lost) -- probably another plugin's save;
+this save kept no copy: rebuild it or restore a backup* (*thesis.pdf is now
+empty* on a tab Sublime loaded as Hexadecimal, whose page text it writes as
+nothing). The console has the whole account: the file's path, how many bytes
+it now holds, and what to do. Undo in the tab cannot bring the PDF back — the
+tab never holds its bytes — so build it again if it is a build product, or
+restore it from a backup. After a *Save As* the line says your annotated copy
+is kept, and the console names it in your TEMP folder with the steps to put it
+back: close the tab without saving, copy that file over the original, reopen
+it. The line goes by itself once the file is a complete PDF again, and the tab
+then follows it as it follows any change on disk. Not caught: a write PdfPane
+never sees the end of (PdfPane disabled, Sublime crashing), a PDF of one page
+left empty (it looks like a build truncating it), a file that could not be
+read when the save began, and a save made while the tab is reading the PDF
+back.
+
 ### When PdfPane is off, upgraded or reloaded
 
 While PdfPane is turned off — disabled, being upgraded, or stopped by an error in its own code — every PdfPane tab
