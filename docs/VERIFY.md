@@ -34,7 +34,7 @@ left, each answerable by a run of that rig (`../PdfPane-Rig`, frozen since
 2026-10-14) on its clean profile once its next build step (stage 1b) is in.
 Its first batch (2026-10-10) answered five, narrowed two, and found that a PDF
 tab never wears a project's scheme. Boxes marked [dev rig] are the dev rig's
-(`../PdfPane-DevRig`), the small rig agents drive while building: 24 are
+(`../PdfPane-DevRig`), the small rig agents drive while building: 25 are
 open, and Copy ▸ Image's jobs ran on it.
 Skip them in a sitting; a run that settles one moves it to
 *Answered* like any tick. Section 2 is gone from this list: it was a design
@@ -1051,6 +1051,20 @@ a view that is not a reading of the pages. The headless half is
       first number follows the frame. Only Sublime can say whether
       `text_to_layout` of the laid prefix matches the frame during a
       partial layout.
+- [ ] [dev rig] **RIG-4b, a page centred in a narrower Split View**
+      (batch1 item 4, F-1/F-2/F-3; `native_probe` 92, `landing_probe`
+      L-F1..L-F3, `nav_probe`'s tab pin). RIG-4's shape: the tab's vw 1104,
+      its Split View in a group of its own at vw 412, on 4215 and 4213. (a)
+      ctrl+0 in the clone: x = pad - (vw - width)/2, and 14 ± 1 px of
+      background at both page edges [px]. (b) From there ctrl+- once, and
+      ctrl+= once: a page wider than the clone keeps its point, a fitting
+      one is centred. (c) A hot-exit restart with the clone fitted, on a page
+      past 1: it comes back centred, and is still centred at +4 and +8 s.
+      (d) A fresh open of a long PDF with the clone owed (a stored page in
+      the clone) and a fit during the wait: it lands centred. (e) The tab
+      after each step: x 0, its page edges as on master. **Working:** the
+      x the arms name, and in the clips a page with clean edges and even
+      margins in the clone, the tab as before.
 
 ## 15. Links in side by side and Split View — new, 2026-11-17
 

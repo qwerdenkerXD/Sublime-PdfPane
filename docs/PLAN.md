@@ -605,11 +605,31 @@ third was closed with its marks, and the last showed the PDF's bytes as text.
   buffer; `pdf_pane` keeps its meaning. **Commands:** `PdfPaneBase` reads the tab (`V.tab_of`, `V.viewer_of`) and acts on
   `viewer.place(self.view)`; the clone's menu is the tab's whole menu (`PdfPane Clone Context` is gone); Discard is the
   buffer's (call 34); ctrl+s in a clone is the tab's refusal or save, its read-back through the tab (V8); Extract text and
-  Export PNG read the clone's page; Fit to width in a clone sets the buffer's zoom to the clone's width over the tab's
-  (**X-CLONE-FIT**: the number fits, within target_width's margin, W6; the eye does not. The centring pad is one value for the
-  buffer's one phantom set, and it stays the tab's, so no pad suits a narrower clone: NO-CLONE3 (m+), clone 463 px, tab 845 px,
-  zoom 0.548, the page 447 px, pad 199: the page starts 114 px into the clone and 348 of its 447 px show, over a sideways
-  scrollbar. The tab keeps its centring; the pad taken from the narrowest view would give that up); diagnostics say "run this in the PDF's own tab". **Find per view:** the search and
+  Export PNG read the clone's page; Fit to width in a clone sets the buffer's zoom to the clone's room over the tab's,
+  each its viewport less `horizontal_margin` (**X-CLONE-FIT**, batch1 F-3; was the bare width ratio); diagnostics say "run
+  this in the PDF's own tab". **A page that fits a narrower clone is centred in it** (batch1 item 4, 2026-11-17; FINDING 1:
+  the centring pad is one value for the buffer's one phantom set and stays the tab's, so NO-CLONE3 (m+) -- clone 463 px,
+  tab 845 px, zoom 0.548, page 447 px, pad 199 -- showed the page 114 px into the clone with 348 of its 447 px in view, and
+  RIG-4 cut it at 1660). `Place.fit_x(x)`: a page no wider than the view goes to `max(0, min(pad - (vw - width)/2, pad +
+  width - vw + SIDE_SLACK))` -- centred, or, when centring needs more than Sublime's +17 of travel, the furthest x, the
+  page whole 17 px from the right edge -- from PdfPane's own pad and width (never `layout_extent()`, which can still be
+  the old width; 1 px short of the measured extent, so it errs inside); a wider page keeps his point (`h_anchor`). In the
+  tab the pad is `int((vw - width)/2)` and it gives 0, as before (nav_probe pins the tab's x to master's numbers). It
+  runs where PdfPane writes a view's x without his hand: `restore_anchor`'s sideways branch (every reflow), its owed
+  branch (the stored x, so a fit in the wait lands centred), `set_viewport_y` (the load's placement: a hot-exit restore
+  of a fitted clone, which came back at x 0 with about 60 of 401 px in view, RIG-4 (3)) and `settle`'s owed landing (a
+  PgDn parked in the wait). Sublime keeps the centred x through his wheel, PgDn, a click, a drag, a typed find, Enter,
+  F3 and a Find All landing (RIG-4 (2)). Fit width in a clone then looks like the tab's: the page is the clone's width
+  less the tab's margin, 14 px each side (row 78's zoom 0.4828 for 420 / 840). **Fit page in a clone** caps at
+  `min(1.0, the clone's width fit)` (F-2): a narrower clone fits, a wider one never zooms past the tab's fit (attack 4-A:
+  1.42 cut the tab). Rows: native_probe 92 (a)-(i) (the design's "85": links-fix numbers 85-91), row 78, landing_probe
+  L-F1..L-F3, nav_probe's tab pin. **Declared (class 3):** **X-CLONE-FIND-FLASH** (while a find types or re-searches in
+  a fitted clone x 0 flashes for 12-54 ms, then comes back: master's rule 4, findui.py's x-0 park; never at Enter, F3 or
+  a Find All landing); **X-CLONE-RESIZE** (a resize of the clone alone does not re-centre it: the poll refits on the
+  TAB's width only, so no reflow runs; a per-clone clamp at the poll would close it, not built); **X-CLONE-REFLOW-X**
+  (in a fitting clone his sideways wheel is undone at the next reflow, an invert or a tint change included; that travel
+  is at most the margin plus 17 px); **X-CLONE-NOPLACE** (a clone with no Place yet, before its first poll, gets no
+  F-1 at a reflow; its first placement at the load does). **Find per view:** the search and
   its hits are the buffer's; the decoys sit on `_SharedBuffer`, laid for one view (`owns_suffix(view)` at all six gates), the
   step and its reveal are the stepping place's, a repair relays for the view it took the line from, a splice reaches every
   place's wiring (W1) and runs through the owner's view (W3). **Dress and status (F-DRESS, F-STATUS):** `y_everywhere` puts
@@ -620,7 +640,7 @@ third was closed with its marks, and the last showed the PDF's bytes as text.
   `tests/clone_scan.py`, `tests/clone_inventory.txt`): every reader of a view's state is inventoried by (file, function, kind,
   what) with its class, and four shapes are forbidden outright (a Viewer reading its view's viewport, selection or status
   itself; a per-view field read on a Viewer but through a place; `for_view` outside the T, B and N rows; the Viewer's view
-  aliased). Rows 61-63, 70-84 of `native_probe.py`, findui_probe's C6b section, nav_probe's call-40 check. **Residues:**
+  aliased). Rows 61-63, 70-84 and 92 of `native_probe.py`, findui_probe's C6b section, nav_probe's call-40 check. **Residues:**
   X-CLONE-WIDTH, X-CLONE-FIT, X-CLONE-FWD (forward search lands in the tab), X-CLONE-FONT (a `font_size` he sets on the clone
   alone: the titles read the tab's line height), X-CLONE-FIND-INDEX (the current hit is the buffer's), X-FIND-TWO-WINDOWS;
   X-CLONE-KEYS-WAIT, taken: a kept tab's clone is blank and its keys do nothing, live and restored (NO-CLONE3 (b)); X-CLONE-UNDO-LOAD,

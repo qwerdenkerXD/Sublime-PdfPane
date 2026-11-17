@@ -186,14 +186,16 @@ def scene(laid=False, n=N, clone=False):
     return (v, view) if not clone else (v, view, clones[0])
 
 
-def loaded(page=None, clone_page=None, n=N):
+def loaded(page=None, clone_page=None, n=N, zoom=None):
     """A Viewer through the real _loaded (nav_probe's route): the
     session's pdf_pane_page `page` on the tab and `clone_page` on a clone,
-    else the store's. Not laid out."""
+    else the store's, and its pdf_pane_zoom `zoom`. Not laid out."""
     sublime._pending[:] = []
     del sublime._delayed[:]
     view = LView()
     clone = None
+    if zoom is not None:
+        view.settings().set("pdf_pane_zoom", zoom)
     if page is not None:
         view.settings().set("pdf_pane_page", page)
     if clone_page is not None:
@@ -1319,6 +1321,89 @@ for zoom in (1.25, 2.0):
     check("RV2b zoom %.2f + arrow queued across the whole: on p. 40, store 40"
           % zoom, page_shown(v, view) == 40 and store() == 40,
           "p. %d, store %s" % (page_shown(v, view), store()))
+
+# ==================================================================== L-F
+# Batch1 item 4 (F-1) while a narrower clone's landing is owed: the fit's
+# x is kept with the owed place (the owed branch of restore_anchor) and
+# the landing writes it through fit_x (settle), so it lands centred. Each
+# fit_x alone is caught by its own row: L-F3 the owed branch, L-F2 settle.
+import PdfPane.core.pdfpane as P
+
+CLONE_W = 463.0
+FIT = (CLONE_W - 28.0) / (900.0 - 28.0)     # F-3's width fit, tab 900
+
+
+def narrowed(view, width=CLONE_W):
+    """The clone in a narrower group: its viewport, nothing reflows (the
+    poll refits on the tab's width only, X-CLONE-RESIZE)."""
+    view.viewport_extent = lambda: (width, 800.0)
+
+
+def centred_x(v, view):
+    """F-1's x in `view`: the page centred, within SIDE_SLACK."""
+    width = v.layout.page_size(0)[0]
+    vw = view.viewport_extent()[0]
+    return max(0.0, min(v._pad - (vw - width) / 2.0,
+                        v._pad + width - vw + V.SIDE_SLACK))
+
+
+def clone_waits(v, view, clone):
+    """L10's road: the tab laid on its page, the clone's landing owed."""
+    tick(v)
+    view.complete()
+    clone.laid_chrome = None
+    clone.y = 0.0
+    tick(v)
+    tick(v)
+
+
+v, view, clone = loaded(page=4, clone_page=9)
+narrowed(clone)
+cp = v.place(clone)
+clone_waits(v, view, clone)
+owed_at_fit = cp.owed is not None and v.tab_place.laid
+# The command's own fit (F-3), set as its run() does: the probe's view is
+# in no window for the command's viewer() to resolve.
+v.set_zoom(P.PdfPaneZoomCommand(clone)._fit(v, "width"))
+sublime.drain()
+want = centred_x(v, clone)
+check("L-F3 a fit while the clone's landing is owed: the stored x centred",
+      owed_at_fit and abs(v.zoom - FIT) < 1e-9 and cp.owed is not None
+      and abs(cp.last_position[0] - want) < 0.5 and clone.x == 0.0,
+      "zoom %.4f, stored x %.1f, want %.1f, view x %.1f"
+      % (v.zoom, cp.last_position[0], want, clone.x))
+clone.laid_chrome = view.laid_chrome
+tick(v)
+tick(v)
+check("L-F1 ... then laid: it lands centred on its own p. 9",
+      cp.owed is None and abs(clone.x - want) < 0.5
+      and page_shown(v, clone) == 9 and view.x == 0.0,
+      "x %.1f, want %.1f, p. %d, tab x %.1f"
+      % (clone.x, want, page_shown(v, clone), view.x))
+
+# L-F2: owed by a PgDn in the wait, no reflow: a restart at the fitted zoom
+# with the clone still as wide as the tab (x 0 is its F-1 x), the clone
+# then narrowed (no reflow), PgDn in it: the landing centres it.
+v, view, clone = loaded(page=4, clone_page=9, zoom=FIT)
+cp = v.place(clone)
+clone_waits(v, view, clone)
+narrowed(clone)
+tick(v)
+moves = cp.destinations
+cp.step_page(1)
+# Parked: owed, counted, its x the stored 0. (Its y is the clone's unlaid
+# rows' -- _note keeps the older anchor there, F2's B -- not this row's.)
+parked = cp.owed is not None and cp.destinations == moves + 1 \
+    and cp.last_position[0] == 0.0
+clone.laid_chrome = view.laid_chrome
+tick(v)
+tick(v)
+want = centred_x(v, clone)
+check("L-F2 owed by a PgDn in the wait (stored x 0, no reflow): it lands "
+      "centred", parked and cp.owed is None and cp.laid
+      and abs(clone.x - want) < 0.5 and view.x == 0.0,
+      "parked %s, x %.1f, want %.1f, tab x %.1f"
+      % (parked, clone.x, want, view.x))
 
 print("RESULT:", "PASS" if not FAIL else "FAIL -- %s" % ", ".join(FAIL))
 sys.exit(1 if FAIL else 0)

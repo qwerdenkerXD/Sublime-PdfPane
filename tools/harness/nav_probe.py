@@ -375,6 +375,121 @@ check("and the reader is where they were, not on page one",
       abs(view.y - at9) < 1, "y=%.0f, was %.0f" % (view.y, at9))
 
 # ----------------------------------------------------------------------
+# The tab's x across every fit and zoom: pinned to master (batch1 item 4)
+# ----------------------------------------------------------------------
+# Place.fit_x centres a page that fits a NARROWER CLONE; in the tab the pad
+# is int((vw - width) / 2) and it gives 0, the x master gives. So the tab's
+# x after each arm below is pinned to the numbers master af64fd3 printed for
+# the same arms (run with this block on master): fit width, fit page, fit
+# height, zoom in past fit with a sideways move of his, zoom out to fit and
+# below, `centre_pages` off, and a restore (the load's placement and a
+# reload's carried place, C-6).
+import PdfPane.core.pdfpane as P
+TAB_X_ON_MASTER = [
+    ("fit width from 1.5, his x 200", 0.0),
+    ("fit page", 0.0),
+    ("fit height", 0.0),
+    ("zoom in 1", 95.0),
+    ("zoom in 2", 231.0),
+    ("zoom in 3", 401.5),
+    ("zoom out 1", 231.0),
+    ("zoom out 2", 95.0),
+    ("zoom out 3", 0.0),
+    ("zoom out 4", 0.0),
+    ("centre_pages off: fit width", 0.0),
+    ("centre_pages off: zoom out", 0.0),
+    ("centre_pages off: zoom in, his x 100", 237.5),
+    ("a restore: the load at zoom 0.6, p. 5", 0.0),
+    ("a restore: the load at zoom 1.8, p. 5", 0.0),
+    ("a reload's place: h 0.3 at zoom 1.8", 20.7),
+]
+
+
+def tab_arms():
+    """The arms, each its tab's x after it."""
+    xs = []
+    package = sublime.load_settings(V.SETTINGS_FILE)
+
+    def started(zoom=None, page=None, anchor=None):
+        tab = FakeView()
+        if zoom is not None:
+            tab._s["pdf_pane_zoom"] = zoom
+        if page is not None:
+            tab._s["pdf_pane_page"] = page
+        if anchor is not None:
+            tab._s["pdf_pane_anchor"] = anchor
+        viewer = V.Viewer(tab, PDF, backend)
+        V.VIEWERS[tab.id()] = viewer
+        viewer.start()
+        for _ in range(100):
+            sublime.drain()
+            if viewer.layout:
+                break
+            time.sleep(0.02)
+        sublime.drain()
+        return tab, viewer
+
+    def key(tab, **args):
+        P.PdfPaneZoomCommand(tab).run(None, **args)
+        sublime.drain()
+
+    import time
+    tab, viewer = started(zoom=1.5)
+    tab.x = 200.0
+    key(tab, fit="width")
+    xs.append(("fit width from 1.5, his x 200", tab.x))
+    key(tab, fit="page")
+    xs.append(("fit page", tab.x))
+    key(tab, fit="height")
+    xs.append(("fit height", tab.x))
+    key(tab, fit="width")
+    for n in (1, 2, 3):
+        key(tab, factor=1.25)
+        xs.append(("zoom in %d" % n, round(tab.x, 1)))
+    for n in (1, 2, 3, 4):
+        key(tab, factor=0.8)
+        xs.append(("zoom out %d" % n, round(tab.x, 1)))
+    package.set("centre_pages", False)
+    try:
+        viewer.invalidate()
+        sublime.drain()
+        key(tab, fit="width")
+        xs.append(("centre_pages off: fit width", tab.x))
+        key(tab, factor=0.8)
+        xs.append(("centre_pages off: zoom out", tab.x))
+        key(tab, fit="width")
+        key(tab, factor=1.5)
+        tab.x = 100.0
+        key(tab, factor=1.25)
+        xs.append(("centre_pages off: zoom in, his x 100", round(tab.x, 1)))
+    finally:
+        package.erase("centre_pages")
+    viewer.close()
+    V.VIEWERS.pop(tab.id(), None)
+    for zoom in (0.6, 1.8):
+        tab, viewer = started(zoom=zoom, page=5)
+        xs.append(("a restore: the load at zoom %s, p. 5" % zoom,
+                   round(tab.x, 1)))
+        viewer.close()
+        V.VIEWERS.pop(tab.id(), None)
+    tab, viewer = started(zoom=1.8, anchor=[4, 0.25, 0.3])
+    xs.append(("a reload's place: h 0.3 at zoom 1.8", round(tab.x, 1)))
+    viewer.close()
+    V.VIEWERS.pop(tab.id(), None)
+    sublime.drain()
+    return xs
+
+
+tab_xs = tab_arms()
+if "--print-tab-x" in sys.argv:
+    for label, x in tab_xs:
+        print("    (%r, %r)," % (label, x))
+check("the tab's x after every fit and zoom is master's (batch1 item 4)",
+      tab_xs == TAB_X_ON_MASTER,
+      repr([(a, b) for a, b in zip(tab_xs, TAB_X_ON_MASTER) if a != b]
+           or len(tab_xs)))
+
+# ----------------------------------------------------------------------
 # Back and Forward in the right-click menu, gated
 # ----------------------------------------------------------------------
 # LAST, and deliberately: these keep a viewer registered and alive while

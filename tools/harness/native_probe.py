@@ -3100,9 +3100,11 @@ def _():
     other.width_px = 420.0
     P.PdfPaneZoomCommand(other).run(None, fit="width")
     run_for(300)
+    # Each width less horizontal_margin (batch1 F-3): (420 - 28) / (840 - 28).
     check("row 78 (X-CLONE-FIT) Fit to width in a clone half as wide: the "
-          "buffer's zoom 0.5, the pages about the clone's width",
-          abs(viewer.zoom - 0.5) < 1e-6, repr(viewer.zoom))
+          "buffer's zoom 0.4828, the pages the clone's width less the tab's "
+          "margin", abs(viewer.zoom - 392.0 / 812.0) < 1e-6
+          and abs(viewer.zoom - 0.4828) < 5e-5, repr(viewer.zoom))
 
     for road in ("a hand-over (Nein on the tab)", "15g's adoption"):
         fresh()
@@ -3668,6 +3670,249 @@ def _():
     check("row 91 P' in another window: P' moves, P stays",
           ran and abs(other.y - top) < 0.5 and view.y == tab_at,
           repr((ran, other.y, top, view.y, tab_at)))
+
+
+# ----------------------------------------------- batch1 item 4: fit in a clone
+# Rows 92+ (design batch1/design.md section 4, its rows "85 (a)-(i)": another
+# branch, links-fix, numbers rows 85-91). The model's view has no x: a plant
+# gives it one, NOT clamped (Sublime does not clamp x, viewer.SIDE_SLACK), and
+# a height of its own, for this row only.
+
+
+@contextlib.contextmanager
+def across():
+    """The model's View with an x and a height of its own (fitx_probe's
+    plant, the attack's): restored at the end of the row."""
+    saved = {name: View.__dict__.get(name) for name in (
+        "x", "height_px", "viewport_position", "set_viewport_position",
+        "viewport_extent")}
+
+    def set_viewport_position(self, p, animate=True):
+        self.x, self.y = float(p[0]), p[1]
+
+    View.x = 0.0
+    View.height_px = 900.0
+    View.viewport_position = lambda self: (self.x, self.y)
+    View.set_viewport_position = set_viewport_position
+    View.viewport_extent = lambda self: (self.width_px, self.height_px)
+    try:
+        yield
+    finally:
+        for name, value in saved.items():
+            if value is None:
+                delattr(View, name)
+            else:
+                setattr(View, name, value)
+
+
+MARGIN = 28.0                   # horizontal_margin's default
+
+
+def on_screen(viewer, view):
+    """(left, right): px of background left and right of the page in
+    `view`, from PdfPane's own pad and width."""
+    width = viewer.layout.page_size(0)[0]
+    left = viewer._pad - view.x
+    return left, view.viewport_extent()[0] - (left + width)
+
+
+def fitted_x(viewer, view):
+    """F-1's x for a page that fits `view`: centred, within SIDE_SLACK."""
+    width = viewer.layout.page_size(0)[0]
+    vw = view.viewport_extent()[0]
+    pad = viewer._pad
+    return max(0.0, min(pad - (vw - width) / 2.0,
+                        pad + width - vw + V.SIDE_SLACK))
+
+
+def kept_x(viewer, view, h_anchor):
+    """Today's x from an h_anchor (restore_anchor's own arithmetic): the
+    same point across the page, at the new width."""
+    vw = view.viewport_extent()[0]
+    want = h_anchor * float(viewer.width) + viewer._pad - vw / 2.0
+    return max(0.0, min(want, max(0.0, viewer.width + viewer._pad - vw)))
+
+
+def fit_in(view, mode="width", factor=None):
+    """His key in `view`: ctrl+0 (a fit) or ctrl+=/- (a factor), the view
+    focused as the key leaves it."""
+    WIN.focus_view(view)
+    if factor is not None:
+        P.PdfPaneZoomCommand(view).run(None, factor=factor)
+    else:
+        P.PdfPaneZoomCommand(view).run(None, fit=mode)
+    run_for(300)
+
+
+def two_wide(name, tab=845.0, clone=463.0, height=900.0):
+    """NO-CLONE3's shape: a tab 845 px wide and its clone, narrowed alone."""
+    path, view, viewer, other = cloned(name)
+    view.width_px = other.width_px = tab
+    viewer.refit()
+    run_for(300)
+    other.width_px, other.height_px = clone, height
+    return path, view, viewer, other
+
+
+@row(92)
+def _():
+    # Batch1 item 4 (F-1, F-2, F-3): a page that fits a narrower clone is
+    # centred in it, with the tab's margins; a wider page keeps his point;
+    # the tab is untouched. The design's rows 85 (a)-(i), lettered as there.
+    with across():
+        # (a), (b): Fit width in the clone, NO-CLONE3's shape.
+        path, view, viewer, other = two_wide("fit a.pdf")
+        view.y = viewer.layout.page_top(2) + 100.0
+        tab_before = viewer.tab_place.reader_anchor()
+        fit_in(other)
+        want = (463.0 - MARGIN) / (845.0 - MARGIN)
+        width = viewer.layout.page_size(0)[0]
+        left, right = on_screen(viewer, other)
+        check("row 92 (a) Fit width in a 463 px clone of an 845 px tab: zoom "
+              "(463 - 28) / (845 - 28)", abs(viewer.zoom - want) < 1e-9,
+              repr((viewer.zoom, want)))
+        check("row 92 (a) ... centred: x = pad - (463 - width) / 2, 14 px of "
+              "background each side",
+              abs(other.x - (viewer._pad - (463.0 - width) / 2.0)) <= 1.0
+              and abs(left - 14.0) <= 1.0 and abs(right - 14.0) <= 1.0,
+              "x %.1f, pad %d, width %d, margins %.1f / %.1f"
+              % (other.x, viewer._pad, width, left, right))
+        check("row 92 (b) ... the tab's x 0 and its anchor kept",
+              view.x == 0.0 and viewer.tab_place.reader_anchor()[0]
+              == tab_before[0] and abs(viewer.tab_place.reader_anchor()[1]
+                                       - tab_before[1]) < 1e-3,
+              repr((view.x, tab_before, viewer.tab_place.reader_anchor())))
+
+        # (d): zoomed past fit (the page wider than the clone), then his own
+        # sideways move, then another zoom: his point across the page kept.
+        here = viewer.place(other)
+        fit_in(other, factor=1.25)
+        other.x = 40.0                  # his wheel, sideways
+        h_anchor = here._h_anchor_from()
+        fit_in(other, factor=1.25)
+        width = viewer.layout.page_size(0)[0]
+        expected = kept_x(viewer, other, h_anchor)
+        check("row 92 (d) zoomed past fit (page %d > 463): his point across "
+              "the page kept, as today" % width,
+              width > 463 and abs(other.x - expected) < 0.5
+              and abs(other.x - fitted_x(viewer, other)) > 5.0,
+              "x %.1f, kept %.1f, centred %.1f" % (
+                  other.x, expected, fitted_x(viewer, other)))
+        check("row 92 (d) ... the tab's x 0", view.x == 0.0, repr(view.x))
+
+        # (e): ctrl+- until the page fits again: centred.
+        for _ in range(4):
+            if viewer.layout.page_size(0)[0] <= 463:
+                break
+            fit_in(other, factor=1 / 1.25)
+        width = viewer.layout.page_size(0)[0]
+        left, right = on_screen(viewer, other)
+        check("row 92 (e) ctrl+- until the page fits: centred, whole",
+              width <= 463 and abs(other.x - fitted_x(viewer, other)) < 0.5
+              and abs(left - right) <= 1.0 and left >= 0,
+              "x %.1f, width %d, margins %.1f / %.1f"
+              % (other.x, width, left, right))
+
+        # (c): a page narrower than the clone by more than 34 px (Fit page
+        # in a short clone, its height fit the smaller): the furthest x
+        # Sublime allows, the page 17 px from the right edge, whole.
+        fresh()
+        path, view, viewer, other = two_wide("fit c.pdf", height=500.0)
+        fit_in(other, "page")
+        width = viewer.layout.page_size(0)[0]
+        cap = viewer._pad + width - 463.0 + V.SIDE_SLACK
+        left, right = on_screen(viewer, other)
+        check("row 92 (c) a page %d px narrower than the clone: x = pad + "
+              "width - vw + 17, the page whole" % (463 - width),
+              463 - width > 34 and abs(other.x - cap) < 0.5 and left >= 0
+              and abs(right - V.SIDE_SLACK) < 0.5,
+              "x %.1f, cap %.1f, margins %.1f / %.1f"
+              % (other.x, cap, left, right))
+        check("row 92 (c) ... the tab's x 0", view.x == 0.0, repr(view.x))
+
+        # (f): Fit page in a tall narrower clone, its height fit above its
+        # width fit: the width fit, centred (F-2).
+        fresh()
+        path, view, viewer, other = two_wide("fit f.pdf", height=2000.0)
+        fit_in(other, "page")
+        want = (463.0 - MARGIN) / (845.0 - MARGIN)
+        left, right = on_screen(viewer, other)
+        check("row 92 (f) Fit page in a tall 463 px clone: the clone's width "
+              "fit, centred", abs(viewer.zoom - want) < 1e-9
+              and abs(left - right) <= 1.0 and left >= 0,
+              "zoom %.4f, want %.4f, margins %.1f / %.1f"
+              % (viewer.zoom, want, left, right))
+
+        # (g): Fit page in a WIDER clone (1200 x 2000; attack fitx C): never
+        # past the tab's fit, so the tab is not cut.
+        fresh()
+        path, view, viewer, other = two_wide("fit g.pdf", clone=1200.0,
+                                             height=2000.0)
+        fit_in(view)
+        fit_in(other, "page")
+        width = viewer.layout.page_size(0)[0]
+        check("row 92 (g) Fit page in a wider 1200 x 2000 clone: zoom <= 1.0, "
+              "the tab's page within its fit width, its x 0",
+              viewer.zoom <= 1.0 + 1e-9 and width <= 845 - MARGIN
+              and view.x == 0.0,
+              "zoom %.4f, width %d, tab x %.1f" % (viewer.zoom, width, view.x))
+
+        # (h): a second clone. Fit width in the first: every clone whose
+        # page fits it is placed by F-1, one it does not fit keeps its point.
+        for first, second in ((463.0, 600.0), (600.0, 463.0)):
+            fresh()
+            path, view, viewer, other = two_wide("fit h %d.pdf" % first,
+                                                 clone=first)
+            third = clone(view)
+            L.on_activated(third)
+            L.on_clone(third)
+            third.width_px, third.height_px = second, 900.0
+            WIN.focus_view(view)
+            run_for(500)                # the poll: its place
+            third.x = 30.0
+            h_anchor = viewer.place(third)._h_anchor_from()
+            fit_in(other)
+            width = viewer.layout.page_size(0)[0]
+            if width <= second:
+                ok = abs(third.x - fitted_x(viewer, third)) < 0.5
+                what = "F-1's x %.1f" % fitted_x(viewer, third)
+            else:
+                ok = abs(third.x - kept_x(viewer, third, h_anchor)) < 0.5
+                what = "its point, %.1f" % kept_x(viewer, third, h_anchor)
+            check("row 92 (h) Fit width in a %d px clone, a second clone %d "
+                  "px: %s" % (first, second, "placed by F-1"
+                              if width <= second else "its point kept"),
+                  ok and abs(other.x - fitted_x(viewer, other)) < 0.5
+                  and view.x == 0.0,
+                  "second x %.1f, want %s; first x %.1f" % (
+                      third.x, what, other.x))
+
+        # (i): a hot-exit restore (RIG-4 (3)): the tab and its clone come
+        # back with the fitted zoom and the clone's own page, the clone at
+        # x 0; _loaded places it, centred.
+        fresh()
+        path = copy_of("fit i.pdf")
+        view, viewer = open_tab(path, loaded=False)
+        view.width_px = 845.0
+        view.settings().set("pdf_pane_zoom", (463.0 - MARGIN) / (845.0 - MARGIN))
+        other = clone(view)
+        other.width_px = 463.0
+        other.settings().set("pdf_pane_page", 3)
+        WIN.focus_view(view)
+        wait_for(lambda: viewer.layout is not None)
+        placed = viewer.place(other)
+        written = placed.owed is None and other.y > 0
+        run_for(1500)
+        left, right = on_screen(viewer, other)
+        check("row 92 (i) a restart with a fitted clone on p. 3: the load "
+              "writes it centred", written and placed.laid
+              and abs(other.x - fitted_x(viewer, other)) < 0.5
+              and abs(left - 14.0) <= 1.0 and abs(right - 14.0) <= 1.0
+              and viewer.place(other).shown_page() == 2,
+              "written at the load %s, x %.1f, margins %.1f / %.1f, page %s"
+              % (written, other.x, left, right,
+                 viewer.place(other).shown_page()))
+        check("row 92 (i) ... the tab's x 0", view.x == 0.0, repr(view.x))
 
 
 # ------------------------------------------------------------------------ run

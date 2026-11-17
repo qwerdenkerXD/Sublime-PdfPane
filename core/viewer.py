@@ -1710,10 +1710,13 @@ class Place:
 
     def set_viewport_y(self, layout_y):
         """Put the view at `layout_y`, a y of the Viewer's Layout, its x
-        kept: a place restored at a load, before the first paint, not a
-        destination of the reader's (no `destinations`). Not laid out yet,
-        it is owed until the view is (design 3, 2.2)."""
-        x = self.view.viewport_position()[0]
+        kept unless its page fits it (fit_x): a place restored at a load,
+        before the first paint, not a destination of the reader's (no
+        `destinations`). Not laid out yet, it is owed until the view is
+        (design 3, 2.2). fit_x because a fitted clone restored at a
+        restart comes back at x 0 with the zoom kept, about 60 of its
+        401 px in view (RIG-4 (3))."""
+        x = self.fit_x(self.view.viewport_position()[0])
         position = (x, self.from_layout(layout_y))
         if self._waits():
             self._note(position, layout_y)
@@ -1867,6 +1870,9 @@ class Place:
             if self.last_anchor is not None:
                 y = viewer.layout.position_from_anchor(*self.last_anchor)
                 position = (position[0], max(0.0, self.from_layout(y)))
+            # Its x through fit_x (F-1): a PgDn parked in the wait reaches
+            # here with the stored x, through no reflow and no load.
+            position = (self.fit_x(position[0]), position[1])
             self._scroll_to(position, then)
         viewer.sync_wanted()
         self.update_status()
@@ -2192,6 +2198,35 @@ class Place:
         page, fraction = self.reader_anchor()
         return [page, fraction, self._h_anchor_from()]
 
+    def fit_x(self, x):
+        """The x this view shows its page at, the page fitting it (F-1,
+        batch1 item 4): centred, or -- when centring needs more than
+        Sublime's SIDE_SLACK of travel past the page -- the furthest x
+        Sublime allows, the page whole. `x` itself for a page wider than
+        the view, where his point across it is kept.
+
+        The pages are one set, sized and padded for the TAB's width, so a
+        narrower clone shows them shifted by the tab's pad: kept as an x,
+        that cut a fitted clone's page at its right (FINDING 1; RIG-4 had
+        x 294 with the page cut at 1660). Centred, it holds through his
+        wheel, PgDn, a click, a drag and a find (RIG-4 (2)).
+
+        PdfPane's own pad and width, not layout_extent(), which can still
+        be the old width here: one px short of the measured extent
+        (341 = pad + width - vw + 1), so it errs inside. In the tab the
+        pad is int((vw - width) / 2) and this is 0, as before.
+        """
+        viewer = self.viewer
+        if not viewer.layout or not viewer.width:
+            return x
+        width = viewer.width            # every page's (Layout.page_size)
+        vw = self.view.viewport_extent()[0]
+        if width > vw:
+            return x
+        pad = viewer._pad
+        return max(0.0, min(pad - (vw - width) / 2.0,
+                            pad + width - vw + SIDE_SLACK))
+
     def restore_anchor(self):
         viewer = self.viewer
         if viewer._closed or not viewer.layout:  # a closed Viewer writes
@@ -2202,10 +2237,11 @@ class Place:
             # wait, a zoom or refit -- consumed, and the landing stays.
             self.anchor = self.anchor_at = self.h_anchor = None
             # And the stored position moved to the new Layout, from the
-            # anchor: a relative key in the wait reads it (R-2).
+            # anchor: a relative key in the wait reads it (R-2); its x
+            # through fit_x, so a fit in the wait lands centred (F-1).
             if self.last_anchor is not None and self.last_position:
                 y = viewer.layout.position_from_anchor(*self.last_anchor)
-                self.last_position = (self.last_position[0],
+                self.last_position = (self.fit_x(self.last_position[0]),
                                       max(0.0, self.from_layout(y)))
             return
         if self.anchor and self.anchor_at is not None \
@@ -2224,6 +2260,9 @@ class Place:
             vw = self.view.viewport_extent()[0]
             want = self.h_anchor * float(viewer.width) + viewer._pad - vw / 2.0
             x = max(0.0, min(want, max(0.0, viewer.width + viewer._pad - vw)))
+            # And a page that fits this view centred in it (F-1): a clone
+            # narrower than the tab, whose pad is the tab's.
+            x = self.fit_x(x)
             self.h_anchor = None
         if not self.anchor:
             # Single-use, and separately: a horizontal restore alone is

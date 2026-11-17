@@ -3795,6 +3795,9 @@ class PdfPaneZoomCommand(PdfPaneBase):
 
         Fit-page is the smaller of the two, so a landscape page lands inside
         the window in both directions instead of hanging off its right edge.
+        In a clone the width it is capped at is the clone's width fit, but
+        never above the tab's (F-2): a narrower clone's page fits it, and a
+        wider clone's Fit page does not cut the tab (attack 4-A).
         """
         # The view he is in: its width, its page, its height (F-FIT).
         place = viewer.place(self.view)
@@ -3802,19 +3805,25 @@ class PdfPaneZoomCommand(PdfPaneBase):
             if place.tab:
                 return 1.0
             # X-CLONE-FIT: the pages are one set, sized to the tab's width,
-            # so in a clone the buffer's zoom becomes the clone's width over
-            # the tab's: they fill the clone -- about: target_width keeps its
-            # margin (W6) -- and are that much wider or narrower in the tab.
-            # The pad stays the tab's, so a narrower clone shows them shifted
-            # and cut off at the right (PLAN, the numbers).
-            return place.viewport_extent()[0] \
-                / float(viewer.tab_place.viewport_extent()[0])
+            # so in a clone the buffer's zoom is the clone's room over the
+            # tab's, each its viewport less `horizontal_margin` as
+            # target_width reads it (F-3): the page is the clone's width
+            # less the tab's margin, and Place.fit_x centres it with half
+            # of it each side -- the tab's own look. The pages are that
+            # much wider or narrower in the tab.
+            margin = V._int_setting("horizontal_margin", 28)
+            tab_room = viewer.tab_place.viewport_extent()[0] - margin
+            return (place.viewport_extent()[0] - margin) \
+                / float(max(1, tab_room))
         image_height = viewer.layout.page_size(place.current_page())[1]
         room = place.viewport_extent()[1] - viewer.layout.chrome
         if image_height <= 0 or room <= 0:      # pragma: no cover
             return 1.0
         zoom = viewer.zoom * room / image_height
-        return min(zoom, 1.0) if mode == "page" else zoom
+        if mode != "page":
+            return zoom
+        cap = 1.0 if place.tab else min(1.0, self._fit(viewer, "width"))
+        return min(zoom, cap)
 
 
 class PdfPaneGotoPageCommand(PdfPaneBase):
