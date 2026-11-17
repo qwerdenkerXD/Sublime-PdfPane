@@ -1,6 +1,6 @@
 """The declined-reload rule's readers, decider and declined state: the rows
 of changed-on-disk/design.md (v9 amended; v5 and v4 where it says "as v5")
-that do not run through a save -- D1-D5, D9, D10, D12, D13, D15-D18, D20,
+that do not run through a save -- D1-D5 (and F3's D1s), D9, D10, D12, D13, D15-D18, D20,
 D21, D23, D30. The save path's rows are in savenet_probe.py (rows 300 + N
 are DN there), on the save net's model.
 
@@ -61,7 +61,7 @@ class Counting:
     before its read (`during`)."""
 
     KINDS = ("render", "stext", "text", "links", "annotations", "outline",
-             "geometry")
+             "pictures", "geometry")
 
     def __init__(self, real):
         self.real = real
@@ -84,14 +84,20 @@ class Counting:
             held[1].wait(30)
         return result
 
-    def hold(self, kind):
+    def hold(self, kind, skip=0):
+        """The next call of `kind` after `skip` more is held in flight."""
         entered, release = threading.Event(), threading.Event()
-        self.holds[kind] = (entered, release)
+        self.holds[kind] = [entered, release, skip]
         return entered, release
 
     def _gate(self, kind):
         self.calls[kind] += 1
-        held = self.holds.pop(kind, None)
+        held = self.holds.get(kind)
+        if held is not None and held[2] > 0:
+            held[2] -= 1
+            held = None
+        elif held is not None:
+            del self.holds[kind]
         if held is not None:
             held[0].set()
             held[1].wait(30)
@@ -130,6 +136,11 @@ class Counting:
     def geometry(self, *a, **k):
         self._gate("geometry")
         return self.real.geometry(*a, **k)
+
+    def pictures(self, *a, **k):
+        """Copy > Image's scan (F3): a read like the others."""
+        self._gate("pictures")
+        return self.real.pictures(*a, **k)
 
     def __getattr__(self, name):
         return getattr(self.real, name)
@@ -367,6 +378,39 @@ def _():
               set(rasters(v)) == set(drawn)
               and all(rasters(v)[p] == drawn[p] for p in drawn),
               repr((sorted(drawn), sorted(rasters(v)))))
+        close(v)
+
+
+@row("D1s")
+def _():
+    """F3: scan work left at the edge. verify.pdf (70 pages, longer than
+    one 64-page scan chunk), reload off, the second scan job held; the file
+    replaced -> `changed`; then released: no further scan call while
+    `changed`. Revert: the gate bypass (_next_text_job takes a scan while
+    reads are closed) -> red; without "pictures" in KINDS, green under the
+    revert too -- the entry is what sees it."""
+    with setting("reload_on_change", False):
+        path = copy_of("d1s.pdf")
+        backend = Counting(REAL)
+        entered, release = backend.hold("pictures", skip=1)
+        try:
+            view, v, backend = open_tab(path, backend)
+            check("D1s the second scan job is held",
+                  entered.wait(30), repr(dict(backend.calls)))
+            replaced(path)
+            tick(v)
+            check("D1s changed", v.disk[0] == declined.CHANGED, repr(v.disk))
+        finally:
+            release.set()
+        pump(0.3)
+        before = backend.reads()
+        deadline = time.time() + 1.0
+        while time.time() < deadline:
+            tick(v)
+            pump(0.1)
+        check("D1s no further read (pictures counted) while changed",
+              backend.reads() == before and v.disk[0] == declined.CHANGED,
+              repr(dict(backend.calls)))
         close(v)
 
 

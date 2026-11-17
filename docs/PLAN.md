@@ -756,6 +756,19 @@ writes the clipboard itself, a PNG first and a bitmap on white (his answer to QN
 runs `osascript`, a PNG and a TIFF with the transparency; Linux runs xclip or wl-copy in
 a session of its own, never stopped, a PNG only (`image/png`). Not hidden anywhere: macOS and Linux are offered and called untested (his
 decision of 2026-11-12). The open items:
+- **The scan stops at the edge out of reads-open** (batch1 item 3, S-1; review3's F2, his "yes" 2026-11-17).
+  `_enter` (`was_open and not reads_open`: `writing`, `changed`, `gone`, `reloading`) and `_pause` (reads were open)
+  call `_reads_closed()`: `with text_cond: _preempt_scan(any_kind=True)`. A running scan job is killed instead of
+  reading a file being written, only for `_book_scan` to throw its answer away; its pages go back unscanned (the file
+  moved, or a cancel), neither FAILED nor said, and are scanned at the edge back into `claimed`. Only the scan: an
+  index chunk and renders in flight run to their end. `claimed -> claimed` (our own save's re-claim) is no edge.
+  `text_cond` is an RLock, so `_book_scan`'s own `_pause` (text_cond held, its runner already gone) is a no-op; no
+  caller holds `self.cond` (order text_cond -> cond). Rows: picture_scan_probe 4.36 (a)-(h) (4.35 was taken, by
+  review 2's scenario G), with review3's `Held`; (h) records every `_reads_closed` and whether `cond` or `text_cond`
+  was held. F3: disk_probe's `Counting` counts `pictures` (in `KINDS`), and row D1s holds the second scan job of
+  verify.pdf (70 pages, two chunks) across `replaced` -> `changed`: no scan call after it; red under the gate bypass,
+  green under it without the KINDS entry (the plain entry alone was measured blind: the scan had finished before
+  D1's change).
 - **His ship-time tests, Copy ▸ Image on macOS and Linux:**
   - **M9:** a cloud Mac with Sublime ≥ 4213, one paste test;
   - **M10:** native Linux, X11 and Wayland, one paste test each. With them: does rc 0

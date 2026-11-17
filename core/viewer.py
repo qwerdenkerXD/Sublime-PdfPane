@@ -3233,6 +3233,8 @@ class Viewer:
         self.disk = (state, seen)
         self.paused = False
         self.reads_open = state == declined.CLAIMED
+        if was_open and not self.reads_open:
+            self._reads_closed()
         # A forward search kept while a build wrote the PDF (disk_allows),
         # and the build ended in no reload: in `changed` or `gone` it is
         # dropped, and the held line says so -- no dialog from a tick, and
@@ -3313,9 +3315,28 @@ class Viewer:
     def _pause(self):
         """A reader saw the file move under the same claim_gen: nothing
         starts until the next decide (0.2). Only poll's tick decides."""
+        was_open = self.reads_open
         self.paused = True
         self.reads_open = False
+        if was_open:
+            self._reads_closed()
         self._lists_say()
+
+    def _reads_closed(self):
+        """The edge out of reads-open, in _enter and in _pause (S-1; review3
+        F2, his "yes" 2026-11-17): the running scan job is killed, so no
+        scan process goes on reading a file being written, replaced or
+        gone, only for _book_scan to throw its answer away. Its pages go
+        back unscanned (a cancel, or the version or the file moved), neither
+        FAILED nor said, and are scanned at the edge back into `claimed`.
+        ONLY the scan: an index chunk and renders in flight run to their
+        end, as before. claimed -> claimed (our own save's re-claim) is no
+        edge. text_cond is a Condition, so an RLock: _book_scan's own
+        _pause, with it held, is safe (and a no-op: its runner is gone).
+        The order is text_cond -> cond, and no caller holds self.cond
+        (pinned: picture_scan_probe row 4.36 (h))."""
+        with self.text_cond:
+            self._preempt_scan(any_kind=True)
 
     def reading_state(self):
         """What an explicit action meets (v4 1.1, v5 0.2): None when it may
@@ -5109,7 +5130,8 @@ class Viewer:
         running scan job is killed, so no text job waits for it longer than
         a kill (C30) -- an idle one by any queued job, an on-screen one
         only with `any_kind`: by an interactive find, _drop_text and
-        close() (design v4.1 10.1). Its pages go back (_book_scan);
+        close() (design v4.1 10.1), and the edge out of reads-open
+        (_reads_closed). Its pages go back (_book_scan);
         kill_all(0) waits for nothing, here on the thread that queued."""
         runner, job = self._scan_runner, self._scan.running
         if runner is None or job is None:

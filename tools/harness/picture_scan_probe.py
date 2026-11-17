@@ -18,7 +18,7 @@ through the job's own KillableRunner, killable as mutool is.
 ROW is a row of S4, 4.ROW: 1-16 (4.16 added by the build, see its row),
 the S4 follow-up's 19-24, 26 and 28 (design v4.1 10.6; 19 and 21 with
 the declined-reload rule), 31-32 (10.12), 34-35: review 2's scenarios F
-and G; and 512-513, S5's rows 5.12 and 5.13 (10.14; 5.14 is
+and G; 36: the scan killed at the edge out of reads-open (batch1 S-1); and 512-513, S5's rows 5.12 and 5.13 (10.14; 5.14 is
 route_default_probe.py). Rows
 4.15, 4.17, 4.18, 4.25, 4.26 and 4.29 have their take rule's half
 headless, in tests/test_scan_queue.py; here is what only the real viewer
@@ -1594,6 +1594,289 @@ def _():
               wait_for(lambda: isinstance(viewer.pictures.get(page),
                                           pictures.Scanned), 30),
               repr((viewer._scan.running, viewer.pictures.get(page))))
+
+
+# ------------------------------------------------ 4.36: the scan at the edge
+
+class Held:
+    """Review 3's: the first job is held -- a real `sleep` through the
+    job's runner, so a kill reaches it as it reaches mutool -- until `go`;
+    then the real records of the file as it is then."""
+
+    def __init__(self):
+        self.started = threading.Event()
+        self.go = threading.Event()
+        self.held = []
+        self.outcome = []
+
+    def __call__(self, pdf, pages, runner=None, **kwargs):
+        if not self.held:
+            self.held.append(list(pages))
+            self.started.set()
+            while not self.go.is_set():
+                try:
+                    runner.run(["sleep", "0.05"])
+                except R.PrintCancelled:
+                    self.outcome.append("cancelled")
+                    return pictures.Stopped(pictures.Stopped.CANCEL,
+                                            "cancelled")
+            found = REAL.pictures(pdf, pages, runner=runner, **kwargs)
+            self.outcome.append(found)
+            return found
+        return REAL.pictures(pdf, pages, runner=runner, **kwargs)
+
+
+def hook_said(viewer):
+    said = []
+    real = viewer._scan_said
+    viewer._scan_said = lambda page, reason: (said.append((page, reason)),
+                                              real(page, reason))
+    return said
+
+
+def failed_pages(viewer):
+    return [p for p, s in viewer.pictures.items()
+            if isinstance(s, pictures.Failed)]
+
+
+def all_scanned_under(viewer, pages, seconds=30):
+    """Every page in `pages` holds a Scanned record of the current version
+    (poll's ticks meanwhile)."""
+    deadline = time.time() + seconds
+    while time.time() < deadline:
+        poll_tick(viewer)
+        if all(isinstance(viewer.pictures.get(p), pictures.Scanned)
+               and viewer.pictures[p].version == viewer.version
+               for p in pages):
+            return True
+    return False
+
+
+def wait_running_not(viewer, pages, seconds=20):
+    return wait_for(lambda: viewer._scan.running is None
+                    or not set(pages) & set(viewer._scan.running.pages),
+                    seconds)
+
+
+@contextlib.contextmanager
+def held_scan(name, reload_on_change=True):
+    """A tab whose first scan job is held (Held), and that job's pages;
+    `go` set on the way out, whatever the arm did."""
+    held = Held()
+    SETTINGS.set("reload_on_change", reload_on_change)
+    try:
+        with scanning(held) as calls:
+            path, view, viewer = opened(name)
+            said = hook_said(viewer)
+            started = wait_for(held.started.is_set, 30)
+            pages = [p - 1 for p in held.held[0]] if held.held else []
+            yield held, calls, path, view, viewer, said, started, pages
+    finally:
+        held.go.set()
+        SETTINGS.set("reload_on_change", True)
+
+
+def killed_at_edge(label, held, viewer, said, pages):
+    """The edge's checks: the held job cancelled BEFORE `go` (within 2 s);
+    then its pages back unscanned -- not FAILED, nothing said, none kept."""
+    wait_for(lambda: held.outcome, 2)
+    cancelled = held.outcome[:1] == ["cancelled"] and not held.go.is_set()
+    held.go.set()
+    wait_for(lambda: held.outcome, 20)
+    wait_running_not(viewer, pages)
+    run_for(200)
+    check("row 4.36 %s: the held job cancelled at the edge, before go"
+          % label, cancelled, repr(held.outcome[:1]))
+    check("row 4.36 %s: its pages back unscanned -- none kept, none FAILED, "
+          "nothing said" % label,
+          not any(p in viewer.pictures for p in pages)
+          and not failed_pages(viewer) and not said,
+          repr(([viewer.pictures.get(p) for p in pages][:3], said[:2])))
+
+
+# (h)'s recording: every _reads_closed of the row, with whether the calling
+# thread held the Viewer's `cond` (the order is text_cond -> cond) and
+# text_cond, and on which thread.
+CLOSED_CALLS = []
+
+
+@row(36)
+def _():
+    # 4.36 (batch1 S-1; review3 F2, his "yes" 2026-11-17): on the edge out
+    # of reads-open -- _enter's and _pause's -- the running scan job is
+    # killed; only the scan. Reverts in the build report.
+    real_closed = V.Viewer._reads_closed
+
+    def recorded(self):
+        CLOSED_CALLS.append((threading.current_thread().name,
+                             self.cond._is_owned(),
+                             self.text_cond._is_owned()))
+        return real_closed(self)
+    V.Viewer._reads_closed = recorded
+    try:
+        _row_36()
+    finally:
+        V.Viewer._reads_closed = real_closed
+
+
+def _row_36():
+    # (a) a build starts writing (no %%EOF): `writing`; then (f) it ends.
+    with held_scan("e36 a writing.pdf") as (held, calls, path, view, viewer,
+                                            said, started, pages):
+        check("row 4.36 (a) a scan job is held", started and pages)
+        gen0 = viewer.doc_gen
+        with open(path, "rb") as fh:
+            whole = fh.read()
+        with open(path, "wb") as fh:
+            fh.write(whole[:len(whole) // 2])
+        touch(path)
+        poll_tick(viewer)
+        check("row 4.36 (a) writing", viewer.disk[0] == V.declined.WRITING,
+              repr(viewer.disk))
+        killed_at_edge("(a)", held, viewer, said, pages)
+        # (f) the build completes: reloaded, claimed, and the released
+        # pages scanned under the new version, none FAILED, nothing said.
+        with open(path, "wb") as fh:
+            fh.write(whole)
+        touch(path, 20)
+        check("row 4.36 (f) the build complete: reloaded",
+              reloaded(viewer, gen0))
+        check("row 4.36 (f) the released pages scanned under the new "
+              "version, none FAILED, nothing said",
+              all_scanned_under(viewer, pages, 40)
+              and not failed_pages(viewer) and not said,
+              repr(([viewer.pictures.get(p) for p in pages][:3], said[:2])))
+        viewer.close()
+    # (b) reload_on_change off, the file replaced: `changed`.
+    with held_scan("e36 b changed.pdf", reload_on_change=False) as (
+            held, calls, path, view, viewer, said, started, pages):
+        check("row 4.36 (b) a scan job is held", started and pages)
+        replace_file(path, PLAIN)
+        poll_tick(viewer)
+        check("row 4.36 (b) changed", viewer.disk[0] == V.declined.CHANGED,
+              repr(viewer.disk))
+        killed_at_edge("(b)", held, viewer, said, pages)
+        viewer.close()
+    # (c) a reader saw the file move under the same claim_gen: _pause (as
+    # a render's delivery does, `dropped == "moved"`), no tick yet.
+    with held_scan("e36 c paused.pdf") as (held, calls, path, view, viewer,
+                                           said, started, pages):
+        check("row 4.36 (c) a scan job is held", started and pages)
+        touch(path)
+        viewer._pause()
+        check("row 4.36 (c) paused, still claimed",
+              viewer.paused and viewer.disk[0] == V.declined.CLAIMED,
+              repr((viewer.paused, viewer.disk)))
+        killed_at_edge("(c)", held, viewer, said, pages)
+        viewer.close()
+    # (d) the file deleted: `gone`.
+    with held_scan("e36 d gone.pdf") as (held, calls, path, view, viewer,
+                                         said, started, pages):
+        check("row 4.36 (d) a scan job is held", started and pages)
+        os.remove(path)
+        poll_tick(viewer)
+        check("row 4.36 (d) gone", viewer.disk[0] == V.declined.GONE,
+              repr(viewer.disk))
+        killed_at_edge("(d)", held, viewer, said, pages)
+        viewer.close()
+    # (e) our own save mid-scan (claimed -> claimed): no edge, no kill.
+    with held_scan("e36 e own save.pdf") as (held, calls, path, view, viewer,
+                                             said, started, pages):
+        check("row 4.36 (e) a scan job is held", started and pages)
+        v0 = viewer.version
+        before = annots(path)
+        safety = threading.Timer(15, held.go.set)
+        safety.start()
+        mark(viewer)
+        ctrl_s(view)
+        run_for(500)
+        saved = annots(path) == before + 1 and viewer.version[0] > v0[0]
+        check("row 4.36 (e) our save landed while the job was held, reads "
+              "open, the job NOT cancelled",
+              saved and not held.go.is_set() and not held.outcome
+              and viewer.reads_open and not viewer.paused
+              and viewer.disk[0] == V.declined.CLAIMED,
+              repr((saved, held.go.is_set(), held.outcome[:1],
+                    viewer.reads_open, viewer.disk)))
+        held.go.set()
+        safety.cancel()
+        wait_for(lambda: held.outcome, 20)
+        check("row 4.36 (e) ... it ran to its answer",
+              held.outcome[:1] != ["cancelled"] and bool(held.outcome),
+              repr(type(held.outcome[0]).__name__ if held.outcome else None))
+        viewer.close()
+    # (g) an index chunk in flight at the edge runs to its end: its read
+    # done, its answer held, then returned; the edge touches nothing of the
+    # text's (doc_gen, the index state).
+    index = {"read": threading.Event(), "go": threading.Event(), "out": []}
+
+    def held_index(pdf, pages, fmt, **kwargs):
+        if fmt != "json" or index["read"].is_set():
+            return REAL.stext(pdf, pages, fmt, **kwargs)
+        out = REAL.stext(pdf, pages, fmt, **kwargs)
+        index["read"].set()
+        index["go"].wait(20)
+        index["out"].append(out)
+        return out
+    BACKEND.stext = held_index
+    try:
+        with scanning():
+            path, view, viewer = opened("e36 g index.pdf")
+            check("row 4.36 (g) an index chunk read and held",
+                  wait_for(index["read"].is_set, 30))
+            gen0, state0 = viewer.doc_gen, viewer.index_state
+            with open(path, "rb") as fh:
+                whole = fh.read()
+            with open(path, "wb") as fh:
+                fh.write(whole[:len(whole) // 2])
+            touch(path)
+            poll_tick(viewer)
+            check("row 4.36 (g) writing; the chunk still in flight, the "
+                  "text untouched",
+                  viewer.disk[0] == V.declined.WRITING and not index["out"]
+                  and viewer.doc_gen == gen0
+                  and viewer.index_state == state0 == "building",
+                  repr((viewer.disk[0], index["out"][:1], viewer.doc_gen,
+                        gen0, viewer.index_state, state0)))
+            index["go"].set()
+            wait_for(lambda: index["out"], 10)
+            run_for(300)
+            check("row 4.36 (g) the chunk ran to its end (its answer "
+                  "returned), doc_gen unchanged",
+                  bool(index["out"]) and isinstance(index["out"][0], str)
+                  and index["out"][0] and viewer.doc_gen == gen0,
+                  repr((bool(index["out"]), viewer.doc_gen, gen0)))
+            viewer.close()
+    finally:
+        index["go"].set()
+        del BACKEND.stext
+    # (h) the job ends on a moved file before any tick: _book_scan's own
+    # _pause closes reads on the text thread with text_cond held (an RLock:
+    # no deadlock; its runner already gone, so a no-op).
+    with held_scan("e36 h book.pdf") as (held, calls, path, view, viewer,
+                                         said, started, pages):
+        check("row 4.36 (h) a scan job is held", started and pages)
+        n = len(CLOSED_CALLS)
+        replace_file(path, PLAIN)
+        held.go.set()
+        wait_for(lambda: held.outcome, 20)
+        check("row 4.36 (h) the job's own booking paused reads (no tick)",
+              wait_for(lambda: viewer.paused, 10)
+              and viewer.disk[0] == V.declined.CLAIMED,
+              repr((viewer.paused, viewer.disk)))
+        booked = [c for c in CLOSED_CALLS[n:] if c[2]]
+        check("row 4.36 (h) ... through _reads_closed with text_cond held "
+              "(re-entered)", bool(booked), repr(CLOSED_CALLS[n:]))
+        free = viewer.text_cond.acquire(timeout=5)
+        if free:
+            viewer.text_cond.release()
+        check("row 4.36 (h) no deadlock: text_cond free again, the text "
+              "worker alive", free and viewer.text_worker.is_alive())
+        viewer.close()
+    check("row 4.36 (h) no caller of _reads_closed held self.cond "
+          "(text_cond -> cond)",
+          len(CLOSED_CALLS) >= 5 and not any(c[1] for c in CLOSED_CALLS),
+          repr(CLOSED_CALLS))
 
 
 # ------------------------------------------------------------------------ run
