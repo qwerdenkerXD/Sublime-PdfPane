@@ -34,7 +34,7 @@ left, each answerable by a run of that rig (`../PdfPane-Rig`, frozen since
 2026-10-14) on its clean profile once its next build step (stage 1b) is in.
 Its first batch (2026-10-10) answered five, narrowed two, and found that a PDF
 tab never wears a project's scheme. Boxes marked [dev rig] are the dev rig's
-(`../PdfPane-DevRig`), the small rig agents drive while building: 23 are
+(`../PdfPane-DevRig`), the small rig agents drive while building: 24 are
 open, and Copy ▸ Image's jobs ran on it.
 Skip them in a sitting; a run that settles one moves it to
 *Answered* like any tick. Section 2 is gone from this list: it was a design
@@ -709,6 +709,14 @@ the review.
       PdfPane: Reload asks for it"; (b) the typed text appears in the prompt;
       (c) the prompt is still there and takes what you type. **Tell me:** what
       you saw in each, and any other package's text beside (a).
+- [ ] [dev rig] **RIG-2, find keys on a locked tab** (L-1, built 2026-11-17;
+      `matches_probe` L7, `findui_probe` L-1). (a) Before the ctrl+f half: on
+      a locked fixture tab with the prompt cancelled, press ctrl+f, then
+      ctrl+i; record which panel opens and what it searches. (b) F3, alt+F3
+      and Find All on a locked tab and on its clone; shot the bar.
+      **Working:** (b) every press says "X needs a password -- PdfPane:
+      Reload asks for it". (b) also answers whether `pdf_pane_view` is set on
+      a kept tab's clone, so that its keys reach PdfPane at all.
 - [ ] [dev rig] **B3, K7 as built**, RC-K9's routes: a cut file, then whole; a
       real `latexmk`; F-BOX's Reload; and E2: the PDF missing at a restart,
       then back. **Working:** it reopens only when the file is complete and

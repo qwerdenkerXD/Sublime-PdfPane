@@ -1062,15 +1062,21 @@ def _():
 @row("L7")
 def _():
     """A locked tab: no list; Find All says what a search there says.
-    A tab with no Viewer says what Find says there. Revert: the line."""
+    A tab with no Viewer says what Find says there: the tab's own line
+    (L-1), in a clone too; with none, reader_state's. Revert: the line;
+    tab_of dropped; say_own_line with no fallback."""
     window = FakeWindow()
     view = PdfTab()
     view.settings().set("pdf_pane", True)
     view.settings().set("pdf_pane_view", True)
     window.add(view)
-    v = V.Viewer(view, os.path.join(TMP, "locked doc.pdf"), FakeBackend())
+    path = os.path.join(TMP, "locked doc.pdf")
+    with open(path, "wb") as f:
+        f.write(b"%PDF-1.4 the fake backend reads nothing here\n%%EOF\n")
+    v = V.Viewer(view, path, FakeBackend())
     V.VIEWERS[view.id()] = v
     window.focus_view(view)
+    discovery = V._backend, V._backend_error
     try:
         searched = v.start_search("needle")
         BAR.clear()
@@ -1081,13 +1087,44 @@ def _():
               window.panels == {} and said == searched
               == "PdfPane: nothing loaded", "%r / %r" % (said, searched))
         V.VIEWERS.pop(view.id())
-        view.settings().set("pdf_pane_path", "/x/locked doc.pdf")
+        view.settings().set("pdf_pane_path", path)
+        V.say_locked(view, path)
+        locked = ("PdfPane: locked doc.pdf needs a password -- PdfPane: "
+                  "Reload asks for it")
         BAR.clear()
         P.PdfPaneFindAllCommand(view).run(None)
         said = BAR.messages[-1] if BAR.messages else None
-        check("L7 no Viewer: what Find says there, never 'open one first'",
-              said == "PdfPane: still loading...", repr(said))
+        check("L7 (b) no Viewer, locked: the tab's own line, never "
+              "'still loading' or 'open one first'", said == locked,
+              repr(said))
+        clone = window.add(view.clone())
+        window.focus_view(clone)
+        BAR.clear()
+        P.PdfPaneFindAllCommand(clone).run(None)
+        said = BAR.messages[-1] if BAR.messages else None
+        check("L7 (c) the same in a clone: the tab's line, never 'open one "
+              "first'", said == locked, repr(said))
+        window.focus_view(view)
+        V._locked.discard(view.id())
+        view.erase_status("pdfpane_err")
+        view.erase_status("pdfpane")
+        V._backend, V._backend_error = R.detect_backend("mupdf"), None
+        BAR.clear()
+        P.PdfPaneFindAllCommand(view).run(None)
+        said = BAR.messages[-1] if BAR.messages else None
+        check("L7 (d) no Viewer, no line, discovery answered: 'not open'",
+              said == "PdfPane: locked doc.pdf is not open in this tab -- "
+              "PdfPane: Reload tries again", repr(said))
+        V._backend = None
+        BAR.clear()
+        P.PdfPaneFindAllCommand(view).run(None)
+        said = BAR.messages[-1] if BAR.messages else None
+        check("L7 (d) ... discovery pending: the 'loading' line",
+              said == "PdfPane: locked doc.pdf is still loading -- try "
+              "again", repr(said))
     finally:
+        V._backend, V._backend_error = discovery
+        V._locked.discard(view.id())
         done_closing(v)
 
 

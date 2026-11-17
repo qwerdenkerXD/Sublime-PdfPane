@@ -3730,7 +3730,7 @@ class PdfPaneBase(sublime_plugin.TextCommand):
         its geometry lands."""
         viewer = self.viewer()
         if viewer is None or viewer.layout is None:
-            sublime.status_message("PdfPane: still loading...")
+            V.say_not_ready(self.view)          # the tab's own line (L-1)
             return None
         return viewer
 
@@ -4079,18 +4079,21 @@ def _find_all(window, view):
     """Find All from the palette or a menu: the list of every match, through
     findui.act like every find action. A tab on the prompt lists its own
     search (U1, his Q4: Prompt.find_all); a PdfPane tab with no document
-    loaded says what Find says there (L7)."""
+    loaded says what Find says there (L7): the tab's own line, a clone
+    resolved to its tab (L-1)."""
     if findui.act(window, "all"):
         return
     target = findui.target_of(window)
     if target is not None and findui.fallback_reason(target):
         findui.bar_for(window, create=True).find_all(target)
         return
-    here = view if view is not None and view.settings().get("pdf_pane_path") \
-        else (window.active_view() if window is not None else None)
+    here = V.tab_of(view) if view is not None else None
+    if here is None or not here.settings().get("pdf_pane_path"):
+        active = window.active_view() if window is not None else None
+        here = V.tab_of(active) if active is not None else None
     if here is not None and (here.settings().get("pdf_pane_path")
                              or V.viewer_of(here) is not None):
-        sublime.status_message("PdfPane: still loading...")
+        V.say_not_ready(here)
         return
     sublime.status_message(
         "PdfPane: Find All lists the matches in a PDF -- open one first")
@@ -4158,6 +4161,12 @@ def _find_first(window, view=None):
     target = findui.target_of(window)
     viewer = V.viewer_of(target) if target is not None else None
     if viewer is None or viewer.layout is None:
+        # Pressed on a PdfPane tab or clone with no loaded document: its
+        # own line (L-1). From the find field with no target: nothing.
+        held = V.viewer_of(view) if view is not None else None
+        if view is not None and (held is None or held.layout is None) \
+                and V.tab_of(view).settings().get("pdf_pane_path"):
+            V.say_not_ready(view)
         return
     if findui.fallback_reason(target):
         findui.bar_for(window, create=True).first(target, viewer)

@@ -452,6 +452,10 @@ class BufferView(Phantoms):
     def erase_status(self, k):
         self._st.pop(k, None)
         BAR.erase_status(self, k)
+
+    def get_status(self, k):
+        """View.get_status: "" for a key with no line, as Sublime's."""
+        return self._st.get(k, "")
     def set_read_only(self, flag): self.read_only = flag
     def is_read_only(self): return self.read_only
     def is_loading(self): return False

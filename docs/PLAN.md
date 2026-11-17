@@ -410,6 +410,15 @@ third was closed with its marks, and the last showed the PDF's bytes as text.
     page N", #9), at `_open_pdf`'s found branch (no "already open in another window" for such a tab, A3-3) and at the
     forward search's `ready` for a tab with no Viewer -- which returns BEFORE it gives the focus back to the .tex
     (pin #7). Row 234 (a)-(e).
+  - **L-1, a find key on a tab with no loaded document** (batch1 item 2, 2026-11-17; class 1: "still loading" on a
+    locked tab never became true): `V.say_not_ready(view)` -- the TAB's own line first (`say_own_line(tab_of(view))`),
+    else `reader_state(tab)`'s line from one table, `V.NOT_READY` ("loading": "X is still loading -- try again";
+    "missing": say_missing's sentence, which now reads it; "no renderer"; "not open": "X is not open in this tab --
+    PdfPane: Reload tries again"). Callers: `PdfPaneBase.loaded()` (F3/shift+F3 and every command that reaches it),
+    `_find_all`'s no-Viewer branch (a clone resolved through `tab_of`: no more "open one first" in a clone) and
+    `_find_first` (alt+F3) pressed on a PdfPane tab or clone with no loaded document -- no longer silent; from the find
+    field with no target it stays silent. Print keeps its own table. The ctrl+f / ctrl+i half (bindings passing
+    `from_key`) waits for RIG-2 (a). Rows: matches_probe L7 (b)-(d); findui_probe's L-1 rows.
   - **The facts it stands on** (measured on master 7533032, `pwfocus/rig/README.txt`, 2026-10-31; 3/3 or 6/6):
     - **P1 (RF-1):** a prompt shown inside `on_activated` loses the focus; one a tick later keeps it. At Escape the
       input widget deactivates, the tab is activated (4-9 ms), then `on_cancel`. **P2 (RF-2):** held ctrl+Tab and

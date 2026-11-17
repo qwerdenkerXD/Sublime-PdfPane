@@ -2716,8 +2716,11 @@ class TestTheSaveNet(unittest.TestCase):
                         attach.index("name_tab(view, path)"))
         self.assertLess(attach.index("name_tab(view, path)"),
                         attach.index("say_missing(view, path)"))
-        self.assertIn("is not there right now",
+        # The sentence's one home is NOT_READY (L-1), which say_missing reads.
+        self.assertIn("NOT_READY['missing']",
                       _code(self.VIEWER["say_missing"]))
+        self.assertIn("is not there right now",
+                      _constant("viewer.py", "NOT_READY")["missing"])
         self.assertIn("V.name_tab(view, path)",
                       _code(self.PDFPANE["PdfPaneListener._undivert"]))
         self.assertIn("self._claim(_stat(self.path), by_save, text_kept)",
@@ -4442,7 +4445,9 @@ STATE = {
                "_UNLOADED": "restart",
                # Find All's lists waiting for a clone's Viewer: one
                # on_pre_close to the heir's load (3b carries the Lists).
-               "_LIST_HEIRS": "restart"},
+               "_LIST_HEIRS": "restart",
+               # L-1's lines for a tab with no loaded document.
+               "NOT_READY": "constant"},
 }
 
 

@@ -4291,6 +4291,73 @@ check("closing the PDF tab forgets the prompt", F.bar_for(window) is None)
 check("and takes the mark with it",
       not the_widget.settings().get("pdf_pane_find_prompt"))
 
+# -- L-1: a find key on a PdfPane tab with no loaded document ---------------
+# says the TAB's own line, in a clone too; never "still loading" on a tab
+# that will not load until he acts.
+lw = Window()
+locked_tab = BufferView()
+locked_tab._window = lw
+lw._views.append(locked_tab)
+locked_path = os.path.join(os.environ.get("TMPDIR") or "/tmp", "locked l1.pdf")
+with open(locked_path, "wb") as fh:
+    fh.write(b"%PDF-1.4\n%%EOF\n")
+for key in ("pdf_pane", "pdf_pane_view"):
+    locked_tab.settings().set(key, True)
+locked_tab.settings().set("pdf_pane_path", locked_path)
+V.say_locked(locked_tab, locked_path)
+LOCKED = ("PdfPane: locked l1.pdf needs a password -- PdfPane: Reload asks "
+          "for it")
+locked_clone = locked_tab.clone()
+locked_clone._window = lw
+lw._views.append(locked_clone)
+for label, pressed in (("the tab", locked_tab), ("its clone", locked_clone)):
+    BAR.clear()
+    P.PdfPaneFindNextCommand(pressed).run(None, forward=True, from_key=True)
+    check("L-1 F3 on a locked tab (%s): the tab's own line" % label,
+          STATUS[-1:] == [LOCKED], repr(STATUS[-1:]))
+    BAR.clear()
+    P.PdfPaneFindFirstCommand(pressed).run(None)
+    check("L-1 alt+F3 on a locked tab (%s): the tab's own line, not silent"
+          % label, STATUS[-1:] == [LOCKED], repr(STATUS[-1:]))
+lw_field = Widget(lw, "lorem")
+BAR.clear()
+P.PdfPaneFindFirstWindowCommand(lw).run()
+P.PdfPaneFindFirstCommand(lw_field).run(None)
+check("L-1 alt+F3 from the find field with no target stays silent",
+      STATUS == [], repr(STATUS))
+V._locked.discard(locked_tab.id())
+# A Viewer still loading: start()'s own line, which names the file (its
+# worker not run: the row is the line).
+
+
+class _NoThread(object):
+    def __init__(self, *args, **kwargs): pass
+    def start(self): pass
+
+
+loading_tab = BufferView()
+loading_tab._window = lw
+lw._views.append(loading_tab)
+for key in ("pdf_pane", "pdf_pane_view"):
+    loading_tab.settings().set(key, True)
+loading_tab.settings().set("pdf_pane_path", locked_path)
+loading = V.Viewer(loading_tab, locked_path, FakeBackend())
+V.VIEWERS[loading_tab.id()] = loading
+_real_thread = V.threading.Thread
+V.threading.Thread = _NoThread
+try:
+    loading.start()
+finally:
+    V.threading.Thread = _real_thread
+BAR.clear()
+P.PdfPaneFindNextCommand(loading_tab).run(None, forward=True, from_key=True)
+check("L-1 F3 on a Viewer with no layout: 'PdfPane: loading x.pdf...'",
+      loading.layout is None
+      and STATUS[-1:] == ["PdfPane: loading locked l1.pdf..."],
+      repr(STATUS[-1:]))
+V.VIEWERS.pop(loading_tab.id(), None)
+os.remove(locked_path)
+
 check("pwfocus: T1 and F's field ran here -- view_kind answered a kind",
       sum(1 for kind in KINDS if kind is not None) > 0,
       "%d answers, %d kinds" % (len(KINDS),

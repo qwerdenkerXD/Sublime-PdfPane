@@ -7676,8 +7676,7 @@ class Viewer:
             # A tab that exists but has no geometry yet would clamp every
             # page to 1 and announce it, which reads as an answer.
             return self._set_sync_status(
-                "PdfPane: %s is still loading -- try again"
-                % os.path.basename(self.path))
+                NOT_READY["loading"] % os.path.basename(self.path))
         record = records[0]
         page = max(0, min(record.page - 1, self.n_pages() - 1))
         rect = synctex.record_box(record, self.layout.boxes[page])
@@ -11083,6 +11082,38 @@ def say_own_line(view):
     return bool(line)
 
 
+# What a press that needs the document says on a PdfPane tab with no loaded
+# document when no line of the tab's own says more (L-1): reader_state's
+# states, in the words printing uses without its print verbs. One home:
+# say_missing and the forward search's no-layout line read it too.
+NOT_READY = {
+    "loading": "PdfPane: %s is still loading -- try again",
+    "missing": "PdfPane: %s is not there right now -- PdfPane: Reload when "
+               "it is back",
+    "no renderer": "PdfPane: no renderer yet -- see \"PdfPane: "
+                   "Self-check\"",
+    "not open": "PdfPane: %s is not open in this tab -- PdfPane: Reload "
+                "tries again",
+}
+
+
+def say_not_ready(view):
+    """L-1: a press that needs the document, on a PdfPane tab -- or a clone
+    of one -- with no loaded document: the TAB's own line first
+    (say_own_line: written at the evidence, naming the remedy -- "needs a
+    password", "loading x.pdf..."), else reader_state's line from
+    NOT_READY, for a tab no line has reached yet (startup before discovery,
+    a tick before rebuild_views). Never "still loading" on a tab that will
+    not load until he acts."""
+    tab = tab_of(view)
+    if say_own_line(tab):
+        return
+    line = NOT_READY.get(reader_state(tab), NOT_READY["loading"])
+    name = os.path.basename(tab.settings().get("pdf_pane_path")
+                            or tab.file_name() or "")
+    sublime.status_message(line % name if "%s" in line else line)
+
+
 def _open_pdf(window, path, transient, on_ready, password=None,
               add_to_selection=False):
     if sublime.retired:
@@ -11414,8 +11445,7 @@ def say_missing(view, path):
     Q-ACT reopens it once the file is back (A1-7)."""
     _failed_at[view.id()] = file_state(path)
     _locked.discard(view.id())
-    message = ("PdfPane: %s is not there right now -- PdfPane: "
-               "Reload when it is back" % os.path.basename(path))
+    message = NOT_READY["missing"] % os.path.basename(path)
     print("%s (%s)" % (message, path))
     view.set_status("pdfpane_err", message)
 

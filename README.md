@@ -226,7 +226,10 @@ wrong. A tab of one that is already open — after a restart, say — asks only
 when you bring it to the front, so you enter a password only for the tab you
 want to read, one prompt at a time. Escape keeps the tab open and says it
 needs a password; *PdfPane: Reload* or *PdfPane: Open* asks again, and so does
-coming back to it from another tab. With a panel such as Find or the console
+coming back to it from another tab. A search key on such a tab or on a clone of
+it — F3, shift+F3, alt+F3, *Find All* — says that line too, as it does on any
+tab whose document is not loaded (a missing file says it is not there, a tab
+still opening says *loading x.pdf...*). With a panel such as Find or the console
 open, the prompt waits until you close it; *PdfPane: Reload* then says so. The
 password is kept in memory for as long as Sublime runs and written nowhere.
 Sublime's input panel is the only text prompt a package has and it does not

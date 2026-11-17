@@ -318,6 +318,7 @@ core/viewer.py:1171	viewer_of	settings.key	pdf_pane_path	B	a keyed view is its o
 core/viewer.py:1174	viewer_of	for_view	for_view(keyed)	B	the resolution itself: a view to its buffer's Viewer (2.6b)
 core/viewer.py:1190	reader_state	for_view	for_view(view)	T	the keyed view, on purpose: save net, hand-over, marks' state, loading (one key per buffer)
 core/viewer.py:1194	reader_state	settings.key	pdf_pane_path	T	pdf_pane_path names the keyed view, by design
+core/viewer.py:11112	say_not_ready	settings.key	pdf_pane_path	T	pdf_pane_path names the keyed view, by design (read on tab_of's tab)
 core/viewer.py:1322	ensure_ticking	timer.any	_tick	N	not bound to a view (a window, the generation, a job, a search generation)
 core/viewer.py:1332	_tick	VIEWERS.direct	VIEWERS.values	B	every Viewer, by design
 core/viewer.py:1338	_tick	VIEWERS.direct	not VIEWERS	B	every Viewer, by design
@@ -796,4 +797,5 @@ core/matches.py:228	post	id.keyed	_TRANSIENTS[id]	N	a window's (or a widget's) s
 core/pdfpane.py:4005	_find_all	settings.key	pdf_pane_path	T	pdf_pane_path names the keyed view, by design
 core/pdfpane.py:4006	_find_all	active_view	window.active_view	N	`focus`: the view Sublime activated last, any view
 core/pdfpane.py:4007	_find_all	settings.key	pdf_pane_path	T	pdf_pane_path names the keyed view, by design
+core/pdfpane.py:4168	_find_first	settings.key	pdf_pane_path	T	pdf_pane_path names the keyed view, by design
 core/viewer.py:1359	_tick	timer.any	matches.tick	N	not bound to a view (a window, the generation, a job, a search generation)
