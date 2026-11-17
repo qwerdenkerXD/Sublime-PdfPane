@@ -1261,18 +1261,69 @@ def _():
         s.close()
 
 
+def polls(n=1, dt=0.12):
+    """One tick of the editor's loop, as viewer._tick runs it: every
+    Viewer's poll (the landing rule's settle lives there, posted), then
+    the lists' tick posted after them while one is listing, then the UI
+    queue."""
+    for _ in range(n):
+        CLOCK[0] += dt
+        for viewer in list(V.VIEWERS.values()):
+            viewer.last_stat = time.time() + 1e9
+            viewer.poll()
+        if M.listing_now():
+            sublime.set_timeout(M.tick, 0)
+        sublime.drain()
+
+
+class _Clock(object):
+    """time, with time() on CLOCK while a row runs the fake clock."""
+    def __getattr__(self, name):
+        return getattr(_time, name)
+
+    def time(self):
+        return CLOCK[0]
+
+
+import time
+import time as _time
+CLOCK = [_time.time()]
+
+
+def landings(viewer, view):
+    """Count the follow_hit landings, and the y values the view is written
+    to: one landing is one follow_hit and one distinct y."""
+    seen = {"follows": 0, "ys": []}
+    real_follow = viewer.follow_hit
+
+    def follow_hit(*args, **kwargs):
+        seen["follows"] += 1
+        return real_follow(*args, **kwargs)
+    viewer.follow_hit = follow_hit
+    raw = unwrap(view)
+    real_set = raw.set_viewport_position
+
+    def set_viewport_position(p, animate=True):
+        seen["ys"].append(round(float(p[1]), 1))
+        return real_set(p, animate)
+    raw.set_viewport_position = set_viewport_position
+    return seen
+
+
 @row("Z25")
 def _():
-    """The rig's R-1: a long PDF's view is laid out only in part at the
-    load's on_ready (pgfmanual: 1,180 px of 1,557,460), and a scroll then is
-    clamped. The landing waits until the view's layout_extent is the whole
-    document's (Layout.settled, calibrate's own test), at the Viewers' poll
-    (matches.tick, listing_now): `opening …` stands, nothing lands, the
-    landing still owed; a press meanwhile replaces the row (R3); once laid
-    out, one landing, on its page, with its line. The PDF closed while it
-    waits: nothing owed after the next poll, and no `not ready yet` about
-    it (review 2, W4). Reverts: land at on_ready; the re-ask's not-ready
-    line."""
+    """The rig's R-1 on the landing rule (fresh-open landings, design 3,
+    3): a long PDF's view is laid out only in part at the load's on_ready,
+    and a scroll then is clamped. The reopen's landing is the place's own:
+    parked, `opening …` standing, no band, no line, no scroll; the
+    Viewers' poll lands it at the first reading that qualifies, however
+    long that takes (a 25 s tail, G-4), and then the band, the line and
+    the keyboard (RC-1). A press in the wait opens again and replaces it
+    (R3): one landing, the later row's, one jump. The PDF closed in the
+    wait: nothing said (W4). A claim changed in the wait: master's 'changed
+    on disk while it was opening' line, nothing marked. Reverts: the line
+    at on_ready; the rows_valid guard off; master's `awaiting` beside the
+    park (two jumps)."""
     s, lst, tab = closed_scene(needles={2: 1, 9: 1, 10: 1}, n_pages=12)
     try:
         with Opens(s) as opens:
@@ -1281,52 +1332,86 @@ def _():
             press(tab, 1)                       # p. 10
             sublime.drain()
             view, viewer = pdf_of(lst.identity.path)
-            check("Z25 laid out in part at on_ready: no landing, the landing "
-                  "owed, `opening …` standing, the poll asked",
-                  viewer._previewed is None and lst.pending is not None
-                  and lst.awaiting == lst.pending[0] and M.listing_now()
+            place = viewer.place(view)
+            check("Z25' laid out in part at on_ready: parked, no band, no "
+                  "line, no scroll, `opening …` standing",
+                  viewer._previewed is None and place.owed is not None
+                  and unwrap(view).y == 0.0
                   and s.window.messages[mark:][-1:] == [
                       "PdfPane: opening fake doc.pdf at p. %d…"
                       % (lst.rows[1].page + 1)]
                   and find_line(view) == "",
                   repr((viewer._previewed, s.window.messages[mark:])))
-            ticks(2)
-            check("Z25 a poll before the layout: still waiting",
-                  viewer._previewed is None and lst.awaiting is not None, "")
+            polls(2)
+            check("Z25' a poll before the layout: still waiting",
+                  viewer._previewed is None and place.owed is not None, "")
             press(tab, 2)                       # p. 11, R3 while it waits
             sublime.drain()
-            calls = len(opens.calls)
+            seen = landings(viewer, view)
             opens.complete()
-            ticks(1)
+            polls(2)
             row = lst.rows[2]
-            check("Z25 laid out whole: one landing, the later row's, on its "
-                  "page, its line true", band(viewer, lst, 2)
-                  and scrolled_to(viewer, view, lst, 2) and calls == 1
-                  and lst.pending is None and lst.awaiting is None
+            check("Z25' laid out whole: one landing, the later row's, one "
+                  "jump, on its page, its line, the keyboard",
+                  band(viewer, lst, 2)
+                  and scrolled_to(viewer, view, lst, 2)
+                  and seen["follows"] == 1 and len(set(seen["ys"])) == 1
+                  and lst.pending is None and place.owed is None
                   and find_line(view) == 'PdfPane: "needle" (the list) -- '
-                  "page %d" % (row.page + 1) and s.window.bar == ""
-                  and row.page in range(*(lambda first, last: (
-                      first, last + 1))(*viewer.layout.visible_range(
-                          view.viewport_position()[1],
-                          view.viewport_extent()[1]))),
-                  repr((viewer._previewed, find_line(view), calls)))
+                  "page %d" % (row.page + 1)
+                  and s.window.focused is unwrap(view),
+                  repr((viewer._previewed, find_line(view), seen)))
             s.window.close_view(view)
             sublime.drain()
             press(tab, 0)
             sublime.drain()
             view2, viewer2 = pdf_of(lst.identity.path)
-            waiting = lst.awaiting is not None
+            waiting = viewer2.place(view2).owed is not None
+            seen = landings(viewer2, view2)
             s.window.close_view(view2)
             sublime.drain()
             mark = len(s.window.messages)
-            ticks(1)
+            polls(2)
             said = s.window.messages[mark:]
-            check("Z25 the PDF closed while it waits: nothing owed, nothing "
-                  "said but `opening …` taken down (review 2, W4)",
-                  waiting and lst.awaiting is None and lst.pending is None
+            check("Z25' the PDF closed while it waits: nothing said, "
+                  "nothing landed (W4)",
+                  waiting and seen["follows"] == 0
                   and not any("not ready" in line for line in said)
-                  and s.window.bar == "",
-                  repr((lst.awaiting, lst.pending, said)))
+                  and lst.pending is None, repr((said, seen)))
+            press(tab, 1)
+            sublime.drain()
+            view3, viewer3 = pdf_of(lst.identity.path)
+            viewer3._claim(os.stat(os.path.abspath(__file__)))
+            mark = len(s.window.messages)
+            opens.complete()
+            polls(2)
+            said = s.window.messages[mark:]
+            check("Z25' a claim changed in the wait: 'changed on disk while "
+                  "it was opening', nothing marked",
+                  viewer3._previewed is None and find_line(view3) == ""
+                  and said[-1:] == ["PdfPane: fake doc.pdf changed on disk "
+                                    "while it was opening -- the match is "
+                                    "not marked"], repr(said))
+            s.window.close_view(view3)
+            sublime.drain()
+            real_time, V.time = V.time, _Clock()
+            try:
+                press(tab, 2)
+                sublime.drain()
+                view4, viewer4 = pdf_of(lst.identity.path)
+                start = CLOCK[0]
+                while CLOCK[0] - start < 25.0:
+                    polls(1, 0.5)
+                parked = viewer4._previewed is None \
+                    and viewer4.place(view4).owed is not None
+                opens.complete()
+                polls(2)
+            finally:
+                V.time = real_time
+            check("Z25' a 25 s tail (G-4): parked throughout, then it lands",
+                  parked and band(viewer4, lst, 2)
+                  and scrolled_to(viewer4, view4, lst, 2),
+                  repr(viewer4._previewed))
     finally:
         s.close()
 
