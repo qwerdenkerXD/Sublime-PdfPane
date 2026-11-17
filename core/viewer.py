@@ -1726,6 +1726,16 @@ class Place:
         self._note(position, layout_y)
         self.owed = None                # as put_back (R-1)
 
+    def place_x(self):
+        """The load's placement of a view set_viewport_y does not place
+        (page 1, or no stored page): its x through fit_x, its y untouched,
+        nothing written when the x is already that. Not a destination of
+        the reader's (no `destinations`), and no y, so nothing is owed."""
+        x, y = self.view.viewport_position()
+        fitted = self.fit_x(x)
+        if fitted != x:
+            self.view.set_viewport_position((fitted, y), False)
+
     def layout_extent(self):
         return self.view.layout_extent()
 
@@ -3004,17 +3014,24 @@ class Viewer:
             remembered = remembered_page(self.path)
         if not placed and 1 < remembered <= self.n_pages():
             self.tab_place.set_viewport_y(self.layout.page_top(remembered - 1))
+        elif not placed:
+            self.tab_place.place_x()
         # And each clone on its own page, before its first paint (v4.1): a
         # clone's pdf_pane_page is its own (R28: its settings survive a
-        # restart).
+        # restart). One on page 1, or with no page, still gets its x
+        # (F-1): a restart on p. 1 is as common as any other.
         for clone in self.clones():
             place = self.place(clone)
+            if place is None:
+                continue
             try:
                 page = int(clone.settings().get("pdf_pane_page"))
             except (TypeError, ValueError):
-                continue
-            if place is not None and 1 < page <= self.n_pages():
+                page = None
+            if page is not None and 1 < page <= self.n_pages():
                 place.set_viewport_y(self.layout.page_top(page - 1))
+            else:
+                place.place_x()
         self._ensure_worker()
         self.sync_wanted()
         # Links are read now, not on the first search: a reader who clicks a

@@ -1058,8 +1058,9 @@ a view that is not a reading of the pages. The headless half is
       ctrl+0 in the clone: x = pad - (vw - width)/2, and 14 ± 1 px of
       background at both page edges [px]. (b) From there ctrl+- once, and
       ctrl+= once: a page wider than the clone keeps its point, a fitting
-      one is centred. (c) A hot-exit restart with the clone fitted, on a page
-      past 1: it comes back centred, and is still centred at +4 and +8 s.
+      one is centred. (c) A hot-exit restart with the clone fitted, once on a
+      page past 1 and once on page 1: it comes back centred, and is still
+      centred at +4 and +8 s.
       (d) A fresh open of a long PDF with the clone owed (a stored page in
       the clone) and a fit during the wait: it lands centred. (e) The tab
       after each step: x 0, its page edges as on master. **Working:** the

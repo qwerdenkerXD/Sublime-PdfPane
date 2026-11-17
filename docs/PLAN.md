@@ -616,13 +616,14 @@ third was closed with its marks, and the last showed the PDF's bytes as text.
   the old width; 1 px short of the measured extent, so it errs inside); a wider page keeps his point (`h_anchor`). In the
   tab the pad is `int((vw - width)/2)` and it gives 0, as before (nav_probe pins the tab's x to master's numbers). It
   runs where PdfPane writes a view's x without his hand: `restore_anchor`'s sideways branch (every reflow), its owed
-  branch (the stored x, so a fit in the wait lands centred), `set_viewport_y` (the load's placement: a hot-exit restore
-  of a fitted clone, which came back at x 0 with about 60 of 401 px in view, RIG-4 (3)) and `settle`'s owed landing (a
-  PgDn parked in the wait). Sublime keeps the centred x through his wheel, PgDn, a click, a drag, a typed find, Enter,
+  branch (the stored x, so a fit in the wait lands centred), the load's placement of every view (`set_viewport_y` for a
+  stored page past 1, and `Place.place_x`, x only and its y untouched, for page 1 or no stored page, which
+  `set_viewport_y` never placed: a hot-exit restore of a fitted clone came back at x 0 with about 60 of 401 px in view,
+  RIG-4 (3)) and `settle`'s owed landing (a PgDn parked in the wait). Sublime keeps the centred x through his wheel, PgDn, a click, a drag, a typed find, Enter,
   F3 and a Find All landing (RIG-4 (2)). Fit width in a clone then looks like the tab's: the page is the clone's width
   less the tab's margin, 14 px each side (row 78's zoom 0.4828 for 420 / 840). **Fit page in a clone** caps at
   `min(1.0, the clone's width fit)` (F-2): a narrower clone fits, a wider one never zooms past the tab's fit (attack 4-A:
-  1.42 cut the tab). Rows: native_probe 92 (a)-(i) (the design's "85": links-fix numbers 85-91), row 78, landing_probe
+  1.42 cut the tab). Rows: native_probe 92 (a)-(i'') (the design's "85": links-fix numbers 85-91), row 78, landing_probe
   L-F1..L-F3, nav_probe's tab pin. **Declared (class 3):** **X-CLONE-FIND-FLASH** (while a find types or re-searches in
   a fitted clone x 0 flashes for 12-54 ms, then comes back: master's rule 4, findui.py's x-0 park; never at Enter, F3 or
   a Find All landing); **X-CLONE-RESIZE** (a resize of the clone alone does not re-centre it: the poll refits on the

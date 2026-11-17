@@ -3889,30 +3889,43 @@ def _():
 
         # (i): a hot-exit restore (RIG-4 (3)): the tab and its clone come
         # back with the fitted zoom and the clone's own page, the clone at
-        # x 0; _loaded places it, centred.
-        fresh()
-        path = copy_of("fit i.pdf")
-        view, viewer = open_tab(path, loaded=False)
-        view.width_px = 845.0
-        view.settings().set("pdf_pane_zoom", (463.0 - MARGIN) / (845.0 - MARGIN))
-        other = clone(view)
-        other.width_px = 463.0
-        other.settings().set("pdf_pane_page", 3)
-        WIN.focus_view(view)
-        wait_for(lambda: viewer.layout is not None)
-        placed = viewer.place(other)
-        written = placed.owed is None and other.y > 0
-        run_for(1500)
-        left, right = on_screen(viewer, other)
-        check("row 92 (i) a restart with a fitted clone on p. 3: the load "
-              "writes it centred", written and placed.laid
-              and abs(other.x - fitted_x(viewer, other)) < 0.5
-              and abs(left - 14.0) <= 1.0 and abs(right - 14.0) <= 1.0
-              and viewer.place(other).shown_page() == 2,
-              "written at the load %s, x %.1f, margins %.1f / %.1f, page %s"
-              % (written, other.x, left, right,
-                 viewer.place(other).shown_page()))
-        check("row 92 (i) ... the tab's x 0", view.x == 0.0, repr(view.x))
+        # x 0; _loaded places it, centred. (i') on p. 1 and (i'') with no
+        # stored page, which set_viewport_y never places: the x-only
+        # placement, its y untouched.
+        for arm, page in (("i", 3), ("i'", 1), ("i''", None)):
+            fresh()
+            path = copy_of("fit %s.pdf" % len(arm))
+            view, viewer = open_tab(path, loaded=False)
+            view.width_px = 845.0
+            view.settings().set("pdf_pane_zoom",
+                                (463.0 - MARGIN) / (845.0 - MARGIN))
+            other = clone(view)
+            other.width_px = 463.0
+            if page is not None:
+                other.settings().set("pdf_pane_page", page)
+            WIN.focus_view(view)
+            wait_for(lambda: viewer.layout is not None)
+            placed = viewer.place(other)
+            at_load = (other.x, other.y, placed.owed)
+            run_for(1500)
+            left, right = on_screen(viewer, other)
+            if page == 3:
+                written = placed.owed is None and at_load[1] > 0
+            else:
+                written = at_load[1] == 0.0 and at_load[2] is None \
+                    and abs(at_load[0] - fitted_x(viewer, other)) < 0.5
+            check("row 92 (%s) a restart with a fitted clone %s: the load "
+                  "places it centred" % (arm, "on p. %d" % page if page
+                                         else "with no stored page"),
+                  written and placed.laid
+                  and abs(other.x - fitted_x(viewer, other)) < 0.5
+                  and abs(left - 14.0) <= 1.0 and abs(right - 14.0) <= 1.0
+                  and placed.shown_page() == (page or 1) - 1,
+                  "at the load (x, y, owed) %r, x %.1f, margins %.1f / %.1f, "
+                  "page %s" % (at_load, other.x, left, right,
+                               placed.shown_page()))
+            check("row 92 (%s) ... the tab's x 0" % arm, view.x == 0.0,
+                  repr(view.x))
 
 
 # ------------------------------------------------------------------------ run

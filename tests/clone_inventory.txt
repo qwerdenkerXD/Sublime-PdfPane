@@ -335,6 +335,7 @@ core/viewer.py:1435	Place.window_to_layout	self.view(other class)	Place	P	the pl
 core/viewer.py:1440	Place.put_back	self.view(other class)	Place	P	the place's own view (Place, 2.6b)
 core/viewer.py:1445	Place.set_viewport_y	self.view(other class)	Place	P	the place's own view (Place, 2.6b)
 core/viewer.py:1446	Place.set_viewport_y	self.view(other class)	Place	P	the place's own view (Place, 2.6b)
+core/viewer.py:1734	Place.place_x	self.view(other class)	Place	P	the place's own view (Place, 2.6b): the load's x-only placement (F-1)
 core/viewer.py:1449	Place.layout_extent	self.view(other class)	Place	P	the place's own view (Place, 2.6b)
 core/viewer.py:1457	Place.to_layout	self.view(other class)	Place	P	the place's own view (Place, 2.6b)
 core/viewer.py:1463	Place.from_layout	self.view(other class)	Place	P	the place's own view (Place, 2.6b)

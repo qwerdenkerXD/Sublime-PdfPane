@@ -225,8 +225,8 @@ A Split View of a PDF tab shows the tab's own pages, so a zoom in either is a
 zoom in both. `ctrl+0` in a Split View fits the pages to that view, with the
 same margins the tab has, and they are that much narrower or wider in the tab.
 A page that fits a Split View narrower than the tab is centred in it -- after a
-fit, a zoom out, a resize of the tab, or a restart with the view past page 1 --
-and a page wider than the view keeps the point you were reading across it. *Fit whole page* in a Split
+fit, a zoom out, a resize of the tab or a restart -- and a page wider than the
+view keeps the point you were reading across it. *Fit whole page* in a Split
 View wider than the tab stops at the tab's own fit, so the tab is never cut.
 
 An encrypted PDF asks for its password as it opens, and asks again if it is
