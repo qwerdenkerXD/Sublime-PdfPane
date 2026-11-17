@@ -3143,7 +3143,22 @@ day**: see *"A page mutool stops at no longer takes the document's text with it"
     view's sheet; the wiring test pins `selected_sheets_in_group` in `clicked()`.
     Unchanged and still unreal (the design's C2, reported): click_probe's presses below its
     fake pane and row 72's control pass only through the fallback.
-  - **Open:** the dev rig's LF-1 and the attack's rig questions (VERIFY §15).
+  - **Measured on the dev rig, LF-1 (2026-11-17, 8b733c8 against a3b4906; 4215 and 4213,
+    2 runs each per pin, real clicks; the find-all rig README, *LF-1 (8b733c8)*): PASS.**
+    Click 1 follows in every arm: s1 F | P (TOC and URL), s2 P | P', s3 P | Q, s4
+    F | P' | P (the clone and the tab), s5 F | P' with P hidden ([F, P'] kept; master
+    focused the hidden P and collapsed the selection to it, model row 87 confirmed), s6 a
+    Find All results tab beside P; the pane clicked gets the keyboard and the selection is
+    kept. Controls as master: s7 the focused view follows, s8 bare paper does nothing, s0
+    two groups. RQ-ORDER: at every press exactly one view of every group holds the point,
+    the active view's sheet is always selected, and the hidden P in s5 holds nothing.
+    RQ-CM: a right-click on an unfocused selected pane focuses it and runs the context
+    menu in it, the same on master, so `layout_point` needs no change and the class-3
+    line above is answered. RQ-IMG: with an image sheet in front, Sublime runs the
+    `subl:` command nowhere (no active view, `is_enabled` never called) and on_navigate
+    carries no position, so the press can only focus P and click 2 follows, on both pins:
+    Sublime's behaviour, no guard. Not measured: RQ-W (the rig clicks only into its own
+    main window), RQ-T (no side bar on the rig), RQ-MM (VERIFY §15).
 
 ### The three things this round should be remembered for
 

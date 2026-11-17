@@ -34,7 +34,7 @@ left, each answerable by a run of that rig (`../PdfPane-Rig`, frozen since
 2026-10-14) on its clean profile once its next build step (stage 1b) is in.
 Its first batch (2026-10-10) answered five, narrowed two, and found that a PDF
 tab never wears a project's scheme. Boxes marked [dev rig] are the dev rig's
-(`../PdfPane-DevRig`), the small rig agents drive while building: 24 are
+(`../PdfPane-DevRig`), the small rig agents drive while building: 23 are
 open, and Copy ▸ Image's jobs ran on it.
 Skip them in a sitting; a run that settles one moves it to
 *Answered* like any tick. Section 2 is gone from this list: it was a design
@@ -1045,46 +1045,17 @@ View*). A press on a link belongs to the one view on screen whose own
 geometry holds it: each group's selected sheets and its active view. The
 headless half is `native_probe.py` rows 85-91.
 
-- [ ] [dev rig] **LF-1, the fix against master** (A/B: the build and
-      a3b4906; 4215 and 4213, 2 runs each per pin; the job from mk_fs6 →
-      mk_lf1, FSProbe hook6 logging every candidate's `is_selected()`,
-      `window_to_layout`, viewport and whether it holds the point, and
-      `layout_point` for RQ-CM; every arm gated by `aim_check` and by
-      `layout_to_window((0, 0))`). Arms s0-s10 as the design's §6.
-      **Working:** s1 F | P, F focused, TOC then URL: click 1 runs the
-      command in F, resolves P, follows (or stops the URL), P active,
-      `[F, P]` selected; s2 P | P', P focused: P' follows on click 1, P
-      unmoved, P' active, the pair selected; s3 P | Q, Q focused: P follows,
-      Q unmoved; s4 F | P | P': P' follows; s5 F | P' with P hidden: P'
-      follows and `[F, P']` is kept (master: P focused, the selection
-      collapsed to P); s6 a Find All results tab beside P: follows on click
-      1, `[P, R]` kept, the results tab unharmed; s7 P' focused: unchanged;
-      s8 paper with no link: no command, no activation; s0 two groups:
-      unchanged; exactly one candidate holds each press (RQ1). **Looks
-      like** on the clip: one click and the clicked pane jumps (s1, s3, s6),
-      or the right pane jumps on the first click while the left one stays
-      and the tab bar shows both still selected (s2, s4, s5); in s8 nothing
-      moves.
-- [ ] [dev rig] **The links-fix rig questions** (questions, no pass or
-      fail; the attack's *Rig questions*). RQ-ORDER: at every LF-1 press,
-      every view of every group (not only the candidates) with
-      `is_selected()`, whether it holds the point and its
-      `viewport_extent`, and whether `active_view_in_group(g)`'s sheet is
-      in `selected_sheets_in_group(g)`. RQ-T: F | P selected, Q.pdf
-      previewed by a side-bar single click and by a Goto Anything preview:
-      the selection, the active view, which sheets are drawn (a
-      screenshot), then a press on Q's link — does it reach the phantom?
-      RQ-IMG: an image | P, the image focused, a press on P's link — does
-      the command run, in which `self.view`, and what are `active_view()`
-      and `active_view_in_group(0)`; again with image | P' and the tab P
-      hidden. RQ-W (s9): P' in a second window, the first focused — does
-      the first click reach the phantom, which window's front view runs the
-      command, and does any of window 1's selected sheets hold window 2's
-      point? RQ-CM (s10): a right-click on P' (paper and a link; P | P', P
-      focused) and on P (F | P, F focused): which view runs the menu's
-      commands, does it focus and keep the selection? RQ-MM: the Example
-      mousemap's ctrl+right-click on an unfocused selected P' and on P —
-      does it fire, and in which view?
+- [ ] [dev rig] **The links-fix rig questions left** (questions, no pass or
+      fail; LF-1, RQ-ORDER, RQ-CM and RQ-IMG are answered, `docs/PLAN.md`).
+      RQ-W (s9): P' in a second window, the first focused: does the first
+      click reach the phantom, which window's front view runs the command,
+      and does any of window 1's selected sheets hold window 2's point? (The
+      rig's click guard allows only its main window today.) RQ-T: F | P
+      selected, Q.pdf previewed by a side-bar single click and by a Goto
+      Anything preview: the selection, the active view, which sheets are
+      drawn, then a press on Q's link. RQ-MM: the Example mousemap's
+      ctrl+right-click on an unfocused selected P' and on P: does it fire,
+      and in which view?
 
 ## 7. Before release (M5), and only then
 
@@ -1103,6 +1074,8 @@ in `docs/PLAN.md`; this is only an index so nothing looks unasked.
 
 | asked | answer |
 | --- | --- |
+| Links side by side and in Split View (LF-1, 2026-11-17): does a link in an unfocused selected pane follow on the first click, with the selection kept? | **Yes**, every arm on 4215 and 4213; with an image sheet in front it stays two clicks — Sublime runs no command there. |
+| Does the context menu of an unfocused selected pane read the pane right-clicked (RQ-CM)? | **Yes** — Sublime focuses it first and runs the menu in it, as on master. |
 | A page `mutool draw` refuses (`verify.pdf` page 69): does it look different from a page still loading, and does the bar say so only while you are on it? | **Yes** — confirmed in the editor, the §8 sitting. |
 | And the failed sheet in plain and in `invert: "on"`? | **Yes**, and there is none in scheme-matched dark mode, which is right: that renderer never counts separations and simply draws the page. |
 | Does search still work in a document with an unreadable page? | **Yes** — page 70's phrase is found, the *no match* line carries *"(page 69's text could not be read)"*, and Extract text shows page 70's text with page 69 empty. |
