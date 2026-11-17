@@ -671,11 +671,15 @@ FIND_STATUS_KEY = "pdfpane_find"
 FIND_STATUS_MS = SYNC_STATUS_MS
 
 # The page line while a destination of ours waits for Sublime to lay the
-# document out (fresh-open landings, design 3, 2.4): "Page 56 / 71 (laying
-# out)". The designer's wording, PENDING his choice (the alternative named
-# beside it is "Page 1 / 71 (laying out; going to 56)"); this is its one
-# home.
-LAYING_OUT = "(laying out)"
+# document out (fresh-open landings, design 3, 2.4; his wording,
+# 2026-11-17): the page the view SHOWS, then where it is going --
+# "Page 1 / 71 (laying out; going to 56)". "; going to" is dropped when the
+# two are one page ("Page 56 / 71 (laying out)"), and the shown page is a
+# dash while the view's rows are no pages ("Page \u2013 / 71 (laying out;
+# going to 56)"). This is its one home.
+LAYING_OUT = "(laying out%s)"
+GOING_TO = "; going to %d"
+NO_PAGE = u"\u2013"
 
 # The one last exit for a view whose layout never qualifies (design 3,
 # 2.6): this long after the poll first reached the check for it, a place
@@ -1921,6 +1925,20 @@ class Place:
         """0-based index of the topmost page in this view."""
         return self.visible[0]
 
+    def shown_page(self):
+        """0-based index of the topmost page ON SCREEN, by this view's own
+        rows against its own viewport (clone_range's rule, the tab's as a
+        clone's) -- whatever the stored place says. None while the rows are
+        no pages: the buffer not page lines (a read-back's bytes), or a
+        clone's rows not laid. Asked after the reading, as rows_laid
+        wants."""
+        if not self.viewer.layout:
+            return None
+        first = self.viewer.clone_range(self.view)[0]
+        if self.viewer.buffer_is_ours() and self.rows_laid():
+            return first
+        return None
+
     def read_visible(self):
         """The pages this view shows now, by its own rows -- or, while it is
         no reading, the pages at the stored place (design 3, 2.1)."""
@@ -2287,8 +2305,13 @@ class Place:
         own page, the buffer's zoom, on this view (F-STATUS). Written only
         when it says something new."""
         self.remember_place()
-        line = self.viewer.status_line(self.current_page(),
-                                       laying_out=self.owed is not None)
+        if self.owed is None:
+            line = self.viewer.status_line(self.current_page())
+        else:
+            # In the wait the stored place is the target, not the screen
+            # (design 3, 2.1): the bar names both (W-1).
+            line = self.viewer.status_line(self.shown_page(),
+                                           going_to=self.current_page())
         if line is not None and line != self._status_line:
             self._status_line = line
             self.set_status("pdfpane", line)
@@ -9628,16 +9651,20 @@ class Viewer:
         for place in self.live_places():
             place.update_status()
 
-    def status_line(self, page, laying_out=False):
+    def status_line(self, page, going_to=None):
         """The status line of a view whose topmost page is `page`: the page,
         the buffer's zoom, its section and the document's mode. None while
-        there is no layout. `laying_out`: `page` is where a destination
-        owed is going, the view not laid out yet (LAYING_OUT)."""
+        there is no layout. `going_to`: the page a destination owed is
+        going to, the view not laid out yet (LAYING_OUT); `page` is then
+        the page shown, None when none is (a dash, and no section or
+        failed note: they describe what is on screen)."""
         if not self.layout:
             return None
-        where = "Page %d / %d" % (page + 1, self.n_pages())
-        if laying_out:
-            where += " " + LAYING_OUT
+        where = "Page %s / %d" % (NO_PAGE if page is None else page + 1,
+                                  self.n_pages())
+        if going_to is not None:
+            where += " " + LAYING_OUT % (
+                "" if page == going_to else GOING_TO % (going_to + 1))
         parts = [where,
                  "%d%%" % round(self.zoom * 100)]
         # Beside the page it is about, because that is what it is about. A
@@ -9650,7 +9677,7 @@ class Viewer:
         # Moves only when the topmost page does, like everything else here
         # -- status_probe.py holds this line to writing the bar only when
         # it has something new to say.
-        if page in self.failed:
+        if page is not None and page in self.failed:
             parts.append("this page could not be drawn")
         # WHERE the reader is comes first, then what MODE the tab is in.
         # They were interleaved, and "100%  inverted  Selection-Method" reads
@@ -9664,7 +9691,7 @@ class Viewer:
         # structurally cannot say: it is modal and one-shot, and this has to
         # be true while they read. A bisect over a list already in document
         # order, on a line that only gets written when it changes.
-        section = self.section_at(page)
+        section = None if page is None else self.section_at(page)
         if section is not None and section[1].strip():
             parts.append(u"\u00a7 "
                          + overlay.shorten(section[1].strip(), SECTION_COLS))

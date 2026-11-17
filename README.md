@@ -636,7 +636,9 @@ Sublime also lays a heavy PDF out over a while after it opens, and until then it
 Measured: 1 to 5.6 s on PDFs of 3 to 19 MB; 17 s on a 141 MB scan and up to 40 s on a 282 MB one; a 10,368-page,
 27 MB PDF was laid out by the time it opened. A jump into it in that time — a forward search, a page
 asked for, the page you left it on, a Find All row — waits for that layout: the view stays at the top, the status bar
-says `Page 56 / 71 (laying out)`, and the pages there are drawn first; then the view goes there once, and a forward
+says the page on screen and where it is going, `Page 1 / 71 (laying out; going to 56)` (a mouse wheel moves the first
+number with the view; `Page – / 71 …` while Sublime has the file's bytes in the tab instead of the pages), and the pages
+there are drawn first; then the view goes there once, and a forward
 search's band and line come with it. PdfPane's own keys in that time move where it is going (PgDn goes to page 57); a
 mouse wheel moves the top a little and is overridden by the jump. Nothing is recorded as your reading place until the
 jump has happened.

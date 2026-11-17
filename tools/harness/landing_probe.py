@@ -277,8 +277,8 @@ def fresh_store(page):
 
 # ===================================================================== L1
 # FS-1: a forward search into a partial view. In the wait the view does not
-# move, no line, no flash, `(laying out)`, nothing recorded; at the whole:
-# the target, the line, the flash.
+# move, no line, no flash, the page shown and where it is going (W-1),
+# nothing recorded; at the whole: the target, the line, the flash.
 fresh_store(5)
 v, view = scene()
 p = v.tab_place
@@ -292,8 +292,9 @@ check("L1 in the wait: the view not written, y 0",
 check("L1 in the wait: no forward line, no flash",
       "is on page" not in sync_line(view) and not flashed(v),
       repr(sync_line(view)))
-check("L1 in the wait: the bar says (laying out) on the target",
-      bar(view).startswith("Page 40 / 70 " + V.LAYING_OUT), repr(bar(view)))
+check("L1 in the wait: the bar names the page shown, going to the target",
+      bar(view).startswith("Page 1 / 70 (laying out; going to 40)  ")
+      and view.y == 0.0, repr(bar(view)))
 check("L1 in the wait: nothing recorded (store, pdf_pane_page)",
       store() == 5 and view.settings().get("pdf_pane_page") is None,
       "store %s, page setting %s" % (store(),
@@ -340,9 +341,9 @@ v, view = scene()
 p = v.tab_place
 p.goto(10)
 tick(v)
-check("L3 in the wait: (laying out), view at the top",
-      bar(view).startswith("Page 10 / 70 " + V.LAYING_OUT) and view.y == 0.0,
-      repr(bar(view)))
+check("L3 in the wait: p. 1 shown, going to 10, view at the top",
+      bar(view).startswith("Page 1 / 70 (laying out; going to 10)  ")
+      and view.y == 0.0, repr(bar(view)))
 view.complete()
 tick(v)
 check("L3 at the whole: on p. 10", page_shown(v, view) == 10,
@@ -361,7 +362,7 @@ check("L4 laid: lands in the same call, the line and the flash with it",
       in sync_line(view) and flashed(v), "y %.0f" % view.y)
 check("L4 laid: one destination, nothing owed, laid, bar without the note",
       p.destinations == before + 1 and p.owed is None and p.laid
-      and V.LAYING_OUT not in bar(view), "%d, %r" % (p.destinations - before,
+      and "laying out" not in bar(view), "%d, %r" % (p.destinations - before,
                                                      bar(view)))
 check("L4 laid: _hold_reveal armed as on master (one 60 ms timer)",
       len([t for t in sublime._delayed if t[0] - sublime._now[0] == 60]) == 1,
@@ -369,6 +370,103 @@ check("L4 laid: _hold_reveal armed as on master (one 60 ms timer)",
 p.goto(12)
 check("L4 laid: goto writes the view at once",
       page_shown(v, view) == 12 and p.owed is None, "p. %d" % page_shown(v, view))
+
+# ==================================================================== L-W
+# W-1: in the wait the bar's first number is read from the view's own rows
+# (clone_range's rule), never from the stored place; a dash while they are
+# no pages.
+def wait_bar(v, view):
+    tick(v)
+    return bar(view)
+
+
+# L-W1: the tab's rows are the Layout's inside a partial extent that holds
+# p. 3; Sublime's own scroll (a wheel) puts the view there in the wait.
+fresh_store(1)
+v, view = scene()
+view.partial = v.layout.page_top(5)
+view.row_tops = lambda row: v.layout.offsets()[min(row, N - 1)]
+p = v.tab_place
+tick(v)
+forward(v, 40)
+tick(v)
+view.y = v.layout.page_top(2) + 10.0            # the wheel, inside partial
+check("L-W1 a wheel in the wait: the bar follows the frame (p. 3)",
+      p.owed is not None and wait_bar(v, view).startswith(
+          "Page 3 / 70 (laying out; going to 40)  "), repr(bar(view)))
+view.y = v.layout.page_top(1) + 10.0
+check("L-W1 ... and back to p. 2",
+      wait_bar(v, view).startswith("Page 2 / 70 (laying out; going to 40)  "),
+      repr(bar(view)))
+
+# L-W2: a read-back's bytes in the buffer while owed: no page is shown.
+# The poll says nothing over bytes (it posts the repair); a status write
+# that is not the poll's does -- a render's delivery ends in
+# update_status().
+fresh_store(1)
+v, view = scene()
+p = v.tab_place
+tick(v)
+forward(v, 40)
+tick(v)
+view.clobber()
+v.update_status()                               # deliver's, over the bytes
+check("L-W2 bytes in the buffer while owed: the dash form",
+      p.owed is not None and bar(view).startswith(
+          u"Page \u2013 / 70 (laying out; going to 40)  ")
+      and u"\u00a7" not in bar(view), repr(bar(view)))
+sublime.drain()
+
+# L-W3: a clone whose rows are not laid while it is owed: the dash; its
+# rows laid (the tab still partial): its own row's page.
+v, view, clone = loaded(page=4, clone_page=9)
+cp = v.place(clone)
+tick(v)
+check("L-W3 a clone, rows unlaid, owed: the dash form",
+      cp.owed is not None and bar(clone).startswith(
+          u"Page \u2013 / 70 (laying out; going to 9)  "), repr(bar(clone)))
+clone.row_tops = lambda row: v.layout.offsets()[min(row, N - 1)]
+clone.y = v.layout.page_top(1) + 10.0
+tick(v)
+check("L-W3 ... its rows laid, still owed: its own row (p. 2)",
+      cp.owed is not None and bar(clone).startswith(
+          "Page 2 / 70 (laying out; going to 9)  "), repr(bar(clone)))
+
+# L-W5: the section and "could not be drawn" describe the page SHOWN; with
+# no page shown, neither is said.
+fresh_store(1)
+v, view = scene()
+v.outline = [(0, "Opening", 1), (0, "Far away", 40)]
+v.failed = set([0, 39])
+p = v.tab_place
+tick(v)
+forward(v, 40)
+tick(v)
+check("L-W5 in the wait: the shown page's section and failed note",
+      u"\u00a7 Opening" in bar(view) and "Far away" not in bar(view)
+      and "could not be drawn" in bar(view), repr(bar(view)))
+v.failed = set([39])
+v.update_status()
+check("L-W5 ... the target's failed note is not the shown page's",
+      "could not be drawn" not in bar(view), repr(bar(view)))
+v.failed = set([0, 39])
+view.clobber()
+v.update_status()
+check("L-W5 no page shown: no section, no failed note",
+      bar(view).startswith(u"Page \u2013 ") and u"\u00a7" not in bar(view)
+      and "could not be drawn" not in bar(view), repr(bar(view)))
+sublime.drain()
+
+# L-W4: owed to the page already shown: no "going to".
+fresh_store(1)
+v, view = scene()
+p = v.tab_place
+tick(v)
+p.goto(1)
+tick(v)
+check("L-W4 owed to the page shown: 'Page 1 / 70 (laying out)'",
+      p.owed is not None and bar(view).startswith(
+          "Page 1 / 70 (laying out)  "), repr(bar(view)))
 
 # ===================================================================== L5
 # Replaced: a forward search, then turn_to p. 3 -> p. 3, the forward line
@@ -684,9 +782,12 @@ def in_window(v=v, view=view):
 
 view.on_set = in_window
 sublime.drain()
+# The bar may name p. 1 as SHOWN (W-1: the whole puts y at 0), never as
+# where the reader is: then it says where it is going.
 check("B1 (i) a poll inside settle's write: store, pdf_pane_page, bar never 1",
       seen.get("store") == 50 and seen.get("setting") in (None, 50)
-      and not seen.get("bar", "").startswith("Page 1 "), repr(seen))
+      and (not seen.get("bar", "").startswith("Page 1 ")
+           or "(laying out; going to 50)" in seen["bar"]), repr(seen))
 tick(v)
 check("B1 (i) after the next tick: p. 50, store 50",
       page_shown(v, view) == 50 and store() == 50,

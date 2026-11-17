@@ -3025,9 +3025,18 @@ day**: see *"A page mutool stops at no longer takes the document's text with it"
     `reveal_rect`'s `then`, guarded by the answer's `doc_gen`; on a laid view they come in
     the same call as master, `_hold_reveal` unchanged there and not armed for a park.
     `reveal_rect` no longer writes `place.anchor` (call 13; safe under N2, F3). The page
-    line while owed: `Page 56 / 71 (laying out)` -- **the designer's wording, pending his
-    choice** (the alternative `Page 1 / 71 (laying out; going to 56)`); one constant,
-    `viewer.LAYING_OUT`.
+    line while owed (W-1, **his wording, 2026-11-17**): `Page 1 / 71 (laying out; going to
+    56)` -- the first number the page SHOWN, read from the view's own rows against its own
+    viewport (`Place.shown_page`: `clone_range(view)[0]`, the tab's as a clone's), counted
+    only while the buffer is page lines and, for a clone, its rows laid; else a dash,
+    `Page – / 71 (laying out; going to 56)`. "; going to" is dropped when the two are one
+    page (`Page 56 / 71 (laying out)`). The section and "this page could not be drawn"
+    follow the shown page, and are left out with the dash. The poll says nothing over a
+    read-back's bytes (it posts the repair), so the dash comes from a status write that is
+    not the poll's (a render's delivery) or from a clone over unlaid rows. One home,
+    `viewer.LAYING_OUT` / `GOING_TO` / `NO_PAGE`; `status_line(page, going_to=None)`.
+    `remember_place` is untouched. Rows: `landing_probe` L1, L3, L-W1..L-W5 (B1 (i) now
+    allows p. 1 as SHOWN, never as the place). Rig: RIG-5 (VERIFY).
   - **N2: a deferred restore takes a newer move of ours.** Every capture of `place.anchor`
     goes through `hold_anchor(anchor, count)`; the async captures (calibrate,
     `_seen_rewrites`) read `destinations` before the anchor (F5); `restore_anchor` puts
@@ -3047,7 +3056,8 @@ day**: see *"A page mutool stops at no longer takes the document's text with it"
   - **What changes on master, for him** (design §5): (1) a forward search, a page route or
     his remembered page into a PDF not laid out at on_ready lands when the layout arrives,
     however long that takes; until then the view stays at the top (a wheel moves it a
-    little and is overridden), the bar says `Page 56 / 71 (laying out)`, and the target's
+    little and is overridden), the bar says `Page 1 / 71 (laying out; going to 56)` (W-1,
+    2026-11-17: the page shown, then the target), and the target's
     pages render first; (2) the forward line and band come at the landing; a replaced,
     reloaded-away or last-exited landing says nothing; (3) reopening such a PDF no longer
     overwrites the stored place with p. 1; nothing is recorded while the view is no reading

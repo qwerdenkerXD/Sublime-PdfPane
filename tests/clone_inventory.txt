@@ -340,6 +340,7 @@ core/viewer.py:1487	Place.reader_position	self.view(other class)	Place	P	the pla
 core/viewer.py:1501	Place.remembered_position	self.view(other class)	Place	P	the place's own view (Place, 2.6b)
 core/viewer.py:1524	Place.read_visible	self.view(other class)	Place	P	the place's own view (Place, 2.6b)
 core/viewer.py:1526	Place.read_visible	self.view(other class)	Place	P	the place's own view (Place, 2.6b)
+core/viewer.py:1937	Place.shown_page	self.view(other class)	Place	P	the place's own view against its own rows (W-1)
 core/viewer.py:1571	Place._scroll_to	self.view(other class)	Place	P	the place's own view (Place, 2.6b)
 core/viewer.py:1625	Place.step_page	self.view(other class)	Place	P	the place's own view: its bottom (PT2)
 core/viewer.py:1822	Place.bottom	self.view(other class)	Place	P	the place's own view: its bottom (PT2)

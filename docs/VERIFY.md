@@ -1032,10 +1032,16 @@ a view that is not a reading of the pages. The headless half is
       round's 37.9-39.9 s); controls unchanged, and nothing is ever owed
       when `on_ready` was settled.
 - [ ] **Your eye, on the clips:** the wait (the top sheet blank, the
-      wheel), one clean jump, the wording `Page 56 / 71 (laying out)`
-      against `Page 1 / 71 (laying out; going to 56)`, RL-1's arms no
-      longer snapping back, a key in a rebuild's bytes window, and FS-4 (the
-      `.tex`'s silent bar with keep_focus).
+      wheel), one clean jump, RL-1's arms no longer snapping back, a key in
+      a rebuild's bytes window, and FS-4 (the `.tex`'s silent bar with
+      keep_focus).
+- [ ] [dev rig] **RIG-5, the wait's wording** (his choice 2026-11-17,
+      `landing_probe` L-W1..L-W5): a fresh open of scan300 (or pgfmanual)
+      with a stored page 56 -- the frame shows p. 1 and the bar reads
+      `Page 1 / … (laying out; going to 56)`; one wheel in the wait and the
+      first number follows the frame. Only Sublime can say whether
+      `text_to_layout` of the laid prefix matches the frame during a
+      partial layout.
 
 ## 15. Links in side by side and Split View — new, 2026-11-17
 
