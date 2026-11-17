@@ -2748,8 +2748,8 @@ day**: see *"A page mutool stops at no longer takes the document's text with it"
     once with nothing selected -- and a single click only moves the caret. `no source`
     and a frozen tab's `not looked up` are text too, dimmed by the list's syntax. A
     sidecar older than the build at the list's opening dims the underline (C79). A
-    stale panel's underlines are erased; a restored tab's are drawn again from its
-    sources. The link phantoms, their title and tooltip, the per-row `…` and every
+    stale or inert panel keeps its underlines (since 2026-11-17, below); a restored
+    tab's are drawn again from its sources. The link phantoms, their title and tooltip, the per-row `…` and every
     redraw of them are gone; no hand pointer. Underlines live in region keys of up to
     256 links, and a freeze or a restore reads the tab's text once (review 10, F1).
   - **v3.15, a lookup is answered only by a clean run** (his decision through the
@@ -2794,8 +2794,8 @@ day**: see *"A page mutool stops at no longer takes the document's text with it"
     text (`_ROW`, keys of 256 rows) at a freeze -- whose ` (old)` goes in at the
     label's end, RZ (2) unmeasured -- and at a restore. Only where the rows go (a
     re-list, a retired panel) or the tab stops being a list (saved: an ordinary file,
-    its links and outlines erased too) does it go. The source links' erase in a stale panel
-    (S7) is unchanged. Tests: `reopen_probe.py` (Z1-Z25, U1-U10, Va1); open on the
+    its links and outlines erased too) does it go. The source links in a stale or inert
+    panel: the same since 2026-11-17 (below). Tests: `reopen_probe.py` (Z1-Z25, U1-U10, Va1); open on the
     rig: RZ, RU (VERIFY §13).
     - The landing waits for Sublime to have laid the reopened PDF out whole (the rig's
       R-1 on f7ea55d: pgfmanual's view measured 1,180 px of 1,557,460 at the load's
@@ -2822,15 +2822,23 @@ day**: see *"A page mutool stops at no longer takes the document's text with it"
     - **Declared class 3** (the rig's RC-2): the PDF closed while its landing waits
       for the layout leaves `opening <name> at p. N…` standing until it expires (~3.5
       s): with no Viewer left, no poll comes to take it down.
+  - **A stale or inert panel's source links stay links** (his decision 2026-11-17, "yes,
+    same behavior for both" as the page labels; branch `stale-links`; design row S7
+    reversed). A panel hidden when its PDF changed (stale) or changed under another
+    search (inert) keeps its found links underlined -- no region call at the change
+    (P14) -- and a double-click on one opens the source stored for it, as a frozen
+    tab's does: `path:line`, the isfile check, no new lookup; a file gone says `… is
+    no longer at <path>`. A double-click elsewhere on such a row still says why it
+    cannot follow. The underlines go only where the rows go (a re-list's `_reset`, a
+    retired panel, `_clear`) and at `saved()`. A stale panel is re-listed as soon as
+    it is shown, so on screen this is the inert panel's. Tests: `matches_probe.py`
+    S7, T8b, F1p.
   - **Declared class 3** (the coordinator's calls under his severity rule):
     - review 9, F1: the 5 s clear can wipe a later status line that did not go through
       `post` -- PdfPane's own landing or reload note, or another plugin's -- posted
       within those 5 s;
     - review 9, F4: the tab form says `<pdf> is not ready yet` on the window's bar for
       a caret move during a reload, before the freeze;
-    - review 10, F3: a double-click on an inert panel's link reaches the follow, which
-      refuses with its true line ("the PDF changed since this list read it ..."),
-      instead of Sublime's word selection; nothing opens;
     - review 10, F4: a snippet that began with `no source` or `not looked up` and two
       spaces would be dimmed like a marker; a snippet's whitespace is collapsed, so it
       cannot;

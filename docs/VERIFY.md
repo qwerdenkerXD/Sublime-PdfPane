@@ -906,6 +906,13 @@ that appears on a few dozen pages, then Find All.
       restart, after `keep in a tab`, in a Split View clone (a saved tab is
       an ordinary file: no underline, as no link);
       `enter` on a row that cannot go to the PDF says why.
+- [ ] **A source link in a panel whose PDF changed** (his decision
+      2026-11-17: the source links behave as the page labels). Panel form,
+      Find All a word with source links, search another word, rebuild the
+      PDF, then show the list from the panel switcher: its header says the
+      PDF changed. **Working:** `trees.tex:12` is still underlined as before;
+      a double-click on it opens the `.tex` at that line, once; a
+      double-click on the row's text says why it cannot go to the PDF.
 - [ ] **Is the stale-sidecar note seen?** Build without SyncTeX after a
       build with it, so the `.synctex.gz` is older, then Find All. **Working:**
       the header's *SyncTeX data is … older* note is noticed, and the links

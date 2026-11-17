@@ -1094,15 +1094,17 @@ class List(listing.Holder):
 
     def _changed(self):
         """The rows no longer describe the file on screen: re-listed now
-        while the panel is shown, else at its next showing (C26); links
-        lose their href until then (U16)."""
+        while the panel is shown, else at its next showing (C26). Until
+        then the rows preview and follow nothing (U16), and their found
+        links stay underlined and open the source stored for them (S7, his
+        decision 2026-11-17: "same behavior for both" as the page labels):
+        no region call, no text written (P14)."""
         self.anchor = None
         self.previewed = False
         if shown(self.window):
             self.relist()
         else:
             self.stale = True
-            self._erase_links()         # S7: one erase, no text written
             self._say()
 
     def relist(self):
@@ -1116,8 +1118,7 @@ class List(listing.Holder):
         if session is None or session.query != self.identity.query \
                 or session.flags != self.identity.flags:
             self.inert = True
-            self._erase_links()
-            self._say()
+            self._say()             # its links kept, as a stale panel's (S7)
             return
         index = self.row_at_caret()
         self.keep = (self.rows[index].page, self.rows[index].ordinal) \
@@ -1427,11 +1428,6 @@ class List(listing.Holder):
         return ("  (SyncTeX data is %s older than the PDF -- links may be "
                 "off; rebuild it)" % V._duration(max(0.0, behind)))
 
-    def _links_live(self):
-        """May a found link be opened: not on a stale or inert panel
-        (U16, S7)."""
-        return not (self.stale or self.inert)
-
     def _column(self, index, view=None):
         """Where row `index`'s reserved run starts in `view` (the list's
         own by default), read from the row's text -- its label, frozen or
@@ -1508,8 +1504,8 @@ class List(listing.Holder):
         (8.2), in region keys of up to LINKS_PER_KEY links each: the last
         key is filled before a new one is made, so a tab whose every row is
         answered one at a time holds a few keys, not one per answer, and a
-        clone, a close or a stale panel's erase costs a call a key (review
-        10, F1). The hook finds a row's key in link_keys."""
+        clone, a close or a re-list's erase costs a call a key (review 10,
+        F1). The hook finds a row's key in link_keys."""
         pending = list(regions)
         while pending:
             key = LINKS_PREFIX + str(self.link_batches)
@@ -1544,8 +1540,9 @@ class List(listing.Holder):
         self._underline(regions)
 
     def _erase_links(self):
-        """Every link region erased by key -- a stale or inert panel's (S7,
-        U16), a reset's, a restore's leftovers -- and the hook knows none."""
+        """Every link region erased by key -- where the rows go (a reset: a
+        re-list, a retired panel), a restore's leftovers -- and the hook
+        knows none. A stale or inert panel keeps its links (S7)."""
         for view in self._region_views():
             _erase_numbered(view, LINKS_PREFIX)
         self.link_keys = {}
@@ -1582,9 +1579,8 @@ class List(listing.Holder):
 
     def link_index(self, view, point):
         """The row whose found link's region holds `point` in `view`, or
-        None -- also on a stale or inert list, whose links are dead (S7)."""
-        if not self._links_live():
-            return None
+        None -- in every state of the list, a stale or inert one too (S7,
+        his decision 2026-11-17)."""
         index = view.rowcol(point)[0] - self.FIRST_ROW_LINE
         key = self.link_keys.get(index)
         if key is None:
@@ -1596,8 +1592,10 @@ class List(listing.Holder):
     def open_source(self, index):
         """A double-click on a found link (8.2, v3.13): the .tex at its
         line, as inverse search opens it (`_inverse_done`), from the answer
-        found -- never a new lookup -- in every reads state (C27, T18)."""
-        if self.retired or not self._links_live():
+        found -- never a new lookup -- in every reads state (C27, T18) and
+        every state of the list: a stale or inert panel, a frozen tab (S7,
+        his decision 2026-11-17)."""
+        if self.retired:
             return
         answer = self.sources.get(index)
         if answer is None or answer[0] != "source":
@@ -2677,9 +2675,6 @@ class TabList(List):
         """A frozen tab says its links' build always (4.5.4, C30)."""
         return self.frozen is not None or List._dated(self)
 
-    def _links_live(self):
-        return True                 # a frozen tab's links stay live
-
     def _links_tick(self):
         """4.5.6: every row looked up, one at a time, rows on screen first
         -- while the list reads too, as in the panel -- then the rest in row
@@ -3202,8 +3197,8 @@ def follow(view):
 def link_at(view, event):
     """The row of the found link a double-click's second press lands on in
     `view` -- its event point (window_to_text) inside the link's underline
-    region -- or None: no event, no list, no link there, or a stale or
-    inert list's (8.2, v3.13; rig Q-LC)."""
+    region -- or None: no event, no list, no link there (8.2, v3.13; rig
+    Q-LC). A stale or inert list's links are links too (S7)."""
     lst = list_of(view)
     if lst is None or not isinstance(event, dict):
         return None

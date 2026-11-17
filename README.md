@@ -353,7 +353,8 @@ disk, the panel lists it again, keeping your place, at once if it is showing
 or else when you show it — while its search is still the one in the find
 panel. Otherwise (you searched something else, or cleared the search with
 `escape`) its rows stop moving the page, its header says the PDF changed,
-and its last line says to search the word and Find All again. The panel closes
+and its last line says to search the word and Find All again; its source
+links still open the lines they were found at. The panel closes
 when the PDF's last view in its window does. **keep in a tab**, a link in
 its header, moves the list into a tab of its own, without reading anything
 again.

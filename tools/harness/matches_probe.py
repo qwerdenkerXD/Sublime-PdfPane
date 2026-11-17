@@ -1748,10 +1748,11 @@ def _():
 def _():
     """His Q2, the panel: the PDF changed while shown -> re-listed, the
     caret kept by (page, ordinal); while hidden -> stale: its link regions
-    erased, a double-click on a link opens nothing, a caret move previews
-    nothing (S7, v3.13), re-listed when the poll sees it shown, nothing
-    read until then. Reverts: the poll check removed; the regions kept and
-    the hook opening a stale row's link."""
+    kept and no region call made (S7 and P14, his decision 2026-11-17), a
+    double-click on a link opens its stored source, a caret move previews
+    nothing, re-listed when the poll sees it shown, nothing read until
+    then. Reverts: the poll check removed; the erase at stale put back;
+    the hook declining a stale row's link."""
     s = Scene(needles={p: 1 for p in range(20)}, n_pages=20, sidecar=True)
     try:
         look = s.look
@@ -1781,23 +1782,21 @@ def _():
         s.v._lists_reclaimed()
         pump(s.v, 0.2)
         M.tick()
-        check("S7 stale: its link regions erased, the text kept",
-              lst.stale and lst.link_keys == {}
-              and not [k for k in panel.regions
-                       if k.startswith(M.LINKS_PREFIX)]
+        check("S7 stale: its link regions kept, the text kept",
+              lst.stale and underlined(panel, lst, 0) == ["b.tex:3"]
               and run_of(panel, lst, 0).rstrip() == "b.tex:3",
               repr(sorted(panel.regions)))
-        check("P14 a hidden panel's build: one erase, no link written",
+        check("P14 a hidden panel's build: no region call, no link written",
               link_calls(panel) == calls
-              and getattr(panel, "link_erases", 0) == erases + 1,
+              and getattr(panel, "link_erases", 0) == erases,
               "%r -> %r, erases %d -> %d" % (
                   calls, link_calls(panel), erases,
                   getattr(panel, "link_erases", 0)))
         del s.window.opened[:]
         answer = double_click(panel, point)
-        check("S7 a double-click on a stale row's link opens nothing",
-              s.window.opened == [] and (answer is None
-                                         or answer[0] != "pdf_pane_matches_open"),
+        check("S7 a double-click on a stale row's link opens its source",
+              s.window.opened == [("/a/b.tex:3:1", sublime.ENCODED_POSITION)]
+              and answer == ("pdf_pane_matches_open", {"index": 0}),
               "%r %r" % (answer, s.window.opened))
         y = s.view.viewport_position()
         s.panel().press(4)
@@ -1816,6 +1815,129 @@ def _():
     finally:
         V.synctex_tool = REAL_TOOL
         s.close()
+
+
+@row("S7")
+def _():
+    """His decision 2026-11-17 (for the source links "same behavior" as
+    the page labels: "a link is a link, whether it works or not"): a stale
+    panel (hidden at the change) and an inert one (changed under another
+    search) keep their found links underlined, with no region call; a
+    double-click on one opens the source stored for it exactly once, no
+    lookup, as a frozen tab's link does; a file gone says `... is no
+    longer at <path>` and opens nothing; `no source` stays its text; a
+    double-click elsewhere on the row still says why it cannot follow; a
+    re-list (_reset) takes the old regions away with the rows, and the new
+    rows' answers are underlined afresh. Reverts: the erase at stale, the
+    erase at inert, the hook or the open declining a stale or inert list's
+    link, no erase at the re-list."""
+    gone = os.path.join(TMP, "Git Repos", "ch 9.tex")
+    for arm in ("stale", "inert"):
+        s = Scene(needles={p: 1 for p in range(10)}, n_pages=10,
+                  sidecar=True)
+        try:
+            look = s.look
+            lst, panel = s.lst(), s.panel()
+            plant(lst, 0, ("source", "/a/b.tex", 3, 1, False))
+            plant(lst, 1, ("source", gone, 9, 1, False))
+            plant(lst, 2, ("none", "SyncTeX could not place that line"))
+            keys = dict(lst.link_keys)
+            if arm == "stale":
+                s.focus(s.view)
+                s.window.run_command("hide_panel", {"panel": M.PANEL})
+            else:
+                s.v.start_search("hay")
+                settle(s.v, lambda: s.v.search is not None
+                       and s.v.search.query == "hay", 5)
+            calls = link_calls(panel)
+            erases = getattr(panel, "link_erases", 0)
+            new_version(s.v)
+            s.v._lists_reclaimed()
+            pump(s.v, 0.2)
+            M.tick()
+            state = lst.stale if arm == "stale" else (
+                lst.inert and not lst.stale)
+            check("S7 %s: its found links still underlined, no region call"
+                  % arm, state and lst.link_keys == keys
+                  and underlined(panel, lst, 0) == ["b.tex:3"]
+                  and underlined(panel, lst, 1) == ["ch 9.tex:9"]
+                  and link_calls(panel) == calls
+                  and getattr(panel, "link_erases", 0) == erases,
+                  "stale %s inert %s keys %r calls %r -> %r erases %d -> %d"
+                  % (lst.stale, lst.inert, lst.link_keys, calls,
+                     link_calls(panel), erases,
+                     getattr(panel, "link_erases", 0)))
+            check("S7 %s: `no source` stays its text, no underline" % arm,
+                  run_of(panel, lst, 2).rstrip() == M.NO_SOURCE
+                  and underlined(panel, lst, 2) == [],
+                  repr(run_of(panel, lst, 2)))
+            asked = len(look.asked)
+            reads = len(s.backend.reads)
+            del s.window.opened[:]
+            answer = double_click(panel, link_point(panel, lst, 0))
+            check("S7 %s: a double-click on a link opens its source once, "
+                  "nothing looked up or read" % arm,
+                  answer == ("pdf_pane_matches_open", {"index": 0})
+                  and s.window.opened == [("/a/b.tex:3:1",
+                                           sublime.ENCODED_POSITION)]
+                  and len(look.asked) == asked
+                  and len(s.backend.reads) == reads,
+                  "%r %r asked %d -> %d" % (answer, s.window.opened, asked,
+                                            len(look.asked)))
+            del s.window.opened[:]
+            answer = double_click(panel, link_point(panel, lst, 1))
+            check("S7 %s: a .tex that is gone: nothing opened, the line says "
+                  "where" % arm, answer == ("pdf_pane_matches_open",
+                                            {"index": 1})
+                  and s.window.opened == []
+                  and s.view._st.get("pdfpane_find") ==
+                  "PdfPane: ch 9.tex is no longer at %s" % gone,
+                  "%r %r %r" % (answer, s.window.opened,
+                                s.view._st.get("pdfpane_find")))
+            snippet = lst._column(0) + M.LINK_WIDTH + 4
+            at_row(s, 0)                # the first press: the caret there
+            answer = double_click(panel, snippet)
+            check("S7 %s: a double-click off the link still says why it "
+                  "cannot follow" % arm,
+                  answer == ("pdf_pane_matches_follow", {})
+                  and s.window.opened == []
+                  and s.view._st.get("pdfpane_find") == lst._usable(),
+                  "%r %r" % (answer, s.view._st.get("pdfpane_find")))
+            # The re-list: Find All again on the list's word (inert), the
+            # panel shown from the switcher (stale).
+            erases = getattr(panel, "link_erases", 0)
+            if arm == "stale":
+                s.window.run_command("show_panel", {"panel": M.PANEL})
+                M.tick()
+            else:
+                s.v.start_search("needle")
+                s.focus(s.view)
+                F.act(s.window, "all")
+            settle(s.v, s.finished, 20)
+            check("S7 %s re-listed: the old link regions gone with the rows"
+                  % arm, s.lst() is lst and not lst.stale and not lst.inert
+                  and lst.link_keys == {}
+                  and not [k for k in panel.regions
+                           if k.startswith(M.LINKS_PREFIX)]
+                  and getattr(panel, "link_erases", 0) == erases + 1
+                  and run_of(panel, lst, 0) == " " * M.LINK_WIDTH,
+                  "keys %r regions %r erases %d -> %d" % (
+                      lst.link_keys, sorted(
+                          k for k in panel.regions
+                          if k.startswith(M.LINKS_PREFIX)), erases,
+                      getattr(panel, "link_erases", 0)))
+            M.tick()
+            look.answer_all(("source", "/a/b.tex", 5, 1, False))
+            del s.window.opened[:]
+            answer = double_click(panel, link_point(panel, lst, 0))
+            check("S7 %s re-listed: the new answers underlined and open"
+                  % arm, underlined(panel, lst, 0) == ["b.tex:5"]
+                  and s.window.opened == [("/a/b.tex:5:1",
+                                           sublime.ENCODED_POSITION)],
+                  "%r %r" % (underlined(panel, lst, 0), s.window.opened))
+        finally:
+            V.synctex_tool = REAL_TOOL
+            s.close()
 
 
 @row("S8")
@@ -4508,9 +4630,10 @@ def _():
 def _():
     """Review 10, F1 (the reviewer's K2): a panel whose rows were looked up
     one answer at a time as he scrolled keeps its underlines in keys of
-    LINKS_PER_KEY links, so its hidden reload erases them in one call a key
-    -- one call for up to 256 links (S7, P14) -- and every link still opens
-    its own row. Revert: one key per answer -> a call per link."""
+    LINKS_PER_KEY links, so its re-list erases them in one call a key --
+    one call for up to 256 links (P14); the hidden reload before it keeps
+    them (S7, his decision 2026-11-17) -- and every link opens its own
+    row, live and stale. Revert: one key per answer -> a call per link."""
     real = M._isfile
     M._isfile = lambda path: path.startswith("/a/r") or real(path)
     for n in (200, 600):
@@ -4536,11 +4659,24 @@ def _():
             new_version(s.v)
             s.v._lists_reclaimed()
             sublime.drain()
+            kept = getattr(panel, "link_erases", 0) - before
+            for i in (0, n // 2, n - 1):
+                del s.window.opened[:]
+                double_click(panel, link_point(panel, lst, i))
+                if s.window.opened != [("/a/r%d.tex:%d:1" % (i, i + 1),
+                                        sublime.ENCODED_POSITION)]:
+                    bad.append(("stale", i, s.window.opened))
+            stale = lst.stale
+            s.window.run_command("show_panel", {"panel": M.PANEL})
+            M.tick()                    # the poll re-lists it (_reset)
             erases = getattr(panel, "link_erases", 0) - before
-            check("F1p %d links: %d keys, %d erase calls at the hidden "
-                  "reload, each opens its own row" % (n, want, want),
-                  keys == want and erases == want and lst.stale and not bad,
-                  "keys %d erases %d %r" % (keys, erases, bad[:2]))
+            check("F1p %d links: %d keys; none erased at the hidden reload, "
+                  "%d erase calls at the re-list; each opens its own row"
+                  % (n, want, want),
+                  keys == want and stale and kept == 0 and erases == want
+                  and not lst.stale and not bad,
+                  "keys %d kept-erases %d erases %d %r" % (
+                      keys, kept, erases, bad[:2]))
         finally:
             s.close()
     M._isfile = real
