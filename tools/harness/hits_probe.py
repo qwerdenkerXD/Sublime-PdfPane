@@ -24,6 +24,7 @@ import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sublime
+import laid_out
 import PdfPane.core.viewer as V
 from PdfPane.core import listing
 from PdfPane.core.layout import Layout
@@ -54,16 +55,22 @@ class FakeView:
     def window(self): return None
     def viewport_position(self): return (0.0, self.y)
     def viewport_extent(self): return (900.0, 700.0)
-    def layout_extent(self): return (900.0, 40000.0)
+    # Laid out whole (laid_out.py; fresh-open landings, step 0).
+    def layout_extent(self): return (900.0, laid_out.height(self, 40000.0))
     def set_viewport_position(self, p, a): self.y = p[1]
     def text_point(self, r, c): return r * 12
     def set_status(self, k, v): self._st[k] = v
     def erase_status(self, k): self._st.pop(k, None)
     def settings(self): return self._s
     def style(self): return {"background": "#303841"}
-    def size(self): return 0
+    # A buffer of the pages, written as the load writes it (make()).
+    _text = ""
+    def size(self): return len(self._text)
+    def substr(self, region): return self._text[region.begin():region.end()]
     def set_read_only(self, ro): pass
-    def run_command(self, n, a=None): pass
+    def run_command(self, n, a=None):
+        if n == "pdf_pane_replace":
+            self._text = a["text"]
 
 
 class Poisoned:
@@ -97,6 +104,7 @@ def make(backend):
     v.layout = Layout(backend.geometry(PDF), chrome=24.0)
     v.layout.set_width(800)
     v.width = 800
+    v.write_buffer()                    # as the load does
     v.sync_wanted()
     return v
 

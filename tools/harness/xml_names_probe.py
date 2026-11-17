@@ -42,7 +42,7 @@ import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sublime
-from buffer_view import BufferView, RealPhantom
+from buffer_view import BufferView, RealPhantom, LAID
 import PdfPane.core.viewer as V
 import PdfPane.core.renderer as R
 from PdfPane.core import listing, pdftext
@@ -95,7 +95,7 @@ class Tab(BufferView):
 
 def open_tab(path, backend=REAL):
     view = Tab(path)
-    view.extent = (900.0, 60000.0)
+    view.extent = LAID
     view.settings().set("pdf_pane", True)
     view.settings().set("pdf_pane_path", path)
     view.settings().set("pdf_pane_view", True)

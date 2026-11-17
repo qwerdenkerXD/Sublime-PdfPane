@@ -70,7 +70,11 @@ it takes the case that would hurt:
     take: `extent` less the viewport's height (`scroll_past_end` is off in
     a PdfPane tab), less `bottom_margin` -- a probe sets a few px there, so
     that code estimating the bottom from the extents is not simply told it
-    was right.
+    was right. `extent = LAID` is the whole document as Sublime lays it out
+    (laid_out.py: the Layout's height, read when asked), and clamps there;
+    with no `extent` the view answers the same and clamps nowhere. A
+    constant extent smaller than the document is a layout Sublime has not
+    finished, and PdfPane waits for the rest (fresh-open landings).
 
 `RealPhantomSet` is PhantomSet.update() copied out of `Lib/python33/sublime.py`
 of ST 4200, moved here from phantom_probe.py so that two probes share one
@@ -83,6 +87,10 @@ import time
 import types
 
 import sublime
+import laid_out
+
+#: BufferView.extent for a view Sublime has laid out whole (laid_out.py).
+LAID = "laid out"
 
 
 def _load_stand_in():
@@ -422,15 +430,18 @@ class BufferView(Phantoms):
     def window(self): return self._window
     def file_name(self): return None      # a probe's tab names no file
     def line_height(self): return self.line_px
-    def layout_extent(self): return self.extent
+    def layout_extent(self):
+        if self.extent is None or self.extent is LAID:
+            return (900.0, laid_out.height(self))
+        return self.extent
     def viewport_position(self): return (self.x, self.y)
     def viewport_extent(self): return (900.0, 800.0)
 
     def set_viewport_position(self, p, animate=True):
         y = max(0.0, float(p[1]))
         if self.extent is not None:
-            y = min(y, max(0.0, self.extent[1] - self.viewport_extent()[1]
-                           - self.bottom_margin))
+            y = min(y, max(0.0, self.layout_extent()[1]
+                           - self.viewport_extent()[1] - self.bottom_margin))
         self.x, self.y = float(p[0]), y
     def settings(self): return self._s
     def style(self): return {"background": "#303841"}
@@ -482,8 +493,8 @@ class BufferView(Phantoms):
         return self._starts
 
     # A line's top in this view's layout: `row_tops(row)` where a probe says
-    # how its lines lay out (a clone's rows, the tab's Layout), else rows of
-    # line_px.
+    # how its lines lay out (a clone's rows, the tab's Layout), `LAID` for a
+    # clone laid out as the tab is (laid_out.py), else rows of line_px.
     row_tops = None
 
     def text_to_layout(self, point):
@@ -491,6 +502,8 @@ class BufferView(Phantoms):
         row = 0
         while row + 1 < len(starts) and starts[row + 1] <= point:
             row += 1
+        if self.row_tops is LAID:       # a clone laid out as the tab is
+            return (0.0, laid_out.row_top(self, row, row * self.line_px))
         if self.row_tops is not None:
             return (0.0, self.row_tops(row))
         return (0.0, row * self.line_px)

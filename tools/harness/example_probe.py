@@ -15,6 +15,7 @@ starting point for your own.
 import sys, os
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sublime
+import laid_out
 import PdfPane.core.viewer as V
 from PdfPane.core.layout import Layout
 
@@ -31,16 +32,23 @@ class FakeView:
     def is_valid(self): return self.valid
     def viewport_position(self): return (0.0, 0.0)
     def viewport_extent(self): return (1000.0, 800.0)
-    # reveal_hit clamps to it; this fake never scrolls, so any height
-    # taller than the pages will do.
-    def layout_extent(self): return (1000.0, 1e9)
+    # Laid out whole, as Sublime lays a small PDF out by on_ready
+    # (laid_out.py; fresh-open landings, step 0). This fake never scrolls.
+    def layout_extent(self): return (1000.0, laid_out.height(self))
     def set_viewport_position(self, pos, animate): pass
     def text_point(self, row, col): return row
     def set_status(self, k, v): self._status[k] = v
     def erase_status(self, k): self._status.pop(k, None)
     def settings(self): return sublime._Settings()
     def style(self): return {"background": "#303841"}
-    def size(self): return 0
+    # A buffer of the pages, written as the load writes it (make()).
+    _text = ""
+    def size(self): return len(self._text)
+    def substr(self, region): return self._text[region.begin():region.end()]
+    def set_read_only(self, ro): pass
+    def run_command(self, name, args=None):
+        if name == "pdf_pane_replace":
+            self._text = args["text"]
 
 class FakeBackend:
     name = "mupdf"; supports_stext = True; supports_invert = True
@@ -72,6 +80,7 @@ def make():
     v = V.Viewer(FakeView(), "/tmp/x.pdf", FakeBackend())
     v.layout = Layout([Box() for _ in range(N_PAGES)], chrome=24.0)
     v.width = 600
+    v.write_buffer()                    # as the load does
     return v
 
 def settle(v, rounds=40):

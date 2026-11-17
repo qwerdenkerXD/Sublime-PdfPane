@@ -45,7 +45,7 @@ import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sublime
-from buffer_view import BufferView, RealPhantom
+from buffer_view import BufferView, RealPhantom, LAID
 import PdfPane.core.viewer as V
 import PdfPane.core.pdfpane as P
 from PdfPane.core.layout import Layout
@@ -123,7 +123,7 @@ def replace(path, src, mtime):
 
 def open_tab(path, backend):
     view = BufferView()
-    view.extent = (900.0, 40000.0)
+    view.extent = LAID
     v = V.Viewer(view, path, backend)
     V.VIEWERS[view.id()] = v
     landed = [0]

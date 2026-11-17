@@ -41,7 +41,7 @@ import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sublime
-from buffer_view import BufferView, RealPhantom
+from buffer_view import BufferView, RealPhantom, LAID
 import PdfPane.core.viewer as V
 import PdfPane.core.pdfpane as P
 from PdfPane.core import declined, listing, pdftext
@@ -320,7 +320,7 @@ def copy_of(name, source=VERIFY):
 def open_tab(path, backend=None):
     backend = backend or Counting()
     view = Tab(path)
-    view.extent = (900.0, 60000.0)
+    view.extent = LAID
     view.settings().set("pdf_pane", True)
     view.settings().set("pdf_pane_path", path)
     view.settings().set("pdf_pane_view", True)
@@ -552,7 +552,7 @@ def _():
             else:
                 pump(v, 0.3)
             heir = view.clone()
-            heir.extent = (900.0, 60000.0)
+            heir.extent = LAID
             sublime.made(heir)
             V._backend = Counting()
             P.PdfPaneListener().on_pre_close(view)
@@ -892,7 +892,7 @@ def _():
     poppler = R.detect_backend("poppler")
     path = copy_of("poppler doc.pdf", SLIDES)
     view = Tab(path)
-    view.extent = (900.0, 60000.0)
+    view.extent = LAID
     view.settings().set("pdf_pane", True)
     view.settings().set("pdf_pane_path", path)
     sublime.made(view)
@@ -1378,7 +1378,7 @@ def _():
             heir = None
             if variant != "no clone":
                 heir = view.clone()
-                heir.extent = (900.0, 60000.0)
+                heir.extent = LAID
                 sublime.made(heir)
             if variant == "changed":
                 stamp = os.path.getmtime(path) + 30
@@ -1459,7 +1459,7 @@ def _():
         settle(v, sink.finished, 30)
         before = sink.identity
         heir = view.clone()
-        heir.extent = (900.0, 60000.0)
+        heir.extent = LAID
         sublime.made(heir)
         P.PdfPaneListener().on_pre_close(view)
         view.close()
@@ -1530,7 +1530,7 @@ def _():
         our_save(v)
         forget_own_saves()          # the handed pdf_pane_built alone says it
         heir = view.clone()
-        heir.extent = (900.0, 60000.0)
+        heir.extent = LAID
         sublime.made(heir)
         P.PdfPaneListener().on_pre_close(view)
         view.close()
@@ -1568,7 +1568,7 @@ def restarted(view, path):
         "pdf_pane", "pdf_pane_path", "pdf_pane_view", "pdf_pane_identity",
         "pdf_pane_built")}
     again = Tab(path)
-    again.extent = (900.0, 60000.0)
+    again.extent = LAID
     for key, value in kept.items():
         if value is not None:
             again.settings().set(key, value)
@@ -1623,7 +1623,7 @@ def _():
         done_closing(v3)
         third.settings().erase("pdf_pane_built")
         fourth = Tab(path)
-        fourth.extent = (900.0, 60000.0)
+        fourth.extent = LAID
         for key in ("pdf_pane", "pdf_pane_path", "pdf_pane_view",
                     "pdf_pane_identity"):
             fourth.settings().set(key, third.settings().get(key))
@@ -1686,7 +1686,7 @@ def _():
         sink, _sub = listed(v, "w1", "the")
         settle(v, sink.finished, 30)
         heir = view.clone()
-        heir.extent = (900.0, 60000.0)
+        heir.extent = LAID
         sublime.made(heir)
         P.PdfPaneListener().on_pre_close(view)
         view.close()
@@ -1833,7 +1833,7 @@ def _r45(arm):
         v.list_open("w1", sink)
         settle(v, sink.finished, 30)
         heir = view.clone()
-        heir.extent = (900.0, 60000.0)
+        heir.extent = LAID
         sublime.made(heir)
         V._backend = Failing()
         P.PdfPaneListener().on_pre_close(view)
@@ -1863,7 +1863,7 @@ def _():
         sink, _sub = listed(v, "w1", "the")
         settle(v, sink.finished, 30)
         heir = view.clone()
-        heir.extent = (900.0, 60000.0)
+        heir.extent = LAID
         sublime.made(heir)
         os.replace(path, path + ".away")
         V._backend = Counting()

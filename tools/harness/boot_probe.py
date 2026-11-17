@@ -193,7 +193,7 @@ def _run_row(loader, order, row):
         shutil.copytree(repo, os.path.join(folder, PKG), symlinks=True,
                         ignore=shutil.ignore_patterns(".git", "docs",
                                                       "__pycache__"))
-        for name in ("sublime.py", "clipboard_guard.py"):
+        for name in ("sublime.py", "clipboard_guard.py", "laid_out.py"):
             shutil.copy(os.path.join(repo, "tools", "harness", name), folder)
         shutil.copy(loader, os.path.join(folder, "sublime_plugin.py"))
         shutil.copy(os.path.abspath(__file__), folder)
@@ -380,7 +380,11 @@ class View:
     def line_height(self): return 18.0
     def viewport_position(self): return (0.0, self.y)
     def viewport_extent(self): return (900.0, 700.0)
-    def layout_extent(self): return (900.0, 40000.0)
+    # Laid out whole, as Sublime lays these few pages out by on_ready
+    # (laid_out.py; fresh-open landings, step 0).
+    def layout_extent(self):
+        import laid_out
+        return (900.0, laid_out.height(self, 40000.0))
     def set_viewport_position(self, p, a=True): self.y = p[1]
     def text_point(self, r, c): return r * 12
     def rowcol(self, p): return (p // 12, 0)
@@ -1081,6 +1085,15 @@ def undo_state(tab):
     viewer = live().viewer.VIEWERS[tab.id()]
     return ([m.annot.serial for m in viewer.undone],
             [a.obj for a in viewer.made], len(viewer.pending))
+
+
+def honest(tab):
+    """`tab`'s buffer one line per page, as write_buffer leaves it: the
+    fake's seven lines are never PdfPane's, and a place is restored into a
+    view only once it is a reading of the pages (fresh-open landings, step
+    0) -- the row at "An honest buffer" below does the same."""
+    pages = live().viewer.VIEWERS[tab.id()].n_pages()
+    tab.text = "\n" * (pages - 1)
 
 
 def with_undo(tab):
@@ -3501,6 +3514,7 @@ elif ROUTE in ("entry-save", "entry-save-noanchor"):
     TABE = opened(encrypted("e.pdf"), PASSWORD)
     WIN.front = TABE            # pwfocus: only the tab in front is asked
     before = with_undo(TAB1)
+    honest(TAB1)
     TAB1.y = 3000.0
     y = TAB1.y
     reload_boot()
@@ -3524,6 +3538,7 @@ elif ROUTE == "offon-carried":
     TABE = opened(encrypted("e.pdf"), PASSWORD)
     WIN.front = TABE            # pwfocus: only the tab in front is asked
     before = with_undo(TAB1)
+    honest(TAB1)
     TAB1.y = 3000.0
     y = TAB1.y
     off()
@@ -3639,6 +3654,7 @@ elif ROUTE == "search-carried":
     flags = live().pdftext.Flags(case=True)
     viewer = V0.VIEWERS[TAB2.id()]
     viewer.start_search("the", flags)
+    honest(TAB2)
     TAB2.y = 2000.0
     y = TAB2.y
     reload_boot()

@@ -29,7 +29,7 @@ import contextlib
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sublime
-from buffer_view import BufferView, RealPhantom
+from buffer_view import BufferView, RealPhantom, LAID
 import PdfPane.core.viewer as V
 import PdfPane.core.pdfpane as P
 import PdfPane.core.printing as PR
@@ -228,7 +228,7 @@ def open_tab(path, backend=None, dirty=False):
     first pages drawn. (view, viewer, backend)."""
     backend = backend or Counting(REAL)
     view = Tab(path)
-    view.extent = (900.0, 60000.0)
+    view.extent = LAID
     view.dirty = dirty
     view.settings().set("pdf_pane", True)
     view.settings().set("pdf_pane_path", path)
@@ -338,6 +338,7 @@ def _():
         path = copy_of("d1.pdf")
         view, v, backend = open_tab(path)
         clone = view.clone()
+        clone.row_tops = LAID              # laid out, as the tab
         v.place(clone)
         drawn = rasters(v)
         replaced(path)
@@ -704,7 +705,7 @@ def _():
     # (e), (j): a new Viewer of the tab, its stored identity and mirror.
     def restart(change):
         view2 = Tab(path)
-        view2.extent = (900.0, 60000.0)
+        view2.extent = LAID
         for key in ("pdf_pane", "pdf_pane_path", "pdf_pane_view",
                     "pdf_pane_identity", "pdf_pane_pending"):
             view2.settings().set(key, view.settings().get(key))
@@ -732,6 +733,7 @@ def _():
         replaced(path_h)
         tick(v_h)
         heir = view_h.clone()
+        heir.row_tops = LAID              # laid out, as the tab
         sublime.made(heir)
 
         def hand():
@@ -948,6 +950,7 @@ def _():
         replaced(path)
         tick(v)
         clone = view.clone()
+        clone.row_tops = LAID              # laid out, as the tab
         v.sync_wanted()                 # its Place, as the tab's poll makes
         check("D23 the clone's line and setting",
               said(clone) == declined.disk_line(path)

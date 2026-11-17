@@ -3213,7 +3213,11 @@ def _():
             return answer
 
         def line_top(of_view, line):
-            if read and of_view.id() == other.id() \
+            # From the read on -- and since fresh-open landings (design 3)
+            # the poll asks whether the view reads BEFORE it reads the
+            # rows, so the plant stands from the start of that poll: the
+            # rig's last row back at its page's y, the bytes in.
+            if of_view.id() == other.id() \
                     and line == viewer.n_pages() - 1:
                 return viewer.layout.offsets()[line]
             return real_line_top(of_view, line)
@@ -3226,11 +3230,15 @@ def _():
             asked = []
 
             def size_read_before_the_bytes():
+                # The bytes land under the poll's read of the rows: every
+                # size question before it (the poll's own, and reads()'s
+                # since fresh-open landings) saw the pages.
                 asked.append(1)
-                return True if len(asked) == 1 else real_ours()
+                return True if not read else real_ours()
             viewer.buffer_is_ours = size_read_before_the_bytes
+            far.to_layout = rows_read
             if last_row_laid_after_the_read:
-                far.to_layout, V._line_top = rows_read, line_top
+                V._line_top = line_top
             try:
                 viewer.poll()
             finally:

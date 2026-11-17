@@ -17,6 +17,7 @@ import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sublime
+import laid_out
 import PdfPane.core.viewer as V
 from PdfPane.core.layout import Layout
 from PdfPane.core.renderer import detect_backend
@@ -49,6 +50,8 @@ class FakeView:
     def window(self): return self.window_
     def viewport_position(self): return (0.0, self.scroll)
     def viewport_extent(self): return (float(WIDTH) + 40, 900.0)
+    # Laid out whole (laid_out.py; fresh-open landings, step 0).
+    def layout_extent(self): return (float(WIDTH), laid_out.height(self))
     def set_viewport_position(self, pos, animate): self.scroll = pos[1]
     def text_point(self, row, col): return row
     def set_status(self, k, v): self._status[k] = v

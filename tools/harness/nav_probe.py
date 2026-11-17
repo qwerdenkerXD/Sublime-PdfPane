@@ -13,6 +13,7 @@ sublime -- and both are state machines, which is what this harness is for.
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sublime
+import laid_out
 import PdfPane.core.viewer as V
 from PdfPane.core.layout import Layout
 from PdfPane.core.renderer import detect_backend
@@ -47,7 +48,9 @@ class FakeView:
     def window(self): return None
     def viewport_position(self): return (self.x, self.y)
     def viewport_extent(self): return (900.0, 800.0)
-    def layout_extent(self): return (self.width, 40000.0)
+    # Laid out whole, as Sublime lays a PDF of this size out by on_ready
+    # (laid_out.py; fresh-open landings, step 0).
+    def layout_extent(self): return (self.width, laid_out.height(self, 40000.0))
     width = 900.0                       # fit-width: the layout is no wider
     def set_read_only(self, ro): pass
     def run_command(self, name, args=None):
@@ -81,6 +84,7 @@ v = V.Viewer(view, PDF, backend)
 v.layout = Layout(backend.geometry(PDF), chrome=24.0)
 v.layout.set_width(900)
 v.width = 900
+v.write_buffer()                        # as the load does: a buffer of pages
 
 v.tab_place.goto(5)
 at5 = view.y

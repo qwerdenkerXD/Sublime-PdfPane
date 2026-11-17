@@ -17,6 +17,7 @@ that the code has to keep matching:
 import os, sys, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sublime
+import laid_out
 import PdfPane.core.viewer as V
 import PdfPane.core.pdfpane as P
 from PdfPane.core.layout import Layout
@@ -53,16 +54,22 @@ class FakeView:
     def window(self): return None
     def viewport_position(self): return (self.x, self.y)
     def viewport_extent(self): return (900.0, 700.0)
-    def layout_extent(self): return (900.0, 40000.0)
+    # Laid out whole (laid_out.py; fresh-open landings, step 0).
+    def layout_extent(self): return (900.0, laid_out.height(self, 40000.0))
     def set_viewport_position(self, p, a): self.x, self.y = p[0], p[1]
     def text_point(self, r, c): return r
     def set_status(self, k, v): self._st[k] = v
     def erase_status(self, k): self._st.pop(k, None)
     def settings(self): return self._s
     def style(self): return {"background": "#303841"}
-    def size(self): return 0
+    # A buffer of the pages, written as the load writes it (make).
+    _text = ""
+    def size(self): return len(self._text)
+    def substr(self, region): return self._text[region.begin():region.end()]
     def set_read_only(self, ro): pass
-    def run_command(self, n, a=None): pass
+    def run_command(self, n, a=None):
+        if n == "pdf_pane_replace":
+            self._text = a["text"]
 
 
 class FakeWindow:
@@ -110,6 +117,7 @@ def viewer_on(pdf, ident=1, boxes=None, zoom=1.0):
     v.layout = Layout(boxes or [PageBox(595.0, 842.0) for _ in range(20)],
                       chrome=24.0)
     v.layout.set_width(width); v.width = width; v.zoom = zoom
+    v.write_buffer()                    # as the load does
     V.VIEWERS[view.id()] = v
     return view, v
 

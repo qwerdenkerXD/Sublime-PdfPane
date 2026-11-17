@@ -25,6 +25,7 @@ import sublime
 # sublime.status_message on the same surface, which is the point: the two
 # doors a message can go through become comparable (buffer_view.StatusBar).
 from buffer_view import BAR
+import laid_out
 import PdfPane.core.viewer as V
 from PdfPane.core.layout import Layout
 
@@ -71,7 +72,8 @@ class FakeView:
     def window(self): return None
     def viewport_position(self): return (0.0, self.y)
     def viewport_extent(self): return (900.0, 700.0)
-    def layout_extent(self): return (900.0, 300000.0)
+    # Laid out whole (laid_out.py; fresh-open landings, step 0).
+    def layout_extent(self): return (900.0, laid_out.height(self, 300000.0))
     def set_viewport_position(self, p, a): self.y = p[1]
     def text_point(self, r, c): return r * 12
     def settings(self): return self._s

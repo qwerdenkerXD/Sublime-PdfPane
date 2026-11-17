@@ -25,7 +25,7 @@ import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sublime
-from buffer_view import BufferView, RealPhantom
+from buffer_view import BufferView, RealPhantom, LAID
 import PdfPane.core.viewer as V
 from PdfPane.core.renderer import detect_backend
 
@@ -95,7 +95,7 @@ landed = [0]                            # their answers, landed in the tab
 try:
     replace(doc, SLIDES, OPENED)
     view = BufferView()
-    view.extent = (900.0, 40000.0)
+    view.extent = LAID
     v = V.Viewer(view, doc, backend)
     V.VIEWERS[view.id()] = v
     real_reload = v.reload

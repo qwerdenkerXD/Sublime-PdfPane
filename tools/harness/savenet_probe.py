@@ -592,8 +592,24 @@ class View(sublime.View):
                                if page < row))
 
     def layout_extent(self):
+        if self.settings().get("pdf_pane_path"):
+            # The tab laid out whole while its buffer is page lines, as
+            # Sublime lays it out by on_ready (fresh-open landings, step 0):
+            # the model's figure was a constant, a layout that never came.
+            # Its page lines' images need not be up (the clone's rows do).
+            # Over anything else -- a read-back's bytes -- the bytes' own
+            # rows, which no Layout takes for pages: the old constant did,
+            # at a chrome of 154, and a poll a row plants over the bytes
+            # recalibrated by it.
+            for viewer in list(V.VIEWERS.values()):
+                if viewer.view.buf is self.buf and viewer.layout is not None:
+                    if self.buf.text.count("\n") == viewer.n_pages() - 1:
+                        return (800.0, viewer.layout.total_height())
+                    return (800.0, (self.buf.text.count("\n") + 1)
+                            * self.line_height())
+            return (800.0, 90000.0)
         layout = self._laid()
-        if layout is None or self.settings().get("pdf_pane_path"):
+        if layout is None:
             return (800.0, 90000.0)
         return (800.0, layout.total_height() + sum(self.taller.values()))
     def set_viewport_position(self, p, animate=True): self.y = p[1]

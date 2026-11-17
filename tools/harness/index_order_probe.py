@@ -53,7 +53,7 @@ import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sublime
-from buffer_view import BufferView, RealPhantom
+from buffer_view import BufferView, RealPhantom, LAID
 import PdfPane.core.viewer as V
 import PdfPane.core.pdfpane as P
 from PdfPane.core import listing, pdftext
@@ -316,7 +316,7 @@ def real_tab(src, name, backend=None):
     shutil.copyfile(src, doc)
     backend = backend or detect_backend("mupdf")
     view = BufferView()
-    view.extent = (900.0, 4e6)
+    view.extent = LAID
     v = V.Viewer(view, doc, backend)
     V.VIEWERS[view.id()] = v
     v.start()
@@ -537,7 +537,7 @@ def the_note():
     reads.entered[2] = threading.Event()
     reads.hold_nth[2] = threading.Event()
     view = BufferView()
-    view.extent = (900.0, 4e6)
+    view.extent = LAID
     v = V.Viewer(view, doc, backend)
     V.VIEWERS[view.id()] = v
     try:

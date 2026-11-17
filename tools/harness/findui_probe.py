@@ -43,6 +43,7 @@ view per window, shared with every other panel.
 import os, re, sys, time, types
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sublime
+import laid_out
 import buffer_view
 from buffer_view import (STAND_IN, BufferView, RealPhantom, RealPhantomSet,
                          later)
@@ -579,6 +580,13 @@ def tab(window, clone_of=None):
         return ""
 
     v.start_search, v.step_search = start, step
+    # Open for a tick, as a tab is by the time anything is pressed in it:
+    # the poll has seen it laid out and settle() has run (fresh-open
+    # landings, step 0: until then the poll records no reading of it). Not
+    # a tab on a buffer some row hands it as it is: the row's own polls.
+    if clone_of is None:
+        v.poll()
+        sublime.drain()
     return view, v
 
 
@@ -4013,7 +4021,8 @@ class FakeView:
     def erase_status(self, k): self._status.pop(k, None)
     def viewport_position(self): return (0.0, self.y)
     def viewport_extent(self): return (900.0, 700.0)
-    def layout_extent(self): return (900.0, 9000.0)
+    # Laid out whole (laid_out.py; fresh-open landings, step 0).
+    def layout_extent(self): return (900.0, laid_out.height(self, 9000.0))
     def set_viewport_position(self, p, a): self.y = p[1]
     def text_point(self, r, c): return r
     def style(self): return {"background": "#303841"}

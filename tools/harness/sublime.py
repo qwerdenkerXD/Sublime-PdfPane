@@ -378,13 +378,27 @@ def _patch_viewer(module):
     module.Viewer._read_pictures = counted
 
 
+def _patch_viewer_made(module):
+    """Every Viewer this module makes is known to laid_out.py, so a probe's
+    fake view can answer the extent Sublime answers once it has laid the
+    document out (fresh-open landings, step 0); and with
+    PDFPANE_COUNT_SCANS, the scan jobs counted (_patch_viewer)."""
+    try:
+        import laid_out
+    except ImportError:
+        laid_out = None
+    if laid_out is not None:
+        laid_out.track_module(module)
+    if os.environ.get("PDFPANE_COUNT_SCANS"):
+        _patch_viewer(module)
+
+
 class _Finder(_abc.MetaPathFinder):
     def find_spec(self, name, path, target=None):
         if name.endswith(".core.clipboard"):
             patch = _patch_clipboard
-        elif name.endswith(".core.viewer") and os.environ.get(
-                "PDFPANE_COUNT_SCANS"):
-            patch = _patch_viewer
+        elif name.endswith(".core.viewer"):
+            patch = _patch_viewer_made
         else:
             return None
         spec = _machinery.PathFinder.find_spec(name, path, target)
