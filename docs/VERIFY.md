@@ -813,9 +813,14 @@ between are your hands.
       (mtime kept) -- the line goes (CLAIMED); back with a new mtime -- the
       line goes and the tab reloads. (d) A PdfPane plugin reload (a new
       generation) after (a): does the key survive, and does the next
-      `_loaded` of a complete file erase it? (e) After (a): can a mark be
-      made, and what does a save of it say? Which lines share the bar
-      (`pdfpane_err` from a failed reload, the disk line)? (f) Sublime's own
+      `_loaded` of a complete file erase it? (e) After (a): a real
+      right-click "Highlight this word" at +1 s and +10 s (the rig's 'F2 box'
+      job): does it say "PdfPane: thesis.pdf was overwritten -- a mark
+      needs the PDF back (rebuild it or restore a backup)", and no box
+      come? Then the rebuild (the original copied back with a new mtime):
+      the warning goes, the hold ends (Sublime's watcher), and a highlight
+      is made. Which lines share the bar (`pdfpane_err` from a failed
+      reload, the disk line)? (f) Sublime's own
       save routes on a Hexadecimal and a text-decoded fixture: Save All, the
       close prompt's Save, the exit prompt's Save, a build's `save_all`, a
       focus-lost save -- if any lands on the PDF, "probably another plugin's
@@ -827,7 +832,8 @@ between are your hands.
       stat already see Sublime's 69 B, or a cached older state? **Working:**
       (a) the warning first in the bar, its remedy inside the window; (b)
       both lines, the copy's path in the console; (c) the line gone both
-      ways; (f) no route of Sublime's own lands on the PDF.
+      ways; (e) the highlight refused with that line, no box, and made
+      after the rebuild; (f) no route of Sublime's own lands on the PDF.
 
 ## 11. Native opening — new, 2026-11-07
 

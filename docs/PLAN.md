@@ -1139,6 +1139,25 @@ What a save of a PDF tab does now:
       `decide` after its gate (any verdict, CLAIMED included; its own read, never the tick's `complete`, which a
       tick crossing the flush's `_claim` assumed), and at every successful read (`_loaded`, `_reloaded`); never at a
       render delivery, never at `close`.
+    - **A refused mark says it** (his decision, 2026-11-18, "as recommended", after the rig's 'F2 box (9fcf537)' run;
+      `find-all/rig/README.txt`). After the overwrite the put-back's read-back over page text holds every mark with
+      "is being read back -- mark again in a moment" (review1 F2). The design to end that hold (`design-f2.md`, R-F2:
+      no read-back over a file holding only PdfPane's lines; R-F3: PdfPane: Reload restarts one) was built on branch
+      `f2-wip` (9fcf537) and is DROPPED, unlanded: the rig refuted its premise that the hold outlives a rebuild and
+      found it bought nothing. 36/36 runs, 4215 = 4213: no "changed on disk" box at +1, +3 or +10 s or after the
+      rebuild on any pin (the model's box, from its `changed_check` counting only a read state as matching, does not
+      happen); a REBUILD ends the hold silently (Sublime's watcher reloads the clean buffer -- only on_modified fires
+      -- and PdfPane's lines come back), after which a mark works; and on f2-wip the mark was still refused, by the
+      disk check's "no %%EOF … a build may still be writing it", so F2's only gain was wording. Built instead: while the
+      tab carries `pdf_overwritten`, a refused mark says "PdfPane: thesis.pdf was overwritten -- a mark needs the PDF
+      back (rebuild it or restore a backup)" (`V.overwritten_mark_line`, on `tab_of`), in place of the read-back's
+      line (`say_reading_back`) and of the disk check's line in any state (`disk_allows(mark=True)`, which also skips
+      the CHANGED dialog whose Reload cannot help page text; `read_refused(mark=True)`; `kept_read`'s "nothing was
+      highlighted"). Once the line clears the usual refusals return. The routes (a sweep of every mark change): the
+      hold's -- Highlight this word (tab or clone), Undo mark, Redo mark, Drop pending, Add a note, its commit
+      (Enter in the panel), Remove, the highlight's late answer (`_highlight_done`); the disk check's -- Highlight's
+      `disk_allows`, `highlight_at`'s `read_refused`, the one-shot's `kept_read`. Rows: savenet_probe 249 (a)-(c),
+      each of its seven reverts red.
     - Rows: savenet_probe 247 (a)-(w) (the design's "223" was taken), the model gaining RIG-1's later listener
       (`later_listener`: `OTHER`'s on_pre_save retargets once, or again per save), and (x) (review1 F1: a read-back's
       bytes written back, no line; red without the page-lines gate). Each revert of the design's table turns its arm

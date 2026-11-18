@@ -811,3 +811,5 @@ core/viewer.py:3568	Viewer.place	viewer.self.view	get_status	T	the write-nothing
 core/viewer.py:3583	Viewer._overwritten_gone	viewer.self.view	get_status	T	the write-nothing warning is said on every view at once: the tab's copy is the buffer's (batch 1 item 1)
 core/viewer.py:3586	Viewer._overwritten_gone	viewer.bare.self.view	arg of buffer_views	B	every view of the buffer
 core/pdfpane.py:2269	PdfPaneListener._capture	for_view	V.for_view(view)	T	the keyed view the pre acted as: its own Viewer says whether the buffer is its page lines (batch 1 item 1, review1 F1)
+core/viewer.py:6318	Viewer._said_overwritten	viewer.bare.self.view	arg of overwritten_mark_line	R	resolves the tab (tab_of) whose warning a refused mark names (batch 1 item 1, 2026-11-18)
+core/viewer.py:12213	overwritten_mark_line	settings.key	pdf_pane_path	T	pdf_pane_path names the keyed tab: the PDF a refused mark names

@@ -5018,7 +5018,7 @@ class PdfPaneHighlightHereCommand(PdfPaneBase):
             x, y = self.layout_point(event)
         except Exception as e:
             return V.debug("highlight press carried no position: %s" % e)
-        if not viewer.disk_allows("highlight text"):
+        if not viewer.disk_allows("highlight text", mark=True):
             return
         viewer.highlight_at(x, y)
 

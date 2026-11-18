@@ -5957,7 +5957,7 @@ class Viewer:
             return self._set_sync_status(
                 "PdfPane: the %s backend cannot write annotations"
                 % self.backend.name)
-        if self.read_refused():
+        if self.read_refused(mark=True):
             return
         gen, version = self.doc_gen, self.version
         self._set_sync_status("PdfPane: looking for the word...", hold=True)
@@ -6330,7 +6330,7 @@ class Viewer:
             % (("“%s”" % one_line) if len(one_line) <= 40
                else "%d characters" % len(text)))
 
-    def disk_allows(self, verb, again=True, rerun=None):
+    def disk_allows(self, verb, again=True, rerun=None, mark=False):
         """An explicit action that reads, before it starts (v4 1.1): True
         when it may. In `changed` the native dialog, through the one modal
         helper -- Reload runs reload() only, and the action is not run;
@@ -6341,10 +6341,14 @@ class Viewer:
         on_stale; the latest press only), and False. Otherwise, in
         `writing`, `reloading`, `gone` and paused, its state's line, no
         dialog, and False. will_repeat says whether a refused press was
-        kept."""
+        kept. A `mark` refused while the tab carries the write-nothing
+        warning says that line instead (overwritten_mark_line), no dialog:
+        a Reload of page text cannot let it go in."""
         state = self.reading_state()
         if state is None:
             return True
+        if mark and self._said_overwritten():
+            return False
         if rerun is not None and state in (declined.RELOADING,
                                            declined.WRITING):
             # Forward search keeps master's on_stale (v5 0.2): pressed
@@ -6376,15 +6380,25 @@ class Viewer:
         once the reload lands."""
         return any(kept is step for kept in self._after_reload)
 
-    def read_refused(self):
+    def read_refused(self, mark=False):
         """An explicit read's start (v5 0.2): True, and the state's reply
         said, when nothing may read now. The dialog of the declined state
-        is the command's (disk_allows); this is its floor."""
+        is the command's (disk_allows); this is its floor. A `mark` says
+        the write-nothing warning's line instead, while the tab carries it."""
         state = self.reading_state()
         if state is None:
             return False
-        self._set_sync_status(self.state_reply(state))
+        if not (mark and self._said_overwritten()):
+            self._set_sync_status(self.state_reply(state))
         return True
+
+    def _said_overwritten(self):
+        """A refused mark's line while the tab carries the write-nothing
+        warning, on the place's sync line: True if said."""
+        line = overwritten_mark_line(self.view)
+        if line:
+            self._set_sync_status(line)
+        return bool(line)
 
     def state_reply(self, state):
         """What an explicit action says in a state that stops it, with no
@@ -6412,6 +6426,8 @@ class Viewer:
             return again()
         if after != version[1]:
             self._pause()
+            if done == "highlighted" and self._said_overwritten():
+                return None
             return self._set_sync_status(
                 declined.oneshot_line(self.path, done))
         return keep()
@@ -12284,10 +12300,29 @@ def say_reading_back(view, again="mark again"):
     is "press Enter again" in its reopened panel (14.23.4). The PDF named
     from the tab: a clone carries no pdf_pane_path (2.6c)."""
     tab = tab_of(view)
+    line = overwritten_mark_line(tab)
+    if line:
+        return sublime.status_message(line)
     sublime.status_message(
         "PdfPane: %s is being %s -- %s in a moment"
         % (os.path.basename(tab.settings().get("pdf_pane_path") or ""),
            "saved" if saving(tab) else "read back", again))
+
+
+def overwritten_mark_line(view):
+    """What a refused mark says while `view`'s tab carries the write-nothing
+    warning (OVERWRITTEN; his decision 2026-11-18): the file is page text,
+    so no mark can go into it until the PDF is back, and neither the
+    read-back's "mark again in a moment" nor the disk check's "a build may
+    still be writing it" is true then (the rig's 'F2 box' run: the hold
+    ends only when the file is replaced). None without the warning: the
+    usual refusals."""
+    tab = tab_of(view)
+    if not tab.get_status(OVERWRITTEN):
+        return None
+    return ("PdfPane: %s was overwritten -- a mark needs the PDF back "
+            "(rebuild it or restore a backup)"
+            % os.path.basename(tab.settings().get("pdf_pane_path") or ""))
 
 
 def read_back_done(view):

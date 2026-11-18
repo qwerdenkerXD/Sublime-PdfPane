@@ -645,7 +645,10 @@ back: close the tab without saving, copy that file over the original, reopen
 it. The line goes by itself once the file is a complete PDF again, and the tab
 then follows it as it follows any change on disk. While the line is up, a
 later save that overwrites the file again leaves the line as it is; the console
-reports each one. Not caught: a write PdfPane
+reports each one. While it is up, no mark can go into the file: a highlight, a
+note, a removal, an undo or redo of a mark says *PdfPane: thesis.pdf was
+overwritten -- a mark needs the PDF back (rebuild it or restore a backup)*.
+Once the PDF is back, marks work as before. Not caught: a write PdfPane
 never sees the end of (PdfPane disabled, Sublime crashing), a PDF of one page
 left empty (it looks like a build truncating it), a file that could not be
 read when the save began, and a save made while the tab is reading the PDF

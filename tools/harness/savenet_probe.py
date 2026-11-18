@@ -14763,13 +14763,15 @@ def one_page():
 
 
 def rig1(name="thesis.pdf", marks=1, source=FIXTURE, before=None,
-         cloned=True, act=None):
+         cloned=True, act=None, opened=None):
     """Row 247 (a)'s plant, RIG-1's measured shape: a tab (70 pages) with
     `marks` marks, a clone of it, the later listener, ctrl+s. Sublime's
     write of the buffer's real text goes where the tab names: the PDF.
     (path, view, viewer, the clone, what the console said)."""
     path = copy_of(name, source)
     view, viewer = open_tab(path)
+    if opened is not None:
+        opened(view, viewer)
     for _ in range(marks):
         mark(viewer)
     other = None
@@ -15392,6 +15394,165 @@ def _(arm, label):
                       and full.startswith("PdfPane: ") and at in full
                       and len(full) > len(bar), bar)
         print("INFO row 247 (w): the widest bar for thesis.pdf: %d" % widest)
+
+
+# ------------------------------- a mark after the overwrite (batch 1, item 1)
+
+def mark_line(name="thesis.pdf"):
+    return ("PdfPane: %s was overwritten -- a mark needs the PDF back "
+            "(rebuild it or restore a backup)" % name)
+
+
+@row(249, [("(a)", "the read-back's hold"), ("(b)", "the disk check"),
+           ("(c)", "the line cleared")])
+def _(arm, label):
+    # Batch 1 item 1 (his decision 2026-11-18, after the rig's 'F2 box'
+    # run, which refuted F2's premise and dropped R-F2/R-F3): while the tab
+    # carries pdf_overwritten, a refused mark says the file was overwritten
+    # and a mark needs the PDF back -- in place of the read-back's "mark
+    # again in a moment" and the disk check's "a build may still be writing
+    # it"; once the line clears, the usual refusals return. Every route a
+    # mark is refused on: the hold's (Highlight, Undo and Redo mark, Drop
+    # pending, Add a note, its commit, Remove, the highlight's late answer;
+    # from a clone too) and the disk check's (Highlight's disk_allows,
+    # highlight_at's read_refused, a one-shot's kept_read). Reverts: the
+    # hold's line kept; each disk check's line kept; the key ignored.
+    name = "thesis.pdf"
+    tag = "row 249 %s %s" % (arm, label)
+    point = []
+    path, view, viewer, other, printed = rig1(
+        opened=lambda view, viewer: point.extend(word_point(viewer, 1)))
+    x, y = point
+    if arm == "(a)":
+        held = V.reading_back(view)
+
+        def note_commit():
+            # its panel was opened before the hold began: Enter in it now
+            PANELS.answer("a note typed in the gap")
+        routes = [
+            ("Highlight this word", lambda: P.PdfPaneHighlightHereCommand(
+                view).run(None, {"x": x, "y": y})),
+            ("Highlight from the clone", lambda: P.PdfPaneHighlightHereCommand(
+                other).run(None, {"x": x, "y": y - other.y})),
+            ("Undo mark", lambda: P.PdfPaneUndoMarkCommand(view).run(None)),
+            ("Redo mark", lambda: P.PdfPaneRedoMarkCommand(view).run(None)),
+            ("Drop pending", lambda: P.PdfPaneDropPendingCommand(view).run(
+                None)),
+            ("Add a note", lambda: P.PdfPaneNoteHereCommand(view).run(
+                None, {"x": x, "y": y})),
+            ("Remove", lambda: P.PdfPaneRemoveHereCommand(view).run(
+                None, {"x": x, "y": y})),
+            ("the highlight's late answer", lambda: viewer._highlight_done(
+                0, ("word", ELSEWHERE), None)),
+        ]
+        for route, act in routes:
+            del STATUS[:]
+            before = list(viewer.pending)
+            act()
+            run_for(200)
+            check("%s: %s: %r" % (tag, route, mark_line()[9:40]),
+                  held and STATUS and STATUS[-1] == mark_line()
+                  and not any("read back" in m for m in STATUS)
+                  and viewer.pending == before,
+                  "held=%s said=%r" % (held, STATUS[-2:]))
+        # The note's commit: a panel opened before the save, Enter after.
+        reset()
+        path = copy_of(name)
+        view, viewer = open_tab(path)
+        mark(viewer)
+        open_note(view, viewer)
+        later_listener(path)
+        console(lambda: (ctrl_s(view), run_for(2500)))
+        del STATUS[:]
+        note_commit()
+        run_for(200)
+        check("%s: a note's commit (Enter in its panel after the overwrite)"
+              % tag, V.reading_back(view) and STATUS
+              and STATUS[0] == mark_line()
+              and not any("read back" in m for m in STATUS),
+              "said=%r" % STATUS[-2:])
+        PANELS.cancel()
+    elif arm == "(b)":
+        # No hold (it can end while the file is still page text: its last
+        # view closed, a race), the disk check's WRITING.
+        V._reading.pop(view.buffer_id(), None)
+        tick(viewer)
+        tick(viewer)
+        state = viewer.disk[0]
+
+        def sync():
+            return view.get_status("pdfpane_sync")
+        P.PdfPaneHighlightHereCommand(view).run(None, {"x": x, "y": y})
+        by_command = sync()
+        viewer.clear_sync_status()
+        viewer.highlight_at(x, y)
+        by_highlight_at = sync()
+        viewer.clear_sync_status()
+        version = viewer.version
+        viewer.kept_read(version, (0, 0), "highlighted", lambda: None,
+                         lambda: None)
+        by_kept_read = sync()
+        viewer.paused = False
+        viewer.clear_sync_status()
+        check("%s: in %r, no hold: Highlight's disk check, highlight_at's and "
+              "a one-shot's kept_read each say the overwritten line"
+              % (tag, state), state == "writing" and not viewer.pending
+              and by_command == by_highlight_at == by_kept_read == mark_line(),
+              "command=%r highlight_at=%r kept_read=%r" % (
+                  by_command, by_highlight_at, by_kept_read))
+        # A failed Reload of the page text: CHANGED, whose dialog offers a
+        # Reload that cannot help -- the line instead, no dialog.
+        reload_tab(view)
+        wait_for(lambda: viewer.disk[0] != "reloading")
+        run_for(200)
+        viewer.clear_sync_status()
+        dialogs = []
+        real = sublime.ok_cancel_dialog
+        sublime.ok_cancel_dialog = lambda *a, **k: dialogs.append(a) or False
+        try:
+            P.PdfPaneHighlightHereCommand(view).run(None, {"x": x, "y": y})
+        finally:
+            sublime.ok_cancel_dialog = real
+        check("%s: after a failed Reload (%r): the line, no dialog" % (
+                  tag, viewer.disk[0]),
+              viewer.disk[0] == "changed" and not dialogs
+              and sync() == mark_line(),
+              "dialogs=%d sync=%r" % (len(dialogs), sync()))
+    else:
+        said = overwritten(view)
+        rewritten(path, read(FIXTURE))
+        tick(viewer)
+        tick(viewer)
+        wait_for(lambda: viewer.disk[0] != "reloading")
+        run_for(500)
+        cleared = not overwritten(view)
+        del STATUS[:]
+        P.PdfPaneHighlightHereCommand(view).run(None, {"x": x, "y": y})
+        check("%s: the PDF rebuilt, the line cleared: the usual refusal again "
+              "(the model's hold has no watcher to end it)" % tag,
+              said and cleared and V.reading_back(view)
+              and STATUS and "is being read back -- mark again in a moment"
+              in STATUS[-1],
+              "cleared=%s said=%r" % (cleared, STATUS[-2:]))
+        V._reading.pop(view.buffer_id(), None)
+        data = read(path)
+        with open(path, "wb") as fh:
+            fh.write(data[:len(data) // 2])
+        later = os.stat(path).st_mtime_ns + 3 * 10 ** 9
+        os.utime(path, ns=(later, later))
+        tick(viewer)
+        tick(viewer)
+        P.PdfPaneHighlightHereCommand(view).run(None, {"x": x, "y": y})
+        check("%s: ... and the disk check's own line in WRITING" % tag,
+              viewer.disk[0] == "writing" and view.get_status(
+                  "pdfpane_sync") == V.declined.writing_line(path),
+              "state=%r sync=%r" % (viewer.disk[0],
+                                    view.get_status("pdfpane_sync")))
+        rewritten(path, data)
+        tick(viewer)
+        tick(viewer)
+        wait_for(lambda: viewer.disk[0] != "reloading")
+        run_for(500)
 
 
 # ------------------------------------------------- the once-only option
