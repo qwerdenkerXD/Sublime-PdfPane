@@ -3920,10 +3920,10 @@ def _():
                   written and placed.laid
                   and abs(other.x - fitted_x(viewer, other)) < 0.5
                   and abs(left - 14.0) <= 1.0 and abs(right - 14.0) <= 1.0
-                  and placed.shown_page() == (page or 1) - 1,
+                  and viewer.clone_range(other)[0] == (page or 1) - 1,
                   "at the load (x, y, owed) %r, x %.1f, margins %.1f / %.1f, "
                   "page %s" % (at_load, other.x, left, right,
-                               placed.shown_page()))
+                               viewer.clone_range(other)[0]))
             check("row 92 (%s) ... the tab's x 0" % arm, view.x == 0.0,
                   repr(view.x))
 
