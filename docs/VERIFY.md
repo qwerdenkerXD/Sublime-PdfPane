@@ -34,7 +34,7 @@ left, each answerable by a run of that rig (`../PdfPane-Rig`, frozen since
 2026-10-14) on its clean profile once its next build step (stage 1b) is in.
 Its first batch (2026-10-10) answered five, narrowed two, and found that a PDF
 tab never wears a project's scheme. Boxes marked [dev rig] are the dev rig's
-(`../PdfPane-DevRig`), the small rig agents drive while building: 25 are
+(`../PdfPane-DevRig`), the small rig agents drive while building: 26 are
 open, and Copy ▸ Image's jobs ran on it.
 Skip them in a sitting; a run that settles one moves it to
 *Answered* like any tick. Section 2 is gone from this list: it was a design
@@ -813,6 +813,18 @@ between are your hands.
       program holds, Save As onto it -- shot the save line (his eye reads
       "Save As again"); and a Save As onto a target a writer rewrites in the
       gap -- "PdfPane left it as it is (see the console); Save As again".
+- [ ] [dev rig] **Batch 3 (a), (d) and the review's S-1/S-2** (built
+      2026-11-18; `savenet_probe` rows 258-261; 4215 + 4213, fixture copies
+      only). (a) F and G again: shots during the load -- only "loading
+      x.pdf...", no old disk line. (d) the B arm again on the build: a
+      Save As onto a target another program holds -- "open in another
+      program; close it there, then Save As again"; and after a plugin
+      reload inside a held refusal's gap, does CreateFile RW/share-all on
+      the PDF still fail with 32 (the hold really leaks), and what does the
+      stuck tab say ("restart Sublime")? S-1: RIG-C on a hard link of a
+      read-only fixture -- no "did not write" about the link. S-2: a PDF on
+      `\\server\share` with the WSL backend, and a WSL-internal source with no
+      distro -- shoot the bar. **Working:** the lines above, whole on the bar.
 - [ ] [dev rig] **Batch 3 (b), (c) S and (f)** (built 2026-11-18;
       `savenet_probe` rows 255-257; 4215 + 4213, fixture copies only). (b)
       F again: a kept heir over a broken PDF -- the bar reads "could not open

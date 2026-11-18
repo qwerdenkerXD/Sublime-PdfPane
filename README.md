@@ -240,9 +240,12 @@ it — `ctrl+f`, F3, shift+F3, alt+F3, *Find All* — says that line too, as it 
 tab whose document is not loaded (a missing file says it is not there, a tab
 still opening says *loading x.pdf...*). When a tab that could not open is opened
 again -- *PdfPane: Reload* after the file was fixed, the file back on disk, a
-renderer found at last -- the old failure goes as the load starts: the bar says
-only *loading x.pdf...*, and a load that fails again says its fresh failure. A
-tab whose save was cut off by a PdfPane reload keeps its own line through it.
+renderer found at last -- the old failure goes as the load starts, and so does an old *changed on disk*
+or *no longer on disk* line: the bar says only *loading x.pdf...*, and a load
+that fails again says its fresh failure. A tab whose save was cut off by a
+PdfPane reload keeps its own line through it; if that save still holds the PDF
+(a PdfPane reload inside it leaves the hold until Sublime exits), the line says
+to restart Sublime.
 While the password you typed is being
 checked — seconds on a big PDF — the tab and those keys say *checking the
 password for x.pdf...*; then *loading x.pdf...*, or *Wrong password* with the
@@ -613,7 +616,8 @@ yours, or the one Sublime's write-protected box starts -- goes into your own
 PDF, not into that file (PdfPane had already put the tab back on your PDF);
 the Save As line then says both: *the last Save As did not write ro2.pdf
 (read-only) -- this save wrote your marks into c2.pdf; to put them in ro2.pdf,
-clear that, then Save As again*.
+clear that, then Save As again* -- unless that file was your PDF under another
+name, which then holds them, and nothing is said of it.
 Whenever PdfPane's copy — your PDF with your marks — does not go
 over the file you named, PdfPane keeps it in your TEMP folder as
 `pdfpane-saveas-….pdf` and names it in the line; PdfPane never deletes such
@@ -662,7 +666,12 @@ every platform and file location.
 **A tool's own message on the status bar** is one line: PdfPane's sentence,
 then the tool's text in brackets when it is short, else *-- see the console*,
 where the tool's whole text always is. A tab whose PDF could not be opened
-says *could not open k.pdf -- see the console; PdfPane: Reload tries again*.
+says *could not open k.pdf -- see the console; PdfPane: Reload tries again* --
+or, where PdfPane itself knows why, its own words and remedy: *could not open
+k.pdf -- cannot use the UNC path … from WSL: map it to a drive letter, or copy
+the PDF somewhere local.* On Windows a file another program holds -- a PDF open
+in Acrobat or Reader -- is named so: *… found it open in another program;
+close it there, then save again*.
 
 **If another plugin's save points the tab back at your PDF** — a save
 handler that runs after PdfPane's and puts the tab's old name back, after

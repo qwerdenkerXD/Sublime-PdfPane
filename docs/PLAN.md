@@ -1291,7 +1291,52 @@ What a save of a PDF tab does now:
       wrote the marks, says "the last Save As did not write ro2.pdf (read-only) -- this save wrote your marks into
       c2.pdf; to put them in ro2.pdf, clear that, then Save As again" (`savenet.last_save_as_line`; the kept copy's
       pointer appended), true whatever started the save. Rows: savenet_probe 257 (c1) the model's W and Overwrite,
-      (c2) a ctrl+s an hour later, (c3) a Save As that landed (no target fact). Reverts red.
+      (c2) a ctrl+s an hour later, (c3) a Save As that landed (no target fact). Reverts red. **S-1 (the review's
+      class 1, `batch3/review.md`):** after a refused Save As onto a hard link of the PDF and a save, the mark was
+      in the target -- it IS the PDF -- yet the line said "did not write alias.pdf". The carry asks
+      `identity_answer(target, pdf)` (`_another_file`): the target fact only for "different"; nothing of the
+      target for "same", and nothing for "unknown" (9p; my call: no hedge, the save line named it already). Rows:
+      savenet_probe 260 (same), (unknown); red without the check.
+    - **S-2 (the review's class 2): PdfPane's own sentences pass whole.** B-1's 100-character cap dropped PdfPane's
+      own one-line sentences and their remedy (the review's 258 (u): a UNC load's "map it to a drive letter, or copy
+      the PDF somewhere local"; (w): SyncTeX's "<path> lives inside WSL; a distro name is needed ..."). The newline
+      rule holds for every value; only a tool's text is capped. `renderer.Said` marks PdfPane's own raised
+      sentences (those two; others can join by raising it), `declined.said_text` keeps the mark through `str()`,
+      `reason()` passes a marked one-line text whole, and a kept tab's line (and `_open_failed`'s message) carries
+      it in place of "see the console; PdfPane: Reload tries again", whose remedy cannot help there. Rows:
+      savenet_probe 261 (u), (w); synctex_probe's WSL arm pins the reason on the bar again; test_declined.
+    - **Declared (class 3):** B1 erases the `pdfpane` key for a short tool text too (the tab's own line names the
+      failure and points at the console; the short text is not on the bar). A "copy kept" line's refresh does not
+      re-check that the TEMP copy still exists (it names it until the next save's outcome).
+    - **(a) A-1, a new load start ends the old Viewer's disk line** (class 1; rig F/G; the attack found it sound).
+      `Viewer._end_old_lines` -- 2-a's site, one helper for both -- also erases `pdfpane_disk` and
+      `pdf_pane_disk_changed` on every view of the buffer, a clone with no place included, with no stuck
+      exception; the carried start (a plugin reload) keeps its declined lines. Rows: savenet_probe 258 (a1) the old
+      line then a heir's Reload, (a2) "no longer on disk" then the file back (Q-ACT), the other clone without a
+      place, (a3) the carried start, a clone without a place keeping its line, (a4) a Viewer's own Reload (scope
+      pin), (a5) the new load failing. Reverts: no A-1 ((a1), (a2), (a5)) and A-1 on the live places only ((a1),
+      (a2)) red; the design's (a3) revert (A-1 before `_start_carried`) stays GREEN in the model -- the carried
+      `_enter` says the line again on every place, and the carry gives the clone its place -- so (a3) pins the
+      outcome. Declared (class 3, the attack's): a heir loaded mid-build says `_kept`'s "could not open"
+      (existing); a GONE file deleted again in the ms between `attach`'s isfile and the read.
+    - **(d) D-1, `why_unwritable` asks Windows the way `holds` does** (class 1; the rig confirmed H-d, 'Batch 3 rig
+      questions (825510c)': in the plugin host `open(p, 'r+b')` raises PermissionError errno 13, winerror None, for
+      a held file and a read-only one alike; `_winapi.CreateFile(p, GENERIC_READ|GENERIC_WRITE, 1|2|4, 0,
+      OPEN_EXISTING, 0, 0)` gives 32 held vs 5 read-only; `_winapi` has no FILE_SHARE_* constants). On Windows, or
+      with `create` injected, the probe is that CreateFile, released at once; elsewhere the built-in open, which
+      claims nothing. The old unit stub (an opener raising with a winerror) and the model's opener (SharingViolation,
+      winerror 32) were stubs copied from the signature, not the behaviour: false passes; both are honest now, the
+      model's `why_unwritable` asks the fake `_winapi`. **The attack's class 1 (the coordinator's call):** a
+      plugin reload inside a held refusal's gap leaves the dying generation's IX hold until Sublime exits (S-3,
+      K-2); S-6's no-mark advice "close this tab and open the PDF again" led to a save saying "open in another
+      program" about PdfPane's own handle -- a stuck tab resting at a PDF that still `holds()` now says "restart
+      Sublime: that save still holds x until then" whatever the mark count. Rows: savenet_probe 259 (d4) a held
+      PDF's plain save, (d5) the cause read after PdfPane's own hold ("writable now"), (s) the stuck tab; 253 (k)
+      and row 19 now on CreateFile; test_savenet's d1 (the probe asked) and d2 (the honest FileIO stub claims
+      nothing). Reverts red: the opener-based probe (253 (f), (k), 259 (d4), 5 unit tests), the cause read before
+      the release ((d5)), the mark count deciding ((s)). Declared (class 3, the attack's): a W1 handle whose close
+      failed reads "held" about PdfPane; an alias Save As under a `_protect` hold reads "held"; after a Save As onto
+      a held file Sublime's own box names the PDF (its composition after the put-back).
   - **A Hexadecimal tab reads "Western (Windows 1252)" after a save: harmless, no fix** (batch2 item 3; design §3).
     Western after a save is Sublime's re-detection, no guard: PdfPane sets no encoding anywhere; the put-back's
     retarget and read-back revert make Sublime read the PDF again and re-detect it, and verify.pdf natively opens as
