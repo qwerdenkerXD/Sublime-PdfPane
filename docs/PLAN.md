@@ -1291,7 +1291,9 @@ What a save of a PDF tab does now:
       wrote the marks, says "the last Save As did not write ro2.pdf (read-only) -- this save wrote your marks into
       c2.pdf; to put them in ro2.pdf, clear that, then Save As again" (`savenet.last_save_as_line`; the kept copy's
       pointer appended), true whatever started the save. Rows: savenet_probe 257 (c1) the model's W and Overwrite,
-      (c2) a ctrl+s an hour later, (c3) a Save As that landed (no target fact). Reverts red. **S-1 (the review's
+      (c2) a ctrl+s an hour later, (c3) a Save As that landed (no target fact). Reverts: the plain carry red ((c1),
+      (c2)); (c3)'s, the fact said without a left target, red as built, GREEN since S-1 -- an empty target is never
+      "different", so S-1's identity check masks it; (c3) still pins the outcome. **S-1 (the review's
       class 1, `batch3/review.md`):** after a refused Save As onto a hard link of the PDF and a save, the mark was
       in the target -- it IS the PDF -- yet the line said "did not write alias.pdf". The carry asks
       `identity_answer(target, pdf)` (`_another_file`): the target fact only for "different"; nothing of the
@@ -1307,7 +1309,12 @@ What a save of a PDF tab does now:
       savenet_probe 261 (u), (w); synctex_probe's WSL arm pins the reason on the bar again; test_declined.
     - **Declared (class 3):** B1 erases the `pdfpane` key for a short tool text too (the tab's own line names the
       failure and points at the console; the short text is not on the bar). A "copy kept" line's refresh does not
-      re-check that the TEMP copy still exists (it names it until the next save's outcome).
+      re-check that the TEMP copy still exists (it names it until the next save's outcome). After ignoring a stuck
+      tab's "restart Sublime" line and closing and reopening the PDF, the next save says "open in another program"
+      about PdfPane's own leaked hold until a restart (the attack's per-process record of leaked holds is not
+      built). `_rests_held` asks `holds()`, which is true for ANY program's hold, so a stuck tab whose PDF Acrobat
+      holds credits the hold to "that save" (restart is then still harmless, and the other program's hold shows at
+      the next save).
     - **(a) A-1, a new load start ends the old Viewer's disk line** (class 1; rig F/G; the attack found it sound).
       `Viewer._end_old_lines` -- 2-a's site, one helper for both -- also erases `pdfpane_disk` and
       `pdf_pane_disk_changed` on every view of the buffer, a clone with no place included, with no stuck
