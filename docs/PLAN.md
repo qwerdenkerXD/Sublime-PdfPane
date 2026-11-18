@@ -785,8 +785,21 @@ better in every one of them.
 
 **2026-11-17: a save another plugin points back at the PDF is said** (batch1 item 1, branch `batch1-warn`; his
 decision: warn only, nothing written, protected or restored). The bar's `pdf_overwritten` line, the console's full
-text, gone once the file is a complete PDF again: *The save net, stage 1*, "The write-nothing warning". Open: the
-dev rig's RIG-1b (VERIFY §10).
+text, gone once the file is a complete PDF again: *The save net, stage 1*, "The write-nothing warning". **Measured on the
+dev rig, RIG-1b (2026-11-18, b6a33e5, 4215 + 4213, ≥2 runs per arm; the find-all rig README, *Item 1 (b6a33e5)*):** the
+warning sorts first on the bar (8/8); with a 56-character name its remedy ends at x ≈ 1195 of a 1920 px bar (it needs
+≈ 1200 px); the console has the full text; a clone made after carries it; the key survives a PdfPane plugin reload and
+goes within 3 s of a copy back, with the mtime kept or new (the tab reloads); after the 1-F Save As the bar reads the
+warning, the page line, the save line, then C-6's line (past the edge at 1920 px); a mark at +1 s and +10 s after the
+overwrite is refused with the new line and no box (master: "being read back -- mark again in a moment"); after the
+rebuild Sublime's watcher reloads at +0.64-0.83 s and a mark at +2 s is made (one ~0.7 s after is refused with the
+hold's true line when it beats the reload); none of Sublime's own save routes lands on the PDF (Save All, the close
+prompt, a build's save_all, focus-lost; text and Hexadecimal tabs; the PDF stays 117,004 B with %%EOF); on
+`\\wsl.localhost` the post sees the 69 B and warns; a Save As onto the unreadable `\\wsl.localhost\…\mnt\c` spelling
+fails in Sublime ("Unable to save"), so `landed` None stays a belt. Seen, for his eye: the earlier "highlighted …
+ctrl+s to keep it" line stays beside the warning ~6 s. Found on master and deferred: after a failed Save As the save
+line says the copy was "found deleted or moved" though it never existed; a Hexadecimal tab reads "Western (Windows
+1252)" after its save.
 
 **2026-11-14: typing no longer says "In selection"** (branch `insel-fix`). The dev rig
 measured on a39b3cb (2026-11-13, job fa-isel, 4213 and 4215, the record is
