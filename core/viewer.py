@@ -1955,20 +1955,26 @@ class Place:
         rows against its own viewport (clone_range's rule, the tab's as a
         clone's) -- whatever the stored place says. An EMPTY buffer with
         our phantoms up (a fresh open's wait: the rig's RIG-5 measured the
-        tab's buffer at size 0 from on_ready until it is ours) draws every
-        phantom at point 0, in the order they were pushed -- page 1's title
-        and sheet at the top, the rest below -- so it answers the sheet at
-        its viewport top in that stack (Viewer.stacked_page; his decision
-        2026-11-18: the bar says what the sheet shows). None where no page
-        can be read: a read-back's bytes, or a clone's rows not laid. Asked
-        after the reading, as rows_laid wants."""
-        if not self.viewer.layout:
+        tab's buffer at size 0 from on_ready until it is ours) puts every
+        phantom at point 0, page 1's title and sheet first: page 1 while the
+        viewport's top is inside that first slot (his decision 2026-11-18:
+        the bar says what the sheet shows). Below it the rig found no push
+        order (build2b's re-check: page 1's sheet again at slot 2, the
+        target's at slot 3), so nothing there is known: None. None too where
+        no page can be read: a read-back's bytes, or a clone's rows not
+        laid. Asked after the reading, as rows_laid wants."""
+        layout = self.viewer.layout
+        if not layout:
             return None
         first = self.viewer.clone_range(self.view)[0]
         if self.viewer.buffer_is_ours() and self.rows_laid():
             return first
         if self.view.size() == 0 and self.viewer.phantoms_up():
-            return self.viewer.stacked_page(self.view.viewport_position()[1])
+            # Page 1's slot: its line (one chrome) and its sheet.
+            slot = layout.offsets()[1] if layout.n_pages() > 1 \
+                else layout.total_height()
+            if self.view.viewport_position()[1] < slot:
+                return 0
         return None
 
     def read_visible(self):
@@ -4602,23 +4608,6 @@ class Viewer:
         """Has a set of our phantoms been pushed since the buffer was last
         written (apply_phantoms; write_buffer drops the record)?"""
         return self._pushed is not None
-
-    def stacked_page(self, y):
-        """The page whose sheet is at layout `y` in an EMPTY buffer: every
-        phantom sits at point 0, in apply_phantoms' order -- the titles
-        inline on the one line, the sheets stacked below it, page 1 first.
-        That line taken as one chrome tall, the sheet of page i starts at
-        chrome + the heights of the sheets above it."""
-        layout = self.layout
-        offsets, chrome = layout.offsets(), layout.chrome
-        low, high = 0, len(offsets) - 1
-        while low < high:
-            middle = (low + high + 1) // 2
-            if offsets[middle] - (middle - 1) * chrome <= y:
-                low = middle
-            else:
-                high = middle - 1
-        return low
 
     def clones(self):
         """The other live views of this tab's buffer that carry no key: its
@@ -9878,6 +9867,13 @@ class Viewer:
             if not self._repairing:
                 self._repairing = True
                 sublime.set_timeout(self.ensure_buffer, 0)
+            # A fresh open's wait over an EMPTY buffer (RIG-5): the bar's
+            # first number follows the viewport -- a wheel off page 1's slot
+            # says the dash at once, back at the top "Page 1" (build2b's
+            # re-check: nothing else rewrote it on a scroll). Written only
+            # when it changed (Place.update_status).
+            if self.view.size() == 0:
+                self.update_status()
             return
         # A clone's Viewer rewrote the buffer -- a repair, a reload -- and
         # Sublime moved this view's phantoms with the old text, all to one

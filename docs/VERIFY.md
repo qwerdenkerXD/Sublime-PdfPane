@@ -1051,12 +1051,15 @@ a view that is not a reading of the pages. The headless half is
       (his decision 2026-11-18; `landing_probe` L-W6): b1-wait's arms on the
       build, 4215 + 4213 -- W1 figbig p. 40, W2 with the wheel, W3 Home in
       the wait, W5 pgfmanual's stored p. 56, and a clone made in the wait.
-      **Working:** while the frame shows page 1's sheet at the top the bar
-      reads `Page 1 / … (laying out; going to 40)` (W5: `going to 56`),
-      never the dash; W3's Home reads `Page 1 / 93 (laying out)`; after
-      W2's wheel the first number is the sheet the frame shows at the top
-      (shot it: the stack below page 1 is modelled, not measured); the clone
-      says the same; then the landing as before.
+      **Working:** at the top of the view the bar reads `Page 1 / …
+      (laying out; going to 40)` (W5: `going to 56`), never the dash; W3's
+      Home reads `Page 1 / 93 (laying out)`; W2's wheel past page 1's sheet
+      turns the first number into the dash within a poll tick (~0.12 s,
+      sampled at 20 ms -- no render needed), and scrolling back to the top
+      brings `Page 1` back as fast; then the landing as before. (On
+      build2b 0278fbb the bar did not follow a scroll at all, and below
+      page 1 the frame showed page 1 again at slot 2 and the target at
+      slot 3: the reason for the dash there.)
 - [ ] [dev rig] **RIG-4b, a page centred in a narrower Split View**
       (batch1 item 4, F-1/F-2/F-3; `native_probe` 92, `landing_probe`
       L-F1..L-F4, `nav_probe`'s tab pin). RIG-4's shape: the tab's vw 1104,

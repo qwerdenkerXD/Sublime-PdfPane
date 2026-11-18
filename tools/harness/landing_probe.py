@@ -477,9 +477,11 @@ check("L-W4 owed to the page shown: 'Page 1 / 70 (laying out)'",
 
 # L-W6: a fresh open's wait with the buffer EMPTY (the rig's RIG-5: size 0
 # from on_ready until the buffer is ours) and our phantoms up -- every one at
-# point 0, page 1's title and sheet at the top, the rest stacked below in
-# order: the bar says the sheet at the view's top (his decision 2026-11-18),
-# "going to" dropped when that is the target; no phantoms up -> the dash.
+# point 0, page 1's title and sheet first: the bar says "Page 1" while the
+# view's top is inside page 1's slot (his decision 2026-11-18); below it the
+# rig found no push order (build2b's re-check: page 1 again at slot 2, the
+# target at slot 3), so the dash. The poll rewrites the bar on a scroll in
+# the wait (no render, no other status write). No phantoms up -> the dash.
 
 
 def emptied(view):
@@ -496,37 +498,53 @@ forward(v, 40)
 tick(v)
 v.apply_phantoms()
 emptied(view)
-v.update_status()                               # a status write, not poll's
+v._repairing = True             # the repair does not take in the wait (rig)
+tick(v)
 check("L-W6 the empty buffer, phantoms up, y 0: page 1's sheet -- 'Page 1 / "
       "70 (laying out; going to 40)'",
       p.owed is not None and view.size() == 0 and not v.buffer_is_ours()
       and bar(view).startswith("Page 1 / 70 (laying out; going to 40)  "),
       repr(bar(view)))
-chrome = v.layout.chrome
-view.y = v.layout.offsets()[2] - chrome + 10.0  # the stack's 3rd sheet
-v.update_status()
-check("L-W6 ... a wheel down the stack: the sheet there (p. 3)",
-      bar(view).startswith("Page 3 / 70 (laying out; going to 40)  "),
+slot = v.layout.offsets()[1]            # page 1's line and sheet
+view.y = slot - 10.0                    # still inside page 1's slot
+tick(v)
+check("L-W6 ... a wheel inside page 1's slot: still 'Page 1'",
+      bar(view).startswith("Page 1 / 70 (laying out; going to 40)  "),
       repr(bar(view)))
-view.y = 0.0
-p.goto(1)                                       # Home in the wait
-v.update_status()
+view.y = slot + 10.0                    # a wheel past it: no render, a tick
+tick(v)
+check("L-W6 ... a wheel past page 1's slot: the dash, at the next tick",
+      bar(view).startswith(u"Page \u2013 / 70 (laying out; going to 40)  "),
+      repr(bar(view)))
+view.y = v.layout.offsets()[2] + 10.0   # the model's slot 3: not known
+tick(v)
+check("L-W6 ... deeper (the model's slot 3): the dash",
+      bar(view).startswith(u"Page \u2013 / 70 (laying out; going to 40)  "),
+      repr(bar(view)))
+view.y = 0.0                            # back to the top
+tick(v)
+check("L-W6 ... back to the top: 'Page 1' again",
+      bar(view).startswith("Page 1 / 70 (laying out; going to 40)  "),
+      repr(bar(view)))
+p.goto(1)                               # Home in the wait
+tick(v)
 check("L-W6 ... Home in the wait: 'Page 1 / 70 (laying out)'",
       p.owed is not None
       and bar(view).startswith("Page 1 / 70 (laying out)  "),
       repr(bar(view)))
 cp = v.place(other)
 cp.goto(1)
-v.update_status()
+tick(v)
 check("L-W6 ... its clone, owed p. 1: 'Page 1 / 70 (laying out)'",
       cp.owed is not None
       and bar(other).startswith("Page 1 / 70 (laying out)  "),
       repr(bar(other)))
-v._pushed = None                                # no phantoms of ours up
-v.update_status()
+v._pushed = None                        # no phantoms of ours up
+tick(v)
 check("L-W6 ... no phantoms of ours up: the dash",
       bar(view).startswith(u"Page \u2013 / 70 (laying out; going to 1)  "),
       repr(bar(view)))
+v._repairing = False
 sublime.drain()
 
 # ===================================================================== L5

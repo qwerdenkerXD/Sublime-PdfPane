@@ -553,6 +553,7 @@ core/viewer.py:6742	Viewer._place_left	field.on.other	place.restore_anchor	P	the
 core/viewer.py:6769	Viewer._reloaded	viewer.self.view	is_valid	T	the Viewer's life is its keyed view's
 core/viewer.py:6774	Viewer._reloaded	viewer.self.view	is_valid	T	the Viewer's life is its keyed view's
 core/viewer.py:6923	Viewer.update_status	field.on.other	place.update_status	P	every place's own status line (F-STATUS)
+core/viewer.py:9875	Viewer.poll	viewer.self.view	size	B	the buffer: any view writes or reads the same text and flags
 core/viewer.py:6997	Viewer.poll	viewer.bare.self.view	arg of live	T	the Viewer's life is its keyed view's (15g)
 core/viewer.py:6999	Viewer.poll	timer.any	self._hand_on	T	the poll's own deferred work
 core/viewer.py:7001	Viewer.poll	viewer.self.view	is_valid	T	the poll's own reads: liveness, refit width, calibration and the titles' line height are the tab's (one set of pages)

@@ -3129,14 +3129,25 @@ day**: see *"A page mutool stops at no longer takes the document's text with it"
     that sheet IS page 1's. His decision 2026-11-18 ("as recommended"): **the bar says what the
     sheet shows**, `Page 1 / N (laying out; going to M)`. `shown_page` answers, for an empty
     buffer with our phantoms up (`Viewer.phantoms_up`), the sheet at the view's top in that stack
-    (`Viewer.stacked_page`: the line taken as one chrome, sheet i at chrome + the heights above
-    it -- page 1 at the top; below it unmeasured, the rig's re-check); "; going to" is still
-    dropped when the two agree, so Home in the wait reads `Page 1 / N (laying out)`, and a clone
-    of the tab (the same buffer) says the same. The dash stays where no page can be read: a
+    while the viewport's top is inside page 1's slot (its line, one chrome, and its sheet: the
+    slot the code places first); "; going to" is still dropped when the two agree, so Home in
+    the wait reads `Page 1 / N (laying out)`, and a clone of the tab (the same buffer) says the
+    same. **Below page 1, the dash** (the rig's re-check on build2b 0278fbb, 8/8 opens by
+    pixels: at slot 2, y 3061, the frame showed PAGE 1's sheet again, and the target's rendered
+    sheet sat at slot 3 -- a sheet re-added by its render does not keep its push-order slot, so
+    0278fbb's stack model, `stacked_page`, named pages not on screen; it is gone): what is drawn
+    there is not knowable, and by his rule "the bar says what the sheet shows" the bar claims no
+    page (the coordinator's call). And the poll rewrites the bar in the wait: its not-ours
+    branch, for an empty buffer, calls `update_status` (written only when it changed) -- the
+    re-check found nothing rewrote it on a scroll (a render's delivery caught up 4.5-6 s later,
+    or never), so a wheel off page 1 now says the dash at the next tick, and back at the top
+    `Page 1`. The dash stays where no page can be read: a
     read-back's bytes (the rows are the bytes'; where Sublime puts our phantoms then is
     unmeasured), a clone whose rows are not laid over a buffer that is ours (our sheets are
     drawn there, but its rows cannot say which is at its top), and an empty buffer before any
-    phantom of ours is up. Row: `landing_probe` L-W6. Rig: RIG-5's re-check (VERIFY).
+    phantom of ours is up. Row: `landing_probe` L-W6 (y 0; inside page 1's slot; past it and
+    deeper, the dash, by the poll's tick alone; back at the top; Home; the clone; no phantoms
+    up). Rig: RIG-5's re-check (VERIFY).
   - **N2: a deferred restore takes a newer move of ours.** Every capture of `place.anchor`
     goes through `hold_anchor(anchor, count)`; the async captures (calibrate,
     `_seen_rewrites`) read `destinations` before the anchor (F5); `restore_anchor` puts
