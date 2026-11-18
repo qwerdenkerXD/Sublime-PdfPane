@@ -1953,15 +1953,22 @@ class Place:
     def shown_page(self):
         """0-based index of the topmost page ON SCREEN, by this view's own
         rows against its own viewport (clone_range's rule, the tab's as a
-        clone's) -- whatever the stored place says. None while the rows are
-        no pages: the buffer not page lines (a read-back's bytes), or a
-        clone's rows not laid. Asked after the reading, as rows_laid
-        wants."""
+        clone's) -- whatever the stored place says. An EMPTY buffer with
+        our phantoms up (a fresh open's wait: the rig's RIG-5 measured the
+        tab's buffer at size 0 from on_ready until it is ours) draws every
+        phantom at point 0, in the order they were pushed -- page 1's title
+        and sheet at the top, the rest below -- so it answers the sheet at
+        its viewport top in that stack (Viewer.stacked_page; his decision
+        2026-11-18: the bar says what the sheet shows). None where no page
+        can be read: a read-back's bytes, or a clone's rows not laid. Asked
+        after the reading, as rows_laid wants."""
         if not self.viewer.layout:
             return None
         first = self.viewer.clone_range(self.view)[0]
         if self.viewer.buffer_is_ours() and self.rows_laid():
             return first
+        if self.view.size() == 0 and self.viewer.phantoms_up():
+            return self.viewer.stacked_page(self.view.viewport_position()[1])
         return None
 
     def read_visible(self):
@@ -4590,6 +4597,28 @@ class Viewer:
                                             self._navigate))
         self.ps.update(phantoms)
         self._pushed = htmls
+
+    def phantoms_up(self):
+        """Has a set of our phantoms been pushed since the buffer was last
+        written (apply_phantoms; write_buffer drops the record)?"""
+        return self._pushed is not None
+
+    def stacked_page(self, y):
+        """The page whose sheet is at layout `y` in an EMPTY buffer: every
+        phantom sits at point 0, in apply_phantoms' order -- the titles
+        inline on the one line, the sheets stacked below it, page 1 first.
+        That line taken as one chrome tall, the sheet of page i starts at
+        chrome + the heights of the sheets above it."""
+        layout = self.layout
+        offsets, chrome = layout.offsets(), layout.chrome
+        low, high = 0, len(offsets) - 1
+        while low < high:
+            middle = (low + high + 1) // 2
+            if offsets[middle] - (middle - 1) * chrome <= y:
+                low = middle
+            else:
+                high = middle - 1
+        return low
 
     def clones(self):
         """The other live views of this tab's buffer that carry no key: its

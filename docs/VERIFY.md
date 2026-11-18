@@ -1047,13 +1047,16 @@ a view that is not a reading of the pages. The headless half is
       wheel), one clean jump, RL-1's arms no longer snapping back, a key in
       a rebuild's bytes window, and FS-4 (the `.tex`'s silent bar with
       keep_focus).
-- [ ] [dev rig] **RIG-5, the wait's wording** (his choice 2026-11-17,
-      `landing_probe` L-W1..L-W5): a fresh open of scan300 (or pgfmanual)
-      with a stored page 56 -- the frame shows p. 1 and the bar reads
-      `Page 1 / … (laying out; going to 56)`; one wheel in the wait and the
-      first number follows the frame. Only Sublime can say whether
-      `text_to_layout` of the laid prefix matches the frame during a
-      partial layout.
+- [ ] [dev rig] **RIG-5 again, the wait's wording on an empty buffer**
+      (his decision 2026-11-18; `landing_probe` L-W6): b1-wait's arms on the
+      build, 4215 + 4213 -- W1 figbig p. 40, W2 with the wheel, W3 Home in
+      the wait, W5 pgfmanual's stored p. 56, and a clone made in the wait.
+      **Working:** while the frame shows page 1's sheet at the top the bar
+      reads `Page 1 / … (laying out; going to 40)` (W5: `going to 56`),
+      never the dash; W3's Home reads `Page 1 / 93 (laying out)`; after
+      W2's wheel the first number is the sheet the frame shows at the top
+      (shot it: the stack below page 1 is modelled, not measured); the clone
+      says the same; then the landing as before.
 - [ ] [dev rig] **RIG-4b, a page centred in a narrower Split View**
       (batch1 item 4, F-1/F-2/F-3; `native_probe` 92, `landing_probe`
       L-F1..L-F4, `nav_probe`'s tab pin). RIG-4's shape: the tab's vw 1104,
@@ -1107,6 +1110,7 @@ in `docs/PLAN.md`; this is only an index so nothing looks unasked.
 
 | asked | answer |
 | --- | --- |
+| RIG-5 (7821baf): the wait's bar in a fresh open, and does `text_to_layout` of a laid prefix match the frame? | The bar read `Page – / N (laying out; going to M)` for the whole wait: the tab's buffer was EMPTY (size 0) from on_ready until it was ours, while the frame showed a blank sheet titled "page 1 of N" (pgfmanual). Fixed by his decision 2026-11-18 (the bar says what the sheet shows; PLAN, W-1). The prefix question is NOT REACHABLE: no measured open had the buffer ours with a partial layout. |
 | Links side by side and in Split View (LF-1, 2026-11-17): does a link in an unfocused selected pane follow on the first click, with the selection kept? | **Yes**, every arm on 4215 and 4213; with an image sheet in front it stays two clicks — Sublime runs no command there. |
 | Does the context menu of an unfocused selected pane read the pane right-clicked (RQ-CM)? | **Yes** — Sublime focuses it first and runs the menu in it, as on master. |
 | RIG-2 (a): ctrl+f on a locked tab, the prompt cancelled -- which panel opens? | **None**: PdfPane's binding's context matched, its command was disabled, and the key did nothing (the designer's dev-rig run, 2026-11-17). So the ctrl+f half was built unconditionally (`docs/PLAN.md`, L-1). |

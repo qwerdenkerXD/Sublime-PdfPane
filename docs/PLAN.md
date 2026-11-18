@@ -3119,7 +3119,24 @@ day**: see *"A page mutool stops at no longer takes the document's text with it"
     not the poll's (a render's delivery) or from a clone over unlaid rows. One home,
     `viewer.LAYING_OUT` / `GOING_TO` / `NO_PAGE`; `status_line(page, going_to=None)`.
     `remember_place` is untouched. Rows: `landing_probe` L1, L3, L-W1..L-W5 (B1 (i) now
-    allows p. 1 as SHOWN, never as the place). Rig: RIG-5 (VERIFY).
+    allows p. 1 as SHOWN, never as the place). **After the rig (RIG-5 on 7821baf, 4/4 on 4215
+    and 4213):** in every fresh open's wait the tab's buffer is EMPTY -- size 0, not page lines --
+    from on_ready until it is ours, so `shown_page` was None for the whole wait and the bar said
+    `Page – / 93 (laying out; going to 40)` while the frame showed a blank sheet titled "page 1
+    of 1321" (pgfmanual). In an empty buffer every phantom of ours sits at point 0
+    (`apply_phantoms`: `text_point(i, 0)` is 0 for every page), in its push order -- page 1's
+    title, inline on the one line, then page 1's sheet, the other sheets stacked below -- so
+    that sheet IS page 1's. His decision 2026-11-18 ("as recommended"): **the bar says what the
+    sheet shows**, `Page 1 / N (laying out; going to M)`. `shown_page` answers, for an empty
+    buffer with our phantoms up (`Viewer.phantoms_up`), the sheet at the view's top in that stack
+    (`Viewer.stacked_page`: the line taken as one chrome, sheet i at chrome + the heights above
+    it -- page 1 at the top; below it unmeasured, the rig's re-check); "; going to" is still
+    dropped when the two agree, so Home in the wait reads `Page 1 / N (laying out)`, and a clone
+    of the tab (the same buffer) says the same. The dash stays where no page can be read: a
+    read-back's bytes (the rows are the bytes'; where Sublime puts our phantoms then is
+    unmeasured), a clone whose rows are not laid over a buffer that is ours (our sheets are
+    drawn there, but its rows cannot say which is at its top), and an empty buffer before any
+    phantom of ours is up. Row: `landing_probe` L-W6. Rig: RIG-5's re-check (VERIFY).
   - **N2: a deferred restore takes a newer move of ours.** Every capture of `place.anchor`
     goes through `hold_anchor(anchor, count)`; the async captures (calibrate,
     `_seen_rewrites`) read `destinations` before the anchor (F5); `restore_anchor` puts

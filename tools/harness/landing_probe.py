@@ -475,6 +475,60 @@ check("L-W4 owed to the page shown: 'Page 1 / 70 (laying out)'",
       p.owed is not None and bar(view).startswith(
           "Page 1 / 70 (laying out)  "), repr(bar(view)))
 
+# L-W6: a fresh open's wait with the buffer EMPTY (the rig's RIG-5: size 0
+# from on_ready until the buffer is ours) and our phantoms up -- every one at
+# point 0, page 1's title and sheet at the top, the rest stacked below in
+# order: the bar says the sheet at the view's top (his decision 2026-11-18),
+# "going to" dropped when that is the target; no phantoms up -> the dash.
+
+
+def emptied(view):
+    """The buffer empty, as the rig measured it in the wait."""
+    view.store.text = ""
+    view.store.starts = None
+
+
+fresh_store(1)
+v, view, other = scene(clone=True)
+p = v.tab_place
+tick(v)
+forward(v, 40)
+tick(v)
+v.apply_phantoms()
+emptied(view)
+v.update_status()                               # a status write, not poll's
+check("L-W6 the empty buffer, phantoms up, y 0: page 1's sheet -- 'Page 1 / "
+      "70 (laying out; going to 40)'",
+      p.owed is not None and view.size() == 0 and not v.buffer_is_ours()
+      and bar(view).startswith("Page 1 / 70 (laying out; going to 40)  "),
+      repr(bar(view)))
+chrome = v.layout.chrome
+view.y = v.layout.offsets()[2] - chrome + 10.0  # the stack's 3rd sheet
+v.update_status()
+check("L-W6 ... a wheel down the stack: the sheet there (p. 3)",
+      bar(view).startswith("Page 3 / 70 (laying out; going to 40)  "),
+      repr(bar(view)))
+view.y = 0.0
+p.goto(1)                                       # Home in the wait
+v.update_status()
+check("L-W6 ... Home in the wait: 'Page 1 / 70 (laying out)'",
+      p.owed is not None
+      and bar(view).startswith("Page 1 / 70 (laying out)  "),
+      repr(bar(view)))
+cp = v.place(other)
+cp.goto(1)
+v.update_status()
+check("L-W6 ... its clone, owed p. 1: 'Page 1 / 70 (laying out)'",
+      cp.owed is not None
+      and bar(other).startswith("Page 1 / 70 (laying out)  "),
+      repr(bar(other)))
+v._pushed = None                                # no phantoms of ours up
+v.update_status()
+check("L-W6 ... no phantoms of ours up: the dash",
+      bar(view).startswith(u"Page \u2013 / 70 (laying out; going to 1)  "),
+      repr(bar(view)))
+sublime.drain()
+
 # ===================================================================== L5
 # Replaced: a forward search, then turn_to p. 3 -> p. 3, the forward line
 # never said; two forwards -> the second's line only.
