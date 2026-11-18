@@ -1951,31 +1951,28 @@ class Place:
         return self.visible[0]
 
     def shown_page(self):
-        """0-based index of the topmost page ON SCREEN, by this view's own
-        rows against its own viewport (clone_range's rule, the tab's as a
-        clone's) -- whatever the stored place says. An EMPTY buffer with
-        our phantoms up (a fresh open's wait: the rig's RIG-5 measured the
-        tab's buffer at size 0 from on_ready until it is ours) puts every
-        phantom at point 0, page 1's title and sheet first: page 1 while the
-        viewport's top is inside that first slot (his decision 2026-11-18:
-        the bar says what the sheet shows). Below it the rig found no push
-        order (build2b's re-check: page 1's sheet again at slot 2, the
-        target's at slot 3), so nothing there is known: None. None too where
-        no page can be read: a read-back's bytes, or a clone's rows not
-        laid. Asked after the reading, as rows_laid wants."""
+        """The page the bar names as ON SCREEN while a destination is owed
+        -- only when certain (his decision 2026-11-18, "as recommended":
+        A). Certain is one state: an EMPTY buffer with our phantoms up (a
+        fresh open's wait: the rig's RIG-5 measured the tab's buffer at
+        size 0 from on_ready until it is ours) puts every phantom at point
+        0, page 1's title and sheet first, so page 1 while the viewport's
+        top is inside that first slot. Every other state of the wait is the
+        dash (None): below page 1's slot (build2b's re-check: page 1's sheet
+        again at slot 2, the target's at slot 3); the turn to our page lines
+        just before the landing, whose rows are not laid at the view's y yet
+        (the rig on 2715427: "Page 93 / 93", "Page 47 / 93", "Page 1321 /
+        1321" for 151-682 ms -- the rows' reading, the tab's rows_laid()
+        being True by definition); a partial layout over page lines; a
+        read-back's bytes; a clone's rows."""
         layout = self.viewer.layout
-        if not layout:
+        if not layout or self.view.size() != 0 \
+                or not self.viewer.phantoms_up():
             return None
-        first = self.viewer.clone_range(self.view)[0]
-        if self.viewer.buffer_is_ours() and self.rows_laid():
-            return first
-        if self.view.size() == 0 and self.viewer.phantoms_up():
-            # Page 1's slot: its line (one chrome) and its sheet.
-            slot = layout.offsets()[1] if layout.n_pages() > 1 \
-                else layout.total_height()
-            if self.view.viewport_position()[1] < slot:
-                return 0
-        return None
+        # Page 1's slot: its line (one chrome) and its sheet.
+        slot = layout.offsets()[1] if layout.n_pages() > 1 \
+            else layout.total_height()
+        return 0 if self.view.viewport_position()[1] < slot else None
 
     def read_visible(self):
         """The pages this view shows now, by its own rows -- or, while it is

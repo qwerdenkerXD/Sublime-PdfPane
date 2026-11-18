@@ -3108,46 +3108,44 @@ day**: see *"A page mutool stops at no longer takes the document's text with it"
     `reveal_rect`'s `then`, guarded by the answer's `doc_gen`; on a laid view they come in
     the same call as master, `_hold_reveal` unchanged there and not armed for a park.
     `reveal_rect` no longer writes `place.anchor` (call 13; safe under N2, F3). The page
-    line while owed (W-1, **his wording, 2026-11-17**): `Page 1 / 71 (laying out; going to
-    56)` -- the first number the page SHOWN, read from the view's own rows against its own
-    viewport (`Place.shown_page`: `clone_range(view)[0]`, the tab's as a clone's), counted
-    only while the buffer is page lines and, for a clone, its rows laid; else a dash,
-    `Page – / 71 (laying out; going to 56)`. "; going to" is dropped when the two are one
-    page (`Page 56 / 71 (laying out)`). The section and "this page could not be drawn"
-    follow the shown page, and are left out with the dash. The poll says nothing over a
-    read-back's bytes (it posts the repair), so the dash comes from a status write that is
-    not the poll's (a render's delivery) or from a clone over unlaid rows. One home,
-    `viewer.LAYING_OUT` / `GOING_TO` / `NO_PAGE`; `status_line(page, going_to=None)`.
-    `remember_place` is untouched. Rows: `landing_probe` L1, L3, L-W1..L-W5 (B1 (i) now
-    allows p. 1 as SHOWN, never as the place). **After the rig (RIG-5 on 7821baf, 4/4 on 4215
-    and 4213):** in every fresh open's wait the tab's buffer is EMPTY -- size 0, not page lines --
-    from on_ready until it is ours, so `shown_page` was None for the whole wait and the bar said
-    `Page – / 93 (laying out; going to 40)` while the frame showed a blank sheet titled "page 1
-    of 1321" (pgfmanual). In an empty buffer every phantom of ours sits at point 0
-    (`apply_phantoms`: `text_point(i, 0)` is 0 for every page), in its push order -- page 1's
-    title, inline on the one line, then page 1's sheet, the other sheets stacked below -- so
-    that sheet IS page 1's. His decision 2026-11-18 ("as recommended"): **the bar says what the
-    sheet shows**, `Page 1 / N (laying out; going to M)`. `shown_page` answers, for an empty
-    buffer with our phantoms up (`Viewer.phantoms_up`), the sheet at the view's top in that stack
-    while the viewport's top is inside page 1's slot (its line, one chrome, and its sheet: the
-    slot the code places first); "; going to" is still dropped when the two agree, so Home in
-    the wait reads `Page 1 / N (laying out)`, and a clone of the tab (the same buffer) says the
-    same. **Below page 1, the dash** (the rig's re-check on build2b 0278fbb, 8/8 opens by
-    pixels: at slot 2, y 3061, the frame showed PAGE 1's sheet again, and the target's rendered
-    sheet sat at slot 3 -- a sheet re-added by its render does not keep its push-order slot, so
-    0278fbb's stack model, `stacked_page`, named pages not on screen; it is gone): what is drawn
-    there is not knowable, and by his rule "the bar says what the sheet shows" the bar claims no
-    page (the coordinator's call). And the poll rewrites the bar in the wait: its not-ours
-    branch, for an empty buffer, calls `update_status` (written only when it changed) -- the
-    re-check found nothing rewrote it on a scroll (a render's delivery caught up 4.5-6 s later,
-    or never), so a wheel off page 1 now says the dash at the next tick, and back at the top
-    `Page 1`. The dash stays where no page can be read: a
-    read-back's bytes (the rows are the bytes'; where Sublime puts our phantoms then is
-    unmeasured), a clone whose rows are not laid over a buffer that is ours (our sheets are
-    drawn there, but its rows cannot say which is at its top), and an empty buffer before any
-    phantom of ours is up. Row: `landing_probe` L-W6 (y 0; inside page 1's slot; past it and
-    deeper, the dash, by the poll's tick alone; back at the top; Home; the clone; no phantoms
-    up). Rig: RIG-5's re-check (VERIFY).
+    line while owed (W-1; his wording 2026-11-17, his decision A 2026-11-18): `Page 1 / 71
+    (laying out; going to 56)` -- the first number is a page ON SCREEN, named **only when
+    certain**, else a dash, `Page – / 71 (laying out; going to 56)`; "; going to" is dropped
+    when the two are one page (`Page 1 / 71 (laying out)`, Home in the wait). Certain is one
+    state (`Place.shown_page`): the EMPTY buffer of a fresh open's wait (the rig, RIG-5 on
+    7821baf, 4/4: size 0 from on_ready until it is ours) with our phantoms up
+    (`Viewer.phantoms_up`) puts every phantom at point 0 (`text_point(i, 0)` is 0), page 1's
+    title and sheet first, so page 1 while the viewport's top is inside page 1's slot (its
+    line, one chrome, and its sheet; for a one-page document the whole height). Every other
+    state of the wait is the dash. The section and "this page could not be drawn" follow the
+    shown page and are left out with the dash. The poll's not-ours branch rewrites the bar for
+    an empty buffer (`update_status`, written only when it changed), so a wheel off page 1's
+    slot says the dash at the next tick and back at the top `Page 1`. One home,
+    `viewer.LAYING_OUT` / `GOING_TO` / `NO_PAGE`; `status_line(page, going_to=None)`;
+    `remember_place` is untouched. **How it got here, four rounds on the rig:**
+    (1) 7821baf read the page from the view's own rows (`clone_range`) while the buffer was page
+    lines -- but in every measured wait the buffer is empty, so the bar said the dash for the
+    whole wait over page 1's titled sheet; his decision 2026-11-18 ("as recommended"): the bar
+    says what the sheet shows. (2) 0278fbb named the sheet at the view's top by a push-order
+    stack model -- refuted (8/8 opens by pixels: page 1's sheet again at slot 2, the target's at
+    slot 3; a sheet re-added by its render does not keep its slot), and nothing rewrote the bar
+    on a scroll. (3) 2715427: page 1 only in page 1's slot, the dash below it, the poll's
+    rewrite -- every clause PASS, but at the turn from the empty buffer to our page lines just
+    before the landing the bar named pages no frame showed for 151-682 ms ("Page 93 / 93",
+    "Page 47 / 93", "Page 1321 / 1321"; 7 times in 5 of 9 runs). Their writer is
+    `Place.update_status`'s owed branch through `shown_page`'s rows reading: the buffer page
+    lines again but its rows not laid at the view's y (all line tops still 0, so `clone_range`
+    reads the last page), and a tab's `rows_laid()` is True by definition. The third round was
+    the stop (CLAUDE.md's review-loop rule): no more patching per finding. (4) His decision A:
+    a page only when certain, the dash in every other state -- the rows' reading is gone from
+    the wait (partial layouts over page lines and laid clone rows included: none was ever
+    measured as certain; RIG-5 found no open with the buffer ours in a partial layout). The
+    dash's other states: a read-back's bytes, a clone's rows, an empty buffer below page 1's
+    slot or before any phantom of ours is up. Rows: `landing_probe` L1, L3, L-W1..L-W5 (the
+    dash over page lines; L-W5's section on page 1 of the empty buffer), L-W6 (the empty
+    buffer: y 0, inside the slot, past it and deeper by the poll's tick alone, back at the top,
+    Home, the clone, no phantoms up), L-W7 (the turn: the dash, never the rows' page, then the
+    landing's line); B1 (i) never names p. 1 as the place. Rig: RIG-5's re-check (VERIFY).
   - **N2: a deferred restore takes a newer move of ours.** Every capture of `place.anchor`
     goes through `hold_anchor(anchor, count)`; the async captures (calibrate,
     `_seen_rewrites`) read `destinations` before the anchor (F5); `restore_anchor` puts

@@ -284,8 +284,10 @@ def fresh_store(page):
 
 # ===================================================================== L1
 # FS-1: a forward search into a partial view. In the wait the view does not
-# move, no line, no flash, the page shown and where it is going (W-1),
-# nothing recorded; at the whole: the target, the line, the flash.
+# move, no line, no flash, where it is going -- and no page named, the
+# buffer being page lines in a partial layout (his decision A, 2026-11-18:
+# a page only when certain) -- nothing recorded; at the whole: the target,
+# the line, the flash.
 fresh_store(5)
 v, view = scene()
 p = v.tab_place
@@ -299,8 +301,9 @@ check("L1 in the wait: the view not written, y 0",
 check("L1 in the wait: no forward line, no flash",
       "is on page" not in sync_line(view) and not flashed(v),
       repr(sync_line(view)))
-check("L1 in the wait: the bar names the page shown, going to the target",
-      bar(view).startswith("Page 1 / 70 (laying out; going to 40)  ")
+check("L1 in the wait: no page named (page lines, a partial layout), going "
+      "to the target",
+      bar(view).startswith(u"Page \u2013 / 70 (laying out; going to 40)  ")
       and view.y == 0.0, repr(bar(view)))
 check("L1 in the wait: nothing recorded (store, pdf_pane_page)",
       store() == 5 and view.settings().get("pdf_pane_page") is None,
@@ -348,8 +351,8 @@ v, view = scene()
 p = v.tab_place
 p.goto(10)
 tick(v)
-check("L3 in the wait: p. 1 shown, going to 10, view at the top",
-      bar(view).startswith("Page 1 / 70 (laying out; going to 10)  ")
+check("L3 in the wait: no page named, going to 10, view at the top",
+      bar(view).startswith(u"Page \u2013 / 70 (laying out; going to 10)  ")
       and view.y == 0.0, repr(bar(view)))
 view.complete()
 tick(v)
@@ -388,7 +391,9 @@ def wait_bar(v, view):
 
 
 # L-W1: the tab's rows are the Layout's inside a partial extent that holds
-# p. 3; Sublime's own scroll (a wheel) puts the view there in the wait.
+# p. 3; Sublime's own scroll (a wheel) puts the view there in the wait. Rows
+# read in the wait are no certainty (the rig on 2715427 saw them name pages
+# no frame showed): the dash, wherever the wheel goes (decision A).
 fresh_store(1)
 v, view = scene()
 view.partial = v.layout.page_top(5)
@@ -398,12 +403,12 @@ tick(v)
 forward(v, 40)
 tick(v)
 view.y = v.layout.page_top(2) + 10.0            # the wheel, inside partial
-check("L-W1 a wheel in the wait: the bar follows the frame (p. 3)",
+check("L-W1 a wheel over page lines in the wait (p. 3's rows): the dash",
       p.owed is not None and wait_bar(v, view).startswith(
-          "Page 3 / 70 (laying out; going to 40)  "), repr(bar(view)))
+          u"Page \u2013 / 70 (laying out; going to 40)  "), repr(bar(view)))
 view.y = v.layout.page_top(1) + 10.0
-check("L-W1 ... and back to p. 2",
-      wait_bar(v, view).startswith("Page 2 / 70 (laying out; going to 40)  "),
+check("L-W1 ... and to p. 2's rows: the dash",
+      wait_bar(v, view).startswith(u"Page \u2013 / 70 (laying out; going to 40)  "),
       repr(bar(view)))
 
 # L-W2: a read-back's bytes in the buffer while owed: no page is shown.
@@ -425,7 +430,7 @@ check("L-W2 bytes in the buffer while owed: the dash form",
 sublime.drain()
 
 # L-W3: a clone whose rows are not laid while it is owed: the dash; its
-# rows laid (the tab still partial): its own row's page.
+# rows laid (the tab still partial): still the dash (decision A).
 v, view, clone = loaded(page=4, clone_page=9)
 cp = v.place(clone)
 tick(v)
@@ -435,12 +440,21 @@ check("L-W3 a clone, rows unlaid, owed: the dash form",
 clone.row_tops = lambda row: v.layout.offsets()[min(row, N - 1)]
 clone.y = v.layout.page_top(1) + 10.0
 tick(v)
-check("L-W3 ... its rows laid, still owed: its own row (p. 2)",
+check("L-W3 ... its rows laid, still owed: still the dash",
       cp.owed is not None and bar(clone).startswith(
-          "Page 2 / 70 (laying out; going to 9)  "), repr(bar(clone)))
+          u"Page \u2013 / 70 (laying out; going to 9)  "), repr(bar(clone)))
 
-# L-W5: the section and "could not be drawn" describe the page SHOWN; with
-# no page shown, neither is said.
+# L-W5: the section and "could not be drawn" describe the page SHOWN -- the
+# one certain page, page 1 at the top of the empty buffer's wait; with no
+# page shown, neither is said.
+
+
+def emptied(view):
+    """The buffer empty, as the rig measured it in the wait."""
+    view.store.text = ""
+    view.store.starts = None
+
+
 fresh_store(1)
 v, view = scene()
 v.outline = [(0, "Opening", 1), (0, "Far away", 40)]
@@ -449,8 +463,12 @@ p = v.tab_place
 tick(v)
 forward(v, 40)
 tick(v)
+v.apply_phantoms()
+emptied(view)
+v.update_status()
 check("L-W5 in the wait: the shown page's section and failed note",
-      u"\u00a7 Opening" in bar(view) and "Far away" not in bar(view)
+      bar(view).startswith("Page 1 / 70 (laying out; going to 40)  ")
+      and u"\u00a7 Opening" in bar(view) and "Far away" not in bar(view)
       and "could not be drawn" in bar(view), repr(bar(view)))
 v.failed = set([39])
 v.update_status()
@@ -464,16 +482,18 @@ check("L-W5 no page shown: no section, no failed note",
       and "could not be drawn" not in bar(view), repr(bar(view)))
 sublime.drain()
 
-# L-W4: owed to the page already shown: no "going to".
+# L-W4: Home in the wait over page lines: owed p. 1, but no page is
+# certain there -- the dash with "going to 1" (Home's "(laying out)" alone is
+# the empty buffer's, L-W6).
 fresh_store(1)
 v, view = scene()
 p = v.tab_place
 tick(v)
 p.goto(1)
 tick(v)
-check("L-W4 owed to the page shown: 'Page 1 / 70 (laying out)'",
+check("L-W4 Home over page lines in the wait: the dash, going to 1",
       p.owed is not None and bar(view).startswith(
-          "Page 1 / 70 (laying out)  "), repr(bar(view)))
+          u"Page \u2013 / 70 (laying out; going to 1)  "), repr(bar(view)))
 
 # L-W6: a fresh open's wait with the buffer EMPTY (the rig's RIG-5: size 0
 # from on_ready until the buffer is ours) and our phantoms up -- every one at
@@ -482,12 +502,6 @@ check("L-W4 owed to the page shown: 'Page 1 / 70 (laying out)'",
 # rig found no push order (build2b's re-check: page 1 again at slot 2, the
 # target at slot 3), so the dash. The poll rewrites the bar on a scroll in
 # the wait (no render, no other status write). No phantoms up -> the dash.
-
-
-def emptied(view):
-    """The buffer empty, as the rig measured it in the wait."""
-    view.store.text = ""
-    view.store.starts = None
 
 
 fresh_store(1)
@@ -546,6 +560,37 @@ check("L-W6 ... no phantoms of ours up: the dash",
       repr(bar(view)))
 v._repairing = False
 sublime.drain()
+
+# L-W7: the turn (the rig on 2715427): the empty buffer's wait, then the
+# buffer becomes our page lines just before the landing, its rows not laid
+# at the view's y yet (every line's top still 0: the rows read the last
+# page), owed -- a status write then (a render's delivery) says the dash,
+# never the rows' page; then the landing's own line.
+fresh_store(1)
+v, view = scene()
+p = v.tab_place
+tick(v)
+forward(v, 40)
+tick(v)
+v.apply_phantoms()
+emptied(view)
+v.update_status()
+was = bar(view)
+v.write_buffer()                        # our page lines again
+v.apply_phantoms()
+view.row_tops = lambda row: 0.0         # not laid at the view's y yet
+v.update_status()                       # deliver's
+turn = bar(view)
+view.row_tops = None
+view.complete()
+tick(v)
+tick(v)
+check("L-W7 the turn to page lines before the landing: the dash, never the "
+      "rows' page; then the landing's line",
+      was.startswith("Page 1 / 70 (laying out; going to 40)  ")
+      and turn.startswith(u"Page \u2013 / 70 (laying out; going to 40)  ")
+      and bar(view).startswith("Page 40 / 70  ") and p.owed is None,
+      repr((was, turn, bar(view))))
 
 # ===================================================================== L5
 # Replaced: a forward search, then turn_to p. 3 -> p. 3, the forward line

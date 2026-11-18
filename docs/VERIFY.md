@@ -1048,7 +1048,8 @@ a view that is not a reading of the pages. The headless half is
       a rebuild's bytes window, and FS-4 (the `.tex`'s silent bar with
       keep_focus).
 - [ ] [dev rig] **RIG-5 again, the wait's wording on an empty buffer**
-      (his decision 2026-11-18; `landing_probe` L-W6): b1-wait's arms on the
+      (his decisions 2026-11-18, the last A: a page only when certain;
+      `landing_probe` L-W6, L-W7): b1-wait's arms on the
       build, 4215 + 4213 -- W1 figbig p. 40, W2 with the wheel, W3 Home in
       the wait, W5 pgfmanual's stored p. 56, and a clone made in the wait.
       **Working:** at the top of the view the bar reads `Page 1 / …
@@ -1056,10 +1057,13 @@ a view that is not a reading of the pages. The headless half is
       Home reads `Page 1 / 93 (laying out)`; W2's wheel past page 1's sheet
       turns the first number into the dash within a poll tick (~0.12 s,
       sampled at 20 ms -- no render needed), and scrolling back to the top
-      brings `Page 1` back as fast; then the landing as before. (On
-      build2b 0278fbb the bar did not follow a scroll at all, and below
-      page 1 the frame showed page 1 again at slot 2 and the target at
-      slot 3: the reason for the dash there.)
+      brings `Page 1` back as fast; at the turn from the empty buffer to the
+      pages just before the landing the bar says the dash or `Page 1`, never
+      another page (2715427 named "Page 93 / 93", "Page 47 / 93", "Page 1321
+      / 1321" there for 151-682 ms, 5 of 9 runs); then the landing's own
+      line. (On build2b 0278fbb the bar did not follow a scroll at all, and
+      below page 1 the frame showed page 1 again at slot 2 and the target
+      at slot 3: the reason for the dash there.)
 - [ ] [dev rig] **RIG-4b, a page centred in a narrower Split View**
       (batch1 item 4, F-1/F-2/F-3; `native_probe` 92, `landing_probe`
       L-F1..L-F4, `nav_probe`'s tab pin). RIG-4's shape: the tab's vw 1104,
