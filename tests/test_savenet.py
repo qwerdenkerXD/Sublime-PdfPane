@@ -910,7 +910,14 @@ class TestStatusLine(unittest.TestCase):
         "booking": "PdfPane: your 2 marks are not in thesis.pdf yet -- "
                    "PdfPane could not finish updating the tab after the Save "
                    "As (see the console); save again",
+        # Batch 3 F-1: the kept copy is the only remedy, and the save line
+        # carries C-7's instruction (no count: it is about the file).
+        "copy kept": "PdfPane: thesis.pdf holds this tab's page text -- your "
+                     "annotated PDF is in C:\\T\\pdfpane-saveas-x.pdf: close "
+                     "this tab without saving, copy that file over "
+                     "thesis.pdf, then reopen it",
     }
+    COPY = "C:\\T\\pdfpane-saveas-x.pdf"
 
     # 1c-2: the found causes at a Save As's TARGET: every remedy a Save As.
     TARGET = {
@@ -941,7 +948,7 @@ class TestStatusLine(unittest.TestCase):
     }
     #: The reasons whose line names our PDF (never a target).
     OURS_ONLY = ("not open", "loading", "noroom", "writable now", "changed",
-                 "booking")
+                 "booking", "copy kept")
 
     # With no loaded Viewer, on the kept tab: the remedy goes through
     # Reload, and each cause keeps its own step (E-8).
@@ -981,16 +988,33 @@ class TestStatusLine(unittest.TestCase):
 
     def test_every_line_of_the_table(self):
         for reason, line in self.TABLE.items():
-            self.assertEqual(savenet.status_line(reason, 2, "thesis.pdf"),
-                             line, reason)
+            self.assertEqual(savenet.status_line(
+                reason, 2, "thesis.pdf", copy=self.COPY, holds="page lines"),
+                line, reason)
+
+    def test_the_copy_kept_line(self):
+        """F-1: what the named file holds, read by its path; the same line
+        on the tab and a clone, with a Viewer or none; never a Save As."""
+        for here in (True, False):
+            for opened in (True, False):
+                self.assertEqual(savenet.status_line(
+                    "copy kept", 1, "thesis.pdf", here, opened,
+                    copy=self.COPY, holds="page lines"),
+                    self.TABLE["copy kept"])
+        self.assertEqual(savenet.status_line(
+            "copy kept", 1, "nd.pdf", copy=self.COPY,
+            holds="part of the copy"),
+            "PdfPane: nd.pdf holds part of PdfPane's copy, not a whole PDF -- "
+            "your annotated PDF is in %s: close this tab without saving, "
+            "copy that file over nd.pdf, then reopen it" % self.COPY)
 
     def test_one_mark_is_kept(self):
         """Row 38: the verb agrees with the count, in every line that
         counts."""
         for reason in savenet.REASONS:
-            if reason in ("writable now", "changed"):
+            if reason in ("writable now", "changed", "copy kept"):
                 continue        # no count: the designs' words (14.23.17.1;
-                #                 changed-on-disk design 2)
+                #                 changed-on-disk design 2; batch 3 F-1)
             for opened in (True, False):
                 one = savenet.status_line(reason, 1, "thesis.pdf",
                                           opened=opened)
@@ -1050,7 +1074,8 @@ class TestStatusLine(unittest.TestCase):
         for reason, line in self.TABLE.items():
             if reason != "not open":
                 self.assertEqual(savenet.status_line(
-                    reason, 2, "thesis.pdf", here=False), line, reason)
+                    reason, 2, "thesis.pdf", here=False, copy=self.COPY,
+                    holds="page lines"), line, reason)
 
     def test_with_no_viewer_each_cause_keeps_its_own_step(self):
         """E-8 and the v3.7 attack's minor 5: a tab with no loaded Viewer
@@ -1060,10 +1085,10 @@ class TestStatusLine(unittest.TestCase):
             self.assertEqual(savenet.status_line(
                 reason, 2, "thesis.pdf", opened=False), line, reason)
         for reason in ("not open", "loading", "noroom", "writable now",
-                       "changed"):
+                       "changed", "copy kept"):
             self.assertEqual(savenet.status_line(
-                reason, 2, "thesis.pdf", opened=False),
-                self.TABLE[reason], reason)
+                reason, 2, "thesis.pdf", opened=False, copy=self.COPY,
+                holds="page lines"), self.TABLE[reason], reason)
 
     def test_an_unknown_reason_reads_as_other(self):
         self.assertEqual(savenet.status_line("unsaved", 2, "thesis.pdf"),

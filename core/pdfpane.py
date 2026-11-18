@@ -3037,9 +3037,9 @@ class PdfPaneListener(sublime_plugin.EventListener):
             if answer != "different":
                 print("PdfPane: could not read %s to check the Save As (%s)"
                       % (name, e))
-                return self._save_as_left(
-                    view, gap, self._what_it_holds(gap, answer)[0],
-                    "unreadable")
+                line, holds = self._what_it_holds(gap, answer)
+                return self._save_as_left(view, gap, line, "unreadable",
+                                          kept=self._kept_for(gap, holds))
             print("PdfPane: could not read %s to check the Save As: %s"
                   % (name, e))
             return self._save_as_left(view, gap, (
@@ -3055,9 +3055,10 @@ class PdfPaneListener(sublime_plugin.EventListener):
             if answer != "different" and os.path.exists(target):
                 # F-C (C-6, "read, never guessed"): the target may be the
                 # PDF itself -- the line says what it holds now.
+                line, holds = self._what_it_holds(gap, answer)
                 return self._save_as_left(
-                    view, gap, self._what_it_holds(gap, answer)[0],
-                    self._target_cause(gap, nothing="left"))
+                    view, gap, line, self._target_cause(gap, nothing="left"),
+                    kept=self._kept_for(gap, holds))
             # 1c-1: the target's cause read from it -- missing (not left,
             # or deleted or moved), or held, read-only, denied (review3
             # C-1: what stopped Sublime's write, and stops a Save As again
@@ -3087,7 +3088,10 @@ class PdfPaneListener(sublime_plugin.EventListener):
                 "is in %s. Close this tab without saving, copy that file over "
                 "%s, then reopen it" % (
                     os.path.basename(ours), made[0],
-                    ours if answer == "same" else target)), "left")
+                    ours if answer == "same" else target)), "left",
+                # F-1: the kept copy is the only remedy, and the file it
+                # goes over holds the page text Sublime wrote (landed).
+                kept=(ours if answer == "same" else target, "page lines"))
         # C-5: one byte copy through W1's open (sharing reading only, never
         # creating). Any OSError writes nothing more, and the copy is kept
         # and named -- unless the target already holds the copy's bytes:
@@ -3182,8 +3186,12 @@ class PdfPaneListener(sublime_plugin.EventListener):
         # PdfPane wrote), so K0 would never come (RS-C4): no read-back, K0
         # now.
         if V.unwritten(view):
-            V.set_save_status(view, self._target_cause(gap), name,
-                              at=target)
+            kept = self._kept_for(gap, holds)
+            if kept is not None:
+                self._say_copy_kept(view, gap, kept)
+            else:
+                V.set_save_status(view, self._target_cause(gap), name,
+                                  at=target)
         if holds != "page lines":
             # Only when the PDF itself, read by its own path, holds the
             # page lines (F-D): a target's page lines say nothing of it.
@@ -3292,7 +3300,26 @@ class PdfPaneListener(sublime_plugin.EventListener):
         cause = savenet.why_unwritable(target) or nothing
         return "not left" if cause == "missing" and not existed else cause
 
-    def _save_as_left(self, view, gap, message, reason, ours_named=False):
+    @staticmethod
+    def _kept_for(gap, holds):
+        """F-1 (batch 3): where _what_it_holds's line is C-7's instruction
+        -- ours holds the page lines or part of the copy -- the save line
+        carries it: (the file the copy goes over, what it holds); else
+        None."""
+        if holds in ("page lines", "part of the copy"):
+            return gap.save_as[1], holds
+        return None
+
+    @staticmethod
+    def _say_copy_kept(view, gap, kept):
+        """The "copy kept" save line (F-1): the file the kept copy must go
+        over, what it holds, the copy's path."""
+        named, holds = kept
+        V.set_save_status(view, "copy kept", os.path.basename(named),
+                          at=named, copy=gap.save_as[2][0], holds=holds)
+
+    def _save_as_left(self, view, gap, message, reason, ours_named=False,
+                      kept=None):
         """A Save As whose target PdfPane does not touch (C2), or one with
         no Viewer to adopt it (C-5): back on the document, the marks still
         pending, and `message` -- what is true of the target -- said. The
@@ -3307,7 +3334,9 @@ class PdfPaneListener(sublime_plugin.EventListener):
         except Exception:
             pass
         if V.unwritten(view):
-            if ours_named:
+            if kept is not None:
+                self._say_copy_kept(view, gap, kept)
+            elif ours_named:
                 V.set_save_status(view, reason, os.path.basename(ours))
             else:
                 V.set_save_status(view, reason, os.path.basename(target),

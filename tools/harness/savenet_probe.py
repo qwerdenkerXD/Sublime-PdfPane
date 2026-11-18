@@ -16179,10 +16179,13 @@ def _(arm, label):
                   % name and "untouched" not in line(view),
                   "line=%r target marks=%d" % (line(view), annots(target)))
         else:
-            check("%s: \"same\" (C-7's line): the \"left\" words, naming "
-                  "the target" % tag, line(view) == head(1, "untouched.pdf")
-                  + LEFT.replace("Save As again",
-                                 "PdfPane: Reload, then Save As again"),
+            # Since batch 3 F-1 (row 256): the kept copy is the only remedy,
+            # and the save line carries C-7's instruction.
+            copies = [os.path.join(TEMP, n) for n in os.listdir(TEMP)
+                      if n.startswith("pdfpane-saveas-")]
+            check("%s: \"same\" (C-7's line): the save line is the kept "
+                  "copy's instruction (F-1)" % tag, len(copies) == 1
+                  and line(view) == copy_kept_line(name, copies[0]),
                   "line=%r" % line(view))
     elif arm == "(e)":
         # Row 223 (d): the bookkeeping after the copy-over raises.
@@ -16378,6 +16381,76 @@ def _(arm, label):
               line.startswith("PdfPane: could not draw page(s) ")
               and line.endswith(want) and "\n" not in line,
               "err=%r" % line)
+
+
+# ------------- batch 3 (f): where the kept copy is the only remedy (F-1)
+
+def copy_kept_line(named, copy, holds="this tab's page text"):
+    return ("PdfPane: %s holds %s -- your annotated PDF is in %s: close this "
+            "tab without saving, copy that file over %s, then reopen it"
+            % (named, holds, copy, named))
+
+
+@row(256, [("(f1)", "a hard link, the Viewer dropped"),
+           ("(f2)", "a hard link, the copy-over failing"),
+           ("(f3)", "a hard link, the copy over"),
+           ("(f4)", "a hard link that cannot be read")])
+def _(arm, label):
+    # Batch 3 (f), rule F-1 (rig (6)(d), 4/4): a Save As onto a hard link
+    # of the PDF writes the page text through it; where C-7's instruction
+    # (copy the kept PDF over it) is the only remedy, the save line -- the
+    # visible key -- carries it ("copy kept"), naming the file and the
+    # copy, never "Reload, then Save As again", which cannot bring it back.
+    # Reverts: the branches' "left" ((f1)); _copy_not_over's target cause
+    # ((f2)).
+    name = "nd.pdf"
+    tag = "row 256 %s %s" % (arm, label)
+    path = copy_of(name, SMALL)
+    view, viewer = open_tab(path)
+    mark(viewer)
+    target = os.path.join(folder(), "link.pdf")
+    os.link(path, target)
+    undo = (lambda: None)
+    if arm == "(f1)":
+        AFTER_WRITE.append(lambda at: at == target and V.VIEWERS.pop(
+            view.id(), None))
+    elif arm == "(f2)":
+        undo = copy_over_fails("at the open")
+    elif arm == "(f4)":
+        # Row 247 (r)'s plant (2-A): the target's own read raises; ours,
+        # read by its path, holds the page text (_what_it_holds).
+        real = savenet.only_page_lines
+
+        def unreadable(at, *args, **kwargs):
+            if at == target:
+                raise PermissionError(13, "Permission denied (the probe)", at)
+            return real(at, *args, **kwargs)
+        savenet.only_page_lines = unreadable
+        undo = lambda: setattr(savenet, "only_page_lines", _only_page_lines)
+    try:
+        save_as(view, target)
+    finally:
+        undo()
+        del AFTER_WRITE[:]
+    run_for(500)
+    # Sublime's own box after these alias routes (row 223 (f)/(g), 222 (g)
+    # at master too): not this item's.
+    del CHANGED[:]
+    copies = [os.path.join(TEMP, n) for n in os.listdir(TEMP)
+              if n.startswith("pdfpane-saveas-")]
+    if arm == "(f3)":
+        check("%s: the copy went over the PDF through the link (a Viewer): "
+              "no save line about it, the marks booked" % tag,
+              not line(view) and annots(path) == annots(SMALL) + 1,
+              "line=%r" % line(view))
+        return
+    copy = copies[0] if len(copies) == 1 else "?"
+    check("%s: nd.pdf holds the page text: the save line is the kept "
+          "copy's instruction, naming the copy and nd.pdf, no \"Save As "
+          "again\"" % tag, read(path).startswith(b"\n")
+          and line(view) == copy_kept_line(name, copy)
+          and "Save As again" not in line(view),
+          "line=%r" % line(view))
 
 
 # ------------------------------------------------- the once-only option

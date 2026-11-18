@@ -695,10 +695,19 @@ SAVE_AS_SAID = {
 # be read to check; "booking", OUR PDF's line after a copy that went over
 # when PdfPane's own bookkeeping raised.
 REASONS = (("not open", "loading", "noroom", "writable now", "changed",
-            "booking") + tuple(sorted(SAVE_AS_SAID)) + tuple(sorted(FOUND)))
+            "booking", "copy kept") + tuple(sorted(SAVE_AS_SAID))
+           + tuple(sorted(FOUND)))
+
+# "copy kept" (batch 3, F-1): what the file the copy must go over holds,
+# read by its own path, in the save line that carries C-7's instruction.
+KEPT_HOLDS = {
+    "page lines": "holds this tab's page text",
+    "part of the copy": "holds part of PdfPane's copy, not a whole PDF",
+}
 
 
-def status_line(reason, n, name, here=True, opened=True, target=False):
+def status_line(reason, n, name, here=True, opened=True, target=False,
+                copy=None, holds=None):
     """The save net's line for `reason`, `n` unwritten marks and the
     document's file name.
 
@@ -707,7 +716,10 @@ def status_line(reason, n, name, here=True, opened=True, target=False):
     Viewer, so a save can write the marks once the cause is gone; with
     none, the step goes through PdfPane: Reload. `target`: the line names a
     Save As's target, not our PDF (1c-2): its remedy is always a Save As,
-    for a save writes our PDF."""
+    for a save writes our PDF. "copy kept" (F-1): `name` is the file the
+    kept `copy` must go over, and `holds` what it holds -- the save line is
+    the visible key, so it carries C-7's instruction itself; no count, no
+    Reload, no Save As, which cannot bring that file back."""
     marks = "your %s %s" % (_marks(n), _are(n))
     if reason == "not open":
         if here:
@@ -718,6 +730,11 @@ def status_line(reason, n, name, here=True, opened=True, target=False):
     if reason == "loading":
         return ("PdfPane: %s has not finished loading -- %s kept; save "
                 "again in a moment" % (name, marks))
+    if reason == "copy kept":
+        return ("PdfPane: %s %s -- your annotated PDF is in %s: close this "
+                "tab without saving, copy that file over %s, then reopen it"
+                % (name, KEPT_HOLDS.get(holds, KEPT_HOLDS["page lines"]),
+                   copy, name))
     if reason == "noroom":
         return ("PdfPane: the last save attempt found no room in the temp "
                 "folder -- nothing was written")

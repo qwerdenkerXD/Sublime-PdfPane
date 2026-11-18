@@ -12437,9 +12437,18 @@ def unwritten(view):
 def save_reason(view):
     """(reason, name) of the save status on this tab, or (None, "")."""
     value = view.settings().get("pdf_pane_save_reason")
-    if isinstance(value, list) and len(value) == 2:
+    if isinstance(value, list) and len(value) in (2, 4):
         return value[0], value[1]
     return None, ""
+
+
+def save_kept(view):
+    """A "copy kept" record's (copy, holds) (batch 3, F-1), else (None,
+    None)."""
+    value = view.settings().get("pdf_pane_save_reason")
+    if isinstance(value, list) and len(value) == 4:
+        return value[2], value[3]
+    return None, None
 
 
 def refresh_save_status(view):
@@ -12460,10 +12469,13 @@ def refresh_save_status(view):
     # The file the cause was found at, kept by its path: a Save As's
     # target's cause is never said of the PDF (review F3), not even of a
     # target with the PDF's file name in another folder (round 2, N2).
+    copy, holds = save_kept(view)
     if at:
-        return set_save_status(view, reason, os.path.basename(at), at=at)
+        return set_save_status(view, reason, os.path.basename(at), at=at,
+                               copy=copy, holds=holds)
     path = view.settings().get("pdf_pane_path") or ""
-    set_save_status(view, reason, os.path.basename(path))
+    set_save_status(view, reason, os.path.basename(path), copy=copy,
+                    holds=holds)
 
 
 def _loaded_viewer(view):
@@ -12473,7 +12485,7 @@ def _loaded_viewer(view):
     return viewer is not None and viewer.layout is not None
 
 
-def set_save_status(view, reason, name, at=None):
+def set_save_status(view, reason, name, at=None, copy=None, holds=None):
     """Say on every view of the buffer why a save did not write the marks.
     Returns `view`'s line.
 
@@ -12481,6 +12493,10 @@ def set_save_status(view, reason, name, at=None):
     the PDF -- a Save As's target -- and is kept for the refresh; without
     it, the line is the PDF's, which a refresh names as it is called then.
     A target with the PDF's file name is named with its folder.
+
+    `copy` and `holds` are a "copy kept" line's (batch 3, F-1): the kept
+    copy's path and what the named file holds, kept with the record for
+    the refresh as `at` is.
 
     `view` is the keyed tab, and the count is its own (twins are B6). The
     words are each view's: the keyed tab with no loaded Viewer is "this
@@ -12506,9 +12522,11 @@ def set_save_status(view, reason, name, at=None):
         here = (bool(other.settings().get("pdf_pane_path"))
                 and not _loaded_viewer(other))
         text = savenet.status_line(reason, n, name, here=here, opened=opened,
-                                   target=bool(elsewhere))
+                                   target=bool(elsewhere), copy=copy,
+                                   holds=holds)
         other.set_status(SAVE_STATUS, text)
-        other.settings().set("pdf_pane_save_reason", [reason, elsewhere])
+        other.settings().set("pdf_pane_save_reason", [reason, elsewhere] + (
+            [copy, holds] if copy else []))
         if other.id() == view.id():
             line = text
     return line
