@@ -2997,7 +2997,10 @@ class TestTheSaveNet(unittest.TestCase):
         self.assertEqual(importing, {("savenet.py", "hold"),
                                      ("savenet.py", "holds"),
                                      ("savenet.py", "release"),
-                                     ("savenet.py", "hold_for_append")})
+                                     ("savenet.py", "hold_for_append"),
+                                     # D-1 (batch 3 (d)): its probe asks
+                                     # Windows as holds does.
+                                     ("savenet.py", "why_unwritable")})
 
 
 def _sync_refs(node):

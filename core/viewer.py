@@ -12273,6 +12273,19 @@ def resting_place(view):
     return refusal
 
 
+def _rests_held(view):
+    """Does a stuck tab rest at a PDF a hold still holds (a dying
+    generation's, leaked until Sublime exits)? holds() asked of exactly the
+    mark's resting name, as resting_place asks."""
+    try:
+        name = resting_name(view)
+        return bool(name) and not savenet.names_the_refusal(name) \
+            and not savenet.names_a_decoy(name) and savenet.holds(name)
+    except Exception:
+        traceback.print_exc()
+        return False
+
+
 def say_stuck(view):
     """S-6 (K-CAP): a stuck tab says what to do, by its unwritten marks, in
     its status line. No caption -- a tab with a file name never gets one
@@ -12292,11 +12305,21 @@ def say_stuck(view):
         line = ("PdfPane: a Save As of %s was interrupted; your annotated PDF "
                 "is in %s. Close this tab without saving, copy that file over "
                 "%s, then reopen it" % (name, kept[0], kept[1]))
+    elif marks:
+        line = ("PdfPane: %s was being saved when PdfPane reloaded -- "
+                "restart Sublime to save its %d mark(s); with hot exit on, "
+                "they come back after the restart" % (name, marks))
+    elif _rests_held(view):
+        # Batch 3 (d), the attack's class 1: the dead generation's hold on
+        # the PDF lives until Sublime exits (S-3, K-2), so reopening the
+        # PDF would meet it ("open in another program" -- PdfPane's own);
+        # restart is the one true remedy, whatever the mark count.
+        line = ("PdfPane: %s was being saved when PdfPane reloaded -- "
+                "restart Sublime: that save still holds %s until then"
+                % (name, name))
     else:
-        line = "PdfPane: %s was being saved when PdfPane reloaded -- %s" % (
-            name, "restart Sublime to save its %d mark(s); with hot exit "
-            "on, they come back after the restart" % marks if marks
-            else "close this tab and open the PDF again")
+        line = ("PdfPane: %s was being saved when PdfPane reloaded -- close "
+                "this tab and open the PDF again" % name)
     for other in buffer_views(view):
         try:
             other.set_status("pdfpane_err", line)

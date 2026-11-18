@@ -953,14 +953,24 @@ _why_unwritable = savenet.why_unwritable
 
 
 def _model_open(path, mode="r"):
-    """why_unwritable's open for update, under the model's share modes."""
+    """why_unwritable's open for update, under the model's share modes --
+    refused as CPython's FileIO is on Windows (the rig, batch 3 (d)): a
+    PermissionError with errno 13 and NO winerror, a held file and a
+    read-only one alike. (It raised SharingViolation, winerror 32, which
+    Windows' open() never gives: the old false pass.)"""
     if WINAPI.held(path):
-        raise SharingViolation(13, "sharing violation", path)
+        raise PermissionError(13, "Permission denied", path)
     return open(path, mode)
 
 
-def why_unwritable(path, access=os.access, opener=_model_open):
-    return _why_unwritable(path, access, opener)
+def why_unwritable(path, access=os.access, opener=_model_open, create=None,
+                   close=None):
+    """The model's Windows (D-1): the probe through the fake _winapi's
+    CreateFile, whose refusal carries the winerror, as Windows' does; off
+    Windows (WINDOWS[0] False), the built-in open's path."""
+    if create is None and WINDOWS[0]:
+        create, close = WINAPI.CreateFile, WINAPI.CloseHandle
+    return _why_unwritable(path, access, opener, create=create, close=close)
 
 
 
@@ -2334,9 +2344,11 @@ def _():
     BACKEND.write_fails = held
     real = savenet.why_unwritable if savenet else None
     if savenet:
-        def opener(p, mode):
+        # D-1: Windows' CreateFile refusing with the winerror (the opener
+        # it used to take never carries one on Windows).
+        def create(*args):
             raise held
-        savenet.why_unwritable = functools.partial(real, opener=opener)
+        savenet.why_unwritable = functools.partial(real, create=create)
     try:
         result = close(view, "ja")
     finally:
@@ -3440,9 +3452,9 @@ def refused_then_kept(name, cause):
         error.winerror = {"held": 32, "denied": 5}[cause]
         BACKEND.write_fails = error
 
-        def opener(p, mode):
+        def create(*args):              # D-1: CreateFile's refusal
             raise error
-        savenet.why_unwritable = functools.partial(real, opener=opener)
+        savenet.why_unwritable = functools.partial(real, create=create)
     try:
         result = close(view, "ja")
     finally:
@@ -16639,6 +16651,86 @@ def _(arm, label):
           and during == [("", False), ("", False)]
           and bar == "PdfPane: loading %s..." % name,
           "old=%r during=%r bar=%r" % (old, during, bar))
+
+
+# ------- batch 3 (d), D-1: why_unwritable asks Windows as `holds` does
+
+@row(259, [("(d4)", "a plain save of a held PDF"),
+           ("(d5)", "the cause read after PdfPane's own hold"),
+           ("(s)", "a stuck tab resting at its held PDF")])
+def _(arm, label):
+    # Batch 3 (d), D-1 (the rig confirmed H-d: in the plugin host open(p,
+    # 'r+b') raises PermissionError errno 13, winerror None, for a held
+    # file and a read-only one alike; _winapi.CreateFile gives 32 vs 5):
+    # on Windows why_unwritable probes through CreateFile (read and write,
+    # sharing all) and releases at once. (d3) is row 253 (k), now on it.
+    # (d4) a plain save of a PDF another program holds: "open in another
+    # program; close it there, then save again". (d5) a refusal under
+    # PdfPane's own IX hold, W's Overwrite clearing the attribute: the
+    # cause read after the release says "writable now", never "open in
+    # another program" about PdfPane itself. (s) the attack's class 1: a
+    # stuck tab resting at its PDF that a dying generation's hold still
+    # holds says "restart Sublime" whatever the mark count. Reverts: the
+    # opener-based probe ((d4), and 253 (k)); the cause read before the
+    # release ((d5)); the mark count deciding ((s)).
+    name = "thesis.pdf"
+    tag = "row 259 %s %s" % (arm, label)
+    path = copy_of(name)
+    view, viewer = open_tab(path)
+    if arm == "(d4)":
+        mark(viewer)
+        another_program(path)           # a viewer's lock, Acrobat's kind
+        try:
+            console(lambda: (ctrl_s(view), run_for(2500)))
+        finally:
+            release_others()
+        check("%s: \"open in another program; close it there, then save "
+              "again\"" % tag, line(view) == "PdfPane: your 1 mark is not "
+              "in %s yet -- the last save attempt found it open in another "
+              "program; close it there, then save again" % name,
+              "line=%r" % line(view))
+    elif arm == "(d5)":
+        mark(viewer)
+        read_only(path)
+        AFTER_WRITE.append(lambda at, path=path: writable(path))
+        try:
+            printed = console(lambda: (menu_save(view), run_for(2500)))
+        finally:
+            writable(path)
+        check("%s: a refusal at IX's hold over a read-only PDF, the attribute "
+              "cleared before the post: \"writable now\", never \"open in "
+              "another program\"" % tag,
+              "writable now" in line(view)
+              and "open in another program" not in printed + line(view),
+              "line=%r" % line(view))
+    else:
+        # A refusal at IX (its divert could not be made: "noroom", no mark),
+        # its post withheld past a plugin reload: the dying generation's
+        # hold is never released (S-3, K-2).
+        real_divert = L._divert
+        L._divert = lambda *a, **k: False
+        try:
+            menu_save(view, withhold_post=True)
+        finally:
+            L._divert = real_divert
+        held = list(WINAPI.open_handles(path))
+        reloaded(259, "vouched", "314")
+        stuck = V.stuck(view)
+        line_now = err(view)
+        hook(view, "on_post_save")          # the late post, a stuck one's
+        run_for(500)
+        still = list(WINAPI.open_handles(path))
+        check("%s: stuck, its PDF still held, no mark: \"restart Sublime\", "
+              "not \"close this tab and open the PDF again\"" % tag,
+              held and stuck and still and line_now == (
+                  "PdfPane: %s was being saved when PdfPane reloaded -- "
+                  "restart Sublime: that save still holds %s until then"
+                  % (name, name)),
+              "held=%r stuck=%s line=%r" % (held, stuck, line_now))
+        for handle in still:                # the process exits: let go
+            WINAPI.CloseHandle(handle)
+        close(view, answer="nein")
+        run_for(500)
 
 
 # ------------------------------------------------- the once-only option

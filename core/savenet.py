@@ -489,24 +489,45 @@ def names_the_pdf(name, pdf, path=os.path, scandir=os.scandir,
     return "same file"
 
 
-def why_unwritable(path, access=os.access, opener=open):
+def why_unwritable(path, access=os.access, opener=open, create=None,
+                   close=None):
     """Why `path` cannot be written: "missing", "read-only", "held",
     "denied", or None when nothing says it cannot.
 
-    Writes nothing: the open is for update and is closed at once."""
+    Writes nothing: the open is for reading and writing, sharing everything,
+    and is closed at once. D-1 (batch 3 (d); the rig confirmed H-d): on
+    Windows it asks Windows the way `holds` does, through
+    _winapi.CreateFile, whose OSError carries the real winerror -- 32 or 33
+    "held", 5 "denied". The built-in open() raises an errno-based
+    PermissionError there (errno 13, winerror None) for a held file and a
+    read-only one alike, so it could never tell them. Elsewhere (no share
+    modes) the built-in open, which says nothing of a hold. `create` and
+    `close` are _winapi.CreateFile and CloseHandle (injectable)."""
     if not os.path.exists(path):
         return "missing"
     if not access(path, os.W_OK):
         return "read-only"
-    try:
-        with opener(path, "r+b"):
+    if create is None and os.name == "nt":
+        import _winapi
+        create = _winapi.CreateFile
+    if create is None:
+        try:
+            with opener(path, "r+b"):
+                pass
+        except OSError:
             pass
+        return None
+    try:
+        handle = create(path, GENERIC_READ | GENERIC_WRITE, FILE_SHARE_ALL, 0,
+                        OPEN_EXISTING, 0, 0)
     except OSError as e:
         code = getattr(e, "winerror", None)
         if code in (SHARING_VIOLATION, LOCK_VIOLATION):
             return "held"
         if code == ACCESS_DENIED:
             return "denied"
+        return None
+    release(handle, close)
     return None
 
 

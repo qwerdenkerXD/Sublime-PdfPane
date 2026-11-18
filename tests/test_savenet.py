@@ -28,12 +28,13 @@ def fake_stat(dev=1, ino=7, size=100, mtime_ns=5):
 
 
 def raising(winerror):
-    """An opener that fails the way Windows does, with this winerror."""
-    def opener(path, mode):
+    """_winapi.CreateFile failing the way Windows does, with this winerror
+    (batch 3 D-1: why_unwritable's Windows path asks it, as holds does)."""
+    def create(*args):
         error = OSError(13, "refused")
         error.winerror = winerror
         raise error
-    return opener
+    return create
 
 
 class TestOwnSaves(unittest.TestCase):
@@ -247,7 +248,7 @@ class TestWhyUnwritable(unittest.TestCase):
         """A deleted document is not "read-only" (attack-stage1 M3)."""
         gone = os.path.join(self.folder, "gone.pdf")
         self.assertEqual(savenet.why_unwritable(
-            gone, access=lambda p, m: False, opener=raising(32)), "missing")
+            gone, access=lambda p, m: False, create=raising(32)), "missing")
 
     def test_read_only(self):
         os.chmod(self.path, stat.S_IRUSR | stat.S_IRGRP)
@@ -261,19 +262,45 @@ class TestWhyUnwritable(unittest.TestCase):
 
     def test_held_by_another_program(self):
         self.assertEqual(savenet.why_unwritable(
-            self.path, opener=raising(32)), "held")
+            self.path, create=raising(32)), "held")
 
     def test_locked_by_another_program(self):
         self.assertEqual(savenet.why_unwritable(
-            self.path, opener=raising(33)), "held")
+            self.path, create=raising(33)), "held")
 
     def test_access_denied(self):
         self.assertEqual(savenet.why_unwritable(
-            self.path, opener=raising(5)), "denied")
+            self.path, create=raising(5)), "denied")
 
     def test_another_error_is_no_reason(self):
         self.assertIsNone(savenet.why_unwritable(
-            self.path, opener=raising(None)))
+            self.path, create=raising(None)))
+
+    def test_the_windows_probe_asks_for_read_write_sharing_all(self):
+        """D-1 (d1): the Windows path's one open, released at once."""
+        asked, closed = [], []
+
+        def create(*args):
+            asked.append(args[1:])
+            return 41
+        self.assertIsNone(savenet.why_unwritable(
+            self.path, create=create, close=closed.append))
+        self.assertEqual(asked, [(savenet.GENERIC_READ | savenet.GENERIC_WRITE,
+                                  savenet.FILE_SHARE_ALL, 0,
+                                  savenet.OPEN_EXISTING, 0, 0)])
+        self.assertEqual(closed, [41])
+
+    def test_the_built_in_open_never_says_held(self):
+        """D-1 (d2), the honest stub: CPython's FileIO on Windows raises
+        PermissionError(13) with winerror None for a held file and a
+        read-only one alike -- the old stub, an opener raising with a
+        winerror, passed where Windows never would. Through the opener no
+        cause is claimed; "held" comes from `create` alone."""
+        def file_io(path, mode):
+            raise PermissionError(13, "Permission denied", path)
+        self.assertIsNone(savenet.why_unwritable(self.path, opener=file_io))
+        self.assertEqual(savenet.why_unwritable(
+            self.path, opener=file_io, create=raising(32)), "held")
 
     def test_it_writes_nothing(self):
         before = os.stat(self.path)
