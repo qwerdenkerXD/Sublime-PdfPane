@@ -34,7 +34,7 @@ left, each answerable by a run of that rig (`../PdfPane-Rig`, frozen since
 2026-10-14) on its clean profile once its next build step (stage 1b) is in.
 Its first batch (2026-10-10) answered five, narrowed two, and found that a PDF
 tab never wears a project's scheme. Boxes marked [dev rig] are the dev rig's
-(`../PdfPane-DevRig`), the small rig agents drive while building: 26 are
+(`../PdfPane-DevRig`), the small rig agents drive while building: 23 are
 open, and Copy ▸ Image's jobs ran on it.
 Skip them in a sitting; a run that settles one moves it to
 *Answered* like any tick. Section 2 is gone from this list: it was a design
@@ -709,18 +709,6 @@ the review.
       PdfPane: Reload asks for it"; (b) the typed text appears in the prompt;
       (c) the prompt is still there and takes what you type. **Tell me:** what
       you saw in each, and any other package's text beside (a).
-- [ ] [dev rig] **RIG-2 (b) again, the password being checked** (2b-1,
-      built 2026-11-18; `savenet_probe` 990). On the build with 2b, 4215 +
-      4213, lockedbig (the 10,368-page AES PDF): L4 (Enter on the prompt at
-      open) and L5 (Reload of the kept tab, then Enter), in the tab and its
-      clone, a press every 0.5 s during the check (F3, alt+F3, Find All,
-      ctrl+f, ctrl+i); shot the tab's bar and the clone's own bar.
-      **Working:** every press and the tab's bar read "PdfPane: checking the
-      password for lbA.pdf..."; at the verdict the bar shows "loading
-      lbA.pdf..." with no "needs a password" beside it; a wrong password
-      brings back "needs a password" and the Wrong password prompt.
-      `say_locked` and the checking line are written on the tab only:
-      whether the clone's bar shows the tab's line is the rig's to say.
 - [ ] [dev rig] **B3, K7 as built**, RC-K9's routes: a cut file, then whole; a
       real `latexmk`; F-BOX's Reload; and E2: the PDF missing at a restart,
       then back. **Working:** it reopens only when the file is complete and
@@ -1046,39 +1034,6 @@ a view that is not a reading of the pages. The headless half is
       wheel), one clean jump, RL-1's arms no longer snapping back, a key in
       a rebuild's bytes window, and FS-4 (the `.tex`'s silent bar with
       keep_focus).
-- [ ] [dev rig] **RIG-5 again, the wait's wording on an empty buffer**
-      (his decisions 2026-11-18, the last A: a page only when certain;
-      `landing_probe` L-W6, L-W7): b1-wait's arms on the
-      build, 4215 + 4213 -- W1 figbig p. 40, W2 with the wheel, W3 Home in
-      the wait, W5 pgfmanual's stored p. 56, and a clone made in the wait.
-      **Working:** at the top of the view the bar reads `Page 1 / …
-      (laying out; going to 40)` (W5: `going to 56`), never the dash; W3's
-      Home reads `Page 1 / 93 (laying out)`; W2's wheel past page 1's sheet
-      turns the first number into the dash within a poll tick (~0.12 s,
-      sampled at 20 ms -- no render needed), and scrolling back to the top
-      brings `Page 1` back as fast; at the turn from the empty buffer to the
-      pages just before the landing the bar says the dash or `Page 1`, never
-      another page (2715427 named "Page 93 / 93", "Page 47 / 93", "Page 1321
-      / 1321" there for 151-682 ms, 5 of 9 runs); then the landing's own
-      line. (On build2b 0278fbb the bar did not follow a scroll at all, and
-      below page 1 the frame showed page 1 again at slot 2 and the target
-      at slot 3: the reason for the dash there.)
-- [ ] [dev rig] **RIG-4b, a page centred in a narrower Split View**
-      (batch1 item 4, F-1/F-2/F-3; `native_probe` 92, `landing_probe`
-      L-F1..L-F4, `nav_probe`'s tab pin). RIG-4's shape: the tab's vw 1104,
-      its Split View in a group of its own at vw 412, on 4215 and 4213. (a)
-      ctrl+0 in the clone: x = pad - (vw - width)/2, and 14 ± 1 px of
-      background at both page edges [px]. (b) From there ctrl+- once, and
-      ctrl+= once: a page wider than the clone keeps its point, a fitting
-      one is centred. (c) A hot-exit restart with the clone fitted, once on a
-      page past 1 and once on page 1: it comes back centred, and is still
-      centred at +4 and +8 s.
-      (d) A fresh open of a long PDF with the clone owed (a stored page in
-      the clone) and a fit during the wait: it lands centred. (e) The tab
-      after each step: x 0, its page edges as on master. **Working:** the
-      x the arms name, and in the clips a page with clean edges and even
-      margins in the clone, the tab as before.
-
 ## 15. Links in side by side and Split View — new, 2026-11-17
 
 Built (design `~/.claude-scratch/pdfpane/links-fix/design.md` §6-7, attack
@@ -1116,6 +1071,9 @@ in `docs/PLAN.md`; this is only an index so nothing looks unasked.
 
 | asked | answer |
 | --- | --- |
+| RIG-2 (b) again (2b-1): on a 10,368-page AES PDF, does every press during the password check say "checking the password", and at the verdict only "loading"? | **Yes**, 4215 + 4213, at open and after Reload, tab and clone (0278fbb); a wrong password brings back "needs a password" and the prompt; the clone's own bar stays empty. |
+| RIG-5 again: does the wait's bar name a page only when certain (decision A)? | **Yes**, on master f953f67, 4 runs: `Page 1 … (laying out; going to 40)` at the empty top, the dash past page 1's slot within 100-264 ms, `Page 1` again on the way back, Home `(laying out)`, the dash at slots 2/3, and no other page at the turn to page lines (2715427 had 151-682 ms of false pages). |
+| RIG-4b: a page centred in a narrower Split View? | **Yes** for (a) 14 \| 14 px, the keeps (wheel, PgDn, goto, Back, find, F3, Find All landing), (c) a restart on p. 5 and p. 1, (e) the tab unchanged, `centre_pages` off 0 \| 28 (7821baf); **no** for (b): after ctrl+- a fitting page sits 88 \| 17 px (Sublime allows x only to extent − vw + 17; master 91 \| 0) -- his call, asked; (d) not reachable on the rig (a restart has no wait), its stand-in (a clone fitted in a fresh open's wait) lands centred. |
 | RIG-1b, the write-nothing warning (2026-11-18, b6a33e5, 4215 + 4213, RIG-1's listener): first on the bar, the full console text, cleared by a copy back either way, kept across a plugin reload; a refused mark says the file was overwritten; does any of Sublime's own save routes land on the PDF? | **Working as built**, and **no** route of Sublime's own lands on the PDF (Save All, the close prompt, a build's save_all, focus-lost; text and Hexadecimal tabs, 48 route-runs). Notes in `docs/PLAN.md`. |
 | RIG-5 (7821baf): the wait's bar in a fresh open, and does `text_to_layout` of a laid prefix match the frame? | The bar read `Page – / N (laying out; going to M)` for the whole wait: the tab's buffer was EMPTY (size 0) from on_ready until it was ours, while the frame showed a blank sheet titled "page 1 of N" (pgfmanual). Fixed by his decision 2026-11-18 (the bar says what the sheet shows; PLAN, W-1). The prefix question is NOT REACHABLE: no measured open had the buffer ours with a partial layout. |
 | Links side by side and in Split View (LF-1, 2026-11-17): does a link in an unfocused selected pane follow on the first click, with the selection kept? | **Yes**, every arm on 4215 and 4213; with an image sheet in front it stays two clicks — Sublime runs no command there. |

@@ -433,6 +433,13 @@ third was closed with its marks, and the last showed the PDF's bytes as text.
     `attach`, tab and clone); findui_probe's L-1 rows (the shipped Linux and macOS find keys' bindings and args, tab and
     clone, a locked tab and one loading again; the palette's greying; an ordinary file) and F1 rows; test_wiring's
     `TestTheFindKeyOnATabWithNoDocument` (every OS keymap passes `from_key`; run, is_enabled and is_visible take it).
+  - **Batch 1 measured on the dev rig after it landed (2026-11-18; the find-all rig README, *Batch 1 build (7821baf)*,
+    *Batch 1 build2b (0278fbb)*, *RIG-5 on master (f953f67)*):** RIG-2 (b) and RIG-5 hold as VERIFY's Answered rows say;
+    RIG-4b holds except (b) -- after ctrl+- in a narrower clone a fitting page sits 88 | 17 px, because Sublime lets x go
+    only to extent − vw + 17 and the extent is the tab's (fit_x's documented fallback; master 91 | 0); his call. Declared,
+    class 3: at the turn from the empty buffer to page lines the empty top's `Page 1 … (laying out …)` can stay up
+    22-106 ms until the landing's own line (no bar write falls in that gap; `shown_page()` is already None; page 1 is
+    then still the page in view).
   - **2b-1, the password being checked says so** (batch1 design 'item 2b', 2026-11-18; class 1, rare: RIG-2 (b) on
     the 10,368-page AES fixture, 4/4 on 4215 and 4213 -- for 7.4-10.3 s after Enter, at open and after Reload of the
     kept tab, every find press said the stale "needs a password", since no Viewer exists until the check's verdict).
