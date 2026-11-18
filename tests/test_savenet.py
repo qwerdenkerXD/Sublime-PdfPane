@@ -992,6 +992,19 @@ class TestStatusLine(unittest.TestCase):
                 reason, 2, "thesis.pdf", copy=self.COPY, holds="page lines"),
                 line, reason)
 
+    def test_the_last_save_as_line(self):
+        """Batch 3 (c), Option S: both facts, and the target's remedy."""
+        self.assertEqual(
+            savenet.last_save_as_line("ro2.pdf", "read-only", "c2.pdf"),
+            "PdfPane: the last Save As did not write ro2.pdf (read-only) -- "
+            "this save wrote your marks into c2.pdf; to put them in ro2.pdf, "
+            "clear that, then Save As again")
+        self.assertEqual(
+            savenet.last_save_as_line("copy.pdf", "not left", "c2.pdf"),
+            "PdfPane: the last Save As did not write copy.pdf (the Save As "
+            "left no file there) -- this save wrote your marks into c2.pdf; "
+            "to put them in copy.pdf, Save As again")
+
     def test_the_copy_kept_line(self):
         """F-1: what the named file holds, read by its path; the same line
         on the tab and a clone, with a Viewer or none; never a Save As."""

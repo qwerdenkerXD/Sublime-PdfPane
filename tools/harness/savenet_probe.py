@@ -9046,8 +9046,12 @@ def _():
     check("row 225 (rv 9001): after the next plain save the copy is still "
           "there, and the key still points to it (N5)",
           len(copies) == 1 and os.path.exists(copies[0])
-          and after == "PdfPane: your annotated PDF from the last Save As "
-          "is still kept in %s" % copies[0], after[:200])
+          # Since batch 3 (c) Option S the line also says the last Save As
+          # did not write its target; the pointer to the copy ends it.
+          and after.startswith("PdfPane: the last Save As did not write "
+                               "target.pdf")
+          and after.endswith("your annotated PDF from it is still kept in %s"
+                             % copies[0]), after[:200])
     # (b) A clone made now takes the pointer when the original closes on it
     # (_HANDED, the review's call 4), and its next save keeps pointing.
     heir = clone(view)
@@ -16451,6 +16455,64 @@ def _(arm, label):
           and line(view) == copy_kept_line(name, copy)
           and "Save As again" not in line(view),
           "line=%r" % line(view))
+
+
+# ------- batch 3 (c), Option S: the last Save As's target, and this save
+
+def saveas_line(view):
+    return view.get_status("pdfpane_saveas")
+
+
+@row(257, [("(c1)", "Overwrite on the W box"), ("(c2)", "a ctrl+s later"),
+           ("(c3)", "a Save As that landed")])
+def _(arm, label):
+    # Batch 3 (c), Option S (design.md (c); rig C2): a Save As onto a
+    # read-only target fails; the post puts the tab back on its PDF; the W
+    # box's Overwrite retries the save -- of the tab, now named c2.pdf -- so
+    # the marks go into c2.pdf and ro2.pdf stays as it was. At that save's
+    # finish the carried Save As line says both facts and how to put the
+    # marks in ro2.pdf. True whatever started the save. Reverts: the
+    # carry's plain "still kept" line ((c1), (c2)); the fact said without a
+    # left target ((c3)).
+    path = copy_of("c2.pdf", SMALL)
+    view, viewer = open_tab(path)
+    mark(viewer)
+    marks = annots(path)
+    target = os.path.join(folder(), "ro2.pdf")
+    want = ("PdfPane: the last Save As did not write ro2.pdf (read-only) -- "
+            "this save wrote your marks into c2.pdf; to put them in ro2.pdf, "
+            "clear that, then Save As again")
+    tag = "row 257 %s %s" % (arm, label)
+    if arm == "(c3)":
+        save_as(view, target)
+        mark(viewer)
+        menu_save(view)
+        run_for(2500)
+        check("%s: a Save As that landed, then a save: the carry as before, "
+              "no target fact" % tag,
+              "did not write" not in saveas_line(view),
+              "saveas=%r" % saveas_line(view))
+        return
+    shutil.copy(SMALL, target)
+    read_only(target)
+    try:
+        if arm == "(c1)":
+            W_ANSWER[0] = "overwrite"       # the model's W: a new save
+            printed = console(lambda: save_as(view, target))
+        else:
+            printed = console(lambda: save_as(view, target))
+            first = line(view)
+            run_for(3600 * 1000)            # an hour later
+            printed += console(lambda: (ctrl_s(view), run_for(2500)))
+    finally:
+        W_ANSWER[0] = "abbrechen"
+        writable(target)
+    run_for(500)
+    said = saveas_line(view)
+    check("%s: ro2.pdf untouched, the marks in c2.pdf; the Save As line says "
+          "both facts and the way to ro2.pdf" % tag,
+          annots(target) == annots(SMALL) and annots(path) == marks + 1
+          and said.startswith(want), "saveas=%r" % said)
 
 
 # ------------------------------------------------- the once-only option

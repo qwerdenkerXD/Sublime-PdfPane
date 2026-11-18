@@ -1581,6 +1581,9 @@ class _Gap:
         self.deactivated = False  # a deactivation of the buffer's view came
         #                          while it was open: Sublime's own
         #                          focus-loss save (Call 18)
+        self.left_target = None  # (reason, path): the last Save As left
+        #                          its target unwritten, and its save line
+        #                          said why (Option S, _save_as_carry)
         self.owe = None         # the view whose pre was ours, from a loud
         #                          saver: owed U if the save is refused
         #                          (Call 20)
@@ -2255,12 +2258,25 @@ class PdfPaneListener(sublime_plugin.EventListener):
         if gap.keyed is not None:
             return self._protect(keyed, gap)
         gap.keyed = keyed.id()
+        self._note_left_target(keyed, gap)
         try:
             self._pre_save(keyed, gap)
         except Exception:
             traceback.print_exc()
             self._fail_closed(keyed, gap)
         self._capture(keyed, gap)
+
+    @staticmethod
+    def _note_left_target(view, gap):
+        """Option S (batch 3 (c)): the last Save As's save line about its
+        target, read before this save's flush clears it with the marks; the
+        finish's carry says it (_save_as_carry). Its own try."""
+        try:
+            reason, at = V.save_reason(view)
+            if at and reason != "copy kept":
+                gap.left_target = (reason, at)
+        except Exception:
+            traceback.print_exc()
 
     @staticmethod
     def _capture(view, gap):
@@ -3396,14 +3412,29 @@ class PdfPaneListener(sublime_plugin.EventListener):
             traceback.print_exc()
         return None
 
-    def _save_as_carry(self, view):
+    def _save_as_carry(self, view, gap):
         """C-6 (N5), at every save's finish: the tab's last Save As line
         is replaced -- by this outcome's own, if it is a Save As -- but a
         pointer to a copy that Save As kept stays while the file is there,
-        and goes only once it is gone."""
+        and goes only once it is gone. Option S (batch 3 (c)): when the
+        last Save As left its target unwritten (its save line, read at this
+        save's pre) and this plain save wrote the marks into our PDF, the
+        line says both facts -- Sublime's Overwrite on a write-protected
+        target retries the save of the tab PdfPane put back on the PDF."""
         try:
             kept = self._kept_copy(view)
-            if kept:
+            if gap.left_target is not None and gap.kind == "diverted" \
+                    and gap.flushed:
+                reason, at = gap.left_target
+                line = savenet.last_save_as_line(
+                    os.path.basename(at), reason,
+                    os.path.basename(gap.pdf or ""))
+                if kept:
+                    line += ("; your annotated PDF from it is still kept in "
+                             "%s" % kept)
+                view.set_status(self.SAVE_AS_KEY, line)
+                print(line)
+            elif kept:
                 view.set_status(self.SAVE_AS_KEY, (
                     "PdfPane: your annotated PDF from the last Save As is "
                     "still kept in %s" % kept))
@@ -3796,7 +3827,7 @@ class PdfPaneListener(sublime_plugin.EventListener):
         # Nothing below applies: the document was never the destination.
         # C-6: the tab's last Save As line is replaced by this outcome --
         # all but its pointer to a copy still kept (N5).
-        self._save_as_carry(view)
+        self._save_as_carry(view, gap)
         if gap.kind == "save as":
             return self._finish_save_as(view, gap)
         # A tab that could not even try its marks must not read clean over

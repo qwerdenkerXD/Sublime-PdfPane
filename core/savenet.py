@@ -706,6 +706,25 @@ KEPT_HOLDS = {
 }
 
 
+def last_save_as_line(target, reason, pdf):
+    """Batch 3 (c), Option S: at a later save's finish that wrote the marks
+    into our PDF, the carried Save As line says both facts -- the last Save
+    As did not write its `target` (its save line's `reason`, kept `at` it),
+    and this save wrote the marks into `pdf` -- and how to put them in the
+    target. True whatever started the save: his ctrl+s, or Sublime's
+    Overwrite retrying what PdfPane had put back on the PDF."""
+    if reason in FOUND:
+        why, remedy = FOUND[reason], TARGET_REMEDIES[reason][0]
+    else:
+        why = SAVE_AS_SAID.get(reason, FOUND["other"])
+        remedy = "Save As again"
+    # In brackets itself: no bracket inside (the console is the line's).
+    why = why.replace(" (see the console)", "")
+    return ("PdfPane: the last Save As did not write %s (%s) -- this save "
+            "wrote your marks into %s; to put them in %s, %s"
+            % (target, why, pdf, target, remedy))
+
+
 def status_line(reason, n, name, here=True, opened=True, target=False,
                 copy=None, holds=None):
     """The save net's line for `reason`, `n` unwritten marks and the
