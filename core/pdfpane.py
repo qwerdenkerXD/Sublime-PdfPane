@@ -3412,6 +3412,21 @@ class PdfPaneListener(sublime_plugin.EventListener):
             traceback.print_exc()
         return None
 
+    @staticmethod
+    def _another_file(target, pdf):
+        """S-1 (batch 3 review): is the last Save As's target proven
+        another file than our PDF? Only then is "did not write it" true
+        after this save wrote the PDF: a target that IS the PDF ("same": a
+        hard link, an 8.3 name) now holds the marks, and one of unknown
+        identity (9p) may -- for those the line says nothing of the target
+        (no hedge: the save line already named it)."""
+        try:
+            return bool(pdf) and savenet.identity_answer(target, pdf) \
+                == "different"
+        except Exception:
+            traceback.print_exc()
+            return False
+
     def _save_as_carry(self, view, gap):
         """C-6 (N5), at every save's finish: the tab's last Save As line
         is replaced -- by this outcome's own, if it is a Save As -- but a
@@ -3424,7 +3439,8 @@ class PdfPaneListener(sublime_plugin.EventListener):
         try:
             kept = self._kept_copy(view)
             if gap.left_target is not None and gap.kind == "diverted" \
-                    and gap.flushed:
+                    and gap.flushed and self._another_file(
+                        gap.left_target[1], gap.pdf):
                 reason, at = gap.left_target
                 line = savenet.last_save_as_line(
                     os.path.basename(at), reason,

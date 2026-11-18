@@ -2809,14 +2809,16 @@ class TestTheSaveNet(unittest.TestCase):
                         loaded.index("V.with_backend(V.rebuild_views)"))
         # (C) C-1/C-3: D-12's refusal is gone -- nothing in pdfpane asks
         # same_identity, and the identity answers are C-2's, at the post,
-        # and C-7's at the unload, for the wording only.
+        # and C-7's at the unload, for the wording only -- and Option S's
+        # carry (batch 3 review S-1), for the wording only too.
         same = {name for name, node in self.PDFPANE.items()
                 if "same_identity" in _refs(node)}
         self.assertEqual(same, set())
         asked = {name for name, node in self.PDFPANE.items()
                  if "identity_answer" in _refs(node)}
         self.assertEqual(asked, {"PdfPaneListener._finish_save_as",
-                                 "_rest_save_as"})
+                                 "_rest_save_as",
+                                 "PdfPaneListener._another_file"})
 
     def test_ix_only_when_every_view_writes_in_place(self):
         """IX's precondition (step 9a; R5, P14's refuted arm): no hold is

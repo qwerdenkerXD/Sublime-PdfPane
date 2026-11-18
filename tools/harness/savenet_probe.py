@@ -16733,6 +16733,45 @@ def _(arm, label):
         run_for(500)
 
 
+# ------------- batch 3 review S-1: Option S only of another file
+
+@row(260, [("(same)", "a hard link"), ("(unknown)", "9p, unknown identity")])
+def _(arm, label):
+    # Batch 3 review S-1 (its plant 258 (a)): a Save As onto a hard link of
+    # a read-only c.pdf is refused; he clears it and saves; the mark goes
+    # into c.pdf, which IS alias.pdf -- Option S's "the last Save As did not
+    # write alias.pdf ..." would be false. The carry asks identity_answer:
+    # the target fact only for "different"; nothing of the target for
+    # "same", and for "unknown" (9p) nothing either. Revert: the identity
+    # check removed.
+    tag = "row 260 %s %s" % (arm, label)
+    path = copy_of("c.pdf")
+    view, viewer = open_tab(path)
+    mark(viewer)
+    alias = os.path.join(os.path.dirname(path), "alias.pdf")
+    os.link(path, alias)
+    if arm == "(unknown)":
+        NINEP.update((alias, path))
+    read_only(path)
+    try:
+        save_as(view, alias)
+    finally:
+        writable(path)
+    first = line(view)
+    before = annots(alias)
+    try:
+        console(lambda: (ctrl_s(view), run_for(2500)))
+    finally:
+        NINEP.clear()
+    said = view.get_status("pdfpane_saveas")
+    check("%s: the save line named alias.pdf read-only; the ctrl+s wrote the "
+          "mark into c.pdf, which is alias.pdf: the carried line says nothing "
+          "of alias.pdf not being written" % tag,
+          "not in alias.pdf yet" in first and annots(alias) == before + 1
+          and "did not write alias.pdf" not in said,
+          "first=%r saveas=%r" % (first, said))
+
+
 # ------------------------------------------------- the once-only option
 
 def once_only():
