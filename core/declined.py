@@ -95,14 +95,31 @@ def disk_line(path):
 SEE_CONSOLE = " -- see the console"
 
 
+class SaidText(str):
+    """The text of a failure in PdfPane's own words (renderer.Said), kept
+    marked when the exception becomes a string (said_text)."""
+    said = True
+
+
+def said_text(error):
+    """`error`'s text, marked when it is PdfPane's own sentence (its
+    `said`), else the plain string."""
+    text = str(error) or error.__class__.__name__
+    return SaidText(text) if getattr(error, "said", False) else text
+
+
 def reason(error):
     """A tool's text on the bar (batch 3, B-1): " (<text>)" when it is one
     line of at most 100 characters, else " -- see the console" -- never a
     newline, for the bar ends a status value at its first one (rig F:
     mutool's multi-line stderr showed only "warning: trying to repair broken
-    xref" and hid every key after it). The caller prints the full text."""
+    xref" and hid every key after it). The caller prints the full text.
+    PdfPane's own sentence (`said`: renderer.Said, SaidText) is written for
+    the bar, its cause and its remedy: one line of it passes whole,
+    whatever its length (review S-2); the newline rule holds for it too."""
     text = str(error).strip() if error is not None else ""
-    if text and "\n" not in text and "\r" not in text and len(text) <= 100:
+    one_line = text and "\n" not in text and "\r" not in text
+    if one_line and (len(text) <= 100 or getattr(error, "said", False)):
         return " (%s)" % text
     return SEE_CONSOLE
 

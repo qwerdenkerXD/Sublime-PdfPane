@@ -2916,7 +2916,7 @@ class Viewer:
             except R.PasswordRequired as e:
                 error, locked = str(e), True
             except Exception as e:
-                error = str(e)
+                error = declined.said_text(e)
             sublime.set_timeout(
                 lambda: self._loaded(gen, boxes, warning, error, locked,
                                      on_ready, on_error, stamp, st), 0)
@@ -7736,7 +7736,7 @@ class Viewer:
             records = synctex.parse_view(out)
             untagged = synctex.no_tag(out)
         except Exception as e:
-            message = str(e) or e.__class__.__name__
+            message = declined.said_text(e)
             _console_detail(message)
             return self._post(gen, lambda: self._set_sync_status(
                 "PdfPane: SyncTeX failed%s" % declined.reason(message)))
@@ -8134,7 +8134,7 @@ class Viewer:
         try:
             found = self._lookup_source(page, x_pt, y_pt)
         except Exception as e:
-            message = str(e) or e.__class__.__name__
+            message = declined.said_text(e)
             _console_detail(message)
             return self._post(gen, lambda: self._set_sync_status(
                 "PdfPane: SyncTeX failed%s" % declined.reason(message)))
@@ -9547,7 +9547,7 @@ class Viewer:
                 else:
                     error = str(e)
             except Exception as e:
-                error = str(e)
+                error = declined.said_text(e)
             sublime.set_timeout(
                 lambda: self._reloaded(gen, chrome, boxes, warning, error,
                                        stamp, st), 0)
@@ -11499,8 +11499,10 @@ def _open_failed(view, path, message, unlockable=True, closer=None):
             closer(view, path)
         else:
             view.close()
-    sublime.status_message("PdfPane: could not open %s -- see the console"
-                           % os.path.basename(path))
+    sublime.status_message(
+        own_line(message, os.path.basename(path))
+        or "PdfPane: could not open %s -- see the console"
+        % os.path.basename(path))
     print("PdfPane: could not open %s\n  %s" % (path, message))
 
 
@@ -11742,6 +11744,15 @@ def attach(view, password=None, unlockable=True, on_error=None):
     return viewer
 
 
+def own_line(message, name):
+    """A failed open's line in PdfPane's own words when its error is one
+    (a `said` text of one line: review S-2), else None."""
+    text = str(message or "").strip()
+    if getattr(message, "said", False) and text and "\n" not in text:
+        return "PdfPane: could not open %s -- %s" % (name, text)
+    return None
+
+
 def _kept(view, path, message, unlockable=True):
     """A load failed on a tab PdfPane keeps -- a heir, a restored or
     project tab with marks, a Reload, a locked document asked in place:
@@ -11762,7 +11773,10 @@ def _kept(view, path, message, unlockable=True):
             # Another failure: not locked any more (A1-7), so Q-ACT may
             # retry it once its file changes.
             _locked.discard(view.id())
-            view.set_status("pdfpane_err", (
+            # PdfPane's own sentence carries its own remedy (review S-2:
+            # "map it to a drive letter, or copy the PDF somewhere local"),
+            # where "Reload tries again" cannot help.
+            view.set_status("pdfpane_err", own_line(message, name) or (
                 "PdfPane: could not open %s -- see the console; "
                 "PdfPane: Reload tries again") % name)
         # A save refused while it loaded said "save again in a moment",

@@ -16772,6 +16772,64 @@ def _(arm, label):
           "first=%r saveas=%r" % (first, said))
 
 
+# --------- batch 3 review S-2: PdfPane's own sentence passes whole
+
+UNC_SENTENCE = ("cannot use the UNC path \\\\server\\share\\papers\\k.pdf from "
+                "WSL: map it to a drive letter, or copy the PDF somewhere "
+                "local.")
+WSL_SENTENCE = ("/home/franz/thesis/chapters/intro.tex lives inside WSL; a "
+                "distro name is needed to build the \\\\wsl.localhost path "
+                "Windows can open.")
+
+
+@row(261, [("(u)", "a UNC load failure"), ("(w)", "SyncTeX's WSL line")])
+def _(arm, label):
+    # Batch 3 review S-2 (its plants 258 (u), (w)): B-1's 100-character cap
+    # is for a tool's text; PdfPane's own one-line sentences (renderer.Said)
+    # carry the cause and the remedy and pass whole. (u) a kept tab whose
+    # load fails on the UNC sentence: _kept's line carries it in place of
+    # "see the console; PdfPane: Reload tries again", whose remedy cannot
+    # help. (w) inverse search's WSL sentence on the bar. Reverts: _kept
+    # ignoring the mark ((u)); reason() capping a marked text ((w)).
+    tag = "row 261 %s %s" % (arm, label)
+    if arm == "(u)":
+        def unc(pdf, password=None):
+            raise R.Said(UNC_SENTENCE)
+        path = copy_of("k.pdf")
+        view = restored(path, 1)
+        BACKEND.geometry = unc
+        try:
+            printed = console(lambda: (rebuilt(), wait_for(
+                lambda: "could not open" in err(view), 20), run_for(200)))
+        finally:
+            del BACKEND.geometry
+        check("%s: the tab's line is PdfPane's own sentence, its remedy "
+              "included; nothing in `pdfpane`, the console has it too" % tag,
+              len(UNC_SENTENCE) > 100 and err(view) == "PdfPane: could not "
+              "open k.pdf -- %s" % UNC_SENTENCE
+              and view.get_status("pdfpane") == "" and UNC_SENTENCE in printed,
+              "err=%r" % err(view))
+    else:
+        path = copy_of("w.pdf", SMALL)
+        view, viewer = open_tab(path)
+
+        def lookup(*args, **kwargs):
+            raise R.Said(WSL_SENTENCE)
+        viewer._lookup_source = lookup
+        try:
+            viewer._run_inverse(viewer.doc_gen, 0, 1.0, 1.0)
+            sublime.drain()
+            run_for(100)
+        finally:
+            del viewer._lookup_source
+        bar = view.get_status("pdfpane_sync")
+        check("%s: \"SyncTeX failed (<path> lives inside WSL; a distro name "
+              "is needed ...)\" on the bar, whole" % tag,
+              len(WSL_SENTENCE) > 100
+              and bar == "PdfPane: SyncTeX failed (%s)" % WSL_SENTENCE,
+              "bar=%r" % bar)
+
+
 # ------------------------------------------------- the once-only option
 
 def once_only():

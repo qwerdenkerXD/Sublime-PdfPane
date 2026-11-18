@@ -63,6 +63,15 @@ class RendererError(Exception):
     """Anything that stops us producing pixels."""
 
 
+class Said(RendererError):
+    """A failure in PdfPane's own words, written for the status bar -- the
+    cause and the remedy -- not a tool's text (batch 3 review S-2):
+    declined.reason passes it whole, whatever its length (one line), and a
+    kept tab's line carries it. `said` marks it, and survives str() through
+    declined.said_text."""
+    said = True
+
+
 class PasswordRequired(RendererError):
     """The document is encrypted and we have no password."""
 
@@ -1279,7 +1288,7 @@ def win_to_wsl(path):
         return "/" + rest.lstrip("/")
 
     if path.startswith("\\\\"):
-        raise RendererError(
+        raise Said(
             "cannot use the UNC path %s from WSL: map it to a drive letter, "
             "or copy the PDF somewhere local." % path)
 
@@ -1312,7 +1321,7 @@ def wsl_to_win(path, distro=None):
     if distro:
         return "\\\\wsl.localhost\\%s%s" % (distro, path.replace("/", "\\"))
 
-    raise RendererError(
+    raise Said(
         "%s lives inside WSL; a distro name is needed to build the "
         "\\\\wsl.localhost path Windows can open." % path)
 

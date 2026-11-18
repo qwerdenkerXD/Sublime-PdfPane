@@ -620,6 +620,27 @@ class TestAToolsTextOnTheBar(unittest.TestCase):
                              repr(error))
         self.assertEqual(declined.reason("x" * 100), " (%s)" % ("x" * 100))
 
+    def test_pdfpanes_own_sentence_passes_whole(self):
+        """Review S-2: a `said` text (PdfPane's own words, renderer.Said)
+        is not capped; the newline rule still holds for it."""
+        own = declined.SaidText(
+            "cannot use the UNC path \\\\server\\share\\papers\\k.pdf "
+            "from WSL: map it to a drive letter, or copy the PDF somewhere "
+            "local.")
+        self.assertGreater(len(own), 100)
+        self.assertEqual(declined.reason(own), " (%s)" % own)
+        self.assertEqual(declined.reason(declined.SaidText("a\nb")),
+                         " -- see the console")
+        self.assertEqual(declined.reason(str(own)), " -- see the console")
+
+        class Said(Exception):
+            said = True
+        text = declined.said_text(Said(str(own)))
+        self.assertTrue(getattr(text, "said", False))
+        self.assertEqual(text, str(own))
+        self.assertFalse(getattr(declined.said_text(ValueError("x")), "said",
+                                 False))
+
     def test_the_failed_reload_line(self):
         self.assertEqual(
             declined.failed_line("/a/k.pdf", "warning: one\nwarning: two"),
