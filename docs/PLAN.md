@@ -1239,6 +1239,34 @@ What a save of a PDF tab does now:
     2.5x buffer per read-back for nothing a route uses. Pins: savenet_probe 251 (a) a hex tab saved, re-detected as
     Western, saved again, then overwritten -- both saves intact with their marks, the page-text words; (b) the
     reverse, the overwrite's 0 B -- "is now empty" (red with `gap.hexed` cached from the open).
+  - **A load start ends the line about why there was no document** (batch2 item 2, built 2026-11-18; design §2,
+    attack `~/.claude-scratch/pdfpane/batch2/attack.md`, the coordinator's calls). A kept tab's Reload after "could
+    not open", a missing file coming back (Q-ACT's retry or Reload), or a renderer found at last started a Viewer whose
+    "loading x.pdf..." sat beside the stale `pdfpane_err` until the first clean render (19-26 s on a big file, RIG-2
+    (b)); matches.py's reopen took the loading tab for a kept one. **Rule 2-a:** `Viewer.start()`, where it says
+    "loading x.pdf...", erases `pdfpane_err` over `buffer_views` -- not only the live places, so an earlier Viewer's
+    page line on a clone whose place this Viewer has not made yet goes too (attack 3-a) -- unless the buffer is stuck
+    (S-6, the save state across generations; a belt: the attack measured that a stuck tab never gets a Viewer, S-4,
+    on both reload routes). The carried start (a plugin reload) erases nothing; a load that fails again says its
+    fresh line at its evidence; 2b's `_checked` erase stays. Rows: savenet_probe 252 -- (a) a kept tab's Reload (its
+    clone carrying an earlier Viewer's line; a find key says loading), (b) a missing file back, by Q-ACT and by
+    Reload, (c) no renderer, then discovery and rebuild_views, (d) the load failing again keeps `_kept`'s fresh line,
+    (e1) a stuck tab, real (a plugin reload in a Save As's gap): Reload starts no Viewer, the line stays, (e2) a
+    labelled PLANT -- a Viewer on a stuck buffer, its start keeps S-6's line, (f) a link's line erased at a reload's
+    success as on master (only `start()` is new), (g) the carried start leaves the tab's line, (h) Find All's reopen
+    reads the loading tab as loading ("not ready yet"), not kept. Reverts: no erase ((a)-(c), (h)), the erase after
+    `_kept` ((a)-(d)), the stuck exception removed ((e2)), the erase before `_start_carried` ((g)), `unsay` over the
+    live places only ((a)'s clone): each red. findui_probe's F1 and matches_probe's L7 (e) pinned the old line still
+    on the tab during the load (L-1's review F1); they now check that the start erased it, then say it again by hand
+    so the keys' order (the load's line first) stays pinned.
+    - **Declared (class 3):** **2-c** -- the clean render delivery and a reload's success erase `pdfpane_err`
+      whatever it says, so they would erase S-6's line; but a stuck tab has no Viewer (attach, adopt and
+      adopt_survivor refuse it, S-4), measured on both reload routes ("vouched" and "off/on"), so no render or
+      reload runs for it; only a plant reaches it, and `_unsay_err` at those erasers is not built. **3-b** -- a
+      rebuild_views attach of a tab whose typed password is being checked: the start erases "checking…", the
+      passwordless load fails, and `_kept` writes "needs a password" while the check runs (master's `_kept` line).
+      **3-c** -- a clone opened after the S-6 line shows none (master's); a press there reads the tab's line through
+      `tab_of`.
   - **15c:** auto-open never acts on a view of a PdfPane buffer, so a Split View clone stays through its first read
     (row 212). That bug ships: **master `7356f85` closes a Split View clone at the first save's re-read**, MEASURED
     3/3 (the rig's MASTER-CLONE run: both views get `on_load`, the clone closed about 45 ms later).

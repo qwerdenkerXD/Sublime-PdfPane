@@ -791,8 +791,8 @@ between are your hands.
       clone -- the PDF's head afterwards. **Looks like:** the clone keeps its
       pages and its mark through every route, and the PDF's sha moves only
       at the save that writes the mark.
-- [ ] [dev rig] **Batch 2 items 1 and 3** (built 2026-11-18; `savenet_probe`
-      rows 250, 251; 4215 + 4213, fixture copies only). Item 1: RIG-4 1-F's
+- [ ] [dev rig] **Batch 2 items 1, 2 and 3** (built 2026-11-18; `savenet_probe`
+      rows 250-252; 4215 + 4213, fixture copies only). Item 1: RIG-4 1-F's
       shape again (RIG-1's listener during a Save As to a new copy.pdf): the
       bar's `pdfpane_save` text, and his eye on the line lengths (the C-6
       line beside it runs past a 1,920 px window). Item 3: on a
@@ -803,6 +803,12 @@ between are your hands.
       the PDF intact) and a Save As. **Working:** item 1's line reads "your
       1 mark is not in copy.pdf yet -- the Save As left no file there; Save
       As again"; item 3's saves leave the PDF intact with every mark.
+      Item 2 (rows 252): truncated.pdf in a kept tab, a good PDF copied over
+      it, PdfPane: Reload -- shot the bar during the load (a big file, e.g.
+      pgfmanual, for a long one); a missing file copied back and the tab
+      activated; a stuck tab (a plugin reload in a save's gap): does any page
+      render (any Viewer at all)? **Working:** only "loading x.pdf..." during
+      the load; the stuck tab renders nothing and keeps its line.
 ## 11. Native opening — new, 2026-11-07
 
 Four cases you already confirmed on 2026-11-07 are not repeated here: shift+click

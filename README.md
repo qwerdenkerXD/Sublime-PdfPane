@@ -238,7 +238,12 @@ needs a password; *PdfPane: Reload* or *PdfPane: Open* asks again, and so does
 coming back to it from another tab. A search key on such a tab or on a clone of
 it — `ctrl+f`, F3, shift+F3, alt+F3, *Find All* — says that line too, as it does on any
 tab whose document is not loaded (a missing file says it is not there, a tab
-still opening says *loading x.pdf...*). While the password you typed is being
+still opening says *loading x.pdf...*). When a tab that could not open is opened
+again -- *PdfPane: Reload* after the file was fixed, the file back on disk, a
+renderer found at last -- the old failure goes as the load starts: the bar says
+only *loading x.pdf...*, and a load that fails again says its fresh failure. A
+tab whose save was cut off by a PdfPane reload keeps its own line through it.
+While the password you typed is being
 checked — seconds on a big PDF — the tab and those keys say *checking the
 password for x.pdf...*; then *loading x.pdf...*, or *Wrong password* with the
 prompt again. With a panel such as Find or the console
