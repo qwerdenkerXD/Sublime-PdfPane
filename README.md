@@ -649,7 +649,8 @@ reports each one. While it is up, no mark can go into the file: a highlight,
 or (while Sublime still reads the file back after the save) a note, a removal
 or an undo or redo of a mark, says *PdfPane: thesis.pdf was overwritten -- a
 mark needs the PDF back (rebuild it or restore a backup)* -- after a *Save As*,
-*(your annotated copy is kept (see the console))*. Once the PDF is back, marks
+*… a mark needs the PDF back; your annotated copy is kept (see the console)*.
+Once the PDF is back, marks
 work as before. Not caught: a write PdfPane
 never sees the end of (PdfPane disabled, Sublime crashing), a PDF of one page
 left empty (it looks like a build truncating it), a file that could not be

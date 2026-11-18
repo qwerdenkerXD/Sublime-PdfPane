@@ -12339,10 +12339,10 @@ def overwritten_mark_line(view):
     said = tab.get_status(OVERWRITTEN)
     if not said:
         return None
-    return ("PdfPane: %s was overwritten -- a mark needs the PDF back (%s)"
+    return ("PdfPane: %s was overwritten -- a mark needs the PDF back%s"
             % (os.path.basename(path),
-               KEPT_COPY_SAID if KEPT_COPY_SAID in said
-               else "rebuild it or restore a backup"))
+               "; " + KEPT_COPY_SAID if KEPT_COPY_SAID in said
+               else " (rebuild it or restore a backup)"))
 
 
 def read_back_done(view):

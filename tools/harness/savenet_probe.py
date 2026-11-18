@@ -15433,8 +15433,8 @@ def _(arm, label):
         held = len(viewer.pending)
         P.PdfPaneHighlightHereCommand(view).run(None, {"x": x, "y": y})
         run_for(200)
-        want = ("PdfPane: %s was overwritten -- a mark needs the PDF back "
-                "(your annotated copy is kept (see the console))" % name)
+        want = ("PdfPane: %s was overwritten -- a mark needs the PDF back; "
+                "your annotated copy is kept (see the console)" % name)
         check("%s: a mark refused after the 1-F Save As points at the kept "
               "copy" % tag, overwritten(view).endswith(
                   "your annotated copy is kept (see the console)")

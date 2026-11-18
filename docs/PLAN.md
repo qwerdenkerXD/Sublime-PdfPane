@@ -1160,7 +1160,7 @@ What a save of a PDF tab does now:
       (review1 R2-1, class 1 by the letter: up to one poll after a rebuild the line was false and hid the CHANGED
       dialog): a refused mark reads `complete_on_disk` of the tab's PDF while the key is set (`V.overwritten_gone`,
       shared with `Viewer._overwritten_gone`), and a complete file loses the warning there, so the usual refusal or
-      dialog speaks. **After the 1-F Save As** the line ends "(your annotated copy is kept (see the console))", as
+      dialog speaks. **After the 1-F Save As** the line ends "; your annotated copy is kept (see the console)", as
       the bar's does (`V.KEPT_COPY_SAID`, one phrase for both; R2-2). Rows: savenet_probe 249 (a)-(f) ((d) the
       reviewer's (r1): a failed Reload, then the PDF rebuilt before the poll -- the warning gone, the CHANGED dialog;
       (e) its (r4), the rig's order: the hold re-issued before the poll -- the hold's own line; (f) the Save As
