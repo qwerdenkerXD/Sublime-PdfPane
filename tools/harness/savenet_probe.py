@@ -15824,6 +15824,252 @@ def _(arm, label):
                                            overwritten(view)[:60]))
 
 
+# ----------------------- batch 2 item 2: a load start ends the no-document line
+
+def loading_line(name):
+    return "PdfPane: loading %s..." % name
+
+
+def find_press_line(view):
+    """What a find key says on a tab with no laid-out document (L-1's
+    say_not_ready, through PdfPaneBase.loaded)."""
+    del STATUS[:]
+    P.PdfPaneBase(view).loaded()
+    return STATUS[-1] if STATUS else None
+
+
+def held_load(view, act, meanwhile=None):
+    """`act` starts a load whose geometry waits at the gate; the bar reads
+    meanwhile (and `meanwhile()` runs); then the gate opens and the load
+    ends."""
+    BACKEND.gate.clear()
+    try:
+        act()
+        sublime.drain()
+        viewer = V.for_view(view)
+        seen = (view.get_status("pdfpane"), err(view),
+                viewer is not None and viewer.layout is None)
+        if meanwhile is not None:
+            meanwhile()
+        return viewer, seen
+    finally:
+        BACKEND.gate.set()
+
+
+def reopen_as_list(view, path):
+    """matches.List._reopen's reader (matches.py, R6/C102) for a tab with
+    no laid-out Viewer, on a stand-in list: "kept" when it reads the tab's
+    pdfpane_err (focused, its own line), else its not-ready line."""
+    import PdfPane.core.matches as M
+    said = []
+    stand_in = types.SimpleNamespace(
+        caret_view_id=None, rows=[types.SimpleNamespace(page=0)],
+        row_at_caret=lambda: 0, panel=None, pressed_from=None, pending=None,
+        window=WIN, token=1, identity=types.SimpleNamespace(path=path),
+        _refuse=lambda window, text: said.append(text),
+        _open=lambda *a: said.append("opened"),
+        _opening=lambda *a: said.append("opening"))
+    real = P.open_at
+    P.open_at = lambda *a, **k: said.append("kept: focused")
+    try:
+        M.TabList._reopen(stand_in, None)
+    finally:
+        P.open_at = real
+    return said
+
+
+def kept_tab(path):
+    """A restored tab with a mark whose load fails ("could not open", a
+    broken file): kept, no Viewer (row 236's route)."""
+    view = restored(path, 1)
+    BACKEND.geometry_fails = True
+    try:
+        rebuilt()
+        wait_for(lambda: "could not open" in err(view), 20)
+    finally:
+        BACKEND.geometry_fails = False
+    return view
+
+
+@row(252, [("(a)", "a kept tab's Reload"), ("(b)", "a missing file back"),
+           ("(c)", "no renderer, then one"), ("(d)", "the load fails again"),
+           ("(e1)", "a stuck tab, real"), ("(e2)", "a stuck tab, planted"),
+           ("(f)", "a link line, then a reload"),
+           ("(g)", "a carried start"), ("(h)", "Find All's reopen")])
+def _(arm, label):
+    # Batch 2 item 2 (design.md section 2 with the attack's settlements):
+    # rule 2-a, a load start (Viewer.start's "loading x.pdf...") erases
+    # pdfpane_err over every view of the buffer -- the lines about why there
+    # was no document (D1-D5) and an earlier Viewer's pages or presses
+    # (R1-R3, P1-P3) -- unless the buffer is stuck (S-6, the save state; a
+    # belt: a stuck tab gets no Viewer). Reverts: no erase in start() ((a)
+    # (b) (c) (h)); the erase after _kept's fresh line ((d)); the stuck
+    # exception removed ((e2)); the erase before _start_carried ((g)). (f)
+    # pins that a reload (no start) keeps master's eraser. A slow geometry
+    # (the gate) holds the load.
+    name = "thesis.pdf"
+    tag = "row 252 %s %s" % (arm, label)
+    path = copy_of(name)
+    if arm in ("(a)", "(d)", "(h)"):
+        view = kept_tab(path)
+        BACKEND.geometry_fails = arm == "(d)"
+        kept_line = err(view)
+        other = clone(view)
+        L.on_clone(other)
+        # An earlier Viewer's R2 line on the clone (attack 3-a): a page
+        # that could not be drawn, said on its place.
+        other.set_status("pdfpane_err", "PdfPane: page 3 could not be drawn "
+                         "-- see the console")
+        if arm == "(d)":
+            starts = len(STARTS)
+            try:
+                reload_tab(view)
+                # The Reload's own load has run and failed (its Viewer gone),
+                # never the old line read as the new.
+                wait_for(lambda: len(STARTS) > starts
+                         and V.for_view(view) is None, 20)
+                run_for(200)
+            finally:
+                BACKEND.geometry_fails = False
+            check("%s: still broken, the Reload's load fails again: _kept's "
+                  "fresh \"could not open\" stands" % tag,
+                  kept_line and err(view).startswith(
+                      "PdfPane: could not open %s" % name)
+                  and V.for_view(view) is None, "err=%r" % err(view))
+            return
+        during = []
+        viewer, seen = held_load(
+            view, lambda: reload_tab(view),
+            lambda: during.extend([err(other), find_press_line(view),
+                                   reopen_as_list(view, path)]))
+        clone_err, press, said = during
+        if arm == "(h)":
+            wait_for(lambda: loaded(view), 20)
+            check("%s: a row followed while the Reload's load runs: read as "
+                  "loading (\"not ready yet\"), not as a kept tab" % tag,
+                  seen[2] and said == ["PdfPane: %s is not ready yet" % name],
+                  "said=%r seen=%r" % (said, seen))
+            return
+        wait_for(lambda: loaded(view), 20)
+        check("%s: \"could not open\", fixed on disk, PdfPane: Reload, the "
+              "load held: only \"loading %s...\", no pdfpane_err on the tab "
+              "or its clone (an earlier Viewer's line), a find key says "
+              "loading; then the page line" % (tag, name),
+              kept_line and seen == (loading_line(name), "", True)
+              and clone_err == "" and press == loading_line(name)
+              and loaded(view) and not err(view),
+              "seen=%r clone=%r press=%r" % (seen, clone_err, press))
+    elif arm == "(b)":
+        for route in ("Q-ACT's activation retry", "PdfPane: Reload"):
+            reset()
+            path = copy_of(name)
+            view = kept_tab(path)
+            data = read(path)
+            os.unlink(path)
+            reload_tab(view)                # attach: say_missing
+            sublime.drain()
+            missing = err(view)
+            with open(path, "wb") as fh:
+                fh.write(data)
+            viewer, seen = held_load(view, (lambda: activate(view))
+                                     if route.startswith("Q-ACT")
+                                     else (lambda: reload_tab(view)))
+            wait_for(lambda: loaded(view), 20)
+            check("%s: \"not there right now\", the file back, %s, the load "
+                  "held: only \"loading %s...\"" % (tag, route, name),
+                  "not there" in missing and seen == (loading_line(name), "",
+                                                      True),
+                  "missing=%r seen=%r" % (missing, seen))
+    elif arm == "(c)":
+        saved = V._backend, V._backend_error, V._discovery_started
+        V._backend, V._backend_error, V._discovery_started = None, None, True
+        try:
+            view = restored(path, 1)
+            rebuilt()                       # attach: no renderer yet
+            sublime.drain()
+            no_renderer = err(view)
+            # Discovery answers; rebuild_views (plugin_loaded's, after
+            # discovery) attaches the tab.
+            viewer, seen = held_load(view, lambda: (
+                V._discovered(BACKEND, None), rebuilt()))
+        finally:
+            V._backend, V._backend_error = BACKEND, None
+            V._discovery_started = saved[2]
+        wait_for(lambda: loaded(view), 20)
+        check("%s: \"no renderer yet\", discovery answers, rebuild_views "
+              "attaches, the load held: only \"loading %s...\"" % (tag, name),
+              "no renderer yet" in no_renderer
+              and seen == (loading_line(name), "", True),
+              "before=%r seen=%r" % (no_renderer, seen))
+    elif arm == "(e1)":
+        # Row 224 (a)'s route: a plugin reload inside a Save As's gap (the
+        # post withheld past it).
+        view, viewer = open_tab(path)
+        mark(viewer)
+        target = os.path.join(folder(), "target.pdf")
+        save_as(view, target, act=lambda v: menu_save(v, withhold_post=True))
+        reloaded(252, "vouched", "314")
+        line = err(view)
+        stuck = V.stuck(view)
+        reload_tab(view)
+        sublime.drain()
+        run_for(500)
+        after = err(view)
+        no_viewer = V.for_view(view) is None
+        hook(view, "on_post_save")          # the late post, a stuck one's
+        run_for(500)
+        close(view, answer="nein")          # as row 224 (a) leaves it
+        run_for(500)
+        check("%s: a stuck tab (a plugin reload in its save's gap), PdfPane: "
+              "Reload: no Viewer starts, the S-6 line stays" % tag,
+              stuck and line and no_viewer and after == line,
+              "line=%r after=%r viewer=%s" % (
+                  line, after, not no_viewer))
+    elif arm == "(e2)":
+        # A PLANT (labelled): a stuck buffer never gets a Viewer on any real
+        # route (e1); here a Viewer is planted on one, and its start runs.
+        view, viewer = open_tab(path)
+        mark(viewer)
+        view.settings().set(V.SAVE_OPEN, [V.process_token(),
+                                          "an older generation (planted)"])
+        try:
+            line = V.say_stuck(view)
+            viewer.start()
+            sublime.drain()
+            wait_for(lambda: viewer.layout is not None, 20)
+            run_for(200)
+            after = err(view)
+        finally:
+            view.settings().erase(V.SAVE_OPEN)
+        check("%s: [plant] a Viewer's start on a stuck buffer: the S-6 line "
+              "stays" % tag, "restart Sublime" in line and after == line,
+              "line=%r after=%r" % (line, after))
+    elif arm == "(f)":
+        view, viewer = open_tab(path)
+        starts = len(STARTS)
+        view.set_status("pdfpane_err", "PdfPane: that cross-reference does "
+                        "not resolve (a past press)")
+        viewer.reload()
+        wait_for(lambda: viewer.disk[0] != "reloading", 20)
+        run_for(500)
+        check("%s: a link's line, then Viewer.reload() (no start): erased at "
+              "the reload's success, as on master" % tag,
+              not err(view) and len(STARTS) == starts,
+              "err=%r starts=%d->%d" % (err(view), starts, len(STARTS)))
+    elif arm == "(g)":
+        view, viewer = open_tab(path)
+        line = ("PdfPane: could not open %s -- see the console; PdfPane: "
+                "Reload tries again (a line from before, planted)" % name)
+        view.set_status("pdfpane_err", line)
+        reloaded(252, "vouched", "314")
+        wait_for(lambda: loaded(view), 20)
+        run_for(200)
+        check("%s: a carried start after a plugin reload: the tab's line "
+              "untouched (no \"loading\" line, no erase)" % tag,
+              loaded(view) and err(view) == line,
+              "err=%r" % err(view))
+
+
 # ------------------------------------------------- the once-only option
 
 def once_only():

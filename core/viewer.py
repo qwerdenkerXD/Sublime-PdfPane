@@ -2894,6 +2894,17 @@ class Viewer:
             self.identity = savenet.identity(st)
         self.say("pdfpane",
                  "PdfPane: loading %s..." % os.path.basename(self.path))
+        # 2-a (batch 2 item 2): a load start ends every line about why there
+        # was no loaded document (locked, checking, missing, no renderer,
+        # could not open) and every line about an earlier Viewer's pages or
+        # presses -- on every view of the buffer, a clone's too, whose place
+        # this Viewer has not made yet (attack 3-a). A load that fails again
+        # says its fresh line at its evidence. Only the buffer's save state
+        # outlives it: a stuck buffer's S-6 line (a belt -- a stuck tab gets
+        # no Viewer, S-4, measured on both reload routes).
+        if not stuck(self.view):
+            for other in buffer_views(self.view):
+                other.erase_status("pdfpane_err")
         gen = self.generation
 
         def work():

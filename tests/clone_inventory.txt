@@ -812,3 +812,5 @@ core/pdfpane.py:2269	PdfPaneListener._capture	for_view	V.for_view(view)	T	the ke
 core/viewer.py:6312	Viewer._said_overwritten	viewer.bare.self.view	arg of overwritten_mark_line	R	resolves the tab (tab_of) whose warning a refused mark names (batch 1 item 1, 2026-11-18)
 core/viewer.py:12225	overwritten_mark_line	settings.key	pdf_pane_path	T	pdf_pane_path names the keyed tab: the PDF a refused mark names
 core/viewer.py:3583	Viewer._overwritten_gone	viewer.bare.self.view	arg of overwritten_gone	B	every view of the buffer: the warning goes from all of them (overwritten_gone)
+core/viewer.py:2905	Viewer.start	viewer.bare.self.view	arg of stuck	B	the buffer's save state: a stuck buffer keeps its line (batch 2 item 2)
+core/viewer.py:2906	Viewer.start	viewer.bare.self.view	arg of buffer_views	B	every view of the buffer: a load start ends the no-document line on all of them (batch 2 item 2)

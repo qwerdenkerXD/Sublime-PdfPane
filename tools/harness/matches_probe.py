@@ -1197,10 +1197,17 @@ def _():
         # back: the real attach(), its load thread not run (a Viewer, no
         # layout, "loading x.pdf..."), the old pdfpane_err still on the
         # tab. Find All, on the tab and a clone, says the load's line.
-        # Revert: the err line first.
+        # Revert: the err line first. Since batch 2 item 2 (rule 2-a) the
+        # load's start erases that line: checked, then said again by hand
+        # (a line on the tab during the load), so the key's order is still
+        # pinned.
         for label, failure in loading_failures():
             tab, clone_view, loading, old = loading_after(window, failure,
                                                           label)
+            check("L7 (e) %s: the load's start erased the old line (2-a)"
+                  % label, bool(old) and tab.get_status("pdfpane_err") == "",
+                  repr(tab.get_status("pdfpane_err")))
+            tab.set_status("pdfpane_err", old)
             try:
                 for where, pressed in (("the tab", tab),
                                        ("a clone", clone_view)):

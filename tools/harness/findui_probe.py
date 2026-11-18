@@ -4396,6 +4396,13 @@ for label, failure in (("unlocked", V.say_locked), ("reloaded", _kept_line),
         again_v.start()
     finally:
         V.threading.Thread = _real_thread
+    # Since batch 2 item 2 (rule 2-a) the load's start erases the old line:
+    # checked, then said again by hand (a line on the tab during the load),
+    # so the keys' order is still pinned.
+    check("F1 %s, then loading: the load's start erased the old line (2-a)"
+          % label, bool(old) and again.get_status("pdfpane_err") == "",
+          repr(again.get_status("pdfpane_err")))
+    again.set_status("pdfpane_err", old)
     again_clone = again.clone()
     again_clone._window = fw
     fw._views.append(again_clone)
