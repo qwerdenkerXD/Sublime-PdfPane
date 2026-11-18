@@ -602,5 +602,34 @@ class TestTheAsks(unittest.TestCase):
                          declined.Record(1, 10, 3, "save", False))
 
 
+
+class TestAToolsTextOnTheBar(unittest.TestCase):
+    """Batch 3 (b), B-1: a tool's text is one line on the bar, PdfPane's
+    sentence first; the rest goes to the console."""
+
+    def test_one_short_line_in_parentheses(self):
+        self.assertEqual(declined.reason("Syntax Error: bad xref"),
+                         " (Syntax Error: bad xref)")
+        self.assertEqual(declined.reason(OSError(13, "Permission denied")),
+                         " ([Errno 13] Permission denied)")
+
+    def test_anything_else_points_at_the_console(self):
+        for error in ("warning: trying to repair broken xref\nerror: x",
+                      "a\rb", "x" * 101, "", None, "   "):
+            self.assertEqual(declined.reason(error), " -- see the console",
+                             repr(error))
+        self.assertEqual(declined.reason("x" * 100), " (%s)" % ("x" * 100))
+
+    def test_the_failed_reload_line(self):
+        self.assertEqual(
+            declined.failed_line("/a/k.pdf", "warning: one\nwarning: two"),
+            "PdfPane: k.pdf changed on disk and could not be read -- see the "
+            "console; PdfPane: Reload tries again")
+        self.assertEqual(
+            declined.failed_line("/a/k.pdf", "damaged"),
+            "PdfPane: k.pdf changed on disk and could not be read (damaged) "
+            "-- PdfPane: Reload tries again")
+
+
 if __name__ == "__main__":
     unittest.main()

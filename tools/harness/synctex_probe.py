@@ -368,8 +368,10 @@ if have_latex and os.path.isfile(os.path.join(wsl_project, "main.synctex.gz")):
     v3._run_inverse(v3.doc_gen, 1, 106.0, 114.0)
     sublime.drain()
     status = v3.view._status.get("pdfpane_sync") or ""
+    # Batch 3 (b), B-1: its line, longer than 100 characters, is on the
+    # console; the bar says SyncTeX failed and points there.
     check("a source inside WSL that cannot be mapped is reported, not raised",
-          "SyncTeX failed" in status and "wsl" in status.lower(), status)
+          status == "PdfPane: SyncTeX failed -- see the console", status)
     shutil.rmtree(wsl_project, ignore_errors=True)
 else:
     print("%-46s SKIP no pdflatex, so the unmappable-path case was not run"

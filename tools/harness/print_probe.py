@@ -188,7 +188,7 @@ PR.start_print = real_start
 check("T11 a raising start_print: nothing leaves run()", escaped is None,
       repr(escaped))
 check("T11 and says could not start printing",
-      PR.COULD_NOT_START % "boom" in window.status, repr(window.status))
+      PR.COULD_NOT_START % " (boom)" in window.status, repr(window.status))
 check("T11 with the traceback in the console",
       "Traceback" in console_out.getvalue())
 tab = View(window, file_name="/tmp/LICENSE")

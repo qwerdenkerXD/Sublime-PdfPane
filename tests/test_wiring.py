@@ -2683,7 +2683,7 @@ class TestTheSaveNet(unittest.TestCase):
          "pages -- PdfPane left it as it is, and your marks are still "
          "unsaved", "X holds something other than the tab's pages -- "
          "PdfPane left it as it is"),
-        ("pdfpane.py", "PdfPane: could not read %s to check the Save As (%s) "
+        ("pdfpane.py", "PdfPane: could not read %s to check the Save As%s "
          "-- PdfPane did not put the copy there; %s may hold the buffer "
          "behind the tab's pages, not a PDF, and your marks are still "
          "unsaved", None),

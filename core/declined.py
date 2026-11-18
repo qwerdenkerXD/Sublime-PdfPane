@@ -90,10 +90,31 @@ def disk_line(path):
             "read it -- PdfPane: Reload reads it again" % _base(path))
 
 
+#: What a tool's text too long or multi-line for the bar leaves there
+#: (B-1): the full text is on the console.
+SEE_CONSOLE = " -- see the console"
+
+
+def reason(error):
+    """A tool's text on the bar (batch 3, B-1): " (<text>)" when it is one
+    line of at most 100 characters, else " -- see the console" -- never a
+    newline, for the bar ends a status value at its first one (rig F:
+    mutool's multi-line stderr showed only "warning: trying to repair broken
+    xref" and hid every key after it). The caller prints the full text."""
+    text = str(error).strip() if error is not None else ""
+    if text and "\n" not in text and "\r" not in text and len(text) <= 100:
+        return " (%s)" % text
+    return SEE_CONSOLE
+
+
 def failed_line(path, error):
     """A reload that failed: the declined state with its reason (0.3)."""
-    return ("PdfPane: %s changed on disk and could not be read (%s) -- "
-            "PdfPane: Reload tries again" % (_base(path), error))
+    why = reason(error)
+    if why == SEE_CONSOLE:
+        return ("PdfPane: %s changed on disk and could not be read -- see "
+                "the console; PdfPane: Reload tries again" % _base(path))
+    return ("PdfPane: %s changed on disk and could not be read%s -- "
+            "PdfPane: Reload tries again" % (_base(path), why))
 
 
 def gone_line(path):

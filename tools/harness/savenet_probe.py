@@ -433,7 +433,10 @@ class View(sublime.View):
     def settings(self): return self._s
     def buffer(self): return _BufferHandle(self.buf)
     def buffer_id(self): return self.buf.bid
-    def set_status(self, key, value): self.status[key] = value
+    def set_status(self, key, value):
+        self.status[key] = value
+        if "\n" in str(value):         # batch 3 (b4): a value is one line
+            NEWLINES.append((key, value))
     def erase_status(self, key): self.status.pop(key, None)
     def get_status(self, key): return self.status.get(key, "")
     def set_scratch(self, flag): self.buf.scratch = flag
@@ -826,6 +829,8 @@ class Panels:
 PANELS = Panels()
 RESOLVED = [False]          # row 83's option: retarget resolves the name
 REFUSED_EDITS = []          # pdf_pane_replace on a read-only buffer (row 71)
+NEWLINES = []               # (key, value) of a status value with a newline,
+#                             across every row run (row 255 (b4))
 STARTS = []                 # every Viewer.start, by view id
 sublime.PhantomSet = BufferPhantoms
 L = None                    # the listener instance: reloads.install's
@@ -835,7 +840,9 @@ LOG = []                    # ("pre", name) ("write", target, ok) ("post", name)
 BOXES = []                  # Sublime's "Unable to save" boxes
 CHANGED = []                # Sublime's "changed on disk" boxes (box-diag)
 STATUS = []                 # sublime.status_message
-sublime.status_message = lambda message: STATUS.append(message)
+sublime.status_message = lambda message: (
+    STATUS.append(message),
+    "\n" in str(message) and NEWLINES.append(("status_message", message)))
 
 
 # ------------------------------------------- v3.14's rules (design 14.23.8)
@@ -10665,8 +10672,11 @@ def _():
         wait_for(lambda: "could not open" in err(view), 20)
     finally:
         BACKEND.geometry_fails = False
-    check("row 236 another failure keeps its raw line beside its own",
-          "geometry failed" in view.get_status("pdfpane")
+    # Batch 3 (b), B-1: no longer its raw line beside its own -- the
+    # `pdfpane` key is erased under the handler, which writes the tab's
+    # line; the renderer's text is on the console.
+    check("row 236 another failure: only its own line, the raw text erased",
+          view.get_status("pdfpane") == ""
           and "could not open" in err(view),
           repr((err(view), view.get_status("pdfpane"))))
 
@@ -16294,6 +16304,82 @@ def _(arm, label):
               "line=%r" % line(view))
 
 
+# ------------------- batch 3 (b): a status value is one line (B-1)
+
+RIG_F_STDERR = ("warning: trying to repair broken xref\n"
+                "warning: repairing PDF document\n"
+                "error: cannot find page tree")
+
+
+def no_newline_anywhere(view):
+    """Every status key of every view of `view`'s buffer: (key, value) of
+    any value with a newline."""
+    return [(k, v) for other in view.buf.views for k, v in other.status.items()
+            if "\n" in str(v)]
+
+
+@row(255, [("(b1)", "rig F's heir"), ("(b2)", "a render error"),
+           ("(b3)", "a one-line error")])
+def _(arm, label):
+    # Batch 3 (b), rule B-1 (design.md (b)): a tool's text reaches the bar
+    # through declined.reason -- " (<text>)" for one line of at most 100
+    # characters, else " -- see the console" -- and the full text goes to
+    # the console; a failed load with an on_error handler erases the
+    # `pdfpane` key, and the handler writes the tab's own line (rig F: a
+    # heir's `pdfpane` held mutool's raw multi-line stderr, whose first line
+    # hid every key after it). Row 71-style, every status value any row
+    # writes is checked for a newline at the end (NEWLINES). Reverts: B1's
+    # raw say ((b1)); B2 raw ((b2)); the helper always dropping the text
+    # ((b3)).
+    name = "thesis.pdf"
+    tag = "row 255 %s %s" % (arm, label)
+    if arm == "(b1)":
+        def damaged(pdf, password=None):
+            raise R.DamagedDocument(RIG_F_STDERR)
+        path = copy_of("k.pdf")
+        view, viewer = open_tab(path)
+        mark(viewer)
+        heir = clone(view)
+        BACKEND.geometry = damaged
+        try:
+            printed = console(lambda: (close(view, "nein"), wait_for(
+                lambda: not heir.valid or err(heir)), run_for(500)))
+        finally:
+            del BACKEND.geometry
+        check("%s: the heir's load fails on a three-line stderr: `pdfpane` "
+              "erased, `pdfpane_err` is _kept's line, no status value with a "
+              "newline, the full stderr on the console" % tag,
+              is_kept(heir) and heir.get_status("pdfpane") == ""
+              and err(heir) == "PdfPane: could not open k.pdf -- see the "
+              "console; PdfPane: Reload tries again"
+              and not no_newline_anywhere(heir) and RIG_F_STDERR in printed,
+              "pdfpane=%r err=%r newlines=%r" % (
+                  heir.get_status("pdfpane"), err(heir),
+                  no_newline_anywhere(heir)))
+    else:
+        text = ("Syntax Error (1234): Illegal character <2f> in hex string"
+                if arm == "(b3)" else "cannot render page 1\nzlib error")
+
+        def failing(*args, **kwargs):
+            raise R.RendererError(text)
+        BACKEND.render = failing
+        try:
+            path = copy_of(name, SMALL)
+            printed = console(lambda: None)
+            view, viewer = open_tab(path)
+            wait_for(lambda: err(view), 20)
+            run_for(500)
+        finally:
+            del BACKEND.render
+        line = err(view)
+        want = (" (%s)" % text) if arm == "(b3)" else " -- see the console"
+        check("%s: a render batch raising %s: \"could not draw page(s) ...%s\""
+              % (tag, "one line" if arm == "(b3)" else "two lines", want),
+              line.startswith("PdfPane: could not draw page(s) ")
+              and line.endswith(want) and "\n" not in line,
+              "err=%r" % line)
+
+
 # ------------------------------------------------- the once-only option
 
 def once_only():
@@ -16356,6 +16442,9 @@ if not wanted or "model" in sys.argv[1:]:
     reset()
     model_checks()
 reset()
+check("row 255 (b4): [model] no status value and no status message holds a "
+      "newline, across every row run (B-1)", not NEWLINES,
+      repr(NEWLINES[:3]))
 check("row 71: [model] the lift: no edit refused on a read-only buffer, "
       "across every row run", not REFUSED_EDITS, repr(REFUSED_EDITS[:5]))
 print("model fallbacks touched (no-ops):", sorted(UNKNOWN))

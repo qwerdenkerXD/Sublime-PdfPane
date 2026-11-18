@@ -38,6 +38,7 @@ import webbrowser
 import sublime_plugin
 
 from . import host as sublime
+from . import declined
 from . import findui
 from . import printout
 from . import renderer as R
@@ -64,8 +65,9 @@ NOT_A_PDFPANE_VIEW = ("PdfPane: this tab is not a PdfPane view of %s -- "
 NO_DELEGATE = ("PdfPane: Sublime's own Print is not available here -- "
                "nothing was printed")
 NOT_A_PDF_TAB = "PdfPane: Print is for a PDF tab -- this is not one"
-COULD_NOT_START = ("PdfPane: could not start printing (%s) -- see the "
-                   "console")
+# A tool's text through declined.reason (B-1): " (text)" or " -- see the
+# console"; the traceback is on the console either way.
+COULD_NOT_START = "PdfPane: could not start printing%s"
 
 READER_STATE = {
     "loading": "PdfPane: still loading %s -- print again in a moment",
@@ -102,7 +104,7 @@ ONE_IN = "PdfPane: the page is in your browser"
 CANCELLED = "PdfPane: printing cancelled"
 NOTHING_TO_CANCEL = "PdfPane: nothing is being prepared for printing"
 FAILED = "PdfPane: printing failed -- %s"
-COULD_NOT_PREPARE = "PdfPane: could not prepare the pages for printing (%s)"
+COULD_NOT_PREPARE = "PdfPane: could not prepare the pages for printing%s"
 
 # Free space a job keeps in hand beyond what it writes, and per chunk.
 SPARE_BYTES = 64 * 1024 * 1024
@@ -317,7 +319,7 @@ def act(view, kind, payload):
         start_print(payload, window_of(view), view)
     except Exception as e:
         log_traceback("starting a print")
-        say(view, COULD_NOT_START % e)
+        say(view, COULD_NOT_START % declined.reason(e))
 
 
 if _delegate_exists():
@@ -467,7 +469,7 @@ def ask_pages(subject, window, invoking, viewer, initial="all"):
             start_print(subject, window, invoking, pages)
         except Exception as e:
             log_traceback("starting a print")
-            _tell(window, COULD_NOT_START % e)
+            _tell(window, COULD_NOT_START % declined.reason(e))
 
     sublime.show_input_panel(window, RANGE_CAPTION % (count, mb), initial,
                              done, None, None)
@@ -598,7 +600,7 @@ class Job:
                 self._claim("failed")
                 self._abandon()
                 _post(self.window, FAILED % words if writing
-                      else COULD_NOT_PREPARE % e)
+                      else COULD_NOT_PREPARE % declined.reason(e))
             else:
                 self._stop("failed", words)
 

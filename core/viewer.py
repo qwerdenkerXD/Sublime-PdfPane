@@ -2987,14 +2987,16 @@ class Viewer:
             return
         self.locked = locked
         if error:
-            if locked and on_error:
+            if on_error:
                 # The failure's handler writes the tab's own line (_kept,
-                # say_locked): the renderer's raw text beside it read double
-                # in the status bar. Erased, not just unwritten: this key
-                # still says "loading X...".
+                # say_locked, _open_failed): the renderer's raw text beside
+                # it read double in the status bar -- and a tool's multi-line
+                # stderr hid every key after it (B-1, rig F). Erased, not
+                # just unwritten: this key still says "loading X...".
                 self.unsay("pdfpane")
             else:
-                self.say("pdfpane", "PdfPane: %s" % error)
+                self.say("pdfpane", "PdfPane: could not open %s%s" % (
+                    os.path.basename(self.path), declined.reason(error)))
             print("PdfPane: %s: %s" % (self.path, error))
             if on_error:
                 on_error(error)
@@ -5017,7 +5019,9 @@ class Viewer:
             return
 
         if error:
-            self.say("pdfpane_err", "PdfPane: %s" % error)
+            self.say("pdfpane_err", "PdfPane: could not draw page(s) %s%s" % (
+                ", ".join(str(p + 1) for p in batch),
+                declined.reason(error)))
             print("PdfPane: render failed for pages %s: %s"
                   % ([p + 1 for p in batch], error))
         elif len(data) < len(batch):
@@ -5541,8 +5545,10 @@ class Viewer:
             self.index_state = "failed"
             self._index_error = error or "no data"
             self._index_failed_at = (lo, hi)
-            self._set_search_status("PdfPane: could not index the text (%s)"
-                                    % (error or "no data"))
+            print("PdfPane: could not index the text of %s: %s"
+                  % (self.path, error or "no data"))
+            self._set_search_status("PdfPane: could not index the text%s"
+                                    % declined.reason(error or "no data"))
             self._abandon_step()
             self._lists_say()
             return
@@ -5993,8 +5999,10 @@ class Viewer:
         if reading_back(self.view):
             return say_reading_back(self.view)
         if error:
+            print("PdfPane: could not read that page's text: %s" % error)
             return self._set_sync_status(
-                "PdfPane: could not read that page's text -- %s" % error)
+                "PdfPane: could not read that page's text%s"
+                % declined.reason(error))
         if word is None:
             return self._set_sync_status(
                 "PdfPane: no word there -- a highlight needs text")
@@ -6139,9 +6147,11 @@ class Viewer:
         except R.PictureChanged:
             return self._copy_ends(token, held, line=PICTURE_CHANGED_LINE)
         except Exception as e:
+            print("PdfPane: could not copy the image: %s"
+                  % (str(e) or e.__class__.__name__))
             return self._copy_ends(token, held, line=(
-                "PdfPane: could not copy the image -- %s"
-                % (str(e) or e.__class__.__name__)))
+                "PdfPane: could not copy the image%s"
+                % declined.reason(str(e) or e.__class__.__name__)))
         after = file_state(self.path)
 
         def check():
@@ -6315,8 +6325,10 @@ class Viewer:
 
     def _copy_done(self, unit, found, error):
         if error:
+            print("PdfPane: could not read that text: %s" % error)
             return self._set_sync_status(
-                "PdfPane: could not read that text -- %s" % error)
+                "PdfPane: could not read that text%s"
+                % declined.reason(error))
         text = found[0] if isinstance(found, tuple) else found
         # What the page reads, whatever the backend did with it: ligatures
         # spelled out, and a standalone accent back on its letter, so the
@@ -7488,8 +7500,9 @@ class Viewer:
         try:
             webbrowser.open(uri)
         except Exception as e:
-            place.set_status("pdfpane_err",
-                             "PdfPane: could not open %s (%s)" % (uri, e))
+            print("PdfPane: could not open %s: %s" % (uri, e))
+            place.set_status("pdfpane_err", "PdfPane: could not open %s%s"
+                             % (uri, declined.reason(e)))
 
     # -- SyncTeX -----------------------------------------------------------
 
@@ -7711,8 +7724,9 @@ class Viewer:
             untagged = synctex.no_tag(out)
         except Exception as e:
             message = str(e) or e.__class__.__name__
+            _console_detail(message)
             return self._post(gen, lambda: self._set_sync_status(
-                "PdfPane: SyncTeX failed -- %s" % message))
+                "PdfPane: SyncTeX failed%s" % declined.reason(message)))
         # The reload this search was pressed for may have landed while
         # synctex was running. Ask again against the document that is now
         # loaded, once, rather than dropping the keypress in silence.
@@ -7762,8 +7776,8 @@ class Viewer:
         failure = synctex_failure()
         if failure is not None and synctex_known()[0] != "absent":
             _console_detail(failure)
-            return self._set_sync_status("PdfPane: SyncTeX failed -- %s"
-                                         % failure)
+            return self._set_sync_status(
+                "PdfPane: SyncTeX failed%s" % declined.reason(failure))
         self._sync_cannot(
             "tool",
             "PdfPane: synctex was not found -- install it or set "
@@ -7802,8 +7816,8 @@ class Viewer:
             # A failed run (run_synctex's rule, v3.15): never parsed as an
             # answer.
             _console_detail(error)
-            return self._set_sync_status("PdfPane: SyncTeX failed -- %s"
-                                         % error)
+            return self._set_sync_status(
+                "PdfPane: SyncTeX failed%s" % declined.reason(error))
         if untagged is not None:
             # The one machine-readable "this file is not part of this
             # document" signal synctex gives, and it arrives on stdout with
@@ -8108,8 +8122,9 @@ class Viewer:
             found = self._lookup_source(page, x_pt, y_pt)
         except Exception as e:
             message = str(e) or e.__class__.__name__
+            _console_detail(message)
             return self._post(gen, lambda: self._set_sync_status(
-                "PdfPane: SyncTeX failed -- %s" % message))
+                "PdfPane: SyncTeX failed%s" % declined.reason(message)))
         if found[0] == "tool":
             return self._post(gen, self._sync_missing_tool)
         if found[0] == "data":
@@ -8122,8 +8137,8 @@ class Viewer:
         if error:
             # A failed run (v3.15): never "could not place that line".
             _console_detail(error)
-            return self._set_sync_status("PdfPane: SyncTeX failed -- %s"
-                                         % error)
+            return self._set_sync_status(
+                "PdfPane: SyncTeX failed%s" % declined.reason(error))
         if hit is None:
             return self._set_sync_status(
                 "PdfPane: SyncTeX could not place that line in the source")
@@ -8238,8 +8253,8 @@ class Viewer:
                 pdftext.compile_query(query, flags)
             except pdftext.BadPattern as e:
                 return self._set_search_status(
-                    "PdfPane: %s is not a regular expression (%s)"
-                    % (query, e))
+                    "PdfPane: %s is not a regular expression%s"
+                    % (query, declined.reason(e)))
         elif not pdftext.squash(query):
             self.clear_search()
             return ""
@@ -9589,7 +9604,9 @@ class Viewer:
                 # The file the tab claims did not change: master's failed
                 # reload, its line, and the state stays claimed -- "changed
                 # on disk" would be a lie about it.
-                self.say("pdfpane_err", "PdfPane: %s" % error)
+                self.say("pdfpane_err", "PdfPane: could not read %s again%s"
+                         % (os.path.basename(self.path),
+                            declined.reason(error)))
                 self._enter(declined.CLAIMED, stamp)
             else:
                 self.failed_at, self.failed_why = stamp, error

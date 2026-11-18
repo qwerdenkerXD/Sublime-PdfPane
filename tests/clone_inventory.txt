@@ -247,7 +247,7 @@ core/pdfpane.py:5271	PdfPaneOutlineCommand._show	field.on.other	place.goto	P	the
 core/pdfpane.py:5274	PdfPaneOutlineCommand._show	field.on.other	place.update_status	P	the place of the view acted in (or each live place)
 core/pdfpane.py:5281	PdfPaneOutlineCommand._show	field.on.other	place.goto	P	the place of the view acted in (or each live place)
 core/pdfpane.py:5322	PdfPaneExtractTextCommand.run	field.on.viewer	viewer.place(self.view).current_page	P	the place of the view acted in
-core/pdfpane.py:5337	PdfPaneExtractTextCommand.run	timer.any	lambda: sublime.status_message('PdfPane: %s' % error)	N	not bound to a view (a window, the generation, a job, a search generation)
+core/pdfpane.py:5337	PdfPaneExtractTextCommand.run	timer.any	lambda: sublime.status_message('PdfPane: could not read the 	N	not bound to a view (a window, the generation, a job, a search generation)
 core/pdfpane.py:5346	PdfPaneExtractTextCommand.run	timer.view	lambda: self._show(window, viewer, body)	P	a timer capturing a view: checks place.live at run (W4)
 core/pdfpane.py:5386	PdfPaneExportPngCommand.run	field.on.viewer	viewer.place(self.view).current_page	P	the place of the view acted in
 core/pdfpane.py:5420	PdfPaneExportPngCommand._export	timer.any	lambda: sublime.status_message(message)	N	not bound to a view (a window, the generation, a job, a search generation)

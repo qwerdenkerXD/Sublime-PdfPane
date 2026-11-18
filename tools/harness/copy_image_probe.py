@@ -907,7 +907,7 @@ def _():
     for label, route, stand_in, wanted in (
             ("record changed", stub(), changed, V.PICTURE_CHANGED_LINE),
             ("renderer failure", stub(), broken,
-             "PdfPane: could not copy the image -- too many separations"),
+             "PdfPane: could not copy the image (too many separations)"),
             ("clipboard changed meanwhile", stub("CHANGED"), None,
              "PdfPane: the clipboard changed while copying -- nothing was "
              "copied"),

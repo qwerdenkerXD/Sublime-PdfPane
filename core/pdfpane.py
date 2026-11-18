@@ -2955,10 +2955,12 @@ class PdfPaneListener(sublime_plugin.EventListener):
                 os.unlink(made)
             except OSError:
                 pass
-            message = ("PdfPane: could not write the copy %s (%s) -- nothing "
+            message = ("PdfPane: could not write the copy %s%s -- nothing "
                        "was written there, and %s is unchanged"
-                       % (os.path.basename(target), e,
+                       % (os.path.basename(target), declined.reason(e),
                           os.path.basename(ours)))
+            print("PdfPane: could not write the copy %s: %s"
+                  % (os.path.basename(target), e))
             print(message)
             sublime.status_message(message)
             # With marks, the save line says it and stays until they are
@@ -3038,11 +3040,13 @@ class PdfPaneListener(sublime_plugin.EventListener):
                 return self._save_as_left(
                     view, gap, self._what_it_holds(gap, answer)[0],
                     "unreadable")
+            print("PdfPane: could not read %s to check the Save As: %s"
+                  % (name, e))
             return self._save_as_left(view, gap, (
-                "PdfPane: could not read %s to check the Save As (%s) -- "
+                "PdfPane: could not read %s to check the Save As%s -- "
                 "PdfPane did not put the copy there; %s may hold the buffer "
                 "behind the tab's pages, not a PDF, and your marks are still "
-                "unsaved" % (name, e, name)), "unreadable")
+                "unsaved" % (name, declined.reason(e), name)), "unreadable")
         if not landed:
             try:
                 empty = os.path.getsize(target) == 0
@@ -3186,12 +3190,12 @@ class PdfPaneListener(sublime_plugin.EventListener):
             V.read_back(view)
         V.keep_marked_dirty(view)
         self._repair(view)
+        print("PdfPane: could not write %s: %s" % (name, e))
         if line is not None:
-            print("PdfPane: could not write %s (%s)" % (name, e))
             return self._save_as_says(view, gap, line)
         self._save_as_says(view, gap, (
-            "PdfPane: could not write %s (%s) -- your marks are still "
-            "unsaved%s; %s" % (name, e, unchanged, held)))
+            "PdfPane: could not write %s%s -- your marks are still "
+            "unsaved%s; %s" % (name, declined.reason(e), unchanged, held)))
 
     # What a failed or left Save As says of a file, by what it holds.
     HOLDS = {
@@ -3267,9 +3271,11 @@ class PdfPaneListener(sublime_plugin.EventListener):
         V.read_back(view)
         V.keep_marked_dirty(view)
         self._repair(view)
+        print("PdfPane: could not finish updating the tab after the Save As: "
+              "%s" % e)
         self._save_as_says(view, gap, (
             "PdfPane: your annotated PDF was written to %s; PdfPane could "
-            "not finish updating the tab (%s)" % (target, e)))
+            "not finish updating the tab%s" % (target, declined.reason(e))))
 
     @staticmethod
     def _target_cause(gap, nothing="other"):
@@ -6135,8 +6141,12 @@ class PdfPaneExtractTextCommand(PdfPaneBase):
                 text, error = {}, str(e)
             after = V.file_state(viewer.path)
             if error:
+                print("PdfPane: could not read the text of %s: %s"
+                      % (viewer.path, error))
                 sublime.set_timeout(
-                    lambda: sublime.status_message("PdfPane: %s" % error), 0)
+                    lambda: sublime.status_message(
+                        "PdfPane: could not read the text%s"
+                        % declined.reason(error)), 0)
                 return
             # This is text to copy from, so it gets what the clipboard gets:
             # ligatures spelled out and standalone accents back on their
@@ -6177,7 +6187,10 @@ class PdfPaneOpenExternalCommand(PdfPaneBase):
             else:
                 subprocess.Popen(["xdg-open", viewer.path])
         except Exception as e:
-            sublime.status_message("PdfPane: could not open externally: %s" % e)
+            print("PdfPane: could not open %s externally: %s"
+                  % (viewer.path, e))
+            sublime.status_message("PdfPane: could not open externally%s"
+                                   % declined.reason(e))
 
 
 class _ExportRefused(Exception):

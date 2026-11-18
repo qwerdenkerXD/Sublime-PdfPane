@@ -5429,7 +5429,7 @@ def _():
 @row("Y2")
 def _():
     """Inverse search after the change: a failed run says `PdfPane:
-    SyncTeX failed -- <reason>`; an answered run with no record says it
+    SyncTeX failed (<reason>)`; an answered run with no record says it
     could not place that line; a record off this machine says so; a record
     opens its line. Revert: `could not place that line` for a failed
     run."""
@@ -5438,7 +5438,7 @@ def _():
     real = V.synctex_tool
     cases = [
         ("failed", dict(out=SYNC_BANNER, rc=1),
-         "PdfPane: SyncTeX failed -- exited with code 1"),
+         "PdfPane: SyncTeX failed (exited with code 1)"),
         ("no record", dict(out=SYNC_BANNER),
          "PdfPane: SyncTeX could not place that line in the source"),
         ("off this machine", dict(out=SYNC_BANNER + sync_record(
@@ -5472,7 +5472,7 @@ def _():
 @row("Y3")
 def _():
     """Forward search after the change: a failed run says `PdfPane:
-    SyncTeX failed -- <reason>`; a run with no record and a `No tag for`
+    SyncTeX failed (<reason>)`; a run with no record and a `No tag for`
     say what they said; the status command prints `FAILED: <reason>` for a
     failed run. Revert: a failed run with output parsed as an answer."""
     window = FakeWindow()
@@ -5480,7 +5480,7 @@ def _():
     real = V.synctex_tool
     cases = [
         ("failed", dict(out=SYNC_BANNER, rc=1),
-         "PdfPane: SyncTeX failed -- exited with code 1"),
+         "PdfPane: SyncTeX failed (exited with code 1)"),
         ("no record", dict(out=SYNC_BANNER), "SyncTeX has nothing for"),
         ("no tag", dict(out=SYNC_BANNER + "SyncTeX Warning: No tag for "
                         "x.tex\n"), "is not part of"),
@@ -5674,7 +5674,7 @@ def _():
     wsl.exe's own diagnostic is the reason, its first line, path-free and
     short; the probe is not cached; Find All pauses with `synctex could not
     be run (<reason>) -- install it or set synctex_path, then Find All
-    again`; inverse search says `SyncTeX failed -- <that line>`; a UTF-16
+    again`; inverse search says `SyncTeX failed (<that line>)`; a UTF-16
     line on a `-v`'s STDERR alone is no failure (F3). Reverts: the failure
     read as a retry-able lookup; the generic reason."""
     shell = fake_wsl_candidate()
@@ -5706,8 +5706,8 @@ def _():
               and "to retry" not in head, head)
         s.v._sync_missing_tool()
         said = s.view._st.get("pdfpane_sync") or ""
-        check("R11-F2 inverse search: SyncTeX failed -- <that line>",
-              said == "PdfPane: SyncTeX failed -- %s" % line, repr(said))
+        check("R11-F2 inverse search: SyncTeX failed (<that line>)",
+              said == "PdfPane: SyncTeX failed (%s)" % line, repr(said))
         check("F3 a `-v`'s UTF-16 stderr alone is no failure",
               R._probe_failure(1, b"", "a warning\r\n".encode("utf-16-le"),
                                None) is None, "")
@@ -5822,7 +5822,7 @@ def _():
         v._run_inverse(v.doc_gen, 0, 1.0, 1.0)
         sublime.drain()
         inverse = view._st.get("pdfpane_sync")
-        want = "PdfPane: SyncTeX failed -- %s" % message
+        want = "PdfPane: SyncTeX failed (%s)" % message
         check("R11-F6 the exception's message, forward and inverse",
               forward == want and inverse == want, repr((forward, inverse)))
     finally:
