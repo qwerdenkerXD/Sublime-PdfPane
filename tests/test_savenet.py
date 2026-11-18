@@ -892,6 +892,14 @@ class TestStatusLine(unittest.TestCase):
         "changed": "PdfPane: thesis.pdf changed on disk since this tab read "
                    "it -- your marks were not written; PdfPane: Reload, then "
                    "save",
+        # A Save As's own causes (batch 2 item 1): a target that did not
+        # exist when the save began and is not there now, and PdfPane's own
+        # TEMP copy failing -- neither "found" the target anything.
+        "not left": "PdfPane: your 2 marks are not in thesis.pdf yet -- the "
+                    "Save As left no file there; Save As again",
+        "copy failed": "PdfPane: your 2 marks are not in thesis.pdf yet -- "
+                       "PdfPane could not make its copy for the Save As (see "
+                       "the console); Save As again",
     }
 
     # With no loaded Viewer, on the kept tab: the remedy goes through
@@ -913,6 +921,12 @@ class TestStatusLine(unittest.TestCase):
         "missing": "PdfPane: your 2 marks are not in thesis.pdf yet -- the "
                    "last save attempt found it deleted or moved; PdfPane: "
                    "Reload when it is back, then save again",
+        "not left": "PdfPane: your 2 marks are not in thesis.pdf yet -- the "
+                    "Save As left no file there; PdfPane: Reload, then Save "
+                    "As again",
+        "copy failed": "PdfPane: your 2 marks are not in thesis.pdf yet -- "
+                       "PdfPane could not make its copy for the Save As (see "
+                       "the console); PdfPane: Reload, then Save As again",
     }
 
     def test_every_line_of_the_table(self):
@@ -1013,6 +1027,18 @@ class TestStatusLine(unittest.TestCase):
                 self.assertEqual(len(set(lines)), len(savenet.REASONS))
                 for line in lines:
                     self.assertTrue(line.startswith("PdfPane: "), line)
+
+    def test_a_save_as_cause_says_nothing_was_found_there(self):
+        """Batch 2 item 1: "not left" and "copy failed" never say the last
+        save attempt "found" the target deleted, moved or unwritable."""
+        for reason in ("not left", "copy failed"):
+            for here in (True, False):
+                for opened in (True, False):
+                    line = savenet.status_line(reason, 1, "copy.pdf", here,
+                                               opened)
+                    self.assertNotIn("found it", line, reason)
+                    self.assertIn("your 1 mark is not in copy.pdf yet", line)
+                    self.assertTrue(line.endswith("Save As again"), line)
 
     def test_the_table_is_every_reason(self):
         self.assertEqual(sorted(self.TABLE), sorted(savenet.REASONS))

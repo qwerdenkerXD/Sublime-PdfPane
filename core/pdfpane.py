@@ -2788,13 +2788,19 @@ class PdfPaneListener(sublime_plugin.EventListener):
         if self._confirm_refusal(view, gap, path, target):
             self._unlink_decoy(gap)
         if line and (reason == "noroom" or V.unwritten(view)):
-            # "changed" is the PDF's, never a Save As target's: the file the
-            # tab read is what changed (the declined-reload rule, design 2).
-            if reason == "changed":
+            # The readiness causes are the PDF's, never a Save As target's:
+            # the file the tab read changed (the declined-reload rule,
+            # design 2), is missing, is not open or is loading (batch 2,
+            # 1-b). The line names the file the cause is about.
+            if reason in self.OUR_CAUSES:
                 named = None
             print(V.set_save_status(view, reason,
                                     os.path.basename(named or path),
                                     at=named))
+
+    #: The refusal causes that are about our PDF whatever the save's
+    #: target (batch 2, 1-b): _not_ready's, and "changed".
+    OUR_CAUSES = ("changed", "missing", "not open", "loading")
 
     def _is_save_as(self, view, ours):
         """Is this save headed somewhere other than our document?
@@ -2959,8 +2965,10 @@ class PdfPaneListener(sublime_plugin.EventListener):
             # written (F2); with none, the message above is all there is.
             # A copy refused because the PDF is not the claim is "changed"
             # (the declined-reload rule, design 2).
+            # Otherwise "copy failed": PdfPane's own copy, never the
+            # target, which was not touched (batch 2, item 1).
             reason = "changed" if self._failed_cause(
-                viewer, ours, e) == "changed" else "other"
+                viewer, ours, e) == "changed" else "copy failed"
             return self._refuse(view, ours, reason, gap, named=target,
                                 own=False)
         gap.kind = "save as"
@@ -3160,8 +3168,8 @@ class PdfPaneListener(sublime_plugin.EventListener):
         # PdfPane wrote), so K0 would never come (RS-C4): no read-back, K0
         # now.
         if V.unwritten(view):
-            V.set_save_status(view, savenet.why_unwritable(target)
-                              or "other", name, at=target)
+            V.set_save_status(view, self._target_cause(gap), name,
+                              at=target)
         if holds != "page lines":
             # Only when the PDF itself, read by its own path, holds the
             # page lines (F-D): a target's page lines say nothing of it.
@@ -3252,6 +3260,19 @@ class PdfPaneListener(sublime_plugin.EventListener):
             "PdfPane: your annotated PDF was written to %s; PdfPane could "
             "not finish updating the tab (%s)" % (target, e)))
 
+    @staticmethod
+    def _target_cause(gap):
+        """Why a Save As's target does not hold the marks, read from it
+        (savenet.why_unwritable; "other" when it says nothing) -- but a
+        target that did not exist when the save began (`existed`, the pre's
+        os.path.exists) and is missing now was not "deleted or moved": the
+        Save As left no file there ("not left", batch 2, 1-a). Sublime never
+        made it (the X-API route), or PdfPane removed what Sublime made
+        after its copy failed (_copy_not_over)."""
+        target, existed = gap.save_as[0], gap.save_as[3]
+        cause = savenet.why_unwritable(target) or "other"
+        return "not left" if cause == "missing" and not existed else cause
+
     def _save_as_left(self, view, gap, message):
         """A Save As whose target PdfPane does not touch (C2), or one with
         no Viewer to adopt it (C-5): back on the document, the marks still
@@ -3263,7 +3284,7 @@ class PdfPaneListener(sublime_plugin.EventListener):
         except Exception:
             pass
         if V.unwritten(view):
-            V.set_save_status(view, savenet.why_unwritable(target) or "other",
+            V.set_save_status(view, self._target_cause(gap),
                               os.path.basename(target), at=target)
         # A write of Sublime's that did land left the buffer clean and its
         # state the target's: the document is read back, and K0 waits for

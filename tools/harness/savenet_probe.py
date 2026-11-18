@@ -11664,7 +11664,10 @@ def _():
     # (c) Review round 2, N2: the target with the PDF's own file name in
     # another folder (a backup copy's common shape). The refresh still
     # names the target, kept by its path -- never the PDF, which is there.
-    # Revert: the target kept by its basename (read as the PDF's line).
+    # Revert: the target kept by its basename (read as the PDF's line). Its
+    # cause is "not left" since batch 2 item 1: the target never existed,
+    # so the Save As left no file there (it was "missing", "deleted or
+    # moved", before).
     reset()
     path = copy_of("same name.pdf", SMALL)
     view, viewer = open_tab(path)
@@ -11679,7 +11682,7 @@ def _():
     line = view.get_status("pdfpane_save") or ""
     check("row 205 (c): a target named like the PDF in another folder: the "
           "refresh keeps the target, by its path",
-          kept == ("missing", target) and os.path.isfile(path),
+          kept == ("not left", target) and os.path.isfile(path),
           repr((kept, line)))
     # (d) The review's row 904, by its text: the line names that target
     # with its folder, so it never reads as the PDF's ("not in same
@@ -15638,6 +15641,187 @@ def _(arm, label):
         tick(viewer)
         wait_for(lambda: viewer.disk[0] != "reloading")
         run_for(500)
+
+
+# ------------------------------- batch 2: a Save As's failure line, the hex tab
+
+def save_line(view):
+    return view.get_status("pdfpane_save")
+
+
+def not_left(name="copy.pdf", n=1, tail="Save As again"):
+    return ("PdfPane: your %d mark%s not in %s yet -- the Save As left no file "
+            "there; %s" % (n, " is" if n == 1 else "s are", name, tail))
+
+
+@row(250, [("(a)", "the X-API Save As"), ("(b)", "the copy-over fails"),
+           ("(c)", "an existing target deleted"), ("(d)", "ours missing"),
+           ("(e)", "ours loading"), ("(f)", "a mark after (a)"),
+           ("(g)", "a kept tab's clone"), ("(h)", "the copy fails")])
+def _(arm, label):
+    # Batch 2 item 1 (design.md section 1): the save line after a failed
+    # Save As tells the truth about the file it names. 1-a: a target that
+    # did not exist when the save began and is not there now was not
+    # "deleted or moved" -- "the Save As left no file there" (_target_cause,
+    # "not left"); 1-b: a refusal whose cause is our PDF's ("changed",
+    # "missing", "not open", "loading") names our PDF, not the target; and
+    # (h), the coordinator's call: PdfPane's own TEMP copy failing is "copy
+    # failed", never "found copy.pdf unwritable". Each arm's revert is the
+    # design's.
+    name = "thesis.pdf"
+    tag = "row 250 %s %s" % (arm, label)
+    path = copy_of(name)
+    view, viewer = open_tab(path)
+    mark(viewer)
+    target = os.path.join(folder(), "copy.pdf")
+    if arm in ("(a)", "(f)", "(g)"):
+        # Row 247 (i)'s plant: RIG-4 1-F, copy.pdf never created.
+        later_listener(path)
+        said = save_as(view, target)
+        first = save_line(view)
+        if arm == "(a)":
+            check("%s: copy.pdf never created: \"the Save As left no file "
+                  "there\", not \"deleted or moved\"" % tag,
+                  not os.path.exists(target) and first == not_left(),
+                  "line=%r" % first)
+        elif arm == "(f)":
+            mark(viewer)                # refresh_save_status
+            run_for(200)
+            check("%s: after another mark the words stay, the count follows"
+                  % tag, first == not_left()
+                  and save_line(view) == not_left(n=2),
+                  "first=%r now=%r" % (first, save_line(view)))
+        else:
+            other = clone(view)
+            L.on_clone(other)
+            viewer.close()              # a kept tab: no loaded Viewer
+            V.refresh_save_status(view)
+            check("%s: no loaded Viewer: the tab's line and its clone's go "
+                  "through PdfPane: Reload" % tag,
+                  first == not_left()
+                  and save_line(view) == not_left(
+                      tail="PdfPane: Reload, then Save As again")
+                  and save_line(other) == not_left(
+                      tail="PdfPane: Reload in its other tab, then Save As "
+                      "again"),
+                  "tab=%r clone=%r" % (save_line(view), save_line(other)))
+    elif arm == "(b)":
+        undo = copy_over_fails("at the open")
+        try:
+            said = save_as(view, target)
+        finally:
+            undo()
+        check("%s: the copy-over failing over a target Sublime made, PdfPane "
+              "removing it: \"left no file there\"" % tag,
+              not os.path.exists(target) and save_line(view) == not_left(),
+              "line=%r" % save_line(view))
+    elif arm == "(c)":
+        with open(target, "wb") as fh:
+            fh.write(b"his old copy\n")
+        gone = []
+        AFTER_WRITE.append(lambda at: at == target and not gone
+                           and (gone.append(at), os.unlink(target)))
+        said = save_as(view, target)
+        check("%s: his existing copy.pdf deleted by a writer in the gap: "
+              "\"found it deleted or moved\" (true)" % tag,
+              gone and not os.path.exists(target) and save_line(view) == (
+                  "PdfPane: your 1 mark is not in copy.pdf yet -- the last "
+                  "save attempt found it deleted or moved; save again when "
+                  "it is back"),
+              "line=%r" % save_line(view))
+    elif arm == "(d)":
+        os.unlink(path)
+        said = save_as(view, target)
+        check("%s: our PDF deleted before the Save As: the line names "
+              "thesis.pdf, not copy.pdf" % tag, save_line(view) == (
+                  "PdfPane: your 1 mark is not in thesis.pdf yet -- the last "
+                  "save attempt found it deleted or moved; save again when it "
+                  "is back"),
+              "line=%r" % save_line(view))
+    elif arm == "(e)":
+        V._reading[view.buffer_id()] = V._identity_now(path)
+        try:
+            said = save_as(view, target)
+        finally:
+            V._reading.pop(view.buffer_id(), None)
+        check("%s: a Save As during a read-back: \"thesis.pdf has not "
+              "finished loading\"" % tag, save_line(view) == (
+                  "PdfPane: thesis.pdf has not finished loading -- your 1 mark "
+                  "is kept; save again in a moment"),
+              "line=%r" % save_line(view))
+    else:
+        def failing(*args, **kwargs):
+            raise RuntimeError("planted (the probe): write_copy")
+        viewer.write_copy = failing
+        try:
+            printed = console(lambda: save_as(view, target))
+        finally:
+            del viewer.write_copy
+        check("%s: PdfPane's TEMP copy failing: \"could not make its copy\", "
+              "not \"found copy.pdf unwritable\"" % tag,
+              not os.path.exists(target)
+              and "could not write the copy copy.pdf" in printed
+              and save_line(view) == (
+                  "PdfPane: your 1 mark is not in copy.pdf yet -- PdfPane "
+                  "could not make its copy for the Save As (see the "
+                  "console); Save As again"),
+              "line=%r" % save_line(view))
+
+
+@row(251, [("(a)", "Hexadecimal, then Western"),
+           ("(b)", "Western, then Hexadecimal")])
+def _(arm, label):
+    # Batch 2 item 3 (design.md section 3; no product change): Sublime
+    # re-detects a Hexadecimal-loaded tab as Western after a save's
+    # put-back (its re-read; no guard against it). What makes it harmless,
+    # pinned: every save reads the encoding at ITS pre (gap.hexed), and the
+    # buffer is page lines, so (a) a hex tab saved, then re-detected as
+    # Western and saved again, writes both marks into an intact PDF, and the
+    # overwrite after it says the page-text words; (b) the reverse, a
+    # Western tab turned Hexadecimal, whose overwrite writes 0 B: "is now
+    # empty". The model plants the change. Revert ((b)): gap.hexed cached
+    # from the open (False), the 0 B unseen.
+    name = "thesis.pdf"
+    tag = "row 251 %s %s" % (arm, label)
+    path = copy_of(name)
+    view, viewer = open_tab(path)
+    marks = annots(path)
+    if arm == "(a)":
+        view.buf.hexadecimal = True
+        SHAPE[0] = SHAPES["Hexadecimal (no bytes)"]
+        mark(viewer)
+        console(lambda: (ctrl_s(view), run_for(2500)))
+        first = (read(path)[:5] == b"%PDF-" and V.complete_on_disk(path)
+                 and annots(path) == marks + 1 and unwritten(view) == 0)
+        view.buf.hexadecimal = False    # Sublime's re-detect: Western
+        SHAPE[0] = None
+        mark(viewer)
+        console(lambda: (ctrl_s(view), run_for(2500)))
+        second = (read(path)[:5] == b"%PDF-" and V.complete_on_disk(path)
+                  and annots(path) == marks + 2 and unwritten(view) == 0)
+        later_listener(path)
+        mark(viewer)
+        console(lambda: (ctrl_s(view), run_for(2500)))
+        check("%s: both saves intact with their marks; the overwrite after "
+              "the re-detect says the page-text words" % tag,
+              first and second and read(path) == b"\n" * 69
+              and overwritten(view) == bar_plain(name, 1),
+              "first=%s second=%s size=%d bar=%r" % (
+                  first, second, len(read(path)), overwritten(view)[:60]))
+    else:
+        mark(viewer)
+        console(lambda: (ctrl_s(view), run_for(2500)))
+        first = annots(path) == marks + 1 and V.complete_on_disk(path)
+        view.buf.hexadecimal = True     # now Hexadecimal
+        SHAPE[0] = SHAPES["Hexadecimal (no bytes)"]
+        later_listener(path)
+        mark(viewer)
+        console(lambda: (ctrl_s(view), run_for(2500)))
+        check("%s: the overwrite writes 0 B: \"is now empty\"" % tag,
+              first and read(path) == b"" and overwritten(view)
+              == bar_empty(name),
+              "first=%s size=%d bar=%r" % (first, len(read(path)),
+                                           overwritten(view)[:60]))
 
 
 # ------------------------------------------------- the once-only option

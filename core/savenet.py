@@ -658,10 +658,14 @@ REMEDIES["other"] = REMEDIES["denied"]
 # "loading"), "noroom", the causes a save attempt found, "writable now": a
 # refusal that found the PDF read-only, whose cause re-read after its hold
 # was released finds nothing (W's Overwrite cleared the attribute, R29;
-# design 14.23.17.1), and "changed": the PDF is not the file the tab read
-# (the declined-reload rule, design 2).
-REASONS = (("not open", "loading", "noroom", "writable now", "changed")
-           + tuple(sorted(FOUND)))
+# design 14.23.17.1), "changed": the PDF is not the file the tab read
+# (the declined-reload rule, design 2), and a Save As's own two (batch 2
+# item 1): "not left", a target that did not exist when the save began and
+# is not there now -- nobody deleted or moved it, the Save As left none --
+# and "copy failed", PdfPane's own copy in TEMP could not be made, so the
+# target was never touched.
+REASONS = (("not open", "loading", "noroom", "writable now", "changed",
+            "not left", "copy failed") + tuple(sorted(FOUND)))
 
 
 def status_line(reason, n, name, here=True, opened=True):
@@ -694,9 +698,18 @@ def status_line(reason, n, name, here=True, opened=True):
         # decision of 2026-11-08); Reload works from a clone too.
         return ("PdfPane: %s changed on disk since this tab read it -- your "
                 "marks were not written; PdfPane: Reload, then save" % name)
+    reload = "PdfPane: Reload" if here else "PdfPane: Reload in its other tab"
+    if reason in ("not left", "copy failed"):
+        # A Save As's own causes: the target is not "found" anything.
+        again = ("Save As again" if opened
+                 else "%s, then Save As again" % reload)
+        return ("PdfPane: %s not in %s yet -- %s; %s" % (
+            marks, name, "the Save As left no file there"
+            if reason == "not left" else
+            "PdfPane could not make its copy for the Save As (see the "
+            "console)", again))
     cause = reason if reason in FOUND else "other"
     with_viewer, without = REMEDIES[cause]
-    reload = "PdfPane: Reload" if here else "PdfPane: Reload in its other tab"
     remedy = with_viewer if opened else without.format(reload=reload)
     return ("PdfPane: %s not in %s yet -- the last save attempt found it %s; "
             "%s" % (marks, name, FOUND[cause], remedy))
