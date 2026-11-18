@@ -1208,6 +1208,37 @@ What a save of a PDF tab does now:
       at its end: the line goes early and the tab reloads that revision, then again as the copy grows; true as past
       tense. **X-API-STALESTAT** -- a redirector (9p, SMB) serving a cached stat at the post would hide the change;
       `only_page_lines` misses on the same stale size, so the change test adds no new miss (RIG-1b (h)).
+  - **A Save As's failure line names the truth about its file** (batch2 item 1, built 2026-11-18; design
+    `~/.claude-scratch/pdfpane/batch2/design.md` §1; class 1, a lying message). RIG-4 1-F and RIG-1b (b): copy.pdf
+    was never created, yet the save line said "found it deleted or moved". **1-a:** `_target_cause(gap)` --
+    `why_unwritable(target)`, with "missing" turned into a new reason **"not left"** when the target did not exist at
+    the pre (`save_as[3]`) -- is what `_save_as_left` and `_copy_not_over` say (Sublime never made it, or PdfPane
+    removed what Sublime made after its copy-over failed): "your 1 mark is not in copy.pdf yet -- the Save As left no
+    file there; Save As again" (with no loaded Viewer "PdfPane: Reload[ in its other tab], then Save As again"). A
+    target that existed and is gone keeps "deleted or moved", which is true. **1-b:** `_refuse` names our PDF for the
+    causes about it, `OUR_CAUSES` = "changed", "missing", "not open", "loading" (was "changed" only): "copy.pdf has
+    not finished loading" read as the target's. **The coordinator's call, same class:** a Save As whose TEMP copy
+    failed (`write_copy` raising) said "found copy.pdf unwritable" although copy.pdf was never touched; it is now the
+    reason **"copy failed"**: "… PdfPane could not make its copy for the Save As (see the console); Save As again".
+    Both new reasons are in `savenet.REASONS` and `status_line`. Row 205 (c)'s Save As into a folder that does not
+    exist now keeps "not left" (it pinned "missing", the old lying reason). Rows: savenet_probe 250 (a)-(h); test_savenet's
+    table and `test_a_save_as_cause_says_nothing_was_found_there`. Each revert is red; the one that cannot redden a
+    probe arm is "not left" dropped from `REASONS` alone (nothing reads `REASONS` at run time), which the unit table
+    pins.
+  - **A Hexadecimal tab reads "Western (Windows 1252)" after a save: harmless, no fix** (batch2 item 3; design §3).
+    Western after a save is Sublime's re-detection, no guard: PdfPane sets no encoding anywhere; the put-back's
+    retarget and read-back revert make Sublime read the PDF again and re-detect it, and verify.pdf natively opens as
+    Western. Which of the two steps re-detects is Sublime's (a rig question). Why it is harmless (declared, as the
+    design proves it): every save reads the encoding at ITS pre (`gap.hexed`) and nothing caches it across saves, so
+    the Hexadecimal flag always matches what Sublime will write (Western: the page text; Hexadecimal: 0 B); the
+    buffer holds page lines, never the PDF's bytes, outside a read-back's window, so the encoding never decides what
+    reaches the PDF (the rig's 48/48 route-runs, Western and Hexadecimal tabs, the PDF intact); a Western tab is the
+    common case, the native open's. What the change removes -- a Hexadecimal tab's lossless round trip of the PDF's
+    bytes -- matters only where Sublime writes the buffer's bytes to the PDF: no PdfPane route does; X-API during a
+    read-back is declared (X-API-READBACK); PdfPane disabled is Sublime's own. Re-reading as Hexadecimal would cost a
+    2.5x buffer per read-back for nothing a route uses. Pins: savenet_probe 251 (a) a hex tab saved, re-detected as
+    Western, saved again, then overwritten -- both saves intact with their marks, the page-text words; (b) the
+    reverse, the overwrite's 0 B -- "is now empty" (red with `gap.hexed` cached from the open).
   - **15c:** auto-open never acts on a view of a PdfPane buffer, so a Split View clone stays through its first read
     (row 212). That bug ships: **master `7356f85` closes a Split View clone at the first save's re-read**, MEASURED
     3/3 (the rig's MASTER-CLONE run: both views get `on_load`, the clone closed about 45 ms later).

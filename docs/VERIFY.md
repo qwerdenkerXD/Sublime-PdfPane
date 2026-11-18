@@ -34,7 +34,7 @@ left, each answerable by a run of that rig (`../PdfPane-Rig`, frozen since
 2026-10-14) on its clean profile once its next build step (stage 1b) is in.
 Its first batch (2026-10-10) answered five, narrowed two, and found that a PDF
 tab never wears a project's scheme. Boxes marked [dev rig] are the dev rig's
-(`../PdfPane-DevRig`), the small rig agents drive while building: 23 are
+(`../PdfPane-DevRig`), the small rig agents drive while building: 24 are
 open, and Copy ▸ Image's jobs ran on it.
 Skip them in a sitting; a run that settles one moves it to
 *Answered* like any tick. Section 2 is gone from this list: it was a design
@@ -791,6 +791,18 @@ between are your hands.
       clone -- the PDF's head afterwards. **Looks like:** the clone keeps its
       pages and its mark through every route, and the PDF's sha moves only
       at the save that writes the mark.
+- [ ] [dev rig] **Batch 2 items 1 and 3** (built 2026-11-18; `savenet_probe`
+      rows 250, 251; 4215 + 4213, fixture copies only). Item 1: RIG-4 1-F's
+      shape again (RIG-1's listener during a Save As to a new copy.pdf): the
+      bar's `pdfpane_save` text, and his eye on the line lengths (the C-6
+      line beside it runs past a 1,920 px window). Item 3: on a
+      reopen-as-Hexadecimal fixture, `view.encoding()` after each step of
+      one plain save -- after the pre's retarget to the decoy, after the
+      write, after `name_tab` back, after the `revert` -- which names the
+      step that re-detects Western; then a second save (the marks written,
+      the PDF intact) and a Save As. **Working:** item 1's line reads "your
+      1 mark is not in copy.pdf yet -- the Save As left no file there; Save
+      As again"; item 3's saves leave the PDF intact with every mark.
 ## 11. Native opening — new, 2026-11-07
 
 Four cases you already confirmed on 2026-11-07 are not repeated here: shift+click
