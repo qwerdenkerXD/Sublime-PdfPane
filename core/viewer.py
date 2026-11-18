@@ -2894,17 +2894,7 @@ class Viewer:
             self.identity = savenet.identity(st)
         self.say("pdfpane",
                  "PdfPane: loading %s..." % os.path.basename(self.path))
-        # 2-a (batch 2 item 2): a load start ends every line about why there
-        # was no loaded document (locked, checking, missing, no renderer,
-        # could not open) and every line about an earlier Viewer's pages or
-        # presses -- on every view of the buffer, a clone's too, whose place
-        # this Viewer has not made yet (attack 3-a). A load that fails again
-        # says its fresh line at its evidence. Only the buffer's save state
-        # outlives it: a stuck buffer's S-6 line (a belt -- a stuck tab gets
-        # no Viewer, S-4, measured on both reload routes).
-        if not stuck(self.view):
-            for other in buffer_views(self.view):
-                other.erase_status("pdfpane_err")
+        self._end_old_lines()
         gen = self.generation
 
         def work():
@@ -2932,6 +2922,29 @@ class Viewer:
                                      on_ready, on_error, stamp, st), 0)
 
         threading.Thread(target=work, daemon=True).start()
+
+    def _end_old_lines(self):
+        """A new Viewer's load start (not the carried one) ends the lines of
+        the state before it, on every view of the buffer -- a clone's too,
+        whose place this Viewer has not made yet (attack 3-a):
+          * 2-a (batch 2 item 2): `pdfpane_err`, every line about why there
+            was no loaded document (locked, checking, missing, no renderer,
+            could not open) and about an earlier Viewer's pages or presses.
+            A load that fails again says its fresh line at its evidence. Only
+            the buffer's save state outlives it: a stuck buffer's S-6 line (a
+            belt -- a stuck tab gets no Viewer, S-4, measured on both reload
+            routes).
+          * A-1 (batch 3 (a)): the previous Viewer's disk line and its
+            setting (`pdfpane_disk`, `pdf_pane_disk_changed`): no Viewer is
+            live then (attach refuses while one is), this load IS the read
+            the line asks for, and a disk line is not about saves -- no stuck
+            exception."""
+        keep_err = stuck(self.view)
+        for other in buffer_views(self.view):
+            if not keep_err:
+                other.erase_status("pdfpane_err")
+            other.erase_status(declined.DISK_STATUS)
+            other.settings().erase("pdf_pane_disk_changed")
 
     def _start_carried(self, carried, on_ready, on_error):
         """C-5', the carried build: a reload's boxes for this tab lay it out

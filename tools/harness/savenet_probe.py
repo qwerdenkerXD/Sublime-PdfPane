@@ -16515,6 +16515,132 @@ def _(arm, label):
           and said.startswith(want), "saveas=%r" % said)
 
 
+# --------- batch 3 (a), A-1: a new load start ends the old Viewer's disk line
+
+BROKEN = b"%PDF-1.4\nnot a document at all\n%%EOF\n"
+
+
+def disk_of(view):
+    return (view.get_status("pdfpane_disk"),
+            bool(view.settings().get("pdf_pane_disk_changed")))
+
+
+@row(258, [("(a1)", "the old disk line, then a heir's Reload"),
+           ("(a2)", "gone_line, the file back"), ("(a3)", "a carried start"),
+           ("(a4)", "a Viewer's own Reload"), ("(a5)", "the new load fails")])
+def _(arm, label):
+    # Batch 3 (a), rule A-1 (design.md (a); attack.md: sound): a new
+    # Viewer's load start, at 2-a's site (Viewer._end_old_lines), erases the
+    # previous Viewer's disk line and its setting (`pdfpane_disk`,
+    # `pdf_pane_disk_changed`) on every view of the buffer, a clone with no
+    # place included, no stuck exception; the carried start keeps its
+    # declined lines. Rig F/G: the old line stood beside "loading x.pdf...".
+    # Reverts: no A-1 ((a1)); A-1 on live_places only ((a2)); A-1 before
+    # _start_carried ((a3)).
+    name = "thesis.pdf"
+    tag = "row 258 %s %s" % (arm, label)
+    if arm == "(a3)":
+        path = copy_of(name)
+        view, viewer = open_tab(path)
+        mark(viewer)
+        other = clone(view)
+        L.on_clone(other)
+        viewer.place(other)             # the line reaches it too
+        world_activate(view)
+        replaced(path)
+        tick(viewer)
+        before = disk_of(view), disk_of(other)
+        reloaded(258, "vouched", "314")
+        wait_for(lambda: loaded(view), 20)
+        run_for(300)
+        # The carried _enter says the line again on its places; a clone the
+        # new generation has no place for yet keeps the old one -- the same
+        # carried state (attack (a)).
+        after = disk_of(view), disk_of(other)
+        check("%s: a declined tab across a plugin reload: its disk line and "
+              "setting stand, on the tab and on a clone with no place yet"
+              % tag, before[0][0] and before[0][1] and before[1][0]
+              and after == before,
+              "before=%r after=%r" % (before, after))
+        return
+    path = copy_of(name)
+    view, viewer = open_tab(path)
+    mark(viewer)
+    clones = [clone(view), clone(view)]
+    for other in clones:
+        L.on_clone(other)
+        viewer.place(other)             # the old Viewer's places
+    if arm == "(a4)":
+        rewritten(path, BROKEN)
+        tick(viewer)
+        tick(viewer)
+        wait_for(lambda: viewer.disk[0] != "reloading", 20)
+        run_for(300)
+        said = disk_of(view)
+        rewritten(path, read(FIXTURE))
+        BACKEND.gate.clear()
+        try:
+            viewer.reload()
+            sublime.drain()
+            during = disk_of(view), disk_of(clones[0])
+        finally:
+            BACKEND.gate.set()
+        wait_for(lambda: viewer.disk[0] != "reloading", 20)
+        check("%s: the line erased as the Viewer's own Reload starts "
+              "(RELOADING, as on master)" % tag, said[0]
+              and during == (("", False), ("", False)),
+              "said=%r during=%r" % (said, during))
+        return
+    if arm == "(a2)":
+        os.unlink(path)
+    else:
+        rewritten(path, BROKEN)
+    tick(viewer)
+    tick(viewer)
+    wait_for(lambda: viewer.disk[0] != "reloading", 20)
+    run_for(300)
+    old = [disk_of(v) for v in [view] + clones]
+    heir = clones[0]
+    close(view, "nein")                     # the clone the heir, kept
+    wait_for(lambda: err(heir) or loaded(heir), 20)
+    run_for(300)
+    kept = is_kept(heir)
+    with open(path, "wb") as fh:
+        fh.write(BROKEN if arm == "(a5)" else read(FIXTURE))
+    later = os.path.getmtime(path) + 60
+    os.utime(path, (later, later))
+    BACKEND.gate.clear()
+    try:
+        if arm == "(a2)":
+            activate(heir)                  # Q-ACT's retry
+        else:
+            reload_tab(heir)
+        sublime.drain()
+        during = [disk_of(v) for v in clones]
+        bar = heir.get_status("pdfpane")
+    finally:
+        BACKEND.gate.set()
+    if arm == "(a5)":
+        wait_for(lambda: "could not open" in err(heir), 20)
+    else:
+        wait_for(lambda: loaded(heir), 20)
+    run_for(300)
+    if arm == "(a5)":
+        check("%s: the new load fails: _kept's fresh \"could not open\" "
+              "stands, no disk line" % tag,
+              kept and err(heir).startswith("PdfPane: could not open")
+              and disk_of(heir) == ("", False),
+              "err=%r disk=%r" % (err(heir), disk_of(heir)))
+        return
+    check("%s: the old line on every view %r, then the heir's load starts: "
+          "no disk line or setting on the heir or the other clone, the bar "
+          "\"loading %s...\"" % (tag, [o[0][:30] for o in old], name),
+          all(o[0] for o in old) and kept
+          and during == [("", False), ("", False)]
+          and bar == "PdfPane: loading %s..." % name,
+          "old=%r during=%r bar=%r" % (old, during, bar))
+
+
 # ------------------------------------------------- the once-only option
 
 def once_only():
