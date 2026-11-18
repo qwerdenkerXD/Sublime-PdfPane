@@ -15723,11 +15723,11 @@ def _(arm, label):
                            and (gone.append(at), os.unlink(target)))
         said = save_as(view, target)
         check("%s: his existing copy.pdf deleted by a writer in the gap: "
-              "\"found it deleted or moved\" (true)" % tag,
+              "\"found it deleted or moved\" (true; since 1c-2 its remedy "
+              "is a Save As)" % tag,
               gone and not os.path.exists(target) and save_line(view) == (
                   "PdfPane: your 1 mark is not in copy.pdf yet -- the last "
-                  "save attempt found it deleted or moved; save again when "
-                  "it is back"),
+                  "save attempt found it deleted or moved; Save As again"),
               "line=%r" % save_line(view))
     elif arm == "(d)":
         os.unlink(path)
@@ -16068,6 +16068,207 @@ def _(arm, label):
               "untouched (no \"loading\" line, no erase)" % tag,
               loaded(view) and err(view) == line,
               "err=%r" % err(view))
+
+
+# --------------------- batch 2 1c: every Save As save line true of its file
+
+def head(n, name):
+    return "PdfPane: your %d mark%s not in %s yet -- " % (
+        n, " is" if n == 1 else "s are", name)
+
+
+LEFT = "PdfPane left it as it is (see the console); Save As again"
+
+
+@row(253, [("(a)", "other bytes, writable"), ("(b)", "left as it is"),
+           ("(c)", "went over, no Viewer"), ("(d)", "no Viewer, same"),
+           ("(e)", "a booking raise"), ("(f)", "held, then ctrl+s"),
+           ("(g)", "the target's found causes"), ("(h)", "unreadable"),
+           ("(i)", "from a kept tab"), ("(j)", "a mark after (a)")])
+def _(arm, label):
+    # Batch 2 1c (design.md section 1c, from review B2-1, B2-2). 1c-1: each
+    # Save As outcome passes its own reason to _save_as_left, never
+    # re-derived from why_unwritable ("found it unwritable" for a target
+    # PdfPane chose to leave): "left", "unreadable", and after a copy that
+    # went over with no Viewer, our PDF's "not open" (nothing said of the
+    # target, which holds the marks); _booking_failed's "booking" of ours.
+    # 1c-2: a line naming a target ends "Save As again" (status_line's
+    # `target`); ours's lines unchanged. Reverts: the design's table.
+    name = "thesis.pdf"
+    tag = "row 253 %s %s" % (arm, label)
+    path = copy_of(name, SMALL if arm in ("(c)", "(d)", "(e)") else FIXTURE)
+    view, viewer = open_tab(path)
+    mark(viewer)
+    target = os.path.join(folder(), "untouched.pdf")
+    if arm in ("(a)", "(j)"):
+        # Review plant 252 (o): page lines plus another program's bytes.
+        AFTER_WRITE.append(lambda at: at == target and open(
+            at, "ab").write(b"their own bytes, appended"))
+        save_as(view, target)
+        del AFTER_WRITE[:]
+        first = line(view)
+        if arm == "(a)":
+            check("%s: a writable target holding something else: \"PdfPane "
+                  "left it as it is\", not \"found it unwritable\"" % tag,
+                  os.access(target, os.W_OK)
+                  and first == head(1, "untouched.pdf") + LEFT,
+                  "line=%r" % first)
+        else:
+            mark(viewer)
+            run_for(200)
+            check("%s: another mark: the \"left\" words stay, the count "
+                  "follows" % tag, first == head(1, "untouched.pdf") + LEFT
+                  and line(view) == head(2, "untouched.pdf") + LEFT,
+                  "first=%r now=%r" % (first, line(view)))
+    elif arm == "(b)":
+        newer = os.path.join(REPO, "tests", "fixtures", "slides.pdf")
+        for case in ("a build's PDF in the gap", "a 0-B truncate in the gap",
+                     "a trim to 0 B over several pages"):
+            reset()
+            path = copy_of(name)
+            view, viewer = open_tab(path)
+            mark(viewer)
+            target = os.path.join(folder(), "untouched.pdf")
+            if case.startswith("a build"):
+                AFTER_WRITE.append(lambda at, target=target: at == target
+                                   and shutil.copyfile(newer, target))
+            elif case.startswith("a 0-B"):
+                AFTER_WRITE.append(lambda at, target=target: at == target
+                                   and open(target, "wb").close())
+            else:
+                SHAPE[0] = SHAPES["trimmed"]
+            save_as(view, target)
+            del AFTER_WRITE[:]
+            check("%s: %s: \"PdfPane left it as it is ...; Save As again\""
+                  % (tag, case), line(view) == head(1, "untouched.pdf") + LEFT,
+                  "line=%r" % line(view))
+    elif arm in ("(c)", "(d)"):
+        # Row 223 (f) and (g): no Viewer at the post.
+        if arm == "(d)":
+            os.link(path, target)
+        else:
+            with open(target, "wb") as fh:
+                fh.write(b"his old file\n")
+        AFTER_WRITE.append(lambda at: at == target and V.VIEWERS.pop(
+            view.id(), None))
+        save_as(view, target)
+        del AFTER_WRITE[:]
+        run_for(500)
+        # The model's "changed on disk" box after a no-Viewer Save As: row
+        # 223 (f)/(g)'s route draws it at aef3490 too (hidden there by its
+        # last-case sentinel); not this item's.
+        del CHANGED[:]
+        if arm == "(c)":
+            check("%s: \"different\", the copy went over with no Viewer: the "
+                  "line names thesis.pdf (\"not open\"), nothing names "
+                  "untouched.pdf, which holds the mark" % tag,
+                  annots(target) == annots(SMALL) + 1
+                  and line(view) == "PdfPane: %s is not open in this tab -- "
+                  "your 1 mark is kept in it; PdfPane: Reload tries again"
+                  % name and "untouched" not in line(view),
+                  "line=%r target marks=%d" % (line(view), annots(target)))
+        else:
+            check("%s: \"same\" (C-7's line): the \"left\" words, naming "
+                  "the target" % tag, line(view) == head(1, "untouched.pdf")
+                  + LEFT.replace("Save As again",
+                                 "PdfPane: Reload, then Save As again"),
+                  "line=%r" % line(view))
+    elif arm == "(e)":
+        # Row 223 (d): the bookkeeping after the copy-over raises.
+        with open(target, "wb") as fh:
+            fh.write(b"his old file\n")
+
+        def book(records):
+            raise RuntimeError("planted (the probe): in the booking")
+        viewer._book = book
+        try:
+            save_as(view, target)
+        finally:
+            delattr(viewer, "_book")
+        run_for(500)
+        check("%s: a booking raise after the copy went over: thesis.pdf's "
+              "\"could not finish updating the tab\" line, \"save again\""
+              % tag, line(view) == head(1, name) + "PdfPane could not finish "
+              "updating the tab after the Save As (see the console); save "
+              "again", "line=%r" % line(view))
+    elif arm == "(f)":
+        # Row 223 (a)'s route with a reader's lock: another program opens
+        # the target at the post, sharing reading only, so the copy cannot
+        # go over it (_copy_not_over) and the target's cause is "held".
+        # (Held BEFORE the Save As -- review plant 252 (h) -- Sublime's own
+        # write fails and the target is "left", 1c (a)/(b)'s words.)
+        shutil.copy(SMALL, target)
+        marks, tmarks = annots(path), annots(target)
+        AFTER_WRITE.append(lambda at: at == target and another_program(
+            target))
+        try:
+            save_as(view, target)
+        finally:
+            del AFTER_WRITE[:]
+            release_others()
+        first = line(view)
+        console(lambda: (ctrl_s(view), run_for(2500)))
+        check("%s: a held target: \"close it there, then Save As again\"; "
+              "ctrl+s writes the mark into thesis.pdf, the target none, and "
+              "the line goes" % tag, first == head(1, "untouched.pdf")
+              + "the last save attempt found it open in another program; "
+              "close it there, then Save As again"
+              and annots(path) == marks + 1 and annots(target) == tmarks
+              and not line(view), "first=%r now=%r" % (first, line(view)))
+    elif arm == "(g)":
+        for case in ("read-only", "an existing target deleted in the gap"):
+            reset()
+            path = copy_of(name)
+            view, viewer = open_tab(path)
+            mark(viewer)
+            target = os.path.join(folder(), "untouched.pdf")
+            shutil.copy(SMALL, target)
+            if case == "read-only":
+                AFTER_WRITE.append(lambda at, target=target: at == target
+                                   and read_only(target))
+                want = ("the last save attempt found it read-only; clear "
+                        "that, then Save As again")
+            else:
+                AFTER_WRITE.append(lambda at, target=target: at == target
+                                   and os.unlink(target))
+                want = ("the last save attempt found it deleted or moved; "
+                        "Save As again")
+            try:
+                save_as(view, target)
+            finally:
+                del AFTER_WRITE[:]
+                if os.path.exists(target):
+                    writable(target)
+            check("%s: %s: the target's \"Save As again\" form" % (tag, case),
+                  line(view) == head(1, "untouched.pdf") + want,
+                  "line=%r" % line(view))
+    elif arm == "(h)":
+        # Row 247 (r)'s plant: the target cannot be read at the post.
+        target = os.path.join(folder(), "copy.pdf")
+        real = savenet.only_page_lines
+
+        def unreadable(at, *args, **kwargs):
+            if at == target:
+                raise PermissionError(13, "Permission denied (the probe)", at)
+            return real(at, *args, **kwargs)
+        savenet.only_page_lines = unreadable
+        try:
+            save_as(view, target)
+        finally:
+            savenet.only_page_lines = _only_page_lines
+        check("%s: the target unreadable: \"could not read it to check the "
+              "Save As\"" % tag, line(view) == head(1, "copy.pdf")
+              + "PdfPane could not read it to check the Save As (see the "
+              "console); Save As again", "line=%r" % line(view))
+    else:
+        # The review's class-3 "not open" arm: a Save As from a kept tab.
+        viewer.close()                  # kept: no Viewer, its mark held
+        save_as(view, os.path.join(folder(), "copy.pdf"))
+        check("%s: a Save As from a kept tab holding a mark: the line names "
+              "thesis.pdf (\"not open in this tab\"), never the target" % tag,
+              line(view) == "PdfPane: %s is not open in this tab -- your 1 "
+              "mark is kept in it; PdfPane: Reload tries again" % name,
+              "line=%r" % line(view))
 
 
 # ------------------------------------------------- the once-only option

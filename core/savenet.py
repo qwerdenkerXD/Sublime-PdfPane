@@ -654,6 +654,32 @@ REMEDIES = {
 }
 REMEDIES["other"] = REMEDIES["denied"]
 
+# The same causes found at a Save As's TARGET (batch 2 1c-2): a save writes
+# our PDF, never the target, so every remedy for a target is a Save As.
+# "missing" of a target that existed at the pre: Save As again (where it is
+# back, or elsewhere).
+TARGET_REMEDIES = {
+    "held": ("close it there, then Save As again",
+             "close it there, then {reload} and Save As again"),
+    "read-only": ("clear that, then Save As again",
+                  "clear that, then {reload} and Save As again"),
+    "denied": ("Save As again when it can be written",
+               "{reload}, then Save As again when it can be written"),
+    "missing": ("Save As again", "{reload}, then Save As again"),
+}
+TARGET_REMEDIES["other"] = TARGET_REMEDIES["denied"]
+
+# A Save As's own outcomes, each said by the branch that knows it (batch 2
+# item 1 and 1c-1), of the target: what PdfPane did, never what it "found".
+SAVE_AS_SAID = {
+    "not left": "the Save As left no file there",
+    "copy failed": "PdfPane could not make its copy for the Save As (see the "
+                   "console)",
+    "left": "PdfPane left it as it is (see the console)",
+    "unreadable": "PdfPane could not read it to check the Save As (see the "
+                  "console)",
+}
+
 # The reasons a line can be for: the two present states ("not open",
 # "loading"), "noroom", the causes a save attempt found, "writable now": a
 # refusal that found the PDF read-only, whose cause re-read after its hold
@@ -663,19 +689,25 @@ REMEDIES["other"] = REMEDIES["denied"]
 # item 1): "not left", a target that did not exist when the save began and
 # is not there now -- nobody deleted or moved it, the Save As left none --
 # and "copy failed", PdfPane's own copy in TEMP could not be made, so the
-# target was never touched.
+# target was never touched; and 1c-1's: "left", a target PdfPane left as it
+# is (it holds something other than the tab's pages, is empty, or the Save
+# As was cut short with no Viewer); "unreadable", a target that could not
+# be read to check; "booking", OUR PDF's line after a copy that went over
+# when PdfPane's own bookkeeping raised.
 REASONS = (("not open", "loading", "noroom", "writable now", "changed",
-            "not left", "copy failed") + tuple(sorted(FOUND)))
+            "booking") + tuple(sorted(SAVE_AS_SAID)) + tuple(sorted(FOUND)))
 
 
-def status_line(reason, n, name, here=True, opened=True):
+def status_line(reason, n, name, here=True, opened=True, target=False):
     """The save net's line for `reason`, `n` unwritten marks and the
     document's file name.
 
     `here`: this view is the keyed tab itself; a clone of it reads "its
     other tab", where the marks are. `opened`: the buffer has a loaded
     Viewer, so a save can write the marks once the cause is gone; with
-    none, the step goes through PdfPane: Reload."""
+    none, the step goes through PdfPane: Reload. `target`: the line names a
+    Save As's target, not our PDF (1c-2): its remedy is always a Save As,
+    for a save writes our PDF."""
     marks = "your %s %s" % (_marks(n), _are(n))
     if reason == "not open":
         if here:
@@ -699,17 +731,18 @@ def status_line(reason, n, name, here=True, opened=True):
         return ("PdfPane: %s changed on disk since this tab read it -- your "
                 "marks were not written; PdfPane: Reload, then save" % name)
     reload = "PdfPane: Reload" if here else "PdfPane: Reload in its other tab"
-    if reason in ("not left", "copy failed"):
-        # A Save As's own causes: the target is not "found" anything.
-        again = ("Save As again" if opened
-                 else "%s, then Save As again" % reload)
-        return ("PdfPane: %s not in %s yet -- %s; %s" % (
-            marks, name, "the Save As left no file there"
-            if reason == "not left" else
-            "PdfPane could not make its copy for the Save As (see the "
-            "console)", again))
+    if reason in SAVE_AS_SAID or reason == "booking":
+        # A Save As's own outcomes: the target is not "found" anything; and
+        # "booking", of our PDF, whose save then writes the marks.
+        verb = "save again" if reason == "booking" else "Save As again"
+        again = verb if opened else "%s, then %s" % (reload, verb)
+        said = (SAVE_AS_SAID[reason] if reason in SAVE_AS_SAID else
+                "PdfPane could not finish updating the tab after the Save As "
+                "(see the console)")
+        return "PdfPane: %s not in %s yet -- %s; %s" % (marks, name, said,
+                                                        again)
     cause = reason if reason in FOUND else "other"
-    with_viewer, without = REMEDIES[cause]
+    with_viewer, without = (TARGET_REMEDIES if target else REMEDIES)[cause]
     remedy = with_viewer if opened else without.format(reload=reload)
     return ("PdfPane: %s not in %s yet -- the last save attempt found it %s; "
             "%s" % (marks, name, FOUND[cause], remedy))

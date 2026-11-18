@@ -3036,12 +3036,13 @@ class PdfPaneListener(sublime_plugin.EventListener):
                 print("PdfPane: could not read %s to check the Save As (%s)"
                       % (name, e))
                 return self._save_as_left(
-                    view, gap, self._what_it_holds(gap, answer)[0])
+                    view, gap, self._what_it_holds(gap, answer)[0],
+                    "unreadable")
             return self._save_as_left(view, gap, (
                 "PdfPane: could not read %s to check the Save As (%s) -- "
                 "PdfPane did not put the copy there; %s may hold the buffer "
                 "behind the tab's pages, not a PDF, and your marks are still "
-                "unsaved" % (name, e, name)))
+                "unsaved" % (name, e, name)), "unreadable")
         if not landed:
             try:
                 empty = os.path.getsize(target) == 0
@@ -3051,7 +3052,9 @@ class PdfPaneListener(sublime_plugin.EventListener):
                 # F-C (C-6, "read, never guessed"): the target may be the
                 # PDF itself -- the line says what it holds now.
                 return self._save_as_left(
-                    view, gap, self._what_it_holds(gap, answer)[0])
+                    view, gap, self._what_it_holds(gap, answer)[0], "left")
+            # 1c-1: a missing target's cause read from it (not left, or
+            # deleted or moved); one that is there, empty or not, was left.
             return self._save_as_left(view, gap, (
                 "PdfPane: the Save As did not create %s -- nothing was "
                 "written there, and your marks are still unsaved" % name
@@ -3063,7 +3066,8 @@ class PdfPaneListener(sublime_plugin.EventListener):
                 "it, and your marks are still unsaved" % name if empty else
                 "PdfPane: %s holds something other than the tab's pages -- "
                 "PdfPane left it as it is, and your marks are still unsaved"
-                % name))
+                % name), self._target_cause(gap)
+                if not os.path.exists(target) else "left")
         if viewer is None and answer != "different":
             # C-5 (N4): no Viewer to book the marks, and a target that may be
             # the PDF itself: nothing could stop the mirror's marks being
@@ -3076,7 +3080,7 @@ class PdfPaneListener(sublime_plugin.EventListener):
                 "is in %s. Close this tab without saving, copy that file over "
                 "%s, then reopen it" % (
                     os.path.basename(ours), made[0],
-                    ours if answer == "same" else target)))
+                    ours if answer == "same" else target)), "left")
         # C-5: one byte copy through W1's open (sharing reading only, never
         # creating). Any OSError writes nothing more, and the copy is kept
         # and named -- unless the target already holds the copy's bytes:
@@ -3091,10 +3095,13 @@ class PdfPaneListener(sublime_plugin.EventListener):
             # C-5 (N4): a proven "different" target needs only the copy.
             # Nothing books the marks: the mirror keeps them, which is true,
             # since the PDF does not hold them.
+            # 1c-1: nothing is said of the target, which holds the marks;
+            # the pending ones are ours's, and the tab is kept.
             return self._save_as_left(view, gap, (
                 "PdfPane: wrote %s with your marks%s -- this tab stays on %s, "
                 "with them still unsaved" % (name, unchanged,
-                                             os.path.basename(ours))))
+                                             os.path.basename(ours))),
+                "not open", ours_named=True)
         # C-11 (F9): a text pass in the gap read the page lines and failed;
         # the copy is the document now. One in flight ends on its own.
         if viewer.index_state != "building":
@@ -3252,7 +3259,8 @@ class PdfPaneListener(sublime_plugin.EventListener):
         except Exception:
             pass
         if V.unwritten(view):
-            V.set_save_status(view, "other", os.path.basename(ours))
+            # 1c-1: our PDF's line, for PdfPane's own bookkeeping failed.
+            V.set_save_status(view, "booking", os.path.basename(ours))
         V.read_back(view)
         V.keep_marked_dirty(view)
         self._repair(view)
@@ -3273,19 +3281,26 @@ class PdfPaneListener(sublime_plugin.EventListener):
         cause = savenet.why_unwritable(target) or "other"
         return "not left" if cause == "missing" and not existed else cause
 
-    def _save_as_left(self, view, gap, message):
+    def _save_as_left(self, view, gap, message, reason, ours_named=False):
         """A Save As whose target PdfPane does not touch (C2), or one with
         no Viewer to adopt it (C-5): back on the document, the marks still
         pending, and `message` -- what is true of the target -- said. The
-        copy is kept (C-4), and the line names it."""
+        copy is kept (C-4), and the line names it. The save line's `reason`
+        is the branch's own (1c-1: one fact, one place, never re-derived
+        from why_unwritable): of the target, kept `at` it -- or, with
+        `ours` (the copy went over with no Viewer: "not open"), of our
+        PDF, nothing said of the target, which holds the marks."""
         target, ours = gap.save_as[:2]
         try:
             view.retarget(ours)
         except Exception:
             pass
         if V.unwritten(view):
-            V.set_save_status(view, self._target_cause(gap),
-                              os.path.basename(target), at=target)
+            if ours_named:
+                V.set_save_status(view, reason, os.path.basename(ours))
+            else:
+                V.set_save_status(view, reason, os.path.basename(target),
+                                  at=target)
         # A write of Sublime's that did land left the buffer clean and its
         # state the target's: the document is read back, and K0 waits for
         # it. One that failed left it dirty, with the document's state.

@@ -900,7 +900,48 @@ class TestStatusLine(unittest.TestCase):
         "copy failed": "PdfPane: your 2 marks are not in thesis.pdf yet -- "
                        "PdfPane could not make its copy for the Save As (see "
                        "the console); Save As again",
+        # 1c-1: a target PdfPane left as it is, one it could not read, and
+        # our PDF's line when PdfPane's own bookkeeping raised.
+        "left": "PdfPane: your 2 marks are not in thesis.pdf yet -- PdfPane "
+                "left it as it is (see the console); Save As again",
+        "unreadable": "PdfPane: your 2 marks are not in thesis.pdf yet -- "
+                      "PdfPane could not read it to check the Save As (see "
+                      "the console); Save As again",
+        "booking": "PdfPane: your 2 marks are not in thesis.pdf yet -- "
+                   "PdfPane could not finish updating the tab after the Save "
+                   "As (see the console); save again",
     }
+
+    # 1c-2: the found causes at a Save As's TARGET: every remedy a Save As.
+    TARGET = {
+        "held": "PdfPane: your 2 marks are not in copy.pdf yet -- the last "
+                "save attempt found it open in another program; close it "
+                "there, then Save As again",
+        "read-only": "PdfPane: your 2 marks are not in copy.pdf yet -- the "
+                     "last save attempt found it read-only; clear that, then "
+                     "Save As again",
+        "denied": "PdfPane: your 2 marks are not in copy.pdf yet -- the last "
+                  "save attempt found it locked by Windows (access denied); "
+                  "Save As again when it can be written",
+        "other": "PdfPane: your 2 marks are not in copy.pdf yet -- the last "
+                 "save attempt found it unwritable (see the console); Save "
+                 "As again when it can be written",
+        "missing": "PdfPane: your 2 marks are not in copy.pdf yet -- the last "
+                   "save attempt found it deleted or moved; Save As again",
+        "not left": "PdfPane: your 2 marks are not in copy.pdf yet -- the "
+                    "Save As left no file there; Save As again",
+        "copy failed": "PdfPane: your 2 marks are not in copy.pdf yet -- "
+                       "PdfPane could not make its copy for the Save As (see "
+                       "the console); Save As again",
+        "left": "PdfPane: your 2 marks are not in copy.pdf yet -- PdfPane "
+                "left it as it is (see the console); Save As again",
+        "unreadable": "PdfPane: your 2 marks are not in copy.pdf yet -- "
+                      "PdfPane could not read it to check the Save As (see "
+                      "the console); Save As again",
+    }
+    #: The reasons whose line names our PDF (never a target).
+    OURS_ONLY = ("not open", "loading", "noroom", "writable now", "changed",
+                 "booking")
 
     # With no loaded Viewer, on the kept tab: the remedy goes through
     # Reload, and each cause keeps its own step (E-8).
@@ -927,6 +968,15 @@ class TestStatusLine(unittest.TestCase):
         "copy failed": "PdfPane: your 2 marks are not in thesis.pdf yet -- "
                        "PdfPane could not make its copy for the Save As (see "
                        "the console); PdfPane: Reload, then Save As again",
+        "left": "PdfPane: your 2 marks are not in thesis.pdf yet -- PdfPane "
+                "left it as it is (see the console); PdfPane: Reload, then "
+                "Save As again",
+        "unreadable": "PdfPane: your 2 marks are not in thesis.pdf yet -- "
+                      "PdfPane could not read it to check the Save As (see "
+                      "the console); PdfPane: Reload, then Save As again",
+        "booking": "PdfPane: your 2 marks are not in thesis.pdf yet -- "
+                   "PdfPane could not finish updating the tab after the Save "
+                   "As (see the console); PdfPane: Reload, then save again",
     }
 
     def test_every_line_of_the_table(self):
@@ -1027,6 +1077,37 @@ class TestStatusLine(unittest.TestCase):
                 self.assertEqual(len(set(lines)), len(savenet.REASONS))
                 for line in lines:
                     self.assertTrue(line.startswith("PdfPane: "), line)
+
+    def test_a_target_line_ends_with_save_as_again(self):
+        """1c-2: every line naming a Save As target ends with "Save As
+        again" (with a Viewer and without, on the tab and on a clone);
+        every line naming our PDF never tells a Save As; each (reason, the
+        file named) line is its own."""
+        for reason, line in self.TARGET.items():
+            self.assertEqual(savenet.status_line(
+                reason, 2, "copy.pdf", target=True), line, reason)
+        lines = []
+        for here in (True, False):
+            for opened in (True, False):
+                for reason in self.TARGET:
+                    line = savenet.status_line(reason, 1, "copy.pdf", here,
+                                               opened, target=True)
+                    self.assertTrue(line.endswith("Save As again")
+                                    or line.endswith(
+                                        "Save As again when it can be "
+                                        "written"), line)
+                    lines.append(line)
+                for reason in savenet.REASONS:
+                    if reason in savenet.SAVE_AS_SAID:
+                        continue        # a target's, never ours
+                    line = savenet.status_line(reason, 1, "thesis.pdf", here,
+                                               opened)
+                    self.assertNotIn("Save As again", line, reason)
+                    lines.append(line)
+                self.assertEqual(len(set(lines)), len(lines))
+                lines = []
+        self.assertEqual(sorted(self.TARGET),
+                         sorted(set(savenet.REASONS) - set(self.OURS_ONLY)))
 
     def test_a_save_as_cause_says_nothing_was_found_there(self):
         """Batch 2 item 1: "not left" and "copy failed" never say the last

@@ -12487,7 +12487,8 @@ def set_save_status(view, reason, name, at=None):
     for other in views:
         here = (bool(other.settings().get("pdf_pane_path"))
                 and not _loaded_viewer(other))
-        text = savenet.status_line(reason, n, name, here=here, opened=opened)
+        text = savenet.status_line(reason, n, name, here=here, opened=opened,
+                                   target=bool(elsewhere))
         other.set_status(SAVE_STATUS, text)
         other.settings().set("pdf_pane_save_reason", [reason, elsewhere])
         if other.id() == view.id():
