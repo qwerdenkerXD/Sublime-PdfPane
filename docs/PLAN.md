@@ -1225,6 +1225,30 @@ What a save of a PDF tab does now:
     table and `test_a_save_as_cause_says_nothing_was_found_there`. Each revert is red; the one that cannot redden a
     probe arm is "not left" dropped from `REASONS` alone (nothing reads `REASONS` at run time), which the unit table
     pins.
+  - **Every Save As save line true of the file it names, its remedy a Save As** (batch2 1c, built 2026-11-18;
+    design §1c, from `~/.claude-scratch/pdfpane/batch2/review.md` B2-1 and B2-2; no attack, the designer's and the
+    coordinator's call). Both are **class 1, lying lines about a named file:** **B2-1** -- `_save_as_left` derived its
+    line from `why_unwritable(target)`, so every target PdfPane chose to leave alone (holding something else, empty,
+    cut short with no Viewer, unreadable) read "the last save attempt found it unwritable", while C-6 beside it said
+    "PdfPane left it as it is"; after a copy that WENT OVER a "different" target with no Viewer, the line said the
+    marks were "not in target.pdf", which held them; `_booking_failed` said "found orig.pdf unwritable" for
+    PdfPane's own bookkeeping. **B2-2** -- a line naming a target ended "save again", but a save writes our PDF:
+    measured (the review's 252 (h)), followed, the mark went into thesis.pdf, the target got none, and the line
+    vanished -- the bar's last word implied the target had it. **1c-1:** each outcome passes its own reason to
+    `_save_as_left` (one fact, one place): "unreadable" (the OSError branch), "left" (not landed and there, empty
+    included; C-5's no-Viewer line), `_target_cause` for a missing target ("not left", or "deleted or moved"), and
+    after a copy that went over with no Viewer our PDF's "not open" (`ours_named`; nothing said of the target);
+    `_booking_failed` says our PDF's "booking"; `_copy_not_over` keeps its found cause. **1c-2:** `status_line`'s
+    `target` (set by `set_save_status` when the line is kept `at` another file than the PDF, the refresh too):
+    every target line's remedy is a Save As (`savenet.TARGET_REMEDIES`; "missing" of a target: "Save As again"
+    without "when it is back"); ours's lines unchanged. `SAVE_AS_SAID` holds the Save As's own words; `REASONS`
+    gains "left", "unreadable", "booking". Rows: savenet_probe 253 (a)-(j) (the reviewer's plants; (f) a reader's
+    lock taken at the post, `_copy_not_over`'s "held" -- a target held BEFORE the Save As now reads "left", the
+    table's "something else there"); row 250 (c) now expects "Save As again"; test_savenet's TARGET table and
+    `test_a_target_line_ends_with_save_as_again` (the ours lines never say "Save As again": "booking" names the Save
+    As in its cause, not its remedy). Each revert red. Found, not this item's: row 223 (f)/(g)'s no-Viewer Save As
+    draws the model's "changed on disk" box at aef3490 too, hidden by that row's last-case sentinel; 253 (c)/(d)
+    clear it with that note.
   - **A Hexadecimal tab reads "Western (Windows 1252)" after a save: harmless, no fix** (batch2 item 3; design §3).
     Western after a save is Sublime's re-detection, no guard: PdfPane sets no encoding anywhere; the put-back's
     retarget and read-back revert make Sublime read the PDF again and re-detect it, and verify.pdf natively opens as

@@ -591,9 +591,18 @@ when the file you named did not exist before and still does not (Sublime never
 made it, or PdfPane removed what Sublime made when its copy could not go over
 it); *… found it deleted or moved* only when a file was there and is gone;
 *PdfPane could not make its copy for the Save As (see the console)* when
-PdfPane's own copy in TEMP failed and your file was never touched. A Save As
-refused because of your PDF itself -- deleted, still loading, not open, or
-changed on disk -- names your PDF, not the file you named. Whenever PdfPane's copy — your PDF with your marks — does not go
+PdfPane's own copy in TEMP failed and your file was never touched; *PdfPane left
+it as it is (see the console)* when it held something else, was empty, or the
+Save As was cut short; *PdfPane could not read it to check the Save As* when it
+could not be read. Every line about the file you named ends *Save As again*,
+for a save writes your PDF, never that file (*… open in another program; close
+it there, then Save As again*). A Save As refused because of your PDF itself --
+deleted, still loading, not open, or changed on disk -- names your PDF, not the
+file you named; so does a Save As whose copy reached the file you named while
+the tab had no document open (*thesis.pdf is not open in this tab*), and one
+whose copy went over but whose tab could not be updated (*PdfPane could not
+finish updating the tab after the Save As (see the console); save again*).
+Whenever PdfPane's copy — your PDF with your marks — does not go
 over the file you named, PdfPane keeps it in your TEMP folder as
 `pdfpane-saveas-….pdf` and names it in the line; PdfPane never deletes such
 a copy, so delete it yourself once you no longer need it. The line stays in

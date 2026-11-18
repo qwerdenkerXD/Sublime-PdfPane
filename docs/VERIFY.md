@@ -791,8 +791,8 @@ between are your hands.
       clone -- the PDF's head afterwards. **Looks like:** the clone keeps its
       pages and its mark through every route, and the PDF's sha moves only
       at the save that writes the mark.
-- [ ] [dev rig] **Batch 2 items 1, 2 and 3** (built 2026-11-18; `savenet_probe`
-      rows 250-252; 4215 + 4213, fixture copies only). Item 1: RIG-4 1-F's
+- [ ] [dev rig] **Batch 2 items 1, 1c, 2 and 3** (built 2026-11-18; `savenet_probe`
+      rows 250-253; 4215 + 4213, fixture copies only). Item 1: RIG-4 1-F's
       shape again (RIG-1's listener during a Save As to a new copy.pdf): the
       bar's `pdfpane_save` text, and his eye on the line lengths (the C-6
       line beside it runs past a 1,920 px window). Item 3: on a
@@ -809,6 +809,10 @@ between are your hands.
       activated; a stuck tab (a plugin reload in a save's gap): does any page
       render (any Viewer at all)? **Working:** only "loading x.pdf..." during
       the load; the stuck tab renders nothing and keeps its line.
+      Item 1c (row 253): with RIG-4 1-F's listener and a target another
+      program holds, Save As onto it -- shot the save line (his eye reads
+      "Save As again"); and a Save As onto a target a writer rewrites in the
+      gap -- "PdfPane left it as it is (see the console); Save As again".
 ## 11. Native opening — new, 2026-11-07
 
 Four cases you already confirmed on 2026-11-07 are not repeated here: shift+click
