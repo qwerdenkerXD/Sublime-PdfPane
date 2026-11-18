@@ -1156,8 +1156,18 @@ What a save of a PDF tab does now:
       highlighted"). Once the line clears the usual refusals return. The routes (a sweep of every mark change): the
       hold's -- Highlight this word (tab or clone), Undo mark, Redo mark, Drop pending, Add a note, its commit
       (Enter in the panel), Remove, the highlight's late answer (`_highlight_done`); the disk check's -- Highlight's
-      `disk_allows`, `highlight_at`'s `read_refused`, the one-shot's `kept_read`. Rows: savenet_probe 249 (a)-(c),
-      each of its seven reverts red.
+      `disk_allows`, `highlight_at`'s `read_refused`, the one-shot's `kept_read`. **The line is read true first**
+      (review1 R2-1, class 1 by the letter: up to one poll after a rebuild the line was false and hid the CHANGED
+      dialog): a refused mark reads `complete_on_disk` of the tab's PDF while the key is set (`V.overwritten_gone`,
+      shared with `Viewer._overwritten_gone`), and a complete file loses the warning there, so the usual refusal or
+      dialog speaks. **After the 1-F Save As** the line ends "(your annotated copy is kept (see the console))", as
+      the bar's does (`V.KEPT_COPY_SAID`, one phrase for both; R2-2). Rows: savenet_probe 249 (a)-(f) ((d) the
+      reviewer's (r1): a failed Reload, then the PDF rebuilt before the poll -- the warning gone, the CHANGED dialog;
+      (e) its (r4), the rig's order: the hold re-issued before the poll -- the hold's own line; (f) the Save As
+      shape), each of its nine reverts red. **Declared (class 3), X-MARK-RACE (R2-3):** with no hold in flight (its
+      race: the hold ended while the file is still page text), only Highlight checks the disk, so Add a note opens
+      its panel and Undo queues the removal of a mark lost with the file, both without the line; nothing is lost, and
+      the next save cannot write into page text and refuses.
     - Rows: savenet_probe 247 (a)-(w) (the design's "223" was taken), the model gaining RIG-1's later listener
       (`later_listener`: `OTHER`'s on_pre_save retargets once, or again per save), and (x) (review1 F1: a read-back's
       bytes written back, no line; red without the page-lines gate). Each revert of the design's table turns its arm

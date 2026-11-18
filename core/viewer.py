@@ -3652,16 +3652,10 @@ class Viewer:
         -- the file ends in %%EOF again, read now (complete_on_disk, 2 KB,
         only while the tab carries the line). At the poll's decide and at
         every successful read (_loaded, _reloaded); never at a render
-        delivery, never at close. Its own try: a raise here never stops
-        the load, the reload or the verdict it rides on."""
-        try:
-            if not self.view.get_status(OVERWRITTEN) \
-                    or not complete_on_disk(self.path):
-                return
-            for other in buffer_views(self.view):
-                other.erase_status(OVERWRITTEN)
-        except Exception:
-            traceback.print_exc()
+        delivery, never at close; and at a refused mark
+        (overwritten_mark_line). Its own try: a raise here never stops the
+        load, the reload or the verdict it rides on."""
+        overwritten_gone(self.view, self.path)
 
     def live_places(self):
         """Every place whose view a window still lists, the tab's first. A
@@ -11771,6 +11765,25 @@ def say_overwritten(view, line):
         other.set_status(OVERWRITTEN, line)
 
 
+#: The Save As shape's pointer to its kept copy, on the warning's bar line
+#: and a refused mark's (review1 R2-2).
+KEPT_COPY_SAID = "your annotated copy is kept (see the console)"
+
+
+def overwritten_gone(view, path):
+    """The warning goes from every view of `view`'s buffer when it stops
+    being true: `path` ends in %%EOF again, read now (complete_on_disk,
+    2 KB, only while `view` carries the line). Viewer._overwritten_gone's,
+    and a refused mark's. Its own try."""
+    try:
+        if not view.get_status(OVERWRITTEN) or not complete_on_disk(path):
+            return
+        for other in buffer_views(view):
+            other.erase_status(OVERWRITTEN)
+    except Exception:
+        traceback.print_exc()
+
+
 # What a clone takes from the original closing on it, besides the keys and
 # the marks.
 _HANDED = ("pdf_pane_page", "pdf_pane_zoom", "pdf_pane_invert",
@@ -12316,13 +12329,20 @@ def overwritten_mark_line(view):
     read-back's "mark again in a moment" nor the disk check's "a build may
     still be writing it" is true then (the rig's 'F2 box' run: the hold
     ends only when the file is replaced). None without the warning: the
-    usual refusals."""
+    usual refusals. The warning is read true first (review1 R2-1): a file
+    that is a complete PDF again -- rebuilt since the last poll -- loses
+    it here, and the usual refusal or dialog speaks. After a Save As (1-F)
+    the line points at the kept copy, as the bar's does (R2-2)."""
     tab = tab_of(view)
-    if not tab.get_status(OVERWRITTEN):
+    path = tab.settings().get("pdf_pane_path") or ""
+    overwritten_gone(tab, path)
+    said = tab.get_status(OVERWRITTEN)
+    if not said:
         return None
-    return ("PdfPane: %s was overwritten -- a mark needs the PDF back "
-            "(rebuild it or restore a backup)"
-            % os.path.basename(tab.settings().get("pdf_pane_path") or ""))
+    return ("PdfPane: %s was overwritten -- a mark needs the PDF back (%s)"
+            % (os.path.basename(path),
+               KEPT_COPY_SAID if KEPT_COPY_SAID in said
+               else "rebuild it or restore a backup"))
 
 
 def read_back_done(view):

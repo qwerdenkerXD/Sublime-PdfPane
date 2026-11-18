@@ -3663,8 +3663,7 @@ class PdfPaneListener(sublime_plugin.EventListener):
                        "script) pointed this tab back at %s" % name)
             return (
                 "PdfPane: %s was overwritten with this tab's page text -- "
-                "%s; your annotated copy is kept (see the console)"
-                % (name, cause),
+                "%s; %s" % (name, cause, V.KEPT_COPY_SAID),
                 "PdfPane: during the Save As to %s, %s (%s) was overwritten "
                 "with %d bytes of this tab's page text%s. Your annotated PDF "
                 "is kept in %s. Close this tab without saving, copy that "

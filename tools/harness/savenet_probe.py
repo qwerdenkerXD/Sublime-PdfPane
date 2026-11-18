@@ -15404,7 +15404,8 @@ def mark_line(name="thesis.pdf"):
 
 
 @row(249, [("(a)", "the read-back's hold"), ("(b)", "the disk check"),
-           ("(c)", "the line cleared")])
+           ("(c)", "the line cleared"), ("(d)", "rebuilt before the poll"),
+           ("(e)", "the hold ended first"), ("(f)", "after a Save As")])
 def _(arm, label):
     # Batch 1 item 1 (his decision 2026-11-18, after the rig's 'F2 box'
     # run, which refuted F2's premise and dropped R-F2/R-F3): while the tab
@@ -15419,6 +15420,28 @@ def _(arm, label):
     # hold's line kept; each disk check's line kept; the key ignored.
     name = "thesis.pdf"
     tag = "row 249 %s %s" % (arm, label)
+    if arm == "(f)":
+        # Review1 R2-2: after RIG-4's Save As shape the mark's line points
+        # at the kept copy, as the bar's does.
+        path = copy_of(name)
+        view, viewer = open_tab(path)
+        x, y = word_point(viewer, 1)
+        mark(viewer)
+        later_listener(path)
+        console(lambda: save_as(view, os.path.join(folder(), "copy.pdf")))
+        del STATUS[:]
+        held = len(viewer.pending)
+        P.PdfPaneHighlightHereCommand(view).run(None, {"x": x, "y": y})
+        run_for(200)
+        want = ("PdfPane: %s was overwritten -- a mark needs the PDF back "
+                "(your annotated copy is kept (see the console))" % name)
+        check("%s: a mark refused after the 1-F Save As points at the kept "
+              "copy" % tag, overwritten(view).endswith(
+                  "your annotated copy is kept (see the console)")
+              and STATUS and STATUS[-1] == want
+              and len(viewer.pending) == held,
+              "bar=%r said=%r" % (overwritten(view)[-60:], STATUS[-1:]))
+        return
     point = []
     path, view, viewer, other, printed = rig1(
         opened=lambda view, viewer: point.extend(word_point(viewer, 1)))
@@ -15518,6 +15541,68 @@ def _(arm, label):
               viewer.disk[0] == "changed" and not dialogs
               and sync() == mark_line(),
               "dialogs=%d sync=%r" % (len(dialogs), sync()))
+    elif arm == "(d)":
+        # Review1 R2-1, its (r1): a failed Reload (CHANGED), then the PDF
+        # rebuilt and NO tick yet: the mark's line would be false, and it
+        # would hide the CHANGED dialog whose Reload now helps. The refused
+        # mark reads the file first: the warning goes, the dialog asks.
+        V._reading.pop(view.buffer_id(), None)
+        tick(viewer)
+        tick(viewer)
+        reload_tab(view)
+        wait_for(lambda: viewer.disk[0] != "reloading")
+        run_for(200)
+        state = viewer.disk[0]
+        rewritten(path, read(FIXTURE))
+        viewer.clear_sync_status()
+        dialogs = []
+        real = sublime.ok_cancel_dialog
+        sublime.ok_cancel_dialog = lambda *a, **k: dialogs.append(a) or False
+        try:
+            P.PdfPaneHighlightHereCommand(view).run(None, {"x": x, "y": y})
+        finally:
+            sublime.ok_cancel_dialog = real
+        check("%s: rebuilt before the poll's decide (%r): the warning gone "
+              "from the tab and its clone, the CHANGED dialog asks, no mark "
+              "line" % (tag, state), state == "changed"
+              and not overwritten(view) and not overwritten(other)
+              and len(dialogs) == 1 and "changed on disk" in dialogs[0][0]
+              and view.get_status("pdfpane_sync") != mark_line(),
+              "bar=%r dialogs=%r sync=%r" % (overwritten(view)[:30],
+                                             dialogs, view.get_status(
+                                                 "pdfpane_sync")))
+    elif arm == "(e)":
+        # Its (r4), the rig's order: the rebuild, then Sublime's reload of
+        # the clean buffer reaches read_back_done before any poll; the file
+        # moved, so the read is issued again and the hold stays a moment.
+        # The refused mark reads the file first: the warning goes, and the
+        # hold's own (true) line speaks; once that read is taken out and the
+        # poll has claimed the rebuilt PDF, the highlight is made.
+        rewritten(path, read(FIXTURE))
+        V.read_back_done(view)
+        del STATUS[:]
+        P.PdfPaneHighlightHereCommand(view).run(None, {"x": x, "y": y})
+        refused = list(STATUS)
+        gone = not overwritten(view) and not overwritten(other)
+        run_for(100)                    # the read lands: the PDF's bytes
+        viewer.last_stat = time.time()  # the poll's repair, not its tick
+        viewer.poll()
+        sublime.drain()
+        ended = not V.reading_back(view)
+        tick(viewer)                    # the poll claims the rebuilt PDF
+        tick(viewer)
+        wait_for(lambda: viewer.disk[0] != "reloading")
+        run_for(500)
+        P.PdfPaneHighlightHereCommand(view).run(None, {"x": x, "y": y})
+        wait_for(lambda: viewer.pending, 30)
+        run_for(200)
+        check("%s: the PDF back and the hold re-issued before the poll: the "
+              "warning gone, the hold's own line, then the highlight made"
+              % tag, gone and refused and "is being read back -- mark again "
+              "in a moment" in refused[-1] and ended
+              and len(viewer.pending) == 1,
+              "gone=%s refused=%r ended=%s pending=%d" % (
+                  gone, refused[-1:], ended, len(viewer.pending)))
     else:
         said = overwritten(view)
         rewritten(path, read(FIXTURE))
