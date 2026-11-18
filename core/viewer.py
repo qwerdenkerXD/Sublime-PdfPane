@@ -11270,9 +11270,10 @@ def say_not_ready(view):
     name = os.path.basename(tab.settings().get("pdf_pane_path")
                             or tab.file_name() or "")
     # A load in progress first (review F1): its Viewer's "loading x.pdf..."
-    # is true NOW, while the tab's pdfpane_err may still be the failure
-    # before it -- an unlock, a Reload, the missing file back -- which
-    # nothing erases when the new load starts.
+    # is true NOW. Since batch 2 item 2 (rule 2-a) the load's start erases
+    # the failure before it -- an unlock, a Reload, the missing file back --
+    # so pdfpane_err is empty then; the order stays as a belt, for a line
+    # said on the tab during the load.
     loading = for_view(tab)
     if loading is not None and loading.layout is None:
         sublime.status_message(tab.get_status("pdfpane")
