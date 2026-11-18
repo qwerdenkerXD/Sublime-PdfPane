@@ -49,6 +49,7 @@ import os
 import re
 import sys
 import threading
+import time
 import types
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -1744,8 +1745,11 @@ def _():
     """Background lookups in a live tab: every row, on-screen first, one
     at a time; none while the text worker has a job; none outside claimed
     or in a frozen tab; at a freeze the rows not reached say `not looked
-    up` in their runs. Reverts: S2's on-screen-only rule run in a tab;
-    lookups during text work."""
+    up` in their runs. The text worker's job is a walk's page, queued as
+    find-next queues one and taken by the live worker, in flight until its
+    delivery lands. Reverts: S2's on-screen-only rule run in a tab;
+    lookups during text work; a delivery that leaves its page in flight;
+    text_idle not counting a queued page."""
     s = TabScene(needles={p: 1 for p in range(40)}, n_pages=40, sidecar=True)
     try:
         look = s.look
@@ -1754,7 +1758,27 @@ def _():
         lst = s.lst()
         tab = s.tab()
         tab.top, tab.height = 20, 5             # rows 18-23 on screen
-        s.v._xml_urgent.append(3)               # a walk's page queued
+        # A walk's page queued as find-next queues one (under text_cond,
+        # the worker woken), then waited for until the worker holds it: in
+        # flight until its delivery lands, which only a drain does, so the
+        # job lasts as long as the row needs it. Not a page planted with no
+        # wake and deleted again: the worker is live, a wake can be pending
+        # (the Find All's last delivery notifies it), and a worker that
+        # took the planted page kept it in flight past the delete, so the
+        # tab never went idle (the flake of 2026-11-16..18).
+        with s.v.text_cond:
+            s.v._xml_urgent.append(3)
+            # text_cond re-enters (a Condition's RLock), and the worker
+            # cannot take the page while it is held: the queued page alone.
+            check("T22 the urgent page makes the text worker busy",
+                  not s.v.text_idle(), repr(s.v._xml_urgent))
+            s.v._text_wake = True
+            s.v.text_cond.notify()
+        deadline = time.time() + 10
+        while 3 not in s.v._xml_inflight and time.time() < deadline:
+            time.sleep(0.001)
+        check("T22 setup: the text worker holds the walk's page",
+              3 in s.v._xml_inflight, repr(s.v._xml_inflight))
         M.tick()
         visible = lst.visible_rows()
         check("T22 one at a time, a row on screen first, the text worker "
@@ -1764,15 +1788,21 @@ def _():
         one_each = True
         for _ in visible:
             one_each = one_each and len(look.pending) == 1
+            if not look.pending:
+                break
             look.pending.pop(0)(("source", HOSTILE[0], 1, 1, False))
         check("T22 the rows off screen wait while the text worker has a job",
               one_each and look.pending == []
               and [page for page, _o in look.asked] ==
               [lst.rows[i].page for i in visible], repr(look.asked))
-        del s.v._xml_urgent[:]
+        idle = settle(s.v, s.v.text_idle, 10)   # the page's delivery lands
+        check("T22 the walk's page delivered: the text worker idle", idle,
+              repr(s.v._xml_inflight))
         M.tick()
         for _ in range(4):
             check_one = len(look.pending) == 1
+            if not look.pending:
+                break
             look.pending.pop(0)(("source", HOSTILE[0], 1, 1, False))
             if not check_one:
                 break
