@@ -604,6 +604,16 @@ file you named; so does a Save As whose copy reached the file you named while
 the tab had no document open (*thesis.pdf is not open in this tab*), and one
 whose copy went over but whose tab could not be updated (*PdfPane could not
 finish updating the tab after the Save As (see the console); save again*).
+Where your PDF itself got the page text -- a Save As onto it under another
+name, a hard link, whose copy could not go over -- the save line says the one
+remedy: *nd.pdf holds this tab's page text -- your annotated PDF is in <the
+copy>: close this tab without saving, copy that file over nd.pdf, then reopen
+it*. After a Save As onto a read-only file, a save of the tab that follows --
+yours, or the one Sublime's write-protected box starts -- goes into your own
+PDF, not into that file (PdfPane had already put the tab back on your PDF);
+the Save As line then says both: *the last Save As did not write ro2.pdf
+(read-only) -- this save wrote your marks into c2.pdf; to put them in ro2.pdf,
+clear that, then Save As again*.
 Whenever PdfPane's copy — your PDF with your marks — does not go
 over the file you named, PdfPane keeps it in your TEMP folder as
 `pdfpane-saveas-….pdf` and names it in the line; PdfPane never deletes such
@@ -648,6 +658,11 @@ program's version, that version may be overwritten by the old one plus your
 marks, or your marks may be lost although the save said it wrote them. The
 tab may then show pages of two versions until you reload. This applies on
 every platform and file location.
+
+**A tool's own message on the status bar** is one line: PdfPane's sentence,
+then the tool's text in brackets when it is short, else *-- see the console*,
+where the tool's whole text always is. A tab whose PDF could not be opened
+says *could not open k.pdf -- see the console; PdfPane: Reload tries again*.
 
 **If another plugin's save points the tab back at your PDF** — a save
 handler that runs after PdfPane's and puts the tab's old name back, after

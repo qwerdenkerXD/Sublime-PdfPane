@@ -34,7 +34,7 @@ left, each answerable by a run of that rig (`../PdfPane-Rig`, frozen since
 2026-10-14) on its clean profile once its next build step (stage 1b) is in.
 Its first batch (2026-10-10) answered five, narrowed two, and found that a PDF
 tab never wears a project's scheme. Boxes marked [dev rig] are the dev rig's
-(`../PdfPane-DevRig`), the small rig agents drive while building: 24 are
+(`../PdfPane-DevRig`), the small rig agents drive while building: 25 are
 open, and Copy ▸ Image's jobs ran on it.
 Skip them in a sitting; a run that settles one moves it to
 *Answered* like any tick. Section 2 is gone from this list: it was a design
@@ -813,6 +813,20 @@ between are your hands.
       program holds, Save As onto it -- shot the save line (his eye reads
       "Save As again"); and a Save As onto a target a writer rewrites in the
       gap -- "PdfPane left it as it is (see the console); Save As again".
+- [ ] [dev rig] **Batch 3 (b), (c) S and (f)** (built 2026-11-18;
+      `savenet_probe` rows 255-257; 4215 + 4213, fixture copies only). (b)
+      F again: a kept heir over a broken PDF -- the bar reads "could not open
+      k.pdf -- see the console; PdfPane: Reload tries again", with no raw
+      "warning:", and the console has mutool's whole text. (f) (6)(d) again:
+      the save line's text, and his eye on what shows at 1,920 px. (c) C2
+      again on the build: after Overwrite on the write-protected box, the
+      Save As line; and RIG-C, before H: at the Overwrite retry's
+      on_pre_save, what the pre's own stack and `sys._current_frames()` show
+      against his ctrl+s; whose read-only attribute Sublime clears (ro2.pdf's
+      or c2.pdf's); whether a U box follows. **Working:** (b) the bar reads
+      that line; (f) the "copy kept" instruction shows; (c) "the last Save As
+      did not write ro2.pdf (read-only) -- this save wrote your marks into
+      c2.pdf; ...".
 ## 11. Native opening — new, 2026-11-07
 
 Four cases you already confirmed on 2026-11-07 are not repeated here: shift+click

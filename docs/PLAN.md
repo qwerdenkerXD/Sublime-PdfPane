@@ -1251,6 +1251,47 @@ What a save of a PDF tab does now:
     As in its cause, not its remedy). Each revert red. Found, not this item's: row 223 (f)/(g)'s no-Viewer Save As
     draws the model's "changed on disk" box at aef3490 too, hidden by that row's last-case sentinel; 253 (c)/(d)
     clear it with that note.
+  - **Batch 3 (b), (c) Option S, (f)** (built 2026-11-18; design `~/.claude-scratch/pdfpane/batch3/design.md`;
+    no attack, the designer's call; (a) and (d) are not in this round).
+    - **(b) B-1, a status value is one line, PdfPane's sentence first** (class 1). Rig F: a kept heir's `pdfpane` key
+      held mutool's raw multi-line stderr; the bar ends a value at its first newline, so it showed only "warning:
+      trying to repair broken xref" and hid every key after it, `pdfpane_err`'s "could not open" included.
+      `declined.reason(error)` gives " (<text>)" for one line of at most 100 characters, else " -- see the
+      console"; the full text always goes to the console. A failed load with an `on_error` handler (both `start()`
+      callers pass one) erases the `pdfpane` key, and the handler writes the tab's line; the else-branch says
+      "could not open x" + reason. The writers B1-B13 format through it: the load, a render ("could not draw
+      page(s) ..."), a reload with the claim unchanged ("could not read x again"), the disk line ("changed on disk
+      and could not be read -- see the console; PdfPane: Reload tries again"), the index, page and copy text,
+      Copy > Image, SyncTeX, Extract text, Open externally, printing's COULD_NOT_START / COULD_NOT_PREPARE, the Save
+      As lines with an OSError, a link the browser could not open, a bad regex. Rows: savenet_probe 255 (b1) rig F's
+      heir, (b2) a two-line render error, (b3) a one-line one, and (b4) a model check like row 71's -- no status
+      value and no status message holds a newline across every row run; row 236's "raw line beside its own" now
+      pins the erase; test_declined pins `reason()`; copy_image_probe 8.9, matches_probe Y2/Y3/R11 and
+      synctex_probe follow the new form. Noted: a line of PdfPane's own longer than 100 characters goes to the
+      console too -- SyncTeX's "<path> lives inside WSL; a distro name is needed ..." now reads "SyncTeX failed --
+      see the console" on the bar (synctex_probe's WSL arm), as the rule says. Reverts red: B1's raw say ((b1), (b4)), B2 raw ((b2), (b3),
+      (b4)), the text always dropped ((b3)).
+    - **(f) F-1, where the kept copy is the only remedy, the save line says it** (class 1, a remedy that cannot
+      work). Rig (6)(d): a Save As onto a hard link of the PDF, the Viewer dropped, wrote the page text through it;
+      the visible save line said "PdfPane: Reload, then Save As again", which cannot bring nd.pdf back, while C-7's
+      true instruction sat past the window's edge. The new reason **"copy kept"** (no count): "nd.pdf holds this
+      tab's page text -- your annotated PDF is in <copy>: close this tab without saving, copy that file over
+      nd.pdf, then reopen it", naming the file the copy goes over (C-7's: ours for "same", the target for
+      "unknown") and what it holds (`savenet.KEPT_HOLDS`); the record keeps the copy and the holds for the
+      refresh (`save_kept`). Its sites: C-5's no-Viewer branch, and wherever `_what_it_holds` finds ours holding
+      the page lines or part of the copy (the unreadable target, the not-landed alias, `_copy_not_over`). Rows:
+      savenet_probe 256 (f1) the rig's shape, (f2) the copy-over failing, (f3) the copy over (no line), (f4) the
+      unreadable alias; 253 (d) now expects it. Reverts red for (f1), (f2), (f4).
+    - **(c) Option S, the last Save As's target in the next save's line** (class 2, touching his binding rule
+      "nothing written to the PDF outside his own save"; H, honouring Overwrite, is his call after RIG-C). Rig C2: a
+      Save As onto a read-only target fails, PdfPane's post puts the tab back on c2.pdf, Sublime's W box comes after
+      the post, and its Overwrite starts a new save of the tab -- now c2.pdf -- so the marks go into c2.pdf and
+      ro2.pdf stays; once the save line cleared nothing said ro2.pdf was not written. The pre reads the last Save
+      As's target line (`_note_left_target`, before the flush clears it); the finish's carry, when this plain save
+      wrote the marks, says "the last Save As did not write ro2.pdf (read-only) -- this save wrote your marks into
+      c2.pdf; to put them in ro2.pdf, clear that, then Save As again" (`savenet.last_save_as_line`; the kept copy's
+      pointer appended), true whatever started the save. Rows: savenet_probe 257 (c1) the model's W and Overwrite,
+      (c2) a ctrl+s an hour later, (c3) a Save As that landed (no target fact). Reverts red.
   - **A Hexadecimal tab reads "Western (Windows 1252)" after a save: harmless, no fix** (batch2 item 3; design §3).
     Western after a save is Sublime's re-detection, no guard: PdfPane sets no encoding anywhere; the put-back's
     retarget and read-back revert make Sublime read the PDF again and re-detect it, and verify.pdf natively opens as
