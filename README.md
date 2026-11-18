@@ -591,12 +591,14 @@ when the file you named did not exist before and still does not (Sublime never
 made it, or PdfPane removed what Sublime made when its copy could not go over
 it); *… found it deleted or moved* only when a file was there and is gone;
 *PdfPane could not make its copy for the Save As (see the console)* when
-PdfPane's own copy in TEMP failed and your file was never touched; *PdfPane left
-it as it is (see the console)* when it held something else, was empty, or the
-Save As was cut short; *PdfPane could not read it to check the Save As* when it
-could not be read. Every line about the file you named ends *Save As again*,
-for a save writes your PDF, never that file (*… open in another program; close
-it there, then Save As again*). A Save As refused because of your PDF itself --
+PdfPane's own copy in TEMP failed and your file was never touched; what stops
+the file you named being written, when something does: *… found it open in
+another program; close it there, then Save As again* (a PDF open in Acrobat or
+Reader), *… found it read-only; clear that, then Save As again*; *PdfPane left it
+as it is (see the console)* when it held something else, was empty, or the Save
+As was cut short, with nothing stopping a write; *PdfPane could not read it to
+check the Save As* when it could not be read. Every line about the file you
+named ends *Save As again*, for a save writes your PDF, never that file. A Save As refused because of your PDF itself --
 deleted, still loading, not open, or changed on disk -- names your PDF, not the
 file you named; so does a Save As whose copy reached the file you named while
 the tab had no document open (*thesis.pdf is not open in this tab*), and one

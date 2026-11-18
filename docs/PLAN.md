@@ -1235,16 +1235,18 @@ What a save of a PDF tab does now:
     PdfPane's own bookkeeping. **B2-2** -- a line naming a target ended "save again", but a save writes our PDF:
     measured (the review's 252 (h)), followed, the mark went into thesis.pdf, the target got none, and the line
     vanished -- the bar's last word implied the target had it. **1c-1:** each outcome passes its own reason to
-    `_save_as_left` (one fact, one place): "unreadable" (the OSError branch), "left" (not landed and there, empty
-    included; C-5's no-Viewer line), `_target_cause` for a missing target ("not left", or "deleted or moved"), and
+    `_save_as_left` (one fact, one place): "unreadable" (the OSError branch); not landed, the target's own cause
+    (`_target_cause(gap, nothing="left")`: missing -- "not left", or "deleted or moved"; held, read-only, denied --
+    what stopped Sublime's write, review3 C-1, class 2: the common Windows case, a PDF open in Acrobat or Reader;
+    "left" only when it finds nothing, empty included); "left" for C-5's no-Viewer line; and
     after a copy that went over with no Viewer our PDF's "not open" (`ours_named`; nothing said of the target);
     `_booking_failed` says our PDF's "booking"; `_copy_not_over` keeps its found cause. **1c-2:** `status_line`'s
     `target` (set by `set_save_status` when the line is kept `at` another file than the PDF, the refresh too):
     every target line's remedy is a Save As (`savenet.TARGET_REMEDIES`; "missing" of a target: "Save As again"
     without "when it is back"); ours's lines unchanged. `SAVE_AS_SAID` holds the Save As's own words; `REASONS`
-    gains "left", "unreadable", "booking". Rows: savenet_probe 253 (a)-(j) (the reviewer's plants; (f) a reader's
-    lock taken at the post, `_copy_not_over`'s "held" -- a target held BEFORE the Save As now reads "left", the
-    table's "something else there"); row 250 (c) now expects "Save As again"; test_savenet's TARGET table and
+    gains "left", "unreadable", "booking". Rows: savenet_probe 253 (a)-(l) (the reviewer's plants; (f) a reader's
+    lock taken at the post, `_copy_not_over`'s "held"; (k)/(l) review3's plant 254, a target held or read-only
+    BEFORE the Save As: its found cause, red with "left" always); row 250 (c) now expects "Save As again"; test_savenet's TARGET table and
     `test_a_target_line_ends_with_save_as_again` (the ours lines never say "Save As again": "booking" names the Save
     As in its cause, not its remedy). Each revert red. Found, not this item's: row 223 (f)/(g)'s no-Viewer Save As
     draws the model's "changed on disk" box at aef3490 too, hidden by that row's last-case sentinel; 253 (c)/(d)

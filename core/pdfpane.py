@@ -3052,9 +3052,13 @@ class PdfPaneListener(sublime_plugin.EventListener):
                 # F-C (C-6, "read, never guessed"): the target may be the
                 # PDF itself -- the line says what it holds now.
                 return self._save_as_left(
-                    view, gap, self._what_it_holds(gap, answer)[0], "left")
-            # 1c-1: a missing target's cause read from it (not left, or
-            # deleted or moved); one that is there, empty or not, was left.
+                    view, gap, self._what_it_holds(gap, answer)[0],
+                    self._target_cause(gap, nothing="left"))
+            # 1c-1: the target's cause read from it -- missing (not left,
+            # or deleted or moved), or held, read-only, denied (review3
+            # C-1: what stopped Sublime's write, and stops a Save As again
+            # while it holds); one that is there with nothing wrong with
+            # it, empty or not, was left.
             return self._save_as_left(view, gap, (
                 "PdfPane: the Save As did not create %s -- nothing was "
                 "written there, and your marks are still unsaved" % name
@@ -3066,8 +3070,7 @@ class PdfPaneListener(sublime_plugin.EventListener):
                 "it, and your marks are still unsaved" % name if empty else
                 "PdfPane: %s holds something other than the tab's pages -- "
                 "PdfPane left it as it is, and your marks are still unsaved"
-                % name), self._target_cause(gap)
-                if not os.path.exists(target) else "left")
+                % name), self._target_cause(gap, nothing="left"))
         if viewer is None and answer != "different":
             # C-5 (N4): no Viewer to book the marks, and a target that may be
             # the PDF itself: nothing could stop the mirror's marks being
@@ -3269,16 +3272,18 @@ class PdfPaneListener(sublime_plugin.EventListener):
             "not finish updating the tab (%s)" % (target, e)))
 
     @staticmethod
-    def _target_cause(gap):
+    def _target_cause(gap, nothing="other"):
         """Why a Save As's target does not hold the marks, read from it
-        (savenet.why_unwritable; "other" when it says nothing) -- but a
+        (savenet.why_unwritable; `nothing` when it says nothing: "other"
+        where a copy failed to write it, "left" where PdfPane left it as it
+        is) -- but a
         target that did not exist when the save began (`existed`, the pre's
         os.path.exists) and is missing now was not "deleted or moved": the
         Save As left no file there ("not left", batch 2, 1-a). Sublime never
         made it (the X-API route), or PdfPane removed what Sublime made
         after its copy failed (_copy_not_over)."""
         target, existed = gap.save_as[0], gap.save_as[3]
-        cause = savenet.why_unwritable(target) or "other"
+        cause = savenet.why_unwritable(target) or nothing
         return "not left" if cause == "missing" and not existed else cause
 
     def _save_as_left(self, view, gap, message, reason, ours_named=False):

@@ -16084,7 +16084,8 @@ LEFT = "PdfPane left it as it is (see the console); Save As again"
            ("(c)", "went over, no Viewer"), ("(d)", "no Viewer, same"),
            ("(e)", "a booking raise"), ("(f)", "held, then ctrl+s"),
            ("(g)", "the target's found causes"), ("(h)", "unreadable"),
-           ("(i)", "from a kept tab"), ("(j)", "a mark after (a)")])
+           ("(i)", "from a kept tab"), ("(j)", "a mark after (a)"),
+           ("(k)", "held before"), ("(l)", "read-only before")])
 def _(arm, label):
     # Batch 2 1c (design.md section 1c, from review B2-1, B2-2). 1c-1: each
     # Save As outcome passes its own reason to _save_as_left, never
@@ -16260,6 +16261,28 @@ def _(arm, label):
               "Save As\"" % tag, line(view) == head(1, "copy.pdf")
               + "PdfPane could not read it to check the Save As (see the "
               "console); Save As again", "line=%r" % line(view))
+    elif arm in ("(k)", "(l)"):
+        # Review3 C-1, its plant 254: a target already held (a viewer's
+        # lock, Acrobat's kind) or read-only BEFORE the Save As: Sublime's
+        # own write fails there and PdfPane leaves it -- but the line says
+        # what stopped it, which stops a Save As again while it holds.
+        shutil.copy(SMALL, target)
+        if arm == "(k)":
+            held_by_another(target)
+            want = ("the last save attempt found it open in another program; "
+                    "close it there, then Save As again")
+        else:
+            read_only(target)
+            want = ("the last save attempt found it read-only; clear that, "
+                    "then Save As again")
+        try:
+            save_as(view, target)
+        finally:
+            release_others()
+            writable(target)
+        check("%s: the target's found cause, not \"left\"" % tag,
+              line(view) == head(1, "untouched.pdf") + want,
+              "line=%r" % line(view))
     else:
         # The review's class-3 "not open" arm: a Save As from a kept tab.
         viewer.close()                  # kept: no Viewer, its mark held
