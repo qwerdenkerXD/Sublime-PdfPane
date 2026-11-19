@@ -2605,10 +2605,14 @@ class PdfPaneListener(sublime_plugin.EventListener):
                     # The marks are KEPT. A failed write that also threw
                     # the reader's work away would be two losses for one
                     # fault.
-                    print("PdfPane: could not write the annotations into "
-                          "%s (%s) -- they are still unsaved"
-                          % (os.path.basename(path), e))
                     reason = self._failed_cause(viewer, path, e)
+                    if not getattr(e, "save_reason", None):
+                        print("PdfPane: could not write the annotations into "
+                              "%s (%s) -- they are still unsaved"
+                              % (os.path.basename(path), e))
+                    # A timed-out save's own outcome (R2-1) may have written
+                    # them: the console has only its save line, printed by
+                    # _refuse from the one source, savenet.status_line.
                     return self._refuse(view, path, reason, gap)
 
     @staticmethod
@@ -5373,8 +5377,7 @@ class PdfPaneDropPendingCommand(PdfPaneBase):
     def description(self, event=None):
         viewer = self.viewer()
         n = len(viewer.pending) if viewer else 0
-        return ("Discard %d unsaved change%s"
-                % (n, "" if n == 1 else "s"))
+        return savenet.discard_caption(n)
 
     def run(self, edit):
         # The buffer's marks, from a clone too, as Revert in a text clone

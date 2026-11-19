@@ -1484,6 +1484,10 @@ What a save of a PDF tab does now:
       declined-reload rule speaks); changed without a final `%%EOF` -> "may be damaged". W1's timeout (now at
       FLUSH_TIMEOUT) is "timed out" by construction (`nothing_written`). The Save As copy and the print keep
       master's lines.
+      The coordinator's calls on the implementer's two stops: the "cannot tell" line names the context menu's real
+      entry with its count ("Discard 1 unsaved change", `savenet.discard_caption`, the menu's own caption too), and
+      for the four judged outcomes `_pre_save` prints no "could not write the annotations" line -- the console has
+      the save line only, from `savenet.status_line`, as the bar.
     - **R-B, a report cut after SAVED:** SAVED and the op lines are believed, the last line (after the final
       "\n") dropped; an object whose record did not come whole (`_not_whole`: its page's WALKED, or a later line
       after its entry) is read once more on its pages (`_RECORDS_JS`, bounded by FLUSH_GRACE); one that read
@@ -1505,8 +1509,9 @@ What a save of a PDF tab does now:
     - **Declared (class 3):** **X-R21-RECUR** a file whose save takes longer than 120 s (+30 s while appending)
       times out on every in-place save; the line says so (his keep-120 s decision). **X-R21-DUP** after "cannot
       tell" and a Reload, a mark that WAS written is in the file and still pending, drawn at the same place, so it
-      often looks like one; a save before "Discard unsaved marks" writes it twice -- the accepted cost, reached only
-      when SAVED is lost between `saveIncremental` returning and its padded flush, or in the wsl relay.
+      often looks like one; a save before the context menu's "Discard N unsaved changes" writes it twice -- the
+      accepted cost, reached only when SAVED is lost between `saveIncremental` returning and its padded flush, or in
+      the wsl relay.
       **X-R21-FREEZE** the editor is frozen for the run (on_pre_save is synchronous), up to 120 + 30 s, and Windows
       may offer "Close the program": master's freeze plus the grace while an append runs; no job sets
       KILL_ON_JOB_CLOSE, so a forced close during the grace leaves mutool to finish its append, and hot exit brings

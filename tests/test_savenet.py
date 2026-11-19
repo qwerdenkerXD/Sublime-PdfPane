@@ -952,7 +952,8 @@ class TestStatusLine(unittest.TestCase):
         "cannot tell": "PdfPane: PdfPane cannot tell whether this save wrote "
                        "your marks -- they stay unsaved here; Reload shows "
                        "what thesis.pdf holds; if thesis.pdf already has "
-                       "this save's marks, \"Discard unsaved marks\" keeps "
+                       "this save's marks, the context menu's \"Discard 2 "
+                       "unsaved changes\" keeps "
                        "the file's",
         "may be damaged": "PdfPane: the save was stopped while writing "
                           "thesis.pdf -- it may be damaged; your marks are "
@@ -1004,7 +1005,8 @@ class TestStatusLine(unittest.TestCase):
         "cannot tell": "PdfPane: PdfPane cannot tell whether this save wrote "
                        "your marks -- they stay unsaved here; Reload shows "
                        "what thesis.pdf holds; if thesis.pdf already has "
-                       "this save's marks, \"Discard unsaved marks\" keeps "
+                       "this save's marks, the context menu's \"Discard 2 "
+                       "unsaved changes\" keeps "
                        "the file's; PdfPane: Reload opens it again",
         "read-only": "PdfPane: your 2 marks are not in thesis.pdf yet -- the "
                      "last save attempt found it read-only; clear that, then "

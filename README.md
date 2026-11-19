@@ -557,8 +557,9 @@ it saved, the save is refused and the status bar says what the file shows:
 of this file may time out again -- your marks are kept* when the file is as
 it was; *PdfPane cannot tell whether this save wrote your marks -- they stay
 unsaved here; Reload shows what thesis.pdf holds* when it changed -- then,
-if Reload shows the file already has them, *"Discard unsaved marks"* keeps
-the file's, and a save before that writes them a second time; *the save was
+if Reload shows the file already has them, the context menu's *Discard …
+unsaved changes* keeps the file's, and a save before that writes them a
+second time; *the save was
 stopped while writing thesis.pdf -- it may be damaged* when its end is cut.
 Sublime waits for the save the whole time: past a few seconds Windows may
 offer to close it -- wait instead.

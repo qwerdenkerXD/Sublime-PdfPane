@@ -824,14 +824,12 @@ between are your hands.
       2026-11-19; `savenet_probe` row 265 t9 live). A spin planted between
       `saveIncremental()` and SAVED, longer than FLUSH_TIMEOUT + FLUSH_GRACE
       (both lowered): shot the bar at 1,920 px -- is the "cannot tell" line
-      whole, its last clause ("... "Discard unsaved marks" keeps the
-      file's") included, beside Sublime's own fields? Then PdfPane: Reload:
-      is the note drawn once at its place, though it is in the file AND
-      pending? Then the context menu's "Discard 1 unsaved change": does the
-      file's note stay, drawn as saved? **Working:** the line whole; one
-      note drawn; after the Discard one note, the file unchanged. His eye
-      also reads the hint's words: the menu says "Discard N unsaved
-      changes", the line and the highlight line say "Discard unsaved marks".
+      whole, its last clause ("... the context menu's "Discard 1 unsaved
+      change" keeps the file's") included, beside Sublime's own fields?
+      Then PdfPane: Reload: is the note drawn once at its place, though it
+      is in the file AND pending? Then that menu entry: does the file's
+      note stay, drawn as saved? **Working:** the line whole; one note
+      drawn; after the Discard one note, the file unchanged.
 ## 11. Native opening — new, 2026-11-07
 
 Four cases you already confirmed on 2026-11-07 are not repeated here: shift+click

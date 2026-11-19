@@ -17690,14 +17690,15 @@ def _(arm, label):
               repr((viewer.disk, asks_line(view))))
         return
     if arm == "t9":
-        hint = savenet.DISCARD
+        hint = 'the context menu\'s "%s"' % savenet.discard_caption(1)
         check("%s: the append written, its SAVED never came: \"cannot tell\", "
               "the Discard hint on the bar, nothing booked or claimed (the "
               "hint left off the bar)" % tag,
               said == savenet.status_line("cannot tell", 1, base)
               and hint in said and "Reload shows what %s holds" % base in said
               and texts(path) == sorted(had + ["his note"])
-              and unwritten(view) == 1 and not viewer.made and viewer.claim == claim,
+              and unwritten(view) == 1 and not viewer.made and viewer.claim == claim
+              and said in printed and "could not write" not in printed,
               "line=%r texts=%r" % (said, texts(path)))
         reload_tab(view)
         wait_for(lambda: loaded(view) and V.for_view(view).annots_state
@@ -17711,7 +17712,8 @@ def _(arm, label):
               "pending=%d" % len(viewer.pending))
         P.PdfPaneDropPendingCommand(view).run(None)
         ctrl_s(view)
-        check("%s: \"Discard unsaved marks\" leaves the file's one" % tag,
+        check("%s: the context menu's \"Discard 1 unsaved change\" leaves "
+              "the file's one" % tag,
               not viewer.pending and texts(path) == sorted(had + ["his note"])
               and line(view) == "", "texts=%r" % texts(path))
         return
@@ -17737,6 +17739,10 @@ def _(arm, label):
           "line=%r pending=%d made=%d claim kept=%s" % (
               said, unwritten(view), len(viewer.made),
               viewer.claim == claim))
+    check("%s: the console says the save line, never \"could not write the "
+          "annotations\" (that line back)" % tag,
+          expected in printed and "could not write" not in printed,
+          repr(printed[-300:]))
     if arm == "t6":
         check("%s: killed at the grace's end, the file as it was (no kill "
               "at its end)" % tag, times and 3.5 <= times[0] < 3.5 + 1

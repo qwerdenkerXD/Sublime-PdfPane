@@ -724,10 +724,12 @@ TIMED_OUT_SAID = {
     "gone": "it was not there after its save",
 }
 
-#: How the "cannot tell" line names the way out when the file already has
-#: this save's marks: the one entry that drops them, the context menu's
-#: (pdf_pane_drop_pending), named as the highlight line names it.
-DISCARD = '"Discard unsaved marks"'
+def discard_caption(n):
+    """The context menu's entry that drops `n` unsaved changes
+    (pdf_pane_drop_pending), as the menu shows it -- and as the "cannot
+    tell" line names it, the way out when the file already has this save's
+    marks: one source, so the line names what he can find."""
+    return "Discard %d unsaved change%s" % (n, "" if n == 1 else "s")
 
 # The reasons a line can be for: the two present states ("not open",
 # "loading"), "noroom", the causes a save attempt found, "writable now": a
@@ -799,8 +801,9 @@ def _after_timeout_line(reason, n, name, opened, reload):
     else:
         line = ("PdfPane: PdfPane cannot tell whether this save wrote your "
                 "marks -- they stay unsaved here; Reload shows what %s "
-                "holds; if %s already has this save's marks, %s keeps the "
-                "file's" % (name, name, DISCARD))
+                "holds; if %s already has this save's marks, the context "
+                "menu's \"%s\" keeps the file's"
+                % (name, name, discard_caption(n)))
     return line if opened else "%s; %s opens it again" % (line, reload)
 
 
