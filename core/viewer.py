@@ -12505,14 +12505,20 @@ def temp_named():
 
 
 def bar_text(line, *paths):
-    """`line` as the bar says it: each of `paths` that is a file in the TEMP
-    folder (where mkstemp put the kept copy) named %TEMP%\\<leaf>, on
-    Windows (temp_named); the console keeps the full path. Anything else
-    as is."""
+    """`line` as the bar says it: each of `paths` that is a file in the
+    folder %TEMP% names -- the TEMP variable itself, what %TEMP% expands
+    to when typed; not tempfile.gettempdir(), which takes TMPDIR first and
+    TMP when TEMP is unset -- named %TEMP%\\<leaf>, on Windows
+    (temp_named); the console keeps the full path. With TEMP unset,
+    %TEMP% does not expand, so nothing is shortened. Anything else as
+    is."""
     if not line or not temp_named():
         return line
     try:
-        temp = os.path.normcase(tempfile.gettempdir())
+        temp = os.environ.get("TEMP")
+        if not temp:
+            return line
+        temp = os.path.normcase(os.path.abspath(temp))
         for path in paths:
             if path and os.path.normcase(os.path.dirname(path)) == temp:
                 line = line.replace(path,

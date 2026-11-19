@@ -6306,20 +6306,52 @@ def _():
         def counted(target, text, real=_only_page_lines, **kwargs):
             return real(target, text, stat=counted_stat, opener=Counted,
                         **kwargs)
+        # holds_now's own reads of the target (its compare and its head),
+        # counted too: savenet's `open` shadowed for this save, the
+        # target's reads kept apart from those of the PdfPane's copy.
+        held_reads = []
+
+        def counted_open(name, mode="r", *args, **kwargs):
+            fh = open(name, mode, *args, **kwargs)
+            if os.path.abspath(name) != os.path.abspath(target):
+                return fh
+            real_read = fh.read
+
+            def read(n=-1):
+                data = real_read(n)
+                held_reads.append(len(data))
+                return data
+            fh.read = read
+            return fh
         savenet.only_page_lines = counted
+        savenet.open = counted_open
         try:
             said = save_as(view, target)
         finally:
             savenet.only_page_lines = _only_page_lines
+            del savenet.open
             release_others()
+        # Per read: only_page_lines reads nothing past a stat of a target
+        # bigger than its cap, at most cap + 1 bytes of one within it; a
+        # read of holds_now's is at most the target's head (5 bytes) on
+        # the 300 MB target -- bigger than the copy, so never compared --
+        # and at most the target's own cap bytes within the cap. In total
+        # (Q-1, batch 4: _what_it_holds reads the target once more by its
+        # path): 5 bytes of the 300 MB target, and at most 3 * (cap + 1) +
+        # 5 of the cap one -- never the whole of a big file.
         bound = 0 if size == "300 MB" else cap + 1
-        # Each read bounded (Q-1, batch 4: _what_it_holds reads the target
-        # once more by its path, through only_page_lines' own bound).
+        held_bound = 5 if size == "300 MB" else cap
+        total = sum(reads) + sum(held_reads)
+        total_bound = 5 if size == "300 MB" else 3 * (cap + 1) + 5
         check("row 177: a %s target whose write failed: a stat, at most %d "
-              "bytes per read" % (size, bound),
+              "bytes per page-line read and %d per holds_now read, %d in "
+              "all" % (size, bound, held_bound, total_bound),
               len(stats) >= 1 and all(r <= bound for r in reads)
+              and held_reads and all(r <= held_bound for r in held_reads)
+              and total <= total_bound
               and view.file_name() == path and unwritten(view) == 1,
-              "stats=%d read=%d %r" % (len(stats), sum(reads), said[-1:]))
+              "stats=%d page-line reads=%r holds_now reads=%r %r" % (
+                  len(stats), reads, held_reads, said[-1:]))
         os.remove(target)
 
 
@@ -17020,18 +17052,50 @@ def _(arm, label):
 # ------------- batch 4 (P-1): a kept copy on the bar as %TEMP%\<leaf>
 
 @row(264, [("(p1)", "every line naming a kept copy"),
-           ("(p2)", "a copy outside TEMP")])
+           ("(p2)", "a copy outside TEMP"),
+           ("(p3)", "TMPDIR elsewhere than %TEMP%")])
 def _(arm, label):
     # Batch 4, P-1 (his eye, rig (f) at 1,920 px: the second line was cut
     # inside its path): on Windows the bar names a kept copy in the TEMP
     # folder %TEMP%\pdfpane-saveas-....pdf -- C-6's, C-7's, F-1's save line,
     # (c)-S's pointer -- and the console keeps the full path. V.temp_named
     # says yes here (the model's Windows). Reverts: the full path on the bar
-    # ((p1)); %TEMP% without the folder test ((p2)).
+    # ((p1)); %TEMP% without the folder test ((p2)); the folder taken from
+    # tempfile.gettempdir(), which prefers TMPDIR, not from TEMP ((p3)).
+    # The kept copy goes to tempfile.gettempdir() (TEMP here); the TEMP
+    # variable names that folder in (p1) and (p2), another one or none in
+    # (p3) -- the TMPDIR (or TMP) a Windows user set, or a TEMP unset.
     tag = "row 264 %s %s" % (arm, label)
     real_named = V.temp_named
     V.temp_named = lambda: True
+    real_temp = os.environ.get("TEMP")
+    os.environ["TEMP"] = TEMP
     try:
+        if arm == "(p3)":
+            path = copy_of("p3.pdf", SMALL)
+            view, viewer = open_tab(path)
+            mark(viewer)
+            target = os.path.join(folder(), "target.pdf")
+            with open(target, "wb") as fh:
+                fh.write(b"his old file\n")
+            os.environ["TEMP"] = folder()       # %TEMP% is another folder
+            undo = copy_over_fails("at the open")
+            try:
+                printed = console(lambda: save_as(view, target))
+            finally:
+                undo()
+            bar = view.get_status("pdfpane_saveas")
+            full = os.path.join(TEMP, "pdfpane-saveas-")
+            check("%s: a copy in tempfile's folder, which is not %%TEMP%%, "
+                  "keeps its full path on the bar" % tag,
+                  full in bar and "%TEMP%" not in bar and full in printed,
+                  bar[-120:])
+            kept = os.path.join(TEMP, "pdfpane-saveas-x.pdf")
+            line = "PdfPane: your annotated PDF is kept in %s" % kept
+            del os.environ["TEMP"]
+            check("%s: with TEMP unset nothing is shortened" % tag,
+                  V.bar_text(line, kept) == line, V.bar_text(line, kept))
+            return
         if arm == "(p2)":
             elsewhere = os.path.join(folder(), "pdfpane-saveas-x.pdf")
             line = "PdfPane: your annotated PDF is kept in %s" % elsewhere
@@ -17092,6 +17156,10 @@ def _(arm, label):
               "%r" % {k: v[-90:] for k, v in shown.items()})
     finally:
         V.temp_named = real_named
+        if real_temp is None:
+            os.environ.pop("TEMP", None)
+        else:
+            os.environ["TEMP"] = real_temp
 
 
 # ------------------------------------------------- the once-only option

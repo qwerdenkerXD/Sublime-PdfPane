@@ -621,9 +621,10 @@ clear that, then Save As again* -- unless that file was your PDF under another
 name, which then holds them, and nothing is said of it.
 Whenever PdfPane's copy — your PDF with your marks — does not go
 over the file you named, PdfPane keeps it in your TEMP folder as
-`pdfpane-saveas-….pdf` and names it in the line -- on Windows the status bar
-writes it `%TEMP%\pdfpane-saveas-….pdf`, which opens as typed in Explorer's
-address bar, and the console has the full path; PdfPane never deletes such
+`pdfpane-saveas-….pdf` and names it in the line -- on Windows, when that
+folder is the one `%TEMP%` names, the status bar writes it
+`%TEMP%\pdfpane-saveas-….pdf`, which opens as typed in Explorer's address
+bar, and the console has the full path; PdfPane never deletes such
 a copy, so delete it yourself once you no longer need it. The line stays in
 the tab's status bar until its next save; while that copy is still there,
 the status bar keeps pointing to it. If Sublime reloads PdfPane, or

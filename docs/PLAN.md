@@ -1354,9 +1354,15 @@ What a save of a PDF tab does now:
       PDF that PdfPane did not write", never "still holds your PDF"; a refused read is "could not be read -- do not
       rely on it". The save line is unchanged. Rows: savenet_probe 262 (q1) held.pdf's reads refused, (q2) a
       read-only byte copy, (q3) page text and a writer's bytes (the pin), (q4) the copy-over failing with the read
-      refused; test_wiring pins the old sentence gone from core; rows 153, 173, 175 and 177 (now a bound per read:
-      `_what_it_holds` reads the target once more through only_page_lines' own bound) and the row-176 oracle
-      follow. Reverts red for (q1), (q2), (q4).
+      refused; test_wiring pins the old sentence gone from core; rows 153, 173, 175 and 177 and the row-176 oracle
+      follow. Row 177 now bounds each read and the total, holds_now's own reads of the target (its compare, its
+      5-byte head) counted beside only_page_lines' (review follow-up): 5 bytes of the 300 MB target, at most
+      3 x (cap + 1) + 5 of the cap one; red with holds_now reading the whole target. Reverts red for (q1), (q2),
+      (q4).
+      - **Declared, class 3 (review follow-up):** an "unknown" target (no file ID to compare, e.g. over 9p) whose
+        bytes equal the PDF's at the pre reads "still holds your PDF -- PdfPane did not write it": likely true (the
+        PDF under another spelling, which the answer could not prove), not proven -- it may be a byte copy. Only
+        "different" proves another file, and only it says "holds a PDF that PdfPane did not write".
     - **(S1b), Overwrite after a Save As onto a hard link of a read-only PDF: as designed.** The retry is a plain
       save of the PDF the post put the tab back on; its flush fails (read-only) and it is refused under IX's hold,
       so Sublime's write after it clears the attribute meets PdfPane's own handle -- U's "used by another process"
@@ -1369,8 +1375,11 @@ What a save of a PDF tab does now:
       (File > Save, Save All, a build's save_all, a focus-lost save on a held file) is the rig's M-1.
     - **P-1 (his eye; the coordinator's call):** on Windows the bar names a kept copy in the TEMP folder
       `%TEMP%\pdfpane-saveas-....pdf` (`V.bar_text`, `V.temp_named`); the console keeps the full path. C-6, C-7,
-      F-1's save line, (c)-S's pointer and the stuck C-7 note. Not de-duplicating the two lines. Rows: savenet_probe
-      264 (p1), (p2); reverts red.
+      F-1's save line, (c)-S's pointer and the stuck C-7 note. Not de-duplicating the two lines. The folder is the
+      TEMP variable's own -- what %TEMP% expands to -- not `tempfile.gettempdir()`, which takes TMPDIR first (and
+      TMP when TEMP is unset), so a copy kept elsewhere keeps its full path; with TEMP unset nothing is shortened,
+      as %TEMP% would not expand (review follow-up). Rows: savenet_probe 264 (p1), (p2), (p3) a copy in TMPDIR's
+      folder with TEMP naming another, and TEMP unset; reverts red.
     - **The Deferred sweep's fold-in:** `declined.reason()` takes `clipboard.error_text`'s rule -- an exception
       with an empty message is named by its class (" (Exception)"), never an empty bracket. test_declined pins it,
       red without the rule. R2-1 (a timed-out save writing the marks twice) stays its own design.
