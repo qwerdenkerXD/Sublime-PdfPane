@@ -1891,13 +1891,11 @@ class TestSchemeFollowsTheWindow(unittest.TestCase):
                 if not literal and _refs(key) in ({"SAVE_OPEN"},
                                                   {"CAPTION_MARK"},
                                                   {"SAVE_AS_COPY"},
-                                                  {"SAVE_AS_LINE"},
                                                   {"ASK_PENDING"},
                                                   {"declined", "SOFL"},
                                                   {"declined", "SOFL_HELD"}):
                     continue                # SUB+'s marks (S-1, S-6), C-7,
-                    #                         P-2's kept Save As line, the
-                    #                         mirrored ask (V9-4), our
+                    #                         the mirrored ask (V9-4), our
                     #                         modal's hold (Call 21)
                 if literal and not str(key.value).endswith("color_scheme"):
                     continue

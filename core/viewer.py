@@ -12353,10 +12353,6 @@ def say_stuck(view):
 #: long as the file is there (PdfPaneListener._save_as_carry).
 SAVE_AS_KEY = "pdfpane_saveas"
 SAVE_AS_KEPT = "pdf_pane_saveas_kept"
-#: P-2 (batch 5 review): the key's full line, [line, clause or "", path
-#: ...], kept so draw_save_as can draw it again whenever the save line
-#: comes or goes.
-SAVE_AS_LINE = "pdf_pane_saveas_line"
 
 #: ST-1: the keys a stuck tab's bar loses whatever they say -- the page
 #: line (nothing renders), a past act's line ("ctrl+s to keep it" cannot be
@@ -12433,10 +12429,10 @@ def stuck_keep(view, say=False):
         if not said:
             continue
         if bar is None:
-            erase_save_as(other)
+            other.erase_status(SAVE_AS_KEY)
         elif say and said != bar:
-            say_save_as(other, line, copy)  # whole: a stuck tab has no
-            rewritten = True                # save line (ST-1 erased it)
+            other.set_status(SAVE_AS_KEY, bar)
+            rewritten = True
     if rewritten and bar != line:
         print(line)                     # the console keeps the full path
     keyed = next((other for other in views
@@ -12664,46 +12660,6 @@ def save_as_bar(line, *paths, clause=None):
     return clause + SEE_CONSOLE
 
 
-def say_save_as(view, line, *paths, clause=None):
-    """The tab's Save As line on its key (SAVE_AS_KEY): the full line kept
-    (SAVE_AS_LINE) with the paths bar_text may shorten and save_as_bar's
-    `clause`, then drawn (draw_save_as)."""
-    try:
-        view.settings().set(SAVE_AS_LINE, [line, clause or ""]
-                            + [path for path in paths if path])
-        draw_save_as(view)
-    except Exception:
-        traceback.print_exc()
-
-
-def erase_save_as(view):
-    view.erase_status(SAVE_AS_KEY)
-    view.settings().erase(SAVE_AS_LINE)
-
-
-def draw_save_as(view):
-    """P-2, as the batch 5 review settled it: the Save As key is cut to its
-    first clause (save_as_bar) only while a save line on the bar
-    (SAVE_STATUS) carries the remedy -- every save line does: F-1's "copy
-    kept" instruction, a target's "Save As again". With none (nothing
-    unwritten: a Save As onto a hard link whose copy did not go over, its
-    PDF now page lines; Option S after the marks were written) the Save As
-    line is the only one that says what to do, and goes whole, in P-1's
-    form. Drawn again whenever the save line is written or goes
-    (set_save_status, clear_save_status)."""
-    kept = view.settings().get(SAVE_AS_LINE)
-    if type(kept) is not list or len(kept) < 2 \
-            or not all(type(part) is str for part in kept):
-        return
-    line, clause, paths = kept[0], kept[1] or None, kept[2:]
-    if view.get_status(SAVE_STATUS):
-        bar = save_as_bar(line, *paths, clause=clause)
-    else:
-        bar = bar_text(line, *paths)
-    if view.is_valid():
-        view.set_status(SAVE_AS_KEY, bar)
-
-
 def save_kept(view):
     """A "copy kept" record's (copy, holds) (batch 3, F-1), else (None,
     None)."""
@@ -12789,7 +12745,6 @@ def set_save_status(view, reason, name, at=None, copy=None, holds=None):
         other.set_status(SAVE_STATUS, text)
         other.settings().set("pdf_pane_save_reason", [reason, elsewhere] + (
             [copy, holds] if copy else []))
-        draw_save_as(other)             # P-2: cut beside a save line
         if other.id() == view.id():
             line = text
     return line
@@ -12799,7 +12754,6 @@ def clear_save_status(view):
     for other in buffer_views(view):
         other.erase_status(SAVE_STATUS)
         other.settings().erase("pdf_pane_save_reason")
-        draw_save_as(other)             # P-2: whole with no save line
 
 
 def _built_of_text(value):
