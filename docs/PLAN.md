@@ -1526,6 +1526,31 @@ What a save of a PDF tab does now:
       **X-R21-EOF-SAVED** a run that ends on its own just after SAVED, inside the grace, is reported as a timeout
       (the wait ends at SAVED and the kill comes before its end is seen), so its report is taken as cut: one more
       R-B read, nothing lost (the review measured it: the run ended at 2.03 s, "timeout", SAVED in).
+  - **The loading line counts the pages read** (built 2026-11-19, branch `loading`; his decision 2026-11-19,
+    option A; design `~/.claude-scratch/pdfpane/loading/design.md`, no attack). "PdfPane: loading x.pdf -- 3,200 of
+    10,368 pages read" while mutool's geometry script runs: its `P <page>` lines reach the host as mutool flushes its
+    4,096-byte blocks (R2-1's live reader).
+    - **renderer:** `MuPdfBackend.geometry(progress=)` through `_run_js` -> `run` -> `run_bytes` ->
+      `_Started.collect(progress=)`, whose wait then loops on `grew` (`_watch`) and hands each new piece of stdout
+      to `progress` (`stdout_since`: only the chunks it has not seen, never the whole stream joined again). With no
+      progress the wait is one `wake.wait`, as before (pinned). `LoadProgress` is the parser and the throttle: the
+      count is the page number of the last complete `P` line (a cut tail is kept for the next piece), nothing
+      before `PAGES n`, never backwards (max), never above the total (min); it posts when the count changed, at
+      most every 250 ms (a clock check, no timer). Poppler's geometry takes `progress` and never calls it.
+      `Backend.geometry_progress` (class attribute) says a backend's geometry takes it; the Viewer reads it from the
+      class, so a stand-in forwarding by `__getattr__` is called as it always was.
+    - **viewer:** `start()` says "loading x.pdf..." and the counts (`_say_count`, `LOADING_COUNT`) on every view of
+      the buffer (`_say_load`, `buffer_views`) -- a heir's clone without a place showed no line through its load
+      (rig 'Batch 3' F) -- and a count is said only for the live generation's Viewer, open, not landed. A failed
+      load erases the line from every view of the buffer before its own line.
+    - **Rows:** tests/test_loading.py (l1, l2, l5, l7 on a generated 20,000-page PDF, l9) and savenet_probe 267
+      (l3, l4, l6a/l6b, l8); `tests/bigpdf.py` is the shared generator (R2-1's rows use it too). Reverts red, l8's
+      included (the erase on places only leaves the clone's count); l4's revert removes both the generation and the
+      closed guard: with the old Viewer closed, the closed guard alone also holds it.
+    - **My calls:** the count passes only the new chunks (not `stdout_now()`, which rejoins the whole stream per
+      piece); a count of 0 can show right after `PAGES`; a clone made after the load began shows the counts, not
+      the first "loading x.pdf..." line; a Viewer's own reload still has no loading line (his question, as the
+      design says); no "Sublime is reading" line.
   - **A Hexadecimal tab reads "Western (Windows 1252)" after a save: harmless, no fix** (batch2 item 3; design §3).
     Western after a save is Sublime's re-detection, no guard: PdfPane sets no encoding anywhere; the put-back's
     retarget and read-back revert make Sublime read the PDF again and re-detect it, and verify.pdf natively opens as

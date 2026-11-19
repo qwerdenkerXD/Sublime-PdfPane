@@ -242,7 +242,11 @@ still opening says *loading x.pdf...*). When a tab that could not open is opened
 again -- *PdfPane: Reload* after the file was fixed, the file back on disk, a
 renderer found at last -- the old failure goes as the load starts, and so does an old *changed on disk*
 or *no longer on disk* line: the bar says only *loading x.pdf...*, and a load
-that fails again says its fresh failure. A tab whose save was cut off by a
+that fails again says its fresh failure. While mutool reads a big document
+the line counts the pages read, a few times a second, on every view of it --
+*loading x.pdf -- 3,200 of 10,368 pages read* -- until the first page shows
+(Poppler reads its pages in one go, so with it the line stays *loading
+x.pdf...*). A tab whose save was cut off by a
 PdfPane reload keeps its own line through it; if that save still holds the PDF
 (a PdfPane reload inside it leaves the hold until Sublime exits), the line says
 to restart Sublime. Beside that line such a tab shows only what is still true:

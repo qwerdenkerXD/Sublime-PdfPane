@@ -34,7 +34,7 @@ left, each answerable by a run of that rig (`../PdfPane-Rig`, frozen since
 2026-10-14) on its clean profile once its next build step (stage 1b) is in.
 Its first batch (2026-10-10) answered five, narrowed two, and found that a PDF
 tab never wears a project's scheme. Boxes marked [dev rig] are the dev rig's
-(`../PdfPane-DevRig`), the small rig agents drive while building: 27 are
+(`../PdfPane-DevRig`), the small rig agents drive while building: 30 are
 open, and Copy ▸ Image's jobs ran on it.
 Skip them in a sitting; a run that settles one moves it to
 *Answered* like any tick. Section 2 is gone from this list: it was a design
@@ -798,6 +798,23 @@ between are your hands.
       the Save As pointer "... from an earlier Save As is still kept in
       %TEMP%\..." while its copy exists; then the copy deleted and the tab
       activated -- the pointer gone. **Working:** those lines and no other.
+- [ ] [dev rig] **Loading, L1: the count, for his eye** (built 2026-11-19;
+      design `~/.claude-scratch/pdfpane/loading/design.md`; 4215 + 4213,
+      fixture copies only). A big load: PdfPane: Reload of a kept tab over
+      pgfmanual, the 10,368-page file once unlocked, and the generated
+      20,000-page PDF (`tests/bigpdf.py`). The bar sampled every 50 ms, and
+      his eye on the clip: do the counts rise, never above the total, never
+      back; how often is the line rewritten (about 4/s); any flicker; the
+      page line at the landing? **Working:** "loading x.pdf -- N of M pages
+      read" rising, then the page line.
+- [ ] [dev rig] **Loading, L2: the heir's clone** (built 2026-11-19). Rig
+      'Batch 3' F's shape: does the heir's clone show the loading line and
+      its counts during the load? **Working:** the same line on the heir
+      and its clone.
+- [ ] [dev rig] **Loading, L4: Sublime's own read** (built 2026-11-19).
+      The native open of the 440 MB scan: does Sublime show its own loading
+      indicator during its read, before `on_load`? **Working:** it does --
+      then no "Sublime is reading" line is needed.
 - [ ] [dev rig] **R2-1, RIG-a2b: SAVING seen live through wsl.exe**
       (built 2026-11-19; design `~/.claude-scratch/pdfpane/r21/design.md`;
       4215 + 4213, fixture copies only). The in-place wsl route, the live
