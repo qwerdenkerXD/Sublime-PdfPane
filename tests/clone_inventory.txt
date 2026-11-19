@@ -382,7 +382,6 @@ core/viewer.py:2208	Viewer._loaded	viewer.self.view	settings	P	pdf_pane_page per
 core/viewer.py:2219	Viewer._loaded	settings.key	pdf_pane_page	P	pdf_pane_page per view
 core/viewer.py:2219	Viewer._loaded	viewer.self.view	settings	P	pdf_pane_page per view; zoom/invert/pending stay the keyed view's
 core/viewer.py:2235	Viewer._loaded	settings.key	pdf_pane_page	P	pdf_pane_page per view
-core/viewer.py:2892	Viewer.start	viewer.bare.self.view	arg of stale_save_as	T	the keyed view, on purpose: the Save As key and its kept line live on the tab that saved (P-2, review round 2)
 core/viewer.py:2258	Viewer._loaded	viewer.bare.self.view	arg of save_reason	T	the keyed view, on purpose: save net, hand-over, marks' state, loading (one key per buffer)
 core/viewer.py:2259	Viewer._loaded	viewer.bare.self.view	arg of clear_save_status	T	the keyed view, on purpose: save net, hand-over, marks' state, loading (one key per buffer)
 core/viewer.py:2260	Viewer._loaded	viewer.bare.self.view	arg of refresh_save_status	T	the keyed view, on purpose: save net, hand-over, marks' state, loading (one key per buffer)

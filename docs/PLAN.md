@@ -1480,15 +1480,6 @@ What a save of a PDF tab does now:
     names `%TEMP%\<leaf>` again. Reverts red: the cut whatever the save line ((p2a), (p2c), (p2n), (p2s), (p2d), 264
     (p1)), no redraw when the save line goes ((p2d)), and the three above. `saveas_line` notes the review's class 3:
     it reads the newest console line with the key's clause, sound while each outcome prints its own line.
-    **Round 2 (class 1, the reviewer's plant 290 (r)):** hot exit restores a view's settings but not its status keys,
-    so `pdf_pane_saveas_line` came back alone and the first `set_save_status`/`clear_save_status` drew an old line --
-    "... still kept in ...pdfpane-saveas-gone.pdf" for a copy long gone. The redraw (`V.redraw_save_as`) now draws
-    only a key already on the bar and drops a stale line (`V.stale_save_as`); `say_save_as`'s own write still draws.
-    A belt: a Viewer's start drops a stale line as it does `pdf_pane_disk_changed` -- only one without its key, since
-    a plugin reload keeps status keys and its key must still follow the save line (my call). Row: savenet_probe 265
-    (p2r), a restored tab with the line and a save reason, through its load and with its file missing (no Viewer);
-    red with the guard removed. The belt has no case of its own in the model: the load's first redraw comes before
-    the start.
     Declared (class 3): a file name holding ";" or " -- " is cut inside the name (the console has it). What his eye
     decides: whether 80 is the budget, or the path on the bar is worth Sublime's fields. Rows: savenet_probe 265
     (p2a) C-7, Q-1, C-6 and a long success line cut at their first clause with the console's full line, (p2b) a 66-

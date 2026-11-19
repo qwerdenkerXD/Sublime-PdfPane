@@ -53,7 +53,6 @@ class FakeView:
     def text_point(self, r, c): return r
     def set_status(self, k, v): self._st[k] = v
     def erase_status(self, k): self._st.pop(k, None)
-    def get_status(self, k): return self._st.get(k, "")   # Sublime's: "" for none
     def settings(self): return self._s
     def style(self): return {"background": "#303841"}
     def size(self): return 0
