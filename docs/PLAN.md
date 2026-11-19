@@ -1582,6 +1582,10 @@ What a save of a PDF tab does now:
         doc_gen and `_reload_hold` in `count_owns_line` already end the ownership.
       - **Declared (class 3): X-LOAD-TURN** -- a page turn during a rebuild's read is not shown on the bar until
         the landing; the pages themselves still scroll.
+      - **Declared (class 3): X-LOAD-SHORT** -- a recoverable damaged document whose read parses fewer pages
+        than it reports gets the final line "N of N pages read; laying them out..." with N the pages parsed
+        (`len(boxes)`), after counts "... of M"; the damage warning beside the page line then says what is
+        missing.
       - **Not built: R2-(2), the rebuild's UI hold** (the counts queue behind Sublime's watcher re-read and/or
         PdfPane's repair pushing every page's phantoms). Which holds the UI is RIG-P2's; options RB-1 and RB-2 are
         his, each with a design and an attack.
