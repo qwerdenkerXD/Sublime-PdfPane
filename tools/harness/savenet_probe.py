@@ -16942,6 +16942,81 @@ def _(arm, label):
           "c6=%r" % c6)
 
 
+# ------- batch 4 (S1b): Overwrite after a Save As onto a hard link; (M)
+
+@row(263, [("(s1)", "a hard link of a read-only PDF, Overwrite"),
+           ("(m1)", "ctrl+s on a held PDF")])
+def _(arm, label):
+    # Batch 4 (S1b), a pin (design.md (S1b), the rig 5/5): a Save As onto a
+    # hard link of a read-only PDF fails; W's Overwrite starts a new plain
+    # save of the PDF the post put the tab back on; its flush fails
+    # (read-only) and the save is refused UNDER IX's hold, so Sublime's
+    # write after it clears the attribute meets PdfPane's own handle (U:
+    # "used by another process"); the post releases it and says "writable
+    # now". Every line true, the PDF unchanged, and a ctrl+s then writes the
+    # mark once. (M) m1: ctrl+s on a PDF another program holds says the
+    # held line and starts no save (D-1: why_unwritable sees the hold, so
+    # the command refuses before Sublime's own pre-check could open its
+    # Save As dialog, as master's did). Reverts: the retry not refused
+    # under IX ((s1)); why_unwritable on the built-in open ((m1)).
+    tag = "row 263 %s %s" % (arm, label)
+    path = copy_of("s1.pdf", SMALL)
+    view, viewer = open_tab(path)
+    mark(viewer)
+    marks = annots(path)
+    if arm == "(m1)":
+        another_program(path)           # Acrobat's kind of lock
+        del LOG[:]
+        try:
+            ctrl_s(view)
+            run_for(500)
+        finally:
+            release_others()
+        check("%s: the held line, and no save started" % tag,
+              "save" not in view.commands and not any(
+                  e[0] == "pre" for e in LOG)
+              and line(view) == "PdfPane: your 1 mark is not in s1.pdf yet "
+              "-- the last save attempt found it open in another program; "
+              "close it there, then save again",
+              "commands=%r log=%r line=%r" % (view.commands[-3:], LOG[:3],
+                                              line(view)))
+        return
+    link = os.path.join(os.path.dirname(path), "link1.pdf")
+    os.link(path, link)
+    before = read(path)
+    read_only(path)
+    at_write = []
+
+    def at_the_write(at):
+        gap = V.SAVES.get(view.buf.bid)
+        at_write.append((os.path.basename(at or ""),
+                         bool(gap and gap.holds),
+                         bool(WINAPI.open_handles(path))))
+    AFTER_WRITE.append(at_the_write)
+    W_ANSWER[0] = "overwrite"
+    try:
+        printed = console(lambda: save_as(view, link))
+    finally:
+        W_ANSWER[0] = "abbrechen"
+        del AFTER_WRITE[:]
+        writable(path)
+    lines = [m for m in printed.splitlines() if m.startswith("PdfPane: ")
+             and ("s1.pdf" in m)]
+    order = ["still holds your PDF", "found it read-only; clear that, then "
+             "save again", "is writable now"]
+    seen = [next((i for i, m in enumerate(lines) if w in m), None)
+            for w in order]
+    unchanged = read(path) == before
+    console(lambda: (ctrl_s(view), run_for(2500)))
+    check("%s: the retry's write met PdfPane's own IX hold; the three lines "
+          "in order; the PDF unchanged; then ctrl+s writes the mark once"
+          % tag, len(at_write) >= 2 and at_write[1][1] and at_write[1][2]
+          and None not in seen and seen == sorted(seen) and unchanged
+          and annots(path) == marks + 1 and unwritten(view) == 0,
+          "at_write=%r seen=%r unchanged=%s marks %d->%d" % (
+              at_write, seen, unchanged, marks, annots(path)))
+
+
 # ------------------------------------------------- the once-only option
 
 def once_only():
