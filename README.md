@@ -586,9 +586,10 @@ to save* box although PdfPane's copy then lands there: the status bar's line
 is the true one. Where Sublime did not
 leave its own write at that path — another program holds the file, the
 folder refuses it — PdfPane leaves the file as it is and says so: *the Save
-As did not create X -- nothing was written there*, or *X holds something
-other than the tab's pages -- PdfPane left it as it is*; your marks stay
-unsaved. The status bar's save line then says what the Save As found: *your 1
+As did not create X -- nothing was written there*, or what it read in each
+file, by its own path -- *held.pdf could not be read; b.pdf still holds your
+PDF -- PdfPane did not write it*, *ro.pdf holds a PDF that PdfPane did not
+write*, *rw.pdf holds something else*; your marks stay unsaved. The status bar's save line then says what the Save As found: *your 1
 mark is not in copy.pdf yet -- the Save As left no file there; Save As again*
 when the file you named did not exist before and still does not (Sublime never
 made it, or PdfPane removed what Sublime made when its copy could not go over
@@ -620,7 +621,9 @@ clear that, then Save As again* -- unless that file was your PDF under another
 name, which then holds them, and nothing is said of it.
 Whenever PdfPane's copy — your PDF with your marks — does not go
 over the file you named, PdfPane keeps it in your TEMP folder as
-`pdfpane-saveas-….pdf` and names it in the line; PdfPane never deletes such
+`pdfpane-saveas-….pdf` and names it in the line -- on Windows the status bar
+writes it `%TEMP%\pdfpane-saveas-….pdf`, which opens as typed in Explorer's
+address bar, and the console has the full path; PdfPane never deletes such
 a copy, so delete it yourself once you no longer need it. The line stays in
 the tab's status bar until its next save; while that copy is still there,
 the status bar keeps pointing to it. If Sublime reloads PdfPane, or

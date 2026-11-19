@@ -1344,6 +1344,36 @@ What a save of a PDF tab does now:
       the release ((d5)), the mark count deciding ((s)). Declared (class 3, the attack's): a W1 handle whose close
       failed reads "held" about PdfPane; an alias Save As under a `_protect` hold reads "held"; after a Save As onto
       a held file Sublime's own box names the PDF (its composition after the put-back).
+  - **Batch 4** (built 2026-11-19; design `~/.claude-scratch/pdfpane/batch4/design.md`; no attack, the designer's
+    and the coordinator's calls).
+    - **(Q) Q-1, a Save As line says what a file holds only from a read of it** (class 1). "X holds something other
+      than the tab's pages" was said of whole PDFs never opened (`only_page_lines` fails one on its stat alone) --
+      the rig's held.pdf (FileShare None), ro.pdf, rw.pdf -- and `_copy_not_over` read a refused read as "an
+      incomplete file". Every existing not-landed target now takes its line from `_what_it_holds`, each file read by
+      its own path (his rule of 2026-10-31), for every answer; a "different" target byte-equal to ours is "holds a
+      PDF that PdfPane did not write", never "still holds your PDF"; a refused read is "could not be read -- do not
+      rely on it". The save line is unchanged. Rows: savenet_probe 262 (q1) held.pdf's reads refused, (q2) a
+      read-only byte copy, (q3) page text and a writer's bytes (the pin), (q4) the copy-over failing with the read
+      refused; test_wiring pins the old sentence gone from core; rows 153, 173, 175 and 177 (now a bound per read:
+      `_what_it_holds` reads the target once more through only_page_lines' own bound) and the row-176 oracle
+      follow. Reverts red for (q1), (q2), (q4).
+    - **(S1b), Overwrite after a Save As onto a hard link of a read-only PDF: as designed.** The retry is a plain
+      save of the PDF the post put the tab back on; its flush fails (read-only) and it is refused under IX's hold,
+      so Sublime's write after it clears the attribute meets PdfPane's own handle -- U's "used by another process"
+      names the plugin host, as R32 measured for a plain save. Every line true; nothing lost. Pin: savenet_probe
+      263 (s1), red with the retry not refused under IX.
+    - **(M), master's file dialog on a held PDF's ctrl+s: explained.** Master's `why_unwritable` read a held file
+      as nothing (H-d), so the command started a save, and Sublime -- checking the destination before any pre --
+      asked for another (inferred from the measured "impossible path" fact). D-1 makes the command refuse with the
+      held line first: no save, no dialog. Pin: savenet_probe 263 (m1), red with the built-in open. The residue
+      (File > Save, Save All, a build's save_all, a focus-lost save on a held file) is the rig's M-1.
+    - **P-1 (his eye; the coordinator's call):** on Windows the bar names a kept copy in the TEMP folder
+      `%TEMP%\pdfpane-saveas-....pdf` (`V.bar_text`, `V.temp_named`); the console keeps the full path. C-6, C-7,
+      F-1's save line, (c)-S's pointer and the stuck C-7 note. Not de-duplicating the two lines. Rows: savenet_probe
+      264 (p1), (p2); reverts red.
+    - **The Deferred sweep's fold-in:** `declined.reason()` takes `clipboard.error_text`'s rule -- an exception
+      with an empty message is named by its class (" (Exception)"), never an empty bracket. test_declined pins it,
+      red without the rule. R2-1 (a timed-out save writing the marks twice) stays its own design.
   - **A Hexadecimal tab reads "Western (Windows 1252)" after a save: harmless, no fix** (batch2 item 3; design §3).
     Western after a save is Sublime's re-detection, no guard: PdfPane sets no encoding anywhere; the put-back's
     retarget and read-back revert make Sublime read the PDF again and re-detect it, and verify.pdf natively opens as

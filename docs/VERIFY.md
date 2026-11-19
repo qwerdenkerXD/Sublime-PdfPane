@@ -34,7 +34,7 @@ left, each answerable by a run of that rig (`../PdfPane-Rig`, frozen since
 2026-10-14) on its clean profile once its next build step (stage 1b) is in.
 Its first batch (2026-10-10) answered five, narrowed two, and found that a PDF
 tab never wears a project's scheme. Boxes marked [dev rig] are the dev rig's
-(`../PdfPane-DevRig`), the small rig agents drive while building: 26 are
+(`../PdfPane-DevRig`), the small rig agents drive while building: 27 are
 open, and Copy ▸ Image's jobs ran on it.
 Skip them in a sitting; a run that settles one moves it to
 *Answered* like any tick. Section 2 is gone from this list: it was a design
@@ -813,6 +813,20 @@ between are your hands.
       program holds, Save As onto it -- shot the save line (his eye reads
       "Save As again"); and a Save As onto a target a writer rewrites in the
       gap -- "PdfPane left it as it is (see the console); Save As again".
+- [ ] [dev rig] **Batch 4** (built 2026-11-19; `savenet_probe` rows
+      262-264; 4215 + 4213, fixture copies only). (Q) b5-sa's B, C1 and E
+      again: the C-6 line's words ("held.pdf could not be read; b.pdf still
+      holds your PDF ...", "ro.pdf holds a PDF that PdfPane did not write
+      ...", "rw.pdf holds something else ..."). (S1b) at S-1's U box, the
+      probe logs `savenet.holds(s1.pdf)` and the record's `gap.holds`
+      (PdfPane's IX handle up). (M) M-1, the box watch only, never a key
+      into a file dialog: (a) on the build, a held PDF with a mark: File >
+      Save, then Save All -- does a file dialog open, does on_pre_save run?
+      (b) PdfPane disabled: a held .txt, ctrl+s -- does Sublime open Save
+      As? (P-1) the (f) shot again at 1,920 px: is the kept copy's line
+      whole with `%TEMP%\...`, and do Sublime's own fields stay on the bar?
+      **Working:** the lines above; (b) decides whether the residue is
+      Sublime's own (then declared, no guard).
 - [ ] [dev rig] **Batch 3 (a), (d) and the review's S-1/S-2** (built
       2026-11-18; `savenet_probe` rows 258-261; 4215 + 4213, fixture copies
       only). (a) F and G again: shots during the load -- only "loading
