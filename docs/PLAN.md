@@ -1462,6 +1462,57 @@ What a save of a PDF tab does now:
     Reverted (the three commits by `git revert`): the key is drawn whole as on master, in P-1's `%TEMP%\<leaf>` form
     (batch 4, which stands on its own); the carry's console re-print of the pointer goes with it (it existed only
     because P-2 cut the path from the bar, which now shows it). The (f) shot's cut second line stays as it is.
+  - **R2-1, a save that runs out of time** (built 2026-11-19, branch `r21`; design
+    `~/.claude-scratch/pdfpane/r21/design.md`, revision 3 + attack 4's settlements; his decisions 2026-11-19: no
+    matcher, no file proof, and FLUSH_TIMEOUT stays 120 s). Master killed a flush at 120 s with every line mutool
+    had printed still in its 4,096-byte stdout block, so a save that had written read as "not saved" and "changed on
+    disk", and the next save wrote the marks twice.
+    - **R-A, the report gets out:** `_FLUSH_JS` prints `SIZE` + a pad of 8,192 spaces (`Array(8193).join(" ")`,
+      once), the ops, `SAVING` + pad right before `saveIncremental()`, `SAVED` + pad after; the walk after the save
+      visits only the spec's `walk` pages (the ops' pages and every page the tab's read has an edited object on,
+      `Viewer.read_pages`; M8/K7), each ending with `WALKED\t<page>`.
+    - **The live reader ([A4] class 1):** `_Started._read` loops `read1` into its chunks under the lock;
+      `stdout_eof` is set only at the end and `stdout_whole()` reads it (a cut report never passes as whole: R2-5
+      stays fixed); `stdout_now()` is a snapshot.
+    - **R-C, the grace:** at FLUSH_TIMEOUT (`savenet`, 120) a run whose stdout so far holds SAVING as a whole line
+      and no SAVED (`_appending`) gets up to FLUSH_GRACE (30) more, and is killed the moment SAVED arrives
+      (`_Started._grace`; only apply_annotations' in-place run, pinned by test_wiring). With no SAVED,
+      `_flushed` raises `TimedOut` (only for a timeout; every op line that came is ignored), and flush_pending's
+      in-place branch judges the file against its own stat taken just before the run (`V.after_timeout`):
+      unchanged (mtime, size; dev and inode where non-zero) -> "timed out"; gone -> "gone" (the GONE line
+      stands); changed and ending with `%%EOF` -> "cannot tell" (nothing booked, nothing claimed, the
+      declined-reload rule speaks); changed without a final `%%EOF` -> "may be damaged". W1's timeout (now at
+      FLUSH_TIMEOUT) is "timed out" by construction (`nothing_written`). The Save As copy and the print keep
+      master's lines.
+    - **R-B, a report cut after SAVED:** SAVED and the op lines are believed, the last line (after the final
+      "\n") dropped; an object whose record did not come whole (`_not_whole`: its page's WALKED, or a later line
+      after its entry) is read once more on its pages (`_RECORDS_JS`, bounded by FLUSH_GRACE); one that read
+      cannot give is booked into neither `made` nor `booked`, and leaves `pending` all the same. Also for a run
+      that crashed after SAVED (the implementer's call, below).
+    - **Rows:** tests/test_timed_save.py (t1-t7, t11, t14, t15, the crash after SAVED, the grace in the runner),
+      test_renderer TestW1 t12, test_savenet t10, test_wiring's grace pin, savenet_probe 265 (t1, t4, t5 + t13,
+      t6-t9, t11, t12 W1 and the Save As copy, t16, t17; t4 plants a filler line to place its cut with six notes, below the crash), print_probe's R2-1 t12; real mutool, the 20,000-page
+      file generated in the test (attack 2's mkbig.py), the bounds lowered and a spin planted at the script's
+      `/*SPIN <point>*/` placeholders. Each row's revert red.
+    - **Found while building (measured 2026-11-19, mutool 1.23.10, master 58d873d too):** mutool dies of SIGSEGV
+      in the post-save walk after many notes on one page, depending on the script's path length: with the probe's
+      temp folders (a script path of 136 characters) 30 notes of 30 characters on one page crashed every time and 10
+      did not; at 124 characters 30 notes of 62 did not and 30 of 200 did. On master the save then read "not saved"
+      over a file that had the notes (no SAVED out of the buffer, or a record cut), and the next save wrote them
+      twice; here SAVED and the op lines arrive, R-B treats a run that died after SAVED as one the timeout cut, and
+      a read again that crashes too books the notes into neither `made` nor `booked` -- written once, out of
+      `pending`. Not fixed here: its own item.
+    - **Declared (class 3):** **X-R21-RECUR** a file whose save takes longer than 120 s (+30 s while appending)
+      times out on every in-place save; the line says so (his keep-120 s decision). **X-R21-DUP** after "cannot
+      tell" and a Reload, a mark that WAS written is in the file and still pending, drawn at the same place, so it
+      often looks like one; a save before "Discard unsaved marks" writes it twice -- the accepted cost, reached only
+      when SAVED is lost between `saveIncremental` returning and its padded flush, or in the wsl relay.
+      **X-R21-FREEZE** the editor is frozen for the run (on_pre_save is synchronous), up to 120 + 30 s, and Windows
+      may offer "Close the program": master's freeze plus the grace while an append runs; no job sets
+      KILL_ON_JOB_CLOSE, so a forced close during the grace leaves mutool to finish its append, and hot exit brings
+      the marks back pending over a file that holds them (master's shape for any forced close during a save).
+      **X-R21-AUTORELOAD** with `reload_file_on_change` off and `reload_on_change` on, the poll reloads by itself
+      after "cannot tell", so its "Reload shows" is already done: true, but it reads oddly.
   - **A Hexadecimal tab reads "Western (Windows 1252)" after a save: harmless, no fix** (batch2 item 3; design §3).
     Western after a save is Sublime's re-detection, no guard: PdfPane sets no encoding anywhere; the put-back's
     retarget and read-back revert make Sublime read the PDF again and re-detect it, and verify.pdf natively opens as

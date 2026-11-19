@@ -34,7 +34,7 @@ left, each answerable by a run of that rig (`../PdfPane-Rig`, frozen since
 2026-10-14) on its clean profile once its next build step (stage 1b) is in.
 Its first batch (2026-10-10) answered five, narrowed two, and found that a PDF
 tab never wears a project's scheme. Boxes marked [dev rig] are the dev rig's
-(`../PdfPane-DevRig`), the small rig agents drive while building: 24 are
+(`../PdfPane-DevRig`), the small rig agents drive while building: 27 are
 open, and Copy ▸ Image's jobs ran on it.
 Skip them in a sitting; a run that settles one moves it to
 *Answered* like any tick. Section 2 is gone from this list: it was a design
@@ -798,6 +798,40 @@ between are your hands.
       the Save As pointer "... from an earlier Save As is still kept in
       %TEMP%\..." while its copy exists; then the copy deleted and the tab
       activated -- the pointer gone. **Working:** those lines and no other.
+- [ ] [dev rig] **R2-1, RIG-a2b: SAVING seen live through wsl.exe**
+      (built 2026-11-19; design `~/.claude-scratch/pdfpane/r21/design.md`;
+      4215 + 4213, fixture copies only). The in-place wsl route, the live
+      reader: a flush with FLUSH_TIMEOUT forced to 2 s and a spin planted
+      between SAVING and `saveIncremental()` (the rows' `/*SPIN saving*/`)
+      -- does the runner see SAVING at the deadline through the relay (the
+      grace starts: the run lasts past 2 s), and does the kill follow SAVED
+      at once (the run ends within about a second of the spin's end, not
+      after the walk)? The probe logs the run's start, the deadline, SAVED's
+      arrival and the kill. **Working:** grace started, kill right after
+      SAVED, the bar's ordinary "wrote 1 annotation(s)".
+- [ ] [dev rig] **R2-1, RIG-g: a slow save in place, the freeze measured**
+      (built 2026-11-19). (a) The 20,000-page file (attack 2's `mkbig.py`)
+      in place, FLUSH_TIMEOUT forced to fall inside `saveIncremental()`
+      (about the ops' end): SAVED arrives inside the 30 s grace, and the bar
+      reads the ordinary "wrote ..."; (b) the 440 MB scan in place at the
+      real 120 s: SAVING seen, the grace used, the kill at about 150 s, the
+      file unchanged (size, mtime, sha), the "timed out" line. The total
+      freeze of each, from ctrl+s to the bar's line, for his eye (Windows'
+      "Not Responding" ghost is expected past about 5 s: X-R21-FREEZE).
+      **Working:** (a) the ordinary line; (b) the "timed out" line, the
+      file as it was.
+- [ ] [dev rig] **R2-1, RIG-t9: "cannot tell", for his eye** (built
+      2026-11-19; `savenet_probe` row 265 t9 live). A spin planted between
+      `saveIncremental()` and SAVED, longer than FLUSH_TIMEOUT + FLUSH_GRACE
+      (both lowered): shot the bar at 1,920 px -- is the "cannot tell" line
+      whole, its last clause ("... "Discard unsaved marks" keeps the
+      file's") included, beside Sublime's own fields? Then PdfPane: Reload:
+      is the note drawn once at its place, though it is in the file AND
+      pending? Then the context menu's "Discard 1 unsaved change": does the
+      file's note stay, drawn as saved? **Working:** the line whole; one
+      note drawn; after the Discard one note, the file unchanged. His eye
+      also reads the hint's words: the menu says "Discard N unsaved
+      changes", the line and the highlight line say "Discard unsaved marks".
 ## 11. Native opening — new, 2026-11-07
 
 Four cases you already confirmed on 2026-11-07 are not repeated here: shift+click
