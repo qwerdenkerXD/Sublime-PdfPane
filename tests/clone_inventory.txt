@@ -818,3 +818,7 @@ core/viewer.py:12448	save_kept	settings.key	pdf_pane_save_reason	T	pdf_pane_path
 core/viewer.py:12366	erase_disk_line	settings.key	pdf_pane_disk_changed	B	the keymap setting, on each view its callers pass: every view of the buffer (batch 3 A-1's load start, batch 5 ST-1's stuck tab)
 core/viewer.py:12440	stuck_keep	settings.key	pdf_pane_path	T	pdf_pane_path names the keyed view, by design
 core/viewer.py:12451	stuck_keep_on_activation	timer.view	lambda: stuck(view) and stuck_keep(view)	B	stuck and stuck_keep read and write every view of the buffer (batch 5 ST-1)
+core/viewer.py:3046	Viewer._loaded	viewer.bare.self.view	arg of buffer_views	B	every view of the buffer: a failed load ends the loading line on all of them (the loading line's count)
+core/viewer.py:2961	Viewer._say_count	viewer.self.view	is_valid	T	the Viewer's life is its keyed view's
+core/viewer.py:2952	Viewer._say_load	viewer.bare.self.view	arg of buffer_views	B	every view of the buffer: the loading line and its count on all of them (rig 'Batch 3' F)
+core/viewer.py:2918	Viewer.start	timer.any	lambda: self._say_count(gen, done, total)	N	not bound to a view (a window, the generation, a job, a search generation)

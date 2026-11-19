@@ -143,11 +143,13 @@ class Gated:
     def __getattr__(self, name):
         return getattr(self.real, name)
 
-    def geometry(self, pdf, password=None):
+    geometry_progress = True        # the real one's count goes through
+
+    def geometry(self, pdf, password=None, **counted):
         self.gate.wait(30)
         if self.geometry_fails:
             raise R.RendererError("geometry failed (the probe)")
-        return self.real.geometry(pdf, password=password)
+        return self.real.geometry(pdf, password=password, **counted)
 
     def apply_annotations(self, pdf, *args, **kwargs):
         """The flush's one run (step 12a)."""
@@ -15151,8 +15153,8 @@ def _(arm, label):
         real = BACKEND.geometry
         read_at = []
 
-        def geometry(pdf, password=None):
-            boxes = real(pdf, password=password)    # the PDF, read now
+        def geometry(pdf, password=None, **counted):
+            boxes = real(pdf, password=password, **counted)    # read now
             read_at.append(len(read(pdf)))
             hold.wait(30)
             return boxes
@@ -16402,7 +16404,7 @@ def _(arm, label):
     name = "thesis.pdf"
     tag = "row 255 %s %s" % (arm, label)
     if arm == "(b1)":
-        def damaged(pdf, password=None):
+        def damaged(pdf, password=None, **counted):
             raise R.DamagedDocument(RIG_F_STDERR)
         path = copy_of("k.pdf")
         view, viewer = open_tab(path)
@@ -16842,7 +16844,7 @@ def _(arm, label):
     # ignoring the mark ((u)); reason() capping a marked text ((w)).
     tag = "row 261 %s %s" % (arm, label)
     if arm == "(u)":
-        def unc(pdf, password=None):
+        def unc(pdf, password=None, **counted):
             raise R.Said(UNC_SENTENCE)
         path = copy_of("k.pdf")
         view = restored(path, 1)
@@ -17788,6 +17790,180 @@ def _(arm, label):
               viewer.disk[0] == "gone"
               and asks_line(view) == P.declined.gone_line(path)
               and "Reload" not in said, repr((viewer.disk, asks_line(view))))
+
+
+# ------------------- the loading line's count (his decision 2026-11-19, A)
+
+def big_copy(name):
+    """A copy of a generated 20,000-page PDF (tests/bigpdf.py): a read
+    long enough to count."""
+    sys.path.insert(0, os.path.join(REPO, "tests"))
+    from bigpdf import big_pdf
+    return big_pdf(os.path.join(folder(), name))
+
+
+def pdfpane_said(view):
+    """Every `pdfpane` value `view` is given from now on."""
+    said = []
+    real = view.set_status
+
+    def set_status(key, value):
+        if key == "pdfpane":
+            said.append(value)
+        return real(key, value)
+    view.set_status = set_status
+    return said
+
+
+def counts(said):
+    return [line for line in said if " pages read" in line]
+
+
+@row(267, [("l3", "a count posted before the landing, run after it"),
+           ("l4", "a new load while the old load's counts are queued"),
+           ("l6a", "a clone with no place"),
+           ("l6b", "a heir's clone (rig F's shape)"),
+           ("l8", "a failed load")])
+def _(arm, label):
+    # The loading line (design ~/.claude-scratch/pdfpane/loading/design.md):
+    # "PdfPane: loading x.pdf -- 3,200 of 10,368 pages read", posted by the
+    # read's LoadProgress, said only while it is news -- the live
+    # generation's Viewer, open, not landed -- on every view of the buffer.
+    # The renderer's side is tests/test_loading.py. Reverts: each arm's own,
+    # in its check.
+    tag = "row 267 %s %s" % (arm, label)
+    if arm == "l3":
+        path = copy_of("l3.pdf")
+        view, viewer = open_tab(path)
+        page_line = view.get_status("pdfpane")
+        # A post LoadProgress queued before _loaded, run only now.
+        viewer._say_count(viewer.generation, 30, 70)
+        check("%s: the page line stays (no `layout is None` guard: the "
+              "count over it)" % tag,
+              page_line and " pages read" not in page_line
+              and view.get_status("pdfpane") == page_line,
+              repr((page_line, view.get_status("pdfpane"))))
+        return
+    if arm == "l4":
+        # A kept tab's Reload starts Viewer A, held at its read; A goes
+        # (closed: the tab's next load supersedes it) and a second Reload
+        # starts Viewer B. A count A posted, run now, says nothing; B's
+        # does.
+        path = copy_of("l4.pdf")
+        view, viewer = open_tab(path)
+        heir = clone(view)
+        BACKEND.geometry_fails = True
+        close(view, "nein")
+        wait_for(lambda: not heir.valid or err(heir))
+        BACKEND.geometry_fails = False
+        if not is_kept(heir):
+            raise RuntimeError("no kept heir for %s" % path)
+        BACKEND.gate.clear()
+        try:
+            reload_tab(heir)
+            old = V.for_view(heir)
+            stale = old.generation
+            old.close()
+            reload_tab(heir)
+            new = V.for_view(heir)
+            loading = heir.get_status("pdfpane")
+            old._say_count(stale, 12, 70)
+            after_old = heir.get_status("pdfpane")
+            new._say_count(new.generation, 20, 70)
+            after_new = heir.get_status("pdfpane")
+        finally:
+            BACKEND.gate.set()
+        wait_for(lambda: new.layout is not None)
+        check("%s: only the new load's counts -- A's says nothing, B's is "
+              "said (no generation and no closed guard: A's is said too; "
+              "the closed guard alone also holds it)" % tag,
+              new is not old and after_old == loading
+              and after_new == V.LOADING_COUNT % ("l4.pdf", "20", "70"),
+              repr((loading, after_old, after_new)))
+        return
+    if arm == "l8":
+        # A kept tab's Reload whose load fails again (as a mid-compile
+        # geometry() does; truncated.pdf is repaired, so it lands).
+        path = copy_of("l8.pdf")
+        view, viewer = open_tab(path)
+        heir = clone(view)
+        BACKEND.geometry_fails = True
+        close(view, "nein")
+        wait_for(lambda: not heir.valid or err(heir))
+        BACKEND.geometry_fails = False
+        if not is_kept(heir):
+            raise RuntimeError("no kept heir for %s" % path)
+        other = clone(heir)
+        said = pdfpane_said(other)
+        BACKEND.gate.clear()
+        try:
+            reload_tab(heir)
+            loading = V.for_view(heir)
+            loading._say_count(loading.generation, 3, 70)   # a count came
+            BACKEND.geometry_fails = True
+        finally:
+            BACKEND.gate.set()
+        try:
+            wait_for(lambda: V.for_view(heir) is None and err(heir), 20)
+            run_for(500)
+        finally:
+            BACKEND.geometry_fails = False
+        check("%s: the count said, then no count left on any view -- the "
+              "kept line instead (B1)" % tag,
+              counts(said) and " pages read" not in heir.get_status(
+                  "pdfpane") and " pages read" not in other.get_status(
+                  "pdfpane") and "l8.pdf" in err(heir),
+              repr((heir.get_status("pdfpane"), other.get_status("pdfpane"),
+                    err(heir), said)))
+        return
+    big = big_copy("l6 the 20,000 pages.pdf")
+    if arm == "l6a":
+        BACKEND.gate.clear()
+        view, viewer = open_tab(big, loaded=False)
+        other = clone(view)
+        # The clone is made after start() said "loading x.pdf...": its
+        # first line is the first count.
+        tab_said, clone_said = pdfpane_said(view), pdfpane_said(other)
+        BACKEND.gate.set()
+        wait_for(lambda: viewer.layout is not None, 60)
+        run_for(1500)
+        heir = None
+    else:
+        path, heir, others = big, None, None
+        view, viewer = open_tab(big)
+        mark(viewer)
+        heir = clone(view)
+        other = clone(view)
+        BACKEND.geometry_fails = True
+        close(view, "nein")
+        wait_for(lambda: not heir.valid or err(heir))
+        BACKEND.geometry_fails = False
+        if not is_kept(heir):
+            raise RuntimeError("no kept heir for %s" % big)
+        tab_said, clone_said = pdfpane_said(heir), pdfpane_said(other)
+        reload_tab(heir)
+        viewer = V.for_view(heir)
+        wait_for(lambda: viewer is not None and viewer.layout is not None,
+                 60)
+        run_for(1500)
+    name = os.path.basename(big)
+    first = "PdfPane: loading %s..." % name
+    rising = [int(line.split(" -- ")[1].split(" of ")[0].replace(",", ""))
+              for line in counts(clone_said)]
+    check("%s: the clone shows the loading line and its counts (%d), rising, "
+          "of 20,000 (live_places: none on the clone)" % (tag, len(rising)),
+          (first in clone_said or arm == "l6a") and rising
+          and rising == sorted(rising)
+          and all(" of 20,000 pages read" in line
+                  for line in counts(clone_said)),
+          repr(clone_said[:4]))
+    check("%s: the tab too, and both end on the page line" % tag,
+          counts(tab_said) and " pages read" not in (
+              (heir or view).get_status("pdfpane") or "")
+          and " pages read" not in (other.get_status("pdfpane") or "")
+          and (other.get_status("pdfpane") or "").startswith("Page"),
+          repr(((heir or view).get_status("pdfpane"),
+                other.get_status("pdfpane"))))
 
 
 # ------------------------------------------------- the once-only option

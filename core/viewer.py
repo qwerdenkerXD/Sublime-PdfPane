@@ -1531,6 +1531,12 @@ def orphan_lines(done):
     return lines
 
 
+# The loading line with the read's count (his decision 2026-11-19, option
+# A): the file's name, then the pages read so far and the total, each with
+# thousands separators (Viewer._say_count).
+LOADING_COUNT = "PdfPane: loading %s -- %s of %s pages read"
+
+
 # W1's fallback (W-5): its copy-in failed, and the save was written in
 # place instead. Only what is known -- no room, a read error and a read the
 # hold refused all end at 71 (review round 3, R3-5): the console has cat's
@@ -2897,10 +2903,19 @@ class Viewer:
         st = _stat(self.path)
         if st is not None:
             self.identity = savenet.identity(st)
-        self.say("pdfpane",
-                 "PdfPane: loading %s..." % os.path.basename(self.path))
+        self._say_load("PdfPane: loading %s..."
+                       % os.path.basename(self.path))
         self._end_old_lines()
         gen = self.generation
+        # The read's count, on the UI thread (the loading line, his decision
+        # 2026-11-19): only a backend whose class says its geometry() takes
+        # it (the class's own attribute: a stand-in forwarding to a real
+        # backend by __getattr__ is called as it always was).
+        counted = {}
+        if getattr(type(self.backend), "geometry_progress", False):
+            counted["progress"] = R.LoadProgress(
+                lambda done, total: sublime.set_timeout(
+                    lambda: self._say_count(gen, done, total), 0))
 
         def work():
             boxes, warning, error, locked = None, "", None, False
@@ -2910,7 +2925,8 @@ class Viewer:
             stamp = _state_of(st)
             try:
                 boxes = self.backend.geometry(self.path,
-                                              password=self.password)
+                                              password=self.password,
+                                              **counted)
             except R.DamagedDocument as e:
                 # A repaired document is still readable; refusing to show it
                 # helps nobody. Say so in the status bar and carry on.
@@ -2927,6 +2943,26 @@ class Viewer:
                                      on_ready, on_error, stamp, st), 0)
 
         threading.Thread(target=work, daemon=True).start()
+
+    def _say_load(self, text):
+        """The load's own line, on every view of the buffer -- a clone's
+        too, whose place this Viewer has not made yet (a heir's clone showed
+        no line through its load: rig 'Batch 3' F), the views 2-a's erase
+        reaches."""
+        for other in buffer_views(self.view):
+            other.set_status("pdfpane", text)
+
+    def _say_count(self, gen, done, total):
+        """A count the read's LoadProgress posted, said while it is still
+        news: the live generation's Viewer, open, and not landed yet -- a
+        post queued before _loaded and run after it, or a closed Viewer's,
+        or another load's, says nothing."""
+        if (sublime.retired or gen != self.generation or self._closed
+                or self.layout is not None or not self.view.is_valid()):
+            return
+        self._say_load(LOADING_COUNT % (os.path.basename(self.path),
+                                        "{:,}".format(done),
+                                        "{:,}".format(total)))
 
     def _end_old_lines(self):
         """A new Viewer's load start (not the carried one) ends the lines of
@@ -3004,6 +3040,11 @@ class Viewer:
             return
         self.locked = locked
         if error:
+            # The load's line goes from every view it was said on, a clone
+            # without a place included (_say_load); the failure's own line
+            # comes below.
+            for other in buffer_views(self.view):
+                other.erase_status("pdfpane")
             if on_error:
                 # The failure's handler writes the tab's own line (_kept,
                 # say_locked, _open_failed): the renderer's raw text beside
