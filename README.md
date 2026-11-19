@@ -627,7 +627,11 @@ folder is the one `%TEMP%` names, the status bar writes it
 bar, and the console has the full path; PdfPane never deletes such
 a copy, so delete it yourself once you no longer need it. The line stays in
 the tab's status bar until its next save; while that copy is still there,
-the status bar keeps pointing to it. If Sublime reloads PdfPane, or
+the status bar keeps pointing to it. A Save As line longer than 80
+characters stays on the status bar as its first part with *(see the
+console)*, so Sublime's own fields keep their place; the console
+(*View ▸ Show Console*) has it whole, and the pointer to a kept copy is
+printed there again at every later save. If Sublime reloads PdfPane, or
 crashes, in the instant between writing a Save As and PdfPane putting your
 annotated PDF over it, the file you chose holds the tab's page lines instead;
 if that file was your PDF under another name, your PDF holds them. Nothing is

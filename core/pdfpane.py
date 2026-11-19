@@ -3393,12 +3393,16 @@ class PdfPaneListener(sublime_plugin.EventListener):
                 traceback.print_exc()
         print(line)
         # P-1 (batch 4): on the bar a kept copy in TEMP is %TEMP%\<leaf>;
-        # the console keeps the full path.
-        bar = V.bar_text(line, copy, self._kept_copy(view))
-        sublime.status_message(bar)
+        # the console keeps the full path. P-2 (batch 5): the tab's key, which
+        # stands until the next save, is its first clause and "(see the
+        # console)" past the bar's budget; the status message, gone in
+        # seconds, says it whole.
+        paths = (copy, self._kept_copy(view))
+        sublime.status_message(V.bar_text(line, *paths))
         try:
             if view.is_valid():
-                view.set_status(self.SAVE_AS_KEY, bar)
+                view.set_status(self.SAVE_AS_KEY,
+                                V.save_as_bar(line, *paths))
         except Exception:
             traceback.print_exc()
 
@@ -3450,12 +3454,17 @@ class PdfPaneListener(sublime_plugin.EventListener):
                 if kept:
                     line += ("; your annotated PDF from it is still kept in "
                              "%s" % kept)
-                view.set_status(self.SAVE_AS_KEY, V.bar_text(line, kept))
+                view.set_status(self.SAVE_AS_KEY, V.save_as_bar(line, kept))
                 print(line)
             elif kept:
-                view.set_status(self.SAVE_AS_KEY, V.bar_text(
-                    "PdfPane: your annotated PDF from the last Save As is "
-                    "still kept in %s" % kept, kept))
+                # P-2 (batch 5): the bar cuts the path, so the console has
+                # it again at every save that carries the line.
+                clause = ("PdfPane: your annotated PDF from the last Save As "
+                          "is still kept")
+                line = "%s in %s" % (clause, kept)
+                view.set_status(self.SAVE_AS_KEY,
+                                V.save_as_bar(line, kept, clause=clause))
+                print(line)
             else:
                 view.erase_status(self.SAVE_AS_KEY)
         except Exception:

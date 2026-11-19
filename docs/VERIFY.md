@@ -34,7 +34,7 @@ left, each answerable by a run of that rig (`../PdfPane-Rig`, frozen since
 2026-10-14) on its clean profile once its next build step (stage 1b) is in.
 Its first batch (2026-10-10) answered five, narrowed two, and found that a PDF
 tab never wears a project's scheme. Boxes marked [dev rig] are the dev rig's
-(`../PdfPane-DevRig`), the small rig agents drive while building: 27 are
+(`../PdfPane-DevRig`), the small rig agents drive while building: 28 are
 open, and Copy ▸ Image's jobs ran on it.
 Skip them in a sitting; a run that settles one moves it to
 *Answered* like any tick. Section 2 is gone from this list: it was a design
@@ -853,6 +853,13 @@ between are your hands.
       that line; (f) the "copy kept" instruction shows; (c) "the last Save As
       did not write ro2.pdf (read-only) -- this save wrote your marks into
       c2.pdf; ...".
+- [ ] [dev rig] **Batch 5** (built 2026-11-19; `savenet_probe` row 265;
+      4215 + 4213, fixture copies only). (P-2) the (f) shot again at
+      1,920 px, with a C-6 or C-7 Save As line up: is the Save As key its
+      first clause with "(see the console)", does the console have the line
+      whole, and are Sublime's own fields (branch, Tab Size, syntax) on the
+      bar beside the two PdfPane lines? His eye: is 80 characters the
+      budget? **Working:** the fields on the bar; the console's line whole.
 ## 11. Native opening — new, 2026-11-07
 
 Four cases you already confirmed on 2026-11-07 are not repeated here: shift+click

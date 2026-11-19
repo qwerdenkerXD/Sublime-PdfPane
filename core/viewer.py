@@ -12528,6 +12528,31 @@ def bar_text(line, *paths):
     return line
 
 
+#: P-2 (batch 5): the longest Save As line (pdfpane_saveas) the bar shows
+#: whole. A longer one pushed Sublime's own fields (branch, Tab Size,
+#: syntax) off a 1,920 px bar beside the save line (the rig's (f) shot).
+SAVE_AS_BAR_BUDGET = 80
+SEE_CONSOLE = " (see the console)"
+
+
+def save_as_bar(line, *paths, clause=None):
+    """P-2 (batch 5): the Save As line as the bar shows it -- bar_text's
+    form (P-1), whole when it is at most SAVE_AS_BAR_BUDGET characters,
+    else its first clause (up to the first ";" or " -- ", or `clause`, the
+    caller's own, for a line with neither) and " (see the console)". The
+    caller prints the full line to the console. A long line with no clause
+    goes whole."""
+    bar = bar_text(line, *paths)
+    if not bar or len(bar) <= SAVE_AS_BAR_BUDGET:
+        return bar
+    if clause is None:
+        cuts = [at for at in (bar.find(";"), bar.find(" -- ")) if at > 0]
+        if not cuts:
+            return bar
+        clause = bar[:min(cuts)]
+    return clause + SEE_CONSOLE
+
+
 def save_kept(view):
     """A "copy kept" record's (copy, holds) (batch 3, F-1), else (None,
     None)."""

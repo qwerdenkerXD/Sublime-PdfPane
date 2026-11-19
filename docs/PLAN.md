@@ -1383,6 +1383,26 @@ What a save of a PDF tab does now:
     - **The Deferred sweep's fold-in:** `declined.reason()` takes `clipboard.error_text`'s rule -- an exception
       with an empty message is named by its class (" (Exception)"), never an empty bracket. test_declined pins it,
       red without the rule. R2-1 (a timed-out save writing the marks twice) stays its own design.
+  - **Batch 5 (2), P-2: the Save As key's bar form** (built 2026-11-19; design
+    `~/.claude-scratch/pdfpane/batch5/design.md` (2); his eye, the coordinator's call; class 3, no attack). Batch 4's
+    P-1 shot at 1,920 px: the save line with its instruction (about 175 characters) whole, the Save As line beside it
+    cut inside "copy that fil", and Sublime's own fields (branch, Tab Size, syntax) off the bar. The tab's
+    `pdfpane_saveas` key is now the line whole when it is at most 80 characters (`V.SAVE_AS_BAR_BUDGET`), else its
+    first clause -- up to the first ";" or " -- " -- and " (see the console)" (`V.save_as_bar`, after P-1's
+    `bar_text`); the carry's "still kept" pointer has its own clause ("... from the last Save As is still kept") and is
+    printed to the console at every later save, so the console always has a recent copy of the path. The console has
+    every Save As line whole, as before (`_save_as_says` printed every line already, so a line within the budget is
+    printed too -- the design's p2b "no console print" would have removed an existing print; not done). The status
+    message, gone in 4-5 s, still says the line whole (P-1's form): only the key, which stands until the next save, is
+    cut. Nothing is lost: the remedy is on the save line (`pdfpane_save`, sorted first), the path on the console.
+    Declared (class 3): a file name holding ";" or " -- " is cut inside the name (the console has it). What his eye
+    decides: whether 80 is the budget, or the path on the bar is worth Sublime's fields. Rows: savenet_probe 265
+    (p2a) C-7, Q-1, C-6 and a long success line cut at their first clause with the console's full line, (p2b) a 66-
+    character success line whole, (p2c) Option S's clause at the first later save and the pointer's clause at the
+    second and third, each printed again. Reverts red: the whole line on the key ((p2a), (p2c)), a budget of 0
+    ((p2b)), the carry's print dropped ((p2c)). Rows that read the key's text (223, 225, 226, 247 (i), 257, 262, 264)
+    now read the full line from the console (`saveas_line`, the harness's stdout keeping PdfPane's lines); 264's P-1
+    checks read the status message, where the path still shows.
   - **A Hexadecimal tab reads "Western (Windows 1252)" after a save: harmless, no fix** (batch2 item 3; design §3).
     Western after a save is Sublime's re-detection, no guard: PdfPane sets no encoding anywhere; the put-back's
     retarget and read-back revert make Sublime read the PDF again and re-detect it, and verify.pdf natively opens as
