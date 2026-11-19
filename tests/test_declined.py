@@ -613,6 +613,12 @@ class TestAToolsTextOnTheBar(unittest.TestCase):
         self.assertEqual(declined.reason(OSError(13, "Permission denied")),
                          " ([Errno 13] Permission denied)")
 
+    def test_a_message_less_exception_is_named_by_its_class(self):
+        """Batch 4's fold-in (error_text's rule): never an empty bracket."""
+        self.assertEqual(declined.reason(Exception()), " (Exception)")
+        self.assertEqual(declined.reason(OSError()), " (OSError)")
+        self.assertEqual(declined.reason(""), " -- see the console")
+
     def test_anything_else_points_at_the_console(self):
         for error in ("warning: trying to repair broken xref\nerror: x",
                       "a\rb", "x" * 101, "", None, "   "):

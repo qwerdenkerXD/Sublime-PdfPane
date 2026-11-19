@@ -117,7 +117,11 @@ def reason(error):
     PdfPane's own sentence (`said`: renderer.Said, SaidText) is written for
     the bar, its cause and its remedy: one line of it passes whole,
     whatever its length (review S-2); the newline rule holds for it too."""
-    text = str(error).strip() if error is not None else ""
+    # clipboard.error_text's rule: an exception with no message is named by
+    # its class, never an empty bracket (batch 4, the Deferred sweep).
+    text = (str(error) or (type(error).__name__
+                           if isinstance(error, BaseException) else "")
+            ).strip() if error is not None else ""
     one_line = text and "\n" not in text and "\r" not in text
     if one_line and (len(text) <= 100 or getattr(error, "said", False)):
         return " (%s)" % text
