@@ -1558,6 +1558,9 @@ What a save of a PDF tab does now:
       open is `start()`'s and shows it as a kept tab's Reload does. Rows: savenet_probe 267 l10 (a fresh open), l6b
       (a kept tab's Reload, the heir's clone), l11 (a rebuild, the tab and a clone, a late count), l12 (a failed
       rebuild after a count); reverts red (the rebuild's progress, the memory reset, the landing guard).
+    - **Declared (class 3): X-LOAD-FLIP** -- a scroll during a rebuild writes the page line back over the count
+      (`Place.update_status`, its memory reset), and the next post, at most 250 ms later, writes the count again:
+      the bar flips between two true lines while he scrolls through a rebuild's read.
   - **A Hexadecimal tab reads "Western (Windows 1252)" after a save: harmless, no fix** (batch2 item 3; design §3).
     Western after a save is Sublime's re-detection, no guard: PdfPane sets no encoding anywhere; the put-back's
     retarget and read-back revert make Sublime read the PDF again and re-detect it, and verify.pdf natively opens as
