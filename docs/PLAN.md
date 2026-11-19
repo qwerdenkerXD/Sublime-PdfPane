@@ -1558,9 +1558,33 @@ What a save of a PDF tab does now:
       open is `start()`'s and shows it as a kept tab's Reload does. Rows: savenet_probe 267 l10 (a fresh open), l6b
       (a kept tab's Reload, the heir's clone), l11 (a rebuild, the tab and a clone, a late count), l12 (a failed
       rebuild after a count); reverts red (the rebuild's progress, the memory reset, the landing guard).
-    - **Declared (class 3): X-LOAD-FLIP** -- a scroll during a rebuild writes the page line back over the count
-      (`Place.update_status`, its memory reset), and the next post, at most 250 ms later, writes the count again:
-      the bar flips between two true lines while he scrolls through a rebuild's read.
+    - **Rig (2026-11-19, the rig README 'Loading progress (e626410)'):** L1, L2 and L4 confirmed -- the count about
+      3.9/s, rising and never above the total; the heir's clone shows the same line; Sublime shows its own indicator
+      on a native open, so no "Sublime is reading" line. It found three things (design 'Round 2').
+    - **Round 2 (built 2026-11-19 on bf063b4; design 'Round 2', no attack):**
+      - **P-1, the final line** (R2-(1), class 1: the bar said fewer pages read than were read -- the throttle's
+        last quarter second never posts, and the layout then holds the UI thread 9.8-13 s on 20,000 pages). When
+        geometry() returns its boxes -- a recoverable damaged document included, never on an error -- the read
+        posts "PdfPane: loading x.pdf -- 20,000 of 20,000 pages read; laying them out..." (`LOADING_DONE`) before
+        `_loaded`, and a rebuild's before `_reloaded`, through `_say_count`'s guards, past the throttle
+        (`final`). Whether a status set in one queued callback paints before the next one's hold is RIG-P1's; the
+        0 ms post stays until it answers. Rows: savenet_probe 268 p1, p2, p3, p4, p7; reverts red but p3's and
+        p7's (pins).
+      - **P-3, the count owns the line until the rebuild ends** (R2-(3), class 2: pgfmanual's rebuild flipped
+        count -> page line -> count by itself, every poll tick writing the old layout's page line over the count).
+        A rebuild's first count records its doc_gen (`_count_owner`; not `_counting`, which a pin of Find All's
+        L17 keeps out of viewer.py); `Place.update_status` keeps the place (`remember_place`) but writes no line
+        while that read is live and counting (`count_owns_line`); `_reloaded`, whatever its answer, ends it and
+        resets every place's memory, so the page line is written once at the landing or the next tick. This
+        supersedes X-LOAD-FLIP: scrolling no longer brings the page line back mid-read either. Rows: savenet_probe
+        268 p5 (counts with page turns and poll ticks between them), p6 (after a landing, a failure, a stale
+        answer), p8 (a clone's place); reverts red. Clearing `_count_owner` at `_reloaded` is a belt: the
+        doc_gen and `_reload_hold` in `count_owns_line` already end the ownership.
+      - **Declared (class 3): X-LOAD-TURN** -- a page turn during a rebuild's read is not shown on the bar until
+        the landing; the pages themselves still scroll.
+      - **Not built: R2-(2), the rebuild's UI hold** (the counts queue behind Sublime's watcher re-read and/or
+        PdfPane's repair pushing every page's phantoms). Which holds the UI is RIG-P2's; options RB-1 and RB-2 are
+        his, each with a design and an attack.
   - **A Hexadecimal tab reads "Western (Windows 1252)" after a save: harmless, no fix** (batch2 item 3; design §3).
     Western after a save is Sublime's re-detection, no guard: PdfPane sets no encoding anywhere; the put-back's
     retarget and read-back revert make Sublime read the PDF again and re-detect it, and verify.pdf natively opens as

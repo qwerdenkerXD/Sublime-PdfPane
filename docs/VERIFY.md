@@ -798,24 +798,27 @@ between are your hands.
       the Save As pointer "... from an earlier Save As is still kept in
       %TEMP%\..." while its copy exists; then the copy deleted and the tab
       activated -- the pointer gone. **Working:** those lines and no other.
-- [ ] [dev rig] **Loading, L1: the count, for his eye** (built 2026-11-19;
-      design `~/.claude-scratch/pdfpane/loading/design.md`; 4215 + 4213,
-      fixture copies only). A big load: PdfPane: Reload of a kept tab over
-      pgfmanual, the 10,368-page file once unlocked, and the generated
-      20,000-page PDF (`tests/bigpdf.py`); and a rebuild of each (touch
-      the file: the reload's read). The bar sampled every 50 ms, and
-      his eye on the clip: do the counts rise, never above the total, never
-      back; how often is the line rewritten (about 4/s); any flicker; the
-      page line at the landing? **Working:** "loading x.pdf -- N of M pages
-      read" rising, then the page line.
-- [ ] [dev rig] **Loading, L2: the heir's clone** (built 2026-11-19). Rig
-      'Batch 3' F's shape: does the heir's clone show the loading line and
-      its counts during the load? **Working:** the same line on the heir
-      and its clone.
-- [ ] [dev rig] **Loading, L4: Sublime's own read** (built 2026-11-19).
-      The native open of the 440 MB scan: does Sublime show its own loading
-      indicator during its read, before `on_load`? **Working:** it does --
-      then no "Sublime is reading" line is needed.
+- [ ] [dev rig] **Loading round 2, RIG-P1: the final line** (built
+      2026-11-19; design `~/.claude-scratch/pdfpane/loading/design.md`
+      'Round 2'; 4215 + 4213, fixture copies only). On big20k and the
+      locked file: is "N of N pages read; laying them out..." on the bar
+      (frames) during the layout's hold? With the 0 ms post: does the status
+      paint before `_loaded`'s hold, or only after it? **Working:** the
+      final line through the hold, then the page line; if it paints only
+      after, `_loaded`'s post moves one frame later.
+- [ ] [dev rig] **Loading round 2, RIG-P2: what holds a rebuild's UI**
+      (built 2026-11-19). A rebuild of big20k and of the locked file: on the
+      UI thread the start and end of `ensure_buffer`, `_rewrite_buffer`,
+      `apply_phantoms` and `_reloaded`; on the async thread every 50 ms
+      `view.is_loading()`, `size()` and the buffer's head; a `set_timeout(0)`
+      round trip every 50 ms; plus one throwaway arm with the tab's
+      `reload_file_on_change` false. **Working:** which of Sublime's
+      re-read and PdfPane's repair holds the UI, and whether the count
+      would then show (his choice of RB-1 / RB-2 follows).
+- [ ] [dev rig] **Loading round 2, RIG-P3: no flip** (built 2026-11-19).
+      pgfmanual's rebuild and a kept tab's Reload: frames on the bar --
+      counts with no page line between them, the final line, the page line
+      at the landing. **Working:** that sequence.
 - [ ] [dev rig] **R2-1, RIG-a2b: SAVING seen live through wsl.exe**
       (built 2026-11-19; design `~/.claude-scratch/pdfpane/r21/design.md`;
       4215 + 4213, fixture copies only). The in-place wsl route, the live
