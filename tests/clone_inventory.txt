@@ -822,3 +822,5 @@ core/viewer.py:3046	Viewer._loaded	viewer.bare.self.view	arg of buffer_views	B	e
 core/viewer.py:2961	Viewer._say_count	viewer.self.view	is_valid	T	the Viewer's life is its keyed view's
 core/viewer.py:2952	Viewer._say_load	viewer.bare.self.view	arg of buffer_views	B	every view of the buffer: the loading line and its count on all of them (rig 'Batch 3' F)
 core/viewer.py:2918	Viewer.start	timer.any	lambda: self._say_count(gen, done, total)	N	not bound to a view (a window, the generation, a job, a search generation)
+core/viewer.py:2978	Viewer._say_count	field.on.other	place._status_line	P	each place's own memory of its last line, reset so the rebuild's page line is written again
+core/viewer.py:9623	Viewer.reload	timer.any	lambda: self._say_count(gen, done, total, rebuild=True)	N	not bound to a view (a window, the generation, a job, a search generation)

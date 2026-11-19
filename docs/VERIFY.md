@@ -802,7 +802,8 @@ between are your hands.
       design `~/.claude-scratch/pdfpane/loading/design.md`; 4215 + 4213,
       fixture copies only). A big load: PdfPane: Reload of a kept tab over
       pgfmanual, the 10,368-page file once unlocked, and the generated
-      20,000-page PDF (`tests/bigpdf.py`). The bar sampled every 50 ms, and
+      20,000-page PDF (`tests/bigpdf.py`); and a rebuild of each (touch
+      the file: the reload's read). The bar sampled every 50 ms, and
       his eye on the clip: do the counts rise, never above the total, never
       back; how often is the line rewritten (about 4/s); any flicker; the
       page line at the landing? **Working:** "loading x.pdf -- N of M pages

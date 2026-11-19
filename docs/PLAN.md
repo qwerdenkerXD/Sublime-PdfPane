@@ -1549,8 +1549,15 @@ What a save of a PDF tab does now:
       closed guard: with the old Viewer closed, the closed guard alone also holds it.
     - **My calls:** the count passes only the new chunks (not `stdout_now()`, which rejoins the whole stream per
       piece); a count of 0 can show right after `PAGES`; a clone made after the load began shows the counts, not
-      the first "loading x.pdf..." line; a Viewer's own reload still has no loading line (his question, as the
-      design says); no "Sublime is reading" line.
+      the first "loading x.pdf..." line; no "Sublime is reading" line.
+    - **A Viewer's own rebuild too (his decision 2026-11-19: "yes, would be consistent. Same for a PDF you just
+      open"):** the reload's geometry read (after a LaTeX build) shows the same line under the same rules -- on a
+      change, at most every 250 ms, on every view of the buffer -- only while that reload is the live one
+      (`doc_gen`) and has not landed (`_reload_hold`); `_say_count(rebuild=True)` resets each place's memory of its
+      last line, so the rebuild's page line is written at its landing, or at the next tick after a failure. A fresh
+      open is `start()`'s and shows it as a kept tab's Reload does. Rows: savenet_probe 267 l10 (a fresh open), l6b
+      (a kept tab's Reload, the heir's clone), l11 (a rebuild, the tab and a clone, a late count), l12 (a failed
+      rebuild after a count); reverts red (the rebuild's progress, the memory reset, the landing guard).
   - **A Hexadecimal tab reads "Western (Windows 1252)" after a save: harmless, no fix** (batch2 item 3; design §3).
     Western after a save is Sublime's re-detection, no guard: PdfPane sets no encoding anywhere; the put-back's
     retarget and read-back revert make Sublime read the PDF again and re-detect it, and verify.pdf natively opens as

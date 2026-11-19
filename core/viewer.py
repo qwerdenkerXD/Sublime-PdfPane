@@ -2952,17 +2952,30 @@ class Viewer:
         for other in buffer_views(self.view):
             other.set_status("pdfpane", text)
 
-    def _say_count(self, gen, done, total):
+    def _say_count(self, gen, done, total, rebuild=False):
         """A count the read's LoadProgress posted, said while it is still
         news: the live generation's Viewer, open, and not landed yet -- a
         post queued before _loaded and run after it, or a closed Viewer's,
-        or another load's, says nothing."""
-        if (sublime.retired or gen != self.generation or self._closed
-                or self.layout is not None or not self.view.is_valid()):
+        or another load's, says nothing. `rebuild`: the read of the Viewer's
+        own reload (his decision 2026-11-19: "yes, would be consistent"),
+        `gen` its doc_gen, news while that reload has not landed
+        (_reload_hold); the places' page line is then written afresh at
+        its landing, or at the next tick after its failure (Place's
+        update_status writes only a changed line, so its memory of the last
+        one goes)."""
+        if sublime.retired or self._closed or not self.view.is_valid():
+            return
+        if rebuild:
+            if gen != self.doc_gen or self._reload_hold != ("reading", gen):
+                return
+        elif gen != self.generation or self.layout is not None:
             return
         self._say_load(LOADING_COUNT % (os.path.basename(self.path),
                                         "{:,}".format(done),
                                         "{:,}".format(total)))
+        if rebuild:
+            for place in self.live_places():
+                place._status_line = None
 
     def _end_old_lines(self):
         """A new Viewer's load start (not the carried one) ends the lines of
@@ -9602,6 +9615,13 @@ class Viewer:
         # answer really is worthless -- and _drop_text just bumped it.
         gen = self.doc_gen
         chrome = self.layout.chrome
+        # The read's count on the bar, as a load's (his decision 2026-11-19).
+        counted = {}
+        if getattr(type(self.backend), "geometry_progress", False):
+            counted["progress"] = R.LoadProgress(
+                lambda done, total: sublime.set_timeout(
+                    lambda: self._say_count(gen, done, total, rebuild=True),
+                    0))
 
         def work():
             boxes, warning, error = None, "", None
@@ -9610,7 +9630,8 @@ class Viewer:
             stamp = _state_of(st)
             try:
                 boxes = self.backend.geometry(self.path,
-                                              password=self.password)
+                                              password=self.password,
+                                              **counted)
             except R.DamagedDocument as e:
                 if e.boxes and e.recoverable:
                     boxes, warning = e.boxes, str(e)

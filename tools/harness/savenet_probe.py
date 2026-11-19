@@ -17823,7 +17823,10 @@ def counts(said):
            ("l4", "a new load while the old load's counts are queued"),
            ("l6a", "a clone with no place"),
            ("l6b", "a heir's clone (rig F's shape)"),
-           ("l8", "a failed load")])
+           ("l8", "a failed load"),
+           ("l10", "a fresh open (his decision 2026-11-19)"),
+           ("l11", "a Viewer's own rebuild (his decision 2026-11-19)"),
+           ("l12", "a rebuild that fails, a count said")])
 def _(arm, label):
     # The loading line (design ~/.claude-scratch/pdfpane/loading/design.md):
     # "PdfPane: loading x.pdf -- 3,200 of 10,368 pages read", posted by the
@@ -17916,7 +17919,65 @@ def _(arm, label):
               repr((heir.get_status("pdfpane"), other.get_status("pdfpane"),
                     err(heir), said)))
         return
+    if arm == "l12":
+        path = copy_of("l12.pdf")
+        view, viewer = open_tab(path)
+        run_for(1500)
+        page_line = view.get_status("pdfpane")
+        BACKEND.gate.clear()
+        try:
+            viewer.reload()
+            viewer._say_count(viewer.doc_gen, 5, 70, rebuild=True)
+            counted = view.get_status("pdfpane")
+            BACKEND.geometry_fails = True
+        finally:
+            BACKEND.gate.set()
+        try:
+            wait_for(lambda: viewer._reload_hold == "failed", 20)
+            run_for(500)
+        finally:
+            BACKEND.geometry_fails = False
+        check("%s: the count said over the page line, then the page line "
+              "back after the failure (its memory reset: the count stays)"
+              % tag,
+              " pages read" in counted and view.get_status(
+                  "pdfpane") == page_line,
+              repr((page_line, counted, view.get_status("pdfpane"))))
+        return
     big = big_copy("l6 the 20,000 pages.pdf")
+    if arm == "l10":
+        BACKEND.gate.clear()
+        view, viewer = open_tab(big, loaded=False)
+        said = pdfpane_said(view)
+        BACKEND.gate.set()
+        wait_for(lambda: viewer.layout is not None, 60)
+        run_for(1500)
+        check("%s: start() covers it: the counts, then the page line" % tag,
+              counts(said) and (view.get_status("pdfpane") or "")
+              .startswith("Page"), repr(said[:3]))
+        return
+    if arm == "l11":
+        view, viewer = open_tab(big)
+        other = clone(view)
+        run_for(1500)
+        tab_said, clone_said = pdfpane_said(view), pdfpane_said(other)
+        viewer.reload()
+        wait_for(lambda: viewer._reload_hold is None, 60)
+        run_for(1500)
+        landed = view.get_status("pdfpane")
+        viewer._say_count(viewer.doc_gen, 7, 20000, rebuild=True)  # late
+        check("%s: the counts on the tab and its clone during the rebuild, "
+              "then the rebuild's page line on both; a late count says "
+              "nothing (no progress for a rebuild: no count; no fresh page "
+              "line: the count stays; no landing guard: the late one is "
+              "said)" % tag,
+              counts(tab_said) and counts(clone_said)
+              and landed.startswith("Page")
+              and view.get_status("pdfpane") == landed
+              and (other.get_status("pdfpane") or "").startswith("Page"),
+              repr((tab_said[:2], clone_said[:2], landed,
+                    view.get_status("pdfpane"), other.get_status("pdfpane"))))
+        return
     if arm == "l6a":
         BACKEND.gate.clear()
         view, viewer = open_tab(big, loaded=False)
