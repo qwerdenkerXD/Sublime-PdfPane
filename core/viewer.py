@@ -2885,6 +2885,11 @@ class Viewer:
         # A Viewer's birth: a hot-exit-restored declined setting never
         # outlives a restart (v4 0.4). A carried declined tab sets it again.
         settings.erase("pdf_pane_disk_changed")
+        # Nor a kept Save As line without its key (P-2, review round 2; a
+        # belt: the redraw drops it too). One whose key stands -- a plugin
+        # reload keeps status keys -- is kept, so the key still follows the
+        # save line.
+        stale_save_as(self.view)
         if self._start_carried(carried, on_ready, on_error):
             return
         # The identity alone, in memory, so a tab renamed while it is still
@@ -12681,6 +12686,26 @@ def erase_save_as(view):
     view.settings().erase(SAVE_AS_LINE)
 
 
+def stale_save_as(view):
+    """Is the kept Save As line (SAVE_AS_LINE) stale -- its key not on the
+    bar? Hot exit restores a view's settings but not its status keys, so
+    after a restart the setting comes back alone, naming a copy that may
+    be long gone (the batch 5 review's round 2, class 1). A stale one is
+    erased here."""
+    if view.get_status(SAVE_AS_KEY):
+        return False
+    view.settings().erase(SAVE_AS_LINE)
+    return True
+
+
+def redraw_save_as(view):
+    """The save line came or went (set_save_status, clear_save_status):
+    the Save As key drawn again -- only a key already on the bar; a stale
+    kept line is dropped, never drawn (say_save_as's own write draws)."""
+    if not stale_save_as(view):
+        draw_save_as(view)
+
+
 def draw_save_as(view):
     """P-2, as the batch 5 review settled it: the Save As key is cut to its
     first clause (save_as_bar) only while a save line on the bar
@@ -12789,7 +12814,7 @@ def set_save_status(view, reason, name, at=None, copy=None, holds=None):
         other.set_status(SAVE_STATUS, text)
         other.settings().set("pdf_pane_save_reason", [reason, elsewhere] + (
             [copy, holds] if copy else []))
-        draw_save_as(other)             # P-2: cut beside a save line
+        redraw_save_as(other)           # P-2: cut beside a save line
         if other.id() == view.id():
             line = text
     return line
@@ -12799,7 +12824,7 @@ def clear_save_status(view):
     for other in buffer_views(view):
         other.erase_status(SAVE_STATUS)
         other.settings().erase("pdf_pane_save_reason")
-        draw_save_as(other)             # P-2: whole with no save line
+        redraw_save_as(other)           # P-2: whole with no save line
 
 
 def _built_of_text(value):

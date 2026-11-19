@@ -17225,7 +17225,9 @@ def _(arm, label):
            ("(p2c)", "the carry at later saves"),
            ("(p2n)", "nothing unwritten: C-7's instruction (review 290 (n))"),
            ("(p2s)", "Option S, the marks written (review 290 (s))"),
-           ("(p2d)", "the mark discarded: the save line goes")])
+           ("(p2d)", "the mark discarded: the save line goes"),
+           ("(p2r)", "a restart: the kept line without its key (review "
+                     "round 2, 290 (r))")])
 def _(arm, label):
     # Batch 5, P-2 (his eye, the (f) shot at 1,920 px: the Save As line cut
     # inside "copy that fil" and Sublime's own fields pushed off): the tab's
@@ -17241,7 +17243,12 @@ def _(arm, label):
     # line goes ((p2d)). Reverts: the whole line on the key ((p2a)); the
     # cut below the budget ((p2b)); the carry's print dropped ((p2c)); the
     # cut whatever the save line ((p2n), (p2s), (p2d), (p2a)'s success,
-    # (p2c)); no redraw when the save line goes ((p2d)).
+    # (p2c)); no redraw when the save line goes ((p2d)). Round 2 (class 1):
+    # hot exit restores the kept line (pdf_pane_saveas_line) but not its
+    # key, so a redraw draws only a key already on the bar and drops a
+    # stale line; a Viewer's start drops one too (a belt). Revert: the
+    # redraw's guard removed ((p2r), both cases: the load's first redraw
+    # comes before its start, so the belt alone reddens nothing here).
     tag = "row 265 %s %s" % (arm, label)
     see = " (see the console)"
 
@@ -17347,6 +17354,41 @@ def _(arm, label):
                                  "your marks into c2.pdf; to put them in "
                                  "ro2.pdf, clear that, then Save As again")
               and not key.endswith(see), "save=%r key=%r" % (line(view), key))
+        return
+    if arm == "(p2r)":
+        # The review's plant 290 (r): a restored tab carrying the kept line
+        # of a copy since deleted, and the save reason that makes its first
+        # load or keep write the save line again.
+        for case in ("its load", "its file missing"):
+            reset()
+            path = copy_of("r.pdf", SMALL)
+            view = restored(path, 1)
+            gone = os.path.join(folder(), "pdfpane-saveas-gone.pdf")
+            clause = ("PdfPane: your annotated PDF from the last Save As is "
+                      "still kept")
+            view.settings().set("pdf_pane_saveas_line",
+                                ["%s in %s" % (clause, gone), clause, gone])
+            view.settings().set("pdf_pane_save_reason", ["held", ""])
+            if case == "its file missing":
+                os.remove(path)
+            rebuilt()
+            if case == "its load":
+                wait_for(lambda: loaded(view), 20)
+            sublime.drain()
+            run_for(500)
+            check("%s, %s: no Save As key drawn from the restored line; the "
+                  "line dropped" % (tag, case),
+                  not view.get_status("pdfpane_saveas")
+                  and view.settings().get("pdf_pane_saveas_line") is None
+                  and (case != "its load" or loaded(view))
+                  and (case != "its file missing"
+                       or V.for_view(view) is None),
+                  "saveas=%r line=%r save=%r" % (
+                      view.get_status("pdfpane_saveas"),
+                      view.settings().get("pdf_pane_saveas_line"),
+                      line(view)[:80]))
+            close(view, answer="nein")
+            run_for(500)
         return
     if arm == "(p2d)":
         def copy_fails(path, target, view):
