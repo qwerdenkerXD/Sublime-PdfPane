@@ -3392,10 +3392,13 @@ class PdfPaneListener(sublime_plugin.EventListener):
             except Exception:
                 traceback.print_exc()
         print(line)
-        sublime.status_message(line)
+        # P-1 (batch 4): on the bar a kept copy in TEMP is %TEMP%\<leaf>;
+        # the console keeps the full path.
+        bar = V.bar_text(line, copy, self._kept_copy(view))
+        sublime.status_message(bar)
         try:
             if view.is_valid():
-                view.set_status(self.SAVE_AS_KEY, line)
+                view.set_status(self.SAVE_AS_KEY, bar)
         except Exception:
             traceback.print_exc()
 
@@ -3447,12 +3450,12 @@ class PdfPaneListener(sublime_plugin.EventListener):
                 if kept:
                     line += ("; your annotated PDF from it is still kept in "
                              "%s" % kept)
-                view.set_status(self.SAVE_AS_KEY, line)
+                view.set_status(self.SAVE_AS_KEY, V.bar_text(line, kept))
                 print(line)
             elif kept:
-                view.set_status(self.SAVE_AS_KEY, (
+                view.set_status(self.SAVE_AS_KEY, V.bar_text(
                     "PdfPane: your annotated PDF from the last Save As is "
-                    "still kept in %s" % kept))
+                    "still kept in %s" % kept, kept))
             else:
                 view.erase_status(self.SAVE_AS_KEY)
         except Exception:

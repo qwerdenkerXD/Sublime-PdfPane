@@ -17017,6 +17017,83 @@ def _(arm, label):
               at_write, seen, unchanged, marks, annots(path)))
 
 
+# ------------- batch 4 (P-1): a kept copy on the bar as %TEMP%\<leaf>
+
+@row(264, [("(p1)", "every line naming a kept copy"),
+           ("(p2)", "a copy outside TEMP")])
+def _(arm, label):
+    # Batch 4, P-1 (his eye, rig (f) at 1,920 px: the second line was cut
+    # inside its path): on Windows the bar names a kept copy in the TEMP
+    # folder %TEMP%\pdfpane-saveas-....pdf -- C-6's, C-7's, F-1's save line,
+    # (c)-S's pointer -- and the console keeps the full path. V.temp_named
+    # says yes here (the model's Windows). Reverts: the full path on the bar
+    # ((p1)); %TEMP% without the folder test ((p2)).
+    tag = "row 264 %s %s" % (arm, label)
+    real_named = V.temp_named
+    V.temp_named = lambda: True
+    try:
+        if arm == "(p2)":
+            elsewhere = os.path.join(folder(), "pdfpane-saveas-x.pdf")
+            line = "PdfPane: your annotated PDF is kept in %s" % elsewhere
+            check("%s: a copy outside the TEMP folder keeps its full path"
+                  % tag, V.bar_text(line, elsewhere) == line,
+                  V.bar_text(line, elsewhere))
+            return
+        shown, printed_all = {}, ""
+        # C-6: the copy-over fails over an existing different file.
+        path = copy_of("c6.pdf", SMALL)
+        view, viewer = open_tab(path)
+        mark(viewer)
+        target = os.path.join(folder(), "target.pdf")
+        with open(target, "wb") as fh:
+            fh.write(b"his old file\n")
+        undo = copy_over_fails("at the open")
+        try:
+            printed_all += console(lambda: save_as(view, target))
+        finally:
+            undo()
+        shown["C-6"] = view.get_status("pdfpane_saveas")
+        # C-7 and F-1: no Viewer, a hard link ("same").
+        reset()
+        V.temp_named = lambda: True
+        path = copy_of("c7.pdf", SMALL)
+        view, viewer = open_tab(path)
+        mark(viewer)
+        link = os.path.join(folder(), "link.pdf")
+        os.link(path, link)
+        AFTER_WRITE.append(lambda at: at == link and V.VIEWERS.pop(
+            view.id(), None))
+        printed_all += console(lambda: save_as(view, link))
+        del AFTER_WRITE[:]
+        del CHANGED[:]                  # the no-Viewer route's box (row 223)
+        shown["C-7"] = view.get_status("pdfpane_saveas")
+        shown["F-1"] = view.get_status("pdfpane_save")
+        # (c)-S: a Save As left onto a read-only file, then a save.
+        reset()
+        V.temp_named = lambda: True
+        path = copy_of("c2.pdf", SMALL)
+        view, viewer = open_tab(path)
+        mark(viewer)
+        target = os.path.join(folder(), "ro2.pdf")
+        shutil.copy(SMALL, target)
+        read_only(target)
+        try:
+            printed_all += console(lambda: save_as(view, target))
+        finally:
+            writable(target)
+        printed_all += console(lambda: (ctrl_s(view), run_for(2500)))
+        shown["S"] = view.get_status("pdfpane_saveas")
+        short = "%TEMP%\\pdfpane-saveas-"
+        full = os.path.join(TEMP, "pdfpane-saveas-")
+        ok = all(short in v and full not in v for v in shown.values())
+        check("%s: C-6, C-7, F-1 and (c)-S name the copy %%TEMP%%\\<leaf> on "
+              "the bar; the console names its full path" % tag,
+              ok and full in printed_all,
+              "%r" % {k: v[-90:] for k, v in shown.items()})
+    finally:
+        V.temp_named = real_named
+
+
 # ------------------------------------------------- the once-only option
 
 def once_only():

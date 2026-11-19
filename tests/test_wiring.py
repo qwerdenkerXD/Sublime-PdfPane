@@ -2534,7 +2534,10 @@ class TestTheSaveNet(unittest.TestCase):
         normcased = {name for table in (self.PDFPANE, self.VIEWER)
                      for name, node in table.items()
                      if "normcase" in _code(node)}
-        self.assertEqual(normcased, {"remember_page", "remembered_page"})
+        # bar_text (P-1, batch 4) compares a kept copy's folder with TEMP
+        # for the bar's wording only; it decides no save.
+        self.assertEqual(normcased, {"remember_page", "remembered_page",
+                                     "bar_text"})
 
     def test_the_line_reads_its_cause_again_after_the_release(self):
         """14.23.17.1 (C-35): after the finally that releases every hold,
@@ -3919,7 +3922,8 @@ class TestAStuckTab(unittest.TestCase):
         caption, no caption mark, no retarget -- and STUCK_CAPTION is gone;
         the resting place is still read through pdfpane's one REFUSAL."""
         say = _code(self.VIEWER["say_stuck"])
-        self.assertIn("other.set_status('pdfpane_err', line)", say)
+        # P-1 (batch 4): the bar's text, the kept copy as %TEMP%\<leaf>.
+        self.assertIn("other.set_status('pdfpane_err', bar)", say)
         for absent in ("set_name", "CAPTION_MARK", "retarget"):
             self.assertNotIn(absent, say, absent)
         self.assertEqual([a.arg for a in self.VIEWER["say_stuck"].args.args],

@@ -12319,6 +12319,8 @@ def say_stuck(view):
         line = ("PdfPane: a Save As of %s was interrupted; your annotated PDF "
                 "is in %s. Close this tab without saving, copy that file over "
                 "%s, then reopen it" % (name, kept[0], kept[1]))
+        if bar_text(line, kept[0]) != line:
+            print(line)                 # the console keeps the full path
     elif marks:
         line = ("PdfPane: %s was being saved when PdfPane reloaded -- "
                 "restart Sublime to save its %d mark(s); with hot exit on, "
@@ -12334,9 +12336,10 @@ def say_stuck(view):
     else:
         line = ("PdfPane: %s was being saved when PdfPane reloaded -- close "
                 "this tab and open the PDF again" % name)
+    bar = bar_text(line, kept[0]) if kept is not None else line
     for other in buffer_views(view):
         try:
-            other.set_status("pdfpane_err", line)
+            other.set_status("pdfpane_err", bar)
         except Exception:
             traceback.print_exc()
     return line
@@ -12492,6 +12495,33 @@ def save_reason(view):
     return None, ""
 
 
+def temp_named():
+    """P-1 (batch 4): does the bar name a kept copy in the TEMP folder as
+    %TEMP%\\<leaf>? On Windows, where %TEMP% opens as typed in Explorer's
+    address bar, Win+R and cmd -- so the line stays an instruction that
+    works, about 35 characters shorter. A function, so the suite can say
+    yes."""
+    return sublime.platform() == "windows"
+
+
+def bar_text(line, *paths):
+    """`line` as the bar says it: each of `paths` that is a file in the TEMP
+    folder (where mkstemp put the kept copy) named %TEMP%\\<leaf>, on
+    Windows (temp_named); the console keeps the full path. Anything else
+    as is."""
+    if not line or not temp_named():
+        return line
+    try:
+        temp = os.path.normcase(tempfile.gettempdir())
+        for path in paths:
+            if path and os.path.normcase(os.path.dirname(path)) == temp:
+                line = line.replace(path,
+                                    "%TEMP%\\" + os.path.basename(path))
+    except Exception:
+        traceback.print_exc()
+    return line
+
+
 def save_kept(view):
     """A "copy kept" record's (copy, holds) (batch 3, F-1), else (None,
     None)."""
@@ -12572,8 +12602,8 @@ def set_save_status(view, reason, name, at=None, copy=None, holds=None):
         here = (bool(other.settings().get("pdf_pane_path"))
                 and not _loaded_viewer(other))
         text = savenet.status_line(reason, n, name, here=here, opened=opened,
-                                   target=bool(elsewhere), copy=copy,
-                                   holds=holds)
+                                   target=bool(elsewhere),
+                                   copy=bar_text(copy, copy), holds=holds)
         other.set_status(SAVE_STATUS, text)
         other.settings().set("pdf_pane_save_reason", [reason, elsewhere] + (
             [copy, holds] if copy else []))
