@@ -1045,7 +1045,38 @@ class _Started:
                 break
         return end
 
-    def collect(self, timeout, until_eof=False, grace=None):
+    def stdout_since(self, index):
+        """(the stdout chunks read after the first `index` of them, joined;
+        the new index), under the lock: what a progress reader has not seen
+        yet, without joining the whole stream again."""
+        with self.lock:
+            chunks = self.output[0][index:]
+            return b"".join(chunks), index + len(chunks)
+
+    def _watch(self, timeout, progress):
+        """The wait for the run's end, `timeout` at most, with `progress`
+        called with each piece of stdout as it arrives (the geometry read's
+        page count). A progress that raises is said once and not called
+        again; the wait goes on."""
+        end = time.monotonic() + timeout
+        seen = 0
+        while not self.wake.is_set():
+            left = end - time.monotonic()
+            if left <= 0:
+                break
+            self.grew.wait(left)
+            self.grew.clear()
+            data, seen = self.stdout_since(seen)
+            if data and progress is not None:
+                try:
+                    progress(data)
+                except Exception as e:
+                    print("PdfPane: the progress of %s stopped (%s: %s)"
+                          % (ntpath.basename(self.argv[0]),
+                             type(e).__name__, e))
+                    progress = None
+
+    def collect(self, timeout, until_eof=False, grace=None, progress=None):
         """(rc, stdout bytes, stderr bytes, how, stuck), once, on the one
         thread that waits for this run; only this thread reaps it.
 
@@ -1056,10 +1087,18 @@ class _Started:
         `grace` is the in-place save's (seconds, appending): a run still
         going at its timeout whose stdout so far is `appending` gets that
         much longer (_grace), and is killed at its end or as soon as it
-        stops appending."""
+        stops appending.
+
+        `progress(bytes)` is called with each piece of stdout as it comes
+        while the run is waited for (the geometry read's count, the loading
+        line); without it the wait is one wake.wait, as it always was.
+        """
         try:
             end = time.monotonic() + timeout
-            self.wake.wait(timeout)
+            if progress is None:
+                self.wake.wait(timeout)
+            else:
+                self._watch(timeout, progress)
             if grace is not None and not self.wake.is_set():
                 end = self._grace(*grace) or end
             how = None
@@ -1089,7 +1128,8 @@ class _Started:
             self.finished.set()
 
 
-def run_bytes(argv, timeout=120, until_eof=False, grace=None):
+def run_bytes(argv, timeout=120, until_eof=False, grace=None,
+              progress=None):
     """Run a command silently. Returns (rc, stdout bytes, stderr str).
 
     stdout stays binary because render() reads PNG from it. stderr is kept
@@ -1100,13 +1140,16 @@ def run_bytes(argv, timeout=120, until_eof=False, grace=None):
     `until_eof`: the in-place save's run, whose writer is never answered
     early (_Started._after_kill). When its timeout came but its stdout was
     read to the end, that output is returned beside the TIMED OUT line.
-    `grace` is its bounded wait past the timeout (_Started.collect).
+    `grace` is its bounded wait past the timeout, and `progress` a reader
+    of stdout as it comes (_Started.collect).
     """
     try:
         started = _Started(argv)
     except OSError as e:
         return -1, b"", "%s: %s" % (type(e).__name__, e)
-    rc, out, err, how, _stuck = started.collect(timeout, until_eof, grace)
+    extra = {"progress": progress} if progress is not None else {}
+    rc, out, err, how, _stuck = started.collect(timeout, until_eof, grace,
+                                                **extra)
     if how is not None and until_eof and started.stdout_whole():
         # The save's run read its writer's stdout to the end, so what that
         # said stands beside the timeout: a SAVED in it is a save made, and
@@ -1125,9 +1168,10 @@ def run_bytes(argv, timeout=120, until_eof=False, grace=None):
     return rc, out, _decode(err)
 
 
-def run(argv, timeout=120, until_eof=False, grace=None):
+def run(argv, timeout=120, until_eof=False, grace=None, progress=None):
     """run_bytes() with stdout decoded."""
-    rc, out, err = run_bytes(argv, timeout, until_eof, grace)
+    extra = {"progress": progress} if progress is not None else {}
+    rc, out, err = run_bytes(argv, timeout, until_eof, grace, **extra)
     return rc, _decode(out), err
 
 
@@ -2253,7 +2297,11 @@ class Backend:
         capability the version banner still advertises."""
         return True
 
-    def geometry(self, pdf, password=None):
+    #: Its geometry() takes `progress` (the loading line's count). A stand-in
+    #: without this says nothing, and is called as it always was.
+    geometry_progress = True
+
+    def geometry(self, pdf, password=None, progress=None):
         raise NotImplementedError
 
     def render(self, pdf, pages, width, invert=False, page_count=None,
@@ -3716,6 +3764,59 @@ def _not_whole(lines, pages_of):
     return cut
 
 
+class LoadProgress:
+    """The geometry read's count, from its output as it comes (the loading
+    line, his decision 2026-11-19): `PAGES n` first, then one `P <page> ...`
+    line per page in page order. Called with each new piece of stdout;
+    `post(done, total)` is called when the count changed, at most every
+    `every` seconds -- the next piece after that posts, no timer; the
+    landing needs no last post.
+
+    The count is the page number of the last COMPLETE P line: never a cut
+    one (its tail is kept for the next piece), never before PAGES, never
+    backwards (max), never above the total (min)."""
+
+    EVERY = 0.25
+
+    def __init__(self, post, every=None, clock=time.monotonic):
+        self.post = post
+        self.every = self.EVERY if every is None else every
+        self.clock = clock
+        self.tail = b""
+        self.total = None
+        self.done = 0
+        self.posted = None
+        self.at = None
+
+    def feed(self, data):
+        """Read one more piece: (done, total), or None before PAGES."""
+        lines = (self.tail + data).split(b"\n")
+        self.tail = lines.pop()
+        for line in lines:
+            fields = line.split(None, 2)
+            try:
+                if fields[:1] == [b"PAGES"]:
+                    self.total = int(fields[1])
+                elif fields[:1] == [b"P"] and self.total is not None:
+                    self.done = max(self.done,
+                                    min(int(fields[1]), self.total))
+            except (IndexError, ValueError):
+                continue
+        if self.total is None:
+            return None
+        return self.done, self.total
+
+    def __call__(self, data):
+        got = self.feed(data)
+        if got is None or got[0] == self.posted:
+            return
+        now = self.clock()
+        if self.at is not None and now - self.at < self.every:
+            return
+        self.posted, self.at = got[0], now
+        self.post(*got)
+
+
 def _parse_marks(lines):
     """PageAnnotations from readMark's "N" lines (printMark), in order:
     one per entry of a page's getAnnotations(), its rects gathered from
@@ -3970,7 +4071,7 @@ class MuPdfBackend(Backend):
         return False
 
     def _run_js(self, script, pdf, args=(), timeout=120, password=None,
-                runner=None, until_eof=False, grace=None):
+                runner=None, until_eof=False, grace=None, progress=None):
         """`mutool run <script> [pdf] [password] [args...]`.
 
         The script is written out rather than read from the package because
@@ -4001,8 +4102,11 @@ class MuPdfBackend(Backend):
                 rc, out, err = runner.run(self.argv("mutool", *argv),
                                           timeout=timeout)
                 return rc, _decode(out), err
+            # `progress` only when given: every other run calls run() as
+            # it always did.
+            extra = {"progress": progress} if progress is not None else {}
             return run(self.argv("mutool", *argv), timeout=timeout,
-                       until_eof=until_eof, grace=grace)
+                       until_eof=until_eof, grace=grace, **extra)
         finally:
             try:
                 os.unlink(js_path)
@@ -4018,8 +4122,11 @@ class MuPdfBackend(Backend):
             raise PasswordRequired("%s is encrypted and needs a password"
                                    % name)
 
-    def geometry(self, pdf, password=None):
-        rc, out, err = self._run_js(_GEOMETRY_JS, pdf, password=password)
+    def geometry(self, pdf, password=None, progress=None):
+        """The pages' boxes. `progress(bytes)` reads the script's output as
+        it comes (a LoadProgress: the loading line's count)."""
+        rc, out, err = self._run_js(_GEOMETRY_JS, pdf, password=password,
+                                    progress=progress)
         _raise_for_stderr(err, os.path.basename(pdf), password)
         self._raise_for_lock(out, pdf, password)
         if rc != 0 and not out:
@@ -5106,7 +5213,9 @@ class PopplerBackend(Backend):
             groups.setdefault(w, []).append(n)
         return sorted(groups.items(), reverse=True)
 
-    def geometry(self, pdf, password=None):
+    def geometry(self, pdf, password=None, progress=None):
+        # `progress` is accepted and never called: pdfinfo prints its boxes
+        # only at its end, so there is nothing to count while it runs.
         rc, out, err = run(self.argv("pdfinfo", *(
             ["-box", "-f", 1, "-l", 1000000] + self._pw(password) +
             [self.path(pdf)])))
