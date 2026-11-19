@@ -815,4 +815,6 @@ core/viewer.py:3583	Viewer._overwritten_gone	viewer.bare.self.view	arg of overwr
 core/viewer.py:2942	Viewer._end_old_lines	viewer.bare.self.view	arg of stuck	B	the buffer's save state: a stuck buffer keeps its pdfpane_err (batch 2 item 2)
 core/viewer.py:2943	Viewer._end_old_lines	viewer.bare.self.view	arg of buffer_views	B	every view of the buffer: a load start ends the old lines on all of them (batch 2 item 2, batch 3 A-1)
 core/viewer.py:12448	save_kept	settings.key	pdf_pane_save_reason	T	pdf_pane_path names the keyed view, by design (a "copy kept" line's copy, batch 3 F-1)
-core/viewer.py:2947	Viewer._end_old_lines	settings.key	pdf_pane_disk_changed	B	the keymap setting on every view of the buffer: a new load is not declined (batch 3 A-1)
+core/viewer.py:12366	erase_disk_line	settings.key	pdf_pane_disk_changed	B	the keymap setting, on each view its callers pass: every view of the buffer (batch 3 A-1's load start, batch 5 ST-1's stuck tab)
+core/viewer.py:12440	stuck_keep	settings.key	pdf_pane_path	T	pdf_pane_path names the keyed view, by design
+core/viewer.py:12451	stuck_keep_on_activation	timer.view	lambda: stuck(view) and stuck_keep(view)	B	stuck and stuck_keep read and write every view of the buffer (batch 5 ST-1)

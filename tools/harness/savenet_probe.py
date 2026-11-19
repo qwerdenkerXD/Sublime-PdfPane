@@ -17326,6 +17326,276 @@ def _(arm, label):
               "key=%r printed=%r" % (key, printed[-300:]))
 
 
+# ------- batch 5 (1), ST-1: a stuck tab's bar says only what is true
+
+def keys_of(view):
+    """Every PdfPane status key on `view` and its text."""
+    return {k: v for k, v in view.status.items() if k.startswith("pdf")}
+
+
+def gap_reloaded(number, view, route="vouched", order="314"):
+    """A plugin reload inside a plain save's gap (its post withheld past
+    the reload): the tab is stuck. Its stuck line."""
+    menu_save(view, withhold_post=True)
+    reloaded(number, route, order)
+    return err(view)
+
+
+def the_late_post(view):
+    """The withheld post of the dead generation's save, late: no record of
+    the new generation's takes it."""
+    hook(view, "on_post_save")
+    run_for(500)
+
+
+def stuck_save(view):
+    """A save of the stuck tab, refused (_stuck_save at its pre, then
+    _put_back_stuck at its post): say_stuck runs at both."""
+    console(lambda: (menu_save(view), run_for(2500)))
+
+
+def unstick(view):
+    """The row's end. A stuck tab rests at REFUSAL or its dead save's decoy,
+    and that generation's decoy and holds stay until Sublime exits (X-Y2',
+    X-Z; not ST-1's): the process ends here -- the record, the views, the
+    holds and the decoys go."""
+    V.SAVES.clear()
+    for other in WIN.views_:
+        other.valid = False
+    for handle in ours():
+        WINAPI.CloseHandle(handle)
+    for name in os.listdir(TEMP):
+        if name.startswith("pdfpane-save-"):
+            os.remove(os.path.join(TEMP, name))
+
+
+def st1_lines(view, viewer):
+    """ST1's shape: the page line, a past act's line, a find answer -- each
+    by its own writer (the act's line with the text highlight_at writes)."""
+    viewer.update_status()
+    viewer._set_sync_status("PdfPane: highlighted maps -- ctrl+s to keep "
+                            "it, or \"Discard unsaved marks\"")
+    viewer.set_find_status("PdfPane: 3 of 12 matches")
+
+
+@row(266, [("(st1)", "ST1: a page line, a sync line, a find answer"),
+           ("(st2)", "ST2: the save line, a Save As line with its copy"),
+           ("(st3)", "the copy deleted: the next post, an activation"),
+           ("(st4)", "a declined tab"),
+           ("(st5)", "the write-nothing warning"),
+           ("(st6)", "both routes, a clone made before"),
+           ("(st7)", "7 s after the reload"),
+           ("(st8)", "S-6 names a C-7 copy"),
+           ("(st9)", "an F-1 copy stays named (3-a)")])
+def _(arm, label):
+    # Batch 5 (1), ST-1 (design.md (1), its attack and the coordinator's
+    # settlements): becoming stuck ends every line but the ones about the
+    # file or a kept copy, on every view of the buffer (stuck_clear, first
+    # in say_stuck). Erased: pdfpane, pdfpane_sync, pdfpane_find, the disk
+    # line and its setting, the save line and its reason. The Save As line
+    # becomes the bare pointer "... from an earlier Save As is still kept
+    # in <copy>" while that copy is there, else goes -- and goes when S-6
+    # names a C-7 copy; the write-nothing warning stays while the PDF is
+    # not complete. The keep tests run again at every say_stuck and when
+    # he activates the stuck tab. Reverts: each erase removed ((st1));
+    # clear_save_status skipped, the Save As line erased always or kept
+    # whole ((st2)); the keep tests read once, no activation test ((st3));
+    # the disk setting left ((st4)); the warning kept or erased always
+    # ((st5)); the tab alone, not every view ((st1), (st6)); the pointer
+    # beside a C-7 copy ((st8)); (st7) and (st9) pin.
+    tag = "row 266 %s %s" % (arm, label)
+    name = "thesis.pdf"
+    stuck_head = "PdfPane: %s was being saved when PdfPane reloaded" % name
+
+    def only_stuck(views, extra=None):
+        want = dict(extra or {})
+        return all(set(keys_of(v)) == {"pdfpane_err"} | set(want)
+                   and keys_of(v)["pdfpane_err"].startswith(
+                       ("PdfPane: a Save As of", stuck_head))
+                   and all(keys_of(v).get(k) == t for k, t in want.items())
+                   for v in views)
+
+    if arm in ("(st1)", "(st6)", "(st7)"):
+        routes = BOTH if arm == "(st6)" else [("vouched", "314")]
+        for route, order in routes:
+            reset()
+            path = copy_of(name)
+            view, viewer = open_tab(path)
+            other = clone(view)
+            mark(viewer)
+            st1_lines(view, viewer)
+            before = keys_of(view)
+            said = gap_reloaded(266, view, route, order)
+            if arm == "(st7)":
+                run_for(7000)           # the dead generation's 6 s expiry
+            views = (view, other)
+            check("%s (%s, %s): on the tab and its clone only S-6's line"
+                  % (tag, route, order),
+                  V.stuck(view) and said.startswith(stuck_head)
+                  and {"pdfpane", "pdfpane_sync", "pdfpane_find"}
+                  <= set(before) and only_stuck(views),
+                  "before=%r after=%r clone=%r" % (
+                      sorted(before), keys_of(view), keys_of(other)))
+            the_late_post(view)
+            unstick(view)
+        return
+    if arm in ("(st2)", "(st3)", "(st8)"):
+        path = copy_of(name)
+        view, viewer = open_tab(path)
+        mark(viewer)
+        # A Save As whose copy did not go over: its copy kept and pointed
+        # to (C-6).
+        target = os.path.join(folder(), "target.pdf")
+        with open(target, "wb") as fh:
+            fh.write(b"his old file\n")
+        undo = copy_over_fails("at the open")
+        try:
+            save_as(view, target)
+        finally:
+            undo()
+        copy = V.kept_copy(view)
+        pointer = ("PdfPane: your annotated PDF from an earlier Save As is "
+                   "still kept in %s" % copy)
+        saveas = view.get_status("pdfpane_saveas")
+        if arm == "(st8)":
+            # A second Save As, interrupted by the reload: S-6 names its
+            # copy (C-7), the newest.
+            second = os.path.join(folder(), "second.pdf")
+            save_as(view, second,
+                    act=lambda v: menu_save(v, withhold_post=True))
+            reloaded(266, "vouched", "314")
+            said = err(view)
+            check("%s: S-6 names the interrupted Save As's copy; the older "
+                  "Save As line goes" % tag,
+                  copy and saveas and said.startswith("PdfPane: a Save As of")
+                  and copy not in said and only_stuck([view]),
+                  "said=%r keys=%r" % (said, keys_of(view)))
+            the_late_post(view)
+            unstick(view)
+            return
+        # ST2: the save line "found it read-only" with its reason, then a
+        # refusal's gap and the reload.
+        read_only(path)
+        try:
+            console(lambda: (menu_save(view), run_for(2500)))
+            reason = view.settings().get("pdf_pane_save_reason")
+            saved = line(view)
+            said = gap_reloaded(266, view)
+        finally:
+            writable(path)
+        if arm == "(st2)":
+            check("%s: the save line and its reason gone, the Save As line "
+                  "the bare pointer, S-6's marks form" % tag,
+                  "found it read-only" in saved and reason and copy
+                  and saveas and saveas != pointer
+                  and "restart Sublime to save its 1 mark(s)" in said
+                  and not view.settings().get("pdf_pane_save_reason")
+                  and only_stuck([view], {"pdfpane_saveas": pointer}),
+                  "saved=%r keys=%r" % (saved, keys_of(view)))
+            the_late_post(view)
+            unstick(view)
+            return
+        os.remove(copy)
+        activate(view)
+        check("%s: the copy deleted, he activates the stuck tab: the "
+              "pointer goes" % tag,
+              copy and only_stuck([view]), "keys=%r" % keys_of(view))
+        # Again, through the next refused save: a Save As line put back by
+        # hand is read again there (the keep test at every say_stuck).
+        view.set_status("pdfpane_saveas", pointer)
+        stuck_save(view)
+        check("%s: the copy deleted, the next refused save's post: the "
+              "pointer goes" % tag, only_stuck([view]),
+              "keys=%r" % keys_of(view))
+        unstick(view)
+        return
+    if arm == "(st4)":
+        path, view, viewer = declined_tab(name)
+        before = (view.get_status("pdfpane_disk"),
+                  view.settings().get("pdf_pane_disk_changed"))
+        said = gap_reloaded(266, view)
+        check("%s: the disk line and its setting gone" % tag,
+              all(before) and V.stuck(view)
+              and not view.settings().get("pdf_pane_disk_changed")
+              and only_stuck([view]),
+              "before=%r keys=%r setting=%r" % (
+                  before, keys_of(view),
+                  view.settings().get("pdf_pane_disk_changed")))
+        the_late_post(view)
+        unstick(view)
+        return
+    if arm == "(st5)":
+        warning = ("PdfPane: %s was overwritten with this tab's page text "
+                   "-- probably another plugin's save" % name)
+        for case in ("still page text", "complete again", "activation"):
+            reset()
+            path = copy_of(name)
+            original = read(path)
+            view, viewer = open_tab(path)
+            mark(viewer)
+            gap_reloaded(266, view)
+            # The warning by its own writer, the file page text: what the
+            # stuck tab's next say_stuck (a refused save) reads.
+            with open(path, "wb") as fh:
+                fh.write(b"\n" * 69)
+            V.say_overwritten(view, warning)
+            if case == "complete again":
+                with open(path, "wb") as fh:
+                    fh.write(original)
+            the_late_post(view)
+            stuck_save(view)
+            if case == "activation":
+                kept_then = overwritten(view) == warning
+                with open(path, "wb") as fh:
+                    fh.write(original)
+                activate(view)
+                ok = kept_then and only_stuck([view])
+            elif case == "still page text":
+                ok = only_stuck([view], {"pdf_overwritten": warning})
+            else:
+                ok = only_stuck([view])
+            check("%s: %s: the warning %s" % (
+                tag, case, "kept" if case == "still page text" else "gone"),
+                ok, "keys=%r" % keys_of(view))
+            with open(path, "wb") as fh:
+                fh.write(original)
+            unstick(view)
+        return
+    # (st9) 3-a: an F-1 save line ("copy kept") names the copy; ST-1 erases
+    # the save line, and the Save As pointer still names that copy.
+    path = copy_of(name)
+    view, viewer = open_tab(path)
+    mark(viewer)
+    alias = os.path.join(folder(), "alias.pdf")
+    os.link(path, alias)
+    AFTER_WRITE.append(lambda at: at == alias and another_program(
+        alias, writes=True))
+    try:
+        save_as(view, alias)
+    finally:
+        release_others()
+        del AFTER_WRITE[:]
+    run_for(500)
+    copy = V.kept_copy(view)
+    saved = line(view)
+    said = gap_reloaded(266, view)
+    pointer = ("PdfPane: your annotated PDF from an earlier Save As is still "
+               "kept in %s" % copy)
+    check("%s: the F-1 save line named the copy; after ST-1 the Save As "
+          "pointer still names it" % tag,
+          copy and copy in saved and V.stuck(view)
+          and view.get_status("pdfpane_saveas") == pointer
+          and not line(view),
+          "saved=%r keys=%r" % (saved, keys_of(view)))
+    the_late_post(view)
+    # A "changed on disk" box from this shape (the PDF holds page lines
+    # under a tab that saves again), there with ST-1 reverted too
+    # (measured): not ST-1's. Its retarget checks run first.
+    unstick(view)
+    run_for(2500)
+    del CHANGED[:]
+
+
 # ------------------------------------------------- the once-only option
 
 def once_only():

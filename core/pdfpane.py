@@ -3364,10 +3364,10 @@ class PdfPaneListener(sublime_plugin.EventListener):
         self._repair(view)
         self._save_as_says(view, gap, message)
 
-    SAVE_AS_KEY = "pdfpane_saveas"
+    SAVE_AS_KEY = V.SAVE_AS_KEY
     #: C-6 (N5): the copy the tab's last Save As kept, for as long as the
     #: file is there (_save_as_carry).
-    SAVE_AS_KEPT = "pdf_pane_saveas_kept"
+    SAVE_AS_KEPT = V.SAVE_AS_KEPT
 
     def _save_as_says(self, view, gap, line):
         """C-6 ((C)): a Save As outcome's line -- to the console, the
@@ -3406,17 +3406,11 @@ class PdfPaneListener(sublime_plugin.EventListener):
         except Exception:
             traceback.print_exc()
 
-    def _kept_copy(self, view):
+    @staticmethod
+    def _kept_copy(view):
         """The copy the tab's last Save As kept, if the file is still
-        there; else None, and the pointer goes."""
-        try:
-            kept = view.settings().get(self.SAVE_AS_KEPT)
-            if kept and os.path.exists(kept):
-                return kept
-            view.settings().erase(self.SAVE_AS_KEPT)
-        except Exception:
-            traceback.print_exc()
-        return None
+        there; else None, and the pointer goes (V.kept_copy)."""
+        return V.kept_copy(view)
 
     @staticmethod
     def _another_file(target, pdf):

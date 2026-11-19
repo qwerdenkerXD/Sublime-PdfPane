@@ -245,7 +245,13 @@ or *no longer on disk* line: the bar says only *loading x.pdf...*, and a load
 that fails again says its fresh failure. A tab whose save was cut off by a
 PdfPane reload keeps its own line through it; if that save still holds the PDF
 (a PdfPane reload inside it leaves the hold until Sublime exits), the line says
-to restart Sublime.
+to restart Sublime. Beside that line such a tab shows only what is still true:
+its page line, an earlier act's line, a find answer, a *changed on disk* line
+and the save line go; a copy an earlier Save As kept stays named (*your
+annotated PDF from an earlier Save As is still kept in …*) while it is there
+-- unless the cut-off save was itself a Save As, whose newer copy the line
+names -- and *overwritten with this tab's page text* stays until the PDF is
+whole again, both checked again when you come back to the tab.
 While the password you typed is being
 checked — seconds on a big PDF — the tab and those keys say *checking the
 password for x.pdf...*; then *loading x.pdf...*, or *Wrong password* with the

@@ -2943,8 +2943,7 @@ class Viewer:
         for other in buffer_views(self.view):
             if not keep_err:
                 other.erase_status("pdfpane_err")
-            other.erase_status(declined.DISK_STATUS)
-            other.settings().erase("pdf_pane_disk_changed")
+            erase_disk_line(other)
 
     def _start_carried(self, carried, on_ready, on_error):
         """C-5', the carried build: a reload's boxes for this tab lay it out
@@ -11452,7 +11451,10 @@ def retry_wanted(view):
 
 def retry_on_activation(view):
     """on_activated_async's half: test here, reopen on the UI thread, where
-    the test is made again (the tab may have changed in between)."""
+    the test is made again (the tab may have changed in between). A stuck
+    tab is never reopened; its lines' keep tests run (ST-1)."""
+    if stuck_keep_on_activation(view):
+        return
     if retry_wanted(view):
         sublime.set_timeout(lambda: reopen(view) if retry_wanted(view)
                             else None, 0)
@@ -12306,7 +12308,9 @@ def say_stuck(view):
     from PdfPane (on 4213 a set_name there can lose Sublime's file state)
     -- and no retarget: it rests where its dead save left it, and its next
     refused save's post puts any other name back. On every view of the
-    buffer, each on its own. The line, also returned."""
+    buffer, each on its own. The line, also returned. First, ST-1 (batch
+    5 (1)): every other line of the dead generation goes (stuck_clear)."""
+    stuck_clear(view)
     keyed = next((other for other in buffer_views(view)
                   if other.settings().get("pdf_pane_path")), view)
     name = os.path.basename(keyed.settings().get("pdf_pane_path") or "")
@@ -12343,6 +12347,109 @@ def say_stuck(view):
         except Exception:
             traceback.print_exc()
     return line
+
+
+#: C-6: the tab's Save As line, and the copy its last Save As kept, for as
+#: long as the file is there (PdfPaneListener._save_as_carry).
+SAVE_AS_KEY = "pdfpane_saveas"
+SAVE_AS_KEPT = "pdf_pane_saveas_kept"
+
+#: ST-1: the keys a stuck tab's bar loses whatever they say -- the page
+#: line (nothing renders), a past act's line ("ctrl+s to keep it" cannot be
+#: done), the find panel's answers (no search exists).
+STUCK_ERASED = ("pdfpane", "pdfpane_sync", FIND_STATUS_KEY)
+
+
+def erase_disk_line(view):
+    """The disk line and the setting its ask keymap reads (A-1, ST-1)."""
+    view.erase_status(declined.DISK_STATUS)
+    view.settings().erase("pdf_pane_disk_changed")
+
+
+def kept_copy(view):
+    """The copy the tab's last Save As kept (SAVE_AS_KEPT), if the file is
+    still there; else None, and the pointer goes."""
+    try:
+        kept = view.settings().get(SAVE_AS_KEPT)
+        if kept and os.path.exists(kept):
+            return kept
+        view.settings().erase(SAVE_AS_KEPT)
+    except Exception:
+        traceback.print_exc()
+    return None
+
+
+def stuck_clear(view):
+    """ST-1 (batch 5 (1), design.md and its attack): becoming stuck ends
+    every line but the ones about the file or a kept copy, on every view
+    of the buffer (a clone included) -- no Viewer of the new generation
+    ever exists on a stuck tab (S-4), so none of their erasers runs, and
+    the dead generation's own timers write nothing (G-7). Erased: the page
+    line, the sync line, the find answers, the disk line and its setting,
+    the save line and its reason (its remedy cannot run; S-6 names the
+    one). Kept while true: the Save As pointer and the write-nothing
+    warning (stuck_keep). Idempotent: say_stuck runs it at every refused
+    stuck save, and the keep tests are read again each time."""
+    try:
+        for other in buffer_views(view):
+            for key in STUCK_ERASED:
+                other.erase_status(key)
+            erase_disk_line(other)
+        clear_save_status(view)
+        stuck_keep(view, say=True)
+    except Exception:
+        traceback.print_exc()
+
+
+def stuck_keep(view, say=False):
+    """ST-1's two keep tests, at every say_stuck and when he activates the
+    stuck tab:
+      * The Save As line (SAVE_AS_KEY), on the views that carry it: while
+        the copy a Save As kept is still there, the bare pointer to it --
+        never the old line, whose remedies ("Save As again", "copy that
+        file over X") a stuck tab cannot perform -- and "from an earlier
+        Save As", never "the last": S-6 names any newer copy. When S-6
+        names a C-7 copy (a Save As interrupted by the reload), the line
+        goes: that copy is the newest, and the older one may lack marks
+        made since. A copy gone: the line goes. `say` (say_stuck) writes
+        the pointer; an activation only erases.
+      * The write-nothing warning (OVERWRITTEN): it goes once the PDF is a
+        complete file again (overwritten_gone), as a Viewer's decide would
+        take it."""
+    views = buffer_views(view)
+    copy = None
+    if save_as_copy(view) is None:
+        copy = next((kept for kept in map(kept_copy, views) if kept), None)
+    line = ("PdfPane: your annotated PDF from an earlier Save As is still "
+            "kept in %s" % copy) if copy else None
+    bar = bar_text(line, copy) if line else None
+    rewritten = False
+    for other in views:
+        said = other.get_status(SAVE_AS_KEY)
+        if not said:
+            continue
+        if bar is None:
+            other.erase_status(SAVE_AS_KEY)
+        elif say and said != bar:
+            other.set_status(SAVE_AS_KEY, bar)
+            rewritten = True
+    if rewritten and bar != line:
+        print(line)                     # the console keeps the full path
+    keyed = next((other for other in views
+                  if other.settings().get("pdf_pane_path")), view)
+    path = keyed.settings().get("pdf_pane_path")
+    if path:
+        overwritten_gone(keyed, path)
+
+
+def stuck_keep_on_activation(view):
+    """ST-1's keep tests when he looks at a stuck tab (the attack's class
+    3: nothing else re-tests them until the next refused stuck save). On
+    the UI thread; True if the tab is stuck."""
+    if not stuck(view):
+        return False
+    sublime.set_timeout(lambda: stuck(view) and stuck_keep(view), 0)
+    return True
 
 
 def caption_if_nameless(view, text):

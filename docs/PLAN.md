@@ -1417,6 +1417,43 @@ What a save of a PDF tab does now:
       PdfPane disabled, a held .txt's ctrl+s opens the same dialog, 4/4 on both builds: Sublime decides it before any
       plugin's pre. PdfPane's own ctrl+s says "open in another program; close it there, then save again" and opens no
       dialog.
+  - **Batch 5 (1), ST-1: a stuck tab's bar says only what is true** (built 2026-11-19; design
+    `~/.claude-scratch/pdfpane/batch5/design.md` (1), attack `batch5/attack.md`, the coordinator's settlements; class
+    1). The rig's ST1/ST2 (4/4 each, *Batch 4 (58d873d)*): beside S-6's line a stuck tab kept the dead generation's
+    lines -- "Page 1 / 70 ...", "highlighted maps -- ctrl+s to keep it" (the mark was in d.pdf, and a stuck tab's
+    ctrl+s starts nothing), the save line "found it read-only; clear that, then save again" (the attribute was clear;
+    the leaked hold stops a save), the Save As line with its remedies -- since `say_stuck` wrote only `pdfpane_err`
+    and no Viewer of the new generation ever exists on a stuck tab (S-4) to run any eraser. **Rule ST-1:**
+    `V.stuck_clear`, first in `say_stuck` (every route that finds a tab stuck: plugin_loaded's sweep, boot's
+    detach sweep, `_stuck_save`, `_put_back_stuck`, the save command), on every view of the buffer: erases
+    `pdfpane`, `pdfpane_sync`, `pdfpane_find` (`STUCK_ERASED`), the disk line and its setting (`erase_disk_line`,
+    shared with A-1's `_end_old_lines`), the save line and its reason (`clear_save_status`); then `stuck_keep`:
+    - **the Save As line (the settlements):** while the copy a Save As kept is still there (`V.kept_copy`, now the
+      listener's `_kept_copy` too), it is REWRITTEN to the bare pointer "PdfPane: your annotated PDF from an earlier
+      Save As is still kept in %TEMP%\<leaf>" -- no remedy a stuck tab cannot perform -- on the views that carry the
+      key; a copy gone, it goes. When S-6 names a C-7 copy (the cut-off save was a Save As), it is ERASED: that copy
+      is the newest, never "last" for one that is not;
+    - **the write-nothing warning** stays only while the PDF is not complete (`overwritten_gone`).
+    - **Re-read:** both keep tests run again at every `say_stuck` and when he activates the stuck tab
+      (`retry_on_activation` -> `stuck_keep_on_activation`, on the UI thread; it erases only). Idempotent. My calls:
+      the stuck pointer is `bar_text`'s form, not P-2's cut (the coordinator's text names the leaf, and on a stuck bar
+      only S-6's line stands beside it); its full path is printed once, when the key is rewritten.
+    - **Rows:** savenet_probe 266 -- (st1) ST1's shape with a clone, (st2) ST2's (the save line and reason gone, the
+      pointer, S-6's marks form), (st3) the copy deleted, then an activation and then a refused save, (st4) a declined
+      tab, (st5) the warning with the PDF still page text, complete again, and complete again before an activation,
+      (st6) both reload routes and both orders with a clone, (st7) +7 s, (st8) S-6 naming a C-7 copy, (st9) 3-a, an F-1
+      "copy kept" save line erased and its copy still named by the pointer. Reverts red (13): each erase removed ((st1),
+      (st6), (st7)), the save line kept ((st2)), the Save As line erased always ((st2), (st9)) or kept whole ((st2),
+      (st9)), the keep tests read once ((st3), (st5)), no activation test ((st3), (st5)), the disk setting left ((st4)),
+      the warning kept or erased always ((st5)), the tab alone ((st1), (st6), (st7)), the pointer beside a C-7 copy
+      ((st8)); (st7) and (st9) pin.
+    - **Declared (class 3):** **X-ST-NEWCLONE** -- a clone made after the tab became stuck, and a heir that inherits
+      the stuck mark from a tab closed after that, show no S-6 line until a refused stuck save or ctrl+s re-says it
+      (`say_stuck` writes the views that exist; no Viewer means no `place()`). An async poll tick of the dead
+      generation already running when it retires can finish one `update_status`, a `pdfpane` write, after the sweep
+      (one tick; `Place.update_status` writes only a changed line, so likely a no-op). The warning's remedy (rebuild,
+      restore) may wait for the restart S-6 names when the dead generation's hold holds the PDF (a rare chain). The
+      dead generation's decoy and holds stay until Sublime exits (X-Y2', X-Z), as before.
   - **Batch 5 (2), P-2: the Save As key's bar form** (built 2026-11-19; design
     `~/.claude-scratch/pdfpane/batch5/design.md` (2); his eye, the coordinator's call; class 3, no attack). Batch 4's
     P-1 shot at 1,920 px: the save line with its instruction (about 175 characters) whole, the Save As line beside it

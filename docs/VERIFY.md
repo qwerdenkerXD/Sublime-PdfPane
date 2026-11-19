@@ -791,8 +791,13 @@ between are your hands.
       clone -- the PDF's head afterwards. **Looks like:** the clone keeps its
       pages and its mark through every route, and the PDF's sha moves only
       at the save that writes the mark.
-- [ ] [dev rig] **Batch 5** (built 2026-11-19; `savenet_probe` row 265;
-      4215 + 4213, fixture copies only). (P-2) the (f) shot again at
+- [ ] [dev rig] **Batch 5** (built 2026-11-19; `savenet_probe` rows 265-266;
+      4215 + 4213, fixture copies only). (ST-1) ST1's and ST2's jobs again
+      (the reload from the probe's `on_pre_save`): the bar shot after the
+      reload, on the tab and its clone -- only the stuck line, plus in ST2
+      the Save As pointer "... from an earlier Save As is still kept in
+      %TEMP%\..." while its copy exists; then the copy deleted and the tab
+      activated -- the pointer gone. (P-2) the (f) shot again at
       1,920 px, with a C-6 or C-7 Save As line up: is the Save As key its
       first clause with "(see the console)", does the console have the line
       whole, and are Sublime's own fields (branch, Tab Size, syntax) on the
