@@ -1535,6 +1535,9 @@ def orphan_lines(done):
 # A): the file's name, then the pages read so far and the total, each with
 # thousands separators (Viewer._say_count).
 LOADING_COUNT = "PdfPane: loading %s -- %s of %s pages read"
+# Said when the read is done, before the layout holds the UI thread for
+# seconds on a big document (round 2, P-1): the count whole, and what comes.
+LOADING_DONE = LOADING_COUNT + "; laying them out..."
 
 
 # W1's fallback (W-5): its copy-in failed, and the save was written in
@@ -2938,6 +2941,11 @@ class Viewer:
                 error, locked = str(e), True
             except Exception as e:
                 error = declined.said_text(e)
+            if boxes and not error and counted:
+                # P-1: the read is done; the layout's hold comes next. Past
+                # the throttle, whose last quarter second never posted.
+                sublime.set_timeout(lambda: self._say_count(
+                    gen, len(boxes), len(boxes), final=True), 0)
             sublime.set_timeout(
                 lambda: self._loaded(gen, boxes, warning, error, locked,
                                      on_ready, on_error, stamp, st), 0)
@@ -2952,7 +2960,7 @@ class Viewer:
         for other in buffer_views(self.view):
             other.set_status("pdfpane", text)
 
-    def _say_count(self, gen, done, total, rebuild=False):
+    def _say_count(self, gen, done, total, rebuild=False, final=False):
         """A count the read's LoadProgress posted, said while it is still
         news: the live generation's Viewer, open, and not landed yet -- a
         post queued before _loaded and run after it, or a closed Viewer's,
@@ -2962,7 +2970,9 @@ class Viewer:
         (_reload_hold); the places' page line is then written afresh at
         its landing, or at the next tick after its failure (Place's
         update_status writes only a changed line, so its memory of the last
-        one goes)."""
+        one goes). `final`: the read is done (round 2, P-1), the count
+        whole and "laying them out..." -- posted by the read itself when
+        geometry() returns, past the throttle."""
         if sublime.retired or self._closed or not self.view.is_valid():
             return
         if rebuild:
@@ -2970,9 +2980,9 @@ class Viewer:
                 return
         elif gen != self.generation or self.layout is not None:
             return
-        self._say_load(LOADING_COUNT % (os.path.basename(self.path),
-                                        "{:,}".format(done),
-                                        "{:,}".format(total)))
+        self._say_load((LOADING_DONE if final else LOADING_COUNT)
+                       % (os.path.basename(self.path), "{:,}".format(done),
+                          "{:,}".format(total)))
         if rebuild:
             for place in self.live_places():
                 place._status_line = None
@@ -9639,6 +9649,11 @@ class Viewer:
                     error = str(e)
             except Exception as e:
                 error = declined.said_text(e)
+            if boxes and not error and counted:
+                # P-1, the rebuild's: the read is done, the layout next.
+                sublime.set_timeout(lambda: self._say_count(
+                    gen, len(boxes), len(boxes), rebuild=True, final=True),
+                    0)
             sublime.set_timeout(
                 lambda: self._reloaded(gen, chrome, boxes, warning, error,
                                        stamp, st), 0)

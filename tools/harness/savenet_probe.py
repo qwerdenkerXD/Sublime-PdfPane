@@ -18027,6 +18027,139 @@ def _(arm, label):
                 other.get_status("pdfpane"))))
 
 
+# --------------- the loading line, round 2 (P-1 the final line, P-3 owner)
+
+@contextlib.contextmanager
+def line_at(method):
+    """The tab's `pdfpane` line as Viewer.<method> (_loaded, _reloaded)
+    begins, each time, into the list yielded."""
+    seen = []
+    real = getattr(V.Viewer, method)
+
+    def spy(self, *args, **kwargs):
+        seen.append(self.view.get_status("pdfpane"))
+        return real(self, *args, **kwargs)
+    setattr(V.Viewer, method, spy)
+    try:
+        yield seen
+    finally:
+        setattr(V.Viewer, method, real)
+
+
+def done_line(name, n):
+    return V.LOADING_DONE % (name, "{:,}".format(n), "{:,}".format(n))
+
+
+@row(268, [("p1", "a fresh open: the final line before the layout"),
+           ("p2", "a rebuild: the final line before its layout"),
+           ("p3", "a recoverable damaged document"),
+           ("p4", "a load that fails"),
+           ("p7", "a fresh open, the writes in order")])
+def _(arm, label):
+    # Round 2 of the loading line (design loading/design.md 'Round 2'):
+    # P-1, when geometry() returns its boxes the read posts "N of N pages
+    # read; laying them out..." before _loaded / _reloaded, past the
+    # throttle, through _say_count's guards; none on an error.
+    tag = "row 268 %s %s" % (arm, label)
+    only = os.environ.get("R21_ARMS")
+    if only and arm not in only.split(","):
+        return
+    big = big_copy("p the 20,000 pages.pdf")
+    name = os.path.basename(big)
+    if arm in ("p1", "p7"):
+        BACKEND.gate.clear()
+        view, viewer = open_tab(big, loaded=False)
+        said = pdfpane_said(view)
+        with line_at("_loaded") as seen:
+            BACKEND.gate.set()
+            wait_for(lambda: viewer.layout is not None, 60)
+            run_for(1500)
+        landed = view.get_status("pdfpane")
+        if arm == "p1":
+            check("%s: the line as _loaded begins is %r; then the page line "
+                  "(no final post: the throttled count below 20,000 stands)"
+                  % (tag, done_line(name, 20000)),
+                  seen == [done_line(name, 20000)]
+                  and landed.startswith("Page"), repr((seen, landed)))
+        else:
+            final = said.index(done_line(name, 20000)) \
+                if done_line(name, 20000) in said else -1
+            check("%s: counts, the final line, then the page line -- no page "
+                  "line before the final one" % tag,
+                  final > 0 and all(" pages read" in line
+                                    for line in said[:final])
+                  and said[final + 1:] and all(
+                      line.startswith("Page") for line in said[final + 1:]),
+                  repr(said))
+        return
+    if arm == "p2":
+        view, viewer = open_tab(big)
+        run_for(1500)
+        with line_at("_reloaded") as seen:
+            viewer.reload()
+            wait_for(lambda: viewer._reload_hold is None, 60)
+            run_for(1500)
+        check("%s: the line as _reloaded begins is %r; then the page line "
+              "(the final post on start() only: a count stands)"
+              % (tag, done_line(name, 20000)),
+              seen == [done_line(name, 20000)]
+              and view.get_status("pdfpane").startswith("Page"),
+              repr((seen, view.get_status("pdfpane"))))
+        return
+    if arm == "p3":
+        real = BACKEND.geometry
+
+        def damaged(pdf, password=None, **counted):
+            boxes = real(pdf, password=password, **counted)
+            raise R.DamagedDocument("p3 is damaged (the probe)", boxes,
+                                    recoverable=True)
+        BACKEND.geometry = damaged
+        try:
+            BACKEND.gate.clear()
+            view, viewer = open_tab(big, loaded=False)
+            with line_at("_loaded") as seen:
+                BACKEND.gate.set()
+                wait_for(lambda: viewer.layout is not None, 60)
+                run_for(1500)
+        finally:
+            del BACKEND.geometry
+        landed = view.get_status("pdfpane")
+        check("%s: the final line too, then the page line and its warning"
+              % tag, seen == [done_line(name, 20000)]
+              and landed.startswith("Page") and "p3 is damaged" in landed,
+              repr((seen, landed)))
+        return
+    # p4: a kept tab's Reload whose read counts, then fails.
+    view, viewer = open_tab(big)
+    heir = clone(view)
+    BACKEND.geometry_fails = True
+    close(view, "nein")
+    wait_for(lambda: not heir.valid or err(heir))
+    BACKEND.geometry_fails = False
+    if not is_kept(heir):
+        raise RuntimeError("no kept heir for %s" % big)
+    real = BACKEND.geometry
+
+    def fails(pdf, password=None, **counted):
+        real(pdf, password=password, **counted)
+        raise R.RendererError("p4 failed (the probe)")
+    said = pdfpane_said(heir)
+    BACKEND.geometry = fails
+    try:
+        reload_tab(heir)
+        wait_for(lambda: V.for_view(heir) is None and "p4 failed" in (
+            err(heir) + heir.get_status("pdfpane")), 60)
+        run_for(1500)
+    finally:
+        del BACKEND.geometry
+    check("%s: counts, but no final line, and the failure line (the final "
+          "line posted before the error check)" % tag,
+          counts(said) and not any("laying them out" in line
+                                   for line in said)
+          and "could not open %s" % name in err(heir),
+          repr((said[-3:], err(heir), heir.get_status("pdfpane"))))
+
+
 # ------------------------------------------------- the once-only option
 
 def once_only():
