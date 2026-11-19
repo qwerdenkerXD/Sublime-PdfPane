@@ -2385,8 +2385,12 @@ class Place:
     def update_status(self):
         """This view's place kept (pdf_pane_page), and its status line: its
         own page, the buffer's zoom, on this view (F-STATUS). Written only
-        when it says something new."""
+        when it says something new -- but not while a rebuild's read counts
+        (round 2, P-3): the count owns the `pdfpane` key until the reload
+        ends, and the place is still kept."""
         self.remember_place()
+        if self.viewer.count_owns_line():
+            return
         if self.owed is None:
             line = self.viewer.status_line(self.current_page())
         else:
@@ -2700,6 +2704,8 @@ class Viewer:
         # geometry is read, "failed" after it failed, None otherwise. No
         # chunk is read under the old page count (A1, A5, F3).
         self._reload_hold = None
+        # The doc_gen of a rebuild whose read counts on the bar (P-3).
+        self._count_owner = None
         # The index belongs to the document, not to a query. Keeping it only
         # inside the SearchSession meant a second search started from
         # nothing and parked forever waiting for an index that was already
@@ -2960,6 +2966,14 @@ class Viewer:
         for other in buffer_views(self.view):
             other.set_status("pdfpane", text)
 
+    def count_owns_line(self):
+        """Is a rebuild's read live and counting on the bar (round 2, P-3)?
+        Then the count owns the `pdfpane` key: no place writes its page
+        line over it until _reloaded."""
+        return (self._count_owner is not None
+                and self._count_owner == self.doc_gen
+                and self._reload_hold == ("reading", self.doc_gen))
+
     def _say_count(self, gen, done, total, rebuild=False, final=False):
         """A count the read's LoadProgress posted, said while it is still
         news: the live generation's Viewer, open, and not landed yet -- a
@@ -2967,10 +2981,9 @@ class Viewer:
         or another load's, says nothing. `rebuild`: the read of the Viewer's
         own reload (his decision 2026-11-19: "yes, would be consistent"),
         `gen` its doc_gen, news while that reload has not landed
-        (_reload_hold); the places' page line is then written afresh at
-        its landing, or at the next tick after its failure (Place's
-        update_status writes only a changed line, so its memory of the last
-        one goes). `final`: the read is done (round 2, P-1), the count
+        (_reload_hold); from its first count it owns the `pdfpane` key
+        until _reloaded (`_count_owner`, P-3), which hands the line back to
+        the places. `final`: the read is done (round 2, P-1), the count
         whole and "laying them out..." -- posted by the read itself when
         geometry() returns, past the throttle."""
         if sublime.retired or self._closed or not self.view.is_valid():
@@ -2984,8 +2997,7 @@ class Viewer:
                        % (os.path.basename(self.path), "{:,}".format(done),
                           "{:,}".format(total)))
         if rebuild:
-            for place in self.live_places():
-                place._status_line = None
+            self._count_owner = gen
 
     def _end_old_lines(self):
         """A new Viewer's load start (not the carried one) ends the lines of
@@ -9703,6 +9715,13 @@ class Viewer:
 
     def _reloaded(self, gen, chrome, boxes, warning, error, stamp=None,
                   claim_st=None):
+        # P-3: whatever this answer is -- a landing, a failure, one dropped
+        # for a stale generation -- the count no longer owns the line, and
+        # every place writes its page line afresh at the landing or the next
+        # tick (Place.update_status writes only a changed line).
+        self._count_owner = None
+        for place in self.live_places():
+            place._status_line = None
         if gen != self.doc_gen or not self.view.is_valid():
             # A dropped answer is never permanent: poll's next tick decides
             # the file afresh (no `seen`).

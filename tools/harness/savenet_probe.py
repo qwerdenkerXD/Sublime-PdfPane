@@ -18054,7 +18054,12 @@ def done_line(name, n):
            ("p2", "a rebuild: the final line before its layout"),
            ("p3", "a recoverable damaged document"),
            ("p4", "a load that fails"),
-           ("p7", "a fresh open, the writes in order")])
+           ("p7", "a fresh open, the writes in order"),
+           ("p5", "a rebuild's counts and poll ticks between them"),
+           ("p6s", "after a rebuild lands"),
+           ("p6f", "after a rebuild fails"),
+           ("p6d", "after a rebuild's answer is dropped (stale)"),
+           ("p8", "a clone during a rebuild")])
 def _(arm, label):
     # Round 2 of the loading line (design loading/design.md 'Round 2'):
     # P-1, when geometry() returns its boxes the read posts "N of N pages
@@ -18063,6 +18068,70 @@ def _(arm, label):
     tag = "row 268 %s %s" % (arm, label)
     only = os.environ.get("R21_ARMS")
     if only and arm not in only.split(","):
+        return
+    if arm in ("p5", "p6s", "p6f", "p6d", "p8"):
+        # P-3: the count owns `pdfpane` until the reload ends. A rebuild of
+        # a tab and a clone, its read held at the probe's gate, counts said
+        # on the model's clock with poll ticks between them.
+        path = copy_of("%s.pdf" % arm)
+        view, viewer = open_tab(path)
+        other = clone(view)
+        run_for(1500)
+        page_line = view.get_status("pdfpane")
+        tab_said, clone_said = pdfpane_said(view), pdfpane_said(other)
+        BACKEND.gate.clear()
+        try:
+            viewer.reload()
+            for done, page in ((10, 5), (30, 12), (50, 20)):
+                viewer._say_count(viewer.doc_gen, done, 70, rebuild=True)
+                # p5, p8: he scrolls through the rebuild's read -- a page
+                # turn on both views; then two poll ticks. p6: no scroll,
+                # so only the reset memory brings the page line back.
+                for scrolled in ((view, other) if arm in ("p5", "p8")
+                                 else ()):
+                    scrolled.set_viewport_position(
+                        (0, viewer.layout.page_top(page) + 5), False)
+                tick(viewer)
+                tick(viewer)
+            during = (view.get_status("pdfpane"), other.get_status("pdfpane"))
+            if arm == "p6f":
+                BACKEND.geometry_fails = True
+            elif arm == "p6d":
+                viewer._drop_text()         # the answer will be stale
+        finally:
+            BACKEND.gate.set()
+        try:
+            wait_for(lambda: viewer._count_owner is None if arm == "p6d"
+                     else viewer._reload_hold != ("reading", viewer.doc_gen),
+                     20)
+            run_for(1000)
+            tick(viewer)
+        finally:
+            BACKEND.geometry_fails = False
+        after = (view.get_status("pdfpane"), other.get_status("pdfpane"))
+        count = V.LOADING_COUNT % (os.path.basename(path), "50", "70")
+        if arm in ("p5", "p8"):
+            said = tab_said if arm == "p5" else clone_said
+            pages = [line for line in said if line.startswith("Page")]
+            check("%s: the %s's writes are counts until the landing, then "
+                  "its page line, no page line between (%s)"
+                  % (tag, "tab" if arm == "p5" else "clone",
+                     "the skip removed: the flip" if arm == "p5"
+                     else "the skip on the tab's place only"),
+                  during == (count, count) and pages
+                  and said.index(pages[0]) >= len(said) - len(pages)
+                  and all(line.startswith("Page")
+                          for line in said[said.index(pages[0]):])
+                  and after[0].startswith("Page")
+                  and after[1].startswith("Page"),
+                  repr((during, said[-4:], after)))
+            return
+        check("%s: the page line written again on both views (the memory "
+              "not reset at _reloaded: the count stands for good)" % tag,
+              during == (count, count) and after[0].startswith("Page")
+              and after[1].startswith("Page") and not viewer.count_owns_line(),
+              repr((during, after, page_line, viewer._count_owner,
+                    viewer.disk[0], viewer._reload_hold, viewer.doc_gen)))
         return
     big = big_copy("p the 20,000 pages.pdf")
     name = os.path.basename(big)
