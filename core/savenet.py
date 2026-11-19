@@ -712,17 +712,13 @@ SAVE_AS_SAID = {
 }
 
 # A timed-out in-place save's outcomes (R2-1 R-C), each its own line, of
-# our PDF only: "timed out" (the file as it was: nothing written), "cannot
-# tell" (it changed and ends with %%EOF: PdfPane's own append whose SAVED
-# was lost, or another writer's), "may be damaged" (changed, no final
-# %%EOF: an append cut short), "gone" (the file is not there). What each
-# says inside a later Save As line (last_save_as_line, B2).
-TIMED_OUT_SAID = {
-    "timed out": "its save took longer than {timeout:g} s",
-    "cannot tell": "PdfPane cannot tell whether its save wrote it",
-    "may be damaged": "its save was stopped while writing it",
-    "gone": "it was not there after its save",
-}
+# our PDF only -- never kept at a Save As target, so never in a Save As
+# line (last_save_as_line): "timed out" (the file as it was: nothing
+# written), "cannot tell" (it changed and ends with %%EOF, or could not be
+# read: PdfPane's own append whose SAVED was lost, or another writer's),
+# "may be damaged" (changed, no final %%EOF: an append cut short), "gone"
+# (the file is not there).
+TIMED_OUT = ("cannot tell", "gone", "may be damaged", "timed out")
 
 def discard_caption(n):
     """The context menu's entry that drops `n` unsaved changes
@@ -747,7 +743,7 @@ def discard_caption(n):
 # when PdfPane's own bookkeeping raised.
 REASONS = (("not open", "loading", "noroom", "writable now", "changed",
             "booking", "copy kept") + tuple(sorted(SAVE_AS_SAID))
-           + tuple(sorted(FOUND)) + tuple(sorted(TIMED_OUT_SAID)))
+           + tuple(sorted(FOUND)) + TIMED_OUT)
 
 # "copy kept" (batch 3, F-1): what the file the copy must go over holds,
 # read by its own path, in the save line that carries C-7's instruction.
@@ -766,9 +762,6 @@ def last_save_as_line(target, reason, pdf):
     Overwrite retrying what PdfPane had put back on the PDF."""
     if reason in FOUND:
         why, remedy = FOUND[reason], TARGET_REMEDIES[reason][0]
-    elif reason in TIMED_OUT_SAID:
-        why = TIMED_OUT_SAID[reason].format(timeout=FLUSH_TIMEOUT)
-        remedy = "Save As again"
     else:
         why = SAVE_AS_SAID.get(reason, FOUND["other"])
         remedy = "Save As again"
@@ -799,7 +792,7 @@ def _after_timeout_line(reason, n, name, opened, reload):
                 % (marks, name, FLUSH_TIMEOUT, "" if n == 1 else "s",
                    _are(n)))
     else:
-        line = ("PdfPane: PdfPane cannot tell whether this save wrote your "
+        line = ("PdfPane: cannot tell whether this save wrote your "
                 "marks -- they stay unsaved here; Reload shows what %s "
                 "holds; if %s already has this save's marks, the context "
                 "menu's \"%s\" keeps the file's"
@@ -849,7 +842,7 @@ def status_line(reason, n, name, here=True, opened=True, target=False,
         return ("PdfPane: %s changed on disk since this tab read it -- your "
                 "marks were not written; PdfPane: Reload, then save" % name)
     reload = "PdfPane: Reload" if here else "PdfPane: Reload in its other tab"
-    if reason in TIMED_OUT_SAID:
+    if reason in TIMED_OUT:
         return _after_timeout_line(reason, n, name, opened, reload)
     if reason in SAVE_AS_SAID or reason == "booking":
         # A Save As's own outcomes: the target is not "found" anything; and

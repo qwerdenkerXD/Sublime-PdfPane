@@ -1480,7 +1480,7 @@ What a save of a PDF tab does now:
       `_flushed` raises `TimedOut` (only for a timeout; every op line that came is ignored), and flush_pending's
       in-place branch judges the file against its own stat taken just before the run (`V.after_timeout`):
       unchanged (mtime, size; dev and inode where non-zero) -> "timed out"; gone -> "gone" (the GONE line
-      stands); changed and ending with `%%EOF` -> "cannot tell" (nothing booked, nothing claimed, the
+      stands); changed and ending with `%%EOF`, or not readable to tell -> "cannot tell" (nothing booked, nothing claimed, the
       declined-reload rule speaks); changed without a final `%%EOF` -> "may be damaged". W1's timeout (now at
       FLUSH_TIMEOUT) is "timed out" by construction (`nothing_written`). The Save As copy and the print keep
       master's lines.
@@ -1506,18 +1506,26 @@ What a save of a PDF tab does now:
       twice; here SAVED and the op lines arrive, R-B treats a run that died after SAVED as one the timeout cut, and
       a read again that crashes too books the notes into neither `made` nor `booked` -- written once, out of
       `pending`. Not fixed here: its own item.
+    - **The review's follow-ups (2026-11-19):** the "cannot tell" line has one "PdfPane: " prefix; the four reasons
+      have no Save As line entry (they are never kept at a target); a changed file that cannot be read right after
+      the kill (on Windows, another program's exclusive handle) is "cannot tell", never "may be damaged" -- the
+      read says nothing about its end (`V.ends_with_eof` None; row 265 t16u, revert red).
     - **Declared (class 3):** **X-R21-RECUR** a file whose save takes longer than 120 s (+30 s while appending)
       times out on every in-place save; the line says so (his keep-120 s decision). **X-R21-DUP** after "cannot
       tell" and a Reload, a mark that WAS written is in the file and still pending, drawn at the same place, so it
       often looks like one; a save before the context menu's "Discard N unsaved changes" writes it twice -- the
       accepted cost, reached only when SAVED is lost between `saveIncremental` returning and its padded flush, or in
       the wsl relay.
-      **X-R21-FREEZE** the editor is frozen for the run (on_pre_save is synchronous), up to 120 + 30 s, and Windows
-      may offer "Close the program": master's freeze plus the grace while an append runs; no job sets
+      **X-R21-FREEZE** the editor is frozen for the run (on_pre_save is synchronous), up to 120 + 30 + 30 s (the
+      grace, then R-B's read again, bounded by FLUSH_GRACE, inside the same save), and Windows may offer "Close
+      the program": master's freeze plus the grace while an append runs; no job sets
       KILL_ON_JOB_CLOSE, so a forced close during the grace leaves mutool to finish its append, and hot exit brings
       the marks back pending over a file that holds them (master's shape for any forced close during a save).
       **X-R21-AUTORELOAD** with `reload_file_on_change` off and `reload_on_change` on, the poll reloads by itself
       after "cannot tell", so its "Reload shows" is already done: true, but it reads oddly.
+      **X-R21-EOF-SAVED** a run that ends on its own just after SAVED, inside the grace, is reported as a timeout
+      (the wait ends at SAVED and the kill comes before its end is seen), so its report is taken as cut: one more
+      R-B read, nothing lost (the review measured it: the run ended at 2.03 s, "timeout", SAVED in).
   - **A Hexadecimal tab reads "Western (Windows 1252)" after a save: harmless, no fix** (batch2 item 3; design §3).
     Western after a save is Sublime's re-detection, no guard: PdfPane sets no encoding anywhere; the put-back's
     retarget and read-back revert make Sublime read the PDF again and re-detect it, and verify.pdf natively opens as

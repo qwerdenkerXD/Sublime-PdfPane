@@ -17538,7 +17538,9 @@ TIMED_OUT_ARMS = [
     ("t9", "our append, its SAVED lost"),
     ("t11", "a repaired file, no timeout"),
     ("t12w", "W1's timeout"), ("t12c", "a Save As copy's timeout"),
-    ("t16", "our append cut"), ("t17", "the file deleted during the run")]
+    ("t16", "our append cut"),
+    ("t16u", "our append cut, the file unreadable after the kill"),
+    ("t17", "the file deleted during the run")]
 
 
 @row(265, TIMED_OUT_ARMS)
@@ -17630,7 +17632,7 @@ def _(arm, label):
     timeout, grace = 1.5, 2.0
     if arm in ("t5",):
         spins, grace = {"saving": 3000}, 5.0
-    elif arm in ("t6", "t12c", "t16", "t17"):
+    elif arm in ("t6", "t12c", "t16", "t16u", "t17"):
         spins = {"saving": 8000}
     elif arm in ("t7", "t8"):
         spins, grace = {"ops": 8000}, 4.0
@@ -17638,6 +17640,22 @@ def _(arm, label):
         spins = {"saved": 8000}
     if arm == "t16":
         after = cut_append
+    elif arm == "t16u":
+        # Changed, then held where it cannot be read (Windows: another
+        # program's exclusive handle right after the kill): read-denied
+        # until the save has judged it (the real after_timeout), then
+        # readable again for the rest of the model.
+        def after(target):
+            cut_append(target)
+            os.chmod(target, 0)
+        real_judge = V.after_timeout
+
+        def judged(*args):
+            try:
+                return real_judge(*args)
+            finally:
+                writable(path)
+        V.after_timeout = judged
     elif arm == "t17":
         after = os.unlink
     if arm == "t12w":
@@ -17667,6 +17685,10 @@ def _(arm, label):
     finally:
         BACKEND.during_write = None
         BACKEND.write_fails = None
+        if arm == "t16u":
+            V.after_timeout = real_judge
+            if os.path.exists(path):
+                writable(path)
     took = time.monotonic() - start
     if arm == "t8":
         timer.join()
@@ -17718,7 +17740,8 @@ def _(arm, label):
               and line(view) == "", "texts=%r" % texts(path))
         return
     words = {"t6": "timed out", "t7": "timed out", "t12w": "timed out",
-             "t8": "cannot tell", "t16": "may be damaged", "t17": "gone"}
+             "t8": "cannot tell", "t16": "may be damaged",
+             "t16u": "cannot tell", "t17": "gone"}
     if arm == "t11":
         check("%s: no SAVED, no timeout: master's line, never \"timed out\" "
               "(TimedOut for any run with no SAVED)" % tag,

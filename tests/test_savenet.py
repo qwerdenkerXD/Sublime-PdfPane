@@ -949,12 +949,11 @@ class TestStatusLine(unittest.TestCase):
                      "last save attempt timed out (the save took longer than "
                      "120 s); a save of this file may time out again -- your "
                      "marks are kept",
-        "cannot tell": "PdfPane: PdfPane cannot tell whether this save wrote "
-                       "your marks -- they stay unsaved here; Reload shows "
-                       "what thesis.pdf holds; if thesis.pdf already has "
-                       "this save's marks, the context menu's \"Discard 2 "
-                       "unsaved changes\" keeps "
-                       "the file's",
+        "cannot tell": "PdfPane: cannot tell whether this save wrote your "
+                       "marks -- they stay unsaved here; Reload shows what "
+                       "thesis.pdf holds; if thesis.pdf already has this "
+                       "save's marks, the context menu's \"Discard 2 unsaved "
+                       "changes\" keeps the file's",
         "may be damaged": "PdfPane: the save was stopped while writing "
                           "thesis.pdf -- it may be damaged; your marks are "
                           "still unsaved",
@@ -1002,12 +1001,12 @@ class TestStatusLine(unittest.TestCase):
                      "last save attempt timed out (the save took longer than "
                      "120 s); a save of this file may time out again -- your "
                      "marks are kept; PdfPane: Reload opens it again",
-        "cannot tell": "PdfPane: PdfPane cannot tell whether this save wrote "
-                       "your marks -- they stay unsaved here; Reload shows "
-                       "what thesis.pdf holds; if thesis.pdf already has "
-                       "this save's marks, the context menu's \"Discard 2 "
-                       "unsaved changes\" keeps "
-                       "the file's; PdfPane: Reload opens it again",
+        "cannot tell": "PdfPane: cannot tell whether this save wrote your "
+                       "marks -- they stay unsaved here; Reload shows what "
+                       "thesis.pdf holds; if thesis.pdf already has this "
+                       "save's marks, the context menu's \"Discard 2 unsaved "
+                       "changes\" keeps the file's; PdfPane: Reload opens it "
+                       "again",
         "read-only": "PdfPane: your 2 marks are not in thesis.pdf yet -- the "
                      "last save attempt found it read-only; clear that, then "
                      "PdfPane: Reload and save again",
@@ -1063,9 +1062,10 @@ class TestStatusLine(unittest.TestCase):
     def test_t10_a_timed_out_saves_lines(self):
         """R2-1 t10: the four outcomes of a timed-out in-place save are
         reasons of their own, never FOUND's ("the last save attempt found
-        it ..."), with the design's words; "timed out" names FLUSH_TIMEOUT
-        as it is; each has a Save As line of its own (B2), never "found it
-        unwritable". Revert: either reason put into FOUND."""
+        it ..."), with the design's words, one "PdfPane: " prefix; "timed
+        out" names FLUSH_TIMEOUT as it is. Never kept at a Save As target,
+        so no Save As line has them. Revert: either reason put into
+        FOUND."""
         for reason in ("timed out", "cannot tell", "may be damaged", "gone"):
             self.assertNotIn(reason, savenet.FOUND)
             self.assertIn(reason, savenet.REASONS)
@@ -1090,19 +1090,8 @@ class TestStatusLine(unittest.TestCase):
         with mock.patch.object(savenet, "FLUSH_TIMEOUT", 2):
             self.assertIn("(the save took longer than 2 s)",
                           savenet.status_line("timed out", 2, "x.pdf"))
-            self.assertEqual(
-                savenet.last_save_as_line("copy.pdf", "timed out", "c.pdf"),
-                "PdfPane: the last Save As did not write copy.pdf (its save "
-                "took longer than 2 s) -- this save wrote your marks into "
-                "c.pdf; to put them in copy.pdf, Save As again")
-        self.assertEqual(
-            savenet.last_save_as_line("copy.pdf", "cannot tell", "c.pdf"),
-            "PdfPane: the last Save As did not write copy.pdf (PdfPane cannot "
-            "tell whether its save wrote it) -- this save wrote your marks "
-            "into c.pdf; to put them in copy.pdf, Save As again")
-        for reason in savenet.TIMED_OUT_SAID:
-            self.assertNotIn("unwritable", savenet.last_save_as_line(
-                "copy.pdf", reason, "c.pdf"))
+        self.assertTrue(savenet.status_line("cannot tell", 1, "x.pdf")
+                        .startswith("PdfPane: cannot tell whether "))
 
     def test_the_copy_kept_line(self):
         """F-1: what the named file holds, read by its path; the same line

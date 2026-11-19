@@ -11438,9 +11438,11 @@ def after_timeout(path, before, error):
         was written. Also W1's every timeout (`nothing_written`);
       * "gone": the file is not there;
       * "cannot tell": anything else, ending with %%EOF -- our append whose
-        SAVED was lost, another writer's, only its date moved;
-      * "may be damaged": changed, and not ending with %%EOF -- an append
-        cut short."""
+        SAVED was lost, another writer's, only its date moved -- or that
+        cannot be read to tell (on Windows another program can hold it
+        exclusively right after the kill);
+      * "may be damaged": changed, and read not ending with %%EOF -- an
+        append cut short."""
     if getattr(error, "nothing_written", False):
         return "timed out"
     now = _stat(path)
@@ -11450,20 +11452,21 @@ def after_timeout(path, before, error):
             a == b for a, b in ((before.st_dev, now.st_dev),
                                 (before.st_ino, now.st_ino)) if a and b):
         return "timed out"
-    return "cannot tell" if ends_with_eof(path) else "may be damaged"
+    return "may be damaged" if ends_with_eof(path) is False else "cannot tell"
 
 
 def ends_with_eof(path, window=1024):
     """Does the file END with %%EOF, after trailing whitespace -- not only
     hold one near its end, as complete_on_disk asks (a cut append can
-    leave the previous revision's within its window)?"""
+    leave the previous revision's within its window)? None when it cannot
+    be read: that says nothing either way."""
     try:
         with open(path, "rb") as f:
             f.seek(0, os.SEEK_END)
             f.seek(max(0, f.tell() - window))
             tail = f.read()
     except OSError:
-        return False
+        return None
     return tail.rstrip(b" \t\r\n\x00\x0c").endswith(b"%%EOF")
 
 

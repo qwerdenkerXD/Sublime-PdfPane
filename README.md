@@ -555,7 +555,7 @@ writing its append then gets up to 30 s more. When it ends without saying
 it saved, the save is refused and the status bar says what the file shows:
 *the last save attempt timed out (the save took longer than 120 s); a save
 of this file may time out again -- your marks are kept* when the file is as
-it was; *PdfPane cannot tell whether this save wrote your marks -- they stay
+it was; *cannot tell whether this save wrote your marks -- they stay
 unsaved here; Reload shows what thesis.pdf holds* when it changed -- then,
 if Reload shows the file already has them, the context menu's *Discard …
 unsaved changes* keeps the file's, and a save before that writes them a
