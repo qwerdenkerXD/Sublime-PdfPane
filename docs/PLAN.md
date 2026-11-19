@@ -1359,7 +1359,7 @@ What a save of a PDF tab does now:
       read-only attribute is cleared and no U box follows -- for TWO files (ro2.pdf and c2.pdf). On a hard link (S-1)
       Overwrite DID clear it, and Sublime's "Unable to save ... used by another process" followed: PdfPane's own IX hold
       (confirmed in *Batch 4 (58d873d)*, (S1b) below). So H stays his decision: the retry is told apart only as "inside
-      the Save As's own command". (f) the "copy kept" instruction shows whole; the second line was cut -> batch 5 (2).
+      the Save As's own command". (f) the "copy kept" instruction shows whole; the second line was cut -> batch 5 (2), dropped.
     - **Rig, (a), (d), S-1 and S-2 (dev rig, 2026-11-19; *Batch 3 (c51fdca)*, *Batch 4 (58d873d)*):** (a) only
       "loading x.pdf..." during F's and G's loads, 4/4. (d) B reads "found it open in another program; close it
       there, then Save As again", 4/4. The leaked hold (ST2): CreateFile RW/share-all fails with 32 at +0, +7 and
@@ -1410,7 +1410,7 @@ What a save of a PDF tab does now:
       red without the rule. R2-1 (a timed-out save writing the marks twice) stays its own design.
     - **Rig (dev rig, 2026-11-19; the find-all rig README, *Batch 4 (58d873d)*):** (Q) B, C1 and E read from a
       read, 4/4. (S1b) the "other process" is PdfPane's own IX hold (above). (P-1) the kept copy's line is whole with
-      `%TEMP%\...`; the second line is still cut -> batch 5 (2).
+      `%TEMP%\...`; the second line is still cut -> batch 5 (2), dropped.
     - **Declared: M-1, Sublime's own Save As file dialog for a held PDF -- no guard** (his rule: no guard against
       Sublime behaviour). On the build, a held PDF with a mark: File > Save, Save All and a focus-lost save each open
       Sublime's Save As dialog with NO `on_pre_save` (run once each, on 4215); a build's save_all does nothing. With
@@ -1436,8 +1436,8 @@ What a save of a PDF tab does now:
     - **the write-nothing warning** stays only while the PDF is not complete (`overwritten_gone`).
     - **Re-read:** both keep tests run again at every `say_stuck` and when he activates the stuck tab
       (`retry_on_activation` -> `stuck_keep_on_activation`, on the UI thread; it erases only). Idempotent. My calls:
-      the stuck pointer is `bar_text`'s form, not P-2's cut (the coordinator's text names the leaf, and on a stuck bar
-      only S-6's line stands beside it); its full path is printed once, when the key is rewritten.
+      the stuck pointer is `bar_text`'s form, whole, as every Save As key (the coordinator's text names the leaf);
+      its full path is printed once, when the key is rewritten.
     - **Rows:** savenet_probe 266 -- (st1) ST1's shape with a clone, (st2) ST2's (the save line and reason gone, the
       pointer, S-6's marks form), (st3) the copy deleted, then an activation and then a refused save, (st4) a declined
       tab, (st5) the warning with the PDF still page text, complete again, and complete again before an activation,
@@ -1454,26 +1454,14 @@ What a save of a PDF tab does now:
       (one tick; `Place.update_status` writes only a changed line, so likely a no-op). The warning's remedy (rebuild,
       restore) may wait for the restart S-6 names when the dead generation's hold holds the PDF (a rare chain). The
       dead generation's decoy and holds stay until Sublime exits (X-Y2', X-Z), as before.
-  - **Batch 5 (2), P-2: the Save As key's bar form** (built 2026-11-19; design
-    `~/.claude-scratch/pdfpane/batch5/design.md` (2); his eye, the coordinator's call; class 3, no attack). Batch 4's
-    P-1 shot at 1,920 px: the save line with its instruction (about 175 characters) whole, the Save As line beside it
-    cut inside "copy that fil", and Sublime's own fields (branch, Tab Size, syntax) off the bar. The tab's
-    `pdfpane_saveas` key is now the line whole when it is at most 80 characters (`V.SAVE_AS_BAR_BUDGET`), else its
-    first clause -- up to the first ";" or " -- " -- and " (see the console)" (`V.save_as_bar`, after P-1's
-    `bar_text`); the carry's "still kept" pointer has its own clause ("... from the last Save As is still kept") and is
-    printed to the console at every later save, so the console always has a recent copy of the path. The console has
-    every Save As line whole, as before (`_save_as_says` printed every line already, so a line within the budget is
-    printed too -- the design's p2b "no console print" would have removed an existing print; not done). The status
-    message, gone in 4-5 s, still says the line whole (P-1's form): only the key, which stands until the next save, is
-    cut. Nothing is lost: the remedy is on the save line (`pdfpane_save`, sorted first), the path on the console.
-    Declared (class 3): a file name holding ";" or " -- " is cut inside the name (the console has it). What his eye
-    decides: whether 80 is the budget, or the path on the bar is worth Sublime's fields. Rows: savenet_probe 265
-    (p2a) C-7, Q-1, C-6 and a long success line cut at their first clause with the console's full line, (p2b) a 66-
-    character success line whole, (p2c) Option S's clause at the first later save and the pointer's clause at the
-    second and third, each printed again. Reverts red: the whole line on the key ((p2a), (p2c)), a budget of 0
-    ((p2b)), the carry's print dropped ((p2c)). Rows that read the key's text (223, 225, 226, 247 (i), 257, 262, 264)
-    now read the full line from the console (`saveas_line`, the harness's stdout keeping PdfPane's lines); 264's P-1
-    checks read the status message, where the path still shows.
+  - **Batch 5 (2), P-2, the Save As key's bar form: DROPPED by his decision (2026-11-19).** The proposal (design
+    `~/.claude-scratch/pdfpane/batch5/design.md` (2), for his eye: past 80 characters the `pdfpane_saveas` key as its
+    first clause and "(see the console)", so Sublime's own fields stay on a 1,920 px bar) was built and then needed
+    two class-1 fixes in review -- the remedy console-only with no save line on the bar (the reviewer's plant 290 (n),
+    (s)), then a hot-exit-restored kept line drawing a line about a copy long gone (290 (r)) -- for a cosmetic item.
+    Reverted (the three commits by `git revert`): the key is drawn whole as on master, in P-1's `%TEMP%\<leaf>` form
+    (batch 4, which stands on its own); the carry's console re-print of the pointer goes with it (it existed only
+    because P-2 cut the path from the bar, which now shows it). The (f) shot's cut second line stays as it is.
   - **A Hexadecimal tab reads "Western (Windows 1252)" after a save: harmless, no fix** (batch2 item 3; design §3).
     Western after a save is Sublime's re-detection, no guard: PdfPane sets no encoding anywhere; the put-back's
     retarget and read-back revert make Sublime read the PDF again and re-detect it, and verify.pdf natively opens as

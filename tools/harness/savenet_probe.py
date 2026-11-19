@@ -117,49 +117,6 @@ UNKNOWN = set()
 PREFIX = [""]               # what an uncounted option's lines carry
 
 
-class _Console:
-    """P-2 (batch 5): stdout, its "PdfPane:" lines kept (PRINTED) -- the
-    console a row reads a Save As line's full text from, since the tab's
-    key holds its bar form (saveas_line). A captured print lands here when
-    capture() writes it out."""
-
-    def __init__(self, out):
-        self.out, self.part = out, ""
-
-    def write(self, text):
-        self.part += text
-        *lines, self.part = self.part.split("\n")
-        PRINTED.extend(line for line in lines
-                       if line.startswith("PdfPane:"))
-        return self.out.write(text)
-
-    def flush(self):
-        self.out.flush()
-
-    def __getattr__(self, name):
-        return getattr(self.out, name)
-
-
-PRINTED = __import__("collections").deque(maxlen=4000)
-sys.stdout = _Console(sys.stdout)
-
-
-def saveas_line(view):
-    """The tab's Save As line in full: its key (pdfpane_saveas) when whole,
-    else the latest console line the key's bar form was cut from (P-2,
-    batch 5: its first clause and " (see the console)"); the key itself
-    when the console has none, so a row comparing it fails."""
-    bar = view.get_status("pdfpane_saveas") or ""
-    see = V.SEE_CONSOLE
-    if not bar.endswith(see):
-        return bar
-    clause = bar[:-len(see)]
-    for line in reversed(PRINTED):
-        if line.startswith(clause) and line != bar:
-            return line
-    return bar
-
-
 def check(label, ok, detail=""):
     print("%s%-74s %s %s" % (PREFIX[0], label, "PASS" if ok else "FAIL",
                              detail))
@@ -8970,7 +8927,7 @@ def _():
             savenet.only_page_lines = _only_page_lines
         run_for(500)
         copies = kept()
-        status = saveas_line(view)
+        status = view.get_status("pdfpane_saveas")
         if case.startswith("(a)"):
             ok = (names_copy(said, copies) and view.file_name() == path
                   and unwritten(view) == 1 and not is_pdf_any(target)
@@ -9140,13 +9097,13 @@ def _():
     run_for(500)
     copies = [os.path.join(TEMP, n) for n in os.listdir(TEMP)
               if n.startswith("pdfpane-saveas-")]
-    first = saveas_line(view)
+    first = view.get_status("pdfpane_saveas")
     check("row 225 (rv 9001): after the failed copy-over the key names the "
           "kept copy", len(copies) == 1 and copies[0] in first,
           (copies, first[:200]))
     menu_save(view)
     run_for(2500)
-    after = saveas_line(view) or ""
+    after = view.get_status("pdfpane_saveas") or ""
     check("row 225 (rv 9001): after the next plain save the copy is still "
           "there, and the key still points to it (N5)",
           len(copies) == 1 and os.path.exists(copies[0])
@@ -9163,7 +9120,7 @@ def _():
     run_for(500)
     menu_save(heir)
     run_for(2500)
-    carried = saveas_line(heir) or ""
+    carried = heir.get_status("pdfpane_saveas") or ""
     check("row 225 (b): a clone heir carries the pointer, and its next save "
           "still names the kept copy",
           heir.settings().get("pdf_pane_saveas_kept") == copies[0]
@@ -9220,7 +9177,7 @@ def _():
           said[-2:])
     menu_save(view)
     run_for(2500)
-    after = saveas_line(view) or ""
+    after = view.get_status("pdfpane_saveas") or ""
     check("row 226 (rv 9002): after the next save the copy is still there, "
           "and the key points to it", len(copies) == 1
           and os.path.exists(copies[0]) and copies[0] in after, after[:200])
@@ -15099,7 +15056,7 @@ def _(arm, label):
               not os.path.exists(target) and read(path) == b"\n" * 69
               and overwritten(view) == bar_save_as(name)
               and full in printed and c6 in printed
-              and saveas_line(view) == c6,
+              and view.get_status("pdfpane_saveas") == c6,
               "copies=%d bar=%r printed=%r" % (len(copies), overwritten(view),
                                                printed[-600:]))
     elif arm == "(j)":
@@ -16563,6 +16520,10 @@ def _(arm, label):
 
 # ------- batch 3 (c), Option S: the last Save As's target, and this save
 
+def saveas_line(view):
+    return view.get_status("pdfpane_saveas")
+
+
 @row(257, [("(c1)", "Overwrite on the W box"), ("(c2)", "a ctrl+s later"),
            ("(c3)", "a Save As that landed")])
 def _(arm, label):
@@ -16851,7 +16812,7 @@ def _(arm, label):
         console(lambda: (ctrl_s(view), run_for(2500)))
     finally:
         NINEP.clear()
-    said = saveas_line(view)
+    said = view.get_status("pdfpane_saveas")
     check("%s: the save line named alias.pdf read-only; the ctrl+s wrote the "
           "mark into c.pdf, which is alias.pdf: the carried line says nothing "
           "of alias.pdf not being written" % tag,
@@ -16989,7 +16950,7 @@ def _(arm, label):
     copies = [os.path.join(TEMP, n) for n in os.listdir(TEMP)
               if n.startswith("pdfpane-saveas-")]
     copy = copies[0] if len(copies) == 1 else "?"
-    c6 = saveas_line(view)
+    c6 = view.get_status("pdfpane_saveas")
     want = {
         "(q1)": "PdfPane: held.pdf could not be read; b.pdf still holds your "
                 "PDF -- PdfPane did not write it; your annotated PDF from "
@@ -17090,13 +17051,6 @@ def _(arm, label):
 
 # ------------- batch 4 (P-1): a kept copy on the bar as %TEMP%\<leaf>
 
-def kept_message():
-    """The last status message naming a kept copy (STATUS: since the last
-    save_as)."""
-    named = [m for m in STATUS if "pdfpane-saveas-" in m]
-    return named[-1] if named else ""
-
-
 @row(264, [("(p1)", "every line naming a kept copy"),
            ("(p2)", "a copy outside TEMP"),
            ("(p3)", "TMPDIR elsewhere than %TEMP%")])
@@ -17130,9 +17084,7 @@ def _(arm, label):
                 printed = console(lambda: save_as(view, target))
             finally:
                 undo()
-            # The status message (P-2, batch 5: the key is cut at its
-            # first clause; the message says the line whole).
-            bar = kept_message()
+            bar = view.get_status("pdfpane_saveas")
             full = os.path.join(TEMP, "pdfpane-saveas-")
             check("%s: a copy in tempfile's folder, which is not %%TEMP%%, "
                   "keeps its full path on the bar" % tag,
@@ -17164,7 +17116,7 @@ def _(arm, label):
             printed_all += console(lambda: save_as(view, target))
         finally:
             undo()
-        shown["C-6"] = kept_message()
+        shown["C-6"] = view.get_status("pdfpane_saveas")
         # C-7 and F-1: no Viewer, a hard link ("same").
         reset()
         V.temp_named = lambda: True
@@ -17178,7 +17130,7 @@ def _(arm, label):
         printed_all += console(lambda: save_as(view, link))
         del AFTER_WRITE[:]
         del CHANGED[:]                  # the no-Viewer route's box (row 223)
-        shown["C-7"] = kept_message()
+        shown["C-7"] = view.get_status("pdfpane_saveas")
         shown["F-1"] = view.get_status("pdfpane_save")
         # (c)-S: a Save As left onto a read-only file, then a save.
         reset()
@@ -17194,136 +17146,20 @@ def _(arm, label):
         finally:
             writable(target)
         printed_all += console(lambda: (ctrl_s(view), run_for(2500)))
-        # (c)-S's carried line has no status message, and its key is cut
-        # at its first clause (P-2, batch 5): no path on the bar at all.
-        carried = view.get_status("pdfpane_saveas")
+        shown["S"] = view.get_status("pdfpane_saveas")
         short = "%TEMP%\\pdfpane-saveas-"
         full = os.path.join(TEMP, "pdfpane-saveas-")
         ok = all(short in v and full not in v for v in shown.values())
-        check("%s: C-6's and C-7's status messages and F-1's save line name "
-              "the copy %%TEMP%%\\<leaf>, (c)-S's key no full path; the "
-              "console names its full path" % tag,
-              ok and full not in carried and full in printed_all
-              and carried.endswith(V.SEE_CONSOLE),
-              "%r %r" % ({k: v[-90:] for k, v in shown.items()}, carried))
+        check("%s: C-6, C-7, F-1 and (c)-S name the copy %%TEMP%%\\<leaf> on "
+              "the bar; the console names its full path" % tag,
+              ok and full in printed_all,
+              "%r" % {k: v[-90:] for k, v in shown.items()})
     finally:
         V.temp_named = real_named
         if real_temp is None:
             os.environ.pop("TEMP", None)
         else:
             os.environ["TEMP"] = real_temp
-
-
-# ------- batch 5 (P-2): the Save As key's bar form, the console's full line
-
-@row(265, [("(p2a)", "lines past the budget"),
-           ("(p2b)", "a line within the budget"),
-           ("(p2c)", "the carry at later saves")])
-def _(arm, label):
-    # Batch 5, P-2 (his eye, the (f) shot at 1,920 px: the Save As line cut
-    # inside "copy that fil" and Sublime's own fields pushed off): the tab's
-    # pdfpane_saveas key is the line whole when it is at most 80
-    # characters, else its first clause (up to the first ";" or " -- ") and
-    # " (see the console)"; the console has the full line, and the carry's
-    # "still kept" pointer is printed again at every later save. Reverts:
-    # the whole line on the key ((p2a)); the cut below the budget ((p2b));
-    # the carry's print dropped ((p2c)).
-    tag = "row 265 %s %s" % (arm, label)
-    see = " (see the console)"
-
-    def landed(name, prepare=None, viewerless=False):
-        """A Save As of a fresh marked tab onto `name`: (the key, what the
-        console printed, the tab)."""
-        reset()
-        path = copy_of("src.pdf", SMALL)
-        view, viewer = open_tab(path)
-        mark(viewer)
-        target = os.path.join(folder(), name)
-        undo = prepare(path, target, view) if prepare else None
-        try:
-            printed = console(lambda: save_as(view, target))
-        finally:
-            if undo:
-                undo()
-            del AFTER_WRITE[:]
-            del CHANGED[:]
-        return view.get_status("pdfpane_saveas") or "", printed, view
-
-    if arm == "(p2a)":
-        def interrupted(path, target, view):
-            os.link(path, target)
-            AFTER_WRITE.append(lambda at: at == target and V.VIEWERS.pop(
-                view.id(), None))
-
-        def read_only_copy(path, target, view):
-            shutil.copy(path, target)
-            read_only(target)
-            return lambda: writable(target)
-
-        def copy_fails(path, target, view):
-            with open(target, "wb") as fh:
-                fh.write(b"his old file\n")
-            return copy_over_fails("at the open")
-        long_name = "the annotated copy of the thesis for the committee.pdf"
-        cases = [
-            ("C-7", "link.pdf", interrupted,
-             "PdfPane: a Save As of src.pdf was interrupted"),
-            ("Q-1", "ro.pdf", read_only_copy,
-             "PdfPane: ro.pdf holds a PDF that PdfPane did not write"),
-            ("C-6", "target.pdf", copy_fails,
-             "PdfPane: could not write target.pdf ([Errno 28] No space left "
-             "on device (the probe))"),
-            ("wrote", long_name, None,
-             "PdfPane: wrote %s with 1 mark(s)" % long_name),
-        ]
-        for case, name, prepare, clause in cases:
-            key, printed, view = landed(name, prepare)
-            full = [line for line in printed.splitlines()
-                    if line.startswith(clause + ";")
-                    or line.startswith(clause + " -- ")]
-            check("%s %s: the key is its first clause and \"(see the "
-                  "console)\"; the console has the full line" % (tag, case),
-                  key == clause + see and len(full) == 1
-                  and len(full[0]) > 80, "key=%r full=%r" % (key, full[-1:]))
-        return
-    if arm == "(p2b)":
-        # A hard link of the PDF ("same"): the success line names nothing
-        # unchanged, 66 characters.
-        key, printed, view = landed(
-            "h.pdf", lambda path, target, view: os.link(path, target))
-        want = ("PdfPane: wrote h.pdf with 1 mark(s) -- this tab now shows "
-                "the copy")
-        check("%s: a line of at most 80 characters goes whole (%d)"
-              % (tag, len(key)), key == want and len(want) <= 80
-              and want in printed, "key=%r" % key)
-        return
-
-    def copy_fails(path, target, view):
-        with open(target, "wb") as fh:
-            fh.write(b"his old file\n")
-        return copy_over_fails("at the open")
-    # C-6 keeps the copy; the first later save says Option S's line (it
-    # wrote the marks the Save As left), the next ones the plain pointer.
-    key, printed, view = landed("target.pdf", copy_fails)
-    copies = [os.path.join(TEMP, n) for n in os.listdir(TEMP)
-              if n.startswith("pdfpane-saveas-")]
-    copy = copies[0] if len(copies) == 1 else "?"
-    printed = console(lambda: (menu_save(view), run_for(2500)))
-    key = view.get_status("pdfpane_saveas") or ""
-    clause = "PdfPane: the last Save As did not write target.pdf (unwritable)"
-    check("%s: the first later save: Option S's clause on the key, its full "
-          "line with the pointer on the console" % tag,
-          key == clause + see and "your annotated PDF from it is still kept "
-          "in %s" % copy in printed, "key=%r" % key)
-    clause = "PdfPane: your annotated PDF from the last Save As is still kept"
-    for save in ("the second", "the third"):
-        printed = console(lambda: (menu_save(view), run_for(2500)))
-        key = view.get_status("pdfpane_saveas") or ""
-        check("%s: at %s later save the key is the pointer's clause, and "
-              "the console has the full pointer again" % (tag, save),
-              os.path.exists(copy) and key == clause + see
-              and "%s in %s" % (clause, copy) in printed,
-              "key=%r printed=%r" % (key, printed[-300:]))
 
 
 # ------- batch 5 (1), ST-1: a stuck tab's bar says only what is true
