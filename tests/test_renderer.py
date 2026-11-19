@@ -29,6 +29,7 @@ import subprocess
 import struct
 import sys
 import tempfile
+import time
 import unittest
 import zlib
 from unittest import mock
@@ -4063,6 +4064,27 @@ class TestW1(unittest.TestCase):
                                         "", None)
         frame = renderer._w1_frame(blob)
         return frame[0] if frame else None
+
+    def test_t12_a_timeout_is_timed_out_at_flush_timeout(self):
+        """R2-1 t12: W1's run is bounded by FLUSH_TIMEOUT, not a 120 of its
+        own, and its timeout is TimedOut with nothing written -- only
+        Python appends the tail, after the checks. Revert: W1's hardcoded
+        120 (the planted mutool then ends by itself, unsaved: "did not
+        save")."""
+        pdf = self.copy()
+        before = self.read(pdf)
+        self.plant(self.mutool, "sleep 6")
+        start = time.monotonic()
+        with mock.patch.object(renderer.savenet, "FLUSH_TIMEOUT", 1), \
+                mock.patch.object(renderer, "STOP_GRACE", 1.0), \
+                contextlib.redirect_stdout(io.StringIO()):
+            with self.assertRaises(renderer.TimedOut) as raised:
+                self.w1.apply_annotations(pdf, additions=[self.note()])
+        self.assertLess(time.monotonic() - start, 1 + 1.0 + 2)
+        self.assertTrue(raised.exception.nothing_written)
+        self.assertEqual(str(raised.exception), "TIMED OUT after 1s: mutool")
+        self.assertEqual(self.read(pdf), before)
+        self.assertFalse(_Held.HELD)
 
     def test_the_script_refuses_on_each_of_its_own_checks(self):
         """Review round 3, R3-4: the script's own checks, each alone --

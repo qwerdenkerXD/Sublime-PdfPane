@@ -5413,6 +5413,26 @@ class TestEveryToolRunIsBounded(unittest.TestCase):
                                    ("apply_annotations",), "self._run_js",
                                    "True")])
 
+    def test_the_in_place_save_alone_has_a_grace(self):
+        """R2-1 R-C: the grace past the timeout is given at one call, the
+        same one -- FLUSH_GRACE, read from the save's own report -- and
+        only passed through everywhere else."""
+        set_at = []
+        for name, tree in _core_trees().items():
+            for node, scope in _scoped(tree):
+                if not isinstance(node, ast.Call):
+                    continue
+                for keyword in node.keywords:
+                    if keyword.arg != "grace" or (
+                            isinstance(keyword.value, ast.Name)
+                            and keyword.value.id == "grace"):
+                        continue
+                    set_at.append((name, scope[-1:], ast.unparse(node.func),
+                                   ast.unparse(keyword.value)))
+        self.assertEqual(set_at, [("core/renderer.py",
+                                   ("apply_annotations",), "self._run_js",
+                                   "(savenet.FLUSH_GRACE, _appending)")])
+
 
 class TestTheSessionPin(unittest.TestCase):
     """Row 5.18 (copy-image design v4.1 10.15 v3; G4, R3, W3): master's one

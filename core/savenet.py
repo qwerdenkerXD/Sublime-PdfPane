@@ -25,7 +25,8 @@ this module holds:
     **same_bytes**, whether a copy that raised still landed (C4).
   * **note_text** -- a note's text as compared, every break a "\\n" (M5),
     and **NEAR_PT**, the one tolerance two read-backs of a mark's rects
-    are the same mark within (M3).
+    are the same mark within (M3); **FLUSH_TIMEOUT** and **FLUSH_GRACE**,
+    a save run's bounds (R2-1).
   * **identity_answer** and **same_identity** -- whether two spellings are
     one file, by the volume and the file id: "same", "different" or
     "unknown". (C)'s C-2 asks it once at a Save As's post, for the lines
@@ -241,6 +242,15 @@ def own_save_build(records, st, windows=os.name == "nt"):
 # package, in Python and in the scripts' JS, which gets it from here when
 # they are built (design 14.23.17.18 M3).
 NEAR_PT = 0.5
+
+# How long a save's mutool run may take (s), in place and through W1
+# alike, and how much longer an in-place run whose append is under way
+# (SAVING without SAVED) gets past it (R2-1 R-C, R-E): about 4-5 x the
+# longest save phase measured where a save finishes (5.4-7.0 s on 20,000
+# pages over 9p). Read at each run, so a row can lower them; the "timed
+# out" line names FLUSH_TIMEOUT.
+FLUSH_TIMEOUT = 120
+FLUSH_GRACE = 30
 
 
 def note_text(text):

@@ -410,14 +410,16 @@ def job_api(calls, **answers):
 
 
 class FakePipe:
-    """A pipe whose read() blocks until `eof` is set."""
+    """A pipe whose reads block until `eof` is set: then its data in one
+    read, and its end."""
 
     def __init__(self, eof, data=b""):
         self.eof, self.data, self.closed = eof, data, False
 
-    def read(self):
+    def read1(self, size=-1):
         self.eof.wait()
-        return self.data
+        data, self.data = self.data, b""
+        return data
 
     def close(self):
         self.closed = True
@@ -828,8 +830,8 @@ class TestAWslSaveWithAnOrphanOnStderr(_Processes):
         backend = R.MuPdfBackend({"mutool": R.ToolSpec(
             "mutool", [relay, "-e", "mutool"], "wsl", "mutool 1.23.10")})
         real = R.run
-        R.run = lambda argv, timeout=120, until_eof=False: real(
-            argv, 0.5, until_eof)
+        R.run = lambda argv, timeout=120, until_eof=False, grace=None: real(
+            argv, 0.5, until_eof, grace)
         self.addCleanup(setattr, R, "run", real)
         pdf = os.path.join(self.dir, "a document.pdf")
         note = R.PageAnnotation(0, "Text", [(1.0, 1.0, 2.0, 2.0)], "x")
@@ -1074,8 +1076,8 @@ class TestALateSaveIsBelieved(_Processes):
         spec = R.ToolSpec("mutool", [wrapper], "native", "mutool 1.23.10")
         late = R.MuPdfBackend({"mutool": spec})
         real = R.run
-        R.run = lambda argv, timeout=120, until_eof=False: real(
-            argv, 0.5, until_eof)
+        R.run = lambda argv, timeout=120, until_eof=False, grace=None: real(
+            argv, 0.5, until_eof, grace)
         self.addCleanup(setattr, R, "run", real)
         note = R.PageAnnotation(0, "Text", [(100.0, 100.0, 118.0, 118.0)],
                                 "a late note")
@@ -1099,9 +1101,11 @@ class TestTheSaveIsTheOneThatWaits(unittest.TestCase):
         self.seen = []
         real = R.run_bytes
 
-        def spy(argv, timeout=120, until_eof=False):
+        def spy(argv, timeout=120, until_eof=False, grace=None):
             self.seen.append(until_eof)
+            self.graces.append(grace)
             return 0, b"SAVED\n", ""
+        self.graces = []
         R.run_bytes = spy
         self.addCleanup(setattr, R, "run_bytes", real)
         self.backend = R.MuPdfBackend({"mutool": R.ToolSpec(
@@ -1109,13 +1113,18 @@ class TestTheSaveIsTheOneThatWaits(unittest.TestCase):
         self.mark = R.PageAnnotation(0, "Text", [(1.0, 1.0, 2.0, 2.0)], "x")
 
     def test_the_in_place_save(self):
+        """... and so does its grace (R2-1 R-C), FLUSH_GRACE long, read
+        from the save's own report (_appending)."""
         self.backend.apply_annotations("/nonexistent/a.pdf",
                                        additions=[self.mark])
         self.assertEqual(self.seen, [True])
+        self.assertEqual(self.graces, [(R.savenet.FLUSH_GRACE,
+                                        R._appending)])
 
     def test_another_script(self):
         self.backend._run_js("/* not a save */", None)
         self.assertEqual(self.seen, [False])
+        self.assertEqual(self.graces, [None])
 
     def test_a_print_jobs_copy(self):
         class Runner(R.KillableRunner):

@@ -102,6 +102,18 @@ class ChangedOnDisk(RendererError):
     save net refuses with reason "changed"."""
 
 
+class TimedOut(RendererError):
+    """A save's run ran out of time without SAVED (R2-1 R-E): in place,
+    its grace included, or W1's. `nothing_written`: W1's, whose tail only
+    Python appends, after every check -- by construction nothing was
+    written. Of an in-place run, only flush_pending can say more: it
+    judges the file against its own pre-run state."""
+
+    def __init__(self, message, nothing_written=False):
+        RendererError.__init__(self, message)
+        self.nothing_written = nothing_written
+
+
 class DamagedDocument(RendererError):
     """The document's structure cannot be trusted.
 
@@ -731,7 +743,8 @@ class Rendered(dict):
 # _Started, and by nothing else (killable/design.md, rule 6). Its rules:
 #   1. No wait without a bound: a run returns within its timeout plus
 #      STOP_GRACE, and within STOP_GRACE of a stop(). The one exception is
-#      the in-place save (`until_eof`, rule 5).
+#      the in-place save (`until_eof`, rule 5), whose timeout also grows by
+#      FLUSH_GRACE at most while its append is under way (`grace`, R2-1).
 #   2. A kill of wsl.exe ends its whole tree. wsl.exe is started suspended,
 #      put in a Windows job of its own and only then let run, and its kill is
 #      TerminateJobObject: the job holds every process it starts, the ones
@@ -746,6 +759,9 @@ class Rendered(dict):
 
 #: How long a killed run's tree has to let go of its output (s).
 STOP_GRACE = 5.0
+
+#: One read of a tool's pipe (_Started._read): what is there, up to this.
+_READ_SIZE = 1 << 16
 
 CREATE_SUSPENDED = 0x00000004
 
@@ -889,15 +905,38 @@ class _Started:
         self.wake = threading.Event()       # eof, or a stop()
         self.finished = threading.Event()   # collect() has returned
         self.output = ([], [])
+        self.stdout_eof = False             # stdout read to its end
+        self.grew = threading.Event()       # more output, an end or a stop
         self._open = 2
-        for pipe, chunks in ((self.p.stdout, self.output[0]),
-                             (self.p.stderr, self.output[1])):
-            threading.Thread(target=self._read, args=(pipe, chunks),
+        for pipe, chunks, ours in ((self.p.stdout, self.output[0], True),
+                                   (self.p.stderr, self.output[1], False)):
+            threading.Thread(target=self._read, args=(pipe, chunks, ours),
                              name="PdfPane tool output", daemon=True).start()
 
-    def _read(self, pipe, chunks):
+    def _read(self, pipe, chunks, stdout):
+        """One pipe read as it comes (R2-1 [A4]): each read's bytes go
+        into `chunks` under the lock, so that a run's output so far can be
+        looked at while it runs (stdout_now: the in-place save's grace
+        reads it at its deadline). One blocking read to the end showed
+        nothing before the end (attack 4: 0 bytes after SAVING was
+        flushed). `stdout` is set only when the pipe reached its end."""
+        read = getattr(pipe, "read1", None)
+        if read is None:
+            fd = pipe.fileno()
+
+            def read(size):
+                return os.read(fd, size)
         try:
-            chunks.append(pipe.read())
+            while True:
+                data = read(_READ_SIZE)
+                if not data:
+                    if stdout:
+                        with self.lock:
+                            self.stdout_eof = True
+                    break
+                with self.lock:
+                    chunks.append(data)
+                self.grew.set()
         except (OSError, ValueError):
             pass
         finally:
@@ -911,10 +950,20 @@ class _Started:
             if last:
                 self.eof.set()
                 self.wake.set()
+            self.grew.set()
 
     def stdout_whole(self):
-        """Was stdout read to its end? Its reader appends only then."""
-        return bool(self.output[0])
+        """Was stdout read to its end? Its own flag, set only at the end
+        -- never "some bytes came", which a live read has from its first
+        chunk on (R2-1 [A4]: a cut report would pass as whole, R2-5)."""
+        with self.lock:
+            return self.stdout_eof
+
+    def stdout_now(self):
+        """stdout as far as it has come, one snapshot taken under the
+        lock."""
+        with self.lock:
+            return b"".join(self.output[0])
 
     def _kill(self):
         """The run's kill, under self.lock: its job, whose handle is good
@@ -948,6 +997,7 @@ class _Started:
             self.stopped = True
             self._kill()
         self.wake.set()
+        self.grew.set()
 
     def _exited(self, end):
         """Has the process exited by monotonic `end`? Reaps it."""
@@ -975,16 +1025,43 @@ class _Started:
                 self._kill()
         self._exited(end)
 
-    def collect(self, timeout, until_eof=False):
+    def _grace(self, seconds, appending):
+        """At the deadline (R2-1 R-C): while `appending` says of stdout so
+        far that the save's append is under way, wait up to `seconds` more
+        for the run's end or a stop -- and no longer than that: the moment
+        it says otherwise (SAVED came), the wait ends, and the kill follows
+        at once (attack 4: the walk after SAVED needs no waiting for). The
+        new end of the wait, or None when it did not wait."""
+        if not appending(self.stdout_now()):
+            return None
+        end = time.monotonic() + seconds
+        while not self.wake.is_set():
+            left = end - time.monotonic()
+            if left <= 0:
+                break
+            self.grew.wait(left)
+            self.grew.clear()
+            if not self.wake.is_set() and not appending(self.stdout_now()):
+                break
+        return end
+
+    def collect(self, timeout, until_eof=False, grace=None):
         """(rc, stdout bytes, stderr bytes, how, stuck), once, on the one
         thread that waits for this run; only this thread reaps it.
 
         `how` is None for a run that ended, its rc its exit status; else
         "stopped" (a stop() came) or "timeout", and rc is -1. `stuck`: its
-        output was still held when the grace ran out, which is said."""
+        output was still held when the grace ran out, which is said.
+
+        `grace` is the in-place save's (seconds, appending): a run still
+        going at its timeout whose stdout so far is `appending` gets that
+        much longer (_grace), and is killed at its end or as soon as it
+        stops appending."""
         try:
             end = time.monotonic() + timeout
             self.wake.wait(timeout)
+            if grace is not None and not self.wake.is_set():
+                end = self._grace(*grace) or end
             how = None
             if self.stopped:
                 how = "stopped"
@@ -1012,7 +1089,7 @@ class _Started:
             self.finished.set()
 
 
-def run_bytes(argv, timeout=120, until_eof=False):
+def run_bytes(argv, timeout=120, until_eof=False, grace=None):
     """Run a command silently. Returns (rc, stdout bytes, stderr str).
 
     stdout stays binary because render() reads PNG from it. stderr is kept
@@ -1023,12 +1100,13 @@ def run_bytes(argv, timeout=120, until_eof=False):
     `until_eof`: the in-place save's run, whose writer is never answered
     early (_Started._after_kill). When its timeout came but its stdout was
     read to the end, that output is returned beside the TIMED OUT line.
+    `grace` is its bounded wait past the timeout (_Started.collect).
     """
     try:
         started = _Started(argv)
     except OSError as e:
         return -1, b"", "%s: %s" % (type(e).__name__, e)
-    rc, out, err, how, _stuck = started.collect(timeout, until_eof)
+    rc, out, err, how, _stuck = started.collect(timeout, until_eof, grace)
     if how is not None and until_eof and started.stdout_whole():
         # The save's run read its writer's stdout to the end, so what that
         # said stands beside the timeout: a SAVED in it is a save made, and
@@ -1047,9 +1125,9 @@ def run_bytes(argv, timeout=120, until_eof=False):
     return rc, out, _decode(err)
 
 
-def run(argv, timeout=120, until_eof=False):
+def run(argv, timeout=120, until_eof=False, grace=None):
     """run_bytes() with stdout decoded."""
-    rc, out, err = run_bytes(argv, timeout, until_eof)
+    rc, out, err = run_bytes(argv, timeout, until_eof, grace)
     return rc, _decode(out), err
 
 
@@ -2505,7 +2583,10 @@ if (locked) {
 # After the save, the file is opened afresh in the same run and every entry
 # of each object edited or added is printed by readMark (M4, K7): what the
 # flush books is what the file now says, /UserUnit's 180 x 180 note and a
-# note's own /AP included (o3, RNOTE; H2 (a), (e) CONFIRMED).
+# note's own /AP included (o3, RNOTE; H2 (a), (e) CONFIRMED). On the spec's
+# `walk` pages only (R2-1 R-A): the ops' pages and, for an edited object,
+# every page the tab's read has it on (M8) -- attack 3 found the set
+# complete for every record the booking needs.
 #
 # The rects go in as QuadPoints for the text-markup kinds and as a Rect for
 # the rest, and never through getBounds -- see PageAnnotation for the
@@ -2514,7 +2595,50 @@ if (locked) {
 # lower-left, lower-right.
 _MARKUP_KINDS = ("Highlight", "Underline", "StrikeOut", "Squiggly")
 
-_FLUSH_JS = _OPEN_JS + _READ_MARK_JS + r"""
+# The walk after a save, and the read that stands in for its cut part
+# (R2-1 R-B): the records of the objects `objs` names on `pages` of document
+# `d`, page by page in the order given, each page's WALKED line printed
+# after its last record -- a page whose WALKED arrived came whole. Only the
+# pages the caller names, never every page: on 20,000 pages the full walk
+# was 94 % of a flush (attack 2), the window a timeout fell into.
+_WALK_JS = r"""
+function walk(d, pages, objs) {
+	var n = d.countPages();
+	for (var i = 0; i < pages.length; i++) {
+		var p = pages[i];
+		var an = [];
+		if (p >= 0 && p < n) {
+			try { an = d.loadPage(p).getAnnotations(); } catch (e) { an = []; }
+		}
+		for (var j = 0; j < an.length; j++) {
+			var m = readMark(p, j, an[j]);
+			if (m.obj > 0 && objs[m.obj]) printMark(m);
+		}
+		/*SPIN walk*/
+		print("WALKED\t" + p);
+	}
+}
+"""
+
+# R-B's read: scriptArgs[2] the pages, scriptArgs[3] the objects, each a
+# comma-separated list of numbers.
+_RECORDS_JS = _OPEN_JS + _READ_MARK_JS + _WALK_JS + r"""
+function numbers(text) {
+	var out = [], parts = String(text).split(",");
+	for (var i = 0; i < parts.length; i++)
+		if (parts[i] !== "") out.push(Number(parts[i]));
+	return out;
+}
+if (locked) {
+	reportLock();
+} else {
+	var objs = {}, wanted = numbers(scriptArgs[3]);
+	for (var i = 0; i < wanted.length; i++) objs[wanted[i]] = true;
+	walk(doc, numbers(scriptArgs[2]), objs);
+}
+"""
+
+_FLUSH_JS = _OPEN_JS + _READ_MARK_JS + _WALK_JS + r"""
 function near(a, b) { return Math.abs(a - b) < %(near)s; }
 function noteText(t) {
 	return String(t).replace(/\r\n/g, "\n").replace(/\r/g, "\n");
@@ -2577,6 +2701,15 @@ if (locked) {
 	 * 2, N1). Joining the halves in JS crashed mutool (SIGSEGV, depending
 	 * on the script's path: MEASURED). */
 	var ops = /*SPEC*/null;
+	/* R2-1 R-A: mutool's stdout to a pipe goes out in 4,096-byte blocks
+	 * (measured, natively and through wsl.exe), and a kill delivers only
+	 * the blocks already out. A line of 8,192 spaces after a line puts it
+	 * out at once, past any kill after it; nothing reads an all-space
+	 * line. Built by join, once: a += loop is quadratic in MuJS (RIG-a(4):
+	 * about 1 s for 65,536). */
+	var PAD = Array(8193).join(" ");
+	print("SIZE\t" + doc.countObjects());
+	print(PAD);
 	var touched = {};
 	for (var i = 0; i < ops.remove.length; i++) {
 		var f = found("remove", i, ops.remove[i]);
@@ -2641,19 +2774,19 @@ if (locked) {
 		touched[obj] = true;
 		print("ADDED\t" + i + "\t" + obj);
 	}
+	/*SPIN ops*/
+	/* SAVING: the append begins, which the runner's deadline reads (its
+	 * grace); SAVED: it is done, every op line above with it. */
+	print("SAVING");
+	print(PAD);
+	/*SPIN saving*/
 	saveIncremental();
+	/*SPIN saved*/
 	print("SAVED");
+	print(PAD);
 	var fresh = Document.openDocument(scriptArgs[0]);
 	if (fresh.needsPassword()) fresh.authenticatePassword(pw);
-	var n = fresh.countPages();
-	for (var p = 0; p < n; p++) {
-		var an = [];
-		try { an = fresh.loadPage(p).getAnnotations(); } catch (e) { an = []; }
-		for (var j = 0; j < an.length; j++) {
-			var m = readMark(p, j, an[j]);
-			if (m.obj > 0 && touched[m.obj]) printMark(m);
-		}
-	}
+	walk(fresh, ops.walk || [], touched);
 }
 """ % {"near": repr(savenet.NEAR_PT)}
 
@@ -3515,6 +3648,74 @@ def _script_lines(out):
             for line in (out or "").split("\n")]
 
 
+# A save's report, as the runner's grace reads it (R2-1 R-C): SAVING and
+# SAVED as whole lines of stdout so far, a "\r" before the "\n" allowed (a
+# native mutool.exe writes text mode). Nothing before SAVING carries text of
+# his: SIZE, then op lines of numbers.
+_SAVING_RE = re.compile(rb"(?:^|\n)SAVING\r?\n")
+_SAVED_RE = re.compile(rb"(?:^|\n)SAVED\r?\n")
+
+
+def _appending(out):
+    """Is a save's append under way, by its stdout so far: SAVING came,
+    SAVED not yet?"""
+    return bool(_SAVING_RE.search(out)) and not _SAVED_RE.search(out)
+
+
+def _cut_short(rc, err):
+    """Did a flush's run end before its script did -- its timeout's kill,
+    or a crash (mutool 1.23.10 dies of SIGSEGV in the walk after many long
+    notes on one page, measured 2026-11-19, master too)? Its stdout then
+    ends where the last 4,096-byte block did (R2-1 R-B)."""
+    return timed_out(err) or (rc is not None and rc != 0)
+
+
+def _report_lines(out, cut):
+    """A flush's report, line by line (_script_lines). A run cut short
+    (`cut`, R2-1 R-B) loses its last line, the text after the final "\n":
+    the cut may fall anywhere in it (attack 2: a cut N line still had its
+    13 fields)."""
+    lines = _script_lines(out)
+    if cut:
+        del lines[-1:]
+    return lines
+
+
+def _not_whole(lines, pages_of):
+    """R-B: the objects of `pages_of` (object -> the pages its record is
+    on) whose record a cut walk did not deliver whole. Each page's records
+    come together, then its WALKED line, so an object's entry on a page
+    came whole when the page's WALKED came, or when any line of another
+    entry or page follows it; else it was cut, or never reached."""
+    events = []
+    for line in lines:
+        fields = line.split("\t", 12)
+        try:
+            if fields[0] == "WALKED" and len(fields) == 2:
+                events.append((int(fields[1]),))
+            elif fields[0] == "N" and len(fields) == 13:
+                events.append((int(fields[1]), int(fields[2]),
+                               int(fields[3])))
+        except ValueError:
+            continue
+    walked = {event[0] for event in events if len(event) == 1}
+    last = events[-1][:2] if events and len(events[-1]) == 3 else None
+    entry = {}
+    for event in events:
+        if len(event) == 3:
+            entry.setdefault((event[0], event[2]), event[:2])
+    cut = set()
+    for obj, pages in pages_of.items():
+        for page in pages:
+            if page in walked:
+                continue
+            key = entry.get((page, obj))
+            if key is None or key == last:
+                cut.add(obj)
+                break
+    return cut
+
+
 def _parse_marks(lines):
     """PageAnnotations from readMark's "N" lines (printMark), in order:
     one per entry of a page's getAnnotations(), its rects gathered from
@@ -3769,7 +3970,7 @@ class MuPdfBackend(Backend):
         return False
 
     def _run_js(self, script, pdf, args=(), timeout=120, password=None,
-                runner=None, until_eof=False):
+                runner=None, until_eof=False, grace=None):
         """`mutool run <script> [pdf] [password] [args...]`.
 
         The script is written out rather than read from the package because
@@ -3782,9 +3983,9 @@ class MuPdfBackend(Backend):
         indices whether or not the document is encrypted.
 
         `runner` is a print job's KillableRunner, which runs it on a Popen
-        the job can kill; without one it is run(), and `until_eof` is
-        run()'s: the in-place save's (apply_annotations). A runner's run is
-        never one: it writes the print job's copy.
+        the job can kill; without one it is run(), and `until_eof` and
+        `grace` are run()'s: the in-place save's (apply_annotations). A
+        runner's run is never one: it writes the print job's copy.
         """
         fd, js_path = _in_scratch(lambda folder: tempfile.mkstemp(
             suffix=".js", prefix=SCRIPT_PREFIX, dir=folder))
@@ -3801,7 +4002,7 @@ class MuPdfBackend(Backend):
                                           timeout=timeout)
                 return rc, _decode(out), err
             return run(self.argv("mutool", *argv), timeout=timeout,
-                       until_eof=until_eof)
+                       until_eof=until_eof, grace=grace)
         finally:
             try:
                 os.unlink(js_path)
@@ -4213,7 +4414,7 @@ class MuPdfBackend(Backend):
 
     def apply_annotations(self, pdf, removals=(), edits=(), additions=(),
                           password=None, author="", claim=False, runner=None,
-                          w1=True, expect=None):
+                          w1=True, expect=None, read_pages=None):
         """Change the annotations of `pdf`, in place, in ONE mutool run
         with one incremental save (_FLUSH_JS): `removals` (annotation,
         base) pairs, `edits` (annotation, new text, base) triples, then
@@ -4252,6 +4453,14 @@ class MuPdfBackend(Backend):
         raises ChangedOnDisk on a mismatch (the declined-reload rule,
         design 2). The in-place write's check is the caller's, just before
         this run.
+
+        The records after the save are read on the ops' pages only, plus
+        `read_pages`, {an edited object: the pages the tab's read has it
+        on} (M8, K7; R2-1 R-A). The in-place run reports as it goes and
+        gets FLUSH_GRACE past FLUSH_TIMEOUT while its append is under way
+        (R-C); a report the timeout cut after SAVED is believed for SAVED
+        and its op lines, and the records it cut are read once more, on
+        their pages (R-B). With no SAVED, a timeout raises TimedOut.
         """
         spec = {"remove": [], "edit": [], "add": []}
         for annot, base in removals or ():
@@ -4274,6 +4483,11 @@ class MuPdfBackend(Backend):
             })
         if not any(spec.values()):
             return Flushed()
+        read_pages = read_pages or {}
+        walk = {entry["page"] for entry in spec["add"] + spec["edit"]}
+        for entry in spec["edit"]:
+            walk.update(read_pages.get(entry["obj"], ()))
+        spec["walk"] = sorted(int(page) for page in walk)
         # In the script's source, every character as itself, not an argument
         # (review F2; the comment at `var ops`). Escaped still: U+2028 and
         # U+2029, which MuJS's JSON.parse refuses raw, and a lone surrogate,
@@ -4295,26 +4509,82 @@ class MuPdfBackend(Backend):
             fallback = True
         # until_eof: a writer this run started is never cut by more than
         # the kill of the process PdfPane started, and never answered while
-        # it may still append (killable/design.md, rule 5).
-        rc, out, err = self._run_js(script, pdf, password=password,
-                                    runner=runner, until_eof=True)
+        # it may still append (killable/design.md, rule 5). The grace: a
+        # deadline that finds the append under way waits for it, bounded
+        # (R2-1 R-C).
+        rc, out, err = self._run_js(
+            script, pdf, password=password, runner=runner, until_eof=True,
+            timeout=savenet.FLUSH_TIMEOUT,
+            grace=(savenet.FLUSH_GRACE, _appending))
         done = self._flushed(rc, out, err, pdf, password)
+        if _cut_short(rc, err):
+            self._read_cut_records(done, _report_lines(out, True), spec,
+                                   read_pages, pdf, password)
         done.in_place_fallback = fallback
         return done
+
+    def _read_cut_records(self, done, lines, spec, read_pages, pdf,
+                          password):
+        """R-B: a report cut short after SAVED. Every object it
+        touched whose record did not come whole (_not_whole) has its
+        record read once, on its pages, in place of what came; one that
+        read cannot give has none, so the booking takes it into neither
+        `made` nor `booked`. It is written all the same: never sent
+        again."""
+        pages_of = {}
+        for index, obj in done.added.items():
+            pages_of.setdefault(obj, set()).add(spec["add"][index]["page"])
+        for index in done.changed:
+            entry = spec["edit"][index]
+            pages_of.setdefault(entry["obj"], set()).update(
+                [entry["page"]] + list(read_pages.get(entry["obj"], ())))
+        cut = _not_whole(lines, pages_of)
+        if not cut:
+            return
+        pages = sorted(set().union(*(pages_of[obj] for obj in cut)))
+        records = self._records_on(pdf, sorted(cut), pages, password)
+        if records is None:
+            print("PdfPane: the save of %s was cut short after it wrote, "
+                  "and %d mark(s) it wrote could not be read back; the tab "
+                  "reads them with the file" % (os.path.basename(pdf),
+                                                len(cut)))
+            records = []
+        done.records = ([r for r in done.records if r.obj not in cut]
+                        + [r for r in records if r.obj in cut])
+
+    def _records_on(self, pdf, objs, pages, password):
+        """The records of `objs` on `pages`, read from the file (R-B), or
+        None when the read did not finish every page: bounded by
+        FLUSH_GRACE, for it runs inside the save."""
+        rc, out, err = self._run_js(
+            _RECORDS_JS, pdf, args=(",".join(str(p) for p in pages),
+                                    ",".join(str(o) for o in objs)),
+            password=password, timeout=savenet.FLUSH_GRACE)
+        lines = _script_lines(out)
+        walked = {line[len("WALKED\t"):] for line in lines
+                  if line.startswith("WALKED\t")}
+        if rc != 0 or not {str(p) for p in pages} <= walked:
+            return None
+        return _parse_marks(lines)
 
     def _flushed(self, rc, out, err, pdf, password):
         """_FLUSH_JS's output read: a lock raises, no SAVED raises, and the
         rest is the Flushed it reports."""
         _raise_for_stderr(err, os.path.basename(pdf), password)
         self._raise_for_lock(out, pdf, password)
-        lines = _script_lines(out)
+        lines = _report_lines(out, _cut_short(rc, err))
         if "SAVED" not in lines:
             # A write that says nothing wrote nothing, and the caller has to
             # know that: the alternative is a tab that clears its own
-            # pending marks and a file that never received them.
-            raise RendererError(
-                "mutool did not report saving the annotations (rc=%s) %s"
-                % (rc, (err or out or "").strip()[:200]))
+            # pending marks and a file that never received them. Every op
+            # line that did arrive is ignored (attack 3: a kill before SAVED
+            # delivered 263 of 500 ADDED lines, the last one cut). A
+            # timeout is TimedOut: flush_pending judges what it left.
+            message = ("mutool did not report saving the annotations (rc=%s) "
+                       "%s" % (rc, (err or out or "").strip()[:200]))
+            if timed_out(err):
+                raise TimedOut(message)
+            raise RendererError(message)
         done = Flushed(records=_parse_marks(lines))
         for line in lines:
             fields = line.split("\t")
@@ -4335,7 +4605,7 @@ class MuPdfBackend(Backend):
     def _run_w1(self, script, pdf, length, password, runner):
         """W1's script, one file in scratch_folder(), run as `wsl.exe -e sh
         <file> <args>` (i11): through the caller's runner when it gives one,
-        else run_bytes, under the 120 s timeout. (rc, stdout bytes, err)."""
+        else run_bytes, under FLUSH_TIMEOUT. (rc, stdout bytes, err)."""
         made = []
         try:
             for text, suffix in ((script, ".js"), (_W1_SH, ".sh")):
@@ -4349,8 +4619,8 @@ class MuPdfBackend(Backend):
                 str(length), password or "",
                 self.tools["mutool"].argv[-1]]
             if runner is not None:
-                return runner.run(argv, timeout=120)
-            return run_bytes(argv, timeout=120)
+                return runner.run(argv, timeout=savenet.FLUSH_TIMEOUT)
+            return run_bytes(argv, timeout=savenet.FLUSH_TIMEOUT)
         finally:
             for path in made:
                 try:
@@ -4395,7 +4665,11 @@ class MuPdfBackend(Backend):
             name = os.path.basename(pdf)
             if frame is None:
                 if timed_out(err):
-                    raise RendererError(_timeout_said(120, ["mutool"]))
+                    # Nothing written by construction: only Python appends
+                    # the tail, after the checks (R2-1 R-E).
+                    raise TimedOut(_timeout_said(savenet.FLUSH_TIMEOUT,
+                                                 ["mutool"]),
+                                   nothing_written=True)
                 raise RendererError(
                     "the save's working copy did not report back whole "
                     "(rc=%s) %s" % (rc, (err or "").strip()[:200]))
