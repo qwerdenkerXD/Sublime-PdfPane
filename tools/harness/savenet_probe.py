@@ -5873,7 +5873,13 @@ def save_as_oracle(row, target):
                  and (sublimes(now) or now == prior)),
                 ("holds an incomplete file", now is not None
                  and not sublimes(now)),
-                ("could not read", bool(UNREADABLE))):
+                ("could not read", bool(UNREADABLE)),
+                # Q-1 (batch 4): the target's own clause, from a read of it.
+                ("%s holds a PDF that PdfPane did not write" % name,
+                 now is not None and now.startswith(b"%PDF")
+                 and not sublimes(now)),
+                ("%s holds something else" % name, now is not None
+                 and not now.startswith(b"%PDF") and not sublimes(now))):
             if words in message:
                 claims += 1
                 if not holds:
@@ -5882,6 +5888,14 @@ def save_as_oracle(row, target):
           % (row, name), not wrong,
           "claims=%d wrong=%r now=%r" % (claims, wrong,
                                          now[:24] if now else now))
+
+
+def read_left(message):
+    """A C-6 line saying what a target PdfPane left holds, from a read of
+    it (batch 4 Q-1; it said "left it as it is" before)."""
+    return any(words in message for words in (
+        "holds a PDF that PdfPane did not write", "holds something else",
+        "could not be read", " is empty", "still holds your PDF"))
 
 
 def copy_over_fails(how):
@@ -6033,10 +6047,10 @@ def _():
     finally:
         release_others()
     check("row 153: the Save As's own write fails: the target untouched, back "
-          "on the document, dirty, \"left it as it is\"",
+          "on the document, dirty, what it holds read from it (Q-1)",
           read(target) == theirs and view.file_name() == path
           and view.is_dirty() and unwritten(view) == 1
-          and any("left it as it is" in m for m in said),
+          and any(read_left(m) for m in said),
           "unchanged=%s name=%s %r" % (read(target) == theirs,
                                        os.path.basename(view.file_name()),
                                        said[-1:]))
@@ -6122,13 +6136,13 @@ def _():
             del viewer.write_copy
             release_others()
         check("row 173: a third party's change to %s (%s%s) during write_copy:"
-              " left as it is, \"left it as it is\"" % (
+              " left as it is, what it holds read from it (Q-1)" % (
                   name, kind, ", the host of %r laid" % query if query
                   else ""),
               view.file_name() == path and unwritten(view) == 1
               and not read(target).startswith(b"\n")
               and read(target) == theirs
-              and any("left it as it is" in m for m in said),
+              and any(read_left(m) for m in said),
               "%r" % said[-1:])
         save_as_oracle(173, target)
 
@@ -6233,11 +6247,12 @@ def _():
             os.chmod(where, 0o755)
             release_others()
         word = ("did not create" if case == "absent"
-                else "left it as it is")
+                else "what it holds, read (Q-1)")
         check("row 175: %s: untouched, back on the document, \"%s\"" % (
                   case, word),
               view.file_name() == path and unwritten(view) == 1
-              and any(word in m for m in said), "%r" % said[-1:])
+              and any(("did not create" in m) if case == "absent"
+                      else read_left(m) for m in said), "%r" % said[-1:])
         save_as_oracle(175, target)
 
 
@@ -6298,9 +6313,11 @@ def _():
             savenet.only_page_lines = _only_page_lines
             release_others()
         bound = 0 if size == "300 MB" else cap + 1
-        check("row 177: a %s target whose write failed: one stat, at most %d "
-              "bytes read" % (size, bound),
-              len(stats) >= 1 and sum(reads) <= bound
+        # Each read bounded (Q-1, batch 4: _what_it_holds reads the target
+        # once more by its path, through only_page_lines' own bound).
+        check("row 177: a %s target whose write failed: a stat, at most %d "
+              "bytes per read" % (size, bound),
+              len(stats) >= 1 and all(r <= bound for r in reads)
               and view.file_name() == path and unwritten(view) == 1,
               "stats=%d read=%d %r" % (len(stats), sum(reads), said[-1:]))
         os.remove(target)
@@ -16828,6 +16845,101 @@ def _(arm, label):
               len(WSL_SENTENCE) > 100
               and bar == "PdfPane: SyncTeX failed (%s)" % WSL_SENTENCE,
               "bar=%r" % bar)
+
+
+# ------------- batch 4 (Q), Q-1: what a file holds only from a read of it
+
+@row(262, [("(q1)", "a held target, its reads refused"),
+           ("(q2)", "a read-only byte copy"),
+           ("(q3)", "page text and a writer's bytes"),
+           ("(q4)", "the copy-over failing, the read refused")])
+def _(arm, label):
+    # Batch 4 (Q), rule Q-1 (design.md (Q), class 1): a Save As line says
+    # what a file holds only from a read of it, else "could not be read".
+    # Every existing not-landed target takes its line from _what_it_holds,
+    # each file read by its own path -- "holds something other than the
+    # tab's pages" was said of whole PDFs never opened (only_page_lines
+    # fails a whole PDF on its stat alone); a "different" target byte-equal
+    # to ours is "holds a PDF that PdfPane did not write", never "still
+    # holds your PDF"; _copy_not_over's refused read is "could not be read
+    # -- do not rely on it", never "incomplete". Reverts: the "different"
+    # sentence restored ((q1)); "untouched" said of a "different" target
+    # ((q2)); the OSError read as "incomplete" ((q4)). (q3) is the pin.
+    tag = "row 262 %s %s" % (arm, label)
+    ours = {"(q1)": "b.pdf", "(q2)": "c.pdf", "(q3)": "e.pdf",
+            "(q4)": "f.pdf"}[arm]
+    path = copy_of(ours, SMALL)
+    view, viewer = open_tab(path)
+    mark(viewer)
+    tname = {"(q1)": "held.pdf", "(q2)": "ro.pdf", "(q3)": "rw.pdf",
+             "(q4)": "target.pdf"}[arm]
+    target = os.path.join(folder(), tname)
+    undo = []
+    if arm in ("(q1)", "(q2)"):
+        shutil.copy(path, target)       # a byte copy of the PDF
+    if arm == "(q1)":
+        # FileShare None: Sublime's write refused, and every read of it.
+        another_program(target)
+
+        def refused(at, *args, **kwargs):
+            if at == target:
+                raise PermissionError(13, "Permission denied (the probe)", at)
+            return open(at, *args, **kwargs)
+        savenet.open = refused
+        undo += [release_others, lambda: delattr(savenet, "open")]
+    elif arm == "(q2)":
+        read_only(target)
+        undo.append(lambda: writable(target))
+    elif arm == "(q3)":
+        AFTER_WRITE.append(lambda at: at == target and open(
+            at, "ab").write(b"a writer's own 25 bytes!!"))
+    else:
+        with open(target, "wb") as fh:
+            fh.write(b"his old file\n")
+        undo.append(copy_over_fails("at the open"))
+        real, calls = savenet.only_page_lines, []
+
+        def second_refused(at, *args, **kwargs):
+            if at == target:
+                calls.append(at)
+                if len(calls) > 1:
+                    raise PermissionError(13, "Permission denied (the probe)",
+                                          at)
+            return real(at, *args, **kwargs)
+        savenet.only_page_lines = second_refused
+        undo.append(lambda: setattr(savenet, "only_page_lines",
+                                    _only_page_lines))
+    try:
+        said = save_as(view, target)
+    finally:
+        for step in undo:
+            step()
+        del AFTER_WRITE[:]
+    copies = [os.path.join(TEMP, n) for n in os.listdir(TEMP)
+              if n.startswith("pdfpane-saveas-")]
+    copy = copies[0] if len(copies) == 1 else "?"
+    c6 = view.get_status("pdfpane_saveas")
+    want = {
+        "(q1)": "PdfPane: held.pdf could not be read; b.pdf still holds your "
+                "PDF -- PdfPane did not write it; your annotated PDF from "
+                "this Save As is in %s" % copy,
+        "(q2)": "PdfPane: ro.pdf holds a PDF that PdfPane did not write; "
+                "c.pdf still holds your PDF -- PdfPane did not write it; your "
+                "annotated PDF from this Save As is in %s" % copy,
+        "(q3)": "PdfPane: rw.pdf holds something else; e.pdf still holds "
+                "your PDF -- PdfPane did not write it; your annotated PDF "
+                "from this Save As is in %s" % copy,
+    }.get(arm)
+    if arm == "(q4)":
+        check("%s: the copy-over failed and the target's read was refused: "
+              "\"could not be read -- do not rely on it\", never "
+              "\"incomplete\"" % tag,
+              "target.pdf could not be read -- do not rely on it" in c6
+              and "incomplete" not in c6, "c6=%r" % c6)
+        return
+    check("%s: the C-6 line from a read of each file" % tag,
+          c6 == want and "other than the tab" not in c6,
+          "c6=%r" % c6)
 
 
 # ------------------------------------------------- the once-only option

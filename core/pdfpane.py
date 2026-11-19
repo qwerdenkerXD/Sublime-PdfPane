@@ -3064,34 +3064,26 @@ class PdfPaneListener(sublime_plugin.EventListener):
                 "behind the tab's pages, not a PDF, and your marks are still "
                 "unsaved" % (name, declined.reason(e), name)), "unreadable")
         if not landed:
-            try:
-                empty = os.path.getsize(target) == 0
-            except OSError:
-                empty = False
-            if answer != "different" and os.path.exists(target):
-                # F-C (C-6, "read, never guessed"): the target may be the
-                # PDF itself -- the line says what it holds now.
+            # The save line: the target's cause read from it -- missing (not
+            # left, or deleted or moved), or held, read-only, denied (review3
+            # C-1: what stopped Sublime's write, and stops a Save As again
+            # while it holds); one that is there with nothing wrong with it,
+            # empty or not, was left.
+            if os.path.exists(target):
+                # Q-1 (batch 4): what a file holds only from a read of it --
+                # F-C (C-6, "read, never guessed"), for every answer: each
+                # file read by its own path (_what_it_holds). A whole PDF
+                # fails only_page_lines on its stat alone, never opened, so
+                # a line that named what such a file held was said of files
+                # PdfPane never read.
                 line, holds = self._what_it_holds(gap, answer)
                 return self._save_as_left(
                     view, gap, line, self._target_cause(gap, nothing="left"),
                     kept=self._kept_for(gap, holds))
-            # 1c-1: the target's cause read from it -- missing (not left,
-            # or deleted or moved), or held, read-only, denied (review3
-            # C-1: what stopped Sublime's write, and stops a Save As again
-            # while it holds); one that is there with nothing wrong with
-            # it, empty or not, was left.
             return self._save_as_left(view, gap, (
                 "PdfPane: the Save As did not create %s -- nothing was "
-                "written there, and your marks are still unsaved" % name
-                if not os.path.exists(target) else
-                # C-5's lower bound: over several pages, 0 B is not taken
-                # for page lines -- a writer's truncate (RA-5 (a)) reads the
-                # same -- and who emptied it cannot be said.
-                "PdfPane: %s is empty -- PdfPane did not put the copy over "
-                "it, and your marks are still unsaved" % name if empty else
-                "PdfPane: %s holds something other than the tab's pages -- "
-                "PdfPane left it as it is, and your marks are still unsaved"
-                % name), self._target_cause(gap, nothing="left"))
+                "written there, and your marks are still unsaved" % name),
+                self._target_cause(gap, nothing="left"))
         if viewer is None and answer != "different":
             # C-5 (N4): no Viewer to book the marks, and a target that may be
             # the PDF itself: nothing could stop the mirror's marks being
@@ -3181,9 +3173,12 @@ class PdfPaneListener(sublime_plugin.EventListener):
         try:
             left = savenet.only_page_lines(target, text, hexed=hexed)
         except OSError:
-            left = False
+            left = None                 # Q-1 (Q6): not read, never "incomplete"
         held = ("nothing was written there" if not os.path.exists(target)
-                else "%s is not a PDF: it holds what the Save As left "
+                else "%s %s -- do not rely on it" % (name,
+                                                    self.HOLDS["unreadable"])
+                if left is None else
+                "%s is not a PDF: it holds what the Save As left "
                 "there -- PdfPane could not put the copy there" % name
                 if left else
                 "%s holds an incomplete file -- do not rely on it" % name)
@@ -3257,8 +3252,12 @@ class PdfPaneListener(sublime_plugin.EventListener):
         pdf = holds(ours)
         said = "%s %s" % (os.path.basename(ours), cls.HOLDS[pdf])
         if answer != "same":
-            first = "%s %s" % (os.path.basename(target),
-                               cls.HOLDS[holds(target)])
+            held = holds(target)
+            if held == "untouched" and answer == "different":
+                # Q-1: a file proven another, byte-equal to the PDF as read
+                # at the pre (a copy of it), is not "your PDF".
+                held = "a PDF"
+            first = "%s %s" % (os.path.basename(target), cls.HOLDS[held])
             # Two spellings with one leaf saying the same: said once.
             if first != said:
                 said = "%s; %s" % (first, said)

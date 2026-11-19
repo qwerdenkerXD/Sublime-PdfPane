@@ -2679,10 +2679,6 @@ class TestTheSaveNet(unittest.TestCase):
         ("pdfpane.py", "PdfPane: the Save As did not create %s -- nothing was "
          "written there, and your marks are still unsaved",
          "the Save As did not create X -- nothing was written there"),
-        ("pdfpane.py", "PdfPane: %s holds something other than the tab's "
-         "pages -- PdfPane left it as it is, and your marks are still "
-         "unsaved", "X holds something other than the tab's pages -- "
-         "PdfPane left it as it is"),
         ("pdfpane.py", "PdfPane: could not read %s to check the Save As%s "
          "-- PdfPane did not put the copy there; %s may hold the buffer "
          "behind the tab's pages, not a PDF, and your marks are still "
@@ -2730,6 +2726,13 @@ class TestTheSaveNet(unittest.TestCase):
                    "*Overwrite* there makes the file writable but writes "
                    "nothing",
                    "cannot be removed or edited here")
+
+    def test_no_line_claims_what_an_unread_file_holds(self):
+        """Batch 4 (Q), Q-1 (q5): "something other than the tab's pages"
+        -- said of whole PDFs never opened -- appears nowhere in core."""
+        for name in _core_files():
+            self.assertNotIn("something other than the tab", _read(name),
+                             name)
 
     def test_the_new_lines_are_said_and_quoted(self):
         import re

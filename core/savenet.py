@@ -711,7 +711,7 @@ SAVE_AS_SAID = {
 # is not there now -- nobody deleted or moved it, the Save As left none --
 # and "copy failed", PdfPane's own copy in TEMP could not be made, so the
 # target was never touched; and 1c-1's: "left", a target PdfPane left as it
-# is (it holds something other than the tab's pages, is empty, or the Save
+# is (it holds something else than this tab's write, is empty, or the Save
 # As was cut short with no Viewer); "unreadable", a target that could not
 # be read to check; "booking", OUR PDF's line after a copy that went over
 # when PdfPane's own bookkeeping raised.
