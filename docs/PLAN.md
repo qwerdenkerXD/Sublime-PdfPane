@@ -1436,8 +1436,8 @@ What a save of a PDF tab does now:
     - **the write-nothing warning** stays only while the PDF is not complete (`overwritten_gone`).
     - **Re-read:** both keep tests run again at every `say_stuck` and when he activates the stuck tab
       (`retry_on_activation` -> `stuck_keep_on_activation`, on the UI thread; it erases only). Idempotent. My calls:
-      the stuck pointer is `bar_text`'s form, not P-2's cut (the coordinator's text names the leaf, and on a stuck bar
-      only S-6's line stands beside it); its full path is printed once, when the key is rewritten.
+      the stuck pointer is `bar_text`'s form, whole (P-2 cuts only beside a save line, and ST-1 erased it); its full
+      path is printed once, when the key is rewritten.
     - **Rows:** savenet_probe 266 -- (st1) ST1's shape with a clone, (st2) ST2's (the save line and reason gone, the
       pointer, S-6's marks form), (st3) the copy deleted, then an activation and then a refused save, (st4) a declined
       tab, (st5) the warning with the PDF still page text, complete again, and complete again before an activation,
@@ -1466,6 +1466,20 @@ What a save of a PDF tab does now:
     printed too -- the design's p2b "no console print" would have removed an existing print; not done). The status
     message, gone in 4-5 s, still says the line whole (P-1's form): only the key, which stands until the next save, is
     cut. Nothing is lost: the remedy is on the save line (`pdfpane_save`, sorted first), the path on the console.
+    **The review's finding (the coordinator's call):** the premise "the remedy is on the save line" fails when no
+    mark is unwritten -- the reviewer's plant 290 (n), a Save As onto a hard link whose copy-over fails, the PDF now
+    page lines, no save line, and the bar's only line "c.pdf holds the tab's page lines (see the console)" with the one
+    remedy (the kept copy over the PDF) on the console alone; (s), Option S after the marks were written, likewise.
+    **Rule:** the key is cut only while a save line on the bar carries the remedy; otherwise it stays whole (P-1's
+    form). `V.say_save_as` keeps the key's full line (`pdf_pane_saveas_line`) and `V.draw_save_as` draws it again
+    whenever the save line is written or goes (`set_save_status`, `clear_save_status`) -- a mark discarded, a save
+    that wrote the marks. A success line or a carried pointer with nothing unwritten is therefore whole too; ST-1's
+    stuck pointer is whole by the same rule (ST-1 erases the save line). Rows: savenet_probe 265 (p2n) 290 (n), (p2s)
+    290 (s), (p2d) the mark discarded, cut then whole; (p2a)'s success line and (p2c)'s later saves now whole, (p2c)
+    a refused later save cut at the pointer's own clause, (p2b) the budget beside a save line; 264 (p1)'s (c)-S key
+    names `%TEMP%\<leaf>` again. Reverts red: the cut whatever the save line ((p2a), (p2c), (p2n), (p2s), (p2d), 264
+    (p1)), no redraw when the save line goes ((p2d)), and the three above. `saveas_line` notes the review's class 3:
+    it reads the newest console line with the key's clause, sound while each outcome prints its own line.
     Declared (class 3): a file name holding ";" or " -- " is cut inside the name (the console has it). What his eye
     decides: whether 80 is the budget, or the path on the bar is worth Sublime's fields. Rows: savenet_probe 265
     (p2a) C-7, Q-1, C-6 and a long success line cut at their first clause with the console's full line, (p2b) a 66-

@@ -148,7 +148,10 @@ def saveas_line(view):
     """The tab's Save As line in full: its key (pdfpane_saveas) when whole,
     else the latest console line the key's bar form was cut from (P-2,
     batch 5: its first clause and " (see the console)"); the key itself
-    when the console has none, so a row comparing it fails."""
+    when the console has none, so a row comparing it fails. Sound because
+    each Save As outcome prints its own line (row 265 (p2c) proves it for
+    the carry); a row that printed two outcomes with the same first clause
+    would read the newer one -- the batch 5 review's note."""
     bar = view.get_status("pdfpane_saveas") or ""
     see = V.SEE_CONSOLE
     if not bar.endswith(see):
@@ -17194,17 +17197,18 @@ def _(arm, label):
         finally:
             writable(target)
         printed_all += console(lambda: (ctrl_s(view), run_for(2500)))
-        # (c)-S's carried line has no status message, and its key is cut
-        # at its first clause (P-2, batch 5): no path on the bar at all.
+        # (c)-S's carried line has no status message; with the marks
+        # written there is no save line, so its key is whole (P-2 as the
+        # batch 5 review settled it) and names the copy %TEMP%\<leaf>.
         carried = view.get_status("pdfpane_saveas")
         short = "%TEMP%\\pdfpane-saveas-"
         full = os.path.join(TEMP, "pdfpane-saveas-")
         ok = all(short in v and full not in v for v in shown.values())
-        check("%s: C-6's and C-7's status messages and F-1's save line name "
-              "the copy %%TEMP%%\\<leaf>, (c)-S's key no full path; the "
-              "console names its full path" % tag,
-              ok and full not in carried and full in printed_all
-              and carried.endswith(V.SEE_CONSOLE),
+        check("%s: C-6's and C-7's status messages, F-1's save line and "
+              "(c)-S's key name the copy %%TEMP%%\\<leaf>; the console names "
+              "its full path" % tag,
+              ok and full not in carried and short in carried
+              and full in printed_all,
               "%r %r" % ({k: v[-90:] for k, v in shown.items()}, carried))
     finally:
         V.temp_named = real_named
@@ -17218,26 +17222,37 @@ def _(arm, label):
 
 @row(265, [("(p2a)", "lines past the budget"),
            ("(p2b)", "a line within the budget"),
-           ("(p2c)", "the carry at later saves")])
+           ("(p2c)", "the carry at later saves"),
+           ("(p2n)", "nothing unwritten: C-7's instruction (review 290 (n))"),
+           ("(p2s)", "Option S, the marks written (review 290 (s))"),
+           ("(p2d)", "the mark discarded: the save line goes")])
 def _(arm, label):
     # Batch 5, P-2 (his eye, the (f) shot at 1,920 px: the Save As line cut
     # inside "copy that fil" and Sublime's own fields pushed off): the tab's
     # pdfpane_saveas key is the line whole when it is at most 80
     # characters, else its first clause (up to the first ";" or " -- ") and
     # " (see the console)"; the console has the full line, and the carry's
-    # "still kept" pointer is printed again at every later save. Reverts:
-    # the whole line on the key ((p2a)); the cut below the budget ((p2b));
-    # the carry's print dropped ((p2c)).
+    # "still kept" pointer is printed again at every later save. As the
+    # batch 5 review settled it: the key is cut only while a save line on
+    # the bar carries the remedy -- with nothing unwritten it goes whole
+    # ((p2n): a Save As onto a hard link whose copy did not go over, the
+    # PDF now page lines, C-7's instruction the only remedy; (p2s): Option
+    # S after the marks were written), and it is drawn again when the save
+    # line goes ((p2d)). Reverts: the whole line on the key ((p2a)); the
+    # cut below the budget ((p2b)); the carry's print dropped ((p2c)); the
+    # cut whatever the save line ((p2n), (p2s), (p2d), (p2a)'s success,
+    # (p2c)); no redraw when the save line goes ((p2d)).
     tag = "row 265 %s %s" % (arm, label)
     see = " (see the console)"
 
-    def landed(name, prepare=None, viewerless=False):
-        """A Save As of a fresh marked tab onto `name`: (the key, what the
-        console printed, the tab)."""
+    def landed(name, prepare=None, viewerless=False, marked=True):
+        """A Save As of a fresh tab, marked unless told, onto `name`: (the
+        key, what the console printed, the tab)."""
         reset()
         path = copy_of("src.pdf", SMALL)
         view, viewer = open_tab(path)
-        mark(viewer)
+        if marked:
+            mark(viewer)
         target = os.path.join(folder(), name)
         undo = prepare(path, target, view) if prepare else None
         try:
@@ -17273,6 +17288,7 @@ def _(arm, label):
             ("C-6", "target.pdf", copy_fails,
              "PdfPane: could not write target.pdf ([Errno 28] No space left "
              "on device (the probe))"),
+            # Written: no mark unwritten, no save line -- whole.
             ("wrote", long_name, None,
              "PdfPane: wrote %s with 1 mark(s)" % long_name),
         ]
@@ -17281,10 +17297,72 @@ def _(arm, label):
             full = [line for line in printed.splitlines()
                     if line.startswith(clause + ";")
                     or line.startswith(clause + " -- ")]
-            check("%s %s: the key is its first clause and \"(see the "
-                  "console)\"; the console has the full line" % (tag, case),
-                  key == clause + see and len(full) == 1
-                  and len(full[0]) > 80, "key=%r full=%r" % (key, full[-1:]))
+            beside = bool(line(view))
+            want = clause + see if case != "wrote" else (full or ["?"])[0]
+            check("%s %s: %s; the console has the full line" % (
+                tag, case, "beside the save line, the key is its first "
+                "clause and \"(see the console)\"" if case != "wrote" else
+                "no save line: the key whole"),
+                key == want and beside == (case != "wrote")
+                and len(full) == 1 and len(full[0]) > 80,
+                "key=%r save=%r full=%r" % (key, line(view), full[-1:]))
+        return
+    if arm == "(p2n)":
+        # The review's plant 290 (n): no mark; a Save As onto a hard link of
+        # the PDF whose copy-over fails -- the PDF holds the page lines, the
+        # kept copy is the one remedy, and no save line says it.
+        def alias_copy_fails(path, target, view):
+            os.link(path, target)
+            return copy_over_fails("at the open")
+        key, printed, view = landed("alias.pdf", alias_copy_fails,
+                                    marked=False)
+        del CHANGED[:]          # the PDF's page lines under the tab (290's)
+        check("%s: no save line; the key is C-7's whole line, its "
+              "instruction on the bar" % tag,
+              not line(view) and unwritten(view) == 0
+              and "copy that file over" in key and not key.endswith(see)
+              and key in printed, "save=%r key=%r" % (line(view), key))
+        return
+    if arm == "(p2s)":
+        # The review's plant 290 (s): a Save As onto a read-only file, then
+        # ctrl+s writes the marks: Option S's line, nothing unwritten.
+        reset()
+        path = copy_of("c2.pdf", SMALL)
+        view, viewer = open_tab(path)
+        mark(viewer)
+        target = os.path.join(folder(), "ro2.pdf")
+        shutil.copy(SMALL, target)
+        read_only(target)
+        try:
+            save_as(view, target)
+        finally:
+            writable(target)
+        printed = console(lambda: (ctrl_s(view), run_for(2500)))
+        key = view.get_status("pdfpane_saveas") or ""
+        check("%s: no save line; Option S's line whole, its remedy on the "
+              "bar" % tag,
+              not line(view) and unwritten(view) == 0
+              and key.startswith("PdfPane: the last Save As did not write "
+                                 "ro2.pdf (read-only) -- this save wrote "
+                                 "your marks into c2.pdf; to put them in "
+                                 "ro2.pdf, clear that, then Save As again")
+              and not key.endswith(see), "save=%r key=%r" % (line(view), key))
+        return
+    if arm == "(p2d)":
+        def copy_fails(path, target, view):
+            with open(target, "wb") as fh:
+                fh.write(b"his old file\n")
+            return copy_over_fails("at the open")
+        key, printed, view = landed("target.pdf", copy_fails)
+        cut = key
+        P.PdfPaneDropPendingCommand(view).run(None)     # Discard unsaved
+        sublime.drain()
+        key = view.get_status("pdfpane_saveas") or ""
+        check("%s: cut beside the save line; the mark discarded, the save "
+              "line goes and the key is drawn whole" % tag,
+              cut.endswith(see) and not line(view) and not key.endswith(see)
+              and key.startswith(cut[:-len(see)]) and key in printed,
+              "cut=%r save=%r key=%r" % (cut, line(view), key))
         return
     if arm == "(p2b)":
         # A hard link of the PDF ("same"): the success line names nothing
@@ -17296,6 +17374,12 @@ def _(arm, label):
         check("%s: a line of at most 80 characters goes whole (%d)"
               % (tag, len(key)), key == want and len(want) <= 80
               and want in printed, "key=%r" % key)
+        # Beside a save line too: every real line with one runs past 80, so
+        # the budget is asked directly of save_as_bar, which draws the key
+        # there.
+        short = "PdfPane: wrote h.pdf -- your marks are still unsaved"
+        check("%s: beside a save line, a line within the budget goes whole"
+              % tag, V.save_as_bar(short) == short, V.save_as_bar(short))
         return
 
     def copy_fails(path, target, view):
@@ -17310,20 +17394,38 @@ def _(arm, label):
     copy = copies[0] if len(copies) == 1 else "?"
     printed = console(lambda: (menu_save(view), run_for(2500)))
     key = view.get_status("pdfpane_saveas") or ""
-    clause = "PdfPane: the last Save As did not write target.pdf (unwritable)"
-    check("%s: the first later save: Option S's clause on the key, its full "
-          "line with the pointer on the console" % tag,
-          key == clause + see and "your annotated PDF from it is still kept "
-          "in %s" % copy in printed, "key=%r" % key)
+    option_s = ("PdfPane: the last Save As did not write target.pdf "
+                "(unwritable) -- this save wrote your marks into src.pdf")
+    check("%s: the first later save wrote the marks: no save line, Option "
+          "S's line whole, the pointer on the console" % tag,
+          not line(view) and key.startswith(option_s)
+          and "your annotated PDF from it is still kept in %s" % copy
+          in printed, "key=%r" % key)
     clause = "PdfPane: your annotated PDF from the last Save As is still kept"
     for save in ("the second", "the third"):
         printed = console(lambda: (menu_save(view), run_for(2500)))
         key = view.get_status("pdfpane_saveas") or ""
-        check("%s: at %s later save the key is the pointer's clause, and "
-              "the console has the full pointer again" % (tag, save),
-              os.path.exists(copy) and key == clause + see
+        check("%s: at %s later save, no save line: the pointer whole, and "
+              "the console has it again" % (tag, save),
+              os.path.exists(copy) and not line(view)
+              and key == "%s in %s" % (clause, copy)
               and "%s in %s" % (clause, copy) in printed,
               "key=%r printed=%r" % (key, printed[-300:]))
+    # A mark, and a save the read-only PDF refuses: beside its save line
+    # the pointer is cut at its own clause.
+    mark(V.for_view(view))
+    src = view.settings().get("pdf_pane_path")
+    read_only(src)
+    try:
+        printed = console(lambda: (menu_save(view), run_for(2500)))
+    finally:
+        writable(src)
+    key = view.get_status("pdfpane_saveas") or ""
+    check("%s: a refused later save: beside its save line the pointer is "
+          "its own clause and \"(see the console)\"" % tag,
+          line(view) and key == clause + see
+          and "%s in %s" % (clause, copy) in printed,
+          "save=%r key=%r" % (line(view), key))
 
 
 # ------- batch 5 (1), ST-1: a stuck tab's bar says only what is true

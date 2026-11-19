@@ -3395,14 +3395,14 @@ class PdfPaneListener(sublime_plugin.EventListener):
         # P-1 (batch 4): on the bar a kept copy in TEMP is %TEMP%\<leaf>;
         # the console keeps the full path. P-2 (batch 5): the tab's key, which
         # stands until the next save, is its first clause and "(see the
-        # console)" past the bar's budget; the status message, gone in
-        # seconds, says it whole.
+        # console)" past the bar's budget while a save line beside it carries
+        # the remedy (V.draw_save_as); the status message, gone in seconds,
+        # says it whole.
         paths = (copy, self._kept_copy(view))
         sublime.status_message(V.bar_text(line, *paths))
         try:
             if view.is_valid():
-                view.set_status(self.SAVE_AS_KEY,
-                                V.save_as_bar(line, *paths))
+                V.say_save_as(view, line, *paths)
         except Exception:
             traceback.print_exc()
 
@@ -3448,7 +3448,7 @@ class PdfPaneListener(sublime_plugin.EventListener):
                 if kept:
                     line += ("; your annotated PDF from it is still kept in "
                              "%s" % kept)
-                view.set_status(self.SAVE_AS_KEY, V.save_as_bar(line, kept))
+                V.say_save_as(view, line, kept)
                 print(line)
             elif kept:
                 # P-2 (batch 5): the bar cuts the path, so the console has
@@ -3456,11 +3456,10 @@ class PdfPaneListener(sublime_plugin.EventListener):
                 clause = ("PdfPane: your annotated PDF from the last Save As "
                           "is still kept")
                 line = "%s in %s" % (clause, kept)
-                view.set_status(self.SAVE_AS_KEY,
-                                V.save_as_bar(line, kept, clause=clause))
+                V.say_save_as(view, line, kept, clause=clause)
                 print(line)
             else:
-                view.erase_status(self.SAVE_AS_KEY)
+                V.erase_save_as(view)
         except Exception:
             traceback.print_exc()
 
