@@ -1586,6 +1586,14 @@ What a save of a PDF tab does now:
         the same PDF first: left open, its queued `remember_place` stored its page 9 inside the frame, before the
         reopen read the remembered 7 -- the order that arm assumed, not a change of the rule (the remembered page
         is the last any tab of the file wrote).
+      - **The frame measured (the rig README 'Loading paint (afe30bd)'):** 100 ms painted the final line 19/19 on
+        4215 and 18/18 on 4213 outside burst rebuilds; 50 ms missed one; 200 ms added nothing. `LOADING_PAINT_MS`
+        stays 100. The only misses are locked-file rebuilds whose counts came as a burst behind the repair's hold:
+        no value of the frame reaches those.
+      - **Declared (class 3): X-LOAD-HOLD** -- a foreign hold of the UI thread longer than `LOADING_PAINT_WAIT`
+        (5 s) ends the read's wait without the frame: the final line is written but may not paint before the
+        landing. And a burst rebuild's final line does not paint: its counts and the line queue behind the repair's
+        hold, part of the open freeze item (R2-(2), RIG-P2).
       - **P-3, the count owns the line until the rebuild ends** (R2-(3), class 2: pgfmanual's rebuild flipped
         count -> page line -> count by itself, every poll tick writing the old layout's page line over the count).
         A rebuild's first count records its doc_gen (`_count_owner`; not `_counting`, which a pin of Find All's
