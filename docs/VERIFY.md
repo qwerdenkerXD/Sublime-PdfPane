@@ -34,7 +34,7 @@ left, each answerable by a run of that rig (`../PdfPane-Rig`, frozen since
 2026-10-14) on its clean profile once its next build step (stage 1b) is in.
 Its first batch (2026-10-10) answered five, narrowed two, and found that a PDF
 tab never wears a project's scheme. Boxes marked [dev rig] are the dev rig's
-(`../PdfPane-DevRig`), the small rig agents drive while building: 28 are
+(`../PdfPane-DevRig`), the small rig agents drive while building: 24 are
 open, and Copy ▸ Image's jobs ran on it.
 Skip them in a sitting; a run that settles one moves it to
 *Answered* like any tick. Section 2 is gone from this list: it was a design
@@ -791,68 +791,6 @@ between are your hands.
       clone -- the PDF's head afterwards. **Looks like:** the clone keeps its
       pages and its mark through every route, and the PDF's sha moves only
       at the save that writes the mark.
-- [ ] [dev rig] **Batch 2 items 1, 1c, 2 and 3** (built 2026-11-18; `savenet_probe`
-      rows 250-253; 4215 + 4213, fixture copies only). Item 1: RIG-4 1-F's
-      shape again (RIG-1's listener during a Save As to a new copy.pdf): the
-      bar's `pdfpane_save` text, and his eye on the line lengths (the C-6
-      line beside it runs past a 1,920 px window). Item 3: on a
-      reopen-as-Hexadecimal fixture, `view.encoding()` after each step of
-      one plain save -- after the pre's retarget to the decoy, after the
-      write, after `name_tab` back, after the `revert` -- which names the
-      step that re-detects Western; then a second save (the marks written,
-      the PDF intact) and a Save As. **Working:** item 1's line reads "your
-      1 mark is not in copy.pdf yet -- the Save As left no file there; Save
-      As again"; item 3's saves leave the PDF intact with every mark.
-      Item 2 (rows 252): truncated.pdf in a kept tab, a good PDF copied over
-      it, PdfPane: Reload -- shot the bar during the load (a big file, e.g.
-      pgfmanual, for a long one); a missing file copied back and the tab
-      activated; a stuck tab (a plugin reload in a save's gap): does any page
-      render (any Viewer at all)? **Working:** only "loading x.pdf..." during
-      the load; the stuck tab renders nothing and keeps its line.
-      Item 1c (row 253): with RIG-4 1-F's listener and a target another
-      program holds, Save As onto it -- shot the save line (his eye reads
-      "Save As again"); and a Save As onto a target a writer rewrites in the
-      gap -- "PdfPane left it as it is (see the console); Save As again".
-- [ ] [dev rig] **Batch 4** (built 2026-11-19; `savenet_probe` rows
-      262-264; 4215 + 4213, fixture copies only). (Q) b5-sa's B, C1 and E
-      again: the C-6 line's words ("held.pdf could not be read; b.pdf still
-      holds your PDF ...", "ro.pdf holds a PDF that PdfPane did not write
-      ...", "rw.pdf holds something else ..."). (S1b) at S-1's U box, the
-      probe logs `savenet.holds(s1.pdf)` and the record's `gap.holds`
-      (PdfPane's IX handle up). (M) M-1, the box watch only, never a key
-      into a file dialog: (a) on the build, a held PDF with a mark: File >
-      Save, then Save All -- does a file dialog open, does on_pre_save run?
-      (b) PdfPane disabled: a held .txt, ctrl+s -- does Sublime open Save
-      As? (P-1) the (f) shot again at 1,920 px: is the kept copy's line
-      whole with `%TEMP%\...`, and do Sublime's own fields stay on the bar?
-      **Working:** the lines above; (b) decides whether the residue is
-      Sublime's own (then declared, no guard).
-- [ ] [dev rig] **Batch 3 (a), (d) and the review's S-1/S-2** (built
-      2026-11-18; `savenet_probe` rows 258-261; 4215 + 4213, fixture copies
-      only). (a) F and G again: shots during the load -- only "loading
-      x.pdf...", no old disk line. (d) the B arm again on the build: a
-      Save As onto a target another program holds -- "open in another
-      program; close it there, then Save As again"; and after a plugin
-      reload inside a held refusal's gap, does CreateFile RW/share-all on
-      the PDF still fail with 32 (the hold really leaks), and what does the
-      stuck tab say ("restart Sublime")? S-1: RIG-C on a hard link of a
-      read-only fixture -- no "did not write" about the link. S-2: a PDF on
-      `\\server\share` with the WSL backend, and a WSL-internal source with no
-      distro -- shoot the bar. **Working:** the lines above, whole on the bar.
-- [ ] [dev rig] **Batch 3 (b), (c) S and (f)** (built 2026-11-18;
-      `savenet_probe` rows 255-257; 4215 + 4213, fixture copies only). (b)
-      F again: a kept heir over a broken PDF -- the bar reads "could not open
-      k.pdf -- see the console; PdfPane: Reload tries again", with no raw
-      "warning:", and the console has mutool's whole text. (f) (6)(d) again:
-      the save line's text, and his eye on what shows at 1,920 px. (c) C2
-      again on the build: after Overwrite on the write-protected box, the
-      Save As line; and RIG-C, before H: at the Overwrite retry's
-      on_pre_save, what the pre's own stack and `sys._current_frames()` show
-      against his ctrl+s; whose read-only attribute Sublime clears (ro2.pdf's
-      or c2.pdf's); whether a U box follows. **Working:** (b) the bar reads
-      that line; (f) the "copy kept" instruction shows; (c) "the last Save As
-      did not write ro2.pdf (read-only) -- this save wrote your marks into
-      c2.pdf; ...".
 - [ ] [dev rig] **Batch 5** (built 2026-11-19; `savenet_probe` row 265;
       4215 + 4213, fixture copies only). (P-2) the (f) shot again at
       1,920 px, with a C-6 or C-7 Save As line up: is the Save As key its

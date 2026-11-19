@@ -1225,6 +1225,8 @@ What a save of a PDF tab does now:
     table and `test_a_save_as_cause_says_nothing_was_found_there`. Each revert is red; the one that cannot redden a
     probe arm is "not left" dropped from `REASONS` alone (nothing reads `REASONS` at run time), which the unit table
     pins.
+    - **Rig (dev rig, 2026-11-18; the find-all rig README, *Batch 2 (825510c)*):** RIG-4 1-F reads "the Save As left
+      no file there; Save As again", 4/4 (master said "deleted or moved").
   - **Every Save As save line true of the file it names, its remedy a Save As** (batch2 1c, built 2026-11-18;
     design §1c, from `~/.claude-scratch/pdfpane/batch2/review.md` B2-1 and B2-2; no attack, the designer's and the
     coordinator's call). Both are **class 1, lying lines about a named file:** **B2-1** -- `_save_as_left` derived its
@@ -1251,6 +1253,11 @@ What a save of a PDF tab does now:
     As in its cause, not its remedy). Each revert red. Found, not this item's: row 223 (f)/(g)'s no-Viewer Save As
     draws the model's "changed on disk" box at aef3490 too, hidden by that row's last-case sentinel; 253 (c)/(d)
     clear it with that note.
+    - **Rig (dev rig, 2026-11-18; *Batch 2 (825510c)*):** E read "left it as it is" (since batch 4's Q-1 the words
+      come from a read of each file, confirmed in *Batch 4 (58d873d)*); B, the target held before, read "left" --
+      root cause D-1, fixed in batch 3 (d), now "open in another program". Also seen there, each with its own
+      outcome: C2's Overwrite (batch 3 (c), Option S), (6)(c)'s no-Viewer box (batch 3 (e), declared), (6)(d)'s hard
+      link (batch 3 (f)).
   - **Batch 3 (b), (c) Option S, (f)** (built 2026-11-18; design `~/.claude-scratch/pdfpane/batch3/design.md`;
     no attack, the designer's call; (a) and (d) are not in this round).
     - **(b) B-1, a status value is one line, PdfPane's sentence first** (class 1). Rig F: a kept heir's `pdfpane` key
@@ -1344,6 +1351,24 @@ What a save of a PDF tab does now:
       the release ((d5)), the mark count deciding ((s)). Declared (class 3, the attack's): a W1 handle whose close
       failed reads "held" about PdfPane; an alias Save As under a `_protect` hold reads "held"; after a Save As onto
       a held file Sublime's own box names the PDF (its composition after the put-back).
+    - **Rig, (b), (c) S and (f) (dev rig, 2026-11-18/19; the find-all rig README, *Batch 3 rig questions (825510c)* and
+      *Batch 3 (c51fdca)*):** (b) "could not open k.pdf -- see the console; PdfPane: Reload tries again", whole;
+      mutool's text in the console only, 4/4. (c) S: "the last Save As did not write ro2.pdf (read-only) -- this save
+      wrote your marks into c2.pdf; ...", 4/4. RIG-C: the Overwrite retry's `on_pre_save` runs inside the one save
+      command, its stack equal to the first pre's, unlike his ctrl+s (PdfPane's own key command); neither file's
+      read-only attribute is cleared and no U box follows -- for TWO files (ro2.pdf and c2.pdf). On a hard link (S-1)
+      Overwrite DID clear it, and Sublime's "Unable to save ... used by another process" followed: PdfPane's own IX hold
+      (confirmed in *Batch 4 (58d873d)*, (S1b) below). So H stays his decision: the retry is told apart only as "inside
+      the Save As's own command". (f) the "copy kept" instruction shows whole; the second line was cut -> batch 5 (2).
+    - **Rig, (a), (d), S-1 and S-2 (dev rig, 2026-11-19; *Batch 3 (c51fdca)*, *Batch 4 (58d873d)*):** (a) only
+      "loading x.pdf..." during F's and G's loads, 4/4. (d) B reads "found it open in another program; close it
+      there, then Save As again", 4/4. The leaked hold (ST2): CreateFile RW/share-all fails with 32 at +0, +7 and
+      +12 s and after the tab is closed -- it lives until Sublime exits (X-Z, declared); the stuck tab says "restart
+      Sublime to save its 1 mark(s) ...". S-1: no line about the link; the U box's "other process" is PdfPane's own
+      IX hold, taken by the retry's pre and released by its post before Sublime shows the box. S-2: the faked
+      no-distro sentence is whole on the bar. **Declared, unreachable by the rig:** S-2's real no-distro arm (the
+      rig's WSL always answers the distro ask; the state needs a broken or missing distro, a change to his WSL) and
+      its UNC arm (`\\server\share` with the WSL backend: no share here).
   - **Batch 4** (built 2026-11-19; design `~/.claude-scratch/pdfpane/batch4/design.md`; no attack, the designer's
     and the coordinator's calls).
     - **(Q) Q-1, a Save As line says what a file holds only from a read of it** (class 1). "X holds something other
@@ -1372,7 +1397,7 @@ What a save of a PDF tab does now:
       as nothing (H-d), so the command started a save, and Sublime -- checking the destination before any pre --
       asked for another (inferred from the measured "impossible path" fact). D-1 makes the command refuse with the
       held line first: no save, no dialog. Pin: savenet_probe 263 (m1), red with the built-in open. The residue
-      (File > Save, Save All, a build's save_all, a focus-lost save on a held file) is the rig's M-1.
+      (File > Save, Save All, a build's save_all, a focus-lost save on a held file) is the rig's M-1 (declared below).
     - **P-1 (his eye; the coordinator's call):** on Windows the bar names a kept copy in the TEMP folder
       `%TEMP%\pdfpane-saveas-....pdf` (`V.bar_text`, `V.temp_named`); the console keeps the full path. C-6, C-7,
       F-1's save line, (c)-S's pointer and the stuck C-7 note. Not de-duplicating the two lines. The folder is the
@@ -1383,6 +1408,15 @@ What a save of a PDF tab does now:
     - **The Deferred sweep's fold-in:** `declined.reason()` takes `clipboard.error_text`'s rule -- an exception
       with an empty message is named by its class (" (Exception)"), never an empty bracket. test_declined pins it,
       red without the rule. R2-1 (a timed-out save writing the marks twice) stays its own design.
+    - **Rig (dev rig, 2026-11-19; the find-all rig README, *Batch 4 (58d873d)*):** (Q) B, C1 and E read from a
+      read, 4/4. (S1b) the "other process" is PdfPane's own IX hold (above). (P-1) the kept copy's line is whole with
+      `%TEMP%\...`; the second line is still cut -> batch 5 (2).
+    - **Declared: M-1, Sublime's own Save As file dialog for a held PDF -- no guard** (his rule: no guard against
+      Sublime behaviour). On the build, a held PDF with a mark: File > Save, Save All and a focus-lost save each open
+      Sublime's Save As dialog with NO `on_pre_save` (run once each, on 4215); a build's save_all does nothing. With
+      PdfPane disabled, a held .txt's ctrl+s opens the same dialog, 4/4 on both builds: Sublime decides it before any
+      plugin's pre. PdfPane's own ctrl+s says "open in another program; close it there, then save again" and opens no
+      dialog.
   - **Batch 5 (2), P-2: the Save As key's bar form** (built 2026-11-19; design
     `~/.claude-scratch/pdfpane/batch5/design.md` (2); his eye, the coordinator's call; class 3, no attack). Batch 4's
     P-1 shot at 1,920 px: the save line with its instruction (about 175 characters) whole, the Save As line beside it
@@ -1406,7 +1440,7 @@ What a save of a PDF tab does now:
   - **A Hexadecimal tab reads "Western (Windows 1252)" after a save: harmless, no fix** (batch2 item 3; design §3).
     Western after a save is Sublime's re-detection, no guard: PdfPane sets no encoding anywhere; the put-back's
     retarget and read-back revert make Sublime read the PDF again and re-detect it, and verify.pdf natively opens as
-    Western. Which of the two steps re-detects is Sublime's (a rig question). Why it is harmless (declared, as the
+    Western. Which of the two steps re-detects is Sublime's (answered below). Why it is harmless (declared, as the
     design proves it): every save reads the encoding at ITS pre (`gap.hexed`) and nothing caches it across saves, so
     the Hexadecimal flag always matches what Sublime will write (Western: the page text; Hexadecimal: 0 B); the
     buffer holds page lines, never the PDF's bytes, outside a read-back's window, so the encoding never decides what
@@ -1417,6 +1451,10 @@ What a save of a PDF tab does now:
     2.5x buffer per read-back for nothing a route uses. Pins: savenet_probe 251 (a) a hex tab saved, re-detected as
     Western, saved again, then overwritten -- both saves intact with their marks, the page-text words; (b) the
     reverse, the overwrite's 0 B -- "is now empty" (red with `gap.hexed` cached from the open).
+    - **Rig (dev rig, 2026-11-18; *Batch 2 (825510c)*), the step that re-detects:** the tab is still Hexadecimal
+      through the pre, the post, `name_tab` and the read-back's revert, and reads Western ~225-240 ms later, with no
+      event -- the revert's own read re-detects it. The second save and a Save As write every mark; the PDF stays
+      intact.
   - **A load start ends the line about why there was no document** (batch2 item 2, built 2026-11-18; design §2,
     attack `~/.claude-scratch/pdfpane/batch2/attack.md`, the coordinator's calls). A kept tab's Reload after "could
     not open", a missing file coming back (Q-ACT's retry or Reload), or a renderer found at last started a Viewer whose
@@ -1445,6 +1483,10 @@ What a save of a PDF tab does now:
       passwordless load fails, and `_kept` writes "needs a password" while the check runs (master's `_kept` line).
       **3-c** -- a clone opened after the S-6 line shows none (master's); a press there reads the tab's line through
       `tab_of`.
+    - **Rig (dev rig, 2026-11-18; *Batch 2 (825510c)*):** the only live route is the heir; the old `pdfpane_err`
+      goes at the load start; the old `pdfpane_disk` stayed -- fixed in batch 3 (a), confirmed in *Batch 3
+      (c51fdca)*. The stuck tab renders nothing and keeps its line; its stale lines beside it, measured as ST1/ST2 in
+      *Batch 4 (58d873d)*, are batch 5 (1). **For his eye (declared):** the hex bytes on screen during a big Reload.
   - **15c:** auto-open never acts on a view of a PdfPane buffer, so a Split View clone stays through its first read
     (row 212). That bug ships: **master `7356f85` closes a Split View clone at the first save's re-read**, MEASURED
     3/3 (the rig's MASTER-CLONE run: both views get `on_load`, the clone closed about 45 ms later).
