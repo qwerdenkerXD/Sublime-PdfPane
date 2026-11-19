@@ -827,3 +827,4 @@ core/viewer.py:9623	Viewer.reload	timer.any	lambda: self._say_count(gen, done, t
 core/viewer.py:2953	Viewer.start	timer.any	lambda: self._say_count(gen, len(boxes), len(boxes), final=T	N	not bound to a view (a window, the generation, a job, a search generation)
 core/viewer.py:9666	Viewer.reload	timer.any	lambda: self._say_count(gen, len(boxes), len(boxes), rebuild	N	not bound to a view (a window, the generation, a job, a search generation)
 core/viewer.py:9724	Viewer._reloaded	field.on.other	place._status_line	P	each place's own memory of its last line, reset so the page line is written again when the reload ends (P-3)
+core/viewer.py:2984	Viewer._say_final	timer.any	write	N	not bound to a view (a window, the generation, a job, a search generation)

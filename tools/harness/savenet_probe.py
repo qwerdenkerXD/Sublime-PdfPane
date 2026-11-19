@@ -18059,7 +18059,11 @@ def done_line(name, n):
            ("p6s", "after a rebuild lands"),
            ("p6f", "after a rebuild fails"),
            ("p6d", "after a rebuild's answer is dropped (stale)"),
-           ("p8", "a clone during a rebuild")])
+           ("p8", "a clone during a rebuild"),
+           ("q1", "a fresh open: a frame between the final line and _loaded"),
+           ("q2", "a rebuild: the same frame before _reloaded"),
+           ("q3", "a load closed in the frame"),
+           ("q4", "a rebuild superseded in the frame")])
 def _(arm, label):
     # Round 2 of the loading line (design loading/design.md 'Round 2'):
     # P-1, when geometry() returns its boxes the read posts "N of N pages
@@ -18068,6 +18072,91 @@ def _(arm, label):
     tag = "row 268 %s %s" % (arm, label)
     only = os.environ.get("R21_ARMS")
     if only and arm not in only.split(","):
+        return
+    if arm in ("q1", "q2", "q3", "q4"):
+        # The frame for the bar to paint P-1's final line (rig 'Loading
+        # round 2 (3e6f3d7)': posted back to back, painted 3/9): the landing
+        # is posted LOADING_PAINT_MS after the line's write.
+        path = copy_of("%s.pdf" % arm)
+        frame = 0.4 if arm in ("q1", "q2") else 1.5
+        real_frame = V.LOADING_PAINT_MS
+        V.LOADING_PAINT_MS = int(frame * 1000)
+        written, landed = [], []
+        method = "_loaded" if arm in ("q1", "q3") else "_reloaded"
+        real_land = getattr(V.Viewer, method)
+
+        def land(self, *args, **kwargs):
+            landed.append(time.monotonic())
+            return real_land(self, *args, **kwargs)
+        try:
+            if arm in ("q2", "q4"):
+                view, viewer = open_tab(path)
+                run_for(500)
+            else:
+                BACKEND.gate.clear()
+                view, viewer = open_tab(path, loaded=False)
+            real_set = view.set_status
+
+            def set_status(key, value):
+                if key == "pdfpane" and "laying them out" in value:
+                    written.append(time.monotonic())
+                return real_set(key, value)
+            view.set_status = set_status
+            setattr(V.Viewer, method, land)
+            if arm in ("q2", "q4"):
+                viewer.reload()
+            else:
+                BACKEND.gate.set()
+            wait_for(lambda: written, 20)
+            if arm == "q3":
+                # Superseded in the frame as a Reload supersedes a Viewer:
+                # the old one closed, a new one loading on the same tab.
+                viewer.close()
+                setattr(V.Viewer, method, real_land)
+                V.LOADING_PAINT_MS = real_frame
+                reload_tab(view)
+                setattr(V.Viewer, method, land)
+            elif arm == "q4":
+                claim_gen = viewer.claim_gen
+                viewer._drop_text()         # superseded in the frame
+            wait_for(lambda: landed, 20)
+            run_for(500)
+        finally:
+            setattr(V.Viewer, method, real_land)
+            V.LOADING_PAINT_MS = real_frame
+        gap = landed[0] - written[0] if written and landed else None
+        if arm in ("q1", "q2"):
+            check("%s: the landing comes at least LOADING_PAINT_MS (%d ms) "
+                  "after the final line's write, then the page line (no "
+                  "frame: back to back%s)"
+                  % (tag, frame * 1000, "" if arm == "q1"
+                     else "; the frame on start() only"),
+                  gap is not None and gap >= frame - 0.02
+                  and view.get_status("pdfpane").startswith("Page"),
+                  repr((gap, view.get_status("pdfpane"))))
+        elif arm == "q3":
+            new = V.for_view(view)
+            # Both landings: the new Viewer's, and the old one's after its
+            # longer frame.
+            wait_for(lambda: len(landed) >= 2, 20)
+            run_for(500)
+            check("%s: the closed load lands nothing and leaves nothing -- "
+                  "the new Viewer's page line on the tab (no generation "
+                  "guard: the old one lands)" % tag,
+                  gap is not None and viewer.layout is None
+                  and new is not viewer and new.layout is not None
+                  and view.get_status("pdfpane").startswith("Page"),
+                  repr((gap, viewer.layout is None,
+                        view.get_status("pdfpane"))))
+        else:
+            check("%s: the superseded rebuild's answer is dropped -- it "
+                  "claims nothing (no doc_gen guard: it lands and claims); "
+                  "the line ends on a page line" % tag,
+                  gap is not None and viewer.claim_gen == claim_gen
+                  and viewer.disk[0] != "reloading"
+                  and view.get_status("pdfpane").startswith("Page"),
+                  repr((gap, viewer.claim_gen, claim_gen, viewer.disk,
+                        view.get_status("pdfpane"))))
         return
     if arm in ("p5", "p6s", "p6f", "p6d", "p8"):
         # P-3: the count owns `pdfpane` until the reload ends. A rebuild of

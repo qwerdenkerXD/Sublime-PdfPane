@@ -1538,6 +1538,11 @@ LOADING_COUNT = "PdfPane: loading %s -- %s of %s pages read"
 # Said when the read is done, before the layout holds the UI thread for
 # seconds on a big document (round 2, P-1): the count whole, and what comes.
 LOADING_DONE = LOADING_COUNT + "; laying them out..."
+# The frame the bar gets to paint LOADING_DONE before the landing's hold
+# (ms; Viewer._say_final, read at each load: the rig tries 50/100/200), and
+# the most the read waits for the line's write before it goes on (s).
+LOADING_PAINT_MS = 100
+LOADING_PAINT_WAIT = 5.0
 
 
 # W1's fallback (W-5): its copy-in failed, and the save was written in
@@ -2950,13 +2955,35 @@ class Viewer:
             if boxes and not error and counted:
                 # P-1: the read is done; the layout's hold comes next. Past
                 # the throttle, whose last quarter second never posted.
-                sublime.set_timeout(lambda: self._say_count(
-                    gen, len(boxes), len(boxes), final=True), 0)
+                self._say_final(lambda: self._say_count(
+                    gen, len(boxes), len(boxes), final=True))
             sublime.set_timeout(
                 lambda: self._loaded(gen, boxes, warning, error, locked,
                                      on_ready, on_error, stamp, st), 0)
 
         threading.Thread(target=work, daemon=True).start()
+
+    @staticmethod
+    def _say_final(say):
+        """P-1's final line, then a frame for the bar to paint it before the
+        landing's hold, on the read's own thread: the line is posted, its
+        write waited for (LOADING_PAINT_WAIT at most), then LOADING_PAINT_MS
+        more before the caller posts the landing. Measured (the rig README
+        'Loading round 2 (3e6f3d7)'): posted back to back, the line was
+        written 12/12 but painted 3/9, never on big20k. The UI thread is
+        free through the wait: the landing's own guards drop a load closed
+        or superseded in it, as before. Read at each load, so the rig can
+        set LOADING_PAINT_MS in memory."""
+        written = threading.Event()
+
+        def write():
+            try:
+                say()
+            finally:
+                written.set()
+        sublime.set_timeout(write, 0)
+        if written.wait(LOADING_PAINT_WAIT):
+            time.sleep(max(0, LOADING_PAINT_MS) / 1000.0)
 
     def _say_load(self, text):
         """The load's own line, on every view of the buffer -- a clone's
@@ -9663,9 +9690,8 @@ class Viewer:
                 error = declined.said_text(e)
             if boxes and not error and counted:
                 # P-1, the rebuild's: the read is done, the layout next.
-                sublime.set_timeout(lambda: self._say_count(
-                    gen, len(boxes), len(boxes), rebuild=True, final=True),
-                    0)
+                self._say_final(lambda: self._say_count(
+                    gen, len(boxes), len(boxes), rebuild=True, final=True))
             sublime.set_timeout(
                 lambda: self._reloaded(gen, chrome, boxes, warning, error,
                                        stamp, st), 0)

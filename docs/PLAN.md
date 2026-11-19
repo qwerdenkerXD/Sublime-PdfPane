@@ -1567,9 +1567,25 @@ What a save of a PDF tab does now:
         geometry() returns its boxes -- a recoverable damaged document included, never on an error -- the read
         posts "PdfPane: loading x.pdf -- 20,000 of 20,000 pages read; laying them out..." (`LOADING_DONE`) before
         `_loaded`, and a rebuild's before `_reloaded`, through `_say_count`'s guards, past the throttle
-        (`final`). Whether a status set in one queued callback paints before the next one's hold is RIG-P1's; the
-        0 ms post stays until it answers. Rows: savenet_probe 268 p1, p2, p3, p4, p7; reverts red but p3's and
-        p7's (pins).
+        (`final`). Rows: savenet_probe 268 p1, p2, p3, p4, p7; reverts red but p3's and p7's (pins).
+      - **RIG-P1 measured (the rig README 'Loading round 2 (3e6f3d7)'):** the final line was WRITTEN 12/12 but
+        PAINTED only 3/9, never on big20k: posted back to back with `_loaded`, its hold came before any repaint,
+        and big20k's bar kept "11,994 of 20,000" through the ~10 s hold. The design's fallback is built: **a frame
+        before the landing** (`Viewer._say_final`). The read's own thread posts the final line, waits for its
+        write (`LOADING_PAINT_WAIT`, 5 s at most), sleeps `LOADING_PAINT_MS` (100; a module constant read at each
+        load, so the rig can set 50/100/200 in memory), then posts `_loaded` / `_reloaded` at 0 ms -- the UI
+        thread is free through the frame, and the landing's own guards are unchanged: a load closed or
+        superseded in the frame lands nothing, a second load or rebuild there is dropped by its generation as
+        before. My call: the frame on the worker, counted from the line's write, not `set_timeout(..., 100)` from
+        the worker -- that counts from the post (a busy UI thread could run the two back to back again), and the
+        harness's model clock runs no delayed timer inside a probe's waits. Rows: savenet_probe 268 q1 (a fresh
+        open: the landing at least the frame after the write), q2 (a rebuild), q3 (a load superseded in the
+        frame by a new Viewer: the old one lands nothing), q4 (a rebuild superseded in the frame: its answer
+        claims nothing); reverts red (no frame; the frame on start() only; no generation guard; no doc_gen
+        guard). nav_probe's reopen arm now closes the earlier session's Viewer of
+        the same PDF first: left open, its queued `remember_place` stored its page 9 inside the frame, before the
+        reopen read the remembered 7 -- the order that arm assumed, not a change of the rule (the remembered page
+        is the last any tab of the file wrote).
       - **P-3, the count owns the line until the rebuild ends** (R2-(3), class 2: pgfmanual's rebuild flipped
         count -> page line -> count by itself, every poll tick writing the old layout's page line over the count).
         A rebuild's first count records its doc_gen (`_count_owner`; not `_counting`, which a pin of Find All's

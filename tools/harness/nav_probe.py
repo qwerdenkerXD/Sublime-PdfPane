@@ -236,6 +236,11 @@ check("opening a document starts its text index, sidecar or not",
 # meant: pdf_pane_page lives in the view's settings, so it survives a restart
 # with the tab open and dies with the tab. Closing a document and opening it
 # again landed on page 1, whatever page it had been left on.
+# The earlier session's tab is gone in a later one: closed, or its queued
+# work (a poll's remember_place) could store its page 9 while the reopen's
+# read waits out LOADING_PAINT_MS -- the order this arm assumed.
+v2.close()
+sublime.drain()
 V.remember_page(PDF, 7)
 V.save_places()
 V._places = None                        # a later session, reading the file
