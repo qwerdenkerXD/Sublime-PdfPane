@@ -17432,6 +17432,335 @@ def _(arm, label):
     del CHANGED[:]
 
 
+# ------------------------------------------- R2-1: a save that runs out of time
+
+def _spin(ms):
+    return "var t0 = Date.now(); while (Date.now() - t0 < %d) {}" % ms
+
+
+@contextlib.contextmanager
+def slow_save(timeout=1.5, grace=2.0, after_run=None, **spins):
+    """R2-1's rows: the flush script with a spin at each named point (ms;
+    or the JS given as a string),
+    FLUSH_TIMEOUT and FLUSH_GRACE lowered; `after_run(path)` runs once the
+    flush's mutool run has returned -- killed -- and before the save
+    judges what it left. Yields the run times (s)."""
+    script = R._FLUSH_JS
+    for point, ms in spins.items():
+        mark_ = "/*SPIN %s*/" % point
+        if script.count(mark_) != 1:
+            raise RuntimeError("slow_save: %s is not once in the script"
+                               % mark_)
+        script = script.replace(mark_, ms if isinstance(ms, str)
+                                else _spin(ms))
+    saved = (R._FLUSH_JS, R.savenet.FLUSH_TIMEOUT, R.savenet.FLUSH_GRACE,
+             R.run)
+    times = []
+    real_run = R.run
+
+    def run(argv, timeout=120, until_eof=False, grace=None):
+        start = time.monotonic()
+        value = real_run(argv, timeout, until_eof, grace)
+        if until_eof:
+            times.append(time.monotonic() - start)
+            RUNS.append((argv, value))
+            if after_run is not None:
+                after_run(argv[-2])     # mutool run <js> <pdf> <password>
+        return value
+    R._FLUSH_JS = script
+    R.savenet.FLUSH_TIMEOUT, R.savenet.FLUSH_GRACE = timeout, grace
+    R.run = run
+    try:
+        yield times
+    finally:
+        (R._FLUSH_JS, R.savenet.FLUSH_TIMEOUT, R.savenet.FLUSH_GRACE,
+         R.run) = saved
+
+
+RUNS = []          # the flush runs of a slow_save: (argv, (rc, out, err))
+
+
+def note_mark(viewer, text, page=0, y=100.0):
+    viewer.add_pending(R.PageAnnotation(
+        page, "Text", [(100.0, y, 118.0, y + 18.0)], text, (1.0, 1.0, 0.0)))
+
+
+def texts(path):
+    return sorted(a.contents for a in REAL.annotations(path)
+                  if a.kind == "Text")
+
+
+# Another program's incremental save of the file: a Square, through mutool.
+OTHER_APPEND_JS = """
+var doc = Document.openDocument(scriptArgs[0]);
+var a = doc.loadPage(0).createAnnotation("Square");
+a.setRect([10, 10, 50, 50]);
+a.update();
+doc.save(scriptArgs[0], "incremental");
+"""
+
+
+def another_append(path):
+    """Another program's incremental revision of `path`, appended now."""
+    js = os.path.join(folder(), "other.js")
+    with open(js, "w") as fh:
+        fh.write(OTHER_APPEND_JS)
+    import subprocess
+    subprocess.run(REAL.argv("mutool", "run", js, path), capture_output=True,
+                   timeout=60, check=True)
+
+
+def cut_append(path):
+    """Half of a real incremental append of `path`'s own, put on it: an
+    append cut short (no final %%EOF)."""
+    scratch = os.path.join(folder(), "whole.pdf")
+    shutil.copy(path, scratch)
+    another_append(scratch)
+    head, whole = os.path.getsize(path), read(scratch)
+    tail = whole[head:]
+    with open(path, "ab") as fh:
+        fh.write(tail[:len(tail) // 2])
+
+
+def later(seconds, fn):
+    """fn after `seconds`, on a thread of its own: another program, during
+    the run."""
+    timer = threading.Timer(seconds, fn)
+    timer.start()
+    return timer
+
+
+TIMED_OUT_ARMS = [
+    ("t1", "the kill inside the walk"), ("t4", "the last record line cut"),
+    ("t5", "SAVED in the grace, then a poll tick (t13)"),
+    ("t6", "the grace runs out"), ("t7", "no SAVING, no grace"),
+    ("t8", "another writer during the run"),
+    ("t9", "our append, its SAVED lost"),
+    ("t11", "a repaired file, no timeout"),
+    ("t12w", "W1's timeout"), ("t12c", "a Save As copy's timeout"),
+    ("t16", "our append cut"), ("t17", "the file deleted during the run")]
+
+
+@row(265, TIMED_OUT_ARMS)
+def _(arm, label):
+    # R2-1 (design r21/design.md, revision 3 + [A4]): the Viewer's side of
+    # a save that runs out of time -- the booking, the claim, the lines and
+    # the poll after them -- on real mutool runs whose bounds are lowered
+    # and a spin planted at a named point (slow_save). The renderer's side
+    # is tests/test_timed_save.py. Reverts: each arm's own, in its check.
+    tag = "row 265 %s %s" % (arm, label)
+    only = os.environ.get("R21_ARMS")
+    if only and arm not in only.split(","):
+        return
+    del RUNS[:]
+    name = "r21 %s.pdf" % arm
+    path = copy_of(name)
+    if arm == "t11":
+        # mutool repairs a broken startxref, and then cannot write
+        # incrementally (no SAVED, no timeout).
+        data = read(path)
+        found = re.compile(rb"startxref\s*(\d+)").search(
+            data, data.rfind(b"startxref"))
+        with open(path, "wb") as fh:
+            fh.write(data[:found.start(1)] + b"9" * len(found.group(1))
+                     + data[found.end(1):])
+    view, viewer = open_tab(path)
+    before, claim = read(path), viewer.claim
+    had = texts(path)              # the fixture's own notes
+    if arm in ("t1", "t4"):
+        # t4: 6 notes on one page, a planted filler line before SAVED
+        # (3,204 dashes, which no reader parses) putting a block's end
+        # inside a walk record, the kill inside the page's spin, its cut
+        # inside a note's text (the bytes before it fix its place). Few
+        # notes: mutool 1.23.10 dies of SIGSEGV in the walk after 30 notes
+        # on one page when the script's path is long (10 did not; measured
+        # 2026-11-19, master too).
+        count = 6 if arm == "t4" else 30
+        for i in range(count):
+            note_mark(viewer, "note %d %s" % (i, "x" * 62 if arm == "t4"
+                                              else ""),
+                      page=0 if arm == "t4" else i % 70, y=100.0 + 2 * i)
+        sent = [m.annot.contents for m in viewer.pending]
+        timeout = 2.0
+        planted = ({"saved": 'print(Array(3205).join("-"));', "walk": 3000}
+                   if arm == "t4" else {"walk": 4000})
+        with slow_save(timeout=timeout, **planted) as times:
+            printed = console(lambda: ctrl_s(view))
+        made = [a.contents for a in viewer.made]
+        check("%s: the flush timed out in its walk, and the save is reported "
+              "from mutool's own report: no save line, every note booked "
+              "into `made` with its own text, none pending (t4: the cut line "
+              "kept and every printed object taken as whole -- one booked "
+              "from a cut text)" % tag,
+              times and timeout <= times[0] < timeout + 3
+              and line(view) == ""
+              and sorted(made) == sorted(sent) and not viewer.pending
+              and "wrote %d annotation(s)" % count in printed,
+              "times=%r line=%r made=%d pending=%d out=%r" % (
+                  times, line(view), len(made), len(viewer.pending),
+                  [(v[0], v[1][-300:], v[2][:200]) for _a, v in RUNS]))
+        check("%s: the claim is the file after the save: a poll tick says "
+              "nothing" % tag, viewer.claim == V.file_state(path)
+              and (tick(viewer) or True) and viewer.disk[0] == "claimed"
+              and asks_line(view) == "", repr(viewer.disk))
+        if arm == "t1":
+            ctrl_s(view)
+            note_mark(viewer, "one more")
+            ctrl_s(view)
+            check("%s: ctrl+s writes nothing twice (pads removed: \"cannot "
+                  "tell\", the notes pending and written again)" % tag,
+                  texts(path) == sorted(had + sent + ["one more"]),
+                  "%d notes" % len(texts(path)))
+        else:
+            annots_ready(viewer)
+            run_for(2500)               # Sublime's read-back of the save
+            del STATUS[:]
+            P.PdfPaneUndoMarkCommand(view).run(None)
+            undo_said = list(STATUS)
+            printed = console(lambda: ctrl_s(view))
+            check("%s: ctrl+z removes his last note, its record read "
+                  "again from the file" % tag,
+                  texts(path) == sorted(had + sent[:-1])
+                  and "not written" not in printed and not viewer.pending,
+                  "%d notes; %r %r" % (len(texts(path)), undo_said,
+                                       printed[-200:]))
+        return
+    note_mark(viewer, "his note")
+    spins, after = {}, None
+    timeout, grace = 1.5, 2.0
+    if arm in ("t5",):
+        spins, grace = {"saving": 3000}, 5.0
+    elif arm in ("t6", "t12c", "t16", "t17"):
+        spins = {"saving": 8000}
+    elif arm in ("t7", "t8"):
+        spins, grace = {"ops": 8000}, 4.0
+    elif arm == "t9":
+        spins = {"saved": 8000}
+    if arm == "t16":
+        after = cut_append
+    elif arm == "t17":
+        after = os.unlink
+    if arm == "t12w":
+        # W1's every timeout is "timed out" (nothing written by
+        # construction): even over a file another program changed meanwhile.
+        BACKEND.during_write = another_append
+        BACKEND.write_fails = R.TimedOut("TIMED OUT after 120s: mutool",
+                                         nothing_written=True)
+    if arm == "t12c":
+        target = os.path.join(folder(), "the copy.pdf")
+        with slow_save(timeout, grace, **spins):
+            printed = console(lambda: save_as(view, target))
+        check("%s: a Save As copy's timeout keeps master's line, \"copy "
+              "failed\" (R-C outside the in-place branch: a timed-out "
+              "reason)" % tag,
+              line(view) == savenet.status_line("copy failed", 1,
+                                                "the copy.pdf")
+              and "could not write the copy the copy.pdf" in printed
+              and unwritten(view) == 1, repr(line(view)))
+        return
+    if arm == "t8":
+        timer = later(0.5, lambda: another_append(path))
+    start = time.monotonic()
+    try:
+        with slow_save(timeout, grace, after_run=after, **spins) as times:
+            printed = console(lambda: ctrl_s(view))
+    finally:
+        BACKEND.during_write = None
+        BACKEND.write_fails = None
+    took = time.monotonic() - start
+    if arm == "t8":
+        timer.join()
+    said = line(view)
+    base = os.path.basename(path)
+    if arm == "t5":
+        check("%s: SAVED came inside the grace: written, booked, claimed, "
+              "no save line (no grace: the kill at the deadline, \"timed "
+              "out\")" % tag,
+              times and 3.0 < times[0] < 3.0 + 2 and said == ""
+              and texts(path) == sorted(had + ["his note"])
+              and not viewer.pending
+              and [a.contents for a in viewer.made] == ["his note"]
+              and viewer.claim == V.file_state(path),
+              "times=%r line=%r" % (times, said))
+        tick(viewer)
+        check("row 265 t13 after t5: one poll tick -- no \"changed on disk\", "
+              "no declined ask (the claim after the line: the declined "
+              "state)", viewer.disk[0] == "claimed" and asks_line(view) == ""
+              and not view.settings().get("pdf_pane_disk_changed"),
+              repr((viewer.disk, asks_line(view))))
+        return
+    if arm == "t9":
+        hint = savenet.DISCARD
+        check("%s: the append written, its SAVED never came: \"cannot tell\", "
+              "the Discard hint on the bar, nothing booked or claimed (the "
+              "hint left off the bar)" % tag,
+              said == savenet.status_line("cannot tell", 1, base)
+              and hint in said and "Reload shows what %s holds" % base in said
+              and texts(path) == sorted(had + ["his note"])
+              and unwritten(view) == 1 and not viewer.made and viewer.claim == claim,
+              "line=%r texts=%r" % (said, texts(path)))
+        reload_tab(view)
+        wait_for(lambda: loaded(view) and V.for_view(view).annots_state
+                 == "ready", 20)
+        viewer = V.for_view(view)
+        check("%s: then Reload -- the note in the file AND pending" % tag,
+              texts(path) == sorted(had + ["his note"])
+              and len(viewer.pending) == 1
+              and [a.contents for page in viewer.annots_by_page.values()
+                   for a in page].count("his note") == 1,
+              "pending=%d" % len(viewer.pending))
+        P.PdfPaneDropPendingCommand(view).run(None)
+        ctrl_s(view)
+        check("%s: \"Discard unsaved marks\" leaves the file's one" % tag,
+              not viewer.pending and texts(path) == sorted(had + ["his note"])
+              and line(view) == "", "texts=%r" % texts(path))
+        return
+    words = {"t6": "timed out", "t7": "timed out", "t12w": "timed out",
+             "t8": "cannot tell", "t16": "may be damaged", "t17": "gone"}
+    if arm == "t11":
+        check("%s: no SAVED, no timeout: master's line, never \"timed out\" "
+              "(TimedOut for any run with no SAVED)" % tag,
+              said == savenet.status_line("other", 1, base)
+              and "timed out" not in said and unwritten(view) == 1,
+              repr(said))
+        return
+    real_timeout = R.savenet.FLUSH_TIMEOUT
+    R.savenet.FLUSH_TIMEOUT = timeout            # the line was said at it
+    try:
+        expected = savenet.status_line(words[arm], 1, base)
+    finally:
+        R.savenet.FLUSH_TIMEOUT = real_timeout
+    nothing = (unwritten(view) == 1 and not viewer.made
+               and viewer.claim == claim)
+    check("%s: %r, nothing booked, nothing claimed, the marks pending"
+          % (tag, words[arm]), said == expected and nothing,
+          "line=%r pending=%d made=%d claim kept=%s" % (
+              said, unwritten(view), len(viewer.made),
+              viewer.claim == claim))
+    if arm == "t6":
+        check("%s: killed at the grace's end, the file as it was (no kill "
+              "at its end)" % tag, times and 3.5 <= times[0] < 3.5 + 1
+              and read(path) == before, "times=%r" % times)
+    if arm == "t7":
+        check("%s: killed AT the deadline: no SAVING, no grace (the grace "
+              "without SAVING)" % tag, times and times[0] < 1.5 + 1
+              and read(path) == before, "times=%r" % times)
+    if arm == "t8":
+        tick(viewer)
+        check("%s: then the poll's declined line, for a dirty tab whose file "
+              "is off the claim (the claim taken: none)" % tag,
+              viewer.disk[0] == "changed"
+              and asks_line(view) == P.declined.disk_line(path),
+              repr((viewer.disk, asks_line(view))))
+    if arm == "t17":
+        tick(viewer)
+        check("%s: the GONE line stands, the save line says no \"Reload "
+              "shows\" (\"cannot tell\"'s words for a gone file)" % tag,
+              viewer.disk[0] == "gone"
+              and asks_line(view) == P.declined.gone_line(path)
+              and "Reload" not in said, repr((viewer.disk, asks_line(view))))
+
+
 # ------------------------------------------------- the once-only option
 
 def once_only():

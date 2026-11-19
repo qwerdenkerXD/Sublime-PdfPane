@@ -943,6 +943,22 @@ class TestStatusLine(unittest.TestCase):
                      "annotated PDF is in C:\\T\\pdfpane-saveas-x.pdf: close "
                      "this tab without saving, copy that file over "
                      "thesis.pdf, then reopen it",
+        # R2-1 R-C (t10): a timed-out in-place save, by what it left, in
+        # the design's words.
+        "timed out": "PdfPane: your 2 marks are not in thesis.pdf yet -- the "
+                     "last save attempt timed out (the save took longer than "
+                     "120 s); a save of this file may time out again -- your "
+                     "marks are kept",
+        "cannot tell": "PdfPane: PdfPane cannot tell whether this save wrote "
+                       "your marks -- they stay unsaved here; Reload shows "
+                       "what thesis.pdf holds; if thesis.pdf already has "
+                       "this save's marks, \"Discard unsaved marks\" keeps "
+                       "the file's",
+        "may be damaged": "PdfPane: the save was stopped while writing "
+                          "thesis.pdf -- it may be damaged; your marks are "
+                          "still unsaved",
+        "gone": "PdfPane: your 2 marks are not in thesis.pdf yet -- they stay "
+                "unsaved here",
     }
     COPY = "C:\\T\\pdfpane-saveas-x.pdf"
 
@@ -975,11 +991,21 @@ class TestStatusLine(unittest.TestCase):
     }
     #: The reasons whose line names our PDF (never a target).
     OURS_ONLY = ("not open", "loading", "noroom", "writable now", "changed",
-                 "booking", "copy kept")
+                 "booking", "copy kept", "timed out", "cannot tell",
+                 "may be damaged", "gone")
 
     # With no loaded Viewer, on the kept tab: the remedy goes through
     # Reload, and each cause keeps its own step (E-8).
     NO_VIEWER = {
+        "timed out": "PdfPane: your 2 marks are not in thesis.pdf yet -- the "
+                     "last save attempt timed out (the save took longer than "
+                     "120 s); a save of this file may time out again -- your "
+                     "marks are kept; PdfPane: Reload opens it again",
+        "cannot tell": "PdfPane: PdfPane cannot tell whether this save wrote "
+                       "your marks -- they stay unsaved here; Reload shows "
+                       "what thesis.pdf holds; if thesis.pdf already has "
+                       "this save's marks, \"Discard unsaved marks\" keeps "
+                       "the file's; PdfPane: Reload opens it again",
         "read-only": "PdfPane: your 2 marks are not in thesis.pdf yet -- the "
                      "last save attempt found it read-only; clear that, then "
                      "PdfPane: Reload and save again",
@@ -1032,6 +1058,50 @@ class TestStatusLine(unittest.TestCase):
             "left no file there) -- this save wrote your marks into c2.pdf; "
             "to put them in copy.pdf, Save As again")
 
+    def test_t10_a_timed_out_saves_lines(self):
+        """R2-1 t10: the four outcomes of a timed-out in-place save are
+        reasons of their own, never FOUND's ("the last save attempt found
+        it ..."), with the design's words; "timed out" names FLUSH_TIMEOUT
+        as it is; each has a Save As line of its own (B2), never "found it
+        unwritable". Revert: either reason put into FOUND."""
+        for reason in ("timed out", "cannot tell", "may be damaged", "gone"):
+            self.assertNotIn(reason, savenet.FOUND)
+            self.assertIn(reason, savenet.REASONS)
+            for here in (True, False):
+                for opened in (True, False):
+                    line = savenet.status_line(reason, 1, "x.pdf", here,
+                                               opened)
+                    self.assertNotIn("found it", line, reason)
+                    self.assertNotIn("Save As", line, reason)
+        self.assertEqual(
+            savenet.status_line("timed out", 1, "x.pdf"),
+            "PdfPane: your 1 mark is not in x.pdf yet -- the last save "
+            "attempt timed out (the save took longer than 120 s); a save of "
+            "this file may time out again -- your mark is kept")
+        self.assertEqual(
+            savenet.status_line("gone", 1, "x.pdf", opened=False),
+            "PdfPane: your 1 mark is not in x.pdf yet -- they stay unsaved "
+            "here")
+        self.assertNotIn("Reload", savenet.status_line("gone", 2, "x.pdf",
+                                                       opened=False))
+        from unittest import mock
+        with mock.patch.object(savenet, "FLUSH_TIMEOUT", 2):
+            self.assertIn("(the save took longer than 2 s)",
+                          savenet.status_line("timed out", 2, "x.pdf"))
+            self.assertEqual(
+                savenet.last_save_as_line("copy.pdf", "timed out", "c.pdf"),
+                "PdfPane: the last Save As did not write copy.pdf (its save "
+                "took longer than 2 s) -- this save wrote your marks into "
+                "c.pdf; to put them in copy.pdf, Save As again")
+        self.assertEqual(
+            savenet.last_save_as_line("copy.pdf", "cannot tell", "c.pdf"),
+            "PdfPane: the last Save As did not write copy.pdf (PdfPane cannot "
+            "tell whether its save wrote it) -- this save wrote your marks "
+            "into c.pdf; to put them in copy.pdf, Save As again")
+        for reason in savenet.TIMED_OUT_SAID:
+            self.assertNotIn("unwritable", savenet.last_save_as_line(
+                "copy.pdf", reason, "c.pdf"))
+
     def test_the_copy_kept_line(self):
         """F-1: what the named file holds, read by its path; the same line
         on the tab and a clone, with a Viewer or none; never a Save As."""
@@ -1052,9 +1122,11 @@ class TestStatusLine(unittest.TestCase):
         """Row 38: the verb agrees with the count, in every line that
         counts."""
         for reason in savenet.REASONS:
-            if reason in ("writable now", "changed", "copy kept"):
+            if reason in ("writable now", "changed", "copy kept",
+                          "cannot tell", "may be damaged"):
                 continue        # no count: the designs' words (14.23.17.1;
-                #                 changed-on-disk design 2; batch 3 F-1)
+                #                 changed-on-disk design 2; batch 3 F-1;
+                #                 R2-1 R-C)
             for opened in (True, False):
                 one = savenet.status_line(reason, 1, "thesis.pdf",
                                           opened=opened)
@@ -1125,7 +1197,7 @@ class TestStatusLine(unittest.TestCase):
             self.assertEqual(savenet.status_line(
                 reason, 2, "thesis.pdf", opened=False), line, reason)
         for reason in ("not open", "loading", "noroom", "writable now",
-                       "changed", "copy kept"):
+                       "changed", "copy kept", "may be damaged", "gone"):
             self.assertEqual(savenet.status_line(
                 reason, 2, "thesis.pdf", opened=False, copy=self.COPY,
                 holds="page lines"), self.TABLE[reason], reason)

@@ -1432,7 +1432,7 @@ def reader_state(view):
 
 
 def write_pending(backend, path, password, marks, author, edit_mode,
-                  runner=None, w1=True, expect=None):
+                  runner=None, w1=True, expect=None, read_pages=None):
     """Write pending `marks` into the PDF at `path`: ONE mutool run, its
     removals, then its note edits, then its additions, then one
     incremental save (backend.apply_annotations; design 14.23.15.3).
@@ -1457,6 +1457,9 @@ def write_pending(backend, path, password, marks, author, edit_mode,
     too (W-7); None is run()'s. `w1` False is the print's: its chain never
     takes W1's tail rule. `expect`, the tab's claim, is W1's check inside
     its hold (the declined-reload rule, design 2); the print passes none.
+    `read_pages` ({an edited object: the pages the tab's read has it on},
+    Viewer.read_pages) widens the read after the save to every entry of
+    an edited object (M8, K7); the print passes none.
 
     `author` is annotation_author, `edit_mode` annotation_edit ("keep" or
     "claim"). Returns (written, edits, changed, done): what the save
@@ -1494,6 +1497,8 @@ def write_pending(backend, path, password, marks, author, edit_mode,
     edits = [(m.annot, m.text if claim else _edited_by(m.text, author))
              for m in noted]
     checked = {"expect": expect} if expect is not None else {}
+    if read_pages:
+        checked["read_pages"] = read_pages
     done = backend.apply_annotations(
         path, removals=[(m.annot, base(m)) for m in going],
         edits=[(m.annot, text, base(m)) for m, (_a, text)
@@ -6662,7 +6667,22 @@ class Viewer:
         return write_pending(
             self.backend, into, self.password, marks,
             (settings().get("annotation_author") or "").strip(),
-            settings().get("annotation_edit", "keep")) + (marks,)
+            settings().get("annotation_edit", "keep"),
+            read_pages=self.read_pages(marks)) + (marks,)
+
+    def read_pages(self, marks):
+        """{an object the `marks` edit: the pages this tab's read has it
+        on} -- one object can sit in two pages' /Annots (M8), and the
+        booking takes every entry of it (K7), so the read after the save
+        visits each (R2-1 R-A)."""
+        edited = {m.annot.obj for m in marks
+                  if m.op == "note" and m.annot.obj}
+        pages = {}
+        for page, annots in self.annots_by_page.items():
+            for annot in annots or ():
+                if annot.obj in edited:
+                    pages.setdefault(annot.obj, set()).add(page)
+        return {obj: sorted(found) for obj, found in pages.items()}
 
     def flush_pending(self, into=None, made=None):
         """Write what is pending into the document, and book what was
@@ -6701,11 +6721,21 @@ class Viewer:
             # the claim, else nothing is written and the save net refuses
             # with reason "changed"; W1 checks again inside its hold.
             self._check_claim()
-            written, edits, changed, done = write_pending(
-                self.backend, target, self.password, marks,
-                (settings().get("annotation_author") or "").strip(),
-                settings().get("annotation_edit", "keep"),
-                expect=self.claim if self.claim_gen else None)
+            # R2-1 R-C: the file just before the run, PdfPane's own, never
+            # the claim (`expect` is None while claim_gen is 0): what a
+            # run that ran out of time without SAVED left is judged
+            # against it (after_timeout).
+            before = _stat(target)
+            try:
+                written, edits, changed, done = write_pending(
+                    self.backend, target, self.password, marks,
+                    (settings().get("annotation_author") or "").strip(),
+                    settings().get("annotation_edit", "keep"),
+                    expect=self.claim if self.claim_gen else None,
+                    read_pages=self.read_pages(marks))
+            except R.TimedOut as e:
+                e.save_reason = after_timeout(target, before, e)
+                raise
         if getattr(done, "in_place_fallback", False):
             # W1's copy-in failed (exit 71), and the save went in place,
             # slowly (W-5): said once, and only what is known.
@@ -11394,6 +11424,47 @@ _failed_at = {}
 def file_state(path):
     """(mtime_ns, size) of `path`, or None when it is not there."""
     return _state_of(_stat(path))
+
+
+def after_timeout(path, before, error):
+    """What an in-place save's run that ran out of time without SAVED left
+    (R2-1 R-C), against `before`, os.stat of the file just before the run
+    -- its save line's reason. Only mutool's own SAVED says an append is
+    ours (attack 3: another program's incremental save in the gap passes
+    every file-side test), so without it nothing is guessed:
+
+      * "timed out": the file as it was -- (mtime_ns, size), and the
+        device and inode where both stats have them (9p reads 0): nothing
+        was written. Also W1's every timeout (`nothing_written`);
+      * "gone": the file is not there;
+      * "cannot tell": anything else, ending with %%EOF -- our append whose
+        SAVED was lost, another writer's, only its date moved;
+      * "may be damaged": changed, and not ending with %%EOF -- an append
+        cut short."""
+    if getattr(error, "nothing_written", False):
+        return "timed out"
+    now = _stat(path)
+    if now is None:
+        return "gone"
+    if before is not None and _state_of(now) == _state_of(before) and all(
+            a == b for a, b in ((before.st_dev, now.st_dev),
+                                (before.st_ino, now.st_ino)) if a and b):
+        return "timed out"
+    return "cannot tell" if ends_with_eof(path) else "may be damaged"
+
+
+def ends_with_eof(path, window=1024):
+    """Does the file END with %%EOF, after trailing whitespace -- not only
+    hold one near its end, as complete_on_disk asks (a cut append can
+    leave the previous revision's within its window)?"""
+    try:
+        with open(path, "rb") as f:
+            f.seek(0, os.SEEK_END)
+            f.seek(max(0, f.tell() - window))
+            tail = f.read()
+    except OSError:
+        return False
+    return tail.rstrip(b" \t\r\n\x00\x0c").endswith(b"%%EOF")
 
 
 def _stat(path):

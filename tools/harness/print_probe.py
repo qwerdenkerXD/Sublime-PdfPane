@@ -923,6 +923,30 @@ check("T19 ... and the folder is a failed job's: the page, its state, the "
       repr(listing(job.folder)))
 check("T19 and the tab's marks are still pending", len(viewer.pending) == 1)
 
+
+# --- R2-1 t12: a marks write that timed out stops the job as any failure
+# does -- the print keeps master's line (R-C is the in-place save's only).
+class TimedOutWrite(FakeBackend):
+    def apply_annotations(self, *a, **k):
+        raise R.TimedOut("mutool did not report saving the annotations "
+                         "(rc=-1) TIMED OUT after 120s: mutool")
+
+
+reset()
+backend = TimedOutWrite()
+view, viewer = pdf_tab(window, backend=backend, pages=2)
+viewer.pending = [V.PendingMark("add", R.PageAnnotation(
+    0, "Highlight", [(10.0, 10.0, 50.0, 20.0)], ""))]
+with quiet():
+    html_print(view)
+    job = PR._job
+    wait_job(job)
+check("R2-1 t12 a timed-out marks write: master's status line and page, the "
+      "marks still pending", window.status[-1:] == [PR.MARKS_FAILED]
+      and job_state(job)["reason"] == PR.MARKS_WORDS
+      and len(viewer.pending) == 1, repr((window.status[-1:],
+                                          job_state(job))))
+
 # --- the file changing during the copy
 reset()
 view, viewer = pdf_tab(window, pages=2)

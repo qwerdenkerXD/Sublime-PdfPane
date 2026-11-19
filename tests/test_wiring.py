@@ -4462,7 +4462,7 @@ STATE = {
                  "_scratch": "restart"},
     "savenet": {"FOUND": "constant", "REMEDIES": "constant",
                 "TARGET_REMEDIES": "constant", "SAVE_AS_SAID": "constant",
-                "KEPT_HOLDS": "constant"},
+                "KEPT_HOLDS": "constant", "TIMED_OUT_SAID": "constant"},
     "selfcheck": {"PdfPaneProbeMinimapCommand.SETS": "constant",
                   "_WIDTH_SEEN": "restart", "_WIDTH_SETS": "restart",
                   "_keep": "restart"},
