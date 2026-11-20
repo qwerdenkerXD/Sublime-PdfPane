@@ -372,7 +372,8 @@ def _give_back_group(views):
         _each(views, lambda view: caption_if_nameless(view, ""))
         # F1, before the name comes back: Sublime never re-reads the PDF
         # into a PdfPane buffer (y_everywhere writes it too, later; this is
-        # the belt for a buffer that never had it -- one made while off).
+        # the belt for a buffer that never had it -- one from a session
+        # before F1).
         try:
             owner.settings().set("reload_file_on_change", False)
         except Exception:

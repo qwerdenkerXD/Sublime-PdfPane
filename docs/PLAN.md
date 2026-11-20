@@ -1667,14 +1667,21 @@ What a save of a PDF tab does now:
       land only by his explicit act), so his Revert of a clean CHANGED tab is his reload too.
     - **S7, reworded:** no read of PdfPane's own puts Sublime's bytes in a PdfPane tab. His explicit File > Revert or
       Reopen with Encoding still does, followed by the repair and its layout freeze on a big document
-      (X-RELOAD-FREEZE).
+      (X-RELOAD-FREEZE). README's promises of Sublime's *has been deleted, save anyway?* box (a focus-lost close of
+      an unmet view, a deleted PDF's save) are reworded: on a never-read F1 buffer the model and diag312 v311 give S;
+      the box there is unmeasured (VERIFY's "F1: a deleted PDF's save on a never-read tab").
     - **The harness model** (savenet_probe) gains the measured rule: `reload_file_on_change` is per buffer, and with
       it False the model's Sublime neither re-reads (a retarget, an outside change) nor boxes (C at a put-back, P8's C
       after U); with it true, box-diag's model as before -- row 269 f10's control. The rows of the dormant read-back
-      machinery (125, 132, 136, 154, 155, 159, 162, 165, 178, 211, 249; native_probe 64, 81) run under THE BELT
-      (the buffer's setting kept true), where it still acts. Row 172 (b) accepts S for D (a never-read buffer has no
-      file state, so the model's failed save at a missing path asks S; the close still stays). boot_probe's
-      saving-rebuild (a) now checks the read-back asked and dormant.
+      machinery (125, 132, 136, 154, 155, 159, 162, 165, 178, 211, 249 but its arm (f); native_probe 64, 81) run
+      under THE BELT (the buffer's setting kept true), where it still acts. Row 249 (f), the 1-F Save As shape, runs
+      WITHOUT it (F1's real path, the review's R-2): one poll tick before the press, then the disk check's
+      "overwritten -- a mark needs the PDF back; your annotated copy is kept" on the tab, the tab WRITING, no mark
+      made or lost (5/5 runs; revert red). Row 172 (b) pins S (a never-read buffer has no file state, so the failed
+      save at a missing path asks S, not D: save-net design 14.23.1, diag312 v311; the close still stays). Row 319
+      (D19) uses a CLEAN declined tab, so a lost carry reloads it (red on the carry's revert; a marked tab declines
+      whatever is carried under F1, the review's R-1). boot_probe's saving-rebuild (a) now checks the read-back
+      asked and dormant.
     - **Rows:** savenet_probe 269 f1 (Windows and not: the setting False at the birth retarget, nothing read), f2
       (a clone's activation, a heir's attach, `y_sweep`: written again), f3 (the give back: False before its
       retarget), f4 (the birth, a plain save, a Save As landing and one whose copy did not go over: no Revert, K0 at
@@ -1688,7 +1695,11 @@ What a save of a PDF tab does now:
       turned back to true: a watcher re-read with the file off the claim reloads the tab even with `reload_on_change`
       off, until the next `y_everywhere` re-asserts it. **X-F1-PLATFORM** F1's quiet stale state is measured on
       Windows (4213, 4215); the setting is platform-neutral in Default's text; his native-Linux and Mac ship tests
-      (M9, M10) gain one arm, R-1 (a) and (c).
+      (M9, M10) gain one arm, R-1 (a) and (c). **X-F1-1F-PRESS** a highlight pressed between an outside non-PDF write
+      of the file (the 1-F Save As shape: another plugin's save writes page text over the PDF) and the next poll tick
+      can leave "looking for the word..." on the tab while it is WRITING, instead of the "overwritten" line; no mark
+      is made or lost, and the bar's overwritten warning stays. The race predates F1 (the review's diagnostic row 999:
+      3/3 on 2911739 and on F1); F1 only routes the 1-F shape into it, where the belt's read-back hold used to answer.
   - **X-RELOAD-FREEZE: any real rewrite of a big document's page lines freezes the UI** (design
     `~/.claude-scratch/pdfpane/freeze/design.md`; the find-all rig README, *Freeze arms (2911739)* and *F3a/F1a
     (2911739)*). **The fact:** after any real rewrite of the page lines -- Sublime's bytes or not (arm A1: the buffer

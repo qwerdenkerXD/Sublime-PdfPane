@@ -34,7 +34,7 @@ left, each answerable by a run of that rig (`../PdfPane-Rig`, frozen since
 2026-10-14) on its clean profile once its next build step (stage 1b) is in.
 Its first batch (2026-10-10) answered five, narrowed two, and found that a PDF
 tab never wears a project's scheme. Boxes marked [dev rig] are the dev rig's
-(`../PdfPane-DevRig`), the small rig agents drive while building: 25 are
+(`../PdfPane-DevRig`), the small rig agents drive while building: 26 are
 open, and Copy ▸ Image's jobs ran on it.
 Skip them in a sitting; a run that settles one moves it to
 *Answered* like any tick. Section 2 is gone from this list: it was a design
@@ -809,6 +809,18 @@ between are your hands.
       gone. **Working:** no "changed on disk" box but (c)'s, no bytes in a
       PdfPane tab, the count on a rebuild, a save of big20k without the
       9-13 s freeze after it.
+- [ ] [dev rig] **F1: a deleted PDF's save on a never-read tab** (built
+      2026-11-20; the F1 review). Under F1 a PdfPane buffer is never read
+      from its PDF, so Sublime holds no file state for it. (a) The PDF
+      deleted under a marked tab, ctrl+s and File > Save: which box does
+      Sublime show -- *has been deleted, save anyway?* (D) or its "save
+      changes" box (S, as the model and diag312 v311 say for a never-read
+      buffer) -- and its *Yes* refused, the marks kept? (b) With
+      `save_on_focus_lost` on, a focus-lost close of a view PdfPane has not
+      met (its own `atomic_save` true): S, then at most one *Save As*
+      dialog, the close staying? **Working:** the box named in the log, no
+      mark lost, the PDF unchanged; README's two sentences follow what it
+      shows.
 ## 11. Native opening — new, 2026-11-07
 
 Four cases you already confirmed on 2026-11-07 are not repeated here: shift+click

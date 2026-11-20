@@ -5615,12 +5615,14 @@ def _():
     dialogs = [b for b, _n in PROMPTS]
     cascade = bool(CASCADES)
     # F1: the buffer was never read (no birth read-back), so Sublime holds
-    # no file state for it, and the model's failed save at a missing path
-    # asks S instead of D (promptless' table); either way the close stays.
-    check("row 172 (b): a view without Y, a focus-lost close: D (or S, F1's "
-          "never-read buffer), then at most one Save As dialog, then IX; the "
-          "close stays",
-          stayed and ("D" in dialogs or "S" in dialogs)
+    # no file state for it, and a failed save at a missing path asks S, not
+    # D (promptless' table; measured for a never-read buffer: save-net
+    # design 14.23.1, diag312 v311 "never read: S; escape; C once; 1 save",
+    # its C under the setting true, so none here).
+    check("row 172 (b): a view without Y, a focus-lost close: S (F1's "
+          "never-read buffer, not D), then at most one Save As dialog, then "
+          "IX; the close stays",
+          stayed and "S" in dialogs and "D" not in dialogs
           and dialogs.count("A") <= 1
           and not cascade and read(path) == before and has_y(view),
           "stayed=%s %r cascade=%s y=%s" % (stayed, dialogs[:8], cascade,
@@ -12805,8 +12807,8 @@ def replaced(path, source=None):
 
 def declined_tab(name="thesis.pdf", win=None, marked=True):
     """A PdfPane tab, marked, whose PDF another program then replaced: the
-    declined state, decided by poll's tick (B: Sublime asks for a dirty
-    tab)."""
+    declined state, decided by poll's tick (B: the tab asks first, on its
+    marks -- F1's asks_first)."""
     path = copy_of(name)
     view, viewer = open_tab(path, win=win)
     if marked:
@@ -14134,15 +14136,15 @@ def _(route, order):
     """D19 (A4): a plugin reload of a declined tab: declined stays declined
     -- the line, the setting, nothing read; of a claimed tab whose
     renderer.py changed: the renderer arm reads it once. Revert: the state
-    not carried (a reload under his marks)."""
+    not carried (the clean declined tab reloaded)."""
     world_on()
-    # Declined (a mark pending: the tab asks first, F1) and reload_on_change
-    # off; then reload_on_change on before the reload: a state not carried
-    # would be read again under his marks.
+    # A CLEAN tab declined by reload_on_change off (world_on's), then
+    # reload_on_change on before the reload: a state not carried would be
+    # read again by the next tick. Clean, so that the tab does not ask first
+    # (F1's asks_first: a marked tab declines whatever was carried, and the
+    # row would lose its teeth -- the review's R-1).
     path = copy_of("declined.pdf")
     view, viewer = open_tab(path)
-    view.settings().set("reload_file_on_change", False)
-    mark(viewer)
     world_activate(view)
     replaced(path)
     tick(viewer)
@@ -15556,25 +15558,37 @@ def _(arm, label):
     tag = "row 249 %s %s" % (arm, label)
     if arm == "(f)":
         # Review1 R2-2: after RIG-4's Save As shape the mark's line points
-        # at the kept copy, as the bar's does.
+        # at the kept copy, as the bar's does. F1's real path, WITHOUT the
+        # belt (the review's R-2): no read-back holds the tab, so the refusal
+        # is the disk check's, once the poll has seen the page text written
+        # over the PDF -- one tick before the press makes that order fixed.
+        # A press BEFORE that tick can wait on "looking for the word..."
+        # while the tab is WRITING (X-F1-1F-PRESS, class 3, predates F1).
+        BELT[0] = False
         path = copy_of(name)
         view, viewer = open_tab(path)
         x, y = word_point(viewer, 1)
         mark(viewer)
         later_listener(path)
         console(lambda: save_as(view, os.path.join(folder(), "copy.pdf")))
+        tick(viewer)
         del STATUS[:]
         held = len(viewer.pending)
         P.PdfPaneHighlightHereCommand(view).run(None, {"x": x, "y": y})
         run_for(200)
         want = ("PdfPane: %s was overwritten -- a mark needs the PDF back; "
                 "your annotated copy is kept (see the console)" % name)
+        said = view.get_status("pdfpane_sync")
         check("%s: a mark refused after the 1-F Save As points at the kept "
-              "copy" % tag, overwritten(view).endswith(
+              "copy -- the disk check's line on the tab (F1, no belt), the "
+              "tab WRITING, no mark made or lost" % tag,
+              overwritten(view).endswith(
                   "your annotated copy is kept (see the console)")
-              and STATUS and STATUS[-1] == want
+              and said == want and viewer.disk[0] == "writing"
               and len(viewer.pending) == held,
-              "bar=%r said=%r" % (overwritten(view)[-60:], STATUS[-1:]))
+              "bar=%r said=%r disk=%r pending=%d/%d" % (
+                  overwritten(view)[-60:], said, viewer.disk,
+                  len(viewer.pending), held))
         return
     point = []
     path, view, viewer, other, printed = rig1(

@@ -2923,9 +2923,10 @@ class PdfPaneListener(sublime_plugin.EventListener):
             # copy WITH -- or "loading", whose marks are only in the mirror
             # and a copy written now would lose. Refused visibly (his F2
             # decision): Sublime's box naming the target, the line, put
-            # back on the document at the finish (rcp (a)). A kept tab's
-            # buffer was read back before it held a mark, so the put-back
-            # raises no "changed on disk" (v3.12).
+            # back on the document at the finish (rcp (a)). The put-back
+            # raises no "changed on disk": the buffer's reload_file_on_change
+            # is False (F1; measured quiet over a never-read buffer, the
+            # rig's 'F1 arms' R-1 (iv)).
             reason = _not_ready(view, ours)
             if reason:
                 return self._refuse(view, ours, reason, gap, named=target,
@@ -3199,13 +3200,14 @@ class PdfPaneListener(sublime_plugin.EventListener):
             line, holds = self._what_it_holds(gap, answer)
         # Visibly (his F2 decision): the save line says it and stays until
         # the marks are written. Sublime has called the buffer saved at the
-        # target; it reads the document back, and K0 runs where that read's
-        # bytes are taken out (M1, without the box: v3.12; v3.13). But when
-        # the document the tab goes back on now holds the page lines
-        # Sublime wrote, Sublime's state for the buffer is already that
-        # file's, and a read of them ends no read-back (read_landed: text
-        # PdfPane wrote), so K0 would never come (RS-C4): no read-back, K0
-        # now.
+        # target. Under F1 (the buffer's reload_file_on_change False) no
+        # read-back starts and K0 runs at once over that stale state, which
+        # the setting keeps quiet; before F1 it read the document back and
+        # K0 ran where that read's bytes were taken out (M1, v3.12; v3.13).
+        # And when the document the tab goes back on now holds the page
+        # lines Sublime wrote, a read of them would end no read-back
+        # (read_landed: text PdfPane wrote), so K0 would never come (RS-C4):
+        # no read-back there in any case, K0 now.
         if V.unwritten(view):
             kept = self._kept_for(gap, holds)
             if kept is not None:
@@ -3367,8 +3369,10 @@ class PdfPaneListener(sublime_plugin.EventListener):
                 V.set_save_status(view, reason, os.path.basename(target),
                                   at=target)
         # A write of Sublime's that did land left the buffer clean and its
-        # state the target's: the document is read back, and K0 waits for
-        # it. One that failed left it dirty, with the document's state.
+        # state the target's. Under F1 read_back starts nothing (the setting
+        # keeps that stale state quiet) and K0 runs at once; with the setting
+        # set back to true (the belt), the document is read back and K0
+        # waits for it. One that failed left it dirty.
         V.read_back(view)
         V.keep_marked_dirty(view)
         self._repair(view)
@@ -3666,9 +3670,10 @@ class PdfPaneListener(sublime_plugin.EventListener):
         the belt run, the holds released -- as rebuild_views would have
         given them (_rebuild_one). Only the views it recorded, and of those
         only one still open, keyed and without a Viewer; the adopted one is
-        _attach_adopted's. A completed save's clean views are read back at
-        once, now that a Viewer tracks the read (as _undivert does for a tab
-        that had one at the finish). Nothing for a stopped generation, whose
+        _attach_adopted's. A completed save's clean views are asked to read
+        back at once, now that a Viewer tracks the read (as _undivert does
+        for a tab that had one at the finish) -- dormant under F1, the
+        buffer's reload_file_on_change False. Nothing for a stopped generation, whose
         save hooks outlive a failed start. A stuck tab's record never gets
         here: its post returns at _put_back_stuck first (pinned)."""
         if sublime.retired:
@@ -3871,9 +3876,10 @@ class PdfPaneListener(sublime_plugin.EventListener):
     def on_reload(self, view):
         # Sublime reloaded the PDF into a buffer that is meant to hold one
         # line per page. Put it back before anything reads a page offset.
-        # His Reload or Revert, seen by the bytes landing, reads the file
-        # again (the declined-reload rule, 0.4): asked before the rebuild
-        # takes them out.
+        # His File > Revert or Reopen with Encoding, seen by the bytes
+        # landing, reads the file again (the declined-reload rule, 0.4;
+        # under F1 Sublime's own box never comes for a PdfPane tab): asked
+        # before the rebuild takes them out.
         viewer = V.for_view(view)
         if viewer:
             landed = viewer.his_reload_landed()

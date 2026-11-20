@@ -579,8 +579,8 @@ again to write your marks*. For this, PdfPane sets `atomic_save` to false in
 the views of a PDF (only there: your setting for every other file is
 untouched), since a save that replaces the file cannot be held. With
 `save_on_focus_lost` on, a view of the PDF that PdfPane has not met yet (not
-seen in practice) may get Sublime's *has been deleted, save anyway?* box
-once at a close, and then at most one *Save As* dialog.
+seen in practice) may get Sublime's own box asking whether to save it once
+at a close, and then at most one *Save As* dialog.
 
 A program that holds the PDF open and lets no one else write to it — a
 writer, or a viewer that locks the file as Acrobat does — makes the save fail
@@ -589,9 +589,9 @@ at the PDF in the same way, with no hold of PdfPane's.
 Where the PDF cannot be held — on Linux and macOS, and on Windows when the
 PDF was deleted or moved, another program is writing it and lets others
 write too, or its drive has no file locking — the save is pointed at a path
-that cannot be written instead, and Sublime's box names that path. A deleted
-PDF gets Sublime's *has been deleted, save anyway?* box: its *Yes* is
-refused the same way, and the marks stay in the tab until the file is back.
+that cannot be written instead, and Sublime's box names that path. A save of
+a deleted PDF fails the same way, whatever box Sublime shows for it, and the
+marks stay in the tab until the file is back.
 With `save_on_focus_lost` on, a close there can also bring up a *Save As*
 dialog for each save Sublime had queued; cancel them.
 

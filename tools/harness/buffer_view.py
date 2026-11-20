@@ -423,8 +423,8 @@ class BufferView(Phantoms):
     def buffer_id(self): return self.store.id
     def buffer(self): return self.store
     def is_valid(self): return self.valid
-    # Clean unless a probe says otherwise: the declined-reload rule's B asks
-    # it (Sublime asks for a dirty tab, design 0.3).
+    # Clean unless a probe says otherwise. (The declined-reload rule's B
+    # once asked it; under F1 the tab asks first on its marks, asks_first.)
     dirty = False
     def is_dirty(self): return self.dirty
     def window(self): return self._window

@@ -3998,9 +3998,10 @@ class Viewer:
         self._repairing = False
         if self.buffer_is_ours():
             return False
-        # His Reload in Sublime's own box, or a Revert, is seen by the PDF's
-        # bytes landing (the declined-reload rule, 0.4; v1.1 2.6): asked
-        # before the repair takes them out.
+        # His File > Revert or Reopen with Encoding is seen by the PDF's
+        # bytes landing (the declined-reload rule, 0.4; v1.1 2.6; under F1
+        # Sublime's own box never comes for a PdfPane tab): asked before the
+        # repair takes them out.
         landed = self.his_reload_landed()
         # After a completed save this is the read-back's expected end, not
         # damage: Sublime read the PDF back into the buffer (v3.12, VI), and
