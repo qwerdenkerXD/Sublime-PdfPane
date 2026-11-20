@@ -672,10 +672,11 @@ third was closed with its marks, and the last showed the PDF's bytes as text.
   what) with its class, and four shapes are forbidden outright (a Viewer reading its view's viewport, selection or status
   itself; a per-view field read on a Viewer but through a place; `for_view` outside the T, B and N rows; the Viewer's view
   aliased). Rows 61-63, 70-84 and 92 of `native_probe.py`, findui_probe's C6b section, nav_probe's call-40 check. **Residues:**
-  X-CLONE-WIDTH, X-CLONE-FIT, X-CLONE-FWD (forward search lands in the tab), X-CLONE-FONT (a `font_size` he sets on the clone
-  alone: the titles read the tab's line height), X-CLONE-FIND-INDEX (the current hit is the buffer's), X-FIND-TWO-WINDOWS;
+  X-CLONE-WIDTH, X-CLONE-FIT, X-CLONE-FWD (forward search lands in the tab), X-CLONE-FIND-INDEX (the current hit is the buffer's), X-FIND-TWO-WINDOWS;
   X-CLONE-KEYS-WAIT, taken: a kept tab's clone is blank and its keys do nothing, live and restored (NO-CLONE3 (b)); X-CLONE-UNDO-LOAD,
-  X-CLONE-LOCKED, X-CLONE-WINDOW, X-HEIR-REDRAW stay. X-CLONE-NAV, -MENU and -STATUS are gone, and X-CLONE-FIND-BUTTONS, which
+  X-CLONE-LOCKED, X-CLONE-WINDOW, X-HEIR-REDRAW stay. X-CLONE-FONT (a `font_size` he set on the clone alone, the
+  titles reading the tab's line height) is retired by the fold (2026-11-20): no title reads the line height, and a
+  view's `font_size` is the buffer's (the fold's rig, RF-2). X-CLONE-NAV, -MENU and -STATUS are gone, and X-CLONE-FIND-BUTTONS, which
   NO-CLONE3 (e) did not show: the panel's Find and Find Prev step a far clone. A plain left click on a page's paper still
   focuses no view (his open item, Q-F: later).
   **A far clone's jump at a save (NO-CLONE3, FINDING 2).** ctrl+s in a far clone could put it elsewhere: 9 of 120 saves at
@@ -1725,15 +1726,81 @@ What a save of a PDF tab does now:
     `~/.claude-scratch/pdfpane/freeze/design.md`; the find-all rig README, *Freeze arms (2911739)* and *F3a/F1a
     (2911739)*). **The fact:** after any real rewrite of the page lines -- Sublime's bytes or not (arm A1: the buffer
     blanked, no read, 7.6 s) -- Sublime lays out every block phantom afresh at the first layout query, about 0.2 ms
-    per phantom whatever its HTML (F3a); PdfPane pushes two per page today (an inline title and the block page), so
-    ~8 s at 20,000 pages, scaling with the phantom count, not the lines (A8: 100 phantoms 30 ms, none 0.4 ms).
+    per phantom whatever its HTML (F3a); PdfPane pushed two per page until the fold (an inline title and the block
+    page), so ~8 s at 20,000 pages, scaling with the phantom count, not the lines (A8: 100 phantoms 30 ms, none 0.4
+    ms); one per page since the fold (built 2026-11-20, below): 3.8-4.2 s at 20,000 pages, as the fold's stand-in
+    measured (the find-all rig README, *Fold test (2911739)*), the build's figure the dev rig's RB-7.
     **The triggers:** T1 a rebuild (the watcher re-reads the clean tab, then the repair), T2 every plain save (the
     read-back's Revert, then the repair), T3 `attach`'s birth read-back, T4 the fresh open's first layout, T5 a
     reload whose page count changed, T6 a clobber repair (Edit > Undo of a splice) or a clone's rewrite. **The
-    fixes:** F1 (never put Sublime's bytes in a PdfPane tab: T1-T3; built next, his "ok" 2026-11-20); the fold
-    (`~/.claude-scratch/pdfpane/freeze/fold-design.md`: one phantom per page, his "B1 looks like today's"; halves
-    T1-T6, measured 3.8-4.2 s against 7.2-7.9 s); F3b's tail splice for T5, later; F2 (block phantoms only near the
-    viewport) not planned. **Dropped:** F3c (c), the windowed titles, by his choice of the fold.
+    fixes:** F1 (never put Sublime's bytes in a PdfPane tab: T1-T3; landed, a250c99); the fold (built 2026-11-20,
+    below: one phantom per page, his "B1 looks like today's"; halves T1-T6, measured 3.8-4.2 s against 7.2-7.9 s);
+    F3b's tail splice for T5, later; F2 (block phantoms only near the viewport) not planned. **Dropped:** F3c (c), the
+    windowed titles, by his choice of the fold.
+  - **The fold: one phantom per page, the title its first row** (built 2026-11-20, branch `fold`; his decision
+    2026-11-20: "don't park it. Is it possible for a user to set the tab's font size PdfPane uses? Then I will try
+    when it's landed"; spec `~/.claude-scratch/pdfpane/freeze/fold-design.md`, 'Build spec' BS-1..11, over
+    `attack-fold-geom.md` and the find-all rig README's *Fold test*, *Fold arms* and *Wheel arms (2911739)*).
+    - **One block phantom per page** (BS-1): `apply_phantoms` pushes one `LAYOUT_BLOCK` phantom a page, with
+      `_navigate`; its body is the title div, then the page div, then the bands (lifted from the page box's bottom, so
+      the row above moves none). The title row is pinned in px, never em: 11 px, `line-height` 12, `padding-top` 1 --
+      a 14 px row (`overlay.TITLE_ROW`; the rig's RL: at 11 px any line-height 10-13 gives 13, 14 gives 13.5 and
+      doubles the hairlines; 12 is the plateau's middle). Chrome 22.014, the visible gap 22, single hairlines, both
+      builds, with the stand-in. No title reads `view.line_height()` any more: `title_metrics`, `TITLE_ROWS`,
+      `Viewer._retitle` and `_title_line_height` are gone; `_title_inputs` is (n, paper, pad, scale), and the memo of
+      the title divs (`_titles`) is cleared with the bodies' (`_html`) in one statement.
+    - **`font_size: 1` in the syntax's own settings** (BS-2): `PdfPane Pages.sublime-settings`, beside the syntax,
+      whose only key it is. The line is 4 px, the viewport kept at 845 (the view layer's 790 was the minimap's
+      widening; the rig's N7). It reaches every view wearing the syntax and only those -- a Split View clone from
+      birth, Plain Text takes it off. No view's `font_size` is written or erased anywhere (a write costs a full
+      re-layout, identical writes included: 0.1-0.15 s on big20k, RX). The syntax layer comes after his Preferences
+      and a project's, so the editor's font no longer reaches the tab: **G5's wording** -- the gap is 22 px where
+      the face's smallest line is 4 px, and no longer follows the editor's font at all (it is not "today's" for every
+      reader). His own size goes in `Packages/User/PdfPane Pages.sublime-settings` (BS-3; README, "The gap between
+      pages and the mouse wheel"); the menu route (Preferences ▸ Settings – Syntax Specific from a PdfPane tab) is
+      unmeasured (RB-4) and README names only the file.
+    - **The font tick** (BS-4): a change of the line's height -- his file edited with PDFs open -- is noticed by the
+      poll, before its readings. Each live place holds the anchor the previous tick read (the old geometry); no
+      reading, no refit while the window is open; calibrate's branch keeps the held anchors and restores every view
+      when the chrome moved; the window closes at the first new reading `Layout.settled` takes, or after
+      `REGEOMETRY_S` = 10 s. Right whichever y Sublime keeps across a re-layout (pixel or line; unmeasured, RB-3
+      records it); without the tick the clone landed three pages off even with the pixel y kept (fo8's revert).
+    - **The detach erases the pages first** (BS-5): `boot._to_plain_text` erases the buffer's `PHANTOM_KEY` set,
+      then Plain Text, in all three branches of `_detach_group`; `PHANTOM_KEY` is viewer.py's, boot's copy pinned
+      equal. Otherwise an unvouched unload changes the font under every block: 4-6 s per big document.
+    - **The fresh open's missing titles** (deferred 2026-11-19; the *Fold test*: verify's fresh open drew no inline
+      title, four runs; an inline title re-pushed with new content was not drawn either, *Fold arms* RF-7 'today')
+      **close by construction** (BS-7): no inline phantom is left. The stand-in drew pages 1 and 2's titles at +3 s
+      and +8 s, 4/4 on both builds (RF-5); RB-5 repeats it on the build.
+    - **Rows** (each revert red): fo1 one block phantom a page, each body BODY_OPEN + title + page + bands
+      (phantom_probe; revert: the inline title kept); fo2 the title's px at a 4 and a 13 px line, the row 13 + 1, no
+      `line_height(` in apply_phantoms/title/html (phantom_probe, test_overlay, test_wiring; revert: the title sized
+      to the line); fo3 the outline, a scale, a pad and a count each re-title the body, an identical rebuild adds
+      nothing (revert: `_titles.clear()` without `_html.clear()`); fo4 a title past its page tightens and the
+      re-pushed bodies carry the shorter one (revert: `_title_overflowed` False); fo5 the settings file beside the
+      syntax, its base name, exactly `{"font_size": 1}` (reverts: the value 2, the file renamed); fo6 no
+      `set`/`erase` of `font_size` in core or boot (revert: a write in `y_everywhere`); fo7 (boot_probe, both unload
+      orders) the erase before Plain Text in each branch, the core's close after it quiet, the key pinned (reverts:
+      the erase dropped, one branch direct, one key changed); fo8 (landing_probe, a view laid out at the probe's own
+      chrome) the tab and a clone back on page 300 at 0.4 across line 4 / chrome 22 to 18 / 36, the y kept in px or
+      by line, a later scroll recorded, a move of ours inside the window winning, the window closing after
+      REGEOMETRY_S (reverts: the tick removed; the window never closed); fo9-fo10 pins (no `_retitle` in viewer.py;
+      the scroll keys by viewport fractions); fo11 every text of a body under a px font-size (revert: the title's px
+      dropped); fo12 the phantom, native, savenet and suffix probes count one a page (suffix_probe's
+      `phantom_points` was one more two-a-page reader).
+    - **Declared:** **X-FOLD-WHEEL** (his trade-off, to try): at size 1 a wheel notch moves 12 px, 4.5x shorter than
+      54, and ctrl+down 4 px (rig RF-4, with the rig's Preferences); every route tried fails (`scroll_speed` has no
+      effect; a package mousemap never receives the plain wheel on 4213/4215); shift+wheel and touchpad panning are
+      unmeasured. The way out is his own size (BS-3). **X-FOLD-CLICK: closed by his decision** (2026-11-20: "the left
+      click everywhere will cover that case anyway, so don't spend time into the click-strip now"; "it can land
+      before left click everywhere"): a click inside a phantom never focuses the tab, and at size 1 the strip between
+      pages is 4 px; no click work, no rows, no option (c). Class 3: **X-FOLD-FONT-COST** a change of his size with
+      PDFs open costs one re-layout per open view, ~0.2 ms a phantom (4-6 s on big20k); his own act, once.
+      **X-FOLD-FONT-MAX** `_chrome_of` accepts 0-200, so a line taller than 182 px (a font around 100 and up) makes
+      calibrate refuse every reading; the offsets keep the old chrome. **X-FOLD-UPGRADE** the build that first ships
+      the file: under Package Control the unload's detach comes first and nothing is paid; in his junctioned dev tree
+      a pull while Sublime runs applies the file under the old generation's two phantoms a page: one re-layout per
+      big document, once.
   - **A Hexadecimal tab reads "Western (Windows 1252)" after a save: harmless, no fix** (batch2 item 3; design §3).
     Western after a save is Sublime's re-detection, no guard: PdfPane sets no encoding anywhere; the put-back's
     retarget and read-back revert make Sublime read the PDF again and re-detect it, and verify.pdf natively opens as

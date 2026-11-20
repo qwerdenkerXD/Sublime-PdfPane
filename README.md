@@ -265,6 +265,30 @@ password is kept in memory for as long as Sublime runs and written nowhere.
 Sublime's input panel is the only text prompt a package has and it does not
 mask, so the password is visible while you type it.
 
+### The gap between pages and the mouse wheel
+
+PdfPane draws each page under a thin strip that holds its title, and ships
+`PdfPane Pages.sublime-settings` with `"font_size": 1` for its tabs alone.
+That keeps the gap between pages narrow — 22 px where Sublime's smallest line
+is 4 px — and it no longer follows your editor's font: neither your
+`font_size`, nor a project's, nor *View ▸ Font* reaches a PdfPane tab.
+
+The price is the mouse wheel. Sublime scrolls it by lines, so at that size a
+notch moves about a quarter of a normal notch. And the strip between two
+pages, where a left click focuses the tab, is 4 px high.
+
+For the normal wheel, give PdfPane tabs your own size in
+`Packages/User/PdfPane Pages.sublime-settings`, for example
+`{ "font_size": 11 }`: a notch moves as far as in your text, and the strip is
+a whole line to click, for a gap one line taller (36 px at an 18 px line).
+Any size works. PdfPane measures the new gap and keeps your page on screen,
+also when you change that file with PDFs open; a very large document stalls
+once, for a few seconds, while Sublime lays it out again.
+
+PdfPane's own keys are the same at every size: `pageup` and `pagedown`, the
+arrows and `space` move by the window, not by lines, and the wheel with
+`ctrl` held still zooms the page.
+
 ### The find panel
 
 `ctrl+f` opens Sublime's own find panel over the PDF. The panel is how you
@@ -1079,9 +1103,11 @@ from `mutool pages`, which omits the page box entirely when a page inherits it
 from `/Pages`. That is not a performance detail: a viewer that parses `mutool
 pages` silently lays out every such document as US Letter.
 
-Phantom chrome adds about 5 layout units on top of the buffer line's height,
-so each page occupies its image height plus ~24. The layout module calibrates
-that figure against a real `layout_extent()` reading rather than trusting it.
+Each page is one phantom on its own buffer line, its title the first row:
+the line, the title's 14 layout units and about 4 of the phantom's own
+padding, so each page occupies its image height plus 22 at the shipped 4 px
+line. The layout module calibrates that figure against a real
+`layout_extent()` reading rather than trusting it.
 
 Sublime exposes no scroll event, so the viewer polls every 120 ms (`poll_ms`)
 for scrolling, resizing and file changes.
