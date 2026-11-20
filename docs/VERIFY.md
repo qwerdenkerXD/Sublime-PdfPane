@@ -814,12 +814,19 @@ between are your hands.
       into the read, the counts, the final line, the page line -- no flip
       back to the page line before the landing.
 - [ ] [dev rig] **RS-4: a pgfmanual recompile that changes its count** (a
-      copy of another page count over the tab). **Working:** the page line
+      copy of pgfmanual with one page dropped over the tab: the NEW file
+      must still have 1,000 pages or more, which is what decides the final
+      line -- a smaller file shows none). **Working:** the page line
       through the read (it reads in about 1.2-1.6 s), then the final line on
       the bar through the landing's hold (frames), then the page line.
 - [ ] [dev rig] **RS-5: a pgfmanual recompile that keeps its count** (a
       fresh copy of the same file). **Working:** the page line throughout:
       no loading line, no final line, no blink.
+- [ ] **The rebuild start, by your eye** (built 2026-11-20). big20k's
+      rebuild, and a small recompile of your own LaTeX. **Looks like:** the
+      big one says "loading big.pdf..." about 2 s in, then counts, then
+      "laying them out...", then its page line; the small one keeps its page
+      line throughout -- the bar does not blink.
 ## 11. Native opening — new, 2026-11-07
 
 Four cases you already confirmed on 2026-11-07 are not repeated here: shift+click

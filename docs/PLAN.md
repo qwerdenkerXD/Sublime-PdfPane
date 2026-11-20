@@ -1636,6 +1636,8 @@ What a save of a PDF tab does now:
         ('Loading round 2 (3e6f3d7)'): no count / page-line flips, 12/12 runs, the page line once at each landing,
         on the tab and its clone. Confirmed.
     - **The rebuild start** (built 2026-11-20, branch `rs`; his decision 2026-11-20 on the threshold: "2s is ok";
+      and on the timer it needs -- test_wiring's baseline of delayed timers, "His rule: no timers" -- "the timer is
+      fine here";
       spec `~/.claude-scratch/pdfpane/loading/design.md`, 'Rebuild start, round 2', over round 1 and
       `loading/attack-rs.md` A1-A7; ground: the find-all rig README, *RS-2 (a250c99)*). **The trigger:** a Viewer's
       own rebuild of big20k kept the OLD page line "Page 1 / 20000" for 7-9 s, until its first count (*F1 build
@@ -1644,8 +1646,10 @@ What a save of a PDF tab does now:
         the rig can set it in memory; at 0 the same post runs before any read can end -- one code path for every
         value). It writes `LOADING_LINE` on every view of the buffer and takes the line (`_count_owner`, P-3) until
         `_reloaded` -- unless the read has ended (`ended`, a closure local the read sets the moment `geometry()`
-        returns or raises) or the rebuild is no longer live. One guard, `_rebuild_live(gen)` (not retired, open, the
-        view valid, the doc_gen, the reload's hold), serves the counts, the final line and the timer alike (A3).
+        returns or raises) or the rebuild is no longer live. One guard, `_rebuild_live(gen)` (`_live()` -- not
+        retired, open, the view valid, shared with a fresh open's counts -- the doc_gen, the reload's hold), serves the
+        counts, the final line and the timer alike (A3). Its hold term is a belt no row pins: no state was found in
+        which it alone refuses (the review's C3-2; a comment at it says why it stays).
         Before the line a rebuild's counts are dropped: the page line on the bar is true, the old version's pages
         being on screen; the threshold's line is always "loading x.pdf...", never a held or a live count (the
         attack's simplification 1; a live `LoadProgress.done` read late could put the bar backwards).
@@ -1666,7 +1670,9 @@ What a save of a PDF tab does now:
         locked 10,368-page file the same shape; big20k from the WSL side reads in 0.6-0.9 s and lands silently but for
         the final line (20,000 >= 10,000, kept). Poppler (uncounted): "loading x.pdf..." from 2 s to the landing. A
         kept tab's Reload is a load (`start()`): its line at once, unchanged.
-      - **Rows** (savenet_probe 270; each revert red): rs1 the page line to the threshold, the line at it on the tab
+      - **Rows** (savenet_probe 270; each revert red). The arms that time the threshold (rs1, rs2, rs4, rs5, rs6,
+        rs7, rs10, rs11) set `REBUILD_LINE_S` to 1.0 in memory, so their "1 s" is that; the built value is 2.0, which
+        rs3 runs at. rs1 the page line to the threshold, the line at it on the tab
         and a clone, no page line until the landing, then once (no threshold post); rs2 the same uncounted (the line
         only when counted); rs3 a fast 70-page rebuild: the page line only, no final, no frame, and a superseded
         fresh open's `_say_count` says False (the final written; the frame slept; None returned); rs4 counts at 0.5
@@ -1780,8 +1786,9 @@ What a save of a PDF tab does now:
     blanked, no read, 7.6 s) -- Sublime lays out every block phantom afresh at the first layout query, about 0.2 ms
     per phantom whatever its HTML (F3a); PdfPane pushed two per page until the fold (an inline title and the block
     page), so ~8 s at 20,000 pages, scaling with the phantom count, not the lines (A8: 100 phantoms 30 ms, none 0.4
-    ms); one per page since the fold (built 2026-11-20, below): on the build a real rewrite of big20k, its push and
-    the first `layout_extent()` took 4.1-4.7 s against a250c99's 7.7-9.4 s (the dev rig's RB-7, *Fold build
+    ms); one per page since the fold (built 2026-11-20, below): on the build, after a real rewrite of big20k, the
+    first `layout_extent()` took 4.1-4.7 s (by the rig's format the layout alone, its push of 0.5-0.7 s reported
+    beside it), against 2911739's 7.7-9.4 s (F3a, the layout_extent alone) (the dev rig's RB-7, *Fold build
     (ca00bdf)*; the stand-in's 3.8-4.2 s, *Fold test (2911739)*).
     **The triggers:** T1 a rebuild (the watcher re-reads the clean tab, then the repair), T2 every plain save (the
     read-back's Revert, then the repair), T3 `attach`'s birth read-back, T4 the fresh open's first layout, T5 a
@@ -1851,8 +1858,9 @@ What a save of a PDF tab does now:
       page 762 in two columns (X-FOLD-NARROW; the old box's 845 / 817 was wrong); 1751 in one group; a Split View
       clone at line 4, its extent equal to the tab's (298 x 29,143 both). **RB-5**: verify's fresh open drew page 1's
       and page 2's titles at +3 s and +8 s, and a note's re-push kept the title drawn: 4/4 (a250c99 drew none at the
-      same moment). **RB-7**: big20k's real rewrite + push + first layout 4.1-4.7 s (push 0.5-0.7 s) against
-      a250c99's 7.7-9.4 s -- about half, a little above the 3.8-4.2 s expected; a rebuild by copy: the worker's read
+      same moment). **RB-7**: after big20k's real rewrite, the first `layout_extent()` 4.1-4.7 s (by the rig's
+      format the layout alone; the push, 0.5-0.7 s, reported beside it) against 2911739's 7.7-9.4 s (F3a, the
+      layout_extent alone) -- about half, a little above the 3.8-4.2 s expected; a rebuild by copy: the worker's read
       8.5-8.8 s, `_reloaded` 0.71-0.72 s (stall 0.67 s), against a250c99's landing stall of 1.3-1.9 s (RS-2).
       **RB-8**: 12 px a wheel notch at the shipped size, 54 px at a User size 11, both builds. **RB-9**: the find
       panel unchanged -- typed "labels" lands on page 2 ("match 1 of 1 on this page"), the decoys folded, Enter and
