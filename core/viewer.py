@@ -1779,9 +1779,6 @@ class Place:
             sublime.set_timeout,
             bottom=lambda: view.layout_extent()[1] - view.viewport_extent()[1],
             current_line=self.host_line_bottom)
-        # The viewport a press beside the paper found, until Sublime's own
-        # drag_select has run (pdfpane._press_put_back; inline pages, S6).
-        self.press_viewport = None
         # The pages this view shows, read at the last sync_wanted.
         self.visible = (0, -1)
         # Where the reader was, while the buffer still described the pages,

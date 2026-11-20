@@ -6338,3 +6338,37 @@ class TestInlinePages(unittest.TestCase):
             through = len(re.findall(
                 r"point_pt\(x, y, (?:self|viewer)\.paper_left\(\)\)", source))
             self.assertEqual(through, calls, name)
+
+    def test_ib12_the_press_is_blocked_by_the_mousemap(self):
+        """Row ib12 (inline pages, S6 as decided: the rig's arm B2f): the
+        three platforms' mousemaps are one file, exactly button1 and its
+        double, each to pdf_pane_press, each only in the page syntax's
+        scope (text.pdfpane) -- every other file keeps Sublime's own left
+        click."""
+        context = [{"key": "selector", "operator": "equal",
+                    "operand": "text.pdfpane"}]
+        want = [{"button": "button1", "press_command": "pdf_pane_press",
+                 "context": context},
+                {"button": "button1", "count": 2,
+                 "press_command": "pdf_pane_press",
+                 "press_args": {"by": "words"}, "context": context}]
+        texts = set()
+        for platform in ("Windows", "OSX", "Linux"):
+            name = "Default (%s).sublime-mousemap" % platform
+            with open(src(name), encoding="utf-8") as fh:
+                text = fh.read()
+            texts.add(text)
+            self.assertEqual(json.loads(strip_comments(text)), want, name)
+        self.assertEqual(len(texts), 1)
+        with open(src("PdfPane Pages.sublime-syntax"), encoding="utf-8") as fh:
+            self.assertIn("\nscope: text.pdfpane\n", fh.read())
+        self.assertIn("PdfPanePressCommand",
+                      [n.name for n in _tree("pdfpane.py").body
+                       if isinstance(n, ast.ClassDef)])
+
+    def test_ib12_no_put_back_is_left(self):
+        """S6's first design (a viewport put-back around drag_select) is
+        gone: the press never reaches drag_select."""
+        source = _read("pdfpane.py") + _read("viewer.py")
+        for gone in ("_press_seen", "_press_put_back", "press_viewport"):
+            self.assertNotIn(gone, source)

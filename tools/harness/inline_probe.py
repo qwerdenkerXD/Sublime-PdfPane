@@ -422,38 +422,48 @@ check("ib8 at rest False and 3 px over True at each em; False with a host "
       and no_title is False, repr((answers, no_title)))
 
 # ===================================================================== ib12
-# A press right of the paper (S6): Sublime's own drag_select, with an event,
-# jumps the view to the line's top inside the command; the listener keeps
-# the viewport at on_text_command and puts it back at on_post_text_command,
-# touching neither the selection nor the focus. Nothing for a drag_select
-# without an event, nor in a view that is no PdfPane page. Reverts: no
-# put-back; the event not asked.
+# A left press in a PdfPane page view (S6 as decided, the rig's arm B2f): the
+# package's mousemap binds button1 to pdf_pane_press there (test_wiring pins
+# the files), which focuses the view pressed and touches neither its
+# selection nor its viewport -- on the tab and on a clone. In any other view
+# (only where Sublime ignores the mousemap's context) it runs Sublime's own
+# drag_select with the press. Reverts: the command moving the caret; no
+# forwarding elsewhere.
+
+
+class FocusWindow(object):
+    def __init__(self):
+        self.focused = []
+
+    def focus_view(self, view):
+        self.focused.append(view.id())
+
+
 v, view, clone = scene(30, clone=True)
-view.y = 9000.0
-press = {"event": {"x": 880.0, "y": 300.0, "button": 1}}
-sels = view.calls.get("sel", 0)
-P._press_seen(view, "drag_select", press)
-view.set_viewport_position((0.0, 8500.0), False)       # the jump
-P._press_put_back(view, "drag_select")
-tab_back = (view.y, view.calls.get("sel", 0) == sels)
-clone.y = 4000.0
-P._press_seen(clone, "drag_select", press)
-clone.set_viewport_position((0.0, 3500.0), False)
-P._press_put_back(clone, "drag_select")
-P._press_seen(view, "drag_select", {"by": "words"})     # no event
-view.set_viewport_position((0.0, 7000.0), False)
-P._press_put_back(view, "drag_select")
-no_event = view.y
+clone.settings().set("pdf_pane_view", True)     # y_everywhere's, as dressed
+window = FocusWindow()
+results = []
+for pressed in (view, clone):
+    pressed.window = lambda w=window: w
+    pressed.y = 4000.0
+    before = (list(pressed.selection), pressed.viewport_position())
+    ran = []
+    pressed.run_command = lambda name, args=None, ran=ran: ran.append(name)
+    P.PdfPanePressCommand(pressed).run(None, event={"x": 880.0, "y": 300.0})
+    results.append((window.focused[-1:] == [pressed.id()],
+                    (list(pressed.selection), pressed.viewport_position())
+                    == before, ran))
 plain = BufferView()
-plain.y = 500.0
-P._press_seen(plain, "drag_select", press)
-plain.set_viewport_position((0.0, 100.0), False)
-P._press_put_back(plain, "drag_select")
-check("ib12 the press's viewport put back on the tab and a clone, no "
-      "selection read; none without an event or in a plain view",
-      tab_back == (9000.0, True) and clone.y == 4000.0 and no_event == 7000.0
-      and plain.y == 100.0,
-      repr((tab_back, clone.y, no_event, plain.y)))
+plain.window = lambda: window
+forwarded = []
+plain.run_command = lambda name, args=None: forwarded.append((name, args))
+P.PdfPanePressCommand(plain).run(None, event={"x": 5, "y": 5}, by="words")
+check("ib12 a press focuses the tab and a clone, moving nothing; a plain "
+      "view gets Sublime's own drag_select with the press",
+      results == [(True, True, []), (True, True, [])]
+      and forwarded == [("drag_select", {"event": {"x": 5, "y": 5},
+                                         "by": "words"})],
+      repr((results, forwarded)))
 close_all()
 
 # ===================================================================== ib13

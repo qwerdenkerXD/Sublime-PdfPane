@@ -1608,41 +1608,6 @@ class _Gap:
         #                          when that read raised (or never ran)
 
 
-def _press_seen(view, command_name, args):
-    """A press beside a page (inline pages, S6): Sublime's own drag_select,
-    WITH an event, in a PdfPane page view -- the keyed tab or a clone
-    (viewer_of; for_view answers the tab only). Its
-    viewport now, kept on the view's place for _press_put_back. Inline, the
-    text area right of the paper is the page's line, page-tall, and a press
-    in its middle moved the caret to the line and JUMPED the view ~500 px
-    up to the line's top inside the command (rig RI-C4, real presses). Left
-    of the paper and on it, a press does nothing. The command itself runs
-    as Sublime's, so the caret and the focus stay exactly its own."""
-    if command_name != "drag_select" or view is None \
-            or not (args or {}).get("event"):
-        return
-    viewer = V.viewer_of(view)
-    place = viewer.place(view) if viewer is not None else None
-    if place is not None:
-        place.press_viewport = view.viewport_position()
-
-
-def _press_put_back(view, command_name):
-    """After that drag_select (on_post_text_command, before the next
-    paint): the viewport put back where the press found it, if the command
-    moved it. Nothing for a press _press_seen did not keep."""
-    if command_name != "drag_select" or view is None:
-        return
-    viewer = V.viewer_of(view)
-    place = viewer.place(view) if viewer is not None else None
-    kept = place.press_viewport if place is not None else None
-    if kept is None:
-        return
-    place.press_viewport = None
-    if view.viewport_position() != kept:
-        view.set_viewport_position(kept, False)
-
-
 class PdfPaneListener(sublime_plugin.EventListener):
 
     def on_text_command(self, view, command_name, args):
@@ -1656,7 +1621,6 @@ class PdfPaneListener(sublime_plugin.EventListener):
         # document over at its first command, before the command is read:
         # its ctrl+s, Sublime's own `save` until now, is then PdfPane's.
         V.adopt_survivor(view)
-        _press_seen(view, command_name, args)
         window = (view.window() if view is not None else None) \
             or sublime.active_window()
         self._seen(window, "on_text_command", command_name)
@@ -2057,7 +2021,6 @@ class PdfPaneListener(sublime_plugin.EventListener):
         window = (view.window() if view is not None else None) \
             or sublime.active_window()
         self._seen(window, "on_post_text_command", command_name)
-        _press_put_back(view, command_name)
         V.close_post(window, command_name)
         tab = V.tab_of(view) if view is not None else None
         if command_name == "pdf_pane_refuse_save" and tab is not None \
@@ -6104,6 +6067,42 @@ class PdfPaneReloadCommand(PdfPaneBase):
         if viewer:
             viewer.reload()
             sublime.status_message("PdfPane: reloading")
+
+
+class PdfPanePressCommand(sublime_plugin.TextCommand):
+    """A left press (one or two) in a PdfPane page view: the package's
+    mousemap binds button1 to this in the page syntax's scope (`selector`
+    `text.pdfpane`), so Sublime's own drag_select never runs there. It
+    focuses the view pressed and does nothing else -- no caret, no scroll;
+    a double-click and a drag do nothing either (his question 2026-11-20:
+    "can we block clicks in the buffer? That would make the move
+    impossible"). Inline, the text area right of the paper is the page's
+    page-tall line, and drag_select there moved the caret and jumped the
+    view up to the line's top (rig RI-C4); with this binding nothing moves
+    and the tab still takes focus (rig 'Block the press (6981c91)', arm
+    B2f, 4213 and 4215; a .tex view under the same mousemap unaffected).
+    Presses on a page's phantom are minihtml's, as before.
+
+    Anywhere else -- only reachable where Sublime ignores a mousemap's
+    context (before build 4151, below PdfPane's minimum) -- it runs
+    Sublime's own drag_select with the same press, so a left click there
+    still does what it always did (unmeasured: the forwarding)."""
+
+    def want_event(self):
+        return True
+
+    def run(self, edit, event=None, by=None):
+        view = self.view
+        if V.viewer_of(view) is None \
+                and not view.settings().get("pdf_pane_view"):
+            args = {"event": event} if event is not None else {}
+            if by is not None:
+                args["by"] = by
+            view.run_command("drag_select", args)
+            return
+        window = view.window()
+        if window is not None:
+            window.focus_view(view)
 
 
 class PdfPaneToggleInvertCommand(PdfPaneBase):
