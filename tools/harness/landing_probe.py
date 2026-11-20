@@ -1475,8 +1475,9 @@ def centred_x(v, view):
     width = v.layout.page_size(0)[0]
     vw = view.viewport_extent()[0]
     left = v.paper_left()
+    extra = view.em_width() + 5         # inline: the layout past the paper
     return max(0.0, min(left - (vw - width) / 2.0,
-                        left + width - vw + V.SIDE_SLACK))
+                        left + width + extra - vw + V.SIDE_SLACK))
 
 
 def clone_waits(v, view, clone):

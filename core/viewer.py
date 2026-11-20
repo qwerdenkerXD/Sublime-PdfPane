@@ -2443,8 +2443,11 @@ class Place:
         if width > vw:
             return x
         left = viewer.paper_left()
+        # The furthest x Sublime allows is its extent's: inline, the layout
+        # runs em + 5 past the paper (rig RI-4), read from this view now.
+        extra = self.view.em_width() + 5
         return max(0.0, min(left - (vw - width) / 2.0,
-                            left + width - vw + SIDE_SLACK))
+                            left + width + extra - vw + SIDE_SLACK))
 
     def restore_anchor(self):
         viewer = self.viewer
