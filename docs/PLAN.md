@@ -1943,10 +1943,12 @@ What a save of a PDF tab does now:
       (`t = min(size, gap - 3)`) and hides only below a 4 px gap. `overlay.DEFAULT_PAGE_GAP` / `DEFAULT_TITLE_SIZE`
       are the one pair, the shipped file and README pinned to them. `viewer.header_from_settings()` reads both once per
       change (plugin_loaded, `_settings_changed`): a bool rejected, a float truncated, "22" taken, "22px" the default
-      with the "ignoring bad" line; one console line per value drawn otherwise than written. Viewers read only the
-      stored header. `title_columns` scales the 6.1 px a character by t / 11; `_title_scale` resets when the paper or
+      with the "ignoring bad" line; one console line per value drawn otherwise than written, said again only when
+      that changes (the review's F5: any PdfPane setting's edit reads the header again). Viewers read only the stored
+      header. A pin holds plugin_loaded's read before any page and `_settings_changed`'s read and `regap_all` (F7). `title_columns` scales the 6.1 px a character by t / 11; `_title_scale` resets when the paper or
       the header changes. **A runtime change** (`regap_all`): a Viewer with no Layout or reading a reload is skipped
-      (its landing builds at the new header's height); a new GAP holds each live place's anchor and opens the font
+      (its landing builds at the new header's height when the GAP changed during its read; a title-only change keeps
+      the calibrated chrome, F5); a new GAP holds each live place's anchor and opens the font
       tick's window, with no chrome preset -- calibrate adopts the new extent when Sublime has re-laid out (the pixel
       y kept, RB-3) and restores; a title-only change pushes with no window. A Layout is built at the header's height
       (`_loaded`), so the first offsets are right before calibrate.
@@ -1972,18 +1974,31 @@ What a save of a PDF tab does now:
       the `vw - 28` before). It is ONE switch, `HOST_RESERVE_BOTH_SIDES` (now True), read only by `fit_box`; False
       gives the spec's first placement (`vw - host - 2 side`, centred in `vw - host`, ~16 px left of centre), with no
       consumer touched either way. **X-INLINE-CLONE-CENTRE** (class 3, look; found by native row 92 after the flip):
-      the tab's pad now holds the host's reserve on the left too, so in a clone much narrower than the tab (463 px of
-      845) centring its width fit needs more sideways travel than Sublime allows, and `fit_x` gives the furthest x it
-      does (F-1's own rule), the page whole: 16 px right of the clone's centre there. A clone's width fit uses the same room
+      the tab's pad now holds the host's reserve on the left too. A clone's own Fit Width wants (host + side) = 46 px
+      each side, but Sublime lets the view travel only em + 5 + SIDE_SLACK = 30.25 past the layout, so `fit_x` gives
+      the furthest x it allows (F-1's own rule), the page whole: EVERY clone about 30 px or more narrower than the tab
+      sits 15.8 px right of its centre (the review's F3: at 815, 800, 700, 600 and 463 of an 845 px tab alike; 7 px at
+      830). The other placement (the switch False) centres every clone within 0.2 px and puts the TAB's page 15.5 px
+      left: "centred" moved a fixed ~16 px from the tab into every narrower clone. His call, open. A clone's width fit uses the same room
       (`fit_room`). **The title detector** is False while a host line is laid or no title is drawn, else `width >
-      paper_left + paper + em + 5 + 2`, the em read live.
+      paper_left + paper + em + 5 + 2`, the em read live. A page the box cannot hold but the viewport can (a fit page
+      or height, an absolute zoom) is centred in the full viewport (the review's F4: it was left at x 4).
     - **A left press in a PdfPane tab is blocked** (S6, decided; his question 2026-11-20: "can we block clicks in the
       buffer? That would make the move impossible"): inline, the text area right of the paper is the page's page-tall
       line, and Sublime's `drag_select` there moved the caret onto it and jumped the view up to the line's top (RI-C4:
       ~500 px at zoom 0.8). **The package's mousemap** (`Default (Windows|OSX|Linux).sublime-mousemap`, one content,
-      the repo's per-platform convention; the rig measured the Windows name) binds `button1` and its double, in the
-      page syntax's scope only (`selector` equal `text.pdfpane`), to `pdf_pane_press`, which focuses the view pressed
-      and does nothing else. Measured (the find-all rig README, *Block the press (6981c91)*, arm B2f, real presses on
+      the repo's per-platform convention; the rig measured the Windows name) binds the left press, its double and
+      triple, the shift / additive / alt presses (ctrl on Windows and Linux, cmd on macOS, where ctrl+click is the
+      context menu, PdfPane's own) and the middle button (the review's F2: Default's drag_select bound them all), each
+      with the arguments Default's `drag_select` takes for it, to `pdf_pane_press`, which focuses the view pressed and
+      does nothing else. **The context** is `selector` equal `text.pdfpane - text.pdfpane.matches` (the review's F1,
+      class 2: `text.pdfpane` alone also matched Find All's list, whose syntax is `text.pdfpane.matches` -- a scope
+      selector matches by dotted prefix -- and every single and double press in the list was forwarded to
+      `drag_select` by the command's other branch, the double-click's own on_text_command swap possibly bypassed).
+      Chosen over a `setting.pdf_pane_view` context because the rig measured the selector key in a mousemap on both
+      builds, and a `setting.` key in one is unmeasured; a pin holds that the package's only syntaxes under
+      `text.pdfpane` are the pages' and the list's, so the exclusion is complete. The command's forward to
+      `drag_select` is then reachable only where Sublime ignores the context (before 4151). Measured (the find-all rig README, *Block the press (6981c91)*, arm B2f, real presses on
       4213 and 4215): the caret, the jump, the double click and the drag all blocked; the tab still takes focus; a .tex
       view under the same mousemap unaffected; the find panel stays open; a press on the paper did nothing, with or
       without the mousemap (whether a LINK on the page still fires under it is unmeasured: VERIFY's RB-I12). The coordinator's call: the mousemap (B2f) over an EventListener swap of `drag_select`
@@ -1992,9 +2007,9 @@ What a save of a PDF tab does now:
       so a `button1` binding of his in `Packages/User` wins over ours, and ours over Default's `drag_select` (B2 fired).
       **Declared, class 3: X-INLINE-PRESS-OLD** a mousemap is read even where the plugin refuses an old build, and
       before build 4151 Sublime ignores its context: a manual install on 4107-4150 would see every left press go to
-      `pdf_pane_press`, which there forwards it to Sublime's own `drag_select` (unmeasured). Shift- and alt-presses and a
-      triple click are not bound (unmeasured whether they move the view). The first design, a viewport put-back
-      around `drag_select` (`_press_seen` / `_press_put_back`), is gone.
+      `pdf_pane_press`, which there forwards it to Sublime's own `drag_select` with the same arguments (unmeasured). The
+      variants beyond the plain press and its double are unmeasured on the rig (VERIFY's RB-I12). The first design, a
+      viewport put-back around `drag_select` (`_press_seen` / `_press_put_back`), is gone.
     - **Carried over** (S7): the clone mapping as built (the line's TOP, RI-5; the harness fake answers it); the host
       text lands after the phantom (RI-6); `ViewportRestore` reads the host line's BOTTOM (inline, the text sits at
       the page-tall line's baseline; the landing keeps the top); `boot._to_plain_text`'s erase; fo11; fo8.

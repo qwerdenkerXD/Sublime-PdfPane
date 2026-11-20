@@ -818,8 +818,12 @@ between are your hands.
       with the same views -- pages kept; the stall. RB-I12, the shipped
       mousemap (arm B2f on the build): real presses right of the paper at
       10 / 50 / 95 %, a double click and a drag, panel closed and open --
-      no caret move, no jump, the tab focused; a .tex left alone; and a
-      LINK on the page (verify p. 15 -> p. 7) still lands. RB-I13: the caret, and ctrl+home from p. 500. RB-I14: a
+      no caret move, no jump, the tab focused; the triple click, shift,
+      ctrl and alt clicks and the middle button the same; a .tex left
+      alone; a LINK on the page (verify p. 15 -> p. 7) still lands; and Find
+      All's list (the panel and a results tab) keeps its own clicks -- a
+      click previews a row, a double-click goes to the match and opens a
+      link's source, a drag selects text. RB-I13: the caret, and ctrl+home from p. 500. RB-I14: a
       diverted save, a held refusal's put-back, a clobber repair, a rebuild
       by copy -- one set of N inline phantoms, the pitch unchanged.
       **Working:** those figures; no page lost across a gap or font change.

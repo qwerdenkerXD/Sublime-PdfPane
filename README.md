@@ -214,10 +214,12 @@ everywhere else. A binding of your own written for `setting.pdf_pane`, as
 they were before November 2026, keeps working in the tabs; change it to
 `setting.pdf_pane_view` to have it in their Split Views too.
 
-A left click in a PDF tab only gives it the focus: it never moves a caret or
-the view, and a double click or a drag does nothing. That is a mouse map of
-PdfPane's, for PDF tabs only, and one of your own in `Packages/User` wins
-over it.
+A click beside a page in a PDF tab — in the gap or right of the paper — only
+gives the tab the focus: it never moves a caret or the view, and neither does
+a double or triple click, a drag, a shift, ctrl or alt click (cmd on macOS)
+or the middle button. A click on a page itself is the page's and takes no
+focus. That is a mouse map of PdfPane's, for PDF tabs only — Find All's list
+keeps its own clicks — and one of your own in `Packages/User` wins over it.
 
 Fitting a whole page or the height is in the palette — **PdfPane: Fit whole
 page**, **PdfPane: Fit to height** — and bound to no key: `ctrl+1` and
@@ -551,13 +553,10 @@ paste into your own key bindings.
 Scrolling needs its own command because the buffer holds one line per page:
 Sublime's own line motions would jump an entire page at a time.
 
-Clicking a page focuses the tab, which matters in a split window: Sublime
-moves focus when a click lands on buffer space, but a page is a phantom and
-a click on one would otherwise leave the editor focused while you are
-looking at the PDF — so the next key you press would go to the wrong pane.
-The page keeps an ordinary
-arrow pointer while you do it: focusing a pane by clicking it is what every
-tab in the editor already does, and it needs no hint.
+In a split window, click beside a page — in the gap or right of the paper —
+or right-click to give a PDF tab the focus: a page is a phantom, and a left
+click on one leaves the focus where it was, so the next key you press would
+go to the other pane. The page keeps an ordinary arrow pointer.
 
 A PdfPane tab reports the PDF as its file name, so `${file}` and
 `${file_path}` work in your own key bindings and build systems — open the
@@ -787,11 +786,9 @@ Sublime also lays a heavy PDF out over a while after it opens, and until then it
 Measured: 1 to 5.6 s on PDFs of 3 to 19 MB; 17 s on a 141 MB scan and up to 40 s on a 282 MB one; a 10,368-page,
 27 MB PDF was laid out by the time it opened. A jump into it in that time — a forward search, a page
 asked for, the page you left it on, a Find All row — waits for that layout: the view stays at the top, the status bar
-says where it is going, and names the page on screen only when it is certain which one that is: page 1's sheet at the
-top of the view, `Page 1 / 71 (laying out; going to 56)` (`Home` there reads `Page 1 / 71 (laying out)`). Anywhere
-else in that time — scrolled below page 1, in the moment the pages arrive just before the jump, or while Sublime has
-the file's bytes in the tab — it says `Page – / 71 (laying out; going to 56)`: the dash claims no page. It follows a
-scroll at once, and says `Page 1` again back at the top. The pages
+says where it is going, and names no page on screen while it cannot be certain which one is there: `Page – / 71
+(laying out; going to 56)`, the dash claiming no page (`Home` there reads `Page – / 71 (laying out; going to 1)`).
+The pages
 there are drawn first; then the view goes there once, and a forward
 search's band and line come with it. PdfPane's own keys in that time move where it is going (PgDn goes to page 57); a
 mouse wheel moves the top a little and is overridden by the jump. Nothing is recorded as your reading place until the
