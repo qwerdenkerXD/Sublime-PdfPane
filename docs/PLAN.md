@@ -1971,7 +1971,10 @@ What a save of a PDF tab does now:
       the host's reserve on BOTH sides: `vw - 2 host - 2 side` (808 at a 900 px view and em 8.25: 64 px narrower than
       the `vw - 28` before). It is ONE switch, `HOST_RESERVE_BOTH_SIDES` (now True), read only by `fit_box`; False
       gives the spec's first placement (`vw - host - 2 side`, centred in `vw - host`, ~16 px left of centre), with no
-      consumer touched either way. A clone's width fit uses the same room
+      consumer touched either way. **X-INLINE-CLONE-CENTRE** (class 3, look; found by native row 92 after the flip):
+      the tab's pad now holds the host's reserve on the left too, so in a clone much narrower than the tab (463 px of
+      845) centring its width fit needs more sideways travel than Sublime allows, and `fit_x` gives the furthest x it
+      does (F-1's own rule), the page whole: 16 px right of the clone's centre there. A clone's width fit uses the same room
       (`fit_room`). **The title detector** is False while a host line is laid or no title is drawn, else `width >
       paper_left + paper + em + 5 + 2`, the em read live.
     - **A left press in a PdfPane tab is blocked** (S6, decided; his question 2026-11-20: "can we block clicks in the

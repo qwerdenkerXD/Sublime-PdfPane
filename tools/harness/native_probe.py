@@ -3782,10 +3782,14 @@ def _():
         check("row 92 (a) Fit width in a 463 px clone of an 845 px tab: zoom "
               "room(463) / room(845)", abs(viewer.zoom - want) < 1e-9,
               repr((viewer.zoom, want)))
-        check("row 92 (a) ... centred: x = paper_left - (463 - width) / 2, "
-              "the background even each side",
-              abs(other.x - (viewer.paper_left() - (463.0 - width) / 2.0)) <= 1.0
-              and abs(left - right) <= 1.0 and left > 0,
+        # Inline pages, his "centred": the tab's pad holds the host's reserve
+        # on the left too, so in a clone this narrow centring needs more
+        # travel than Sublime allows, and fit_x gives the furthest x it does
+        # (F-1's rule), the page whole: X-INLINE-CLONE-CENTRE.
+        check("row 92 (a) ... placed by fit_x: centred, or the furthest x "
+              "Sublime allows, the page whole",
+              abs(other.x - fitted_x(viewer, other)) <= 1.0
+              and left > 0 and right >= V.SIDE_SLACK - 0.5,
               "x %.1f, pad %d, width %d, margins %.1f / %.1f"
               % (other.x, viewer.paper_left(), width, left, right))
         check("row 92 (b) ... the tab's x 0 and its anchor kept",
@@ -3850,8 +3854,8 @@ def _():
         want = room(463.0) / room(845.0)
         left, right = on_screen(viewer, other)
         check("row 92 (f) Fit page in a tall 463 px clone: the clone's width "
-              "fit, centred", abs(viewer.zoom - want) < 1e-9
-              and abs(left - right) <= 1.0 and left >= 0,
+              "fit, placed by fit_x", abs(viewer.zoom - want) < 1e-9
+              and abs(other.x - fitted_x(viewer, other)) < 0.5 and left >= 0,
               "zoom %.4f, want %.4f, margins %.1f / %.1f"
               % (viewer.zoom, want, left, right))
 
@@ -3927,11 +3931,11 @@ def _():
                 written = at_load[1] == 0.0 and at_load[2] is None \
                     and abs(at_load[0] - fitted_x(viewer, other)) < 0.5
             check("row 92 (%s) a restart with a fitted clone %s: the load "
-                  "places it centred" % (arm, "on p. %d" % page if page
+                  "places it by fit_x" % (arm, "on p. %d" % page if page
                                          else "with no stored page"),
                   written and placed.laid
                   and abs(other.x - fitted_x(viewer, other)) < 0.5
-                  and abs(left - right) <= 1.0 and left > 0
+                  and left > 0 and right >= V.SIDE_SLACK - 0.5
                   and viewer.clone_range(other)[0] == (page or 1) - 1,
                   "at the load (x, y, owed) %r, x %.1f, margins %.1f / %.1f, "
                   "page %s" % (at_load, other.x, left, right,
