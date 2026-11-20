@@ -1526,6 +1526,19 @@ What a save of a PDF tab does now:
       **X-R21-EOF-SAVED** a run that ends on its own just after SAVED, inside the grace, is reported as a timeout
       (the wait ends at SAVED and the kill comes before its end is seen), so its report is taken as cut: one more
       R-B read, nothing lost (the review measured it: the run ended at 2.03 s, "timeout", SAVED in).
+    - **Rig (dev rig, 2026-11-19; the find-all rig README, *R2-1 (a2fa900)*; VERIFY's three boxes closed):**
+      - **RIG-a2b**, 4/4: SAVING reached the host live through wsl.exe at 0.14-0.19 s; the deadline found it
+        appending, so the grace started; the kill came within 0-12 ms of SAVED, not after the walk; the bar's
+        ordinary "wrote 1 annotation(s)". Confirmed.
+      - **RIG-g (a)** big20k in place, 4/4: the grace, SAVED, the kill at once, "wrote 1 annotation(s)", one note
+        in the file. The freeze, for his eye: 38-43 s in all from ctrl+s (the save, then the tab re-laying its
+        20,000 pages: X-RELOAD-FREEZE). **(b)** the 440 MB scan at the real 120 + 30 s, 2/2: the kill at 150 s,
+        the file unchanged (size, mtime, sha), the "timed out" line whole at 1,920 px; one stall of 166 s, for his
+        eye (Windows' "Not Responding" ghost). Confirmed.
+      - **RIG-t9**, 4/4: the "cannot tell" line is whole, its last clause included, but SECOND, after the disk
+        line, and together they push Sublime's own fields off the bar (not as the box worded it). After Reload one
+        note is drawn at its place (two stacked exactly, as far as the pixels can tell); the context menu's
+        Discard leaves the file's one note, nothing written twice. Confirmed.
   - **The loading line counts the pages read** (built 2026-11-19, branch `loading`; his decision 2026-11-19,
     option A; design `~/.claude-scratch/pdfpane/loading/design.md`, no attack). "PdfPane: loading x.pdf -- 3,200 of
     10,368 pages read" while mutool's geometry script runs: its `P <page>` lines reach the host as mutool flushes its
@@ -1613,6 +1626,27 @@ What a save of a PDF tab does now:
       - **Not built: R2-(2), the rebuild's UI hold** (the counts queue behind Sublime's watcher re-read and/or
         PdfPane's repair pushing every page's phantoms). Which holds the UI is RIG-P2's; options RB-1 and RB-2 are
         his, each with a design and an attack.
+      - **Rig (dev rig, 2026-11-19; VERIFY's three loading boxes closed):** RIG-P1 above ('Loading round 2
+        (3e6f3d7)', then 'Loading paint (afe30bd)': kept at 100 ms, X-LOAD-HOLD). **RIG-P2** ('RIG-P2 (bf063b4)'):
+        the rebuild's UI hold is PdfPane's repair of Sublime's re-read, and inside it `restore_anchor`'s first layout
+        query (`layout_extent`): 9.8-14.0 s on big20k, 4.5-6.7 s on the locked file; Sublime's re-read itself held
+        0.5 s / 3.5-4.8 s. With `reload_file_on_change` false: no re-read, no repair, the UI free through the read,
+        the count shown, and the rebuild landing 4-10 s sooner -- which led to X-RELOAD-FREEZE and F1. **RIG-P3**
+        ('Loading round 2 (3e6f3d7)'): no count / page-line flips, 12/12 runs, the page line once at each landing,
+        on the tab and its clone. Confirmed.
+  - **X-RELOAD-FREEZE: any real rewrite of a big document's page lines freezes the UI** (design
+    `~/.claude-scratch/pdfpane/freeze/design.md`; the find-all rig README, *Freeze arms (2911739)* and *F3a/F1a
+    (2911739)*). **The fact:** after any real rewrite of the page lines -- Sublime's bytes or not (arm A1: the buffer
+    blanked, no read, 7.6 s) -- Sublime lays out every block phantom afresh at the first layout query, about 0.2 ms
+    per phantom whatever its HTML (F3a); PdfPane pushes two per page today (an inline title and the block page), so
+    ~8 s at 20,000 pages, scaling with the phantom count, not the lines (A8: 100 phantoms 30 ms, none 0.4 ms).
+    **The triggers:** T1 a rebuild (the watcher re-reads the clean tab, then the repair), T2 every plain save (the
+    read-back's Revert, then the repair), T3 `attach`'s birth read-back, T4 the fresh open's first layout, T5 a
+    reload whose page count changed, T6 a clobber repair (Edit > Undo of a splice) or a clone's rewrite. **The
+    fixes:** F1 (never put Sublime's bytes in a PdfPane tab: T1-T3; built next, his "ok" 2026-11-20); the fold
+    (`~/.claude-scratch/pdfpane/freeze/fold-design.md`: one phantom per page, his "B1 looks like today's"; halves
+    T1-T6, measured 3.8-4.2 s against 7.2-7.9 s); F3b's tail splice for T5, later; F2 (block phantoms only near the
+    viewport) not planned. **Dropped:** F3c (c), the windowed titles, by his choice of the fold.
   - **A Hexadecimal tab reads "Western (Windows 1252)" after a save: harmless, no fix** (batch2 item 3; design §3).
     Western after a save is Sublime's re-detection, no guard: PdfPane sets no encoding anywhere; the put-back's
     retarget and read-back revert make Sublime read the PDF again and re-detect it, and verify.pdf natively opens as
