@@ -1698,9 +1698,25 @@ for keep in ("px", "line"):
 for keep in ("px", "line"):
     v, view, clone, cp = font_scene()
     tp = v.tab_place
+    before = (tp.last_anchor, tp.last_position, cp.last_anchor,
+              cp.last_position)
     font_change((view, clone), keep)
     view.stale_line = 4.0
-    tick(v)
+    # The race tick's poll alone, before its restore runs (which writes the
+    # places again): the readings this tick took, mixed, are put back to
+    # the previous tick's (_font_tick; the review's R2-2). Revert: the
+    # put-back dropped -- the clone's stored place off with the px kept,
+    # the tab's with the line.
+    CLOCK[0] += 0.12
+    v.last_stat = time.time() + 1e9
+    v.poll()
+    after = (tp.last_anchor, tp.last_position, cp.last_anchor,
+             cp.last_position)
+    check("fo8 (%s) the race tick puts its mixed readings back: each "
+          "place's stored anchor and position the previous tick's" % keep,
+          before[0] is not None and before[2] is not None and after == before,
+          "before %r, after %r" % (before, after))
+    sublime.drain()
     closed = v._regeometry_since is None
     tick(v)
     check("fo8 (%s) a re-layout inside one tick: both views back on page "
