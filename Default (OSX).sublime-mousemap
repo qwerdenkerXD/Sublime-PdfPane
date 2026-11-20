@@ -1,21 +1,21 @@
 [
-    // PdfPane: a left press in a PdfPane tab (its page syntax's scope,
-    // text.pdfpane) only focuses the tab -- no caret, no scroll; a double
-    // click and a drag do nothing either. Sublime's own drag_select there
-    // moved the caret onto the page's line and could jump the view to the
-    // line's top. Presses on a page itself (its links, its marks) are the
-    // page's, as before. Every other file keeps Sublime's own left click
-    // (the context). Needs build 4151 or newer for the context; PdfPane
-    // needs 4213. A binding of yours in Packages/User wins over this one.
-    {
-        "button": "button1", "press_command": "pdf_pane_press",
-        "context": [{"key": "selector", "operator": "equal",
-                     "operand": "text.pdfpane"}]
-    },
-    {
-        "button": "button1", "count": 2, "press_command": "pdf_pane_press",
-        "press_args": {"by": "words"},
-        "context": [{"key": "selector", "operator": "equal",
-                     "operand": "text.pdfpane"}]
-    }
+    // PdfPane: a press in a PdfPane tab (its page syntax's scope; not Find
+    // All's list, whose syntax's scope is text.pdfpane.matches) only gives
+    // the tab the focus -- no caret, no scroll -- for the plain left press,
+    // its double and triple, the shift, cmd and alt (ctrl+click stays
+    // the context menu)
+    // presses and the middle button. Sublime's own drag_select there moved
+    // the caret onto the page's line and could jump the view to the line's
+    // top. A press ON a page is the page's own (minihtml's), as before.
+    // Every other file keeps Sublime's own clicks (the context). Needs
+    // build 4151 or newer for the context; PdfPane needs 4213. A binding of
+    // yours in Packages/User wins over these. Each entry carries the
+    // arguments Sublime's own drag_select takes for that press.
+    {"button": "button1", "press_command": "pdf_pane_press", "context": [{"key": "selector", "operator": "equal", "operand": "text.pdfpane - text.pdfpane.matches"}]},
+    {"button": "button1", "count": 2, "press_command": "pdf_pane_press", "press_args": {"by": "words"}, "context": [{"key": "selector", "operator": "equal", "operand": "text.pdfpane - text.pdfpane.matches"}]},
+    {"button": "button1", "count": 3, "press_command": "pdf_pane_press", "press_args": {"by": "lines"}, "context": [{"key": "selector", "operator": "equal", "operand": "text.pdfpane - text.pdfpane.matches"}]},
+    {"button": "button1", "modifiers": ["shift"], "press_command": "pdf_pane_press", "press_args": {"extend": true}, "context": [{"key": "selector", "operator": "equal", "operand": "text.pdfpane - text.pdfpane.matches"}]},
+    {"button": "button1", "modifiers": ["super"], "press_command": "pdf_pane_press", "press_args": {"additive": true}, "context": [{"key": "selector", "operator": "equal", "operand": "text.pdfpane - text.pdfpane.matches"}]},
+    {"button": "button1", "modifiers": ["alt"], "press_command": "pdf_pane_press", "press_args": {"subtractive": true}, "context": [{"key": "selector", "operator": "equal", "operand": "text.pdfpane - text.pdfpane.matches"}]},
+    {"button": "button3", "press_command": "pdf_pane_press", "press_args": {"by": "columns"}, "context": [{"key": "selector", "operator": "equal", "operand": "text.pdfpane - text.pdfpane.matches"}]}
 ]

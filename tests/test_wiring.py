@@ -4483,7 +4483,7 @@ STATE = {
                "_PANELS": "restart", "_SHARED": "restart",
                # His page_gap / page_title_size as drawn: read again at
                # every plugin_loaded (header_from_settings).
-               "_HEADER": "restart",
+               "_HEADER": "restart", "_HEADER_SAID": "restart",
                "_backend": "carried", "_backend_error": "restart",
                "_discovery_key": "carried", "_discovery_started": "carried",
                "_discovery_waiters": "restart", "_failed_at": "carried",
@@ -6340,31 +6340,57 @@ class TestInlinePages(unittest.TestCase):
             self.assertEqual(through, calls, name)
 
     def test_ib12_the_press_is_blocked_by_the_mousemap(self):
-        """Row ib12 (inline pages, S6 as decided: the rig's arm B2f): the
-        three platforms' mousemaps are one file, exactly button1 and its
-        double, each to pdf_pane_press, each only in the page syntax's
-        scope (text.pdfpane) -- every other file keeps Sublime's own left
-        click."""
+        """Row ib12 (inline pages, S6 as decided: the rig's arm B2f, then the
+        review's F1 and F2): each platform's mousemap binds the left press,
+        its double and triple, the shift / additive / alt presses (ctrl on
+        Windows and Linux, cmd on macOS, where ctrl+click is the context
+        menu) and the middle button to pdf_pane_press, each with the
+        arguments Sublime's own drag_select takes for it, each only in the
+        page syntax's scope -- not Find All's list (text.pdfpane.matches),
+        whose clicks stay Sublime's and its own."""
         context = [{"key": "selector", "operator": "equal",
-                    "operand": "text.pdfpane"}]
-        want = [{"button": "button1", "press_command": "pdf_pane_press",
-                 "context": context},
-                {"button": "button1", "count": 2,
-                 "press_command": "pdf_pane_press",
-                 "press_args": {"by": "words"}, "context": context}]
-        texts = set()
-        for platform in ("Windows", "OSX", "Linux"):
+                    "operand": "text.pdfpane - text.pdfpane.matches"}]
+        args = {"shift": {"extend": True}, "ctrl": {"additive": True},
+                "super": {"additive": True}, "alt": {"subtractive": True}}
+        for platform, additive in (("Windows", "ctrl"), ("Linux", "ctrl"),
+                                   ("OSX", "super")):
+            want = [{"button": "button1"},
+                    {"button": "button1", "count": 2,
+                     "press_args": {"by": "words"}},
+                    {"button": "button1", "count": 3,
+                     "press_args": {"by": "lines"}}]
+            want += [{"button": "button1", "modifiers": [mod],
+                      "press_args": args[mod]}
+                     for mod in ("shift", additive, "alt")]
+            want.append({"button": "button3", "press_args": {"by": "columns"}})
+            for entry in want:
+                entry["press_command"] = "pdf_pane_press"
+                entry["context"] = context
             name = "Default (%s).sublime-mousemap" % platform
             with open(src(name), encoding="utf-8") as fh:
-                text = fh.read()
-            texts.add(text)
-            self.assertEqual(json.loads(strip_comments(text)), want, name)
-        self.assertEqual(len(texts), 1)
-        with open(src("PdfPane Pages.sublime-syntax"), encoding="utf-8") as fh:
-            self.assertIn("\nscope: text.pdfpane\n", fh.read())
+                self.assertEqual(json.loads(strip_comments(fh.read())), want,
+                                 name)
         self.assertIn("PdfPanePressCommand",
                       [n.name for n in _tree("pdfpane.py").body
                        if isinstance(n, ast.ClassDef)])
+
+    def test_ib12_the_context_names_the_pages_alone(self):
+        """F1: `text.pdfpane` alone also matched Find All's list (a scope
+        selector matches by dotted prefix). The package's syntaxes under
+        text.pdfpane are exactly the pages' and the list's, so the context
+        `text.pdfpane - text.pdfpane.matches` names the pages alone."""
+        scopes = {}
+        for name in os.listdir(ROOT):
+            if name.endswith(".sublime-syntax"):
+                with open(src(name), encoding="utf-8") as fh:
+                    found = re.search(r"(?m)^scope: (\S+)$", fh.read())
+                scopes[name] = found.group(1)
+        self.assertEqual(
+            sorted(scope for scope in scopes.values()
+                   if scope.split(".")[:2] == ["text", "pdfpane"]),
+            ["text.pdfpane", "text.pdfpane.matches"])
+        self.assertEqual(scopes["PdfPane Pages.sublime-syntax"],
+                         "text.pdfpane")
 
     def test_ib12_no_put_back_is_left(self):
         """S6's first design (a viewport put-back around drag_select) is
@@ -6372,3 +6398,15 @@ class TestInlinePages(unittest.TestCase):
         source = _read("pdfpane.py") + _read("viewer.py")
         for gone in ("_press_seen", "_press_put_back", "press_viewport"):
             self.assertNotIn(gone, source)
+
+    def test_f7_the_settings_reach_the_header(self):
+        """The review's F7: plugin_loaded reads the header before any page
+        is drawn, and every change of PdfPane's settings reads it again and
+        redraws every open document, in that order."""
+        pdfpane = _defs(_tree("pdfpane.py"))
+        changed = [ast.unparse(x) for x in pdfpane["_settings_changed"].body]
+        self.assertEqual(changed[:2], ["V.header_from_settings()",
+                                       "V.regap_all()"])
+        loaded = _code(pdfpane["plugin_loaded"])
+        self.assertLess(loaded.index("V.header_from_settings()"),
+                        loaded.index("V.carry_in"))

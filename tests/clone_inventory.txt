@@ -549,7 +549,7 @@ core/viewer.py:6663	Viewer.set_zoom	viewer.self.view	settings	B	document state o
 core/viewer.py:6678	Viewer.set_invert	settings.key	pdf_pane_invert	B	document state on the keyed view
 core/viewer.py:6678	Viewer.set_invert	viewer.self.view	settings	B	document state on the keyed view: zoom, invert, pending, identity
 core/viewer.py:6694	Viewer.reload	field.on.other	place.anchor	P	the place of the view acted in (or each live place)
-core/viewer.py:10033	Viewer.reload	timer.any	lambda: self._reloaded(gen, chrome if current_header() == he	N	not bound to a view (a window, the generation, a job, a search generation)
+core/viewer.py:10058	Viewer.reload	timer.any	lambda: self._reloaded(gen, chrome if current_header()[0] ==	N	not bound to a view (a window, the generation, a job, a search generation)
 core/viewer.py:6731	Viewer._place_left	viewer.self.view	settings	P	pdf_pane_page per view; zoom/invert/pending stay the keyed view's
 core/viewer.py:6738	Viewer._place_left	field.on.other	place.anchor	P	the place of the view acted in (or each live place)
 core/viewer.py:6739	Viewer._place_left	field.on.other	place.h_anchor	P	the place of the view acted in (or each live place)

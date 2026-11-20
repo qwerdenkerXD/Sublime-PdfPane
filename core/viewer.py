@@ -1390,19 +1390,29 @@ def _header_setting(key, default):
         return default
 
 
+#: (written, drawn) of each header setting as header_from_settings last said
+#: it: a line is said again only when that pair changes (the review's F5 --
+#: every edit of any PdfPane setting reads the header again).
+_HEADER_SAID = {}
+
+
 def header_from_settings():
     """Read page_gap and page_title_size once, clamp them, and store the
     header every page is drawn with (current_header). One console line per
     setting whose value as drawn differs from the one written -- clamped,
-    shrunk to fit the gap, or hidden -- from this one call. Returns the
-    header."""
+    shrunk to fit the gap, or hidden -- from this one call, and only when
+    that differs from what it last said. Returns the header."""
     gap = _header_setting("page_gap", overlay.DEFAULT_PAGE_GAP)
     size = _header_setting("page_title_size", overlay.DEFAULT_TITLE_SIZE)
     drawn = overlay.effective_header(gap, size)
-    if drawn[0] != gap:
+    news = {key: pair for key, pair in (("page_gap", (gap, drawn[0])),
+                                        ("page_title_size", (size, drawn[1])))
+            if _HEADER_SAID.get(key) != pair}
+    _HEADER_SAID.update(news)
+    if drawn[0] != gap and "page_gap" in news:
         print("PdfPane: page_gap %d is outside %d-%d px; using %d"
               % (gap, overlay.PAGE_GAP_MIN, overlay.PAGE_GAP_MAX, drawn[0]))
-    if drawn[1] != size:
+    if drawn[1] != size and "page_title_size" in news:
         if size > overlay.TITLE_SIZE_MAX and drawn[1] == overlay.TITLE_SIZE_MAX:
             why = "the most is %d px" % overlay.TITLE_SIZE_MAX
         elif size < 0:
@@ -2132,7 +2142,7 @@ class Place:
         A). Certain is one state: an EMPTY buffer with our phantoms up (a
         fresh open's wait: the rig's RIG-5 measured the tab's buffer at
         size 0 from on_ready until it is ours) puts every phantom at point
-        0, page 1's block first, so page 1 while the viewport's
+        0, page 1's phantom first, so page 1 while the viewport's
         top is inside that first slot. Every other state of the wait is the
         dash (None): below page 1's slot (build2b's re-check: page 1's sheet
         again at slot 2, the target's at slot 3); the turn to our page lines
@@ -4084,10 +4094,11 @@ class Viewer:
         exactly its content, so the header on it is Layout.chrome, from
         which every page offset, scroll target, anchor and click-to-page
         mapping is derived; and right of the paper it is the only real
-        buffer space in the tab, where a left click reaches Sublime and
-        focuses the pane (inline pages, rig RI-C4). Neither needs text. An empty line measured exactly as tall as a numbered
-        one (80.0 px against 80.0, 2026-09-12), and a click on it still
-        puts the caret there. So the "  3 / 338" that stood here went on
+        buffer space in the tab, where a press reaches Sublime -- and
+        PdfPane's mousemap turns it into a focus and nothing else
+        (pdf_pane_press; inline pages, S6). Neither needs text. An empty
+        line measured exactly as tall as a numbered one (80.0 px against
+        80.0, 2026-09-12). So the "  3 / 338" that stood here went on
         2026-09-13, and the number is drawn by a phantom on the same line
         instead -- see title(). Sublime's find matching the digits, and
         ctrl+a copying them, went with it.
@@ -4920,12 +4931,17 @@ class Viewer:
             return 0
         if not self.view.is_valid():
             return 0
-        left, right, _side = fit_box(self.view.viewport_extent()[0],
-                                     self.view.em_width(),
+        vw = self.view.viewport_extent()[0]
+        left, right, _side = fit_box(vw, self.view.em_width(),
                                      _int_setting("horizontal_margin", 28))
         room = (right - left) - float(page_width_px)
         if room <= 0:
-            return 0
+            # A page the box cannot hold but the viewport can (a fit page or
+            # height, an absolute zoom): centred in the full viewport, not
+            # left at x 4 (the review's F4).
+            room, left = vw - float(page_width_px), 0
+            if room <= 0:
+                return 0
         return max(0, int(left + room / 2.0 - INLINE_LEFT))
 
     def paper_left(self):
@@ -9992,8 +10008,9 @@ class Viewer:
         gen = self.doc_gen
         chrome = self.layout.chrome
         # The header the read starts under: a regap skips a reloading
-        # Viewer, so one that came during the read is the landing's
-        # (_reloaded builds at its height then).
+        # Viewer, so a GAP that came during the read is the landing's
+        # (_reloaded builds at its height then; a title-only change keeps
+        # the calibrated chrome).
         header_then = current_header()
         # The read's count on the bar, as a load's (his decision 2026-11-19),
         # once the rebuild's line is shown (_say_count).
@@ -10040,7 +10057,7 @@ class Viewer:
                     gen, pages, pages, rebuild=True, final=True, take=show))
             sublime.set_timeout(
                 lambda: self._reloaded(
-                    gen, chrome if current_header() == header_then
+                    gen, chrome if current_header()[0] == header_then[0]
                     else current_header()[0], boxes, warning, error, stamp,
                     st), 0)
 

@@ -209,6 +209,8 @@ def close_all():
 # cap (padding < 0); int(True); a line per Viewer.
 import re
 bad = []
+V._HEADER_SAID.clear()
+last = {}               # the rule's own memory: a line only on a change (F5)
 for gap in list(range(-5, 30)) + [60, 99, 100, 101, 200, 250]:
     for size in list(range(-3, 30)) + [40]:
         header_settings(gap, size)
@@ -221,7 +223,12 @@ for gap in list(range(-5, 30)) + [60, 99, 100, 101, 200, 250]:
         pad = int(re.search(r"padding-top:(-?\d+)px", html).group(1))
         height = re.search(r"height:(\d+)px", html)
         total = pad + (int(height.group(1)) if height else 0)
-        expected_lines = (want_gap != gap) + (want_t != size)
+        expected_lines = 0
+        for key, written, drawn_value in (("gap", gap, want_gap),
+                                          ("size", size, want_t)):
+            if last.get(key) != (written, drawn_value):
+                last[key] = (written, drawn_value)
+                expected_lines += drawn_value != written
         if drawn != (want_gap, want_t) or total != drawn[0] or pad < 0 \
                 or len(said) != expected_lines:
             bad.append((gap, size, drawn, total, pad, said))
@@ -251,6 +258,9 @@ header_settings(150, 30)
 said = lines_of(lambda: (V.header_from_settings(), V.regap_all()))
 check("ib2 three Viewers open: one line per value, not one per Viewer",
       len(said) == 2, repr(said))
+said = lines_of(lambda: (V.header_from_settings(), V.regap_all()))
+check("ib2 (F5) the same clamped values read again: no line repeated",
+      said == [], repr(said))
 close_all()
 header_settings(22, 11)
 lines_of(V.header_from_settings)
@@ -314,6 +324,21 @@ while time.time() < deadline and v._reload_hold is not None:
 check("ib5 a reloading Viewer is skipped, and its landing builds at the new "
       "header's height", skipped and v.layout.chrome == 60.0,
       "skipped %s, chrome %.2f" % (skipped, v.layout.chrome))
+# (F5) a title-only change during the read keeps the calibrated chrome.
+v.layout.calibrate(sum(v.layout._page_heights()) + 70 * 60.25)
+calibrated = v.layout.chrome
+v.backend.gate.clear()
+v.reload()
+header_settings(60, 9)
+lines_of(lambda: (V.header_from_settings(), V.regap_all()))
+v.backend.gate.set()
+deadline = time.time() + 10
+while time.time() < deadline and v._reload_hold is not None:
+    sublime.drain()
+    time.sleep(0.01)
+check("ib5 (F5) a title-only change during a read keeps the calibrated "
+      "chrome", calibrated == 60.25 and v.layout.chrome == calibrated,
+      "%.3f -> %.3f" % (calibrated, v.layout.chrome))
 close_all()
 header_settings(22, 11)
 lines_of(V.header_from_settings)
@@ -383,6 +408,16 @@ for em in (6.05, 8.25, 9.0, 11.55, 21.0):
 check("ib7 every em: the layout inside the viewport with and without a "
       "host, the paper centred in the full viewport",
       all(r[3] and r[4] and r[5] for r in results), repr(results))
+# (F4) a page the box cannot hold but the viewport can: centred in the full
+# viewport, not left at x 4. Revert: 0 as soon as the box cannot hold it.
+v, view, _ = scene(5)
+v.layout.set_width(850)
+v.width = 850
+v.apply_phantoms()
+check("ib7 (F4) an 850 px page in a 900 px view: centred, not at x 4",
+      abs(v.paper_left() - (900 - 850) / 2.0) <= 1.0,
+      "paper_left %d" % v.paper_left())
+close_all()
 v, view, _ = scene(5)
 first = V.fit_room(view)
 view.em = 11.55

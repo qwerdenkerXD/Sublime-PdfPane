@@ -23,7 +23,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(os.path.dirname(HERE), "core"))
 
 import overlay
-from overlay import (BODY_OPEN, band_row, centre_pad, clamp_bands, page_body,
+from overlay import (BODY_OPEN, band_row, clamp_bands, page_body,
                      header, shorten, text_width, tightened_scale,
                      title_columns, title_text)
 
@@ -207,27 +207,6 @@ class TestPageEdge(unittest.TestCase):
         # carries pad_left + 399.
         self.assertEqual(html.count("padding-left:60px"), 4)
         self.assertIn("padding-left:459px", html, "the right-hand rule")
-
-
-class TestCentrePad(unittest.TestCase):
-
-    def test_centres_a_narrow_page(self):
-        self.assertEqual(centre_pad(400, 1000), 300)
-
-    def test_zero_when_the_page_fills_the_viewport(self):
-        self.assertEqual(centre_pad(1000, 1000), 0)
-
-    def test_zero_when_zoomed_past_fit_width(self):
-        """Horizontal scrolling already works; centring must not fight it."""
-        self.assertEqual(centre_pad(2800, 1412), 0)
-
-    def test_margin_is_taken_off_the_room_available(self):
-        self.assertEqual(centre_pad(400, 1000, margin=100), 250)
-
-    def test_never_pushes_the_page_past_the_viewport(self):
-        for page in range(10, 1400, 37):
-            pad = centre_pad(page, 1412, margin=28)
-            self.assertLessEqual(pad + page, 1412)
 
 
 class TestTheHeader(unittest.TestCase):

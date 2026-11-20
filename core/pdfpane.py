@@ -6070,34 +6070,38 @@ class PdfPaneReloadCommand(PdfPaneBase):
 
 
 class PdfPanePressCommand(sublime_plugin.TextCommand):
-    """A left press (one or two) in a PdfPane page view: the package's
-    mousemap binds button1 to this in the page syntax's scope (`selector`
-    `text.pdfpane`), so Sublime's own drag_select never runs there. It
-    focuses the view pressed and does nothing else -- no caret, no scroll;
-    a double-click and a drag do nothing either (his question 2026-11-20:
-    "can we block clicks in the buffer? That would make the move
-    impossible"). Inline, the text area right of the paper is the page's
-    page-tall line, and drag_select there moved the caret and jumped the
-    view up to the line's top (rig RI-C4); with this binding nothing moves
-    and the tab still takes focus (rig 'Block the press (6981c91)', arm
-    B2f, 4213 and 4215; a .tex view under the same mousemap unaffected).
-    Presses on a page's phantom are minihtml's, as before.
+    """A press in a PdfPane page view: the package's mousemap binds the
+    left button (one, two or three presses; shift, ctrl / cmd and alt) and
+    the middle one to this, in the page syntax's scope only (`selector`
+    `text.pdfpane - text.pdfpane.matches`: Find All's list keeps its own
+    clicks), so Sublime's own drag_select never runs there. It focuses the
+    view pressed and does nothing else -- no caret, no scroll; a drag does
+    nothing either (his question 2026-11-20: "can we block clicks in the
+    buffer? That would make the move impossible"). Inline, the text area
+    right of the paper is the page's page-tall line, and drag_select there
+    moved the caret and jumped the view up to the line's top (rig RI-C4);
+    with the plain press and its double bound to this nothing moves and the
+    tab still takes focus (rig 'Block the press (6981c91)', arm B2f, 4213
+    and 4215; a .tex view under the same mousemap unaffected; the other
+    presses unmeasured). A press on a page's phantom is minihtml's, and
+    takes no focus, as before.
 
-    Anywhere else -- only reachable where Sublime ignores a mousemap's
+    Anywhere else -- reachable only where Sublime ignores a mousemap's
     context (before build 4151, below PdfPane's minimum) -- it runs
-    Sublime's own drag_select with the same press, so a left click there
-    still does what it always did (unmeasured: the forwarding)."""
+    Sublime's own drag_select with the same press and its arguments, so a
+    click there still does what it always did (unmeasured: the
+    forwarding)."""
 
     def want_event(self):
         return True
 
-    def run(self, edit, event=None, by=None):
+    def run(self, edit, event=None, **press):
         view = self.view
         if V.viewer_of(view) is None \
                 and not view.settings().get("pdf_pane_view"):
-            args = {"event": event} if event is not None else {}
-            if by is not None:
-                args["by"] = by
+            args = dict(press)
+            if event is not None:
+                args["event"] = event
             view.run_command("drag_select", args)
             return
         window = view.window()

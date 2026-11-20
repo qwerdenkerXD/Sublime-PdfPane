@@ -203,20 +203,6 @@ def page_body(src, width, height, bands=(), pad_left=0, href_of=None,
     return "".join(parts)
 
 
-def centre_pad(page_width, viewport_width, margin=0):
-    """Left padding that centres a page, or 0 when it does not fit.
-
-    Never enough to push the page past the viewport: a horizontal scrollbar
-    appearing because of centring would be a bug, not a feature. Zoomed past
-    fit-width the page is wider than the viewport and the answer is 0, which
-    leaves the existing horizontal scrolling alone.
-    """
-    room = float(viewport_width) - float(margin) - float(page_width)
-    if room <= 0:
-        return 0
-    return int(room / 2.0)
-
-
 # -- the page title and the gap above the page ---------------------------
 #
 # "page 3 of 338 · 2.1 Methods", at the bottom of the gap above its page

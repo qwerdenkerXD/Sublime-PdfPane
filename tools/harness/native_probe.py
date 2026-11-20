@@ -3712,6 +3712,18 @@ MARGIN = 28.0                   # horizontal_margin's default
 EXTRA = 8.25 + 5
 
 
+def as_centred_as_allowed(left, right):
+    """Is the page centred in the view -- or, where centring needs more
+    sideways travel than Sublime allows, as far toward it as it does: the
+    page whole, its right margin exactly what Sublime lets the view travel
+    past the layout (em + 5 after the paper, RI-4, plus SIDE_SLACK, rig item
+    11)? From the margins alone, not from fit_x's formula (the review's F3:
+    a copy of the formula agrees with any drift it keeps)."""
+    if abs(left - right) <= 1.0:
+        return True
+    return left > right > 0 and abs(right - (EXTRA + V.SIDE_SLACK)) <= 0.5
+
+
 def room(width):
     """The fit page's width in a view `width` wide (fit_box: inline pages,
     the viewport less the host line's reserve and a side each way)."""
@@ -3784,12 +3796,10 @@ def _():
               repr((viewer.zoom, want)))
         # Inline pages, his "centred": the tab's pad holds the host's reserve
         # on the left too, so in a clone this narrow centring needs more
-        # travel than Sublime allows, and fit_x gives the furthest x it does
-        # (F-1's rule), the page whole: X-INLINE-CLONE-CENTRE.
-        check("row 92 (a) ... placed by fit_x: centred, or the furthest x "
-              "Sublime allows, the page whole",
-              abs(other.x - fitted_x(viewer, other)) <= 1.0
-              and left > 0 and right >= V.SIDE_SLACK - 0.5,
+        # travel than Sublime allows: the page sits as far toward centred as
+        # it does, whole (X-INLINE-CLONE-CENTRE; his call open).
+        check("row 92 (a) ... centred, or as near it as Sublime's travel "
+              "allows, the page whole", as_centred_as_allowed(left, right),
               "x %.1f, pad %d, width %d, margins %.1f / %.1f"
               % (other.x, viewer.paper_left(), width, left, right))
         check("row 92 (b) ... the tab's x 0 and its anchor kept",
@@ -3854,8 +3864,8 @@ def _():
         want = room(463.0) / room(845.0)
         left, right = on_screen(viewer, other)
         check("row 92 (f) Fit page in a tall 463 px clone: the clone's width "
-              "fit, placed by fit_x", abs(viewer.zoom - want) < 1e-9
-              and abs(other.x - fitted_x(viewer, other)) < 0.5 and left >= 0,
+              "fit, centred as far as allowed", abs(viewer.zoom - want) < 1e-9
+              and as_centred_as_allowed(left, right),
               "zoom %.4f, want %.4f, margins %.1f / %.1f"
               % (viewer.zoom, want, left, right))
 
@@ -3931,11 +3941,10 @@ def _():
                 written = at_load[1] == 0.0 and at_load[2] is None \
                     and abs(at_load[0] - fitted_x(viewer, other)) < 0.5
             check("row 92 (%s) a restart with a fitted clone %s: the load "
-                  "places it by fit_x" % (arm, "on p. %d" % page if page
+                  "places it centred as far as allowed" % (arm, "on p. %d" % page if page
                                          else "with no stored page"),
                   written and placed.laid
-                  and abs(other.x - fitted_x(viewer, other)) < 0.5
-                  and left > 0 and right >= V.SIDE_SLACK - 0.5
+                  and as_centred_as_allowed(left, right)
                   and viewer.clone_range(other)[0] == (page or 1) - 1,
                   "at the load (x, y, owed) %r, x %.1f, margins %.1f / %.1f, "
                   "page %s" % (at_load, other.x, left, right,
