@@ -25,7 +25,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(HERE), "core"))
 import overlay
 from overlay import (BODY_OPEN, band_row, centre_pad, clamp_bands, page_body,
                      page_title, shorten, text_width, tightened_scale,
-                     title_columns, title_metrics, title_text)
+                     title_columns, title_text)
 
 PAGE = "data:image/png;base64,PAGE"
 BAND = "data:image/png;base64,BAND"
@@ -230,40 +230,72 @@ class TestCentrePad(unittest.TestCase):
             self.assertLessEqual(pad + page, 1412)
 
 
-class TestTitleMetrics(unittest.TestCase):
-    """The title's font size and padding, from the line it sits on.
+class TestTheTitleRow(unittest.TestCase):
+    """Row fo2: the fold's title row, pinned in px (the fold, 2026-11-20).
 
-    The three line heights are round 18b's, at editor fonts 8, 11 and 15,
-    and each answer here is what was predicted there and measured alike.
+    The rig measured it ('Fold arms', RL): at 11 px any line-height from 10
+    to 13 gives a 13 px row and 14 gives 13.5, which doubles the page's
+    hairlines; padding-top 1 makes the row an integral 14. It no longer
+    follows the editor's line (the line is 4 px at the shipped size).
     """
 
-    def test_the_three_measured_line_heights(self):
-        self.assertEqual(title_metrics(13), (10, 1))
-        self.assertEqual(title_metrics(18), (11, 4))
-        self.assertEqual(title_metrics(23), (11, 9))
+    def test_the_row_is_thirteen_and_its_padding(self):
+        self.assertEqual(overlay.TITLE_PX, 11)
+        self.assertEqual(overlay.TITLE_LINE_HEIGHT, 12)
+        self.assertEqual(overlay.TITLE_PADDING_TOP, 1)
+        self.assertEqual(overlay.TITLE_ROW, 13 + overlay.TITLE_PADDING_TOP)
+        self.assertEqual(overlay.TITLE_ROW, 14)
 
-    def test_below_the_table_it_is_nine_px_with_no_padding(self):
-        """No measured row fits: the line grows, the same on every page."""
-        self.assertEqual(title_metrics(10), (9, 0))
-        self.assertEqual(title_metrics(0), (9, 0))
+    def test_the_title_div_carries_its_px(self):
+        got = page_title("page 3 of 338", 60)
+        for part in ("font-size:11px;", "line-height:12px;",
+                     "padding-top:1px;", "padding-left:60px;"):
+            self.assertIn(part, got)
 
-    def test_no_row_and_its_padding_is_ever_taller_than_the_line(self):
-        """Each pixel past floor(line_height - row) adds one to the line,
-        and a line that grows moves every page below it."""
-        rows = dict(overlay.TITLE_ROWS)
-        for tenths in range(105, 400):
-            line = tenths / 10.0
-            px, pad = title_metrics(line)
-            self.assertLessEqual(px, overlay.TITLE_PX)
-            self.assertLessEqual(rows[px] + pad, line, line)
+    def test_no_line_height_reaches_it(self):
+        """The old title_metrics(line_height) and its table are gone: a
+        title sized to a 4 px line was 9 px and grew the line."""
+        self.assertFalse(hasattr(overlay, "title_metrics"))
+        self.assertFalse(hasattr(overlay, "TITLE_ROWS"))
+
+
+class TestEveryTextIsInPx(unittest.TestCase):
+    """Row fo11: every text the overlay puts in a PdfPane body sits under a
+    px font-size -- the title's px, the bands' font-size:0 -- and the page
+    itself is images only. An em or an inherited size would follow the
+    page syntax's font_size (1) and shrink to nothing."""
+
+    def text_holders(self, body):
+        """Each element's style that directly holds text (not a tag)."""
+        import re
+        return re.findall(r'<div[^>]*style="([^"]*)"[^>]*>([^<]+)</div>', body)
+
+    def test_a_titled_page_with_bands(self):
+        head = page_title(u"page 3 of 338 · 2.1 Methods", 60,
+                          whole=u"page 3 of 338 · 2.1 Methods, whole")
+        body = page_body(PAGE, 800, 1000, bands=[(10, 10, 50, 5, BAND)],
+                         pad_left=60, edge=BAND, head=head,
+                         href_of=lambda i, b: "subl:x",
+                         title_of=lambda i, b: "a note")
+        held = self.text_holders(body)
+        self.assertEqual(len(held), 1, body)
+        self.assertIn("font-size:11px;", held[0][0])
+        for style in __import__("re").findall(r'style="([^"]*)"', body):
+            if "font-size" not in style:
+                # Only the body itself and the page's padding div: no text.
+                self.assertIn(style, ("margin:0; padding:0;",
+                                      "padding-left:60px;"), style)
+            else:
+                self.assertRegex(style, r"font-size:(\d+px|0);")
 
 
 class TestTitleText(unittest.TestCase):
     """What a title says, and where it is cut.
 
-    An inline title never wraps: it runs on and widens the layout, which
-    past the viewport is a horizontal scrollbar under every page. So it is
-    cut to the paper, and only its section is ever cut.
+    The title row in the page's block never wraps: it runs on and widens
+    the layout, which past the viewport is a horizontal scrollbar under
+    every page (the fold's rig, RW). So it is cut to the paper, and only
+    its section is ever cut.
     """
 
     HEAD = u"page 3 of 338 · "
@@ -322,9 +354,8 @@ class TestTitleText(unittest.TestCase):
         self.assertEqual(whole, self.HEAD + section)
 
     def test_the_budget_is_the_paper_over_six_point_one_px(self):
-        self.assertEqual(title_columns(800, 11), 131)       # 800 / 6.1
-        self.assertEqual(title_columns(800, 10), 144)       # scaled to 10 px
-        self.assertEqual(title_columns(800, 11, scale=2.0), 65)
+        self.assertEqual(title_columns(800), 131)           # 800 / 6.1
+        self.assertEqual(title_columns(800, scale=2.0), 65)
 
 
 class TestTightenedScale(unittest.TestCase):
@@ -349,38 +380,58 @@ class TestTightenedScale(unittest.TestCase):
 
 
 class TestPageTitle(unittest.TestCase):
-    """The title's own phantom: one div, on the editor's background."""
+    """The title row: one div, on the editor's background, at the head of
+    the page's own body (the fold, 2026-11-20)."""
 
     def test_the_whole_markup(self):
         self.assertEqual(
-            page_title("page 3 of 338", 11, 4, 60),
-            '<body id="pdfpane" style="margin:0; padding:0;">'
-            '<div style="font-size:11px; padding-top:4px; padding-left:60px; '
-            'color:color(var(--foreground) a(0.5));">page 3 of 338</div>'
-            '</body>')
+            page_title("page 3 of 338", 60),
+            '<div style="font-size:11px; line-height:12px; padding-top:1px; '
+            'padding-left:60px; color:color(var(--foreground) a(0.5));">'
+            'page 3 of 338</div>')
 
     def test_the_document_s_text_is_escaped(self):
-        got = page_title(u"page 1 of 2 · <b>R&D</b>", 11, 4)
+        got = page_title(u"page 1 of 2 · <b>R&D</b>")
         self.assertIn("&lt;b&gt;R&amp;D&lt;/b&gt;", got)
         self.assertNotIn("<b>", got)
 
     def test_no_tooltip_unless_it_was_cut(self):
-        self.assertNotIn("title=", page_title("page 3 of 338", 11, 4))
+        self.assertNotIn("title=", page_title("page 3 of 338"))
 
-    def test_the_tooltip_is_on_the_outermost_element(self):
-        """A `title` on an element another one wraps showed no tooltip in a
-        real tab (band_row's docstring); the outermost one is what worked."""
-        got = page_title(u"page 3 of 338 · Res…", 11, 4,
+    def test_the_tooltip_is_on_the_title_s_own_div(self):
+        got = page_title(u"page 3 of 338 · Res…",
                          whole=u'page 3 of 338 · Results "so" & more')
         self.assertTrue(got.startswith(
-            BODY_OPEN + u'<div title="page 3 of 338 · Results '
+            u'<div title="page 3 of 338 · Results '
             u'&quot;so&quot; &amp; more" style="'), got)
         self.assertEqual(got.count("<div"), 1)
         self.assertEqual(got.count("title="), 1)
 
-    def test_the_page_s_own_phantom_carries_none_of_it(self):
-        """The title is a phantom of its own. Inside the page's, it would
-        make the page's box taller than the image Layout assumes."""
+
+class TestTheTitleHeadsThePage(unittest.TestCase):
+    """Row fo1's markup half: the body is BODY_OPEN, the title div, the
+    page div, then the bands; no title, the body of before."""
+
+    def test_the_order(self):
+        head = page_title("page 3 of 338", 60)
+        body = page_body(PAGE, 800, 1000, bands=[(10, 10, 50, 5, BAND)],
+                         pad_left=60, head=head)
+        page_div = '<div style="padding-left:60px;"><img src="%s"' % PAGE
+        self.assertTrue(body.startswith(BODY_OPEN + head + page_div), body)
+        self.assertLess(body.index(page_div), body.index(BAND))
+        self.assertTrue(body.endswith("</body>"))
+
+    def test_the_bands_do_not_move_with_the_head(self):
+        """Every band is lifted from the bottom of the page box, so the row
+        above the page moves none of them: the band rows are the same
+        strings with and without the head."""
+        args = dict(bands=[(10, 10, 50, 5, BAND)], pad_left=60, edge=BAND)
+        plain = page_body(PAGE, 800, 1000, **args)
+        head = page_title("page 3 of 338", 60)
+        titled = page_body(PAGE, 800, 1000, head=head, **args)
+        self.assertEqual(titled, plain.replace(BODY_OPEN, BODY_OPEN + head, 1))
+
+    def test_without_a_head_the_body_carries_no_title(self):
         body = page_body(PAGE, 800, 1000, pad_left=60)
         for mark in ("font-size", "var(--foreground)", "page "):
             self.assertNotIn(mark, body)

@@ -4,9 +4,11 @@
 # suffix.
 #
 # The buffer is one line per page, and the lines are empty -- each page's
-# title is a phantom on its line (viewer.title()), and the line itself is
-# there because its rendered height is Layout.chrome and its strip is where
-# a left click reaches Sublime; viewer.write_buffer() has the reasons. For
+# title is the first row of the page's block phantom (viewer.title()), and
+# the line itself is there because the phantom needs a point, its height is
+# part of Layout.chrome and its strip is where a left click reaches Sublime;
+# viewer.write_buffer() has the reasons. At the shipped size (the sibling
+# `PdfPane Pages.sublime-settings`, `font_size: 1`) the line is 4 px. For
 # Sublime's own find panel (docs/PLAN.md, item 1, B') one line at a time is
 # the host line: one space, then a suffix of text for the panel to land on,
 # folded from the character after the space to the line's end

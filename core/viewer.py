@@ -1975,7 +1975,7 @@ class Place:
         A). Certain is one state: an EMPTY buffer with our phantoms up (a
         fresh open's wait: the rig's RIG-5 measured the tab's buffer at
         size 0 from on_ready until it is ours) puts every phantom at point
-        0, page 1's title and sheet first, so page 1 while the viewport's
+        0, page 1's block first, so page 1 while the viewport's
         top is inside that first slot. Every other state of the wait is the
         dash (None): below page 1's slot (build2b's re-check: page 1's sheet
         again at slot 2, the target's at slot 3); the turn to our page lines
@@ -2559,13 +2559,13 @@ class Viewer:
         # charged to the cache budget: bounded by the viewport instead.
         self.stale = {}
         self._html = {}             # 0-based page -> memoised phantom html
-        # And the title over each page, memoised the same way. Everything a
-        # title is made of is document-wide, so the memo is dropped whole
-        # when any of it moves -- apply_phantoms compares them all.
+        # And the title row in each page's body, memoised the same way.
+        # Everything a title is made of is document-wide, so the memo is
+        # dropped whole when any of it moves -- apply_phantoms compares them
+        # all, and drops _html with it (the body carries the title).
         self._titles = {}
         self._title_inputs = None
         self._title_outline = None
-        self._title_line_height = None
         # How much wider than measured a title's characters are taken to be:
         # 1.0 until a title is seen to run past its page. See _tighten_titles.
         self._title_scale = 1.0
@@ -4197,10 +4197,10 @@ class Viewer:
             done = self._remove_host()
             if done:
                 start = self.line_start(page)
-                # At the line's start, where its title and its page are: a
-                # phantom at an insertion point stays there (step 0, item
-                # 19), so both end up in front of the space, and the fold
-                # after the space cannot hide them (item 14).
+                # At the line's start, where its page's phantom is (the title
+                # its first row): a phantom at an insertion point stays there
+                # (step 0, item 19), so it ends up in front of the space, and
+                # the fold after the space cannot hide it (item 14).
                 done = self._splice(page, start, start, " " + text)
         if not done:
             self._rewrite_buffer("a splice of the host line in %s did not "
@@ -4250,7 +4250,7 @@ class Viewer:
         # Unfolded by the exact region before its text goes, rather than
         # left to go with it: a fold does not follow its text faithfully
         # (item 19), and one left behind at the line's start would sit
-        # where the title and the page are (item 14).
+        # where the page's phantom is (item 14).
         for view in self._buffer_views():
             view.unfold(region)
         if not self._splice(self._host[0], region.begin() - 1, region.end(),
@@ -4612,28 +4612,33 @@ class Viewer:
             src, w, h, bands=bands, pad_left=self._pad,
             href_of=(lambda k, band: hrefs[k]) if any(hrefs) else None,
             title_of=(lambda k, band: titles[k]) if any(titles) else None,
-            edge=self.edge)
+            edge=self.edge, head=self.title(i))
         self._html[i] = built
         return built
 
     def title(self, i):
-        """The title over page i -- "page 3 of 338 · 2.1 Methods" -- as the
-        html of its own phantom, memoised beside html().
+        """The title of page i -- "page 3 of 338 · 2.1 Methods" -- as the
+        html of the title row that heads the page's body (html()),
+        memoised beside it.
 
-        INLINE, on the page's empty line: an inline title costs the line no
-        height (+0.0 px at 11 and 13 px, with CJK and emoji, 2026-09-12), so
-        Layout.chrome and calibrate() never see it. Only apply_phantoms
-        calls this, after settling the inputs it reads.
+        The first row of the page's block phantom (the fold, 2026-11-20):
+        TITLE_ROW px whatever the editor's font, so it costs every page's
+        chrome the same row, which calibrate() measures. apply_phantoms
+        settles the inputs this reads before it builds a body; asked before
+        the first push (a probe's html()), there are none yet, and the body
+        carries no title -- the first push's input check drops that memo.
         """
+        if self._title_inputs is None:
+            return None
         cached = self._titles.get(i)
         if cached is not None:
             return cached
-        n, _page_px, pad, (font_px, padding), scale = self._title_inputs
+        n, _page_px, pad, scale = self._title_inputs
         section = self.section_at(i)
         text, whole = overlay.title_text(
             i, n, section[1].strip() if section else "",
-            overlay.title_columns(self.layout.page_size(i)[0], font_px, scale))
-        built = overlay.page_title(text, font_px, padding, pad, whole)
+            overlay.title_columns(self.layout.page_size(i)[0], scale))
+        built = overlay.page_title(text, pad, whole)
         self._titles[i] = built
         return built
 
@@ -4671,31 +4676,29 @@ class Viewer:
             self._html.clear()
         n = self.n_pages()
         # Everything a title is made of: the page count, the paper's width,
-        # the pad, the size the line allows, the per-character estimate, and
-        # the outline. Compared here, where the pad has just been settled,
-        # and the title memo dropped whole when any of it moved, rather than
-        # by each writer remembering to -- the outline arrives long after
-        # the pages, and _deliver_outline dropped no memo, which was right
-        # only while nothing drawn came from the outline. The outline is
-        # compared by identity: it is replaced, never edited.
-        line_height = self.view.line_height()
+        # the pad, the per-character estimate, and the outline -- never the
+        # line's height: the title's px are pinned (overlay.TITLE_ROW).
+        # Compared here, where the pad has just been settled, and the title
+        # memo dropped whole when any of it moved, rather than by each
+        # writer remembering to -- the outline arrives long after the pages,
+        # and _deliver_outline dropped no memo, which was right only while
+        # nothing drawn came from the outline. The outline is compared by
+        # identity: it is replaced, never edited. The page bodies carry the
+        # titles, so _html goes in the same statement: one clear site.
         paper = self.layout.page_size(0)[0] if n else 0
-        metrics = overlay.title_metrics(line_height)
-        # A tightened estimate belongs to the paper and the font it was
-        # tightened against, and it only ever tightens: kept across a zoom,
-        # one reading taken mid-zoom cut every title for the rest of the
+        # A tightened estimate belongs to the paper it was tightened
+        # against, and it only ever tightens: kept across a zoom, one
+        # reading taken mid-zoom cut every title for the rest of the
         # session. Reset here, one bad reading costs one zoom level at most.
         if self._title_inputs is not None \
-                and (paper, metrics) != (self._title_inputs[1],
-                                         self._title_inputs[3]):
+                and paper != self._title_inputs[1]:
             self._title_scale = 1.0
-        inputs = (n, paper, pad, metrics, self._title_scale)
+        inputs = (n, paper, pad, self._title_scale)
         if inputs != self._title_inputs \
                 or self.outline is not self._title_outline:
-            self._titles.clear()
+            self._titles.clear(), self._html.clear()
             self._title_inputs = inputs
             self._title_outline = self.outline
-        self._title_line_height = line_height
         # PhantomSet.update() diffs on (region, content, layout, on_navigate)
         # and only calls add_phantom for a tuple it has not seen, so a
         # delivery that changes one page really does redraw one page.
@@ -4712,9 +4715,11 @@ class Viewer:
         # while scrolling. On the Python side alone that is 0.47 ms per call
         # at 338 pages and 1.64 ms at 1000; the API crossings are on top and
         # cannot be measured from the harness, which is the reason to cut
-        # them rather than to argue about them. The title phantom beside
-        # every page (2026-09-13) doubles the list: a push that redraws one
-        # page measures 0.9 ms at 338 pages, 2.6 at 782 and 3.3 at 1000.
+        # them rather than to argue about them. From 2026-09-13 to the fold
+        # (2026-11-20) a title phantom beside every page doubled the list (a
+        # push that redrew one page measured 0.9 ms at 338 pages, 2.6 at
+        # 782 and 3.3 at 1000); the title is now the first row of the
+        # page's own phantom, and the list is one per page again.
         #
         # Two cuts, both of which change nothing about what is drawn:
         #
@@ -4726,38 +4731,32 @@ class Viewer:
         #    keeping the size in step, so the find panel's keystrokes cost
         #    no text_point() and no push.
         #  * a push whose content list is the same objects as the one already
-        #    up is skipped. html() and title() are memoised, so unchanged
-        #    pages come back identical; PhantomSet would reach the same
-        #    verdict after paying for it. Identity, not equality: comparing
-        #    338 phantoms of 200 KB each costs more than the push it would
-        #    save. The titles are in the list too, or a title that changed
-        #    alone -- the outline arriving -- would never be pushed.
+        #    up is skipped. html() is memoised, so unchanged pages come back
+        #    identical; PhantomSet would reach the same verdict after paying
+        #    for it. Identity, not equality: comparing 338 phantoms of 200 KB
+        #    each costs more than the push it would save. A title that
+        #    changed alone -- the outline arriving -- is a new body: the
+        #    input check above dropped _html with the titles.
         if not self._points_fresh():
             self._points = [self.view.text_point(i, 0) for i in range(n)]
             self._points_size = self.view.size()
             self._points_generation = self._shared.generation
             self._pushed = None     # the regions moved; nothing is reusable
-        # Two per page, at the same point, in this order: the title, then
-        # the page. The order the probe rounds of 2026-09-12 laid out.
-        htmls = []
-        for i in range(n):
-            htmls.append(self.title(i))
-            htmls.append(self.html(i))
+        # One per page, at the page line's point: the page's body, its title
+        # the first row (the fold, 2026-11-20).
+        htmls = [self.html(i) for i in range(n)]
         if self._pushed is not None and len(self._pushed) == len(htmls) \
                 and all(a is b for a, b in zip(self._pushed, htmls)):
             return
         phantoms = []
         for i in range(n):
             pt = self._points[i]
-            phantoms.append(sublime.Phantom(sublime.Region(pt, pt),
-                                            htmls[2 * i],
-                                            sublime.LAYOUT_INLINE))
             # on_navigate is passed on every rebuild. A bound method compares
             # and hashes equal to itself, so PhantomSet's diff still sees an
             # unchanged phantom and does not redraw a page that has not
             # changed.
             phantoms.append(sublime.Phantom(sublime.Region(pt, pt),
-                                            htmls[2 * i + 1],
+                                            htmls[i],
                                             sublime.LAYOUT_BLOCK,
                                             self._navigate))
         self.ps.update(phantoms)
@@ -4777,10 +4776,14 @@ class Viewer:
                 and not other.settings().get("pdf_pane_path") and live(other)]
 
     # A clone keeps Split View's own settings (word_wrap auto, the gutter,
-    # line numbers; NO-CLONE2 (x)), so a page's line can take more rows there
-    # than in the tab: its layout is its own, taller further down (NO-CLONE2
-    # (a), 143 px over 338 pages). So a clone's position is read by the
-    # clone's own row tops, never by this tab's Layout.
+    # line numbers; NO-CLONE2 (x)), and NO-CLONE2 (a) measured its layout
+    # taller further down (143 px over 338 pages) while each page's line
+    # carried an inline title that could wrap there. Under the fold the line
+    # holds no title, and a clone's line height is the buffer's syntax's
+    # (the fold's rig: CL measured equal extents, RF-2 the font the
+    # buffer's), but its rows are still its own view's. So a clone's
+    # position is read by the clone's own row tops, never by this tab's
+    # Layout.
 
     def clone_range(self, clone):
         """(first, last) of the pages on screen in `clone`, by its own row
@@ -4798,10 +4801,13 @@ class Viewer:
         """A layout point of `clone`, in this tab's layout. The page is the
         clone's line whose row top is the last at or above `y`; the place in
         it is read from the next line, where the page's image ends in both
-        views, so rows the clone's title line takes and the tab's does not
-        drop out. The last page ends at each view's own extent. A press on
-        a title line taller than the tab's stays on that line, off the paper,
-        never on the page above."""
+        views, so any rows the clone's line takes and the tab's does not drop
+        out. The line holds no title (the fold: the title is the first row of
+        the page's block), and a clone's line height is the buffer's
+        syntax's; the mapping still holds for a line laid out taller in the
+        clone. The last page ends at each view's own extent. A press on a
+        line taller than the tab's stays on that line, off the paper, never
+        on the page above."""
         n = self.layout.n_pages()
         page = _line_at(clone, n, lambda line_top: line_top <= y)
         offsets = self.layout.offsets()
@@ -4826,22 +4832,12 @@ class Viewer:
             end_tab = self.layout.total_height()
         return end_here - (end_tab - y)
 
-    def _retitle(self):
-        """Push the titles again after poll() saw the line height change.
-
-        Scheduled from the async thread, so it can land after close(),
-        which has taken the phantoms down -- and putting them back would
-        draw pages into a tab whose viewer has let it go.
-        """
-        if self._closed or not self.view.is_valid():
-            return
-        self.apply_phantoms()
-
     def _title_overflowed(self, layout_width):
         """Is the layout wider than the paper and its pad, past the pixel
         Sublime adds to a block phantom (round 18d: a 300 px block laid out
         301)? Nothing else of ours draws beyond them -- the bands are
-        clamped to the page -- and a title does not wrap, it runs on."""
+        clamped to the page -- and the title row in the page's block does
+        not wrap, it runs on (the fold's rig, RW)."""
         if not self.layout or not self.n_pages():
             return False
         return layout_width > self.layout.page_size(0)[0] + self._pad + 1
@@ -4863,7 +4859,9 @@ class Viewer:
         a reading on the async thread can be one taken in the middle of a
         zoom -- two ctrl+wheel notches inside one tick -- and deciding from
         it tightened titles that fitted. A tab closed meanwhile is left
-        alone, as in _retitle.
+        alone: scheduled from the async thread, this can land after
+        close(), which has taken the phantoms down, and putting them back
+        would draw pages into a tab whose viewer has let it go.
         """
         if self._closed or not self.view.is_valid():
             return
@@ -6050,8 +6048,8 @@ class Viewer:
         if entries:
             debug("outline: %d entries" % len(entries))
             # The titles name each page's section. A new outline is a new
-            # list, so apply_phantoms drops the title memo by itself; it
-            # only has to be asked.
+            # list, so apply_phantoms drops the title and body memos by
+            # itself; it only has to be asked.
             self.apply_phantoms()
 
     def section_at(self, page):
@@ -10213,12 +10211,6 @@ class Viewer:
                 sublime.set_timeout(
                     lambda place=place: place.settle(expired=True), 0)
 
-        # A change of the editor's font moves the line the titles are sized
-        # to, and no event of a view's says so. apply_phantoms reads it again
-        # and drops the title memo; it writes to the view, so it is scheduled.
-        if self.view.line_height() != self._title_line_height:
-            sublime.set_timeout(self._retitle, 0)
-
         # Poll's tick (the declined-reload rule, 0.3): every 0.7 s, always --
         # with reload_on_change off too, which the declined state needs.
         if now - self.last_stat > 0.7:
@@ -11052,9 +11044,11 @@ def prepare_view(view, path):
     #                            "disabled" DOES suppress. Nothing.
     #
     # The cost is a caret in the chrome strip above page 1, which is what
-    # clearing the selection was for. A caret in 24 pixels of gap is quieter
-    # than a sentence in a bar shared with every other package, and quieter
-    # than either of the alternatives above.
+    # clearing the selection was for. Under the fold the caret is the line's
+    # 4 px at the shipped size (PdfPane Pages.sublime-settings), in the
+    # strip above page 1's title -- quieter than a sentence in a bar shared
+    # with every other package, and quieter than either of the alternatives
+    # above.
     #
     # NOT permanent, and must not be: the find panel's wiring (findui.py)
     # parks the selection on the hidden line of the search and collapses it

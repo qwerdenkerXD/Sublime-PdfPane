@@ -1,0 +1,20 @@
+{
+    // The settings of the syntax every PdfPane tab wears (PdfPane Pages);
+    // Sublime matches this file to PdfPane Pages.sublime-syntax by its name,
+    // and applies it to those views only, never to your text.
+    //
+    // A PdfPane tab draws each page under a thin strip: the page's line,
+    // which holds no text, plus the page's title row. A font size of 1 is
+    // Sublime's floor of a 4 px line, which keeps the gap between pages
+    // where it was before each title moved into its page (22 px). Sublime
+    // scrolls the mouse wheel by lines, so at this size a notch moves a few
+    // pixels, and the strip a click focuses the tab through is the line's
+    // 4 px. README, "The gap between pages and the mouse wheel", has the
+    // trade-off.
+    //
+    // Your own size goes in Packages/User/PdfPane Pages.sublime-settings,
+    // e.g. { "font_size": 11 }: the normal wheel and a whole line to click,
+    // for a gap one line taller. Any size works: PdfPane measures the gap
+    // again and keeps your page on screen.
+    "font_size": 1
+}

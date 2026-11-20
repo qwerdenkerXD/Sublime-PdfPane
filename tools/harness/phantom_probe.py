@@ -25,10 +25,12 @@ skips the push outright when the content list is the same objects as the one
 already up. This probe measures both, and then checks that neither changes
 what is drawn.
 
-Since 2026-09-13 every page has a second phantom, its title, so the list is
-twice as long. Measured here, three runs each: a push that redraws one page
-went from 0.5 to 0.9 ms at 338 pages, from 1.1-1.8 to 2.5-2.6 ms at 782 and
-from 1.4 to 3.3 ms at 1000; a skipped push at 782 from 0.2-0.4 to 0.3 ms.
+From 2026-09-13 every page had a second phantom, its title, so the list was
+twice as long. Measured here then, three runs each: a push that redraws one
+page went from 0.5 to 0.9 ms at 338 pages, from 1.1-1.8 to 2.5-2.6 ms at 782
+and from 1.4 to 3.3 ms at 1000; a skipped push at 782 from 0.2-0.4 to 0.3
+ms. The fold (2026-11-20) put the title in the page's own phantom, its first
+row, and the list is one per page again (rows fo1, fo3, fo4, fo12 below).
 
     D=$(mktemp -d); ln -s "$PWD" "$D/PdfPane"; cp tools/harness/*.py "$D/"
     cd "$D" && python3 phantom_probe.py
@@ -121,9 +123,18 @@ def make(n):
     return v
 
 
-# Two phantoms per page since 2026-09-13, the title first.
-def title_of(v, page): return v.ps.phantoms[2 * page]
-def page_of(v, page): return v.ps.phantoms[2 * page + 1]
+# One phantom per page (the fold, 2026-11-20): the page's body, its title
+# the first row.
+def page_of(v, page): return v.ps.phantoms[page]
+
+
+def title_of(v, page):
+    """The title row read out of the page's body: the div right after
+    BODY_OPEN, before the page's own div."""
+    body = page_of(v, page).content
+    found = re.match(re.escape(V.overlay.BODY_OPEN)
+                     + r'(<div[^>]*font-size:[^>]*>[^<]*</div>)<div', body)
+    return found.group(1) if found else ""
 
 
 def timed(fn, view, rounds=20):
@@ -194,8 +205,8 @@ for k in API:
 v.cache[100] = RASTER.replace("AAAA", "BBBB", 1)
 v._html.pop(100, None)
 v.apply_phantoms()
-check("a page whose html changed is pushed",
-      API["query_phantoms"] == 2 * 338,
+check("fo12 a page whose html changed is pushed (one phantom a page)",
+      API["query_phantoms"] == 338,
       "add_phantom=%d erase=%d" % (API["add_phantom"], API["erase"]))
 check("and only that page is redrawn", API["add_phantom"] == 1
       and API["erase"] == 1)
@@ -209,15 +220,15 @@ v.write_buffer()
 for k in API:
     API[k] = 0
 v.apply_phantoms()
-check("a rewritten buffer forces a full push",
-      API["text_point"] == 338 and API["query_phantoms"] == 2 * 338)
+check("fo12 a rewritten buffer forces a full push",
+      API["text_point"] == 338 and API["query_phantoms"] == 338)
 
 # A cheaper page count, to be sure the cache is keyed on the document and not
 # merely on "have I run before".
 v2 = make(4)
 v2.apply_phantoms()
-check("a short document pushes 8 phantoms, two a page",
-      len(v2.ps.phantoms) == 8)
+check("fo12 a short document pushes 4 phantoms, one a page",
+      len(v2.ps.phantoms) == 4)
 
 # -- a page that will never arrive does not look like one that will --------
 #
@@ -267,14 +278,14 @@ check("and its neighbour still shows the ordinary placeholder",
       v4.placeholder in v4.html(1)
       and v4.failed_paper not in v4.html(1))
 
-# -- the page title: a second phantom on every page line --------------------
+# -- the page title: the first row of the page's own phantom ---------------
 #
-# Since 2026-09-13 the buffer's lines are empty, and each carries a title --
-# "page 3 of 338 · 2.1 Methods" -- as an INLINE phantom at the page's own
-# point, in the same set, listed before the page.
+# Since 2026-09-13 the buffer's lines are empty, and each page carries a
+# title -- "page 3 of 338 · 2.1 Methods". Since the fold (2026-11-20) it is
+# the first row of the page's block phantom, at the head of its body.
 
-def visible(content):
-    return re.search(r'">([^<]*)</div></body>$', content).group(1)
+def visible(title):
+    return re.search(r'">([^<]*)</div>$', title).group(1)
 
 def quiet(v):
     # poll() is driven below for its title half only: no reload (it never
@@ -287,16 +298,22 @@ v5 = make(6)
 quiet(v5)
 v5.apply_phantoms()
 got = v5.ps.phantoms
-check("two phantoms per page", len(got) == 12, "%d for 6 pages" % len(got))
-check("the title first and INLINE, then the page, BLOCK",
-      [p.layout for p in got]
-      == [sublime.LAYOUT_INLINE, sublime.LAYOUT_BLOCK] * 6)
-check("both at the page line's own point",
-      all(got[2 * i].region.a == got[2 * i + 1].region.a == v5._points[i]
+check("fo1 one phantom per page", len(got) == 6, "%d for 6 pages" % len(got))
+check("fo1 each BLOCK, with the page's handler",
+      [p.layout for p in got] == [sublime.LAYOUT_BLOCK] * 6
+      and all(p.on_navigate == v5._navigate for p in got),
+      repr([p.layout for p in got]))
+check("fo1 each at the page line's own point",
+      all(got[i].region.a == got[i].region.b == v5._points[i]
           for i in range(6)))
+check("fo1 each body: BODY_OPEN, the title div, the page div",
+      all(p.content.startswith(V.overlay.BODY_OPEN + title_of(v5, i)
+                               + "<div")
+          and title_of(v5, i) and p.content.endswith("</body>")
+          for i, p in enumerate(got)), got[0].content[:160])
 check("with no outline a title is the number alone",
-      visible(title_of(v5, 2).content) == "page 3 of 6",
-      repr(visible(title_of(v5, 2).content)))
+      visible(title_of(v5, 2)) == "page 3 of 6",
+      repr(visible(title_of(v5, 2))))
 
 # The outline arrives long after the pages, through the text worker's
 # delivery -- driven here through that path, because it is the code that
@@ -305,40 +322,45 @@ for k in API:
     API[k] = 0
 v5.deliver_text(v5.doc_gen, v5.search_gen, ("outline",),
                 [(1, "2.1 Methods", 3)], None)
-check("the outline arriving re-titles the pages it covers",
-      visible(title_of(v5, 2).content) == u"page 3 of 6 · 2.1 Methods"
-      and visible(title_of(v5, 5).content)
+check("fo3 the outline arriving re-titles the pages it covers",
+      visible(title_of(v5, 2)) == u"page 3 of 6 · 2.1 Methods"
+      and visible(title_of(v5, 5))
       == u"page 6 of 6 · 2.1 Methods",
-      repr(visible(title_of(v5, 2).content)))
+      repr(visible(title_of(v5, 2))))
 check("a page before the first section keeps its number alone",
-      visible(title_of(v5, 1).content) == "page 2 of 6")
-check("and only those four titles are redrawn, no page",
+      visible(title_of(v5, 1)) == "page 2 of 6")
+check("fo3 and only those four pages' bodies are redrawn",
       API["add_phantom"] == 4 and API["erase"] == 4,
       "add=%d erase=%d" % (API["add_phantom"], API["erase"]))
 
-# A change of the editor's font reaches a view through no event; poll()
-# watches line_height() and schedules the push.
+# A change of the editor's font: the title's px are pinned (the fold), so
+# nothing is pushed again, at the shipped 4 px line or any other.
 page_px = v5.layout.page_size(0)[0]
 # One pixel past the paper and its pad: what Sublime lays a block phantom
 # out at (round 18d: a 300 px block, layout 301).
 v5.view.extent = (page_px + v5._pad + 1, v5.layout.total_height())
-for k in API:
-    API[k] = 0
-v5.view.line_px = 13.0
 v5.poll()
 sublime.drain()
-check("a change of line height reaches the titles on the next tick",
-      "font-size:10px; padding-top:1px;" in title_of(v5, 0).content)
-check("and redraws the six titles alone",
-      API["add_phantom"] == 6 and API["erase"] == 6,
-      "add=%d erase=%d" % (API["add_phantom"], API["erase"]))
+TITLE_PX = "font-size:11px; line-height:12px; padding-top:1px;"
+for line_px in (4.0, 13.0):
+    for k in API:
+        API[k] = 0
+    v5.view.line_px = line_px
+    v5.poll()
+    sublime.drain()
+    v5.apply_phantoms()
+    check("fo2 at a %d px line the title keeps its px, nothing redrawn"
+          % line_px, TITLE_PX in title_of(v5, 0)
+          and API["add_phantom"] == 0 and API["erase"] == 0,
+          "%r add=%d" % (title_of(v5, 0)[:90], API["add_phantom"]))
+v5.view.line_px = 18.0
 
 # A reload forgets the outline until the new one arrives.
 v5._drop_text()
 v5.apply_phantoms()
 check("a reload's forgotten outline takes the sections off the titles",
-      visible(title_of(v5, 2).content) == "page 3 of 6",
-      repr(visible(title_of(v5, 2).content)))
+      visible(title_of(v5, 2)) == "page 3 of 6",
+      repr(visible(title_of(v5, 2))))
 
 v6 = make(3)
 quiet(v6)
@@ -346,12 +368,12 @@ v6.apply_phantoms()
 long_section = "A section whose title runs on " * 12
 v6.deliver_text(v6.doc_gen, v6.search_gen, ("outline",),
                 [(1, long_section, 1)], None)
-first = title_of(v6, 0).content
+first = title_of(v6, 0)
 check("a section too long for the paper is cut, with an ellipsis",
       visible(first).endswith(u"…"), repr(visible(first)[-20:]))
-check("and the whole title rides on the outermost element",
-      first.startswith(V.overlay.BODY_OPEN + u'<div title="page 1 of 3 · '
-                       + long_section.strip()))
+check("and the whole title rides on the title's own div",
+      first.startswith(u'<div title="page 1 of 3 · ' + long_section.strip())
+      and page_of(v6, 0).content.startswith(V.overlay.BODY_OPEN + first))
 
 # The budget is the paper's width: a zoom or a refit moves it. Both widths
 # past the 900 px viewport, so the pad is 0 on both sides -- a narrower page
@@ -360,10 +382,10 @@ check("and the whole title rides on the outermost element",
 # taken out of the memo's inputs.
 v6.layout.set_width(1600)
 v6.apply_phantoms()
-wide = len(visible(title_of(v6, 0).content))
+wide = len(visible(title_of(v6, 0)))
 v6.layout.set_width(1000)
 v6.apply_phantoms()
-narrow = len(visible(title_of(v6, 0).content))
+narrow = len(visible(title_of(v6, 0)))
 check("a narrower page cuts its title shorter, pad or no pad",
       narrow < wide and v6._pad == 0,
       "%d -> %d characters, pad %d" % (wide, narrow, v6._pad))
@@ -376,11 +398,11 @@ shown = len(visible(first))
 v6.view.extent = (page_px + v6._pad + 300, v6.layout.total_height())
 v6.poll()
 sublime.drain()
-check("a title seen running past its page tightens the estimate",
+check("fo4 a title seen running past its page tightens the estimate",
       v6._title_scale > 1.0, "%.2f" % v6._title_scale)
-check("and the titles are cut shorter",
-      len(visible(title_of(v6, 0).content)) < shown,
-      "%d -> %d characters" % (shown, len(visible(title_of(v6, 0).content))))
+check("fo4 and the re-pushed bodies carry the shorter title",
+      len(visible(title_of(v6, 0))) < shown,
+      "%d -> %d characters" % (shown, len(visible(title_of(v6, 0)))))
 # A width the titles cannot explain: every reading is new and none improves.
 scales = []
 for extra in range(1, 60):
@@ -425,17 +447,19 @@ sublime.drain()                         # ...settled by the time it runs
 check("a stale overflowing reading followed by a settled one tightens "
       "nothing", v7._title_scale == 1.0, "%.2f" % v7._title_scale)
 
-# Both of poll()'s title callbacks can land after close(), which took the
-# phantoms down. Neither may put them back.
+# poll()'s callbacks can land after close(), which took the phantoms down.
+# None may put them back: a change of line height (the font tick's
+# restore), nor a tightening.
 v8 = make(3)
 quiet(v8)
 v8.apply_phantoms()
 v8.view.extent = (page_px + v8._pad + 1, v8.layout.total_height())
+v8.poll()
 v8.view.line_px = 13.0
-v8.poll()                               # schedules the re-push
+v8.poll()                               # a change of line height
 v8.close()
 sublime.drain()
-check("a re-push scheduled before close() puts nothing back",
+check("a line-height change before close() puts nothing back",
       v8.ps.phantoms == [], "%d phantoms" % len(v8.ps.phantoms))
 
 v9 = make(3)
@@ -448,6 +472,44 @@ sublime.drain()
 check("nor does a tightening scheduled before it",
       v9.ps.phantoms == [] and v9._title_scale == 1.0,
       "%d phantoms, scale %.2f" % (len(v9.ps.phantoms), v9._title_scale))
+
+# Row fo3: the memo. The body carries the title, so every input of a title
+# -- the per-character scale, the pad, the page count, and the outline above
+# -- gives the page's body the new title, and a rebuild that changes nothing
+# pushes nothing. Revert: `_titles.clear()` without `_html.clear()` -- the
+# body keeps the old title.
+v11 = make(6)
+quiet(v11)
+v11.apply_phantoms()
+v11.deliver_text(v11.doc_gen, v11.search_gen, ("outline",),
+                 [(1, "A section whose title runs on " * 8, 1)], None)
+was = visible(title_of(v11, 0))
+v11._title_scale = 1.5
+v11.apply_phantoms()
+check("fo3 a scale change gives the body the shorter title",
+      len(visible(title_of(v11, 0))) < len(was),
+      "%d -> %d" % (len(was), len(visible(title_of(v11, 0)))))
+v11.view.viewport_extent = lambda: (1000.0, 800.0)
+v11.apply_phantoms()
+check("fo3 a pad change gives the body the title at the new pad",
+      v11._pad == 100 and "padding-left:100px;" in title_of(v11, 0),
+      "pad %d %r" % (v11._pad, title_of(v11, 0)[:100]))
+v11.layout.boxes.append(Box())
+v11.layout._invalidate()
+v11.view._size = 6
+v11.apply_phantoms()
+check("fo3 a count change gives the body the new count",
+      visible(title_of(v11, 0)).startswith("page 1 of 7")
+      and len(v11.ps.phantoms) == 7,
+      "%r, %d phantoms" % (visible(title_of(v11, 0))[:20],
+                           len(v11.ps.phantoms)))
+v11._html.clear(), v11._titles.clear()
+for k in API:
+    API[k] = 0
+v11.apply_phantoms()
+check("fo3 an identical rebuild adds nothing",
+      API["add_phantom"] == 0 and API["erase"] == 0,
+      "add=%d erase=%d" % (API["add_phantom"], API["erase"]))
 
 print()
 print("RESULT:", "PASS" if not FAIL else "FAIL -- %s" % ", ".join(FAIL))

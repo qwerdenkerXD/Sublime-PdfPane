@@ -451,14 +451,12 @@ core/viewer.py:3194	Viewer._refresh_auto_invert	settings.key	pdf_pane_invert	B	d
 core/viewer.py:3194	Viewer._refresh_auto_invert	viewer.self.view	settings	B	document state on the keyed view: zoom, invert, pending, identity
 core/viewer.py:3286	Viewer.centre_pad	viewer.self.view	is_valid	T	the Viewer's life is its keyed view's
 core/viewer.py:3294	Viewer.centre_pad	viewer.self.view	viewport_extent	T	the pages' width and pad: the tab's viewport, on purpose (one set)
-core/viewer.py:3318	Viewer.apply_phantoms	viewer.self.view	line_height	B	the buffer: any view writes or reads the same text and flags
 core/viewer.py:3373	Viewer.apply_phantoms	viewer.self.view	text_point	B	the buffer's text: its line starts and size
 core/viewer.py:3374	Viewer.apply_phantoms	viewer.self.view	size	B	the buffer's text: its line starts and size
 core/viewer.py:3400	Viewer.apply_phantoms	viewer.self.field	ps	B	one PhantomSet per buffer, on purpose (measured: phantoms are the buffer's)
 core/viewer.py:3407	Viewer.clones	viewer.bare.self.view	arg of buffer_views	B	every view of the buffer
 core/viewer.py:3408	Viewer.clones	viewer.self.view	id	T	the keyed view's id: the Viewer's key
 core/viewer.py:3409	Viewer.clones	settings.key	pdf_pane_path	B	finds the buffer's keyed view
-core/viewer.py:3468	Viewer._retitle	viewer.self.view	is_valid	T	the Viewer's life is its keyed view's
 core/viewer.py:3500	Viewer._tighten_titles	viewer.self.view	is_valid	T	the Viewer's life is its keyed view's
 core/viewer.py:3502	Viewer._tighten_titles	viewer.self.view	layout_extent	T	the pages' width and pad: the tab's viewport, on purpose (one set)
 core/viewer.py:3547	Viewer.sync_wanted	viewer.self.view	is_valid	T	the Viewer's life is its keyed view's
@@ -556,7 +554,7 @@ core/viewer.py:6923	Viewer.update_status	field.on.other	place.update_status	P	ev
 core/viewer.py:9875	Viewer.poll	viewer.self.view	size	B	the buffer: any view writes or reads the same text and flags
 core/viewer.py:6997	Viewer.poll	viewer.bare.self.view	arg of live	T	the Viewer's life is its keyed view's (15g)
 core/viewer.py:6999	Viewer.poll	timer.any	self._hand_on	T	the poll's own deferred work
-core/viewer.py:7001	Viewer.poll	viewer.self.view	is_valid	T	the poll's own reads: liveness, refit width, calibration and the titles' line height are the tab's (one set of pages)
+core/viewer.py:7001	Viewer.poll	viewer.self.view	is_valid	T	the poll's own reads: liveness, refit width and calibration are the tab's (one set of pages)
 core/viewer.py:7028	Viewer.poll	timer.any	self.ensure_buffer	B	the poll's own deferred work
 core/viewer.py:7037	Viewer.poll	field.on.other	place.last_anchor	P	the place of the view acted in (or each live place)
 core/viewer.py:7038	Viewer.poll	field.on.other	place.anchor	P	the place of the view acted in (or each live place)
@@ -569,16 +567,14 @@ core/viewer.py:7056	Viewer.poll	field.on.other	place.last_anchor	P	the place of 
 core/viewer.py:9734	Viewer.poll	field.on.other	place.destinations	P	each live place's count, read before its anchor (N2, F5, F6)
 core/viewer.py:9819	Viewer.poll	timer.any	place.settle	P	each not-laid place's landing (fresh-open landings)
 core/viewer.py:9821	Viewer.poll	timer.any	lambda place=place: place.settle(expired=True)	P	each not-laid place's last exit (fresh-open landings)
-core/viewer.py:7062	Viewer.poll	viewer.self.view	viewport_extent	T	the poll's own reads: liveness, refit width, calibration and the titles' line height are the tab's (one set of pages)
-core/viewer.py:7067	Viewer.poll	viewer.self.field	last_refit	T	T-wrong-8 answered: refit by the tab's width; the retitle's line height stays the tab's (titles are buffer phantoms): X-CLONE-FONT
-core/viewer.py:7069	Viewer.poll	viewer.self.field	last_refit	T	T-wrong-8 answered: refit by the tab's width; the retitle's line height stays the tab's (titles are buffer phantoms): X-CLONE-FONT
+core/viewer.py:7062	Viewer.poll	viewer.self.view	viewport_extent	T	the poll's own reads: liveness, refit width and calibration are the tab's (one set of pages)
+core/viewer.py:7067	Viewer.poll	viewer.self.field	last_refit	T	T-wrong-8 answered: refit by the tab's width (one set of pages)
+core/viewer.py:7069	Viewer.poll	viewer.self.field	last_refit	T	T-wrong-8 answered: refit by the tab's width (one set of pages)
 core/viewer.py:7078	Viewer.poll	timer.any	self.refit	T	the poll's own deferred work
-core/viewer.py:7084	Viewer.poll	viewer.self.view	layout_extent	T	the poll's own reads: liveness, refit width, calibration and the titles' line height are the tab's (one set of pages)
+core/viewer.py:7084	Viewer.poll	viewer.self.view	layout_extent	T	the poll's own reads: liveness, refit width and calibration are the tab's (one set of pages)
 core/viewer.py:7091	Viewer.poll	field.on.other	place.anchor	P	the place of the view acted in (or each live place)
 core/viewer.py:7092	Viewer.poll	timer.any	self.restore_anchor	P	every place's anchor
 core/viewer.py:7096	Viewer.poll	timer.any	self._tighten_titles	T	the poll's own deferred work
-core/viewer.py:7101	Viewer.poll	viewer.self.view	line_height	T	the poll's own reads: liveness, refit width, calibration and the titles' line height are the tab's (one set of pages)
-core/viewer.py:7102	Viewer.poll	timer.any	self._retitle	T	the poll's own deferred work
 core/viewer.py:7123	Viewer.poll	timer.any	self.reload	B	the poll's own deferred work
 core/viewer.py:7402	sync_scheme	id.keyed	in _scheme_woken	P	T-wrong-7 with F-SCHEME: the scheme record per view of the buffer
 core/viewer.py:7463	_settle_later	timer.any	lambda: _settle(gen)	N	not bound to a view (a window, the generation, a job, a search generation)

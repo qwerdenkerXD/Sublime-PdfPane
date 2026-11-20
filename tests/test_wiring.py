@@ -6150,3 +6150,68 @@ class TestTheReopenFlag(unittest.TestCase):
         self.assertIn("window.new_file(flags=(sublime.TRANSIENT if transient "
                       "else 0) | (sublime.ADD_TO_SELECTION if "
                       "add_to_selection else 0))", body)
+
+
+class TestTheFold(unittest.TestCase):
+    """The fold (2026-11-20; freeze/fold-design.md, 'Build spec'): one
+    block phantom per page, its first row the title, the page syntax's own
+    `font_size: 1`. The file and source pins of rows fo2, fo5, fo6, fo9 and
+    fo10."""
+
+    SETTINGS = "PdfPane Pages.sublime-settings"
+
+    def test_fo5_the_syntax_settings_file(self):
+        """Beside the syntax, the syntax's base name (how Sublime matches a
+        syntax-specific file), exactly `font_size: 1`."""
+        syntax = TestPageSyntax.SYNTAX
+        self.assertEqual(os.path.splitext(self.SETTINGS)[0],
+                         os.path.splitext(syntax)[0])
+        self.assertEqual(os.path.dirname(src(self.SETTINGS)),
+                         os.path.dirname(src(syntax)))
+        with open(src(self.SETTINGS), encoding="utf-8") as fh:
+            self.assertEqual(json.loads(strip_comments(fh.read())),
+                             {"font_size": 1})
+
+    #: A write or an erase of font_size, any quoting, through any object.
+    FONT_WRITE = re.compile(r"""\.(set|erase)\(\s*['"]font_size['"]""")
+
+    def test_fo6_no_view_s_font_size_is_written_or_erased(self):
+        """BS-2: the size comes from the syntax file alone. A write costs a
+        full re-layout, identical writes included (0.1-0.15 s on big20k,
+        rig RX); reads (selfcheck's widget) are allowed."""
+        for name in ["boot.py"] + _core_files():
+            for number, line in enumerate(_read(name).splitlines(), 1):
+                self.assertIsNone(self.FONT_WRITE.search(line),
+                                  "%s:%d %s" % (name, number, line.strip()))
+
+    def test_fo6_the_pattern_sees_a_write(self):
+        for line in ('own.set("font_size", 1)', "s.erase('font_size')",
+                     'view.settings().set( "font_size", 11)'):
+            self.assertIsNotNone(self.FONT_WRITE.search(line), line)
+        self.assertIsNone(self.FONT_WRITE.search('s.get("font_size")'))
+
+    def test_fo2_no_title_reads_the_line_height(self):
+        """The title's px are pinned (overlay.TITLE_ROW): apply_phantoms,
+        title and html read no line height."""
+        viewer = _defs(_tree("viewer.py"))
+        for name in ("Viewer.apply_phantoms", "Viewer.title", "Viewer.html"):
+            self.assertNotIn("line_height(", _code(viewer[name]), name)
+        self.assertIn("head=self.title(i)", _code(viewer["Viewer.html"]))
+
+    def test_fo9_the_removed_paths(self):
+        """Viewer's re-title on a line-height change and its record are
+        gone (matches.py's own, unrelated `_retitle` stays)."""
+        source = _read("viewer.py")
+        self.assertNotIn("_retitle", source)
+        self.assertNotIn("_title_line_height", source)
+        self.assertIn("def _retitle(", _read("matches.py"))
+
+    def test_fo10_the_scroll_keys_move_by_the_viewport(self):
+        """pdf_pane_scroll moves by viewport fractions, unchanged at a 4 px
+        line: no line height in the command or the move it calls."""
+        run = _code(_defs(_tree("pdfpane.py"))["PdfPaneScrollCommand.run"])
+        self.assertIn("place.scroll_by(float(amount) * "
+                      "self.view.viewport_extent()[1])", run)
+        self.assertNotIn("line_height", run)
+        self.assertNotIn("line_height",
+                         _code(_defs(_tree("viewer.py"))["Place.scroll_by"]))

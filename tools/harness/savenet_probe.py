@@ -12365,7 +12365,7 @@ def as_seen(viewer, page, x, y):
     """Where the reader presses for that word in the view as Sublime lays it:
     each page's image as often as the buffer holds it (phantoms belong to the
     buffer), the first of them pressed."""
-    copies = len(shown(viewer.view.buf)) // max(1, 2 * viewer.n_pages())
+    copies = len(shown(viewer.view.buf)) // max(1, viewer.n_pages())
     heights = viewer.layout._page_heights()
     return x, y + (copies - 1) * sum(heights[:page])
 
@@ -12391,13 +12391,14 @@ def expected_mark(page=1):
 
 
 def heir_once(number, road, heir, orphan, path):
-    """The heir laid once: the buffer's pages 2n, the orphan's set empty, and
-    a press where the reader sees a word marks that word."""
+    """The heir laid once: the buffer's pages n (one phantom a page, the
+    fold), the orphan's set empty, and a press where the reader sees a word
+    marks that word."""
     viewer = V.for_view(heir)
     n = viewer.n_pages()
     laid = len(shown(heir.buf))
     check("row %d %s: the heir's pages laid once (%d phantoms, %d pages)"
-          % (number, road, laid, n), laid == 2 * n and not orphan.ps.phantoms,
+          % (number, road, laid, n), laid == n and not orphan.ps.phantoms,
           "laid=%d orphan's=%d" % (laid, len(orphan.ps.phantoms)))
     want = expected_mark(1)
     reset_pending = list(viewer.pending)
@@ -12493,7 +12494,7 @@ def _():
     run_for(500)
     laid = len(shown(view.buf))
     check("row 245 a Reload: its pages laid once", laid
-          == 2 * V.for_view(view).n_pages(), repr(laid))
+          == V.for_view(view).n_pages(), repr(laid))
 
 
 @row(246)
@@ -12515,7 +12516,7 @@ def _():
     viewer.close()
     run_for(300)
     check("row 246 the twin's own pages still laid after the other closed",
-          len(second.ps.phantoms) == 2 * second.n_pages(),
+          len(second.ps.phantoms) == second.n_pages(),
           repr(len(second.ps.phantoms)))
     second.close()
 

@@ -2305,7 +2305,7 @@ def _():
     n = viewer.n_pages()
     sets = [s for s in view.buf.phantom_sets if s.key == "pdfpane" and s.phantoms]
     check("row 61 (a) one set: the buffer's pages laid once, the tab's",
-          len(shown(view.buf)) == 2 * n and sets == [viewer.ps],
+          len(shown(view.buf)) == n and sets == [viewer.ps],
           "laid=%d sets=%d" % (len(shown(view.buf)), len(sets)))
     # F-DRESS: the clone wears the tab's furniture, the whole menu among it,
     # the keys' context and its own page; nothing else: no key, no scratch
@@ -2523,7 +2523,7 @@ def _():
     check("row 67 (i) Nein on the tab: the clone keyed, its Viewer, the mark kept, "
           "its pages laid once", other.settings().get("pdf_pane_path") == path
           and unwritten(other) == 1
-          and len(shown(other.buf)) == 2 * V.for_view(other).n_pages(),
+          and len(shown(other.buf)) == V.for_view(other).n_pages(),
           repr((unwritten(other), len(shown(other.buf)))))
 
     fresh()
@@ -2587,7 +2587,7 @@ def _():
     run_for(1500)
     check("row 69 attach on a second keyed view of a live tab's buffer: refused, "
           "the pages laid once", made is None
-          and len(shown(view.buf)) == 2 * viewer.n_pages(),
+          and len(shown(view.buf)) == viewer.n_pages(),
           repr((made, len(shown(view.buf)))))
     for key in ("pdf_pane", "pdf_pane_path"):
         other.settings().erase(key)

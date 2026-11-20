@@ -6,10 +6,12 @@ actually be wrong -- in the prototype it was tangled into viewer.py and could
 only be exercised by scrolling a real window.
 
 The model follows the buffer shape: one line per page, each line carrying a
-LAYOUT_BLOCK phantom holding the page image. Two measured facts on ST 4200
-drive it: image pixels map 1:1 to layout units, and a page's line plus the
-phantom's own padding costs ~24 layout units of chrome (line_height 19 plus
-about 5). So a page occupies chrome + image_height and offsets accumulate:
+LAYOUT_BLOCK phantom holding the page's title row and image. Two measured
+facts drive it: image pixels map 1:1 to layout units (ST 4200), and every
+page costs the same chrome on top of its image -- the line, the block's 4
+of padding and the title row's 14 (overlay.TITLE_ROW): 22 at the shipped
+4 px line (the fold's rig), the line + 18 at any other. So a page occupies
+chrome + image_height and offsets accumulate:
 
     offset[i + 1] = offset[i] + chrome + height[i]
 

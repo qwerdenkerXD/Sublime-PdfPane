@@ -1419,11 +1419,12 @@ class PdfPaneDisableAutoOpenCommand(sublime_plugin.ApplicationCommand):
 # routes through the same commands, so the mouse gesture every PDF reader has
 # starts working without a mousemap.
 #
-# It is not only a convenience. In a PdfPane tab the buffer holds nothing a
-# reader can see -- empty lines, and while a search is up the find panel's
-# folded, hidden line -- so changing the font does nothing visible -- except
-# move line_height, which is exactly what layout.py calibrates its per-page
-# chrome against. Letting it through would quietly skew every page offset.
+# Since the fold (2026-11-20) the editor's font no longer reaches the tab at
+# all: the package's `PdfPane Pages.sublime-settings` gives the page syntax
+# its own `font_size`, a layer after his Preferences and a project's. The
+# interception stays because ctrl+wheel is the reader's zoom, which every
+# PDF reader has; a per-view font command would also be beaten by that
+# layer and do nothing visible.
 _FONT_COMMANDS = {
     "increase_font_size": {"factor": 1.25},
     "decrease_font_size": {"factor": 0.8},

@@ -85,11 +85,11 @@ def expected_lines(n, host):
 
 
 def phantom_points(v):
-    """Where the view has each page's (title, page) phantoms now."""
+    """Where the view has each page's phantom now (one a page, its title
+    the first row: the fold, 2026-11-20)."""
     at = v.view.phantom_at
     ps = v.ps.phantoms
-    return [(at[ps[2 * i].id], at[ps[2 * i + 1].id])
-            for i in range(v.n_pages())]
+    return [at[ps[i].id] for i in range(v.n_pages())]
 
 
 def folds(v):
@@ -174,7 +174,7 @@ for label, act, host in steps:
         bad["hidden"].append(label)
     if v._points != view.line_starts():
         bad["points"].append(label)
-    if phantom_points(v) != [(s, s) for s in view.line_starts()]:
+    if phantom_points(v) != list(view.line_starts()):
         bad["phantoms"].append(label)
     if not v.buffer_is_ours():
         bad["ours"].append(label)
@@ -224,16 +224,15 @@ check("the next apply_phantoms calls nothing and pushes nothing",
 
 # And when something does make it push -- here every memo dropped, so every
 # html comes back an equal string but a new object -- Sublime's diff must
-# find each phantom where the cache says it is. Round 19: kept all 12,
-# added 0, erased 0.
+# find each phantom where the cache says it is. Round 19: kept all 12 (two
+# a page then), added 0, erased 0; one a page since the fold (2026-11-20).
 v.set_suffix(2, "qlorem")
-v._html.clear()
-v._titles.clear()
+v._html.clear(), v._titles.clear()
 for k in API:
     API[k] = 0
 v.apply_phantoms()
 check("a push after the splices keeps every phantom Sublime moved",
-      API["query_phantoms"] == 2 * N and API["add_phantom"] == 0
+      API["query_phantoms"] == N and API["add_phantom"] == 0
       and API["erase"] == 0 and API["text_point"] == 0,
       "query=%d add=%d erase=%d text_point=%d"
       % (API["query_phantoms"], API["add_phantom"], API["erase"],
@@ -325,7 +324,7 @@ check("to empty lines, ours, with no fold left to hide a page",
       view.lines() == expected_lines(N, None) and v.buffer_is_ours()
       and folds(v) == [] and not view.hidden_phantoms(), repr(folds(v)))
 check("and every phantom back on its line start",
-      phantom_points(v) == [(s, s) for s in view.line_starts()]
+      phantom_points(v) == list(view.line_starts())
       and v._points == view.line_starts())
 
 # An undone splice of the SAME length keeps the size, so the size alone
@@ -371,7 +370,7 @@ def whole(v, host):
     return (view.lines() == expected_lines(v.n_pages(), host)
             and folds(v) == want and not view.hidden_phantoms()
             and v.buffer_is_ours()
-            and phantom_points(v) == [(s, s) for s in view.line_starts()])
+            and phantom_points(v) == list(view.line_starts()))
 
 for label, n, first, second, typed in (
         ("a lengthening splice", 6, "qlorem", "qlorem ipsum",
@@ -456,7 +455,7 @@ for per_view in (False, True):
     b.apply_phantoms()
     check("and B's phantoms, moved with the edit, are kept where they are %s"
           % mode, API["add_phantom"] == 0 and API["erase"] == 0
-          and phantom_points(b) == [(p, p) for p in b.view.line_starts()],
+          and phantom_points(b) == list(b.view.line_starts()),
           "add=%d erase=%d" % (API["add_phantom"], API["erase"]))
     a.clear_suffix()
     check("cleared: no fold left in either clone, no phantom hidden %s" % mode,
@@ -494,7 +493,7 @@ for per_view in (False, True):
           and folds_of(a) == [] and folds_of(b) == [], repr(a.view.lines()))
     polled(a)                           # A's next tick sees B's rewrite
     check("and the other clone's phantoms are back on their lines %s" % mode,
-          phantom_points(a) == [(p, p) for p in a.view.line_starts()],
+          phantom_points(a) == list(a.view.line_starts()),
           repr(phantom_points(a)[:3]))
     a.set_suffix(3, "qlorem")
     a.close()

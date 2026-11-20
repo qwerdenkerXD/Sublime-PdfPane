@@ -1200,7 +1200,8 @@ class _Check:
                 self.r("slope              %.4f layout units per image px"
                        % self.slope)
                 self.r("phantom chrome     %.2f layout units (line_height %.1f + "
-                       "phantom padding)" % (self.chrome, self.view.line_height()))
+                       "phantom padding; a PdfPane tab adds its title row)"
+                       % (self.chrome, self.view.line_height()))
                 if self.slope <= 0:
                     self.r.verdict("1:1 pixel mapping", UNKNOWN,
                                    "the phantom gained no height with the image")
