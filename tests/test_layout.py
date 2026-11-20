@@ -746,5 +746,20 @@ class TestIndexOrder(unittest.TestCase):
         self.assertEqual(index_order(300, [(0, -1)]), [0, 1, 2, 3, 4])
 
 
+class TestTheGapsRange(unittest.TestCase):
+    """Row ib3 (inline pages): at the top of page_gap's range, calibrate's
+    reading (the gap + 1/n, rig RI-3) is still one Layout.settled takes, on
+    one page and on a thousand: at 200 it was refused."""
+
+    def test_the_top_gap_is_settled(self):
+        import overlay
+        gap = overlay.PAGE_GAP_MAX
+        for n in (1, 1000):
+            layout = Layout(boxes(*[(595, 842)] * n), chrome=gap)
+            layout.set_width(800)
+            measured = sum(layout._page_heights()) + n * gap + 1
+            self.assertTrue(layout.settled(measured), (gap, n))
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

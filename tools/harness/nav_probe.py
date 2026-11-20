@@ -47,6 +47,7 @@ class FakeView:
     def is_dirty(self): return False
     def window(self): return None
     def viewport_position(self): return (self.x, self.y)
+    def em_width(self): return 8.25  # the shield's 11 (Consolas, rig RI-4)
     def viewport_extent(self): return (900.0, 800.0)
     # Laid out whole, as Sublime lays a PDF of this size out by on_ready
     # (laid_out.py; fresh-open landings, step 0).
@@ -136,7 +137,9 @@ v.width = 900
 from PdfPane.core.viewer import SIDE_SLACK
 
 view.x = 0.0
-view.width = 2000.0                     # zoomed in: a page wider than the
+# The Viewer's own page is the fake layout's width too: since inline pages
+# the across clamp also reads PdfPane's own paper (attack-inline D2).
+view.width = v.width = 2000.0                     # zoomed in: a page wider than the
 limit = 2000.0 - 900.0 + SIDE_SLACK     # window, so there is travel
 v.tab_place.scroll_by(135.0, across=True)
 check("right scrolls across the page", abs(view.x - 135.0) < 0.5,
@@ -160,7 +163,7 @@ check("right stops at the last x the view can take",
 # 4.0 px is the rig's OWN number, at the rig's own fit-width, which is why
 # the fake is set 13 px narrower to reproduce it.
 view.x = 0.0
-view.width = 887.0                      # 13 px narrower, as the rig
+view.width = v.width = 887.0                      # 13 px narrower, as the rig
                                         # measured at fit-width: 4 px left
 for _ in range(5):
     v.tab_place.scroll_by(135.0, across=True)
@@ -173,11 +176,11 @@ check("at fit-width right stops at the few px there are",
 # check states that choice rather than reporting a measurement: x stays 0,
 # the page is never pushed off to the left.
 view.x = 0.0
-view.width = 700.0                      # 200 px narrower: the limit is < 0
+view.width = v.width = 700.0                      # 200 px narrower: the limit is < 0
 v.tab_place.scroll_by(135.0, across=True)
 check("and a negative limit is OUR choice: x stays at 0",
       view.x == 0.0, "x=%.1f" % view.x)
-view.width = 900.0
+view.width = v.width = 900.0
 view.x = 0.0
 
 # And the key itself: pdf_pane_scroll with "across", which is what the three
@@ -186,7 +189,7 @@ view.x = 0.0
 # (900 x 800) precisely so that a command taking the wrong one is visible.
 import PdfPane.core.pdfpane as P
 V.VIEWERS[view.id()] = v
-view.width = 2000.0
+view.width = v.width = 2000.0
 view.x = 0.0
 P.PdfPaneScrollCommand(view).run(None, by="viewport", amount=0.15,
                                  across=True)
@@ -203,7 +206,7 @@ check("without it the same command still scrolls DOWN, and not across",
       view.x == x and view.y == before + 0.15 * 800.0,
       "x=%.1f y=%.1f" % (view.x, view.y))
 view.set_viewport_position((0.0, before), False)
-view.width = 900.0
+view.width = v.width = 900.0
 del V.VIEWERS[view.id()]
 
 v.update_status()
@@ -388,25 +391,31 @@ check("and the reader is where they were, not on page one",
 # the same arms (run with this block on master): fit width, fit page, fit
 # height, zoom in past fit with a sideways move of his, zoom out to fit and
 # below, `centre_pages` off, and a restore (the load's placement and a
-# reload's carried place, C-6).
+# reload's carried place, C-6). Re-pinned at inline pages (2026-11-20),
+# whose geometry moves every zoomed x on purpose: the fit page is the
+# viewport less the host line's reserve and a side each way (fit_box: 839
+# px here, not 872), and the paper starts INLINE_LEFT right of the pad
+# (paper_left). By hand: zoom in 1, h = (450 - 15) / 839 at fit, then
+# 0.5185 x 1048 + 4 - 450 = 97.4; the reload's h 0.3 at 1.8, 0.3 x 1510 +
+# 4 - 450 = 7.0. Every fit and restore arm stays 0.
 import PdfPane.core.pdfpane as P
 TAB_X_ON_MASTER = [
     ("fit width from 1.5, his x 200", 0.0),
     ("fit page", 0.0),
     ("fit height", 0.0),
-    ("zoom in 1", 95.0),
-    ("zoom in 2", 231.0),
-    ("zoom in 3", 401.5),
-    ("zoom out 1", 231.0),
-    ("zoom out 2", 95.0),
+    ("zoom in 1", 97.4),
+    ("zoom in 2", 233.2),
+    ("zoom in 3", 403.3),
+    ("zoom out 1", 233.2),
+    ("zoom out 2", 97.4),
     ("zoom out 3", 0.0),
     ("zoom out 4", 0.0),
     ("centre_pages off: fit width", 0.0),
     ("centre_pages off: zoom out", 0.0),
-    ("centre_pages off: zoom in, his x 100", 237.5),
+    ("centre_pages off: zoom in, his x 100", 236.7),
     ("a restore: the load at zoom 0.6, p. 5", 0.0),
     ("a restore: the load at zoom 1.8, p. 5", 0.0),
-    ("a reload's place: h 0.3 at zoom 1.8", 20.7),
+    ("a reload's place: h 0.3 at zoom 1.8", 7.0),
 ]
 
 

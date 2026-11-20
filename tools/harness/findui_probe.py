@@ -4020,6 +4020,7 @@ class FakeView:
     def get_status(self, k): return self._status.get(k, "")
     def erase_status(self, k): self._status.pop(k, None)
     def viewport_position(self): return (0.0, self.y)
+    def em_width(self): return 8.25  # the shield's 11 (Consolas, rig RI-4)
     def viewport_extent(self): return (900.0, 700.0)
     # Laid out whole (laid_out.py; fresh-open landings, step 0).
     def layout_extent(self): return (900.0, laid_out.height(self, 9000.0))

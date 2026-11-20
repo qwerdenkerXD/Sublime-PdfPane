@@ -2,8 +2,8 @@
 
 Read PDFs inside Sublime Text 4, in an ordinary tab, with native scrolling.
 
-Pages are rasterised by MuPDF or Poppler and shown as block phantoms, one per
-line of a read-only buffer. Sublime does the scrolling; the package only
+Pages are rasterised by MuPDF or Poppler and shown as phantoms, one per line
+of a read-only buffer. Sublime does the scrolling; the package only
 decides which pages need to be resident. Opening a 338-page document is as
 fast as opening a 4-page one.
 
@@ -265,32 +265,28 @@ password is kept in memory for as long as Sublime runs and written nowhere.
 Sublime's input panel is the only text prompt a package has and it does not
 mask, so the password is visible while you type it.
 
-### The gap between pages and the mouse wheel
+### The gap between pages and the PDF tabs' font
 
-PdfPane draws each page under a thin strip that holds its title, and ships
-`PdfPane Pages.sublime-settings` with `"font_size": 1` for its tabs alone.
-That keeps the gap between pages narrow — 22 px where Sublime's smallest line
-is 4 px — and it no longer follows your editor's font: your `font_size` in
-Preferences does not reach a PdfPane tab, and neither does a project's.
+Two settings, in Preferences ▸ Package Settings ▸ PdfPane, shape the space
+between pages:
 
-The price is the mouse wheel. Sublime scrolls it by lines, so at that size a
-notch moves about a quarter of a normal notch. The strip between two pages,
-where a left click focuses the tab, is 4 px high. And in two columns side by
-side, with the minimap on, the pages are about 7 % narrower at that size:
-Sublime widens the minimap for a smaller font, and fixes the width when the
-tab opens.
+- `page_gap` (22 by default) — the whole gap between two pages in pixels,
+  the page's title included, from 2 to 100;
+- `page_title_size` (11 by default) — the title's font size in pixels, up to
+  24; 0 for no titles.
 
-For the normal wheel, give PdfPane tabs your own size in
-`Packages/User/PdfPane Pages.sublime-settings`, for example
-`{ "font_size": 11 }`: a notch moves as far as in your text, and the strip is
-a whole line to click, for a gap one line taller (36 px at an 18 px line).
-Any size works. PdfPane measures the new gap and keeps your page on screen,
-also when you change that file with PDFs open; a very large document stalls
-once, for a few seconds, while Sublime lays it out again.
+The title sits at the bottom of the gap, right above its page. In a gap too
+small for it the title is drawn smaller to fit, and below 4 px of gap it is
+not drawn at all. A change applies to open PDFs at once, keeping your page
+on screen; a very large document stalls once, for a few seconds, while
+Sublime lays it out again.
 
-PdfPane's own keys are the same at every size: `pageup` and `pagedown` move
-by page, the arrows and `space` by the window, never by lines, and the wheel
-with `ctrl` held still zooms the page.
+PDF tabs use their own font, size 11 in the platform's default face, so a
+change of your editor's font — its `font_size`, a project's, ctrl+= in
+another file — neither reaches nor stalls them. To give them another, set it
+in `Packages/User/PdfPane Pages.sublime-settings`, for example
+`{ "font_size": 14 }`. At fit width PdfPane leaves room on the right of the
+page for the find panel's mark, so a search brings no horizontal scrollbar.
 
 ### The find panel
 
@@ -1106,11 +1102,11 @@ from `mutool pages`, which omits the page box entirely when a page inherits it
 from `/Pages`. That is not a performance detail: a viewer that parses `mutool
 pages` silently lays out every such document as US Letter.
 
-Each page is one phantom on its own buffer line, its title the first row:
-the line, the title's 14 layout units and about 4 of the phantom's own
-padding, so each page occupies its image height plus 22 at the shipped 4 px
-line. The layout module calibrates that figure against a real
-`layout_extent()` reading rather than trusting it.
+Each page is one inline phantom on its own buffer line, and the line grows
+to exactly its content: the page's header — the gap, exactly `page_gap`
+pixels, its title at the bottom — and then the page. So each page occupies
+its image height plus the gap. The layout module calibrates that figure
+against a real `layout_extent()` reading rather than trusting it.
 
 Sublime exposes no scroll event, so the viewer polls every 120 ms (`poll_ms`)
 for scrolling, resizing and file changes.

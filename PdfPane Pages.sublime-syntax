@@ -3,12 +3,14 @@
 # The syntax a PdfPane tab wears. It scopes one thing: the find panel's
 # suffix.
 #
-# The buffer is one line per page, and the lines are empty -- each page's
-# title is the first row of the page's block phantom (viewer.title()), and
-# the line itself is there because the phantom needs a point, its height is
-# part of Layout.chrome and its strip is where a left click reaches Sublime;
-# viewer.write_buffer() has the reasons. At the shipped size (the sibling
-# `PdfPane Pages.sublime-settings`, `font_size: 1`) the line is 4 px. For
+# The buffer is one line per page, and the lines are empty -- each line IS
+# its page: one inline phantom on it, the page's header (the gap, the title
+# at its bottom: viewer.title()) and the page, and the line grows to exactly
+# that (viewer.write_buffer() has the reasons). The sibling
+# `PdfPane Pages.sublime-settings` is the shield: the PDF tabs' own font
+# (size 11, the platform's default face), so the editor's font neither
+# reaches nor stalls them, and the line keeps the metrics the gap is
+# measured with. For
 # Sublime's own find panel (docs/PLAN.md, item 1, B') one line at a time is
 # the host line: one space, then a suffix of text for the panel to land on,
 # folded from the character after the space to the line's end

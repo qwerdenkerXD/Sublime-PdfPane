@@ -26,12 +26,13 @@ bands compose without any arithmetic between them.
 
 All coordinates are image pixels, which map 1:1 to layout units here.
 
-The page's title is the first row of the page's own block phantom (the
-fold, 2026-11-20) -- see `page_title` at the end of this file. Its row is
-an integral TITLE_ROW px whatever the editor's font, so it is part of the
-per-page chrome calibrate() measures, the same on every page; nothing in
-Layout computes it. What a title has here is markup, a font size and a
-length, and all three are decided in this file.
+Each page is ONE inline phantom on its own line (inline pages,
+2026-11-20): its body is the header -- the whole gap above the page, the
+title at its bottom -- then the page. `header` at the end of this file is
+the one place the gap's arithmetic lives: its height is exactly the gap
+(CSS `height`, measured exact), which is the per-page chrome calibrate()
+measures, the same on every page. What a title has here is markup, a font
+size and a length, and all three are decided in this file.
 """
 
 import unicodedata
@@ -156,15 +157,15 @@ def page_body(src, width, height, bands=(), pad_left=0, href_of=None,
               title_of=None, edge=None, head=None):
     """The complete phantom body for one page.
 
-    `head` is the page's title row (`page_title`), or None. It goes right
-    after BODY_OPEN, before the page's div: every band is lifted from the
-    bottom of the page box (`band_row`), so a row above the page moves
-    none of them.
+    `head` is the page's header (`header`: the gap, its title at the
+    bottom), or None. It goes right after BODY_OPEN, before the page's
+    div: every band is lifted from the bottom of the page box
+    (`band_row`), so a row above the page moves none of them.
 
     `bands` are (x, y, w, h, src) in image pixels, already scaled and
     already clamped. `pad_left` shifts the page and every band together,
     which is how a narrow page is centred -- `text-align:center` is a
-    measured no-op here, because LAYOUT_BLOCK shrink-wraps to the image.
+    measured no-op here: the phantom shrink-wraps to its content.
 
     `href_of(index, band)` returns a link target for a band, or None, and
     `title_of(index, band)` a tooltip. Callbacks rather than further tuple
@@ -216,28 +217,38 @@ def centre_pad(page_width, viewport_width, margin=0):
     return int(room / 2.0)
 
 
-# -- the page title ---------------------------------------------------------
+# -- the page title and the gap above the page ---------------------------
 #
-# "page 3 of 338 · 2.1 Methods", the first row of the page's block phantom
-# (the fold, 2026-11-20; docs/PLAN.md). Until then it was an INLINE phantom
-# of its own on the page's empty line, sized to the line; the rounds of
-# 2026-09-12 in his editor (docs/PLAN.md, item 1, step 0, items 13 to 18)
-# measured the numbers below that are not the fold's.
+# "page 3 of 338 · 2.1 Methods", at the bottom of the gap above its page
+# (inline pages, 2026-11-20; docs/PLAN.md). His two settings, page_gap and
+# page_title_size, set the gap and the title's font size; the defaults are
+# his (2026-11-20): "go inline, 8px gap", "font size, 11 by default" -- an
+# 8 px space over an 11 px title's 14 px row, 22 in all.
 
-# His pick, over 13 px, kept by the fold.
-TITLE_PX = 11
+DEFAULT_PAGE_GAP = 22
+DEFAULT_TITLE_SIZE = 11
 
-# The title row, pinned in px whatever the editor's font: 13 (11 px at
-# line-height 10-13, rig 'Fold arms' RL) + padding-top 1. minihtml's
-# line-height does not set the row: at 11 px any value from 10 to 13 gives
-# 13 px, and 14 gives 13.5, which doubles the page's hairlines. 12 is the
-# middle of that plateau, so half a pixel of drift either way stays on 13.
-TITLE_LINE_HEIGHT = 12
-TITLE_PADDING_TOP = 1
-TITLE_ROW = 13 + TITLE_PADDING_TOP
+# The gap's range (px). 100 keeps calibrate's reading (the gap + 1/n) at
+# half of layout.MAX_CHROME -- at 200 it was refused (rig RI-3); 2 keeps
+# page_top's margin, where a gap of 0 lands a Page Down or a reopen one page
+# short by Sublime's rounding (attack-inline A8).
+PAGE_GAP_MIN, PAGE_GAP_MAX = 2, 100
+
+# The title's font size's ceiling (px): the span measured exact (RI-2',
+# 6-24). There is no floor below it (his "if a user can't read it, he makes
+# it taller"): a title shrinks to fit its gap, and hides only when even 1 px
+# cannot fit.
+TITLE_SIZE_MAX = 24
+
+# A title of t px sits in a row of exactly t + 3 px: the header's CSS
+# `height` is exact and content-box (RI-2': pitch - image == t + 3 at every
+# t from 6 to 24), `line-height` t + 1 only places the glyphs in it.
+TITLE_ROW_EXTRA = 3
 
 # Round 18d: a title of about 320 characters ran 1971 px wide at 11 px.
 TITLE_CHAR_PX = 6.1
+# The size TITLE_CHAR_PX was measured at; title_columns scales from it.
+TITLE_CHAR_AT = 11
 
 # How far a title's characters may be taken to be wider than measured before
 # poll() stops tightening. Past double, a reading the titles cannot explain
@@ -246,8 +257,45 @@ TITLE_SCALE_MAX = 2.0
 
 TITLE_SEPARATOR = u" \u00b7 "
 
-_TITLE = ('<div%s style="font-size:%dpx; line-height:%dpx; padding-top:%dpx; '
-          'padding-left:%dpx; color:color(var(--foreground) a(0.5));">%s</div>')
+_HEADER = ('<div%s style="padding-top:%dpx; height:%dpx; font-size:%dpx; '
+           'line-height:%dpx; padding-left:%dpx; '
+           'color:color(var(--foreground) a(0.5));">%s</div>')
+_BARE_HEADER = '<div style="padding-top:%dpx; font-size:0;"></div>'
+
+
+def effective_header(gap, size):
+    """(gap, title size) as drawn, from his two settings' integers: the gap
+    clamped to PAGE_GAP_MIN..PAGE_GAP_MAX, the size to 0..TITLE_SIZE_MAX;
+    the title SHRINKS to fit its gap (a row of t + 3 at most the gap), and
+    is 0 -- no title -- for a size of 0 or when not even 1 px fits (a gap
+    under 4)."""
+    gap = min(max(int(gap), PAGE_GAP_MIN), PAGE_GAP_MAX)
+    size = min(max(int(size), 0), TITLE_SIZE_MAX)
+    title = min(size, gap - TITLE_ROW_EXTRA)
+    return gap, title if title >= 1 else 0
+
+
+def header(gap, title_px, text="", pad_left=0, whole=None):
+    """The header of one page: a `div` for `page_body`'s `head`, exactly
+    `gap` px tall, the title -- `text`, `title_px` px -- at its bottom,
+    directly above its page, at any gap (RI-2' (b)). `title_px` 0: no
+    title, the gap alone (`padding-top`, measured exact for 0-200, RI-3).
+
+    On the editor's background, not on the paper, so the scheme's own
+    foreground is right in dark mode and under tinting;
+    `color(var(--foreground) a(0.5))` renders in a view phantom (round 18).
+    `pad_left` is the page's html pad, so the title starts where the paper
+    does. Its size is pinned in px, never in em.
+
+    `whole` is the uncut title, as a tooltip, on the header's own div. The
+    rig cannot show a tooltip (the fold's RF-7, its control included), so
+    whether it shows is his eye's to say."""
+    if not title_px:
+        return _BARE_HEADER % int(gap)
+    row = int(title_px) + TITLE_ROW_EXTRA
+    label = ' title="%s"' % attr(whole) if whole else ""
+    return _HEADER % (label, int(gap) - row, row, int(title_px),
+                      int(title_px) + 1, max(0, int(pad_left)), escape(text))
 
 
 def text_width(text):
@@ -282,14 +330,16 @@ def shorten(text, cols, width=len):
     return (cut if width(cut) >= cols // 2 else head) + "…"
 
 
-def title_columns(width_px, scale=1.0):
-    """How many columns of title fit across `width_px` of paper.
+def title_columns(width_px, scale=1.0, size=DEFAULT_TITLE_SIZE):
+    """How many columns of a `size` px title fit across `width_px` of
+    paper.
 
     An estimate, and only that: 6.1 px per character was measured for
-    Latin words at TITLE_PX, the one size a title is drawn at. `scale` is
-    what poll() has had to tighten it by -- see `tightened_scale`.
+    Latin words at 11 px, and it is scaled linearly to the size drawn.
+    `scale` is what poll() has had to tighten it by -- see
+    `tightened_scale`.
     """
-    per_char = TITLE_CHAR_PX * scale
+    per_char = TITLE_CHAR_PX * size / float(TITLE_CHAR_AT) * scale
     return int(width_px / per_char)
 
 
@@ -300,11 +350,11 @@ def title_text(page, n_pages, section, cols):
     page before the first entry and a document without an outline. `whole`
     is the uncut title when the section had to be cut, and None otherwise.
 
-    Only the SECTION is cut. The title row in the page's block does not
-    wrap -- it runs on and widens the layout, which past the viewport is a
-    horizontal scrollbar under every page (round 18d; the fold's rig, RW)
-    -- but "page 3 of 338 · " is what the reader looks there for, so it
-    stays whole even where it alone is too wide.
+    Only the SECTION is cut. The title does not wrap -- it runs on and
+    widens the layout, which past the viewport is a horizontal scrollbar
+    under every page (round 18d; the fold's rig, RW) -- but "page 3 of
+    338 · " is what the reader looks there for, so it stays whole even
+    where it alone is too wide.
     """
     number = "page %d of %d" % (page + 1, n_pages)
     if not section:
@@ -329,23 +379,3 @@ def tightened_scale(scale, title_px, page_px):
     if scale >= TITLE_SCALE_MAX or page_px <= 0:
         return None
     return min(TITLE_SCALE_MAX, scale * max(float(title_px) / page_px, 1.1))
-
-
-def page_title(text, pad_left=0, whole=None):
-    """The title row of one page: a `div` for `page_body`'s `head`.
-
-    On the editor's background, not on the paper, so the scheme's own
-    foreground is right in dark mode and under tinting;
-    `color(var(--foreground) a(0.5))` renders in a view phantom (round 18).
-    `pad_left` is the page's centring pad, so the title starts where the
-    paper does. Its size is pinned in px (TITLE_PX, TITLE_LINE_HEIGHT,
-    TITLE_PADDING_TOP), never in em: the row is TITLE_ROW whatever the
-    editor's font.
-
-    `whole` is the uncut title, as a tooltip, on the title's own div. The
-    rig cannot show a tooltip (the fold's RF-7, its control included), so
-    whether it shows is his eye's to say.
-    """
-    label = ' title="%s"' % attr(whole) if whole else ""
-    return _TITLE % (label, TITLE_PX, TITLE_LINE_HEIGHT, TITLE_PADDING_TOP,
-                     max(0, int(pad_left)), escape(text))

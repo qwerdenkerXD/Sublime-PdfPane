@@ -4481,6 +4481,9 @@ STATE = {
                "_COPY_SLOT": "restart", "_COPY_TOKENS": "restart",
                "VIEWERS": "restart", "VIEW_SETTINGS": "constant",
                "_PANELS": "restart", "_SHARED": "restart",
+               # His page_gap / page_title_size as drawn: read again at
+               # every plugin_loaded (header_from_settings).
+               "_HEADER": "restart",
                "_backend": "carried", "_backend_error": "restart",
                "_discovery_key": "carried", "_discovery_started": "carried",
                "_discovery_waiters": "restart", "_failed_at": "carried",
@@ -6157,16 +6160,16 @@ class TestTheReopenFlag(unittest.TestCase):
 
 
 class TestTheFold(unittest.TestCase):
-    """The fold (2026-11-20; freeze/fold-design.md, 'Build spec'): one
-    block phantom per page, its first row the title, the page syntax's own
-    `font_size: 1`. The file and source pins of rows fo2, fo5, fo6, fo9 and
-    fo10."""
+    """The fold (2026-11-20) and inline pages after it (freeze/inline-
+    design.md, 'Round 3'): the file and source pins of rows fo2, fo9, fo10
+    and, inline, ib9 (the shield, fo5's file) and ib10 (fo6 widened)."""
 
     SETTINGS = "PdfPane Pages.sublime-settings"
 
-    def test_fo5_the_syntax_settings_file(self):
-        """Beside the syntax, the syntax's base name (how Sublime matches a
-        syntax-specific file), exactly `font_size: 1`."""
+    def test_ib9_the_shield(self):
+        """Row ib9: beside the syntax, the syntax's base name (how Sublime
+        matches a syntax-specific file), exactly the PDF tabs' own font:
+        size 11, the platform's default face (S3)."""
         syntax = TestPageSyntax.SYNTAX
         self.assertEqual(os.path.splitext(self.SETTINGS)[0],
                          os.path.splitext(syntax)[0])
@@ -6174,15 +6177,17 @@ class TestTheFold(unittest.TestCase):
                          os.path.dirname(src(syntax)))
         with open(src(self.SETTINGS), encoding="utf-8") as fh:
             self.assertEqual(json.loads(strip_comments(fh.read())),
-                             {"font_size": 1})
+                             {"font_size": 11, "font_face": ""})
 
-    #: A write or an erase of font_size, any quoting, through any object.
-    FONT_WRITE = re.compile(r"""\.(set|erase)\(\s*['"]font_size['"]""")
+    #: A write or an erase of font_size or font_face, any quoting, through
+    #: any object.
+    FONT_WRITE = re.compile(
+        r"""\.(set|erase)\(\s*['"]font_(size|face)['"]""")
 
     def test_fo6_no_view_s_font_size_is_written_or_erased(self):
-        """BS-2: the size comes from the syntax file alone. A write costs a
-        full re-layout, identical writes included (0.1-0.15 s on big20k,
-        rig RX); reads (selfcheck's widget) are allowed."""
+        """fo6, widened by ib10: the font comes from the shield alone. A
+        write costs a full re-layout, identical writes included (0.1-0.15 s
+        on big20k, rig RX); reads (selfcheck's widget) are allowed."""
         for name in ["boot.py"] + _core_files():
             for number, line in enumerate(_read(name).splitlines(), 1):
                 self.assertIsNone(self.FONT_WRITE.search(line),
@@ -6190,12 +6195,13 @@ class TestTheFold(unittest.TestCase):
 
     def test_fo6_the_pattern_sees_a_write(self):
         for line in ('own.set("font_size", 1)', "s.erase('font_size')",
-                     'view.settings().set( "font_size", 11)'):
+                     'view.settings().set( "font_size", 11)',
+                     'own.set("font_face", "Consolas")'):
             self.assertIsNotNone(self.FONT_WRITE.search(line), line)
         self.assertIsNone(self.FONT_WRITE.search('s.get("font_size")'))
 
     def test_fo2_no_title_reads_the_line_height(self):
-        """The title's px are pinned (overlay.TITLE_ROW): apply_phantoms,
+        """The header's px are pinned (overlay.header): apply_phantoms,
         title and html read no line height."""
         viewer = _defs(_tree("viewer.py"))
         for name in ("Viewer.apply_phantoms", "Viewer.title", "Viewer.html"):
@@ -6296,3 +6302,39 @@ class TestTheRebuildStart(unittest.TestCase):
                         start.index("self._end_old_lines()"))
         self.assertNotIn("REBUILD_LINE_S", start)
         self.assertNotIn("_say_rebuild", start)
+
+
+class TestInlinePages(unittest.TestCase):
+    """Inline pages (2026-11-20; freeze/inline-design.md, 'Round 3 -- build
+    spec'): the file and source pins of rows ib4 and ib6."""
+
+    def test_ib4_the_defaults_are_one_pair(self):
+        """The shipped settings and the README carry overlay's
+        DEFAULT_PAGE_GAP and DEFAULT_TITLE_SIZE."""
+        overlay = TestTheMarkAndTheDetach.constants("overlay.py")
+        gap = ast.literal_eval(overlay["DEFAULT_PAGE_GAP"])
+        size = ast.literal_eval(overlay["DEFAULT_TITLE_SIZE"])
+        with open(src("PdfPane.sublime-settings"), encoding="utf-8") as fh:
+            shipped = json.loads(strip_comments(fh.read()))
+        self.assertEqual((shipped["page_gap"], shipped["page_title_size"]),
+                         (gap, size))
+        readme = " ".join(_read("README.md").split())
+        self.assertIn("`page_gap` (%d by default" % gap, readme)
+        self.assertIn("`page_title_size` (%d by default" % size, readme)
+
+    def test_ib6_no_x_consumer_reaches_the_pad_but_through_paper_left(self):
+        """Row ib6's pin: `_pad` is read only where the html is built
+        (html, apply_phantoms) and in paper_left itself; every point_pt
+        passes paper_left()."""
+        for name in ("viewer.py", "pdfpane.py"):
+            for fn, node in _defs(_tree(name)).items():
+                code = _code(node)
+                if fn in ("Viewer.paper_left", "Viewer.apply_phantoms",
+                          "Viewer.html", "Viewer.__init__"):
+                    continue
+                self.assertNotRegex(code, r"\b_pad\b", "%s %s" % (name, fn))
+            source = _read(name)
+            calls = source.count("point_pt(")
+            through = len(re.findall(
+                r"point_pt\(x, y, (?:self|viewer)\.paper_left\(\)\)", source))
+            self.assertEqual(through, calls, name)

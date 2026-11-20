@@ -170,8 +170,10 @@ def scene(laid=False, n=N, clone=False):
     v = V.Viewer(view, PDF, FakeBackend(n))
     V.VIEWERS[view.id()] = v
     v.layout = Layout([Box() for _ in range(n)], chrome=24.0)
-    v.layout.set_width(900)
-    v.width = 900
+    # The fit width (inline pages: the viewport less the host line's
+    # reserve and a side each way), as _loaded sets it.
+    v.width = V.fit_room(view)
+    v.layout.set_width(v.width)
     view.layout = v.layout
     v.write_buffer()
     v.last_stat = time.time() + 1e9          # no disk tick
@@ -1452,7 +1454,14 @@ for zoom in (1.25, 2.0):
 import PdfPane.core.pdfpane as P
 
 CLONE_W = 463.0
-FIT = (CLONE_W - 28.0) / (900.0 - 28.0)     # F-3's width fit, tab 900
+def _room(width):
+    """The fit page's width in a view `width` wide at the fakes' em 8.25 and
+    the default margin (fit_box; inline pages: less the host's reserve)."""
+    left, right, side = V.fit_box(width, 8.25, 28)
+    return right - left - 2 * side
+
+
+FIT = _room(CLONE_W) / _room(900.0)         # F-3's width fit, tab 900
 
 
 def narrowed(view, width=CLONE_W):
@@ -1465,8 +1474,9 @@ def centred_x(v, view):
     """F-1's x in `view`: the page centred, within SIDE_SLACK."""
     width = v.layout.page_size(0)[0]
     vw = view.viewport_extent()[0]
-    return max(0.0, min(v._pad - (vw - width) / 2.0,
-                        v._pad + width - vw + V.SIDE_SLACK))
+    left = v.paper_left()
+    return max(0.0, min(left - (vw - width) / 2.0,
+                        left + width - vw + V.SIDE_SLACK))
 
 
 def clone_waits(v, view, clone):
@@ -1609,8 +1619,10 @@ def font_scene():
     v = V.Viewer(view, PDF, FakeBackend(FONT_N))
     V.VIEWERS[view.id()] = v
     v.layout = Layout([Box() for _ in range(FONT_N)], chrome=24.0)
-    v.layout.set_width(900)
-    v.width = 900
+    # The fit width (inline pages: the viewport less the host line's
+    # reserve and a side each way), as _loaded sets it.
+    v.width = V.fit_room(view)
+    v.layout.set_width(v.width)
     view.layout = v.layout
     v.write_buffer()
     v.last_stat = time.time() + 1e9

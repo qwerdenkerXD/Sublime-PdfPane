@@ -609,6 +609,7 @@ class View(sublime.View):
     # Its group's width: a narrower group, a narrower viewport.
     width_px = 840.0
 
+    def em_width(self): return 8.25  # the shield's 11 (Consolas, rig RI-4)
     def viewport_extent(self): return (self.width_px, 900.0)
     # Its rows as Sublime lays them: each page's line at its top in the
     # buffer's Viewer's Layout, its image once below it -- unless this view

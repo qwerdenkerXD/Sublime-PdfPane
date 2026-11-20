@@ -2072,6 +2072,10 @@ def drop_search(window, viewer):
 #                   every ctrl+a, for no jump.
 #   drag_select     NO -- vp exactly where the reader was; a click reveals
 #                   nothing, because the reader clicked what they could see.
+#                   Inline pages made a press right of the paper, mid-page,
+#                   jump the view to its line's top (rig RI-C4); the
+#                   listener puts the viewport back after the command
+#                   (pdfpane._press_put_back), so this stays true.
 #
 # A command joins this tuple on a MEASUREMENT of that question, not on a
 # resemblance to one that is in it.

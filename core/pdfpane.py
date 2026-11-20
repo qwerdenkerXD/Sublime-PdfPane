@@ -1419,9 +1419,10 @@ class PdfPaneDisableAutoOpenCommand(sublime_plugin.ApplicationCommand):
 # routes through the same commands, so the mouse gesture every PDF reader has
 # starts working without a mousemap.
 #
-# Since the fold (2026-11-20) the editor's font no longer reaches the tab at
-# all: the package's `PdfPane Pages.sublime-settings` gives the page syntax
-# its own `font_size`, a layer after his Preferences and a project's. The
+# The editor's font does not reach the tab at all: the package's `PdfPane
+# Pages.sublime-settings`, the shield, gives the page syntax its own
+# `font_size` and `font_face` (inline pages: 11, the platform's default
+# face), a layer after his Preferences and a project's. The
 # interception stays because ctrl+wheel is the reader's zoom, which every
 # PDF reader has; let through, Sublime's font commands would change the
 # global Preferences' font_size, which that layer beats, so they would do
@@ -1607,6 +1608,41 @@ class _Gap:
         #                          when that read raised (or never ran)
 
 
+def _press_seen(view, command_name, args):
+    """A press beside a page (inline pages, S6): Sublime's own drag_select,
+    WITH an event, in a PdfPane page view -- the keyed tab or a clone
+    (viewer_of; for_view answers the tab only). Its
+    viewport now, kept on the view's place for _press_put_back. Inline, the
+    text area right of the paper is the page's line, page-tall, and a press
+    in its middle moved the caret to the line and JUMPED the view ~500 px
+    up to the line's top inside the command (rig RI-C4, real presses). Left
+    of the paper and on it, a press does nothing. The command itself runs
+    as Sublime's, so the caret and the focus stay exactly its own."""
+    if command_name != "drag_select" or view is None \
+            or not (args or {}).get("event"):
+        return
+    viewer = V.viewer_of(view)
+    place = viewer.place(view) if viewer is not None else None
+    if place is not None:
+        place.press_viewport = view.viewport_position()
+
+
+def _press_put_back(view, command_name):
+    """After that drag_select (on_post_text_command, before the next
+    paint): the viewport put back where the press found it, if the command
+    moved it. Nothing for a press _press_seen did not keep."""
+    if command_name != "drag_select" or view is None:
+        return
+    viewer = V.viewer_of(view)
+    place = viewer.place(view) if viewer is not None else None
+    kept = place.press_viewport if place is not None else None
+    if kept is None:
+        return
+    place.press_viewport = None
+    if view.viewport_position() != kept:
+        view.set_viewport_position(kept, False)
+
+
 class PdfPaneListener(sublime_plugin.EventListener):
 
     def on_text_command(self, view, command_name, args):
@@ -1620,6 +1656,7 @@ class PdfPaneListener(sublime_plugin.EventListener):
         # document over at its first command, before the command is read:
         # its ctrl+s, Sublime's own `save` until now, is then PdfPane's.
         V.adopt_survivor(view)
+        _press_seen(view, command_name, args)
         window = (view.window() if view is not None else None) \
             or sublime.active_window()
         self._seen(window, "on_text_command", command_name)
@@ -2020,6 +2057,7 @@ class PdfPaneListener(sublime_plugin.EventListener):
         window = (view.window() if view is not None else None) \
             or sublime.active_window()
         self._seen(window, "on_post_text_command", command_name)
+        _press_put_back(view, command_name)
         V.close_post(window, command_name)
         tab = V.tab_of(view) if view is not None else None
         if command_name == "pdf_pane_refuse_save" and tab is not None \
@@ -4003,7 +4041,7 @@ class PdfPaneBase(sublime_plugin.TextCommand):
             x, y = self.layout_point(event)
         except Exception:
             return None
-        return viewer.layout.point_pt(x, y, viewer._pad)
+        return viewer.layout.point_pt(x, y, viewer.paper_left())
 
     def layout_point(self, event):
         """The press, (x, y) in the Viewer's layout: read in this view and,
@@ -4131,15 +4169,12 @@ class PdfPaneZoomCommand(PdfPaneBase):
                 return 1.0
             # X-CLONE-FIT: the pages are one set, sized to the tab's width,
             # so in a clone the buffer's zoom is the clone's room over the
-            # tab's, each its viewport less `horizontal_margin` as
-            # target_width reads it (F-3): the page is the clone's width
-            # less the tab's margin, and Place.fit_x centres it with half
-            # of it each side -- the tab's own look. The pages are that
-            # much wider or narrower in the tab.
-            margin = V._int_setting("horizontal_margin", 28)
-            tab_room = viewer.tab_place.viewport_extent()[0] - margin
-            return (place.viewport_extent()[0] - margin) \
-                / float(max(1, tab_room))
+            # tab's, each its fit_room as target_width reads it (F-3; the
+            # viewport less the host line's reserve and a side each way):
+            # the page fits the clone, and Place.fit_x centres it. The
+            # pages are that much wider or narrower in the tab.
+            return V.fit_room(place.view) \
+                / float(max(1, V.fit_room(viewer.tab_place.view)))
         image_height = viewer.layout.page_size(place.current_page())[1]
         room = place.viewport_extent()[1] - viewer.layout.chrome
         if image_height <= 0 or room <= 0:      # pragma: no cover
@@ -5101,7 +5136,7 @@ class PdfPaneHighlightHereCommand(PdfPaneBase):
             x, y = self.layout_point(event)
         except Exception:
             return viewer, None
-        hit = viewer.layout.point_pt(x, y, viewer._pad)
+        hit = viewer.layout.point_pt(x, y, viewer.paper_left())
         if hit is None:
             return viewer, None
         annot = viewer.annot_at(hit[0], hit[1], hit[2])
@@ -5194,7 +5229,7 @@ class PdfPaneCopyCommand(PdfPaneBase):
             x, y = self.layout_point(event)
         except Exception:
             return viewer, None, 0.0, 0.0
-        hit = viewer.layout.point_pt(x, y, viewer._pad)
+        hit = viewer.layout.point_pt(x, y, viewer.paper_left())
         if hit is None:
             return viewer, None, 0.0, 0.0
         return viewer, hit[0], hit[1], hit[2]
@@ -5468,7 +5503,7 @@ class PdfPaneNoteHereCommand(PdfPaneBase):
             x, y = self.layout_point(event)
         except Exception:
             return viewer, None, None, None, None
-        hit = viewer.layout.point_pt(x, y, viewer._pad)
+        hit = viewer.layout.point_pt(x, y, viewer.paper_left())
         if hit is None:
             return viewer, None, None, None, None
         page, x_pt, y_pt = hit
@@ -5690,7 +5725,7 @@ class PdfPaneRemoveHereCommand(PdfPaneBase):
             x, y = self.layout_point(event)
         except Exception:
             return viewer, None
-        hit = viewer.layout.point_pt(x, y, viewer._pad)
+        hit = viewer.layout.point_pt(x, y, viewer.paper_left())
         if hit is None:
             return viewer, None
         return viewer, viewer.annot_at(hit[0], hit[1], hit[2])
@@ -6407,6 +6442,12 @@ def plugin_loaded(handoff=None):
               % (MIN_BUILD, sublime.version()))
         return
     handoff = handoff or {}
+    # The header every page is drawn with, before any page is: his
+    # page_gap and page_title_size, read once (inline pages, S2).
+    try:
+        V.header_from_settings()
+    except Exception:
+        traceback.print_exc()
     for name, take in (("views", V.carry_in), ("kept", V.take_kept),
                        ("fallback", findui.take_fallback),
                        ("reading", V.take_reading), ("closed", V.take_closed),
@@ -6464,6 +6505,10 @@ PREFERENCES = "Preferences.sublime-settings"
 # restyle_all inside this callback is safe: a PdfPane setting is not a
 # scheme input, so the scheme read here is the current one.
 def _settings_changed():
+    # His page_gap and page_title_size, read once, then every open
+    # document drawn at them (inline pages, S2).
+    V.header_from_settings()
+    V.regap_all()
     V.discover_backend(force=True)
     # Someone who has just installed synctex, or just filled in its path,
     # would otherwise keep the "not found" answer for the rest of the

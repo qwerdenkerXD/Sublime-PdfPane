@@ -209,6 +209,8 @@ core/pdfpane.py:3378	PdfPaneBase.page_read_here	field.on.viewer	viewer.place(sel
 core/pdfpane.py:3426	PdfPaneZoomWindowCommand.run	active_view	self.window.active_view	R	the front view, resolved per command (§2.6a)
 core/pdfpane.py:3433	PdfPaneZoomWindowCommand.is_enabled	active_view	self.window.active_view	R	the front view, resolved per command (§2.6a)
 core/pdfpane.py:3483	PdfPaneZoomCommand._fit	field.on.other	place.current_page	P	the place of the view acted in (or each live place)
+core/pdfpane.py:4175	PdfPaneZoomCommand._fit	x.view	place.view	P	the view he is in: its own fit room (F-FIT)
+core/pdfpane.py:4176	PdfPaneZoomCommand._fit	x.view	viewer.tab_place.view	T	the tab's fit room: the pages are one set, sized to the tab (X-CLONE-FIT)
 core/pdfpane.py:3499	PdfPaneGotoPageCommand.run	field.on.other	place.goto	P	the place of the view acted in (or each live place)
 core/pdfpane.py:3503	PdfPaneGotoPageCommand.run	field.on.other	place.current_page	P	the place of the view acted in (or each live place)
 core/pdfpane.py:3508	PdfPaneGotoPageCommand._go	field.on.other	place.goto	P	the place of the view acted in (or each live place)
@@ -324,6 +326,7 @@ core/viewer.py:11139	say_not_ready	for_view	for_view(tab)	T	the keyed view, on p
 core/viewer.py:11112	say_not_ready	settings.key	pdf_pane_path	T	pdf_pane_path names the keyed view, by design (read on tab_of's tab)
 core/viewer.py:1322	ensure_ticking	timer.any	_tick	N	not bound to a view (a window, the generation, a job, a search generation)
 core/viewer.py:1332	_tick	VIEWERS.direct	VIEWERS.values	B	every Viewer, by design
+core/viewer.py:1422	regap_all	VIEWERS.direct	VIEWERS.values	B	every Viewer, by design
 core/viewer.py:1338	_tick	VIEWERS.direct	not VIEWERS	B	every Viewer, by design
 core/viewer.py:1341	_tick	timer.any	_tick	N	not bound to a view (a window, the generation, a job, a search generation)
 core/viewer.py:1367	Place.__init__	self.view(other class)	Place	P	the place's own view (Place, 2.6b)
@@ -409,7 +412,7 @@ core/viewer.py:2415	Viewer._erase_through_the_buffer	VIEWERS.direct	VIEWERS.valu
 core/viewer.py:2418	Viewer._erase_through_the_buffer	timer.any	other.apply_phantoms	N	not bound to a view (a window, the generation, a job, a search generation)
 core/viewer.py:2433	Viewer._hand_on	viewer.bare.self.view	arg of live	T	the keyed view, on purpose: save net, hand-over, marks' state, loading (one key per buffer)
 core/viewer.py:2436	Viewer._hand_on	settings.key	pdf_pane_path	B	finds the buffer's keyed view
-core/viewer.py:2451	Viewer.target_width	viewer.self.view	viewport_extent	T	the pages' width and pad: the tab's viewport, on purpose (one set)
+core/viewer.py:3967	Viewer.target_width	viewer.bare.self.view	arg of fit_room	T	the pages' width and pad: the tab's viewport and em, on purpose (one set)
 core/viewer.py:2474	Viewer.place	id.keyed	self.places.get	P	the places, by view id (2.6b)
 core/viewer.py:2478	Viewer.place	settings.key	pdf_pane_path	T	a keyed twin has its own Viewer: no place here
 core/viewer.py:2480	Viewer.place	id.keyed	self.places[id]	P	the places, by view id (2.6b)
@@ -451,6 +454,7 @@ core/viewer.py:3194	Viewer._refresh_auto_invert	settings.key	pdf_pane_invert	B	d
 core/viewer.py:3194	Viewer._refresh_auto_invert	viewer.self.view	settings	B	document state on the keyed view: zoom, invert, pending, identity
 core/viewer.py:3286	Viewer.centre_pad	viewer.self.view	is_valid	T	the Viewer's life is its keyed view's
 core/viewer.py:3294	Viewer.centre_pad	viewer.self.view	viewport_extent	T	the pages' width and pad: the tab's viewport, on purpose (one set)
+core/viewer.py:4915	Viewer.centre_pad	viewer.self.view	em_width	T	the pages' width and pad: the tab's viewport and em, on purpose (one set)
 core/viewer.py:3373	Viewer.apply_phantoms	viewer.self.view	text_point	B	the buffer's text: its line starts and size
 core/viewer.py:3374	Viewer.apply_phantoms	viewer.self.view	size	B	the buffer's text: its line starts and size
 core/viewer.py:3400	Viewer.apply_phantoms	viewer.self.field	ps	B	one PhantomSet per buffer, on purpose (measured: phantoms are the buffer's)
@@ -459,6 +463,8 @@ core/viewer.py:3408	Viewer.clones	viewer.self.view	id	T	the keyed view's id: the
 core/viewer.py:3409	Viewer.clones	settings.key	pdf_pane_path	B	finds the buffer's keyed view
 core/viewer.py:3500	Viewer._tighten_titles	viewer.self.view	is_valid	T	the Viewer's life is its keyed view's
 core/viewer.py:3502	Viewer._tighten_titles	viewer.self.view	layout_extent	T	the pages' width and pad: the tab's viewport, on purpose (one set)
+core/viewer.py:5187	Viewer._tighten_titles	viewer.self.view	em_width	T	the pages' width and pad: the tab's viewport and em, on purpose (one set)
+core/viewer.py:5153	Viewer._title_overflowed	viewer.self.view	em_width	T	the pages' width and pad: the tab's viewport and em, on purpose (one set)
 core/viewer.py:3547	Viewer.sync_wanted	viewer.self.view	is_valid	T	the Viewer's life is its keyed view's
 core/viewer.py:3674	Viewer._run	timer.any	lambda g=gen, w=width, iv=invert, t=tint, b=batch, d=data, e	N	not bound to a view (a window, the generation, a job, a search generation)
 core/viewer.py:3721	Viewer._offer_scan	timer.any	self._wake_scan	N	the buffer's scan job: wakes the text worker, bound to no view (design v4 3.8)
@@ -543,7 +549,7 @@ core/viewer.py:6663	Viewer.set_zoom	viewer.self.view	settings	B	document state o
 core/viewer.py:6678	Viewer.set_invert	settings.key	pdf_pane_invert	B	document state on the keyed view
 core/viewer.py:6678	Viewer.set_invert	viewer.self.view	settings	B	document state on the keyed view: zoom, invert, pending, identity
 core/viewer.py:6694	Viewer.reload	field.on.other	place.anchor	P	the place of the view acted in (or each live place)
-core/viewer.py:6721	Viewer.reload	timer.any	lambda: self._reloaded(gen, chrome, boxes, warning, error, s	N	not bound to a view (a window, the generation, a job, a search generation)
+core/viewer.py:10033	Viewer.reload	timer.any	lambda: self._reloaded(gen, chrome if current_header() == he	N	not bound to a view (a window, the generation, a job, a search generation)
 core/viewer.py:6731	Viewer._place_left	viewer.self.view	settings	P	pdf_pane_page per view; zoom/invert/pending stay the keyed view's
 core/viewer.py:6738	Viewer._place_left	field.on.other	place.anchor	P	the place of the view acted in (or each live place)
 core/viewer.py:6739	Viewer._place_left	field.on.other	place.h_anchor	P	the place of the view acted in (or each live place)

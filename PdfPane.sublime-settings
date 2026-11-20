@@ -60,7 +60,18 @@
 
     // Space left beside the page, in pixels. Also keeps the raster narrow
     // enough that an appearing vertical scrollbar does not force a refit.
+    // At fit width PdfPane also keeps room on the right for the find
+    // panel's mark, so no horizontal scrollbar comes with a search.
     "horizontal_margin": 28,
+
+    // The whole gap between two pages, in pixels, the page's title
+    // included: 2 to 100. A change applies to open PDFs at once.
+    "page_gap": 22,
+
+    // The page title's font size, in pixels: up to 24, and 0 for no
+    // titles. A title larger than the gap allows is drawn smaller to fit
+    // it, and none is drawn in a gap under 4 px.
+    "page_title_size": 11,
 
     // Upper bound on raster width, in pixels. Zoom multiplies the fit-width
     // raster, and an unbounded multiplier produces PNGs large enough to stall
@@ -152,7 +163,7 @@
     //     "settings": { "pdf_pane_pdf": "build/thesis.pdf" }
 
     // Centre a page narrower than the window. minihtml's text-align:center
-    // does nothing to a block phantom -- it shrink-wraps to the image -- so
+    // does nothing to a page phantom -- it shrink-wraps to the page -- so
     // this is a computed left padding, and it is dropped to zero as soon as
     // the page is wider than the window so it never fights horizontal
     // scrolling at high zoom.

@@ -65,6 +65,7 @@ class FakeView:
     def is_valid(self): return True
     def window(self): return self.window_
     def viewport_position(self): return (0.0, self.scroll)
+    def em_width(self): return 8.25  # the shield's 11 (Consolas, rig RI-4)
     def viewport_extent(self): return (float(WIDTH) + 40, 900.0)
     def set_viewport_position(self, pos, animate=True): self.scroll = pos[1]
     def text_point(self, row, col): return row

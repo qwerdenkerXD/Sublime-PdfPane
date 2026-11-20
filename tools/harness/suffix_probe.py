@@ -248,8 +248,12 @@ check("a foreign edit is not ours", not v.buffer_is_ours())
 for k in API:
     API[k] = 0
 v.apply_phantoms()
-check("and the size check still catches it: the points are rebuilt",
-      API["text_point"] == N, "text_point=%d" % API["text_point"])
+# Inline pages (R2-8): over a buffer that is not ours apply_phantoms pushes
+# nothing at all -- never the one-point state; the repair's own push lays the
+# pages once the buffer is ours again (it used to rebuild the points here).
+check("and the size check still catches it: nothing is pushed over it",
+      API["text_point"] == 0 and API["query_phantoms"] == 0,
+      "text_point=%d query=%d" % (API["text_point"], API["query_phantoms"]))
 view.set_read_only(False)
 view.replace(None, sublime.Region(0, 1), "")
 view.set_read_only(True)

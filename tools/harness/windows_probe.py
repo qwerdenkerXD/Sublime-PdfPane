@@ -60,6 +60,7 @@ class FakeView:
     def set_status(self, k, v): self._status[k] = v
     def erase_status(self, k): self._status.pop(k, None)
     def style(self): return {"background": "#303841"}
+    def em_width(self): return 8.25  # the shield's 11 (Consolas, rig RI-4)
     def viewport_extent(self): return (900.0, 800.0)
     def viewport_position(self): return (0.0, 0.0)
     def set_viewport_position(self, p, a): pass

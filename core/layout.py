@@ -5,20 +5,22 @@ Nothing here imports sublime. This is the part of the viewer that can
 actually be wrong -- in the prototype it was tangled into viewer.py and could
 only be exercised by scrolling a real window.
 
-The model follows the buffer shape: one line per page, each line carrying a
-LAYOUT_BLOCK phantom holding the page's title row and image. Two measured
+The model follows the buffer shape: one line per page, each line carrying an
+INLINE phantom holding the page's header and image (inline pages,
+2026-11-20): the line grows to exactly its content (rig I1). Two measured
 facts drive it: image pixels map 1:1 to layout units (ST 4200), and every
-page costs the same chrome on top of its image -- the line, the block's 4
-of padding and the title row's 14 (overlay.TITLE_ROW): 22 at the shipped
-4 px line (the fold's rig), the line + 18 at any other. So a page occupies
-chrome + image_height and offsets accumulate:
+page costs the same chrome on top of its image -- its header, exactly
+page_gap px (overlay.header; 22 by default), plus 1/n of the document's one
+extra pixel. So a page occupies chrome + image_height and offsets
+accumulate:
 
     offset[i + 1] = offset[i] + chrome + height[i]
 
 The prototype instead called view.text_to_layout() once per page on every
 layout change -- O(N) API calls, which does not survive the 10,000-page
-target. The 24 is an estimate, so calibrate() corrects it once from a real
-layout_extent() reading.
+target. The chrome a Layout is built with is the header's height (24 where
+no header is known), and calibrate() corrects it from a real layout_extent()
+reading.
 
 Page indices are 0-BASED everywhere in this module; renderer.py speaks
 1-based page numbers. Convert at the boundary, never in here.
@@ -306,15 +308,16 @@ class Layout:
         division by `page_size(page)[0] / boxes[page].w_pt` -- the same
         factor `pdftext.scale_rects` multiplies by on the way out.
 
-        `pad_left` is the centring offset the viewer applies to the page
-        image and to every band with it (`overlay.centre_pad`), so it has to
-        come off x before the result means anything.
+        `pad_left` is where the paper starts across the layout -- the
+        viewer's `paper_left()`, its html pad plus the INLINE_LEFT an inline
+        page is drawn at -- so it has to come off x before the result means
+        anything.
 
         This is the inverse of what the bands do, and it is the arithmetic a
-        click lands on. Confirmed against Sublime's own answer in the editor
-        on 2026-08-26: a right-click reported `text_point` 128, whose row is
-        page 17, and this path put the same press on page 17, 198.9 px down.
-        Two independent routes, one answer.
+        click lands on -- THE route: on 2026-08-26 Sublime's own text_point
+        named the same page (page 17), but an inline page's line is
+        page-tall, and low in it Sublime's text row names the NEXT line
+        (rig I7, row 2 at 98 % of page 2). This Layout is right there too.
         """
         n = self.n_pages()
         if n == 0:
@@ -325,9 +328,9 @@ class Layout:
             return None
         page = bisect.bisect_right(offsets, y) - 1
         page = min(max(page, 0), n - 1)
-        # The buffer's line sits above the image and the chrome is its
-        # height, so the image starts `chrome` into the page's span -- the
-        # same relation page_top() scrolls to.
+        # The page's header (the gap) is at the top of its line and the
+        # chrome is its height, so the image starts `chrome` into the page's
+        # span -- the same relation page_top() scrolls to.
         y_px = y - (offsets[page] + self.chrome)
         height = self._page_heights()[page]
         if y_px < 0.0 or y_px >= height:

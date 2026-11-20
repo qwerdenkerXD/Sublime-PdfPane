@@ -82,6 +82,7 @@ class FakeView(Phantoms):
     def layout_extent(self): return self.extent
     def is_valid(self): return True
     def viewport_position(self): return (0.0, 0.0)
+    def em_width(self): return 8.25  # the shield's 11 (Consolas, rig RI-4)
     def viewport_extent(self): return (900.0, 800.0)
     def settings(self): return self._s
     def style(self): return {"background": "#303841"}
@@ -129,8 +130,9 @@ def page_of(v, page): return v.ps.phantoms[page]
 
 
 def title_of(v, page):
-    """The title row read out of the page's body: the div right after
-    BODY_OPEN, before the page's own div."""
+    """The header read out of the page's body: the div right after
+    BODY_OPEN, before the page's own div (inline pages: the gap, the title
+    at its bottom)."""
     body = page_of(v, page).content
     found = re.match(re.escape(V.overlay.BODY_OPEN)
                      + r'(<div[^>]*font-size:[^>]*>[^<]*</div>)<div', body)
@@ -299,13 +301,22 @@ quiet(v5)
 v5.apply_phantoms()
 got = v5.ps.phantoms
 check("fo1 one phantom per page", len(got) == 6, "%d for 6 pages" % len(got))
-check("fo1 each BLOCK, with the page's handler",
-      [p.layout for p in got] == [sublime.LAYOUT_BLOCK] * 6
+check("ib1 each INLINE, with the page's handler",
+      [p.layout for p in got] == [sublime.LAYOUT_INLINE] * 6
       and all(p.on_navigate == v5._navigate for p in got),
       repr([p.layout for p in got]))
 check("fo1 each at the page line's own point",
       all(got[i].region.a == got[i].region.b == v5._points[i]
           for i in range(6)))
+# Row ib1's last arm (inline pages): never the one-point state -- over a
+# buffer that is not one line per page, apply_phantoms pushes nothing.
+# Revert: the push kept (N phantoms at one point).
+v12 = make(6)
+v12.view._size = 0                      # an empty buffer: not ours
+v12.apply_phantoms()
+check("ib1 nothing pushed while the buffer is not ours",
+      v12.ps.phantoms == [] and not v12.phantoms_up(),
+      "%d phantoms" % len(v12.ps.phantoms))
 check("fo1 each body: BODY_OPEN, the title div, the page div",
       all(p.content.startswith(V.overlay.BODY_OPEN + title_of(v5, i)
                                + "<div")
@@ -341,7 +352,7 @@ page_px = v5.layout.page_size(0)[0]
 v5.view.extent = (page_px + v5._pad + 1, v5.layout.total_height())
 v5.poll()
 sublime.drain()
-TITLE_PX = "font-size:11px; line-height:12px; padding-top:1px;"
+TITLE_PX = "padding-top:8px; height:14px; font-size:11px; line-height:12px;"
 for line_px in (4.0, 13.0):
     for k in API:
         API[k] = 0
@@ -489,10 +500,12 @@ v11.apply_phantoms()
 check("fo3 a scale change gives the body the shorter title",
       len(visible(title_of(v11, 0))) < len(was),
       "%d -> %d" % (len(was), len(visible(title_of(v11, 0)))))
+pad_before = v11._pad
 v11.view.viewport_extent = lambda: (1000.0, 800.0)
 v11.apply_phantoms()
 check("fo3 a pad change gives the body the title at the new pad",
-      v11._pad == 100 and "padding-left:100px;" in title_of(v11, 0),
+      v11._pad != pad_before
+      and "padding-left:%dpx;" % v11._pad in title_of(v11, 0),
       "pad %d %r" % (v11._pad, title_of(v11, 0)[:100]))
 v11.layout.boxes.append(Box())
 v11.layout._invalidate()

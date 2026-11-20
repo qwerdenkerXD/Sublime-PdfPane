@@ -249,10 +249,12 @@ def _to_plain_text(views):
     """Plain Text on every view of one buffer, its pages erased FIRST (the
     fold, BS-5). An unvouched unload (a Package Control upgrade, a disable)
     detaches before the core's plugin_unloaded, so the pages are still up;
-    Plain Text then changes the font from the page syntax's 1 to his size
-    under every block, a full re-layout: 4-6 s per big document (the fold's
-    rig, RX). erase_phantoms is buffer-wide (measured), so one view erases
-    them for all; the Viewer's later close erases ids already gone."""
+    Plain Text then changes the font from the page syntax's own (its
+    shield, PdfPane Pages.sublime-settings) to his under every page, a full
+    re-layout: 4-6 s per big document (the fold's rig, RX; inline pages
+    keep the erase, cheap at 0.14-0.17 s, RB-6). erase_phantoms is
+    buffer-wide (measured), so one view erases them for all; the Viewer's
+    later close erases ids already gone."""
     try:
         views[0].erase_phantoms(PHANTOM_KEY)
     except Exception:

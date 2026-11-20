@@ -1,5 +1,6 @@
 """The viewer itself: a read-only buffer of one line per page, each line
-carrying a block phantom that holds the rasterised page.
+carrying an inline phantom that holds the page's header and the rasterised
+page.
 
 Why this shape rather than an html sheet: a phantom can be replaced
 individually without disturbing the viewport (measured drift: 0.0 layout
@@ -39,6 +40,7 @@ flight.
 
 import contextlib
 import json
+import math
 import os
 import re
 import shutil
@@ -96,6 +98,54 @@ SETTINGS_FILE = "PdfPane.sublime-settings"
 # at layout - viewport to 0.0 px (item 12) -- the asymmetry is measured, not
 # explained, and viewport.BOTTOM_SLACK is where the y half of it lives.
 SIDE_SLACK = 17.0
+
+# Inline pages (2026-11-20): an inline phantom draws its content INLINE_LEFT
+# px right of where a block did (rig RI-4: constant across font, face,
+# line_padding, scheme and margin), so the paper starts at the html pad +
+# INLINE_LEFT -- Viewer.paper_left(), the one route to it for every x.
+INLINE_LEFT = 4
+# The find panel's host line, laid after an inline page (one space and the
+# fold marker), in ems: 30 px at Consolas 11 (em 8.25), 31 at Courier New 11
+# (em 9.0) (rig RI-6, I9). Fit width reserves it always (his "30px narrower
+# pages are fine"), so no horizontal scrollbar comes with a query.
+HOST_EMS = 3.75
+# Where the fit page sits beside that reserve -- the one switch for it,
+# read only by fit_box. False: centred in the viewport less the host's
+# room, which is on its right (the page ~16 px left of centre at Consolas
+# 11). True: centred in the full viewport, the reserve on both sides.
+HOST_RESERVE_BOTH_SIDES = False
+
+
+def fit_box(vw, em, margin):
+    """(left, right, side): the box across a viewport `vw` wide that a page
+    is centred in, and the room kept on each side of a fitted page inside
+    it, for an em of `em` and `horizontal_margin` `margin`. The fit page is
+    `right - left - 2 * side` wide. Read at each call: a shield edit
+    changes the em, and the refit that follows reads it anew.
+
+    `side` holds the layout's own extra after the paper (em + 5, rig RI-4:
+    11 / 13 / 17 at em 6.05 / 8.25 / 11.55) plus a pixel, or half the
+    margin, whichever is more; the host line's room (HOST_EMS) is taken
+    off the box's right, or off both sides (HOST_RESERVE_BOTH_SIDES), so
+    the layout -- paper_left + paper + em + 5 + the host -- stays inside
+    the viewport, with a query or without."""
+    host = int(math.ceil(HOST_EMS * em))
+    side = max(margin / 2.0, math.ceil(em + 5) + 1)
+    left = host if HOST_RESERVE_BOTH_SIDES else 0
+    return left, vw - host, side
+
+
+def fit_room(view):
+    """The fit page's width in `view`: its viewport less the host line's
+    reserve and a side each way (fit_box), its em read now."""
+    # Through _int_setting like the rest: a settings file is hand-edited
+    # text, and "28" in quotes or a stray null used to raise inside the
+    # width calculation -- which runs for every page of every document,
+    # so the package simply stopped opening PDFs until the file was
+    # fixed, with a TypeError in a console nobody was reading.
+    left, right, side = fit_box(view.viewport_extent()[0], view.em_width(),
+                                _int_setting("horizontal_margin", 28))
+    return right - left - 2 * side
 
 # Pages per index chunk. Small enough that the first pages become searchable
 # while the rest are still being read, large enough that the ~130 ms of
@@ -1311,6 +1361,72 @@ def _int_setting(key, default):
         return default
 
 
+#: The header every page is drawn with, (gap, title size) as drawn: his two
+#: settings, page_gap and page_title_size, through overlay.effective_header,
+#: read once per change (header_from_settings, at plugin_loaded and at every
+#: change of PdfPane's settings). Viewers read only this, never the settings.
+_HEADER = [(overlay.DEFAULT_PAGE_GAP, overlay.DEFAULT_TITLE_SIZE)]
+
+
+def current_header():
+    """(gap, title size) every page is drawn with now."""
+    return _HEADER[0]
+
+
+def _header_setting(key, default):
+    """One of his two header settings as written, as an int: a float
+    truncated, "22" taken; a bool (not int(True)) and anything else that
+    is not a number the default, with the "ignoring bad" line."""
+    value = settings().get(key, default)
+    if value is None:
+        return default
+    try:
+        if isinstance(value, bool):
+            raise TypeError(value)
+        return int(value)
+    except (TypeError, ValueError):
+        print("PdfPane: ignoring bad %r setting %r" % (key, value))
+        return default
+
+
+def header_from_settings():
+    """Read page_gap and page_title_size once, clamp them, and store the
+    header every page is drawn with (current_header). One console line per
+    setting whose value as drawn differs from the one written -- clamped,
+    shrunk to fit the gap, or hidden -- from this one call. Returns the
+    header."""
+    gap = _header_setting("page_gap", overlay.DEFAULT_PAGE_GAP)
+    size = _header_setting("page_title_size", overlay.DEFAULT_TITLE_SIZE)
+    drawn = overlay.effective_header(gap, size)
+    if drawn[0] != gap:
+        print("PdfPane: page_gap %d is outside %d-%d px; using %d"
+              % (gap, overlay.PAGE_GAP_MIN, overlay.PAGE_GAP_MAX, drawn[0]))
+    if drawn[1] != size:
+        if size > overlay.TITLE_SIZE_MAX and drawn[1] == overlay.TITLE_SIZE_MAX:
+            why = "the most is %d px" % overlay.TITLE_SIZE_MAX
+        elif size < 0:
+            why = "below 0; no titles"
+        elif drawn[1] == 0:
+            why = "a gap of %d px leaves no room for a title" % drawn[0]
+        else:
+            why = "shrunk to fit the %d px gap" % drawn[0]
+        print("PdfPane: page_title_size %d is drawn at %d px (%s)"
+              % (size, drawn[1], why))
+    _HEADER[0] = drawn
+    return drawn
+
+
+def regap_all():
+    """A change of his two settings, on every open document
+    (header_from_settings first): Viewer.regap each."""
+    now = time.time()
+    for viewer in list(VIEWERS.values()):
+        try:
+            viewer.regap(current_header(), now)
+        except Exception:
+            traceback.print_exc()
+
+
 def _discovered(found, error):
     global _backend, _backend_error
     # Publishing the answer and draining the waiters has to be one atomic
@@ -1661,7 +1777,10 @@ class Place:
             lambda position: view.set_viewport_position(position, False),
             sublime.set_timeout,
             bottom=lambda: view.layout_extent()[1] - view.viewport_extent()[1],
-            current_line=self.host_line_y)
+            current_line=self.host_line_bottom)
+        # The viewport a press beside the paper found, until Sublime's own
+        # drag_select has run (pdfpane._press_put_back; inline pages, S6).
+        self.press_viewport = None
         # The pages this view shows, read at the last sync_wanted.
         self.visible = (0, -1)
         # Where the reader was, while the buffer still described the pages,
@@ -1816,6 +1935,15 @@ class Place:
         """The y of the host line in this view, where the find panel's
         landings and our parks are, or None while no line holds one."""
         y = self.viewer.host_line_y()
+        return None if y is None else self.from_layout(y)
+
+    def host_line_bottom(self):
+        """The y of the host line's BOTTOM in this view, or None: where
+        Sublime's find scrolls its text to -- an inline page's line is
+        page-tall, and the text sits at its baseline (inline pages, C3) --
+        so ViewportRestore reads its centring off it. The landing itself
+        keeps host_line_y, the line's top."""
+        y = self.viewer.host_line_bottom()
         return None if y is None else self.from_layout(y)
 
     # -- where the reader is -----------------------------------------------
@@ -2014,7 +2142,13 @@ class Place:
         (the rig on 2715427: "Page 93 / 93", "Page 47 / 93", "Page 1321 /
         1321" for 151-682 ms -- the rows' reading, the tab's rows_laid()
         being True by definition); a partial layout over page lines; a
-        read-back's bytes; a clone's rows."""
+        read-back's bytes; a clone's rows.
+
+        Inline pages push nothing over a buffer that is not ours (never the
+        one-point state, apply_phantoms), so the certain state is never made
+        any more -- nor was it on master since F1 (rig RI-7: a fresh open
+        pushes nothing until _loaded, then N distinct points) -- and this
+        answers the dash. Kept: it is the one state that would be certain."""
         layout = self.viewer.layout
         if not layout or self.view.size() != 0 \
                 or not self.viewer.phantoms_up():
@@ -2232,8 +2366,14 @@ class Place:
             return
         x, y = self.reader_position()
         if across:
-            limit = max(0.0, self.view.layout_extent()[0] -
-                        self.view.viewport_extent()[0] + SIDE_SLACK)
+            # The view's own extent, and PdfPane's own paper too (attack-
+            # inline D2): an extent millions of px wide (a transient) must
+            # not carry x there.
+            vw = self.view.viewport_extent()[0]
+            viewer = self.viewer
+            limit = max(0.0, min(
+                self.view.layout_extent()[0] - vw + SIDE_SLACK,
+                viewer.paper_left() + viewer.width + SIDE_SLACK - vw))
             self._scroll_to((min(max(0.0, x + delta), limit), y))
             # No sync_wanted and no update_status: which pages are visible is
             # read off y alone (sync_wanted), and so is the page the status
@@ -2268,7 +2408,7 @@ class Place:
             return None
         x = self.reader_position()[0]
         vw = self.view.viewport_extent()[0]
-        return (x + vw / 2.0 - viewer._pad) / float(viewer.width)
+        return (x + vw / 2.0 - viewer.paper_left()) / float(viewer.width)
 
     def point_left(self):
         """Where this view stands, as pdf_pane_anchor holds it for the Viewer
@@ -2302,9 +2442,9 @@ class Place:
         vw = self.view.viewport_extent()[0]
         if width > vw:
             return x
-        pad = viewer._pad
-        return max(0.0, min(pad - (vw - width) / 2.0,
-                            pad + width - vw + SIDE_SLACK))
+        left = viewer.paper_left()
+        return max(0.0, min(left - (vw - width) / 2.0,
+                            left + width - vw + SIDE_SLACK))
 
     def restore_anchor(self):
         viewer = self.viewer
@@ -2337,8 +2477,9 @@ class Place:
             # because at or below fit-width there is nowhere to scroll and
             # a negative x is not a position.
             vw = self.view.viewport_extent()[0]
-            want = self.h_anchor * float(viewer.width) + viewer._pad - vw / 2.0
-            x = max(0.0, min(want, max(0.0, viewer.width + viewer._pad - vw)))
+            left = viewer.paper_left()
+            want = self.h_anchor * float(viewer.width) + left - vw / 2.0
+            x = max(0.0, min(want, max(0.0, viewer.width + left - vw)))
             # And a page that fits this view centred in it (F-1): a clone
             # narrower than the tab, whose pad is the tab's.
             x = self.fit_x(x)
@@ -2590,7 +2731,7 @@ class Viewer:
         # charged to the cache budget: bounded by the viewport instead.
         self.stale = {}
         self._html = {}             # 0-based page -> memoised phantom html
-        # And the title row in each page's body, memoised the same way.
+        # And the header in each page's body, memoised the same way.
         # Everything a title is made of is document-wide, so the memo is
         # dropped whole when any of it moves -- apply_phantoms compares them
         # all, and drops _html with it (the body carries the title).
@@ -3221,7 +3362,9 @@ class Viewer:
             print("PdfPane: %s" % warning)
         self._overwritten_gone()
         self.announce_backend()
-        self.layout = Layout(boxes)
+        # The header's height is the chrome (inline pages): the offsets are
+        # right before calibrate's first reading, which absorbs the rest.
+        self.layout = Layout(boxes, chrome=current_header()[0])
         self.geometry_stamp = stamp
         # Clamped like set_zoom does: a corrupted or hand-edited session value
         # of 0 would collapse target_width() to its 120 px floor with no way
@@ -3827,15 +3970,8 @@ class Viewer:
         return self.layout.n_pages() if self.layout else 0
 
     def target_width(self):
-        vw = self.view.viewport_extent()[0]
-        # Through _int_setting like the rest: a settings file is hand-edited
-        # text, and "28" in quotes or a stray null used to raise inside the
-        # width calculation -- which runs for every page of every document,
-        # so the package simply stopped opening PDFs until the file was
-        # fixed, with a TypeError in a console nobody was reading.
-        margin = _int_setting("horizontal_margin", 28)
         limit = _int_setting("max_raster_width", 4000)
-        return int(max(120, min((vw - margin) * self.zoom, limit)))
+        return int(max(120, min(fit_room(self.view) * self.zoom, limit)))
 
     def apply_width(self):
         self.width = self.target_width()
@@ -3921,6 +4057,17 @@ class Viewer:
             return None
         return self.layout.offsets()[page]
 
+    def host_line_bottom(self):
+        """The layout y of the host line's bottom -- the next page's line's
+        top, or the document's end for the last page -- or None while no
+        line holds one (Place.host_line_bottom)."""
+        page = self.host_page
+        if not self.layout or page is None:
+            return None
+        if page + 1 < self.n_pages():
+            return self.layout.offsets()[page + 1]
+        return self.layout.total_height()
+
     def write_buffer(self):
         """One EMPTY line per page: scaffolding, and no longer a label.
 
@@ -3931,12 +4078,13 @@ class Viewer:
         for a job it was no longer doing. A failed page has its own sheet
         and its own status line now; see `_failed_paper`.
 
-        What the line IS load-bearing for is two things: its RENDERED
-        HEIGHT is Layout.chrome, from which every page offset, scroll
-        target, anchor and click-to-page mapping is derived, and the strip
-        it occupies is the only real buffer space in the tab -- the one
-        place a left click reaches Sublime and focuses the pane. Neither
-        needs text. An empty line measured exactly as tall as a numbered
+        What the line IS load-bearing for: it is the page's own point --
+        each line carries its page's one inline phantom, and grows to
+        exactly its content, so the header on it is Layout.chrome, from
+        which every page offset, scroll target, anchor and click-to-page
+        mapping is derived; and right of the paper it is the only real
+        buffer space in the tab, where a left click reaches Sublime and
+        focuses the pane (inline pages, rig RI-C4). Neither needs text. An empty line measured exactly as tall as a numbered
         one (80.0 px against 80.0, 2026-09-12), and a click on it still
         puts the caret there. So the "  3 / 338" that stood here went on
         2026-09-13, and the number is drawn by a phantom on the same line
@@ -4726,52 +4874,76 @@ class Viewer:
         return built
 
     def title(self, i):
-        """The title of page i -- "page 3 of 338 · 2.1 Methods" -- as the
-        html of the title row that heads the page's body (html()),
-        memoised beside it.
+        """The header of page i -- the gap above it, its title, "page 3 of
+        338 · 2.1 Methods", at the gap's bottom -- as the html that heads
+        the page's body (html()), memoised beside it.
 
-        The first row of the page's block phantom (the fold, 2026-11-20):
-        TITLE_ROW px whatever the editor's font, so it costs every page's
-        chrome the same row, which calibrate() measures. apply_phantoms
-        settles the inputs this reads before it builds a body; asked before
-        the first push (a probe's html()), there are none yet, and the body
-        carries no title -- the first push's input check drops that memo.
+        Inline pages (2026-11-20): exactly the gap px tall whatever the
+        editor's font (overlay.header), so it is every page's chrome, which
+        calibrate() measures. apply_phantoms settles the inputs this reads
+        before it builds a body; asked before the first push (a probe's
+        html()), there are none yet, and the body carries no header -- the
+        first push's input check drops that memo.
         """
         if self._title_inputs is None:
             return None
         cached = self._titles.get(i)
         if cached is not None:
             return cached
-        n, _page_px, pad, scale = self._title_inputs
-        section = self.section_at(i)
-        text, whole = overlay.title_text(
-            i, n, section[1].strip() if section else "",
-            overlay.title_columns(self.layout.page_size(i)[0], scale))
-        built = overlay.page_title(text, pad, whole)
+        n, _page_px, pad, scale, (gap, size) = self._title_inputs
+        if not size:
+            built = overlay.header(gap, 0)
+        else:
+            section = self.section_at(i)
+            text, whole = overlay.title_text(
+                i, n, section[1].strip() if section else "",
+                overlay.title_columns(self.layout.page_size(i)[0], scale,
+                                      size))
+            built = overlay.header(gap, size, text, pad, whole)
         self._titles[i] = built
         return built
 
     def centre_pad(self, page_width_px):
-        """Left padding that centres a narrow page, or 0.
+        """The html pad that centres a page in fit_box's box -- the paper,
+        INLINE_LEFT further right (paper_left), centred -- or 0 for a page
+        the box cannot hold.
 
-        text-align:center is a measured no-op here -- LAYOUT_BLOCK
-        shrink-wraps to the image -- so the page is moved with the same
-        padding-left that positions a highlight band.
+        text-align:center is a measured no-op here -- the phantom
+        shrink-wraps to its content -- so the page is moved with the same
+        padding-left that positions a highlight band. The box already
+        holds the host line's reserve, and target_width the sides, so the
+        rest is split evenly (a margin passed again here was once spent
+        twice: the halves 12 px apart).
         """
         if not settings().get("centre_pages", True):
             return 0
         if not self.view.is_valid():
             return 0
-        # margin=0, because target_width has ALREADY reserved
-        # `horizontal_margin` inside page_width_px -- the room for a
-        # scrollbar is paid there. Passing 24 here spent it twice and
-        # unevenly: the halves came out 12 px apart, so at fit-width the
-        # page sat 2 px from the left edge and 26 from the right.
-        return overlay.centre_pad(page_width_px,
-                                  self.view.viewport_extent()[0])
+        left, right, _side = fit_box(self.view.viewport_extent()[0],
+                                     self.view.em_width(),
+                                     _int_setting("horizontal_margin", 28))
+        room = (right - left) - float(page_width_px)
+        if room <= 0:
+            return 0
+        return max(0, int(left + room / 2.0 - INLINE_LEFT))
+
+    def paper_left(self):
+        """Where the paper starts across the layout: the html pad, plus
+        the INLINE_LEFT an inline phantom draws its content at. The one
+        route from the pad to an x (a press's point, a fit, an h anchor,
+        the across clamp, the title detector)."""
+        return self._pad + INLINE_LEFT
 
     def apply_phantoms(self):
         if self._closed:                # a closed Viewer writes nothing (C4)
+            return
+        # Never the one-point state (inline pages, R2-8): over a buffer that
+        # is not one line per page every phantom would sit at one point,
+        # side by side on one line -- a 9-12 s layout on big20k, and a
+        # re-added page moved to the row's end (rig D3, D4). Nobody makes
+        # that state today (RI-7); this keeps it out by construction, and
+        # the repair's own push lays the pages once the buffer is ours.
+        if not self.buffer_is_ours():
             return
         # The pad is a property of the layout and the window, not of a page,
         # but html() is memoised per page -- so computing it per page let one
@@ -4784,9 +4956,10 @@ class Viewer:
             self._pad = pad
             self._html.clear()
         n = self.n_pages()
-        # Everything a title is made of: the page count, the paper's width,
-        # the pad, the per-character estimate, and the outline -- never the
-        # line's height: the title's px are pinned (overlay.TITLE_ROW).
+        # Everything a header is made of: the page count, the paper's
+        # width, the pad, the per-character estimate, the gap and the
+        # title's size as drawn (current_header, his two settings), and the
+        # outline -- never the line's height: the header's px are pinned.
         # Compared here, where the pad has just been settled, and the title
         # memo dropped whole when any of it moved, rather than by each
         # writer remembering to -- the outline arrives long after the pages,
@@ -4795,14 +4968,17 @@ class Viewer:
         # identity: it is replaced, never edited. The page bodies carry the
         # titles, so _html goes in the same statement: one clear site.
         paper = self.layout.page_size(0)[0] if n else 0
-        # A tightened estimate belongs to the paper it was tightened
-        # against, and it only ever tightens: kept across a zoom, one
-        # reading taken mid-zoom cut every title for the rest of the
-        # session. Reset here, one bad reading costs one zoom level at most.
+        # A tightened estimate belongs to the paper and the header it was
+        # tightened against, and it only ever tightens: kept across a zoom,
+        # one reading taken mid-zoom cut every title for the rest of the
+        # session. Reset here, one bad reading costs one zoom level at most
+        # (and one header change, attack-inline A7).
+        header = current_header()
         if self._title_inputs is not None \
-                and paper != self._title_inputs[1]:
+                and (paper, header) != (self._title_inputs[1],
+                                        self._title_inputs[4]):
             self._title_scale = 1.0
-        inputs = (n, paper, pad, self._title_scale)
+        inputs = (n, paper, pad, self._title_scale, header)
         if inputs != self._title_inputs \
                 or self.outline is not self._title_outline:
             self._titles.clear(), self._html.clear()
@@ -4851,8 +5027,10 @@ class Viewer:
             self._points_size = self.view.size()
             self._points_generation = self._shared.generation
             self._pushed = None     # the regions moved; nothing is reusable
-        # One per page, at the page line's point: the page's body, its title
-        # the first row (the fold, 2026-11-20).
+        # One per page, at the page line's start: the page's body -- its
+        # header, then the page -- INLINE (inline pages, 2026-11-20): the
+        # line grows to exactly its content, so the gap is the header alone
+        # (rig I1, I2), and the line has no text height of its own to add.
         htmls = [self.html(i) for i in range(n)]
         if self._pushed is not None and len(self._pushed) == len(htmls) \
                 and all(a is b for a, b in zip(self._pushed, htmls)):
@@ -4866,7 +5044,7 @@ class Viewer:
             # changed.
             phantoms.append(sublime.Phantom(sublime.Region(pt, pt),
                                             htmls[i],
-                                            sublime.LAYOUT_BLOCK,
+                                            sublime.LAYOUT_INLINE,
                                             self._navigate))
         self.ps.update(phantoms)
         self._pushed = htmls
@@ -4887,12 +5065,12 @@ class Viewer:
     # A clone keeps Split View's own settings (word_wrap auto, the gutter,
     # line numbers; NO-CLONE2 (x)), and NO-CLONE2 (a) measured its layout
     # taller further down (143 px over 338 pages) while each page's line
-    # carried an inline title that could wrap there. Under the fold the line
-    # holds no title, and a clone's line height is the buffer's syntax's
-    # (the fold's rig: CL measured equal extents, RF-2 the font the
-    # buffer's), but its rows are still its own view's. So a clone's
-    # position is read by the clone's own row tops, never by this tab's
-    # Layout.
+    # carried an inline title that could wrap there. Inline pages put each
+    # page on its line, the header included, and a clone's row tops were
+    # measured equal to the tab's offsets (rig RI-5, the line's TOP, at fonts
+    # 11 and 16) -- but its rows are still its own view's (a clone he
+    # re-wrapped, Split View's scroll_past_end). So a clone's position is
+    # read by the clone's own row tops, never by this tab's Layout.
 
     def clone_range(self, clone):
         """(first, last) of the pages on screen in `clone`, by its own row
@@ -4911,12 +5089,11 @@ class Viewer:
         clone's line whose row top is the last at or above `y`; the place in
         it is read from the next line, where the page's image ends in both
         views, so any rows the clone's line takes and the tab's does not drop
-        out. The line holds no title (the fold: the title is the first row of
-        the page's block), and a clone's line height is the buffer's
-        syntax's; the mapping still holds for a line laid out taller in the
-        clone. The last page ends at each view's own extent. A press on a
-        line taller than the tab's stays on that line, off the paper, never
-        on the page above."""
+        out. Inline, each line is its page (header and image), and a
+        clone's rows were measured at the tab's offsets (RI-5); the mapping
+        still holds for a line laid out taller in the clone. The last page
+        ends at each view's own extent. A press on a line taller than the
+        tab's stays on that line, off the paper, never on the page above."""
         n = self.layout.n_pages()
         page = _line_at(clone, n, lambda line_top: line_top <= y)
         offsets = self.layout.offsets()
@@ -4941,15 +5118,48 @@ class Viewer:
             end_tab = self.layout.total_height()
         return end_here - (end_tab - y)
 
+    def regap(self, header, now):
+        """His header changed (regap_all; inline pages S2). A Viewer with
+        no Layout, or reading a reload, is left alone: its landing builds
+        at the new header. A new GAP moves every page: each live place
+        holds where its reader is, read now in the geometry still drawn,
+        and the font tick's window opens (no readings, no refit) until
+        calibrate adopts the new extent -- Sublime lays the view out again
+        a moment later, keeping the pixel y -- and restores them. No
+        chrome is preset: restoring before Sublime has laid out would land
+        off (attack-inline A5). Only the title's size: the bodies change,
+        no page moves, no window. apply_phantoms' input check drops the
+        memos in either case."""
+        if self._closed or not self.layout \
+                or self.disk[0] == declined.RELOADING:
+            return
+        drawn = self._title_inputs[4] if self._title_inputs else None
+        if drawn == header:
+            return
+        if drawn is not None and drawn[0] != header[0]:
+            for place in self.live_places():
+                place.hold_anchor(place.reader_anchor())
+            self._regeometry_since = now
+        self.apply_phantoms()
+
     def _title_overflowed(self, layout_width):
-        """Is the layout wider than the paper and its pad, past the pixel
-        Sublime adds to a block phantom (round 18d: a 300 px block laid out
-        301)? Nothing else of ours draws beyond them -- the bands are
-        clamped to the page -- and the title row in the page's block does
-        not wrap, it runs on (the fold's rig, RW)."""
-        if not self.layout or not self.n_pages():
+        """Is the layout wider than the paper ends, past what an inline page
+        adds after it itself -- em + 5 (rig RI-4: 11 / 13 / 17 at em 6.05 /
+        8.25 / 11.55), read now (a shield edit changes it), and 2 px of
+        tolerance (the measured +0.45 to +0.95)? Nothing else of ours draws
+        beyond the paper -- the bands are clamped to it -- and a title does
+        not wrap, it runs on (the fold's rig, RW).
+
+        Never while a host line is laid (its text widens the layout by the
+        host, rig RI-6: tightening for it cut the titles by steps, 1.61 ->
+        2.0, per lay and clear), nor while no title is drawn."""
+        if not self.layout or not self.n_pages() or self._host is not None:
             return False
-        return layout_width > self.layout.page_size(0)[0] + self._pad + 1
+        if not self._title_inputs or not self._title_inputs[4][1]:
+            return False
+        em = self.view.em_width()
+        return layout_width > (self.paper_left() + self.layout.page_size(0)[0]
+                               + em + 5 + 2)
 
     def _tighten_titles(self):
         """Cut the titles shorter, after one ran past its page.
@@ -4978,16 +5188,18 @@ class Viewer:
         if not self._title_overflowed(layout_width):
             return
         page_px = self.layout.page_size(0)[0]
-        scale = overlay.tightened_scale(self._title_scale,
-                                        layout_width - self._pad, page_px)
+        # The title's width: the layout less where the paper starts and
+        # the inline page's own extra after it (_title_overflowed).
+        title_px = layout_width - self.paper_left() \
+            - (self.view.em_width() + 5)
+        scale = overlay.tightened_scale(self._title_scale, title_px, page_px)
         if scale is None:
             debug("layout is %d px wider than the paper, and the titles are "
-                  "cut as short as they go" % (layout_width - self._pad
-                                                - page_px))
+                  "cut as short as they go" % (title_px - page_px))
             return
         debug("a page title ran %d px past its page; each character now "
               "counts %.2f times the measured width"
-              % (layout_width - self._pad - page_px, scale))
+              % (title_px - page_px, scale))
         self._title_scale = scale
         self.apply_phantoms()
 
@@ -6194,7 +6406,7 @@ class Viewer:
         """
         if not self.layout:
             return
-        hit = self.layout.point_pt(x, y, self._pad)
+        hit = self.layout.point_pt(x, y, self.paper_left())
         if hit is None:
             return self._set_sync_status("PdfPane: that is not on a page")
         page, x_pt, y_pt = hit
@@ -6268,7 +6480,7 @@ class Viewer:
         """
         if not self.layout:
             return
-        hit = self.layout.point_pt(x, y, self._pad)
+        hit = self.layout.point_pt(x, y, self.paper_left())
         if hit is None:
             return self._set_sync_status("PdfPane: that is not on a page")
         page, x_pt, y_pt = hit
@@ -6324,7 +6536,7 @@ class Viewer:
         this one's held line is said on every view of the buffer."""
         if not self.layout:
             return
-        hit = self.layout.point_pt(x, y, self._pad)
+        hit = self.layout.point_pt(x, y, self.paper_left())
         if hit is None:
             return sublime.status_message(NO_IMAGE_LINE)
         page, x_pt, y_pt = hit
@@ -7480,7 +7692,7 @@ class Viewer:
             return                          # focusing was the whole point
         if self.layout is None:
             return debug("click before the geometry landed")
-        hit = self.layout.point_pt(x, y, self._pad)
+        hit = self.layout.point_pt(x, y, self.paper_left())
         if hit is None:
             # Not a failure: above the first page, past the last, in the
             # chrome between two, or beside the paper.
@@ -9778,6 +9990,10 @@ class Viewer:
         # answer really is worthless -- and _drop_text just bumped it.
         gen = self.doc_gen
         chrome = self.layout.chrome
+        # The header the read starts under: a regap skips a reloading
+        # Viewer, so one that came during the read is the landing's
+        # (_reloaded builds at its height then).
+        header_then = current_header()
         # The read's count on the bar, as a load's (his decision 2026-11-19),
         # once the rebuild's line is shown (_say_count).
         counted = {}
@@ -9822,8 +10038,10 @@ class Viewer:
                 self._say_final(lambda: self._say_count(
                     gen, pages, pages, rebuild=True, final=True, take=show))
             sublime.set_timeout(
-                lambda: self._reloaded(gen, chrome, boxes, warning, error,
-                                       stamp, st), 0)
+                lambda: self._reloaded(
+                    gen, chrome if current_header() == header_then
+                    else current_header()[0], boxes, warning, error, stamp,
+                    st), 0)
 
         threading.Thread(target=work, daemon=True).start()
 
@@ -11227,11 +11445,11 @@ def prepare_view(view, path):
     #   one empty region     ->  Line and column, which show_line_column
     #                            "disabled" DOES suppress. Nothing.
     #
-    # The cost is a caret in the chrome strip above page 1, which is what
-    # clearing the selection was for. Under the fold the caret is the line's
-    # 4 px at the shipped size (PdfPane Pages.sublime-settings), in the
-    # strip above page 1's title -- quieter than a sentence in a bar shared
-    # with every other package, and quieter than either of the alternatives
+    # The cost is a caret at page 1's line, which is what clearing the
+    # selection was for. Inline, that line IS page 1 (its header and the
+    # page), and where the caret draws in a line that tall is the rig's to
+    # say (RI-8) -- quieter, either way, than a sentence in a bar shared with
+    # every other package, and quieter than either of the alternatives
     # above.
     #
     # NOT permanent, and must not be: the find panel's wiring (findui.py)
@@ -12566,8 +12784,8 @@ PROCESS_TOKEN = "_pdfpane_process"
 CAPTION_MARK = "pdf_pane_caption"
 #: A tab the unload took off its PDF: the name boot.py gives back (D-1').
 DETACHED = "pdf_pane_detached"
-#: The key of every Viewer's PhantomSet: the pages (the fold: one block
-#: phantom a page). boot.py holds the same name, pinned equal by
+#: The key of every Viewer's PhantomSet: the pages (one inline phantom a
+#: page). boot.py holds the same name, pinned equal by
 #: tests/test_wiring.py: its detach erases the pages before Plain Text.
 PHANTOM_KEY = "pdfpane"
 #: (C) C-7: a Save As open at an unload leaves its finished copy in TEMP,

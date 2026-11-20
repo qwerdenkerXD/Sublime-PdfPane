@@ -284,6 +284,7 @@ class FakeView:
     def settings(self): return self._s
     def line_height(self): return 18.0
     def viewport_position(self): return (0.0, self.y)
+    def em_width(self): return 8.25  # the shield's 11 (Consolas, rig RI-4)
     def viewport_extent(self): return (900.0, 700.0)
     def layout_extent(self): return (900.0, 40000.0)
     def set_viewport_position(self, p, a=True): self.y = p[1]

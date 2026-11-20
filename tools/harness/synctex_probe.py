@@ -49,6 +49,7 @@ class FakeView:
     def is_valid(self): return True
     def window(self): return self.window_
     def viewport_position(self): return (0.0, self.scroll)
+    def em_width(self): return 8.25  # the shield's 11 (Consolas, rig RI-4)
     def viewport_extent(self): return (float(WIDTH) + 40, 900.0)
     # Laid out whole (laid_out.py; fresh-open landings, step 0).
     def layout_extent(self): return (float(WIDTH), laid_out.height(self))

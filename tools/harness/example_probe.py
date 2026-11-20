@@ -31,6 +31,7 @@ class FakeView:
     def id(self): return 1
     def is_valid(self): return self.valid
     def viewport_position(self): return (0.0, 0.0)
+    def em_width(self): return 8.25  # the shield's 11 (Consolas, rig RI-4)
     def viewport_extent(self): return (1000.0, 800.0)
     # Laid out whole, as Sublime lays a small PDF out by on_ready
     # (laid_out.py; fresh-open landings, step 0). This fake never scrolls.

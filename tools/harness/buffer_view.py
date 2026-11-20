@@ -435,6 +435,7 @@ class BufferView(Phantoms):
             return (900.0, laid_out.height(self))
         return self.extent
     def viewport_position(self): return (self.x, self.y)
+    def em_width(self): return 8.25  # the shield's 11 (Consolas, rig RI-4)
     def viewport_extent(self): return (900.0, 800.0)
 
     def set_viewport_position(self, p, animate=True):

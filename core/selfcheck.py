@@ -859,8 +859,11 @@ class PdfPaneContextProbeCommand(sublime_plugin.TextCommand):
             # nearest buffer position, and the buffer is one line per page,
             # so its ROW should be the page under the pointer -- and the
             # same page should fall out of the layout y through Layout.
-            # Two independent routes to one answer, and Phase 1's whole
-            # click design rests on the second one being right.
+            # Phase 1's whole click design rests on the second one being
+            # right -- and since inline pages (2026-11-20) it is the only
+            # route: a page's line is page-tall, and low in it Sublime's
+            # text row names the NEXT line (rig I7), so the two may differ
+            # there and Layout is the one to believe.
             lines = ["context menu event: %r" % (event,)]
             try:
                 layout = self.view.window_to_layout((event["x"], event["y"]))
@@ -1200,7 +1203,8 @@ class _Check:
                 self.r("slope              %.4f layout units per image px"
                        % self.slope)
                 self.r("phantom chrome     %.2f layout units (line_height %.1f + "
-                       "phantom padding; a PdfPane tab adds its title row)"
+                       "phantom padding, this check's block phantom; a "
+                       "PdfPane page is inline: its header, page_gap px)"
                        % (self.chrome, self.view.line_height()))
                 if self.slope <= 0:
                     self.r.verdict("1:1 pixel mapping", UNKNOWN,

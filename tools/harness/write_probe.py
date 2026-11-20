@@ -69,6 +69,7 @@ class FakeView:
     def file_name(self): return self._name
     def retarget(self, name): self._name = name
     def viewport_position(self): return (0.0, 0.0)
+    def em_width(self): return 8.25  # the shield's 11 (Consolas, rig RI-4)
     def viewport_extent(self): return (float(WIDTH) + 40, 900.0)
     def set_viewport_position(self, p, a=True): pass
     def text_point(self, row, col): return row

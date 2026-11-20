@@ -70,8 +70,10 @@ class ViewportRestore:
     to another page, and Sublime re-shows the selection (review of step 6,
     B3); across, the x it scrolled to (B4). `bottom()`, when given, answers
     the last y the view can take, read when a check runs. `current_line()`,
-    when given, answers the layout y of the line holding the selection now,
-    or None.
+    when given, answers the layout y Sublime's find scrolls to for the line
+    holding the selection now -- an inline page's line is page-tall and
+    its text sits at the bottom, so the viewer gives the line's BOTTOM
+    (Place.host_line_bottom; inline pages, C3) -- or None.
     """
 
     def __init__(self, read, write, schedule, failed=None, bottom=None,
