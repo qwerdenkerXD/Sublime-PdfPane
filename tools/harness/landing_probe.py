@@ -1568,7 +1568,17 @@ for arm, clone_page in (("p. 1", 1), ("no stored page", None)):
 # scroll is not recorded.
 
 class FView(LView):
-    """A view whose rows follow its own laid chrome (fo8)."""
+    """A view whose rows follow its own laid chrome (fo8). `stale_line`, when
+    set, is what the next line_height() answers, once: a re-layout that
+    lands inside a poll tick, after its first read of the height."""
+
+    stale_line = None
+
+    def line_height(self):
+        if self.stale_line is not None:
+            line, self.stale_line = self.stale_line, None
+            return line
+        return self.line_px
 
     def clone(self):
         clone = FView(self.store)
@@ -1677,6 +1687,29 @@ for keep in ("px", "line"):
           and tp.last_anchor[0] == want[0]
           and abs(tp.last_anchor[1] - want[1]) < 1e-6,
           "stored %r, the view's %r" % (tp.last_anchor, want))
+
+# The race (the fold review's C3-1): the re-layout lands inside one tick,
+# after the poll read the height (still 4) and before it read the extent
+# (the new one). The second read of the height makes that tick the font
+# tick: both views back on page 300 at 0.4, the window closed in it, the
+# held anchors consumed. Revert: no second read -- the tick's readings and
+# calibrate's anchors mixed (the review's race_note: the clone on p. 297 with
+# the px kept, the tab on p. 303 with the line), and the window open 10 s.
+for keep in ("px", "line"):
+    v, view, clone, cp = font_scene()
+    tp = v.tab_place
+    font_change((view, clone), keep)
+    view.stale_line = 4.0
+    tick(v)
+    closed = v._regeometry_since is None
+    tick(v)
+    check("fo8 (%s) a re-layout inside one tick: both views back on page "
+          "300 at 0.4, the window closed in that tick" % keep,
+          v.layout.chrome == 36.0 and on_page_300(view) and on_page_300(clone)
+          and closed and tp.anchor is None and cp.anchor is None,
+          "chrome %.1f, tab %r, clone %r, closed %s, held %r / %r"
+          % (v.layout.chrome, font_anchor(view), font_anchor(clone), closed,
+             tp.anchor, cp.anchor))
 
 # A move of ours inside the window wins at the restore: the layout is half
 # way through its re-layout for a tick (an extent no Layout takes), a goto

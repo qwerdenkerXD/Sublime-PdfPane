@@ -4089,6 +4089,21 @@ class Viewer:
         self.rebuild_buffer()
         self._relay_if_mine()
 
+    def _font_tick(self, prior, now):
+        """Open the font tick's window (poll; the fold, BS-4): each live
+        place holds the anchor the previous tick read, `prior`'s (place,
+        last_anchor, last_position, destinations) taken before this tick's
+        readings; a reading this tick took since -- mixed, if the re-layout
+        landed inside the tick -- is put back to it, unless a move of ours
+        came since (its note stays, and wins at the restore by the count,
+        N2)."""
+        for place, anchor, position, count in prior:
+            if place.destinations == count:
+                place.last_anchor, place.last_position = anchor, position
+            if anchor is not None:
+                place.hold_anchor(anchor, count)
+        self._regeometry_since = now
+
     def _follow_rewrite(self):
         """Push the phantoms again after a clone rewrote the buffer, and
         put the reader back. UI thread only."""
@@ -10150,15 +10165,15 @@ class Viewer:
         # keeps the anchor the previous tick read -- wholly in the old
         # geometry, at most an eighth of a second old -- with the count of
         # our moves now, so a move of ours inside the window wins at the
-        # restore (N2). The first tick only records the height.
+        # restore (N2). The first tick only records the height. The height
+        # is read again after the extent below: a re-layout landing between
+        # the two reads is this tick's font tick too (_font_tick).
         line = self.view.line_height()
+        prior = [(place, place.last_anchor, place.last_position,
+                  place.destinations) for place in places]
         if line != self._line_height:
             if self._line_height is not None:
-                for place in places:
-                    if place.last_anchor is not None:
-                        place.hold_anchor(place.last_anchor,
-                                          place.destinations)
-                self._regeometry_since = now
+                self._font_tick(prior, now)
             self._line_height = line
         # While the window is open no reading is taken, no refit is made,
         # and calibrate's branch keeps the held anchors.
@@ -10219,6 +10234,17 @@ class Viewer:
         # reading rather than trusting the measured ~24. Placeholders hold the
         # height constant, so this converges immediately and stays put.
         measured = self.view.layout_extent()
+        # The font tick's second read (the fold review's C3-1): a re-layout
+        # that landed after the height was read above and before this
+        # extent was read made this tick's readings mixed, and this extent
+        # is already the new layout's. So this tick is the font tick: its
+        # readings are dropped, the previous tick's anchors held, and
+        # calibrate below takes this extent with them.
+        line = self.view.line_height()
+        if line != self._line_height:
+            self._font_tick(prior, now)
+            self._line_height = line
+            regeometry = True
         calibrated = False
         if measured != self.last_layout:
             self.last_layout = measured
@@ -10238,9 +10264,15 @@ class Viewer:
             # _tighten_titles reads the width again when it runs.
             if self._title_overflowed(measured[0]):
                 sublime.set_timeout(self._tighten_titles, 0)
-        # The window closes at the first new reading the Layout takes, after
-        # calibrate has adopted it -- or REGEOMETRY_S after the font tick,
-        # however the layout went. The readings resume from the next tick.
+        # The window closes on the first tick, from the font tick's own on,
+        # whose extent reading is NEW (it differs from the last one taken)
+        # and is one Layout.settled takes, once calibrate has adopted it --
+        # or REGEOMETRY_S after the font tick, however the layout went. A
+        # reading that did not change is the old layout's, settled too, and
+        # would close the window before the re-layout arrives; the second
+        # read above makes the font tick's own extent the new layout's
+        # whenever the height already is. The readings resume from the next
+        # tick.
         if regeometry and ((calibrated and self.layout.settled(measured[1]))
                            or now - self._regeometry_since >= REGEOMETRY_S):
             self._regeometry_since = None
