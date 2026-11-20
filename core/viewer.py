@@ -109,6 +109,11 @@ INLINE_LEFT = 4
 # (em 9.0) (rig RI-6, I9). Fit width reserves it always (his "30px narrower
 # pages are fine"), so no horizontal scrollbar comes with a query.
 HOST_EMS = 3.75
+# And a few px more beside it: with the host laid at fit width Sublime still
+# drew a horizontal scrollbar for a layout of 1,748 in a 1,751 viewport (rig
+# 'Inline build (a27780d)', RB-I5, 4213 and 4215; none at 1,718). The
+# measured shortfall was 3 px; one more keeps the layout under the bar.
+HOST_SLACK_PX = 4
 # Where the fit page sits beside that reserve -- the one switch for it,
 # read only by fit_box. True (his answer 2026-11-20: "centred"): centred in
 # the full viewport, the reserve on both sides (the fit page vw - 2 host -
@@ -130,7 +135,7 @@ def fit_box(vw, em, margin):
     off the box's right, or off both sides (HOST_RESERVE_BOTH_SIDES), so
     the layout -- paper_left + paper + em + 5 + the host -- stays inside
     the viewport, with a query or without."""
-    host = int(math.ceil(HOST_EMS * em))
+    host = int(math.ceil(HOST_EMS * em)) + HOST_SLACK_PX
     side = max(margin / 2.0, math.ceil(em + 5) + 1)
     left = host if HOST_RESERVE_BOTH_SIDES else 0
     return left, vw - host, side

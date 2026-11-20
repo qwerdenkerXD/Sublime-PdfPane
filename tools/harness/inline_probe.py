@@ -402,8 +402,10 @@ for em in (6.05, 8.25, 9.0, 11.55, 21.0):
     # His answer (2026-11-20): "centred" -- in the full viewport, the
     # host's reserve on both sides.
     centred = abs(left - (vw - paper) / 2.0) <= 1.0
+    # With the host laid Sublime drew a horizontal bar for a layout 3 px
+    # inside the viewport (rig RB-I5): the layout must stay 4 px or more in.
     results.append((em, paper, left, right_edge <= vw,
-                    right_edge + host <= vw, centred))
+                    right_edge + host <= vw - 4, centred))
     close_all()
 check("ib7 every em: the layout inside the viewport with and without a "
       "host, the paper centred in the full viewport",

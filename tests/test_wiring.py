@@ -6169,7 +6169,8 @@ class TestTheFold(unittest.TestCase):
     def test_ib9_the_shield(self):
         """Row ib9: beside the syntax, the syntax's base name (how Sublime
         matches a syntax-specific file), exactly the PDF tabs' own font:
-        size 11, the platform's default face (S3)."""
+        size 11 in Consolas (S3; "" drew the titles serif and the gap a
+        pixel larger: rig 'Inline build (a27780d)', RB-I1)."""
         syntax = TestPageSyntax.SYNTAX
         self.assertEqual(os.path.splitext(self.SETTINGS)[0],
                          os.path.splitext(syntax)[0])
@@ -6177,7 +6178,7 @@ class TestTheFold(unittest.TestCase):
                          os.path.dirname(src(syntax)))
         with open(src(self.SETTINGS), encoding="utf-8") as fh:
             self.assertEqual(json.loads(strip_comments(fh.read())),
-                             {"font_size": 11, "font_face": ""})
+                             {"font_size": 11, "font_face": "Consolas"})
 
     #: A write or an erase of font_size or font_face, any quoting, through
     #: any object.

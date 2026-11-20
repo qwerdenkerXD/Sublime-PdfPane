@@ -3,17 +3,24 @@
     // Sublime matches this file to PdfPane Pages.sublime-syntax by its name,
     // and applies it to those views only, never to your text.
     //
-    // A PdfPane tab's own font: the size 11 and the platform's default face
-    // (""), whatever your editor's. This layer comes after your Preferences
-    // and a project's, so a change of your editor's font neither reaches
-    // nor stalls the PDF tabs (each change re-lays out every page of every
-    // open PDF: seconds on a very large one), and the page's line keeps the
-    // metrics the gap between pages is measured with: a face that draws the
-    // line a pixel taller makes the gap a pixel larger and the page's edge
-    // lines double.
+    // A PdfPane tab's own font: Consolas at size 11, whatever your editor's.
+    // This layer comes after your Preferences and a project's, so a change of
+    // your editor's font neither reaches nor stalls the PDF tabs (each change
+    // re-lays out every page of every open PDF: seconds on a very large one),
+    // and the page's line keeps the metrics the gap between pages is
+    // measured with: a face that draws the line a pixel taller makes the gap
+    // a pixel larger and the page's edge lines double.
+    //
+    // Consolas is Sublime's own default face on Windows. This file cannot
+    // differ per platform (Sublime reads no platform variant of a syntax's
+    // settings), and "" -- "the platform's default" -- draws the titles in a
+    // serif face and the gap a pixel larger. Where Consolas is missing
+    // (macOS, Linux) Sublime falls back to another face.
     //
     // Your own goes in Packages/User/PdfPane Pages.sublime-settings, e.g.
-    // { "font_size": 14 }. The gap itself is PdfPane's page_gap setting.
+    // { "font_size": 14 }, or { "font_face": "Menlo" } on macOS and
+    // { "font_face": "Monospace" } on Linux. The gap itself is PdfPane's
+    // page_gap setting.
     "font_size": 11,
-    "font_face": ""
+    "font_face": "Consolas"
 }
