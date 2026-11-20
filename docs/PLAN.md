@@ -1974,14 +1974,24 @@ What a save of a PDF tab does now:
       consumer touched either way. A clone's width fit uses the same room
       (`fit_room`). **The title detector** is False while a host line is laid or no title is drawn, else `width >
       paper_left + paper + em + 5 + 2`, the em read live.
-    - **A press right of the paper keeps the view still** (S6): inline, the text area right of the paper is the page's
-      page-tall line, and a real press mid-page jumped the view ~500 px up to the line's top inside Sublime's
-      `drag_select` (RI-C4). The listener keeps the viewport at `on_text_command` (a `drag_select` WITH an event, in a
-      PdfPane page view: the tab or a clone, `viewer_of`) and puts it back at `on_post_text_command`; the command
-      runs as Sublime's, so the caret and the focus stay its own. The fallback (a no-op command) only if RB-I12's
-      frames show the jump painted. It lives in one place, `pdfpane._press_seen` / `_press_put_back` (two calls from
-      the listener's hooks): a rig job is measuring the alternatives (a no-op `drag_select`, a context mousemap, a
-      full-width phantom), and the one that wins replaces it there.
+    - **A left press in a PdfPane tab is blocked** (S6, decided; his question 2026-11-20: "can we block clicks in the
+      buffer? That would make the move impossible"): inline, the text area right of the paper is the page's page-tall
+      line, and Sublime's `drag_select` there moved the caret onto it and jumped the view up to the line's top (RI-C4:
+      ~500 px at zoom 0.8). **The package's mousemap** (`Default (Windows|OSX|Linux).sublime-mousemap`, one content,
+      the repo's per-platform convention; the rig measured the Windows name) binds `button1` and its double, in the
+      page syntax's scope only (`selector` equal `text.pdfpane`), to `pdf_pane_press`, which focuses the view pressed
+      and does nothing else. Measured (the find-all rig README, *Block the press (6981c91)*, arm B2f, real presses on
+      4213 and 4215): the caret, the jump, the double click and the drag all blocked; the tab still takes focus; a .tex
+      view under the same mousemap unaffected; the find panel stays open; a press on the paper did nothing, with or
+      without the mousemap (whether a LINK on the page still fires under it is unmeasured: VERIFY's RB-I12). The coordinator's call: the mousemap (B2f) over an EventListener swap of `drag_select`
+      (B1f) -- declarative, no code on every text command. **How Sublime merges it** [D, not measured here]: every
+      package's mousemap after Default's, the User package's last, a later binding winning where its context holds --
+      so a `button1` binding of his in `Packages/User` wins over ours, and ours over Default's `drag_select` (B2 fired).
+      **Declared, class 3: X-INLINE-PRESS-OLD** a mousemap is read even where the plugin refuses an old build, and
+      before build 4151 Sublime ignores its context: a manual install on 4107-4150 would see every left press go to
+      `pdf_pane_press`, which there forwards it to Sublime's own `drag_select` (unmeasured). Shift- and alt-presses and a
+      triple click are not bound (unmeasured whether they move the view). The first design, a viewport put-back
+      around `drag_select` (`_press_seen` / `_press_put_back`), is gone.
     - **Carried over** (S7): the clone mapping as built (the line's TOP, RI-5; the harness fake answers it); the host
       text lands after the phantom (RI-6); `ViewportRestore` reads the host line's BOTTOM (inline, the text sits at
       the page-tall line's baseline; the landing keeps the top); `boot._to_plain_text`'s erase; fo11; fo8.
@@ -2000,9 +2010,10 @@ What a save of a PDF tab does now:
       consumer on `_pad`); ib7 fit width at em 6.05 / 8.25 / 9.0 / 11.55 / 21 inside the viewport with and without the
       host (its MEASURED width), centred in the full viewport, the em read per call (reverts: no reserve, the margin alone, the
       em cached); ib8 the detector (reverts: the constant 12, the host not ignored, the em cached); ib9 the shield's two
-      keys and ib10 fo6 widened to `font_face` (test_wiring); ib11 fo8 as built (its tick revert red); ib12 the press's
-      viewport put back on the tab and a clone, no selection read, none without an event or in a plain view (reverts:
-      no put-back, the event not asked); ib13 `ViewportRestore`'s line the host page's bottom (revert: the top); ib14 the
+      keys and ib10 fo6 widened to `font_face` (test_wiring); ib11 fo8 as built (its tick revert red); ib12 the three
+      mousemaps one content, button1 and its double to `pdf_pane_press` in `text.pdfpane` only, and the command focusing
+      the tab or a clone and moving nothing, a plain view's press forwarded to `drag_select` (test_wiring, inline_probe;
+      reverts: the context dropped, the press reaching `drag_select`, no forwarding); ib13 `ViewportRestore`'s line the host page's bottom (revert: the top); ib14 the
       harness's `_line_top` the line's top (unchanged fake: buffer_view, a pin); ib15 at the floor gap Page Down x5 and
       three reopens on their pages under a view that floors y (revert: the floor 0); ib16 `title_columns` scaled by the
       size (revert: ignored); ib17 phantom_probe checks LAYOUT_INLINE, the other probes count one a page as before.

@@ -214,6 +214,11 @@ everywhere else. A binding of your own written for `setting.pdf_pane`, as
 they were before November 2026, keeps working in the tabs; change it to
 `setting.pdf_pane_view` to have it in their Split Views too.
 
+A left click in a PDF tab only gives it the focus: it never moves a caret or
+the view, and a double click or a drag does nothing. That is a mouse map of
+PdfPane's, for PDF tabs only, and one of your own in `Packages/User` wins
+over it.
+
 Fitting a whole page or the height is in the palette — **PdfPane: Fit whole
 page**, **PdfPane: Fit to height** — and bound to no key: `ctrl+1` and
 `ctrl+2`, which other readers use for them, are Sublime's own `focus_group`.

@@ -815,10 +815,11 @@ between are your hands.
       .tex font changing). RB-I10: a User shield edit 11 -> 16 -> 11,
       pgfmanual p. 1300, a narrow clone p. 599, big20k p. 4998 -- every
       view on its page at +0.1, +2, +6 s. RB-I11: `page_gap` 22 -> 100 -> 2
-      with the same views -- pages kept; the stall. RB-I12: real presses
-      right of the paper at 10 / 50 / 95 %, panel closed and open -- no
-      jump in the frames, focus and caret as RI-C4's; left of and on the
-      paper nothing. RB-I13: the caret, and ctrl+home from p. 500. RB-I14: a
+      with the same views -- pages kept; the stall. RB-I12, the shipped
+      mousemap (arm B2f on the build): real presses right of the paper at
+      10 / 50 / 95 %, a double click and a drag, panel closed and open --
+      no caret move, no jump, the tab focused; a .tex left alone; and a
+      LINK on the page (verify p. 15 -> p. 7) still lands. RB-I13: the caret, and ctrl+home from p. 500. RB-I14: a
       diverted save, a held refusal's put-back, a clobber repair, a rebuild
       by copy -- one set of N inline phantoms, the pitch unchanged.
       **Working:** those figures; no page lost across a gap or font change.
