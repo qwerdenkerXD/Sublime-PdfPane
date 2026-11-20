@@ -1935,8 +1935,10 @@ What a save of a PDF tab does now:
       re-added page moved to the row's end); nobody makes that state today (RI-7), so this keeps it out by
       construction. `shown_page`'s one certain state (an empty buffer with our phantoms up) is therefore never made --
       nor was it since F1 (RI-7) -- so the wait's bar says the dash there; README's *Large PDFs* still promises "page
-      1's sheet at the top of the view, `Page 1 / 71 (laying out; going to 56)`", true before F1 only: a finding, not
-      changed here.
+      1's sheet at the top of the view, `Page 1 / 71 (laying out; going to 56)`", true before F1 only, and the rig never
+      saw it on the build (pgfmanual and big20k reopened at a stored page went loading -> counts -> "laying them out"
+      -> the page, with no wait line: *Inline build (a27780d)*). README now says the dash the code writes in a wait
+      (`Page – / 71 (laying out; going to 56)`), unobserved on the rig's fixtures, which laid out before the landing.
     - **His two settings** (S2), in `PdfPane.sublime-settings`: `page_gap` 22 (2-100: 100 keeps calibrate's reading,
       the gap + 1/n, at half of `MAX_CHROME`, and 200 was refused, RI-3; 2 keeps `page_top`'s margin, attack A8) and
       `page_title_size` 11 (0 for none, 24 at most, RI-2's span). No readability floor: the title SHRINKS to fit
@@ -1953,12 +1955,19 @@ What a save of a PDF tab does now:
       y kept, RB-3) and restores; a title-only change pushes with no window. A Layout is built at the header's height
       (`_loaded`), so the first offsets are right before calibrate.
     - **The shield** (S3, his "good idea"): `PdfPane Pages.sublime-settings` ships `{"font_size": 11, "font_face":
-      ""}` beside the syntax. With it a ctrl+= in a .tex view with big20k open stalls 62-95 ms instead of 13-16 s,
+      "Consolas"}` beside the syntax. With it a ctrl+= in a .tex view with big20k open stalls 62-95 ms instead of 13-16 s,
       two columns keep 845 / 817 at global 11 and 14, a wheel notch is 54 px and ctrl+down 18, and the .tex view's own
       font still changes (RI-S). The face is in the shield, not the title's CSS: the extra pixel a face like Courier New
-      adds is the LINE's (RI-9': pitch - image == t + 4, doubled hairlines), which a title's CSS cannot reach, and `""`
-      is Sublime's own platform-default face (Consolas on Windows: exact). Unmeasured: that `""` in the syntax layer
-      overrides a global face rather than reading as unset (RB-I4; the fallback `"Consolas"`). His own goes in
+      adds is the LINE's (RI-9': pitch - image == t + 4, doubled hairlines), which a title's CSS cannot reach. **The
+      face is Consolas, not `""`** (the rig on the build, *Inline build (a27780d)* RB-I1/RB-I4, 4213 and 4215): the
+      syntax layer's `""` is read as the face '' -- the titles drew SERIF, the gap 23, Breakers' hairlines double --
+      while a User shield with `"Consolas"` gave 22.0, single hairlines and a monospace title, and the shield pinned the
+      face against a global Courier New with no stall. A face per platform (Sublime's own defaults: Windows Consolas,
+      macOS Menlo, Linux Monospace) cannot be shipped: Sublime reads no platform variant of a syntax's settings (its
+      settings documentation lists `<syntax>.sublime-settings` alone; only Preferences has `(<platform>)` files), and a
+      per-view face write is what fo6 forbids. **X-INLINE-FACE-PLATFORM** (class 3, declared, unmeasured): on macOS and
+      Linux, where Consolas is usually missing, Sublime falls back to another face [I] -- the gap may be a pixel larger
+      and the hairlines double; his own face goes in the User shield (README names Menlo and Monospace). His own goes in
       `Packages/User/PdfPane Pages.sublime-settings`. fo6 widens: no per-view `font_size` OR `font_face` write.
     - **The font tick stays as built** (S4): RI-9' found a font change still moves the pitch (+1 px a page; with the
       tick off big20k drifted 3-4 pages). Its one trigger left is an edit of the shield (his User copy).
@@ -1969,8 +1978,11 @@ What a save of a PDF tab does now:
       **Fit width always reserves the host line** (his "30px narrower pages are fine"): `fit_box` -- the one helper
       behind the placement -- gives `side = max(horizontal_margin / 2, ceil(em + 5) + 1)` (em + 5 the layout's own
       extra after the paper, RI-4) and the host `ceil(3.75 em)` (30-31 px at 11, RI-6), both from `em_width()` read
-      at each call. **The placement, his answer 2026-11-20: "centred"** -- the fit page centred in the full viewport,
-      the host's reserve on BOTH sides: `vw - 2 host - 2 side` (808 at a 900 px view and em 8.25: 64 px narrower than
+      at each call; the host's reserve is `ceil(3.75 em) + HOST_SLACK_PX` (4): with the host laid at fit width Sublime
+      still drew a horizontal scrollbar for a layout 3 px inside the viewport (1,748 in 1,751; none at 1,718: the rig's
+      RB-I5 on a27780d), so the reserve keeps the layout 4 px or more inside it (ib7). **The placement, his answer
+      2026-11-20: "centred"** -- the fit page centred in the full viewport,
+      the host's reserve on BOTH sides: `vw - 2 host - 2 side` (800 at a 900 px view and em 8.25: 72 px narrower than
       the `vw - 28` before). It is ONE switch, `HOST_RESERVE_BOTH_SIDES` (now True), read only by `fit_box`; False
       gives the spec's first placement (`vw - host - 2 side`, centred in `vw - host`, ~16 px left of centre), with no
       consumer touched either way. **X-INLINE-CLONE-CENTRE** (class 3, look; found by native row 92 after the flip):

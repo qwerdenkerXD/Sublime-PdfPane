@@ -806,7 +806,8 @@ between are your hands.
       face the shield's, the pitch the gap, single hairlines, no stall (if
       `""` does not pin: `"Consolas"`). RB-I5: no horizontal scrollbar at
       fit with and without a query, at 11 and at a User shield of 16; the
-      page ~64 px narrower than the fold's, centred. RB-I6: 10 find lays
+      page ~72 px narrower than the fold's, centred; with the host laid
+      no horizontal bar (the 4 px slack). RB-I6: 10 find lays
       and clears leave `_title_scale` 1.0, no full push; the landings as
       RI-6. RB-I7: verify's fresh open draws pages 1 and 2's titles at +3 s
       and +8 s, 4/4, and a note's re-push keeps them. RB-I8: a fresh open
@@ -830,7 +831,7 @@ between are your hands.
 - [ ] **Inline pages, by your eye** (built 2026-11-20). The default look
       (an 8 px space over the 11 px title, as the fold's), the titles in the
       shield's face (the platform default) whatever your editor's face, and
-      the fit page ~64 px narrower than the fold's and centred (your
+      the fit page ~72 px narrower than the fold's and centred (your
       "centred": the find panel's mark has its room on both sides). A cut
       title's tooltip (the rig cannot show one). RB-I15 needs you too: the
       rig's display at 125 % and then 150 %, one session each -- the

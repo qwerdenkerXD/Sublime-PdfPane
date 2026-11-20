@@ -288,11 +288,13 @@ not drawn at all. A change applies to open PDFs at once, keeping your page
 on screen; a very large document stalls once, for a few seconds, while
 Sublime lays it out again.
 
-PDF tabs use their own font, size 11 in the platform's default face, so a
-change of your editor's font — its `font_size`, a project's, ctrl+= in
-another file — neither reaches nor stalls them. To give them another, set it
-in `Packages/User/PdfPane Pages.sublime-settings`, for example
-`{ "font_size": 14 }`. At fit width the page is centred with room on both
+PDF tabs use their own font, Consolas at size 11, so a change of your
+editor's font — its `font_size`, a project's, ctrl+= in another file —
+neither reaches nor stalls them. To give them another, set it in
+`Packages/User/PdfPane Pages.sublime-settings`, for example
+`{ "font_size": 14 }`; on macOS and Linux, where Consolas is usually
+missing, set a face there too, for example `{ "font_face": "Menlo" }` or
+`{ "font_face": "Monospace" }`. At fit width the page is centred with room on both
 sides for the find panel's mark, so a search brings no horizontal scrollbar.
 
 ### The find panel
