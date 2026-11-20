@@ -1750,15 +1750,22 @@ What a save of a PDF tab does now:
       `Viewer._retitle` and `_title_line_height` are gone; `_title_inputs` is (n, paper, pad, scale), and the memo of
       the title divs (`_titles`) is cleared with the bodies' (`_html`) in one statement.
     - **`font_size: 1` in the syntax's own settings** (BS-2): `PdfPane Pages.sublime-settings`, beside the syntax,
-      whose only key it is. The line is 4 px, the viewport kept at 845 (the view layer's 790 was the minimap's
-      widening; the rig's N7). It reaches every view wearing the syntax and only those -- a Split View clone from
+      whose only key it is. The line is 4 px. BS-2's "the viewport kept at 845" is WRONG (the dev rig on the build,
+      *Fold build (ca00bdf)* RB-2): in two columns the viewport narrows 845 -> 790 px and the fit page 817 -> 762 with
+      the shipped file too -- the minimap widens at `font_size` 1 (RF-3), and the width is fixed when the view opens
+      (a fresh open 790; a User size 11 written afterwards, removed, a close and reopen: 790 throughout). N7's 845 at
+      2911739 was an artefact: the file was written after the view had opened at size 11. Declared X-FOLD-NARROW
+      below. It reaches every view wearing the syntax and only those -- a Split View clone from
       birth, Plain Text takes it off. No view's `font_size` is written or erased anywhere (a write costs a full
       re-layout, identical writes included: 0.1-0.15 s on big20k, RX). The syntax layer comes after his Preferences
       and a project's, so the editor's font no longer reaches the tab: **G5's wording** -- the gap is 22 px where
       the face's smallest line is 4 px, and no longer follows the editor's font at all (it is not "today's" for every
       reader). His own size goes in `Packages/User/PdfPane Pages.sublime-settings` (BS-3; README, "The gap between
-      pages and the mouse wheel"); the menu route (Preferences ▸ Settings – Syntax Specific from a PdfPane tab) is
-      unmeasured (RB-4) and README names only the file.
+      pages and the mouse wheel"); the menu route (Preferences ▸ Settings – Syntax Specific from a PdfPane tab)
+      opens Sublime's default Preferences beside his User `PdfPane Pages.sublime-settings`, not the package's file (RB-4,
+      both builds); README names only the file. **His global `font_size` no longer reaches a PdfPane tab** (RB-10,
+      measured, both builds): Preferences 11 -> 14 left the fold tab's line at 4, its chrome at 22.014 and the gap at
+      22, where a250c99's tab followed it (line 22, chrome 27.014, gap 26).
     - **The font tick** (BS-4): a change of the line's height -- his file edited with PDFs open -- is noticed by the
       poll, before its readings. Each live place holds the anchor the previous tick read (the old geometry); no
       reading, no refit while the window is open; calibrate's branch keeps the held anchors and restores every view
@@ -1768,8 +1775,11 @@ What a save of a PDF tab does now:
       whose extent reading is new (differs from the last taken) and is one `Layout.settled` takes, once calibrate has
       adopted it -- or `REGEOMETRY_S` = 10 s after the font tick (C3-2: an unchanged reading is the old layout's, settled
       too, and would close the window before the re-layout arrives). Right whichever y Sublime keeps across a
-      re-layout (pixel or line; unmeasured, RB-3 records it); without the tick the clone landed three pages off even
-      with the pixel y kept (fo8's revert).
+      re-layout; without the tick the clone landed three pages off even with the pixel y kept (fo8's revert).
+      **Measured on the build** (RB-3, both builds; pgfmanual with the tab at p. 299 and a clone at p. 900, big20k at
+      p. 4999): Sublime keeps the PIXEL y -- at the re-layout the viewport's y stays and its top line moves (pgfmanual
+      299 -> 295 at 1 -> 11, 299 -> 302 at 11 -> 1; big20k 4999 -> 4968 / 5030) -- and the font tick puts the page back
+      13-45 ms later; no wrong page at any reading, on the tab or the clone.
     - **The detach erases the pages first** (BS-5): `boot._to_plain_text` erases the buffer's `PHANTOM_KEY` set,
       then Plain Text, in all three branches of `_detach_group`; `PHANTOM_KEY` is viewer.py's, boot's copy pinned
       equal. Otherwise an unvouched unload changes the font under every block: 4-6 s per big document.
@@ -1802,7 +1812,8 @@ What a save of a PDF tab does now:
       click everywhere will cover that case anyway, so don't spend time into the click-strip now"; "it can land
       before left click everywhere"): a click inside a phantom never focuses the tab, and at size 1 the strip between
       pages is 4 px; no click work, no rows, no option (c). Class 3: **X-FOLD-FONT-COST** a change of his size with
-      PDFs open costs one re-layout per open view, ~0.2 ms a phantom (4-6 s on big20k); his own act, once.
+      PDFs open costs one re-layout per open view, ~0.2 ms a phantom; measured on the build 4.3-4.6 s per change on
+      big20k, 1.3-1.9 s on pgfmanual (RB-3); his own act, once.
       **X-FOLD-FONT-MAX** `_chrome_of` accepts 0-200, so a line taller than 182 px (a font around 100 and up) makes
       calibrate refuse every reading; the offsets keep the old chrome. **X-FOLD-RETITLE** (unmeasured; VERIFY's
       RB-12): the outline's arrival, and each `_tighten_titles` step, now re-add the block of every page whose title
@@ -1812,7 +1823,17 @@ What a save of a PDF tab does now:
       every page 14 px by design, and RB-1 reads the chrome. **X-FOLD-UPGRADE** the build that first ships
       the file: under Package Control the unload's detach comes first and nothing is paid; in his junctioned dev tree
       a pull while Sublime runs applies the file under the old generation's two phantoms a page: one re-layout per
-      big document, once.
+      big document, once. **Measured** (RB-6, an unvouched plugin reload with big20k open, both builds): the detach
+      itself takes 0.14-0.17 s (BS-5's erase first), but the reload as a whole froze the UI 4.6-5.5 s -- inferred
+      the new generation's re-attach pushing and laying out the 20,000 blocks again, not the detach. (Its control,
+      the erase reverted, took 1.3-1.8 s in `_detach_all` and then the plugin host stopped answering; the in-memory
+      revert may itself have broken that reload -- declared, not pursued.) **X-FOLD-NARROW** (class 2 by look: his
+      trial decides, together with the wheel): in two columns, at the shipped size, the viewport is 790 px instead of
+      845 and the fit page 762 instead of 817 -- pages about 7 % narrower -- because the minimap widens at
+      `font_size` 1, and the width is fixed when the view opens (RB-2; RF-3: no per-view key restores 845, the
+      minimap is the window's; with the minimap off the viewport is 940). Inferred, not measured: a view that opens
+      with his own size already set keeps 845 (views opened at size 11 kept it in RF-3's F11 and N7; RB-2 reopened only
+      at size 1).
   - **A Hexadecimal tab reads "Western (Windows 1252)" after a save: harmless, no fix** (batch2 item 3; design §3).
     Western after a save is Sublime's re-detection, no guard: PdfPane sets no encoding anywhere; the put-back's
     retarget and read-back revert make Sublime read the PDF again and re-detect it, and verify.pdf natively opens as

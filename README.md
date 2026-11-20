@@ -270,12 +270,15 @@ mask, so the password is visible while you type it.
 PdfPane draws each page under a thin strip that holds its title, and ships
 `PdfPane Pages.sublime-settings` with `"font_size": 1` for its tabs alone.
 That keeps the gap between pages narrow — 22 px where Sublime's smallest line
-is 4 px — and it no longer follows your editor's font: neither your
-`font_size`, nor a project's, nor *View ▸ Font* reaches a PdfPane tab.
+is 4 px — and it no longer follows your editor's font: your `font_size` in
+Preferences does not reach a PdfPane tab, and neither does a project's.
 
 The price is the mouse wheel. Sublime scrolls it by lines, so at that size a
-notch moves about a quarter of a normal notch. And the strip between two
-pages, where a left click focuses the tab, is 4 px high.
+notch moves about a quarter of a normal notch. The strip between two pages,
+where a left click focuses the tab, is 4 px high. And in two columns side by
+side, with the minimap on, the pages are about 7 % narrower at that size:
+Sublime widens the minimap for a smaller font, and fixes the width when the
+tab opens.
 
 For the normal wheel, give PdfPane tabs your own size in
 `Packages/User/PdfPane Pages.sublime-settings`, for example
