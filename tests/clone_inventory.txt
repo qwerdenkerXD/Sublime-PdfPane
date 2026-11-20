@@ -554,7 +554,7 @@ core/viewer.py:6923	Viewer.update_status	field.on.other	place.update_status	P	ev
 core/viewer.py:9875	Viewer.poll	viewer.self.view	size	B	the buffer: any view writes or reads the same text and flags
 core/viewer.py:6997	Viewer.poll	viewer.bare.self.view	arg of live	T	the Viewer's life is its keyed view's (15g)
 core/viewer.py:6999	Viewer.poll	timer.any	self._hand_on	T	the poll's own deferred work
-core/viewer.py:7001	Viewer.poll	viewer.self.view	is_valid	T	the poll's own reads: liveness, refit width and calibration are the tab's (one set of pages)
+core/viewer.py:7001	Viewer.poll	viewer.self.view	is_valid	T	the poll's own reads: liveness, refit width, calibration and the font tick's line height are the tab's (one set of pages)
 core/viewer.py:7028	Viewer.poll	timer.any	self.ensure_buffer	B	the poll's own deferred work
 core/viewer.py:7037	Viewer.poll	field.on.other	place.last_anchor	P	the place of the view acted in (or each live place)
 core/viewer.py:7038	Viewer.poll	field.on.other	place.anchor	P	the place of the view acted in (or each live place)
@@ -567,11 +567,12 @@ core/viewer.py:7056	Viewer.poll	field.on.other	place.last_anchor	P	the place of 
 core/viewer.py:9734	Viewer.poll	field.on.other	place.destinations	P	each live place's count, read before its anchor (N2, F5, F6)
 core/viewer.py:9819	Viewer.poll	timer.any	place.settle	P	each not-laid place's landing (fresh-open landings)
 core/viewer.py:9821	Viewer.poll	timer.any	lambda place=place: place.settle(expired=True)	P	each not-laid place's last exit (fresh-open landings)
-core/viewer.py:7062	Viewer.poll	viewer.self.view	viewport_extent	T	the poll's own reads: liveness, refit width and calibration are the tab's (one set of pages)
+core/viewer.py:7062	Viewer.poll	viewer.self.view	viewport_extent	T	the poll's own reads: liveness, refit width, calibration and the font tick's line height are the tab's (one set of pages)
 core/viewer.py:7067	Viewer.poll	viewer.self.field	last_refit	T	T-wrong-8 answered: refit by the tab's width (one set of pages)
 core/viewer.py:7069	Viewer.poll	viewer.self.field	last_refit	T	T-wrong-8 answered: refit by the tab's width (one set of pages)
 core/viewer.py:7078	Viewer.poll	timer.any	self.refit	T	the poll's own deferred work
-core/viewer.py:7084	Viewer.poll	viewer.self.view	layout_extent	T	the poll's own reads: liveness, refit width and calibration are the tab's (one set of pages)
+core/viewer.py:7084	Viewer.poll	viewer.self.view	layout_extent	T	the poll's own reads: liveness, refit width, calibration and the font tick's line height are the tab's (one set of pages)
+core/viewer.py:10154	Viewer.poll	viewer.self.view	line_height	T	the font tick (the fold, BS-4): the tab's line height, the buffer's syntax's -- a clone's line follows it (rig RF-2); one set of pages, every live place held
 core/viewer.py:7091	Viewer.poll	field.on.other	place.anchor	P	the place of the view acted in (or each live place)
 core/viewer.py:7092	Viewer.poll	timer.any	self.restore_anchor	P	every place's anchor
 core/viewer.py:7096	Viewer.poll	timer.any	self._tighten_titles	T	the poll's own deferred work

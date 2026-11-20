@@ -1552,5 +1552,172 @@ for arm, clone_page in (("p. 1", 1), ("no stored page", None)):
           "at the load (laid, owed, x, stored) %r; x %.1f, want %.1f, p. %d"
           % (seen, clone.x, want, page_shown(v, clone)))
 
+# ===================================================================== fo8
+# The fold's font tick (BS-4): his own size in PdfPane Pages.sublime-settings,
+# changed with PDFs open, lays every view of the syntax out again, and the
+# poll notices by the line's height. The tab and a clone read page 300 at
+# 0.4 at line 4 / chrome 22; the line goes to 18 and the layout to chrome 36.
+# Sublime may keep the viewport's pixel y (i) or its top line (ii) -- which,
+# is unmeasured -- and both views end on page 300 at 0.4 either way.
+#
+# The view lays out at the probe's own chrome (`laid_chrome`), its rows too:
+# never the Viewer's Layout, which only calibrate moves (attack-f3c's lesson:
+# a fake that reads the product's own numbers agrees with it by
+# construction). Reverts: the font tick removed (today's mixed reads) --
+# variant (ii) lands pages off; `_regeometry_since` never cleared -- a later
+# scroll is not recorded.
+
+class FView(LView):
+    """A view whose rows follow its own laid chrome (fo8)."""
+
+    def clone(self):
+        clone = FView(self.store)
+        clone.layout = self.layout
+        clone.partial = self.partial
+        clone.line_px = self.line_px
+        return clone
+
+    def rows(self, row):
+        if self.bytes_in() or self.whole is None or self.layout is None:
+            return row * self.line_px
+        heights = self.layout._page_heights()
+        row = min(row, len(heights) - 1)
+        return sum(heights[:row]) + row * self.laid_chrome
+
+
+FONT_N = 338
+FONT_PAGE, FONT_FRACTION = 299, 0.4            # page 300 at 0.4, 0-based
+
+
+def font_scene():
+    """The tab and a clone on page 300 at 0.4, laid out at line 4 / chrome
+    22, each place's reading taken."""
+    sublime._pending[:] = []
+    del sublime._delayed[:]
+    view = FView()
+    view.line_px = 4.0
+    v = V.Viewer(view, PDF, FakeBackend(FONT_N))
+    V.VIEWERS[view.id()] = v
+    v.layout = Layout([Box() for _ in range(FONT_N)], chrome=24.0)
+    v.layout.set_width(900)
+    v.width = 900
+    view.layout = v.layout
+    v.write_buffer()
+    v.last_stat = time.time() + 1e9
+    clone = view.clone()
+    clone.row_tops = clone.rows
+    cp = v.place(clone)
+    view.complete(chrome=22.0)
+    tick(v)
+    tick(v)
+    for each in (view, clone):
+        each.y = font_y(each, FONT_PAGE, FONT_FRACTION)
+    tick(v)
+    tick(v)
+    return v, view, clone, cp
+
+
+def span_of(view, page):
+    return view.layout._page_heights()[page] + view.laid_chrome
+
+
+def font_y(view, page, fraction):
+    """The y of (page, fraction) in `view` as it is laid out now."""
+    return view.rows(page) + fraction * span_of(view, page)
+
+
+def font_anchor(view):
+    """(page, fraction) at `view`'s y, by its own layout."""
+    page = 0
+    while page + 1 < FONT_N and view.rows(page + 1) <= view.y:
+        page += 1
+    return page, (view.y - view.rows(page)) / span_of(view, page)
+
+
+def on_page_300(view):
+    page, fraction = font_anchor(view)
+    return page == FONT_PAGE and abs(fraction - FONT_FRACTION) < 0.005
+
+
+def font_change(views, keep, laid=36.0):
+    """The line to 18, the layout to `laid`; each view's y by `keep`: "px"
+    (unchanged) or "line" (the same line's new top, the same px into it)."""
+    for each in views:
+        page = font_anchor(each)[0]
+        into = each.y - each.rows(page)
+        each.line_px = 18.0
+        each.laid_chrome = laid
+        if keep == "line":
+            each.y = each.rows(page) + into
+
+
+for keep in ("px", "line"):
+    v, view, clone, cp = font_scene()
+    tp = v.tab_place
+    ready = (v.layout.chrome == 22.0 and on_page_300(view)
+             and on_page_300(clone) and tp.last_anchor is not None
+             and tp.last_anchor[0] == FONT_PAGE
+             and cp.last_anchor is not None
+             and cp.last_anchor[0] == FONT_PAGE)
+    font_change((view, clone), keep)
+    tick(v)
+    tick(v)
+    check("fo8 (%s) the font tick: calibrate takes 36, the tab and the clone "
+          "back on page 300 at 0.4" % keep, ready and v.layout.chrome == 36.0
+          and on_page_300(view) and on_page_300(clone)
+          and v._regeometry_since is None,
+          "ready %s, chrome %.1f, tab %r, clone %r, window %r"
+          % (ready, v.layout.chrome, font_anchor(view), font_anchor(clone),
+             v._regeometry_since))
+    view.y += 3000.0                            # his wheel, after the window
+    tick(v)
+    want = v.layout.anchor_from(view.y)
+    check("fo8 (%s) and a later scroll is recorded again (the readings "
+          "resumed)" % keep, tp.last_anchor is not None
+          and tp.last_anchor[0] == want[0]
+          and abs(tp.last_anchor[1] - want[1]) < 1e-6,
+          "stored %r, the view's %r" % (tp.last_anchor, want))
+
+# A move of ours inside the window wins at the restore: the layout is half
+# way through its re-layout for a tick (an extent no Layout takes), a goto
+# of ours lands meanwhile, then the layout settles at 36.
+v, view, clone, cp = font_scene()
+for each in (view, clone):
+    each.refused = 1000.0                       # laid out in part
+font_change((view, clone), "px")
+tick(v)
+opened = v._regeometry_since is not None and v.layout.chrome == 22.0
+v.tab_place.goto(100, remember=False)
+sublime.drain()
+for each in (view, clone):
+    each.refused = None
+tick(v)
+tick(v)
+check("fo8 a move of ours inside the window wins: the tab on page 100, the "
+      "clone back on page 300", opened and page_shown(v, view) == 100
+      and on_page_300(clone) and v._regeometry_since is None,
+      "window opened %s, tab p. %d, clone %r"
+      % (opened, page_shown(v, view), font_anchor(clone)))
+
+# And a layout that never settles closes the window REGEOMETRY_S after the
+# font tick: the readings resume, whatever the layout.
+v, view, clone, cp = font_scene()
+for each in (view, clone):
+    each.refused = 1000.0
+font_change((view, clone), "px")
+tick(v)
+held = v._regeometry_since is not None
+for _ in range(int(V.REGEOMETRY_S / 0.12) + 2):
+    tick(v)
+closed = v._regeometry_since is None
+view.y = 5000.0
+tick(v)
+check("fo8 a layout that never settles: the window closes after "
+      "REGEOMETRY_S, the readings resume", held and closed
+      and v.tab_place.last_anchor is not None
+      and v.tab_place.last_anchor[0] == v.layout.anchor_from(5000.0)[0],
+      "opened %s, closed %s, stored %r" % (held, closed,
+                                          v.tab_place.last_anchor))
+
 print("RESULT:", "PASS" if not FAIL else "FAIL -- %s" % ", ".join(FAIL))
 sys.exit(1 if FAIL else 0)

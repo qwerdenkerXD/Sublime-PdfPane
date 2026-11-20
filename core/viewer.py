@@ -691,6 +691,11 @@ NO_PAGE = u"\u2013"
 # whole at on_ready): 3 x 39.9 s, rounded up.
 LAST_EXIT_S = 120.0
 
+# The longest the poll's font tick waits for the new layout to settle
+# before its readings resume anyway (the fold, BS-4): big20k's re-layout
+# after a change of font_size took 4-6 s (the fold's rig, RX).
+REGEOMETRY_S = 10.0
+
 # How much of a section title the status bar will carry. A LaTeX section can
 # be a sentence long, and the bar is shared with every other package. Cut by
 # overlay.shorten, which the page titles share.
@@ -2639,6 +2644,12 @@ class Viewer:
         self.last_layout = None
         self.last_stat = 0.0
         self.last_refit = 0.0
+        # The font tick's (poll; the fold, BS-4): the tab's line height as
+        # the last tick read it (None until the first), and when a change of
+        # it opened the window in which the views' readings wait for the
+        # new layout (None while none is open).
+        self._line_height = None
+        self._regeometry_since = None
         self.ps = sublime.PhantomSet(view, "pdfpane")
         # Each view's own: where it is, its history, its selection, its
         # pending restore (Place). The tab's is made here; a clone's when it
@@ -10123,15 +10134,45 @@ class Viewer:
                     place.hold_anchor(anchor, count)
             sublime.set_timeout(self._follow_rewrite, 0)
             return
+        now = time.time()
+        places = self.live_places()
+        # The font tick (the fold, BS-4). His own size in Packages/User/
+        # PdfPane Pages.sublime-settings, edited with PDFs open, makes
+        # Sublime lay every view of the syntax out again, and no event says
+        # so: the line's height is the one cheap question that notices.
+        # Until calibrate() has the new chrome, a view's y in the NEW layout
+        # would be mapped with the OLD chrome -- by the readings below and
+        # by calibrate's own branch. If Sublime keeps the top line across
+        # the re-layout, that lands about (the line's change x the pages
+        # above) off: page 300 at 14 px is ~4,200 px. If it keeps the pixel
+        # y, the mixed read happens to be right; which one it does is
+        # unmeasured, so the rule does not depend on it. Each live place
+        # keeps the anchor the previous tick read -- wholly in the old
+        # geometry, at most an eighth of a second old -- with the count of
+        # our moves now, so a move of ours inside the window wins at the
+        # restore (N2). The first tick only records the height.
+        line = self.view.line_height()
+        if line != self._line_height:
+            if self._line_height is not None:
+                for place in places:
+                    if place.last_anchor is not None:
+                        place.hold_anchor(place.last_anchor,
+                                          place.destinations)
+                self._regeometry_since = now
+            self._line_height = line
+        # While the window is open no reading is taken, no refit is made,
+        # and calibrate's branch keeps the held anchors.
+        regeometry = self._regeometry_since is not None
+
         # And where the reader is, while the buffer still means something.
         # A repair restores to this: the tick before the clobber is at most
         # an eighth of a second old, and it is the last moment at which the
         # viewport describes pages rather than somebody else's lines. And
         # while a restore is pending, its target is where the reader is, not
         # the host line Sublime's find scrolled to (step 0, item 4). Each
-        # view's own, in its own layout.
-        places = self.live_places()
-        for place in places:
+        # view's own, in its own layout. Not inside the font tick's window.
+        reading = [] if regeometry else places
+        for place in reading:
             # Only while the view is a reading of the pages (design 3, 2.1):
             # otherwise the stored place IS where the reader is, and moves
             # of ours write it. And only if no move of ours came during the
@@ -10152,13 +10193,15 @@ class Viewer:
 
         # A width change means a refit. The threshold and the cooldown both
         # matter: an appearing scrollbar moves the width by a few pixels, and
-        # re-rasterising on every such twitch can oscillate into a loop.
+        # re-rasterising on every such twitch can oscillate into a loop. It
+        # waits out the font tick's window: a refit's keep_anchors would read
+        # mixed, and a width that moved with the font is refit once the
+        # window closes, against the settled chrome.
         extent = self.view.viewport_extent()
-        now = time.time()
         if self.last_extent is None:
             self.last_extent = extent
-        elif (abs(extent[0] - self.last_extent[0]) > 4
-                and now - self.last_refit > 0.3):
+        elif not regeometry and (abs(extent[0] - self.last_extent[0]) > 4
+                                 and now - self.last_refit > 0.3):
             self.last_extent = extent
             self.last_refit = now
             # poll() runs on Sublime's async thread, and invalidate() mutates
@@ -10176,12 +10219,17 @@ class Viewer:
         # reading rather than trusting the measured ~24. Placeholders hold the
         # height constant, so this converges immediately and stays put.
         measured = self.view.layout_extent()
+        calibrated = False
         if measured != self.last_layout:
             self.last_layout = measured
+            calibrated = True
             before = self.layout.chrome
-            # Each count before its anchor (F5, N2).
-            anchors = [(place, place.destinations, place.reader_anchor())
-                       for place in places]
+            # Each count before its anchor (F5, N2). Inside the font tick's
+            # window the anchors held at its start stand: a reading now
+            # would be mixed.
+            anchors = [] if regeometry else [
+                (place, place.destinations, place.reader_anchor())
+                for place in places]
             if self.layout.calibrate(measured[1]) != before:
                 for place, count, anchor in anchors:
                     place.hold_anchor(anchor, count)
@@ -10190,6 +10238,12 @@ class Viewer:
             # _tighten_titles reads the width again when it runs.
             if self._title_overflowed(measured[0]):
                 sublime.set_timeout(self._tighten_titles, 0)
+        # The window closes at the first new reading the Layout takes, after
+        # calibrate has adopted it -- or REGEOMETRY_S after the font tick,
+        # however the layout went. The readings resume from the next tick.
+        if regeometry and ((calibrated and self.layout.settled(measured[1]))
+                           or now - self._regeometry_since >= REGEOMETRY_S):
+            self._regeometry_since = None
 
         # Fresh-open landings (design 3, 2.3, 2.6): a place not laid out
         # yet is laid at the first reading that qualifies, and what is owed
