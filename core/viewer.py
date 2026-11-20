@@ -2650,7 +2650,7 @@ class Viewer:
         # new layout (None while none is open).
         self._line_height = None
         self._regeometry_since = None
-        self.ps = sublime.PhantomSet(view, "pdfpane")
+        self.ps = sublime.PhantomSet(view, PHANTOM_KEY)
         # Each view's own: where it is, its history, its selection, its
         # pending restore (Place). The tab's is made here; a clone's when it
         # is first read or asked for.
@@ -12436,6 +12436,10 @@ PROCESS_TOKEN = "_pdfpane_process"
 CAPTION_MARK = "pdf_pane_caption"
 #: A tab the unload took off its PDF: the name boot.py gives back (D-1').
 DETACHED = "pdf_pane_detached"
+#: The key of every Viewer's PhantomSet: the pages (the fold: one block
+#: phantom a page). boot.py holds the same name, pinned equal by
+#: tests/test_wiring.py: its detach erases the pages before Plain Text.
+PHANTOM_KEY = "pdfpane"
 #: (C) C-7: a Save As open at an unload leaves its finished copy in TEMP,
 #: and its views this: [process, generation, copy path, target]. Read only
 #: while the buffer's mark is of the same process and generation (S-6's

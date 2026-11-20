@@ -52,6 +52,9 @@ DETACHED = "pdf_pane_detached"
 OFF = " (PdfPane is off)"
 CAPTION_MARK = "pdf_pane_caption"
 PLAIN_TEXT = "Packages/Text/Plain text.tmLanguage"
+#: The key of a Viewer's PhantomSet, the pages: core/viewer.py's name, pinned
+#: equal. The detach erases them before Plain Text (_to_plain_text).
+PHANTOM_KEY = "pdfpane"
 #: The open-save mark, [process, generation] (S-1), and the attribute of
 #: Sublime's sublime_plugin module that holds this process's token: core's
 #: names, pinned equal.
@@ -242,6 +245,21 @@ def _each(views, act):
             traceback.print_exc()
 
 
+def _to_plain_text(views):
+    """Plain Text on every view of one buffer, its pages erased FIRST (the
+    fold, BS-5). An unvouched unload (a Package Control upgrade, a disable)
+    detaches before the core's plugin_unloaded, so the pages are still up;
+    Plain Text then changes the font from the page syntax's 1 to his size
+    under every block, a full re-layout: 4-6 s per big document (the fold's
+    rig, RX). erase_phantoms is buffer-wide (measured), so one view erases
+    them for all; the Viewer's later close erases ids already gone."""
+    try:
+        views[0].erase_phantoms(PHANTOM_KEY)
+    except Exception:
+        traceback.print_exc()
+    _each(views, lambda view: view.assign_syntax(PLAIN_TEXT))
+
+
 def _detach_group(views):
     """D-1''', one buffer: take it off its PDF, so that no save can write
     the page lines over the document while no PdfPane listener is
@@ -284,7 +302,7 @@ def _detach_group(views):
         # no caption (K-CAP: the tab is named). His accepted cost, X-OFF: a
         # Save As it opens while off is prefilled with its PDF's name
         # (RP-1; its source unmeasured).
-        _each(views, lambda view: view.assign_syntax(PLAIN_TEXT))
+        _to_plain_text(views)
         return
     if name is not None:
         _each(views, lambda view: view.settings().set(DETACHED, back))
@@ -302,7 +320,7 @@ def _detach_group(views):
         if _named(views[0]):
             print("PdfPane: could not take %s off its PDF -- a save of it "
                   "while PdfPane is off would write over it" % pdf)
-            _each(views, lambda view: view.assign_syntax(PLAIN_TEXT))
+            _to_plain_text(views)
             return
     elif not any(view.settings().get(DETACHED) for view in views):
         # Nothing a save could hit, so no record; the caption's mark, so
@@ -313,7 +331,7 @@ def _detach_group(views):
         _each(views, lambda view: view.settings().set(CAPTION_MARK, True))
     # Nameless by now (K-CAP: a view still named gets no caption).
     _each(views, lambda view: caption_if_nameless(view, caption))
-    _each(views, lambda view: view.assign_syntax(PLAIN_TEXT))
+    _to_plain_text(views)
 
 
 def _named(view):

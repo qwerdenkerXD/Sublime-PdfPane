@@ -4589,7 +4589,7 @@ class TestTheMarkAndTheDetach(unittest.TestCase):
         boot = self.constants("boot.py")
         viewer = self.constants("viewer.py")
         for name in ("DETACHED", "CAPTION_MARK", "SAVE_OPEN",
-                     "PROCESS_TOKEN"):
+                     "PROCESS_TOKEN", "PHANTOM_KEY"):
             self.assertEqual(ast.literal_eval(boot[name]),
                              ast.literal_eval(viewer[name]), name)
         savenet = self.constants("savenet.py")
@@ -4695,7 +4695,7 @@ class TestTheMarkAndTheDetach(unittest.TestCase):
         tail = [ast.unparse(x) for x in node.body[-2:]]
         self.assertEqual(tail, [
             "_each(views, lambda view: caption_if_nameless(view, caption))",
-            "_each(views, lambda view: view.assign_syntax(PLAIN_TEXT))"])
+            "_to_plain_text(views)"])
         named = [x for x in node.body if isinstance(x, ast.If)
                  and ast.unparse(x.test) == "name is not None"]
         self.assertEqual(len(named), 1)
@@ -6215,3 +6215,29 @@ class TestTheFold(unittest.TestCase):
         self.assertNotIn("line_height", run)
         self.assertNotIn("line_height",
                          _code(_defs(_tree("viewer.py"))["Place.scroll_by"]))
+
+
+class TestTheDetachErasesThePages(unittest.TestCase):
+    """The fold's BS-5 (row fo7 (c) and its one rule): every Plain Text of
+    the detach goes through _to_plain_text, which erases the pages under
+    the Viewer's own key first; boot's key is core's."""
+
+    def test_fo7c_one_key(self):
+        boot = TestTheMarkAndTheDetach.constants("boot.py")
+        viewer = TestTheMarkAndTheDetach.constants("viewer.py")
+        self.assertEqual(ast.literal_eval(boot["PHANTOM_KEY"]),
+                         ast.literal_eval(viewer["PHANTOM_KEY"]))
+        self.assertIn("self.ps = sublime.PhantomSet(view, PHANTOM_KEY)",
+                      _code(_defs(_tree("viewer.py"))["Viewer.__init__"]))
+
+    def test_fo7_one_rule_the_erase_first(self):
+        boot = _defs(_tree("boot.py"))
+        helper = [ast.unparse(x) for x in boot["_to_plain_text"].body[1:]]
+        self.assertEqual(len(helper), 2, helper)
+        self.assertIn("views[0].erase_phantoms(PHANTOM_KEY)", helper[0])
+        self.assertEqual(helper[1], "_each(views, lambda view: "
+                                    "view.assign_syntax(PLAIN_TEXT))")
+        source = _read("boot.py")
+        self.assertEqual(source.count("assign_syntax(PLAIN_TEXT)"), 1)
+        self.assertEqual(_code(boot["_detach_group"]).count(
+            "_to_plain_text(views)"), 3)

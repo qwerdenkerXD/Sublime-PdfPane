@@ -173,6 +173,9 @@ ROWS = [
     ("x-mark-unset@clears", "pass"),
     ("x-stuck-then-off@clears", "pass"),
     ("stuck-a2@clears", "pass"),
+    # The fold (BS-5): every Plain Text branch of the detach erases the
+    # pages first; the core's close after it raises nothing.
+    ("fo7-detach-erase", "pass"),
 ]
 ORDERS = ("314", "33")
 
@@ -4162,6 +4165,101 @@ elif ROUTE == "rv-b40-write-inside-save":
     TAB1.dirty = True
     save(TAB1, inside=lambda: shutil.copy(os.path.join(FIX, "outline.pdf"), P1))
     say("  v.pdf after", sha(P1))
+
+elif ROUTE == "fo7-detach-erase":
+    # The fold's BS-5, row fo7: an unvouched unload detaches BEFORE the
+    # core's plugin_unloaded, so the pages are still up when Plain Text
+    # changes the font under them (a full re-layout per big document).
+    # (a) In each Plain Text branch -- a save open, a buffer that could not
+    # be taken off its PDF, the normal end -- erase_phantoms("pdfpane") is
+    # recorded before any assign_syntax(PLAIN_TEXT) of that buffer. (b) The
+    # core's close after it raises nothing and leaves no phantom. Reverts:
+    # the erase dropped from _to_plain_text, or one branch assigning Plain
+    # Text directly.
+    import traceback as tb
+    LOG = []
+    printed = []
+    real_print_exc = tb.print_exc
+
+    def counted(*a, **k):
+        printed.append(1)
+        real_print_exc(*a, **k)
+    tb.print_exc = counted
+
+    def erase(self, key):
+        """Buffer-wide (measured): every Viewer's set of that key on this
+        buffer emptied, whichever view asked."""
+        LOG.append(("erase", self.buf.bid, key))
+        core = live()
+        if core is not None:
+            for viewer in list(core.viewer.VIEWERS.values()):
+                if viewer.view.buf is self.buf and viewer.ps.key == key:
+                    viewer.ps.phantoms = []
+
+    def assign(self, syntax):
+        LOG.append(("syntax", self.buf.bid, syntax))
+        self.syntax = syntax
+    View.erase_phantoms = erase
+    View.assign_syntax = assign
+
+    def erased_first(tab, since):
+        log = LOG[since:]
+        bid = tab.buf.bid
+        erases = [i for i, e in enumerate(log)
+                  if e == ("erase", bid, "pdfpane")]
+        plains = [i for i, e in enumerate(log)
+                  if e == ("syntax", bid, PLAIN_TEXT)]
+        return bool(erases and plains) and erases[0] < plains[0], \
+            (erases[:1], plains[:1])
+
+    def pages_up(tab):
+        viewer = live().viewer.VIEWERS.get(tab.id())
+        return viewer is not None and len(viewer.ps.phantoms) > 0
+
+    def keeping(view):
+        def retarget(p):
+            if p != "":
+                View.retarget(view, p)
+        return retarget
+
+    # The saving branch last: it leaves its tab stuck, with no Viewer at
+    # the next load (S-4).
+    for branch in ("normal", "could not take off", "saving"):
+        settle(loaded)
+        up = all(pages_up(tab) for tab in TABS)
+        viewers = [live().viewer.VIEWERS[tab.id()] for tab in TABS]
+        since, errors = len(LOG), len(printed)
+        if branch == "normal":
+            off()
+        elif branch == "saving":
+            add_mark(TAB1)
+            save(TAB1, inside=off)
+        else:
+            TAB1.retarget = keeping(TAB1)
+            off()
+            del TAB1.retarget
+        first, seen = erased_first(TAB1, since)
+        check("fo7 (a) %s: the pages erased before Plain Text" % branch,
+              up and first and TAB1.syntax == PLAIN_TEXT,
+              "pages up %s, first erase/plain at %r" % (up, seen))
+        # Each branch by its own record: the normal end takes the tab off
+        # (no name, the record); one that could not stays named at its PDF
+        # with the record set before the retarget; a save open keeps its
+        # name and gets no record.
+        record = TAB1.settings().get("pdf_pane_detached")
+        want = {"normal": (None, P1), "could not take off": (P1, P1)}.get(
+            branch, (TAB1.file_name() or "?", None))
+        check("fo7 (a) %s: the branch it is" % branch,
+              (TAB1.file_name(), record) == want, (TAB1.file_name(), record))
+        check("fo7 (b) %s: the core's close after it raised nothing, left no "
+              "phantom" % branch, len(printed) == errors
+              and all(not viewer.ps.phantoms for viewer in viewers),
+              "%d raised, %r" % (len(printed) - errors,
+                                 [len(viewer.ps.phantoms)
+                                  for viewer in viewers]))
+        if branch != "saving":
+            reload_boot()
+    tb.print_exc = real_print_exc
 
 elif ROUTE == "x-giveback-caption":
     # The caption sweep: a detached tab that also carries pdf_pane_caption,
