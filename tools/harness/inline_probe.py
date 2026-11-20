@@ -368,11 +368,14 @@ for em in (6.05, 8.25, 9.0, 11.55, 21.0):
     v.apply_width()
     v.apply_phantoms()
     vw = view.viewport_extent()[0]
-    host = math.ceil(V.HOST_EMS * em)
+    # The host line's width as MEASURED (rig RI-6: 30 px at Consolas 11's em
+    # 8.25, 3.64 em), never the product's own constant.
+    host = math.ceil(3.64 * em)
     paper = v.width
     left = v.paper_left()
     right_edge = left + paper + em + 5
-    centred = abs(left - (vw - host - paper) / 2.0) <= 1.0
+    centred = abs(left - (vw - math.ceil(V.HOST_EMS * em) - paper) / 2.0) \
+        <= 1.0
     results.append((em, paper, left, right_edge <= vw,
                     right_edge + host <= vw, centred))
     close_all()
