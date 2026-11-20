@@ -3930,11 +3930,16 @@ def _():
 
 # ------------------------------------------------------------------------ run
 
+# The read-back rows run under THE BELT (savenet_probe's BELT: the buffer's
+# reload_file_on_change kept true), where F1's dormant read-back still acts.
+BELT_ROWS = {64, 81}
+
 wanted = [int(a) for a in sys.argv[1:] if a.isdigit()]
 for number in sorted(ROWS):
     if wanted and number not in wanted:
         continue
     fn, runs = ROWS[number]
+    BELT[0] = number in BELT_ROWS
     fresh()
     try:
         fn()

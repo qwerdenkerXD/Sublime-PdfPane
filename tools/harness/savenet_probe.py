@@ -208,6 +208,18 @@ class Buf:
         # Every PhantomSet made through a view of it: phantoms belong to the
         # buffer (rig "Phantoms across views", 3/3).
         self.phantom_sets = []
+        # Its PER_BUFFER settings (reload_file_on_change).
+        self.settings = {}
+
+    def watched(self):
+        """Does Sublime watch this buffer's file -- its reload_file_on_change,
+        set on it or his Preferences'? The measured rule (rig 'F1 arms
+        (2911739)' R-1, R-3, R-4, R-2 kept): with it False Sublime neither
+        re-reads the file nor boxes "changed on disk" for the buffer -- not
+        at a retarget (a put-back), not at an outside change; with it True,
+        box-diag's model (R-1 (c), R-5 'erased': the controls)."""
+        return bool(self.settings.get("reload_file_on_change",
+                                      RFOC_PREF[0]))
 
     def has_state(self):
         """Does Sublime hold a file state for it: read or saved, not a
@@ -364,17 +376,52 @@ def shown(buf, key="pdfpane"):
             for p in phantoms.phantoms]
 
 
+#: The buffer's settings, as measured (rig 'F1 arms (2911739)', f1-pvcheck x2,
+#: 4215): set or erased through one view, every view of the buffer reads
+#: the new value. atomic_save and every other key stay per view.
+PER_BUFFER = ("reload_file_on_change",)
+#: His Preferences' reload_file_on_change (Sublime's default true).
+RFOC_PREF = [True]
+#: THE BELT (F1): something keeps every buffer's reload_file_on_change true
+#: -- another plugin, or he -- so PdfPane's False never stands and its
+#: dormant read-back runs as before F1. The rows of the read-back machinery
+#: (125-249) run under it: they test the belt. Set by the runner per row
+#: (BELT_ROWS), never by reset(), so a row's own resets keep it.
+BELT = [False]
+
+
 class ViewSettings(sublime._Settings):
     """A view's settings over his Preferences, as Sublime layers them: a
-    key the view does not set reads his own value (atomic_save: ATOMIC)."""
+    key the view does not set reads his own value (atomic_save: ATOMIC).
+    A PER_BUFFER key lives on the view's buffer (the measured rule)."""
+
+    def __init__(self, buf=None):
+        sublime._Settings.__init__(self)
+        self.buf = buf
 
     def get(self, k, d=None):
+        if k in PER_BUFFER and self.buf is not None:
+            if k in self.buf.settings:
+                return self.buf.settings[k]
+            return RFOC_PREF[0] if k == "reload_file_on_change" else d
         if k == "atomic_save" and k not in self:
             return ATOMIC[0]
         if k == "save_on_focus_lost" and k not in self \
                 and SOFL_PREF[0] is not None:
             return SOFL_PREF[0]
         return dict.get(self, k, d)
+
+    def set(self, k, v):
+        if k in PER_BUFFER and self.buf is not None:
+            self.buf.settings[k] = True if BELT[0] else v
+            return
+        self[k] = v
+
+    def erase(self, k):
+        if k in PER_BUFFER and self.buf is not None:
+            self.buf.settings.pop(k, None)
+            return
+        self.pop(k, None)
 
     def has(self, k):
         """True for a key his Preferences set too (rig n0-ph): has() cannot
@@ -398,7 +445,7 @@ class View(sublime.View):
         buf.views.append(self)
         win.views_.append(self)
         win.active = self
-        self._s = ViewSettings()
+        self._s = ViewSettings(buf)
         self.valid = True
         self.status = {}
         self.caption = ""
@@ -686,13 +733,14 @@ def read_into(buf, name, view, data=None, ident=None):
 
 
 def reread(buf, name, view=None):
-    if buf.name != name or buf.dirty() or not os.path.isfile(name):
+    if buf.name != name or buf.dirty() or not os.path.isfile(name) \
+            or not buf.watched():
         return
     read_into(buf, name, view)          # the reload (bd-c)
 
 
 def changed_check(buf, name, view):
-    if buf.name != name or not os.path.isfile(name):
+    if buf.name != name or not os.path.isfile(name) or not buf.watched():
         return
     if buf.state == ("read", name):
         return                          # it matches: nothing
@@ -731,7 +779,7 @@ def another_program_replaces(path, source):
 
 
 def watcher_check(buf, name, view):
-    if buf.name != name or not os.path.isfile(name):
+    if buf.name != name or not os.path.isfile(name) or not buf.watched():
         return
     if buf.read_identity == savenet.identity(os.stat(name)):
         return                          # it read this file: nothing
@@ -1441,7 +1489,7 @@ def save_buffer(buf, origin=None, after_first_pre=None, gap=None,
             hook(view, "on_post_save")
     while AFTER_POST:
         AFTER_POST.pop(0)()
-    if not ok and failed == "folder" and buf.has_state():
+    if not ok and failed == "folder" and buf.has_state() and buf.watched():
         CHANGED.append(os.path.basename(asked))   # P8: C after U, or alone
     if not ok and not quiet:
         box_at = origin if origin is not None else views[0]
@@ -1850,6 +1898,7 @@ def reset():
     if hasattr(P, "findui"):
         P.findui._FOCUS.clear()
     RESOLVED[0] = False
+    RFOC_PREF[0] = True
     READ_MS[0] = 20
     for handle in list(WINAPI.handles):
         WINAPI.CloseHandle(handle)
@@ -18355,17 +18404,24 @@ def capture(fn):
     return out
 
 
+# The rows of the read-back machinery, dormant under F1: each runs under
+# THE BELT (the buffer's reload_file_on_change kept true), the one state in
+# which that machinery still acts.
+BELT_ROWS = {125, 132, 136, 154, 155, 159, 162, 165, 178, 211, 249}
+
 wanted = [int(a) for a in sys.argv[1:] if a.isdigit()]
 only_model = "model" in sys.argv[1:] and not wanted
 for number in sorted(ROWS):
     if (wanted and number not in wanted) or only_model:
         continue
+    BELT[0] = False
     reset()
     check("row %d: the control tab saves intact and writes its mark"
           % number, control())
     fn, runs = ROWS[number]
     for run in runs or [()]:
         reset()
+        BELT[0] = number in BELT_ROWS
         try:
             fn(*run)
         except Exception as e:
