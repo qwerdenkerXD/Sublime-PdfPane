@@ -285,9 +285,9 @@ Any size works. PdfPane measures the new gap and keeps your page on screen,
 also when you change that file with PDFs open; a very large document stalls
 once, for a few seconds, while Sublime lays it out again.
 
-PdfPane's own keys are the same at every size: `pageup` and `pagedown`, the
-arrows and `space` move by the window, not by lines, and the wheel with
-`ctrl` held still zooms the page.
+PdfPane's own keys are the same at every size: `pageup` and `pagedown` move
+by page, the arrows and `space` by the window, never by lines, and the wheel
+with `ctrl` held still zooms the page.
 
 ### The find panel
 

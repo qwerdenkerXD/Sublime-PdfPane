@@ -29,7 +29,7 @@ anything needing your eye, anything about your keymap or your packages — is
 written down in `docs/PLAN.md`, and what is left in this file is in one of
 those classes or waiting for a sitting.
 
-**Boxes marked [rig] are the rig's, not yours** (classed 2026-09-29): 29 are
+**Boxes marked [rig] are the rig's, not yours** (classed 2026-09-29): 28 are
 left, each answerable by a run of that rig (`../PdfPane-Rig`, frozen since
 2026-10-14) on its clean profile once its next build step (stage 1b) is in.
 Its first batch (2026-10-10) answered five, narrowed two, and found that a PDF
@@ -157,9 +157,9 @@ are 4200's behaviour, while every number the rig took is 4213's. Where the two
 disagree, the build is the reason and neither is wrong.
 
 This section gathers what were sections 8 to 11, in the order of one
-sitting, grouped by what you have open. **8a** needs an old checkout, so do
-it first or last; **8g** sends a tab to the prompt and **8i** needs a
-restart, so they come late.
+sitting, grouped by what you have open. (8a, its one box on an old
+checkout, is retired by the fold, 2026-11-20.) **8g** sends a tab to the
+prompt and **8i** needs a restart, so they come late.
 
 **The console closes the find panel.** Opening it takes the panel's place,
 and PdfPane then does what it does for any panel that replaces find: it
@@ -181,18 +181,6 @@ command palette is an overlay and leaves the panel alone.
 
 Each check says what a working run looks like, then **Log:**, the line that
 answers it; *none* means your eye is the answer.
-
-### 8a. The gaps, on the build before the titles
-
-- [ ] [rig] **The gaps did not move.** On one real document, with the same window
-      size, zoom and editor font, read `window.active_view().layout_extent()`
-      in the console on f9626b8 and again on this build. To run f9626b8
-      without touching your checkout, export it from the repository with
-      `git archive f9626b8 | tar -x -C <an empty folder>`; then, with
-      Sublime closed, point the `PdfPane` junction in your Packages folder
-      at that folder for the one reading, and back afterwards. **Working:** the
-      two readings are identical: a title costs its line no height.
-      **Log:** the two printed pairs.
 
 ### 8b. One PDF tab, nothing searched: the titles and the scheme
 
@@ -820,6 +808,9 @@ between are your hands.
       size and with User size 11. RB-9: the find panel (typed, Enter, F3,
       Find All) and the link click. RB-10: a global Preferences
       `font_size` change leaves the tab's line at 4 and its chrome at 22.
+      RB-12 (the review's C3-6): big20k, or another long document with an
+      outline -- the stall at the outline's arrival, and at a title
+      tightening step if one comes.
       **Working:** those figures; no page lost across a size change.
 - [ ] **The fold, by your eye and in your trial** (built 2026-11-20). The
       title's look and place over each page (Mariana and Breakers), the gap

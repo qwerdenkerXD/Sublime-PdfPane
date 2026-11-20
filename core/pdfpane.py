@@ -1423,8 +1423,10 @@ class PdfPaneDisableAutoOpenCommand(sublime_plugin.ApplicationCommand):
 # all: the package's `PdfPane Pages.sublime-settings` gives the page syntax
 # its own `font_size`, a layer after his Preferences and a project's. The
 # interception stays because ctrl+wheel is the reader's zoom, which every
-# PDF reader has; a per-view font command would also be beaten by that
-# layer and do nothing visible.
+# PDF reader has; let through, Sublime's font commands would change the
+# global Preferences' font_size, which that layer beats, so they would do
+# nothing visible in the tab. (A per-view font_size -- the console, another
+# plugin -- does beat the layer: Sublime's behaviour, no guard.)
 _FONT_COMMANDS = {
     "increase_font_size": {"factor": 1.25},
     "decrease_font_size": {"factor": 0.8},

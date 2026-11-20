@@ -1762,9 +1762,14 @@ What a save of a PDF tab does now:
     - **The font tick** (BS-4): a change of the line's height -- his file edited with PDFs open -- is noticed by the
       poll, before its readings. Each live place holds the anchor the previous tick read (the old geometry); no
       reading, no refit while the window is open; calibrate's branch keeps the held anchors and restores every view
-      when the chrome moved; the window closes at the first new reading `Layout.settled` takes, or after
-      `REGEOMETRY_S` = 10 s. Right whichever y Sublime keeps across a re-layout (pixel or line; unmeasured, RB-3
-      records it); without the tick the clone landed three pages off even with the pixel y kept (fo8's revert).
+      when the chrome moved. The height is read again after the extent (the review's C3-1): a re-layout landing
+      between the two reads makes that tick the font tick -- its readings put back, the previous tick's anchors held,
+      and calibrate takes the new extent with them. The window closes on the first tick, from the font tick's own on,
+      whose extent reading is new (differs from the last taken) and is one `Layout.settled` takes, once calibrate has
+      adopted it -- or `REGEOMETRY_S` = 10 s after the font tick (C3-2: an unchanged reading is the old layout's, settled
+      too, and would close the window before the re-layout arrives). Right whichever y Sublime keeps across a
+      re-layout (pixel or line; unmeasured, RB-3 records it); without the tick the clone landed three pages off even
+      with the pixel y kept (fo8's revert).
     - **The detach erases the pages first** (BS-5): `boot._to_plain_text` erases the buffer's `PHANTOM_KEY` set,
       then Plain Text, in all three branches of `_detach_group`; `PHANTOM_KEY` is viewer.py's, boot's copy pinned
       equal. Otherwise an unvouched unload changes the font under every block: 4-6 s per big document.
@@ -1780,11 +1785,13 @@ What a save of a PDF tab does now:
       re-pushed bodies carry the shorter one (revert: `_title_overflowed` False); fo5 the settings file beside the
       syntax, its base name, exactly `{"font_size": 1}` (reverts: the value 2, the file renamed); fo6 no
       `set`/`erase` of `font_size` in core or boot (revert: a write in `y_everywhere`); fo7 (boot_probe, both unload
-      orders) the erase before Plain Text in each branch, the core's close after it quiet, the key pinned (reverts:
-      the erase dropped, one branch direct, one key changed); fo8 (landing_probe, a view laid out at the probe's own
-      chrome) the tab and a clone back on page 300 at 0.4 across line 4 / chrome 22 to 18 / 36, the y kept in px or
-      by line, a later scroll recorded, a move of ours inside the window winning, the window closing after
-      REGEOMETRY_S (reverts: the tick removed; the window never closed); fo9-fo10 pins (no `_retitle` in viewer.py;
+      orders; its model erases by key off the buffer, and the core's later close erases the gone ids again, which are
+      ignored) the erase before Plain Text in each branch with nothing drawn under Plain Text, the core's close after
+      it quiet, the key pinned (reverts: the erase dropped, one branch direct, boot's key or the core's changed); fo8
+      (landing_probe, a view laid out at the probe's own chrome) the tab and a clone back on page 300 at 0.4 across
+      line 4 / chrome 22 to 18 / 36, the y kept in px or by line, a re-layout inside one tick (the race), a later
+      scroll recorded, a move of ours inside the window winning, the window closing after REGEOMETRY_S (reverts: the
+      tick removed; no second read; the window never closed); fo9-fo10 pins (no `_retitle` in viewer.py;
       the scroll keys by viewport fractions); fo11 every text of a body under a px font-size (revert: the title's px
       dropped); fo12 the phantom, native, savenet and suffix probes count one a page (suffix_probe's
       `phantom_points` was one more two-a-page reader).
@@ -1797,7 +1804,12 @@ What a save of a PDF tab does now:
       pages is 4 px; no click work, no rows, no option (c). Class 3: **X-FOLD-FONT-COST** a change of his size with
       PDFs open costs one re-layout per open view, ~0.2 ms a phantom (4-6 s on big20k); his own act, once.
       **X-FOLD-FONT-MAX** `_chrome_of` accepts 0-200, so a line taller than 182 px (a font around 100 and up) makes
-      calibrate refuse every reading; the offsets keep the old chrome. **X-FOLD-UPGRADE** the build that first ships
+      calibrate refuse every reading; the offsets keep the old chrome. **X-FOLD-RETITLE** (unmeasured; VERIFY's
+      RB-12): the outline's arrival, and each `_tighten_titles` step, now re-add the block of every page whose title
+      changed -- most pages of an outlined document -- and rebuild every body's html, where until the fold only the
+      small inline titles were redrawn; what that costs on big20k with an outline is the rig's to say. **VERIFY §8a**'s
+      "[rig] The gaps did not move" (a title costs its line no height) is retired: under the fold the title row costs
+      every page 14 px by design, and RB-1 reads the chrome. **X-FOLD-UPGRADE** the build that first ships
       the file: under Package Control the unload's detach comes first and nothing is paid; in his junctioned dev tree
       a pull while Sublime runs applies the file under the old generation's two phantoms a page: one re-layout per
       big document, once.
@@ -2542,9 +2554,12 @@ day**: see *"A page mutool stops at no longer takes the document's text with it"
    wiring → edge cases → docs. Step 1 stands on its own and can ship on its own: it is
    useful without B′, and it empties the lines B′ writes its suffix into.
 
-   **Step 1 — the page header.** The `  3 / 338` text leaves the buffer, and the page
-   lines stay, empty. Each page's line carries a title in the strip above the page, in
-   his format: `page 3 of 338 · 2.1 Methods`.
+   **Step 1 — the page header.** *(Its title half is superseded by the fold, 2026-11-20:
+   the title is the first row of the page's own block phantom, pinned in px, and no
+   longer follows the editor's font -- see "The fold" under the 2026-09-23 record.
+   What follows is the history of step 1 as built.)* The `  3 / 338` text leaves the
+   buffer, and the page lines stay, empty. Each page's line carries a title in the strip
+   above the page, in his format: `page 3 of 338 · 2.1 Methods`.
    - **Buffer.** `write_buffer` writes `"\n" * (n - 1)`. That is still one row per page,
      so `Layout`, `text_point(i, 0)` and the click strip are unchanged (step 0 item 11).
      `buffer_is_ours` becomes `view.size() == n - 1`, exact and cheaper than today's line
