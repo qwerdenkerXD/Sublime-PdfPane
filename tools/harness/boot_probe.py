@@ -4172,13 +4172,25 @@ elif ROUTE == "fo7-detach-erase":
     # changes the font under them (a full re-layout per big document).
     # (a) In each Plain Text branch -- a save open, a buffer that could not
     # be taken off its PDF, the normal end -- erase_phantoms("pdfpane") is
-    # recorded before any assign_syntax(PLAIN_TEXT) of that buffer. (b) The
-    # core's close after it raises nothing and leaves no phantom. Reverts:
-    # the erase dropped from _to_plain_text, or one branch assigning Plain
-    # Text directly.
+    # recorded before any assign_syntax(PLAIN_TEXT) of that buffer, and no
+    # page of the core's set is drawn when Plain Text lands. (b) The core's
+    # close after it raises nothing and leaves no phantom, through Sublime's
+    # path for an id already erased: ignored (the review's C3-3). Reverts:
+    # the erase dropped from _to_plain_text, one branch assigning Plain Text
+    # directly, boot's key or the core's changed.
+    #
+    # The model, as Sublime draws: phantoms belong to the buffer; an erase
+    # by key takes every phantom of that key off the buffer, whichever view
+    # asks, and leaves the Viewer's PhantomSet holding ids that are gone; a
+    # PhantomSet's update erases each old phantom by its id, and an id no
+    # longer on the buffer is ignored.
+    import itertools
     import traceback as tb
     LOG = []
     printed = []
+    GONE = {}                           # buffer id -> phantom ids erased
+    IGNORED = []                        # ids erased again: ignored
+    PIDS = itertools.count(1)
     real_print_exc = tb.print_exc
 
     def counted(*a, **k):
@@ -4186,35 +4198,69 @@ elif ROUTE == "fo7-detach-erase":
         real_print_exc(*a, **k)
     tb.print_exc = counted
 
+    def pid(phantom):
+        if not hasattr(phantom, "_pid"):
+            phantom._pid = next(PIDS)
+        return phantom._pid
+
+    # The generation being unloaded, taken at each branch's start: on the
+    # 314 order boot's module is popped from sys.modules before its hook
+    # runs, so live() finds no core while the detach runs.
+    CORE = [None]
+
+    def sets_on(buf):
+        core = CORE[0]
+        return [] if core is None else [
+            viewer.ps for viewer in list(core.viewer.VIEWERS.values())
+            if viewer.view.buf is buf]
+
+    def drawn(buf):
+        gone = GONE.get(buf.bid, set())
+        return sum(1 for ps in sets_on(buf) for p in ps.phantoms
+                   if pid(p) not in gone)
+
     def erase(self, key):
-        """Buffer-wide (measured): every Viewer's set of that key on this
-        buffer emptied, whichever view asked."""
         LOG.append(("erase", self.buf.bid, key))
-        core = live()
-        if core is not None:
-            for viewer in list(core.viewer.VIEWERS.values()):
-                if viewer.view.buf is self.buf and viewer.ps.key == key:
-                    viewer.ps.phantoms = []
+        gone = GONE.setdefault(self.buf.bid, set())
+        for ps in sets_on(self.buf):
+            if ps.key == key:
+                gone.update(pid(p) for p in ps.phantoms)
+
+    def erase_by_id(self, phantom_id):
+        gone = GONE.setdefault(self.buf.bid, set())
+        if phantom_id in gone:
+            IGNORED.append(phantom_id)
+        else:
+            gone.add(phantom_id)
 
     def assign(self, syntax):
-        LOG.append(("syntax", self.buf.bid, syntax))
+        LOG.append(("syntax", self.buf.bid, syntax, drawn(self.buf)))
         self.syntax = syntax
+
+    def update(self, phantoms):
+        keep = {pid(p) for p in phantoms}
+        for p in self.phantoms:
+            if pid(p) not in keep:
+                self.view.erase_phantom_by_id(pid(p))
+        self.phantoms = list(phantoms)
     View.erase_phantoms = erase
+    View.erase_phantom_by_id = erase_by_id
     View.assign_syntax = assign
+    sublime.PhantomSet.update = update
 
     def erased_first(tab, since):
         log = LOG[since:]
         bid = tab.buf.bid
         erases = [i for i, e in enumerate(log)
                   if e == ("erase", bid, "pdfpane")]
-        plains = [i for i, e in enumerate(log)
-                  if e == ("syntax", bid, PLAIN_TEXT)]
-        return bool(erases and plains) and erases[0] < plains[0], \
-            (erases[:1], plains[:1])
+        plains = [(i, e[3]) for i, e in enumerate(log)
+                  if e[:3] == ("syntax", bid, PLAIN_TEXT)]
+        return bool(erases and plains) and erases[0] < plains[0][0] \
+            and plains[0][1] == 0, (erases[:1], plains[:1])
 
     def pages_up(tab):
-        viewer = live().viewer.VIEWERS.get(tab.id())
-        return viewer is not None and len(viewer.ps.phantoms) > 0
+        viewer = CORE[0].viewer.VIEWERS.get(tab.id())
+        return viewer is not None and drawn(tab.buf) > 0
 
     def keeping(view):
         def retarget(p):
@@ -4226,9 +4272,10 @@ elif ROUTE == "fo7-detach-erase":
     # the next load (S-4).
     for branch in ("normal", "could not take off", "saving"):
         settle(loaded)
+        CORE[0] = live()
         up = all(pages_up(tab) for tab in TABS)
         viewers = [live().viewer.VIEWERS[tab.id()] for tab in TABS]
-        since, errors = len(LOG), len(printed)
+        since, errors, ignored = len(LOG), len(printed), len(IGNORED)
         if branch == "normal":
             off()
         elif branch == "saving":
@@ -4239,9 +4286,9 @@ elif ROUTE == "fo7-detach-erase":
             off()
             del TAB1.retarget
         first, seen = erased_first(TAB1, since)
-        check("fo7 (a) %s: the pages erased before Plain Text" % branch,
-              up and first and TAB1.syntax == PLAIN_TEXT,
-              "pages up %s, first erase/plain at %r" % (up, seen))
+        check("fo7 (a) %s: the pages erased before Plain Text, none drawn "
+              "under it" % branch, up and first and TAB1.syntax == PLAIN_TEXT,
+              "pages up %s, first erase / (plain, drawn) at %r" % (up, seen))
         # Each branch by its own record: the normal end takes the tab off
         # (no name, the record); one that could not stays named at its PDF
         # with the record set before the retarget; a save open keeps its
@@ -4252,11 +4299,14 @@ elif ROUTE == "fo7-detach-erase":
         check("fo7 (a) %s: the branch it is" % branch,
               (TAB1.file_name(), record) == want, (TAB1.file_name(), record))
         check("fo7 (b) %s: the core's close after it raised nothing, left no "
-              "phantom" % branch, len(printed) == errors
-              and all(not viewer.ps.phantoms for viewer in viewers),
-              "%d raised, %r" % (len(printed) - errors,
-                                 [len(viewer.ps.phantoms)
-                                  for viewer in viewers]))
+              "phantom, its erased ids ignored" % branch,
+              len(printed) == errors
+              and all(not viewer.ps.phantoms for viewer in viewers)
+              and len(IGNORED) > ignored,
+              "%d raised, %r left, %d ignored"
+              % (len(printed) - errors,
+                 [len(viewer.ps.phantoms) for viewer in viewers],
+                 len(IGNORED) - ignored))
         if branch != "saving":
             reload_boot()
     tb.print_exc = real_print_exc
