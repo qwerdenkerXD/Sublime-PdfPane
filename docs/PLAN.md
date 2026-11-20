@@ -1669,7 +1669,7 @@ What a save of a PDF tab does now:
       Reopen with Encoding still does, followed by the repair and its layout freeze on a big document
       (X-RELOAD-FREEZE). README's promises of Sublime's *has been deleted, save anyway?* box (a focus-lost close of
       an unmet view, a deleted PDF's save) are reworded: on a never-read F1 buffer the model and diag312 v311 give S;
-      the box there is unmeasured (VERIFY's "F1: a deleted PDF's save on a never-read tab").
+      on the build a deleted PDF's save brought no D or S box at all ("On the build" below).
     - **The harness model** (savenet_probe) gains the measured rule: `reload_file_on_change` is per buffer, and with
       it False the model's Sublime neither re-reads (a retarget, an outside change) nor boxes (C at a put-back, P8's C
       after U); with it true, box-diag's model as before -- row 269 f10's control. The rows of the dormant read-back
@@ -1700,6 +1700,27 @@ What a save of a PDF tab does now:
       can leave "looking for the word..." on the tab while it is WRITING, instead of the "overwritten" line; no mark
       is made or lost, and the bar's overwritten warning stays. The race predates F1 (the review's diagnostic row 999:
       3/3 on 2911739 and on F1); F1 only routes the 1-F shape into it, where the belt's read-back hold used to answer.
+    - **On the build** (dev rig, 2026-11-20, a250c99, 4215 + 4213, no emulation; the find-all rig README, *F1 build
+      (a250c99)*; VERIFY's "F1 on the build" and "F1: a deleted PDF's save on a never-read tab" closed). Every arm run
+      passed on both builds. R-1 (a), the hot-exit restart of a marked tab: no "changed on disk" box, 2/2 + 2/2. (c)'s
+      control is not possible on the build; in its place the buffer's `reload_file_on_change` was read on every view
+      at every checkpoint (the open, the clone, the note, the restart, an unvouched reload) and was False each time;
+      the birth read was asked once, on an empty buffer, and stayed dormant. R-1 (iv) x3, a held refusal put back: no
+      box, 6/6 + 6/6. R-3: ctrl+s and File > Save give PdfPane's ask (and IX's held refusal first), no box, 2/2 + 2/2.
+      R-2, the give back: no box, the setting False after it, 2/2 + 2/2. RIG-P2 arm B, big20k rebuilt under the clean
+      tab: no re-read, no repair, the UI free through the worker's read (8.6-9.7 s); the count is shown, but only for
+      its last ~0.6 s (its first report comes at 95 pages, about 9 s after the copy; until then the bar keeps the old
+      "Page 1 / 20000") -- a follow-up is designed. RIG-Q2, a plain save of big20k: no read-back, no repair, one stall
+      of 2.5-2.7 s (the save's own write), against master's 14.8-19.5 s. **A deleted PDF's save** on a marked,
+      never-read tab, (a): ctrl+s is refused by PdfPane before Sublime's save, with a true line ("your 1 mark is not
+      in d.pdf yet -- the last save attempt found it deleted or moved; save again when it is back"), 4/4; File > Save
+      shows neither D (*has been deleted, save anyway?*) nor S: Sublime's "Unable to save ... path not found" (PdfPane's
+      refusal pointed away from the PDF), the mark kept, 4/4; a second File > Save opened Sublime's Save As file dialog
+      on 4215 (both runs; not tried on 4213), the mark kept until the rig closed it. So no box's *Yes* was reachable,
+      and README's two sentences ("whatever box Sublime shows for it"; the focus-lost close's "own box ... and then at
+      most one *Save As* dialog") stay true. The model's S at that save (row 172 (b)) is not what the build showed on
+      this route: the build's first File > Save is refused by the redirect, so no S or D box comes. (b), the
+      `save_on_focus_lost` close of an unmet view, was NOT run: it needs an app switch, which the rig's jobs do not do.
   - **X-RELOAD-FREEZE: any real rewrite of a big document's page lines freezes the UI** (design
     `~/.claude-scratch/pdfpane/freeze/design.md`; the find-all rig README, *Freeze arms (2911739)* and *F3a/F1a
     (2911739)*). **The fact:** after any real rewrite of the page lines -- Sublime's bytes or not (arm A1: the buffer
