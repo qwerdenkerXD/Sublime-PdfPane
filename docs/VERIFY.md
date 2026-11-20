@@ -786,32 +786,14 @@ between are your hands.
       the Save As pointer "... from an earlier Save As is still kept in
       %TEMP%\..." while its copy exists; then the copy deleted and the tab
       activated -- the pointer gone. **Working:** those lines and no other.
-- [ ] [dev rig] **The fold on the build** (built 2026-11-20; spec
-      `~/.claude-scratch/pdfpane/freeze/fold-design.md`, 'Rig after the
-      build'; 4215 + 4213; verify, rotated-and-large, pgfmanual, big20k;
-      Mariana and Breakers; fixture copies only). RB-1: chrome 22.014, the
-      visible gap 22, single hairlines, the title's glyph rows, shots beside
-      today's. RB-2: the shipped file alone -- `line_height()` 4, viewport
-      845, fit page 817; a Split View clone the same, its extent the tab's.
-      RB-3: pgfmanual at page ~300, the tab and a far clone; User
-      `PdfPane Pages.sublime-settings` `{"font_size": 11}` written, then
-      deleted -- the chrome (36, then 22), the bar's page and the
-      viewport's page before and after (equal), the title's px unchanged,
-      which y Sublime keeps (px or line) recorded; big20k's stall per
-      change. RB-4: Preferences > Settings - Syntax Specific from a PdfPane
-      tab -- which files open. RB-5: verify's fresh open, the titles of
-      pages 1 and 2 at +3 s, 4/4; a re-push with new content (a note) still
-      draws its title. RB-6: an unvouched unload with big20k open, the ms
-      from `_detach_all` to Plain Text (the erase reverted as the control);
-      the give back at the next load, no stall. RB-7: big20k's rebuild
-      freeze, 3.8-4.2 s expected. RB-8: wheel px per notch at the shipped
-      size and with User size 11. RB-9: the find panel (typed, Enter, F3,
-      Find All) and the link click. RB-10: a global Preferences
-      `font_size` change leaves the tab's line at 4 and its chrome at 22.
-      RB-12 (the review's C3-6): big20k, or another long document with an
-      outline -- the stall at the outline's arrival, and at a title
-      tightening step if one comes.
-      **Working:** those figures; no page lost across a size change.
+- [ ] [dev rig] **The fold on the build: what is left** (built 2026-11-20;
+      RB-1 to RB-10 answered on ca00bdf, in PLAN's fold entry; 4215 +
+      4213, fixture copies only). RB-12 (the review's C3-6): big20k, or
+      another long document with an outline -- the stall at the outline's
+      arrival, and at a title tightening step if one comes. RB-9's link
+      click: the in-document link on verify's p. 15 pressed -- it lands on
+      p. 7, as at 2911739. **Working:** the stall's figure in the log; the
+      link lands.
 - [ ] **The fold, by your eye and in your trial** (built 2026-11-20). The
       title's look and place over each page (Mariana and Breakers), the gap
       between pages, a cut title's tooltip (the rig cannot show one), and

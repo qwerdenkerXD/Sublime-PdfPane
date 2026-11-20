@@ -1728,8 +1728,9 @@ What a save of a PDF tab does now:
     blanked, no read, 7.6 s) -- Sublime lays out every block phantom afresh at the first layout query, about 0.2 ms
     per phantom whatever its HTML (F3a); PdfPane pushed two per page until the fold (an inline title and the block
     page), so ~8 s at 20,000 pages, scaling with the phantom count, not the lines (A8: 100 phantoms 30 ms, none 0.4
-    ms); one per page since the fold (built 2026-11-20, below): 3.8-4.2 s at 20,000 pages, as the fold's stand-in
-    measured (the find-all rig README, *Fold test (2911739)*), the build's figure the dev rig's RB-7.
+    ms); one per page since the fold (built 2026-11-20, below): on the build a real rewrite of big20k, its push and
+    the first `layout_extent()` took 4.1-4.7 s against a250c99's 7.7-9.4 s (the dev rig's RB-7, *Fold build
+    (ca00bdf)*; the stand-in's 3.8-4.2 s, *Fold test (2911739)*).
     **The triggers:** T1 a rebuild (the watcher re-reads the clean tab, then the repair), T2 every plain save (the
     read-back's Revert, then the repair), T3 `attach`'s birth read-back, T4 the fresh open's first layout, T5 a
     reload whose page count changed, T6 a clobber repair (Edit > Undo of a splice) or a clone's rewrite. **The
@@ -1786,7 +1787,25 @@ What a save of a PDF tab does now:
     - **The fresh open's missing titles** (deferred 2026-11-19; the *Fold test*: verify's fresh open drew no inline
       title, four runs; an inline title re-pushed with new content was not drawn either, *Fold arms* RF-7 'today')
       **close by construction** (BS-7): no inline phantom is left. The stand-in drew pages 1 and 2's titles at +3 s
-      and +8 s, 4/4 on both builds (RF-5); RB-5 repeats it on the build.
+      and +8 s, 4/4 on both builds (RF-5); on the build RB-5 drew them 4/4 (below).
+    - **On the build** (the dev rig, ca00bdf, 4215 + 4213; the find-all rig README, *Fold build (ca00bdf)*; RB-2,
+      RB-3, RB-4, RB-6 and RB-10 are recorded where they belong above and below). **RB-1**, verify p. 2, two
+      columns: line 4 (a250c99: 18), chrome 22.014 and the visible gap 22 px as a250c99's (rotated-and-large 22.003
+      both), Breakers' hairlines single (rows 537 / 560 in both), the title's glyph rows 11-20 at x 19-265 against
+      a250c99's 8-17 at x 23-269 (3 px lower, 4 px further left), 70 phantoms in the set, all `LAYOUT_BLOCK` (a250c99:
+      140); shots `find-all/rig/fold-build-gaps.png`. Seen on the way, not the fold's: a250c99's fresh open drew no
+      title again; a runtime scheme switch Mariana -> Breakers drew no page edge in either build (set before the open,
+      or after a round trip, the edge is there). **RB-2**: the line 4 px everywhere, but the viewport 790 and the fit
+      page 762 in two columns (X-FOLD-NARROW; the old box's 845 / 817 was wrong); 1751 in one group; a Split View
+      clone at line 4, its extent equal to the tab's (298 x 29,143 both). **RB-5**: verify's fresh open drew page 1's
+      and page 2's titles at +3 s and +8 s, and a note's re-push kept the title drawn: 4/4 (a250c99 drew none at the
+      same moment). **RB-7**: big20k's real rewrite + push + first layout 4.1-4.7 s (push 0.5-0.7 s) against
+      a250c99's 7.7-9.4 s -- about half, a little above the 3.8-4.2 s expected; a rebuild by copy: the worker's read
+      8.5-8.8 s, `_reloaded` 0.71-0.72 s (stall 0.67 s), against a250c99's landing stall of 1.3-1.9 s (RS-2).
+      **RB-8**: 12 px a wheel notch at the shipped size, 54 px at a User size 11, both builds. **RB-9**: the find
+      panel unchanged -- typed "labels" lands on page 2 ("match 1 of 1 on this page"), the decoys folded, Enter and
+      F3 leave the selection where it was (as at 2911739), Find All opens its panel; the link click (a click arm) not
+      run, VERIFY's box. RB-11 (125 / 150 %) is his; RB-12 is new (X-FOLD-RETITLE), VERIFY's box.
     - **Rows** (each revert red): fo1 one block phantom a page, each body BODY_OPEN + title + page + bands
       (phantom_probe; revert: the inline title kept); fo2 the title's px at a 4 and a 13 px line, the row 13 + 1, no
       `line_height(` in apply_phantoms/title/html (phantom_probe, test_overlay, test_wiring; revert: the title sized
@@ -1799,9 +1818,10 @@ What a save of a PDF tab does now:
       ignored) the erase before Plain Text in each branch with nothing drawn under Plain Text, the core's close after
       it quiet, the key pinned (reverts: the erase dropped, one branch direct, boot's key or the core's changed); fo8
       (landing_probe, a view laid out at the probe's own chrome) the tab and a clone back on page 300 at 0.4 across
-      line 4 / chrome 22 to 18 / 36, the y kept in px or by line, a re-layout inside one tick (the race), a later
-      scroll recorded, a move of ours inside the window winning, the window closing after REGEOMETRY_S (reverts: the
-      tick removed; no second read; the window never closed); fo9-fo10 pins (no `_retitle` in viewer.py;
+      line 4 / chrome 22 to 18 / 36, the y kept in px or by line, a re-layout inside one tick (the race) with its
+      mixed readings put back to the previous tick's, a later scroll recorded, a move of ours inside the window
+      winning, the window closing after REGEOMETRY_S (reverts: the tick removed; no second read; the put-back dropped;
+      the window never closed); fo9-fo10 pins (no `_retitle` in viewer.py;
       the scroll keys by viewport fractions); fo11 every text of a body under a px font-size (revert: the title's px
       dropped); fo12 the phantom, native, savenet and suffix probes count one a page (suffix_probe's
       `phantom_points` was one more two-a-page reader).
@@ -1820,7 +1840,7 @@ What a save of a PDF tab does now:
       changed -- most pages of an outlined document -- and rebuild every body's html, where until the fold only the
       small inline titles were redrawn; what that costs on big20k with an outline is the rig's to say. **VERIFY §8a**'s
       "[rig] The gaps did not move" (a title costs its line no height) is retired: under the fold the title row costs
-      every page 14 px by design, and RB-1 reads the chrome. **X-FOLD-UPGRADE** the build that first ships
+      every page 14 px by design, and RB-1 read the chrome (below). **X-FOLD-UPGRADE** the build that first ships
       the file: under Package Control the unload's detach comes first and nothing is paid; in his junctioned dev tree
       a pull while Sublime runs applies the file under the old generation's two phantoms a page: one re-layout per
       big document, once. **Measured** (RB-6, an unvouched plugin reload with big20k open, both builds): the detach
