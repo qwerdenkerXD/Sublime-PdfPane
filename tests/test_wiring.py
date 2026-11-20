@@ -2724,7 +2724,11 @@ class TestTheSaveNet(unittest.TestCase):
          "WSL could not make the save's working copy -- saved in place "
          "(slow); the console says why"),
     )
-    README_SAYS = ("has been deleted, save anyway?",
+    # F1 review: README no longer promises Sublime's "has been deleted,
+    # save anyway?" box (unmeasured on a never-read buffer, a VERIFY box);
+    # it says what F1 gives: the save fails, whatever box Sublime shows.
+    README_SAYS = ("A save of a deleted PDF fails the same way, whatever box "
+                   "Sublime shows for it",
                    "being read back -- mark again in a moment",
                    "*Overwrite* there makes the file writable but writes "
                    "nothing",
@@ -2750,6 +2754,7 @@ class TestTheSaveNet(unittest.TestCase):
                     "thesis.pdf", "%s"), line)
         for line in self.README_SAYS:
             self.assertIn(line, readme)
+        self.assertNotIn("has been deleted, save anyway?", readme)
         # A24 (c): no sentence of README says Overwrite writes the marks
         # (the refuted "Overwrite ... saves your marks"), and the one that
         # names it says it writes nothing.
