@@ -17994,13 +17994,18 @@ def _(arm, label):
         run_for(1500)
         page_line = view.get_status("pdfpane")
         BACKEND.gate.clear()
+        # The rebuild start: a rebuild's counts are said once its line is
+        # shown -- at once with REBUILD_LINE_S 0 (row 270 holds the rule).
+        real_threshold, V.REBUILD_LINE_S = V.REBUILD_LINE_S, 0
         try:
             viewer.reload()
+            sublime.drain()
             viewer._say_count(viewer.doc_gen, 5, 70, rebuild=True)
             counted = view.get_status("pdfpane")
             BACKEND.geometry_fails = True
         finally:
             BACKEND.gate.set()
+            V.REBUILD_LINE_S = real_threshold
         try:
             wait_for(lambda: viewer._reload_hold == "failed", 20)
             run_for(500)
@@ -18030,7 +18035,16 @@ def _(arm, label):
         other = clone(view)
         run_for(1500)
         tab_said, clone_said = pdfpane_said(view), pdfpane_said(other)
-        viewer.reload()
+        # The rebuild start: its counts are said once its line is shown --
+        # at once with REBUILD_LINE_S 0 (row 270 holds the rule).
+        real_threshold, V.REBUILD_LINE_S = V.REBUILD_LINE_S, 0
+        BACKEND.gate.clear()
+        try:
+            viewer.reload()
+            sublime.drain()
+        finally:
+            BACKEND.gate.set()
+            V.REBUILD_LINE_S = real_threshold
         wait_for(lambda: viewer._reload_hold is None, 60)
         run_for(1500)
         landed = view.get_status("pdfpane")
@@ -18173,7 +18187,17 @@ def _(arm, label):
             view.set_status = set_status
             setattr(V.Viewer, method, land)
             if arm in ("q2", "q4"):
-                viewer.reload()
+                # The rebuild start: a 70-page rebuild says its final line
+                # only once its line is shown -- at once with REBUILD_LINE_S
+                # 0, its timer run before the read (row 270 holds the rule).
+                real_threshold, V.REBUILD_LINE_S = V.REBUILD_LINE_S, 0
+                BACKEND.gate.clear()
+                try:
+                    viewer.reload()
+                    sublime.drain()
+                finally:
+                    BACKEND.gate.set()
+                    V.REBUILD_LINE_S = real_threshold
             else:
                 BACKEND.gate.set()
             wait_for(lambda: written, 20)
@@ -18238,8 +18262,13 @@ def _(arm, label):
         page_line = view.get_status("pdfpane")
         tab_said, clone_said = pdfpane_said(view), pdfpane_said(other)
         BACKEND.gate.clear()
+        # The rebuild start: the counts are said once the rebuild's line is
+        # shown -- at once with REBUILD_LINE_S 0 (row 270 holds the rule).
+        real_threshold, V.REBUILD_LINE_S = V.REBUILD_LINE_S, 0
         try:
             viewer.reload()
+            sublime.drain()
+            V.REBUILD_LINE_S = real_threshold
             for done, page in ((10, 5), (30, 12), (50, 20)):
                 viewer._say_count(viewer.doc_gen, done, 70, rebuild=True)
                 # p5, p8: he scrolls through the rebuild's read -- a page
@@ -18258,6 +18287,7 @@ def _(arm, label):
                 viewer._drop_text()         # the answer will be stale
         finally:
             BACKEND.gate.set()
+            V.REBUILD_LINE_S = real_threshold
         try:
             wait_for(lambda: viewer._count_owner is None if arm == "p6d"
                      else viewer._reload_hold != ("reading", viewer.doc_gen),
@@ -18700,6 +18730,388 @@ def once_only():
         print("INFO once-only option, row %d: %s" % (
             number, "holds" if not shown else "does not hold -- " +
             "; ".join(shown)))
+
+
+# ---------- the rebuild start (2026-11-20; his decision: "2s is ok")
+
+@contextlib.contextmanager
+def set_in_memory(name, value):
+    """viewer.<name> set for the block, as the rig sets it in memory."""
+    real = getattr(V, name)
+    setattr(V, name, value)
+    try:
+        yield
+    finally:
+        setattr(V, name, real)
+
+
+@contextlib.contextmanager
+def sleeps_seen():
+    """Every time.sleep the viewer module makes, any thread's."""
+    seen = []
+    real = V.time
+
+    class Recording(object):
+        def __getattr__(self, name):
+            return getattr(real, name)
+
+        def sleep(self, seconds):
+            seen.append(seconds)
+            real.sleep(seconds)
+    V.time = Recording()
+    try:
+        yield seen
+    finally:
+        V.time = real
+
+
+def ticks_for(viewer, ms, step=120):
+    """The model's clock `ms` on, a poll tick every `step` ms of it."""
+    while ms > 0:
+        run_for(min(step, ms))
+        tick(viewer)
+        ms -= step
+
+
+def the_threshold(t0, threshold):
+    """The rebuild's REBUILD_LINE_S timer, posted at `t0`."""
+    due = t0 + int(threshold * 1000)
+    return [t for t in sublime._delayed if t[0] == due][-1]
+
+
+FRAME = 0.123           # LOADING_PAINT_MS in memory: a sleep no one else makes
+
+
+@row(270, [("rs1", "a rebuild past the threshold, counted"),
+           ("rs2", "the same, uncounted (Poppler)"),
+           ("rs3", "a fast rebuild, 70 pages, the count kept"),
+           ("rs4", "counts before the threshold, a queued older one after"),
+           ("rs5", "the read ends just before the threshold's timer runs"),
+           ("rs6s", "a shown line, then the landing"),
+           ("rs6f", "a shown line, then a failure"),
+           ("rs6d", "a shown line, then a stale answer"),
+           ("rs7", "a clone with no place"),
+           ("rs8", "a fresh open"),
+           ("rs10", "a failure with the timer pending"),
+           ("rs11", "the timer after retired, and on an invalid view"),
+           ("rs12a", "2,000 pages, the count changed, a fast read"),
+           ("rs12b", "12,000 pages, the count kept, a fast read"),
+           ("rs12c", "2,000 pages, the count kept, a fast read"),
+           ("rs13", "_say_final: a wait that times out, a say that raises"),
+           ("rs14", "REBUILD_LINE_S = 0")])
+def _(arm, label):
+    # The rebuild start (design ~/.claude-scratch/pdfpane/loading/design.md,
+    # 'Rebuild start, round 2'): a Viewer's own rebuild says LOADING_LINE
+    # only REBUILD_LINE_S into its read, and from then on the line is the
+    # rebuild's (P-3) until _reloaded; counts before it are dropped; the
+    # final line follows the landing's predicted hold (landing_holds), with
+    # its frame only after a confirmed write. The threshold's timer runs on
+    # the model's clock (run_for), the read held at the probe's gate in real
+    # time. Rows rs9 and rs15 are pins (test_wiring). Reverts: each arm's,
+    # in its check.
+    tag = "row 270 %s %s" % (arm, label)
+    only = os.environ.get("R21_ARMS")
+    if only and arm not in only.split(","):
+        return
+    if arm == "rs13":
+        # The read's own thread, alone: a posted write nobody runs in time
+        # (the UI held past LOADING_PAINT_WAIT), and a say that raises.
+        results = {}
+        with set_in_memory("LOADING_PAINT_MS", int(FRAME * 1000)), \
+                set_in_memory("LOADING_PAINT_WAIT", 0.2), \
+                sleeps_seen() as slept:
+            worker = threading.Thread(
+                target=lambda: V.Viewer._say_final(lambda: True))
+            worker.start()
+            worker.join(3)
+            results["timeout"] = (not worker.is_alive(), FRAME in slept)
+            del slept[:]
+            sublime._pending[:] = []        # the write no one ran
+
+            def raises():
+                raise RuntimeError("rs13's say raises (the probe)")
+            worker = threading.Thread(
+                target=lambda: V.Viewer._say_final(raises))
+            worker.start()
+            deadline = time.time() + 3
+            while time.time() < deadline and worker.is_alive():
+                try:
+                    sublime.drain()
+                except RuntimeError:
+                    pass
+                time.sleep(0.01)
+            worker.join(3)
+            results["raise"] = (not worker.is_alive(), FRAME in slept)
+        check("%s: no frame slept on either, and the read goes on to post "
+              "its landing (sleeping on a timeout, or on a raise)" % tag,
+              results == {"timeout": (True, False), "raise": (True, False)},
+              repr(results))
+        return
+    path = copy_of("%s.pdf" % arm)
+    name = os.path.basename(path)
+    line = V.LOADING_LINE % name
+    if arm == "rs8":
+        # The fresh open is unchanged: its line at once, then the final line
+        # and its frame, then the page line. Revert: start() routed through
+        # the threshold.
+        BACKEND.gate.clear()
+        with set_in_memory("LOADING_PAINT_MS", int(FRAME * 1000)), \
+                sleeps_seen() as slept:
+            try:
+                view, viewer = open_tab(path, loaded=False)
+                at_once = view.get_status("pdfpane")
+                said = pdfpane_said(view)
+            finally:
+                BACKEND.gate.set()
+            wait_for(lambda: viewer.layout is not None, 20)
+            run_for(1500)
+        check("%s: %r at once; the final line, its frame, the page line"
+              % (tag, line), at_once == line and done_line(name, 70) in said
+              and FRAME in slept
+              and view.get_status("pdfpane").startswith("Page"),
+              repr((at_once, said[-3:], slept)))
+        return
+    if arm in ("rs12a", "rs12b", "rs12c"):
+        box = REAL.geometry(FIXTURE)[0]
+        pages = {"rs12a": (None, 2000), "rs12b": (12000, 12000),
+                 "rs12c": (2000, 2000)}[arm]
+
+        def stub(n):
+            return lambda pdf, password=None, **counted: [box] * n
+        if pages[0] is not None:
+            BACKEND.geometry = stub(pages[0])
+        try:
+            view, viewer = open_tab(path)
+            said = pdfpane_said(view)
+            BACKEND.geometry = stub(pages[1])
+            with set_in_memory("LOADING_PAINT_MS", 1500), \
+                    sleeps_seen() as slept:
+                final = done_line(name, pages[1])
+                viewer.reload()
+                shown = wait_for(lambda: final in said, 5)
+                in_frame = None
+                if shown:
+                    # A poll tick in the frame (the read sleeps it now).
+                    tick(viewer)
+                    in_frame = (view.get_status("pdfpane"),
+                                viewer._count_owner == viewer.doc_gen)
+                wait_for(lambda: viewer._reload_hold is None, 20)
+                run_for(500)
+                tick(viewer)
+        finally:
+            if "geometry" in BACKEND.__dict__:
+                del BACKEND.geometry
+        if arm == "rs12c":
+            check("%s: no final line, no frame (the landing holds little)"
+                  % tag, not shown and 1.5 not in slept
+                  and all(value.startswith("Page") for value in said),
+                  repr((said, slept)))
+        else:
+            check("%s: the final line, the line the rebuild's in its frame "
+                  "(a tick writes no page line), the frame slept, then the "
+                  "page line (the final by read time alone; `take` not "
+                  "setting the owner)" % tag,
+                  shown and in_frame == (final, True) and 1.5 in slept
+                  and view.get_status("pdfpane").startswith("Page"),
+                  repr((shown, in_frame, slept, said[-3:])))
+        return
+    view, viewer = open_tab(path)
+    other = clone(view)
+    run_for(1500)
+    page_line = view.get_status("pdfpane")
+    said = pdfpane_said(other if arm == "rs7" else view)
+    if arm in ("rs3", "rs14"):
+        threshold = V.REBUILD_LINE_S if arm == "rs3" else 0
+        with set_in_memory("REBUILD_LINE_S", threshold), \
+                set_in_memory("LOADING_PAINT_MS", int(FRAME * 1000)), \
+                sleeps_seen() as slept:
+            if arm == "rs14":
+                BACKEND.gate.clear()
+            try:
+                viewer.reload()
+                sublime.drain()
+                at_once = view.get_status("pdfpane")
+            finally:
+                BACKEND.gate.set()
+            wait_for(lambda: viewer._reload_hold is None, 20)
+            run_for(int(V.REBUILD_LINE_S * 1000) + 500)   # a late timer
+            tick(viewer)
+        if arm == "rs3":
+            stale = viewer._say_count(viewer.generation + 1, 1, 70)
+            check("%s: the page line only -- no line, no final, no frame; a "
+                  "superseded fresh open's count says False (the final "
+                  "written / the frame slept / None returned)" % tag,
+                  said and all(value.startswith("Page") for value in said)
+                  and FRAME not in slept and stale is False,
+                  repr((said, slept, stale)))
+        else:
+            check("%s: the line at once, then the final line and its frame, "
+                  "then the page line -- by the same code path" % tag,
+                  at_once == line and done_line(name, 70) in said
+                  and FRAME in slept
+                  and view.get_status("pdfpane").startswith("Page"),
+                  repr((at_once, said, slept)))
+        return
+    with set_in_memory("REBUILD_LINE_S", 1.0):
+        if arm == "rs2":
+            type(BACKEND).geometry_progress = False
+        captured = []
+        real_progress = V.R.LoadProgress
+
+        class Captured(real_progress):
+            def __init__(self, *args, **kwargs):
+                real_progress.__init__(self, *args, **kwargs)
+                captured.append(self)
+        V.R.LoadProgress = Captured
+        BACKEND.gate.clear()
+        try:
+            t0 = sublime._now[0]
+            viewer.reload()
+            gen = viewer.doc_gen
+            if arm == "rs4":
+                run_for(500)
+                early = [viewer._say_count(gen, 10, 70, rebuild=True)]
+                run_for(300)
+                early.append(viewer._say_count(gen, 20, 70, rebuild=True))
+                # The live count is ahead of a post still queued behind the
+                # threshold's timer (a late timer: the UI held).
+                captured[-1].total, captured[-1].done = 70, 50
+                sublime._order[0] += 1
+                sublime._delayed.append((
+                    t0 + 1000, sublime._order[0],
+                    lambda: viewer._say_count(gen, 40, 70, rebuild=True)))
+                run_for(200)
+                run_for(200)
+                # The next count, the live object at it too (the read's
+                # later posts are never below it).
+                captured[-1].done = 60
+                viewer._say_count(gen, 60, 70, rebuild=True)
+            elif arm == "rs5":
+                # geometry() returns at 0.99 s; the threshold's timer runs
+                # after the read ended, before _reloaded.
+                reached = threading.Event()
+                real_final = V.Viewer.__dict__["_say_final"]
+
+                def spy(say):
+                    reached.set()
+                    return real_final.__func__(say)
+                V.Viewer._say_final = staticmethod(spy)
+                try:
+                    run_for(990)
+                    BACKEND.gate.set()
+                    reached.wait(10)
+                    timer = the_threshold(t0, 1.0)
+                    sublime._delayed.remove(timer)
+                    sublime._now[0] = timer[0]
+                    timer[2]()
+                finally:
+                    V.Viewer._say_final = real_final
+            elif arm == "rs10":
+                run_for(500)
+                BACKEND.geometry_fails = True
+                BACKEND.gate.set()
+                wait_for(lambda: viewer._reload_hold == "failed", 20)
+                run_for(600)
+            elif arm == "rs11":
+                timer = the_threshold(t0, 1.0)
+                sublime._delayed.remove(timer)
+                sublime._now[0] = timer[0]
+                V.sublime.retired = True
+                try:
+                    timer[2].__wrapped__()  # past the host's own wrapper
+                finally:
+                    V.sublime.retired = False
+                retired = (view.get_status("pdfpane"), viewer._count_owner)
+                view.valid = False
+                try:
+                    timer[2]()
+                finally:
+                    view.valid = True
+                # An invalid view's line reaches no view: what it must not
+                # do either is take the line (the owner).
+                invalid = (view.get_status("pdfpane"), viewer._count_owner)
+            else:
+                ticks_for(viewer, 960)
+                before = view.get_status("pdfpane")
+                if arm == "rs7":
+                    # A clone with no place when the line is written: the
+                    # model makes a clone's place at its next tick or
+                    # timer (sync_wanted), so it is taken away just before
+                    # the threshold's timer, run by hand.
+                    viewer.places.pop(other.id(), None)
+                    timer = the_threshold(t0, 1.0)
+                    sublime._delayed.remove(timer)
+                    sublime._now[0] = timer[0]
+                    timer[2]()
+                    placeless = other.id() not in viewer.places
+                ticks_for(viewer, 120)
+                at = (view.get_status("pdfpane"), other.get_status("pdfpane"),
+                      placeless if arm == "rs7" else None)
+                ticks_for(viewer, 600)
+                during = (view.get_status("pdfpane"),
+                          other.get_status("pdfpane"))
+                if arm == "rs6f":
+                    BACKEND.geometry_fails = True
+                elif arm == "rs6d":
+                    viewer._drop_text()     # the answer will be stale
+        finally:
+            BACKEND.gate.set()
+            V.R.LoadProgress = real_progress
+            type(BACKEND).geometry_progress = True
+        try:
+            wait_for(lambda: viewer._count_owner is None and (
+                arm == "rs6d" or viewer._reload_hold != ("reading", gen)), 20)
+            run_for(1000)
+            tick(viewer)
+        finally:
+            BACKEND.geometry_fails = False
+    after = view.get_status("pdfpane")
+    shown_from = said.index(line) if line in said else None
+    later = said[shown_from + 1:] if shown_from is not None else []
+    pages_later = [value for value in later if value.startswith("Page")]
+    if arm == "rs4":
+        numbers = [int(value.split(" -- ")[1].split(" of ")[0])
+                   for value in later if " pages read" in value
+                   and "laying" not in value]
+        check("%s: the page line, the counts before the line dropped, %r at "
+              "1 s, then 40 and 60 -- never lower than one shown (the "
+              "threshold reading progress.done live)" % (tag, line),
+              early == [False, False] and said[0] == line
+              and numbers[:2] == [40, 60] and numbers == sorted(numbers),
+              repr((early, said[:5])))
+        return
+    if arm in ("rs5", "rs10", "rs11"):
+        extra = {"rs5": True,
+                 "rs10": viewer._reload_hold == "failed" and name in err(view),
+                 "rs11": arm == "rs11" and (retired, invalid)
+                 == ((page_line, None), (page_line, None))}[arm]
+        check("%s: no loading line at all (%s)" % (tag, {
+              "rs5": "no `ended` guard",
+              "rs10": "the timer's guard without the hold and the read's end",
+              "rs11": "the timer's own guard lacking retired or is_valid"}[
+              arm]), line not in said and extra and after.startswith("Page"),
+              repr((said[:4], extra, after)))
+        return
+    if arm in ("rs6s", "rs6f", "rs6d"):
+        check("%s: the line shown, then the owner gone, the page line written "
+              "once after it%s (`_count_owner` kept)" % (
+                  tag, ", the failure's line" if arm == "rs6f" else ""),
+              during[0] == line and viewer._count_owner is None
+              and len(pages_later) == 1 and after.startswith("Page")
+              and (arm != "rs6f" or name in err(view)),
+              repr((during, viewer._count_owner, later, err(view))))
+        return
+    check("%s: the page line to 1 s; %r at 1 s on the tab and the clone "
+          "(placeless); no page line from then to the landing, then once "
+          "(%s)" % (tag, line, {
+              "rs1": "no threshold post", "rs2": "the line only when counted",
+              "rs7": "live_places for the line"}[arm]),
+          before == page_line and at[:2] == (line, line)
+          and (arm != "rs7" or at[2]) and during == (line, line)
+          and len(pages_later) == 1 and later[-1].startswith("Page")
+          and (arm != "rs2" or not any(" pages read" in value
+                                       for value in later)),
+          repr((before, at, during, later)))
 
 
 # ------------------------------------------------------------------- run

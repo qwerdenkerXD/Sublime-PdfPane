@@ -4370,7 +4370,10 @@ class TestNoNewTimers(unittest.TestCase):
              ("viewer.py", "SCHEME_LISTING_MS"): 2,
              ("viewer.py", "SCHEME_SETTLE_MS"): 2,
              ("viewer.py", "SYNC_STATUS_MS"): 1,
-             ("viewer.py", "max(20, _int_setting('poll_ms', 120))"): 1}
+             ("viewer.py", "max(20, _int_setting('poll_ms', 120))"): 1,
+             # The rebuild start's threshold (2026-11-20): one timer per
+             # rebuild, its delay his decision ("2s is ok").
+             ("viewer.py", "int(max(0, REBUILD_LINE_S) * 1000)"): 1}
 
     def delayed(self, name):
         found = {}
@@ -6241,3 +6244,54 @@ class TestTheDetachErasesThePages(unittest.TestCase):
         self.assertEqual(source.count("assign_syntax(PLAIN_TEXT)"), 1)
         self.assertEqual(_code(boot["_detach_group"]).count(
             "_to_plain_text(views)"), 3)
+
+
+class TestTheRebuildStart(unittest.TestCase):
+    """The rebuild start (2026-11-20, his decision "2s is ok";
+    loading/design.md, 'Rebuild start, round 2'): the pins of rows rs9,
+    rs14 and rs15. The behaviour is savenet_probe row 270's."""
+
+    VIEWER = _defs(_tree("viewer.py"))
+
+    def test_rs15_one_string_stem(self):
+        """start() and _say_rebuild write the one LOADING_LINE; the count
+        and the final line share its stem; no inline literal of it."""
+        constants = TestTheMarkAndTheDetach.constants("viewer.py")
+        self.assertEqual(ast.literal_eval(constants["LOADING"]),
+                         "PdfPane: loading %s")
+        for name, tail in (("LOADING_LINE", "LOADING + '...'"),
+                           ("LOADING_COUNT",
+                            "LOADING + ' -- %s of %s pages read'"),
+                           ("LOADING_DONE",
+                            "LOADING_COUNT + '; laying them out...'")):
+            self.assertEqual(ast.unparse(constants[name]), tail, name)
+        for method in ("Viewer.start", "Viewer._say_rebuild"):
+            self.assertIn("self._say_load(LOADING_LINE % os.path.basename("
+                          "self.path))", _code(self.VIEWER[method]), method)
+        literals = [n.value for n in ast.walk(_tree("viewer.py"))
+                    if isinstance(n, ast.Constant) and isinstance(n.value, str)
+                    and n.value.startswith("PdfPane: loading")]
+        self.assertEqual(literals, ["PdfPane: loading %s"])
+
+    def test_rs14_no_branch_on_the_threshold(self):
+        """One code path for every value (0 included): REBUILD_LINE_S is
+        read once, as the timer's delay in reload(), and nowhere else."""
+        uses = [(name, ast.unparse(node)) for name, node in self.VIEWER.items()
+                for node in ast.walk(node) if isinstance(node, ast.Name)
+                and node.id == "REBUILD_LINE_S"]
+        self.assertEqual([name for name, _ in uses], ["Viewer.reload"])
+        self.assertIn("sublime.set_timeout(lambda: self._say_rebuild(gen, "
+                      "ended), int(max(0, REBUILD_LINE_S) * 1000))",
+                      _code(self.VIEWER["Viewer.reload"]))
+
+    def test_rs9_a_kept_tab_s_reload_is_a_load(self):
+        """A kept tab's Reload (no Viewer) is reopen -> attach -> start(),
+        whose LOADING_LINE is immediate -- never the rebuild's threshold."""
+        run = _code(_defs(_tree("pdfpane.py"))["PdfPaneReloadCommand.run"])
+        self.assertLess(run.index("V.reopen(tab)"),
+                        run.index("viewer.reload()"))
+        start = _code(self.VIEWER["Viewer.start"])
+        self.assertLess(start.index("self._say_load(LOADING_LINE"),
+                        start.index("self._end_old_lines()"))
+        self.assertNotIn("REBUILD_LINE_S", start)
+        self.assertNotIn("_say_rebuild", start)

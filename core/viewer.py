@@ -1536,10 +1536,14 @@ def orphan_lines(done):
     return lines
 
 
-# The loading line with the read's count (his decision 2026-11-19, option
-# A): the file's name, then the pages read so far and the total, each with
+# The load's line, one stem for every form of it (the rebuild start, round
+# 2: DRY): a load's start and a rebuild's past REBUILD_LINE_S say
+# LOADING_LINE; the read's count (his decision 2026-11-19, option A) the
+# file's name, then the pages read so far and the total, each with
 # thousands separators (Viewer._say_count).
-LOADING_COUNT = "PdfPane: loading %s -- %s of %s pages read"
+LOADING = "PdfPane: loading %s"
+LOADING_LINE = LOADING + "..."
+LOADING_COUNT = LOADING + " -- %s of %s pages read"
 # Said when the read is done, before the layout holds the UI thread for
 # seconds on a big document (round 2, P-1): the count whole, and what comes.
 LOADING_DONE = LOADING_COUNT + "; laying them out..."
@@ -1548,6 +1552,28 @@ LOADING_DONE = LOADING_COUNT + "; laying them out..."
 # the most the read waits for the line's write before it goes on (s).
 LOADING_PAINT_MS = 100
 LOADING_PAINT_WAIT = 5.0
+# A Viewer's own rebuild says LOADING_LINE only once its read has run this
+# long (s; his decision 2026-11-20: "2s is ok"): under it the bar keeps the
+# page line, which is true -- the old version's pages are on screen -- and a
+# recompile's whole read fits inside it (the rig's RS-2: verify and fig10
+# land within 0.85 s of the copy). Read at each reload, so the rig can try
+# a value in memory; 0 says it on every rebuild, by the same code.
+REBUILD_LINE_S = 2.0
+# The landing's hold P-1's final line explains grows with the pages laid
+# out, not with the read (attack-rs A1): a rebuild says the final line, with
+# its frame, when it showed its line or when its landing is predicted to
+# hold the UI about a second -- 1,000 pages when the count changed
+# (write_buffer, then Sublime's first layout: pgfmanual's 1,321 pages
+# 1.9-2.1 s, RIG-Q1), 10,000 when it kept it (big20k's 20,000 pages
+# 1.7-1.9 s, the F1 build). Read at each reload, as REBUILD_LINE_S.
+FINAL_PAGES_CHANGED = 1000
+FINAL_PAGES_KEPT = 10000
+
+
+def landing_holds(pages, changed):
+    """Will a rebuild's landing of `pages` pages hold the UI about a second
+    or more -- `changed`: its page count differs from the layout's?"""
+    return pages >= (FINAL_PAGES_CHANGED if changed else FINAL_PAGES_KEPT)
 
 
 # W1's fallback (W-5): its copy-in failed, and the save was written in
@@ -2928,8 +2954,7 @@ class Viewer:
         st = _stat(self.path)
         if st is not None:
             self.identity = savenet.identity(st)
-        self._say_load("PdfPane: loading %s..."
-                       % os.path.basename(self.path))
+        self._say_load(LOADING_LINE % os.path.basename(self.path))
         self._end_old_lines()
         gen = self.generation
         # The read's count, on the UI thread (the loading line, his decision
@@ -2984,16 +3009,22 @@ class Viewer:
         written 12/12 but painted 3/9, never on big20k. The UI thread is
         free through the wait: the landing's own guards drop a load closed
         or superseded in it, as before. Read at each load, so the rig can
-        set LOADING_PAINT_MS in memory."""
+        set LOADING_PAINT_MS in memory.
+
+        The frame only after a confirmed write (the rebuild start, A5): `say`
+        returns whether it wrote. A wait that timed out (the UI held past
+        LOADING_PAINT_WAIT), a `say` that raised and one that wrote nothing
+        sleep nothing, and the caller posts the landing at once."""
         written = threading.Event()
+        said = []
 
         def write():
             try:
-                say()
+                said.append(bool(say()))
             finally:
                 written.set()
         sublime.set_timeout(write, 0)
-        if written.wait(LOADING_PAINT_WAIT):
+        if written.wait(LOADING_PAINT_WAIT) and said and said[0]:
             time.sleep(max(0, LOADING_PAINT_MS) / 1000.0)
 
     def _say_load(self, text):
@@ -3012,30 +3043,68 @@ class Viewer:
                 and self._count_owner == self.doc_gen
                 and self._reload_hold == ("reading", self.doc_gen))
 
-    def _say_count(self, gen, done, total, rebuild=False, final=False):
+    def _rebuild_live(self, gen):
+        """Is the rebuild of doc_gen `gen` still reading, in a live Viewer of
+        this generation of the package? The one guard of the rebuild's line
+        -- its counts, its final line and REBUILD_LINE_S's timer (the
+        rebuild start, A3: one list, so they cannot drift)."""
+        return (not sublime.retired and not self._closed
+                and self.view.is_valid() and gen == self.doc_gen
+                and self._reload_hold == ("reading", gen))
+
+    def _say_rebuild(self, gen, ended):
+        """REBUILD_LINE_S into a rebuild's read: LOADING_LINE on every view
+        of the buffer, and the line is the rebuild's from now on
+        (`_count_owner`: P-3's count_owns_line holds until _reloaded) --
+        unless the read has ended (`ended`, set by the read the moment
+        geometry() returns or raises: a read ending just before this ran
+        would flash the line over its landing) or the rebuild is no longer
+        live (_rebuild_live).
+
+        Always LOADING_LINE, never a count (the rebuild start, round 2,
+        simplification 1): the next count replaces it within the throttle.
+        And never `LoadProgress.done` read live here: a late timer can run
+        before an older count's queued post, and the bar would go
+        backwards."""
+        if ended or not self._rebuild_live(gen):
+            return
+        self._say_load(LOADING_LINE % os.path.basename(self.path))
+        self._count_owner = gen
+
+    def _say_count(self, gen, done, total, rebuild=False, final=False,
+                   take=False):
         """A count the read's LoadProgress posted, said while it is still
         news: the live generation's Viewer, open, and not landed yet -- a
         post queued before _loaded and run after it, or a closed Viewer's,
-        or another load's, says nothing. `rebuild`: the read of the Viewer's
-        own reload (his decision 2026-11-19: "yes, would be consistent"),
-        `gen` its doc_gen, news while that reload has not landed
-        (_reload_hold); from its first count it owns the `pdfpane` key
-        until _reloaded (`_count_owner`, P-3), which hands the line back to
-        the places. `final`: the read is done (round 2, P-1), the count
-        whole and "laying them out..." -- posted by the read itself when
-        geometry() returns, past the throttle."""
-        if sublime.retired or self._closed or not self.view.is_valid():
-            return
+        or another load's, says nothing. True if it wrote.
+
+        `rebuild`: the read of the Viewer's own reload (his decision
+        2026-11-19: "yes, would be consistent"), `gen` its doc_gen, news
+        while _rebuild_live, and only once the rebuild's line is shown
+        (`_count_owner`, set by _say_rebuild at REBUILD_LINE_S): a count
+        before it is dropped, the page line on the bar being true. The line
+        is the rebuild's until _reloaded (P-3), which hands it back to the
+        places. `final`: the read is done (round 2, P-1), the count whole
+        and "laying them out..." -- posted by the read itself when
+        geometry() returns, past the throttle. `take`: a rebuild's final
+        line the read decided to show (its landing holds, landing_holds):
+        written though the line was not shown yet, and the line is the
+        rebuild's from it, so no poll tick writes the page line over it in
+        its frame."""
         if rebuild:
-            if gen != self.doc_gen or self._reload_hold != ("reading", gen):
-                return
-        elif gen != self.generation or self.layout is not None:
-            return
+            if not self._rebuild_live(gen):
+                return False
+            if take:
+                self._count_owner = gen
+            elif self._count_owner != gen:
+                return False
+        elif sublime.retired or self._closed or not self.view.is_valid() \
+                or gen != self.generation or self.layout is not None:
+            return False
         self._say_load((LOADING_DONE if final else LOADING_COUNT)
                        % (os.path.basename(self.path), "{:,}".format(done),
                           "{:,}".format(total)))
-        if rebuild:
-            self._count_owner = gen
+        return True
 
     def _end_old_lines(self):
         """A new Viewer's load start (not the carried one) ends the lines of
@@ -9695,13 +9764,20 @@ class Viewer:
         # answer really is worthless -- and _drop_text just bumped it.
         gen = self.doc_gen
         chrome = self.layout.chrome
-        # The read's count on the bar, as a load's (his decision 2026-11-19).
+        # The read's count on the bar, as a load's (his decision 2026-11-19),
+        # once the rebuild's line is shown (_say_count).
         counted = {}
         if getattr(type(self.backend), "geometry_progress", False):
             counted["progress"] = R.LoadProgress(
                 lambda done, total: sublime.set_timeout(
                     lambda: self._say_count(gen, done, total, rebuild=True),
                     0))
+        # The rebuild start (round 2): the line at REBUILD_LINE_S into the
+        # read, not before -- the same post for every value, 0 included.
+        # `ended` is the read's, set the moment geometry() returns or raises.
+        ended = []
+        sublime.set_timeout(lambda: self._say_rebuild(gen, ended),
+                            int(max(0, REBUILD_LINE_S) * 1000))
 
         def work():
             boxes, warning, error = None, "", None
@@ -9719,10 +9795,18 @@ class Viewer:
                     error = str(e)
             except Exception as e:
                 error = declined.said_text(e)
+            ended.append(True)
             if boxes and not error and counted:
-                # P-1, the rebuild's: the read is done, the layout next.
+                # P-1, the rebuild's: the read is done, the layout next --
+                # said when the line was shown, or when the landing is
+                # predicted to hold the UI (landing_holds; the layout is
+                # read here safely: only _reloaded, not posted yet,
+                # replaces it).
+                pages = len(boxes)
+                show = self._count_owner == gen or landing_holds(
+                    pages, pages != self.n_pages())
                 self._say_final(lambda: self._say_count(
-                    gen, len(boxes), len(boxes), rebuild=True, final=True))
+                    gen, pages, pages, rebuild=True, final=True, take=show))
             sublime.set_timeout(
                 lambda: self._reloaded(gen, chrome, boxes, warning, error,
                                        stamp, st), 0)
