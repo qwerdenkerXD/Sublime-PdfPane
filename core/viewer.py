@@ -3571,12 +3571,11 @@ class Viewer:
         self._overwritten_gone()
         if st is not None:
             self.identity = savenet.identity(st)
-        own = self.view.settings()
-        asks = bool(own.get("reload_file_on_change", True)) and (
-            self.view.is_dirty()
-            or bool(own.get("always_prompt_for_file_reload", False)))
+        # Step 4 (F1, his "ok" 2026-11-20): the tab asks first -- PdfPane's
+        # own ask, at his next explicit action, decides (Q2); Sublime's box
+        # never comes for a PdfPane tab (reload_file_on_change False).
         verdict = declined.decide(
-            self.claim, now, complete, asks,
+            self.claim, now, complete, self.asks_first(),
             bool(settings().get("reload_on_change", True)), self.failed_at)
         if verdict == declined.RELOAD:
             return self.reload()
@@ -4015,25 +4014,32 @@ class Viewer:
             self.reload()
         return True
 
+    def asks_first(self):
+        """Does this tab ask before its file's change is read (step 4 of
+        the declined-reload rule; F1, 2026-11-20): unsaved marks, or
+        always_prompt_for_file_reload on? Then a change of the file is
+        CHANGED, and PdfPane's own ask at his next explicit action decides
+        (Q2 as of 2026-11-20); otherwise reload_on_change decides. The one
+        predicate (attack-asks 6): unwritten() counts the mirror too, and
+        scratch is the switch, so is_dirty() adds nothing reachable."""
+        return bool(unwritten(self.view)) or bool(
+            self.view.settings().get("always_prompt_for_file_reload", False))
+
     def his_reload_landed(self):
-        """Did his answer in Sublime's own "changed on disk" box -- Reload --
-        or a File > Revert just put the PDF's bytes into the buffer (v1.1
-        2.6; his Q2, "Sublime's answer decides")? The buffer begins with
-        the PDF's bytes (%PDF as text, 2550 4446 in a Hexadecimal view; the
-        cheap substr keeps an Edit > Undo splice out), no save's read-back
-        is in flight, Sublime asks for this tab (its reload_file_on_change
-        on, and marks in it or always_prompt_for_file_reload on), the file
-        is not the claim, and it is complete. Anything else is the existing
-        repair only: a clean tab's silent reload is not a Reload request.
-        Asked on the UI thread, where a read lands."""
+        """Did his own act -- File > Revert, Reopen with Encoding -- just
+        put the PDF's bytes into the buffer (v1.1 2.6; his Q2 as of
+        2026-11-20, "PdfPane's ask decides")? The buffer begins with the
+        PDF's bytes (%PDF as text, 2550 4446 in a Hexadecimal view; the cheap
+        substr keeps an Edit > Undo splice out), no save's read-back is in
+        flight, the file is not the claim, and it is complete. Anything else
+        is the existing repair only. Under F1 no watcher re-reads a PdfPane
+        tab (reload_file_on_change False), so bytes outside a read-back land
+        only by his explicit act, on a clean tab too: no setting or dirty
+        test (attack-asks 7). The belt: a buffer someone set back to true
+        lets a watcher re-read reload it (X-F1-BELT). Asked on the UI
+        thread, where a read lands."""
         try:
             if read_back_in_flight(self.view):
-                return False
-            own = self.view.settings()
-            if not own.get("reload_file_on_change", True):
-                return False
-            if not (self.view.is_dirty() or self.pending
-                    or own.get("always_prompt_for_file_reload", False)):
                 return False
             head = self.view.substr(sublime.Region(0, 9))
             if not (head.startswith("%PDF") or head.startswith("2550 4446")):
@@ -11519,11 +11525,13 @@ def _open_pdf(window, path, transient, on_ready, password=None,
     viewer = Viewer(view, path, _backend, password=password)
     VIEWERS[view.id()] = viewer
     # Sublime never read this buffer from the PDF (new_file + retarget), so
-    # it records no state that matches it, and the first refused save's
-    # put-back would get "changed on disk" (box-diag bq-i, bd-0); a hot-exit
-    # restart, the restart box (V312-5). It reads it once now, while the tab
-    # is clean and holds no mark (v3.12), and the Viewer's first write of
-    # the page lines over those bytes ends it (v3.13).
+    # it records no state that matches it. Before F1 that state would box
+    # the first refused save's put-back and a hot-exit restart, so the tab
+    # was read once here. Under F1 the buffer's reload_file_on_change is
+    # False (prepare_view's y_everywhere), and with it the put-back and the
+    # restart are measured quiet (rig 'F1 arms (2911739)' R-1): read_back
+    # starts nothing -- no bytes in the tab, no repair (X-RELOAD-FREEZE's
+    # T3). It stays for a buffer someone set back to true (the belt).
     read_back(view)
     _tried.add(view.id())
     viewer.start(on_ready=on_ready,
@@ -12086,13 +12094,24 @@ def y_everywhere(view):
     set after it: this runs at every activation, and View > Word Wrap or a
     gutter he turns on in a PdfPane tab stays his (PT1), as at master,
     where prepare_view dressed the tab once. No scratch, no syntax, no key:
-    a clone stays a clone (S2)."""
+    a clone stays a clone (S2).
+
+    And F1 (his "ok", 2026-11-20): `reload_file_on_change: false`, on every
+    call and on every platform -- not under the once-per-view guard, and
+    not beside atomic_save's Windows-only write -- so that Sublime never
+    re-reads the PDF's bytes into a PdfPane tab and never boxes "changed on
+    disk" for it: PdfPane's own ask decides (Q2 as of 2026-11-20). The
+    setting is the BUFFER's (measured, rig 'F1 arms (2911739)': set or
+    erased through one view, every view reads it), so one write would do;
+    every view is written, harmlessly. It is never erased (an erase through
+    any view takes it off the whole buffer: R-2, R-5)."""
     views = buffer_views(view)
     if not any(other.settings().get("pdf_pane_path") for other in views):
         return False
     for other in views:
         try:
             own = other.settings()
+            own.set("reload_file_on_change", False)
             if own.get("pdf_pane_view") is not True:
                 for key, value in VIEW_SETTINGS.items():
                     if own.get(key) != value:
@@ -12213,12 +12232,14 @@ def keep_marked_dirty(view):
     if not view.is_valid() or not unwritten(view):
         return
     if reading_back(view):
-        # Sublime is reading the PDF back into this buffer, so its file
-        # state is not the PDF's yet: a dirty buffer now would meet that
-        # mismatch and get Sublime's "changed on disk" box (box-diag bd-e).
-        # K0 runs where the read's bytes are taken out (read_back_done).
-        # Inside a save's gap the buffer is named at the decoy, and the
-        # same holds: K0 runs once the save is over (X, v3.14).
+        # A save of the buffer is open, or (dormant under F1, a buffer set
+        # back to true) a read-back is in flight: K0 runs once the save is
+        # over (X, v3.14), or where the read's bytes are taken out
+        # (read_back_done). Before F1 this kept a buffer dirty only while
+        # Sublime's state for it was the PDF's (box-diag bd-e, G5); G5 is
+        # ABANDONED under F1 -- the buffer's reload_file_on_change False is
+        # the single guard against "changed on disk", measured quiet over a
+        # never-read, a decoy's and an old file's state (rig 'F1 arms').
         return
     view.set_scratch(False)
     if view.is_dirty():
@@ -12242,10 +12263,18 @@ def keep_marked_dirty(view):
 # decoy's after a completed save, none that matches on a buffer Sublime never
 # read from its file (PdfPane's tabs are new_file + retarget). Over a CLEAN
 # buffer the same retarget is a silent reload (box-diag bd-c, bd-d1, base).
-# So PdfPane makes a buffer dirty only while Sublime's state for it is the
-# PDF's: Sublime reads the PDF back into the CLEAN buffer at the tab's birth
-# and after every completed save, and no mark is made while that read is in
+# So PdfPane made a buffer dirty only while Sublime's state for it was the
+# PDF's: Sublime read the PDF back into the CLEAN buffer at the tab's birth
+# and after every completed save, and no mark was made while that read was in
 # flight.
+#
+# F1 (his "ok", 2026-11-20): that guarantee (G5) is ABANDONED. Every PdfPane
+# buffer carries reload_file_on_change False (y_everywhere, never erased),
+# and with it Sublime neither re-reads nor boxes over a stale state -- the
+# put-back, the restart, IX's held refusal, the give back: measured quiet,
+# with controls (rig 'F1 arms (2911739)'). The machinery below is dormant
+# while the setting holds (read_back's gate) and serves a buffer someone set
+# back to true until the next y_everywhere.
 #
 # v3.13: THE READ ENDS WHERE ITS BYTES ARE TAKEN OUT, not at an event. A
 # PdfPane tab is read-only, and Sublime reads a read-only view without any
@@ -12281,9 +12310,18 @@ def read_back(view):
     buffer, so the state it records for the buffer is the file's. It ends
     where write_buffer takes the read's bytes out (read_back_done). Only for
     a tab with a Viewer: nothing else writes the page lines, and only a
-    Viewer can make a mark. True if one started."""
+    Viewer can make a mark. True if one started.
+
+    DORMANT under F1 (2026-11-20): while the buffer's reload_file_on_change
+    is False -- y_everywhere's, never erased -- it starts nothing. The one
+    gate, here, for every caller (_undivert, _finish_save_as, the Save As
+    failures' put-backs, _attach_skipped, the birth read, read_back_done's
+    re-issue). It reads the buffer's actual value: a buffer someone set back
+    to true gets today's read-back until the next y_everywhere (the belt)."""
     name = view.file_name() if view.is_valid() else None
     if not name or not os.path.isfile(name) or view.is_dirty():
+        return False
+    if not view.settings().get("reload_file_on_change", True):
         return False
     if for_view(view) is None:
         return False

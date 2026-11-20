@@ -1200,7 +1200,7 @@ def _():
 @row("Y5")
 def _():
     """The review's Y5 (N1): pressed while a build writes the PDF, a tab
-    with marks; the build completes and Sublime would ask, so `changed`, no
+    with marks; the build completes and the tab asks first, so `changed`, no
     reload (the press dropped, Y5d). Then he presses again (line 7) and
     answers the dialog's Reload: only that press runs, once. Reverts: the
     press kept into `changed` and the answer adding to it, together."""
@@ -1263,7 +1263,7 @@ def _():
 @row("Y5d")
 def _():
     """A press kept while a build writes the PDF, a tab with marks; the
-    build completes and Sublime would ask, so `changed`: the press is
+    build completes and the tab asks first, so `changed`: the press is
     dropped -- no dialog, no run -- and the held line says so. Then
     PdfPane: Reload (the command) runs nothing either, and the reload's
     `claimed` erases the line. Reverts: the press kept (the command's
@@ -1480,22 +1480,29 @@ def _():
 
 @row("Z1")
 def _():
-    """The review's Z1: Sublime's reload_file_on_change off (Sublime
-    neither reloads nor asks), a tab WITH unsaved marks: PdfPane reloads
-    it, the marks warned about -- Sublime would not ask."""
+    """The review's Z1, INVERTED by F1 (his "ok", 2026-11-20; spec row f8):
+    Sublime's reload_file_on_change set false by him (every PdfPane tab
+    carries it false now), a tab WITH unsaved marks: the tab asks first,
+    so CHANGED -- the declined line, the marks pending, nothing reloaded.
+    Revert: master's Z1 (asks reading reload_file_on_change: reloaded in
+    place under his marks)."""
     with setting("reload_on_change", True):
         path = copy_of("z1.pdf")
         view, v, backend = open_tab(path)
         view.settings().set("reload_file_on_change", False)
         mark(v)
+        claim = v.claim
         replaced(path)
         tick(v)
         settle(lambda: v.disk[0] != declined.RELOADING, 20)
         pump(0.3)
-        check("Z1 marks, reload_file_on_change off: reloaded in place",
-              v.disk[0] == declined.CLAIMED
-              and v.claim == V.file_state(path) and said(view) is None,
-              repr((v.disk[0], v.claim == V.file_state(path), said(view))))
+        check("Z1 (f8) marks, reload_file_on_change off: CHANGED, the "
+              "declined line, the marks pending, nothing reloaded",
+              v.disk[0] == declined.CHANGED and v.claim == claim
+              and said(view) == declined.disk_line(path)
+              and len(v.pending) == 1,
+              repr((v.disk[0], v.claim == claim, said(view),
+                    len(v.pending))))
         close(v)
 
 

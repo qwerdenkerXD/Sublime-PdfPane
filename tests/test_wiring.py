@@ -5885,6 +5885,44 @@ class TestFindAllIsAList(unittest.TestCase):
                                      "%s %s" % (name, key))
 
 
+class TestF1NeverErasesTheSetting(unittest.TestCase):
+    """F1 (his "ok", 2026-11-20; spec rows f6 and f12): every PdfPane buffer
+    carries reload_file_on_change false, and nothing ever erases it -- an
+    erase through any one view takes it off the whole buffer (measured, rig
+    'F1 arms (2911739)' R-2, R-5) -- and nothing user-facing still says
+    Sublime would ask: PdfPane's own ask decides."""
+
+    FILES = ("boot.py", "pdfpane.py", "viewer.py", "declined.py",
+             "savenet.py", "findui.py", "matches.py", "printing.py")
+
+    def test_no_erase_of_the_setting(self):
+        """f6's pin: no erase of reload_file_on_change anywhere (an erase at
+        detach: R-2's erase arm)."""
+        found = [name for name in self.FILES
+                 if re.search(r"""erase\(\s*["']reload_file_on_change""",
+                              _read(name))]
+        self.assertEqual(found, [])
+
+    def test_written_on_every_platform(self):
+        """f1's pin by the text: y_everywhere writes it before atomic_save's
+        Windows-only branch."""
+        text = _read("viewer.py")
+        body = text[text.index("def y_everywhere("):
+                    text.index("def y_sweep(")]
+        self.assertLess(body.index('"reload_file_on_change", False'),
+                        body.index("if not on_windows():"))
+
+    def test_f12_no_prose_says_sublime_would_ask(self):
+        """f12: README and the settings file say what the tab does, not
+        what Sublime would ask."""
+        for name in ("README.md", "PdfPane.sublime-settings"):
+            self.assertNotIn("Sublime would ask", _read(name), name)
+        self.assertIn("unless the tab has unsaved marks, or",
+                      _read("README.md"))
+        self.assertIn("It does not when the tab has unsaved marks, or",
+                      _read("PdfPane.sublime-settings"))
+
+
 class TestOneSourceForIdentity(unittest.TestCase):
     """Find All's identity in one slot (find-all design v3.6, v3.7: 0.1,
     I8): in core/matches.py and core/listing.py nothing assigns a list's

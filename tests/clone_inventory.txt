@@ -726,11 +726,7 @@ core/viewer.py:2473	Viewer._warn_at_load	settings.key	pdf_pane_pending	B	documen
 core/viewer.py:2473	Viewer._warn_at_load	viewer.self.view	settings	B	document state on the keyed view: zoom, invert, pending, identity
 core/viewer.py:2591	Viewer._say_disk	x.view	place.view	B	the declined-reload rule: the declined state is the buffer's, said on every view
 core/viewer.py:2603	Viewer._say_disk_on	settings.key	pdf_pane_disk_changed	B	the declined-reload rule: the declined state is the buffer's, said on every view
-core/viewer.py:2649	Viewer.decide	viewer.self.view	settings	B	Sublime's reload settings for the buffer's file, read on the keyed view
-core/viewer.py:2651	Viewer.decide	viewer.self.view	is_dirty	B	the buffer: any view writes or reads the same text and flags
 core/viewer.py:3049	Viewer.his_reload_landed	viewer.bare.self.view	arg of read_back_in_flight	B	the buffer: any view writes or reads the same text and flags
-core/viewer.py:3051	Viewer.his_reload_landed	viewer.self.view	settings	B	Sublime's reload settings for the buffer's file, read on the keyed view
-core/viewer.py:3054	Viewer.his_reload_landed	viewer.self.view	is_dirty	B	the buffer: any view writes or reads the same text and flags
 core/viewer.py:3057	Viewer.his_reload_landed	viewer.self.view	substr	B	the buffer: any view writes or reads the same text and flags
 core/viewer.py:4318	Viewer._run_text	timer.any	lambda g=doc_gen, s=search_gen, j=job, p=payload, e=error, v	N	not bound to a view (a window, the generation, a job, a search generation)
 core/viewer.py:4994	Viewer.disk_allows	viewer.self.view	buffer_id	B	the buffer a modal is about (pdfpane_modal's marker)
@@ -828,3 +824,5 @@ core/viewer.py:2953	Viewer.start	timer.any	lambda: self._say_count(gen, len(boxe
 core/viewer.py:9666	Viewer.reload	timer.any	lambda: self._say_count(gen, len(boxes), len(boxes), rebuild	N	not bound to a view (a window, the generation, a job, a search generation)
 core/viewer.py:9724	Viewer._reloaded	field.on.other	place._status_line	P	each place's own memory of its last line, reset so the page line is written again when the reload ends (P-3)
 core/viewer.py:2984	Viewer._say_final	timer.any	write	N	not bound to a view (a window, the generation, a job, a search generation)
+core/viewer.py:4025	Viewer.asks_first	viewer.bare.self.view	arg of unwritten	T	the keyed view, on purpose: save net, hand-over, marks' state, loading (one key per buffer)
+core/viewer.py:4026	Viewer.asks_first	viewer.self.view	settings	T	the keyed tab's always_prompt_for_file_reload, as decide read it (the declined-reload rule's step 4, F1)

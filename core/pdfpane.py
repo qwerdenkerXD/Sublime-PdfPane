@@ -3544,10 +3544,12 @@ class PdfPaneListener(sublime_plugin.EventListener):
             quiet = True
         else:
             # A COMPLETED save: Sublime's state for the buffer is the decoy's.
-            # The buffer is clean (no mark is unwritten after a save that
-            # completed), so Sublime reads the PDF back now (v3.12; the silent
-            # re-read 8c97e84 got ~1.8 s later), and the read ends where its
-            # bytes are taken out (v3.13).
+            # Before F1 the clean buffer read the PDF back now (v3.12), the
+            # read ending where its bytes were taken out (v3.13). Under F1 the
+            # buffer's reload_file_on_change is False, so the stale state is
+            # measured quiet (rig 'F1 arms (2911739)' R-1 (i), R-4) and
+            # read_back starts nothing: no bytes, no repair, no freeze
+            # (X-RELOAD-FREEZE's T2). It stays for a buffer set back to true.
             V.read_back(view)
         # Putting the name back makes Sublime read the file into the
         # buffer, and it does NOT report that as a reload -- on_reload never

@@ -125,17 +125,21 @@ class TestDecide(unittest.TestCase):
                                          True), declined.CLAIMED)
 
     def test_not_complete_is_writing_before_anything_else(self):
-        """D12: no %%EOF -- writing, whatever Sublime or the setting say."""
+        """D12: no %%EOF -- writing, whatever the tab or the setting say."""
         for asks in (True, False):
             for reload in (True, False):
                 self.assertEqual(declined.decide(
                     self.CLAIM, (11, 100), False, asks, reload),
                     declined.WRITING)
 
-    def test_sublime_asks_decides_changed(self):
-        """Q2, B: where Sublime asks, its answer decides."""
+    def test_asks_first_decides_changed(self):
+        """Q2 as of 2026-11-20 (F1): where the tab asks first (unsaved
+        marks, or always_prompt_for_file_reload), PdfPane's ask decides."""
         self.assertEqual(declined.decide(self.CLAIM, (11, 100), True, True,
                                          True), declined.CHANGED)
+        self.assertEqual(declined.decide(
+            self.CLAIM, (11, 100), True, asks_first=True,
+            reload_on_change=True), declined.CHANGED)
 
     def test_reload_on_change_reloads_otherwise_declined(self):
         """D1, D17."""

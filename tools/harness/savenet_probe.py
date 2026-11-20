@@ -5614,9 +5614,14 @@ def _():
         writable(path)
     dialogs = [b for b, _n in PROMPTS]
     cascade = bool(CASCADES)
-    check("row 172 (b): a view without Y, a focus-lost close: D, then at most "
-          "one Save As dialog, then IX; the close stays",
-          stayed and "D" in dialogs and dialogs.count("A") <= 1
+    # F1: the buffer was never read (no birth read-back), so Sublime holds
+    # no file state for it, and the model's failed save at a missing path
+    # asks S instead of D (promptless' table); either way the close stays.
+    check("row 172 (b): a view without Y, a focus-lost close: D (or S, F1's "
+          "never-read buffer), then at most one Save As dialog, then IX; the "
+          "close stays",
+          stayed and ("D" in dialogs or "S" in dialogs)
+          and dialogs.count("A") <= 1
           and not cascade and read(path) == before and has_y(view),
           "stayed=%s %r cascade=%s y=%s" % (stayed, dialogs[:8], cascade,
                                              has_y(view)))
@@ -14131,9 +14136,9 @@ def _(route, order):
     renderer.py changed: the renderer arm reads it once. Revert: the state
     not carried (a reload under his marks)."""
     world_on()
-    # Declined with Sublime asking nothing for it (its reload_file_on_change
-    # off) and reload_on_change off; then reload_on_change on before the
-    # reload: a state not carried would be read again under his marks.
+    # Declined (a mark pending: the tab asks first, F1) and reload_on_change
+    # off; then reload_on_change on before the reload: a state not carried
+    # would be read again under his marks.
     path = copy_of("declined.pdf")
     view, viewer = open_tab(path)
     view.settings().set("reload_file_on_change", False)
@@ -18365,6 +18370,298 @@ def _(arm, label):
                                    for line in said)
           and "could not open %s" % name in err(heir),
           repr((said[-3:], err(heir), heir.get_status("pdfpane"))))
+
+
+# ------------- F1: never put Sublime's bytes in a PdfPane tab (2026-11-20)
+
+RFOC = "reload_file_on_change"
+
+
+@contextlib.contextmanager
+def retargets_seen():
+    """Every retarget of any view, as (name, the buffer's setting then)."""
+    seen = []
+    real = View.retarget
+
+    def retarget(self, name):
+        seen.append((name, self.buf.watched()))
+        return real(self, name)
+    View.retarget = retarget
+    try:
+        yield seen
+    finally:
+        View.retarget = real
+
+
+def reverts_of(view):
+    return [c for c in view.commands if c == "revert"]
+
+
+def planted_true(view):
+    """He (or another plugin) set the buffer's reload_file_on_change back to
+    true -- the belt's case -- through the model's per-buffer key."""
+    view.buf.settings[RFOC] = True
+
+
+@row(269, [("f1w", "prepare_view: the setting before the birth retarget, "
+                   "Windows"),
+           ("f1l", "the same, not Windows"),
+           ("f2c", "a clone's activation writes it again"),
+           ("f2h", "a heir's attach writes it again"),
+           ("f2s", "y_sweep writes it again"),
+           ("f3", "the give back writes it before the retarget"),
+           ("f4", "the read-backs, setting False: none"),
+           ("f5", "the belt: setting True, the read-back runs"),
+           ("f6", "detach and the reload keep it"),
+           ("f7", "asks_first against the poll's verdict"),
+           ("f9", "his File > Revert"),
+           ("f10", "the model's rule and its True control"),
+           ("f11", "\"cannot tell\", then an outside change")])
+def _(arm, label):
+    # F1 (spec ~/.claude-scratch/pdfpane/freeze/f1-spec.md, his "ok"
+    # 2026-11-20): reload_file_on_change False on every PdfPane buffer,
+    # written early and never erased; the read-back dormant behind it;
+    # PdfPane's own ask (asks_first) in step 4; his Revert a reload. The
+    # model's measured rule: the setting is the buffer's, and with it False
+    # Sublime neither re-reads nor boxes. Reverts: each arm's own, in its
+    # check.
+    tag = "row 269 %s %s" % (arm, label)
+    only = os.environ.get("R21_ARMS")
+    if only and arm not in only.split(","):
+        return
+    path = copy_of("f1 %s.pdf" % arm)
+    if arm in ("f1w", "f1l"):
+        WINDOWS[0] = arm == "f1w"
+        with retargets_seen() as seen:
+            view, viewer = open_tab(path)
+        births = [watched for name, watched in seen if name == path]
+        check("%s: the buffer's setting False at the birth retarget, no "
+              "read of the PDF (the write inside the Windows-only branch: "
+              "True off Windows)" % tag,
+              births and births[0] is False and view.buf.reads == 0
+              and not reverts_of(view)
+              and view.settings().get(RFOC, True) is False,
+              repr((seen, view.buf.reads, reverts_of(view))))
+        return
+    view, viewer = open_tab(path)
+    if arm in ("f2c", "f2h", "f2s"):
+        # A buffer that lost it (another plugin, or he): the next
+        # y_everywhere writes it again, whatever the view.
+        # Each view dressed first (y_everywhere has met it), then the
+        # buffer loses the setting: written again on a view already met.
+        if arm == "f2c":
+            other = clone(view)
+            hook(other, "on_activated")
+            planted_true(view)
+            hook(other, "on_activated")
+        elif arm == "f2h":
+            other = clone(view)
+            hook(other, "on_activated")
+            planted_true(view)
+            close(view, "nein")             # the hand-over's attach
+            wait_for(lambda: V.for_view(other) is not None
+                     and V.for_view(other).layout is not None, 20)
+            run_for(500)
+        else:
+            other = view
+            planted_true(view)
+            V.y_sweep()
+        check("%s: the buffer's setting False again (y_everywhere writing it "
+              "once per view: it stays true)" % tag,
+              other.settings().get(RFOC, True) is False
+              and view.buf.settings.get(RFOC) is False,
+              repr(view.buf.settings))
+        return
+    if arm == "f3":
+        # A buffer made while PdfPane was off has no setting: the give back
+        # writes it before the name comes back, and nothing reads the PDF.
+        with retargets_seen() as seen:
+            def unload():
+                sublime_plugin.unload_plugin(reloads.BOOT)
+                view.buf.settings.pop(RFOC, None)       # made while off
+                sublime_plugin.load_plugin(reloads.BOOT)
+            reloads._in_order("314", unload)
+            run_for(2500)
+        back = [watched for name, watched in seen if name == path]
+        check("%s: at the give back's retarget the setting is already False; "
+              "no read of the PDF (written after the retarget, or not at "
+              "all: True there)" % tag,
+              back and back[0] is False
+              and view.settings().get(RFOC, True) is False
+              and view.buf.reads == 0, repr((seen, view.buf.reads)))
+        return
+    if arm in ("f4", "f5"):
+        # The read-back's callers: the birth (open_tab above), a plain save
+        # (_undivert), a Save As that lands (_finish_save_as) and one whose
+        # copy did not go over (_copy_not_over).
+        if arm == "f5":
+            planted_true(view)
+        mark(viewer)
+        ctrl_s(view)
+        run_for(2500)
+        plain = list(reverts_of(view))
+        if arm == "f5":
+            check("%s: the belt -- the buffer set back to true -- gets "
+                  "today's read-back at the save (the gate on an "
+                  "assumption: none)" % tag,
+                  plain and not V._reading
+                  and view.buf.text.count("\n") == viewer.n_pages() - 1,
+                  repr((view.commands[-6:], V._reading)))
+            return
+        mark(viewer)
+        target = os.path.join(folder(), "landed.pdf")
+        save_as(view, target)
+        landed = list(reverts_of(view))
+        view2, viewer2 = open_tab(copy_of("f4 b.pdf"))
+        mark(viewer2)
+        undo = copy_over_fails("at the open")
+        try:
+            save_as(view2, os.path.join(folder(), "not over.pdf"))
+        finally:
+            undo()
+        check("%s: the birth, a plain save, a Save As landing and one whose "
+              "copy did not go over issue no Revert, nothing is read back, "
+              "the save completes and K0 runs at once (the gate in one "
+              "caller instead of read_back)" % tag,
+              not plain and not landed and not reverts_of(view2)
+              and not V._reading and view.buf.reads == 0
+              and not viewer.pending and V.unwritten(view2) == 1
+              and view2.buf.dirty(),
+              repr((view.commands[-8:], view2.commands[-8:], V._reading,
+                    view.buf.reads, V.unwritten(view2), view2.buf.dirty())))
+        return
+    if arm == "f6":
+        # The detach (the reload's unload) and the give back: the setting
+        # is never erased, not even between them.
+        mark(viewer)
+        between = []
+
+        def route():
+            sublime_plugin.unload_plugin(reloads.BOOT)
+            between.append(view.buf.settings.get(RFOC))
+            sublime_plugin.load_plugin(reloads.BOOT)
+        reloads._in_order("314", route)
+        run_for(2500)
+        check("%s: False after the detach and after the give back (an "
+              "erase at detach: None between)" % tag,
+              between == [False] and view.buf.settings.get(RFOC) is False,
+              repr((between, view.buf.settings)))
+        return
+    if arm == "f7":
+        # Step 4: the tab asks first (marks, or always_prompt) -> CHANGED;
+        # else reload_on_change decides -- whatever Sublime's own setting.
+        verdicts = []
+        for case in ("marks", "always_prompt", "clean"):
+            for reload in (True, False):
+                reset()
+                path = copy_of("f7 %s %s.pdf" % (case, reload))
+                view, viewer = open_tab(path)
+                V.settings().set("reload_on_change", reload)
+                if case == "marks":
+                    mark(viewer)
+                elif case == "always_prompt":
+                    view.settings().set("always_prompt_for_file_reload",
+                                        True)
+                replaced(path)
+                tick(viewer)
+                run_for(1500)
+                wait_for(lambda: viewer.disk[0] != "reloading", 20)
+                run_for(500)
+                verdicts.append((case, reload, viewer.disk[0]))
+                V.settings().erase("reload_on_change")
+        expected = [("marks", True, "changed"), ("marks", False, "changed"),
+                    ("always_prompt", True, "changed"),
+                    ("always_prompt", False, "changed"),
+                    ("clean", True, "claimed"), ("clean", False, "changed")]
+        check("%s: marks / always_prompt -> CHANGED, a clean tab reloads "
+              "only with reload_on_change (asks still reading "
+              "reload_file_on_change: the marked tab reloads)" % tag,
+              verdicts == expected, repr(verdicts))
+        return
+    if arm == "f9":
+        # His File > Revert lands the bytes: a reload of his, marked or
+        # clean, whenever the file is not the claim; with a read-back in
+        # flight, a repair only.
+        results = []
+        for case in ("marked", "clean", "reading"):
+            reset()
+            path = copy_of("f9 %s.pdf" % case)
+            view, viewer = open_tab(path)
+            V.settings().set("reload_on_change", False)
+            if case == "marked":
+                mark(viewer)
+            replaced(path)
+            tick(viewer)
+            run_for(500)
+            before = viewer.claim
+            if case == "reading":
+                V._reading[view.buffer_id()] = None     # one in flight
+            revert(view)
+            run_for(500)
+            tick(viewer)
+            run_for(500)
+            wait_for(lambda: viewer.claim != before
+                     and viewer.disk[0] != "reloading", 5)
+            run_for(500)
+            results.append((case, viewer.claim != before,
+                            viewer.claim == V.file_state(path)))
+            V._reading.pop(view.buffer_id(), None)
+            V.settings().erase("reload_on_change")
+        check("%s: marked -> his reload; clean (reload_on_change off) -> his "
+              "reload; a read-back in flight -> a repair only (the setting "
+              "gate kept: no reload; the dirty gate kept: the clean one a "
+              "repair)" % tag,
+              results == [("marked", True, True), ("clean", True, True),
+                          ("reading", False, False)], repr(results))
+        return
+    if arm == "f10":
+        # The put-back of a refused save over a stale state: no C with the
+        # setting False; the CONTROL, the same buffer set true, boxes.
+        boxes = []
+        for control in (False, True):
+            reset()
+            path = copy_of("f10 %s.pdf" % control)
+            view, viewer = open_tab(path)
+            mark(viewer)
+            ctrl_s(view)                    # completed: the decoy's state
+            run_for(2500)
+            mark(viewer)
+            if control:
+                planted_true(view)
+            read_only(path)
+            try:
+                menu_save(view)             # refused, put back
+                run_for(3000)
+            finally:
+                writable(path)
+            boxes.append(list(CHANGED))
+            del CHANGED[:]                  # the control's box, counted here
+        check("%s: no \"changed on disk\" with the setting False; the "
+              "control (true) boxes (the model ignoring the setting: the "
+              "False arm boxes)" % tag,
+              boxes[0] == [] and boxes[1] != [], repr(boxes))
+        return
+    # f11: "cannot tell" (R2-1) on a marked tab, then an outside change:
+    # CHANGED, and the poll never reloads it by itself (X-R21-AUTORELOAD
+    # retired).
+    V.settings().set("reload_on_change", True)
+    try:
+        note_mark(viewer, "his note")
+        with slow_save(1.5, 2.0, saved=8000):
+            console(lambda: ctrl_s(view))
+        said = line(view)
+        tick(viewer)
+        first = viewer.disk[0]
+        replaced(path)
+        tick(viewer)
+        run_for(1500)
+    finally:
+        V.settings().erase("reload_on_change")
+    check("%s: \"cannot tell\", then CHANGED before and after an outside "
+          "change, the mark pending, never reloaded by itself" % tag,
+          "cannot tell" in said and first == "changed"
+          and viewer.disk[0] == "changed" and unwritten(view) == 1,
+          repr((said, first, viewer.disk[0], unwritten(view))))
 
 
 # ------------------------------------------------- the once-only option

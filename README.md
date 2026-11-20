@@ -17,9 +17,8 @@ position.
 - Renders on demand around the viewport, so open time does not depend on page
   count
 - Reloads in place when the PDF changes on disk, holding scroll position,
-  unless Sublime would ask first (the tab has unsaved marks, or
-  `always_prompt_for_file_reload` is on) or PdfPane's `reload_on_change` is
-  off. Then the tab keeps showing the version it read: the status bar says
+  unless the tab has unsaved marks, or `always_prompt_for_file_reload` is
+  on, or PdfPane's `reload_on_change` is off. Then the tab keeps showing the version it read: the status bar says
   the file changed, nothing more is read from it, and a save, a copy or a
   print asks whether to reload first
 - Zoom — fit the width, a whole page or the height — go to page, PDF

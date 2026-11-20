@@ -5,8 +5,9 @@ The design is `changed-on-disk/design.md` (v9, with v5, v4 and v1.1 where it
 says "as v5"); docs/PLAN.md has the record. What this module holds:
 
   * **decide** -- poll's tick, as one function of what it read: missing,
-    the claim again, not complete, Sublime will ask, `reload_on_change`
-    (design 0.3). Every outcome is a state name, and a reload.
+    the claim again, not complete, the tab asks first (unsaved marks, or
+    always_prompt_for_file_reload), `reload_on_change` (design 0.3; F1,
+    2026-11-20). Every outcome is a state name, and a reload.
   * the **lines and texts** -- the held line of the declined state, the
     replies of an explicit action in each state, the dialog's text, the
     ask after a refused save, the one warning, a one-shot's and Export's
@@ -46,7 +47,7 @@ STATES = (CLAIMED, WRITING, RELOADING, CHANGED, GONE)
 RELOAD = "reload"
 
 
-def decide(claim, now, complete, sublime_asks, reload_on_change,
+def decide(claim, now, complete, asks_first, reload_on_change,
            failed_at=None):
     """Poll's tick (design 0.3, v4's steps): what the file `now` is, as
     (mtime_ns, size) or None for missing, against the tab's `claim`.
@@ -54,9 +55,10 @@ def decide(claim, now, complete, sublime_asks, reload_on_change,
       1. missing -> GONE;
       2. the claim again -> CLAIMED (a put-back);
       3. not `complete` (no %%EOF near its end) -> WRITING, readers wait;
-      4. Sublime will ask (`sublime_asks`: its reload_file_on_change on, and
-         the tab dirty or always_prompt_for_file_reload on) -> CHANGED, so
-         that his answer in Sublime's box decides (Q2, B);
+      4. the tab asks first (`asks_first`: unsaved marks, or
+         always_prompt_for_file_reload on) -> CHANGED, so that his answer
+         to PdfPane's ask decides (Q2 as of 2026-11-20, F1: Sublime's box
+         no longer comes for a PdfPane tab);
       5. `reload_on_change` -> RELOAD, unless a reload of exactly this file
          failed (`failed_at`: no retry of it); otherwise CHANGED.
     """
@@ -66,7 +68,7 @@ def decide(claim, now, complete, sublime_asks, reload_on_change,
         return CLAIMED
     if not complete:
         return WRITING
-    if sublime_asks:
+    if asks_first:
         return CHANGED
     if reload_on_change and (failed_at is None
                              or tuple(now) != tuple(failed_at)):

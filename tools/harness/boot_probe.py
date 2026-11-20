@@ -1989,7 +1989,8 @@ elif ROUTE == "saving-rebuild":
     check("(a) a.pdf unchanged", sha(P3) == before, sha(P3))
 
     # (a) diverted (a completed save, no marks): attached after the post,
-    # and its clean tab read back; the read, when it lands, ends it.
+    # and its clean tab's read-back ASKED (_attach_skipped) -- and, under F1
+    # (the buffer's reload_file_on_change False), dormant: nothing issued.
     TAB4, P4 = restored("b.pdf", marks=False)
     # Whether it was ISSUED, not whether it is still running: a load delivered
     # in save()'s last drain can already have ended it (review R3-3).
@@ -1998,10 +1999,10 @@ elif ROUTE == "saving-rebuild":
     save(TAB4, lambda: (V.rebuild_views(), sublime.drain()),
          clean_at_post=True)
     V.read_back = real_read_back
-    reading = True in issued
-    check("(a) diverted: attached after the post, and its read-back issued",
-          TAB4.id() in V.VIEWERS and reading,
-          (TAB4.id() in V.VIEWERS, reading))
+    check("(a) diverted: attached after the post, its read-back asked and "
+          "dormant under F1 (the gate in read_back: nothing issued)",
+          TAB4.id() in V.VIEWERS and issued and True not in issued,
+          (TAB4.id() in V.VIEWERS, issued))
     settled("(a) diverted: its pages", lambda: laid_out(TAB4))
     sublime_plugin.on_revert(TAB4.id())          # Sublime's read lands
     sublime.drain()
