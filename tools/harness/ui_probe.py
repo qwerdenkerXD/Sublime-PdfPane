@@ -107,12 +107,12 @@ class StubBackend:
 
 
 def viewer_on(pdf, ident=1, boxes=None, zoom=1.0):
-    # 872 = viewport 900 less the default horizontal_margin of 28, which is
-    # what target_width() produces at zoom 1.0; the fake state has to be
-    # consistent with that or the fit arithmetic is measured against a tab
-    # that could not exist.
-    width = int(872 * zoom)
+    # What target_width() produces at zoom 1.0 (inline pages: the viewport
+    # less the host line's reserve and a side each way, fit_room); the fake
+    # state has to be consistent with that or the fit arithmetic is
+    # measured against a tab that could not exist.
     view = FakeView(ident)
+    width = int(V.fit_room(view) * zoom)
     view.settings().set("pdf_pane_path", os.path.abspath(pdf))
     v = V.Viewer(view, os.path.abspath(pdf), StubBackend())
     v.layout = Layout(boxes or [PageBox(595.0, 842.0) for _ in range(20)],
@@ -284,15 +284,20 @@ check("an unknown fit changes nothing", v.zoom == before)
 # scrollbar was paid twice and unevenly, and the halves came out 12 px
 # apart. At fit-width that is 2 px of gutter on the left against 26 on the
 # right, which reads as a page pinned to the left edge of the window.
+# Inline pages: the page is centred in fit_box's box -- the viewport less
+# the host line's reserve on the right -- and the paper starts INLINE_LEFT
+# right of the pad.
 view, v = viewer_on(PDF, ident=90)
 VW = v.view.viewport_extent()[0]
 pad = v.centre_pad(v.width)
+box_left, box_right, side = V.fit_box(VW, v.view.em_width(), 28)
+paper = pad + V.INLINE_LEFT
 check("the gutters are even at fit-width",
-      pad == int((VW - v.width) / 2.0),
-      "pad %d, page %d, viewport %d" % (pad, v.width, VW))
+      paper - box_left == side and box_right - (paper + v.width) == side,
+      "paper at %d, page %d, box %d-%d, side %s"
+      % (paper, v.width, box_left, box_right, side))
 check("and they really are both non-trivial",
-      pad >= 10 and abs((VW - v.width - pad) - pad) <= 1,
-      "left %d, right %d" % (pad, VW - v.width - pad))
+      side >= 10, "side %s" % side)
 
 # Above fit-width there is nothing to centre, and the reader's own
 # horizontal scrolling must not be fought.
@@ -305,8 +310,10 @@ check("a page wider than the window gets no pad at all",
 v._pad = pad
 v.view.x = 0.0
 here = v.tab_place._h_anchor_from()
-check("the anchor is the middle of the page at fit-width",
-      abs(here - 0.5) < 0.01, repr(here))
+# The viewport's middle is the box's middle moved by half the host's room.
+centre = 0.5 + (VW - box_right - box_left) / 2.0 / v.width
+check("the anchor is the viewport's middle across the page at fit-width",
+      abs(here - centre) < 0.01, "%r, want %r" % (here, centre))
 
 wide = v.width * 2
 v.tab_place.h_anchor = here
@@ -314,7 +321,7 @@ v.width = wide
 v._pad = 0                      # no room to centre once it is that wide
 v.tab_place.anchor = None
 v.tab_place.restore_anchor()
-want = 0.5 * wide - VW / 2.0
+want = here * wide + V.INLINE_LEFT - VW / 2.0
 check("and after a magnify it still is",
       abs(v.view.viewport_position()[0] - want) < 1.0,
       "x %.1f, wanted %.1f" % (v.view.viewport_position()[0], want))

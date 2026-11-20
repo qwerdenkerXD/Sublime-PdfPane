@@ -201,7 +201,7 @@ y_pt = (line.box[1] + line.box[3]) / 2.0
 check("nothing is pending to begin with", not v.pending)
 check("and the tab is scratch, so it shows no dot", view.is_scratch())
 
-v.highlight_at(x_pt * scale + v._pad,
+v.highlight_at(x_pt * scale + v.paper_left(),
                v.layout.offsets()[0] + v.layout.chrome + y_pt * scale)
 check("the mark arrives", wait(lambda: bool(v.pending)),
       "%d pending" % len(v.pending))

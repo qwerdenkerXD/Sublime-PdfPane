@@ -321,7 +321,7 @@ def note_text():
 
 
 def press_annot():
-    v.click(mid[0] * scale + v._pad,
+    v.click(mid[0] * scale + v.paper_left(),
             v.layout.offsets()[0] + v.layout.chrome + mid[1] * scale)
 
 
@@ -399,7 +399,7 @@ import PdfPane.core.pdfpane as P
 V.VIEWERS[view.id()] = v
 
 copy = P.PdfPaneCopyCommand(view)
-window_event = {"x": mid[0] * scale + v._pad,
+window_event = {"x": mid[0] * scale + v.paper_left(),
                 "y": v.layout.offsets()[0] + v.layout.chrome + mid[1] * scale}
 view.window_to_layout = lambda xy: (xy[0], xy[1])
 
@@ -412,7 +412,7 @@ check("and copying it takes the note, not the page",
 
 off_page = {"x": 5.0, "y": 5.0}
 # ON the page, but nowhere near the annotation's row: blank paper.
-blank_event = {"x": mid[0] * scale + v._pad,
+blank_event = {"x": mid[0] * scale + v.paper_left(),
                "y": (v.layout.offsets()[0] + v.layout.chrome
                      + (rect[3] + 400.0) * scale)}
 check("it is NOT offered where there is no annotation",

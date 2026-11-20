@@ -2762,10 +2762,17 @@ for label, walking, rule in (
         s.walking()
     v = s.v
     old = v.host_page
-    old_y = max(0.0, v.layout.offsets()[old] - 400.0)
+    # Sublime scrolls the host line's TEXT into view, and inline that text
+    # sits at the page-tall line's bottom (inline pages, C3): the next
+    # page's line's top.
+    def bottom(page, v=v):
+        offsets = v.layout.offsets()
+        return offsets[page + 1] if page + 1 < len(offsets) \
+            else v.layout.total_height()
+    old_y = max(0.0, bottom(old) - 400.0)
     forced(s.view, (lambda: old_y) if rule == "old" else
-           (lambda v=v: max(0.0, v.layout.offsets()[
-               v.host_page if v.host_page is not None else old] - 400.0)))
+           (lambda v=v: max(0.0, bottom(
+               v.host_page if v.host_page is not None else old) - 400.0)))
     with contextlib.redirect_stdout(io.StringIO()):
         s.fake.button("find_next")
         settle()
@@ -3807,6 +3814,7 @@ check("a key of ours, then a caret key inside one poll: our key survives",
 s = Scene().walking()
 view, v = s.view, s.v
 view.extent = (4000.0, view.extent[1])          # wide enough to scroll
+v.width = 4000.0        # its paper too: the across clamp reads it (D2)
 v.poll()
 settle()
 P.PdfPaneScrollCommand(view).run(None, by="viewport", amount=0.15,

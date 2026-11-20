@@ -199,10 +199,10 @@ check("and neither does one a whole line away",
 went = []
 v.tab_place.goto = lambda page: went.append(page)
 scale = v.layout.page_size(1)[0] / v.layout.boxes[1].w_pt
-press(110.0 * scale + v._pad, top_of_page_2 + 110.0 * scale)
+press(110.0 * scale + v.paper_left(), top_of_page_2 + 110.0 * scale)
 check("a press on a link follows it", went == [3], str(went))
 del went[:]
-press(210.0 * scale + v._pad, top_of_page_2 + 110.0 * scale)
+press(210.0 * scale + v.paper_left(), top_of_page_2 + 110.0 * scale)
 check("a press beside it does not", went == [], str(went))
 v.links_by_page = {}
 
@@ -237,7 +237,7 @@ def press_pt(x_pt, y_pt, modifiers=None, **kw):
     said it did, and the inverse-search checks passed anyway because
     span_at snapped them back onto the line.
     """
-    press(x_pt * scale + v._pad, top_of_page_2 + y_pt * scale,
+    press(x_pt * scale + v.paper_left(), top_of_page_2 + y_pt * scale,
           modifiers, **kw)
 
 

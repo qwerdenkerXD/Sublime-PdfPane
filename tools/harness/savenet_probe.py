@@ -12358,7 +12358,7 @@ def word_point(viewer, page=1):
     x_pt, y_pt = (boxes[0] + boxes[2]) / 2.0, (boxes[1] + boxes[3]) / 2.0
     layout = viewer.layout
     scale = float(layout.page_size(page)[0]) / float(layout.boxes[page].w_pt)
-    return (viewer._pad + x_pt * scale,
+    return (viewer.paper_left() + x_pt * scale,
             layout.offsets()[page] + layout.chrome + y_pt * scale)
 
 

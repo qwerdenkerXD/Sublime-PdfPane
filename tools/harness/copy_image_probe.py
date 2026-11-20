@@ -96,7 +96,7 @@ def pt_to_layout(viewer, page, x_pt, y_pt):
     """A point of `page` in points, in the Viewer's layout."""
     layout = viewer.layout
     scale = float(layout.page_size(page)[0]) / float(layout.boxes[page].w_pt)
-    return (viewer._pad + x_pt * scale,
+    return (viewer.paper_left() + x_pt * scale,
             layout.offsets()[page] + layout.chrome + y_pt * scale)
 
 
@@ -345,7 +345,7 @@ def as_tab_rows(viewer, other, event):
     the tab's (the revert: the view's window_to_layout without the place):
     (page, x_pt, y_pt) or None."""
     x, y = other.window_to_layout((event["x"], event["y"]))
-    return viewer.layout.point_pt(x, y, viewer._pad)
+    return viewer.layout.point_pt(x, y, viewer.paper_left())
 
 
 @row(8)

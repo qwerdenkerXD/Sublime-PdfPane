@@ -4273,6 +4273,12 @@ elif ROUTE == "fo7-detach-erase":
     for branch in ("normal", "could not take off", "saving"):
         settle(loaded)
         CORE[0] = live()
+        # The buffer holds what PdfPane writes (this model's otherwise
+        # always holds 7 lines): inline pages push nothing over a buffer
+        # that is not one line per page.
+        for tab in TABS:
+            holds_its_text(tab)
+            CORE[0].viewer.VIEWERS[tab.id()].apply_phantoms()
         up = all(pages_up(tab) for tab in TABS)
         viewers = [live().viewer.VIEWERS[tab.id()] for tab in TABS]
         since, errors, ignored = len(LOG), len(printed), len(IGNORED)

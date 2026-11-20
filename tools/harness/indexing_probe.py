@@ -385,7 +385,7 @@ def event_on(page, x_pt=None, y_pt=None):
     y_pt = 100.0 if y_pt is None else y_pt
     top = v.layout.offsets()[page] + v.layout.chrome
     return {"button": 2, "modifier_keys": {},
-            "x": x_pt * scale + v._pad,
+            "x": x_pt * scale + v.paper_left(),
             "y": top + y_pt * scale + HEADER - view.scroll}
 
 
