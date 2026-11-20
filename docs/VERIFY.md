@@ -34,7 +34,7 @@ left, each answerable by a run of that rig (`../PdfPane-Rig`, frozen since
 2026-10-14) on its clean profile once its next build step (stage 1b) is in.
 Its first batch (2026-10-10) answered five, narrowed two, and found that a PDF
 tab never wears a project's scheme. Boxes marked [dev rig] are the dev rig's
-(`../PdfPane-DevRig`), the small rig agents drive while building: 24 are
+(`../PdfPane-DevRig`), the small rig agents drive while building: 25 are
 open, and Copy ▸ Image's jobs ran on it.
 Skip them in a sitting; a run that settles one moves it to
 *Answered* like any tick. Section 2 is gone from this list: it was a design
@@ -798,6 +798,17 @@ between are your hands.
       the Save As pointer "... from an earlier Save As is still kept in
       %TEMP%\..." while its copy exists; then the copy deleted and the tab
       activated -- the pointer gone. **Working:** those lines and no other.
+- [ ] [dev rig] **F1 on the build** (built 2026-11-20; spec
+      `~/.claude-scratch/pdfpane/freeze/f1-spec.md`; 4215 + 4213, 2 runs
+      each, fixture copies only). The rig's 'F1 arms (2911739)' again, with
+      no emulation: R-1 (a) and (c) (the restart; (c) the control, the
+      setting turned back to true by hand), R-1 (iv), R-3 and R-2 (the give
+      back, the setting kept). RIG-P2's arm B on the build: a rebuild of
+      big20k -- the UI free through the read, the count shown. RIG-Q2 on the
+      build: a plain save of big20k -- no read-back, no repair, the freeze
+      gone. **Working:** no "changed on disk" box but (c)'s, no bytes in a
+      PdfPane tab, the count on a rebuild, a save of big20k without the
+      9-13 s freeze after it.
 ## 11. Native opening — new, 2026-11-07
 
 Four cases you already confirmed on 2026-11-07 are not repeated here: shift+click

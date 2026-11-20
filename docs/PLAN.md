@@ -1521,8 +1521,8 @@ What a save of a PDF tab does now:
       the program": master's freeze plus the grace while an append runs; no job sets
       KILL_ON_JOB_CLOSE, so a forced close during the grace leaves mutool to finish its append, and hot exit brings
       the marks back pending over a file that holds them (master's shape for any forced close during a save).
-      **X-R21-AUTORELOAD** with `reload_file_on_change` off and `reload_on_change` on, the poll reloads by itself
-      after "cannot tell", so its "Reload shows" is already done: true, but it reads oddly.
+      (X-R21-AUTORELOAD, the poll reloading by itself after "cannot tell" with `reload_file_on_change` off, is
+      RETIRED by F1: "cannot tell" leaves marks pending, so the tab asks first and always declines.)
       **X-R21-EOF-SAVED** a run that ends on its own just after SAVED, inside the grace, is reported as a timeout
       (the wait ends at SAVED and the kill comes before its end is seen), so its report is taken as cut: one more
       R-B read, nothing lost (the review measured it: the run ended at 2.03 s, "timeout", SAVED in).
@@ -1634,6 +1634,61 @@ What a save of a PDF tab does now:
         the count shown, and the rebuild landing 4-10 s sooner -- which led to X-RELOAD-FREEZE and F1. **RIG-P3**
         ('Loading round 2 (3e6f3d7)'): no count / page-line flips, 12/12 runs, the page line once at each landing,
         on the tab and its clone. Confirmed.
+  - **F1: never put Sublime's bytes in a PdfPane tab** (built 2026-11-20, branch `f1`; his answer "ok",
+    2026-11-20: PdfPane's own ask replaces Sublime's box for PdfPane tabs, and his Q2 now reads "PdfPane's ask
+    decides"; spec `~/.claude-scratch/pdfpane/freeze/f1-spec.md`, folding `freeze/design.md` 'Fix' and 'Fix round 2',
+    `attack-f1-stale.md` (S1-S9), `attack-f1-asks.md` (1-10) and the rig's 'F1 arms (2911739)' and 'F3a/F1a
+    (2911739)'). It removes X-RELOAD-FREEZE's T1-T3.
+    - **The measured ground:** `reload_file_on_change` is the BUFFER's setting (f1-pvcheck x2: set or erased through
+      one view, every view reads it). With it False Sublime's stale state for a PdfPane buffer -- never read, the
+      decoy's, the old file's -- is quiet, with positive controls: the hot-exit restart R-1 (a), (b) 8/8 against
+      (c) 4/4 boxes with it true; a put-back R-1 (iv), (i) and R-4, 32/32; IX's held refusal in CHANGED and its
+      read-only variant (R-3), 9/9; the give back with the setting kept (R-2), 4/4; the birth retarget reads nothing.
+      Hot-exit survival: RIG-Q3 (iv) and F1a (iii).
+    - **1, the setting:** `reload_file_on_change: false` on every PdfPane buffer, in `y_everywhere` on every call and
+      every platform (before atomic_save's Windows-only branch, not under the once-per-view guard): `prepare_view`
+      before the birth retarget, a clone's activation and `on_clone`, `y_sweep` at plugin_loaded, a heir's attach;
+      and in `boot._give_back_group` before `owner.retarget` (the belt for a buffer made while off). NEVER erased --
+      not at detach (`_detach_all`, boot.py ~329; the design's "erased at detach" withdrawn: an erase through any view
+      takes it off the whole buffer, R-2's erase arm), not at unload, nowhere.
+    - **2, the read-back dormant:** `read_back` starts nothing while the buffer's value is False -- one gate for every
+      caller (`_undivert`, `_finish_save_as`, `_copy_not_over`, `_booking_failed`, `_save_as_left`, `_attach_skipped`,
+      the birth read, `read_back_done`'s re-issue). It reads the actual value: a buffer someone set back to true gets
+      today's read-back until the next `y_everywhere` (the belt). `keep_marked_dirty`'s G5 ("dirty only while
+      Sublime's state is the PDF's") is ABANDONED: the setting is the single guard; G6 (a Save As failure's K0 waits
+      for the read) now runs K0 at once; G7 and G8 survive.
+    - **3, PdfPane's own ask:** `Viewer.asks_first()` = unsaved marks (`unwritten`) or
+      `always_prompt_for_file_reload`; `decide` uses it with no reference to `reload_file_on_change`
+      (`declined.decide`'s `sublime_asks` renamed `asks_first`, its step 4 reworded). A marked tab whose file changed
+      goes CHANGED: the declined line, PdfPane's ask at his next explicit action. **Z1 flips:** with Sublime's
+      setting off, a marked tab now declines (master reloaded it in place with the warning); disk_probe Z1 inverted.
+    - **4, the Revert gate:** `his_reload_landed` = no read-back in flight, the buffer begins with the PDF's bytes,
+      the file is not the claim, and it is complete -- no setting test, no dirty test (bytes outside a read-back now
+      land only by his explicit act), so his Revert of a clean CHANGED tab is his reload too.
+    - **S7, reworded:** no read of PdfPane's own puts Sublime's bytes in a PdfPane tab. His explicit File > Revert or
+      Reopen with Encoding still does, followed by the repair and its layout freeze on a big document
+      (X-RELOAD-FREEZE).
+    - **The harness model** (savenet_probe) gains the measured rule: `reload_file_on_change` is per buffer, and with
+      it False the model's Sublime neither re-reads (a retarget, an outside change) nor boxes (C at a put-back, P8's C
+      after U); with it true, box-diag's model as before -- row 269 f10's control. The rows of the dormant read-back
+      machinery (125, 132, 136, 154, 155, 159, 162, 165, 178, 211, 249; native_probe 64, 81) run under THE BELT
+      (the buffer's setting kept true), where it still acts. Row 172 (b) accepts S for D (a never-read buffer has no
+      file state, so the model's failed save at a missing path asks S; the close still stays). boot_probe's
+      saving-rebuild (a) now checks the read-back asked and dormant.
+    - **Rows:** savenet_probe 269 f1 (Windows and not: the setting False at the birth retarget, nothing read), f2
+      (a clone's activation, a heir's attach, `y_sweep`: written again), f3 (the give back: False before its
+      retarget), f4 (the birth, a plain save, a Save As landing and one whose copy did not go over: no Revert, K0 at
+      once), f5 (the belt: the read-back runs), f6 (detach and give back keep it), f7 (`asks_first` x
+      `reload_on_change`), f9 (his Revert: a marked and a clean CHANGED tab reload, a read-back in flight repairs
+      only), f10 (the model's rule and its true control), f11 ("cannot tell", then an outside change: CHANGED, no
+      self-reload); disk_probe Z1 (f8, inverted); test_wiring's F1 pins (no erase anywhere, the write before the
+      Windows branch, f12's prose); test_declined renamed. Reverts red but f11's and f12's (pins).
+    - **Declared (class 3):** **X-F1-K6** a PDF tab's buffer saved as another file while PdfPane was off keeps
+      PdfPane's view settings, `reload_file_on_change` false included. **X-F1-BELT** a buffer whose setting someone
+      turned back to true: a watcher re-read with the file off the claim reloads the tab even with `reload_on_change`
+      off, until the next `y_everywhere` re-asserts it. **X-F1-PLATFORM** F1's quiet stale state is measured on
+      Windows (4213, 4215); the setting is platform-neutral in Default's text; his native-Linux and Mac ship tests
+      (M9, M10) gain one arm, R-1 (a) and (c).
   - **X-RELOAD-FREEZE: any real rewrite of a big document's page lines freezes the UI** (design
     `~/.claude-scratch/pdfpane/freeze/design.md`; the find-all rig README, *Freeze arms (2911739)* and *F3a/F1a
     (2911739)*). **The fact:** after any real rewrite of the page lines -- Sublime's bytes or not (arm A1: the buffer
