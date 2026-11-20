@@ -1797,7 +1797,9 @@ What a save of a PDF tab does now:
     below: one phantom per page, his "B1 looks like today's"; halves T1-T6, measured 3.8-4.2 s against 7.2-7.9 s);
     F3b's tail splice for T5, later; F2 (block phantoms only near the viewport) not planned. **Dropped:** F3c (c), the
     windowed titles, by his choice of the fold.
-  - **The fold: one phantom per page, the title its first row** (built 2026-11-20, branch `fold`; his decision
+  - **The fold: one phantom per page, the title its first row** (built 2026-11-20, branch `fold`; superseded the same
+    day by inline pages, below: the block, the shipped `font_size: 1` (BS-2, BS-3), X-FOLD-WHEEL and X-FOLD-NARROW are
+    gone; what stays is said there; his decision
     2026-11-20: "don't park it. Is it possible for a user to set the tab's font size PdfPane uses? Then I will try
     when it's landed"; spec `~/.claude-scratch/pdfpane/freeze/fold-design.md`, 'Build spec' BS-1..11, over
     `attack-fold-geom.md` and the find-all rig README's *Fold test*, *Fold arms* and *Wheel arms (2911739)*).
@@ -1914,6 +1916,110 @@ What a save of a PDF tab does now:
       minimap is the window's; with the minimap off the viewport is 940). Inferred, not measured: a view that opens
       with his own size already set keeps 845 (views opened at size 11 kept it in RF-3's F11 and N7; RB-2 reopened only
       at size 1).
+  - **Inline pages: one inline phantom per page, his gap and title size** (built 2026-11-20, branch `inline`; his
+    decisions 2026-11-20: "go inline, 8px gap. As we control the gap without scrolling issues then, we could have a
+    single setting for the gap size, and maybe one for the header text size that is capped by the gap size. Then a
+    user has full control of the gap"; "yes, font size, 11 by default"; the shield a "good idea"; "does it matter? If a
+    user can't read it, he makes it taller"; "I think 30px narrower pages are fine"; "gap 22 / title 11"; spec
+    `~/.claude-scratch/pdfpane/freeze/inline-design.md`, 'Round 3 -- build spec' S1-S8 over Rounds 1-2,
+    `attack-inline-a.md` and `attack-inline-b.md`; the find-all rig README's *Inline page arms (a08c206)*, *Inline
+    pre-build arms (3af4e48)* and *Inline round 2 pre-build (6981c91)*).
+    - **One LAYOUT_INLINE phantom per page** (S1), at the page line's start, with `_navigate`: the line grows to exactly
+      its content, so the gap is the header alone (rig I1, I2). The body: `BODY_OPEN`, the header, the page div, the
+      bands. **The header** (`overlay.header(gap, t)`, the one place its arithmetic lives) is exactly the gap:
+      `padding-top: gap - (t + 3)`, CSS `height: t + 3` (measured exact and content-box, RI-2': pitch - image == t + 3
+      at every t from 6 to 24), `font-size: t`, `line-height: t + 1`; the title at its bottom, directly above its page,
+      at every gap (RI-2' (b)). No title: `padding-top: gap; font-size: 0` (exact for 0-200, RI-3). Nothing is pushed
+      while the buffer is not ours: never the one-point state (rig D3: a 9-12 s side-by-side layout on big20k; D4: a
+      re-added page moved to the row's end); nobody makes that state today (RI-7), so this keeps it out by
+      construction. `shown_page`'s one certain state (an empty buffer with our phantoms up) is therefore never made --
+      nor was it since F1 (RI-7) -- so the wait's bar says the dash there; README's *Large PDFs* still promises "page
+      1's sheet at the top of the view, `Page 1 / 71 (laying out; going to 56)`", true before F1 only: a finding, not
+      changed here.
+    - **His two settings** (S2), in `PdfPane.sublime-settings`: `page_gap` 22 (2-100: 100 keeps calibrate's reading,
+      the gap + 1/n, at half of `MAX_CHROME`, and 200 was refused, RI-3; 2 keeps `page_top`'s margin, attack A8) and
+      `page_title_size` 11 (0 for none, 24 at most, RI-2's span). No readability floor: the title SHRINKS to fit
+      (`t = min(size, gap - 3)`) and hides only below a 4 px gap. `overlay.DEFAULT_PAGE_GAP` / `DEFAULT_TITLE_SIZE`
+      are the one pair, the shipped file and README pinned to them. `viewer.header_from_settings()` reads both once per
+      change (plugin_loaded, `_settings_changed`): a bool rejected, a float truncated, "22" taken, "22px" the default
+      with the "ignoring bad" line; one console line per value drawn otherwise than written. Viewers read only the
+      stored header. `title_columns` scales the 6.1 px a character by t / 11; `_title_scale` resets when the paper or
+      the header changes. **A runtime change** (`regap_all`): a Viewer with no Layout or reading a reload is skipped
+      (its landing builds at the new header's height); a new GAP holds each live place's anchor and opens the font
+      tick's window, with no chrome preset -- calibrate adopts the new extent when Sublime has re-laid out (the pixel
+      y kept, RB-3) and restores; a title-only change pushes with no window. A Layout is built at the header's height
+      (`_loaded`), so the first offsets are right before calibrate.
+    - **The shield** (S3, his "good idea"): `PdfPane Pages.sublime-settings` ships `{"font_size": 11, "font_face":
+      ""}` beside the syntax. With it a ctrl+= in a .tex view with big20k open stalls 62-95 ms instead of 13-16 s,
+      two columns keep 845 / 817 at global 11 and 14, a wheel notch is 54 px and ctrl+down 18, and the .tex view's own
+      font still changes (RI-S). The face is in the shield, not the title's CSS: the extra pixel a face like Courier New
+      adds is the LINE's (RI-9': pitch - image == t + 4, doubled hairlines), which a title's CSS cannot reach, and `""`
+      is Sublime's own platform-default face (Consolas on Windows: exact). Unmeasured: that `""` in the syntax layer
+      overrides a global face rather than reading as unset (RB-I4; the fallback `"Consolas"`). His own goes in
+      `Packages/User/PdfPane Pages.sublime-settings`. fo6 widens: no per-view `font_size` OR `font_face` write.
+    - **The font tick stays as built** (S4): RI-9' found a font change still moves the pitch (+1 px a page; with the
+      tick off big20k drifted 3-4 pages). Its one trigger left is an edit of the shield (his User copy).
+    - **x: one `paper_left()`** (S5) = the html pad + `INLINE_LEFT` (4: the inline phantom draws its content 4 px
+      right of a block, constant across font, face, `line_padding`, scheme and `margin`, RI-4), for every x consumer:
+      the nine `point_pt` sites, `fit_x`, the h anchor, `restore_anchor`'s x, `scroll_by(across)` (which also clamps
+      by PdfPane's own `paper_left + width + SIDE_SLACK - vw`, attack D2), the title detector and `_tighten_titles`.
+      **Fit width always reserves the host line** (his "30px narrower pages are fine"): `fit_box` -- the one helper
+      behind the placement -- gives `side = max(horizontal_margin / 2, ceil(em + 5) + 1)` (em + 5 the layout's own
+      extra after the paper, RI-4) and the host `ceil(3.75 em)` (30-31 px at 11, RI-6), both from `em_width()` read
+      at each call; the fit page is `vw - host - 2 side` (839 at a 900 px view and em 8.25: 33 px narrower than the
+      `vw - 28` before), centred in `vw - host`, so ~16 px left of the viewport's centre, the host's room on its
+      right. **One switch**, `HOST_RESERVE_BOTH_SIDES` (False), flips it to "centred in the full viewport, the reserve
+      on both sides" without touching a consumer (his look question, open). A clone's width fit uses the same room
+      (`fit_room`). **The title detector** is False while a host line is laid or no title is drawn, else `width >
+      paper_left + paper + em + 5 + 2`, the em read live.
+    - **A press right of the paper keeps the view still** (S6): inline, the text area right of the paper is the page's
+      page-tall line, and a real press mid-page jumped the view ~500 px up to the line's top inside Sublime's
+      `drag_select` (RI-C4). The listener keeps the viewport at `on_text_command` (a `drag_select` WITH an event, in a
+      PdfPane page view: the tab or a clone, `viewer_of`) and puts it back at `on_post_text_command`; the command
+      runs as Sublime's, so the caret and the focus stay its own. The fallback (a no-op command) only if RB-I12's
+      frames show the jump painted.
+    - **Carried over** (S7): the clone mapping as built (the line's TOP, RI-5; the harness fake answers it); the host
+      text lands after the phantom (RI-6); `ViewportRestore` reads the host line's BOTTOM (inline, the text sits at
+      the page-tall line's baseline; the landing keeps the top); `boot._to_plain_text`'s erase; fo11; fo8.
+    - **Rows** (each revert red; `~/.claude-scratch/pdfpane/inline/work/reverts.py`): ib1 one LAYOUT_INLINE phantom a
+      page with `_navigate`, its body BODY_OPEN + header + page, nothing pushed over a buffer not ours (phantom_probe,
+      test_overlay; reverts: LAYOUT_BLOCK, the `height` dropped, the not-ours push kept); ib2 `header_from_settings` over
+      a grid of gaps -5..250 and sizes -3..40, bools, "22", "22px", 22.7 -- clamped, shrunk, hidden only below a 4 px gap,
+      padding + height == gap, one line per value from one call with three Viewers open (inline_probe; reverts: a
+      readability floor, no cap, `int(True)`, a line per Viewer); ib3 `settled` at gap 100 on 1 and 1,000 pages
+      (test_layout; revert: the top at 200); ib4 the shipped defaults and README pinned to the pair (revert: one side);
+      ib5 a regap 22 -> 100 -> 2 with the tab at p. 1300 and a clone at p. 900, Sublime re-laying out 2 s later with the
+      pixel y kept: both back on their page and fraction; a title-only change with no window; a reloading Viewer skipped
+      and its landing at the new height; the scale reset (reverts: a chrome preset with an immediate restore, no
+      RELOADING skip, the scale kept); ib6 `paper_left()`: a press at the paper's left + 1 is x 1, the h anchor across a
+      zoom 1 -> 4 -> 1 without drift, the across clamp at PdfPane's own paper, and test_wiring's pin (revert: one
+      consumer on `_pad`); ib7 fit width at em 6.05 / 8.25 / 9.0 / 11.55 / 21 inside the viewport with and without the
+      host (its MEASURED width), centred in `vw - host`, the em read per call (reverts: no reserve, the margin alone, the
+      em cached); ib8 the detector (reverts: the constant 12, the host not ignored, the em cached); ib9 the shield's two
+      keys and ib10 fo6 widened to `font_face` (test_wiring); ib11 fo8 as built (its tick revert red); ib12 the press's
+      viewport put back on the tab and a clone, no selection read, none without an event or in a plain view (reverts:
+      no put-back, the event not asked); ib13 `ViewportRestore`'s line the host page's bottom (revert: the top); ib14 the
+      harness's `_line_top` the line's top (unchanged fake: buffer_view, a pin); ib15 at the floor gap Page Down x5 and
+      three reopens on their pages under a view that floors y (revert: the floor 0); ib16 `title_columns` scaled by the
+      size (revert: ignored); ib17 phantom_probe checks LAYOUT_INLINE, the other probes count one a page as before.
+      **Besides the rows:** 24 harness fakes gain `em_width()` 8.25 (Consolas 11, RI-4); every probe's point on the paper
+      is `paper_left() + x`; nav_probe's tab-x pins, native rows 78 / 92, landing_probe's fit and ui_probe's gutters
+      follow the new geometry (each by its arithmetic in the code); findui_probe's Sublime re-shows the host line's
+      bottom; suffix_probe's foreign edit gets no push. **`fit_x`'s clamp** adds the inline extra (em + 5) to the
+      paper: without it a narrower clone's centring was cut short (x 162 for 175.5).
+    - **Retired:** X-FOLD-WHEEL and X-FOLD-NARROW (RI-S: 54 px a notch, 845 / 817); the shipped `font_size: 1`.
+      **Renamed:** X-FOLD-UPGRADE -> **X-INLINE-UPGRADE** (class 3): a pull in his junctioned dev tree rewrites the
+      shield 1 -> 11 under open tabs, one re-layout per big document, once. **The same:** X-FOLD-RETITLE (VERIFY's
+      RB-12), X-FOLD-FONT-COST (now a shield edit), X-FOLD-FONT-MAX. **Declared, class 3:** **X-INLINE-REGAP-COST** a
+      change of `page_gap` re-lays out every open view, a clone's too; **X-INLINE-TINY** a page whose header + image is
+      shorter than the text line gets the line's height, and calibrate spreads the difference; **X-INLINE-TICKWAIT** a
+      shield edit that changes `line_height()` but not the extent pauses the poll's readings up to `REGEOMETRY_S`
+      (10 s), the bar's page stale meanwhile; **X-INLINE-CARETKEYS** unbound ctrl+home / ctrl+end / Goto Line `show()`
+      a page line's top, and Sublime may scroll to the caret's cell at the line's bottom (RB-I13). **Not arising**
+      (the shield and the reserve remove them): X-INLINE-FONT-STALL, X-INLINE-HOSTBAR. **A fact (RI-4, unexplained):**
+      `line_padding` 4 widened the viewport 1,751 -> 1,765 for good. VERIFY's "The fold, by your eye and in your trial"
+      is retired: the wheel it asked him to judge is gone (54 px a notch); its look, the tooltip and RB-11 move into
+      "Inline pages, by your eye".
   - **A Hexadecimal tab reads "Western (Windows 1252)" after a save: harmless, no fix** (batch2 item 3; design §3).
     Western after a save is Sublime's re-detection, no guard: PdfPane sets no encoding anywhere; the put-back's
     retarget and read-back revert make Sublime read the PDF again and re-detect it, and verify.pdf natively opens as

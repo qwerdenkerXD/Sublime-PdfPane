@@ -34,7 +34,7 @@ left, each answerable by a run of that rig (`../PdfPane-Rig`, frozen since
 2026-10-14) on its clean profile once its next build step (stage 1b) is in.
 Its first batch (2026-10-10) answered five, narrowed two, and found that a PDF
 tab never wears a project's scheme. Boxes marked [dev rig] are the dev rig's
-(`../PdfPane-DevRig`), the small rig agents drive while building: 29 are
+(`../PdfPane-DevRig`), the small rig agents drive while building: 30 are
 open, and Copy ▸ Image's jobs ran on it.
 Skip them in a sitting; a run that settles one moves it to
 *Answered* like any tick. Section 2 is gone from this list: it was a design
@@ -787,21 +787,51 @@ between are your hands.
       %TEMP%\..." while its copy exists; then the copy deleted and the tab
       activated -- the pointer gone. **Working:** those lines and no other.
 - [ ] [dev rig] **The fold on the build: what is left** (built 2026-11-20;
-      RB-1 to RB-10 answered on ca00bdf, in PLAN's fold entry; 4215 +
+      both still apply under inline pages; RB-1 to RB-10 answered on
+      ca00bdf, in PLAN's fold entry; 4215 +
       4213, fixture copies only). RB-12 (the review's C3-6): big20k, or
       another long document with an outline -- the stall at the outline's
       arrival, and at a title tightening step if one comes. RB-9's link
       click: the in-document link on verify's p. 15 pressed -- it lands on
       p. 7, as at 2911739. **Working:** the stall's figure in the log; the
       link lands.
-- [ ] **The fold, by your eye and in your trial** (built 2026-11-20). The
-      title's look and place over each page (Mariana and Breakers), the gap
-      between pages, a cut title's tooltip (the rig cannot show one), and
-      the mouse wheel at the shipped size against your own size in
-      `Packages/User/PdfPane Pages.sublime-settings`. RB-11 needs you too:
-      the rig's display at 125 % and then 150 %, one session each, reading
-      the chrome and the extent only. **Looks like:** today's title and gap
-      (your "B1 looks like today's"); the wheel is the trade-off to judge.
+- [ ] [dev rig] **Inline pages on the build** (built 2026-11-20; spec
+      `~/.claude-scratch/pdfpane/freeze/inline-design.md`, 'Rig after the
+      build'; 4215 + 4213; verify, pgfmanual, big20k, rotated-and-large;
+      Mariana and Breakers; fixture copies only). RB-I1: 8 px space over an
+      11 px title, pitch - image 22.0, single hairlines, shots beside the
+      fold's. RB-I2: t 1-24 at gaps 4 / 22 / 60 / 100 -- the row exact, no
+      clipping, the title at the bottom. RB-I3: gaps 2 / 22 / 100 each
+      calibrated. RB-I4: a global `font_face` of Courier New -- the tab's
+      face the shield's, the pitch the gap, single hairlines, no stall (if
+      `""` does not pin: `"Consolas"`). RB-I5: no horizontal scrollbar at
+      fit with and without a query, at 11 and at a User shield of 16; the
+      page ~33 px narrower and ~16 px left of centre. RB-I6: 10 find lays
+      and clears leave `_title_scale` 1.0, no full push; the landings as
+      RI-6. RB-I7: verify's fresh open draws pages 1 and 2's titles at +3 s
+      and +8 s, 4/4, and a note's re-push keeps them. RB-I8: a fresh open
+      and a Revert never push one point. RB-I9: the shield's four checks
+      (the ctrl+= stall, 845 / 817 at global 11 and 14, a 54 px notch, the
+      .tex font changing). RB-I10: a User shield edit 11 -> 16 -> 11,
+      pgfmanual p. 1300, a narrow clone p. 599, big20k p. 4998 -- every
+      view on its page at +0.1, +2, +6 s. RB-I11: `page_gap` 22 -> 100 -> 2
+      with the same views -- pages kept; the stall. RB-I12: real presses
+      right of the paper at 10 / 50 / 95 %, panel closed and open -- no
+      jump in the frames, focus and caret as RI-C4's; left of and on the
+      paper nothing. RB-I13: the caret, and ctrl+home from p. 500. RB-I14: a
+      diverted save, a held refusal's put-back, a clobber repair, a rebuild
+      by copy -- one set of N inline phantoms, the pitch unchanged.
+      **Working:** those figures; no page lost across a gap or font change.
+- [ ] **Inline pages, by your eye** (built 2026-11-20). The default look
+      (an 8 px space over the 11 px title, as the fold's), the titles in the
+      shield's face (the platform default) whatever your editor's face, and
+      the fit page ~33 px narrower and ~16 px left of the viewport's centre
+      (the find panel's mark has its room on the right; one switch centres
+      it in the full viewport with the room on both sides instead). A cut
+      title's tooltip (the rig cannot show one). RB-I15 needs you too: the
+      rig's display at 125 % and then 150 %, one session each -- the
+      chrome, the extent, the paper's x (4), the hairlines. **Looks like:**
+      today's title and gap.
 - [ ] [dev rig] **RS-1: big20k's rebuild says it is loading** (the rebuild
       start, built 2026-11-20; `REBUILD_LINE_S` 2.0, his "2s is ok"; 4215 +
       4213, fixture copies only). RIG-P2 arm B's job: big20k copied over its
