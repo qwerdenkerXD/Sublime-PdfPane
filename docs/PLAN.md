@@ -1920,7 +1920,8 @@ What a save of a PDF tab does now:
     decisions 2026-11-20: "go inline, 8px gap. As we control the gap without scrolling issues then, we could have a
     single setting for the gap size, and maybe one for the header text size that is capped by the gap size. Then a
     user has full control of the gap"; "yes, font size, 11 by default"; the shield a "good idea"; "does it matter? If a
-    user can't read it, he makes it taller"; "I think 30px narrower pages are fine"; "gap 22 / title 11"; spec
+    user can't read it, he makes it taller"; "I think 30px narrower pages are fine"; "gap 22 / title 11"; on the
+    placement, "centred"; spec
     `~/.claude-scratch/pdfpane/freeze/inline-design.md`, 'Round 3 -- build spec' S1-S8 over Rounds 1-2,
     `attack-inline-a.md` and `attack-inline-b.md`; the find-all rig README's *Inline page arms (a08c206)*, *Inline
     pre-build arms (3af4e48)* and *Inline round 2 pre-build (6981c91)*).
@@ -1966,10 +1967,11 @@ What a save of a PDF tab does now:
       **Fit width always reserves the host line** (his "30px narrower pages are fine"): `fit_box` -- the one helper
       behind the placement -- gives `side = max(horizontal_margin / 2, ceil(em + 5) + 1)` (em + 5 the layout's own
       extra after the paper, RI-4) and the host `ceil(3.75 em)` (30-31 px at 11, RI-6), both from `em_width()` read
-      at each call; the fit page is `vw - host - 2 side` (839 at a 900 px view and em 8.25: 33 px narrower than the
-      `vw - 28` before), centred in `vw - host`, so ~16 px left of the viewport's centre, the host's room on its
-      right. **One switch**, `HOST_RESERVE_BOTH_SIDES` (False), flips it to "centred in the full viewport, the reserve
-      on both sides" without touching a consumer (his look question, open). A clone's width fit uses the same room
+      at each call. **The placement, his answer 2026-11-20: "centred"** -- the fit page centred in the full viewport,
+      the host's reserve on BOTH sides: `vw - 2 host - 2 side` (808 at a 900 px view and em 8.25: 64 px narrower than
+      the `vw - 28` before). It is ONE switch, `HOST_RESERVE_BOTH_SIDES` (now True), read only by `fit_box`; False
+      gives the spec's first placement (`vw - host - 2 side`, centred in `vw - host`, ~16 px left of centre), with no
+      consumer touched either way. A clone's width fit uses the same room
       (`fit_room`). **The title detector** is False while a host line is laid or no title is drawn, else `width >
       paper_left + paper + em + 5 + 2`, the em read live.
     - **A press right of the paper keeps the view still** (S6): inline, the text area right of the paper is the page's
@@ -1977,7 +1979,9 @@ What a save of a PDF tab does now:
       `drag_select` (RI-C4). The listener keeps the viewport at `on_text_command` (a `drag_select` WITH an event, in a
       PdfPane page view: the tab or a clone, `viewer_of`) and puts it back at `on_post_text_command`; the command
       runs as Sublime's, so the caret and the focus stay its own. The fallback (a no-op command) only if RB-I12's
-      frames show the jump painted.
+      frames show the jump painted. It lives in one place, `pdfpane._press_seen` / `_press_put_back` (two calls from
+      the listener's hooks): a rig job is measuring the alternatives (a no-op `drag_select`, a context mousemap, a
+      full-width phantom), and the one that wins replaces it there.
     - **Carried over** (S7): the clone mapping as built (the line's TOP, RI-5; the harness fake answers it); the host
       text lands after the phantom (RI-6); `ViewportRestore` reads the host line's BOTTOM (inline, the text sits at
       the page-tall line's baseline; the landing keeps the top); `boot._to_plain_text`'s erase; fo11; fo8.
@@ -1994,7 +1998,7 @@ What a save of a PDF tab does now:
       RELOADING skip, the scale kept); ib6 `paper_left()`: a press at the paper's left + 1 is x 1, the h anchor across a
       zoom 1 -> 4 -> 1 without drift, the across clamp at PdfPane's own paper, and test_wiring's pin (revert: one
       consumer on `_pad`); ib7 fit width at em 6.05 / 8.25 / 9.0 / 11.55 / 21 inside the viewport with and without the
-      host (its MEASURED width), centred in `vw - host`, the em read per call (reverts: no reserve, the margin alone, the
+      host (its MEASURED width), centred in the full viewport, the em read per call (reverts: no reserve, the margin alone, the
       em cached); ib8 the detector (reverts: the constant 12, the host not ignored, the em cached); ib9 the shield's two
       keys and ib10 fo6 widened to `font_face` (test_wiring); ib11 fo8 as built (its tick revert red); ib12 the press's
       viewport put back on the tab and a clone, no selection read, none without an event or in a plain view (reverts:
