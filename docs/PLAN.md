@@ -1635,6 +1635,58 @@ What a save of a PDF tab does now:
         the count shown, and the rebuild landing 4-10 s sooner -- which led to X-RELOAD-FREEZE and F1. **RIG-P3**
         ('Loading round 2 (3e6f3d7)'): no count / page-line flips, 12/12 runs, the page line once at each landing,
         on the tab and its clone. Confirmed.
+    - **The rebuild start** (built 2026-11-20, branch `rs`; his decision 2026-11-20 on the threshold: "2s is ok";
+      spec `~/.claude-scratch/pdfpane/loading/design.md`, 'Rebuild start, round 2', over round 1 and
+      `loading/attack-rs.md` A1-A7; ground: the find-all rig README, *RS-2 (a250c99)*). **The trigger:** a Viewer's
+      own rebuild of big20k kept the OLD page line "Page 1 / 20000" for 7-9 s, until its first count (*F1 build
+      (a250c99)*, RIG-P2 arm B), where a fresh open says "loading x.pdf..." at once.
+      - **The rule:** `reload()` posts `_say_rebuild` `REBUILD_LINE_S` = 2.0 s into the read (read at each reload, so
+        the rig can set it in memory; at 0 the same post runs before any read can end -- one code path for every
+        value). It writes `LOADING_LINE` on every view of the buffer and takes the line (`_count_owner`, P-3) until
+        `_reloaded` -- unless the read has ended (`ended`, a closure local the read sets the moment `geometry()`
+        returns or raises) or the rebuild is no longer live. One guard, `_rebuild_live(gen)` (not retired, open, the
+        view valid, the doc_gen, the reload's hold), serves the counts, the final line and the timer alike (A3).
+        Before the line a rebuild's counts are dropped: the page line on the bar is true, the old version's pages
+        being on screen; the threshold's line is always "loading x.pdf...", never a held or a live count (the
+        attack's simplification 1; a live `LoadProgress.done` read late could put the bar backwards).
+      - **The final line follows the landing's predicted hold** (A1): the read shows "N of N pages read; laying them
+        out..." with its frame when the line was shown, or when `landing_holds(pages, changed)` -- 1,000 pages with
+        the count changed (pgfmanual's 1,321 pages land in 1.9-2.1 s, RIG-Q1), 10,000 kept (big20k 1.7-1.9 s, the F1
+        build); `FINAL_PAGES_CHANGED` / `FINAL_PAGES_KEPT`, set in memory like the threshold. Its write takes the line
+        (`take`), so a poll tick in its frame writes no page line over it. The frame is slept only after a confirmed
+        write (A5): a wait that timed out, a `say` that raised or one that wrote nothing sleeps nothing.
+      - **One string stem:** `LOADING`, `LOADING_LINE` (start()'s inline literal gone), `LOADING_COUNT`,
+        `LOADING_DONE`.
+      - **What he sees** (RS-2, 3 runs per build; the timer starts with the read, `reload()` posting it as the
+        worker's `geometry()` begins): verify and fig10 end their reads within 0.71 s of the copy and land within 0.82
+        s -- the page line throughout, and no 100 ms frame before the landing (inferred from the code: none is
+        slept); pgfmanual's read takes 1.15-1.55 s on the Windows side, so with 2 s it keeps its page line, and a
+        recompile that changes its count gets the final line (1,321 >= 1,000); big20k on the Windows side (a 7-9.5 s read) shows the
+        page line to 2 s, "loading big.pdf..." to its first count, the counts, the final line, the page line; the
+        locked 10,368-page file the same shape; big20k from the WSL side reads in 0.6-0.9 s and lands silently but for
+        the final line (20,000 >= 10,000, kept). Poppler (uncounted): "loading x.pdf..." from 2 s to the landing. A
+        kept tab's Reload is a load (`start()`): its line at once, unchanged.
+      - **Rows** (savenet_probe 270; each revert red): rs1 the page line to the threshold, the line at it on the tab
+        and a clone, no page line until the landing, then once (no threshold post); rs2 the same uncounted (the line
+        only when counted); rs3 a fast 70-page rebuild: the page line only, no final, no frame, and a superseded
+        fresh open's `_say_count` says False (the final written; the frame slept; None returned); rs4 counts at 0.5
+        and 0.8 s dropped, the line at 1 s, a queued older count after it, never a count lower than one shown (the
+        threshold reading `progress.done` live); rs5 the read ending just before the timer: no line (no `ended`
+        guard); rs6 after a shown line -- a landing, a failure, a stale answer -- the owner gone and the page line
+        once (the owner kept); rs7 a placeless clone gets the line (`live_places`); rs8 the fresh open unchanged
+        (start() through the threshold); rs10 a failure with the timer pending: no line (the timer's guard without
+        the hold and the read's end); rs11 the timer after retired and on an invalid view: no line, no owner (its own
+        guard lacking either); rs12 a fast read of 2,000 pages changed and 12,000 kept: the final line, the owner in
+        its frame, the frame slept; 2,000 kept: none (the final by the read alone; `take` not setting the owner);
+        rs13 `_say_final` timing out and its `say` raising: no frame (sleeping on either); rs14 at 0 the line at once
+        and the final with its frame; rs9, rs14, rs15 pins (test_wiring: a kept tab's Reload is reopen -> start();
+        `REBUILD_LINE_S` read only as the timer's delay; one string stem). The loading rows 267 l11/l12 and 268
+        p5/p6/p8/q2/q4, which say counts or a 70-page final during a rebuild, run with `REBUILD_LINE_S` 0 in memory.
+      - **Declared, class 3:** **X-RB-BLINK** (A6) a small file whose read lands just past the threshold shows
+        "loading..." briefly, then the page line; RS-2's small files ended their reads within 0.71 s of the copy,
+        against 2 s counted from the read's start. **X-RB-TWOLINES** (A7)
+        PdfPane: Reload on a loaded tab says "PdfPane: reloading" in the window and, from the threshold on, "loading
+        x.pdf..." on the tab; both true.
   - **F1: never put Sublime's bytes in a PdfPane tab** (built 2026-11-20, branch `f1`; his answer "ok",
     2026-11-20: PdfPane's own ask replaces Sublime's box for PdfPane tabs, and his Q2 now reads "PdfPane's ask
     decides"; spec `~/.claude-scratch/pdfpane/freeze/f1-spec.md`, folding `freeze/design.md` 'Fix' and 'Fix round 2',
@@ -1711,7 +1763,7 @@ What a save of a PDF tab does now:
       R-2, the give back: no box, the setting False after it, 2/2 + 2/2. RIG-P2 arm B, big20k rebuilt under the clean
       tab: no re-read, no repair, the UI free through the worker's read (8.6-9.7 s); the count is shown, but only for
       its last ~0.6 s (its first report comes at 95 pages, about 9 s after the copy; until then the bar keeps the old
-      "Page 1 / 20000") -- a follow-up is designed. RIG-Q2, a plain save of big20k: no read-back, no repair, one stall
+      "Page 1 / 20000") -- the rebuild start (above) answers it. RIG-Q2, a plain save of big20k: no read-back, no repair, one stall
       of 2.5-2.7 s (the save's own write), against master's 14.8-19.5 s. **A deleted PDF's save** on a marked,
       never-read tab, (a): ctrl+s is refused by PdfPane before Sublime's save, with a true line ("your 1 mark is not
       in d.pdf yet -- the last save attempt found it deleted or moved; save again when it is back"), 4/4; File > Save

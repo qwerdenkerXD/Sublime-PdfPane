@@ -34,7 +34,7 @@ left, each answerable by a run of that rig (`../PdfPane-Rig`, frozen since
 2026-10-14) on its clean profile once its next build step (stage 1b) is in.
 Its first batch (2026-10-10) answered five, narrowed two, and found that a PDF
 tab never wears a project's scheme. Boxes marked [dev rig] are the dev rig's
-(`../PdfPane-DevRig`), the small rig agents drive while building: 25 are
+(`../PdfPane-DevRig`), the small rig agents drive while building: 29 are
 open, and Copy ▸ Image's jobs ran on it.
 Skip them in a sitting; a run that settles one moves it to
 *Answered* like any tick. Section 2 is gone from this list: it was a design
@@ -802,6 +802,24 @@ between are your hands.
       the rig's display at 125 % and then 150 %, one session each, reading
       the chrome and the extent only. **Looks like:** today's title and gap
       (your "B1 looks like today's"); the wheel is the trade-off to judge.
+- [ ] [dev rig] **RS-1: big20k's rebuild says it is loading** (the rebuild
+      start, built 2026-11-20; `REBUILD_LINE_S` 2.0, his "2s is ok"; 4215 +
+      4213, fixture copies only). RIG-P2 arm B's job: big20k copied over its
+      clean tab. Bar frames from the copy. **Working:** the page line to
+      about 2 s into the read, then "PdfPane: loading big.pdf..." painted
+      until the first count, the counts, "20,000 of 20,000 pages read;
+      laying them out..." through the landing's hold, then the page line.
+- [ ] [dev rig] **RS-3: the locked file's rebuild** (the 10,368-page AES
+      file, its password by real keys). **Working:** the line at about 2 s
+      into the read, the counts, the final line, the page line -- no flip
+      back to the page line before the landing.
+- [ ] [dev rig] **RS-4: a pgfmanual recompile that changes its count** (a
+      copy of another page count over the tab). **Working:** the page line
+      through the read (it reads in about 1.2-1.6 s), then the final line on
+      the bar through the landing's hold (frames), then the page line.
+- [ ] [dev rig] **RS-5: a pgfmanual recompile that keeps its count** (a
+      fresh copy of the same file). **Working:** the page line throughout:
+      no loading line, no final line, no blink.
 ## 11. Native opening — new, 2026-11-07
 
 Four cases you already confirmed on 2026-11-07 are not repeated here: shift+click
