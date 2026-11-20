@@ -393,29 +393,30 @@ check("and the reader is where they were, not on page one",
 # below, `centre_pages` off, and a restore (the load's placement and a
 # reload's carried place, C-6). Re-pinned at inline pages (2026-11-20),
 # whose geometry moves every zoomed x on purpose: the fit page is the
-# viewport less the host line's reserve and a side each way (fit_box: 839
-# px here, not 872), and the paper starts INLINE_LEFT right of the pad
-# (paper_left). By hand: zoom in 1, h = (450 - 15) / 839 at fit, then
-# 0.5185 x 1048 + 4 - 450 = 97.4; the reload's h 0.3 at 1.8, 0.3 x 1510 +
-# 4 - 450 = 7.0. Every fit and restore arm stays 0.
+# viewport less the host line's reserve on both sides and a side each way
+# (fit_box, his "centred": 808 px here, not 872), centred, and the paper
+# starts INLINE_LEFT right of the pad (paper_left). By hand: at fit h =
+# (450 - 46) / 808 = 0.5; zoom in 1, 0.5 x 1010 + 4 - 450 = 59; zoom in 2,
+# 0.5 x 1262 + 4 - 450 = 185; the reload's h 0.3 at 1.8, 0.3 x 1454 + 4 -
+# 450 < 0, so 0. Every fit and restore arm stays 0.
 import PdfPane.core.pdfpane as P
 TAB_X_ON_MASTER = [
     ("fit width from 1.5, his x 200", 0.0),
     ("fit page", 0.0),
     ("fit height", 0.0),
-    ("zoom in 1", 97.4),
-    ("zoom in 2", 233.2),
-    ("zoom in 3", 403.3),
-    ("zoom out 1", 233.2),
-    ("zoom out 2", 97.4),
+    ("zoom in 1", 59.0),
+    ("zoom in 2", 185.0),
+    ("zoom in 3", 343.0),
+    ("zoom out 1", 185.0),
+    ("zoom out 2", 59.0),
     ("zoom out 3", 0.0),
     ("zoom out 4", 0.0),
     ("centre_pages off: fit width", 0.0),
     ("centre_pages off: zoom out", 0.0),
-    ("centre_pages off: zoom in, his x 100", 236.7),
+    ("centre_pages off: zoom in, his x 100", 236.5),
     ("a restore: the load at zoom 0.6, p. 5", 0.0),
     ("a restore: the load at zoom 1.8, p. 5", 0.0),
-    ("a reload's place: h 0.3 at zoom 1.8", 7.0),
+    ("a reload's place: h 0.3 at zoom 1.8", 0.0),
 ]
 
 

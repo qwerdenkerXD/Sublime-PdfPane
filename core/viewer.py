@@ -110,10 +110,11 @@ INLINE_LEFT = 4
 # pages are fine"), so no horizontal scrollbar comes with a query.
 HOST_EMS = 3.75
 # Where the fit page sits beside that reserve -- the one switch for it,
-# read only by fit_box. False: centred in the viewport less the host's
-# room, which is on its right (the page ~16 px left of centre at Consolas
-# 11). True: centred in the full viewport, the reserve on both sides.
-HOST_RESERVE_BOTH_SIDES = False
+# read only by fit_box. True (his answer 2026-11-20: "centred"): centred in
+# the full viewport, the reserve on both sides (the fit page vw - 2 host -
+# 2 side). False: centred in the viewport less the host's room, which is
+# then on its right only (the page ~16 px left of centre at Consolas 11).
+HOST_RESERVE_BOTH_SIDES = True
 
 
 def fit_box(vw, em, margin):

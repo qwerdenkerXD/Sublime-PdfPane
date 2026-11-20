@@ -358,8 +358,8 @@ close_all()
 # ===================================================================== ib7
 # Fit width, by fit_box's arithmetic at em 6.05 / 8.25 / 9.0 / 11.55 / 21:
 # the layout (paper_left + paper + em + 5, + the host) inside the viewport
-# with and without a host line; the paper centred in the viewport less the
-# host; the em read at each call. Reverts: no host reserve; the margin
+# with and without a host line; the paper centred in the full viewport (his
+# "centred": the host's reserve on both sides); the em read at each call. Reverts: no host reserve; the margin
 # alone at em 21; the em cached.
 results = []
 for em in (6.05, 8.25, 9.0, 11.55, 21.0):
@@ -374,13 +374,14 @@ for em in (6.05, 8.25, 9.0, 11.55, 21.0):
     paper = v.width
     left = v.paper_left()
     right_edge = left + paper + em + 5
-    centred = abs(left - (vw - math.ceil(V.HOST_EMS * em) - paper) / 2.0) \
-        <= 1.0
+    # His answer (2026-11-20): "centred" -- in the full viewport, the
+    # host's reserve on both sides.
+    centred = abs(left - (vw - paper) / 2.0) <= 1.0
     results.append((em, paper, left, right_edge <= vw,
                     right_edge + host <= vw, centred))
     close_all()
 check("ib7 every em: the layout inside the viewport with and without a "
-      "host, the paper centred in the viewport less the host",
+      "host, the paper centred in the full viewport",
       all(r[3] and r[4] and r[5] for r in results), repr(results))
 v, view, _ = scene(5)
 first = V.fit_room(view)
