@@ -3043,13 +3043,27 @@ class Viewer:
                 and self._count_owner == self.doc_gen
                 and self._reload_hold == ("reading", self.doc_gen))
 
+    def _live(self):
+        """Is this Viewer one that may still write: its generation of the
+        package not retired, the Viewer open, its view valid? The common
+        half of every load line's guard -- a fresh open's counts
+        (_say_count) and a rebuild's (_rebuild_live)."""
+        return (not sublime.retired and not self._closed
+                and self.view.is_valid())
+
     def _rebuild_live(self, gen):
         """Is the rebuild of doc_gen `gen` still reading, in a live Viewer of
         this generation of the package? The one guard of the rebuild's line
         -- its counts, its final line and REBUILD_LINE_S's timer (the
-        rebuild start, A3: one list, so they cannot drift)."""
-        return (not sublime.retired and not self._closed
-                and self.view.is_valid() and gen == self.doc_gen
+        rebuild start, A3: one list, so they cannot drift).
+
+        The hold's term is a belt, pinned by no row (the review's C3-2, the
+        implementer's pick: a comment, not a row): no state was found in
+        which it alone refuses -- a count dies on the owner, the timer on
+        the read's `ended`, and a `take` final always runs before
+        _reloaded ends the hold. It stays, so the guard says what a live
+        rebuild IS, whatever later caller asks it."""
+        return (self._live() and gen == self.doc_gen
                 and self._reload_hold == ("reading", gen))
 
     def _say_rebuild(self, gen, ended):
@@ -3098,8 +3112,8 @@ class Viewer:
                 self._count_owner = gen
             elif self._count_owner != gen:
                 return False
-        elif sublime.retired or self._closed or not self.view.is_valid() \
-                or gen != self.generation or self.layout is not None:
+        elif not self._live() or gen != self.generation \
+                or self.layout is not None:
             return False
         self._say_load((LOADING_DONE if final else LOADING_COUNT)
                        % (os.path.basename(self.path), "{:,}".format(done),

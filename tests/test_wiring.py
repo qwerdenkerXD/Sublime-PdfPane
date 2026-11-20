@@ -4372,7 +4372,8 @@ class TestNoNewTimers(unittest.TestCase):
              ("viewer.py", "SYNC_STATUS_MS"): 1,
              ("viewer.py", "max(20, _int_setting('poll_ms', 120))"): 1,
              # The rebuild start's threshold (2026-11-20): one timer per
-             # rebuild, its delay his decision ("2s is ok").
+             # rebuild, its delay his decision ("2s is ok"), the timer his
+             # word ("the timer is fine here").
              ("viewer.py", "int(max(0, REBUILD_LINE_S) * 1000)"): 1}
 
     def delayed(self, name):
