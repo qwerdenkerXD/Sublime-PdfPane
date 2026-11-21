@@ -5111,11 +5111,16 @@ class TestToolTrouble(unittest.TestCase):
         self.assertEqual(trouble, [(name, setting, written, line, kind)])
         self.assertTrue(_plain(trouble), trouble)
         self.assertEqual(console, line + "\n")
-        for old in ("install", "not found", "NOT FOUND", "Searched",
-                    "killed by signal", "could not be started: timed out"):
+        for old in ("install", "not found", 'set "synctex_path"',
+                    "NOT FOUND", "Searched", "killed by signal",
+                    "could not be started: timed out"):
             self.assertNotIn(old, line)
         if kind not in ("refused", "unstartable"):
             self.assertNotIn("Fix or clear", line)
+        if kind in ("wsl_said", "file"):
+            for old in ("did not answer", "may be installed", "estart",
+                        "looks again"):
+                self.assertNotIn(old, line)
 
     def test_tp16_refused(self):
         """tp16 `refused`: A (a missing native file), N (a program that is
