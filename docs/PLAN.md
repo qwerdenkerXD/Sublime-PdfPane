@@ -154,6 +154,20 @@ His answer to the split, 2026-11-21: "do what you think is best here".
   in every chapter -- re-finds the first of them. `run` and `_wait` test unavailability through one helper,
   `_outline_unavailable` (F9), so Part 2's state cannot reach one and miss the other.
 
+**On the rig (README *Section part 1 (6653b4b)* and *(9a35d75)*, 4215 + 4213):** SD-1 (pgfmanual and verify, 16
+rebuilds: the bar's text and its frames never changed, no loading line; the read 1.06-1.50 s and 0.18-0.25 s), SD-2 (a
+renamed section: the old § to the landing, the new from it), SD-3 (a page added: the § right at the landing), SD-5 (a
+fresh open of pgfmanual pushes all 1,321 pages once with the § in the titles), SD-6 (Revert, Reload, a rebuild by
+copy: both bars keep the §) and SD-8 (a walk killed at its first O line: the open succeeds through the re-run, the
+outline from the worker) PASS on 6653b4b. **SD-4b FAILED there:** big20k with a 20,000-item outline through named
+destinations, from the Windows drive -- `doc.loadOutline()` took ~7.7 s over 9p before the per-item budget could act,
+the landing waited ~8 s more (the bar stuck on "13,241 of 20,000"), OUTLINE-CUT with no entry, and the worker read the
+outline again (14-16 s). **The skip (9a35d75)** fixed it: re-checked, the walk was SKIPPED in every run (8.1-10.0 s
+geometry), the outline read ONCE by the worker, the landing as master's within the drive's run-to-run noise (4215:
+16.64/14.71, 15.15/14.93, 14.26/14.46 s alternating build/master; 4213 0.55 s earlier), and pgfmanual still walks
+(OUTLINE-END with 1,182 O lines, its geometry runs 1.20-1.78 s, at least 1.2 s under the threshold). SD-7b
+(headless) opens sd7's broken fixture with a clean geometry and today's partial outline -- Part 2's case.
+
 **Measured before building (SD-4, rig README *SD-4 (7ce192e)*):** the walk adds ~0.053 s (+6 %) to pgfmanual's
 geometry run against today's separate `outline()` run of 0.79 s, ~0 on files without an outline (against a 0.17 s run);
 P counts unchanged. One whole-document mutool run fewer per open and per rebuild.

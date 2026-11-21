@@ -34,7 +34,7 @@ left, each answerable by a run of that rig (`../PdfPane-Rig`, frozen since
 2026-10-14) on its clean profile once its next build step (stage 1b) is in.
 Its first batch (2026-10-10) answered five, narrowed two, and found that a PDF
 tab never wears a project's scheme. Boxes marked [dev rig] are the dev rig's
-(`../PdfPane-DevRig`), the small rig agents drive while building: 31 are
+(`../PdfPane-DevRig`), the small rig agents drive while building: 30 are
 open, and Copy ▸ Image's jobs ran on it.
 Skip them in a sitting; a run that settles one moves it to
 *Answered* like any tick. Section 2 is gone from this list: it was a design
@@ -831,25 +831,6 @@ between are your hands.
       diverted save, a held refusal's put-back, a clobber repair, a rebuild
       by copy -- one set of N inline phantoms, the pitch unchanged.
       **Working:** those figures; no page lost across a gap or font change.
-- [ ] [dev rig] **The section drop, Part 1, on the build** (built
-      2026-11-21, branch `section`; spec
-      `~/.claude-scratch/pdfpane/section/design.md`, 'Part 1 -- build
-      spec', 'Rig after the build'; 4215 + 4213; fixtures only). SD-1:
-      pgfmanual and verify copied over themselves -- the § never leaves the
-      bar (frames), no LOADING_LINE 4/4 on both builds, the read's duration
-      per run. SD-2: a section renamed, the same page count -- the old §
-      to the landing, the new from it. SD-3: a page added -- the § right at
-      the landing. SD-4b (headless): big20k with an outline entry per page
-      through named destinations -- the walk against WALK_BUDGET_S (5 s)
-      and the run's total. SD-5: a fresh open of pgfmanual -- the § in the
-      first draw, no second full push. SD-6: File ▸ Revert, a kept tab's
-      Reload, a clone's bar during a rebuild. SD-8 (WSL): a wrapper that
-      kills mutool at its first `O ` line -- the open succeeds through the
-      re-run, the outline from the worker. SD-7b (headless, documents the
-      deferral): sd7's broken fixture opens with a clean geometry (no
-      damaged warning) and today's partial outline. **Working:** the §
-      on the bar in every frame of SD-1/2/3 and the clone; the walk's
-      share of SD-4b's run under 5 s.
 - [ ] **Inline pages, by your eye** (built 2026-11-20). The default look
       (an 8 px space over the 11 px title, as the fold's), the titles in the
       shield's face (Consolas) whatever your editor's face, and
@@ -1324,6 +1305,7 @@ in `docs/PLAN.md`; this is only an index so nothing looks unasked.
 | J9b: right after a ctrl+c elsewhere, WSLg running? | **Copied 20 of 20**, no busy line. |
 | J2b (the dev rig, 2026-11-13): does the transparent picture paste like Paint's own copy? | **Yes** — pasted onto a blue canvas in Paint, ours and Paint's agree within 1 level on all 256 pixels, faint where the picture is faint, no white or black; RichEdit, WinForms and WPF read both the same (on white). Snipping Tool and Win+V not tried. |
 | Typing says no "In selection" (the dev rig, fa-isel2, 2026-11-14, 4215 and 4213)? | **Yes** — no line in any typed or pasted query with In selection off (a39b3cb posted it 2 to 4 times per query, the same keys); each query searched. The line's true case could not be produced live: with In selection on, Sublime landed nowhere (*"Unable to find … in selection"*), so it stands on the harness's positive controls. |
+| The section drop, Part 1, on the build (the dev rig, 6653b4b and 9a35d75, 2026-11-21, 4215 and 4213)? | **Yes, after one fix** — SD-1/2/3/5/6/8 pass on 6653b4b: the § never leaves the bar through 16 rebuilds, a renamed section changes at the landing, a fresh open pushes once with the § in the titles, a killed walk still opens. SD-4b failed there (big20k's 20,000-item outline: `loadOutline()` ~7.7 s over 9p, the landing ~8 s later, the outline read twice); 9a35d75 skips the walk past 3 s, and the re-check read it once, landing as master within the drive's noise, pgfmanual still walking. SD-7b documents Part 2's case. PLAN, *The section drop after a rebuild, Part 1*. |
 
 ## Standing platform facts
 
