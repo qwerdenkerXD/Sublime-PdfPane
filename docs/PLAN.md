@@ -791,6 +791,11 @@ better in every one of them.
 
 ## Where 2026-09-23 left it — READ THIS FIRST
 
+**2026-11-21: nav_probe's reopen flake was a product race** (branch `navfix`): a closed Viewer's late render delivery
+wrote its page into the place store; `deliver` now drops it, and `remember_page`'s inverted front test is fixed
+(4/40 -> 0/60 runs failing). The story: *And the probe that checked it made another probe flaky*, its 2026-11-21
+paragraph.
+
 **2026-11-17: a save another plugin points back at the PDF is said** (batch1 item 1, branch `batch1-warn`; his
 decision: warn only, nothing written, protected or restored). The bar's `pdf_overwritten` line, the console's full
 text, gone once the file is a complete PDF again: *The save net, stage 1*, "The write-nothing warning". **Measured on the
@@ -5719,6 +5724,21 @@ enough for its poll to write its page into the remembered place before the
 next viewer read it, and "a reopened document lands where it was left"
 failed one run in four on unchanged code. Six clean runs without the block
 identified it; it lives at the end of the file now, where nothing follows.
+
+**The rest of that flake was the product's (2026-11-21, branch `navfix`).** The arm still landed on page 9 after the block moved
+and after afe30bd closed the earlier Viewer first: 1 run in 3 alone on 7ce192e, 1 in 5 on 6981c91, once in a full
+run, and 4 in 40 alone in a fresh clone of 7ce192e. A trace of
+every place-store write showed the closed Viewer itself writing its page 9 ~45 ms after `close()`: close bumps
+`generation` first and sets `_stopped` last, a render worker woke in between and took a batch under the NEW
+generation, and `deliver` -- which asked only the generation -- passed it; its `update_status` -> `remember_place`
+put the closed tab's page into the store over the 7 written after. The fake's closed view answering `is_valid()` is
+not the cause: 4213's closed view does too (pdfpane.py `on_close`). Fixed: `deliver` drops a delivery for a closed
+Viewer (C4), close()'s comment corrected; nav_probe's "a delivery to a closed Viewer writes no place and no status"
+hands one to `deliver` directly (red with the guard removed); 0/60 runs fail with it. Class 3 in the editor: the
+late write carries the closed tab's own page, which any live tab re-stamps on its next poll. Found with it:
+`remember_page`'s early return was inverted against its comment -- the same page at the front re-inserted and
+dirtied the store on every status tick, and the same page behind another document's never moved to the front, so
+PLACES_MAX evicted by a stale order. `==` now; two nav_probe rows (red on the revert).
 
 ### Copy: sentence and paragraph — built 2026-08-29
 
