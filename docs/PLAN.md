@@ -175,6 +175,11 @@ P counts unchanged. One whole-document mutool run fewer per open and per rebuild
   residue: a read under 3 s whose outline is slow to load (tens of thousands of entries on a small, quick file over
   9p) still holds the landing for its `loadOutline()`. mutool runs out of memory long before a walk could reach the
   run's timeout, and an out-of-memory kill (rc ≠ 0) takes the re-run.
+- **X-SD-SKIP (the skip's own cost):** a read over `WALK_SKIP_S` lands without its outline, so a rebuild of such a file
+  drops the § at the landing (the None path) until the worker's read -- big20k on the Windows drive ~14-16 s (SD-4b's
+  `outline()` times). Still better than master, which dropped it at the read's start, and than walking, which held the
+  landing ~8 s and then read the outline twice. Where the skip's clock starts (`geometryBegan`, before the open) is not
+  pinned by a row: the injected-clock row reads it only as "the run's start".
 
 **Part 2: outlines of damaged PDFs -- Deferred (2026-11-21).** The trust rule (Round 2b) with attack-2b's findings.
 **Class 1, latent in master today and unchanged by Part 1:** `outline()` installs a partial outline as "ready" when
