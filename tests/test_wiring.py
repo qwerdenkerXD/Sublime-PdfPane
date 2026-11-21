@@ -6311,9 +6311,10 @@ class TestToolPaths(unittest.TestCase):
 
     def test_tp8_one_test_one_regex_one_line(self):
         """tp8 (DRY): find_tool's override and the sibling rule ask the one
-        is_wsl_override; one regex knows a WSL UNC path; every refusal goes
-        through override_refused, whose remedy is written once; the viewer
-        derives siblings only through sibling_paths."""
+        is_wsl_override; one regex knows a WSL UNC path; every line of a
+        path not used goes through override_line (override_refused before
+        the tool-trouble rename, F17), whose remedy is written once; the
+        viewer derives siblings only through sibling_paths."""
         renderer = _defs(_tree("renderer.py"))
         for user in ("_override_tool", "sibling_paths"):
             self.assertIn("is_wsl_override(", ast.unparse(renderer[user]),
@@ -6322,7 +6323,8 @@ class TestToolPaths(unittest.TestCase):
         self.assertEqual(source.count("wsl\\.localhost"), 1)
         self.assertEqual(source.count("Fix or clear that setting"), 1)
         override = ast.unparse(renderer["_override_tool"])
-        self.assertIn("print(override_refused(", override)
+        self.assertIn("line = override_line(", override)
+        self.assertIn("print(line)", override)
         self.assertEqual(override.count("print("), 1)
         overrides = ast.unparse(_defs(_tree("viewer.py"))["_tool_overrides"])
         self.assertIn("R.sibling_paths(", overrides)

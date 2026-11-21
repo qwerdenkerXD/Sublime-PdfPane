@@ -1205,12 +1205,50 @@ def wsl_said(blob):
 
 
 class Reason(str):
-    """A short, path-free reason, with the `detail` the console gets."""
+    """A short, path-free reason, with the `detail` the console gets, and
+    its `kind` (reason_kind): "failed", "wsl_said" (wsl.exe's own UTF-16
+    diagnostic) or "file" (WSL ran, and the file is not there or cannot
+    run: no failure). A launch error keeps its OSError as `launch`, a
+    timeout the probe's timeout as `after`."""
 
-    def __new__(cls, reason, detail=""):
+    def __new__(cls, reason, detail="", kind="failed", launch=None,
+                after=None):
         self = str.__new__(cls, reason)
         self.detail = detail
+        self.kind = kind
+        self.launch = launch
+        self.after = after
         return self
+
+
+def reason_kind(reason):
+    """A probe reason's kind; a plain str (a kill, WSL's ERROR line) is a
+    failure."""
+    return getattr(reason, "kind", "failed")
+
+
+def is_failure(reason):
+    """Does this reason say a probe FAILED (asked again), rather than that
+    the tool is not there (a `file` reason)?"""
+    return reason_kind(reason) != "file"
+
+
+def entry_kind(reasons, otherwise, native=False):
+    """The one classifier of a probe's reasons, for its state and its
+    trouble entry alike (R3-1, F6): over the failures only, "failed" when
+    one failed other than by a launch error; else "unstartable" for a
+    launch error of a set path's native run (`native`; through wsl.exe a
+    launch error is wsl.exe's own, so "failed"); else "wsl_said" when WSL
+    said why; else `otherwise`."""
+    failures = [r for r in reasons if is_failure(r)]
+    if any(reason_kind(r) == "failed" and not getattr(r, "launch", None)
+           for r in failures):
+        return "failed"
+    if any(getattr(r, "launch", None) for r in failures):
+        return "unstartable" if native else "failed"
+    if any(reason_kind(r) == "wsl_said" for r in failures):
+        return "wsl_said"
+    return otherwise
 
 
 def wsl_line(blob, width=60):
@@ -1227,7 +1265,24 @@ def wsl_line(blob, width=60):
         if " " in cut:
             cut = cut[:cut.rindex(" ")]
         line = cut.rstrip(" ,;:") + "…"
-    return Reason(line, "\n".join(lines))
+    return Reason(line, "\n".join(lines), kind="wsl_said")
+
+
+_WSL_CODE_RE = re.compile(r"\bWSL_E_[A-Z_]+\b")
+
+
+def wsl_text(reason):
+    """WSL's own words for a console line (R3-1, Re-check R10): the uncut
+    first line of a `wsl_said` reason's detail, one trailing "." dropped,
+    then its language-independent code in parentheses when it has one. The
+    line it goes into adds its own closing "."."""
+    detail = getattr(reason, "detail", "") or str(reason)
+    first = detail.strip().splitlines()[0].strip() if detail.strip() \
+        else str(reason)
+    if first.endswith("."):
+        first = first[:-1]
+    code = _WSL_CODE_RE.search(detail)
+    return "%s (%s)" % (first, code.group(0)) if code else first
 
 
 def _run_login_shell(command, timeout=5.0):
@@ -1257,8 +1312,9 @@ def _run_login_shell(command, timeout=5.0):
 # ---------------------------------------------------------- tool discovery
 
 # rc == 0 alone is not enough and neither is "the name appears in the output":
-# `wsl.exe -e mutool` with no mutool installed prints
-#     execvpe(mutool) failed: No such file or directory
+# `wsl.exe -e mutool` with no mutool installed prints (captured 2026-11-21)
+#     <3>WSL (778773 - Relay) ERROR: CreateProcessCommon:881: execvpe(mutool)
+#     failed: No such file or directory
 # which contains "mutool", which is how the prototype's actionable
 # not-found message became unreachable on the commonest Windows setup.
 # Every one of these tools prints its banner on *stderr* and exits 0, so the
@@ -1290,10 +1346,10 @@ def _version_of(name, argv, timeout=20, report=None, seen=None):
     override)."""
     rc, raw_out, raw_err, how = run_raw(list(argv) + ["-v"], timeout=timeout)
     if seen is not None:
-        seen.update(rc=rc, out=raw_out, err=raw_err, how=how)
+        seen.update(rc=rc, out=raw_out, err=raw_err, how=how, timeout=timeout)
     out, err = _decode(raw_out), _decode(raw_err)
     if report is not None:
-        reason = _probe_failure(rc, raw_out, raw_err, how)
+        reason = _probe_failure(rc, raw_out, raw_err, how, timeout)
         if reason is not None:
             report.append(reason)
     if how is not None or rc != 0:
@@ -1305,14 +1361,18 @@ def _version_of(name, argv, timeout=20, report=None, seen=None):
     return "%s %s" % (name, m.group(1))
 
 
-def _probe_failure(rc, out, err, how):
+def _probe_failure(rc, out, err, how, timeout=None):
     """Why a `-v` probe failed, or None when it ran and answered (yes or
-    no): a timeout, a launch error other than "not there", a kill, or WSL's
-    own UTF-16 diagnostic."""
+    no): a timeout (its `after`, the probe's `timeout`), a launch error
+    other than "not there" (its OSError as `launch`), a kill, or WSL's own
+    UTF-16 diagnostic."""
     if how == "timed out":
-        return "timed out"
+        return Reason("timed out", after=timeout)
     if how is not None:
-        return None if "FileNotFoundError" in how else "could not be started"
+        if "FileNotFoundError" in how:
+            return None
+        return Reason("could not be started",
+                      launch=_strip_prefix(how, _NOT_STARTED))
     if wsl_said(out):
         # wsl.exe's own diagnostic on stdout (find-all 8.2); stderr is not
         # read for it (review 11, F3).
@@ -1323,7 +1383,7 @@ def _probe_failure(rc, out, err, how):
 
 
 def find_tool(name, override_path=None, probe_login_shell=True, report=None,
-              quiet=False):
+              quiet=False, trouble=None):
     """Locate `name`, returning a ToolSpec or None.
 
     Order: an explicit override, the bare name on PATH, the platform's usual
@@ -1332,15 +1392,18 @@ def find_tool(name, override_path=None, probe_login_shell=True, report=None,
     building it twice is how the two drift apart.
 
     `report`, a list: each candidate whose probe FAILED (not "not this
-    tool") adds its reason, so None with an empty report is "absent" and
-    None with a reason is "failed" (find-all v3.15). The result is the same
+    tool") adds its reason, so None with no failure in the report
+    (is_failure) is "absent" -- a `file` reason is absent too -- and None
+    with a failure is "failed" (find-all v3.15). The result is the same
     with or without it.
 
     An override is respected to the letter (_override_tool); `quiet` keeps
     its refusal line to itself (an optional tool's, _add_optional).
+    `trouble`, a list: an override that is not used appends its entry
+    (_override_tool).
     """
     if override_path:
-        return _override_tool(name, override_path, report, quiet)
+        return _override_tool(name, override_path, report, quiet, trouble)
 
     version = _version_of(name, [name], report=report)
     if version:
@@ -1364,11 +1427,36 @@ def find_tool(name, override_path=None, probe_login_shell=True, report=None,
 
     if sys.platform == "win32":
         argv = ["wsl.exe", "-e", name]
-        version = _version_of(name, argv, report=report)
+        seen = {}
+        version = _version_of(name, argv, report=report, seen=seen)
         if version:
             return ToolSpec(name, argv, "wsl", version)
+        if report is not None:
+            reason = _wsl_search_reason(name, seen)
+            if reason is not None:
+                report.append(reason)
 
     return None
+
+
+def _wsl_search_reason(name, seen):
+    """What WSL's stderr says about the bare-name `wsl.exe -e <name>`
+    candidate that did not answer (Q3, R3-1), as a reason, or None: read
+    only when it ended by itself (`how` None) with rc != 0 and nothing on
+    stdout -- the tool never ran, so the line is WSL's. An execvpe line
+    (any errno) is a `file` reason: WSL ran and the file is not there or
+    cannot run, which is no failure; another WSL ERROR line is a failure;
+    anything else nothing (absent, as before)."""
+    if seen.get("how") is not None or seen.get("rc") == 0 or seen.get("out"):
+        return None
+    err = _decode(seen.get("err") or b"")
+    said = wsl_exec_failure(err)
+    if said is None:
+        return None
+    if said[0] == "file":
+        return Reason("WSL could not run %s in your default WSL distribution: "
+                      "%s" % (name, said[1]), detail=err.strip(), kind="file")
+    return Reason(said[1], kind="failed")
 
 
 # ------------------------------------------------------- explicit tool paths
@@ -1428,13 +1516,36 @@ def sibling_paths(pdftoppm, names):
     return found
 
 
-def override_refused(name, path, why):
-    """The one line an explicit path's refusal prints: whose setting it is,
-    `why` (each true), and the shared remedy. An explicit path is respected
-    to the letter -- naming one and getting a different binary would be its
-    own surprise -- but never in silence: a typo in mutool_path used to
-    demote the package to Poppler with nothing said anywhere, and this is
-    the one discovery failure a user can correct."""
+#: The words of a WSL that could not be asked at all (its own UTF-16
+#: diagnostic), written once (R3-1, Re-check R9).
+WSL_NOT_ASKED = "WSL could not be asked for %s"
+#: A probe PdfPane's own timeout stopped, written once (Re-check R9).
+STOPPED_AFTER = "PdfPane stopped its probe after %g s"
+#: A tool that did not answer, written once (R3-2, F5).
+DID_NOT_ANSWER = "%s did not answer"
+#: When discovery looks again (R3-2, F1): only its key -- "backend" and the
+#: mutool and Poppler overrides -- re-runs it, and a restart has no
+#: hand-over of a backend that was not found.
+LOOK_AGAIN = ('PdfPane looks again when "backend", "mutool_path" or '
+              '"pdftoppm_path" changes, or at a restart of Sublime.')
+#: When synctex is looked for again (R3-2, Re-check R5): a change of
+#: PdfPane's settings drops its cache (forget_synctex), and it is probed at
+#: its next use.
+SYNCTEX_LOOK_AGAIN = ("PdfPane looks for synctex again at its next use after "
+                      "PdfPane's settings change.")
+
+
+def override_line(name, path, why, kind="refused"):
+    """The one line an explicit path that is not used prints, for each of
+    its kinds (R3-1): whose setting it is, `why` (each true), and -- for a
+    path that is the problem, `refused` or `unstartable` -- the shared
+    remedy. `failed` carries no remedy (it is asked again); `wsl_said`
+    takes WSL's Reason as `why` and says WSL's own words; `unstartable`
+    takes the launch error as `why`. An explicit path is respected to the
+    letter -- naming one and getting a different binary would be its own
+    surprise -- but never in silence: a typo in mutool_path used to demote
+    the package to Poppler with nothing said anywhere, and this is the one
+    discovery failure a user can correct."""
     setting = getattr(path, "setting", name + "_path")
     written = getattr(path, "written", path)
     if setting == name + "_path":
@@ -1442,8 +1553,16 @@ def override_refused(name, path, why):
     else:
         subject = "%s, beside %s (%r), is %r" % (name, setting, str(written),
                                                  str(path))
-    return ("PdfPane: %s, %s. Fix or clear that setting; PdfPane will not "
-            "fall back to a different %s." % (subject, why, name))
+    if kind == "wsl_said":
+        return "PdfPane: %s, and %s: %s." % (subject, WSL_NOT_ASKED % "it",
+                                             wsl_text(why))
+    if kind == "unstartable":
+        why = "%swhich could not be started (%s)" % (
+            "a path inside WSL, " if is_wsl_override(str(path)) else "", why)
+    if kind in ("refused", "unstartable"):
+        return ("PdfPane: %s, %s. Fix or clear that setting; PdfPane will "
+                "not fall back to a different %s." % (subject, why, name))
+    return "PdfPane: %s, %s." % (subject, why)
 
 
 # WSL's own line when the file could not be run (rig 'Toolpath F2
@@ -1458,8 +1577,9 @@ def wsl_exec_failure(err):
     """What WSL's stderr says about a run it could not make: ("file",
     reason) when the file could not be executed (WSL's own strerror),
     ("wsl", line) when WSL itself said it failed (_WSL_LAUNCH_RE), else
-    None. Read only for a WSL override with rc != 0 and nothing on stdout:
-    the tool never ran, so this is WSL's text, not the tool's (review 11's
+    None. Read for a WSL override and for find_tool's bare-name WSL
+    candidate (Q3), each with rc != 0 and nothing on stdout: the tool never
+    ran, so this is WSL's text, not the tool's (review 11's
     F3 kept stderr out of _probe_failure for that reason)."""
     found = _WSL_EXEC_RE.search(err or "")
     if found:
@@ -1476,38 +1596,49 @@ def _wsl_failure_why(name, seen, own):
     """Why a WSL override did not answer `-v`, each reason true (R2-1): WSL
     itself not started (never a claim about the file), the file not run
     (WSL's own reason), or a program that ran and is not the tool. A
-    failure of WSL's goes into `own`, the probe's report."""
+    failure of WSL's goes into `own`, the probe's report; the line's kind
+    is entry_kind's over `own`. Returns (why, otherwise): `otherwise` the
+    kind when `own` holds no failure -- "unstartable" for a file WSL could
+    not run for a reason other than its not being there (Re-check R2, the
+    twin of a native launch error), else "refused"."""
     rc, out, err, how = (seen.get(k) for k in ("rc", "out", "err", "how"))
+    if how == "timed out":
+        # PdfPane's own timeout stopped it; not a claim about WSL (T6).
+        return ("a path inside WSL, and " + STOPPED_AFTER % seen["timeout"],
+                "refused")
     if how is not None:
-        # run_raw's own words, once: "timed out", or "could not be started:
-        # <the OSError>" -- wsl.exe itself did not start (C3-1).
+        # run_raw's own words, once: "could not be started: <the OSError>"
+        # -- wsl.exe itself did not start (C3-1).
         return ("a path inside WSL, but WSL could not be started: %s"
-                % _strip_prefix(how, _NOT_STARTED))
+                % _strip_prefix(how, _NOT_STARTED), "refused")
     if wsl_said(out):
         line = wsl_line(out)
         own.append(line)
-        return "a path inside WSL, but WSL could not be started: %s" % line
+        return ("a path inside WSL, but WSL could not be started: %s" % line,
+                "refused")
     if rc != 0 and not out:
         said = wsl_exec_failure(_decode(err))
         if said is not None and said[0] == "file":
+            if said[1] != "No such file or directory":
+                return "WSL: %s" % said[1], "unstartable"
             return ("a path inside WSL; WSL could not run it in your default "
-                    "WSL distribution: %s" % said[1])
+                    "WSL distribution: %s" % said[1], "refused")
         if said is not None:
             own.append(said[1])
             return ("a path inside WSL, but WSL could not be started: %s"
-                    % said[1])
+                    % said[1], "refused")
     if rc == 0:
         return ("a path inside WSL, which runs in your default WSL "
-                "distribution, but is not %s" % name)
+                "distribution, but is not %s" % name, "refused")
     killed = _probe_killed(rc, wsl=True)
     if killed:
         if rc > 0:
             # A failure, not "no such tool" (C3-3): _probe_failure counts
             # only a native kill, rc < 0, and has reported that one.
             own.append("exited with code %d" % rc)
-        return "a path inside WSL, " + killed
+        return "a path inside WSL, " + killed, "refused"
     return ("a path inside WSL, which does not run as %s in your default WSL "
-            "distribution" % name)
+            "distribution" % name, "refused")
 
 
 #: run_raw's launch error starts with this, the OSError after it.
@@ -1554,22 +1685,35 @@ def _off_windows_why(name):
             "this system (e.g. /usr/bin/%s)" % (name, name))
 
 
-def _override_tool(name, path, report, quiet):
+def _override_tool(name, path, report, quiet, trouble=None):
     """find_tool for an explicit path, its shapes in R2-2's order. It keeps
     its own report (F1) -- appended to the caller's when one is given -- so
     its line can tell WSL failing from the file failing.
 
     `path` may be a ToolPath, for its line; a spec gets the plain text: a
     str subclass in an argv would stop the backend crossing a reload
-    (toolpath F-A, viewer._require_plain)."""
+    (toolpath F-A, viewer._require_plain). A path not used appends its
+    trouble entry to `trouble` (R3-1): (name, setting, written, line,
+    kind), plain strs, its kind entry_kind's over `own` -- the data the
+    probe's state is read from -- and its line override_line's. `quiet`
+    (an optional tool) appends none."""
     own = []
     text = str(path)
 
-    def refused(why):
+    def refused(why, otherwise="refused", native=False):
         if report is not None:
             report.extend(own)
+        kind = entry_kind(own, otherwise, native=native)
+        if kind == "wsl_said":
+            # WSL's own words, not the why (Re-check R10).
+            why = next(r for r in own if reason_kind(r) == "wsl_said")
+        line = override_line(name, path, why, kind)
         if not quiet:
-            print(override_refused(name, path, why))
+            print(line)
+            if trouble is not None:
+                trouble.append((
+                    name, str(getattr(path, "setting", name + "_path")),
+                    str(getattr(path, "written", path)), str(line), kind))
         return None
 
     def found(spec):
@@ -1609,7 +1753,8 @@ def _override_tool(name, path, report, quiet):
             if version:
                 return found(ToolSpec(name, argv, "wsl", version,
                                       distro=distro))
-            return refused(_wsl_failure_why(name, seen, own))
+            why, otherwise = _wsl_failure_why(name, seen, own)
+            return refused(why, otherwise)
         if _MNT_RE.match(text):
             # A Windows program seen from WSL (F10): run through wsl.exe it
             # would be handed /mnt/... PDF paths it cannot open.
@@ -1619,8 +1764,22 @@ def _override_tool(name, path, report, quiet):
     version = _version_of(name, [text], report=own, seen=seen)
     if version:
         return found(ToolSpec(name, [text], "native", version))
-    return refused(_probe_killed(seen.get("rc"), wsl=False)
-                   or "which does not run as %s" % name)
+    return refused(_native_failure_why(name, seen, own), native=True)
+
+
+def _native_failure_why(name, seen, own):
+    """Why a native explicit path did not answer `-v`, each reason true:
+    PdfPane's own timeout (checked first: rc is -1 for every timeout,
+    _Started.collect, T6), a launch error other than "not there" -- only
+    the OSError, override_line's `unstartable` says the rest (Re-check R2)
+    -- a kill, or a program that is not the tool."""
+    if seen.get("how") == "timed out":
+        return "and " + STOPPED_AFTER % seen["timeout"]
+    launch = next((r.launch for r in own if getattr(r, "launch", None)), None)
+    if launch:
+        return launch
+    return (_probe_killed(seen.get("rc"), wsl=False)
+            or "which does not run as %s" % name)
 
 
 # --------------------------------------------------------- path translation
@@ -1717,13 +1876,23 @@ def wsl_to_win(path, distro=None):
 def wsl_distro(report=None):
     """Ask WSL which distro `wsl.exe -e` lands in. '' if we cannot tell;
     with `report`, a list, a failed ask (rc != 0, a timeout) adds its
-    reason, so the caller does not keep the '' (find-all v3.15, L10)."""
+    reason, so the caller does not keep the '' (find-all v3.15, L10):
+    WSL's own UTF-16 diagnostic as its `wsl_said` Reason (Re-check R6),
+    else as before."""
     if sys.platform != "win32":
         return os.environ.get("WSL_DISTRO_NAME", "")
-    rc, out, _ = run(["wsl.exe", "-e", "printenv", "WSL_DISTRO_NAME"], timeout=20)
+    rc, raw_out, _err, how = run_raw(
+        ["wsl.exe", "-e", "printenv", "WSL_DISTRO_NAME"], timeout=20)
+    if how is not None:
+        rc = -1             # as run() reported a timeout or a launch error
     if rc != 0 and report is not None:
-        report.append("timed out" if rc == -1 else "WSL reported an error")
-    return out.strip() if rc == 0 else ""
+        if rc == -1:
+            report.append("timed out")
+        elif wsl_said(raw_out):
+            report.append(wsl_line(raw_out))
+        else:
+            report.append("WSL reported an error")
+    return _decode(raw_out).strip() if rc == 0 else ""
 
 
 # ------------------------------------------------------------- PNG plumbing
@@ -4536,8 +4705,13 @@ class MuPdfBackend(Backend):
         if rc == 0 and "ok" in out:
             return True
         detail = (err or out or "no output").strip().splitlines()
-        print("PdfPane: ignoring a mutool without JavaScript support: %s"
-              % (detail[0] if detail else "no output"))
+        # "failed", not "has no JavaScript": a `run` that timed out or could
+        # not start fails it too (F12, Re-check R7). Kept for discovery's
+        # trouble entry (detect_backend).
+        self.unusable_line = ("PdfPane: ignoring a mutool that failed its "
+                              "JavaScript check: %s"
+                              % (detail[0] if detail else "no output"))
+        print(self.unusable_line)
         return False
 
     def _run_js(self, script, pdf, args=(), timeout=120, password=None,
@@ -5985,12 +6159,97 @@ _INSTALL_HELP_DEFAULT = ("PdfPane needs MuPDF or Poppler.\n"
                          "  or the equivalent poppler-utils package.")
 
 
-def _gather(names, overrides):
-    """Find every tool in `names`, or None if any is missing."""
+def tool_trouble(entries):
+    """The short form of discovery's trouble entries (R3-2), for a bar, a
+    panel row, a verdict or a clause: each entry's phrase once, in order,
+    joined by "; "; '' when none has one. A `wsl_said` or `file` search has
+    none: the install help after it is true (decision 1)."""
+    phrases = []
+    for name, setting, _written, _line, kind in entries:
+        if kind == "unusable":
+            phrase = "%s failed its JavaScript check" % (setting or name)
+        elif setting is None:
+            phrase = DID_NOT_ANSWER % name if kind == "failed" else None
+        elif kind == "refused":
+            phrase = "%s does not work" % setting
+        elif kind == "failed":
+            phrase = DID_NOT_ANSWER % setting
+        elif kind == "unstartable":
+            phrase = "%s could not be started" % setting
+        elif kind == "wsl_said":
+            phrase = WSL_NOT_ASKED % setting
+        else:
+            phrase = None
+        if phrase and phrase not in phrases:
+            phrases.append(phrase)
+    return "; ".join(phrases)
+
+
+def trouble_lines(entries):
+    """The entries' own lines, as the console printed them, without the
+    leading "PdfPane: ", one per line (R3-2)."""
+    return "\n".join(_without_prefix(entry[3]) for entry in entries)
+
+
+def _without_prefix(line):
+    return _strip_prefix(line, "PdfPane: ")
+
+
+def look_again_said(entries):
+    """Does LOOK_AGAIN go with these entries (R3-2)? Only when one names a
+    setting or a probe that a new look can change: never for WSL's own
+    diagnostic or a file WSL could not run alone."""
+    return any(entry[4] in ("refused", "failed", "unstartable", "unusable")
+               for entry in entries)
+
+
+def _search_entry(name, reasons):
+    """The trouble entry of a search (no override) that found nothing, from
+    its probes' reasons (R3-1), or None: "failed" when a probe failed (a
+    launch error too: a search has no setting to fix), "wsl_said" when WSL
+    could not be asked, "file" when WSL ran and the file is not there."""
+    otherwise = "file" if any(reason_kind(r) == "file" for r in reasons) \
+        else None
+    kind = entry_kind(reasons, otherwise)
+    if kind is None:
+        return None
+    if kind == "failed":
+        said = []
+        for reason in reasons:
+            if not is_failure(reason):
+                continue
+            after = getattr(reason, "after", None)
+            text = STOPPED_AFTER % after if after is not None else str(reason)
+            if text not in said:
+                said.append(text)
+        line = ("PdfPane: %s when PdfPane looked for it (%s); it may be "
+                "installed." % (DID_NOT_ANSWER % name, "; ".join(said)))
+    elif kind == "wsl_said":
+        said = next(r for r in reasons if reason_kind(r) == "wsl_said")
+        line = "PdfPane: %s was not found on PATH, and %s: %s." % (
+            name, WSL_NOT_ASKED % "it", wsl_text(said))
+    else:
+        said = next(r for r in reasons if reason_kind(r) == "file")
+        line = "PdfPane: %s was not found on PATH, and %s." % (name, said)
+    return (name, None, None, str(line), kind)
+
+
+def _gather(names, overrides, trouble=None):
+    """Find every tool in `names`, or None if any is missing. With
+    `trouble`, a list, the first tool not found appends its entry: an
+    override's own (_override_tool), or a search's (_search_entry) -- only
+    for a tool with no override (F13)."""
     found = {}
     for name in names:
-        spec = find_tool(name, override_path=(overrides or {}).get(name))
+        override = (overrides or {}).get(name)
+        reasons = []
+        spec = find_tool(name, override_path=override, report=reasons,
+                         trouble=trouble)
         if spec is None:
+            if trouble is not None and not override:
+                entry = _search_entry(name, reasons)
+                if entry is not None:
+                    trouble.append(entry)
             return None
         found[name] = spec
     # A backend that is half native and half WSL would translate paths for
@@ -6029,12 +6288,19 @@ def backend_from_plain(plain):
     return cls(tools)
 
 
-def detect_backend(preference="auto", overrides=None):
+def detect_backend(preference="auto", overrides=None, trouble=None):
     """Return a ready Backend, or raise RendererError with install advice.
 
     `preference` is 'auto' | 'mupdf' | 'poppler'. Discovery costs several
     subprocesses (and a login shell on macOS), so callers should run this off
     the UI thread once at plugin_loaded() and cache the result.
+
+    `trouble`, a list: what kept a tool from being used, as plain entries
+    (name, setting, written, line, kind) -- an override not used, a search
+    that failed or that WSL answered, a mutool that failed its JavaScript
+    check ("unusable") -- whether a backend is found or not; the error's
+    text starts with their lines (R3-1, R3-6). The result is the same with
+    or without it.
     """
     order = {"mupdf": [("mupdf", _MUPDF_TOOLS, MuPdfBackend)],
              "poppler": [("poppler", _POPPLER_TOOLS, PopplerBackend)]}.get(
@@ -6043,7 +6309,7 @@ def detect_backend(preference="auto", overrides=None):
          ("poppler", _POPPLER_TOOLS, PopplerBackend)])
 
     for _, names, cls in order:
-        tools = _gather(names, overrides)
+        tools = _gather(names, overrides, trouble)
         if not tools:
             continue
         backend = cls(tools)
@@ -6051,9 +6317,28 @@ def detect_backend(preference="auto", overrides=None):
             if cls is PopplerBackend:
                 _add_optional(backend, _POPPLER_PRINT_TOOLS, overrides)
             return backend
+        if trouble is not None:
+            override = (overrides or {}).get(names[0])
+            trouble.append((
+                names[0],
+                str(getattr(override, "setting", names[0] + "_path"))
+                if override else None,
+                str(getattr(override, "written", override))
+                if override else None,
+                str(getattr(backend, "unusable_line", "")), "unusable"))
 
     help_text = _INSTALL_HELP.get(sys.platform, _INSTALL_HELP_DEFAULT)
     if preference != "auto":
-        help_text = ("The %s backend was requested but is not installed.\n\n%s"
-                     % (preference, help_text))
+        # Not "is not installed" when an entry says why it was not used:
+        # mutool may well be installed (R3-9 row 4).
+        if any(kind != "file" and (kind != "wsl_said" or setting)
+               for _n, setting, _w, _l, kind in trouble or ()):
+            requested = 'The %s backend was requested ("backend": "%s").' % (
+                preference, preference)
+        else:
+            requested = ("The %s backend was requested but is not installed."
+                         % preference)
+        help_text = "%s\n\n%s" % (requested, help_text)
+    if trouble:
+        help_text = "%s\n\n%s" % (trouble_lines(trouble), help_text)
     raise RendererError(help_text)

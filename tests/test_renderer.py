@@ -4804,36 +4804,40 @@ class TestToolPaths(unittest.TestCase):
     def test_tp3_why_a_wsl_path_did_not_answer(self):
         """tp3, through detect_backend (_gather, no caller's report): each
         failure says what is true -- the file WSL could not run (its own
-        reason), WSL not started (a vsock line on stderr, a UTF-16 line on
-        stdout), or a program that ran and is not mutool."""
+        reason; a reason other than "not there" reads as a native launch
+        error does, Re-check R2), WSL not started (a vsock line on stderr:
+        `failed`, no remedy), WSL's own UTF-16 diagnostic on stdout
+        (`wsl_said`: WSL's words, no remedy), or a program that ran and is
+        not mutool. The whole line, each (R3-10a)."""
         utf16 = "The Windows Subsystem for Linux has not been enabled." \
             .encode("utf-16-le")
         argv = ["wsl.exe", "-e", "/usr/bin/nope", "-v"]
-        for answer, said in (
+        subject = "PdfPane: mutool_path is set to '/usr/bin/nope', "
+        fix = (" Fix or clear that setting; PdfPane will not fall back to a "
+               "different mutool.")
+        for answer, line in (
                 ((1, b"", _EXECVPE_MISSING, None),
-                 "a path inside WSL; WSL could not run it in your default "
-                 "WSL distribution: No such file or directory"),
+                 subject + "a path inside WSL; WSL could not run it in your "
+                 "default WSL distribution: No such file or directory." + fix),
                 ((1, b"", _EXECVPE_DENIED, None),
-                 "a path inside WSL; WSL could not run it in your default "
-                 "WSL distribution: Permission denied"),
+                 subject + "a path inside WSL, which could not be started "
+                 "(WSL: Permission denied)." + fix),
                 ((1, b"", _VSOCK, None),
-                 "a path inside WSL, but WSL could not be started: <3>WSL "
-                 "(2710715 - ) ERROR: UtilAcceptVsock:281: accept4 failed "
-                 "110"),
+                 subject + "a path inside WSL, but WSL could not be started: "
+                 "<3>WSL (2710715 - ) ERROR: UtilAcceptVsock:281: accept4 "
+                 "failed 110."),
                 ((1, utf16, b"", None),
-                 "a path inside WSL, but WSL could not be started: The "
-                 "Windows Subsystem for Linux has not been enabled."),
+                 subject + "and WSL could not be asked for it: The Windows "
+                 "Subsystem for Linux has not been enabled."),
                 ((0, b"", b"something else\n", None),
-                 "a path inside WSL, which runs in your default WSL "
-                 "distribution, but is not mutool")):
-            with self.subTest(said=said[:60]):
+                 subject + "a path inside WSL, which runs in your default WSL "
+                 "distribution, but is not mutool." + fix)):
+            with self.subTest(line=line[48:100]):
                 with _on("win32", [(argv, answer)]) as (runs, lines, asked):
                     with self.assertRaises(RendererError):
                         detect_backend("mupdf",
                                        overrides={"mutool": "/usr/bin/nope"})
-                self.assertIn("PdfPane: mutool_path is set to "
-                              "'/usr/bin/nope', " + said + ". Fix or clear "
-                              "that setting", lines.getvalue())
+                self.assertEqual(lines.getvalue(), line + "\n")
 
     def test_tp4_siblings_on_the_overrides_side(self):
         """tp4: on Windows a WSL pdftoppm_path's siblings are derived inside
@@ -4940,10 +4944,18 @@ class TestToolPaths(unittest.TestCase):
                 with _on("win32", answers) as (runs, lines, asked):
                     self.assertIsNone(find_tool(
                         "mutool", override_path="/usr/bin/mutool"))
-                self.assertIn("a path inside WSL, but WSL could not be "
-                              "started: %s. Fix" % said, lines.getvalue())
                 self.assertEqual(lines.getvalue().count("could not be "
                                                         "started"), 1)
+                # wsl.exe's own launch error is a failure, said with no
+                # remedy; wsl.exe not there is a refusal (R3-10a, F6 b).
+                end = ("." if said.startswith("Permission") else
+                       ". Fix or clear that setting; PdfPane will not fall "
+                       "back to a different mutool.")
+                self.assertEqual(
+                    lines.getvalue(),
+                    "PdfPane: mutool_path is set to '/usr/bin/mutool', a "
+                    "path inside WSL, but WSL could not be started: %s%s\n"
+                    % (said, end))
 
     def test_tp12_a_killed_probe_is_no_claim_about_the_file(self):
         """tp12 (C3-3): a probe stopped by a kill -- natively rc < 0, through
@@ -4966,7 +4978,11 @@ class TestToolPaths(unittest.TestCase):
                          release="6.8.0-generic") as (runs, lines, asked):
                     self.assertIsNone(find_tool("mutool", override_path=path,
                                                 report=report))
-                self.assertIn(said + ". Fix", lines.getvalue())
+                # A failure: said with no remedy, asked again (R3-10a).
+                self.assertEqual(lines.getvalue(),
+                                 "PdfPane: mutool_path is set to %r, %s.\n"
+                                 % (path, said))
+                self.assertNotIn("Fix or clear", lines.getvalue())
                 self.assertNotIn("does not run as", lines.getvalue())
                 self.assertEqual(report, ["exited with code %d" % rc])
 
@@ -5023,6 +5039,447 @@ class TestToolPaths(unittest.TestCase):
                     "PdfPane: mutool_path is set to %r, which does not run "
                     "as mutool. Fix or clear that setting; PdfPane will not "
                     "fall back to a different mutool.\n" % path)
+
+
+
+# ----------------------------------------------- tool trouble on every surface
+#
+# What kept a tool from being used, carried from the probe (synctex-status
+# design.md, Round 3, R3-10): the kinds of a probe's reasons, the trouble
+# entries and their lines, the composed no-renderer text, the timeouts and
+# the bare-name WSL candidate (Q3). Rows tp16, tp17, tp19, tp21-tp23 and
+# q3a-q3e; the viewer's and the surfaces' rows are
+# tools/harness/tool_trouble_probe.py, tp20 and tp24-tp25 test_wiring.
+#
+# WSL's answers are the captured bytes: the execvpe line of a file WSL does
+# not have (synctex-status/capture, `wsl.exe -e pdfpane-no-such-tool -v`,
+# rc 1). The capture was made through interop from inside WSL; the same
+# bare-name line from Windows is expected, not measured (the toolpath rig
+# measured that shape for path forms from Windows). The no-distribution
+# diagnostic is tests/fixtures/wsl-nodistro.stdout at rc 4294967295 (his
+# machine's bytes); that a bare-name probe with no default distribution
+# prints the same class of UTF-16 diagnostic is assumed, not measured
+# (R3-11: making it would touch his distributions).
+
+_NODISTRO = (4294967295,
+             open(os.path.join(FIXTURES, "wsl-nodistro.stdout"), "rb").read(),
+             b"", None)
+_NODISTRO_SAID = ("Es ist keine Distribution mit dem angegebenen Namen "
+                  "vorhanden (WSL_E_DISTRO_NOT_FOUND)")
+_TIMEOUT = (-1, b"", b"", "timed out")
+_FIX = (" Fix or clear that setting; PdfPane will not fall back to a "
+        "different %s.")
+
+
+def wsl_absent(name):
+    """`wsl.exe -e <name> -v` for a tool WSL does not have: the captured
+    answer, the name put in (R3-10, F8). Passed explicitly by the rows
+    that mean "WSL present, the tool absent"; _on's default stays wsl.exe
+    itself absent (Re-check R4)."""
+    return (1, b"", b"<3>WSL (778773 - Relay) ERROR: CreateProcessCommon:881: "
+            b"execvpe(%s) failed: No such file or directory\n"
+            % name.encode(), None)
+
+
+def _wsl(name):
+    return ["wsl.exe", "-e", name, "-v"]
+
+
+def _plain(entries):
+    """Every field of every entry a plain str or None."""
+    return all(type(field) in (str, type(None))
+               for entry in entries for field in entry)
+
+
+class TestToolTrouble(unittest.TestCase):
+    """The trouble entries and every line made from them, headless."""
+
+    def _entries(self, platform_name, override, answers=(), release=None,
+                 distro=None, name="mutool"):
+        """find_tool for `override` on `platform_name`: (spec, trouble,
+        report, console)."""
+        trouble, report = [], []
+        with _on(platform_name, answers, release=release or "6.8.0-generic",
+                 distro=distro) as (runs, lines, asked):
+            spec = find_tool(name, override_path=override, report=report,
+                             trouble=trouble)
+        return spec, trouble, report, lines.getvalue()
+
+    def assertEntry(self, got, name, setting, written, line, kind):
+        spec, trouble, report, console = got
+        self.assertIsNone(spec)
+        self.assertEqual(trouble, [(name, setting, written, line, kind)])
+        self.assertTrue(_plain(trouble), trouble)
+        self.assertEqual(console, line + "\n")
+        for old in ("install", "not found", "NOT FOUND", "Searched",
+                    "killed by signal", "could not be started: timed out"):
+            self.assertNotIn(old, line)
+        if kind not in ("refused", "unstartable"):
+            self.assertNotIn("Fix or clear", line)
+
+    def test_tp16_refused(self):
+        """tp16 `refused`: A (a missing native file), N (a program that is
+        not the tool), R (a Windows path off Windows), the WSL execvpe
+        "No such file", and wsl.exe itself absent (F6 b): no failure in
+        the probe's own reasons, so the state is absent and the line ends
+        with the remedy."""
+        nope, true = "/usr/bin/nope", "/opt/x/true"
+        for label, got, path, why in (
+                ("A", self._entries("linux", nope), nope,
+                 "which does not run as mutool"),
+                ("N", self._entries("linux", true,
+                                    [([true, "-v"], (0, b"", b"", None))]),
+                 true, "which does not run as mutool"),
+                ("R", self._entries("linux", "C:\\tools\\mutool.exe"),
+                 "C:\\tools\\mutool.exe",
+                 "a Windows path; Sublime runs on Linux here: give mutool's "
+                 "path on this system (e.g. /usr/bin/mutool)"),
+                ("WSL execvpe", self._entries(
+                    "win32", nope, [(_wsl(nope), (1, b"", _EXECVPE_MISSING,
+                                                  None))]), nope,
+                 "a path inside WSL; WSL could not run it in your default WSL "
+                 "distribution: No such file or directory"),
+                ("wsl.exe absent", self._entries("win32", nope), nope,
+                 "a path inside WSL, but WSL could not be started: "
+                 "FileNotFoundError: x")):
+            with self.subTest(label):
+                self.assertEntry(got, "mutool", "mutool_path", path,
+                                 "PdfPane: mutool_path is set to %r, %s.%s"
+                                 % (path, why, _FIX % "mutool"), "refused")
+                self.assertEqual([r for r in got[2] if renderer.is_failure(r)],
+                                 [], "absent, as today")
+
+    def test_tp16_failed(self):
+        """tp16 `failed`: WSL not started (vsock), a timeout at rc -1, and a
+        wsl.exe launch error through a WSL path: a failure, asked again,
+        said with no remedy."""
+        nope = "/usr/bin/nope"
+        denied = (None, b"", b"", "could not be started: PermissionError: "
+                  "[WinError 5] Access is denied")
+        for label, got, path, why in (
+                ("vsock", self._entries("win32", nope,
+                                        [(_wsl(nope), (1, b"", _VSOCK, None))]),
+                 nope, "a path inside WSL, but WSL could not be started: "
+                 "<3>WSL (2710715 - ) ERROR: UtilAcceptVsock:281: accept4 "
+                 "failed 110"),
+                ("timeout", self._entries("linux", "/opt/x/mutool",
+                                          [(["/opt/x/mutool", "-v"],
+                                            _TIMEOUT)]),
+                 "/opt/x/mutool", "and PdfPane stopped its probe after 20 s"),
+                ("wsl.exe launch error", self._entries(
+                    "win32", "/usr/bin/mutool",
+                    [(_wsl("/usr/bin/mutool"), denied)]), "/usr/bin/mutool",
+                 "a path inside WSL, but WSL could not be started: "
+                 "PermissionError: [WinError 5] Access is denied")):
+            with self.subTest(label):
+                self.assertEntry(got, "mutool", "mutool_path", path,
+                                 "PdfPane: mutool_path is set to %r, %s."
+                                 % (path, why), "failed")
+                self.assertTrue(any(renderer.is_failure(r) for r in got[2]))
+
+    def test_tp16_unstartable_a_folder_on_both_sides(self):
+        """tp16 `unstartable` (Re-check R2): a folder given as mutool_path.
+        Natively it is the real launch error (PermissionError, Errno 13,
+        as the re-check measured; nothing faked): the state stays failed,
+        as today. Through WSL, execvpe's "Permission denied": the state
+        stays absent, as today. Both lines end with the remedy, and both
+        short forms are `mutool_path could not be started`."""
+        trouble, report = [], []
+        lines = io.StringIO()
+        with mock.patch.object(sys, "platform", "linux"), \
+                contextlib.redirect_stdout(lines):
+            spec = find_tool("mutool", override_path="/usr/bin",
+                             report=report, trouble=trouble)
+        native = ("PdfPane: mutool_path is set to '/usr/bin', which could not "
+                  "be started (PermissionError: [Errno 13] Permission denied: "
+                  "'/usr/bin')." + _FIX % "mutool")
+        self.assertEntry((spec, trouble, report, lines.getvalue()), "mutool",
+                         "mutool_path", "/usr/bin", native, "unstartable")
+        self.assertEqual(report, ["could not be started"], "failed, as today")
+        self.assertEqual(renderer.tool_trouble(trouble),
+                         "mutool_path could not be started")
+        denied = (1, b"", _EXECVPE_DENIED.replace(b"/etc/hostname",
+                                                  b"/usr/bin"), None)
+        got = self._entries("win32", "/usr/bin", [(_wsl("/usr/bin"), denied)])
+        self.assertEntry(got, "mutool", "mutool_path", "/usr/bin",
+                         "PdfPane: mutool_path is set to '/usr/bin', a path "
+                         "inside WSL, which could not be started (WSL: "
+                         "Permission denied)." + _FIX % "mutool",
+                         "unstartable")
+        self.assertEqual(got[2], [], "absent, as today")
+        self.assertEqual(renderer.tool_trouble(got[1]),
+                         "mutool_path could not be started")
+
+    def test_tp16_wsl_said(self):
+        """tp16 `wsl_said`: WSL's own UTF-16 diagnostic for a set path, on
+        the path's own probe and on the distribution ask of a
+        \\\\wsl.localhost path (Re-check R6): WSL's uncut first line with
+        its code, no remedy, no "did not answer"."""
+        nope = "/usr/bin/nope"
+        got = self._entries("win32", nope, [(_wsl(nope), _NODISTRO)])
+        self.assertEntry(got, "mutool", "mutool_path", nope,
+                         "PdfPane: mutool_path is set to '/usr/bin/nope', and "
+                         "WSL could not be asked for it: %s." % _NODISTRO_SAID,
+                         "wsl_said")
+        unc = "\\\\wsl.localhost\\Ubuntu\\usr\\bin\\mutool"
+        ask = ["wsl.exe", "-e", "printenv", "WSL_DISTRO_NAME"]
+        trouble, report = [], []
+        lines = io.StringIO()
+        with mock.patch.object(sys, "platform", "win32"), \
+                mock.patch.object(renderer, "run_raw",
+                                  _Answers([(ask, _NODISTRO)])), \
+                contextlib.redirect_stdout(lines):
+            spec = find_tool("mutool", override_path=unc, report=report,
+                             trouble=trouble)
+        self.assertEntry((spec, trouble, report, lines.getvalue()), "mutool",
+                         "mutool_path", unc,
+                         "PdfPane: mutool_path is set to %r, and WSL could "
+                         "not be asked for it: %s." % (unc, _NODISTRO_SAID),
+                         "wsl_said")
+        self.assertNotIn("did not answer", lines.getvalue())
+
+    def test_tp16_none(self):
+        """tp16: a found override, and a quiet one (an optional tool),
+        append nothing."""
+        spec, trouble, report, console = self._entries(
+            "win32", "/usr/bin/mutool", [_WSL_MUTOOL])
+        self.assertIsNotNone(spec)
+        self.assertEqual(trouble, [])
+        trouble = []
+        with _on("linux", release="6.8.0-generic") as (runs, lines, asked):
+            self.assertIsNone(find_tool("pdftocairo",
+                                        override_path="/opt/x/pdftocairo",
+                                        quiet=True, trouble=trouble))
+        self.assertEqual((trouble, lines.getvalue()), ([], ""))
+
+    def _error(self, platform_name, preference="auto", overrides=None,
+               answers=()):
+        """detect_backend's RendererError text and its trouble."""
+        trouble = []
+        with _on(platform_name, answers, release="6.8.0-generic") as \
+                (runs, lines, asked):
+            with self.assertRaises(RendererError) as raised:
+                detect_backend(preference, overrides, trouble)
+        return str(raised.exception), trouble
+
+    def test_tp17_the_composed_text(self):
+        """tp17: the no-renderer text is the entries' lines, a blank line,
+        the requested line, then the help (R3-6), whole-text. The win32 U
+        row names its world: wsl.exe absent, so every argv answers
+        FileNotFound -- byte-identical to today's. With the captured
+        execvpe for every bare name, the `file` lines come first."""
+        win_help = renderer._INSTALL_HELP["win32"]
+        text, trouble = self._error("win32")
+        self.assertEqual((text, trouble), (win_help, []))
+        text, trouble = self._error("win32", answers=[
+            (_wsl(name), wsl_absent(name))
+            for name in ("mutool", "pdftoppm", "pdfinfo", "pdftotext")])
+        self.assertEqual(text, (
+            "mutool was not found on PATH, and WSL could not run mutool in "
+            "your default WSL distribution: No such file or directory.\n"
+            "pdftoppm was not found on PATH, and WSL could not run pdftoppm "
+            "in your default WSL distribution: No such file or directory.\n"
+            "\n" + win_help))
+        self.assertEqual([entry[4] for entry in trouble], ["file", "file"])
+        help_text = renderer._INSTALL_HELP_DEFAULT
+        nope = {"mutool": "/usr/bin/nope"}
+        refused = ("mutool_path is set to '/usr/bin/nope', which does not run "
+                   "as mutool." + _FIX % "mutool")
+        text, trouble = self._error("linux", overrides=nope)
+        self.assertEqual(text, refused + "\n\n" + help_text)
+        failed = ("mutool_path is set to '/usr/bin/nope', and PdfPane stopped "
+                  "its probe after 20 s.")
+        for preference, answers, first in (
+                ("mupdf", (), refused),
+                ("mupdf", [(["/usr/bin/nope", "-v"], _TIMEOUT)], failed)):
+            with self.subTest(first=first[:50]):
+                text, trouble = self._error("linux", preference, nope, answers)
+                self.assertEqual(text, first + '\n\nThe mupdf backend was '
+                                 'requested ("backend": "mupdf").\n\n'
+                                 + help_text)
+                self.assertNotIn("is not installed", text)
+        # A `wsl_said` or `file` search: today's requested line, true.
+        text, trouble = self._error("win32", "mupdf", answers=[
+            (_wsl("mutool"), wsl_absent("mutool"))])
+        self.assertEqual(text, (
+            "mutool was not found on PATH, and WSL could not run mutool in "
+            "your default WSL distribution: No such file or directory.\n\n"
+            "The mupdf backend was requested but is not installed.\n\n"
+            + win_help))
+        text, trouble = self._error("win32", "mupdf", answers=[
+            (_wsl("mutool"), _NODISTRO)])
+        self.assertEqual(text, (
+            "mutool was not found on PATH, and WSL could not be asked for "
+            "it: %s.\n\nThe mupdf backend was requested but is not "
+            "installed.\n\n%s" % (_NODISTRO_SAID, win_help)))
+
+    def test_tp19_timeouts(self):
+        """tp19: a probe PdfPane's own timeout stopped (rc -1, natively and
+        through wsl.exe) is said as that -- never "killed by signal" or
+        "could not be started: timed out"; the reports are unchanged."""
+        for platform_name, path, argv, line in (
+                ("linux", "/opt/x/mutool", ["/opt/x/mutool", "-v"],
+                 "PdfPane: mutool_path is set to '/opt/x/mutool', and PdfPane "
+                 "stopped its probe after 20 s."),
+                ("win32", "/usr/bin/mutool", _wsl("/usr/bin/mutool"),
+                 "PdfPane: mutool_path is set to '/usr/bin/mutool', a path "
+                 "inside WSL, and PdfPane stopped its probe after 20 s.")):
+            with self.subTest(platform=platform_name):
+                spec, trouble, report, console = self._entries(
+                    platform_name, path, [(argv, _TIMEOUT)])
+                self.assertEqual(console, line + "\n")
+                self.assertEqual(report, ["timed out"])
+                self.assertEqual(report[0].after, 20)
+
+    def test_tp21_search_entries(self):
+        """tp21: a search (nothing set) that failed or that WSL answered
+        has its entry: a win32 timeout `failed` (it may be installed),
+        wsl-nodistro `wsl_said` (WSL's words; no "did not answer", "may be
+        installed" or restart). An override that fails has exactly one
+        entry, its own -- vsock and UTF-16 alike (F13)."""
+        text, trouble = self._error("win32", answers=[
+            (_wsl("mutool"), _TIMEOUT)])
+        line = ("PdfPane: mutool did not answer when PdfPane looked for it "
+                "(PdfPane stopped its probe after 20 s); it may be installed.")
+        self.assertEqual(trouble, [("mutool", None, None, line, "failed")])
+        self.assertTrue(_plain(trouble))
+        self.assertTrue(text.startswith(line[len("PdfPane: "):] + "\n\n"))
+        text, trouble = self._error("win32", answers=[
+            (_wsl(name), _NODISTRO) for name in ("mutool", "pdftoppm")])
+        line = ("PdfPane: mutool was not found on PATH, and WSL could not be "
+                "asked for it: %s." % _NODISTRO_SAID)
+        self.assertEqual(trouble[0], ("mutool", None, None, line, "wsl_said"))
+        for old in ("did not answer", "may be installed", "estart",
+                    "looks again", "vorhanden. ("):
+            self.assertNotIn(old, line)
+        nope = {"mutool": "/usr/bin/nope"}
+        for answer in ((1, b"", _VSOCK, None), _NODISTRO):
+            with self.subTest(answer=answer[1][:8] or answer[2][:8]):
+                text, trouble = self._error(
+                    "win32", "mupdf", nope, [(_wsl("/usr/bin/nope"), answer)])
+                self.assertEqual(len(trouble), 1, trouble)
+                self.assertEqual(trouble[0][1], "mutool_path")
+
+    def test_tp22_the_short_forms(self):
+        """tp22: tool_trouble for every kind, and the "; " join; a
+        `wsl_said` or `file` search says nothing (decision 1)."""
+        def entry(name, setting, kind):
+            return (name, setting, "x" if setting else None, "PdfPane: x", kind)
+        for got, want in (
+                ([entry("mutool", "mutool_path", "refused")],
+                 "mutool_path does not work"),
+                ([entry("mutool", "mutool_path", "failed")],
+                 "mutool_path did not answer"),
+                ([entry("mutool", "mutool_path", "unstartable")],
+                 "mutool_path could not be started"),
+                ([entry("mutool", "mutool_path", "wsl_said")],
+                 "WSL could not be asked for mutool_path"),
+                ([entry("mutool", None, "failed")], "mutool did not answer"),
+                ([entry("mutool", None, "unusable")],
+                 "mutool failed its JavaScript check"),
+                ([entry("mutool", "mutool_path", "unusable")],
+                 "mutool_path failed its JavaScript check"),
+                ([entry("mutool", None, "wsl_said")], ""),
+                ([entry("mutool", None, "file")], ""),
+                ([entry("mutool", "mutool_path", "refused"),
+                  entry("pdftoppm", None, "failed")],
+                 "mutool_path does not work; pdftoppm did not answer"),
+                ([entry("mutool", None, "file"),
+                  entry("pdfinfo", "pdftoppm_path", "refused")],
+                 "pdftoppm_path does not work"),
+                ([], "")):
+            with self.subTest(want=want):
+                self.assertEqual(renderer.tool_trouble(got), want)
+
+    def test_tp23_a_mutool_that_fails_its_javascript_check(self):
+        """tp23: a mutool that answers `-v` and fails `run` (a real script),
+        unset and set, is not used: its entry is `unusable`, its short
+        form "failed its JavaScript check". A `run` that times out gives
+        the same entry, its line whole-text (F12, Re-check R7)."""
+        folder = tempfile.mkdtemp(prefix="no js ")
+        try:
+            fake = os.path.join(folder, "mutool")
+            with open(fake, "w") as f:
+                f.write("#!/bin/sh\nif [ \"$1\" = -v ]; then echo 'mutool "
+                        "version 1.23.10' >&2; exit 0; fi\necho 'unknown "
+                        "command: run' >&2\nexit 1\n")
+            os.chmod(fake, 0o755)
+            line = ("PdfPane: ignoring a mutool that failed its JavaScript "
+                    "check: unknown command: run")
+            for overrides, setting in ((None, None),
+                                       ({"mutool": fake}, "mutool_path")):
+                with self.subTest(setting=setting):
+                    trouble, out = [], io.StringIO()
+                    path = os.environ["PATH"]
+                    with mock.patch.dict(os.environ,
+                                         {"PATH": folder + os.pathsep + path}), \
+                            contextlib.redirect_stdout(out):
+                        with self.assertRaises(RendererError) as raised:
+                            detect_backend("mupdf", overrides, trouble)
+                    self.assertEqual(trouble, [(
+                        "mutool", setting, fake if setting else None, line,
+                        "unusable")])
+                    self.assertTrue(_plain(trouble))
+                    self.assertEqual(out.getvalue(), line + "\n")
+                    self.assertEqual(
+                        renderer.tool_trouble(trouble),
+                        "%s failed its JavaScript check"
+                        % (setting or "mutool"))
+                    self.assertEqual(str(raised.exception), (
+                        line[len("PdfPane: "):] + '\n\nThe mupdf backend was '
+                        'requested ("backend": "mupdf").\n\n'
+                        + renderer._INSTALL_HELP.get(
+                            sys.platform, renderer._INSTALL_HELP_DEFAULT)))
+                    for old in ("no JavaScript", "without JavaScript"):
+                        self.assertNotIn(old, out.getvalue())
+        finally:
+            shutil.rmtree(folder, ignore_errors=True)
+        said = renderer._timeout_said(20, ["mutool"])
+        trouble, out = [], io.StringIO()
+        with _on("linux", [(["mutool", "-v"], (0, b"", _VERSION, None))],
+                 release="6.8.0-generic"), \
+                mock.patch.object(renderer.MuPdfBackend, "_run_js",
+                                  lambda *a, **k: (-1, "", said)), \
+                contextlib.redirect_stdout(out):
+            with self.assertRaises(RendererError):
+                detect_backend("mupdf", None, trouble)
+        line = ("PdfPane: ignoring a mutool that failed its JavaScript check: "
+                + said.splitlines()[0])
+        self.assertEqual(trouble, [("mutool", None, None, line, "unusable")])
+
+    def test_q3_the_bare_name_wsl_candidate(self):
+        """q3a-q3e (Q3, decided): only find_tool's win32 bare-name
+        candidate reads WSL's stderr, when it ended by itself with rc != 0
+        and nothing on stdout. a: a vsock line is a failure. b: the
+        captured execvpe is a `file` reason (absent; the probe's state
+        half is tool_trouble_probe's q3b). c: "Permission denied" too. d:
+        rc 1 with no WSL line, nothing. e: a NATIVE candidate with the
+        vsock bytes, nothing (_probe_failure reads no stderr)."""
+        def search(platform_name, answers):
+            report = []
+            with _on(platform_name, answers, release="6.8.0-generic"):
+                self.assertIsNone(find_tool("synctex", report=report))
+            return report
+        report = search("win32", [(_wsl("synctex"), (1, b"", _VSOCK, None))])
+        self.assertEqual(report, ["<3>WSL (2710715 - ) ERROR: "
+                                  "UtilAcceptVsock:281: accept4 failed 110"])
+        self.assertEqual(renderer.reason_kind(report[0]), "failed")
+        report = search("win32", [(_wsl("synctex"), wsl_absent("synctex"))])
+        self.assertEqual(report, ["WSL could not run synctex in your default "
+                                  "WSL distribution: No such file or "
+                                  "directory"])
+        self.assertEqual(renderer.reason_kind(report[0]), "file")
+        self.assertFalse(renderer.is_failure(report[0]))
+        denied = _EXECVPE_DENIED.replace(b"/etc/hostname", b"synctex")
+        report = search("win32", [(_wsl("synctex"), (1, b"", denied, None))])
+        self.assertEqual(report, ["WSL could not run synctex in your default "
+                                  "WSL distribution: Permission denied"])
+        self.assertEqual(renderer.reason_kind(report[0]), "file")
+        self.assertEqual(search("win32", [(_wsl("synctex"),
+                                           (1, b"", b"no such thing\n",
+                                            None))]), [])
+        self.assertEqual(search("linux", [(["synctex", "-v"],
+                                           (1, b"", _VSOCK, None))]), [])
 
 
 # ----------------------------------------- outlines of damaged PDFs (Part 2)
