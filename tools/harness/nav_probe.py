@@ -328,6 +328,27 @@ check("a delivery to a closed Viewer writes no place and no status",
       % (on_page + 1, V.remembered_page(PDF), view5._s.get("pdf_pane_page"),
          "unchanged" if view5._st == status_before else view5._st))
 
+# remember_page on the status tick: the same page at the front of the store
+# is nothing to record (no re-insert, nothing to save); the same page behind
+# another document's is a touch, and moves to the front, so the touch order
+# PLACES_MAX evicts by stays true. The test was inverted against its
+# comment: it re-inserted and dirtied the front entry on every tick, and
+# never moved one behind.
+saved_places, saved_dirty = V._places, V._places_dirty
+V._places, V._places_dirty = {}, False
+V.remember_page("/front-a.pdf", 3)
+V.remember_page("/front-b.pdf", 5)
+V._places_dirty = False
+V.remember_page("/front-b.pdf", 5)
+front_kept = (not V._places_dirty, [os.path.basename(k) for k in V._places])
+V.remember_page("/front-a.pdf", 3)
+moved = (V._places_dirty, [os.path.basename(k) for k in V._places])
+V._places, V._places_dirty = saved_places, saved_dirty
+check("the same page at the front: no re-insert, nothing to save",
+      front_kept == (True, ["front-a.pdf", "front-b.pdf"]), repr(front_kept))
+check("the same page behind another: moved to the front",
+      moved == (True, ["front-b.pdf", "front-a.pdf"]), repr(moved))
+
 # ----------------------------------------------------------------------
 # the buffer shape, which is an invariant and was not checked anywhere
 # ----------------------------------------------------------------------

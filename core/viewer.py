@@ -11695,7 +11695,7 @@ def remember_page(path, page):
     except (OSError, ValueError):
         return
     known = places()
-    if known.get(key) == page and key != next(reversed(known), None):
+    if known.get(key) == page and key == next(reversed(known), None):
         # Same page, and already the most recent entry: nothing to record and
         # nothing to reorder. This runs on the status-line tick.
         return
