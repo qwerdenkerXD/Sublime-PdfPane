@@ -2452,6 +2452,17 @@ function saveIncremental() {
 # long (X-SD-WALK); the worker's outline() walks with none, as it always
 # did, and reads the whole outline the geometry run cut (the review, F1).
 WALK_BUDGET_S = 5
+# And the geometry run skips the walk when it has already run this long
+# (OUTLINE-SKIPPED; the worker then reads the outline, as master did): the
+# budget is checked per item, and doc.loadOutline() before the first item
+# cannot be interrupted -- 7.7 s over 9p for big20k's 20,000 named-dest
+# items, which held the landing ~8 s and then read the outline twice (rig
+# 'Section part 1 (6653b4b)', SD-4b). A slow read is a big document over a
+# slow drive, where loadOutline is slow too. 3 s: pgfmanual's read, walk and
+# wsl.exe spawn included, is 1.06-1.55 s (RS-2, SD-1) and must walk, about
+# twice under it; big20k's 7.3-9.5 s and the locked 10,368-page file's
+# 8.6-11 s from the Windows drive must skip, more than twice over it.
+WALK_SKIP_S = 3
 _OUTLINE_WALK_JS = r"""
 function walkOutline(d, budget) {
 	var deadline = Date.now() + budget;
@@ -2487,7 +2498,8 @@ function walkOutline(d, budget) {
 # produced by dvipdfm and friends. getBounds() resolves inheritance, applies
 # /Rotate, and intersects with the CropBox, which is the box `mutool draw`
 # actually rasterises.
-_GEOMETRY_JS = _OPEN_JS + _OUTLINE_WALK_JS + r"""
+_GEOMETRY_JS = "var geometryBegan = Date.now();\n" + _OPEN_JS + \
+    _OUTLINE_WALK_JS + r"""
 if (locked) {
 	reportLock();
 } else {
@@ -2525,9 +2537,13 @@ if (locked) {
 	// walk not begun. A repair line on stderr with REPAIRED 0 came from the
 	// walk (SD-7: the flag flips only when something read is broken).
 	try { print("REPAIRED " + (doc.wasRepaired() ? 1 : 0)); } catch (e) { }
-	if (scriptArgs[2] == "1") walkOutline(doc, @WALK_BUDGET_MS@);
+	if (scriptArgs[2] == "1") {
+		if (Date.now() - geometryBegan > @WALK_SKIP_MS@) print("OUTLINE-SKIPPED");
+		else walkOutline(doc, @WALK_BUDGET_MS@);
+	}
 }
-""".replace("@WALK_BUDGET_MS@", str(int(WALK_BUDGET_S * 1000)))
+""".replace("@WALK_BUDGET_MS@", str(int(WALK_BUDGET_S * 1000))).replace(
+    "@WALK_SKIP_MS@", str(int(WALK_SKIP_S * 1000)))
 
 # doc.resolveLink() turns any destination -- including the named ones every
 # hyperref PDF emits -- into a 0-based page, or -1. The prototype matched
@@ -3730,8 +3746,10 @@ def _script_lines(out):
 
 
 # How the outline walk ended (_OUTLINE_WALK_JS): finished, cut by its
-# budget, or a caught throw.
-_OUTLINE_MARKERS = ("OUTLINE-END", "OUTLINE-CUT", "OUTLINE-FAILED")
+# budget, or a caught throw -- or never began, the geometry run already
+# past WALK_SKIP_S.
+_OUTLINE_MARKERS = ("OUTLINE-END", "OUTLINE-CUT", "OUTLINE-FAILED",
+                    "OUTLINE-SKIPPED")
 
 
 def _outline_entries(lines):
@@ -4192,8 +4210,9 @@ class MuPdfBackend(Backend):
         every stand-in keep calling geometry().
 
         Entries only when the walk said OUTLINE-END; after OUTLINE-FAILED,
-        OUTLINE-CUT or no marker they are None and the worker reads the
-        outline as before. The walk never fails or taints the geometry:
+        OUTLINE-CUT, OUTLINE-SKIPPED (the run past WALK_SKIP_S before the
+        walk) or no marker they are None and the worker reads the outline
+        as before. The walk never fails or taints the geometry:
 
           * rc != 0, or no outline marker at all (a crash in the walk: a
             pipe's block-buffered stdout loses its tail, R2-1 R-B), or a

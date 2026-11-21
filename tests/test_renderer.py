@@ -4546,7 +4546,7 @@ class TestGeometryOutline(unittest.TestCase):
         plus a second, the boxes kept and the entries None."""
         expected = MUPDF.geometry(OUTLINE)
         budget = int(renderer.WALK_BUDGET_S * 1000)
-        call = 'if (scriptArgs[2] == "1") walkOutline(doc, %d);' % budget
+        call = 'walkOutline(doc, %d);' % budget
         self.assertEqual(renderer._GEOMETRY_JS.count(call), 1)
         slow = r"""
 var slowDoc = {
@@ -4561,7 +4561,7 @@ var slowDoc = {
 		return 0;
 	}
 };
-if (scriptArgs[2] == "1") walkOutline(slowDoc, %d);""" % budget
+"""
         outs = []
         real = MUPDF._run_js
 
@@ -4570,7 +4570,8 @@ if (scriptArgs[2] == "1") walkOutline(slowDoc, %d);""" % budget
             outs.append(got[1])
             return got
         with mock.patch.object(renderer, "_GEOMETRY_JS",
-                               renderer._GEOMETRY_JS.replace(call, slow)), \
+                               slow + renderer._GEOMETRY_JS.replace(
+                                   call, "walkOutline(slowDoc, %d);" % budget)), \
                 mock.patch.object(MUPDF, "_run_js", run_js):
             began = time.monotonic()
             boxes, entries = MUPDF.geometry_outline(OUTLINE)
@@ -4582,9 +4583,16 @@ if (scriptArgs[2] == "1") walkOutline(slowDoc, %d);""" % budget
         self.assertEqual(len(outs), 1)
 
     # A clock past any deadline from its second reading on: every budgeted
-    # walk is cut at its first entry.
+    # walk is cut at its first entry, and the geometry run's skip check (its
+    # second reading) finds the run long past WALK_SKIP_S.
     _LATE = ("var lateClock = 0;\n"
              "Date.now = function () { return (lateClock++) * 1e9; };\n")
+    # The same from its third reading on: the start and the skip check read
+    # 0, so the geometry run walks, and its budget cuts the walk.
+    _LATE_WALK = ("var lateClock = 0;\n"
+                  "Date.now = function () {\n"
+                  "\tlateClock++; return lateClock <= 2 ? 0 : lateClock * 1e9;\n"
+                  "};\n")
 
     def test_p6_the_worker_walk_has_no_budget(self):
         """p6 (the review's F1): the worker's outline() walks with no
@@ -4597,12 +4605,37 @@ if (scriptArgs[2] == "1") walkOutline(slowDoc, %d);""" % budget
                                self._LATE + renderer._OUTLINE_JS):
             self.assertEqual(MUPDF.outline(VERIFY), whole)
         with mock.patch.object(renderer, "_GEOMETRY_JS",
-                               self._LATE + renderer._GEOMETRY_JS):
+                               self._LATE_WALK + renderer._GEOMETRY_JS):
             boxes, entries = MUPDF.geometry_outline(VERIFY)
             rc, out, err = MUPDF._run_js(renderer._GEOMETRY_JS, VERIFY,
                                          args=("1",))
         self.assertIsNone(entries)
         self.assertEqual(_geometry_lines(out)[-1], "OUTLINE-CUT")
+        self.assertEqual(boxes, MUPDF.geometry(VERIFY))
+
+    def test_p6_a_slow_read_skips_the_walk(self):
+        """p6 (the rig's SD-4b): a geometry run already past WALK_SKIP_S
+        when its pages are read skips the walk -- loadOutline() before the
+        first item cannot be interrupted, 7.7 s over 9p on big20k --
+        and says OUTLINE-SKIPPED: no O line, no entries (the worker reads the
+        outline, once), the boxes kept, no re-run. A clock past the
+        threshold from its second reading stands in for the slow drive."""
+        runs = []
+        real = MUPDF._run_js
+
+        def run_js(*a, **k):
+            got = real(*a, **k)
+            runs.append(got[1])
+            return got
+        with mock.patch.object(renderer, "_GEOMETRY_JS",
+                               self._LATE + renderer._GEOMETRY_JS), \
+                mock.patch.object(MUPDF, "_run_js", run_js):
+            boxes, entries = MUPDF.geometry_outline(VERIFY)
+        said = _geometry_lines(runs[0])
+        self.assertEqual(said[-1], "OUTLINE-SKIPPED")
+        self.assertFalse([line for line in said if line.startswith("O ")])
+        self.assertIsNone(entries)
+        self.assertEqual(len(runs), 1)
         self.assertEqual(boxes, MUPDF.geometry(VERIFY))
 
     def test_p7_the_count_reads_only_p_lines(self):

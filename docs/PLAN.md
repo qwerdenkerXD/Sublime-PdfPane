@@ -121,7 +121,8 @@ His answer to the split, 2026-11-21: "do what you think is best here".
   walkOutline` (not `_WALK_JS` / `function walk`: those are the save scripts' annotation walk, F10), is spliced into
   `_OUTLINE_JS` (the worker's read) and into `_GEOMETRY_JS`, behind `scriptArgs[2] == "1"`, after the last P line. It
   is today's walk in its own `try`, ending `OUTLINE-END`, `OUTLINE-FAILED` on a caught throw, or `OUTLINE-CUT` past
-  the budget its caller passes: the geometry run passes `WALK_BUDGET_S` = 5 s; the worker's `outline()` passes none
+  the budget its caller passes: the geometry run passes `WALK_BUDGET_S` = 5 s, and skips the walk (`OUTLINE-SKIPPED`)
+  when it has already run `WALK_SKIP_S` = 3 s (X-SD-WALK below); the worker's `outline()` passes none
   and walks the whole outline, as master's did (the review's F1: budgeted too, it returned the prefix walked so far as
   a "ready" outline -- a lying § past the cut; a pin runs it under a clock past every deadline). Before it the geometry script prints `REPAIRED <0|1>` from `doc.wasRepaired()` (SD-7: the flag
   flips only when something read is broken).
@@ -162,11 +163,18 @@ P counts unchanged. One whole-document mutool run fewer per open and per rebuild
   with it, as any slow rebuild does. The walk adds 0.053 s on pgfmanual (SD-4).
 - **X-SD-DAMAGED:** a recoverable DamagedDocument's reload reads its outline on the worker (the entries are not
   carried on the exception), so the § is absent from the landing to that read.
-- **X-SD-WALK:** a huge outline delays the landing by its walk; the walk is cut at `WALK_BUDGET_S` and the worker
-  then reads the whole outline (no budget there). `loadOutline()` itself counts against the deadline but cannot be
-  interrupted: 0.63 s for 100k entries, 1.66 s for 300k, 3.47 s for 600k (the review, headless mutool 1.23.10), so the
-  delay passes 5 s only near 900k entries; mutool runs out of memory long before a walk could reach the run's
-  timeout, and an out-of-memory kill (rc ≠ 0) takes the re-run.
+- **X-SD-WALK:** a big outline delays the landing by its walk. The budget (`WALK_BUDGET_S`) is checked per item, and
+  `doc.loadOutline()` before the first item cannot be interrupted: on the rig (*Section part 1 (6653b4b)*, SD-4b) it
+  took ~7.7 s over 9p for big20k's 20,000 named-destination items -- the landing waited ~8 s more (the bar stuck on
+  "13,241 of 20,000"), OUTLINE-CUT with no entry, then the worker read the whole outline again (14-16 s). Headless on
+  ext4 it is 0.63 s for 100k entries, 1.66 s for 300k, 3.47 s for 600k (the review). So the geometry run **skips the
+  walk** when it has already run `WALK_SKIP_S` = 3 s (since before its open, on the script's own clock): it prints
+  OUTLINE-SKIPPED, the entries are None, and the worker reads the outline once, as master always did. 3 s: pgfmanual's
+  read, walk and wsl.exe spawn included, is 1.06-1.55 s (RS-2, SD-1) and must walk, about twice under it; big20k's
+  7.3-9.5 s and the locked 10,368-page file's 8.6-11 s from the Windows drive must skip, more than twice over it. The
+  residue: a read under 3 s whose outline is slow to load (tens of thousands of entries on a small, quick file over
+  9p) still holds the landing for its `loadOutline()`. mutool runs out of memory long before a walk could reach the
+  run's timeout, and an out-of-memory kill (rc ≠ 0) takes the re-run.
 
 **Part 2: outlines of damaged PDFs -- Deferred (2026-11-21).** The trust rule (Round 2b) with attack-2b's findings.
 **Class 1, latent in master today and unchanged by Part 1:** `outline()` installs a partial outline as "ready" when
@@ -177,7 +185,8 @@ what you think is best here".
 
 **Rows** (each revert red, PYTHONDONTWRITEBYTECODE=1, `__pycache__` purged): test_renderer `TestGeometryOutline` p1-p7,
 p15 (real mutool 1.23.10; p2-p4 patch `run_bytes`, p5 synthetic streams, p6 a 25 ms-per-entry stub cut at the budget,
-and the worker's walk unbudgeted under a clock past every deadline);
+the worker's walk unbudgeted under a clock past every deadline, and a run past `WALK_SKIP_S` skipping the walk under
+an injected clock);
 tools/harness/section_probe.py p8-p13, p16-p18 (the real viewer and MuPDF behind a stand-in WITH `geometry_outline`;
 after the review also an emptied outline taking the § off the titles, a no-outline open with no worker read, the gone
 pick as a cancel, the same-length index path with a repeated title);
