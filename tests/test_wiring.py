@@ -6305,6 +6305,32 @@ class TestTheRebuildStart(unittest.TestCase):
         self.assertNotIn("_say_rebuild", start)
 
 
+class TestSectionDrop(unittest.TestCase):
+    """The section drop, Part 1 (section/design.md 'Part 1 -- build spec'):
+    the pins beside section_probe's and test_renderer's behaviour rows."""
+
+    def test_p17_one_test_of_unavailability(self):
+        """p17 (F9): the outline command's run and its wait test whether the
+        outline will not come through ONE helper, and neither lists states
+        of its own -- so a state added there reaches both."""
+        defs = _defs(_tree("pdfpane.py"))
+        self.assertIn("_outline_unavailable", defs)
+        for name in ("run", "_wait"):
+            code = ast.unparse(defs["PdfPaneOutlineCommand." + name])
+            self.assertIn("_outline_unavailable(viewer)", code, name)
+            for state in ("failed", "unsupported"):
+                self.assertNotIn("'%s'" % state, code, name)
+
+    def test_p14_the_gate_is_the_class(self):
+        """p14 (A5): the read asks the backend's class for geometry_outline,
+        as the progress count does, never the instance -- a stand-in that
+        forwards names by __getattr__ keeps its geometry() and its gate."""
+        code = ast.unparse(_defs(_tree("viewer.py"))["Viewer._read_geometry"])
+        self.assertIn("getattr(type(self.backend), 'geometry_outline', None)",
+                      code)
+        self.assertNotIn("getattr(self.backend, 'geometry_outline'", code)
+
+
 class TestInlinePages(unittest.TestCase):
     """Inline pages (2026-11-20; freeze/inline-design.md, 'Round 3 -- build
     spec'): the file and source pins of rows ib4 and ib6."""

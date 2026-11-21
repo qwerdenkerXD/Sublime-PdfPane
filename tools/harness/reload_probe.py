@@ -106,9 +106,9 @@ try:
     v.reload = counted                  # poll() schedules self.reload
     real_reloaded = v._reloaded
 
-    def answered(*args):
+    def answered(*args, **kwargs):
         landed[0] += 1
-        real_reloaded(*args)
+        real_reloaded(*args, **kwargs)
     v._reloaded = answered              # reload()'s thread calls it
 
     v.start()

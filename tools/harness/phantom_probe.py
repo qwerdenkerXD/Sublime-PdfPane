@@ -331,7 +331,7 @@ check("with no outline a title is the number alone",
 # has to remember to re-push.
 for k in API:
     API[k] = 0
-v5.deliver_text(v5.doc_gen, v5.search_gen, ("outline",),
+v5.deliver_text(v5.doc_gen, v5.search_gen, ("outline", v5._outline_gen),
                 [(1, "2.1 Methods", 3)], None)
 check("fo3 the outline arriving re-titles the pages it covers",
       visible(title_of(v5, 2)) == u"page 3 of 6 · 2.1 Methods"
@@ -366,18 +366,22 @@ for line_px in (4.0, 13.0):
           "%r add=%d" % (title_of(v5, 0)[:90], API["add_phantom"]))
 v5.view.line_px = 18.0
 
-# A reload forgets the outline until the new one arrives.
+# A reload's read keeps the outline (the section drop, Part 1): the old one
+# stands with the old layout it describes until the landing installs the
+# new one. It forgot it here until 2026-11-21, and the sections left every
+# title, and the bar, for the read and the worker's reads after it.
 v5._drop_text()
 v5.apply_phantoms()
-check("a reload's forgotten outline takes the sections off the titles",
-      visible(title_of(v5, 2)) == "page 3 of 6",
-      repr(visible(title_of(v5, 2))))
+check("a reload's read keeps the sections on the titles",
+      visible(title_of(v5, 2)) == u"page 3 of 6 \u00b7 2.1 Methods"
+      and v5.outline_state == "ready",
+      repr((visible(title_of(v5, 2)), v5.outline_state)))
 
 v6 = make(3)
 quiet(v6)
 v6.apply_phantoms()
 long_section = "A section whose title runs on " * 12
-v6.deliver_text(v6.doc_gen, v6.search_gen, ("outline",),
+v6.deliver_text(v6.doc_gen, v6.search_gen, ("outline", v6._outline_gen),
                 [(1, long_section, 1)], None)
 first = title_of(v6, 0)
 check("a section too long for the paper is cut, with an ellipsis",
@@ -492,7 +496,7 @@ check("nor does a tightening scheduled before it",
 v11 = make(6)
 quiet(v11)
 v11.apply_phantoms()
-v11.deliver_text(v11.doc_gen, v11.search_gen, ("outline",),
+v11.deliver_text(v11.doc_gen, v11.search_gen, ("outline", v11._outline_gen),
                  [(1, "A section whose title runs on " * 8, 1)], None)
 was = visible(title_of(v11, 0))
 v11._title_scale = 1.5

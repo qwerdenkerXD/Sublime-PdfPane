@@ -2933,6 +2933,9 @@ class Viewer:
         self._annots_want = False   # and one for the annotations
         self._annots_gen = 0        # which read of them is the latest
         self._outline_want = False  # and one for the outline
+        # Which outline read is current: a landing's install bumps it, so a
+        # worker read taken before it is dropped (Part 1 P1-2, A8).
+        self._outline_gen = 0
         self._repairing = False     # a buffer repair is queued on the UI thread
         self._handing = False       # its hand-over is queued (_hand_on)
         self._xml_urgent = []       # interactive requests, drained first
@@ -3128,14 +3131,13 @@ class Viewer:
 
         def work():
             boxes, warning, error, locked = None, "", None, False
+            entries = None
             # Just before the read that builds the layout: the claim (0.1),
             # and C-5''s stamp, from one stat.
             st = _stat(self.path)
             stamp = _state_of(st)
             try:
-                boxes = self.backend.geometry(self.path,
-                                              password=self.password,
-                                              **counted)
+                boxes, entries = self._read_geometry(counted)
             except R.DamagedDocument as e:
                 # A repaired document is still readable; refusing to show it
                 # helps nobody. Say so in the status bar and carry on.
@@ -3154,9 +3156,22 @@ class Viewer:
                     gen, len(boxes), len(boxes), final=True))
             sublime.set_timeout(
                 lambda: self._loaded(gen, boxes, warning, error, locked,
-                                     on_ready, on_error, stamp, st), 0)
+                                     on_ready, on_error, stamp, st,
+                                     outline=entries), 0)
 
         threading.Thread(target=work, daemon=True).start()
+
+    def _read_geometry(self, counted):
+        """(boxes, outline entries | None): the read that builds the
+        layout, on the read's thread. The outline comes with it where the
+        backend's CLASS has geometry_outline (Part 1 P1-2, A5: a stand-in
+        forwarding to a real backend by __getattr__ keeps its geometry()),
+        so the landing installs it with the layout it describes."""
+        if getattr(type(self.backend), "geometry_outline", None) is not None:
+            return self.backend.geometry_outline(
+                self.path, password=self.password, **counted)
+        return self.backend.geometry(self.path, password=self.password,
+                                     **counted), None
 
     @staticmethod
     def _say_final(say):
@@ -3350,7 +3365,7 @@ class Viewer:
         return True
 
     def _loaded(self, gen, boxes, warning, error, locked, on_ready, on_error,
-                stamp=None, claim_st=None, carried=None):
+                stamp=None, claim_st=None, carried=None, outline=None):
         if gen != self.generation or not self.view.is_valid():
             return
         self.locked = locked
@@ -3407,6 +3422,12 @@ class Viewer:
         self.refresh_placeholder()
         self.apply_width()
         self.write_buffer()
+        # The outline read with the geometry, before the first push: the
+        # titles and the bar name each page's section from the first draw,
+        # and no second full push follows (Part 1 P1-2). None: the worker
+        # reads it (start_outline below).
+        if outline is not None:
+            self._install_outline(outline)
         self.apply_phantoms()
         # Where this document was last left. Restored before the first paint
         # so the reader never sees page 1 flash past. A reload's own place
@@ -3451,7 +3472,8 @@ class Viewer:
         self.start_annots()
         # And the outline, which the status line wants on every tick
         # and the quick panel wants without a subprocess in front of
-        # it. One pass, like the two above.
+        # it. One pass, like the two above -- unless the read brought it,
+        # which leaves nothing to start.
         self.start_outline()
         self._load_pending()
         if carried is None:
@@ -5655,7 +5677,7 @@ class Viewer:
             return ("annots", self._annots_gen)
         if self._outline_want:
             self._outline_want = False
-            return ("outline",)
+            return ("outline", self._outline_gen)
         # Copy > Image's on-screen job: a chunk with a page on screen is
         # scanned as soon as it has eligible pages, ahead of further index
         # chunks -- in practice right after its own index chunk landed
@@ -5906,7 +5928,9 @@ class Viewer:
                 self.links_state = "absent"
             elif job[0] == "annots":
                 self.annots_state = "absent"
-            elif job[0] == "outline":
+            elif job[0] == "outline" and self.outline_state == "reading":
+                # Only a read still waited for: a "ready" outline the
+                # landing installed meanwhile stays (A8).
                 self.outline_state = "absent"
             return
 
@@ -5932,9 +5956,11 @@ class Viewer:
                 self._deliver_annots(payload, error)
             return
 
-        # And an outline belongs to the document too.
+        # And an outline belongs to the document too. A read taken before
+        # the landing installed the read's own outline is dropped (A8).
         if job[0] == "outline":
-            if self._text_kept(job, version, after):
+            if job[1] == self._outline_gen \
+                    and self._text_kept(job, version, after):
                 self._deliver_outline(payload, error)
             return
 
@@ -6399,14 +6425,29 @@ class Viewer:
             print("PdfPane: could not read the outline: %s"
                   % (error or "no data"))
             return
-        self.outline = entries
-        self.outline_state = "ready"
-        if entries:
+        if self._install_outline(entries):
             debug("outline: %d entries" % len(entries))
             # The titles name each page's section. A new outline is a new
             # list, so apply_phantoms drops the title and body memos by
             # itself; it only has to be asked.
             self.apply_phantoms()
+
+    def _install_outline(self, entries):
+        """The ONE writer of a read outline (Part 1 P1-2, A8): the open's
+        and the reload's landings, and the worker's delivery. Equal entries
+        keep the old list object, so the title memo (keyed on its identity)
+        sees no change and nothing is pushed again. State "ready"; a want
+        still queued is cleared and the read generation bumped, so a worker
+        read asked for before this one is dropped at its delivery. True if
+        the outline changed."""
+        with self.text_cond:
+            self._outline_want = False
+            self._outline_gen += 1
+        self.outline_state = "ready"
+        if entries == self.outline:
+            return False
+        self.outline = entries
+        return True
 
     def section_at(self, page):
         """The last outline entry at or before a 0-based page, or None.
@@ -10047,13 +10088,12 @@ class Viewer:
 
         def work():
             boxes, warning, error = None, "", None
+            entries = None
             # Just before the read: the claim, and C-5''s stamp (0.1).
             st = _stat(self.path)
             stamp = _state_of(st)
             try:
-                boxes = self.backend.geometry(self.path,
-                                              password=self.password,
-                                              **counted)
+                boxes, entries = self._read_geometry(counted)
             except R.DamagedDocument as e:
                 if e.boxes and e.recoverable:
                     boxes, warning = e.boxes, str(e)
@@ -10077,7 +10117,7 @@ class Viewer:
                 lambda: self._reloaded(
                     gen, chrome if current_header()[0] == header_then[0]
                     else current_header()[0], boxes, warning, error, stamp,
-                    st), 0)
+                    st, outline=entries), 0)
 
         threading.Thread(target=work, daemon=True).start()
 
@@ -10123,7 +10163,7 @@ class Viewer:
                            "flags": "last_flags"}.get(field, field), value)
 
     def _reloaded(self, gen, chrome, boxes, warning, error, stamp=None,
-                  claim_st=None):
+                  claim_st=None, outline=None):
         # P-3: whatever this answer is -- a landing, a failure, one dropped
         # for a stale generation -- the count no longer owns the line, and
         # every place writes its page line afresh at the landing or the next
@@ -10196,6 +10236,17 @@ class Viewer:
         # shape, not just the geometry.
         if self.n_pages() != old_pages or not self.buffer_is_ours():
             self.write_buffer()
+        # The new outline with the new layout, before the first push and
+        # the first update_status: the old one stood through the read, over
+        # the old layout it describes, and the bar never lost its section
+        # (Part 1 P1-2). None: no outline came with the read, and the worker
+        # reads it after the landing (start_outline below), as before.
+        if outline is not None:
+            self._install_outline(outline)
+        else:
+            if self.outline:
+                self.outline = []
+            self.outline_state = "absent"
         self.apply_phantoms()
         self.restore_anchor()
         # The claim is the stat just before the read (0.1), claim_gen
@@ -10279,8 +10330,10 @@ class Viewer:
         self.links_state = "absent"
         self.annots_by_page = {}
         self.annots_state = "absent"
-        self.outline = []
-        self.outline_state = "absent"
+        # The outline is KEPT (Part 1 P1-2): it stays with the old layout it
+        # describes, which is what is on screen through the read, and the
+        # landing replaces it -- the bar's section no longer leaves for the
+        # whole read and the worker's reads after it.
         self.line_boxes = {}
         self.flash = None
         self._set_sync_status("")

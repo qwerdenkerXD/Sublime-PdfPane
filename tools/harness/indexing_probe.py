@@ -129,9 +129,9 @@ def open_tab(path, backend):
     landed = [0]
     real_reloaded = v._reloaded
 
-    def answered(*args):
+    def answered(*args, **kwargs):
         landed[0] += 1
-        real_reloaded(*args)
+        real_reloaded(*args, **kwargs)
     v._reloaded = answered
     v.start()
     return v, landed
@@ -162,8 +162,8 @@ try:
     after = []
     real = v._reloaded
 
-    def seen_after(*args):
-        real(*args)
+    def seen_after(*args, **kwargs):
+        real(*args, **kwargs)
         after.append(v.index_state)
     v._reloaded = seen_after
     v.reload()
@@ -266,13 +266,23 @@ try:
         replace(doc, SLIDES, NOW - 60)
         geometry_done = threading.Event()
         real_geometry = backend.geometry
+        real_outlined = backend.geometry_outline
 
         def geometry(*a, **kw):
             try:
                 return real_geometry(*a, **kw)
             finally:
                 geometry_done.set()
+
+        def outlined(*a, **kw):
+            # The read the viewer makes on the real MuPDF backend (the
+            # section drop's Part 1): the geometry and the outline in one.
+            try:
+                return real_outlined(*a, **kw)
+            finally:
+                geometry_done.set()
         backend.geometry = geometry
+        backend.geometry_outline = outlined
         landed[0] = 0
         v.reload()                           # no drain: _reloaded waits
         geometry_done.wait(30)

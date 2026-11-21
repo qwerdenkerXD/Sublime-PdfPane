@@ -6148,7 +6148,7 @@ class PdfPaneOutlineCommand(PdfPaneBase):
         window = self.view.window()
         if viewer.outline_state == "ready":
             return self._show(window, viewer)
-        if viewer.outline_state in ("failed", "unsupported"):
+        if _outline_unavailable(viewer):
             return sublime.status_message(
                 "PdfPane: the outline could not be read")
         # Still in flight, or never asked for -- which happens for a tab
@@ -6163,7 +6163,7 @@ class PdfPaneOutlineCommand(PdfPaneBase):
             return
         if viewer.outline_state == "ready":
             return self._show(window, viewer)
-        if tries <= 0 or viewer.outline_state in ("failed", "unsupported"):
+        if tries <= 0 or _outline_unavailable(viewer):
             return sublime.status_message(
                 "PdfPane: the outline is not ready yet -- try again")
         sublime.set_timeout(
@@ -6197,24 +6197,57 @@ class PdfPaneOutlineCommand(PdfPaneBase):
 
         def chosen(index):
             if index >= 0:
+                page = _outline_page_now(viewer, entries, index)
+                if page is None:
+                    return
                 # Back returns to where he was before the panel: the preview
                 # has already moved the view, so goto's own push would keep
                 # the entry itself (NO-CLONE3, FINDING 4; master too).
                 place.push_history(left)
-                return place.goto(entries[index][2], remember=False)
+                return place.goto(page, remember=False)
             # Cancelled: put the reader back, exactly.
             place.put_back(was)
             place.update_status()
 
         def previewed(index):
             if 0 <= index < len(entries):
+                page = _outline_page_now(viewer, entries, index)
+                if page is None:
+                    return
                 # keep_place=False, or arrowing through forty entries
                 # records the last one as where the reader left off --
                 # across restarts, having navigated nowhere. See goto().
-                place.goto(entries[index][2], remember=False,
-                           keep_place=False)
+                place.goto(page, remember=False, keep_place=False)
 
         sublime.show_quick_panel(window, items, chosen, 0, start, previewed)
+
+
+def _outline_unavailable(viewer):
+    """Will the outline not come for this document? The one test for the
+    command's run and its wait alike (Part 1, F9), so a state added later
+    cannot reach one and miss the other -- and leave the wait saying "not
+    ready yet -- try again" about an outline that never will be."""
+    return viewer.outline_state in ("failed", "unsupported")
+
+
+def _outline_page_now(viewer, entries, index):
+    """The page of the panel's entry `index` in the outline the Viewer
+    holds NOW, or None (Part 1, B1). The panel lists the outline it was
+    opened over; a reload's landing can replace it while the panel is up,
+    and the old entry's page in the new layout is the wrong page once the
+    sections moved. Re-found by its index when the lengths agree and its
+    (depth, title) match there, else by (depth, title); gone, nothing."""
+    current = viewer.outline
+    depth, title, page = entries[index]
+    if current is entries:
+        return page
+    if len(current) == len(entries) \
+            and tuple(current[index][:2]) == (depth, title):
+        return current[index][2]
+    for entry in current:
+        if tuple(entry[:2]) == (depth, title):
+            return entry[2]
+    return None
 
 
 def _outline_item(depth, title, page):

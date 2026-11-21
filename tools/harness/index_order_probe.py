@@ -333,13 +333,23 @@ class Geometry:
         self.done = threading.Event()
         self.fail_next = False
         backend.geometry = self
+        # The real MuPDF backend's class reads the outline in the same run
+        # (geometry_outline, the section drop's Part 1), and that is the
+        # read the viewer makes: wrapped the same way. Poppler has none.
+        if getattr(type(backend), "geometry_outline", None) is not None:
+            real_outline = backend.geometry_outline
+            backend.geometry_outline = (
+                lambda *args, **kw: self._read(real_outline, *args, **kw))
 
     def __call__(self, *args, **kw):
+        return self._read(self.real, *args, **kw)
+
+    def _read(self, real, *args, **kw):
         try:
             if self.fail_next:
                 self.fail_next = False
                 raise RuntimeError("mutool timed out after 60 s")
-            return self.real(*args, **kw)
+            return real(*args, **kw)
         finally:
             self.done.set()
 

@@ -1098,6 +1098,31 @@ def _():
     close(v)
 
 
+
+@row("P14")
+def _():
+    """The section drop, Part 1 (P1-2, A5): the viewer asks the backend's
+    CLASS for geometry_outline, so this probe's Counting -- which forwards
+    every other name to the real backend by __getattr__ -- keeps its
+    geometry gate: the open and a reload read through geometry(), counted,
+    and the outline comes from the worker. Revert: an instance getattr
+    (the real geometry_outline reached through __getattr__, the gate and
+    its count bypassed)."""
+    path = copy_of("p14.pdf")
+    view, v, backend = open_tab(path)
+    opened = backend.calls["geometry"]
+    v.reload()
+    settle(lambda: v.disk[0] == declined.CLAIMED and v._reload_hold is None,
+           20)
+    settle(lambda: v.outline_state == "ready", 10)
+    check("P14 the open and a reload read through Counting's geometry gate",
+          (opened, backend.calls["geometry"]) == (1, 2),
+          repr((opened, dict(backend.calls))))
+    check("P14 ... and the outline through the worker",
+          backend.calls["outline"] >= 1 and v.outline,
+          repr(backend.calls["outline"]))
+    close(v)
+
 # ------------------------------------------- the kept forward search (N1, N2)
 
 class _Fwd:
