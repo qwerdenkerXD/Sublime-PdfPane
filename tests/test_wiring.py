@@ -6340,33 +6340,94 @@ class TestInlinePages(unittest.TestCase):
                 r"point_pt\(x, y, (?:self|viewer)\.paper_left\(\)\)", source))
             self.assertEqual(through, calls, name)
 
+    # Every entry of build 4215's Default (<platform>).sublime-mousemap
+    # whose press runs drag_select, in Default's order: (button, count,
+    # modifiers, press_args), None where Default has no such key. Copied
+    # from the 4215 package 2026-11-21, not computed from the product.
+    _DRAGS_WINDOWS_LINUX = [
+        ("button1", 1, None, None),
+        ("button1", 1, ["ctrl"], {"additive": True}),
+        ("button1", 1, ["alt"], {"subtractive": True}),
+        ("button1", None, ["shift"], {"extend": True}),
+        ("button1", None, ["shift", "ctrl"],
+         {"additive": True, "extend": True}),
+        ("button1", 2, None, {"by": "words"}),
+        ("button1", 2, ["ctrl"], {"by": "words", "additive": True}),
+        ("button1", 2, ["alt"], {"by": "words", "subtractive": True}),
+        ("button1", 3, None, {"by": "lines"}),
+        ("button1", 3, ["ctrl"], {"by": "lines", "additive": True}),
+        ("button1", 3, ["alt"], {"by": "lines", "subtractive": True}),
+        ("button1", None, ["alt", "shift"], {"by": "columns"}),
+        ("button1", None, ["ctrl", "alt", "shift"],
+         {"by": "columns", "additive": True}),
+        ("button2", None, ["shift"], {"by": "columns"}),
+        ("button2", None, ["shift", "ctrl"],
+         {"by": "columns", "additive": True}),
+        ("button2", None, ["shift", "alt"],
+         {"by": "columns", "subtractive": True}),
+    ]
+    _DRAGS = {
+        "Windows": _DRAGS_WINDOWS_LINUX + [
+            ("button3", None, None, {"by": "columns"}),
+            ("button3", None, ["ctrl"], {"by": "columns", "additive": True}),
+            ("button3", None, ["alt"],
+             {"by": "columns", "subtractive": True}),
+            # Default's release command (expand_selection to the line) is
+            # not carried: only the press is bound.
+            ("button1", 1, ["button2"], None),
+        ],
+        "Linux": list(_DRAGS_WINDOWS_LINUX),
+        "OSX": [
+            ("button1", 1, None, None),
+            ("button1", None, ["shift"], {"extend": True}),
+            ("button1", 1, ["super"], {"additive": True}),
+            ("button1", 1, ["shift", "super"], {"subtractive": True}),
+            ("button1", 2, None, {"by": "words"}),
+            ("button1", 2, ["super"], {"by": "words", "additive": True}),
+            ("button1", 2, ["shift", "super"],
+             {"by": "words", "subtractive": True}),
+            ("button1", 3, None, {"by": "lines"}),
+            ("button1", 3, ["super"], {"by": "lines", "additive": True}),
+            ("button1", 3, ["shift", "super"],
+             {"by": "lines", "subtractive": True}),
+            ("button1", None, ["alt"], {"by": "columns"}),
+            ("button1", None, ["alt", "super"],
+             {"by": "columns", "additive": True}),
+            ("button1", None, ["alt", "shift", "super"],
+             {"by": "columns", "subtractive": True}),
+            ("button3", None, None, {"by": "columns"}),
+            ("button3", None, ["super"], {"by": "columns", "additive": True}),
+            ("button3", None, ["shift", "super"],
+             {"by": "columns", "subtractive": True}),
+        ],
+    }
+
     def test_ib12_the_press_is_blocked_by_the_mousemap(self):
         """Row ib12 (inline pages, S6 as decided: the rig's arm B2f, then the
-        review's F1 and F2): each platform's mousemap binds the left press,
-        its double and triple, the shift / additive / alt presses (ctrl on
-        Windows and Linux, cmd on macOS, where ctrl+click is the context
-        menu) and the middle button to pdf_pane_press, each with the
-        arguments Sublime's own drag_select takes for it, each only in the
-        page syntax's scope -- not Find All's list (text.pdfpane.matches),
-        whose clicks stay Sublime's and its own."""
+        review's F1 and F2, then re-check R2-1): each platform's mousemap
+        mirrors Sublime's own Default mousemap -- every entry whose press
+        runs drag_select, with Default's button, count, modifiers and
+        arguments, in Default's order -- bound to pdf_pane_press, each only
+        in the page syntax's scope, not Find All's list
+        (text.pdfpane.matches), whose clicks stay Sublime's and its own.
+        Entries running other commands (Linux's middle-button paste, macOS's
+        ctrl+click menu, the menus, the wheel, buttons 4 and up) are not
+        bound."""
         context = [{"key": "selector", "operator": "equal",
                     "operand": "text.pdfpane - text.pdfpane.matches"}]
-        args = {"shift": {"extend": True}, "ctrl": {"additive": True},
-                "super": {"additive": True}, "alt": {"subtractive": True}}
-        for platform, additive in (("Windows", "ctrl"), ("Linux", "ctrl"),
-                                   ("OSX", "super")):
-            want = [{"button": "button1"},
-                    {"button": "button1", "count": 2,
-                     "press_args": {"by": "words"}},
-                    {"button": "button1", "count": 3,
-                     "press_args": {"by": "lines"}}]
-            want += [{"button": "button1", "modifiers": [mod],
-                      "press_args": args[mod]}
-                     for mod in ("shift", additive, "alt")]
-            want.append({"button": "button3", "press_args": {"by": "columns"}})
-            for entry in want:
+        for platform, drags in self._DRAGS.items():
+            want = []
+            for button, count, modifiers, press_args in drags:
+                entry = {"button": button}
+                if count is not None:
+                    entry["count"] = count
+                if modifiers is not None:
+                    entry["modifiers"] = modifiers
                 entry["press_command"] = "pdf_pane_press"
+                if press_args is not None:
+                    entry["press_args"] = press_args
                 entry["context"] = context
+                want.append(entry)
             name = "Default (%s).sublime-mousemap" % platform
             with open(src(name), encoding="utf-8") as fh:
                 self.assertEqual(json.loads(strip_comments(fh.read())), want,

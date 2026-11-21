@@ -1,20 +1,32 @@
 [
-    // PdfPane: a press in a PdfPane tab (its page syntax's scope; not Find
-    // All's list, whose syntax's scope is text.pdfpane.matches) only gives
-    // the tab the focus -- no caret, no scroll -- for the plain left press,
-    // its double and triple, the shift, ctrl and alt
-    // presses and the middle button. Sublime's own drag_select there moved
-    // the caret onto the page's line and could jump the view to the line's
-    // top. A press ON a page is the page's own (minihtml's), as before.
-    // Every other file keeps Sublime's own clicks (the context). Needs
-    // build 4151 or newer for the context; PdfPane needs 4213. A binding of
-    // yours in Packages/User wins over these. Each entry carries the
-    // arguments Sublime's own drag_select takes for that press.
-    {"button": "button1", "press_command": "pdf_pane_press", "context": [{"key": "selector", "operator": "equal", "operand": "text.pdfpane - text.pdfpane.matches"}]},
-    {"button": "button1", "count": 2, "press_command": "pdf_pane_press", "press_args": {"by": "words"}, "context": [{"key": "selector", "operator": "equal", "operand": "text.pdfpane - text.pdfpane.matches"}]},
-    {"button": "button1", "count": 3, "press_command": "pdf_pane_press", "press_args": {"by": "lines"}, "context": [{"key": "selector", "operator": "equal", "operand": "text.pdfpane - text.pdfpane.matches"}]},
+    // PdfPane: in a PdfPane tab (its page syntax's scope; not Find All's
+    // list, whose syntax's scope is text.pdfpane.matches) every press that
+    // Sublime's own Default (Linux) mousemap gives to drag_select -- build
+    // 4215's list, entry for entry, with its buttons, counts, modifiers and
+    // arguments -- only gives the tab the focus: no caret, no scroll.
+    // Sublime's drag_select there moved the caret onto the page's line and
+    // could jump the view to the line's top. A press ON a page is the
+    // page's own (minihtml's), as before. Presses Default gives to other
+    // commands stay Sublime's: the middle button's paste
+    // (paste_selection_clipboard; the page view is read-only, so it inserts
+    // nothing -- unmeasured on Linux), the right button's menu, buttons 4,
+    // 5, 8 and 9, the wheel. Every other file keeps Sublime's own clicks
+    // (the context). Needs build 4151 or newer for the context; PdfPane
+    // needs 4213. A binding of yours in Packages/User wins over these.
+    {"button": "button1", "count": 1, "press_command": "pdf_pane_press", "context": [{"key": "selector", "operator": "equal", "operand": "text.pdfpane - text.pdfpane.matches"}]},
+    {"button": "button1", "count": 1, "modifiers": ["ctrl"], "press_command": "pdf_pane_press", "press_args": {"additive": true}, "context": [{"key": "selector", "operator": "equal", "operand": "text.pdfpane - text.pdfpane.matches"}]},
+    {"button": "button1", "count": 1, "modifiers": ["alt"], "press_command": "pdf_pane_press", "press_args": {"subtractive": true}, "context": [{"key": "selector", "operator": "equal", "operand": "text.pdfpane - text.pdfpane.matches"}]},
     {"button": "button1", "modifiers": ["shift"], "press_command": "pdf_pane_press", "press_args": {"extend": true}, "context": [{"key": "selector", "operator": "equal", "operand": "text.pdfpane - text.pdfpane.matches"}]},
-    {"button": "button1", "modifiers": ["ctrl"], "press_command": "pdf_pane_press", "press_args": {"additive": true}, "context": [{"key": "selector", "operator": "equal", "operand": "text.pdfpane - text.pdfpane.matches"}]},
-    {"button": "button1", "modifiers": ["alt"], "press_command": "pdf_pane_press", "press_args": {"subtractive": true}, "context": [{"key": "selector", "operator": "equal", "operand": "text.pdfpane - text.pdfpane.matches"}]},
-    {"button": "button3", "press_command": "pdf_pane_press", "press_args": {"by": "columns"}, "context": [{"key": "selector", "operator": "equal", "operand": "text.pdfpane - text.pdfpane.matches"}]}
+    {"button": "button1", "modifiers": ["shift", "ctrl"], "press_command": "pdf_pane_press", "press_args": {"additive": true, "extend": true}, "context": [{"key": "selector", "operator": "equal", "operand": "text.pdfpane - text.pdfpane.matches"}]},
+    {"button": "button1", "count": 2, "press_command": "pdf_pane_press", "press_args": {"by": "words"}, "context": [{"key": "selector", "operator": "equal", "operand": "text.pdfpane - text.pdfpane.matches"}]},
+    {"button": "button1", "count": 2, "modifiers": ["ctrl"], "press_command": "pdf_pane_press", "press_args": {"by": "words", "additive": true}, "context": [{"key": "selector", "operator": "equal", "operand": "text.pdfpane - text.pdfpane.matches"}]},
+    {"button": "button1", "count": 2, "modifiers": ["alt"], "press_command": "pdf_pane_press", "press_args": {"by": "words", "subtractive": true}, "context": [{"key": "selector", "operator": "equal", "operand": "text.pdfpane - text.pdfpane.matches"}]},
+    {"button": "button1", "count": 3, "press_command": "pdf_pane_press", "press_args": {"by": "lines"}, "context": [{"key": "selector", "operator": "equal", "operand": "text.pdfpane - text.pdfpane.matches"}]},
+    {"button": "button1", "count": 3, "modifiers": ["ctrl"], "press_command": "pdf_pane_press", "press_args": {"by": "lines", "additive": true}, "context": [{"key": "selector", "operator": "equal", "operand": "text.pdfpane - text.pdfpane.matches"}]},
+    {"button": "button1", "count": 3, "modifiers": ["alt"], "press_command": "pdf_pane_press", "press_args": {"by": "lines", "subtractive": true}, "context": [{"key": "selector", "operator": "equal", "operand": "text.pdfpane - text.pdfpane.matches"}]},
+    {"button": "button1", "modifiers": ["alt", "shift"], "press_command": "pdf_pane_press", "press_args": {"by": "columns"}, "context": [{"key": "selector", "operator": "equal", "operand": "text.pdfpane - text.pdfpane.matches"}]},
+    {"button": "button1", "modifiers": ["ctrl", "alt", "shift"], "press_command": "pdf_pane_press", "press_args": {"by": "columns", "additive": true}, "context": [{"key": "selector", "operator": "equal", "operand": "text.pdfpane - text.pdfpane.matches"}]},
+    {"button": "button2", "modifiers": ["shift"], "press_command": "pdf_pane_press", "press_args": {"by": "columns"}, "context": [{"key": "selector", "operator": "equal", "operand": "text.pdfpane - text.pdfpane.matches"}]},
+    {"button": "button2", "modifiers": ["shift", "ctrl"], "press_command": "pdf_pane_press", "press_args": {"by": "columns", "additive": true}, "context": [{"key": "selector", "operator": "equal", "operand": "text.pdfpane - text.pdfpane.matches"}]},
+    {"button": "button2", "modifiers": ["shift", "alt"], "press_command": "pdf_pane_press", "press_args": {"by": "columns", "subtractive": true}, "context": [{"key": "selector", "operator": "equal", "operand": "text.pdfpane - text.pdfpane.matches"}]}
 ]

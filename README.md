@@ -216,10 +216,13 @@ they were before November 2026, keeps working in the tabs; change it to
 
 A click beside a page in a PDF tab — in the gap or right of the paper — only
 gives the tab the focus: it never moves a caret or the view, and neither does
-a double or triple click, a drag, a shift, ctrl or alt click (cmd on macOS)
-or the middle button. A click on a page itself is the page's and takes no
-focus. That is a mouse map of PdfPane's, for PDF tabs only — Find All's list
-keeps its own clicks — and one of your own in `Packages/User` wins over it.
+a double or triple click, a drag, or any other click Sublime's own mouse map
+uses to select: with shift, ctrl or alt (cmd on macOS), and the column drags.
+The right button's menu stays Sublime's, and so does Linux's middle-click
+paste, which pastes nothing into a read-only PDF tab. A click on a page
+itself is the page's and takes no focus. That is a mouse map of PdfPane's,
+for PDF tabs only — Find All's list keeps its own clicks — and one of your
+own in `Packages/User` wins over it.
 
 Fitting a whole page or the height is in the palette — **PdfPane: Fit whole
 page**, **PdfPane: Fit to height** — and bound to no key: `ctrl+1` and

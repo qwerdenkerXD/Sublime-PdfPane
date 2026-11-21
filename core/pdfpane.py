@@ -6070,13 +6070,15 @@ class PdfPaneReloadCommand(PdfPaneBase):
 
 
 class PdfPanePressCommand(sublime_plugin.TextCommand):
-    """A press in a PdfPane page view: the package's mousemap binds the
-    left button (one, two or three presses; shift, ctrl / cmd and alt) and
-    the middle one to this, in the page syntax's scope only (`selector`
+    """A press in a PdfPane page view: the package's mousemap binds every
+    press Sublime's own Default mousemap gives to drag_select on that
+    platform (build 4215's entries, with their buttons, counts, modifiers
+    and arguments) to this, in the page syntax's scope only (`selector`
     `text.pdfpane - text.pdfpane.matches`: Find All's list keeps its own
-    clicks), so Sublime's own drag_select never runs there. It focuses the
-    view pressed and does nothing else -- no caret, no scroll; a drag does
-    nothing either (his question 2026-11-20: "can we block clicks in the
+    clicks), so Sublime's own drag_select never runs there; presses Default
+    gives to other commands (menus, Linux's middle-button paste) stay
+    Sublime's. It focuses the view pressed and does nothing else -- no
+    caret, no scroll; a drag does nothing either (his question 2026-11-20: "can we block clicks in the
     buffer? That would make the move impossible"). Inline, the text area
     right of the paper is the page's page-tall line, and drag_select there
     moved the caret and jumped the view up to the line's top (rig RI-C4);
