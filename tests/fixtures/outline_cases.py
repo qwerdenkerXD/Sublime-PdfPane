@@ -316,7 +316,12 @@ def _cases():
             ("c1_cut_after_forward", (60, [(0, "Ch1", 2), (0, "Appendix", 50),
                                            (0, "!LOSTCh2", 10), (0, "Ch3", 20)])),
             ("g4_two_defects", (210, [(0, "Ch1", 3), (0, "Ch2", 200),
-                                      (0, "X", 1), (0, "Ch3", 20)]))):
+                                      (0, "X", 1), (0, "Ch3", 20)])),
+            # The review's F1: a web link, then a lost item, then entries
+            # that point to pages -- never read.
+            ("xcut_web_then_break", (3, [
+                (0, "Web", "/A << /S /URI /URI (http://x.invalid/) >>"),
+                (0, "!LOSTCh1", 2), (0, "Ch2", 3)]))):
         c[name] = tree_pdf(n, spec)
     return c
 

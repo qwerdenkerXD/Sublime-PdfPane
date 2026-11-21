@@ -6235,8 +6235,9 @@ class PdfPaneOutlineCommand(PdfPaneBase):
 def outline_sentence(viewer):
     """What the outline command says in place of a panel, or None when it
     shows one: every sentence true (outlines of damaged PDFs, B-4), one
-    helper for run, the wait and _show. "This PDF has no outline" only when
-    the walk printed no item at all."""
+    helper for run, the wait and _show. "None of the outline's entries
+    points to a page" only for a walk that ended clean; "this PDF has no
+    outline" only when the walk printed no item at all."""
     name = os.path.basename(viewer.path)
     state = viewer.outline_state
     if state == "unsupported" or not viewer.backend.supports_outline:
@@ -6258,6 +6259,12 @@ def outline_sentence(viewer):
     if gaps.why == "breaks" and not gaps.prefix_items:
         return ("PdfPane: the outline of %s could not be read -- it breaks "
                 "off at its first entry" % name)
+    if gaps.why == "breaks":
+        # Read so far: only web links or entries that point nowhere -- but
+        # what follows the break was never read, and may point to pages
+        # (the review's F1): "none points to a page" would be a guess.
+        return ("PdfPane: the outline of %s could not be read -- it breaks "
+                "off before any entry that points to a page" % name)
     if gaps.printed:
         return ("PdfPane: none of the outline's entries points to a page in "
                 "this PDF")

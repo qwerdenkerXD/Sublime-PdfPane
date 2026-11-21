@@ -5122,6 +5122,7 @@ _OUTLINE_READS = {
     'r4_contents_back': (['Contents', 'Ch1', '1.1', 'Ch2', 'Back to contents', '2.1', 'Ch3'], None, (), None),
     'r5_index_first_children': (['Index', 'A', 'B', 'Ch1', 'Ch2'], None, (), None),
     'r6_parent_after_children': (['Part I', 'Ch1', 'Ch2', 'Part II', 'Ch3'], None, (), None),
+    'xcut_web_then_break': ([], 1, (), 'breaks'),
 }
 
 

@@ -146,8 +146,11 @@ with no cheap signal that pays on both producers (attack2 G7).
   the walk's order (a page-1 hole keeps its "p. 1" row); a cut adds a last row "… nothing more of the outline can be
   shown", annotated "from p. N", whose pick undoes the preview and does nothing else; with no entries: "loops back on
   itself and cannot be shown", "could not be read -- it breaks off at its first entry" (a cut with no `O` line before
-  it), "none of the outline's entries points to a page in this PDF" (all holes or `x`), and "this PDF has no outline"
-  only when the walk printed no `O` line at all. The wait now says "the outline of x.pdf could not be read" for a
+  it), "could not be read -- it breaks off before any entry that points to a page" (a cut after only `x` or hole
+  items: what follows the break was never read, and may point to pages -- the review's F1, a class 1 the spec's first
+  wording had: the coordinator's call, the spec's B-4 changed to match), "none of the outline's entries points to a
+  page in this PDF" only for a walk that ENDED cleanly with all holes or `x`, and "this PDF has no outline" only when
+  the walk printed no `O` line at all. The wait now says "the outline of x.pdf could not be read" for a
   state that turned "failed" (master said "not ready yet -- try again"); the timeout alone keeps that.
 
 **Measured against the true headings** (Round 3's relabelled table, attack2 G3): dup.pdf (a pdflatex counter reset)
@@ -159,7 +162,12 @@ put a wrong § on 240 of them).
 **Declared (B-5), each the file's own data or a rare shape with no cheap signal:**
 - **X-OT-DUPDEST (class 1 by type, master's own, kept):** duplicate or colliding destinations -- the § follows the
   resolved destination: about 5-8 wrong pages per collision on pdflatex output, as master; the tie-break (the
-  outline-later entry on a shared page) is right for dvips + Ghostscript and wrong for pdflatex.
+  outline-later entry on a shared page) is right for dvips + Ghostscript and wrong for pdflatex. **A back-link** is the
+  same tie-break in a healthy hand-made outline: r4_contents_back's "Back to contents" (a child of Ch2, to p.2) shares
+  page 2 with "Contents", and the bar reads "Back to contents" on pp.2-3 where master's bisect happened to read
+  "Contents", which is true -- 2 pages wrong where master was right (the review's F2), the one such page set in its
+  scoring of 105 PDFs. So "never names a wrong § where master names a right one" holds everywhere scored except this
+  shape; the tie-break stays (right on rotated-and-large; G7 found no signal that pays).
 - **X-OT-CUTORDER (widened, G4):** a cut OR a hole next to an out-of-order or colliding entry -- its bounds are not
   its range (c1: pp.10-49 read "§ Ch1"; dup's hole [2, 4) blanks Beta's true pages).
 - **X-OT-PAGE1LAST (class 3):** a page-1 bookmark placed after later entries blanks its outline neighbours' range and
@@ -176,12 +184,15 @@ put a wrong § on 240 of them).
   read as "failed"). **The mutool floor is 1.23** (identical outputs through 1.26.10 by source; a floor change must
   re-check rule 1: 1.19 ends a cut with no marker).
 
-**Rows** (each revert red): test_renderer `TestOutlineTrust` ot1 (all 82 generated cases, `tests/fixtures/
+**Rows** (each revert red): test_renderer `TestOutlineTrust` ot1 (all 83 generated cases, `tests/fixtures/
 outline_cases.py`, through both reads, a pinned read per case), ot1r (rotated-and-large: every page's § and the
 panel's 150 rows), ot2, ot3, ot4 (q05 and p1last), ot5, ot6; tools/harness/outline_probe.py ot4's panel row, ot7 (each
 sentence through run, the wait -- a timeout and a "failed" turn -- and _show; the cut row's pick), ot8, ot10, ot11;
 test_wiring `TestOutlineTrust` (one sentence helper). ot9 (LoadProgress) is Part 1's p7, unchanged. A case's spec
-class and its read can differ: M5 (no title, no destination, not last) is a hole by rule 2, not a `""` entry.
+class and its read can differ: M5 (no title, no destination, not last) is a hole by rule 2, not a `""` entry. And a
+page-1 entry LAST before a break does not pull the cut to p.1: cut_from is the last kept entry's page that is not a
+page-1 hole (Ch1 p.2, Ch2 p.9, "Back" p.1, a lost item: from p.9, so pp.2-8 keep a true "Ch1"; read literally, B-2
+rule 1 would blank everything -- the review's F4, the better choice).
 
 ## Tool paths: a path inside WSL on Windows  *(built 2026-11-21, branch `toolpath`)*
 

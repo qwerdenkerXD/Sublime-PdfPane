@@ -202,7 +202,11 @@ try:
             ("I3_first_free", "PdfPane: the outline of I3_first_free.pdf could "
              "not be read -- it breaks off at its first entry"),
             ("K1_nametree_lost", "PdfPane: none of the outline's entries "
-             "points to a page in this PDF")):
+             "points to a page in this PDF"),
+            # The review's F1: what follows the break was never read.
+            ("xcut_web_then_break", "PdfPane: the outline of "
+             "xcut_web_then_break.pdf could not be read -- it breaks off "
+             "before any entry that points to a page")):
         view, v, backend = open_tab(CASES[case])
         told, shown = command(view)
         check("ot7 %s: \"%s\"" % (case, sentence[9:40] + "..."),
