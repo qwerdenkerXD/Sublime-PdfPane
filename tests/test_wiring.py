@@ -6491,6 +6491,10 @@ class TestToolTrouble(unittest.TestCase):
                 # review F5: each cause's second text
                 ("setting, could not be started",
                  paused["setting"] % "synctex_path could not be started"),
+                # re-check RC5: a native folder's pause has the tail
+                ("setting_probe, a native folder",
+                 paused["setting"] % "synctex_path could not be started"
+                 + ", then Find All again"),
                 ("setting_probe, WSL's own words", paused["setting_probe"]
                  % "WSL could not be asked for synctex_path" % "…")):
             with self.subTest(cause):

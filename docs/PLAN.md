@@ -279,13 +279,22 @@ module-global pin, toolpath_probe tp14/tp15, matches_probe R11-F2 and the find_t
   probe. **The coordinator's call (Q-B), for him to overrule:** the documented behaviour is restored -- the open of a
   PDF with SyncTeX data asks the probe once when its cache is "unknown" (`prepare_sync(at_load=True)`, on the worker),
   so a machine with synctex gets "SyncTeX ready" and a broken setting is known early; `restyle_all` asks only while the
-  index is "absent", as before, so a probe that failed at load is not asked again by it; a tab's reload does not ask.
-  Nothing else about when synctex is probed changes. The right-click source entry stays offered when synctex is known
-  absent (it says why on the bar). Row tt19: the real load alone says ready with synctex there; with a broken path it
-  never does and the cache holds the refusal; a restyle starts no probe; a failed probe is not asked again.
+  index is "absent", as before, so a probe that failed at load is not asked again by it; a tab's reload does not ask,
+  and neither does a plugin reload's adopted tab (`carried`: opens only, re-check RC2). Nothing else about when synctex
+  is probed changes. **When the load's probe finds synctex absent** (a set path that does not work, or none
+  installed), the right-click "Open the source of this line" is hidden -- his menu rule: a menu shows only what applies
+  here -- and an inverse-search press (ctrl+shift+click) says the specific text loudly through `_sync_missing_tool`:
+  the setting named, or the not-installed text, never "SyncTeX is not available for this document", which is said only
+  for a document with no SyncTeX data (re-check RC1). A probe that FAILED is not absent: the entry stays, and a press
+  says "SyncTeX failed (<reason>)". Rows tt19 (the real load alone says ready with synctex there; a broken path never
+  and the cache holds the refusal; a restyle starts no probe; a failed probe is not asked again), tt19b (an adopted tab
+  starts no probe), tt20 (the entry and a press, whole-text, for refused, not installed and failed, and the document's
+  line for a PDF without SyncTeX data), tt21 ("ready" said once by a probe that answers after the index ended).
 - Rig 9(b): the loud SyncTeX refusal's console line has one "PdfPane:". Row in tt7.
 
-**Declared (class 3, one line each):** a WSL `pdftoppm_path` whose optional `pdftocairo` fails beside it stays quiet
+**Declared (class 3, one line each):** a tab's Reload after a save of PdfPane's settings never says "SyncTeX ready"
+(the save drops the probe's cache, and a Reload does not ask; re-check RC3); a WSL `pdftoppm_path` whose optional
+`pdftocairo` fails beside it stays quiet
 (C3-a); a half-native, half-WSL Poppler find is dropped silently (C3-b); a bare-name file WSL cannot run says the
 install help after its true line (T9); `pdftoppm_path does not work` when only a sibling failed -- the full line names
 it (T10); a held pipe past the timeout still reads "did not answer" in the short forms (C18); a save landing between a

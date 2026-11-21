@@ -1403,6 +1403,204 @@ def _():
 real_find_tool = V.find_tool
 
 
+def settle_tab(viewer, until=lambda: True):
+    """The tab's worker and the UI thread's timers, until `until()`."""
+    for _ in range(800):
+        sublime.drain()
+        with viewer.text_cond:
+            viewer._text_wake = True
+            viewer.text_cond.notify()
+        if until():
+            break
+        time.sleep(0.01)
+    for _ in range(30):
+        sublime.drain()
+        time.sleep(0.01)
+
+
+@row("tt19b")
+def _():
+    """tt19b (re-check RC2): a plugin reload's adopted tab
+    (start(carried=...), the cache unknown again) starts no synctex probe;
+    a fresh open still starts one."""
+    said, viewer, view, probes = opened("/usr/bin/nope")
+    try:
+        fresh = list(probes)
+        with contextlib.redirect_stdout(io.StringIO()):
+            carry = V.carry_out(vouched=True).get(view.id())
+        V.VIEWERS.pop(view.id(), None)
+        V.forget_synctex()
+        R.MuPdfBackend._run_js = REAL_RUN_JS
+        try:
+            adopted = V.Viewer(view, SYNCTEX_PDF, viewer.backend)
+            V.VIEWERS[view.id()] = adopted
+            more = probes_after(probes, lambda: (
+                adopted.start(carried=carry),
+                settle_tab(adopted, lambda: adopted.layout is not None)))
+        finally:
+            R.MuPdfBackend._run_js = _run_js
+        check("tt19b an open: 1 probe; the adopted tab: 0",
+              fresh == ["/usr/bin/nope"] and carry is not None
+              and adopted.layout is not None and more == 0
+              and V.synctex_known()[0] == "unknown",
+              repr((fresh, carry is not None, more, V.synctex_known())))
+        MP.done_closing(adopted)
+    finally:
+        V.find_tool = real_find_tool
+        MP.done_closing(viewer)
+        V.VIEWERS.pop(view.id(), None)
+
+
+def press_first_line(viewer):
+    """An inverse-search press on page 1's first line of text: (every bar
+    line said after it, every modal's text)."""
+    said, modals = [], []
+    real_say = V.Viewer._set_sync_status
+    V.Viewer._set_sync_status = \
+        lambda self, text, *a, **k: said.append(text) or real_say(
+            self, text, *a, **k)
+    real_box = sublime.error_message
+    sublime.error_message = modals.append
+    box = list(viewer.line_boxes[0][0:4])
+    try:
+        with contextlib.redirect_stdout(io.StringIO()):
+            viewer.inverse_search_at(0, (box[0] + box[2]) / 2,
+                                     (box[1] + box[3]) / 2)
+            for _ in range(150):
+                sublime.drain()
+                if [t for t in said if t and "looking up" not in t]:
+                    break
+                time.sleep(0.01)
+            sublime.drain()
+    finally:
+        V.Viewer._set_sync_status = real_say
+        sublime.error_message = real_box
+    return [t for t in said if t], modals
+
+
+def source_entry_visible(viewer, view):
+    cmd = P.PdfPaneSourceHereCommand.__new__(P.PdfPaneSourceHereCommand)
+    cmd.view = view
+    cmd.viewer = lambda: viewer
+    cmd.text_under = lambda event: True
+    return cmd.is_visible({"x": 1, "y": 1})
+
+
+@row("tt20")
+def _():
+    """tt20 (re-check RC1): after the load's probe, the right-click "Open
+    the source of this line" is hidden when synctex cannot run (his menu
+    rule: a menu shows only what applies here), and an inverse-search press
+    says the specific R3-7 text -- the setting named, or the not-installed
+    text -- loudly, never "not available for this document". A probe that
+    failed says it failed. The document's line stays for a PDF with no
+    SyncTeX data."""
+    real_run_raw = R.run_raw
+
+    def no_synctex(argv, timeout=120):
+        """No synctex on this machine, anything else as it is."""
+        if os.path.basename(argv[0]) == "synctex" or argv[:3] == [
+                "wsl.exe", "-e", "synctex"]:
+            return FNF
+        return real_run_raw(argv, timeout)
+    for label, path, fake, status, modal_text in (
+            ("refused", "/usr/bin/nope", False,
+             'PdfPane: synctex_path does not work -- see "PdfPane: SyncTeX '
+             'status"', modal(SYNC_REFUSED)),
+            ("not installed", "", True, U_SHORT, U_LONG),
+            ("failed (a folder)", "/usr/bin", False,
+             "PdfPane: SyncTeX failed (could not be started)", None)):
+        if fake:
+            R.run_raw = no_synctex
+        try:
+            _said, viewer, view, _probes = opened(path)
+        finally:
+            V.find_tool = real_find_tool
+        try:
+            visible = source_entry_visible(viewer, view)
+            said, modals = press_first_line(viewer)
+        finally:
+            R.run_raw = real_run_raw
+            MP.done_closing(viewer)
+            V.VIEWERS.pop(view.id(), None)
+        check("tt20 %s: the entry %s; a press says why" % (
+                  label, "hidden" if path != "/usr/bin" else "kept"),
+              visible == (path == "/usr/bin")
+              and said[-1:] == [status]
+              and not any("not available for this document" in t
+                          for t in said)
+              and modals == ([modal_text] if modal_text else []),
+              repr((visible, said, modals)))
+    viewer = Tab(MP.FakeBackend())
+    viewer.sync_sidecar = None
+    viewer.view = OpenedView(SYNCTEX_PDF)
+    viewer.sync_status_gen = 0
+    viewer._places = {}
+    said = []
+    real_say = V.Viewer._set_sync_status
+    V.Viewer._set_sync_status = lambda self, text, *a, **k: said.append(text)
+    try:
+        V.Viewer.inverse_search_at(viewer, 0, 1.0, 1.0)
+    finally:
+        V.Viewer._set_sync_status = real_say
+    check("tt20 a PDF with no SyncTeX data: the document's line",
+          said == ["PdfPane: SyncTeX is not available for this document"],
+          repr(said))
+
+
+@row("tt21")
+def _():
+    """tt21 (re-check RC4): the load's probe answers AFTER the index has
+    ended (the probe held until then): "SyncTeX ready" is said by the
+    probe's answer, once."""
+    folder = tempfile.mkdtemp(prefix="tool trouble late ")
+    good = os.path.join(folder, "synctex")
+    with open(good, "w") as f:
+        f.write("#!/bin/sh\necho 'This is SyncTeX command line utility, "
+                "version 1.5'\n")
+    os.chmod(good, 0o755)
+    reset()
+    settings(synctex_path=good)
+    release, said = threading.Event(), []
+    real_say = V.Viewer._set_sync_status
+
+    def held(name, override=None, **kw):
+        release.wait(20)
+        return real_find_tool(name, override, **kw)
+    V.find_tool = held
+    V.Viewer._set_sync_status = \
+        lambda self, text, *a, **k: said.append(text) or real_say(
+            self, text, *a, **k)
+    R.MuPdfBackend._run_js = REAL_RUN_JS
+    view = OpenedView(SYNCTEX_PDF)
+    viewer = None
+    try:
+        with contextlib.redirect_stdout(io.StringIO()):
+            viewer = V.Viewer(view, SYNCTEX_PDF, R.detect_backend("mupdf"))
+            V.VIEWERS[view.id()] = viewer
+            viewer.start()
+            settle_tab(viewer, lambda: viewer.index_state == "complete")
+            before = [t for t in said if t and "SyncTeX ready" in t]
+            ended = viewer.index_state
+            release.set()
+            settle_tab(viewer, lambda: V._synctex_probing is None
+                       and V.synctex_known()[0] == "present")
+        ready = [t for t in said if t and "SyncTeX ready" in t]
+        check("tt21 the probe answers after the index ended: ready, once",
+              ended == "complete" and before == [] and len(ready) == 1,
+              repr((ended, before, ready)))
+    finally:
+        release.set()
+        V.find_tool = real_find_tool
+        V.Viewer._set_sync_status = real_say
+        R.MuPdfBackend._run_js = _run_js
+        if viewer is not None:
+            MP.done_closing(viewer)
+        V.VIEWERS.pop(view.id(), None)
+        import shutil
+        shutil.rmtree(folder, ignore_errors=True)
+
+
 @row("tt14")
 def _():
     """tt14: transitions. A refused synctex_path fixed: the spec shows and

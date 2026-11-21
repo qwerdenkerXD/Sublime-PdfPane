@@ -3642,7 +3642,9 @@ class Viewer:
         # for the index because it is already there.
         self.start_index()
         self.find_sidecar()
-        self.prepare_sync(at_load=True)
+        # An open asks; a plugin reload's adopted tab does not (re-check
+        # RC2: opens only, as decided).
+        self.prepare_sync(at_load=carried is None)
         self.update_status()
         ensure_ticking()
         if on_ready:
@@ -8048,6 +8050,11 @@ class Viewer:
         a coordinate no glyph has.
         """
         if not self.sync_usable():
+            if self.has_sidecar():
+                # Only the tool stands in the way (the load's probe found it
+                # absent): say why, the setting named or the not-installed
+                # text, never the document (re-check RC1).
+                return self._sync_missing_tool(loud=True)
             return self._set_sync_status(
                 "PdfPane: SyncTeX is not available for this document")
         # An explicit action (Call 1): in the declined state it asks, and
@@ -8848,7 +8855,8 @@ class Viewer:
             return self._post(gen, lambda: self._set_sync_status(
                 "PdfPane: SyncTeX failed%s" % declined.reason(message)))
         if found[0] == "tool":
-            return self._post(gen, self._sync_missing_tool)
+            # A press, as the one refused before the lookup (re-check RC1).
+            return self._post(gen, lambda: self._sync_missing_tool(loud=True))
         if found[0] == "data":
             return self._post(gen, self._sync_no_data)
         _kind, hit, path, error, stale, behind = found

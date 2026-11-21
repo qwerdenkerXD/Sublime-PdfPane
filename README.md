@@ -423,7 +423,9 @@ was not found -- install it (TeX Live or MiKTeX) and restart Sublime, or set
 synctex_path`. With `synctex_path` set to a path that does not work, it
 says `synctex_path does not work -- see "PdfPane: SyncTeX status"`, or
 `synctex_path could not be started -- see "PdfPane: SyncTeX status"` for a
-folder or a file that cannot be run. With
+folder or a file inside WSL that cannot be run, and `synctex_path could not
+be started -- see "PdfPane: SyncTeX status", then Find All again` for one on
+this machine, which is asked again. With
 `synctex_path` unset and a probe for `synctex` that did not answer -- it
 timed out, could not be started, or WSL reported an error -- it says
 `synctex did not answer (…) -- Find All again to look again`. When WSL
