@@ -394,29 +394,29 @@ check("and the reader is where they were, not on page one",
 # reload's carried place, C-6). Re-pinned at inline pages (2026-11-20),
 # whose geometry moves every zoomed x on purpose: the fit page is the
 # viewport less the host line's reserve on both sides and a side each way
-# (fit_box, his "centred", the host's 31 + 4 px each side: 800 px here,
-# not 872), centred, and the paper starts INLINE_LEFT right of the pad
-# (paper_left). By hand: at fit h = 0.5; zoom in 1, 0.5 x 1000 + 4 - 450 =
-# 54; zoom in 2, 0.5 x 1250 + 4 - 450 = 179; zoom in 3, 0.5 x 1562 + 4 -
-# 450 = 335; the reload's h 0.3 at 1.8, 0.3 x 1440 + 4 - 450 < 0, so 0.
-# Every fit and restore arm stays 0.
+# (fit_box, his "centred", the host's 31 + its slack 18 (2 em + 1) px each
+# side: 772 px here, not 872), centred, and the paper starts INLINE_LEFT
+# right of the pad (paper_left). By hand: at fit h = 0.5; zoom in 1, 0.5 x
+# 965 + 4 - 450 = 36.5; zoom in 2, 0.5 x 1206 + 4 - 450 = 157; zoom in 3,
+# 0.5 x 1507 + 4 - 450 = 307.5; the reload's h 0.3 at 1.8, 0.3 x 1389 + 4 -
+# 450 < 0, so 0. Every fit and restore arm stays 0.
 import PdfPane.core.pdfpane as P
 TAB_X_ON_MASTER = [
-    ("fit width from 1.5, his x 200", 0.0),
-    ("fit page", 0.0),
-    ("fit height", 0.0),
-    ("zoom in 1", 54.0),
-    ("zoom in 2", 179.0),
-    ("zoom in 3", 335.0),
-    ("zoom out 1", 179.0),
-    ("zoom out 2", 54.0),
-    ("zoom out 3", 0.0),
-    ("zoom out 4", 0.0),
-    ("centre_pages off: fit width", 0.0),
-    ("centre_pages off: zoom out", 0.0),
-    ("centre_pages off: zoom in, his x 100", 236.5),
-    ("a restore: the load at zoom 0.6, p. 5", 0.0),
-    ("a restore: the load at zoom 1.8, p. 5", 0.0),
+    ('fit width from 1.5, his x 200', 0.0),
+    ('fit page', 0.0),
+    ('fit height', 0.0),
+    ('zoom in 1', 36.5),
+    ('zoom in 2', 157.0),
+    ('zoom in 3', 307.5),
+    ('zoom out 1', 157.0),
+    ('zoom out 2', 36.5),
+    ('zoom out 3', 0.0),
+    ('zoom out 4', 0.0),
+    ('centre_pages off: fit width', 0.0),
+    ('centre_pages off: zoom out', 0.0),
+    ('centre_pages off: zoom in, his x 100', 236.3),
+    ('a restore: the load at zoom 0.6, p. 5', 0.0),
+    ('a restore: the load at zoom 1.8, p. 5', 0.0),
     ("a reload's place: h 0.3 at zoom 1.8", 0.0),
 ]
 
