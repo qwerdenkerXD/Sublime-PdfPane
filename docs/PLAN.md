@@ -106,6 +106,57 @@ step in `flush_pending` (fixed), and five naming calls on views that have no
 file at all — the find diagnostics, the SyncTeX status, the extracted-text
 output and the two self-check views. Nothing else to do.
 
+## Tool paths: a path inside WSL on Windows  *(built 2026-11-21, branch `toolpath`)*
+
+**The promise and the code.** The settings file said a Windows path "is accepted and translated for WSL, and vice
+versa; you may also give a WSL path such as /usr/bin/mutool" (since 348916e). The code never did: `find_tool` probed an
+override only as a native command, so on Windows `/usr/bin/mutool` failed ("does not run as mutool") and the backend
+fell to Poppler (the rig's SD-8 met it); a WSL `pdftoppm_path` lost its siblings to `os.path.isfile` on the Windows
+side; and "vice versa" -- a Windows tool from a Linux Sublime -- would need every PDF path translated the other way, a
+mode the backends do not have. The spec is `~/.claude-scratch/pdfpane/toolpath/design.md`, Round 2 binding (the attack
+F1-F14 and the rig's *Toolpath F2 (c91308f)* folded in).
+
+**What it does:**
+- **On Windows, an override's shape decides where it runs** (R2-2, in order): a WSL UNC path, either slash (`\\wsl$`,
+  `\\wsl.localhost`, `//wsl.localhost`; one `_WSL_UNC_RE`, shared with `win_to_wsl`, which now tests it first) --
+  only of the default distribution, compared case-insensitively, else refused naming both; a `/...` path ending `.exe`
+  is a Windows program -- under `/mnt/<letter>/` refused with its Windows path (run through `wsl.exe` it would get
+  `/mnt/...` PDF paths it cannot open), elsewhere native as before; any other `/...` path runs inside WSL as `wsl.exe -e
+  <path>`, mode "wsl" -- discovery's own shape, so `_wsl_prefix` and the backends' PDF-path translation work unchanged;
+  anything else native. `is_wsl_override(path)` is the one test, spawning nothing and touching no file.
+- **Off Windows, a Windows path** (a drive path or a UNC path) is refused before any probe, the line by platform: macOS,
+  Linux, or Linux inside WSL (`platform.release()` names "microsoft").
+- **Poppler's siblings** come from `sibling_paths(pdftoppm, names)`: for a WSL path derived inside WSL (a UNC
+  translated first, `posixpath`) and not looked for -- `_tool_overrides` runs on the UI thread from the settings
+  callback, and a 9p `isfile` there is gone; each is probed by `find_tool` there. A native path's siblings are the
+  files beside it, as before. A failing sibling is said under the setting the user wrote ("pdfinfo, beside
+  pdftoppm_path ('/usr/bin/pdftoppm'), is ..."); the optional `pdftocairo` stays silent (printing says what it lacks).
+- **Every line is true** (R2-1, R2-4): `find_tool` keeps its own report for an override probe (F1: `_gather` passes
+  none). A WSL override's failure reads WSL's stderr -- only for rc ≠ 0 and nothing on stdout, where the tool never
+  ran -- through `wsl_exec_failure`: the `execvpe(...) failed: <strerror>` line the rig captured from Windows ("No such
+  file or directory", "Permission denied") is the FILE ("WSL could not run it in your default WSL distribution: ..."); any
+  other `<3>WSL ... ERROR:` line, stdout's UTF-16 line, a timeout or a launch error of `wsl.exe` is WSL not started
+  ("WSL could not be started: ..."), never a claim about the file; rc 0 without a version "runs in your default WSL
+  distribution, but is not mutool". A native path that fails keeps today's line. All go through `override_refused`,
+  which writes "Fix or clear that setting; PdfPane will not fall back to a different <tool>." once.
+- **The distro is asked once** for a `\\wsl.localhost` synctex_path: `find_tool` keeps it on the spec (`distro`), and
+  `_probe_synctex` takes it (one cold `wsl.exe` spawn fewer).
+- **The settings text** promises what runs: on Windows a path inside WSL, its UNC example written with doubled
+  backslashes so it parses as JSON when pasted; on Linux and macOS the tool's path on that system. `synctex_path`:
+  "Same rules as the renderer paths above". The rig found no per-platform settings file merged for a package's own
+  `load_settings` name (4215 and 4213), so none is mentioned.
+
+**Rows** (each revert red): test_renderer `TestToolPaths` tp1-tp6, tp4b, tp10 (`sys.platform` patched, `run_raw`
+answering only the argv the row means, the rig's stderr bytes); tools/harness/toolpath_probe.py tp4 (the viewer's
+`_tool_overrides`, no `isfile`) and tp7 (one distro ask); test_wiring `TestToolPaths` tp8 (one test, one regex, one
+refusal writer) and tp9 (the settings text).
+
+**Deferred:**
+- **F14 (class 2, pre-existing):** the refusal lines are console-only. With Poppler absent too, the visible error and
+  self-check show only the install help, which misleads someone whose real problem is the setting.
+- **F15 (his answer pending):** another distribution's PDF (`\\wsl.localhost\<X>\...`) is mapped onto the default
+  distribution by `win_to_wsl`.
+
 ## The section drop after a rebuild, Part 1  *(built 2026-11-21, branch `section`)*
 
 **The trigger, measured** (rig README *Section drop (6981c91)*, 4215 + 4213, on 6981c91 and a2fa900): after every
@@ -896,6 +947,10 @@ to spare a restored PdfPane tab Sublime's "changed on disk" box (B20). Stage 1 i
 better in every one of them.
 
 ## Where 2026-09-23 left it — READ THIS FIRST
+
+**2026-11-21: tool paths keep the settings file's promise where it means something** (branch `toolpath`): on Windows a
+`mutool_path` / `pdftoppm_path` / `synctex_path` inside WSL runs there; off Windows a Windows path is refused with a
+true line; every refusal says what is true. The section: *Tool paths: a path inside WSL on Windows*.
 
 **2026-11-21: the section drop after a rebuild, Part 1** (branch `section`): the outline is read in the geometry's
 own mutool run and installed with the layout at the landing; a rebuild keeps the old outline through its read, so the

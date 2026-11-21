@@ -162,7 +162,11 @@ no `.synctex.gz` beside your PDF and nothing to synchronise against.
 If a tool is installed somewhere PdfPane does not look, name it with
 `"mutool_path"`, `"pdftoppm_path"` or `"synctex_path"`. On macOS this is
 worth knowing about in advance: Sublime does not inherit your login shell's
-`PATH`.
+`PATH`. On Windows the path may be one inside WSL -- `"/usr/bin/mutool"`, or a
+`\\wsl.localhost` path of your default distribution -- and the tool runs
+there; `pdftoppm_path`'s `pdfinfo` and `pdftotext` are looked for beside it,
+on the same side. A path that does not run is said in the console, and
+PdfPane does not fall back to another copy of the tool.
 
 Run **PdfPane: Self-check** to see what was found and where.
 

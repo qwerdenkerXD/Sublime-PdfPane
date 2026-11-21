@@ -34,7 +34,7 @@ left, each answerable by a run of that rig (`../PdfPane-Rig`, frozen since
 2026-10-14) on its clean profile once its next build step (stage 1b) is in.
 Its first batch (2026-10-10) answered five, narrowed two, and found that a PDF
 tab never wears a project's scheme. Boxes marked [dev rig] are the dev rig's
-(`../PdfPane-DevRig`), the small rig agents drive while building: 30 are
+(`../PdfPane-DevRig`), the small rig agents drive while building: 31 are
 open, and Copy ▸ Image's jobs ran on it.
 Skip them in a sitting; a run that settles one moves it to
 *Answered* like any tick. Section 2 is gone from this list: it was a design
@@ -831,6 +831,20 @@ between are your hands.
       diverted save, a held refusal's put-back, a clobber repair, a rebuild
       by copy -- one set of N inline phantoms, the pitch unchanged.
       **Working:** those figures; no page lost across a gap or font change.
+- [ ] [dev rig] **Tool paths on the build** (built 2026-11-21, branch
+      `toolpath`; spec `~/.claude-scratch/pdfpane/toolpath/design.md`,
+      'Rig, Round 2'; 4215 + 4213, Windows). TP-1: `mutool_path`
+      `/usr/bin/mutool` -- the backend "mupdf" in WSL mode (self-check's
+      backend line), a PDF opens. TP-2: `\\wsl.localhost\Ubuntu-24.04\usr\bin\mutool`
+      -- the same. TP-3: `pdftoppm_path` `/usr/bin/pdftoppm` with `backend`
+      "poppler" -- Poppler in WSL mode, print finds pdftocairo. TP-4: a
+      wrong WSL path (`/usr/bin/nope`) -- the console's line, the backend
+      falls to Poppler. TP-5: `//wsl.localhost/Ubuntu-24.04/usr/bin/mutool`
+      and the lower-case distro. TP-6: `/usr/bin/nope` and `/etc/hostname`
+      -- the lines quote "No such file or directory" / "Permission
+      denied". TP-7: the settings comment's example pasted into User --
+      Sublime parses it. **Working:** each line in the console as the
+      design words it; the backend line in self-check.
 - [ ] **Inline pages, by your eye** (built 2026-11-20). The default look
       (an 8 px space over the 11 px title, as the fold's), the titles in the
       shield's face (Consolas) whatever your editor's face, and
