@@ -1360,6 +1360,19 @@ def _():
                 more = probes_after(probes, restyle_all)
                 check("tt19 %s: a restyle starts no probe" % label,
                       more == 0, "%d more" % more)
+                if path == "/usr/bin":
+                    # The load's probe failed (not cached) and so does the
+                    # tab's own: never "ready" under its FAILED line.
+                    tab = status_tab_of(view)
+                    check("tt19 %s: the status tab, not usable, and why"
+                          % label,
+                          "  usable here    False" in tab
+                          and '    because: synctex_path could not be '
+                          'started (see "The binary" above)' in tab
+                          and not any("Inverse search is ready" in l
+                                      for l in tab),
+                          repr([l for l in tab if "usable" in l
+                                or "because" in l or "ready" in l]))
                 if path == "/usr/bin/nope":
                     tab = status_tab_of(view)
                     check("tt19 %s: the status tab, not usable, and why"
