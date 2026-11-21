@@ -3850,7 +3850,11 @@ class Viewer:
     def close(self):
         # The delivery gates first (round-2 F5'): every queued delivery
         # asks _closed or a generation, so none pushes onto a closed
-        # Viewer once these are set.
+        # Viewer once these are set. deliver asks both: a worker that
+        # wakes between the bump below and _stopped (set at the end) takes
+        # a batch under the NEW generation, and its delivery passed the
+        # generation alone -- the closed Viewer's page then went into the
+        # place store after close (nav_probe's reopen arm, 4 runs in 40).
         VIEWERS.pop(self.view.id(), None)
         self._closed = True
         self.generation += 1
@@ -5485,7 +5489,9 @@ class Viewer:
         elif dropped == "claim_gen":
             # The page left `inflight` and is not cached: asked again.
             self._wake_workers()
-        if stale or not self.view.is_valid():
+        # A closed Viewer writes nothing (C4): its generation alone does not
+        # say so, see close().
+        if stale or self._closed or not self.view.is_valid():
             return
 
         if error:

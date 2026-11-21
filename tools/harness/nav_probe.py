@@ -295,6 +295,39 @@ v4.tab_place.remember_place()
 check("and a reopen does not walk the page backwards",
       V.remembered_page(PDF) == 3, "came back as %s" % V.remembered_page(PDF))
 
+# A closed Viewer writes nothing, not even from a delivery its worker took
+# while close() ran: close() bumps the generation first and stops the worker
+# last, so a batch taken in between carries the NEW generation and passed
+# deliver's stale check. Its update_status then put the closed tab's page
+# into the place store -- "a reopened document lands where it was left"
+# above landed on page 9, 4 runs in 40. Made deterministic here: the
+# delivery is handed to deliver directly, with the generation it would
+# carry.
+v4.close()
+sublime.drain()
+view5 = FakeView()
+view5._s["pdf_pane_page"] = 9
+v5 = V.Viewer(view5, PDF, backend)
+v5.start()
+for _ in range(40):
+    sublime.drain()
+    if v5.layout: break
+    import time; time.sleep(0.02)
+sublime.drain()
+on_page = v5.tab_place.current_page()
+v5.close()
+V.remember_page(PDF, 4)                 # written after the close
+view5._s["pdf_pane_page"] = 4
+status_before = dict(view5._st)
+v5.deliver(v5.generation, v5.width, v5.invert, v5.tint, [on_page],
+           {on_page: "drawn"}, None)
+check("a delivery to a closed Viewer writes no place and no status",
+      on_page + 1 == 9 and V.remembered_page(PDF) == 4
+      and view5._s.get("pdf_pane_page") == 4 and view5._st == status_before,
+      "on page %d, stored %s, pdf_pane_page %s, status %s"
+      % (on_page + 1, V.remembered_page(PDF), view5._s.get("pdf_pane_page"),
+         "unchanged" if view5._st == status_before else view5._st))
+
 # ----------------------------------------------------------------------
 # the buffer shape, which is an invariant and was not checked anywhere
 # ----------------------------------------------------------------------
