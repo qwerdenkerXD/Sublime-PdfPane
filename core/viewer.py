@@ -1042,22 +1042,23 @@ def _tool_overrides():
     Only one Poppler key is exposed (`pdftoppm_path`), because someone with
     one Poppler binary has the others beside it; deriving the siblings
     beats asking for paths that must agree. pdftocairo is one of them, for
-    printing only (renderer._POPPLER_PRINT_TOOLS).
+    printing only (renderer._POPPLER_PRINT_TOOLS). The siblings are on the
+    override's own side (R.sibling_paths: inside WSL for a WSL path), each
+    a ToolPath naming pdftoppm_path, so a failing one is said under the
+    setting the user wrote (toolpath F4). On the UI thread (the settings
+    callback): nothing here spawns, and a WSL path touches no file.
     """
     s = settings()
     overrides = {}
     mutool = (s.get("mutool_path") or "").strip()
     if mutool:
-        overrides["mutool"] = mutool
+        overrides["mutool"] = R.ToolPath(mutool, "mutool_path")
     pdftoppm = (s.get("pdftoppm_path") or "").strip()
     if pdftoppm:
-        overrides["pdftoppm"] = pdftoppm
-        directory = os.path.dirname(pdftoppm)
-        suffix = ".exe" if pdftoppm.lower().endswith(".exe") else ""
-        for name in ("pdfinfo", "pdftotext", "pdftocairo"):
-            sibling = os.path.join(directory, name + suffix)
-            if os.path.isfile(sibling):
-                overrides[name] = sibling
+        overrides["pdftoppm"] = R.ToolPath(pdftoppm, "pdftoppm_path")
+        for name, sibling in R.sibling_paths(
+                pdftoppm, ("pdfinfo", "pdftotext", "pdftocairo")).items():
+            overrides[name] = R.ToolPath(sibling, "pdftoppm_path", pdftoppm)
     return overrides
 
 
@@ -1150,9 +1151,12 @@ def _probe_synctex():
     # A synctex running inside WSL reports paths in WSL's namespace, and
     # turning /home/you/thesis.tex back into something Sublime can open needs
     # the distro name. Asked for here, because it is a subprocess.
+    # Asked once: a \\wsl.localhost synctex_path has had its distro asked
+    # by find_tool, and carries it (toolpath R2-5).
     asked = []
-    distro = wsl_distro(report=asked) \
-        if (found is not None and found.mode == "wsl") else ""
+    distro = ""
+    if found is not None and found.mode == "wsl":
+        distro = getattr(found, "distro", None) or wsl_distro(report=asked)
     with _synctex_lock:
         _synctex_spec, _synctex_probed = found, True
         _synctex_distro = distro

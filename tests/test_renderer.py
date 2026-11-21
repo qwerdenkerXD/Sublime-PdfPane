@@ -22,6 +22,7 @@ import base64
 import contextlib
 import io
 import json
+import ntpath
 import os
 import re
 import shutil
@@ -4710,6 +4711,257 @@ var slowDoc = {
                 self.assertEqual(
                     MUPDF.geometry(pdf),
                     MUPDF.geometry_outline(pdf, walk=False)[0])
+
+
+
+# ------------------------------------------------- explicit tool paths
+#
+# The settings' *_path keys (toolpath/design.md, Round 2): on Windows a path
+# inside WSL runs there; off Windows a Windows path is refused before any
+# probe; every refusal line true. Rows tp1-tp6 and tp10; tp4's viewer half
+# and tp7 are tools/harness/toolpath_probe.py, tp8-tp9 test_wiring.
+
+# WSL's stderr for a file it could not run, as the rig captured it from
+# Windows (toolpath/f2/cap-raw.txt, base64 decoded), and its version answer.
+_EXECVPE_MISSING = (b"<3>WSL (3961526 - Relay) ERROR: CreateProcessCommon:881: "
+                    b"execvpe(/usr/bin/nope) failed: No such file or "
+                    b"directory\n")
+_EXECVPE_DENIED = (b"<3>WSL (3961545 - Relay) ERROR: CreateProcessCommon:881: "
+                   b"execvpe(/etc/hostname) failed: Permission denied\n")
+_VSOCK = b"<3>WSL (2710715 - ) ERROR: UtilAcceptVsock:281: accept4 failed 110\n"
+_VERSION = b"mutool version 1.23.10\n"
+_NOT_FOUND = (None, b"", b"", "could not be started: FileNotFoundError: x")
+
+
+class _Answers:
+    """renderer.run_raw, faked: each `argv` (with its -v) answered as
+    given, every other one as a program that is not there; every call
+    recorded."""
+
+    def __init__(self, answers):
+        self.answers = {tuple(k): v for k, v in answers}
+        self.calls = []
+
+    def __call__(self, argv, timeout=120):
+        self.calls.append(list(argv))
+        return self.answers.get(tuple(argv), _NOT_FOUND)
+
+
+@contextlib.contextmanager
+def _on(platform_name, answers=(), release=None, distro=None):
+    """sys.platform as `platform_name`, run_raw answering `answers`,
+    platform.release() and wsl_distro() as given; yields (runs, lines,
+    distro calls)."""
+    runs = _Answers(answers)
+    lines = io.StringIO()
+    asked = []
+
+    def wsl_distro(report=None):
+        asked.append(1)
+        return distro or ""
+    patches = [mock.patch.object(sys, "platform", platform_name),
+               mock.patch.object(renderer, "run_raw", runs),
+               mock.patch.object(renderer, "wsl_distro", wsl_distro)]
+    if release is not None:
+        patches.append(mock.patch.object(renderer.platform, "release",
+                                         lambda: release))
+    with contextlib.ExitStack() as stack:
+        for patch in patches:
+            stack.enter_context(patch)
+        stack.enter_context(contextlib.redirect_stdout(lines))
+        yield runs, lines, asked
+
+
+_WSL_MUTOOL = (["wsl.exe", "-e", "/usr/bin/mutool", "-v"],
+               (0, b"", _VERSION, None))
+
+
+class TestToolPaths(unittest.TestCase):
+    """find_tool with an explicit path, on every platform."""
+
+    def test_tp1_a_wsl_path_on_windows_runs_inside_wsl(self):
+        """tp1: on Windows "/usr/bin/mutool" is probed as `wsl.exe -e
+        /usr/bin/mutool -v` -- the only argv that answers here -- and its
+        version is read from stderr, where the rig saw mutool print it."""
+        with _on("win32", [_WSL_MUTOOL]) as (runs, lines, asked):
+            spec = find_tool("mutool", override_path="/usr/bin/mutool")
+        self.assertIsNotNone(spec, lines.getvalue())
+        self.assertEqual((spec.argv, spec.mode),
+                         (["wsl.exe", "-e", "/usr/bin/mutool"], "wsl"))
+        self.assertEqual(runs.calls, [_WSL_MUTOOL[0]])
+        self.assertEqual(lines.getvalue(), "")
+
+    def test_tp2_a_unc_path_of_the_default_distro(self):
+        """tp2: \\wsl.localhost and //wsl.localhost paths of the default
+        distribution (its case ignored) run at the path inside it; one of
+        another distribution is refused, naming both."""
+        for path in (r"\\wsl.localhost\Ubuntu-24.04\usr\bin\mutool",
+                     "//wsl.localhost/ubuntu-24.04/usr/bin/mutool"):
+            with self.subTest(path=path):
+                with _on("win32", [_WSL_MUTOOL], distro="Ubuntu-24.04") as \
+                        (runs, lines, asked):
+                    spec = find_tool("mutool", override_path=path)
+                self.assertIsNotNone(spec, lines.getvalue())
+                self.assertEqual(spec.argv,
+                                 ["wsl.exe", "-e", "/usr/bin/mutool"])
+                self.assertEqual(spec.distro, "Ubuntu-24.04")
+        with _on("win32", [_WSL_MUTOOL], distro="Ubuntu-24.04") as \
+                (runs, lines, asked):
+            spec = find_tool("mutool",
+                             override_path=r"\\wsl$\Debian\usr\bin\mutool")
+        self.assertIsNone(spec)
+        self.assertEqual(runs.calls, [])
+        self.assertIn("which names WSL's Debian; PdfPane runs WSL tools in "
+                      "your default WSL distribution Ubuntu-24.04: give the "
+                      "path inside Ubuntu-24.04, or make Debian the default "
+                      "(wsl --set-default Debian)", lines.getvalue())
+
+    def test_tp3_why_a_wsl_path_did_not_answer(self):
+        """tp3, through detect_backend (_gather, no caller's report): each
+        failure says what is true -- the file WSL could not run (its own
+        reason), WSL not started (a vsock line on stderr, a UTF-16 line on
+        stdout), or a program that ran and is not mutool."""
+        utf16 = "The Windows Subsystem for Linux has not been enabled." \
+            .encode("utf-16-le")
+        argv = ["wsl.exe", "-e", "/usr/bin/nope", "-v"]
+        for answer, said in (
+                ((1, b"", _EXECVPE_MISSING, None),
+                 "a path inside WSL; WSL could not run it in your default "
+                 "WSL distribution: No such file or directory"),
+                ((1, b"", _EXECVPE_DENIED, None),
+                 "a path inside WSL; WSL could not run it in your default "
+                 "WSL distribution: Permission denied"),
+                ((1, b"", _VSOCK, None),
+                 "a path inside WSL, but WSL could not be started: <3>WSL "
+                 "(2710715 - ) ERROR: UtilAcceptVsock:281: accept4 failed "
+                 "110"),
+                ((1, utf16, b"", None),
+                 "a path inside WSL, but WSL could not be started: The "
+                 "Windows Subsystem for Linux has not been enabled."),
+                ((0, b"", b"something else\n", None),
+                 "a path inside WSL, which runs in your default WSL "
+                 "distribution, but is not mutool")):
+            with self.subTest(said=said[:60]):
+                with _on("win32", [(argv, answer)]) as (runs, lines, asked):
+                    with self.assertRaises(RendererError):
+                        detect_backend("mupdf",
+                                       overrides={"mutool": "/usr/bin/nope"})
+                self.assertIn("PdfPane: mutool_path is set to "
+                              "'/usr/bin/nope', " + said + ". Fix or clear "
+                              "that setting", lines.getvalue())
+
+    def test_tp4_siblings_on_the_overrides_side(self):
+        """tp4: on Windows a WSL pdftoppm_path's siblings are derived inside
+        WSL -- a UNC path translated first -- with os.path as ntpath, and
+        nothing looked for: isfile and every spawn would raise."""
+        def never(*a, **k):
+            raise AssertionError("touched: %r" % (a,))
+        fake_os = mock.Mock(wraps=os)
+        fake_os.path = mock.Mock(wraps=ntpath)
+        fake_os.path.isfile = never
+        names = ("pdfinfo", "pdftotext", "pdftocairo")
+        want = {n: "/opt/pdfpane-nowhere/" + n for n in names}
+        for pdftoppm in ("/opt/pdfpane-nowhere/pdftoppm",
+                         "//wsl.localhost/Ubuntu-24.04/opt/pdfpane-nowhere/"
+                         "pdftoppm"):
+            with self.subTest(pdftoppm=pdftoppm):
+                with mock.patch.object(sys, "platform", "win32"), \
+                        mock.patch.object(renderer, "os", fake_os), \
+                        mock.patch.object(renderer, "run_raw", never), \
+                        mock.patch.object(renderer, "run", never):
+                    got = renderer.sibling_paths(pdftoppm, names)
+                self.assertEqual(got, want)
+
+    def test_tp4b_a_derived_sibling_is_said_under_pdftoppm_path(self):
+        """tp4b: a failing derived pdfinfo is said as what it is -- pdfinfo,
+        beside pdftoppm_path -- never under a pdfinfo_path that does not
+        exist; a missing optional pdftocairo says nothing."""
+        written = "/usr/bin/pdftoppm"
+        overrides = {
+            name: renderer.ToolPath(path, "pdftoppm_path", written)
+            for name, path in (("pdftoppm", written),
+                               ("pdfinfo", "/usr/bin/pdfinfo"),
+                               ("pdftotext", "/usr/bin/pdftotext"),
+                               ("pdftocairo", "/usr/bin/pdftocairo"))}
+        overrides["pdftoppm"] = renderer.ToolPath(written, "pdftoppm_path")
+        ok = (0, b"", b"pdftoppm version 24.02.0\n", None)
+        with _on("win32", [(["wsl.exe", "-e", written, "-v"], ok)]) as \
+                (runs, lines, asked):
+            self.assertIsNone(renderer._gather(renderer._POPPLER_TOOLS,
+                                               overrides))
+        self.assertIn("PdfPane: pdfinfo, beside pdftoppm_path "
+                      "('/usr/bin/pdftoppm'), is '/usr/bin/pdfinfo', a path "
+                      "inside WSL", lines.getvalue())
+        self.assertNotIn("pdfinfo_path", lines.getvalue())
+        backend = mock.Mock(mode="wsl", tools={})
+        with _on("win32") as (runs, lines, asked):
+            renderer._add_optional(backend, ["pdftocairo"], overrides)
+        self.assertEqual(lines.getvalue(), "")
+        self.assertEqual(backend.tools, {})
+
+    def test_tp5_a_windows_path_off_windows(self):
+        """tp5: on macOS, Linux and Linux inside WSL a drive path or a UNC
+        path is refused before any probe, each platform with its own
+        line."""
+        for platform_name, release, said in (
+                ("darwin", None, "Sublime runs on macOS here: give mutool's "
+                 "path on this Mac (e.g. /opt/homebrew/bin/mutool)"),
+                ("linux", "6.8.0-generic", "Sublime runs on Linux here: give "
+                 "mutool's path on this system (e.g. /usr/bin/mutool)"),
+                ("linux", "6.18.58.1-microsoft-standard-WSL2", "Sublime runs "
+                 "inside WSL here, where a Windows program cannot open "
+                 "PdfPane's paths: give mutool's path inside WSL (e.g. "
+                 "/usr/bin/mutool)")):
+            for path in (r"C:\x\mutool.exe", r"\\server\share\mutool"):
+                with self.subTest(platform=platform_name, release=release,
+                                  path=path):
+                    with _on(platform_name, release=release or "0") as \
+                            (runs, lines, asked):
+                        spec = find_tool("mutool", override_path=path)
+                    self.assertIsNone(spec)
+                    self.assertEqual(runs.calls, [])
+                    self.assertIn("a Windows path; " + said,
+                                  lines.getvalue())
+
+    def test_tp6_a_windows_program_given_as_a_root_path(self):
+        """tp6: on Windows "/mnt/c/Tools/mutool.exe" is a Windows program
+        seen from WSL -- refused, with its Windows path, no probe; a
+        drive-relative "/Program Files/MuPDF/mutool.exe" is probed natively,
+        as before."""
+        with _on("win32") as (runs, lines, asked):
+            self.assertIsNone(find_tool(
+                "mutool", override_path="/mnt/c/Tools/mutool.exe"))
+        self.assertEqual(runs.calls, [])
+        self.assertIn("a Windows program seen from WSL; give its Windows "
+                      r"path: C:\Tools\mutool.exe", lines.getvalue())
+        native = "/Program Files/MuPDF/mutool.exe"
+        with _on("win32", [([native, "-v"], (0, b"", _VERSION, None))]) as \
+                (runs, lines, asked):
+            spec = find_tool("mutool", override_path=native)
+        self.assertIsNotNone(spec, lines.getvalue())
+        self.assertEqual((spec.argv, spec.mode), ([native], "native"))
+
+    def test_tp10_native_paths_as_before(self):
+        """tp10 (a pin): a native path on each platform is probed as itself
+        and found native; one that does not answer prints today's line."""
+        for platform_name, path in (("win32", r"C:\Tools\mutool.exe"),
+                                    ("win32", "mutool.exe"),
+                                    ("linux", "/usr/local/bin/mutool"),
+                                    ("darwin", "/opt/homebrew/bin/mutool")):
+            with self.subTest(platform=platform_name, path=path):
+                with _on(platform_name, [([path, "-v"],
+                                          (0, b"", _VERSION, None))],
+                         release="6.8.0-generic") as (runs, lines, asked):
+                    spec = find_tool("mutool", override_path=path)
+                self.assertEqual((spec.argv, spec.mode), ([path], "native"))
+                with _on(platform_name, release="6.8.0-generic") as \
+                        (runs, lines, asked):
+                    self.assertIsNone(find_tool("mutool", override_path=path))
+                self.assertEqual(
+                    lines.getvalue(),
+                    "PdfPane: mutool_path is set to %r, which does not run "
+                    "as mutool. Fix or clear that setting; PdfPane will not "
+                    "fall back to a different mutool.\n" % path)
 
 
 if __name__ == "__main__":

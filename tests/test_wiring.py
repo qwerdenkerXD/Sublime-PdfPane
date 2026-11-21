@@ -6305,6 +6305,42 @@ class TestTheRebuildStart(unittest.TestCase):
         self.assertNotIn("_say_rebuild", start)
 
 
+class TestToolPaths(unittest.TestCase):
+    """Explicit tool paths (toolpath/design.md, Round 2): the pins beside
+    test_renderer's TestToolPaths and toolpath_probe."""
+
+    def test_tp8_one_test_one_regex_one_line(self):
+        """tp8 (DRY): find_tool's override and the sibling rule ask the one
+        is_wsl_override; one regex knows a WSL UNC path; every refusal goes
+        through override_refused, whose remedy is written once; the viewer
+        derives siblings only through sibling_paths."""
+        renderer = _defs(_tree("renderer.py"))
+        for user in ("_override_tool", "sibling_paths"):
+            self.assertIn("is_wsl_override(", ast.unparse(renderer[user]),
+                          user)
+        source = _read("renderer.py")
+        self.assertEqual(source.count("wsl\\.localhost"), 1)
+        self.assertEqual(source.count("Fix or clear that setting"), 1)
+        override = ast.unparse(renderer["_override_tool"])
+        self.assertIn("print(override_refused(", override)
+        self.assertEqual(override.count("print("), 1)
+        overrides = ast.unparse(_defs(_tree("viewer.py"))["_tool_overrides"])
+        self.assertIn("R.sibling_paths(", overrides)
+        self.assertNotIn("isfile", overrides)
+
+    def test_tp9_the_settings_text(self):
+        """tp9: the tool paths' comment promises no "vice versa" (a Windows
+        tool from a Linux Sublime), and its \\\\wsl.localhost example is
+        JSON as written -- pasted, Sublime parses it."""
+        text = _read("PdfPane.sublime-settings")
+        self.assertNotIn("vice versa", text)
+        example = re.search(r'"(\\\\\\\\wsl\.localhost[^"]*)"', text)
+        self.assertIsNotNone(example)
+        self.assertEqual(json.loads('"%s"' % example.group(1)),
+                         "\\\\wsl.localhost\\<your default distro>"
+                         "\\usr\\bin\\mutool")
+
+
 class TestSectionDrop(unittest.TestCase):
     """The section drop, Part 1 (section/design.md 'Part 1 -- build spec'):
     the pins beside section_probe's and test_renderer's behaviour rows."""

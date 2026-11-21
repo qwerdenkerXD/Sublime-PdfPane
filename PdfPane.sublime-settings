@@ -15,10 +15,12 @@
 
     // Explicit paths to the tools, for when they are not on PATH or when
     // discovery picks the wrong one. Empty means "search".
-    // A Windows path is accepted and translated for WSL, and vice versa;
-    // you may also give a WSL path such as "/usr/bin/mutool".
+    // On Windows, a path inside WSL is accepted too -- "/usr/bin/mutool", or
+    // "\\\\wsl.localhost\\<your default distro>\\usr\\bin\\mutool" (or with
+    // forward slashes) -- and runs there; PDF paths are translated for it.
+    // On Linux and macOS give the tool's path on that system.
     // Naming pdftoppm is enough for the Poppler backend: pdfinfo and
-    // pdftotext are picked up from the same directory.
+    // pdftotext are picked up from the same directory, on the same side.
     "mutool_path": "",
     "pdftoppm_path": "",
 
@@ -149,9 +151,8 @@
     // Off unless you are chasing something.
     "debug": false,
 
-    // Path to the synctex binary, when it is not on PATH. Same translation
-    // rules as the renderer paths above: a Windows path is accepted and
-    // translated for WSL, and vice versa.
+    // Path to the synctex binary, when it is not on PATH. Same rules as the
+    // renderer paths above.
     "synctex_path": "",
 
     // Forward search finds the PDF from "% !TEX root" and

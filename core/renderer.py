@@ -34,6 +34,8 @@ import json
 import math
 import ntpath
 import os
+import platform
+import posixpath
 import re
 import signal
 import stat
@@ -133,11 +135,15 @@ class DamagedDocument(RendererError):
 class ToolSpec:
     """One discovered executable and how to invoke it."""
 
-    def __init__(self, name, argv, mode, version):
+    def __init__(self, name, argv, mode, version, distro=None):
         self.name = name
         self.argv = argv          # e.g. ['wsl.exe', '-e', 'mutool']
         self.mode = mode          # 'native' | 'wsl'
         self.version = version
+        # The default WSL distribution, when finding the tool asked it (a
+        # \\wsl.localhost override): its synctex probe asks no second time
+        # (toolpath R2-5). Not carried across a plugin reload.
+        self.distro = distro
 
     def __repr__(self):
         return "ToolSpec(%r, %r, %r, %r)" % (
@@ -1272,13 +1278,18 @@ _CANDIDATE_DIRS = {
 }
 
 
-def _version_of(name, argv, timeout=20, report=None):
+def _version_of(name, argv, timeout=20, report=None, seen=None):
     """Probe `argv -v`; return the version string, or None if it isn't the
     tool. With `report`, a list, a probe that FAILED -- timed out, killed,
     could not start for a reason other than not being there, or WSL itself
     reporting an error -- appends its short reason: that is not "no such
-    tool" (find-all 8.2, v3.15). The result is the same either way."""
+    tool" (find-all 8.2, v3.15). The result is the same either way. With
+    `seen`, a dict, the run itself is kept there (rc, out, err, how), for a
+    caller that must say why a path did not answer (find_tool's WSL
+    override)."""
     rc, raw_out, raw_err, how = run_raw(list(argv) + ["-v"], timeout=timeout)
+    if seen is not None:
+        seen.update(rc=rc, out=raw_out, err=raw_err, how=how)
     out, err = _decode(raw_out), _decode(raw_err)
     if report is not None:
         reason = _probe_failure(rc, raw_out, raw_err, how)
@@ -1310,7 +1321,8 @@ def _probe_failure(rc, out, err, how):
     return None
 
 
-def find_tool(name, override_path=None, probe_login_shell=True, report=None):
+def find_tool(name, override_path=None, probe_login_shell=True, report=None,
+              quiet=False):
     """Locate `name`, returning a ToolSpec or None.
 
     Order: an explicit override, the bare name on PATH, the platform's usual
@@ -1322,21 +1334,12 @@ def find_tool(name, override_path=None, probe_login_shell=True, report=None):
     tool") adds its reason, so None with an empty report is "absent" and
     None with a reason is "failed" (find-all v3.15). The result is the same
     with or without it.
+
+    An override is respected to the letter (_override_tool); `quiet` keeps
+    its refusal line to itself (an optional tool's, _add_optional).
     """
     if override_path:
-        version = _version_of(name, [override_path], report=report)
-        if version:
-            return ToolSpec(name, [override_path], "native", version)
-        # An explicit path is respected to the letter -- naming one and
-        # getting a different binary would be its own surprise -- but it is
-        # no longer respected in silence. A typo in "mutool_path" used to
-        # demote the whole package to Poppler (slower, no search, no dark
-        # mode, no links) with nothing said anywhere, and this is the one
-        # discovery failure a user can actually correct.
-        print("PdfPane: %s_path is set to %r, which does not run as %s. "
-              "Fix or clear that setting; PdfPane will not fall back to a "
-              "different %s." % (name, override_path, name, name))
-        return None
+        return _override_tool(name, override_path, report, quiet)
 
     version = _version_of(name, [name], report=report)
     if version:
@@ -1367,11 +1370,219 @@ def find_tool(name, override_path=None, probe_login_shell=True, report=None):
     return None
 
 
+# ------------------------------------------------------- explicit tool paths
+#
+# The settings' *_path keys (toolpath design, Round 2). On Windows a path
+# inside WSL is accepted -- "/usr/bin/mutool", or a \\wsl.localhost path of
+# the default distribution -- and runs there through `wsl.exe -e`, the shape
+# discovery builds for a bare name, so the backends translate PDF paths for
+# it unchanged. Off Windows a Windows path is refused before any probe: a
+# Windows program cannot open the paths a Linux or macOS Sublime hands it.
+
+
+class ToolPath(str):
+    """An explicit tool path, and the setting it came from: `setting` the
+    key the user wrote ("mutool_path"), `written` its value. A sibling
+    derived from pdftoppm_path is one too, naming pdftoppm_path and the
+    pdftoppm the user wrote, so its line says where it came from (F4). A
+    plain str is its own `<name>_path`."""
+
+    def __new__(cls, path, setting, written=None):
+        self = str.__new__(cls, path)
+        self.setting = setting
+        self.written = path if written is None else written
+        return self
+
+
+def is_wsl_override(path):
+    """Is an explicit tool path one PdfPane runs inside WSL? On Windows only:
+    a WSL UNC path (\\wsl$ or \\wsl.localhost, either slash, any distro --
+    find_tool compares the distro), or a path starting with "/" that is not
+    a Windows program (ending in .exe). Spawns nothing and touches no
+    filesystem: _tool_overrides asks it on the UI thread (F13)."""
+    if sys.platform != "win32":
+        return False
+    if _WSL_UNC_RE.match(path):
+        return True
+    return path.startswith("/") and not path.lower().endswith(".exe")
+
+
+def sibling_paths(pdftoppm, names):
+    """{name: path} for the Poppler tools beside `pdftoppm` (the one Poppler
+    key there is): on its own side. A WSL path's siblings are derived inside
+    WSL (a UNC path translated first, F3) and not looked for -- find_tool
+    probes each there, and says what fails; a native path's are the files
+    that exist beside it, as before."""
+    if is_wsl_override(pdftoppm):
+        directory = posixpath.dirname(win_to_wsl(pdftoppm))
+        return {name: posixpath.join(directory, name) for name in names}
+    directory = os.path.dirname(pdftoppm)
+    suffix = ".exe" if pdftoppm.lower().endswith(".exe") else ""
+    found = {}
+    for name in names:
+        sibling = os.path.join(directory, name + suffix)
+        if os.path.isfile(sibling):
+            found[name] = sibling
+    return found
+
+
+def override_refused(name, path, why):
+    """The one line an explicit path's refusal prints: whose setting it is,
+    `why` (each true), and the shared remedy. An explicit path is respected
+    to the letter -- naming one and getting a different binary would be its
+    own surprise -- but never in silence: a typo in mutool_path used to
+    demote the package to Poppler with nothing said anywhere, and this is
+    the one discovery failure a user can correct."""
+    setting = getattr(path, "setting", name + "_path")
+    written = getattr(path, "written", path)
+    if setting == name + "_path":
+        subject = "%s is set to %r" % (setting, str(path))
+    else:
+        subject = "%s, beside %s (%r), is %r" % (name, setting, str(written),
+                                                 str(path))
+    return ("PdfPane: %s, %s. Fix or clear that setting; PdfPane will not "
+            "fall back to a different %s." % (subject, why, name))
+
+
+# WSL's own line when the file could not be run (rig 'Toolpath F2
+# (c91308f)', bytes from Windows): "<3>WSL (3961526 - Relay) ERROR:
+# CreateProcessCommon:881: execvpe(/usr/bin/nope) failed: No such file or
+# directory" -- WSL started, and the FILE is the problem.
+_WSL_EXEC_RE = re.compile(
+    r"ERROR: CreateProcess\w*:\d+: execvpe\((.*)\) failed: (.+)$", re.M)
+
+
+def wsl_exec_failure(err):
+    """What WSL's stderr says about a run it could not make: ("file",
+    reason) when the file could not be executed (WSL's own strerror),
+    ("wsl", line) when WSL itself said it failed (_WSL_LAUNCH_RE), else
+    None. Read only for a WSL override with rc != 0 and nothing on stdout:
+    the tool never ran, so this is WSL's text, not the tool's (review 11's
+    F3 kept stderr out of _probe_failure for that reason)."""
+    found = _WSL_EXEC_RE.search(err or "")
+    if found:
+        return "file", found.group(2).strip()
+    found = _WSL_LAUNCH_RE.search(err or "")
+    if found:
+        start = found.start()
+        end = err.find("\n", start)
+        return "wsl", err[start:end if end >= 0 else len(err)].strip()
+    return None
+
+
+def _wsl_failure_why(name, seen, own):
+    """Why a WSL override did not answer `-v`, each reason true (R2-1): WSL
+    itself not started (never a claim about the file), the file not run
+    (WSL's own reason), or a program that ran and is not the tool. A
+    failure of WSL's goes into `own`, the probe's report."""
+    rc, out, err, how = (seen.get(k) for k in ("rc", "out", "err", "how"))
+    if how is not None:
+        reason = _probe_failure(rc, out, err, how) or how
+        return "a path inside WSL, but WSL could not be started: %s" % reason
+    if wsl_said(out):
+        line = wsl_line(out)
+        own.append(line)
+        return "a path inside WSL, but WSL could not be started: %s" % line
+    if rc != 0 and not out:
+        said = wsl_exec_failure(_decode(err))
+        if said is not None and said[0] == "file":
+            return ("a path inside WSL; WSL could not run it in your default "
+                    "WSL distribution: %s" % said[1])
+        if said is not None:
+            own.append(said[1])
+            return ("a path inside WSL, but WSL could not be started: %s"
+                    % said[1])
+    if rc == 0:
+        return ("a path inside WSL, which runs in your default WSL "
+                "distribution, but is not %s" % name)
+    return ("a path inside WSL, which does not run as %s in your default WSL "
+            "distribution" % name)
+
+
+def _windows_path(path):
+    """A drive path or a UNC path: one only Windows can run."""
+    return bool(_DRIVE_RE.match(path) or path.startswith("\\")
+                or _WSL_UNC_RE.match(path))
+
+
+def _off_windows_why(name):
+    """Why a Windows path is refused here, for the platform Sublime runs on
+    (R2-4, F5)."""
+    if sys.platform == "darwin":
+        return ("a Windows path; Sublime runs on macOS here: give %s's path "
+                "on this Mac (e.g. /opt/homebrew/bin/%s)" % (name, name))
+    if "microsoft" in platform.release().lower():
+        return ("a Windows path; Sublime runs inside WSL here, where a "
+                "Windows program cannot open PdfPane's paths: give %s's path "
+                "inside WSL (e.g. /usr/bin/%s)" % (name, name))
+    return ("a Windows path; Sublime runs on Linux here: give %s's path on "
+            "this system (e.g. /usr/bin/%s)" % (name, name))
+
+
+def _override_tool(name, path, report, quiet):
+    """find_tool for an explicit path, its shapes in R2-2's order. It keeps
+    its own report (F1) -- appended to the caller's when one is given -- so
+    its line can tell WSL failing from the file failing."""
+    own = []
+
+    def refused(why):
+        if report is not None:
+            report.extend(own)
+        if not quiet:
+            print(override_refused(name, path, why))
+        return None
+
+    def found(spec):
+        if report is not None:
+            report.extend(own)
+        return spec
+
+    if sys.platform != "win32":
+        if _windows_path(path):
+            return refused(_off_windows_why(name))
+    else:
+        unc = _WSL_UNC_RE.match(path)
+        distro = None
+        if unc:
+            asked = []
+            distro = wsl_distro(report=asked)
+            named = unc.group(1)
+            if not distro:
+                return refused(
+                    "which names WSL's %s, and the default WSL distribution "
+                    "could not be asked (%s)"
+                    % (named, asked[0] if asked else "no answer"))
+            if named.casefold() != distro.casefold():
+                return refused(
+                    "which names WSL's %s; PdfPane runs WSL tools in your "
+                    "default WSL distribution %s: give the path inside %s, "
+                    "or make %s the default (wsl --set-default %s)"
+                    % (named, distro, distro, named, named))
+        if is_wsl_override(path):
+            argv = ["wsl.exe", "-e", win_to_wsl(path)]
+            seen = {}
+            version = _version_of(name, argv, report=own, seen=seen)
+            if version:
+                return found(ToolSpec(name, argv, "wsl", version,
+                                      distro=distro))
+            return refused(_wsl_failure_why(name, seen, own))
+        if _MNT_RE.match(path):
+            # A Windows program seen from WSL (F10): run through wsl.exe it
+            # would be handed /mnt/... PDF paths it cannot open.
+            return refused("a Windows program seen from WSL; give its "
+                           "Windows path: %s" % wsl_to_win(path))
+    version = _version_of(name, [str(path)], report=own)
+    if version:
+        return found(ToolSpec(name, [str(path)], "native", version))
+    return refused("which does not run as %s" % name)
+
+
 # --------------------------------------------------------- path translation
 
 _DRIVE_RE = re.compile(r"^([A-Za-z]):[\\/](.*)$", re.S)
-_WSL_UNC_RE = re.compile(r"^\\\\(?:wsl\$|wsl\.localhost)\\([^\\]+)(?:\\(.*))?$",
-                         re.I | re.S)
+_WSL_UNC_RE = re.compile(
+    r"^[\\/]{2}(?:wsl\$|wsl\.localhost)[\\/]([^\\/]+)(?:[\\/](.*))?$",
+    re.I | re.S)
 _MNT_RE = re.compile(r"^/mnt/([A-Za-z])(?:/(.*))?$", re.S)
 
 
@@ -1399,15 +1610,17 @@ def win_to_wsl(path):
     The \\wsl$ forms assume the distro in the path is the one our tools run
     in; translating across distros is not something we can do from here.
     """
+    # A WSL UNC path first, either slash: "//wsl.localhost/..." starts
+    # with "/" too (toolpath F6).
+    m = _WSL_UNC_RE.match(_strip_long_prefix(path))
+    if m:
+        rest = (m.group(2) or "").replace("\\", "/")
+        return "/" + rest.lstrip("/")
+
     if path.startswith("/"):
         return path
 
     path = _strip_long_prefix(path)
-
-    m = _WSL_UNC_RE.match(path)
-    if m:
-        rest = (m.group(2) or "").replace("\\", "/")
-        return "/" + rest.lstrip("/")
 
     if path.startswith("\\\\"):
         raise Said(
@@ -5608,7 +5821,10 @@ def _gather(names, overrides):
 def _add_optional(backend, names, overrides):
     """Add the optional tools that are there, on the backend's own side."""
     for name in names:
-        spec = find_tool(name, override_path=(overrides or {}).get(name))
+        # Quiet: an optional tool missing beside pdftoppm_path is said by
+        # printing when it is used, as a missing native one always was.
+        spec = find_tool(name, override_path=(overrides or {}).get(name),
+                         quiet=True)
         if spec is not None and spec.mode == backend.mode:
             backend.tools[name] = spec
 
