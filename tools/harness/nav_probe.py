@@ -318,6 +318,10 @@ on_page = v5.tab_place.current_page()
 v5.close()
 V.remember_page(PDF, 4)                 # written after the close
 view5._s["pdf_pane_page"] = 4
+# The line for page 9 is up already, and a place writes only a changed line:
+# cleared, a late update_status would show.
+v5.tab_place._status_line = None
+view5._st.pop("pdfpane", None)
 status_before = dict(view5._st)
 v5.deliver(v5.generation, v5.width, v5.invert, v5.tint, [on_page],
            {on_page: "drawn"}, None)
@@ -327,6 +331,38 @@ check("a delivery to a closed Viewer writes no place and no status",
       "on page %d, stored %s, pdf_pane_page %s, status %s"
       % (on_page + 1, V.remembered_page(PDF), view5._s.get("pdf_pane_page"),
          "unchanged" if view5._st == status_before else view5._st))
+
+# And the text worker's deliveries the same (the review of navfix, F1):
+# _run_text takes a job under the doc_gen close() has already bumped, so
+# deliver_text's doc_gen test passed it too. A find walk's hits landing
+# after the close scrolled the view and rewrote its find line; an index
+# error said 'could not index the text' on it.
+view6 = FakeView()
+v6 = V.Viewer(view6, PDF, backend)
+v6.start()
+for _ in range(60):
+    sublime.drain()
+    if v6.layout and v6.index_state == "complete": break
+    import time; time.sleep(0.03)
+sublime.drain()
+v6.tab_place.goto(0)
+sublime.drain()
+v6.start_search("the")
+walk_pages = list(v6._xml_urgent) or [0]
+walk_hits = v6._read_hits(walk_pages, "the")
+v6.close()
+sublime.drain()
+y_before, status_before = view6.y, dict(view6._st)
+v6._pending_step = 1                    # the walk still outstanding
+v6._delivered(v6.doc_gen, v6.search_gen, ("xml", walk_pages, "urgent"),
+              walk_hits, None)
+v6._delivered(v6.doc_gen, v6.search_gen, ("index", 0, 0), None, "boom")
+sublime.drain()
+check("a text delivery to a closed Viewer moves nothing and says nothing",
+      walk_hits and view6.y == y_before and view6._st == status_before,
+      "%d page(s) of hits, y %s -> %s, status %s"
+      % (len(walk_hits or ()), y_before, view6.y,
+         "unchanged" if view6._st == status_before else view6._st))
 
 # remember_page on the status tick: the same page at the front of the store
 # is nothing to record (no re-insert, nothing to save); the same page behind

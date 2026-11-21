@@ -792,7 +792,7 @@ better in every one of them.
 ## Where 2026-09-23 left it — READ THIS FIRST
 
 **2026-11-21: nav_probe's reopen flake was a product race** (branch `navfix`): a closed Viewer's late render delivery
-wrote its page into the place store; `deliver` now drops it, and `remember_page`'s inverted front test is fixed
+wrote its page into the place store; `deliver` and `deliver_text` now drop it, and `remember_page`'s inverted front test is fixed
 (4/40 -> 0/60 runs failing). The story: *And the probe that checked it made another probe flaky*, its 2026-11-21
 paragraph.
 
@@ -5735,7 +5735,12 @@ put the closed tab's page into the store over the 7 written after. The fake's cl
 not the cause: 4213's closed view does too (pdfpane.py `on_close`). Fixed: `deliver` drops a delivery for a closed
 Viewer (C4), close()'s comment corrected; nav_probe's "a delivery to a closed Viewer writes no place and no status"
 hands one to `deliver` directly (red with the guard removed); 0/60 runs fail with it. Class 3 in the editor: the
-late write carries the closed tab's own page, which any live tab re-stamps on its next poll. Found with it:
+late write carries the closed tab's own page, which its close already stored, and a live tab of the SAME document
+re-stamps on its next poll. The text worker had the same window (the review's F1): `_run_text` takes a job under the
+`doc_gen` close() has bumped, and `deliver_text` asked only `doc_gen` -- a find walk's hits landing after the close
+scrolled the view and rewrote `pdfpane_find`, an index error said "could not index the text" on it; `deliver_text`
+asks `_closed` too, nav_probe's "a text delivery to a closed Viewer moves nothing and says nothing" (red on the
+revert). Found with it:
 `remember_page`'s early return was inverted against its comment -- the same page at the front re-inserted and
 dirtied the store on every status tick, and the same page behind another document's never moved to the front, so
 PLACES_MAX evicted by a stale order. `==` now; two nav_probe rows (red on the revert).

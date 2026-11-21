@@ -3850,11 +3850,13 @@ class Viewer:
     def close(self):
         # The delivery gates first (round-2 F5'): every queued delivery
         # asks _closed or a generation, so none pushes onto a closed
-        # Viewer once these are set. deliver asks both: a worker that
-        # wakes between the bump below and _stopped (set at the end) takes
-        # a batch under the NEW generation, and its delivery passed the
-        # generation alone -- the closed Viewer's page then went into the
-        # place store after close (nav_probe's reopen arm, 4 runs in 40).
+        # Viewer once these are set. deliver and deliver_text ask both: a
+        # worker that wakes between the bumps below and _stopped /
+        # _text_stopped (set at the end) takes a job under the NEW
+        # generation or doc_gen, and its delivery passed that alone -- the
+        # closed Viewer's page then went into the place store after close
+        # (nav_probe's reopen arm, 4 runs in 40), and a find walk's late
+        # hits scrolled the view.
         VIEWERS.pop(self.view.id(), None)
         self._closed = True
         self.generation += 1
@@ -5893,7 +5895,10 @@ class Viewer:
         Master's own gates first -- doc_gen, then for each kind its own
         (`_annots_gen`, `search_gen`) -- and then the declined-reload rule's
         (0.2, _text_kept): the version it read, and the file after it."""
-        if doc_gen != self.doc_gen or not self.view.is_valid():
+        # A closed Viewer writes nothing (C4): doc_gen alone does not say
+        # so, see close().
+        if doc_gen != self.doc_gen or self._closed \
+                or not self.view.is_valid():
             # Whatever was in flight describes a document that is gone. The
             # link pass has to be re-armed or start_links() would decline
             # forever, having already moved off "absent".
