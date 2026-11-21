@@ -121,7 +121,9 @@ His answer to the split, 2026-11-21: "do what you think is best here".
   walkOutline` (not `_WALK_JS` / `function walk`: those are the save scripts' annotation walk, F10), is spliced into
   `_OUTLINE_JS` (the worker's read) and into `_GEOMETRY_JS`, behind `scriptArgs[2] == "1"`, after the last P line. It
   is today's walk in its own `try`, ending `OUTLINE-END`, `OUTLINE-FAILED` on a caught throw, or `OUTLINE-CUT` past
-  `WALK_BUDGET_S` = 5 s. Before it the geometry script prints `REPAIRED <0|1>` from `doc.wasRepaired()` (SD-7: the flag
+  the budget its caller passes: the geometry run passes `WALK_BUDGET_S` = 5 s; the worker's `outline()` passes none
+  and walks the whole outline, as master's did (the review's F1: budgeted too, it returned the prefix walked so far as
+  a "ready" outline -- a lying § past the cut; a pin runs it under a clock past every deadline). Before it the geometry script prints `REPAIRED <0|1>` from `doc.wasRepaired()` (SD-7: the flag
   flips only when something read is broken).
 - **`MuPdfBackend.geometry_outline(pdf, password, progress)` → `(boxes, entries | None)`**, on MuPdfBackend only;
   `geometry()` is `geometry_outline(walk=False)[0]`, so the verdict (the count check, `_REPAIR_RE`, `_pages_agree`,
@@ -145,8 +147,10 @@ His answer to the split, 2026-11-21: "do what you think is best here".
   "absent" and `start_outline()` after the landing, as before. A failed reload keeps the outline with the layout it
   keeps. The carried start reads it on the worker (change 6 dropped, A7).
 - **The outline panel:** a pick re-finds its entry in the outline the Viewer holds now (B1) -- by index when the
-  lengths agree and (depth, title) match, else by (depth, title), else nothing -- so a panel opened during a read never
-  jumps by the old entries into the new layout. `run` and `_wait` test unavailability through one helper,
+  lengths agree and (depth, title) match, else by (depth, title), else it is a cancel (the reader put back, nothing
+  pushed on Back: the review's F4) -- so a panel opened during a read never jumps by the old entries into the new
+  layout. Declared, class 3 (the review's F5): when the lengths differ, a (depth, title) that repeats -- "Exercises"
+  in every chapter -- re-finds the first of them. `run` and `_wait` test unavailability through one helper,
   `_outline_unavailable` (F9), so Part 2's state cannot reach one and miss the other.
 
 **Measured before building (SD-4, rig README *SD-4 (7ce192e)*):** the walk adds ~0.053 s (+6 %) to pgfmanual's
@@ -158,7 +162,11 @@ P counts unchanged. One whole-document mutool run fewer per open and per rebuild
   with it, as any slow rebuild does. The walk adds 0.053 s on pgfmanual (SD-4).
 - **X-SD-DAMAGED:** a recoverable DamagedDocument's reload reads its outline on the worker (the entries are not
   carried on the exception), so the § is absent from the landing to that read.
-- **X-SD-WALK:** a huge outline delays the landing by its walk, at most `WALK_BUDGET_S`; past that the worker reads it.
+- **X-SD-WALK:** a huge outline delays the landing by its walk; the walk is cut at `WALK_BUDGET_S` and the worker
+  then reads the whole outline (no budget there). `loadOutline()` itself counts against the deadline but cannot be
+  interrupted: 0.63 s for 100k entries, 1.66 s for 300k, 3.47 s for 600k (the review, headless mutool 1.23.10), so the
+  delay passes 5 s only near 900k entries; mutool runs out of memory long before a walk could reach the run's
+  timeout, and an out-of-memory kill (rc ≠ 0) takes the re-run.
 
 **Part 2: outlines of damaged PDFs -- Deferred (2026-11-21).** The trust rule (Round 2b) with attack-2b's findings.
 **Class 1, latent in master today and unchanged by Part 1:** `outline()` installs a partial outline as "ready" when
@@ -168,8 +176,11 @@ installs); the trust rule's false positives (attack-2b F2-F6) need their own rou
 what you think is best here".
 
 **Rows** (each revert red, PYTHONDONTWRITEBYTECODE=1, `__pycache__` purged): test_renderer `TestGeometryOutline` p1-p7,
-p15 (real mutool 1.23.10; p2-p4 patch `run_bytes`, p5 synthetic streams, p6 a 25 ms-per-entry stub cut at the budget);
-tools/harness/section_probe.py p8-p13, p16-p18 (the real viewer and MuPDF behind a stand-in WITH `geometry_outline`);
+p15 (real mutool 1.23.10; p2-p4 patch `run_bytes`, p5 synthetic streams, p6 a 25 ms-per-entry stub cut at the budget,
+and the worker's walk unbudgeted under a clock past every deadline);
+tools/harness/section_probe.py p8-p13, p16-p18 (the real viewer and MuPDF behind a stand-in WITH `geometry_outline`;
+after the review also an emptied outline taking the § off the titles, a no-outline open with no worker read, the gone
+pick as a cancel, the same-length index path with a repeated title);
 disk_probe P14; test_wiring `TestSectionDrop` (p14's class gate, p17's one helper). The other probes' stand-ins have no
 `geometry_outline` and test the fallback path; phantom_probe's direct outline deliveries carry the read generation.
 
