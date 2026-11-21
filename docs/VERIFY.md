@@ -34,7 +34,7 @@ left, each answerable by a run of that rig (`../PdfPane-Rig`, frozen since
 2026-10-14) on its clean profile once its next build step (stage 1b) is in.
 Its first batch (2026-10-10) answered five, narrowed two, and found that a PDF
 tab never wears a project's scheme. Boxes marked [dev rig] are the dev rig's
-(`../PdfPane-DevRig`), the small rig agents drive while building: 32 are
+(`../PdfPane-DevRig`), the small rig agents drive while building: 31 are
 open, and Copy ▸ Image's jobs ran on it.
 Skip them in a sitting; a run that settles one moves it to
 *Answered* like any tick. Section 2 is gone from this list: it was a design
@@ -845,18 +845,6 @@ between are your hands.
       denied". TP-7: the settings comment's example pasted into User --
       Sublime parses it. **Working:** each line in the console as the
       design words it; the backend line in self-check.
-- [ ] [dev rig] **Outlines of damaged PDFs on the build** (built
-      2026-11-21, branch `outline-trust`; spec
-      `~/.claude-scratch/pdfpane/outline-trust/design.md`, 'Rig after the
-      build'; 4215 + 4213; generated fixtures, `tests/fixtures/
-      outline_cases.py`). OT-1: B (one lost item) -- the § on the prefix's
-      pages, none from its last page on, the panel's last row and its
-      no-op pick. OT-2: M3 -- the hole's pages show no §. OT-3: pgfmanual,
-      verify and rotated-and-large -- the bar's § on 20 sampled pages equals
-      the destination-sorted read; the panel's rows in outline order
-      (rotated-and-large's Parts under their own parents). OT-4: a plugin
-      reload over B (the worker's read) -- the same § as the open.
-      **Working:** no wrong § on the sampled pages; the panel's sentence.
 - [ ] **Inline pages, by your eye** (built 2026-11-20). The default look
       (an 8 px space over the 11 px title, as the fold's), the titles in the
       shield's face (Consolas) whatever your editor's face, and
@@ -1332,6 +1320,7 @@ in `docs/PLAN.md`; this is only an index so nothing looks unasked.
 | J2b (the dev rig, 2026-11-13): does the transparent picture paste like Paint's own copy? | **Yes** — pasted onto a blue canvas in Paint, ours and Paint's agree within 1 level on all 256 pixels, faint where the picture is faint, no white or black; RichEdit, WinForms and WPF read both the same (on white). Snipping Tool and Win+V not tried. |
 | Typing says no "In selection" (the dev rig, fa-isel2, 2026-11-14, 4215 and 4213)? | **Yes** — no line in any typed or pasted query with In selection off (a39b3cb posted it 2 to 4 times per query, the same keys); each query searched. The line's true case could not be produced live: with In selection on, Sublime landed nowhere (*"Unable to find … in selection"*), so it stands on the harness's positive controls. |
 | The section drop, Part 1, on the build (the dev rig, 6653b4b and 9a35d75, 2026-11-21, 4215 and 4213)? | **Yes, after one fix** — SD-1/2/3/5/6/8 pass on 6653b4b: the § never leaves the bar through 16 rebuilds, a renamed section changes at the landing, a fresh open pushes once with the § in the titles, a killed walk still opens. SD-4b failed there (big20k's 20,000-item outline: `loadOutline()` ~7.7 s over 9p, the landing ~8 s later, the outline read twice); 9a35d75 skips the walk past 3 s, and the re-check read it once, landing as master within the drive's noise, pgfmanual still walking. SD-7b documents Part 2's case. PLAN, *The section drop after a rebuild, Part 1*. |
+| Outlines of damaged PDFs on the build (the dev rig, 9681c35, 2026-11-21, 4215 and 4213)? | **Yes** — OT-1: B's pages show no §, the panel's last row says nothing more can be shown and its pick leaves the reader where it was (same page and y, Back stack unchanged); a second fixture with a deeper cut kept the prefix's § before it. OT-2: M3's hole shows no §, the page after it its own. OT-3: pgfmanual, verify and rotated-and-large — 20 of 20 sampled pages equal a destination-sorted read computed from an independent mutool walk (rotated-and-large's 9 pages where master named "Part II" among them); the panels' rows equal the walk in outline order. OT-4: a plugin reload reads the outline through the worker, the same § on every page. Master, the same reads: 9 of 12 damaged pages wrong. PLAN, *Outlines of damaged PDFs (Part 2)*. |
 
 ## Standing platform facts
 

@@ -194,6 +194,17 @@ page-1 entry LAST before a break does not pull the cut to p.1: cut_from is the l
 page-1 hole (Ch1 p.2, Ch2 p.9, "Back" p.1, a lost item: from p.9, so pp.2-8 keep a true "Ch1"; read literally, B-2
 rule 1 would blank everything -- the review's F4, the better choice).
 
+**The rig** (*Outline trust (9681c35)* in the rig README, 4215 and 4213, recorded; expected values from an independent
+mutool walk, not PdfPane's code): OT-1 to OT-4 pass on both builds. B shows no § on pages 1-3 (its last good entry is
+on p.1), so a supplement fixture b1 (Ch1 p.1, 1.1 p.3, a lost item) showed the prefix's "Ch1" on pp.1-2 and none from
+p.3; the cut row's pick returned the reader to the same page and y with the Back stack unchanged. M3: no § on pp.1-2,
+"Item three" on p.3, Item two not in the panel. OT-3: 20 of 20 sampled pages on pgfmanual (1,182 panel rows equal the
+walk), verify (39) and rotated-and-large (150 rows in the file's own tree; "Plots", "Line styles", "Fill styles" on
+pp.25-33 where master said "Part II"). OT-4: a plugin reload read all three outlines through the worker in 1.10-1.25 s
+with the open's gaps and the same §. The positive control on master (c91308f, 4215): 9 of the 12 damaged pages show
+a wrong §. Not answered: moving onto the cut row with the arrow keys (filter + Enter only), and the cut row's look
+(crops in `~/.claude-scratch/pdfpane/outline-trust/rig/look/`).
+
 ## Tool paths: a path inside WSL on Windows  *(built 2026-11-21, branch `toolpath`)*
 
 **The promise and the code.** The settings file said a Windows path "is accepted and translated for WSL, and vice
