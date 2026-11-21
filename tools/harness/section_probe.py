@@ -81,11 +81,15 @@ class Outlined:
         if self.fail is not None:
             fail, self.fail = self.fail, None
             raise fail
-        boxes, entries = self.real.geometry_outline(pdf, password, progress,
-                                                    walk)
+        boxes, read = self.real.geometry_outline(pdf, password, progress,
+                                                 walk)
         if self.rewrite is not None:
-            entries = self.rewrite(entries)
-        return boxes, entries
+            # The rewrite says what the entries are (or None: no outline
+            # came with the read); its outline is read clean.
+            entries = self.rewrite(read[0] if read is not None else None)
+            read = None if entries is None else (entries,
+                                                 R.clean_gaps(entries))
+        return boxes, read
 
     def geometry(self, *a, **k):
         self._gate("geometry")
@@ -261,7 +265,7 @@ check("p8 the reload's read: the old outline, its state and the bar's "
       "section stay", during == (True, "ready", section_before)
       and section_before, repr((during, section_before)))
 check("p8 ... equal entries at the landing: the SAME object, no title "
-      "memo dropped", v.outline is first and v._title_outline is first
+      "memo dropped", v.outline is first and v._title_outline[0] is first
       and v.outline_state == "ready", repr(v.outline_state))
 check("p8 ... and no worker read of the outline",
       backend.calls["outline"] == 0, repr(dict(backend.calls)))
@@ -499,7 +503,7 @@ try:
     # The review's F5: the same length -- each entry two pages on, none
     # gone -- and one (depth, title) twice: the index finds the pick's own
     # entry, where a lookup by (depth, title) alone would take the first.
-    source = REAL.outline(VERIFY)
+    source = REAL.outline(VERIFY)[0]
     pages_now = v.n_pages()
     a, b = next((a, b) for a in range(len(source))
                 for b in range(a + 1, len(source))

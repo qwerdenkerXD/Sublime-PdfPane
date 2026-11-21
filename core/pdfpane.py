@@ -6141,16 +6141,11 @@ class PdfPaneOutlineCommand(PdfPaneBase):
         viewer = self.loaded()
         if not viewer:
             return
-        if not viewer.backend.supports_outline:
-            return sublime.status_message(
-                "PdfPane: the %s backend cannot read outlines; install "
-                "mutool for that" % viewer.backend.name)
         window = self.view.window()
         if viewer.outline_state == "ready":
             return self._show(window, viewer)
         if _outline_unavailable(viewer):
-            return sublime.status_message(
-                "PdfPane: the outline could not be read")
+            return sublime.status_message(outline_sentence(viewer))
         # Still in flight, or never asked for -- which happens for a tab
         # restored before the worker ran. Ask, and come back.
         viewer.start_outline()
@@ -6163,16 +6158,22 @@ class PdfPaneOutlineCommand(PdfPaneBase):
             return
         if viewer.outline_state == "ready":
             return self._show(window, viewer)
-        if tries <= 0 or _outline_unavailable(viewer):
+        if _outline_unavailable(viewer):
+            # Turned "failed" in the wait: said as what it is, never "not
+            # ready yet" about an outline that will not come (R2-3 e).
+            return sublime.status_message(outline_sentence(viewer))
+        if tries <= 0:
             return sublime.status_message(
                 "PdfPane: the outline is not ready yet -- try again")
         sublime.set_timeout(
             lambda: self._wait(window, viewer, tries - 1), 50)
 
     def _show(self, window, viewer):
+        said = outline_sentence(viewer)
+        if said is not None:
+            return sublime.status_message(said)
         entries = viewer.outline
-        if not entries:
-            return sublime.status_message("PdfPane: this PDF has no outline")
+        cut_from = viewer.outline_gaps.cut_from
 
         # QuickPanelItem, not the two-line [title, "page N"] rows this had.
         # The page number is an ANNOTATION -- right-aligned on the same line,
@@ -6182,6 +6183,13 @@ class PdfPaneOutlineCommand(PdfPaneBase):
         # four-level outline look flat.
         items = [_outline_item(depth, title, page)
                  for depth, title, page in entries]
+        if cut_from is not None:
+            # The walk broke off: a last row that says so, true for a lost
+            # object and a healthy title-less last item alike (R2-3 a);
+            # picking it is a cancel.
+            items.append(_outline_item(
+                0, "\u2026 nothing more of the outline can be shown", cut_from,
+                annotation="from p. %d" % cut_from))
         # The view he is in (F-OUTLINE): its page, and it jumps.
         place = viewer.place(self.view)
         here = place.current_page()
@@ -6196,8 +6204,9 @@ class PdfPaneOutlineCommand(PdfPaneBase):
         left = place.reader_anchor()
 
         def chosen(index):
+            # The cut's row is no entry: a cancel, before any lookup (R2-3 d).
             page = _outline_page_now(viewer, entries, index) \
-                if index >= 0 else None
+                if 0 <= index < len(entries) else None
             if page is not None:
                 # Back returns to where he was before the panel: the preview
                 # has already moved the view, so goto's own push would keep
@@ -6223,12 +6232,40 @@ class PdfPaneOutlineCommand(PdfPaneBase):
         sublime.show_quick_panel(window, items, chosen, 0, start, previewed)
 
 
+def outline_sentence(viewer):
+    """What the outline command says in place of a panel, or None when it
+    shows one: every sentence true (outlines of damaged PDFs, B-4), one
+    helper for run, the wait and _show. "This PDF has no outline" only when
+    the walk printed no item at all."""
+    name = os.path.basename(viewer.path)
+    state = viewer.outline_state
+    if state == "unsupported" or not viewer.backend.supports_outline:
+        return ("PdfPane: the %s backend cannot read outlines; install "
+                "mutool for that" % viewer.backend.name)
+    if state == "failed":
+        return "PdfPane: the outline of %s could not be read" % name
+    if state != "ready" or viewer.outline:
+        return None
+    gaps = viewer.outline_gaps
+    if gaps.why == "loops":
+        return ("PdfPane: the outline of %s loops back on itself and cannot "
+                "be shown" % name)
+    if gaps.why == "breaks" and not gaps.prefix_items:
+        return ("PdfPane: the outline of %s could not be read -- it breaks "
+                "off at its first entry" % name)
+    if gaps.printed:
+        return ("PdfPane: none of the outline's entries points to a page in "
+                "this PDF")
+    return "PdfPane: this PDF has no outline"
+
+
 def _outline_unavailable(viewer):
     """Will the outline not come for this document? The one test for the
     command's run and its wait alike (Part 1, F9), so a state added later
     cannot reach one and miss the other -- and leave the wait saying "not
     ready yet -- try again" about an outline that never will be."""
-    return viewer.outline_state in ("failed", "unsupported")
+    return viewer.outline_state in ("failed", "unsupported") \
+        or not viewer.backend.supports_outline
 
 
 def _outline_page_now(viewer, entries, index):
@@ -6251,7 +6288,7 @@ def _outline_page_now(viewer, entries, index):
     return None
 
 
-def _outline_item(depth, title, page):
+def _outline_item(depth, title, page, annotation=None):
     """One outline row, as a QuickPanelItem where the build allows it.
 
     `sublime.QuickPanelItem` is build 4083 and `annotation` came with it,
@@ -6262,10 +6299,11 @@ def _outline_item(depth, title, page):
     """
     label = ("\u2003" * max(0, int(depth))) + title
     try:
-        return sublime.QuickPanelItem(label, annotation="p. %d" % page,
-                                      kind=_OUTLINE_KIND)
+        return sublime.QuickPanelItem(
+            label, annotation=annotation or "p. %d" % page,
+            kind=_OUTLINE_KIND)
     except Exception:
-        return [label, "page %d" % page]
+        return [label, annotation or "page %d" % page]
 
 
 # Depth is shown by indent; the kind tile is what gives every row the same

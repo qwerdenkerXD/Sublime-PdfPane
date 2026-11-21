@@ -3016,8 +3016,11 @@ class Viewer:
         self.annots_state = "absent"
 
         # The document's own table of contents: (depth, title, page),
-        # page 1-based, in the order the file lists them.
+        # page 1-based, in the order the file lists them -- and where it
+        # cannot name the section, with the index section_at reads it by
+        # (R.OutlineGaps: a cut, holes; outlines of damaged PDFs, B-3).
         self.outline = []
+        self.outline_gaps = R.NO_GAPS
         self.outline_state = "absent"
 
         # Annotations the reader has made and not yet saved. They live on
@@ -3435,7 +3438,7 @@ class Viewer:
         # and no second full push follows (Part 1 P1-2). None: the worker
         # reads it (start_outline below).
         if outline is not None:
-            self._install_outline(outline)
+            self._install_outline(*outline)
         self.apply_phantoms()
         # Where this document was last left. Restored before the first paint
         # so the reader never sees page 1 flash past. A reload's own place
@@ -5040,10 +5043,13 @@ class Viewer:
             self._title_scale = 1.0
         inputs = (n, paper, pad, self._title_scale, header)
         if inputs != self._title_inputs \
-                or self.outline is not self._title_outline:
+                or self._title_outline is None \
+                or self.outline is not self._title_outline[0] \
+                or self.outline_gaps is not self._title_outline[1]:
             self._titles.clear(), self._html.clear()
             self._title_inputs = inputs
-            self._title_outline = self.outline
+            # The outline and its gaps, held: a section moves with either.
+            self._title_outline = (self.outline, self.outline_gaps)
         # PhantomSet.update() diffs on (region, content, layout, on_navigate)
         # and only calls add_phantom for a tuple it has not seen, so a
         # delivery that changes one page really does redraw one page.
@@ -6433,49 +6439,50 @@ class Viewer:
             print("PdfPane: could not read the outline: %s"
                   % (error or "no data"))
             return
-        if self._install_outline(entries):
+        # (entries, gaps) from the walk; a plain list from a backend with no
+        # walk of its own (a stand-in) is an outline read clean.
+        entries, gaps = entries if isinstance(entries, tuple) \
+            else (entries, None)
+        if self._install_outline(entries, gaps):
             debug("outline: %d entries" % len(entries))
             # The titles name each page's section. A new outline is a new
             # list, so apply_phantoms drops the title and body memos by
             # itself; it only has to be asked.
             self.apply_phantoms()
 
-    def _install_outline(self, entries):
+    def _install_outline(self, entries, gaps=None):
         """The ONE writer of a read outline (Part 1 P1-2, A8): the open's
-        and the reload's landings, and the worker's delivery. Equal entries
-        keep the old list object, so the title memo (keyed on its identity)
-        sees no change and nothing is pushed again. State "ready"; a want
-        still queued is cleared and the read generation bumped, so a worker
-        read asked for before this one is dropped at its delivery. True if
-        the outline changed."""
+        and the reload's landings, and the worker's delivery -- its entries
+        and its gaps together (outlines of damaged PDFs, B-3; None: read
+        clean, its index built here, once). Equal entries AND gaps keep the
+        old objects, so the title memo (keyed on their identities) sees no
+        change and nothing is pushed again. State "ready" for every outcome
+        (a cycle's too: entries [] and its gaps); a want still queued is
+        cleared and the read generation bumped, so a worker read asked for
+        before this one is dropped at its delivery. True if it changed."""
+        if gaps is None:
+            gaps = R.clean_gaps(entries)
         with self.text_cond:
             self._outline_want = False
             self._outline_gen += 1
         self.outline_state = "ready"
-        if entries == self.outline:
+        if entries == self.outline and gaps == self.outline_gaps:
             return False
-        self.outline = entries
+        self.outline, self.outline_gaps = entries, gaps
         return True
 
     def section_at(self, page):
-        """The last outline entry at or before a 0-based page, or None.
+        """The outline entry naming a 0-based page's section, or None.
 
-        A bisect over a list that is already in document order, so the
-        status line can say which section the reader is in without walking
-        the outline eight times a second. Returns the (depth, title, page)
-        tuple as it was read.
+        The outline's entries, read in destination order through the
+        derived index (OutlineGaps.index, sorted once per installed
+        outline): the last entry whose destination is at or before the
+        page -- a bisect, so the status line can ask eight times a second.
+        None where the walk shows the outline cannot say: at or past a cut,
+        inside a hole (outlines of damaged PDFs, B-3). Returns the (depth,
+        title, page) tuple as it was read.
         """
-        if not self.outline:
-            return None
-        want = page + 1
-        lo, hi = 0, len(self.outline)
-        while lo < hi:
-            mid = (lo + hi) // 2
-            if self.outline[mid][2] <= want:
-                lo = mid + 1
-            else:
-                hi = mid
-        return self.outline[lo - 1] if lo else None
+        return R.section_of(self.outline, self.outline_gaps, page + 1)
 
     # -- annotations the reader makes ---------------------------------
 
@@ -10250,10 +10257,10 @@ class Viewer:
         # (Part 1 P1-2). None: no outline came with the read, and the worker
         # reads it after the landing (start_outline below), as before.
         if outline is not None:
-            self._install_outline(outline)
+            self._install_outline(*outline)
         else:
-            if self.outline:
-                self.outline = []
+            if self.outline or self.outline_gaps != R.NO_GAPS:
+                self.outline, self.outline_gaps = [], R.NO_GAPS
             self.outline_state = "absent"
         self.apply_phantoms()
         self.restore_anchor()

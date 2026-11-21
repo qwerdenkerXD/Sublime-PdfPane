@@ -459,7 +459,7 @@ def emptied(view):
 
 fresh_store(1)
 v, view = scene()
-v.outline = [(0, "Opening", 1), (0, "Far away", 40)]
+v._install_outline([(0, "Opening", 1), (0, "Far away", 40)])
 v.failed = set([0, 39])
 p = v.tab_place
 tick(v)

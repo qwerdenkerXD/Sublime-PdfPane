@@ -6341,6 +6341,28 @@ class TestToolPaths(unittest.TestCase):
                          "\\usr\\bin\\mutool")
 
 
+class TestOutlineTrust(unittest.TestCase):
+    """Outlines of damaged PDFs (outline-trust/design.md, Round 3): the pin
+    beside test_renderer's TestOutlineTrust and outline_probe."""
+
+    def test_ot7_one_sentence_helper(self):
+        """ot7 (DRY): the outline command's run, its wait and _show say
+        what they say through outline_sentence, and no sentence about an
+        outline that cannot be shown is written anywhere else."""
+        defs = _defs(_tree("pdfpane.py"))
+        sentence = ast.unparse(defs["outline_sentence"])
+        for phrase in ("loops back on itself", "breaks off at its first entry",
+                       "points to a page in this PDF", "has no outline",
+                       "could not be read"):
+            self.assertIn(phrase, sentence, phrase)
+        for name in ("run", "_wait", "_show"):
+            code = ast.unparse(defs["PdfPaneOutlineCommand." + name])
+            self.assertIn("outline_sentence(viewer)", code, name)
+            for phrase in ("has no outline", "could not be read",
+                           "loops back"):
+                self.assertNotIn(phrase, code, name)
+
+
 class TestSectionDrop(unittest.TestCase):
     """The section drop, Part 1 (section/design.md 'Part 1 -- build spec'):
     the pins beside section_probe's and test_renderer's behaviour rows."""
