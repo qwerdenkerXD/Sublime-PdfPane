@@ -1322,7 +1322,10 @@ def _lookup_answer(found):
         if synctex_known()[0] == "absent":
             return ("absent",)
         failure = synctex_failure()
-        return ("failed", failure or "the synctex probe failed",
+        # A plain str: the answer is kept in the list's sources, which a
+        # plugin reload carries as plain data (review F1). The reason's kind
+        # is read from synctex_failure() where it matters (_pause_probe).
+        return ("failed", str(failure or "the synctex probe failed"),
                 getattr(failure, "detail", ""), "probe")
     if kind == "data":
         return ("failed", "the SyncTeX data is gone", "", "data")
@@ -1524,10 +1527,11 @@ def _publish(found, error, trouble=(), key=None, looked_at=None,
         _tool_trouble = trouble
         _published_key = key
         _looked_at = looked_at or time.time()
-        mutool = [entry for entry in trouble if entry[0] == "mutool"]
+        mutool = [entry for entry in trouble
+                  if entry[R.ENTRY_NAME] == "mutool"]
         _mutool_why = _mutool_why_of(mutool, _published_key)
         _bar_trouble = R.tool_trouble(
-            [entry for entry in mutool if entry[1] is not None])
+            [entry for entry in mutool if entry[R.ENTRY_SETTING] is not None])
         waiters = list(_discovery_waiters)
         del _discovery_waiters[:]
     for callback, _late_line in waiters:
@@ -1560,17 +1564,23 @@ def looked_at():
     return _looked_at
 
 
-def backend_clause(viewer, can):
-    """Why this tab's backend cannot do what `can(backend)` asks (R3-4): the
-    backend found now, when it can and this tab's cannot -- a tab keeps the
-    backend it opened with, and the Viewer belongs to the buffer, so only
-    closing every view of it drops it; PdfPane: Reload keeps it -- else
-    why the published one is not MuPDF, or ''."""
+def found_now(viewer, can):
+    """The backend found now, when it can do what `can(backend)` asks and
+    this tab's cannot, as a clause -- a tab keeps the backend it opened
+    with, and the Viewer belongs to the buffer, so only closing every view
+    of it drops it; PdfPane: Reload keeps it -- else ''."""
     if _backend is not None and can(_backend) and not can(viewer.backend):
         return ("the %s backend is found now -- close every tab of %s "
                 "and open it again to use it"
                 % (_backend.name, os.path.basename(viewer.path)))
-    return _mutool_why
+    return ""
+
+
+def backend_clause(viewer, can):
+    """Why this tab's backend cannot do what `can(backend)` asks (R3-4): the
+    backend found now (found_now), else why the published one is not MuPDF,
+    or ''."""
+    return found_now(viewer, can) or _mutool_why
 
 
 def _a_command_waits():
@@ -6247,9 +6257,14 @@ class Viewer:
         if (len(self._index_read)
                 >= (self.n_pages() + INDEX_CHUNK - 1) // INDEX_CHUNK):
             self.index_state = "complete"
-            if hotspots and self.has_text:
+            if hotspots and self.has_text \
+                    and synctex_known()[0] == "present":
                 # Nothing about the window says this became available, so
-                # one line, once, when it actually does.
+                # one line, once, when it actually does -- and only when the
+                # probe has found synctex: the load does not ask (the index
+                # is started first, so prepare_sync declines), and a tool
+                # the probe found absent, or never asked about, is not
+                # "ready" (the rig's tool-trouble run, 9a).
                 self._set_sync_status(
                     "PdfPane: SyncTeX ready -- right-click a line and "
                     "choose \"Open the source of this line\"")
@@ -8434,7 +8449,10 @@ class Viewer:
     # same message on every keypress would be worse than useless.
     def _sync_cannot(self, key, short, long, loud):
         self._set_sync_status(short)
-        print("PdfPane: %s" % long.replace("\n", " "))
+        # One "PdfPane:" on the console line: a text that starts with its
+        # own "PdfPane ..." gets none added (the rig's tool-trouble run).
+        line = long.replace("\n", " ")
+        print(line if line.startswith("PdfPane ") else "PdfPane: " + line)
         if loud and key not in self._sync_told:
             self._sync_told.add(key)
             pdfpane_modal(self.view.buffer_id(), sublime.error_message,
@@ -8454,8 +8472,8 @@ class Viewer:
         if refusal is not None:
             return self._sync_cannot(
                 "tool",
-                "PdfPane: %s -- see \"PdfPane: SyncTeX status\""
-                % R.tool_trouble([refusal]),
+                "PdfPane: %s%s" % (R.tool_trouble([refusal]),
+                                   R.SEE_SYNCTEX_STATUS),
                 "PdfPane cannot do LaTeX synchronisation: %s\n\nRun "
                 "\"PdfPane: SyncTeX status\" for the details."
                 % R.trouble_lines([refusal]), loud)
@@ -10539,26 +10557,23 @@ class Viewer:
             return ()
         # The setting that kept mutool out, stored when discovery published
         # (R3-5): the poll reads one string, which changes only then.
+        note = self.backend.name
         if _bar_trouble:
-            return ("view only (%s; %s)" % (self.backend.name, _bar_trouble),)
-        return ("view only (%s)" % self.backend.name,)
+            note += "; " + _bar_trouble
+        return ("view only (%s)" % note,)
 
     def announce_backend(self):
         """Say once, per document, what this backend cannot do."""
         if self.backend.supports_stext:
             return
+        said = ("PdfPane: %s is drawn by %s, which can only render pages. No "
+                "%s" % (os.path.basename(self.path), self.backend.name,
+                        self._and_list(self.POPPLER_LOST)))
         clause = backend_clause(self, lambda backend: backend.supports_stext)
-        if clause:
-            # Installing mutool cannot help (R3-4): say what can.
-            print("PdfPane: %s is drawn by %s, which can only render pages. "
-                  "No %s: %s." % (os.path.basename(self.path),
-                                  self.backend.name,
-                                  self._and_list(self.POPPLER_LOST), clause))
-            return
-        print("PdfPane: %s is drawn by %s, which can only render pages. No "
-              "%s. Install mutool for those."
-              % (os.path.basename(self.path), self.backend.name,
-                 self._and_list(self.POPPLER_LOST)))
+        # Installing mutool cannot help when there is a clause (R3-4): it
+        # says what can.
+        print(said + (": %s." % clause if clause
+                      else ". Install mutool for those."))
 
     def update_status(self):
         """Every view's status line, each with its own page (Place)."""

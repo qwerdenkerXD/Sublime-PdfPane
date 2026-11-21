@@ -5280,9 +5280,9 @@ class TestToolTrouble(unittest.TestCase):
             (_wsl(name), wsl_absent(name))
             for name in ("mutool", "pdftoppm", "pdfinfo", "pdftotext")])
         self.assertEqual(text, (
-            "mutool was not found on PATH, and WSL could not run mutool in "
+            "no mutool on PATH answered, and WSL could not run mutool in "
             "your default WSL distribution: No such file or directory.\n"
-            "pdftoppm was not found on PATH, and WSL could not run pdftoppm "
+            "no pdftoppm on PATH answered, and WSL could not run pdftoppm "
             "in your default WSL distribution: No such file or directory.\n"
             "\n" + win_help))
         self.assertEqual([entry[4] for entry in trouble], ["file", "file"])
@@ -5307,14 +5307,14 @@ class TestToolTrouble(unittest.TestCase):
         text, trouble = self._error("win32", "mupdf", answers=[
             (_wsl("mutool"), wsl_absent("mutool"))])
         self.assertEqual(text, (
-            "mutool was not found on PATH, and WSL could not run mutool in "
+            "no mutool on PATH answered, and WSL could not run mutool in "
             "your default WSL distribution: No such file or directory.\n\n"
             "The mupdf backend was requested but is not installed.\n\n"
             + win_help))
         text, trouble = self._error("win32", "mupdf", answers=[
             (_wsl("mutool"), _NODISTRO)])
         self.assertEqual(text, (
-            "mutool was not found on PATH, and WSL could not be asked for "
+            "no mutool on PATH answered, and WSL could not be asked for "
             "it: %s.\n\nThe mupdf backend was requested but is not "
             "installed.\n\n%s" % (_NODISTRO_SAID, win_help)))
 
@@ -5351,7 +5351,7 @@ class TestToolTrouble(unittest.TestCase):
         self.assertTrue(text.startswith(line[len("PdfPane: "):] + "\n\n"))
         text, trouble = self._error("win32", answers=[
             (_wsl(name), _NODISTRO) for name in ("mutool", "pdftoppm")])
-        line = ("PdfPane: mutool was not found on PATH, and WSL could not be "
+        line = ("PdfPane: no mutool on PATH answered, and WSL could not be "
                 "asked for it: %s." % _NODISTRO_SAID)
         self.assertEqual(trouble[0], ("mutool", None, None, line, "wsl_said"))
         for old in ("did not answer", "may be installed", "estart",
@@ -5496,6 +5496,51 @@ class TestToolTrouble(unittest.TestCase):
         self.assertEqual(self._search("win32", [(_wsl("synctex"),
                                                  (1, b"", b"no such thing\n",
                                                   None))]), [])
+
+    def test_q3f_nothing_read_when_the_tool_printed(self):
+        """q3f (review F4, V17): the bare-name candidate printed on stdout,
+        so the tool ran and its stderr is its own: not read, whatever it
+        says."""
+        self.assertEqual(self._search("win32", [(_wsl("synctex"),
+                                                 (1, b"usage: synctex\n",
+                                                  _VSOCK, None))]), [])
+
+    def test_f2_a_unc_path_with_wsl_exe_unstartable(self):
+        """review F2: a \\\\wsl.localhost path while wsl.exe itself cannot
+        start says the launch error, never "timed out"; still a failure
+        (asked again), as before."""
+        unc = "\\\\wsl.localhost\\Ubuntu\\usr\\bin\\mutool"
+        trouble, report = [], []
+        lines = io.StringIO()
+        with mock.patch.object(sys, "platform", "win32"), \
+                mock.patch.object(renderer, "run_raw", _Answers([])), \
+                contextlib.redirect_stdout(lines):
+            spec = find_tool("mutool", override_path=unc, report=report,
+                             trouble=trouble)
+        line = ("PdfPane: mutool_path is set to %r, which names WSL's Ubuntu, "
+                "and the default WSL distribution could not be asked (wsl.exe "
+                "could not be started: FileNotFoundError: x)." % unc)
+        self.assertEntry((spec, trouble, report, lines.getvalue()), "mutool",
+                         "mutool_path", unc, line, "failed")
+        self.assertNotIn("timed out", lines.getvalue())
+        self.assertTrue(any(renderer.is_failure(r) for r in report))
+
+    def test_f3_a_program_on_path_that_did_not_answer(self):
+        """review F3: on win32 a `mutool` on PATH that ran and did not
+        answer as mutool -- a non-zero exit, or rc 0 with no version -- and
+        WSL has none: the line claims no absence from PATH."""
+        for label, answer in (("rc 3221225781", (3221225781, b"", b"", None)),
+                              ("rc 0, another program",
+                               (0, b"usage: mutool foo\n", b"", None))):
+            with self.subTest(label):
+                text, trouble = self._error("win32", "mupdf", answers=[
+                    (["mutool", "-v"], answer),
+                    (_wsl("mutool"), wsl_absent("mutool"))])
+                self.assertEqual(trouble[0][renderer.ENTRY_LINE],
+                                 "PdfPane: no mutool on PATH answered, and WSL "
+                                 "could not run mutool in your default WSL "
+                                 "distribution: No such file or directory.")
+                self.assertNotIn("not found", text)
 
     def test_q3e_a_native_candidate_reads_no_stderr(self):
         """q3e: a NATIVE candidate with the vsock bytes: nothing

@@ -421,14 +421,18 @@ PDF's build, the header says so and the links are underlined dim. When
 `synctex_path` unset and no `synctex` found, it says `source links: synctex
 was not found -- install it (TeX Live or MiKTeX) and restart Sublime, or set
 synctex_path`. With `synctex_path` set to a path that does not work, it
-says `synctex_path does not work -- see "PdfPane: SyncTeX status"`. With
+says `synctex_path does not work -- see "PdfPane: SyncTeX status"`, or
+`synctex_path could not be started -- see "PdfPane: SyncTeX status"` for a
+folder or a file that cannot be run. With
 `synctex_path` unset and a probe for `synctex` that did not answer -- it
 timed out, could not be started, or WSL reported an error -- it says
 `synctex did not answer (…) -- Find All again to look again`. When WSL
 itself could not be asked for it, it says `synctex could not be run (…) --
 install it or set synctex_path, then Find All again`. With `synctex_path`
 set and its probe failing, it says `synctex_path did not answer (…) -- see
-"PdfPane: SyncTeX status", then Find All again`.
+"PdfPane: SyncTeX status", then Find All again`, or `WSL could not be asked
+for synctex_path (…) -- see "PdfPane: SyncTeX status", then Find All again`
+when WSL itself said why.
 
 **In the bottom panel**, the default. It opens where the find panel was,
 one per window, and comes back with Find All or Sublime's panel switcher.

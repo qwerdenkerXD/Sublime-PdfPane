@@ -80,12 +80,15 @@ READER_STATE = {
 }
 ALREADY = ("PdfPane: already preparing %s for printing (%d of %d) -- "
            "\"PdfPane: Cancel printing\" stops it")
-NEEDS_PDFTOCAIRO = ("PdfPane: printing with Poppler needs pdftocairo (part "
-                    "of Poppler) -- install it, or mutool")
+_NEEDS_PDFTOCAIRO = ("PdfPane: printing with Poppler needs pdftocairo (part "
+                     "of Poppler)")
+NEEDS_PDFTOCAIRO = _NEEDS_PDFTOCAIRO + " -- install it, or mutool"
 #: The same, when mutool cannot be the answer: why, from backend_clause
-#: (R3-4).
-NEEDS_PDFTOCAIRO_BECAUSE = ("PdfPane: printing with Poppler needs pdftocairo "
-                            "(part of Poppler) -- install it; %s")
+#: (R3-4) ...
+NEEDS_PDFTOCAIRO_BECAUSE = _NEEDS_PDFTOCAIRO + " -- install it; %s"
+#: ... and when a backend found now can print: reopening is the remedy,
+#: not an install (review F6).
+NEEDS_PDFTOCAIRO_REOPEN = _NEEDS_PDFTOCAIRO + "; %s"
 RANGE_CAPTION = ("Print pages (Enter for all %d -- about %d MB on disk, more "
                  "for photographs):")
 NO_SPACE = "PdfPane: not enough space in %s to prepare %s (about %d MB)"
@@ -433,9 +436,13 @@ def start_print(subject, window, invoking=None, pages=None):
         return
     backend = viewer.backend
     if not backend.can_print():
-        clause = V.backend_clause(viewer, lambda found: found.can_print())
-        return _tell(window, NEEDS_PDFTOCAIRO_BECAUSE % clause if clause
-                     else NEEDS_PDFTOCAIRO)
+        can = lambda found: found.can_print()       # noqa: E731
+        clause = V.backend_clause(viewer, can)
+        if not clause:
+            return _tell(window, NEEDS_PDFTOCAIRO)
+        if clause == V.found_now(viewer, can):
+            return _tell(window, NEEDS_PDFTOCAIRO_REOPEN % clause)
+        return _tell(window, NEEDS_PDFTOCAIRO_BECAUSE % clause)
     count = viewer.n_pages()
     if pages is None and count > backend.print_threshold:
         return ask_pages(subject, window, invoking, viewer)

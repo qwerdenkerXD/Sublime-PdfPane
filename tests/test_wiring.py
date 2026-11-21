@@ -6408,10 +6408,23 @@ class TestToolTrouble(unittest.TestCase):
                 (synctex_again, "SYNCTEX_LOOK_AGAIN"),
                 ("WSL could not be asked for", "WSL_NOT_ASKED"),
                 ("PdfPane stopped its probe after", "STOPPED_AFTER"),
-                ("could not be started (", "override_line")):
+                ("could not be started (", "override_line"),
+                # review F7: each repeated phrase once, a constant and tails
+                ("failed its JavaScript check", "JS_CHECK"),
+                (' -- see "PdfPane: SyncTeX status"', "SEE_SYNCTEX_STATUS"),
+                ("on PATH answered, and", "_search_entry"),
+                ("backend was requested", "detect_backend"),
+                ("printing with Poppler needs pdftocairo",
+                 ("printing.py", "_NEEDS_PDFTOCAIRO")),
+                ("which can only render pages",
+                 ("viewer.py", "Viewer.announce_backend")),
+                ("view only (", ("viewer.py", "Viewer.backend_note")),
+                ("cannot read outlines", ("pdfpane.py", "outline_sentence"))):
             with self.subTest(phrase=phrase):
                 writers = [(m, o) for m, o, text in owned if phrase in text]
-                self.assertEqual(writers, [("renderer.py", owner)])
+                where = owner if isinstance(owner, tuple) else (
+                    "renderer.py", owner)
+                self.assertEqual(writers, [where])
         # "X could not be started" is tool_trouble's own sentence, the
         # second owner of those words (R3-2's table).
         self.assertEqual([(m, o) for m, o, text in owned
@@ -6463,8 +6476,9 @@ class TestToolTrouble(unittest.TestCase):
                       if isinstance(node, ast.Assign)
                       and any(isinstance(t, ast.Name) and t.id == "PAUSED"
                               for t in node.targets))
-        renderer = type("R", (), {"DID_NOT_ANSWER": _constant(
-            "renderer.py", "DID_NOT_ANSWER")})
+        renderer = type("R", (), {
+            name: _constant("renderer.py", name)
+            for name in ("DID_NOT_ANSWER", "SEE_SYNCTEX_STATUS")})
         paused = eval(compile(ast.Expression(paused), "PAUSED", "eval"),
                       {"R": renderer})
         for cause, text in (
@@ -6473,7 +6487,12 @@ class TestToolTrouble(unittest.TestCase):
                 ("probe_failed", paused["probe_failed"] % "…"),
                 ("probe", paused["probe"] % "…"),
                 ("setting_probe", paused["setting_probe"]
-                 % "synctex_path did not answer" % "…")):
+                 % "synctex_path did not answer" % "…"),
+                # review F5: each cause's second text
+                ("setting, could not be started",
+                 paused["setting"] % "synctex_path could not be started"),
+                ("setting_probe, WSL's own words", paused["setting_probe"]
+                 % "WSL could not be asked for synctex_path" % "…")):
             with self.subTest(cause):
                 self.assertIn(text, readme)
         for sentence in (

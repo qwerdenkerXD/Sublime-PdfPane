@@ -130,7 +130,7 @@ PAUSED = {
     # synctex_path unset, and no synctex found.
     "tool": ("synctex was not found -- install it (TeX Live or MiKTeX) and "
              "restart Sublime, or set synctex_path"),
-    "setting": '%s -- see "PdfPane: SyncTeX status"',
+    "setting": "%s" + R.SEE_SYNCTEX_STATUS,
     "data": "the SyncTeX data is gone -- rebuild, then Find All again",
     # synctex_path unset, and WSL itself could not be asked: true whatever
     # WSL said (the coordinator's call on review 11's F2).
@@ -140,8 +140,8 @@ PAUSED = {
     # could not start, WSL's ERROR line).
     "probe_failed": (R.DID_NOT_ANSWER % "synctex"
                      + " (%s) -- Find All again to look again"),
-    "setting_probe": ('%s (%%s) -- see "PdfPane: SyncTeX status", then Find '
-                      'All again'),
+    "setting_probe": ("%s (%%s)" + R.SEE_SYNCTEX_STATUS
+                      + ", then Find All again"),
     "failures": "lookups failed (%s) -- Find All again to retry",
 }
 #: A row's label, frozen or not: what a run's place is read from.
@@ -1320,7 +1320,7 @@ class List(listing.Holder):
 
     def _fresh_counts(self):
         """No failure counted, nothing paused."""
-        self.pause = None           # (cause, reason): "tool", "data", "failures"
+        self.pause = None           # (cause, reason): a cause of PAUSED
         self.pause_said = None      # its text, kept when it paused
         self.attempts = {}          # row -> its failed lookups
         self.failed_at = {}         # row -> when it last failed (_clock)
@@ -1385,7 +1385,7 @@ class List(listing.Holder):
         refusal = V.synctex_refusal()
         if refusal is not None:
             short = R.tool_trouble([refusal])
-            if refusal[4] == "unstartable":
+            if refusal[R.ENTRY_KIND] == "unstartable":
                 said = PAUSED["setting"] % short + ", then Find All again"
             else:
                 said = PAUSED["setting_probe"] % short

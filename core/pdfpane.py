@@ -5850,7 +5850,7 @@ class PdfPaneSynctexStatusCommand(sublime_plugin.WindowCommand):
             # FOUND" or "Searched" (R3-7); when it is the path to fix, when
             # PdfPane looks again.
             say("  " + R.trouble_lines([refusal]))
-            if refusal[4] in ("refused", "unstartable"):
+            if refusal[R.ENTRY_KIND] in ("refused", "unstartable"):
                 say("  " + R.SYNCTEX_LOOK_AGAIN)
         if state == "failed":
             # A probe that failed is not "not found" (find-all v3.15, L3).
@@ -5889,7 +5889,11 @@ class PdfPaneSynctexStatusCommand(sublime_plugin.WindowCommand):
                 % len(getattr(viewer.ps, "phantoms", ())))
             for phantom in getattr(viewer.ps, "phantoms", ())[:1]:
                 say("  on_navigate    %r" % (phantom.on_navigate,))
-            say("  usable here    %s" % viewer.sync_usable())
+            # Usable only when the probe this tab ran found synctex: never
+            # "ready" under its own NOT FOUND, FAILED or refusal line (the
+            # rig's tool-trouble run, 9a).
+            usable = viewer.sync_usable() and state == "present"
+            say("  usable here    %s" % usable)
             # What is actually in the phantoms on screen, rather than what
             # the code thinks it would build. The two came apart once
             # already: a page memoised before the index arrived kept a
@@ -5919,8 +5923,9 @@ class PdfPaneSynctexStatusCommand(sublime_plugin.WindowCommand):
                        html.count('<a href="%s"' % V.CLICK_HREF),
                        spans, len(links), 100.0 * area / page_area,
                        "" if page in viewer.cache else "  (no raster yet)"))
-            if not viewer.sync_usable():
-                say("    because: %s" % self._why_not(viewer, settings))
+            if not usable:
+                say("    because: %s" % self._why_not(viewer, settings,
+                                                      state))
             elif viewer.index_state == "complete" and viewer.line_boxes:
                 say("")
                 say("  Inverse search is ready: RIGHT-CLICK a line of")
@@ -6032,7 +6037,9 @@ class PdfPaneSynctexStatusCommand(sublime_plugin.WindowCommand):
         print(text)
         sublime.set_timeout(lambda: self._show(text), 0)
 
-    def _why_not(self, viewer, settings):
+    def _why_not(self, viewer, settings, state="present"):
+        """Why inverse search is not usable here; `state` is the synctex
+        probe's, as "The binary" above says it."""
         if not settings.get("synctex", True):
             return "\"synctex\" is false"
         if not viewer.backend.supports_stext:
@@ -6041,11 +6048,13 @@ class PdfPaneSynctexStatusCommand(sublime_plugin.WindowCommand):
             return ("the %s backend has no structured text -- inverse search "
                     "needs MuPDF%s" % (viewer.backend.name,
                                        "; " + clause if clause else ""))
-        if viewer.sync_absent:
+        if viewer.sync_absent or state != "present":
             refusal = V.synctex_refusal()
             if refusal is not None:
                 return ('%s (see "The binary" above)'
                         % R.tool_trouble([refusal]))
+            if state == "failed":
+                return 'the synctex probe failed (see "The binary" above)'
             return "the synctex binary was not found"
         if viewer.sync_sidecar is None:
             return "there is no .synctex.gz beside the PDF"
@@ -6262,12 +6271,10 @@ def outline_sentence(viewer):
     if state == "unsupported" or not viewer.backend.supports_outline:
         clause = V.backend_clause(viewer,
                                   lambda backend: backend.supports_outline)
-        if clause:
-            # Installing mutool cannot help (R3-4): say what can.
-            return ("PdfPane: the %s backend cannot read outlines; %s"
-                    % (viewer.backend.name, clause))
-        return ("PdfPane: the %s backend cannot read outlines; install "
-                "mutool for that" % viewer.backend.name)
+        # Installing mutool cannot help when there is a clause (R3-4): it
+        # says what can.
+        return ("PdfPane: the %s backend cannot read outlines; %s"
+                % (viewer.backend.name, clause or "install mutool for that"))
     if state != "ready":
         # Every other state that will not come ("failed", and whatever
         # _outline_unavailable names later) is said as what it is; one

@@ -1516,6 +1516,13 @@ def sibling_paths(pdftoppm, names):
     return found
 
 
+#: A trouble entry's fields (R3-1): a plain tuple -- it crosses a vouched
+#: reload (viewer.carry_backend) -- read by these indices.
+ENTRY_NAME, ENTRY_SETTING, ENTRY_WRITTEN, ENTRY_LINE, ENTRY_KIND = range(5)
+#: A mutool that could not run JavaScript, for any reason (F12, Re-check R7).
+JS_CHECK = "failed its JavaScript check"
+#: Where a set synctex_path's trouble is said in full (R3-7).
+SEE_SYNCTEX_STATUS = ' -- see "PdfPane: SyncTeX status"'
 #: The words of a WSL that could not be asked at all (its own UTF-16
 #: diagnostic), written once (R3-1, Re-check R9).
 WSL_NOT_ASKED = "WSL could not be asked for %s"
@@ -1883,8 +1890,16 @@ def wsl_distro(report=None):
         return os.environ.get("WSL_DISTRO_NAME", "")
     rc, raw_out, _err, how = run_raw(
         ["wsl.exe", "-e", "printenv", "WSL_DISTRO_NAME"], timeout=20)
+    if how is not None and how != "timed out":
+        # wsl.exe itself did not start: said as that, never "timed out"
+        # (review F2); a failure all the same, so it is asked again.
+        if report is not None:
+            launch = _strip_prefix(how, _NOT_STARTED)
+            report.append(Reason("wsl.exe could not be started: %s" % launch,
+                                 launch=launch))
+        return ""
     if how is not None:
-        rc = -1             # as run() reported a timeout or a launch error
+        rc = -1             # a timeout, as run() reported it
     if rc != 0 and report is not None:
         if rc == -1:
             report.append("timed out")
@@ -4708,9 +4723,9 @@ class MuPdfBackend(Backend):
         # "failed", not "has no JavaScript": a `run` that timed out or could
         # not start fails it too (F12, Re-check R7). Kept for discovery's
         # trouble entry (detect_backend).
-        self.unusable_line = ("PdfPane: ignoring a mutool that failed its "
-                              "JavaScript check: %s"
-                              % (detail[0] if detail else "no output"))
+        self.unusable_line = ("PdfPane: ignoring a mutool that %s: %s"
+                              % (JS_CHECK, detail[0] if detail
+                                 else "no output"))
         print(self.unusable_line)
         return False
 
@@ -6167,7 +6182,7 @@ def tool_trouble(entries):
     phrases = []
     for name, setting, _written, _line, kind in entries:
         if kind == "unusable":
-            phrase = "%s failed its JavaScript check" % (setting or name)
+            phrase = "%s %s" % (setting or name, JS_CHECK)
         elif setting is None:
             phrase = DID_NOT_ANSWER % name if kind == "failed" else None
         elif kind == "refused":
@@ -6188,7 +6203,7 @@ def tool_trouble(entries):
 def trouble_lines(entries):
     """The entries' own lines, as the console printed them, without the
     leading "PdfPane: ", one per line (R3-2)."""
-    return "\n".join(_without_prefix(entry[3]) for entry in entries)
+    return "\n".join(_without_prefix(entry[ENTRY_LINE]) for entry in entries)
 
 
 def _without_prefix(line):
@@ -6199,8 +6214,8 @@ def look_again_said(entries):
     """Does LOOK_AGAIN go with these entries (R3-2)? Only when one names a
     setting or a probe that a new look can change: never for WSL's own
     diagnostic or a file WSL could not run alone."""
-    return any(entry[4] in ("refused", "failed", "unstartable", "unusable")
-               for entry in entries)
+    return any(entry[ENTRY_KIND] in ("refused", "failed", "unstartable",
+                                     "unusable") for entry in entries)
 
 
 def _search_entry(name, reasons):
@@ -6224,13 +6239,16 @@ def _search_entry(name, reasons):
                 said.append(text)
         line = ("PdfPane: %s when PdfPane looked for it (%s); it may be "
                 "installed." % (DID_NOT_ANSWER % name, "; ".join(said)))
-    elif kind == "wsl_said":
-        said = next(r for r in reasons if reason_kind(r) == "wsl_said")
-        line = "PdfPane: %s was not found on PATH, and %s: %s." % (
-            name, WSL_NOT_ASKED % "it", wsl_text(said))
     else:
-        said = next(r for r in reasons if reason_kind(r) == "file")
-        line = "PdfPane: %s was not found on PATH, and %s." % (name, said)
+        # "No mutool on PATH answered": true whether none is there or one
+        # ran and did not answer as the tool (review F3) -- on win32, where
+        # these come from, the native search is the bare name on PATH.
+        if kind == "wsl_said":
+            said = next(r for r in reasons if reason_kind(r) == "wsl_said")
+            why = "%s: %s" % (WSL_NOT_ASKED % "it", wsl_text(said))
+        else:
+            why = next(r for r in reasons if reason_kind(r) == "file")
+        line = "PdfPane: no %s on PATH answered, and %s." % (name, why)
     return (name, None, None, str(line), kind)
 
 
@@ -6331,13 +6349,12 @@ def detect_backend(preference="auto", overrides=None, trouble=None):
     if preference != "auto":
         # Not "is not installed" when an entry says why it was not used:
         # mutool may well be installed (R3-9 row 4).
+        requested = "The %s backend was requested" % preference
         if any(kind != "file" and (kind != "wsl_said" or setting)
                for _n, setting, _w, _l, kind in trouble or ()):
-            requested = 'The %s backend was requested ("backend": "%s").' % (
-                preference, preference)
+            requested += ' ("backend": "%s").' % preference
         else:
-            requested = ("The %s backend was requested but is not installed."
-                         % preference)
+            requested += " but is not installed."
         help_text = "%s\n\n%s" % (requested, help_text)
     if trouble:
         help_text = "%s\n\n%s" % (trouble_lines(trouble), help_text)

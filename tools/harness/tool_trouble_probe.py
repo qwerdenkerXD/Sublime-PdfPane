@@ -113,6 +113,7 @@ def _run_js(self, script, pdf, *args, **kwargs):
     return 1, "", "unknown command: run"
 
 
+REAL_RUN_JS = R.MuPdfBackend._run_js
 R.MuPdfBackend._run_js = _run_js
 
 
@@ -200,9 +201,11 @@ def reset():
     del STATUS[:], PANELS[:], RUNS[:]
 
 
-def look(answers=None, platform=None, distro="", **kw):
-    """reset, set `kw`, discover in that world: its console."""
+def look(answers=None, platform=None, distro="", js_ok=True, **kw):
+    """reset, set `kw`, discover in that world (mutool's JavaScript check
+    answering `js_ok`): its console."""
     reset()
+    JS_OK[0] = js_ok
     settings(**kw)
     with world(answers, platform, distro):
         return discover()
@@ -350,6 +353,9 @@ WSL_SAID_SEARCH = dict(platform="win32", answers={
 WSL_SAID_SETTING = dict(platform="win32", mutool_path="/usr/bin/nope",
                         answers={wsl("/usr/bin/nope"): NODISTRO})
 BOTH = dict(mutool_path="/usr/bin/nope", pdftoppm_path="/opt/nope/pdftoppm")
+UNUSABLE = dict(answers=MUTOOL, js_ok=False)
+UNUSABLE_LINE = ("ignoring a mutool that failed its JavaScript check: unknown "
+                 "command: run")
 
 REFUSED_LINE = ("mutool_path is set to '/usr/bin/nope', which does not run as "
                 "mutool." + FIX % "mutool")
@@ -360,7 +366,7 @@ UNSTARTABLE_LINE = ("mutool_path is set to '/usr/bin', which could not be "
                     "'/usr/bin')." + FIX % "mutool")
 WSL_SAID_LINE = ("mutool_path is set to '/usr/bin/nope', and WSL could not be "
                  "asked for it: %s." % SAID)
-SEARCH_SAID = ("%s was not found on PATH, and WSL could not be asked for it: "
+SEARCH_SAID = ("no %s on PATH answered, and WSL could not be asked for it: "
                "%s.")
 PDFTOPPM_LINE = ("pdftoppm_path is set to '/opt/nope/pdftoppm', which does "
                  "not run as pdftoppm." + FIX % "pdftoppm")
@@ -399,7 +405,12 @@ def _():
             ("both settings", BOTH, "PdfPane: no PDF renderer -- mutool_path "
              "does not work; pdftoppm_path does not work; see the console "
              "(ctrl+`)", [REFUSED_LINE, PDFTOPPM_LINE], LINUX_HELP, True,
-             "refused")):
+             "refused"),
+            # review F4 (V6): a mutool that fails its JavaScript check is a
+            # probe a new look can change: LOOK_AGAIN shows.
+            ("unusable", UNUSABLE, "PdfPane: no PDF renderer -- mutool "
+             "failed its JavaScript check; see the console (ctrl+`)",
+             [UNUSABLE_LINE], LINUX_HELP, True, "unusable")):
         said = look(**case)
         got_status, got_console = no_backend_report()
         want = console(lines, helptext, again)
@@ -410,8 +421,7 @@ def _():
               repr((got_console, want)))
         check("tt1 %s: discovery's own lines are the entries'" % label,
               said == "".join("PdfPane: %s\n" % line for line in lines
-                              if not line.startswith(("mutool was",
-                                                      "pdftoppm was"))),
+                              if not line.startswith("no ")),
               repr(said))
 
 
@@ -473,9 +483,15 @@ def _():
                                verdict(SC.PASS)])),
         ("found + file", dict(platform="win32", answers=merged(poppler_win, {wsl("mutool"): wsl_absent("mutool")})), lambda: (
             poppler_lines() + [
-                "not used          mutool was not found on PATH, and WSL "
+                "not used          no mutool on PATH answered, and WSL "
                 "could not run mutool in your default WSL distribution: No "
-                "such file or directory.", verdict(SC.PASS)])))
+                "such file or directory.", verdict(SC.PASS)])),
+        # review F4 (V6): `unusable` shows the time and LOOK_AGAIN.
+        ("no backend + unusable (failed check)", UNUSABLE, lambda: (
+            ["backend           NONE FOUND", "  " + UNUSABLE_LINE, "  "]
+            + help_lines + [looked_line(),
+                            verdict(SC.FAIL, "no usable PDF renderer: mutool "
+                                    "failed its JavaScript check")])))
     for label, case, want in cases:
         look(**case)
         got = self_check()
@@ -666,6 +682,27 @@ def _():
         check("tt7 %s" % label, got[:2] == (status, long),
               repr((got[:2], (status, long))))
 
+    # The rig's tool-trouble run: the loud refusal's console line had two
+    # "PdfPane:" prefixes. The real _sync_cannot prints it with one; a text
+    # of PdfPane's that has none still gets it.
+    class Quiet:
+        _sync_told = set()
+
+        def _set_sync_status(self, line):
+            pass
+    for long, line in (
+            (modal(SYNC_REFUSED), modal(SYNC_REFUSED).replace("\n", " ")),
+            (U_LONG, U_LONG.replace("\n", " ")),
+            ("There is no SyncTeX data for x.pdf.\n\nRebuild.",
+             "PdfPane: There is no SyncTeX data for x.pdf.  Rebuild.")):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            V.Viewer._sync_cannot(Quiet(), "tool", "short", long, False)
+        check("tt7 the console line has one PdfPane: (%s)" % line[:30],
+              out.getvalue() == line + "\n"
+              and "PdfPane: PdfPane" not in out.getvalue(),
+              repr(out.getvalue()))
+
 
 @row("tt8")
 def _():
@@ -724,7 +761,13 @@ def _():
             ("U, WSL's diagnostic", {}, dict(platform="win32", answers={
                 wsl("synctex"): NODISTRO}), "probe",
              "synctex could not be run (%s) -- install it or set "
-             "synctex_path, then Find All again" % CUT)):
+             "synctex_path, then Find All again" % CUT),
+            # review F4 (V7, C23): a native folder's short form already says
+            # it could not be started; no "(could not be started)" after it.
+            ("a native folder as synctex_path", dict(synctex_path="/usr/bin"),
+             dict(answers={("/usr/bin", "-v"): FOLDER}), "setting_probe",
+             'synctex_path could not be started -- see "PdfPane: SyncTeX '
+             'status", then Find All again')):
         reset()
         settings(**kw)
         s, lst = scene()
@@ -953,7 +996,10 @@ def _():
         name = os.path.basename(viewer.path)
         clause = ("the mupdf backend is found now -- close every tab of %s "
                   "and open it again to use it" % name)
-        want = sites(clause, name)[1:]
+        want = list(sites(clause, name)[1:])
+        # The backend found now can print: reopen, not install (review F6).
+        want[1] = PR.NEEDS_PDFTOCAIRO_REOPEN % clause
+        want = tuple(want)
         for which, of in (("the tab", view), ("its clone", clone)):
             tab = V.viewer_of(of)
             got = (P.outline_sentence(tab), print_line(tab), why_not(tab))
@@ -1051,6 +1097,249 @@ def _():
           and refusal is None
           and asked == ["/usr/bin/nope", "/opt/new/synctex"],
           repr((results, known, refusal, asked)))
+
+
+@row("tt13b")
+def _():
+    """tt13b (review F4, V3): a synctex probe that FAILS, held, then a
+    settings change and a new synctex_path, then it lands: its failure and
+    refusal are not published into the new generation; its own caller
+    still has its result."""
+    reset()
+    settings(synctex_path="/opt/x/synctex")
+    real = V.find_tool
+    inside, release, asked = threading.Event(), threading.Event(), []
+
+    def held(name, override=None, **kw):
+        asked.append(override)
+        inside.set()
+        release.wait(10)
+        return real(name, override, **kw)
+    results = []
+    V.find_tool = held
+    try:
+        with world({("/opt/x/synctex", "-v"): TIMEOUT}):
+            worker = threading.Thread(
+                target=lambda: results.append(V.synctex_probe()))
+            worker.start()
+            inside.wait(10)
+            V.forget_synctex()
+            settings(synctex_path="/opt/new/synctex")
+            release.set()
+            worker.join(10)
+            failure, refusal = V.synctex_failure(), V.synctex_refusal()
+    finally:
+        V.find_tool = real
+    check("tt13b a held FAILED probe lands after a change: nothing published",
+          results == [("failed", None, "timed out")] and failure is None
+          and refusal is None, repr((results, failure, refusal)))
+
+
+@row("tt17")
+def _():
+    """tt17 (review F1): a Find All list whose synctex probe FAILED -- a
+    timeout, a launch error, WSL's own UTF-16 diagnostic -- crosses a
+    plugin reload: its answers are plain data, and pdfpane.carry_out keeps
+    the "matches" part."""
+    for label, env in (
+            ("a timeout", dict(answers={("synctex", "-v"): TIMEOUT})),
+            ("a launch error", dict(answers={("synctex", "-v"): (
+                None, b"", b"", "could not be started: PermissionError: "
+                "[Errno 13] Permission denied: 'synctex'")})),
+            ("WSL's diagnostic", dict(platform="win32", answers={
+                wsl("synctex"): NODISTRO}))):
+        reset()
+        s = MP.Scene(sidecar=True, needles={p: 1 for p in range(4)},
+                     n_pages=4)
+        try:
+            lst = s.lst()
+            M.tick()
+            with world(**env), contextlib.redirect_stdout(io.StringIO()):
+                V.synctex_probe()
+                answer = V._lookup_answer(("tool",))
+                s.look.pending.pop(0)(answer)
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                carried = P.carry_out(vouched=False)
+            kinds = {type(a[1]) for a in lst.sources.values()}
+            check("tt17 %s: the lists cross a reload" % label,
+                  answer[0] == "failed" and kinds == {str}
+                  and "matches" in carried
+                  and "could not carry matches" not in out.getvalue(),
+                  repr((answer, kinds, sorted(carried), out.getvalue())))
+        finally:
+            s.close()
+
+
+class PrintingPoppler:
+    """A Poppler that can print (it has pdftocairo), or not."""
+    name = "poppler"
+    supports_stext = supports_outline = False
+
+    def __init__(self, cairo):
+        self.cairo = cairo
+
+    def can_print(self):
+        return self.cairo
+
+
+@row("tt18")
+def _():
+    """tt18 (review F6): a tab's Poppler has no pdftocairo, and the backend
+    found now is a Poppler that has it: printing says to reopen, not to
+    install."""
+    reset()
+    V._discovered(PrintingPoppler(True), None)
+    got = print_line(Tab(PrintingPoppler(False)))
+    want = ("PdfPane: printing with Poppler needs pdftocairo (part of "
+            "Poppler); the poppler backend is found now -- close every tab "
+            "of x.pdf and open it again to use it")
+    check("tt18 the backend found now can print: reopen, no install",
+          got == want and "install" not in got, repr(got))
+
+
+class OpenedView:
+    """A tab the real load runs in (synctex_probe.py's, with what the load
+    and the status tab read)."""
+    _next = [700]
+
+    def __init__(self, path):
+        OpenedView._next[0] += 1
+        self._id = OpenedView._next[0]
+        self._status = {}
+        self._settings = sublime._Settings()
+        self._settings.set("pdf_pane_path", path)
+        self.scroll = 0.0
+        self._text = ""
+
+    def id(self): return self._id
+    def buffer_id(self): return self._id
+    def is_valid(self): return True
+    def window(self): return None
+    def line_height(self): return 18.0
+    def viewport_position(self): return (0.0, self.scroll)
+    def em_width(self): return 8.25
+    def viewport_extent(self): return (840.0, 900.0)
+
+    def layout_extent(self):
+        import laid_out
+        return (800.0, laid_out.height(self))
+
+    def set_viewport_position(self, pos, animate=True): self.scroll = pos[1]
+    def text_point(self, row, col): return row
+    def set_status(self, key, value): self._status[key] = value
+    def get_status(self, key): return self._status.get(key, "")
+    def erase_status(self, key): self._status.pop(key, None)
+    def settings(self): return self._settings
+    def style(self): return {"background": "#303841", "foreground": "#d8dee9"}
+    def size(self): return len(self._text)
+    def set_read_only(self, flag): pass
+    def file_name(self): return None
+    def is_read_only(self): return True
+    def is_scratch(self): return True
+
+    def run_command(self, name, args=None):
+        if name == "pdf_pane_replace":
+            self._text = args["text"]
+
+
+SYNCTEX_PDF = os.path.join(MP.FIX, "synctex", "main.pdf")
+
+
+def opened(synctex_path, probe_first=False):
+    """A fresh open of a PDF with SyncTeX data (Viewer.start, the real
+    load, with the real mutool), synctex_path as given: (every bar line
+    said, the status tab's lines, the Viewer)."""
+    reset()
+    settings(synctex_path=synctex_path)
+    if probe_first:
+        V.synctex_probe()
+    said = []
+    real_say = V.Viewer._set_sync_status
+    real_js = R.MuPdfBackend._run_js
+    R.MuPdfBackend._run_js = REAL_RUN_JS
+    view = OpenedView(SYNCTEX_PDF)
+    try:
+        V.Viewer._set_sync_status = \
+            lambda self, text, *a, **k: said.append(text) or real_say(
+                self, text, *a, **k)
+        backend = R.detect_backend("mupdf")
+        viewer = V.Viewer(view, SYNCTEX_PDF, backend)
+        V.VIEWERS[view.id()] = viewer
+        with contextlib.redirect_stdout(io.StringIO()):
+            viewer.start()
+            for _ in range(800):
+                sublime.drain()
+                with viewer.text_cond:
+                    viewer._text_wake = True
+                    viewer.text_cond.notify()
+                if viewer.index_state == "complete":
+                    break
+                time.sleep(0.01)
+            for _ in range(20):
+                sublime.drain()
+                time.sleep(0.01)
+        cmd = P.PdfPaneSynctexStatusCommand.__new__(
+            P.PdfPaneSynctexStatusCommand)
+        cmd._show = lambda text: None
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            cmd._collect(view)
+        sublime.drain()
+    finally:
+        V.Viewer._set_sync_status = real_say
+        R.MuPdfBackend._run_js = real_js
+    return [t for t in said if t], out.getvalue().splitlines(), viewer, view
+
+
+@row("tt19")
+def _():
+    """tt19 (the rig's tool-trouble run, 9a; pre-existing): a fresh open of
+    a PDF with SyncTeX data while synctex_path is broken claims no
+    readiness. The load does not ask synctex (the index is started first,
+    so prepare_sync declines), so the bar's "SyncTeX ready" is said only
+    when the probe has found synctex; the status tab, which probes, says
+    "usable here False" and why under its own refusal line, never
+    "Inverse search is ready". The control: synctex found by a probe
+    before the open -- the bar and the tab say ready."""
+    folder = tempfile.mkdtemp(prefix="tool trouble ready ")
+    good = os.path.join(folder, "synctex")
+    with open(good, "w") as f:
+        f.write("#!/bin/sh\necho 'This is SyncTeX command line utility, "
+                "version 1.5'\n")
+    os.chmod(good, 0o755)
+    try:
+        said, tab, viewer, view = opened("/usr/bin/nope")
+        try:
+            check("tt19 a broken synctex_path: the load claims no readiness",
+                  viewer.index_state == "complete"
+                  and not any("SyncTeX ready" in t for t in said),
+                  repr((viewer.index_state, said)))
+            check("tt19 ... the status tab: not usable, and why",
+                  "  usable here    False" in tab
+                  and '    because: synctex_path does not work (see "The '
+                  'binary" above)' in tab
+                  and not any("Inverse search is ready" in l for l in tab)
+                  and "  " + SYNC_REFUSED in tab,
+                  repr([l for l in tab if "usable" in l or "because" in l
+                        or "ready" in l]))
+        finally:
+            MP.done_closing(viewer)
+            V.VIEWERS.pop(view.id(), None)
+        said, tab, viewer, view = opened(good, probe_first=True)
+        try:
+            check("tt19 the control: synctex found first -- ready said",
+                  any("SyncTeX ready" in t for t in said)
+                  and "  usable here    True" in tab
+                  and any("Inverse search is ready" in l for l in tab),
+                  repr((said, [l for l in tab if "usable" in l
+                                or "ready" in l])))
+        finally:
+            MP.done_closing(viewer)
+            V.VIEWERS.pop(view.id(), None)
+    finally:
+        import shutil
+        shutil.rmtree(folder, ignore_errors=True)
 
 
 @row("tt14")
