@@ -25,7 +25,9 @@ position.
   outline, keyboard scrolling
 - Each page is headed by a small title — the page number and the outline
   section at that page — in the strip above it; a long section is cut and
-  shown whole on hover
+  shown whole on hover. The status bar names the section too, and a
+  recompile keeps it there while the new PDF is read: the new outline comes
+  with the new pages, in the same read
 - Back and forward after a jump, and it reopens where you left off — the
   page survives closing the tab, not just restarting the editor
 - An optional dark mode that matches your colour scheme: paper becomes the

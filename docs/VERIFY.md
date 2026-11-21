@@ -34,7 +34,7 @@ left, each answerable by a run of that rig (`../PdfPane-Rig`, frozen since
 2026-10-14) on its clean profile once its next build step (stage 1b) is in.
 Its first batch (2026-10-10) answered five, narrowed two, and found that a PDF
 tab never wears a project's scheme. Boxes marked [dev rig] are the dev rig's
-(`../PdfPane-DevRig`), the small rig agents drive while building: 30 are
+(`../PdfPane-DevRig`), the small rig agents drive while building: 31 are
 open, and Copy ▸ Image's jobs ran on it.
 Skip them in a sitting; a run that settles one moves it to
 *Answered* like any tick. Section 2 is gone from this list: it was a design
@@ -831,6 +831,25 @@ between are your hands.
       diverted save, a held refusal's put-back, a clobber repair, a rebuild
       by copy -- one set of N inline phantoms, the pitch unchanged.
       **Working:** those figures; no page lost across a gap or font change.
+- [ ] [dev rig] **The section drop, Part 1, on the build** (built
+      2026-11-21, branch `section`; spec
+      `~/.claude-scratch/pdfpane/section/design.md`, 'Part 1 -- build
+      spec', 'Rig after the build'; 4215 + 4213; fixtures only). SD-1:
+      pgfmanual and verify copied over themselves -- the § never leaves the
+      bar (frames), no LOADING_LINE 4/4 on both builds, the read's duration
+      per run. SD-2: a section renamed, the same page count -- the old §
+      to the landing, the new from it. SD-3: a page added -- the § right at
+      the landing. SD-4b (headless): big20k with an outline entry per page
+      through named destinations -- the walk against WALK_BUDGET_S (5 s)
+      and the run's total. SD-5: a fresh open of pgfmanual -- the § in the
+      first draw, no second full push. SD-6: File ▸ Revert, a kept tab's
+      Reload, a clone's bar during a rebuild. SD-8 (WSL): a wrapper that
+      kills mutool at its first `O ` line -- the open succeeds through the
+      re-run, the outline from the worker. SD-7b (headless, documents the
+      deferral): sd7's broken fixture opens with a clean geometry (no
+      damaged warning) and today's partial outline. **Working:** the §
+      on the bar in every frame of SD-1/2/3 and the clone; the walk's
+      share of SD-4b's run under 5 s.
 - [ ] **Inline pages, by your eye** (built 2026-11-20). The default look
       (an 8 px space over the 11 px title, as the fold's), the titles in the
       shield's face (Consolas) whatever your editor's face, and

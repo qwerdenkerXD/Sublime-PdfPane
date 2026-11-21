@@ -106,6 +106,73 @@ step in `flush_pending` (fixed), and five naming calls on views that have no
 file at all — the find diagnostics, the SyncTeX status, the extracted-text
 output and the two self-check views. Nothing else to do.
 
+## The section drop after a rebuild, Part 1  *(built 2026-11-21, branch `section`)*
+
+**The trigger, measured** (rig README *Section drop (6981c91)*, 4215 + 4213, on 6981c91 and a2fa900): after every
+recompile of an outlined document the page line's "§ section" was gone for ~9 s on pgfmanual and ~1.2 s on verify.
+`reload()` → `_drop_text()` emptied the outline at the read's start, and the worker read it again only after the
+landing, behind the links and the annotations; `_deliver_outline` then re-titled every page (a 1.6 s push stall on
+pgfmanual), since a new list always missed the title memo. Class 2: absent, not wrong. The spec is
+`~/.claude-scratch/pdfpane/section/design.md`, 'Part 1 -- build spec' (Rounds 1-2b and the two attacks are its record).
+His answer to the split, 2026-11-21: "do what you think is best here".
+
+**What Part 1 does (rule B, amended):**
+- **The outline comes with the geometry, in the same run.** One walk fragment, `_OUTLINE_WALK_JS` with `function
+  walkOutline` (not `_WALK_JS` / `function walk`: those are the save scripts' annotation walk, F10), is spliced into
+  `_OUTLINE_JS` (the worker's read) and into `_GEOMETRY_JS`, behind `scriptArgs[2] == "1"`, after the last P line. It
+  is today's walk in its own `try`, ending `OUTLINE-END`, `OUTLINE-FAILED` on a caught throw, or `OUTLINE-CUT` past
+  `WALK_BUDGET_S` = 5 s. Before it the geometry script prints `REPAIRED <0|1>` from `doc.wasRepaired()` (SD-7: the flag
+  flips only when something read is broken).
+- **`MuPdfBackend.geometry_outline(pdf, password, progress)` → `(boxes, entries | None)`**, on MuPdfBackend only;
+  `geometry()` is `geometry_outline(walk=False)[0]`, so the verdict (the count check, `_REPAIR_RE`, `_pages_agree`,
+  `_ends_with_eof`, the DamagedDocument shapes) is one function, `_geometry_verdict`. Entries only after
+  `OUTLINE-END`; otherwise None and the worker reads the outline as before. The O parser `_outline_entries` is
+  today's, shared by both: `outline()` returns exactly what it did on the same stream.
+- **The walk never fails or taints the geometry (A2, A3):** rc ≠ 0 or no outline marker at all (a crash in the walk;
+  a pipe's block-buffered stdout loses its tail) → `geometry()` alone again, today's verdict; a timeout → no re-run
+  (the budget bounds the walk, so the timeout is the geometry's own) and it fails as before; a repair line on stderr
+  with `REPAIRED 0` came from the walk and is ignored, with `REPAIRED 1` today's verdict, with no `REPAIRED` line a
+  re-run. LoadProgress counts only complete P lines, so the loading line is unchanged.
+- **The viewer:** `start()` and `reload()` read through `_read_geometry`, which asks the backend's CLASS for
+  `geometry_outline` (A5: a stand-in forwarding by `__getattr__`, disk_probe's `Counting`, keeps its `geometry` gate;
+  Poppler and every older stand-in call `geometry()`). `_drop_text` no longer touches the outline: the old outline
+  stays through the read, with the old layout it describes (reads are closed, the old pages on screen). One writer,
+  `_install_outline` (A8), for `_loaded`, `_reloaded` and `_deliver_outline`: equal entries keep the old list (the
+  title memo sees no change, nothing is pushed again), state "ready", a queued `_outline_want` cleared and
+  `_outline_gen` bumped so a worker read asked for earlier is dropped at its delivery; `deliver_text`'s stale branch
+  resets "absent" only from "reading". The landings install BEFORE the first `apply_phantoms` and `update_status`: the
+  § is in the first draw of a fresh open and in the bar's first write after a rebuild. With no entries, `[]`,
+  "absent" and `start_outline()` after the landing, as before. A failed reload keeps the outline with the layout it
+  keeps. The carried start reads it on the worker (change 6 dropped, A7).
+- **The outline panel:** a pick re-finds its entry in the outline the Viewer holds now (B1) -- by index when the
+  lengths agree and (depth, title) match, else by (depth, title), else nothing -- so a panel opened during a read never
+  jumps by the old entries into the new layout. `run` and `_wait` test unavailability through one helper,
+  `_outline_unavailable` (F9), so Part 2's state cannot reach one and miss the other.
+
+**Measured before building (SD-4, rig README *SD-4 (7ce192e)*):** the walk adds ~0.053 s (+6 %) to pgfmanual's
+geometry run against today's separate `outline()` run of 0.79 s, ~0 on files without an outline (against a 0.17 s run);
+P counts unchanged. One whole-document mutool run fewer per open and per rebuild.
+
+**Declared, class 3:**
+- **X-SD-LINE:** a rebuild whose read crosses `REBUILD_LINE_S` shows the loading line in place of the page line, its §
+  with it, as any slow rebuild does. The walk adds 0.053 s on pgfmanual (SD-4).
+- **X-SD-DAMAGED:** a recoverable DamagedDocument's reload reads its outline on the worker (the entries are not
+  carried on the exception), so the § is absent from the landing to that read.
+- **X-SD-WALK:** a huge outline delays the landing by its walk, at most `WALK_BUDGET_S`; past that the worker reads it.
+
+**Part 2: outlines of damaged PDFs -- Deferred (2026-11-21).** The trust rule (Round 2b) with attack-2b's findings.
+**Class 1, latent in master today and unchanged by Part 1:** `outline()` installs a partial outline as "ready" when
+the walk ran through a broken item -- SD-7's fixture loses item 3, so the pages after the break show the last § read
+(a lying section). Part 1 keeps today's outline semantics exactly (whatever today's parser returns is what it
+installs); the trust rule's false positives (attack-2b F2-F6) need their own round. Split by my call under his "do
+what you think is best here".
+
+**Rows** (each revert red, PYTHONDONTWRITEBYTECODE=1, `__pycache__` purged): test_renderer `TestGeometryOutline` p1-p7,
+p15 (real mutool 1.23.10; p2-p4 patch `run_bytes`, p5 synthetic streams, p6 a 25 ms-per-entry stub cut at the budget);
+tools/harness/section_probe.py p8-p13, p16-p18 (the real viewer and MuPDF behind a stand-in WITH `geometry_outline`);
+disk_probe P14; test_wiring `TestSectionDrop` (p14's class gate, p17's one helper). The other probes' stand-ins have no
+`geometry_outline` and test the fallback path; phantom_probe's direct outline deliveries carry the read generation.
+
 ## Re-run survival (SUB+): one entry module, generations swapped whole  *(steps 1–3 built 2026-10-26, branch `subplus`; step 4, the automatic reload, dropped by his decision 2026-10-29)*
 
 The design is `~/.claude-scratch/pdfpane/rerun/subplus.md` (§17 for the per-tab carry and the host module, §18 as
@@ -790,6 +857,11 @@ to spare a restored PdfPane tab Sublime's "changed on disk" box (B20). Stage 1 i
 better in every one of them.
 
 ## Where 2026-09-23 left it — READ THIS FIRST
+
+**2026-11-21: the section drop after a rebuild, Part 1** (branch `section`): the outline is read in the geometry's
+own mutool run and installed with the layout at the landing; a rebuild keeps the old outline through its read, so the
+bar's § no longer leaves for ~9 s on pgfmanual. Part 2 (outlines of damaged PDFs, a latent class 1) is Deferred. The
+section: *The section drop after a rebuild, Part 1*.
 
 **2026-11-21: nav_probe's reopen flake was a product race** (branch `navfix`): a closed Viewer's late render delivery
 wrote its page into the place store; `deliver` and `deliver_text` now drop it, and `remember_page`'s inverted front test is fixed
