@@ -4353,5 +4353,306 @@ class TestW1(unittest.TestCase):
                 self.assertEqual(read(pdf), read(plain))
 
 
+
+# ------------------------------------------------ the section drop, Part 1
+#
+# The outline read in the geometry's own mutool run (the design's 'Part 1 --
+# build spec', P1-1): the open and the reload land with their outline, and
+# the walk never fails or taints the geometry. Rows p1-p7 and p15; the
+# viewer's rows are tools/harness/section_probe.py.
+
+def _outline_today(out):
+    """master 3408fb7's outline() parse, copied, not imported: what the
+    worker's outline() must still return on the same stream (Part 1 keeps
+    today's outline semantics)."""
+    entries = []
+    for line in renderer._script_lines(out):
+        if not line.startswith("O "):
+            continue
+        f = line.split(" ", 3)
+        if len(f) < 4:
+            continue
+        page = int(f[2])
+        if page < 0:
+            continue
+        entries.append((int(f[1]), f[3].strip(), page + 1))
+    return entries
+
+
+def _geometry_lines(out):
+    """A geometry run's lines other than its P lines, the empty one after
+    the last newline left out."""
+    return [line for line in renderer._script_lines(out)
+            if line and not line.startswith("P ")]
+
+
+class _Runs:
+    """renderer.run_bytes, recorded and, for the walk's own run (its last
+    argument "1"), rewritten by `walk_run(rc, out, err)`."""
+
+    def __init__(self, walk_run):
+        self.walk_run = walk_run
+        self.argvs = []
+        self.real = renderer.run_bytes
+
+    def __call__(self, argv, timeout=120, until_eof=False, grace=None,
+                 **kw):
+        self.argvs.append(list(argv))
+        if argv[-1] == "1":
+            return self.walk_run(*self.real(argv, timeout, until_eof, grace,
+                                            **kw))
+        return self.real(argv, timeout, until_eof, grace, **kw)
+
+    def walks(self):
+        return sum(1 for argv in self.argvs if argv[-1] == "1")
+
+    def scripts(self):
+        """The `mutool run` calls, not `mutool pages` (_pages_agree)."""
+        return sum(1 for argv in self.argvs if "run" in argv)
+
+
+@needs_mupdf
+class TestGeometryOutline(unittest.TestCase):
+    """geometry_outline(): the boxes as geometry() reads them, and the
+    outline as outline() reads it, from one run."""
+
+    def test_p1_one_run_gives_both(self):
+        """p1: on outline.pdf, verify.pdf and an aes-128 copy of outline.pdf
+        (with its password) the boxes are geometry()'s, the entries
+        outline()'s, and the run said REPAIRED 0 and OUTLINE-END."""
+        locked = encrypt(OUTLINE, "p1-aes.pdf", "user", "owner")
+        cases = [(OUTLINE, None), (VERIFY, None)]
+        if locked:
+            cases.append((locked, "user"))
+        for pdf, password in cases:
+            with self.subTest(os.path.basename(pdf)):
+                boxes, entries = MUPDF.geometry_outline(pdf, password)
+                self.assertEqual(boxes, MUPDF.geometry(pdf, password))
+                self.assertEqual(entries, MUPDF.outline(pdf, password))
+                self.assertTrue(entries)
+                rc, out, err = MUPDF._run_js(renderer._GEOMETRY_JS, pdf,
+                                             password=password, args=("1",))
+                said = _geometry_lines(out)
+                self.assertIn("REPAIRED 0", said)
+                self.assertEqual(said[-1], "OUTLINE-END")
+        self.assertIsNotNone(locked, "mutool made no aes-128 copy")
+
+    def test_p2_a_crash_in_the_walk_rereads_the_geometry(self):
+        """p2: rc 139 and stdout cut at a 4,096-byte boundary inside the P
+        lines (a native crash: a pipe's block-buffered stdout loses its
+        tail): the boxes come from geometry() run again, the entries are
+        None, and nothing says the document is damaged."""
+        def crashed(rc, out, err):
+            self.assertIn(b"OUTLINE-END", out)
+            cut = out[:4096]
+            self.assertNotIn(b"REPAIRED", cut)      # inside the P lines
+            return 139, cut, err
+        runs = _Runs(crashed)
+        with mock.patch.object(renderer, "run_bytes", runs):
+            boxes, entries = MUPDF.geometry_outline(VERIFY)
+        self.assertEqual(boxes, MUPDF.geometry(VERIFY))
+        self.assertIsNone(entries)
+        self.assertEqual((runs.walks(), len(runs.argvs)), (1, 2))
+
+    def test_p3_a_timeout_is_not_run_again(self):
+        """p3: a timeout fails as geometry() does today -- no re-run: the
+        walk's budget bounds it, so the timeout is the geometry's own."""
+        runs = _Runs(lambda rc, out, err:
+                     (-1, b"", "TIMED OUT after 120s: mutool"))
+        with mock.patch.object(renderer, "run_bytes", runs):
+            with self.assertRaises(DamagedDocument) as caught:
+                MUPDF.geometry_outline(OUTLINE)
+        self.assertIn("TIMED OUT", str(caught.exception))
+        self.assertEqual(len(runs.argvs), 1)
+
+    def test_p4_a_repair_line_and_the_repaired_flag(self):
+        """p4: stderr says mutool repaired. With REPAIRED 0 the walk did
+        it, after the pages were read clean: no warning, no second opinion.
+        With REPAIRED 1, today's verdict (the second opinion asked). With no
+        REPAIRED line at all: geometry() run again."""
+        repair = "warning: repairing PDF document\n"
+        expected = MUPDF.geometry(OUTLINE)
+        for flag, agreed, runs_made in (("0", 0, 1), ("1", 1, 1),
+                                        (None, 0, 2)):
+            with self.subTest(flag=flag):
+                def walked(rc, out, err, flag=flag):
+                    self.assertIn(b"REPAIRED 0\n", out)
+                    if flag is None:
+                        out = out.replace(b"REPAIRED 0\n", b"")
+                    else:
+                        out = out.replace(b"REPAIRED 0\n",
+                                          b"REPAIRED %s\n" % flag.encode())
+                    return rc, out, err + repair
+                runs = _Runs(walked)
+                agree = []
+                real_agree = MuPdfBackend._pages_agree
+
+                def second_opinion(backend, *a, **k):
+                    agree.append(a)
+                    return real_agree(backend, *a, **k)
+                with mock.patch.object(renderer, "run_bytes", runs), \
+                        mock.patch.object(MuPdfBackend, "_pages_agree",
+                                          second_opinion):
+                    boxes, entries = MUPDF.geometry_outline(OUTLINE)
+                self.assertEqual(boxes, expected)
+                self.assertEqual(len(agree), agreed)
+                self.assertEqual(runs.scripts(), runs_made)
+                self.assertEqual(entries is None, flag is None)
+
+    _HEAD = ("PAGES 2\n"
+             "P 1 0 0 612 792 0 0 612 792 0 0 612 792 0\n"
+             "P 2 0 0 612 792 0 0 612 792 0 0 612 792 0\n"
+             "REPAIRED 0\n"
+             "O 0 0 One\n"
+             "O 1 -1 Unresolved\n"
+             "O 0 1 Two\n")
+
+    def _streamed(self, out):
+        backend = object.__new__(MuPdfBackend)
+        calls = []
+
+        def run_js(script, pdf, args=(), **kw):
+            calls.append(tuple(args))
+            return 0, out, ""
+        backend._run_js = run_js
+        return backend, calls
+
+    def test_p5_entries_only_after_outline_end(self):
+        """p5: synthetic streams. geometry_outline's entries only when the
+        walk said OUTLINE-END: after OUTLINE-FAILED, OUTLINE-CUT or with no
+        marker they are None, the boxes kept. outline() returns on each
+        stream exactly what today's parser does."""
+        for end, want in (("OUTLINE-END\n", [(0, "One", 1), (0, "Two", 2)]),
+                          ("OUTLINE-FAILED\n", None),
+                          ("OUTLINE-CUT\n", None),
+                          ("", None)):
+            out = self._HEAD + end
+            with self.subTest(end=end.strip() or "no marker"):
+                backend, calls = self._streamed(out)
+                boxes, entries = backend.geometry_outline("/x.pdf")
+                self.assertEqual(len(boxes), 2)
+                self.assertEqual(entries, want)
+                # No marker at all is a crash: geometry() alone again.
+                self.assertEqual(calls, [("1",)] if end else [("1",), ()])
+                backend, calls = self._streamed(out)
+                self.assertEqual(backend.outline("/x.pdf"),
+                                 _outline_today(out))
+                self.assertEqual(backend.outline("/x.pdf"),
+                                 [(0, "One", 1), (0, "Two", 2)])
+
+    def test_p6_the_walk_has_a_budget(self):
+        """p6: a walk that would run ~10 s (400 entries, 25 ms each to
+        resolve) is cut at WALK_BUDGET_S: OUTLINE-CUT, inside the budget
+        plus a second, the boxes kept and the entries None."""
+        expected = MUPDF.geometry(OUTLINE)
+        call = 'if (scriptArgs[2] == "1") walkOutline(doc);'
+        self.assertEqual(renderer._GEOMETRY_JS.count(call), 1)
+        slow = r"""
+var slowDoc = {
+	loadOutline: function () {
+		var items = [];
+		for (var i = 0; i < 400; i++) items.push({title: "E" + i, uri: "#page=1"});
+		return items;
+	},
+	resolveLink: function (u) {
+		var t = Date.now();
+		while (Date.now() - t < 25) { }
+		return 0;
+	}
+};
+if (scriptArgs[2] == "1") walkOutline(slowDoc);"""
+        outs = []
+        real = MUPDF._run_js
+
+        def run_js(*a, **k):
+            got = real(*a, **k)
+            outs.append(got[1])
+            return got
+        with mock.patch.object(renderer, "_GEOMETRY_JS",
+                               renderer._GEOMETRY_JS.replace(call, slow)), \
+                mock.patch.object(MUPDF, "_run_js", run_js):
+            began = time.monotonic()
+            boxes, entries = MUPDF.geometry_outline(OUTLINE)
+            took = time.monotonic() - began
+        self.assertEqual(boxes, expected)
+        self.assertIsNone(entries)
+        self.assertEqual(_geometry_lines(outs[0])[-1], "OUTLINE-CUT")
+        self.assertLess(took, renderer.WALK_BUDGET_S + 1.0)
+        self.assertEqual(len(outs), 1)
+
+    def test_p7_the_count_reads_only_p_lines(self):
+        """p7: LoadProgress on the new stream, split at every byte, counts
+        exactly as on today's stream; no REPAIRED, O or OUTLINE-* line is
+        ever counted."""
+        rc, out, err = MUPDF._run_js(renderer._GEOMETRY_JS, VERIFY,
+                                     args=("1",))
+        new = out.encode("utf-8")
+        today = b"".join(line + b"\n" for line in new.split(b"\n")
+                         if line.startswith((b"PAGES", b"P ")))
+        self.assertIn(b"\nO ", new)
+        self.assertIn(b"OUTLINE-END", new)
+
+        def final(pieces):
+            progress = renderer.LoadProgress(lambda done, total: None,
+                                             every=0)
+            got = None
+            for piece in pieces:
+                got = progress.feed(piece) or got
+            return got
+        want = final([today])
+        self.assertEqual(want, (70, 70))
+        for i in range(len(new) + 1):
+            self.assertEqual(final([new[:i], new[i:]]), want, i)
+        # Cut after page 20: whatever follows that is not a P line counts
+        # for nothing.
+        lines = new.split(b"\n")
+        p20 = lines.index(next(l for l in lines if l.startswith(b"P 20 ")))
+        tail = [l for l in lines if l.startswith((b"REPAIRED", b"O ",
+                                                  b"OUTLINE"))]
+        self.assertGreater(len(tail), 10)
+        stream = b"\n".join(lines[:p20 + 1] + tail) + b"\n"
+        self.assertEqual(final([stream]), (20, 70))
+
+    def test_p15_one_walk_one_verdict(self):
+        """p15 (DRY): `function walkOutline` once in the source, spliced
+        into both scripts and into no save script; the save walk _WALK_JS
+        as it was at 3408fb7; geometry() is geometry_outline(walk=False)'s
+        boxes, by source and on the fixtures."""
+        with open(os.path.join(CORE, "renderer.py"), encoding="utf-8") as fh:
+            source = fh.read()
+        self.assertEqual(source.count("function walkOutline"), 1)
+        for script in (renderer._GEOMETRY_JS, renderer._OUTLINE_JS):
+            self.assertIn("function walkOutline", script)
+        for script in (renderer._RECORDS_JS, renderer._FLUSH_JS):
+            self.assertNotIn("walkOutline", script)
+        import hashlib
+        self.assertEqual(
+            hashlib.sha256(renderer._WALK_JS.encode("utf-8")).hexdigest(),
+            "9b5d7ab77af0691aff897561007228a92735e0afb0b4e43cd206d45e78112270")
+        import ast
+        tree = ast.parse(source)
+        mupdf = next(n for n in tree.body if isinstance(n, ast.ClassDef)
+                     and n.name == "MuPdfBackend")
+        geometry = next(n for n in mupdf.body
+                        if isinstance(n, ast.FunctionDef)
+                        and n.name == "geometry")
+        body = [n for n in geometry.body
+                if not (isinstance(n, ast.Expr)
+                        and isinstance(n.value, ast.Constant))]
+        self.assertEqual(
+            [ast.unparse(n) for n in body],
+            ["return self.geometry_outline(pdf, password, progress, "
+             "walk=False)[0]"])
+        self.assertNotIn("geometry_outline", [
+            n.name for c in tree.body if isinstance(c, ast.ClassDef)
+            and c.name in ("Backend", "PopplerBackend")
+            for n in c.body if isinstance(n, ast.FunctionDef)])
+        for pdf in (OUTLINE, VERIFY, SLIDES, INHERITED, ROTATED):
+            with self.subTest(os.path.basename(pdf)):
+                self.assertEqual(
+                    MUPDF.geometry(pdf),
+                    MUPDF.geometry_outline(pdf, walk=False)[0])
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

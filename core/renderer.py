@@ -2438,6 +2438,43 @@ function saveIncremental() {
 }
 """
 
+# The outline walk, ONE fragment spliced into _OUTLINE_JS (the worker's
+# read) and into _GEOMETRY_JS (the open's and the reload's read, behind
+# scriptArgs[2] == "1"), so the two reads cannot drift apart (the section
+# drop, Part 1 P1-1). Not _WALK_JS / `function walk`: those are the save
+# scripts' annotation walk (F10).
+#
+# resolveLink on the URI string (the note below _GEOMETRY_JS); titles have
+# [\r\n\t] folded, so no title can forge a line. Its own try: a throw
+# prints OUTLINE-FAILED and never fails the geometry before it. OUTLINE-END
+# when it finished; OUTLINE-CUT past WALK_BUDGET_S, so a huge outline
+# cannot bring the read near its timeout (X-SD-WALK).
+WALK_BUDGET_S = 5
+_OUTLINE_WALK_JS = r"""
+function walkOutline(d) {
+	var deadline = Date.now() + @WALK_BUDGET_MS@;
+	var cut = false;
+	function outlineItems(items, depth) {
+		if (!items) return;
+		for (var i = 0; i < items.length && !cut; i++) {
+			if (Date.now() > deadline) { cut = true; return; }
+			var it = items[i];
+			var p = -1;
+			if (typeof it.page === "number") p = it.page;
+			else if (it.uri) { try { p = d.resolveLink(it.uri); } catch (e) { p = -1; } }
+			print("O " + depth + " " + p + " " + String(it.title).replace(/[\r\n\t]+/g, " "));
+			outlineItems(it.down, depth + 1);
+		}
+	}
+	try {
+		outlineItems(d.loadOutline(), 0);
+		print(cut ? "OUTLINE-CUT" : "OUTLINE-END");
+	} catch (e) {
+		print("OUTLINE-FAILED");
+	}
+}
+""".replace("@WALK_BUDGET_MS@", str(int(WALK_BUDGET_S * 1000)))
+
 # The geometry probe. It has to be a string written to a temp file at call
 # time: once the package is installed as a zipped .sublime-package there is
 # no .js file on disk to hand mutool.
@@ -2448,7 +2485,7 @@ function saveIncremental() {
 # produced by dvipdfm and friends. getBounds() resolves inheritance, applies
 # /Rotate, and intersects with the CropBox, which is the box `mutool draw`
 # actually rasterises.
-_GEOMETRY_JS = _OPEN_JS + r"""
+_GEOMETRY_JS = _OPEN_JS + _OUTLINE_WALK_JS + r"""
 if (locked) {
 	reportLock();
 } else {
@@ -2482,6 +2519,11 @@ if (locked) {
 			" " + cx0 + " " + cy0 + " " + cx1 + " " + cy1 +
 			" " + rot);
 	}
+	// Whether the document was repaired so far: the pages were read, the
+	// walk not begun. A repair line on stderr with REPAIRED 0 came from the
+	// walk (SD-7: the flag flips only when something read is broken).
+	try { print("REPAIRED " + (doc.wasRepaired() ? 1 : 0)); } catch (e) { }
+	if (scriptArgs[2] == "1") walkOutline(doc);
 }
 """
 
@@ -3549,22 +3591,11 @@ if (locked) {
 }
 """.replace("@PNG@", COPY_PNG).replace("@PAM@", COPY_PAM)
 
-_OUTLINE_JS = _OPEN_JS + r"""
-function walk(items, depth) {
-	if (!items) return;
-	for (var i = 0; i < items.length; i++) {
-		var it = items[i];
-		var p = -1;
-		if (typeof it.page === "number") p = it.page;
-		else if (it.uri) { try { p = doc.resolveLink(it.uri); } catch (e) { p = -1; } }
-		print("O " + depth + " " + p + " " + String(it.title).replace(/[\r\n\t]+/g, " "));
-		walk(it.down, depth + 1);
-	}
-}
+_OUTLINE_JS = _OPEN_JS + _OUTLINE_WALK_JS + r"""
 if (locked) {
 	reportLock();
 } else {
-	walk(doc.loadOutline(), 0);
+	walkOutline(doc);
 }
 """
 
@@ -3694,6 +3725,30 @@ def _script_lines(out):
     so "\n" is the one line break left in the output."""
     return [line[:-1] if line.endswith("\r") else line
             for line in (out or "").split("\n")]
+
+
+# How the outline walk ended (_OUTLINE_WALK_JS): finished, cut by its
+# budget, or a caught throw.
+_OUTLINE_MARKERS = ("OUTLINE-END", "OUTLINE-CUT", "OUTLINE-FAILED")
+
+
+def _outline_entries(lines):
+    """(depth, title, page) per `O <depth> <page> <title>` line, the page
+    1-based; an entry whose destination did not resolve (page -1) is
+    skipped and every other line ignored, markers included. outline()'s
+    reading and geometry_outline()'s are this one function."""
+    entries = []
+    for line in lines:
+        if not line.startswith("O "):
+            continue
+        f = line.split(" ", 3)
+        if len(f) < 4:
+            continue
+        page = int(f[2])
+        if page < 0:                    # destination we could not resolve
+            continue
+        entries.append((int(f[1]), f[3].strip(), page + 1))
+    return entries
 
 
 # A save's report, as the runner's grace reads it (R2-1 R-C): SAVING and
@@ -4125,10 +4180,58 @@ class MuPdfBackend(Backend):
     def geometry(self, pdf, password=None, progress=None):
         """The pages' boxes. `progress(bytes)` reads the script's output as
         it comes (a LoadProgress: the loading line's count)."""
+        return self.geometry_outline(pdf, password, progress, walk=False)[0]
+
+    def geometry_outline(self, pdf, password=None, progress=None, walk=True):
+        """(boxes, entries | None): the pages' boxes and, from the same run,
+        the outline as outline() reads it (the section drop, Part 1 P1-1:
+        the open and the reload land with their outline). On MuPdfBackend
+        only -- the viewer asks the backend's class for it, so Poppler and
+        every stand-in keep calling geometry().
+
+        Entries only when the walk said OUTLINE-END; after OUTLINE-FAILED,
+        OUTLINE-CUT or no marker they are None and the worker reads the
+        outline as before. The walk never fails or taints the geometry:
+
+          * rc != 0, or no outline marker at all (a crash in the walk: a
+            pipe's block-buffered stdout loses its tail, R2-1 R-B), or a
+            repair line on stderr with no REPAIRED line: geometry() alone,
+            again, and its verdict -- exactly today's;
+          * a timeout: no re-run -- the walk's budget bounds it, so the
+            timeout is the geometry's own, and it fails as before;
+          * a repair line with REPAIRED 0: the walk repaired lazily after
+            the pages were read clean, and the verdict ignores it."""
         rc, out, err = self._run_js(_GEOMETRY_JS, pdf, password=password,
-                                    progress=progress)
+                                    progress=progress,
+                                    args=("1",) if walk else ())
+        if not walk or timed_out(err):
+            return self._geometry_verdict(pdf, password, rc, out, err), None
+        self._raise_for_tool(err, out, pdf, password)
+        lines = _script_lines(out)
+        ends = [line for line in lines if line in _OUTLINE_MARKERS]
+        repaired = [line for line in lines if line.startswith("REPAIRED ")]
+        if rc != 0 or not ends or (_REPAIR_RE.search(err) and not repaired):
+            return self.geometry_outline(pdf, password, progress, walk=False)
+        boxes = self._geometry_verdict(
+            pdf, password, rc, out, err,
+            walk_repaired=repaired[-1:] == ["REPAIRED 0"])
+        if ends[-1] != "OUTLINE-END":
+            return boxes, None
+        return boxes, _outline_entries(lines)
+
+    def _raise_for_tool(self, err, out, pdf, password):
+        """A password the tool asked for, on stderr or as the script's own
+        lock line: raised before anything reads the output."""
         _raise_for_stderr(err, os.path.basename(pdf), password)
         self._raise_for_lock(out, pdf, password)
+
+    def _geometry_verdict(self, pdf, password, rc, out, err,
+                          walk_repaired=False):
+        """The geometry run's one verdict (Part 1, A6): the boxes, or the
+        DamagedDocument / password error it amounts to. `walk_repaired`: a
+        repair line on stderr came from the outline walk (REPAIRED 0), not
+        from reading the pages, so it is no evidence about them."""
+        self._raise_for_tool(err, out, pdf, password)
         if rc != 0 and not out:
             raise DamagedDocument(err.strip() or "mutool run failed on %s"
                                   % os.path.basename(pdf))
@@ -4163,7 +4266,7 @@ class MuPdfBackend(Backend):
                 "%s reports %d pages but only %d parsed" % (name, count, len(boxes)),
                 boxes=boxes)
 
-        if _REPAIR_RE.search(err):
+        if _REPAIR_RE.search(err) and not walk_repaired:
             # A rebuilt xref is not damage by itself. Any file whose
             # startxref offset is stale makes mutool repair -- measured on
             # the fixtures, overwriting the offset in slides.pdf,
@@ -4471,20 +4574,8 @@ class MuPdfBackend(Backend):
 
     def outline(self, pdf, password=None):
         rc, out, err = self._run_js(_OUTLINE_JS, pdf, password=password)
-        _raise_for_stderr(err, os.path.basename(pdf), password)
-        self._raise_for_lock(out, pdf, password)
-        entries = []
-        for line in _script_lines(out):
-            if not line.startswith("O "):
-                continue
-            f = line.split(" ", 3)
-            if len(f) < 4:
-                continue
-            page = int(f[2])
-            if page < 0:                    # destination we could not resolve
-                continue
-            entries.append((int(f[1]), f[3].strip(), page + 1))
-        return entries
+        self._raise_for_tool(err, out, pdf, password)
+        return _outline_entries(_script_lines(out))
 
     def links(self, pdf, password=None):
         rc, out, err = self._run_js(_LINKS_JS, pdf, password=password)
