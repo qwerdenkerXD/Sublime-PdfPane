@@ -803,11 +803,11 @@ between are your hands.
       fold's. RB-I2: t 1-24 at gaps 4 / 22 / 60 / 100 -- the row exact, no
       clipping, the title at the bottom. RB-I3: gaps 2 / 22 / 100 each
       calibrated. RB-I4: a global `font_face` of Courier New -- the tab's
-      face the shield's, the pitch the gap, single hairlines, no stall (if
-      `""` does not pin: `"Consolas"`). RB-I5: no horizontal scrollbar at
+      face the shield's Consolas, the pitch the gap, single hairlines, no
+      stall. RB-I5: no horizontal scrollbar at
       fit with and without a query, at 11 and at a User shield of 16; the
-      page ~72 px narrower than the fold's, centred; with the host laid
-      no horizontal bar (the 4 px slack). RB-I6: 10 find lays
+      page ~100 px narrower than the fold's, centred; with the host laid
+      no horizontal bar (the 2 em + 1 slack). RB-I6: 10 find lays
       and clears leave `_title_scale` 1.0, no full push; the landings as
       RI-6. RB-I7: verify's fresh open draws pages 1 and 2's titles at +3 s
       and +8 s, 4/4, and a note's re-push keeps them. RB-I8: a fresh open
@@ -820,7 +820,10 @@ between are your hands.
       mousemap (arm B2f on the build): real presses right of the paper at
       10 / 50 / 95 %, a double click and a drag, panel closed and open --
       no caret move, no jump, the tab focused; the triple click, shift,
-      ctrl and alt clicks and the middle button the same; a .tex left
+      ctrl, alt and shift+ctrl clicks, the ctrl / alt doubles and
+      triples, and the column drags (alt+shift, ctrl+alt+shift, the middle
+      button, shift+right, each alone and with ctrl / alt) the same; a left press with the
+      right button held selects no line; a .tex left
       alone; a LINK on the page (verify p. 15 -> p. 7) still lands; and Find
       All's list (the panel and a results tab) keeps its own clicks -- a
       click previews a row, a double-click goes to the match and opens a
@@ -830,8 +833,8 @@ between are your hands.
       **Working:** those figures; no page lost across a gap or font change.
 - [ ] **Inline pages, by your eye** (built 2026-11-20). The default look
       (an 8 px space over the 11 px title, as the fold's), the titles in the
-      shield's face (the platform default) whatever your editor's face, and
-      the fit page ~72 px narrower than the fold's and centred (your
+      shield's face (Consolas) whatever your editor's face, and
+      the fit page ~100 px narrower than the fold's and centred (your
       "centred": the find panel's mark has its room on both sides). A cut
       title's tooltip (the rig cannot show one). RB-I15 needs you too: the
       rig's display at 125 % and then 150 %, one session each -- the

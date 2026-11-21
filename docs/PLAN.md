@@ -1978,32 +1978,51 @@ What a save of a PDF tab does now:
       **Fit width always reserves the host line** (his "30px narrower pages are fine"): `fit_box` -- the one helper
       behind the placement -- gives `side = max(horizontal_margin / 2, ceil(em + 5) + 1)` (em + 5 the layout's own
       extra after the paper, RI-4) and the host `ceil(3.75 em)` (30-31 px at 11, RI-6), both from `em_width()` read
-      at each call; the host's reserve is `ceil(3.75 em) + HOST_SLACK_PX` (4): with the host laid at fit width Sublime
-      still drew a horizontal scrollbar for a layout 3 px inside the viewport (1,748 in 1,751; none at 1,718: the rig's
-      RB-I5 on a27780d), so the reserve keeps the layout 4 px or more inside it (ib7). **The placement, his answer
+      at each call; the host's reserve is `ceil(3.75 em)` plus a slack of `ceil(2 em + 1)`, both in `fit_box`: with the
+      host laid Sublime draws the horizontal scrollbar once the layout passes about `vw - (2 em + 0.5)` -- `vw - 16.5`
+      at the shield's 11 (em 8.25) and `vw - 24.9` at a User shield of 16 (em 11.55), the same on 4213 and 4215 and in
+      any scheme (the rig's *Inline fixes (fadfd89)*; a27780d's RB-I5 had drawn one at 1,748 in 1,751, and fadfd89's
+      flat 4 px still laid out at `vw - 6.5`, ~10 px over). ib7 holds the layout with the host at its measured width
+      inside that threshold at every em; a flat 4 px turns it red. **The placement, his answer
       2026-11-20: "centred"** -- the fit page centred in the full viewport,
-      the host's reserve on BOTH sides: `vw - 2 host - 2 side` (800 at a 900 px view and em 8.25: 72 px narrower than
+      the host's reserve on BOTH sides: `vw - 2 host - 2 side` (772 at a 900 px view and em 8.25: 100 px narrower than
       the `vw - 28` before). It is ONE switch, `HOST_RESERVE_BOTH_SIDES` (now True), read only by `fit_box`; False
       gives the spec's first placement (`vw - host - 2 side`, centred in `vw - host`, ~16 px left of centre), with no
       consumer touched either way. **X-INLINE-CLONE-CENTRE** (class 3, look; found by native row 92 after the flip):
-      the tab's pad now holds the host's reserve on the left too. A clone's own Fit Width wants (host + side) = 46 px
-      each side, but Sublime lets the view travel only em + 5 + SIDE_SLACK = 30.25 past the layout, so `fit_x` gives
-      the furthest x it allows (F-1's own rule), the page whole: EVERY clone about 30 px or more narrower than the tab
-      sits 15.8 px right of its centre (the review's F3: at 815, 800, 700, 600 and 463 of an 845 px tab alike; 7 px at
-      830). The other placement (the switch False) centres every clone within 0.2 px and puts the TAB's page 15.5 px
-      left: "centred" moved a fixed ~16 px from the tab into every narrower clone. His call, open. A clone's width fit uses the same room
+      the tab's pad now holds the host's reserve on the left too. A clone's own Fit Width wants (host + side) = 64 px
+      each side (host 31 + slack 18 + side 15 at em 8.25), but Sublime lets the view travel only em + 5 + SIDE_SLACK =
+      30.25 past the layout, so `fit_x` gives the furthest x it allows (F-1's own rule), the page whole. Re-check R2-2,
+      with the final slack (`ceil(2 em + 1)`), from the harness (native_probe's row-92 shape: an 845 px tab fitted, its
+      clone narrowed, Fit Width in the clone; the page's offset right of the view's centre, + right, - left; the same
+      method gives the earlier figures at slack 0, 15.75 and 7): **centred** (the switch True) -- the tab 0; clones
+      830 +7, 815 +15, 800 +22, 700 / 600 / 463 +33.75. **The other placement** (False) -- the tab -24.5; clones 830
+      -17.5, 815 -9.5, 800 -2.5, 700 / 600 +9.25, 463 +9.75. So the slack doubled the clone's offset under "centred"
+      (~16 -> ~34 px), and the other placement no longer centres a clone either (the clone's own box loses the host
+      and slack on its right, and the travel cap holds it ~9 px right). His call after his trial, open. Not a regression,
+      a related fact: a clone narrower than its PAGE (the tab's zoom past the clone's width) shows the page at x 0
+      with a horizontal scrollbar on master 6981c91 too (the rig's README, *Inline fixes (fadfd89)*). A clone's width fit uses the same room
       (`fit_room`). **The title detector** is False while a host line is laid or no title is drawn, else `width >
       paper_left + paper + em + 5 + 2`, the em read live. A page the box cannot hold but the viewport can (a fit page
       or height, an absolute zoom) is centred in the full viewport (the review's F4: it was left at x 4).
     - **A left press in a PdfPane tab is blocked** (S6, decided; his question 2026-11-20: "can we block clicks in the
       buffer? That would make the move impossible"): inline, the text area right of the paper is the page's page-tall
       line, and Sublime's `drag_select` there moved the caret onto it and jumped the view up to the line's top (RI-C4:
-      ~500 px at zoom 0.8). **The package's mousemap** (`Default (Windows|OSX|Linux).sublime-mousemap`, one content,
-      the repo's per-platform convention; the rig measured the Windows name) binds the left press, its double and
-      triple, the shift / additive / alt presses (ctrl on Windows and Linux, cmd on macOS, where ctrl+click is the
-      context menu, PdfPane's own) and the middle button (the review's F2: Default's drag_select bound them all), each
-      with the arguments Default's `drag_select` takes for it, to `pdf_pane_press`, which focuses the view pressed and
-      does nothing else. **The context** is `selector` equal `text.pdfpane - text.pdfpane.matches` (the review's F1,
+      ~500 px at zoom 0.8). **The package's mousemap** (`Default (Windows|OSX|Linux).sublime-mousemap`, the repo's
+      per-platform convention; the rig measured the Windows name) mirrors Sublime's own Default mousemap per platform
+      (the review's F2, then re-check R2-1): every entry of build 4215's `Default (<platform>).sublime-mousemap` whose
+      press runs `drag_select` -- 20 on Windows, 16 on Linux and on macOS, in Default's order, with its button, count,
+      modifiers and arguments: the left press, its double and triple, each with the additive and subtractive
+      modifiers (ctrl / alt on Windows and Linux; cmd / shift+cmd on macOS), shift and shift+ctrl, and the column
+      drags (alt+shift and ctrl+alt+shift, shift+right alone and with ctrl / alt; the middle button alone and with ctrl / alt on Windows; alt, alt+cmd,
+      alt+shift+cmd and the middle button on macOS) -- bound to `pdf_pane_press`, which focuses the view pressed and
+      does nothing else. Entries running other commands stay Sublime's: every right-button and macOS ctrl+click
+      context menu, buttons 4 and up, the wheel, Windows' left double / triple with the right button held (paragraph,
+      select all), and Linux's middle button, `paste_selection_clipboard`: the page view is read-only
+      (`set_read_only(True)` after every write), so it pastes nothing [I; unmeasured on Linux, including whether it
+      moves the caret first]. Windows' left press with the right button held runs `drag_select` on the press and
+      `expand_selection` to the line on release; only the press is bound (no release command), so no line is selected
+      and nothing reveals (`expand_selection` is one of findui's measured `_REVEALING_COMMANDS`) -- my call within
+      R2-1, a revert pins it. **The context** is `selector` equal `text.pdfpane - text.pdfpane.matches` (the review's F1,
       class 2: `text.pdfpane` alone also matched Find All's list, whose syntax is `text.pdfpane.matches` -- a scope
       selector matches by dotted prefix -- and every single and double press in the list was forwarded to
       `drag_select` by the command's other branch, the double-click's own on_text_command swap possibly bypassed).
@@ -2041,9 +2060,11 @@ What a save of a PDF tab does now:
       host (its MEASURED width), centred in the full viewport, the em read per call (reverts: no reserve, the margin alone, the
       em cached); ib8 the detector (reverts: the constant 12, the host not ignored, the em cached); ib9 the shield's two
       keys and ib10 fo6 widened to `font_face` (test_wiring); ib11 fo8 as built (its tick revert red); ib12 the three
-      mousemaps one content, button1 and its double to `pdf_pane_press` in `text.pdfpane` only, and the command focusing
+      mousemaps each a mirror of Default's `drag_select` entries on that platform (re-check R2-1: a table copied from
+      4215's package pins them, 20 / 16 / 16) to `pdf_pane_press` in the pages' scope only, and the command focusing
       the tab or a clone and moving nothing, a plain view's press forwarded to `drag_select` (test_wiring, inline_probe;
-      reverts: the context dropped, the press reaching `drag_select`, no forwarding); ib13 `ViewportRestore`'s line the host page's bottom (revert: the top); ib14 the
+      reverts: the context dropped, the press reaching `drag_select`, no forwarding, a Default variant missing, the
+      release command kept); ib13 `ViewportRestore`'s line the host page's bottom (revert: the top); ib14 the
       harness's `_line_top` the line's top (unchanged fake: buffer_view, a pin); ib15 at the floor gap Page Down x5 and
       three reopens on their pages under a view that floors y (revert: the floor 0); ib16 `title_columns` scaled by the
       size (revert: ignored); ib17 phantom_probe checks LAYOUT_INLINE, the other probes count one a page as before.
