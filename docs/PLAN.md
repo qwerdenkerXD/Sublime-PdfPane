@@ -271,11 +271,18 @@ module-global pin, toolpath_probe tp14/tp15, matches_probe R11-F2 and the find_t
   table holds them.
 - F8: `ENTRY_NAME` ... `ENTRY_KIND` index the entry (a plain tuple: the carry needs plain data); the stale
   `_fresh_counts` comment fixed.
-- Rig 9(a), pre-existing, class 1: at a fresh open the load never asks synctex (`start_index` runs before
-  `prepare_sync`, which then declines), yet the index's end said "SyncTeX ready" and the status tab said "usable here
-  True" / "Inverse search is ready" under its own refusal line. Now "SyncTeX ready" is said only when the probe found
-  synctex, and the tab's "usable here" follows its own probe. Row tt19 (the real load; a control with synctex found).
-  Probing at load again would change when synctex is probed: asked (`impl/questions.md` Q-B).
+- Rig 9(a), pre-existing, class 1: at a fresh open the load never asked synctex -- a regression of 2026-08-29, when
+  `start_index` moved to every document and ran before `prepare_sync`, whose `index_state` gate then declined in
+  silence -- yet the index's end said "SyncTeX ready" and the status tab said "usable here True" / "Inverse search is
+  ready" under its own refusal line. Now "SyncTeX ready" is said only when the probe found synctex (`_say_sync_ready`,
+  by whichever of the index's end and the probe's answer comes last), and the tab's "usable here" follows its own
+  probe. **The coordinator's call (Q-B), for him to overrule:** the documented behaviour is restored -- the open of a
+  PDF with SyncTeX data asks the probe once when its cache is "unknown" (`prepare_sync(at_load=True)`, on the worker),
+  so a machine with synctex gets "SyncTeX ready" and a broken setting is known early; `restyle_all` asks only while the
+  index is "absent", as before, so a probe that failed at load is not asked again by it; a tab's reload does not ask.
+  Nothing else about when synctex is probed changes. The right-click source entry stays offered when synctex is known
+  absent (it says why on the bar). Row tt19: the real load alone says ready with synctex there; with a broken path it
+  never does and the cache holds the refusal; a restyle starts no probe; a failed probe is not asked again.
 - Rig 9(b): the loud SyncTeX refusal's console line has one "PdfPane:". Row in tt7.
 
 **Declared (class 3, one line each):** a WSL `pdftoppm_path` whose optional `pdftocairo` fails beside it stays quiet

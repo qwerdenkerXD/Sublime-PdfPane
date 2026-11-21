@@ -3042,6 +3042,7 @@ class Viewer:
         # Their slots are empty; this is what lets a search admit to them.
         self.unreadable_pages = set()
         self.has_text = False       # did the index find any text at all?
+        self._sync_ready_said = False   # "SyncTeX ready", said for this index
         self.text_rects = {}        # page -> (page_width_pt, [[rect, ...]])
         # page -> (bands shown, hits found) where MAX_HIT_BANDS bit. Written
         # by page_bands as the html is built and read by the find status
@@ -3641,7 +3642,7 @@ class Viewer:
         # for the index because it is already there.
         self.start_index()
         self.find_sidecar()
-        self.prepare_sync()
+        self.prepare_sync(at_load=True)
         self.update_status()
         ensure_ticking()
         if on_ready:
@@ -6257,17 +6258,8 @@ class Viewer:
         if (len(self._index_read)
                 >= (self.n_pages() + INDEX_CHUNK - 1) // INDEX_CHUNK):
             self.index_state = "complete"
-            if hotspots and self.has_text \
-                    and synctex_known()[0] == "present":
-                # Nothing about the window says this became available, so
-                # one line, once, when it actually does -- and only when the
-                # probe has found synctex: the load does not ask (the index
-                # is started first, so prepare_sync declines), and a tool
-                # the probe found absent, or never asked about, is not
-                # "ready" (the rig's tool-trouble run, 9a).
-                self._set_sync_status(
-                    "PdfPane: SyncTeX ready -- right-click a line and "
-                    "choose \"Open the source of this line\"")
+            if hotspots:
+                self._say_sync_ready()
         else:
             self._queue_index_chunk()
         self._resume_step()
@@ -8309,20 +8301,32 @@ class Viewer:
         if self.view.is_valid():
             self.unsay(FIND_STATUS_KEY)
 
-    def prepare_sync(self):
-        """Index the document for inverse search, if it can be used at all.
+    def prepare_sync(self, at_load=False):
+        """Ask whether synctex is there, for a document that can use it.
 
-        Two gates, and both matter. The document has to have synctex data
-        beside it, or an ordinary PDF pays a whole-document text index it
-        can do nothing with. And `synctex` has to be on the machine, which
-        is a subprocess to find out -- so it happens on a thread, and the
-        index starts only if the tool is really there.
+        The document has to have synctex data beside it, and `synctex` has
+        to be on the machine, which is a subprocess to find out -- so it
+        happens on a thread. What it answers decides "SyncTeX ready" (said
+        only when the probe found synctex) and marks the tool absent.
+
+        `at_load` is the open (_loaded): it asks once, when the probe's
+        cache is "unknown", whatever the index's state. Since 2026-08-29
+        the open starts the text index first, for every document, so the
+        index_state gate below silently stopped the load from asking at
+        all (the rig's tool-trouble run, 9a; restored by the coordinator's
+        call). Any other caller (restyle_all) asks only while the index is
+        "absent", as before: never a second ask after a failed probe.
 
         Was `arm_hotspots`, and the name was the misleading part: nothing is
         armed and nothing is drawn. What this readies is the geometry a
         press is resolved against.
         """
-        if not self.sync_usable() or self.index_state != "absent":
+        if not self.sync_usable():
+            return
+        if at_load:
+            if synctex_known()[0] != "unknown":
+                return
+        elif self.index_state != "absent":
             return
         gen = self.doc_gen
 
@@ -8345,6 +8349,25 @@ class Viewer:
             self._sync_absent_gen = generation
         if state == "present":
             self.start_index()
+            # The index may have ended before the probe answered.
+            self._say_sync_ready()
+
+    def _say_sync_ready(self):
+        """'SyncTeX ready', once per index: nothing about the window says
+        this became available, so one line when it actually does -- the
+        index complete with text, inverse search usable, and the probe
+        having found synctex. A tool the probe found absent, or has not
+        answered for yet, is not "ready" (the rig's tool-trouble run, 9a);
+        the load asks (prepare_sync), and whichever of the two ends last
+        says it."""
+        if self._sync_ready_said or self.index_state != "complete" \
+                or not self.has_text or not self.sync_usable() \
+                or synctex_known()[0] != "present":
+            return
+        self._sync_ready_said = True
+        self._set_sync_status(
+            "PdfPane: SyncTeX ready -- right-click a line and choose "
+            "\"Open the source of this line\"")
 
     def start_index(self):
         """Read the whole document's text in the background.
@@ -10478,6 +10501,7 @@ class Viewer:
         self.index_probes = {}
         self.unreadable_pages = set()
         self.has_text = False
+        self._sync_ready_said = False
         self.links_by_page = {}
         self.links_state = "absent"
         self.annots_by_page = {}

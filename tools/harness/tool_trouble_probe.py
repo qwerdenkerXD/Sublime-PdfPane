@@ -1246,23 +1246,24 @@ class OpenedView:
 SYNCTEX_PDF = os.path.join(MP.FIX, "synctex", "main.pdf")
 
 
-def opened(synctex_path, probe_first=False):
+def opened(synctex_path):
     """A fresh open of a PDF with SyncTeX data (Viewer.start, the real
-    load, with the real mutool), synctex_path as given: (every bar line
-    said, the status tab's lines, the Viewer)."""
+    load, with the real mutool), synctex_path as given, and nothing else:
+    no forward search, no Find All, no status tab. Returns (every bar line
+    said, the Viewer, its view, the synctex probes run, by override)."""
     reset()
     settings(synctex_path=synctex_path)
-    if probe_first:
-        V.synctex_probe()
-    said = []
+    said, probes = [], []
     real_say = V.Viewer._set_sync_status
-    real_js = R.MuPdfBackend._run_js
-    R.MuPdfBackend._run_js = REAL_RUN_JS
+    real_find = V.find_tool
     view = OpenedView(SYNCTEX_PDF)
+    R.MuPdfBackend._run_js = REAL_RUN_JS
+    V.Viewer._set_sync_status = \
+        lambda self, text, *a, **k: said.append(text) or real_say(
+            self, text, *a, **k)
+    V.find_tool = lambda name, override=None, **kw: (
+        probes.append(override), real_find(name, override, **kw))[1]
     try:
-        V.Viewer._set_sync_status = \
-            lambda self, text, *a, **k: said.append(text) or real_say(
-                self, text, *a, **k)
         backend = R.detect_backend("mupdf")
         viewer = V.Viewer(view, SYNCTEX_PDF, backend)
         V.VIEWERS[view.id()] = viewer
@@ -1273,35 +1274,54 @@ def opened(synctex_path, probe_first=False):
                 with viewer.text_cond:
                     viewer._text_wake = True
                     viewer.text_cond.notify()
-                if viewer.index_state == "complete":
+                if viewer.index_state == "complete" and probes \
+                        and V._synctex_probing is None:
                     break
                 time.sleep(0.01)
-            for _ in range(20):
+            for _ in range(30):
                 sublime.drain()
                 time.sleep(0.01)
-        cmd = P.PdfPaneSynctexStatusCommand.__new__(
-            P.PdfPaneSynctexStatusCommand)
-        cmd._show = lambda text: None
-        out = io.StringIO()
-        with contextlib.redirect_stdout(out):
-            cmd._collect(view)
-        sublime.drain()
     finally:
         V.Viewer._set_sync_status = real_say
-        R.MuPdfBackend._run_js = real_js
-    return [t for t in said if t], out.getvalue().splitlines(), viewer, view
+        R.MuPdfBackend._run_js = _run_js
+    return said, viewer, view, probes
+
+
+def probes_after(probes, act):
+    """How many synctex probes `act` started (its threads given time)."""
+    before = len(probes)
+    with contextlib.redirect_stdout(io.StringIO()):
+        act()
+        for _ in range(30):
+            sublime.drain()
+            time.sleep(0.01)
+    return len(probes) - before
+
+
+def status_tab_of(view):
+    cmd = P.PdfPaneSynctexStatusCommand.__new__(P.PdfPaneSynctexStatusCommand)
+    cmd._show = lambda text: None
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out):
+        cmd._collect(view)
+    sublime.drain()
+    return out.getvalue().splitlines()
+
+
+def restyle_all():
+    """viewer.restyle_all, the real one, on the open document."""
+    V.restyle_all()
 
 
 @row("tt19")
 def _():
-    """tt19 (the rig's tool-trouble run, 9a; pre-existing): a fresh open of
-    a PDF with SyncTeX data while synctex_path is broken claims no
-    readiness. The load does not ask synctex (the index is started first,
-    so prepare_sync declines), so the bar's "SyncTeX ready" is said only
-    when the probe has found synctex; the status tab, which probes, says
-    "usable here False" and why under its own refusal line, never
-    "Inverse search is ready". The control: synctex found by a probe
-    before the open -- the bar and the tab say ready."""
+    """tt19 (the rig's tool-trouble run, 9a, and the coordinator's call on
+    Q-B): a fresh open of a PDF with SyncTeX data asks the synctex probe
+    once, when its cache is unknown -- the load alone. With synctex there
+    it says "SyncTeX ready"; with a broken synctex_path it never does, the
+    cache holds the refusal after the load, and the status tab says "usable
+    here False" and why under its own line. A restyle starts no probe, and
+    a probe that FAILED at load is not asked again by one."""
     folder = tempfile.mkdtemp(prefix="tool trouble ready ")
     good = os.path.join(folder, "synctex")
     with open(good, "w") as f:
@@ -1309,37 +1329,65 @@ def _():
                 "version 1.5'\n")
     os.chmod(good, 0o755)
     try:
-        said, tab, viewer, view = opened("/usr/bin/nope")
-        try:
-            check("tt19 a broken synctex_path: the load claims no readiness",
-                  viewer.index_state == "complete"
-                  and not any("SyncTeX ready" in t for t in said),
-                  repr((viewer.index_state, said)))
-            check("tt19 ... the status tab: not usable, and why",
-                  "  usable here    False" in tab
-                  and '    because: synctex_path does not work (see "The '
-                  'binary" above)' in tab
-                  and not any("Inverse search is ready" in l for l in tab)
-                  and "  " + SYNC_REFUSED in tab,
-                  repr([l for l in tab if "usable" in l or "because" in l
-                        or "ready" in l]))
-        finally:
-            MP.done_closing(viewer)
-            V.VIEWERS.pop(view.id(), None)
-        said, tab, viewer, view = opened(good, probe_first=True)
-        try:
-            check("tt19 the control: synctex found first -- ready said",
-                  any("SyncTeX ready" in t for t in said)
-                  and "  usable here    True" in tab
-                  and any("Inverse search is ready" in l for l in tab),
-                  repr((said, [l for l in tab if "usable" in l
-                                or "ready" in l])))
-        finally:
-            MP.done_closing(viewer)
-            V.VIEWERS.pop(view.id(), None)
+        for label, path in (("synctex there", good),
+                            ("a broken synctex_path", "/usr/bin/nope"),
+                            ("a probe that fails (a folder)", "/usr/bin")):
+            said, viewer, view, probes = opened(path)
+            try:
+                ready = any("SyncTeX ready" in t for t in said if t)
+                if path == good:
+                    check("tt19 %s: the load alone says ready, one probe"
+                          % label,
+                          ready and probes == [good]
+                          and V.synctex_known()[0] == "present",
+                          repr((said, probes, V.synctex_known())))
+                elif path == "/usr/bin/nope":
+                    refusal = V.synctex_refusal()
+                    check("tt19 %s: never ready; the load cached the refusal"
+                          % label,
+                          not ready and probes == [path]
+                          and V.synctex_known()[0] == "absent"
+                          and refusal is not None
+                          and refusal[R.ENTRY_LINE] == "PdfPane: "
+                          + SYNC_REFUSED,
+                          repr((said, probes, V.synctex_known(), refusal)))
+                else:
+                    check("tt19 %s: never ready; failed, not cached" % label,
+                          not ready and probes == [path]
+                          and V.synctex_known()[0] == "unknown"
+                          and V.synctex_failure() == "could not be started",
+                          repr((said, probes, V.synctex_known())))
+                more = probes_after(probes, restyle_all)
+                check("tt19 %s: a restyle starts no probe" % label,
+                      more == 0, "%d more" % more)
+                if path == "/usr/bin/nope":
+                    tab = status_tab_of(view)
+                    check("tt19 %s: the status tab, not usable, and why"
+                          % label,
+                          "  usable here    False" in tab
+                          and '    because: synctex_path does not work (see '
+                          '"The binary" above)' in tab
+                          and not any("Inverse search is ready" in l
+                                      for l in tab)
+                          and "  " + SYNC_REFUSED in tab,
+                          repr([l for l in tab if "usable" in l
+                                or "because" in l or "ready" in l]))
+                if path == good:
+                    tab = status_tab_of(view)
+                    check("tt19 %s: the status tab says usable" % label,
+                          "  usable here    True" in tab
+                          and any("Inverse search is ready" in l
+                                  for l in tab), repr(tab[-12:]))
+            finally:
+                V.find_tool = real_find_tool
+                MP.done_closing(viewer)
+                V.VIEWERS.pop(view.id(), None)
     finally:
         import shutil
         shutil.rmtree(folder, ignore_errors=True)
+
+
+real_find_tool = V.find_tool
 
 
 @row("tt14")
