@@ -125,13 +125,16 @@ import PdfPane.core.pdfpane as P
 
 def carried(platform_name, path, argv):
     """carry_out(vouched=True) after discovery's key and find_tool's spec
-    for mutool_path `path`: (the carry's "backend" or None, its lines)."""
+    for mutool_path `path`: (the carry's "backend" or None, its lines).
+    The backend is published as discovery publishes it, under the key it
+    was found with (tool trouble, R3-10a)."""
     real = (sys.platform, R.run_raw, V._discover, V._backend,
-            V._discovery_started, V._discovery_key)
+            V._discovery_started, V._discovery_key, V._tool_trouble,
+            V._published_key, V._looked_at, V._mutool_why, V._bar_trouble)
     answers = {tuple(argv): (0, b"", b"mutool version 1.23.10\n", None)}
     R.run_raw = lambda argv, timeout=120: answers.get(
         tuple(argv), (None, b"", b"", "could not be started: FileNotFoundError"))
-    V._discover = lambda: None
+    V._discover = lambda key, preference, overrides: None
     lines = io.StringIO()
     try:
         settings.set("mutool_path", path)
@@ -140,11 +143,14 @@ def carried(platform_name, path, argv):
             V.discover_backend(force=True)       # discovery's own key
             overrides = V._tool_overrides()
             tools = R._gather(R._MUPDF_TOOLS, overrides)
-            V._backend = R.MuPdfBackend(tools) if tools else None
+            V._discovered(R.MuPdfBackend(tools) if tools else None, None, [],
+                          V._discovery_key)
             out = P.carry_out(vouched=True)
     finally:
         (sys.platform, R.run_raw, V._discover, V._backend,
-         V._discovery_started, V._discovery_key) = real
+         V._discovery_started, V._discovery_key, V._tool_trouble,
+         V._published_key, V._looked_at, V._mutool_why,
+         V._bar_trouble) = real
         settings.erase("mutool_path")
     return out.get("backend"), lines.getvalue()
 
@@ -193,11 +199,53 @@ finally:
                                              real_v_distro)
     settings.erase("synctex_path")
     V.forget_synctex()
+unc = "\\\\wsl.localhost\\Ubuntu-24.04\\usr\\bin\\synctex"
 check("tp15 (F-B) a \\\\wsl.localhost synctex_path, WSL not answering: "
       "failed",
       result == ("failed", None, "timed out") and known[0] == "unknown"
-      and "could not be asked (timed out)" in lines.getvalue(),
+      and lines.getvalue() == (
+          "PdfPane: synctex_path is set to %r, which names WSL's "
+          "Ubuntu-24.04, and the default WSL distribution could not be asked "
+          "(timed out).\n" % unc),
       repr((result, known, lines.getvalue())))
+
+# ... and when the distribution ask answers WSL's own UTF-16 diagnostic
+# (Re-check R6, tool trouble R3-10a): the same "failed" state, said in WSL's
+# words (wsl_said) -- no remedy, no restart.
+NODISTRO = open(os.path.join(os.path.dirname(os.path.abspath(
+    V.__file__)), os.pardir, "tests", "fixtures", "wsl-nodistro.stdout"),
+    "rb").read()
+
+
+def nodistro_distro(report=None):
+    if report is not None:
+        report.append(R.wsl_line(NODISTRO))
+    return ""
+
+
+R.run_raw = lambda argv, timeout=120: (None, b"", b"", "timed out")
+R.wsl_distro = V.wsl_distro = nodistro_distro
+settings.set("synctex_path", unc)
+lines = io.StringIO()
+try:
+    with windows(), contextlib.redirect_stdout(lines):
+        V.forget_synctex()
+        result = V.synctex_probe()
+        known = V.synctex_known()
+        refusal = V.synctex_refusal()
+finally:
+    R.run_raw, R.wsl_distro, V.wsl_distro = (real_run_raw, real_r_distro,
+                                             real_v_distro)
+    settings.erase("synctex_path")
+    V.forget_synctex()
+said = ("PdfPane: synctex_path is set to %r, and WSL could not be asked for "
+        "it: Es ist keine Distribution mit dem angegebenen Namen vorhanden "
+        "(WSL_E_DISTRO_NOT_FOUND).\n" % unc)
+check("tp15 ... WSL's own diagnostic: failed, said in WSL's words",
+      result[0] == "failed" and known[0] == "unknown"
+      and lines.getvalue() == said and refusal is not None
+      and refusal[4] == "wsl_said" and refusal[3] + "\n" == said,
+      repr((result, known, lines.getvalue(), refusal)))
 
 print()
 print("RESULT:", "PASS" if not FAIL else "FAIL -- %s" % ", ".join(FAIL))

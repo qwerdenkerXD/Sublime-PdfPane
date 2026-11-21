@@ -320,7 +320,7 @@ from PdfPane.core.renderer import ToolSpec
 
 real_find_tool = V.find_tool
 V.find_tool = lambda name, override=None, probe_login_shell=True, \
-    report=None: ToolSpec(
+    report=None, **kw: ToolSpec(
     name, list(V.synctex_tool.__globals__.get("_argv_for_probe", ["synctex"])),
     "wsl", "synctex 1.5")
 V.wsl_distro = lambda report=None: "Ubuntu"

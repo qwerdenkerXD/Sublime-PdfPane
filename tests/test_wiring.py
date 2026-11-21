@@ -4486,6 +4486,11 @@ STATE = {
                "_HEADER": "restart", "_HEADER_SAID": "restart",
                "_backend": "carried", "_backend_error": "restart",
                "_discovery_key": "carried", "_discovery_started": "carried",
+               # What discovery said beside its backend, published with it
+               # and carried with it (tool trouble, R3-3).
+               "_tool_trouble": "carried", "_published_key": "carried",
+               "_looked_at": "carried", "_mutool_why": "carried",
+               "_bar_trouble": "carried",
                "_discovery_waiters": "restart", "_failed_at": "carried",
                "_hidden_panels": "restart", "_locked": "carried",
                "_places": "restart", "_places_dirty": "restart",
@@ -4503,7 +4508,7 @@ STATE = {
                # (find-all v3.15): a reload probes afresh.
                "_synctex_failed": "restart", "_synctex_probing": "restart",
                "_synctex_distro_ok": "restart", "_synctex_gen": "restart",
-               "_synctex_last": "restart",
+               "_synctex_last": "restart", "_synctex_refused": "restart",
                "_ticking": "restart", "_tried": "carried",
                "_carried": "restart", "_tried_before": "restart",
                "_viewed_before": "restart",

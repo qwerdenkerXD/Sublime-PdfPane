@@ -5287,7 +5287,7 @@ def _():
                     s.v.tool_absent())))
         probed = []
         V.find_tool = lambda name, override=None, probe_login_shell=True, \
-            report=None: probed.append(name)
+            report=None, **kw: probed.append(name)
         V.synctex_tool = REAL_TOOL
         del s.v.sync_usable                 # the Viewer's own, not Lookups'
         usable = s.v.sync_usable()
@@ -5549,7 +5549,7 @@ def _():
     calls = []
 
     def failing_probe(name, override=None, probe_login_shell=True,
-                      report=None):
+                      report=None, **kw):
         calls.append(name)
         if report is not None:
             report.append("timed out")
@@ -5564,7 +5564,7 @@ def _():
               first == ("failed", None, "timed out") and known == "unknown"
               and len(calls) == 2, repr((first, known, calls)))
         V.find_tool = lambda name, override=None, probe_login_shell=True, \
-            report=None: calls.append(name)
+            report=None, **kw: calls.append(name)
         V.forget_synctex()
         absent = V.synctex_probe()
         n = len(calls)
@@ -5587,7 +5587,7 @@ def _():
     calls = []
     spec = R.ToolSpec("synctex", ["synctex"], "native", "synctex 1.5")
 
-    def slow(name, override=None, probe_login_shell=True, report=None):
+    def slow(name, override=None, probe_login_shell=True, report=None, **kw):
         calls.append(threading.current_thread().name)
         time.sleep(0.4)
         return spec
@@ -5629,7 +5629,7 @@ def _():
         return "Ubuntu"
     try:
         V.find_tool = lambda name, override=None, probe_login_shell=True, \
-            report=None: spec
+            report=None, **kw: spec
         V.wsl_distro = distro
         V.forget_synctex()
         V.synctex_probe()
@@ -5771,7 +5771,7 @@ def _():
                       "synctex 1.5")
     results = []
 
-    def slow(name, override=None, probe_login_shell=True, report=None):
+    def slow(name, override=None, probe_login_shell=True, report=None, **kw):
         time.sleep(0.4)
         return spec
 
@@ -5842,7 +5842,7 @@ def _():
     main = threading.main_thread()
 
     def probe(answer):
-        def find(name, override=None, probe_login_shell=True, report=None):
+        def find(name, override=None, probe_login_shell=True, report=None, **kw):
             if threading.current_thread() is main:
                 on_ui.append(name)
             time.sleep(0.05)

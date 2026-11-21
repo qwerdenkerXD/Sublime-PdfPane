@@ -314,7 +314,7 @@ core/selfcheck.py:2094	_Check.visual_note	self.view(other class)	_Check	T	diagno
 core/viewer.py:783	<module>	VIEWERS.direct	VIEWERS = {}	B	every Viewer, by design
 core/viewer.py:873	_drawn_already	x.view	other.view	B	the document's scheme per window; every view of the buffer (found: F-SCHEME)
 core/viewer.py:874	_drawn_already	VIEWERS.direct	VIEWERS.values	B	every Viewer, by design
-core/viewer.py:1054	_discover	timer.any	lambda: _discovered(found, error)	N	not bound to a view (a window, the generation, a job, a search generation)
+core/viewer.py:1054	_discover	timer.any	lambda: _discovered(found, error, trouble, key)	N	not bound to a view (a window, the generation, a job, a search generation)
 core/viewer.py:1124	with_backend	timer.any	callback	N	not bound to a view (a window, the generation, a job, a search generation)
 core/viewer.py:1160	for_view	id.keyed	VIEWERS.get	R	the resolution itself
 core/viewer.py:1169	viewer_of	for_view	for_view(view)	B	the resolution itself: a view to its buffer's Viewer (2.6b)

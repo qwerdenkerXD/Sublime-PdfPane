@@ -674,6 +674,67 @@ check("a status line patched after the import is the one said",
       said == ["PdfPane: no PDF renderer found -- see the console (ctrl+`)"],
       said)
 
+# ----------------------------------------------------------------------
+# the bar names the setting that kept mutool out (tool trouble, R3-5)
+# ----------------------------------------------------------------------
+# Stored once when discovery publishes, so a poll reads one string: 20
+# polls cost no write and no tool_trouble call, and one change through
+# _discovered costs exactly one write.
+import PdfPane.core.renderer as R
+kept = (V._backend, V._backend_error)
+
+
+def entry(kind, setting="mutool_path"):
+    return ("mutool", setting, "/x" if setting else None, "PdfPane: x", kind)
+
+
+for kind, said in (("refused", "mutool_path does not work"),
+                   ("failed", "mutool_path did not answer"),
+                   ("unstartable", "mutool_path could not be started"),
+                   ("wsl_said", "WSL could not be asked for mutool_path"),
+                   ("unusable", "mutool_path failed its JavaScript check")):
+    V._discovered(kept[0], kept[1], [entry(kind)])
+    check("tt the bar note for a `%s` mutool_path" % kind,
+          poor.backend_note() == ("view only (poppler; %s)" % said,),
+          repr(poor.backend_note()))
+# C9: a search's trouble, or "backend" set to "poppler", is not on the bar.
+for label, trouble, key in (
+        ("a failed search", [entry("failed", None)], None),
+        ("a wsl_said search", [entry("wsl_said", None)], None),
+        ("a file search", [entry("file", None)], None),
+        ('"backend": "poppler"', [], ("poppler", ())),
+        ("nothing", [], None)):
+    V._discovery_key = key
+    V._discovered(kept[0], kept[1], trouble, key)
+    check("tt C9: %s keeps the note `view only (poppler)`" % label,
+          poor.backend_note() == ("view only (poppler)",),
+          repr(poor.backend_note()))
+V._discovery_key = None
+V._discovered(kept[0], kept[1], [entry("refused")])
+poor.update_status()
+calls = []
+real_short = R.tool_trouble
+R.tool_trouble = lambda entries: calls.append(1) or real_short(entries)
+try:
+    COUNT["status"] = 0
+    for _ in range(20):
+        poor.update_status()
+    check("tt 20 polls with trouble: no write, no tool_trouble call",
+          COUNT["status"] == 0 and calls == [],
+          "%d writes, %d calls" % (COUNT["status"], len(calls)))
+    V._discovered(kept[0], kept[1], [entry("failed")])
+    COUNT["status"] = 0
+    for _ in range(20):
+        poor.update_status()
+    check("tt one change through _discovered: one write",
+          COUNT["status"] == 1
+          and "view only (poppler; mutool_path did not answer)"
+          in poor.view._st.get("pdfpane", ""),
+          "%d writes, %r" % (COUNT["status"], poor.view._st.get("pdfpane")))
+finally:
+    R.tool_trouble = real_short
+    V._discovered(kept[0], kept[1])
+
 print()
 print("RESULT:", "PASS" if not FAIL else "FAIL -- %s" % ", ".join(FAIL))
 sys.exit(1 if FAIL else 0)
