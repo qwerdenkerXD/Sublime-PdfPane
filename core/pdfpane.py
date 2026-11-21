@@ -6242,9 +6242,14 @@ def outline_sentence(viewer):
     if state == "unsupported" or not viewer.backend.supports_outline:
         return ("PdfPane: the %s backend cannot read outlines; install "
                 "mutool for that" % viewer.backend.name)
-    if state == "failed":
-        return "PdfPane: the outline of %s could not be read" % name
-    if state != "ready" or viewer.outline:
+    if state != "ready":
+        # Every other state that will not come ("failed", and whatever
+        # _outline_unavailable names later) is said as what it is; one
+        # still coming says nothing here.
+        if _outline_unavailable(viewer):
+            return "PdfPane: the outline of %s could not be read" % name
+        return None
+    if viewer.outline:
         return None
     gaps = viewer.outline_gaps
     if gaps.why == "loops":

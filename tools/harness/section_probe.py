@@ -540,12 +540,15 @@ try:
     real_unavailable = P._outline_unavailable
     P._outline_unavailable = lambda viewer: viewer.outline_state in (
         "failed", "unsupported", "gone for this row")
+    # Said as what it is (outlines of damaged PDFs, B-4: outline_sentence).
+    unread = "PdfPane: the outline of %s could not be read" \
+        % os.path.basename(v.path)
     try:
         v.outline_state = "gone for this row"
         said[:] = []
         P.PdfPaneOutlineCommand(view).run(None)
         check("p17 run: a state the helper names is told at once",
-              said == ["PdfPane: the outline could not be read"], repr(said))
+              said == [unread], repr(said))
         v.outline_state = "reading"
         said[:] = []
         P.PdfPaneOutlineCommand(view).run(None)
@@ -561,14 +564,13 @@ try:
             sublime.drain()
         waited = sublime._now[0] - began
         check("p17 _wait: the same state ends the wait at its next look",
-              said == ["PdfPane: reading the outline...",
-                       "PdfPane: the outline is not ready yet -- try again"]
+              said == ["PdfPane: reading the outline...", unread]
               and waited <= 100, repr((said, waited)))
         v.outline_state = "failed"
         said[:] = []
         P.PdfPaneOutlineCommand(view).run(None)
         check("p17 ... and \"failed\" through run",
-              said == ["PdfPane: the outline could not be read"], repr(said))
+              said == [unread], repr(said))
     finally:
         P._outline_unavailable = real_unavailable
         v.outline_state = "ready"
