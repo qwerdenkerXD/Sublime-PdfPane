@@ -38,6 +38,7 @@ from . import overlay
 from . import clipboard
 from . import printing
 from . import viewer as V
+from . import renderer as R
 from .renderer import encode_png, png_size, solid_png
 
 SETTLE_MS = 100         # time given to Sublime to lay a phantom out
@@ -1057,6 +1058,8 @@ class _Check:
         r("package           %s" % os.path.dirname(os.path.dirname(__file__)))
 
         back = V.backend()
+        trouble = V.discovery_trouble()
+        short = R.tool_trouble(trouble)
         if back is not None:
             # ToolSpec.version already carries the tool's name ("mutool
             # 1.23.10"), so do not print it twice.
@@ -1068,16 +1071,25 @@ class _Check:
             r("outline / invert  %s / %s" % (_yn(back.supports_outline),
                                              _yn(back.supports_invert)))
             r("cost per page     %.1fx MuPDF" % back.speed_factor)
+            # What discovery did not use, and why (R3-9 row 7).
+            for entry in trouble:
+                r("not used          %s" % R.trouble_lines([entry]))
+            self._looked_again(trouble)
             self.backend_label = "%s/%s %s" % (
                 back.name, back.mode,
                 ",".join(sorted(t.version for t in back.tools.values())))
-            r.verdict("renderer", PASS, "")
+            r.verdict("renderer", PASS, short)
         else:
             self.backend_label = "none"
             r("backend           NONE FOUND")
             for line in (V.backend_error() or "").splitlines():
                 r("  " + line)
-            r.verdict("renderer", FAIL, "no PDF renderer on this machine")
+            self._looked_again(trouble)
+            # Not "on this machine" when a setting or a probe kept a tool
+            # out (R3-9 row 6).
+            r.verdict("renderer", FAIL,
+                      "no usable PDF renderer: %s" % short if short
+                      else "no PDF renderer on this machine")
         for line in print_lines(back):
             r(line)
         for line in clipboard_lines():
@@ -1086,6 +1098,14 @@ class _Check:
         for line in lines:
             r(line)
         nxt()
+
+    def _looked_again(self, trouble):
+        """When discovery looked, and when it looks again (R3-6), only
+        where a setting or a probe that a new look can change is named."""
+        if R.look_again_said(trouble):
+            self.r("looked for at %s; %s" % (
+                time.strftime("%H:%M", time.localtime(V.looked_at())),
+                R.LOOK_AGAIN))
 
     # -- 2 ----------------------------------------------------------------
 

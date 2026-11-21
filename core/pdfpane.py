@@ -64,9 +64,13 @@ def offer_disable_auto_open(window):
     if _offered_disable or window is None:
         return
     _offered_disable = True
+    # A setting or a probe that kept a tool out is what to fix, not an
+    # install (R3-9 row 5).
+    short = R.tool_trouble(V.discovery_trouble())
     items = [
         ["Keep opening PDFs in PdfPane",
-         "install a renderer and it will work -- see the console"],
+         "%s -- see the console" % short if short
+         else "install a renderer and it will work -- see the console"],
         ["Turn off auto-open for PDFs",
          "PDFs stay ordinary tabs; open them from the palette instead"],
     ]
@@ -5839,21 +5843,29 @@ class PdfPaneSynctexStatusCommand(sublime_plugin.WindowCommand):
         say("")
 
         state, spec, reason = V.synctex_probe()
+        refusal = V.synctex_refusal() if state != "present" else None
         say("The binary")
+        if refusal is not None:
+            # A set synctex_path that is not used: its own line, never "NOT
+            # FOUND" or "Searched" (R3-7); when it is the path to fix, when
+            # PdfPane looks again.
+            say("  " + R.trouble_lines([refusal]))
+            if refusal[4] in ("refused", "unstartable"):
+                say("  " + R.SYNCTEX_LOOK_AGAIN)
         if state == "failed":
             # A probe that failed is not "not found" (find-all v3.15, L3).
             say("  FAILED: %s -- not kept; it is asked again next time."
                 % reason)
-        elif spec is None:
-            say("  NOT FOUND. Install TeX Live or MiKTeX, or set "
-                "\"synctex_path\".")
-            say("  Searched: PATH, the platform's usual directories, and "
-                "(on Windows) wsl.exe.")
-        else:
+        elif spec is not None:
             say("  %s" % (spec,))
             say("  runs %s" % ("inside WSL -- paths are translated in both "
                                "directions" if spec.mode == "wsl"
                                else "natively"))
+        elif refusal is None:
+            say("  NOT FOUND. Install TeX Live or MiKTeX, or set "
+                "\"synctex_path\".")
+            say("  Searched: PATH, the platform's usual directories, and "
+                "(on Windows) wsl.exe.")
         say("")
 
         path = view.file_name() or ""
@@ -6024,9 +6036,16 @@ class PdfPaneSynctexStatusCommand(sublime_plugin.WindowCommand):
         if not settings.get("synctex", True):
             return "\"synctex\" is false"
         if not viewer.backend.supports_stext:
+            clause = V.backend_clause(viewer,
+                                      lambda backend: backend.supports_stext)
             return ("the %s backend has no structured text -- inverse search "
-                    "needs MuPDF" % viewer.backend.name)
+                    "needs MuPDF%s" % (viewer.backend.name,
+                                       "; " + clause if clause else ""))
         if viewer.sync_absent:
+            refusal = V.synctex_refusal()
+            if refusal is not None:
+                return ('%s (see "The binary" above)'
+                        % R.tool_trouble([refusal]))
             return "the synctex binary was not found"
         if viewer.sync_sidecar is None:
             return "there is no .synctex.gz beside the PDF"
@@ -6241,6 +6260,12 @@ def outline_sentence(viewer):
     name = os.path.basename(viewer.path)
     state = viewer.outline_state
     if state == "unsupported" or not viewer.backend.supports_outline:
+        clause = V.backend_clause(viewer,
+                                  lambda backend: backend.supports_outline)
+        if clause:
+            # Installing mutool cannot help (R3-4): say what can.
+            return ("PdfPane: the %s backend cannot read outlines; %s"
+                    % (viewer.backend.name, clause))
         return ("PdfPane: the %s backend cannot read outlines; install "
                 "mutool for that" % viewer.backend.name)
     if state != "ready":
@@ -6573,7 +6598,8 @@ def plugin_loaded(handoff=None):
         V.with_backend(V.rebuild_views)
 
     # A changed backend preference or tool path should not need a restart.
-    # Existing tabs keep the backend they opened with; reload one to move it.
+    # Existing tabs keep the backend they opened with; close every tab of it
+    # and open it again to move it (PdfPane: Reload keeps it).
     V.settings().add_on_change("pdfpane", _settings_changed)
     # And the reader's COLOUR SCHEME, which until 2026-08-28 reached no code
     # path in this package at all: a re-theme left every page sitting on the

@@ -5672,11 +5672,14 @@ def fake_wsl_candidate():
 def _():
     """A probe that FAILED (the coordinator's call on review 11's F2):
     wsl.exe's own diagnostic is the reason, its first line, path-free and
-    short; the probe is not cached; Find All pauses with `synctex could not
-    be run (<reason>) -- install it or set synctex_path, then Find All
-    again`; inverse search says `SyncTeX failed (<that line>)`; a UTF-16
-    line on a `-v`'s STDERR alone is no failure (F3). Reverts: the failure
-    read as a retry-able lookup; the generic reason."""
+    short; the probe is not cached; synctex_path is SET here (a native
+    fake), and its own reasons are all WSL's diagnostic, so Find All
+    pauses with `WSL could not be asked for synctex_path (<reason>) -- see
+    "PdfPane: SyncTeX status", then Find All again` (`setting_probe`, tool
+    trouble R3-10a; F6's mixed case); inverse search says `SyncTeX failed
+    (<that line>)`; a UTF-16 line on a `-v`'s STDERR alone is no failure
+    (F3). Reverts: the failure read as a retry-able lookup; the generic
+    reason."""
     shell = fake_wsl_candidate()
     line = WSL_NO_DISTRO.strip()
     real_settings = V.settings
@@ -5699,11 +5702,13 @@ def _():
         M.tick()
         s.look.pending.pop(0)(answer)
         head = lst._head_text()
-        check("R11-F2 Find All: `synctex could not be run (<line>) -- install it "
-              "or set synctex_path, then Find All again`",
-              "source links: synctex could not be run (%s) -- install it or "
-              "set synctex_path, then Find All again" % line in head
-              and "to retry" not in head, head)
+        check("R11-F2 Find All: `WSL could not be asked for synctex_path "
+              "(<line>) -- see \"PdfPane: SyncTeX status\", then Find All "
+              "again`",
+              "source links: WSL could not be asked for synctex_path (%s) -- "
+              "see \"PdfPane: SyncTeX status\", then Find All again" % line
+              in head and "to retry" not in head and "install it" not in head,
+              head)
         s.v._sync_missing_tool()
         said = s.view._st.get("pdfpane_sync") or ""
         check("R11-F2 inverse search: SyncTeX failed (<that line>)",

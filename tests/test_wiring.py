@@ -6348,6 +6348,110 @@ class TestToolPaths(unittest.TestCase):
                          "\\usr\\bin\\mutool")
 
 
+def _owned_strings(name):
+    """Every str constant of core/`name` outside docstrings, with its owner:
+    the def or class it is in ("Class.method", nested defs by the
+    outermost), or the module-level name it is assigned to."""
+    found = []
+
+    def docstring(node):
+        body = getattr(node, "body", None)
+        if body and isinstance(body[0], ast.Expr) \
+                and isinstance(body[0].value, ast.Constant) \
+                and isinstance(body[0].value.value, str):
+            return body[0]
+        return None
+
+    def walk(node, owner, skip):
+        for child in ast.iter_child_nodes(node):
+            if child is skip:
+                continue
+            here = owner
+            if isinstance(child, (ast.FunctionDef, ast.ClassDef)):
+                here = child.name if owner is None else (
+                    "%s.%s" % (owner, child.name) if isinstance(
+                        node, ast.ClassDef) else owner)
+                walk(child, here, docstring(child))
+                continue
+            if owner is None and isinstance(child, ast.Assign):
+                here = ",".join(t.id for t in child.targets
+                                if isinstance(t, ast.Name))
+            if isinstance(child, ast.Constant) and isinstance(child.value,
+                                                              str):
+                found.append((here, child.value))
+            walk(child, here, None)
+    tree = _tree(name)
+    walk(tree, None, docstring(tree))
+    return found
+
+
+class TestToolTrouble(unittest.TestCase):
+    """Tool trouble on every surface (synctex-status design.md, Round 3):
+    the pins beside test_renderer's TestToolTrouble and
+    tool_trouble_probe."""
+
+    MODULES = sorted(n for n in os.listdir(CORE) if n.endswith(".py"))
+
+    def test_tp20_each_phrase_has_one_writer(self):
+        """tp20 (R3-2, F5, Re-check R9): each counted phrase is written in
+        one string constant across core/, outside docstrings, by its one
+        owner; the constants' own texts are pinned."""
+        owned = [(module, owner, text) for module in self.MODULES
+                 for owner, text in _owned_strings(module)]
+        look_again = _constant("renderer.py", "LOOK_AGAIN")
+        synctex_again = _constant("renderer.py", "SYNCTEX_LOOK_AGAIN")
+        for phrase, owner in (
+                ("does not work", "tool_trouble"),
+                ("did not answer", "DID_NOT_ANSWER"),
+                ("Fix or clear that setting", "override_line"),
+                (look_again, "LOOK_AGAIN"),
+                (synctex_again, "SYNCTEX_LOOK_AGAIN"),
+                ("WSL could not be asked for", "WSL_NOT_ASKED"),
+                ("PdfPane stopped its probe after", "STOPPED_AFTER"),
+                ("could not be started (", "override_line")):
+            with self.subTest(phrase=phrase):
+                writers = [(m, o) for m, o, text in owned if phrase in text]
+                self.assertEqual(writers, [("renderer.py", owner)])
+        # "X could not be started" is tool_trouble's own sentence, the
+        # second owner of those words (R3-2's table).
+        self.assertEqual([(m, o) for m, o, text in owned
+                          if text == "%s could not be started"],
+                         [("renderer.py", "tool_trouble")])
+        self.assertEqual(look_again, 'PdfPane looks again when "backend", '
+                         '"mutool_path" or "pdftoppm_path" changes, or at a '
+                         'restart of Sublime.')
+        self.assertEqual(synctex_again, "PdfPane looks for synctex again at "
+                         "its next use after PdfPane's settings change.")
+        for name, text in (("DID_NOT_ANSWER", "%s did not answer"),
+                           ("WSL_NOT_ASKED", "WSL could not be asked for %s"),
+                           ("STOPPED_AFTER",
+                            "PdfPane stopped its probe after %g s")):
+            self.assertEqual(_constant("renderer.py", name), text)
+
+    def test_tp24_one_choice_each(self):
+        """tp24: the four sites take their clause from backend_clause; Q3
+        reads WSL's stderr through wsl_exec_failure; Find All's two absent
+        pauses choose their cause through _pause_absent."""
+        for module, name in (("viewer.py", "Viewer.announce_backend"),
+                             ("pdfpane.py", "outline_sentence"),
+                             ("printing.py", "start_print"),
+                             ("pdfpane.py",
+                              "PdfPaneSynctexStatusCommand._why_not")):
+            with self.subTest(name):
+                self.assertIn("backend_clause(",
+                              _code(_defs(_tree(module))[name]))
+        renderer = _defs(_tree("renderer.py"))
+        self.assertIn("_wsl_search_reason(", _code(renderer["find_tool"]))
+        self.assertIn("wsl_exec_failure(",
+                      _code(renderer["_wsl_search_reason"]))
+        matches = _defs(_tree("matches.py"))
+        self.assertIn("self._pause_absent()", _code(matches["List._may_look"]))
+        done = next(node for node in ast.walk(matches["List._ask"])
+                    if isinstance(node, ast.FunctionDef)
+                    and node.name == "done")
+        self.assertIn("self._pause_absent()", _code(done))
+
+
 class TestOutlineTrust(unittest.TestCase):
     """Outlines of damaged PDFs (outline-trust/design.md, Round 3): the pin
     beside test_renderer's TestOutlineTrust and outline_probe."""

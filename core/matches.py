@@ -58,6 +58,7 @@ import traceback
 from . import host as sublime
 from . import listing
 from . import pdftext
+from . import renderer as R
 from . import viewer as V
 
 #: The panel's name: the switcher shows it as "Output: Find All (PdfPane)"
@@ -122,15 +123,25 @@ RETRY_GAP_S = 10.0
 FAIL_RUN = 3
 FAIL_CAP = 10
 #: The source-links line's pause part, by cause, each true for its cause
-#: (v3.15, L2).
+#: (v3.15, L2). A set synctex_path's two causes are composed when the list
+#: pauses, from its trouble entry's short form (R3-7, C6): "setting" (it
+#: does not work) and "setting_probe" (it failed).
 PAUSED = {
+    # synctex_path unset, and no synctex found.
     "tool": ("synctex was not found -- install it (TeX Live or MiKTeX) and "
              "restart Sublime, or set synctex_path"),
+    "setting": '%s -- see "PdfPane: SyncTeX status"',
     "data": "the SyncTeX data is gone -- rebuild, then Find All again",
-    # A probe that FAILED (not "absent"): true whatever the cause (the
-    # coordinator's call on review 11's F2).
+    # synctex_path unset, and WSL itself could not be asked: true whatever
+    # WSL said (the coordinator's call on review 11's F2).
     "probe": ("synctex could not be run (%s) -- install it or set "
               "synctex_path, then Find All again"),
+    # synctex_path unset, and a probe that did not answer (timed out,
+    # could not start, WSL's ERROR line).
+    "probe_failed": (R.DID_NOT_ANSWER % "synctex"
+                     + " (%s) -- Find All again to look again"),
+    "setting_probe": ('%s (%%s) -- see "PdfPane: SyncTeX status", then Find '
+                      'All again'),
     "failures": "lookups failed (%s) -- Find All again to retry",
 }
 #: A row's label, frozen or not: what a run's place is read from.
@@ -784,9 +795,11 @@ class List(listing.Holder):
         return "source links: %s -- " % "; ".join(parts)
 
     def _pause_text(self):
-        cause, reason = self.pause
-        text = PAUSED[cause]
-        return text % reason if cause in ("failures", "probe") else text
+        """The pause's text: the one kept when it paused, its reason put in
+        where it carries one."""
+        _cause, reason = self.pause
+        text = self.pause_said
+        return text % reason if "%s" in text else text
 
     def _links_later(self):
         """`; new ones after a Reload` while the PDF's newer version is
@@ -1308,6 +1321,7 @@ class List(listing.Holder):
     def _fresh_counts(self):
         """No failure counted, nothing paused."""
         self.pause = None           # (cause, reason): "tool", "data", "failures"
+        self.pause_said = None      # its text, kept when it paused
         self.attempts = {}          # row -> its failed lookups
         self.failed_at = {}         # row -> when it last failed (_clock)
         self.fail_run = 0           # failures in a row, for the list
@@ -1321,9 +1335,9 @@ class List(listing.Holder):
         if why == "no sidecar":
             return False
         if why == "no tool":
-            self._pause_for("tool")
+            self._pause_absent()
             return False
-        if self.pause is not None and self.pause[0] == "tool":
+        if self.pause is not None and self.pause[0] in ("tool", "setting"):
             self.pause = None
             self._say()
             self._said()
@@ -1341,15 +1355,44 @@ class List(listing.Holder):
         return (self.attempts.get(index, 0) < ROW_ATTEMPTS
                 and now - self.failed_at.get(index, now) >= RETRY_GAP_S)
 
-    def _pause_for(self, cause, reason=None):
+    def _pause_for(self, cause, reason=None, said=None):
         """The list's lookups paused, its source-links line saying why, and
-        one console line (v3.15)."""
+        one console line (v3.15). `said`: its text, when composed now (a
+        set synctex_path's), else PAUSED's."""
         if self.pause == (cause, reason):
             return
         self.pause = (cause, reason)
+        self.pause_said = said if said is not None else PAUSED[cause]
         print("PdfPane: Find All's source links paused -- %s"
               % self._pause_text())
         self._say()
+
+    def _pause_absent(self):
+        """The probe found no synctex to run: paused on the set synctex_path
+        that does not work, when there is one, else on "tool" -- the one
+        place this choice is made (R3-7, F3)."""
+        refusal = V.synctex_refusal()
+        if refusal is None:
+            return self._pause_for("tool")
+        self._pause_for("setting",
+                        said=PAUSED["setting"] % R.tool_trouble([refusal]))
+
+    def _pause_probe(self, reason):
+        """The probe FAILED: on the set synctex_path when there is one
+        (its short form, and the reason unless that already says it, C23),
+        else on what failed -- WSL's own diagnostic keeps "probe", anything
+        else did not answer (R3-7)."""
+        refusal = V.synctex_refusal()
+        if refusal is not None:
+            short = R.tool_trouble([refusal])
+            if refusal[4] == "unstartable":
+                said = PAUSED["setting"] % short + ", then Find All again"
+            else:
+                said = PAUSED["setting_probe"] % short
+            return self._pause_for("setting_probe", reason, said)
+        if R.reason_kind(V.synctex_failure()) == "wsl_said":
+            return self._pause_for("probe", reason)
+        self._pause_for("probe_failed", reason)
 
     def _retry_all(self):
         """Find All again for the same list (v3.15, L4): every failed
@@ -1383,7 +1426,7 @@ class List(listing.Holder):
         if cause == "data":
             self._pause_for("data")
         elif cause == "probe":
-            self._pause_for("probe", reason)
+            self._pause_probe(reason)
         elif self.fail_run >= FAIL_RUN or self.fail_total >= FAIL_CAP:
             self._pause_for("failures", reason)
 
@@ -1403,7 +1446,7 @@ class List(listing.Holder):
             if answer[0] == "absent":
                 # The worker's probe found no synctex: no answer, the row
                 # stays blank, the list says why (v3.15).
-                self._pause_for("tool")
+                self._pause_absent()
                 return
             if answer[0] == "failed":
                 self._failed(index, answer)
