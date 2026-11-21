@@ -167,8 +167,12 @@ worth knowing about in advance: Sublime does not inherit your login shell's
 `PATH`. On Windows the path may be one inside WSL -- `"/usr/bin/mutool"`, or a
 `\\wsl.localhost` path of your default distribution -- and the tool runs
 there; `pdftoppm_path`'s `pdfinfo` and `pdftotext` are looked for beside it,
-on the same side. A path that does not run is said in the console, and
-PdfPane does not fall back to another copy of the tool.
+on the same side. A path that does not run is said in the console, in
+**PdfPane: Self-check** and **SyncTeX status**, and wherever the missing
+tool is reported. PdfPane does not fall back to another copy of the tool.
+PdfPane looks for mutool and Poppler again when `"mutool_path"`,
+`"pdftoppm_path"` or `"backend"` changes, and for synctex at its next use
+after PdfPane's settings change; a restart looks again for all.
 
 Run **PdfPane: Self-check** to see what was found and where.
 
@@ -410,13 +414,21 @@ row SyncTeX has no answer for, or whose `.tex` is not on this machine, says
 error, or could not be started -- says `lookup failed` and is tried once
 more (two attempts a row in all, 10 s apart); after three failures in a row,
 or ten in all, the list stops looking, and its header says why and that
-Find All again retries. If `synctex` itself could not be run, the header
-says `synctex could not be run (…) -- install it or set synctex_path, then
-Find All again`. A link whose file is no longer there says so instead of
-opening an empty tab. If the SyncTeX data is older than the PDF's build,
-the header says so and the links are underlined dim. With SyncTeX data but
-no `synctex` tool, the header says `source links: synctex was not found --
-install it (TeX Live or MiKTeX) and restart Sublime, or set synctex_path`.
+Find All again retries. A link whose file is no longer there says so
+instead of opening an empty tab. If the SyncTeX data is older than the
+PDF's build, the header says so and the links are underlined dim. When
+`synctex` itself cannot be used, the header says why. With SyncTeX data,
+`synctex_path` unset and no `synctex` found, it says `source links: synctex
+was not found -- install it (TeX Live or MiKTeX) and restart Sublime, or set
+synctex_path`. With `synctex_path` set to a path that does not work, it
+says `synctex_path does not work -- see "PdfPane: SyncTeX status"`. With
+`synctex_path` unset and a probe for `synctex` that did not answer -- it
+timed out, could not be started, or WSL reported an error -- it says
+`synctex did not answer (…) -- Find All again to look again`. When WSL
+itself could not be asked for it, it says `synctex could not be run (…) --
+install it or set synctex_path, then Find All again`. With `synctex_path`
+set and its probe failing, it says `synctex_path did not answer (…) -- see
+"PdfPane: SyncTeX status", then Find All again`.
 
 **In the bottom panel**, the default. It opens where the find panel was,
 one per window, and comes back with Find All or Sublime's panel switcher.

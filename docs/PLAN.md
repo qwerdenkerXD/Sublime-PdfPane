@@ -205,6 +205,82 @@ with the open's gaps and the same §. The positive control on master (c91308f, 4
 a wrong §. Not answered: moving onto the cut row with the arrow keys (filter + Enter only), and the cut row's look
 (crops in `~/.claude-scratch/pdfpane/outline-trust/rig/look/`).
 
+## Tool trouble on every surface: F14 and SyncTeX status  *(built 2026-11-21, branch `tool-trouble`)*
+
+**The problem (master).** An explicit tool path that was refused or did not answer printed one true console line and
+nothing else: discovery raised the install help alone, and `synctex_probe` answered "absent" for every refused
+override. So every visible surface said its "unset" text -- some false ("Searched: PATH ...", "install a renderer and
+it will work", "the mupdf backend ... is not installed", "no PDF renderer on this machine", "set synctex_path" while it
+was set), the rest pointing at an install. Beside it: a discovery probe that FAILED with nothing set said "install"
+(A1), `"backend": "poppler"` with mutool installed said "Install mutool for those" (A2), two publishes had no
+generation check (S2, S3), and a timeout read "killed by signal 1". The spec is
+`~/.claude-scratch/pdfpane/synctex-status/design.md`, 'Round 3 -- build spec, amended by the spec check' (R3-1 ...
+R3-15; Rounds 1-2, attack-{truth,state,tests}.md and speccheck.md are its record).
+
+**What it does:**
+- **One carrier** (renderer): a probe's reasons have a kind -- `failed`, `wsl_said` (wsl.exe's own UTF-16 diagnostic)
+  or `file` (WSL ran, and the file is not there; no failure) -- and one classifier, `entry_kind`, gives both the probe's
+  state and the trouble entry (F6). The entry is a plain `(name, setting, written, line, kind)`: `refused`, `failed`,
+  `unstartable` (a native launch error of a set path, and its WSL twin), `wsl_said`, `file`, `unusable` (a mutool
+  failing its JavaScript check). `override_line` writes every set path's line; `tool_trouble` the short forms
+  (`mutool_path does not work`, `... did not answer`, `... could not be started`, `WSL could not be asked for ...`,
+  `... failed its JavaScript check`); a `wsl_said` or `file` search has none (its install help is true).
+- **Timeouts** say `PdfPane stopped its probe after <n> s` (`STOPPED_AFTER`), never "killed by signal" or "could not
+  be started: timed out"; WSL's diagnostic is said in WSL's words with its `WSL_E_...` code.
+- **Q3, confined:** only find_tool's win32 bare-name `wsl.exe -e <name>` candidate reads WSL's stderr: an execvpe line
+  is a `file` reason (absent, cached), another WSL ERROR line a failure.
+- **Published once, against its own run** (viewer): discovery's entries go out with the backend under the discovery
+  lock, with the key the run was given; `_discover` reads no settings (F14 of the spec check); a run whose key is no
+  longer the latest is dropped (S3); the synctex probe publishes only into the generation it read `synctex_path` in
+  (S2). The carry adds the trouble, the published key and when it looked, and keeps `"key"` as the latest discovery's:
+  the re-discovery triggers are unchanged (F15).
+- **Every surface** reads it: the bar (`view only (poppler; mutool_path does not work)`), the no-renderer status and
+  console, the quick panel, the self-check (`not used ...`, `looked for at HH:MM; ` + LOOK_AGAIN only where a setting
+  or a probe a new look can change is named), the announcement, the outline, printing and the "usable here" reason
+  (`backend_clause`: the backend found now -- close every tab of the file and open it again -- or why the backend is
+  not MuPDF), the SyncTeX status tab (the set path's own line, `SYNCTEX_LOOK_AGAIN` where the path is what to fix),
+  forward and inverse search, and Find All (causes `setting`, `setting_probe`, `probe_failed` beside `tool` and
+  `probe`; `_pause_absent` chooses at both absent sites).
+
+**Rows** (each red on its revert; `~/.claude-scratch/pdfpane/synctex-status/impl/reverts.py`, 27 of 27):
+test_renderer `TestToolTrouble` tp16, tp17, tp19, tp21-tp23, q3a-q3e; tools/harness/tool_trouble_probe.py tt1-tt16 and
+q3b's probe half; status_probe's bar-note rows; test_wiring `TestToolTrouble` tp20 (each counted phrase has one
+writer), tp24, tp25. Edited knowingly (R3-10a): test_renderer tp3, tp11, tp12, test_wiring tp8 (the rename) and the
+module-global pin, toolpath_probe tp14/tp15, matches_probe R11-F2 and the find_tool fakes, clone_inventory.txt.
+
+**Declared (class 3, one line each):** a WSL `pdftoppm_path` whose optional `pdftocairo` fails beside it stays quiet
+(C3-a); a half-native, half-WSL Poppler find is dropped silently (C3-b); a bare-name file WSL cannot run says the
+install help after its true line (T9); `pdftoppm_path does not work` when only a sibling failed -- the full line names
+it (T10); a held pipe past the timeout still reads "did not answer" in the short forms (C18); a save landing between a
+synctex probe's return and a surface's own read of the refusal shows that one message with today's U text.
+
+**The calls, the designer's and the lead's, for him to overrule** (design.md R3-13 and section 8; each one line):
+- C1: the short form of a path that is the problem is `X does not work`.
+- C2: the bar, the quick panel and the verdict name the setting without its value.
+- C3: the timeout whys are in scope (text only).
+- C4: a FAILED synctex probe keeps `PdfPane: SyncTeX failed (<reason>)`; the status tab names the setting.
+- C5: the trouble crosses a vouched reload as keys of the backend part (`trouble`, `published_key`, `looked_at`; `key`
+  unchanged); HANDOFF_FORMAT stays.
+- C6: Find All decides its pause text when it pauses.
+- C7: the optional `pdftocairo` collects no entry.
+- C8: rows 5, 6, 8, 9, 20, 21, 22, 24 classed 1; 2b, 3, 7, 19, 25 classed 2.
+- C9: a search's trouble and `"backend": "poppler"` are not on the bar.
+- C10: replaced by LOOK_AGAIN and SYNCTEX_LOOK_AGAIN. C11: withdrawn.
+- C12: the carrier is named `trouble`.
+- C13: a `file` search has a line but no short form.
+- C14: WSL's code is found by regex; the console uses the uncut first line.
+- C15: the short forms are joined by `; `.
+- C16: the clause names the backend and the file.
+- C17: a `failed` or `wsl_said` line carries no remedy; the surface adds one.
+- C18: the held-pipe residue is declared class 3.
+- C19: a set path's `wsl_said` short form is `WSL could not be asked for X`.
+- C20 (replaced by his Re-check R2 decision): a native launch error keeps the state failed, its kind `unstartable`.
+- C21: `_publish` is split out of `_discovered`, so `take_backend` publishes with no stale check.
+- C22: `unstartable` is native-only for launch errors; the WSL twin of a folder is `unstartable` too.
+- C23: Find All's `setting_probe` for a native `unstartable` drops ` (%s)`.
+- C24: `WSL_NOT_ASKED` keeps `WSL could not be asked for X`.
+- C25: `STOPPED_AFTER` reads `PdfPane stopped its probe after <n> s`.
+
 ## Tool paths: a path inside WSL on Windows  *(built 2026-11-21, branch `toolpath`)*
 
 **The promise and the code.** The settings file said a Windows path "is accepted and translated for WSL, and vice
@@ -236,8 +312,9 @@ F1-F14 and the rig's *Toolpath F2 (c91308f)* folded in).
   file or directory", "Permission denied") is the FILE ("WSL could not run it in your default WSL distribution: ..."); any
   other `<3>WSL ... ERROR:` line, stdout's UTF-16 line, a timeout or a launch error of `wsl.exe` is WSL not started
   ("WSL could not be started: ..."), never a claim about the file; rc 0 without a version "runs in your default WSL
-  distribution, but is not mutool". A native path that fails keeps today's line. All go through `override_refused`,
-  which writes "Fix or clear that setting; PdfPane will not fall back to a different <tool>." once.
+  distribution, but is not mutool". A native path that fails keeps today's line. All go through `override_line`
+  (`override_refused` until the tool-trouble work above, which reworded the failures), which writes "Fix or clear that
+  setting; PdfPane will not fall back to a different <tool>." once.
 - **The distro is asked once** for a `\\wsl.localhost` synctex_path: `find_tool` keeps it on the spec (`distro`), and
   `_probe_synctex` takes it (one cold `wsl.exe` spawn fewer).
 - **The settings text** promises what runs: on Windows a path inside WSL, its UNC example written with doubled
@@ -261,14 +338,12 @@ toolpath_probe tp14 (`carry_out(vouched=True)` with mutool_path set, native and 
 (through `synctex_probe`).
 
 **Deferred:**
-- **F14 (class 2, pre-existing):** the refusal lines are console-only. With Poppler absent too, the visible error and
-  self-check show only the install help, which misleads someone whose real problem is the setting.
+- **F14 (class 2, pre-existing) -- closed 2026-11-21** by *Tool trouble on every surface* above: every surface that
+  reports a tool missing names the setting.
 - **F15 (his answer pending):** another distribution's PDF (`\\wsl.localhost\<X>\...`) is mapped onto the default
   distribution by `win_to_wsl`.
-- **F14's neighbour, SyncTeX status (pre-existing, a false sentence; review C3-7):** with `synctex_path` set and
-  failing (a wrong path reads "absent", as master's native one), "PdfPane: SyncTeX status" prints "NOT FOUND ...
-  Searched: PATH, the platform's usual directories, and (on Windows) wsl.exe", but an override is respected to the
-  letter and nothing was searched. With F14: the visible surfaces should name the setting.
+- **F14's neighbour, SyncTeX status (pre-existing, a false sentence; review C3-7) -- closed 2026-11-21** by *Tool
+  trouble on every surface* above: the status tab says the set path's own line, never NOT FOUND or Searched.
 - **SD-1's aside (pre-existing, not the section drop's; rig README *Section part 1 (6653b4b)*):** in 2 of 4 pgfmanual
   rebuilds per build a second `geometry()` ran on the text worker beside the read: its index chunk read came back
   short as the file was replaced, and `_resume_short` re-ran `geometry()`. An extra read; SD-1 passed beside it.

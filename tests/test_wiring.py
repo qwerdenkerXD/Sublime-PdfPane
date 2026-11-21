@@ -6451,6 +6451,41 @@ class TestToolTrouble(unittest.TestCase):
                     and node.name == "done")
         self.assertIn("self._pause_absent()", _code(done))
 
+    def test_tp25_the_readme_says_each_cause(self):
+        """tp25 (F4, row 27): README quotes Find All's pause for each of the
+        five synctex causes as matches.PAUSED writes it (a reason as "…",
+        a set path's short form put in), and says where a path that does
+        not run is said and when PdfPane looks again."""
+        readme = " ".join(_read("README.md")
+                          .replace("`", "").replace("**", "").split())
+        tree = _tree("matches.py")
+        paused = next(node.value for node in tree.body
+                      if isinstance(node, ast.Assign)
+                      and any(isinstance(t, ast.Name) and t.id == "PAUSED"
+                              for t in node.targets))
+        renderer = type("R", (), {"DID_NOT_ANSWER": _constant(
+            "renderer.py", "DID_NOT_ANSWER")})
+        paused = eval(compile(ast.Expression(paused), "PAUSED", "eval"),
+                      {"R": renderer})
+        for cause, text in (
+                ("tool", paused["tool"]),
+                ("setting", paused["setting"] % "synctex_path does not work"),
+                ("probe_failed", paused["probe_failed"] % "…"),
+                ("probe", paused["probe"] % "…"),
+                ("setting_probe", paused["setting_probe"]
+                 % "synctex_path did not answer" % "…")):
+            with self.subTest(cause):
+                self.assertIn(text, readme)
+        for sentence in (
+                "A path that does not run is said in the console, in "
+                "PdfPane: Self-check and SyncTeX status, and wherever the "
+                "missing tool is reported.",
+                'PdfPane looks for mutool and Poppler again when '
+                '"mutool_path", "pdftoppm_path" or "backend" changes, and for '
+                "synctex at its next use after PdfPane's settings change; a "
+                "restart looks again for all."):
+            self.assertIn(sentence, readme)
+
 
 class TestOutlineTrust(unittest.TestCase):
     """Outlines of damaged PDFs (outline-trust/design.md, Round 3): the pin
