@@ -29,6 +29,7 @@ backends past 350 ms and every render gains ~200 ms. That, plus the ~130 ms
 
 import atexit
 import base64
+import collections
 import hashlib
 import json
 import math
@@ -2710,8 +2711,14 @@ function saveIncremental() {
 # scripts' annotation walk (F10).
 #
 # resolveLink on the URI string (the note below _GEOMETRY_JS); titles have
-# [\r\n\t] folded, so no title can forge a line. Its own try: a throw
-# prints OUTLINE-FAILED and never fails the geometry before it. OUTLINE-END
+# [\r\n\t] folded, so no title can forge a line. Each item is one line,
+# `O <depth> <page> <k> <title>`: `k` is its kind -- i (an internal uri,
+# "#..."), x (another uri), n (none) -- and t, or - for a title mutool has
+# not (the marker a lost object leaves: "n-", page -1, last), so a real
+# title "undefined" is never misread (outlines of damaged PDFs, B-1). Its
+# own try: a throw prints OUTLINE-FAILED ("OUTLINE-FAILED cycle" for
+# mutool's "Cycle detected in outlines") and never fails the geometry
+# before it. OUTLINE-END
 # when it finished; OUTLINE-CUT past `budget` ms. Only the geometry run
 # passes one (WALK_BUDGET_S), so a huge outline cannot hold the landing
 # long (X-SD-WALK); the worker's outline() walks with none, as it always
@@ -2740,7 +2747,9 @@ function walkOutline(d, budget) {
 			var p = -1;
 			if (typeof it.page === "number") p = it.page;
 			else if (it.uri) { try { p = d.resolveLink(it.uri); } catch (e) { p = -1; } }
-			print("O " + depth + " " + p + " " + String(it.title).replace(/[\r\n\t]+/g, " "));
+			var kind = (typeof it.uri === "string" && it.uri.charAt(0) === "#") ? "i" : (it.uri ? "x" : "n");
+			var titled = (it.title === undefined || it.title === null) ? "-" : "t";
+			print("O " + depth + " " + p + " " + kind + titled + " " + String(it.title).replace(/[\r\n\t]+/g, " "));
 			outlineItems(it.down, depth + 1);
 		}
 	}
@@ -2748,7 +2757,7 @@ function walkOutline(d, budget) {
 		outlineItems(d.loadOutline(), 0);
 		print(cut ? "OUTLINE-CUT" : "OUTLINE-END");
 	} catch (e) {
-		print("OUTLINE-FAILED");
+		print(/cycle/i.test(String(e)) ? "OUTLINE-FAILED cycle" : "OUTLINE-FAILED");
 	}
 }
 """
@@ -4017,23 +4026,144 @@ _OUTLINE_MARKERS = ("OUTLINE-END", "OUTLINE-CUT", "OUTLINE-FAILED",
                     "OUTLINE-SKIPPED")
 
 
-def _outline_entries(lines):
-    """(depth, title, page) per `O <depth> <page> <title>` line, the page
-    1-based; an entry whose destination did not resolve (page -1) is
-    skipped and every other line ignored, markers included. outline()'s
-    reading and geometry_outline()'s are this one function."""
-    entries = []
+def _outline_marker(line):
+    """The walk's ending, if `line` is one: its first word, so "OUTLINE-
+    FAILED cycle" is a FAILED too."""
+    word = line.split(" ", 1)[0]
+    return word if word in _OUTLINE_MARKERS else None
+
+
+class OutlineGaps(collections.namedtuple(
+        "OutlineGaps", "cut_from holes why prefix_items printed index")):
+    """Where an outline's entries cannot name the section (outlines of
+    damaged PDFs, B-2), and how to read the rest:
+
+      * cut_from -- the walk broke off: from this 1-based page on nothing
+        is known (None: it ended clean);
+      * holes -- (from, to) page ranges, `to` exclusive or None for the
+        end: an entry there did not resolve, so its start is unknown;
+      * why -- None, "breaks" (a cut) or "loops" (a cycle), for the
+        panel's sentence;
+      * prefix_items -- some O line preceded the cut;
+      * printed -- the walk printed any O line at all ("this PDF has no
+        outline" only when it did not);
+      * index -- (page, position) over the entries section_at may name,
+        stably sorted by page: the file's destinations read in page order,
+        the entries themselves left in outline order (G1).
+
+    Compared by value, so an unchanged read installs nothing new."""
+
+
+def outline_index(entries, skip=()):
+    """The derived index: (page, position) of each entry not in `skip`,
+    stably sorted by page (outline order within a page)."""
+    return tuple(sorted(((entry[2], at) for at, entry in enumerate(entries)
+                         if at not in skip), key=lambda pair: pair[0]))
+
+
+def clean_gaps(entries):
+    """The gaps of an outline read clean (no cut, no hole): a stand-in's
+    plain list, or a backend that has no walk of its own."""
+    return OutlineGaps(None, (), None, False, bool(entries),
+                       outline_index(entries))
+
+
+# No outline read yet, or none at all: nothing printed, nothing to index.
+NO_GAPS = clean_gaps([])
+
+
+def section_of(entries, gaps, page):
+    """The entry naming a 1-based page's section, or None: None at or past
+    a cut and inside a hole; else the last entry whose destination is at
+    or before the page, by the gaps' index (a bisect: no sort here, the
+    status line asks eight times a second)."""
+    if gaps.cut_from is not None and page >= gaps.cut_from:
+        return None
+    for start, end in gaps.holes:
+        if page >= start and (end is None or page < end):
+            return None
+    index = gaps.index
+    lo, hi = 0, len(index)
+    while lo < hi:
+        mid = (lo + hi) // 2
+        if index[mid][0] <= page:
+            lo = mid + 1
+        else:
+            hi = mid
+    return entries[index[lo - 1][1]] if lo else None
+
+
+def _read_outline(lines):
+    """(entries, gaps) from the walk's lines, or None when the walk gave no
+    outcome (cut by its budget, skipped, failed): the one reader, for
+    geometry_outline() and outline() alike (outlines of damaged PDFs, B-2).
+
+    The rule: withhold the section where the walk shows the outline is
+    damaged; show the file's resolved destinations everywhere else. In
+    outline order:
+      1. a cut -- the LAST O line is the marker a lost object leaves (n-,
+         page -1): nothing is known from the last kept entry's page on (in
+         OUTLINE order, never the largest page), or from page 1;
+      2. a title-less item that is not last: kept with title "" when it
+         has a page, else a hole (4);
+      3. an x item (GoToR, Launch, a URI) is skipped whatever its page: it
+         names no page of this document;
+      4. a hole -- page -1, kind i or n: its start is unknown somewhere
+         between the kept entries before and after it, [min, max) of
+         their pages (to the end with none after);
+      5. a page-1 hole -- an entry resolved to page 1 after a kept entry on
+         a later page (mutool's fallback for a lost or foreign page
+         object): kept, so the panel lists it, but out of the index, with
+         a hole as in 4;
+      6. a cycle: nothing known, why "loops".
+    Entries stay in outline order; the index reads them by page."""
+    rows, end = [], None
     for line in lines:
+        marker = _outline_marker(line)
+        if marker is not None:
+            end = line
+            continue
         if not line.startswith("O "):
             continue
-        f = line.split(" ", 3)
-        if len(f) < 4:
+        f = line.split(" ", 4)
+        if len(f) < 4 or len(f[3]) != 2:
             continue
-        page = int(f[2])
-        if page < 0:                    # destination we could not resolve
+        try:
+            depth, page = int(f[1]), int(f[2])
+        except ValueError:
             continue
-        entries.append((int(f[1]), f[3].strip(), page + 1))
-    return entries
+        rows.append((depth, page, f[3], f[4] if len(f) > 4 else ""))
+    if end == "OUTLINE-FAILED cycle":
+        return [], OutlineGaps(1, (), "loops", bool(rows), bool(rows), ())
+    if end != "OUTLINE-END":
+        return None
+    cut = bool(rows) and rows[-1][1] < 0 and rows[-1][2] == "n-"
+    walked = rows[:-1] if cut else rows
+    entries, holes, pending, page1 = [], [], [], set()
+    last = None                 # the last kept entry's page, outline order
+    for depth, page, kind, title in walked:
+        if kind[0] == "x":
+            continue
+        if page < 0:
+            pending.append(last if last is not None else 1)
+            continue
+        page += 1
+        if page == 1 and last is not None and last > 1:
+            pending.append(last)
+            page1.add(len(entries))
+        else:
+            for start in pending:
+                holes.append((min(start, page), max(start, page)))
+            pending = []
+            last = page
+        entries.append((depth, "" if kind[1] == "-" else title.strip(),
+                        page))
+    for start in pending:
+        holes.append((start, None))
+    return entries, OutlineGaps(
+        (last if last is not None else 1) if cut else None, tuple(holes),
+        "breaks" if cut else None, bool(walked), bool(rows),
+        outline_index(entries, page1))
 
 
 # A save's report, as the runner's grace reads it (R2-1 R-C): SAVING and
@@ -4494,16 +4624,14 @@ class MuPdfBackend(Backend):
             return self._geometry_verdict(pdf, password, rc, out, err), None
         self._raise_for_tool(err, out, pdf, password)
         lines = _script_lines(out)
-        ends = [line for line in lines if line in _OUTLINE_MARKERS]
+        ends = [line for line in lines if _outline_marker(line)]
         repaired = [line for line in lines if line.startswith("REPAIRED ")]
         if rc != 0 or not ends or (_REPAIR_RE.search(err) and not repaired):
             return self.geometry_outline(pdf, password, progress, walk=False)
         boxes = self._geometry_verdict(
             pdf, password, rc, out, err,
             walk_repaired=repaired[-1:] == ["REPAIRED 0"])
-        if ends[-1] != "OUTLINE-END":
-            return boxes, None
-        return boxes, _outline_entries(lines)
+        return boxes, _read_outline(lines)
 
     def _raise_for_tool(self, err, out, pdf, password):
         """A password the tool asked for, on stderr or as the script's own
@@ -4859,9 +4987,11 @@ class MuPdfBackend(Backend):
             raise
 
     def outline(self, pdf, password=None):
+        """(entries, gaps) as _read_outline reads the walk, or None when it
+        gave no outcome (a throw: "failed")."""
         rc, out, err = self._run_js(_OUTLINE_JS, pdf, password=password)
         self._raise_for_tool(err, out, pdf, password)
-        return _outline_entries(_script_lines(out))
+        return _read_outline(_script_lines(out))
 
     def links(self, pdf, password=None):
         rc, out, err = self._run_js(_LINKS_JS, pdf, password=password)

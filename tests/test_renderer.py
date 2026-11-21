@@ -857,11 +857,11 @@ class TestOutline(unittest.TestCase):
     @needs_mupdf
     def test_depths_titles_and_pages(self):
         self.assertTrue(MUPDF.supports_outline)
-        self.assertEqual(MUPDF.outline(OUTLINE), self.EXPECTED)
+        self.assertEqual(MUPDF.outline(OUTLINE)[0], self.EXPECTED)
 
     @needs_mupdf
     def test_the_depth_sequence_is_not_flat(self):
-        depths = [d for d, _, _ in MUPDF.outline(OUTLINE)]
+        depths = [d for d, _, _ in MUPDF.outline(OUTLINE)[0]]
         self.assertEqual(depths, [0, 1, 2, 1, 0, 1, 0, 1, 2, 3])
         self.assertGreater(max(depths), 0, "outline came back flat")
 
@@ -869,7 +869,7 @@ class TestOutline(unittest.TestCase):
     def test_named_destinations_resolve(self):
         """hyperref emits #nameddest=..., i.e. every LaTeX PDF. The prototype
         matched only '#page=N', so those outlines came back empty."""
-        entries = MUPDF.outline(INHERITED)
+        entries = MUPDF.outline(INHERITED)[0]
         self.assertGreaterEqual(len(entries), 40)
         self.assertEqual(sorted(set(d for d, _, _ in entries)), [0, 1])
         for depth, title, page in entries:
@@ -880,12 +880,12 @@ class TestOutline(unittest.TestCase):
     def test_deeply_nested_outline(self):
         """pstricks-doc nests parts under sections -- malformed, but real.
         We report what the document says rather than flattening it."""
-        depths = [d for d, _, _ in MUPDF.outline(ROTATED)]
+        depths = [d for d, _, _ in MUPDF.outline(ROTATED)[0]]
         self.assertGreater(max(depths), 2)
 
     @needs_mupdf
     def test_a_document_with_a_flat_outline_still_works(self):
-        entries = MUPDF.outline(SLIDES)
+        entries = MUPDF.outline(SLIDES)[0]
         self.assertEqual([(d, p) for d, _, p in entries],
                          [(0, 1), (0, 2), (0, 3), (0, 4)])
 
@@ -4362,24 +4362,6 @@ class TestW1(unittest.TestCase):
 # the walk never fails or taints the geometry. Rows p1-p7 and p15; the
 # viewer's rows are tools/harness/section_probe.py.
 
-def _outline_today(out):
-    """master 3408fb7's outline() parse, copied, not imported: what the
-    worker's outline() must still return on the same stream (Part 1 keeps
-    today's outline semantics)."""
-    entries = []
-    for line in renderer._script_lines(out):
-        if not line.startswith("O "):
-            continue
-        f = line.split(" ", 3)
-        if len(f) < 4:
-            continue
-        page = int(f[2])
-        if page < 0:
-            continue
-        entries.append((int(f[1]), f[3].strip(), page + 1))
-    return entries
-
-
 def _geometry_lines(out):
     """A geometry run's lines other than its P lines, the empty one after
     the last newline left out."""
@@ -4430,7 +4412,7 @@ class TestGeometryOutline(unittest.TestCase):
                 boxes, entries = MUPDF.geometry_outline(pdf, password)
                 self.assertEqual(boxes, MUPDF.geometry(pdf, password))
                 self.assertEqual(entries, MUPDF.outline(pdf, password))
-                self.assertTrue(entries)
+                self.assertTrue(entries[0])
                 rc, out, err = MUPDF._run_js(renderer._GEOMETRY_JS, pdf,
                                              password=password, args=("1",))
                 said = _geometry_lines(out)
@@ -4504,9 +4486,9 @@ class TestGeometryOutline(unittest.TestCase):
              "P 1 0 0 612 792 0 0 612 792 0 0 612 792 0\n"
              "P 2 0 0 612 792 0 0 612 792 0 0 612 792 0\n"
              "REPAIRED 0\n"
-             "O 0 0 One\n"
-             "O 1 -1 Unresolved\n"
-             "O 0 1 Two\n")
+             "O 0 0 it One\n"
+             "O 1 -1 it Unresolved\n"
+             "O 0 1 it Two\n")
 
     def _streamed(self, out):
         backend = object.__new__(MuPdfBackend)
@@ -4519,27 +4501,30 @@ class TestGeometryOutline(unittest.TestCase):
         return backend, calls
 
     def test_p5_entries_only_after_outline_end(self):
-        """p5: synthetic streams. geometry_outline's entries only when the
+        """p5: synthetic streams. geometry_outline's outline only when the
         walk said OUTLINE-END: after OUTLINE-FAILED, OUTLINE-CUT or with no
-        marker they are None, the boxes kept. outline() returns on each
-        stream exactly what today's parser does."""
-        for end, want in (("OUTLINE-END\n", [(0, "One", 1), (0, "Two", 2)]),
+        marker it is None, the boxes kept. outline() reads each stream with
+        the same one reader (outlines of damaged PDFs: an unresolved item
+        is a hole, Unresolved's [1, 2))."""
+        read = [(0, "One", 1), (0, "Two", 2)]
+        for end, want in (("OUTLINE-END\n", read),
                           ("OUTLINE-FAILED\n", None),
                           ("OUTLINE-CUT\n", None),
                           ("", None)):
             out = self._HEAD + end
             with self.subTest(end=end.strip() or "no marker"):
                 backend, calls = self._streamed(out)
-                boxes, entries = backend.geometry_outline("/x.pdf")
+                boxes, outline = backend.geometry_outline("/x.pdf")
                 self.assertEqual(len(boxes), 2)
-                self.assertEqual(entries, want)
+                self.assertEqual(outline and outline[0], want)
+                if outline is not None:
+                    self.assertEqual(outline[1].holes, ((1, 2),))
                 # No marker at all is a crash: geometry() alone again.
                 self.assertEqual(calls, [("1",)] if end else [("1",), ()])
                 backend, calls = self._streamed(out)
-                self.assertEqual(backend.outline("/x.pdf"),
-                                 _outline_today(out))
-                self.assertEqual(backend.outline("/x.pdf"),
-                                 [(0, "One", 1), (0, "Two", 2)])
+                self.assertEqual(
+                    backend.outline("/x.pdf"),
+                    renderer._read_outline(renderer._script_lines(out)))
 
     def test_p6_the_walk_has_a_budget(self):
         """p6: a walk that would run ~10 s (400 entries, 25 ms each to
@@ -4601,7 +4586,7 @@ var slowDoc = {
         still returns all of verify.pdf's 39 entries. The same clock cuts
         the geometry run's walk (so it does reach the scripts)."""
         whole = MUPDF.outline(VERIFY)
-        self.assertEqual(len(whole), 39)
+        self.assertEqual(len(whole[0]), 39)
         with mock.patch.object(renderer, "_OUTLINE_JS",
                                self._LATE + renderer._OUTLINE_JS):
             self.assertEqual(MUPDF.outline(VERIFY), whole)
@@ -5038,6 +5023,241 @@ class TestToolPaths(unittest.TestCase):
                     "PdfPane: mutool_path is set to %r, which does not run "
                     "as mutool. Fix or clear that setting; PdfPane will not "
                     "fall back to a different mutool.\n" % path)
+
+
+# ----------------------------------------- outlines of damaged PDFs (Part 2)
+#
+# The reader of the walk's lines (~/.claude-scratch/pdfpane/outline-trust/
+# design.md, 'Round 3 -- build spec', B-1/B-2): withhold the section where
+# the walk shows the outline is damaged, show the file's resolved
+# destinations everywhere else. Rows ot1-ot6; the viewer's and the panel's
+# (ot4's row, ot7, ot8, ot10, ot11) are tools/harness/outline_probe.py.
+
+sys.path.insert(0, FIXTURES)
+import outline_cases                    # noqa: E402  (tests/fixtures)
+
+# Every generated case as both reads gave it on mutool 1.23.10: (the kept
+# entries' titles in outline order, cut_from, holes, why), or None (the walk
+# threw: "failed").
+_OUTLINE_READS = {
+    'A_clean': (['Item one', 'Item two', 'Item three'], None, (), None),
+    'B_hdr_broken': (['Item one'], 1, (), 'breaks'),
+    'C_offset_stale': (['Item one', 'Item two', 'Item three'], None, (), None),
+    'D_no_title': (['Item one', '', 'Item three'], None, (), None),
+    'E1_title_empty': (['Item one', '', 'Item three'], None, (), None),
+    'E2_title_name': (['Item one', '', 'Item three'], None, (), None),
+    'E3_title_num': (['Item one', '', 'Item three'], None, (), None),
+    'E4_title_utf16': (['Item one', 'Äß', 'Item three'], None, (), None),
+    'E5_title_indirect': (['Item one', 'Indirect two', 'Item three'], None, (), None),
+    'E6_title_ref_free': (['Item one', '', 'Item three'], None, (), None),
+    'E7_title_ref_lost': (['Item one', '', 'Item three'], None, (), None),
+    'E8_title_null': (['Item one', '', 'Item three'], None, (), None),
+    'F2_next_self': ([], 1, (), 'loops'),
+    'F_next_cycle': ([], 1, (), 'loops'),
+    'G_first_cycle': ([], 1, (), 'loops'),
+    'H1_last_mismatch': (['Item one', 'Item two', 'Item three'], None, (), None),
+    'H2_count_wrong': (['Item one', 'Item two', 'Item three'], None, (), None),
+    'H3_prev_wrong': (['Item one', 'Item two', 'Item three'], None, (), None),
+    'H4_parent_wrong': (['Item one', 'Item two', 'Item three'], None, (), None),
+    'I1_next_free': (['Item one'], 1, (), 'breaks'),
+    'I2_next_beyond': (['Item one'], 1, (), 'breaks'),
+    'I3_first_free': ([], 1, (), 'breaks'),
+    'J_next_int': (['Item one'], 1, (), 'breaks'),
+    'K0_named_clean': (['Item one', 'Item two', 'Item three'], None, (), None),
+    'K1_nametree_lost': ([], None, ((1, None), (1, None), (1, None)), None),
+    'K2_nametree_stale': (['Item one', 'Item two', 'Item three'], None, (), None),
+    'K3_dest_indirect_stale': (['Item one', 'Item two', 'Item three'], None, (), None),
+    'K4_dest_indirect_lost': (['Item one', 'Item three'], None, ((1, 3),), None),
+    'K5_action_stale': (['Item one', 'Item two', 'Item three'], None, (), None),
+    'L1_page2_lost': (['Item one', 'Item two', 'Item three'], None, (), None),
+    'L2_page2_stale': (['Item one', 'Item two', 'Item three'], None, (), None),
+    'M1_uri_item': (['Item one', 'Item three'], None, (), None),
+    'M2_dest_not_in_tree': (['Item one', 'Item two', 'Item three'], None, (), None),
+    'M3_dangling_named': (['Item one', 'Item three'], None, ((1, 3),), None),
+    'M4_label_only': (['Item one', 'Item three'], None, ((1, 3),), None),
+    'M5_no_title_no_dest': (['Item one', 'Item three'], None, ((1, 3),), None),
+    'N1_prerepaired_hdr': (['Item one'], 1, (), 'breaks'),
+    'N2_prerepaired_nametree_lost': ([], None, ((1, None), (1, None), (1, None)), None),
+    'O0_nested_clean': (['Ch1', '1.1', '1.2', '1.3', 'Ch2'], None, (), None),
+    'O2_nested_first_lost': (['Ch1'], 1, (), 'breaks'),
+    'O3_nested_last_child_lost': (['Ch1', '1.1'], 2, (), 'breaks'),
+    'O_nested_break': (['Ch1', '1.1'], 2, (), 'breaks'),
+    'b1_lost_depth2': (['Ch1', '1.1'], 3, (), 'breaks'),
+    'b2_hole_depth2': (['Ch1', '1.1', '1.1.2', '1.2', 'Ch2'], None, ((3, 7),), None),
+    'b3_hole_parent_children': (['Ch1', 'Ch2', 'Ch3', 'Ch4'], None, ((1, 10),), None),
+    'b4_hole_last_child': (['Ch1', '1.1', 'Ch2'], None, ((3, 20),), None),
+    'b5_children_same_page': (['Ch1', '1.1'], 5, (), 'breaks'),
+    'b6_hole_children_all_holes': (['Ch1', 'Ch3', 'Ch4'], None, ((1, 15), (1, 15)), None),
+    'b7_hole_then_ooo': (['Ch1', 'Ch2', 'Wrong', 'Ch3'], None, ((1, 10),), None),
+    'b8_lost_parent_first': (['Ch1', '1.1', 'Ch2'], 10, (), 'breaks'),
+    'c1_cut_after_forward': (['Ch1', 'Appendix'], 50, (), 'breaks'),
+    'g4_two_defects': (['Ch1', 'Ch2', 'X', 'Ch3'], None, ((20, 200),), None),
+    'q01_uri_empty': (['one', 'two', 'four', 'five'], None, (), None),
+    'q02_dest_emptyarr': (['one', 'two', 'four', 'five'], None, ((2, 4),), None),
+    'q03_dest_null': (['one', 'two', 'four', 'five'], None, ((2, 4),), None),
+    'q04_dest_number': (['one', 'two', 'four', 'five'], None, ((2, 4),), None),
+    'q05_dest_dangling_ref': (['one', 'two', 'MID', 'four', 'five'], None, ((2, 4),), None),
+    'q06_dest_int_page_inrange': (['one', 'two', 'MID', 'four', 'five'], None, (), None),
+    'q07_dest_int_page_out': None,
+    'q08_named_next': (['one', 'two', 'four', 'five'], None, ((2, 4),), None),
+    'q09_goto_nosuch': (['one', 'two', 'four', 'five'], None, ((2, 4),), None),
+    'q10_dest_name_nodests': (['one', 'two', 'four', 'five'], None, ((2, 4),), None),
+    'q11_gotor_p0': (['one', 'two', 'four', 'five'], None, (), None),
+    'q12_uri_hash': (['one', 'two', 'four', 'five'], None, (), None),
+    'q13_launch': (['one', 'two', 'four', 'five'], None, (), None),
+    'q14_gotor_p4': (['one', 'two', 'four', 'five'], None, (), None),
+    'q15_uri_relative': (['one', 'two', 'four', 'five'], None, (), None),
+    'q16_none': (['one', 'two', 'four', 'five'], None, ((2, 4),), None),
+    'q17_js': (['one', 'two', 'four', 'five'], None, ((2, 4),), None),
+    'q18_dest_to_pages_node': (['one', 'two', 'MID', 'four', 'five'], None, ((2, 4),), None),
+    'q19_dest_to_catalog': (['one', 'two', 'MID', 'four', 'five'], None, ((2, 4),), None),
+    'q20_gotoe': (['one', 'two', 'four', 'five'], None, ((2, 4),), None),
+    'q21_gotor_p40': (['one', 'two', 'four', 'five'], None, (), None),
+    'q22_launch_uri_page': (['one', 'two', 'four', 'five'], None, (), None),
+    'q23_gotor_named': (['one', 'two', 'four', 'five'], None, (), None),
+    'q24_dest_int_neg': None,
+    'r1_appendix_first': (['Appendix A', 'Ch1', 'Ch2', 'Ch3', 'Appendix B'], None, (), None),
+    'r2_backcover_second': (['Cover', 'Back cover', 'Contents', 'Ch1', 'Ch2'], None, (), None),
+    'r3_titlepage_last': (['Ch1', 'Ch2', 'Ch3', 'Title page'], None, ((30, None),), None),
+    'r4_contents_back': (['Contents', 'Ch1', '1.1', 'Ch2', 'Back to contents', '2.1', 'Ch3'], None, (), None),
+    'r5_index_first_children': (['Index', 'A', 'B', 'Ch1', 'Ch2'], None, (), None),
+    'r6_parent_after_children': (['Part I', 'Ch1', 'Ch2', 'Part II', 'Ch3'], None, (), None),
+}
+
+
+def _read(lines):
+    return renderer._read_outline(lines + ["OUTLINE-END"])
+
+
+def _sections(entries, gaps, pages):
+    return [(renderer.section_of(entries, gaps, page) or (0, None))[1]
+            for page in range(1, pages + 1)]
+
+
+@needs_mupdf
+class TestOutlineTrust(unittest.TestCase):
+
+    @classmethod
+    def setUpClass(cls):
+        cls.folder = tempfile.mkdtemp(prefix="outline cases ")
+        cls.cases = outline_cases.write_all(cls.folder)
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(cls.folder, ignore_errors=True)
+
+    def test_ot1_every_case_through_both_paths(self):
+        """ot1: every generated case gives the same (entries, gaps) through
+        outline() and geometry_outline(), and the read its shape calls for:
+        no gaps on the healthy ones; "" for a title mutool has not (D, E*);
+        a cut at the last kept page in outline order (B, I*, J, O*, b1, b5,
+        b8, c1); holes (K1, K4, M3, M4, q05/q18/q19's MID [2, 4)); "loops"
+        (F, F2, G); x items skipped at any page (q11-q14, q21-q23)."""
+        self.assertEqual(sorted(self.cases), sorted(_OUTLINE_READS))
+        for name, path in sorted(self.cases.items()):
+            with self.subTest(name):
+                worker = MUPDF.outline(path)
+                boxes, landed = MUPDF.geometry_outline(path)
+                self.assertEqual(worker, landed)
+                want = _OUTLINE_READS[name]
+                if want is None:
+                    self.assertIsNone(worker)
+                    continue
+                entries, gaps = worker
+                self.assertEqual(([t for _d, t, _p in entries], gaps.cut_from,
+                                  gaps.holes, gaps.why), want)
+        # q05's MID: kept (the panel lists it), out of the index, its hole.
+        entries, gaps = MUPDF.outline(self.cases["q05_dest_dangling_ref"])
+        self.assertEqual(entries[2], (0, "MID", 1))
+        self.assertNotIn(2, [at for _p, at in gaps.index])
+
+    def test_ot1r_his_rotated_and_large(self):
+        """ot1r: rotated-and-large (his fixture, 338 pages, 150 entries out
+        of page order): the section on every page is the destination-sorted
+        read's, and the entries -- the panel's rows -- are the walk's own
+        outline order, depths unchanged."""
+        entries, gaps = MUPDF.outline(ROTATED)
+        rc, out, err = MUPDF._run_js(renderer._OUTLINE_JS, ROTATED)
+        walked = []
+        for line in renderer._script_lines(out):
+            if line.startswith("O "):
+                f = line.split(" ", 4)
+                if int(f[2]) >= 0 and f[3][0] != "x":
+                    walked.append((int(f[1]), f[4].strip(), int(f[2]) + 1))
+        self.assertEqual(len(entries), 150)
+        self.assertEqual(entries, walked)
+        ordered = sorted(enumerate(entries), key=lambda pair: pair[1][2])
+        for page in range(1, 339):
+            at = [entry for _at, entry in ordered if entry[2] <= page]
+            with self.subTest(page=page):
+                self.assertEqual(renderer.section_of(entries, gaps, page),
+                                 at[-1] if at else None)
+
+    def test_ot2_the_cut(self):
+        """ot2: a cut -- the last O line the marker -- is unknown from the
+        last kept entry's page on, taken in OUTLINE order: a monotone prefix
+        cut at p.5; an unsorted prefix ending on a backward entry (Ch1 p.3,
+        Ch2 p.10, "Back to contents" p.2) cuts at p.2, not at its largest."""
+        entries, gaps = _read(["O 0 0 it A", "O 0 2 it B", "O 0 4 it C",
+                               "O 0 -1 n- undefined"])
+        self.assertEqual((gaps.cut_from, gaps.why), (5, "breaks"))
+        self.assertEqual(_sections(entries, gaps, 6),
+                         ["A", "A", "B", "B", None, None])
+        entries, gaps = _read(["O 0 2 it Ch1", "O 0 9 it Ch2",
+                               "O 1 1 it Back to contents",
+                               "O 1 -1 n- undefined"])
+        self.assertEqual(gaps.cut_from, 2)
+        self.assertEqual(_sections(entries, gaps, 3), [None, None, None])
+
+    def test_ot3_a_hole(self):
+        """ot3: an item that did not resolve between p.3 and p.7: pages 3-6
+        name no section."""
+        entries, gaps = _read(["O 0 2 it A", "O 0 -1 it Lost", "O 0 6 it B"])
+        self.assertEqual(gaps.holes, ((3, 7),))
+        self.assertEqual(_sections(entries, gaps, 8),
+                         [None, None, None, None, None, None, "B", "B"])
+
+    def test_ot4_the_page1_hole(self):
+        """ot4: an entry resolved to page 1 after a later one is mutool's
+        fallback, or a page-1 bookmark placed late: kept, out of the index,
+        a hole between its neighbours. q05: p.1 "one", pp.2-3 none, p.4
+        "four". p1last (real pdflatex + bookmark, its walk's lines): 0
+        wrong, 5 blank against its true headings."""
+        entries, gaps = MUPDF.outline(self.cases["q05_dest_dangling_ref"])
+        self.assertEqual(_sections(entries, gaps, 5),
+                         ["one", None, None, "four", "five"])
+        entries, gaps = _read(["O 0 2 it One", "O 0 7 it Two",
+                               "O 0 12 it Three", "O 0 17 it Notes",
+                               "O 0 0 it Title page"])
+        truth = [(1, "Title page"), (3, "One"), (8, "Two"), (13, "Three"),
+                 (18, "Notes")]
+        wrong = blank = 0
+        for page, shown in enumerate(_sections(entries, gaps, 20), 1):
+            true = [t for p, t in truth if p <= page][-1]
+            if shown is None:
+                blank += 1
+            elif shown != true:
+                wrong += 1
+        self.assertEqual((wrong, blank), (0, 5))
+
+    def test_ot5_a_marker_that_is_not_last(self):
+        """ot5: the marker's shape mid-list is a real title-less item: with
+        a page an entry titled "", without one a hole -- never a cut."""
+        entries, gaps = _read(["O 0 0 it A", "O 0 1 n- undefined",
+                               "O 0 2 it C"])
+        self.assertEqual(([t for _d, t, _p in entries], gaps.cut_from),
+                         (["A", "", "C"], None))
+        entries, gaps = _read(["O 0 0 it A", "O 0 -1 n- undefined",
+                               "O 0 2 it C"])
+        self.assertEqual(([t for _d, t, _p in entries], gaps.cut_from,
+                          gaps.holes), (["A", "C"], None, ((1, 3),)))
+
+    def test_ot6_a_real_title_undefined(self):
+        """ot6: a real title "undefined" is kept: the walk marks a missing
+        title with -, never by its text."""
+        entries, gaps = _read(["O 0 0 it undefined", "O 0 1 it B"])
+        self.assertEqual(([t for _d, t, _p in entries], gaps.cut_from),
+                         (["undefined", "B"], None))
 
 
 if __name__ == "__main__":
