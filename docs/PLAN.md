@@ -242,11 +242,41 @@ R3-15; Rounds 1-2, attack-{truth,state,tests}.md and speccheck.md are its record
   forward and inverse search, and Find All (causes `setting`, `setting_probe`, `probe_failed` beside `tool` and
   `probe`; `_pause_absent` chooses at both absent sites).
 
-**Rows** (each red on its revert; `~/.claude-scratch/pdfpane/synctex-status/impl/reverts.py`, 27 of 27):
+**Rows** (each red on its revert; `~/.claude-scratch/pdfpane/synctex-status/impl/reverts.py`, R3-12's 27 entries and the
+fix round's):
 test_renderer `TestToolTrouble` tp16, tp17, tp19, tp21-tp23, q3a-q3e; tools/harness/tool_trouble_probe.py tt1-tt16 and
 q3b's probe half; status_probe's bar-note rows; test_wiring `TestToolTrouble` tp20 (each counted phrase has one
 writer), tp24, tp25. Edited knowingly (R3-10a): test_renderer tp3, tp11, tp12, test_wiring tp8 (the rename) and the
 module-global pin, toolpath_probe tp14/tp15, matches_probe R11-F2 and the find_tool fakes, clone_inventory.txt.
+
+**The review's fix round** (`~/.claude-scratch/pdfpane/synctex-status/review.md`, ACCEPT with fixes; and the rig's
+*Tool trouble (b3dea96)*, `find-all/rig/README.txt`):
+- F1: a failed synctex probe's `Reason` reached Find All's carried sources, so a plugin reload dropped every list
+  ("matches carries a Reason"); `_lookup_answer` answers a plain str (it also closes master's hole for WSL's UTF-16
+  diagnostic). Swept: the trouble entries (every field `str()`ed), `looked_at` (a float), the published key (strs), the
+  list's sources and pause (strs now) -- nothing else of a probe crosses a reload. Row tt17.
+- F2: `wsl_distro` says a launch error of wsl.exe as `wsl.exe could not be started: <OSError>`, never "timed out"
+  (still a failure). Row test_renderer f2.
+- F3: a search's line reads `no mutool on PATH answered, and ...`, true whether nothing of that name is on PATH or one ran
+  and did not answer as the tool. Row f3.
+- F4: rows for the rules no row pinned: tt13b (a held FAILED synctex probe publishes nothing into a newer generation),
+  `unusable` in tt1 and tt3 (LOOK_AGAIN shows), tt8's native folder (no `(could not be started)` doubling, C23), q3f
+  (Q3 reads no stderr when the tool printed on stdout).
+- F5: README gives each Find All cause's second text (`synctex_path could not be started -- ...`, `WSL could not be
+  asked for synctex_path (…) -- ...`); tp25 pins them.
+- F6: printing, when the backend found now can print, says to reopen and not to install
+  (`NEEDS_PDFTOCAIRO_REOPEN`). Row tt18.
+- F7: each repeated phrase is written once (the pdftocairo sentence's head, `SEE_SYNCTEX_STATUS`, `JS_CHECK`, the
+  search line, the requested line, the announcement, the outline sentence and the bar note each built once); tp20's
+  table holds them.
+- F8: `ENTRY_NAME` ... `ENTRY_KIND` index the entry (a plain tuple: the carry needs plain data); the stale
+  `_fresh_counts` comment fixed.
+- Rig 9(a), pre-existing, class 1: at a fresh open the load never asks synctex (`start_index` runs before
+  `prepare_sync`, which then declines), yet the index's end said "SyncTeX ready" and the status tab said "usable here
+  True" / "Inverse search is ready" under its own refusal line. Now "SyncTeX ready" is said only when the probe found
+  synctex, and the tab's "usable here" follows its own probe. Row tt19 (the real load; a control with synctex found).
+  Probing at load again would change when synctex is probed: asked (`impl/questions.md` Q-B).
+- Rig 9(b): the loud SyncTeX refusal's console line has one "PdfPane:". Row in tt7.
 
 **Declared (class 3, one line each):** a WSL `pdftoppm_path` whose optional `pdftocairo` fails beside it stays quiet
 (C3-a); a half-native, half-WSL Poppler find is dropped silently (C3-b); a bare-name file WSL cannot run says the
