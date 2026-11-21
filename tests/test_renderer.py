@@ -4941,6 +4941,82 @@ class TestToolPaths(unittest.TestCase):
         self.assertIsNotNone(spec, lines.getvalue())
         self.assertEqual((spec.argv, spec.mode), ([native], "native"))
 
+    def test_tp11_wsl_exe_not_started_said_once(self):
+        """tp11 (C3-1): a launch error of wsl.exe itself is said once, as
+        run_raw's OSError -- never "could not be started: could not be
+        started"."""
+        denied = (None, b"", b"", "could not be started: PermissionError: "
+                  "[WinError 5] Access is denied")
+        for answers, said in (
+                ([(_WSL_MUTOOL[0], denied)],
+                 "PermissionError: [WinError 5] Access is denied"),
+                ((), "FileNotFoundError: x")):
+            with self.subTest(said=said):
+                with _on("win32", answers) as (runs, lines, asked):
+                    self.assertIsNone(find_tool(
+                        "mutool", override_path="/usr/bin/mutool"))
+                self.assertIn("a path inside WSL, but WSL could not be "
+                              "started: %s. Fix" % said, lines.getvalue())
+                self.assertEqual(lines.getvalue().count("could not be "
+                                                        "started"), 1)
+
+    def test_tp12_a_killed_probe_is_no_claim_about_the_file(self):
+        """tp12 (C3-3): a probe stopped by a kill -- natively rc < 0, through
+        wsl.exe its 9 or 15 -- is said as that, never as "does not run as
+        mutool", and is a failure in the report (asked again), not "no such
+        tool"."""
+        wsl = "/usr/bin/mutool"
+        for platform_name, path, argv, rc, said in (
+                ("win32", wsl, _WSL_MUTOOL[0], 9,
+                 "a path inside WSL, whose probe ended with exit 9 before it "
+                 "answered, which is how WSL reports a kill"),
+                ("win32", wsl, _WSL_MUTOOL[0], 15,
+                 "a path inside WSL, whose probe ended with exit 15 before "
+                 "it answered, which is how WSL reports a kill"),
+                ("linux", "/opt/x/mutool", ["/opt/x/mutool", "-v"], -9,
+                 "whose probe was killed by signal 9 before it answered")):
+            with self.subTest(platform=platform_name, rc=rc):
+                report = []
+                with _on(platform_name, [(argv, (rc, b"", b"", None))],
+                         release="6.8.0-generic") as (runs, lines, asked):
+                    self.assertIsNone(find_tool("mutool", override_path=path,
+                                                report=report))
+                self.assertIn(said + ". Fix", lines.getvalue())
+                self.assertNotIn("does not run as", lines.getvalue())
+                self.assertEqual(report, ["exited with code %d" % rc])
+
+    def test_tp13_a_long_prefix_wsl_unc_path(self):
+        r"""tp13 (C3-4): \\?\UNC\wsl.localhost\... and \\?\UNC\wsl$\...
+        are WSL UNC paths: their distro is compared, they run inside WSL,
+        and their siblings are derived there with nothing looked for."""
+        def never(*a, **k):
+            raise AssertionError("touched: %r" % (a,))
+        for path in (r"\\?\UNC\wsl.localhost\Ubuntu-24.04\usr\bin\mutool",
+                     r"\\?\UNC\wsl$\ubuntu-24.04\usr\bin\mutool"):
+            with self.subTest(path=path):
+                with mock.patch.object(sys, "platform", "win32"):
+                    self.assertTrue(renderer.is_wsl_override(path))
+                with _on("win32", [_WSL_MUTOOL], distro="Ubuntu-24.04") as \
+                        (runs, lines, asked):
+                    spec = find_tool("mutool", override_path=path)
+                self.assertIsNotNone(spec, lines.getvalue())
+                self.assertEqual((spec.argv, spec.mode, spec.distro),
+                                 (["wsl.exe", "-e", "/usr/bin/mutool"], "wsl",
+                                  "Ubuntu-24.04"))
+                self.assertEqual(asked, [1])
+                with mock.patch.object(sys, "platform", "win32"), \
+                        mock.patch.object(renderer.os.path, "isfile", never):
+                    self.assertEqual(
+                        renderer.sibling_paths(path, ("pdfinfo",)),
+                        {"pdfinfo": "/usr/bin/pdfinfo"})
+        with _on("win32", [_WSL_MUTOOL], distro="Ubuntu-24.04") as \
+                (runs, lines, asked):
+            self.assertIsNone(find_tool(
+                "mutool",
+                override_path=r"\\?\UNC\wsl$\Debian\usr\bin\mutool"))
+        self.assertEqual(runs.calls, [])
+        self.assertIn("which names WSL's Debian", lines.getvalue())
+
     def test_tp10_native_paths_as_before(self):
         """tp10 (a pin): a native path on each platform is probed as itself
         and found native; one that does not answer prints today's line."""

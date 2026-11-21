@@ -1395,14 +1395,15 @@ class ToolPath(str):
 
 
 def is_wsl_override(path):
-    """Is an explicit tool path one PdfPane runs inside WSL? On Windows only:
-    a WSL UNC path (\\wsl$ or \\wsl.localhost, either slash, any distro --
-    find_tool compares the distro), or a path starting with "/" that is not
-    a Windows program (ending in .exe). Spawns nothing and touches no
-    filesystem: _tool_overrides asks it on the UI thread (F13)."""
+    r"""Is an explicit tool path one PdfPane runs inside WSL? On Windows only:
+    a WSL UNC path (\\wsl$ or \\wsl.localhost, either slash or behind
+    \\?\UNC\, any distro -- find_tool compares the distro), or a path
+    starting with "/" that is not a Windows program (ending in .exe).
+    Spawns nothing and touches no filesystem: _tool_overrides asks it on
+    the UI thread (F13)."""
     if sys.platform != "win32":
         return False
-    if _WSL_UNC_RE.match(path):
+    if _wsl_unc(path):
         return True
     return path.startswith("/") and not path.lower().endswith(".exe")
 
@@ -1477,8 +1478,10 @@ def _wsl_failure_why(name, seen, own):
     failure of WSL's goes into `own`, the probe's report."""
     rc, out, err, how = (seen.get(k) for k in ("rc", "out", "err", "how"))
     if how is not None:
-        reason = _probe_failure(rc, out, err, how) or how
-        return "a path inside WSL, but WSL could not be started: %s" % reason
+        # run_raw's own words, once: "timed out", or "could not be started:
+        # <the OSError>" -- wsl.exe itself did not start (C3-1).
+        return ("a path inside WSL, but WSL could not be started: %s"
+                % _strip_prefix(how, _NOT_STARTED))
     if wsl_said(out):
         line = wsl_line(out)
         own.append(line)
@@ -1495,14 +1498,45 @@ def _wsl_failure_why(name, seen, own):
     if rc == 0:
         return ("a path inside WSL, which runs in your default WSL "
                 "distribution, but is not %s" % name)
+    killed = _probe_killed(rc, wsl=True)
+    if killed:
+        if rc > 0:
+            # A failure, not "no such tool" (C3-3): _probe_failure counts
+            # only a native kill, rc < 0, and has reported that one.
+            own.append("exited with code %d" % rc)
+        return "a path inside WSL, " + killed
     return ("a path inside WSL, which does not run as %s in your default WSL "
             "distribution" % name)
+
+
+#: run_raw's launch error starts with this, the OSError after it.
+_NOT_STARTED = "could not be started: "
+
+
+def _strip_prefix(text, prefix):
+    return text[len(prefix):] if text.startswith(prefix) else text
+
+
+def _probe_killed(rc, wsl):
+    """Why a probe that ended with `rc` did not answer, when rc says a kill
+    stopped it -- never a claim about the file (toolpath C3-3) -- else None.
+    Natively a kill is rc < 0 and nothing else is. Through wsl.exe, rc says
+    nothing reliable about a signal (run_reason): wsl.exe returns 9 for a
+    SIGKILL (an OOM kill) and 15 for a SIGTERM, which a program could also
+    exit with, so the line says what WSL's status means, not that it was
+    one."""
+    if rc is not None and rc < 0:
+        return "whose probe was killed by signal %d before it answered" % -rc
+    if wsl and rc in (9, 15):
+        return ("whose probe ended with exit %d before it answered, which is "
+                "how WSL reports a kill" % rc)
+    return None
 
 
 def _windows_path(path):
     """A drive path or a UNC path: one only Windows can run."""
     return bool(_DRIVE_RE.match(path) or path.startswith("\\")
-                or _WSL_UNC_RE.match(path))
+                or _wsl_unc(path))
 
 
 def _off_windows_why(name):
@@ -1522,8 +1556,13 @@ def _off_windows_why(name):
 def _override_tool(name, path, report, quiet):
     """find_tool for an explicit path, its shapes in R2-2's order. It keeps
     its own report (F1) -- appended to the caller's when one is given -- so
-    its line can tell WSL failing from the file failing."""
+    its line can tell WSL failing from the file failing.
+
+    `path` may be a ToolPath, for its line; a spec gets the plain text: a
+    str subclass in an argv would stop the backend crossing a reload
+    (toolpath F-A, viewer._require_plain)."""
     own = []
+    text = str(path)
 
     def refused(why):
         if report is not None:
@@ -1538,43 +1577,49 @@ def _override_tool(name, path, report, quiet):
         return spec
 
     if sys.platform != "win32":
-        if _windows_path(path):
+        if _windows_path(text):
             return refused(_off_windows_why(name))
     else:
-        unc = _WSL_UNC_RE.match(path)
+        unc = _wsl_unc(text)
         distro = None
         if unc:
             asked = []
             distro = wsl_distro(report=asked)
             named = unc.group(1)
             if not distro:
+                # WSL's failure, not the file's: into the report, so a
+                # synctex_path reads "failed" and is asked again, never
+                # "absent" (toolpath F-B, R2-1).
+                why_not = asked[0] if asked else "no answer"
+                own.append(why_not)
                 return refused(
                     "which names WSL's %s, and the default WSL distribution "
-                    "could not be asked (%s)"
-                    % (named, asked[0] if asked else "no answer"))
+                    "could not be asked (%s)" % (named, why_not))
             if named.casefold() != distro.casefold():
                 return refused(
                     "which names WSL's %s; PdfPane runs WSL tools in your "
                     "default WSL distribution %s: give the path inside %s, "
                     "or make %s the default (wsl --set-default %s)"
                     % (named, distro, distro, named, named))
-        if is_wsl_override(path):
-            argv = ["wsl.exe", "-e", win_to_wsl(path)]
+        if is_wsl_override(text):
+            argv = ["wsl.exe", "-e", win_to_wsl(text)]
             seen = {}
             version = _version_of(name, argv, report=own, seen=seen)
             if version:
                 return found(ToolSpec(name, argv, "wsl", version,
                                       distro=distro))
             return refused(_wsl_failure_why(name, seen, own))
-        if _MNT_RE.match(path):
+        if _MNT_RE.match(text):
             # A Windows program seen from WSL (F10): run through wsl.exe it
             # would be handed /mnt/... PDF paths it cannot open.
             return refused("a Windows program seen from WSL; give its "
-                           "Windows path: %s" % wsl_to_win(path))
-    version = _version_of(name, [str(path)], report=own)
+                           "Windows path: %s" % wsl_to_win(text))
+    seen = {}
+    version = _version_of(name, [text], report=own, seen=seen)
     if version:
-        return found(ToolSpec(name, [str(path)], "native", version))
-    return refused("which does not run as %s" % name)
+        return found(ToolSpec(name, [text], "native", version))
+    return refused(_probe_killed(seen.get("rc"), wsl=False)
+                   or "which does not run as %s" % name)
 
 
 # --------------------------------------------------------- path translation
@@ -1584,6 +1629,13 @@ _WSL_UNC_RE = re.compile(
     r"^[\\/]{2}(?:wsl\$|wsl\.localhost)[\\/]([^\\/]+)(?:[\\/](.*))?$",
     re.I | re.S)
 _MNT_RE = re.compile(r"^/mnt/([A-Za-z])(?:/(.*))?$", re.S)
+
+
+def _wsl_unc(path):
+    r"""The match of a WSL UNC path -- \\wsl$\<distro>\... or
+    \\wsl.localhost\..., either slash, or behind \\?\UNC\ (toolpath C3-4)
+    -- group 1 the distro, group 2 the rest; else None."""
+    return _WSL_UNC_RE.match(_strip_long_prefix(path))
 
 
 def _strip_long_prefix(path):
@@ -1612,7 +1664,7 @@ def win_to_wsl(path):
     """
     # A WSL UNC path first, either slash: "//wsl.localhost/..." starts
     # with "/" too (toolpath F6).
-    m = _WSL_UNC_RE.match(_strip_long_prefix(path))
+    m = _wsl_unc(path)
     if m:
         rest = (m.group(2) or "").replace("\\", "/")
         return "/" + rest.lstrip("/")

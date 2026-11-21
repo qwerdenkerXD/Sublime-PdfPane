@@ -151,11 +151,28 @@ answering only the argv the row means, the rig's stderr bytes); tools/harness/to
 `_tool_overrides`, no `isfile`) and tp7 (one distro ask); test_wiring `TestToolPaths` tp8 (one test, one regex, one
 refusal writer) and tp9 (the settings text).
 
+**The review's fix round** (`~/.claude-scratch/pdfpane/toolpath/review.md`): a spec and the discovery key get the
+override's plain text, never the `ToolPath` (F-A: a str subclass in the carried data stopped the backend crossing a
+vouched reload whenever a tool path was set); a `\\wsl.localhost` path whose distribution WSL cannot name puts WSL's
+reason in the report, so a synctex_path reads "failed" and is asked again, not "absent" (F-B); a launch error of
+`wsl.exe` is said once (C3-1); a probe stopped by a kill (rc < 0 natively; 9 or 15 through `wsl.exe`, which is how it
+reports SIGKILL and SIGTERM) is said as that, not as "does not run as mutool", and is a failure in the report (C3-3);
+`\\?\UNC\wsl.localhost\...` and `\\?\UNC\wsl$\...` are WSL UNC paths (C3-4). Rows: test_renderer tp11-tp13,
+toolpath_probe tp14 (`carry_out(vouched=True)` with mutool_path set, native and a WSL path on Windows) and tp15
+(through `synctex_probe`).
+
 **Deferred:**
 - **F14 (class 2, pre-existing):** the refusal lines are console-only. With Poppler absent too, the visible error and
   self-check show only the install help, which misleads someone whose real problem is the setting.
 - **F15 (his answer pending):** another distribution's PDF (`\\wsl.localhost\<X>\...`) is mapped onto the default
   distribution by `win_to_wsl`.
+- **F14's neighbour, SyncTeX status (pre-existing, a false sentence; review C3-7):** with `synctex_path` set and
+  failing (a wrong path reads "absent", as master's native one), "PdfPane: SyncTeX status" prints "NOT FOUND ...
+  Searched: PATH, the platform's usual directories, and (on Windows) wsl.exe", but an override is respected to the
+  letter and nothing was searched. With F14: the visible surfaces should name the setting.
+- **SD-1's aside (pre-existing, not the section drop's; rig README *Section part 1 (6653b4b)*):** in 2 of 4 pgfmanual
+  rebuilds per build a second `geometry()` ran on the text worker beside the read: its index chunk read came back
+  short as the file was replaced, and `_resume_short` re-ran `geometry()`. An extra read; SD-1 passed beside it.
 
 ## The section drop after a rebuild, Part 1  *(built 2026-11-21, branch `section`)*
 
@@ -206,10 +223,10 @@ His answer to the split, 2026-11-21: "do what you think is best here".
   `_outline_unavailable` (F9), so Part 2's state cannot reach one and miss the other.
 
 **On the rig (README *Section part 1 (6653b4b)* and *(9a35d75)*, 4215 + 4213):** SD-1 (pgfmanual and verify, 16
-rebuilds: the bar's text and its frames never changed, no loading line; the read 1.06-1.50 s and 0.18-0.25 s), SD-2 (a
-renamed section: the old § to the landing, the new from it), SD-3 (a page added: the § right at the landing), SD-5 (a
-fresh open of pgfmanual pushes all 1,321 pages once with the § in the titles), SD-6 (Revert, Reload, a rebuild by
-copy: both bars keep the §) and SD-8 (a walk killed at its first O line: the open succeeds through the re-run, the
+rebuilds: the bar's text and its frames never changed, no loading line; the read 1.06-1.50 s and 0.18-0.25 s with
+one 1.29 s run on 4213), SD-2 (a renamed section: the old § to the landing, the new from it), SD-3 (a page added:
+the § right at the landing), SD-5 (a fresh open of pgfmanual pushes all 1,321 pages once with the § in the titles),
+SD-6 (Revert, Reload, a rebuild by copy: both bars keep the §) and SD-8 (a walk killed at its first O line: the open succeeds through the re-run, the
 outline from the worker) PASS on 6653b4b. **SD-4b FAILED there:** big20k with a 20,000-item outline through named
 destinations, from the Windows drive -- `doc.loadOutline()` took ~7.7 s over 9p before the per-item budget could act,
 the landing waited ~8 s more (the bar stuck on "13,241 of 20,000"), OUTLINE-CUT with no entry, and the worker read the

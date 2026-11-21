@@ -1323,8 +1323,12 @@ def discover_backend(force=False):
     and discovery is several subprocesses.
     """
     global _discovery_started, _discovery_key
+    # Plain text, not the ToolPaths: the key is carried across a vouched
+    # reload (carry_backend), and _require_plain takes no str subclass
+    # (toolpath F-A).
     key = (settings().get("backend", "auto"),
-           tuple(sorted(_tool_overrides().items())))
+           tuple(sorted((name, str(path))
+                        for name, path in _tool_overrides().items())))
     with _discovery_lock:
         if _discovery_started and (not force or key == _discovery_key):
             return
