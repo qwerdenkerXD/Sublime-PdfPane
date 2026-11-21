@@ -2447,17 +2447,19 @@ function saveIncremental() {
 # resolveLink on the URI string (the note below _GEOMETRY_JS); titles have
 # [\r\n\t] folded, so no title can forge a line. Its own try: a throw
 # prints OUTLINE-FAILED and never fails the geometry before it. OUTLINE-END
-# when it finished; OUTLINE-CUT past WALK_BUDGET_S, so a huge outline
-# cannot bring the read near its timeout (X-SD-WALK).
+# when it finished; OUTLINE-CUT past `budget` ms. Only the geometry run
+# passes one (WALK_BUDGET_S), so a huge outline cannot hold the landing
+# long (X-SD-WALK); the worker's outline() walks with none, as it always
+# did, and reads the whole outline the geometry run cut (the review, F1).
 WALK_BUDGET_S = 5
 _OUTLINE_WALK_JS = r"""
-function walkOutline(d) {
-	var deadline = Date.now() + @WALK_BUDGET_MS@;
+function walkOutline(d, budget) {
+	var deadline = Date.now() + budget;
 	var cut = false;
 	function outlineItems(items, depth) {
 		if (!items) return;
 		for (var i = 0; i < items.length && !cut; i++) {
-			if (Date.now() > deadline) { cut = true; return; }
+			if (budget > 0 && Date.now() > deadline) { cut = true; return; }
 			var it = items[i];
 			var p = -1;
 			if (typeof it.page === "number") p = it.page;
@@ -2473,7 +2475,7 @@ function walkOutline(d) {
 		print("OUTLINE-FAILED");
 	}
 }
-""".replace("@WALK_BUDGET_MS@", str(int(WALK_BUDGET_S * 1000)))
+"""
 
 # The geometry probe. It has to be a string written to a temp file at call
 # time: once the package is installed as a zipped .sublime-package there is
@@ -2523,9 +2525,9 @@ if (locked) {
 	// walk not begun. A repair line on stderr with REPAIRED 0 came from the
 	// walk (SD-7: the flag flips only when something read is broken).
 	try { print("REPAIRED " + (doc.wasRepaired() ? 1 : 0)); } catch (e) { }
-	if (scriptArgs[2] == "1") walkOutline(doc);
+	if (scriptArgs[2] == "1") walkOutline(doc, @WALK_BUDGET_MS@);
 }
-"""
+""".replace("@WALK_BUDGET_MS@", str(int(WALK_BUDGET_S * 1000)))
 
 # doc.resolveLink() turns any destination -- including the named ones every
 # hyperref PDF emits -- into a 0-based page, or -1. The prototype matched
@@ -3595,7 +3597,7 @@ _OUTLINE_JS = _OPEN_JS + _OUTLINE_WALK_JS + r"""
 if (locked) {
 	reportLock();
 } else {
-	walkOutline(doc);
+	walkOutline(doc, 0);
 }
 """
 

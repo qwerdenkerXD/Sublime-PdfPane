@@ -227,6 +227,18 @@ check("p11 ... read with the geometry, no worker read, no second delivery",
       backend.calls["geometry_outline"] == 1 and backend.calls["outline"] == 0
       and backend.calls["geometry"] == 0, repr(dict(backend.calls)))
 
+# The review's F3: a document with no outline. The read's [] equals the
+# fresh Viewer's [], and the state is "ready" all the same -- no worker read
+# follows the landing.
+backend = Outlined(REAL)
+path = copy_of(os.path.join(FIX, "scanned.pdf"), "no outline.pdf")
+view, v = open_tab(path, backend)
+pump(0.5)
+check("p11 a fresh open of a PDF with no outline: \"ready\", no worker read",
+      v.outline == [] and v.outline_state == "ready"
+      and backend.calls["outline"] == 0, repr((v.outline_state,
+                                               dict(backend.calls))))
+
 # ------------------------------------------------------------- p8, p18
 
 backend = Outlined(REAL)
@@ -361,6 +373,8 @@ check("p9 a read taken before an install is dropped at its delivery",
 backend = Outlined(REAL)
 path = copy_of(OUTLINE, "no entries.pdf")
 view, v = open_tab(path, backend)
+before = v.outline
+titled = v.title(0)
 asked = []
 real_start_outline = V.Viewer.start_outline
 
@@ -379,6 +393,12 @@ V.Viewer.start_outline = real_start_outline
 check("p10 no entries came with the read: [], \"absent\", and the worker "
       "asked", asked[:1] == [([], "absent")] and v.outline_state == "reading"
       and reading.wait(10), repr((asked, v.outline_state)))
+# The review's F2: an emptied outline takes the section off the titles --
+# a new list, so the title memo (keyed on its identity) is dropped.
+check("p10 ... and the titles lose their section until the worker's read",
+      "Alpha" in (titled or "") and v.outline is not before
+      and "Alpha" not in (v.title(0) or ""),
+      repr((titled, v.title(0))))
 backend.release("outline")
 settle(lambda: v.outline_state == "ready", 10)
 
@@ -443,11 +463,30 @@ try:
     started.wait(10)
     P.PdfPaneOutlineCommand(view).run(None)
     shown = panels[-1] if panels else None
+    opened_at = v.view.viewport_position()[1]
+    back_before = len(v.tab_place.back)
     backend.release("geometry_outline")
     landed(v)
     pick = 1 if gone != 1 else 2
+    previewed_at = None
     if shown is not None:
         chosen, previewed = shown[1][0], shown[1][3]
+        # The review's F4: a preview moves the view; then Enter on an entry
+        # the new outline lost is a cancel -- the reader put back where he
+        # was when the panel opened, nothing pushed on Back.
+        previewed(pick)
+        sublime.drain()
+        previewed_at = v.view.viewport_position()[1]
+        previewed(gone)
+        chosen(gone)
+        sublime.drain()
+    check("p16 an entry the new outline lost: picked, it is a cancel",
+          previewed_at is not None and previewed_at != opened_at
+          and v.view.viewport_position()[1] == opened_at
+          and len(v.tab_place.back) == back_before,
+          repr((opened_at, previewed_at, v.view.viewport_position()[1],
+                back_before, len(v.tab_place.back))))
+    if shown is not None:
         chosen(pick)
         sublime.drain()
     page = v.tab_place.current_page() + 1
@@ -456,14 +495,40 @@ try:
           "outline's page", shown is not None and len(shown[0]) == len(old)
           and page == want and want != old[pick][2],
           repr((page, want, old[pick][2])))
-    y = v.view.viewport_position()[1]
-    if shown is not None:
-        previewed(gone)
-        chosen(gone)
-        sublime.drain()
-    check("p16 ... an entry the new outline lost: nothing happens",
-          v.view.viewport_position()[1] == y,
-          repr((y, v.view.viewport_position()[1])))
+
+    # The review's F5: the same length -- each entry two pages on, none
+    # gone -- and one (depth, title) twice: the index finds the pick's own
+    # entry, where a lookup by (depth, title) alone would take the first.
+    source = REAL.outline(VERIFY)
+    pages_now = v.n_pages()
+    a, b = next((a, b) for a in range(len(source))
+                for b in range(a + 1, len(source))
+                if source[a][0] == source[b][0]
+                and source[a][2] != source[b][2]
+                and source[b][2] + 2 <= pages_now)
+
+    def doubled(entries, shift=0):
+        return [(d, "Exercises" if i in (a, b) else t,
+                 min(p + shift, pages_now))
+                for i, (d, t, p) in enumerate(entries)]
+    backend = Outlined(REAL)
+    backend.rewrite = doubled
+    path = copy_of(VERIFY, "a twice.pdf")
+    view, v = open_tab(path, backend)
+    backend.rewrite = lambda entries: doubled(entries, 2)
+    started = backend.hold("geometry_outline")
+    v.reload()
+    started.wait(10)
+    P.PdfPaneOutlineCommand(view).run(None)
+    shown = panels[-1]
+    backend.release("geometry_outline")
+    landed(v)
+    shown[1][0](b)
+    sublime.drain()
+    page = v.tab_place.current_page() + 1
+    check("p16 the same length: the pick's own entry by its index, a title "
+          "twice", page == source[b][2] + 2 and source[a][2] != source[b][2],
+          repr((a, b, page, source[a][2], source[b][2])))
 
     # ------------------------------------------------------------- p17
     # Both of the command's checks go through _outline_unavailable: a

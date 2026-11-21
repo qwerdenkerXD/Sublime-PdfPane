@@ -6196,16 +6196,17 @@ class PdfPaneOutlineCommand(PdfPaneBase):
         left = place.reader_anchor()
 
         def chosen(index):
-            if index >= 0:
-                page = _outline_page_now(viewer, entries, index)
-                if page is None:
-                    return
+            page = _outline_page_now(viewer, entries, index) \
+                if index >= 0 else None
+            if page is not None:
                 # Back returns to where he was before the panel: the preview
                 # has already moved the view, so goto's own push would keep
                 # the entry itself (NO-CLONE3, FINDING 4; master too).
                 place.push_history(left)
                 return place.goto(page, remember=False)
-            # Cancelled: put the reader back, exactly.
+            # Cancelled -- or an entry the outline lost since the panel
+            # opened (the review's F4): put the reader back, exactly, with
+            # nothing pushed on Back.
             place.put_back(was)
             place.update_status()
 

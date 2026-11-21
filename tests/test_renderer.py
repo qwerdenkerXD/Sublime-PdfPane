@@ -4545,7 +4545,8 @@ class TestGeometryOutline(unittest.TestCase):
         resolve) is cut at WALK_BUDGET_S: OUTLINE-CUT, inside the budget
         plus a second, the boxes kept and the entries None."""
         expected = MUPDF.geometry(OUTLINE)
-        call = 'if (scriptArgs[2] == "1") walkOutline(doc);'
+        budget = int(renderer.WALK_BUDGET_S * 1000)
+        call = 'if (scriptArgs[2] == "1") walkOutline(doc, %d);' % budget
         self.assertEqual(renderer._GEOMETRY_JS.count(call), 1)
         slow = r"""
 var slowDoc = {
@@ -4560,7 +4561,7 @@ var slowDoc = {
 		return 0;
 	}
 };
-if (scriptArgs[2] == "1") walkOutline(slowDoc);"""
+if (scriptArgs[2] == "1") walkOutline(slowDoc, %d);""" % budget
         outs = []
         real = MUPDF._run_js
 
@@ -4579,6 +4580,30 @@ if (scriptArgs[2] == "1") walkOutline(slowDoc);"""
         self.assertEqual(_geometry_lines(outs[0])[-1], "OUTLINE-CUT")
         self.assertLess(took, renderer.WALK_BUDGET_S + 1.0)
         self.assertEqual(len(outs), 1)
+
+    # A clock past any deadline from its second reading on: every budgeted
+    # walk is cut at its first entry.
+    _LATE = ("var lateClock = 0;\n"
+             "Date.now = function () { return (lateClock++) * 1e9; };\n")
+
+    def test_p6_the_worker_walk_has_no_budget(self):
+        """p6 (the review's F1): the worker's outline() walks with no
+        deadline, as master's did -- with a clock past every deadline it
+        still returns all of verify.pdf's 39 entries. The same clock cuts
+        the geometry run's walk (so it does reach the scripts)."""
+        whole = MUPDF.outline(VERIFY)
+        self.assertEqual(len(whole), 39)
+        with mock.patch.object(renderer, "_OUTLINE_JS",
+                               self._LATE + renderer._OUTLINE_JS):
+            self.assertEqual(MUPDF.outline(VERIFY), whole)
+        with mock.patch.object(renderer, "_GEOMETRY_JS",
+                               self._LATE + renderer._GEOMETRY_JS):
+            boxes, entries = MUPDF.geometry_outline(VERIFY)
+            rc, out, err = MUPDF._run_js(renderer._GEOMETRY_JS, VERIFY,
+                                         args=("1",))
+        self.assertIsNone(entries)
+        self.assertEqual(_geometry_lines(out)[-1], "OUTLINE-CUT")
+        self.assertEqual(boxes, MUPDF.geometry(VERIFY))
 
     def test_p7_the_count_reads_only_p_lines(self):
         """p7: LoadProgress on the new stream, split at every byte, counts
