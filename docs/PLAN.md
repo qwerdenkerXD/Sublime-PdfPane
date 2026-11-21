@@ -106,6 +106,83 @@ step in `flush_pending` (fixed), and five naming calls on views that have no
 file at all — the find diagnostics, the SyncTeX status, the extracted-text
 output and the two self-check views. Nothing else to do.
 
+## Outlines of damaged PDFs (Part 2)  *(built 2026-11-21, branch `outline-trust`)*
+
+**The problem (master).** `section_at` gives each page the last entry at or before it, over every `O` line that
+resolved. Two shapes of damage made it name the WRONG section: a lost object (SD-7, attack-2b M-b/M-e) -- the walk
+stops at it, an exact pre-order prefix then ONE marker line (title and uri undefined, page −1) last, and every page
+after the last good entry is named after it; and an internal destination that does not resolve (a lost name-tree node
+or /Dest; a dangling named destination in a healthy file) -- the item is skipped and its pages named after the one
+before. Both class 1, latent. Also master kept GoToR / Launch / URI `#page` items whose page mutool resolved in THIS
+document (q11-q14, q21: "§ GoToR raw 0"; q21's p.41 broke the bisect). The spec is
+`~/.claude-scratch/pdfpane/outline-trust/design.md`, 'Round 3 -- build spec' (Rounds 1-2, attack.md and attack2.md
+are its record).
+
+**The promise, as restated in Round 3:** withhold the § where the walk shows the outline is damaged; show the file's
+resolved destinations everywhere else; declare what the walk cannot see. Not "the § exactly where it is known": a
+healthy file's own wrong destinations (a pdflatex counter reset, a missing `\phantomsection`) keep master's wrong §,
+with no cheap signal that pays on both producers (attack2 G7).
+
+**What changed:**
+- **The walk (B-1):** each item's line is `O <depth> <page> <k> <title>`, `k` its kind -- `i` an internal uri (`#…`),
+  `x` another, `n` none -- and `t`, or `-` for a title mutool has not, so the marker is `n-` and a real title
+  "undefined" is never misread. A throw matching `/cycle/i` prints `OUTLINE-FAILED cycle`. Still the one fragment in
+  both scripts; LoadProgress still counts only `P` lines.
+- **The reader (B-2), `_read_outline(lines)`, for `geometry_outline` and `outline()` alike** -> `(entries, gaps)` or
+  None (`-CUT`, `-SKIPPED`, a plain `-FAILED`), in outline order: (1) a cut -- the last `O` line the marker -- is unknown
+  from the last kept entry's page IN OUTLINE ORDER (never the largest page: G6), or page 1; (2) a marker that is not
+  last is a title-less item: kept titled `""` with a page, else (4); (3) `x` items are skipped whatever their page; (4)
+  a hole -- page −1, kind `i` or `n` -- is unknown over `[min, max)` of its kept outline neighbours' pages (to the end
+  with none after); (5) a page-1 hole -- an entry resolved to page 1 after a kept entry on a later page, mutool's
+  fallback for a lost or foreign page object -- is KEPT in `entries` (the panel lists it, G2) but out of the index,
+  with a hole as in (4); (6) a cycle: `[]`, why "loops". `entries` stay in outline order (G1); `R.OutlineGaps` carries
+  `cut_from`, `holes`, `why`, `prefix_items`, `printed` and `index`, a stable page-sorted `(page, position)` over the
+  entries minus page-1 holes, built once in the reader.
+- **The viewer (B-3):** `_install_outline(entries, gaps)` installs both, its equality comparing both (a plain list from
+  a stand-in is read clean, its index built there, once); the title memo is keyed on both objects. `section_at` is
+  `R.section_of`: None at or past `cut_from` and inside a hole, else the bisect over the index. "ready" for every
+  outcome; no new state.
+- **The panel (B-4), every sentence true, from one helper `outline_sentence`** for `run`, `_wait` and `_show`: rows in
+  the walk's order (a page-1 hole keeps its "p. 1" row); a cut adds a last row "… nothing more of the outline can be
+  shown", annotated "from p. N", whose pick undoes the preview and does nothing else; with no entries: "loops back on
+  itself and cannot be shown", "could not be read -- it breaks off at its first entry" (a cut with no `O` line before
+  it), "none of the outline's entries points to a page in this PDF" (all holes or `x`), and "this PDF has no outline"
+  only when the walk printed no `O` line at all. The wait now says "the outline of x.pdf could not be read" for a
+  state that turned "failed" (master said "not ready yet -- try again"); the timeout alone keeps that.
+
+**Measured against the true headings** (Round 3's relabelled table, attack2 G3): dup.pdf (a pdflatex counter reset)
+master 8 wrong, this rule 5 wrong + 2 blank; book.pdf (no `\phantomsection`) 5 wrong under both; q05/q18/q19 0 wrong,
+2 blank (a sort alone: 2 wrong); L1/M2 1 wrong under both; p1last/p1lastchild (real pdflatex + bookmark) 0 wrong, 5 /
+4 blank; rotated-and-large's 338 pages read as the destination-sorted read (Round 1's out-of-order-as-hole rule had
+put a wrong § on 240 of them).
+
+**Declared (B-5), each the file's own data or a rare shape with no cheap signal:**
+- **X-OT-DUPDEST (class 1 by type, master's own, kept):** duplicate or colliding destinations -- the § follows the
+  resolved destination: about 5-8 wrong pages per collision on pdflatex output, as master; the tie-break (the
+  outline-later entry on a shared page) is right for dvips + Ghostscript and wrong for pdflatex.
+- **X-OT-CUTORDER (widened, G4):** a cut OR a hole next to an out-of-order or colliding entry -- its bounds are not
+  its range (c1: pp.10-49 read "§ Ch1"; dup's hole [2, 4) blanks Beta's true pages).
+- **X-OT-PAGE1LAST (class 3):** a page-1 bookmark placed after later entries blanks its outline neighbours' range and
+  the pages before the first later entry (real pdflatex + bookmark: 5 of 20 and 4 of 21 pages blank, 0 wrong). LaTeX's
+  own classes never produce it.
+- **X-OT-FOREIGN:** a lost or foreign page object resolved to page 1 in order (L1, M2) -- the file's resolution shown.
+- **X-OT-LABEL:** an item without a page destination (a label, a script or form action, Named Next/Prev, an empty or
+  numeric /Dest) blanks the range between its neighbours. Zero in every healthy file on hand (OT-0).
+- **X-OT-LASTTITLELESS:** a healthy title-less, destination-less LAST item reads as a cut; the row's sentence is true
+  for it.
+- **X-OT-PANEL-DEPTH:** a hole item has no row, so its children read as the previous row's.
+- **X-OT-EMPTYTITLE:** B1's (depth, `""`) re-lookup can match the first empty title at that depth.
+- **Later options:** the `outlineIterator` walk (one bad integer destination loses the whole outline today: q07, q24
+  read as "failed"). **The mutool floor is 1.23** (identical outputs through 1.26.10 by source; a floor change must
+  re-check rule 1: 1.19 ends a cut with no marker).
+
+**Rows** (each revert red): test_renderer `TestOutlineTrust` ot1 (all 82 generated cases, `tests/fixtures/
+outline_cases.py`, through both reads, a pinned read per case), ot1r (rotated-and-large: every page's § and the
+panel's 150 rows), ot2, ot3, ot4 (q05 and p1last), ot5, ot6; tools/harness/outline_probe.py ot4's panel row, ot7 (each
+sentence through run, the wait -- a timeout and a "failed" turn -- and _show; the cut row's pick), ot8, ot10, ot11;
+test_wiring `TestOutlineTrust` (one sentence helper). ot9 (LoadProgress) is Part 1's p7, unchanged. A case's spec
+class and its read can differ: M5 (no title, no destination, not last) is a hole by rule 2, not a `""` entry.
+
 ## Tool paths: a path inside WSL on Windows  *(built 2026-11-21, branch `toolpath`)*
 
 **The promise and the code.** The settings file said a Windows path "is accepted and translated for WSL, and vice
@@ -263,12 +340,9 @@ P counts unchanged. One whole-document mutool run fewer per open and per rebuild
   landing ~8 s and then read the outline twice. Where the skip's clock starts (`geometryBegan`, before the open) is not
   pinned by a row: the injected-clock row reads it only as "the run's start".
 
-**Part 2: outlines of damaged PDFs -- Deferred (2026-11-21).** The trust rule (Round 2b) with attack-2b's findings.
-**Class 1, latent in master today and unchanged by Part 1:** `outline()` installs a partial outline as "ready" when
-the walk ran through a broken item -- SD-7's fixture loses item 3, so the pages after the break show the last § read
-(a lying section). Part 1 keeps today's outline semantics exactly (whatever today's parser returns is what it
-installs); the trust rule's false positives (attack-2b F2-F6) need their own round. Split by my call under his "do
-what you think is best here".
+**Part 2: outlines of damaged PDFs -- built 2026-11-21** (branch `outline-trust`; its own section below). Part 1 kept
+master's outline semantics, under which `outline()` installed a partial outline as "ready" after a broken item (SD-7:
+item 3 lost, the pages after the break named after the last § read -- a lying section); Part 2 closes it.
 
 **Rows** (each revert red, PYTHONDONTWRITEBYTECODE=1, `__pycache__` purged): test_renderer `TestGeometryOutline` p1-p7,
 p15 (real mutool 1.23.10; p2-p4 patch `run_bytes`, p5 synthetic streams, p6 a 25 ms-per-entry stub cut at the budget,
@@ -971,8 +1045,12 @@ true line; every refusal says what is true. The section: *Tool paths: a path ins
 
 **2026-11-21: the section drop after a rebuild, Part 1** (branch `section`): the outline is read in the geometry's
 own mutool run and installed with the layout at the landing; a rebuild keeps the old outline through its read, so the
-bar's § no longer leaves for ~9 s on pgfmanual. Part 2 (outlines of damaged PDFs, a latent class 1) is Deferred. The
-section: *The section drop after a rebuild, Part 1*.
+bar's § no longer leaves for ~9 s on pgfmanual. The section: *The section drop after a rebuild, Part 1*.
+
+**2026-11-21: outlines of damaged PDFs (the section item's Part 2)** (branch `outline-trust`): the § is withheld where
+the walk shows the outline is damaged (a cut, an unresolved internal destination, mutool's page-1 fallback out of
+order) and the file's resolved destinations are shown everywhere else, read in page order through a derived index;
+the panel's sentences are all true. The section: *Outlines of damaged PDFs (Part 2)*.
 
 **2026-11-21: nav_probe's reopen flake was a product race** (branch `navfix`): a closed Viewer's late render delivery
 wrote its page into the place store; `deliver` and `deliver_text` now drop it, and `remember_page`'s inverted front test is fixed
