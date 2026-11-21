@@ -5447,39 +5447,56 @@ class TestToolTrouble(unittest.TestCase):
                 + said.splitlines()[0])
         self.assertEqual(trouble, [("mutool", None, None, line, "unusable")])
 
-    def test_q3_the_bare_name_wsl_candidate(self):
-        """q3a-q3e (Q3, decided): only find_tool's win32 bare-name
-        candidate reads WSL's stderr, when it ended by itself with rc != 0
-        and nothing on stdout. a: a vsock line is a failure. b: the
-        captured execvpe is a `file` reason (absent; the probe's state
-        half is tool_trouble_probe's q3b). c: "Permission denied" too. d:
-        rc 1 with no WSL line, nothing. e: a NATIVE candidate with the
-        vsock bytes, nothing (_probe_failure reads no stderr)."""
-        def search(platform_name, answers):
-            report = []
-            with _on(platform_name, answers, release="6.8.0-generic"):
-                self.assertIsNone(find_tool("synctex", report=report))
-            return report
-        report = search("win32", [(_wsl("synctex"), (1, b"", _VSOCK, None))])
+    def _search(self, platform_name, answers):
+        """find_tool's search for synctex (nothing set): its report."""
+        report = []
+        with _on(platform_name, answers, release="6.8.0-generic"):
+            self.assertIsNone(find_tool("synctex", report=report))
+        return report
+
+    # Q3 (decided): only find_tool's win32 bare-name candidate reads WSL's
+    # stderr, when it ended by itself with rc != 0 and nothing on stdout.
+
+    def test_q3a_a_vsock_line_is_a_failure(self):
+        """q3a: WSL not started (its vsock ERROR line) on the bare name is
+        a failure: asked again."""
+        report = self._search("win32", [(_wsl("synctex"),
+                                         (1, b"", _VSOCK, None))])
         self.assertEqual(report, ["<3>WSL (2710715 - ) ERROR: "
                                   "UtilAcceptVsock:281: accept4 failed 110"])
         self.assertEqual(renderer.reason_kind(report[0]), "failed")
-        report = search("win32", [(_wsl("synctex"), wsl_absent("synctex"))])
+
+    def test_q3b_the_captured_execvpe_is_a_file(self):
+        """q3b: the captured execvpe line is a `file` reason: no failure,
+        so absent (the probe's state half is tool_trouble_probe's q3b)."""
+        report = self._search("win32", [(_wsl("synctex"),
+                                         wsl_absent("synctex"))])
         self.assertEqual(report, ["WSL could not run synctex in your default "
                                   "WSL distribution: No such file or "
                                   "directory"])
         self.assertEqual(renderer.reason_kind(report[0]), "file")
         self.assertFalse(renderer.is_failure(report[0]))
+
+    def test_q3c_permission_denied_is_a_file_too(self):
+        """q3c: execvpe with any errno is the file's, not WSL's."""
         denied = _EXECVPE_DENIED.replace(b"/etc/hostname", b"synctex")
-        report = search("win32", [(_wsl("synctex"), (1, b"", denied, None))])
+        report = self._search("win32", [(_wsl("synctex"),
+                                         (1, b"", denied, None))])
         self.assertEqual(report, ["WSL could not run synctex in your default "
                                   "WSL distribution: Permission denied"])
         self.assertEqual(renderer.reason_kind(report[0]), "file")
-        self.assertEqual(search("win32", [(_wsl("synctex"),
-                                           (1, b"", b"no such thing\n",
-                                            None))]), [])
-        self.assertEqual(search("linux", [(["synctex", "-v"],
-                                           (1, b"", _VSOCK, None))]), [])
+
+    def test_q3d_no_wsl_line_says_nothing(self):
+        """q3d: rc 1 with no WSL line: nothing (absent, as before)."""
+        self.assertEqual(self._search("win32", [(_wsl("synctex"),
+                                                 (1, b"", b"no such thing\n",
+                                                  None))]), [])
+
+    def test_q3e_a_native_candidate_reads_no_stderr(self):
+        """q3e: a NATIVE candidate with the vsock bytes: nothing
+        (_probe_failure reads no stderr, review 11's F3)."""
+        self.assertEqual(self._search("linux", [(["synctex", "-v"],
+                                                 (1, b"", _VSOCK, None))]), [])
 
 
 # ----------------------------------------- outlines of damaged PDFs (Part 2)
