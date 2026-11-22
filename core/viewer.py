@@ -190,7 +190,7 @@ BAND_CURRENT = translucent_png((255, 140, 0, 140))
 # page carrying more than 500 marks of one query is a page where the marks
 # have stopped telling the reader anything. The cap keeps the ones nearest
 # where the reader is looking, the current match always among them, and
-# _describe_hit says when it bit -- a highlight silently missing is exactly
+# _cursor_line says when it bit -- a highlight silently missing is exactly
 # the kind of failure this package has been bitten by before.
 MAX_HIT_BANDS = 500
 
@@ -718,13 +718,28 @@ FLASH_MS = 1400
 # something else.
 SYNC_STATUS_MS = 6000
 
-# The find panel's answers get a key of their own, and the same lifetime.
-# Not `pdfpane_sync`: four of that key's writers pass hold=True -- "reading
-# the text...", "looking up the source...", a warning that is still true --
-# and a held line has NO timer that would bring it back, so a ctrl+h
-# arriving in the middle of one wiped something that had not finished being
-# true and left the bar blank (measured 2026-09-23). Two keys compose; one
-# key is a race.
+# The find panel's answers get a key of their own. Not `pdfpane_sync`: four
+# of that key's writers pass hold=True -- "reading the text...", "looking up
+# the source...", a warning that is still true -- and a held line has NO
+# timer that would bring it back, so a ctrl+h arriving in the middle of one
+# wiped something that had not finished being true and left the bar blank
+# (measured 2026-09-23). Two keys compose; one key is a race.
+#
+# Two writers, and the newest write wins (stale find line, R2.1):
+#   * Viewer._set_search_status, the search's line, which stands until the
+#     next write: the current match, derived from the session's cursor by
+#     _set_cursor and only there; a progress line ("searching page N...",
+#     the retries, the declined "stopped"), which stands only while a step
+#     is pending; an answer ("no match", "no text layer", a bad pattern);
+#     and the index's own failure lines, true with or without a search.
+#   * Viewer.set_find_status, an event line (ctrl+h, Find All's refusals,
+#     a non-live row's follow, start_search's "nothing loaded"): erased
+#     after FIND_STATUS_MS unless something was written since, and then no
+#     find line until the next write.
+# Every line names its page ("page 15, match 2 of 5 on that page") and none
+# says "this page" or "here": the line shows on every view of the buffer,
+# whatever page each shows. Erased also at a Viewer's birth (start) and for
+# a stuck tab (STUCK_ERASED).
 FIND_STATUS_KEY = "pdfpane_find"
 FIND_STATUS_MS = SYNC_STATUS_MS
 
@@ -3199,12 +3214,6 @@ class Viewer:
         # what puts the click targets on the page at all.
         # Reasons already reported in a dialog, so a second attempt is quiet.
         self._sync_told = set()
-        # Where the search status goes besides the status bar. The find bar
-        # sets this: almost every line the search writes arrives long after
-        # the keystroke that caused it -- "searching page 12...", then the
-        # answer -- so a bar that only showed what start_search returned
-        # would show the answer to the previous question.
-        self.status_sink = None
         # What the pages on screen were last built with, so a settings change
         # that flips it can redraw them and nothing else has to.
 
@@ -3239,6 +3248,15 @@ class Viewer:
         # A Viewer's birth: a hot-exit-restored declined setting never
         # outlives a restart (v4 0.4). A carried declined tab sets it again.
         settings.erase("pdf_pane_disk_changed")
+        # And no find line outlives its Viewer (stale find line, R2.2 item
+        # 10): a new Viewer has no search, so an old Viewer's line -- the
+        # heir's, a re-run's (set_status survives one, rig) -- goes from
+        # every view of the buffer, as _end_old_lines erases: no Viewer is
+        # live then (attach refuses while one is). Here and not in
+        # _end_old_lines, which the carried start (C-5', a re-run's route)
+        # returns before.
+        for other in buffer_views(self.view):
+            other.erase_status(FIND_STATUS_KEY)
         if self._start_carried(carried, on_ready, on_error):
             return
         # The identity alone, in memory, so a tab renamed while it is still
@@ -6189,6 +6207,10 @@ class Viewer:
             self._index_failed_at = (lo, hi)
             print("PdfPane: could not index the text of %s: %s"
                   % (self.path, error or "no data"))
+            # The index's own lines (this one and "came back short" below)
+            # go on the search's key, but they describe the index, a
+            # property of the document: true with or without a search,
+            # also for the index built at open or after a reload.
             self._set_search_status("PdfPane: could not index the text%s"
                                     % declined.reason(error or "no data"))
             self._abandon_step()
@@ -8302,10 +8324,15 @@ class Viewer:
         return text
 
     def clear_find_status(self, gen=None):
-        """Take it down, unless a newer one has replaced it."""
+        """Take it down, unless something was written on the key since --
+        an event line or the search's line, both bump the gen -- or this
+        Viewer may no longer write (_live: a closed Viewer's timer must not
+        erase the line of the Viewer its view has now). The search's line
+        is not said again: the bar shows no find line until the next
+        write (stale find line, R2.1)."""
         if gen is not None and gen != self.find_status_gen:
             return
-        if self.view.is_valid():
+        if self._live():
             self.unsay(FIND_STATUS_KEY)
 
     def prepare_sync(self, at_load=False):
@@ -8964,12 +8991,14 @@ class Viewer:
         own find scrolled the view away (Place.remembered_page), and the
         place of the view it searches from: its first step is revealed
         there (2.6b), the tab's when None.
+
+        Nothing loaded, or a backend without structured text: an event
+        line on the key (set_find_status), which the find panel shows
+        without a transient copy of its own.
         """
-        if not self.layout:
-            return "PdfPane: nothing loaded"
-        if not self.backend.supports_stext:
-            return ("PdfPane: the %s backend cannot locate text, so search "
-                    "is unavailable" % self.backend.name)
+        unavailable = self._search_unavailable()
+        if unavailable is not None:
+            return self.set_find_status(unavailable)
         query = query or ""
         flags = flags or pdftext.PLAIN
         if flags.regex:
@@ -9076,16 +9105,25 @@ class Viewer:
             session.query if session is not None else None,
             session.flags if session is not None else None)
 
-    def list_refusal(self):
-        """Why Find All lists nothing here, the line Find says, or None:
-        nothing loaded, no structured text, no search, an index that failed
-        before any page. list_open's own test, and asked before a results
-        tab is opened, so no tab opens for a list that cannot be (4.5.2)."""
+    def _search_unavailable(self):
+        """Why this tab cannot be searched at all -- nothing loaded, or a
+        backend without structured text -- or None. The first two answers
+        of start_search and of list_refusal, said in one place."""
         if not self.layout:
             return "PdfPane: nothing loaded"
         if not self.backend.supports_stext:
             return ("PdfPane: the %s backend cannot locate text, so search is "
                     "unavailable" % self.backend.name)
+        return None
+
+    def list_refusal(self):
+        """Why Find All lists nothing here, the line Find says, or None:
+        nothing loaded, no structured text, no search, an index that failed
+        before any page. list_open's own test, and asked before a results
+        tab is opened, so no tab opens for a list that cannot be (4.5.2)."""
+        unavailable = self._search_unavailable()
+        if unavailable is not None:
+            return unavailable
         session = self.search
         if session is None:
             return "PdfPane: search first, then Find All lists them"
@@ -9112,8 +9150,13 @@ class Viewer:
             return None, refused
         identity = self._list_identity()
         # I18 (F8): the step Find All's own start_search parked goes, or a
-        # reload after it scrolls the view to a hit.
-        self._pending_step = None
+        # reload after it scrolls the view to a hit. Its progress line goes
+        # with it (stale find line, F1): the line is derived from the cursor
+        # again -- none for a new session's, the cursor's own line for a
+        # step parked on the live search (F3, then Find All).
+        if self._pending_step is not None:
+            self._pending_step = None
+            self._set_cursor(self.search.cursor)
         held = self._lists.get(token)
         if held is not None and resume is None and held.sink is sink \
                 and held.identity == identity and held.stopped is None:
@@ -9508,7 +9551,8 @@ class Viewer:
     def preview_put_back(self, token, session, cursor):
         """Escape's put-back (4.4): `token`'s preview band goes, and the
         search's cursor is `cursor` again when `session` is still the live
-        one -- the session the list's anchor was taken under."""
+        one -- the session the list's anchor was taken under -- and the find
+        line is that cursor's (_set_cursor), or none when it is None."""
         pages = set()
         if self._previewed is not None and self._previewed[0] == token:
             pages |= self._preview_drop()
@@ -9516,7 +9560,7 @@ class Viewer:
             was = getattr(self, "_cursor_page", None)
             if was is not None:
                 pages.add(was)
-            session.cursor = cursor
+            self._set_cursor(cursor)
             self._cursor_page = cursor[0] if cursor is not None else None
             if cursor is not None:
                 pages.add(cursor[0])
@@ -9527,9 +9571,11 @@ class Viewer:
         """Find All's preview of `row` (a listing.Row) in `place` (4.4):
         the row's own rect marked as the current match (0.2), the view
         scrolled as reveal_hit scrolls, and on a live list the search's
-        cursor set, so F3 goes on from it. The hidden line does not move
-        and Back is not pushed. Returns the position it scrolled to, which
-        tells the list's own scroll from his (0.6 (b))."""
+        cursor set, so F3 goes on from it, and the find line said for it
+        (_set_cursor: the line follows the list's caret). The hidden line
+        does not move and Back is not pushed. Returns the position it
+        scrolled to, which tells the list's own scroll from his (0.6
+        (b))."""
         was = self._preview_drop()
         self._previewed = (token, row.page, row.width_pt, row.rects)
         pages = was | {row.page}
@@ -9537,7 +9583,7 @@ class Viewer:
             cursor_page = getattr(self, "_cursor_page", None)
             if cursor_page is not None:
                 pages.add(cursor_page)
-            self.search.cursor = (row.page, row.ordinal)
+            self._set_cursor((row.page, row.ordinal))
             self._cursor_page = row.page
         self.repaint_pages(pages)
         if not self.layout:
@@ -9550,8 +9596,9 @@ class Viewer:
     def follow_hit(self, place, token, row, query):
         """Find All's follow of `row` (4.4, without Back, which the list
         pushes): on a live list the walk's own reveal -- cursor, hidden
-        line, the status line's "match k of n"; on any other the row's
-        band, the scroll and the list's own line (0.2), no cursor. Asks
+        line, the status line's "match k of n" (_set_cursor); on any other
+        the row's band, the scroll and the list's own line (0.2) as an
+        event line, gone after FIND_STATUS_MS, and no cursor. Asks
         nothing, in every reads state (C27), and reads nothing but this: a
         live row whose page the session has not read yet (a list made live
         on a new session, list_rebind) queues that one page as urgent XML,
@@ -9561,14 +9608,16 @@ class Viewer:
         if self.list_live(token):
             hits = session.resolved.get(row.page)
             if hits and 0 <= row.ordinal < len(hits):
-                session.cursor = (row.page, row.ordinal)
+                text = self._set_cursor((row.page, row.ordinal))
                 self._stepping = place
                 self.reveal_hit(row.page, hits[row.ordinal])
-                return self._describe_hit(session, row.page)
+                return text
             # A page this session has not read yet (a finished list made
             # live on a new session, list_rebind): the row's own band, the
             # cursor on it, and the page read now, so F3 goes on from it
-            # with the page's later matches known (review 3, 2).
+            # with the page's later matches known (review 3, 2). The
+            # preview sets the cursor and says its line, the unread-page
+            # form; this branch only returns it (one write).
             self.preview_hit(place, token, row)
             with self.text_cond:
                 if row.page not in self._xml_urgent \
@@ -9577,11 +9626,9 @@ class Viewer:
                     self._text_wake = True
                     self.text_cond.notify()
             self._ensure_text_worker()
-            return self._set_search_status(
-                "PdfPane: %r -- page %d, match %d on this page"
-                % (session.query, row.page + 1, row.ordinal + 1))
+            return self._cursor_line()
         self.preview_hit(place, token, row)
-        return self._set_search_status(listing.follow_line(
+        return self.set_find_status(listing.follow_line(
             query, row.page, session.query if session is not None else None))
 
     def source_of_hit(self, token, row, done):
@@ -9677,8 +9724,11 @@ class Viewer:
         if kind == pdftext.HIT:
             page = outcome[1]
             self._pending_step = None
+            # advance set the cursor in the model; the Viewer's owner says
+            # its line (R2.1), with the step's own skipped-pages note.
+            text = self._set_cursor(session.cursor, session.unread_passed)
             self.reveal_hit(page, session.current())
-            return self._describe_hit(session, page)
+            return text
         if kind == pdftext.NEED:
             self._pending_step = direction
             wanted = session.unresolved_candidates(direction, outcome[1],
@@ -9752,11 +9802,36 @@ class Viewer:
         return listing.unreadable_note(set(self.unreadable_pages)
                                        | set(failed))
 
-    def _describe_hit(self, session, page):
-        total = len(session.resolved.get(page) or [])
-        index = (session.cursor[1] + 1) if session.cursor else 0
-        text = ("PdfPane: %r -- page %d, match %d of %d on this page"
-                % (session.query, page + 1, index, total))
+    def _set_cursor(self, cursor, unread_passed=0):
+        """The Viewer's one assigner of the search's cursor (stale find
+        line, R2.1): it sets `cursor` -- (page, ordinal), or None -- and says
+        the line derived from it in the same call, so the bar cannot name a
+        match the cursor has left. Inside pdftext the model's own walk
+        assigns it too (advance's HIT, forget); the Viewer passes each such
+        change through here at once. `unread_passed` is the walk's HIT's
+        skipped-pages count, for that step's line only. Returns the line;
+        "" and nothing touched with no search."""
+        if self.search is None:
+            return ""
+        self.search.cursor = cursor
+        return self._set_search_status(self._cursor_line(unread_passed))
+
+    def _cursor_line(self, unread_passed=0):
+        """The current-match line, derived from the search's cursor and
+        writing nothing: "" with no search or no cursor. Named by its page,
+        so it is true on every view whatever page each shows ("that page",
+        never "this page"); the unread-page form, with no count, for a
+        page the session has not read yet."""
+        session = self.search
+        if session is None or session.cursor is None:
+            return ""
+        page, ordinal = session.cursor
+        hits = session.resolved.get(page)
+        if not hits or not 0 <= ordinal < len(hits):
+            return ("PdfPane: %r -- page %d, match %d on that page"
+                    % (session.query, page + 1, ordinal + 1))
+        text = ("PdfPane: %r -- page %d, match %d of %d on that page"
+                % (session.query, page + 1, ordinal + 1, len(hits)))
         capped = self._hits_capped.get(page)
         if capped:
             # Every match is still walked; only the marks are bounded. Saying
@@ -9765,36 +9840,33 @@ class Viewer:
             # reader who counts the yellow bands would otherwise conclude it
             # had not.
             text += "  (%d of them marked)" % capped[0]
-        if session.unread_passed:
+        if unread_passed:
             # A hit beats an incomplete index, but the reader is told it is
             # not the next match in reading order for certain: pages
             # between were not indexed. Past tense, so the line stays true
-            # once the index completes (his Q1, (b)).
+            # once the index completes (his Q1, (b)). Only the walk's HIT
+            # passes it: it describes that step, never a preview or a
+            # follow.
             text += ("  (skipped 1 page that was not indexed yet)"
-                     if session.unread_passed == 1 else
+                     if unread_passed == 1 else
                      "  (skipped %d pages that were not indexed yet)"
-                     % session.unread_passed)
-        return self._set_search_status(text)
+                     % unread_passed)
+        return text
 
     def _set_search_status(self, text):
         # Set straight onto the view from the UI thread, under its own status
         # key so it composes with update_status()'s page/zoom line rather
         # than fighting it. Nothing on the async thread reads it, which is
         # the point: it is the only thing poll() might have wanted from the
-        # search, and it never has to ask.
+        # search, and it never has to ask. The gen moves with every write,
+        # so an older event line's timer cannot take this one down (stale
+        # find line, route 8).
         if self.view.is_valid():
             if text:
-                self.say("pdfpane_find", text)
+                self.say(FIND_STATUS_KEY, text)
             else:
-                self.unsay("pdfpane_find")
-        if self.status_sink is not None:
-            try:
-                self.status_sink(text)
-            except Exception as e:
-                # A broken sink must not take the search down with it, and a
-                # find bar whose panel has gone is exactly that.
-                self.status_sink = None
-                print("PdfPane: search status sink failed (%s)" % e)
+                self.unsay(FIND_STATUS_KEY)
+        self.find_status_gen += 1
         return text
 
     def reveal_hit(self, page, hit):
@@ -10527,8 +10599,15 @@ class Viewer:
         # _pending_step is KEPT: a step parked before a
         # reload is re-driven at the first delivery after it (B3). Clearing
         # it left its "searching" line up with nothing outstanding.
+        # The search's line ends with the version it described (stale find
+        # line, route 10): the cursor goes through its owner, and with no
+        # search the line is erased all the same. A parked step's line is
+        # said again by reload()'s _resume_step, right after.
         if self.search is not None:
             self.search.forget()
+            self._set_cursor(None)
+        else:
+            self._set_search_status("")
         # Find All's lists keep their rows and frontiers; what was read for
         # them describes the version going (find-all 0.3: a reload's start
         # is an edge, said below).

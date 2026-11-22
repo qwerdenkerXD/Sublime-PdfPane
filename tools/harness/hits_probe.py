@@ -221,7 +221,7 @@ v2.text_rects[page] = (v2.text_rects[page][0],
                        v2.text_rects[page][1] * 40)
 v2._html.pop(page, None)
 v2.html(page)
-line = v2._describe_hit(v2.search, page)
+line = v2._cursor_line()
 check("the status line says when the cap bit",
       "%d of them marked" % V.MAX_HIT_BANDS in line, line)
 v2.close()

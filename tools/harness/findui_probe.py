@@ -3113,23 +3113,31 @@ def landed_area(s):
 
 
 def searches_out_loud(s):
-    """The viewer's searches answer a SENTENCE, as a live session does.
+    """The viewer's searches answer a SENTENCE, as a live session does, and
+    say it on the tab's key, as _set_search_status does.
 
     viewer.start_search and step_search return "" in this fake, so
     findui._perform had nothing to write and a message it would have
     painted over looked safe. _drive_search never returns "" for a live
-    session (viewer.py), and findui.py writes whatever it gets.
+    session (viewer.py). The line is the KEY's since the stale find line:
+    findui posts no transient copy of it, so a check reads the key
+    (keyed_line).
     """
     real_start, real_step = s.v.start_search, s.v.step_search
 
     def start(query, flags=None, page=None, place=None):
         real_start(query, flags, page, place)
-        return "PdfPane: no match for %r" % query
+        return s.v._set_search_status("PdfPane: no match for %r" % query)
 
     def step(direction, place=None):
         real_step(direction, place)
-        return "PdfPane: match 3 of 9"
+        return s.v._set_search_status("PdfPane: match 3 of 9")
     s.v.start_search, s.v.step_search = start, step
+
+
+def keyed_line(s):
+    """The search's line on the tab's key, as the reader's bar shows it."""
+    return BAR.keyed(s.view).get(V.FIND_STATUS_KEY)
 
 
 # (1) and (3): a landing in the parked current set, which "In Selection"
@@ -3188,9 +3196,9 @@ check("and rule 1 does not read that as the typed fallback signal",
 # type's own with the option off too (the rig, 2026-11-13), so the line
 # would be a guess, and the search the reader sees is the coalesced one.
 check("and it says the coalesced search's own line, not In selection",
-      BAR.showing == "PdfPane: no match for 'lo'"
+      keyed_line(s) == "PdfPane: no match for 'lo'"
       and F.IN_SELECTION not in STATUS,
-      "showing=%r said=%r" % (BAR.showing, STATUS[-2:]))
+      "keyed=%r said=%r" % (keyed_line(s), STATUS[-2:]))
 
 
 # Typing, In Selection OFF (the dev rig, 2026-11-13, job fa-isel, on 4213
@@ -3274,9 +3282,9 @@ for name, query, before, typing in TYPINGS:
           s.v.calls and s.v.calls[-1] == ("start", final, stored, READER)
           and not any(c[0] == "step" for c in s.v.calls)
           and F.options(s.window) == stored
-          and BAR.showing == "PdfPane: no match for %r" % final
+          and keyed_line(s) == "PdfPane: no match for %r" % final
           and not FALLBACKS and not F.fell_back(s.view),
-          "%r %r %r" % (s.v.calls[-2:], BAR.showing, FALLBACKS))
+          "%r %r %r" % (s.v.calls[-2:], keyed_line(s), FALLBACKS))
 
 # A paste as the FIRST change after the panel opened on the previous query
 # (the calibration's landing just made): measured landing in the current
@@ -3298,9 +3306,9 @@ check("and nothing says In selection, the paste is searched from the "
       "reader's page, the options kept, and no fallback",
       F.IN_SELECTION not in STATUS
       and s.v.calls == [("start", "ipsum", stored, READER)]
-      and BAR.showing == "PdfPane: no match for 'ipsum'"
+      and keyed_line(s) == "PdfPane: no match for 'ipsum'"
       and not FALLBACKS and not F.fell_back(s.view),
-      "%r %r %r" % (STATUS, s.v.calls, FALLBACKS))
+      "%r %r %r %r" % (STATUS, s.v.calls, keyed_line(s), FALLBACKS))
 
 # The guard's other half: a KEY's landing inside the typing window is not a
 # keystroke's own, even though it is typed and reads no `predicted` either,
@@ -3400,8 +3408,9 @@ del s.v.calls[:]
 F.act(s.window, "next")                 # ... and, much later, Find
 settle()
 check("a landing's note does not outlive the search it belonged to",
-      noted and BAR.showing == "PdfPane: match 3 of 9",
-      "noted=%r showing=%r" % (noted, BAR.showing))
+      noted and F.IN_SELECTION not in STATUS
+      and keyed_line(s) == "PdfPane: match 3 of 9",
+      "noted=%r said=%r keyed=%r" % (noted, STATUS[-2:], keyed_line(s)))
 
 s = Scene().walking()
 with contextlib.redirect_stdout(io.StringIO()):

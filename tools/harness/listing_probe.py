@@ -1103,8 +1103,8 @@ def sub_flags(v, token):
 def _():
     """A new query, a toggle or the search cleared while reading: stopped,
     its own line; rows keep previewing (own band) and following (own
-    line, no cursor, no _describe_hit). Revert: _describe_hit on a list
-    that is not live."""
+    line, no cursor, no _set_cursor). Revert: a _set_cursor in
+    follow_hit's branch for a list that is not live."""
     for change in ("query", "toggle", "clear"):
         path = copy_of("changed %s.pdf" % change)
         view, v, backend = open_tab(path)
@@ -1135,9 +1135,9 @@ def _():
                   in sink.last.line and "Find All again to finish it"
                   in sink.last.line, repr(sink.last.line))
             described = []
-            real_describe = v._describe_hit
-            v._describe_hit = lambda *a: described.append(a) or \
-                real_describe(*a)
+            real_set_cursor = v._set_cursor
+            v._set_cursor = lambda *a: described.append(a) or \
+                real_set_cursor(*a)
             cursor = v.search.cursor if v.search is not None else None
             target = sink.rows[0]
             position = v.preview_hit(v.tab_place, "w1", target)
@@ -1154,7 +1154,7 @@ def _():
             now = {"query": '"node"', "toggle": '"the"',
                    "clear": "the search was cleared"}[change]
             check("L12 %s: a follow writes the list's own line, no "
-                  "_describe_hit" % change, raised is None
+                  "_set_cursor" % change, raised is None
                   and not described and line and '"the" (the list)' in line
                   and now in line, "%r %r" % (line, raised))
         finally:
@@ -1926,14 +1926,15 @@ def _():
         sink, _sub = listed(v, "w1", "needle")
         settle(v, sink.finished, 20)
         pump(v, 0.2)
-        answer = v.view._st.get("pdfpane_find")
+        # No answer stands before it: the list's own start_search parked a
+        # step whose line list_open takes down (stale find line, F1).
         v.set_find_status('PdfPane: "needle" (the list) -- page 2; the '
                           "search was cleared")
         line = v.view._st.get("pdfpane_find")
         v._deliver_hits([5], None, "a late failure")
         pump(v, 0.2)
         check("R1 a late failure of a failed page leaves the line alone",
-              5 in v.search.failed and answer
+              5 in v.search.failed and line
               and v.view._st.get("pdfpane_find") == line,
               repr(v.view._st.get("pdfpane_find")))
     finally:

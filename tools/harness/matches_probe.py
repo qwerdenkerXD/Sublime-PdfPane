@@ -2296,7 +2296,7 @@ def _():
         read = settle(s.v, lambda: 5 in s.v.search.resolved, 5)
         check("R3-2b an unread page: the cursor on the row, the line names "
               "it, the page read", s.v.search.cursor == (5, 0)
-              and line == "PdfPane: 'needle' -- page 6, match 1 on this page"
+              and line == "PdfPane: 'needle' -- page 6, match 1 on that page"
               and read, "%r cursor=%s read=%s" % (line, s.v.search.cursor,
                                                  read))
         s.v.step_search(1, s.v.tab_place)

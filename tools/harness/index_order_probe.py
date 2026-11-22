@@ -568,7 +568,7 @@ def the_note():
         line = find_line(v) or ""
         check("I7 forward from p. 900: p. 1000 in walk order, no note",
               line == "PdfPane: 'needle' -- page 1000, match 1 of 1 on "
-              "this page", repr(line))
+              "that page", repr(line))
         check("I7 with pages 1025-1300 and 1-896 not indexed",
               1023 in v.line_boxes and 1024 not in v.line_boxes
               and 895 not in v.line_boxes,
@@ -576,7 +576,7 @@ def the_note():
         v.step_search(1)
         line = find_line(v) or ""
         check("I7 Find Next: p. 898, past 276 + 896 pages not indexed",
-              line == "PdfPane: 'needle' -- page 898, match 1 of 1 on this "
+              line == "PdfPane: 'needle' -- page 898, match 1 of 1 on that "
               "page  (skipped 1172 pages that were not indexed yet)",
               repr(line))
     finally:
@@ -585,7 +585,7 @@ def the_note():
         v.close()
 
     # Arm 2: one page passed, through the shipped _drive_search and
-    # _describe_hit on a session as the index left it.
+    # _cursor_line on a session as the index left it.
     v = fake_tab(65, FakeBackend(), page=64)
     v.index_state = "building"
     v.search = pdftext.SearchSession("needle", 65, 63)

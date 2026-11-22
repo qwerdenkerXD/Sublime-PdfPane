@@ -717,6 +717,8 @@ core/viewer.py:9861	carry_kept	VIEWERS.direct	set(VIEWERS)	B	every Viewer, by de
 core/findui.py:1201	_perform	field.on.other	place.remembered_page	P	a search starts from the place it is made in (C2)
 core/findui.py:2281	Prompt.walk	field.on.other	place.remembered_page	P	a search starts from the place it is made in (C2)
 core/findui.py:2421	Prompt._from_here	field.on.other	place.remembered_page	P	a search starts from the place it is made in (C2)
+core/findui.py:2255	_post_if_key_unseen	active_view	window.active_view	P	the front view: one of the Viewer's places shows the find key, any other does not (stale find line, rig RM-away)
+core/findui.py:2256	_post_if_key_unseen	x.view	place.view.id	B	every live place of the Viewer: the find key is said on all of them, so any one in front shows it (stale find line)
 core/viewer.py:6077	Viewer.start_search	field.on.other	place or self.tab_place.current_page	P	a search starts from its place's page (C2)
 core/viewer.py:1524	Place.rows_laid	self.view(other class)	Place	P	the place's own rows, asked after a reading of them (FINDING 2)
 core/pdfpane.py:5290	PdfPaneOutlineCommand._show	field.on.other	place.push_history	P	the view he is in: its Back holds where it was before the preview (FINDING 4)
@@ -817,6 +819,7 @@ core/viewer.py:12225	overwritten_mark_line	settings.key	pdf_pane_path	T	pdf_pane
 core/viewer.py:3583	Viewer._overwritten_gone	viewer.bare.self.view	arg of overwritten_gone	B	every view of the buffer: the warning goes from all of them (overwritten_gone)
 core/viewer.py:2942	Viewer._end_old_lines	viewer.bare.self.view	arg of stuck	B	the buffer's save state: a stuck buffer keeps its pdfpane_err (batch 2 item 2)
 core/viewer.py:2943	Viewer._end_old_lines	viewer.bare.self.view	arg of buffer_views	B	every view of the buffer: a load start ends the old lines on all of them (batch 2 item 2, batch 3 A-1)
+core/viewer.py:3258	Viewer.start	viewer.bare.self.view	arg of buffer_views	B	every view of the buffer: a new Viewer has no search, so the find line goes from all of them (stale find line)
 core/viewer.py:12448	save_kept	settings.key	pdf_pane_save_reason	T	pdf_pane_path names the keyed view, by design (a "copy kept" line's copy, batch 3 F-1)
 core/viewer.py:12366	erase_disk_line	settings.key	pdf_pane_disk_changed	B	the keymap setting, on each view its callers pass: every view of the buffer (batch 3 A-1's load start, batch 5 ST-1's stuck tab)
 core/viewer.py:12440	stuck_keep	settings.key	pdf_pane_path	T	pdf_pane_path names the keyed view, by design

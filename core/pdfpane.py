@@ -1504,15 +1504,17 @@ _FIND_UNSUPPORTED = {
 }
 # Find All Under -- alt+f3, ctrl+super+g on macOS -- is not refused: in a
 # PDF tab it searches the find field's query from the FIRST page and walks
-# to its first match, as F3 does from the reader's page (his decision (b),
-# 2026-09-13; findui.act's "first"). The key is bound in a PDF tab; this
-# hook is the net for the key with the focus in the find field. Find All,
-# the count, stays on the panel's button and in the palette. From the Find
-# menu these were taken to reach no hook (measured only for File > Save on
-# 4200; on 4213 the rig saw Find > Find Next reach the hooks; the rest is
-# unmeasured there): they land, and the decoder reads them by
-# position -- several regions are Find All, anything else goes through
-# rule 10.
+# to its first match, as F3 does: from a live search's current match; from
+# the search's start page when it has none (after a reload, a Find All on a
+# new query, or escape putting back no match); from the reader's page for a
+# new search (his decision (b), 2026-09-13; findui.act's "first"). The key
+# is bound in a PDF tab; this hook is the net for the key with the focus in
+# the find field. Find All, the count, stays on the panel's button and in
+# the palette. From the Find menu these were taken to reach no hook
+# (measured only for File > Save on 4200; on 4213 the rig saw Find > Find
+# Next reach the hooks; the rest is unmeasured there): they land, and the
+# decoder reads them by position -- several regions are Find All, anything
+# else goes through rule 10.
 
 # The replace panel over a PdfPane tab: the find panel instead (step 6).
 # The Find menu's Replace... was taken to reach no hook (unmeasured on 4213),

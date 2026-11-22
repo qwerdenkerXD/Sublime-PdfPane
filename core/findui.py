@@ -1235,10 +1235,12 @@ def _perform(window, verb, query, note=None):
         return
     if note:
         # The landing's note wins: it says why the search behaved oddly,
-        # which the search's own line ("no match for ...") does not.
+        # which the search's own line ("no match for ...") does not. The
+        # search's line itself is on the tab's key, and only there (stale
+        # find line, item 12): a transient copy doubled it on the bar,
+        # outlived escape, and could contradict it ("searching page 15..."
+        # beside the hit).
         sublime.status_message(note)
-    elif message:
-        sublime.status_message(message)
 
 
 #: Find All with nothing to list and nothing else said (2.1, v3.12 finding
@@ -2236,6 +2238,27 @@ def _swap_panel(window, view):
         window.focus_view(view)
 
 
+def _post_if_key_unseen(window, viewer, message):
+    """The prompt's answer as a transient line, only where the reader cannot
+    see it on the tab's key (stale find line, item 13; rig RM-away, 4215):
+    Sublime's bar shows the ACTIVE view's keys, and the prompt stays open
+    while the reader clicks another view to the front, one group or two --
+    a click back into its field leaves that view active. Then `message`,
+    the line the search returned, is posted; with one of the Viewer's live
+    places in front the key shows it and nothing is posted (a copy doubled
+    it, outlived escape, and could contradict it). A clone of the PDF with
+    no place carries no key, so it is posted there too. Declared class 3:
+    the copy is the step's line at the press, so a later answer (find as
+    you type's, also F3's after "searching...") is not posted."""
+    if not message:
+        return
+    active = window.active_view()
+    if active is not None and any(place.view.id() == active.id()
+                                  for place in viewer.live_places()):
+        return
+    sublime.status_message(message)
+
+
 class Prompt:
     """The fallback find UI: one native input line, and nothing else.
 
@@ -2359,15 +2382,13 @@ class Prompt:
             message = viewer.start_search(
                 viewer.last_query, viewer.last_flags,
                 place.remembered_page(), place)
-            if message:
-                sublime.status_message(message)
+            _post_if_key_unseen(self.window, viewer, message)
         if viewer.search is None:
             open_find(view, viewer)
             return
         message = viewer.step_search(1 if forward else -1,
                                      viewer.place(view))
-        if message:
-            sublime.status_message(message)
+        _post_if_key_unseen(self.window, viewer, message)
 
     def first(self, view, viewer):
         """Find All Under on a tab on the fallback: the search there is,
@@ -2381,16 +2402,14 @@ class Prompt:
                                         viewer.place(view)),
                     viewer.step_search(1, viewer.place(view))]
         message = next((m for m in reversed(messages) if m), "")
-        if message:
-            sublime.status_message(message)
+        _post_if_key_unseen(self.window, viewer, message)
 
     def search_for(self, viewer, query):
         """pdf_pane_find with a `query`, over a tab on the fallback."""
         message = viewer.start_search(
             query, options(self.window),
             *self._from_here(viewer))
-        if message:
-            sublime.status_message(message)
+        _post_if_key_unseen(self.window, viewer, message)
 
     def text(self):
         if self.widget is None or not self.widget.is_valid():
@@ -2480,8 +2499,7 @@ class Prompt:
         message = viewer.start_search(
             text, options(self.window),
             *self._from_here(viewer))
-        if message:
-            sublime.status_message(message)
+        _post_if_key_unseen(self.window, viewer, message)
 
     # -- the tab it belongs to --------------------------------------------
 
@@ -2518,8 +2536,7 @@ class Prompt:
         message = viewer.start_search(
             text, options(self.window),
             *self._from_here(viewer))
-        if message:
-            sublime.status_message(message)
+        _post_if_key_unseen(self.window, viewer, message)
 
     def step(self, forward=True):
         """enter / shift+enter, from the binding that keeps the prompt open.
@@ -2540,12 +2557,10 @@ class Prompt:
             message = viewer.start_search(
                 text, flags,
                 *self._from_here(viewer))
-            if message:
-                sublime.status_message(message)
+            _post_if_key_unseen(self.window, viewer, message)
         message = viewer.step_search(1 if forward else -1,
                                      viewer.place(self.target()))
-        if message:
-            sublime.status_message(message)
+        _post_if_key_unseen(self.window, viewer, message)
         return True
 
     def find_all(self, view=None):
@@ -2609,8 +2624,7 @@ class Prompt:
                 text, flags,
                 *self._from_here(viewer))
         message = viewer.step_search(1, viewer.place(self.target()))
-        if message:
-            sublime.status_message(message)
+        _post_if_key_unseen(self.window, viewer, message)
         self.hand_focus_back()
 
     def cancelled(self, shown=None):
