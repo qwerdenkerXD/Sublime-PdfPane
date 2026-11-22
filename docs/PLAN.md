@@ -147,7 +147,10 @@ selection, Go to page -- left alone (revert: the park guard, both arms red, the 
 closed by Escape, a selection of the reader's on the park's very span, Go to page -- left alone (revert: the `hooked`
 check, red). Rig (*Park collapse fix (829ed59)*, before the park guard): B1 and B2 collapse at the input field's
 activation, no "characters selected" on the bar; B3-B9 as on master. The rows keep both activation models though the
-inside one is the measured one. `printing.py` reads `findui.INPUT_PANEL` instead of its own copy.
+inside one is the measured one. `printing.py` reads `findui.INPUT_PANEL` instead of its own copy. Rig with the guard
+(*Park collapse guard (12c6c45)*, 4215 twice, 4213 once): at the Go to page command the live selection equals
+`_park(viewer)` exactly (reversed, not normalised) in all six openings, so the guard lets the collapse through; B1 and B2
+collapse, B3 and B8 as before, no "characters selected" at any read.
 
 ## The scrollbar slack dropped: fit width without the 2 em + 1  *(built 2026-11-22, branch `padding`)*
 
@@ -361,18 +364,21 @@ search (`pdfpane_searching`, and `PdfPaneFindClearCommand.is_enabled`). The line
 O5, Go to page over an open find panel leaving "150 characters selected" (the park left up?). Each is a thread of its
 own.
 
-**His open questions:**
+**His answers (2026-11-22; were his open questions):**
 - **D1, F3 after a move.** Today F3 goes on from the current match wherever the reader has moved (from p.50 after a
   forward search it went to p.3). His 2026-10-10 words: *"it should behave the same as in usual text files, so it
   continues from the current match"*, answered for one measured case. The rig has since measured Sublime 4215's own
   F3 in a text buffer (rig README *RM-away*, side question sfa-f3, PdfPane off): it starts from the caret/selection --
   Go to line and a click re-base it, a scroll alone does not (F3 jumps back). Options: (a) always from the current match
   (today); (b) jumps (Go to page, a link, the outline, a forward search, Back/Forward, perhaps PageDown) move the
-  origin, scrolls keep it; (c) always from the page shown.
+  origin, scrolls keep it; (c) always from the page shown. **His answer: "3 - a" -- (a), F3 from the current match
+  after a move, as today.**
 - **D1b, F3 after a reload.** Today F3 walks from the page the search started on (`session.start_page`), also a step
   parked across the reload (seen: rig-m *sfm-park*, a forward step from p.8 landed on p.1; headless H-reload the same).
   Options: (i) the start page (today); (ii) the old match's page (the analogy of Sublime keeping the selection across a
-  reload, the attack's lead); (iii) the reader's page.
+  reload, the attack's lead); (iii) the reader's page. **His answer: "ok, b" -- (ii), the old match's page found
+  again; designed separately (`~/.claude-scratch/pdfpane/d1b/design.md`), not built yet -- today's start page stands
+  until it lands.**
 The line is true under every option (derived from the cursor; a reload erases it). Only the README sentence would grow
 if he picks (b), (c), (ii) or (iii).
 
@@ -522,8 +528,11 @@ print sweep.
   their timeout after any host death, by design (no KILL_ON_JOB_CLOSE).
 - **A separate item, not this work: F7.** A dirty PdfPane tab (unsaved marks) restored at a start without PdfPane,
   named at its PDF, can be saved over the PDF (data loss, rare; predates this; on_exit cannot fix it -- the session is
-  written before it). The coordinator records it, with a rig run first (attack-verdicts F7 lists the steps). Round 1's
-  open question 1 (B3) moved there.
+  written before it). Measured on the rig (2026-11-22): with hot_exit 'always' every PdfPane tab is stored as its page
+  lines named at its PDF, and at a start without PdfPane (removed or ignored while Sublime was closed, or boot.py failing
+  to import) ctrl+s, Save All or a focus-lost save writes them over the PDF, with no 'changed on disk' box; a normal
+  start was not seen to (17 runs). **Declared by him as a known edge case, no fix** (2026-11-22: "restored tab
+  overwrite as recommended" -- the recommendation was to declare it). Round 1's open question 1 (B3) moved there.
 
 **Told:** no print sweep ever ran at Sublime's close -- `plugin_unloaded` never runs at exit -- so print_probe's P1
 comment "(b) Sublime closes" is now "(b) the plugin unloads", as this file's print section already words the rule ("a
@@ -777,7 +786,8 @@ synctex probe's return and a surface's own read of the refusal shows that one me
 - C7: the optional `pdftocairo` collects no entry.
 - C8: rows 5, 6, 8, 9, 20, 21, 22, 24 classed 1; 2b, 3, 7, 19, 25 classed 2.
 - C9: a search's trouble and `"backend": "poppler"` are not on the bar.
-- C10: replaced by LOOK_AGAIN and SYNCTEX_LOOK_AGAIN. C11: withdrawn.
+- C10: replaced by LOOK_AGAIN and SYNCTEX_LOOK_AGAIN. C11: withdrawn. S5, his answer (2026-11-22, "5 - no"): an
+  unchanged save of `mutool_path`/`pdftoppm_path` does not look for the tool again; LOOK_AGAIN's sentence stands.
 - C12: the carrier is named `trouble`.
 - C13: a `file` search has a line but no short form.
 - C14: WSL's code is found by regex; the console uses the uncut first line.
