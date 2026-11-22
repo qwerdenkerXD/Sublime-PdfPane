@@ -736,9 +736,9 @@ SYNC_STATUS_MS = 6000
 #     a non-live row's follow, start_search's "nothing loaded"): erased
 #     after FIND_STATUS_MS unless something was written since, and then no
 #     find line until the next write.
-# Every line names its page ("page 15, match 2 of 5 on that page") and none
-# says "this page" or "here": the line shows on every view of the buffer,
-# whatever page each shows. Erased also at a Viewer's birth (start) and for
+# Every match line names its page ("page 15, match 2 of 5 on that page"), and
+# no line says "this page" or "here": the line shows on every view of the
+# buffer, whatever page each shows. Erased also at a Viewer's birth (start) and for
 # a stuck tab (STUCK_ERASED).
 FIND_STATUS_KEY = "pdfpane_find"
 FIND_STATUS_MS = SYNC_STATUS_MS
@@ -9821,7 +9821,8 @@ class Viewer:
         writing nothing: "" with no search or no cursor. Named by its page,
         so it is true on every view whatever page each shows ("that page",
         never "this page"); the unread-page form, with no count, for a
-        page the session has not read yet."""
+        page the session has not read yet, or a read page whose hits do not
+        reach the ordinal (follow_hit's own test for an unread row)."""
         session = self.search
         if session is None or session.cursor is None:
             return ""

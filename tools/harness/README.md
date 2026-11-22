@@ -626,7 +626,9 @@ job in flight — that is how the links race above was reproduced.
   the absent transient copy (the prompt's kept only with another view in
   front, RM-away), the toggle's mode line, start_search's early event
   lines, the gen and `_live()` of the event timer with no restore, a
-  reload (a parked step re-said, then answered), Find All on a new query
+  reload (a parked step re-said, then answered; a failed index's line
+  gone with no search), a follow with no skipped-pages note, Find All on
+  a new query
   or over a pending step, a preview and its put-back, a non-live follow's
   6 s, and the birth erase (the heir, a carried start, a load).
 

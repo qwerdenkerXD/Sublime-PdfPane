@@ -7,9 +7,10 @@ after FIND_STATUS_MS unless something was written since; no transient copy
 of a search's line but the prompt's for a key the reader cannot see; and a
 new Viewer starts with no find line. Rows H-word, H-unread, H-move, H-top,
 H-clone, H-esc, H-copy, H-prompt, H-toggle, H-early, H-timer, H-expire,
-H-live, H-reload, H-list-new, H-list-pending, H-preview, H-nonlive,
-H-heir, H-carried, H-subplus. H-stuck is savenet_probe's STUCK_ERASED rows,
-unchanged. `find_line_probe.py H-word H-move` runs those rows.
+H-live, H-reload, H-index-reload, H-follow-note, H-list-new,
+H-list-pending, H-preview, H-nonlive, H-heir, H-carried, H-subplus. H-stuck
+is savenet_probe's STUCK_ERASED rows, unchanged. `find_line_probe.py H-word
+H-move` runs those rows.
 
 The invariant line_is_true(viewer) is checked after every step, on every
 live place:
@@ -585,6 +586,64 @@ def _():
               and s.v._pending_step is None, repr((said, key_of(s.view))))
     finally:
         gate.set()
+        s.close()
+
+
+@row("H-index-reload")
+def _():
+    """Route 10 with no search (review RV-2): the index fails ("could not
+    index the text"), then a reload whose index succeeds: the old
+    version's line is gone. Revert: no erase in _drop_text when there is
+    no search."""
+    class FailingIndex(GeometryBackend):
+        fail = True
+
+        def stext(self, path, pages, form="json", *a, **k):
+            if form == "json" and self.fail:
+                raise RuntimeError("boom")
+            return GeometryBackend.stext(self, path, pages, form, *a, **k)
+    needles = {1: 2, 3: 1, 5: 3, 8: 1}
+    s = Scene(needles=needles, n_pages=12, press=False)
+    s.v.backend = s.backend = FailingIndex(needles, 12)
+    try:
+        s.v.index_state = "absent"
+        s.v._begin_index()
+        settle(s.v, lambda: s.v.index_state == "failed", 10)
+        pump(s.v, 0.1)
+        before = key_of(s.view)
+        s.backend.fail = False
+        s.v.reload()
+        settle(s.v, lambda: s.v.disk[0] != "reloading"
+               and s.v.index_state == "complete", 20)
+        pump(s.v, 0.1)
+        check("H-index-reload the failed index's line gone after a good "
+              "reload", "could not index the text" in before
+              and s.v.search is None and key_of(s.view) == "",
+              repr((before, key_of(s.view), s.v.index_state)))
+        invariant("H-index-reload", s.v)
+    finally:
+        s.close()
+
+
+@row("H-follow-note")
+def _():
+    """Visible change 12 (review RV-1): the walk's skipped-pages count left
+    on the session, then a live row followed: the follow's line carries no
+    "(skipped N pages ...)". Revert: follow_hit passes
+    session.unread_passed."""
+    s = Scene(press=False)
+    try:
+        walked(s)
+        s.v.search.unread_passed = 3        # as a last advance leaves it
+        s.find_all()
+        lst = s.lst()
+        line = s.v.follow_hit(s.v.tab_place, lst.token, lst.rows[3],
+                              lst.identity.query)
+        check("H-follow-note no skipped note on a follow",
+              CURRENT.match(line or "") and "skipped" not in line
+              and line == key_of(s.view), repr(line))
+        invariant("H-follow-note", s.v)
+    finally:
         s.close()
 
 

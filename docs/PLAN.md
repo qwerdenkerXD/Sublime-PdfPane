@@ -195,6 +195,9 @@ front (23: the key once), the prompt with another view in front (23b: the copy),
   press, so a later answer is not posted: after F3's "searching ...", and also on typing (RM-away: find as you type
   posted "searching page 11..." and not its answer, so the bar said "searching" until Enter).
 
+**Noted (review RV-5):** Escape in the tab does nothing to a non-live follow's line: its binding needs a live
+search (`pdfpane_searching`, and `PdfPaneFindClearCommand.is_enabled`). The line goes after 6 s (route 16's fix).
+
 **Separate, not this work:** O4, Sublime's "26 matches" while the find panel is open (it counts PdfPane's decoys), and
 O5, Go to page over an open find panel leaving "150 characters selected" (the park left up?). Each is a thread of its
 own.
@@ -221,7 +224,10 @@ keep the line); Sublime's own texts not in this fix. Round 2: the owner's bounda
 assignments; confirmed by the coordinator); `list_open` re-derives rather than a bare erase; the skipped-pages note
 only on a walk's HIT; `_cursor_page` left at its sites (repaint bookkeeping); the birth erase before `_start_carried`
 over every buffer view, with no twin filter (`attach` refuses a second Viewer); the helper keyed to the Viewer's live
-places (S13); the README's reload clause; the follow's unread branch returns a derive (one write). The lead's: the
+places (S13); the README's reload clause; the follow's unread branch returns a derive (one write); pdfpane.py's
+Find All Under comment and the README sentence state today's behaviour (the README's qualified "while the find field
+holds that search", F5); the rig rows (sf-fa's follow puts the list's caret on the row first; two new jobs,
+sfm-listnew and sfm-preview; RM-away measured first). The lead's: the
 wording "page N, match i of n on that page" (F3: "i of n" read as a document count); an expired event line erases, no
 restore, with `_live()` (F6); `status_sink` removed; the helper kept for exactly the unseen case (RM-away's verdict).
 The implementer's: H-subplus models a re-run whose carry has no boxes by a new Viewer's real `start()` on the same view
@@ -232,7 +238,8 @@ both ways; listing_probe R1's premise `answer` (the F1 lie: the list's start_sea
 findui_probe's note check asks that the note was not posted and the key holds the step's line.
 
 **Rows.** Headless: `tools/harness/find_line_probe.py` (H-word ... H-subplus, each three times, `line_is_true` after
-every step on every live place); W-owner in `tests/test_wiring.py` (TestTheFindLineHasOneOwner, comments and
+every step on every live place; the review added H-index-reload, a failed index's line gone at a good reload with no
+search, and H-follow-note, no skipped-pages note on a follow); W-owner in `tests/test_wiring.py` (TestTheFindLineHasOneOwner, comments and
 docstrings stripped by ast, with its copy finder's own control); the pins adapted (findui_probe's stubs write the key
 and its checks read it, hits_probe:224, index_order_probe I7, listing_probe L12 with `_set_cursor` as its witness and
 R1, matches_probe R3-2b); `clone_inventory.txt`'s rows. Every row red on its named revert, then green
