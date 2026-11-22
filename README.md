@@ -319,6 +319,9 @@ ask and PdfPane does the searching: typing searches from the page you are
 reading, the matches are highlighted on the page, and the view goes to each
 one in turn. `f3` with the panel closed walks the same matches, and after
 `escape` has cleared them it finds the query in the panel's field again.
+After each step the status bar names the match, for example page 15, match
+2 of 5 on that page; while the find field holds that search and the PDF has
+not been reloaded, `f3` goes on from it.
 Find All, the panel's button and its key, lists every match (below), and so
 does *PdfPane: List every match (Find All)* in the palette.
 

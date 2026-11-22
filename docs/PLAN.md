@@ -106,6 +106,143 @@ step in `flush_pending` (fixed), and five naming calls on views that have no
 file at all — the find diagnostics, the SyncTeX status, the extracted-text
 output and the two self-check views. Nothing else to do.
 
+## The stale find line: one owner for the find key  *(built 2026-11-22, branch `find-line`)*
+
+**The problem (master 95c58db).** The walk's line `'q' -- page N, match i of n on this page` names the search's
+current match (`session.cursor`), and nothing that moves the view touches it -- rightly, since the cursor does not move
+either, and F3 goes on from it (his decision, 2026-10-10). But "on this page" was printed beside the bar's own
+"Page M / T": false after every move (rig *Stale find line (95c58db)*: link, outline, Go to page, PageDown, wheel,
+Back, a forward search, Find All's follows), and false at the hit itself whenever chrome + the match's y is less than a
+third of the viewport (seen at 80 %, and in Split View at 100 %: "Page 10 / 70" beside "page 11 ... on this page").
+Listing every writer and eraser found more: a Find All preview and Escape's put-back moved the cursor and wrote no line
+(attack F2), Find All on a new query left "searching page N..." standing with nothing pending (F1), ctrl+h's timer
+took a later walk line down (route 8, seen at ctrl+h + 6.006 s), a reload, the heir and a plugin re-run kept the old
+line with no search (seen), a non-live row's follow line was held with Escape dead for it (seen), and every walk line
+was posted a second time as a transient that outlived Escape and could contradict the key ("searching page 15..."
+beside the hit). The spec is `~/.claude-scratch/pdfpane/stale-find/design.md`, 'Round 2 -- build spec' with the spec
+check's amendments S1-S15; Round 1, attack.md and speccheck.md are its record; the rig's measurements are the README
+sections *Stale find line*, *Find line inferences* and *RM-away* (all 95c58db).
+
+**The rule, as built.** The key is written only by `_set_search_status` (the search's line) and `set_find_status` (an
+event line), erased only in those two, in `clear_find_status`, at a Viewer's birth and through `STUCK_ERASED`; the
+newest write wins, and every write bumps `find_status_gen`.
+- The search's line is the current match, derived from `session.cursor` by `_set_cursor` and only there; a progress
+  line, which stands only while `_pending_step` is set; an answer ("no match", "no text layer", a bad pattern); or one
+  of the index's own failure lines, true with or without a search.
+- An event line (ctrl+h, Find All's refusals, a non-live follow, start_search's "nothing loaded" / "cannot locate
+  text") is erased after FIND_STATUS_MS unless something was written since and only while the Viewer is `_live()`;
+  then no find line until the next write (no restore, the coordinator's decision on F6).
+- No line says "this page" or "here": `'q' -- page N, match i of n on that page` (unread page: `match k on that
+  page`), true on every view of the buffer whatever page each shows.
+
+**What changed (core/viewer.py unless named):**
+- `_set_cursor(cursor, unread_passed=0)` is the Viewer's one assigner of the cursor and says `_cursor_line()` in the
+  same call; `_cursor_line` (a pure derive) replaces `_describe_hit`. The walk's HIT, a live follow (read and unread
+  page: the unread branch writes once, through `preview_hit`), `preview_hit`, `preview_put_back` and `_drop_text` go
+  through it. pdftext's model still assigns its own cursor in `advance` and `forget`; the Viewer passes each through
+  `_set_cursor` at once (call 1, confirmed by the coordinator). **F3 is unchanged on every route**: each rerouted
+  assignment writes the value it wrote before, at the same moment.
+- `list_open` re-derives the line when it drops a parked step (`_set_cursor(search.cursor)`): none for a new session,
+  the cursor's own line for a step parked on the live search.
+- `_set_search_status` uses `FIND_STATUS_KEY` and bumps the gen; `clear_find_status` asks `_live()` and erases.
+- A non-live row's follow line is an event line (`set_find_status`), like matches.py's frozen-tab landing.
+- start_search's two early answers go through `set_find_status`; `_search_unavailable()` is the one source of those two
+  lines for start_search and `list_refusal`.
+- The birth erase: in `start()`'s birth block, before `_start_carried`, the key goes from every view of the buffer (the
+  heir, a re-run); not in `_end_old_lines`, which the carried start returns before. `clone_inventory.txt` has its row.
+- `status_sink` (set by nothing, its find bar rejected long ago) removed.
+- core/findui.py: `_perform` posts no copy of the search's line (the landing's note still posts). The fallback
+  prompt's nine sites call `_post_if_key_unseen(window, viewer, message)`: the copy is posted only when the window's
+  active view is not one of the Viewer's live places -- RM-away measured that the PDF's key is then not on the bar (the
+  prompt open, another view clicked to the front, one group or two; a click back into the field leaves that view
+  active; a second window cannot produce the case).
+- Comments made false fixed: the key's comment (its two writers, the newest write wins, the 6 s), the index lines'
+  label, the rerouted docstrings, `list_open`'s I18 comment, the cap's comment (`_cursor_line`), and pdfpane.py's Find
+  All Under comment, which now states every F3 origin (this file's *Stage 1b, batch 1* asked for it).
+
+**Routes (design §1.4 with R2.3's deltas).** True on every row now: the hit (1), the top-third hit (1b), a live follow
+(2, 2b), every move (3, 4: the line unchanged and true), F3 after a move (5, unchanged), Escape in the panel or the tab
+(6: erased, nothing lingers), Find All's list closed (7: stays, true), ctrl+h before a walk line (8: the walk line
+stands), an event line over the search's line (9: erased after 6 s, then nothing), a reload (10: erased; 10b a parked
+step re-says "searching, 0/N pages indexed", then the walk answers; 10c a failed reload erases at the drop), clones and
+a second window (11, 12), another PDF tab (13), the heir (14) and a re-run (15) (erased at the new Viewer's birth), a
+non-live follow (16: gone after 6 s), a stuck tab (17), the answers (18: erased at a reload), Find All on a new query
+(19: no find line once the list opens), the list's caret (20: the line follows it), Escape's put-back (21: the restored
+match's line, or none), a step pending then Find All on the same query (22: the cursor's line), a find with the PDF in
+front (23: the key once), the prompt with another view in front (23b: the copy), Find All on Poppler (24, declared).
+
+**The visible changes (R2.5, for him):**
+1. "on this page" becomes "on that page".
+2. The find line shows once, with no transient tail; after Escape nothing lingers.
+3. The line goes at a reload or rebuild, when the tab closes onto its clone, and at a PdfPane re-run.
+4. A Find All on a new query no longer leaves "searching ..." standing.
+5. Moving the caret in Find All's list updates the bar's match line.
+6. A non-live row's follow line goes after 6 s.
+7. ctrl+h no longer takes a later walk line down.
+8. The prompt toggle's mode line ("case sensitivity ON") stays its 4-5 s; the re-search's copy overwrote it at once.
+9. start_search's "nothing loaded" and "cannot locate text" are on the tab's key for 6 s, not a 4-5 s transient. In
+   Find All the latter shows twice (route 24, declared).
+10. Escape in Find All's list after previews rewrites the line to the put-back match, or erases it.
+11. With a step pending, Find All on the same query replaces "searching ..." with the cursor's line.
+12. A follow no longer carries the last walk's "(skipped N pages that were not indexed yet)": only the walk's HIT
+    passes `unread_passed`.
+
+**Declared (class 3):**
+- **X-FIND-TWICE (F7, route 24):** Find All still shows some lines twice: on a backend without stext the "cannot locate
+  text" line on the key and as Find All's transient (`_said_find_all` must post, or Sublime's "Found N matches",
+  counting the decoys, stays); the bad-regex and no-match Find All routes already did.
+- **X-FIND-UNSEEN (call 6):** in the prompt's posting case (another view in front) the copy is the step's line at the
+  press, so a later answer is not posted: after F3's "searching ...", and also on typing (RM-away: find as you type
+  posted "searching page 11..." and not its answer, so the bar said "searching" until Enter).
+
+**Separate, not this work:** O4, Sublime's "26 matches" while the find panel is open (it counts PdfPane's decoys), and
+O5, Go to page over an open find panel leaving "150 characters selected" (the park left up?). Each is a thread of its
+own.
+
+**His open questions:**
+- **D1, F3 after a move.** Today F3 goes on from the current match wherever the reader has moved (from p.50 after a
+  forward search it went to p.3). His 2026-10-10 words: *"it should behave the same as in usual text files, so it
+  continues from the current match"*, answered for one measured case. The rig has since measured Sublime 4215's own
+  F3 in a text buffer (rig README *RM-away*, side question sfa-f3, PdfPane off): it starts from the caret/selection --
+  Go to line and a click re-base it, a scroll alone does not (F3 jumps back). Options: (a) always from the current match
+  (today); (b) jumps (Go to page, a link, the outline, a forward search, Back/Forward, perhaps PageDown) move the
+  origin, scrolls keep it; (c) always from the page shown.
+- **D1b, F3 after a reload.** Today F3 walks from the page the search started on (`session.start_page`), also a step
+  parked across the reload (seen: rig-m *sfm-park*, a forward step from p.8 landed on p.1; headless H-reload the same).
+  Options: (i) the start page (today); (ii) the old match's page (the analogy of Sublime keeping the selection across a
+  reload, the attack's lead); (iii) the reader's page.
+The line is true under every option (derived from the cursor; a reload erases it). Only the README sentence would grow
+if he picks (b), (c), (ii) or (iii).
+
+**The calls (for him to overrule).** The designer's, Round 1: rule B (reword, keep the lifetime) over hiding the line
+off the match's page or a timer; a non-live follow timed; the transient copy deleted where the key carries the line;
+start_search's early lines on the key; a reload erases; the birth erase (built once the rig saw the heir and the re-run
+keep the line); Sublime's own texts not in this fix. Round 2: the owner's boundary (pdftext keeps its own walk's
+assignments; confirmed by the coordinator); `list_open` re-derives rather than a bare erase; the skipped-pages note
+only on a walk's HIT; `_cursor_page` left at its sites (repaint bookkeeping); the birth erase before `_start_carried`
+over every buffer view, with no twin filter (`attach` refuses a second Viewer); the helper keyed to the Viewer's live
+places (S13); the README's reload clause; the follow's unread branch returns a derive (one write). The lead's: the
+wording "page N, match i of n on that page" (F3: "i of n" read as a document count); an expired event line erases, no
+restore, with `_live()` (F6); `status_sink` removed; the helper kept for exactly the unseen case (RM-away's verdict).
+The implementer's: H-subplus models a re-run whose carry has no boxes by a new Viewer's real `start()` on the same view
+after the old one's close (H-carried takes the carried route); the follow's read-page branch says the line before
+`reveal_hit`, as the walk's HIT does; `_cursor_line` takes the unread form also for a read page whose ordinal is out
+of range (follow_hit's own condition); W-owner's literal check covers boot.py too, and every listed owner is pinned
+both ways; listing_probe R1's premise `answer` (the F1 lie: the list's start_search's "searching" line) dropped;
+findui_probe's note check asks that the note was not posted and the key holds the step's line.
+
+**Rows.** Headless: `tools/harness/find_line_probe.py` (H-word ... H-subplus, each three times, `line_is_true` after
+every step on every live place); W-owner in `tests/test_wiring.py` (TestTheFindLineHasOneOwner, comments and
+docstrings stripped by ast, with its copy finder's own control); the pins adapted (findui_probe's stubs write the key
+and its checks read it, hits_probe:224, index_order_probe I7, listing_probe L12 with `_set_cursor` as its witness and
+R1, matches_probe R3-2b); `clone_inventory.txt`'s rows. Every row red on its named revert, then green
+(`~/.claude-scratch/pdfpane/stale-find/impl/reverts.py`). H-stuck is savenet_probe's STUCK_ERASED rows, unchanged.
+Rig, after this build (spec R2.4): sf-nat, sf-fa (the caret on the row before Enter), sf-fwd, sf-cond, sf-more,
+sfm-top/top2, sfm-timer, sfm-reload, sfm-park, sfm-heir, sfm-subplus, sfm-nonlive2, sfm-prompt, and the new sfm-listnew
+and sfm-preview (both also on master: their master red is atk_probe3/4 headless); sf-nat, sfm-top2 and sfm-preview
+also on 4213. The verdict (rig-m/tools/findverdict.py, used by sfsum.py and sfmsum.py; sf_probe.py records `pending`)
+reads the 16 kept master runs FALSE or COPY on every red row.
+
 ## Sublime's exit: what PdfPane does at it  *(built 2026-11-22, branch `exit-cleanup`)*
 
 **The problem (master).** At a normal Sublime exit only the listeners' `on_exit` runs: no atexit, no module-level
@@ -5391,7 +5528,8 @@ said a menu dispatch *"reaches no hook"*. That was measured once, for File ▸ S
   behave the same as in usual text files, so it continues from the current match"*. That
   is what it does: with the reader on page 12, the first f3 went to page 4, the next
   match. The code stands; the comment at `pdfpane.py:556` (*"as F3 does from the reader's
-  page"*) is wrong outside a new search and is corrected with the next code change.
+  page"*) was wrong outside a new search; corrected 2026-11-22 with the stale find line
+  (it names each origin: the current match, the start page, the reader's page).
 - **Where a find's restore takes its number from** (read-only check, 2026-10-10, at
   `2571820`). Every find that lands restores to `before = viewer.remembered_position()`
   (`findui.py:1465`, used at `:1503` and `:1546`): a pending restore's target, else the
