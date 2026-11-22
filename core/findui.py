@@ -282,12 +282,16 @@ def _input_panel_over_find(window, view):
     item 1, decided 2026-09-12).
 
     `hooked` says find's session was up; ONE panel slot says the input
-    panel ended it, whatever active_panel() reads at this activation
-    (unmeasured). An overlay's field -- Goto Anything, the command palette
-    -- is not input:input, and leaves find up. PdfPane's own prompt is
-    find itself, the fallback's, and keeps its own behaviour: owned once
-    shown, `opening` while show_input_panel runs, in case Sublime
-    activates the field inside that call.
+    panel ended it. An overlay's field -- Goto Anything, the command
+    palette -- is not input:input, and leaves find up. PdfPane's own
+    prompt is find itself, the fallback's, and keeps its own behaviour:
+    owned once shown, and `opening` while show_input_panel runs, since
+    Sublime activates the field inside that call (rig, 2026-11-22, park
+    collapse fix, 4215 and 4213; active_panel() reads "input" by then).
+
+    And only while the target's selection IS the park: `hooked` can
+    outlive find on a route no hook sees, and then the selection is the
+    reader's own, which an input panel must not move (the review's N1).
     """
     element = getattr(view, "element", None)
     state = _WINDOWS.get(window.id())       # asked, not made
@@ -296,7 +300,7 @@ def _input_panel_over_find(window, view):
         return False
     bar = bar_for(window)
     return prompt_owning(view) is None \
-        and not (bar is not None and bar.opening)
+        and not (bar is not None and bar.opening) and _parked(window)
 
 
 def recheck_vim(view):
@@ -380,7 +384,10 @@ def viewer_of(window):
 # key can be pressed in, which is wider. Sublime's element() spellings are
 # its API reference's (View.element in Lib/python314/sublime.py).
 FIND_FIELD = "find:input"
-# show_input_panel's field: one per window, shared by every input panel.
+# Sublime's input panel, any package's: show_input_panel's field, one per
+# window -- Go to page, PdfPane's password and range prompts, the side bar's
+# Rename..., prompt_goto_line (Goto Line... and ctrl+g are the Goto overlay
+# instead, goto_anything:input).
 INPUT_PANEL = "input:input"
 _FIND_FAMILY = (FIND_FIELD, "incremental_find:input",
                 "replace:input:find", "replace:input:replace",
@@ -1372,17 +1379,35 @@ def _rest(window, viewer, tab, panel_open=None):
     # real press that lands where the old find could have (review of
     # 2026-09-13). _lay, reveal_hit's move and every stray come through.
     _state(window).calibration = None
+    park = _park(viewer)
+    if park is None:
+        return
+    viewer.refold_suffix()
+    if panel_open is None:
+        panel_open = window.active_panel() == "find"
+    viewer.place(tab.view).select([park if panel_open
+                                   else sublime.Region(park.a)])
+
+
+def _park(viewer):
+    """The park: reversed over the laid current set, from its end to its
+    start; None with nothing laid."""
     region = viewer.suffix_region()
     laid = viewer.decoys
     if region is None or laid is None:
-        return
-    viewer.refold_suffix()
-    start = region.begin() + laid.current.start
-    end = region.begin() + laid.current.end
-    if panel_open is None:
-        panel_open = window.active_panel() == "find"
-    viewer.place(tab.view).select([sublime.Region(end, start) if panel_open
-                                   else sublime.Region(end)])
+        return None
+    return sublime.Region(region.begin() + laid.current.end,
+                          region.begin() + laid.current.start)
+
+
+def _parked(window):
+    """Is the target tab's selection the park, exactly?"""
+    view, viewer = _target(window)
+    park = _park(viewer) if viewer is not None else None
+    if park is None:
+        return False
+    selection = _tab(view, viewer).view.sel()     # the view _rest parks in
+    return [(r.a, r.b) for r in selection] == [(park.a, park.b)]
 
 
 def _engine(window):

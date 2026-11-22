@@ -2708,6 +2708,33 @@ check("Go to page with find closed: the reader's caret is left alone",
       parked and s.selection() == before, "%r -> %r" % (before,
                                                        s.selection()))
 
+# find closed by a route no hook sees (the slot emptied directly): `hooked`
+# outlives it, and the selection is the reader's own (the review's N1).
+for activate in ("inside", "after"):
+    s, park, parked = parked_scene(activate)
+    s.window.panel = None
+    s.view.selection[:] = [sublime.Region(s.v.line_start(2),
+                                          s.v.line_start(2) + 1)]
+    before = s.selection()
+    P.PdfPaneGotoPageCommand(s.view).run(None)
+    s.window.input_activated()
+    check("find closed unseen, the reader's own selection, Go to page "
+          "(activated %s): left alone" % activate,
+          parked and F._state(s.window).hooked and s.selection() == before,
+          "%r -> %r" % (before, s.selection()))
+
+# find closed by Escape, a selection of the reader's on the park's very span:
+# no session, so nothing of find's to collapse.
+s, park, parked = parked_scene("after")
+s.window.run_command("hide_panel", {"cancel": True})
+settle()
+s.view.selection[:] = [sublime.Region(*park[0])]
+P.PdfPaneGotoPageCommand(s.view).run(None)
+s.window.input_activated()
+check("find closed by Escape, the reader's selection on the park's span, Go "
+      "to page: left alone", parked and s.selection() == park,
+      "%r -> %r" % (park, s.selection()))
+
 # The self-check names the find UI in use, and why (step 7): what a report
 # from macOS or Linux, where the panel is unmeasured, most needs to say.
 import PdfPane.core.selfcheck as SC

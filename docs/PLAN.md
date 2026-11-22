@@ -124,11 +124,16 @@ and any other package's input panel.
 
 **The fix.** One place, the input field's activation (`findui.note_active`, the widget branch, which every input
 panel's field reaches): `_input_panel_over_find` -- an `input:input` field activated while find's session is
-`hooked` -- runs `_panel_replaced`, exactly as the console does. One panel slot: an input panel up means find's is
-down, whatever `active_panel()` reads at that activation (unmeasured), so it is not asked. Not PdfPane's own prompt,
-which is find itself (the fallback's): it is owned once shown, and `Prompt.opening` covers a field Sublime might
-activate inside the `show_input_panel` call (unmeasured too). Overlays' fields are not `input:input`, so B3-B5 stay as
-they are. The search, its highlights and the decoys stay (as under the console); F3 re-finds. Nothing else changed:
+`hooked` and the target's selection IS the park -- runs `_panel_replaced`, exactly as the console does. One panel
+slot: an input panel up means find's is down, so `active_panel()` is not asked. Measured since (rig README *Park
+collapse fix (829ed59)*, 4215 twice and 4213, all six input activations): **the input field activates INSIDE the
+`show_input_panel` call** (stack: `show_input_panel` <- `host.show_input_panel` <- `PdfPaneGotoPageCommand.run`,
+re-entrant dispatch), **and `window.active_panel()` reads `'input'` by then**. Not PdfPane's own prompt, which is find
+itself (the fallback's): it is owned once shown, and `Prompt.opening` covers its field activating inside that call, as
+measured. Overlays' fields are not `input:input`, so B3-B5 stay as they are. **The park guard** (the review's N1):
+`hooked` can outlive find on a route no hook sees (an unhooked close; on the harness, alt+Enter Find All's
+`close_panel`), and then the target's selection is the reader's own; the collapse runs only while that selection is
+exactly the park `_rest` put up (`_park`, `_parked`), so an input panel never moves a selection of his. The search, its highlights and the decoys stay (as under the console); F3 re-finds. Nothing else changed:
 the park while the panel is up, Enter/F3, the prompt, Find All, the decoy layout.
 
 **Rows** (findui_probe; each red on its revert, `__pycache__` purged, `PYTHONDONTWRITEBYTECODE=1`), both activation
@@ -137,8 +142,12 @@ end and the search and decoys stay; the password prompt and the print range prom
 all eight red); the Vintage route's prompt over the find panel -- not taken for a panel in find's place, `hooked` kept
 (revert: `opening`, the inside arm red; revert: the owner check, the after arm red); the goto overlay and the command
 palette over the field -- find up, the park kept (revert: the element check, both red); Go to page with find closed --
-the reader's caret left alone (revert: the `hooked` check, red). Rig: not re-run; the rows model Sublime's activation
-both ways because its timing is unmeasured.
+the reader's caret left alone (held by both guards now); find closed by a route no hook sees, the reader's own
+selection, Go to page -- left alone (revert: the park guard, both arms red, the selection moved to the set's end); find
+closed by Escape, a selection of the reader's on the park's very span, Go to page -- left alone (revert: the `hooked`
+check, red). Rig (*Park collapse fix (829ed59)*, before the park guard): B1 and B2 collapse at the input field's
+activation, no "characters selected" on the bar; B3-B9 as on master. The rows keep both activation models though the
+inside one is the measured one. `printing.py` reads `findui.INPUT_PANEL` instead of its own copy.
 
 ## The scrollbar slack dropped: fit width without the 2 em + 1  *(built 2026-11-22, branch `padding`)*
 

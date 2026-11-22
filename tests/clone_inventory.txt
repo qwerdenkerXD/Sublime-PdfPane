@@ -25,8 +25,8 @@ core/findui.py:254	note_active	id.keyed	_FOCUS[id]	N	a window's (or a widget's) 
 core/findui.py:255	note_active	id.keyed	_ACTIVE.get	N	a window's (or a widget's) state, not a view's
 core/findui.py:256	note_active	id.keyed	_ACTIVE[id]	N	a window's (or a widget's) state, not a view's
 core/findui.py:262	note_active	id.keyed	_ACTIVE[id]	N	a window's (or a widget's) state, not a view's
-core/findui.py:292	_input_panel_over_find	getattr.name	element	N	a widget's element(), read by name on any view
-core/findui.py:293	_input_panel_over_find	id.keyed	_WINDOWS.get	N	a window's (or a widget's) state, not a view's
+core/findui.py:296	_input_panel_over_find	getattr.name	element	N	a widget's element(), read by name on any view
+core/findui.py:297	_input_panel_over_find	id.keyed	_WINDOWS.get	N	a window's (or a widget's) state, not a view's
 core/findui.py:283	find_widget	id.keyed	_WIDGETS.get	N	a window's (or a widget's) state, not a view's
 core/findui.py:329	target_of	id.keyed	_ACTIVE.get	N	a window's (or a widget's) state, not a view's
 core/findui.py:368	is_find_widget	getattr.name	element	N	a widget's element(), read by name on any view
@@ -70,6 +70,8 @@ core/findui.py:1246	_ensure_suffix	field.on.viewer	viewer.place(view).remembered
 core/findui.py:1258	_lay	_tab	_tab(view, viewer)	P	per view: _Tab and its binding to the PLACE (suffix_watcher, restore.failed) — W1
 core/findui.py:1296	_rest	field.on.viewer	viewer.place(tab.view).select	P	the place of the view acted in
 core/findui.py:1296	_rest	x.view	tab.view	P	the _Tab's view: the park in that view
+core/findui.py:1409	_parked	x.view	_tab(view, viewer).view.sel	P	the _Tab's view: the park read where _rest puts it
+core/findui.py:1409	_parked	_tab	_tab(view, viewer)	P	per view: _Tab and its binding to the PLACE (suffix_watcher, restore.failed) — W1
 core/findui.py:1362	landed	id.keyed	_TABS.get	P	findui's per-view state, by design (a clone has its own)
 core/findui.py:1384	landed	field.on.other	place.selected_by_us	P	the place of the view acted in (or each live place)
 core/findui.py:1419	landed	field.on.other	place.selected_by_us	P	the place of the view acted in (or each live place)

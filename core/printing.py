@@ -53,11 +53,6 @@ REFUSE = "refuse"
 SAY = "say"
 PRINT = "print"
 
-# Sublime's input panel, any package's: PdfPane's password and range
-# prompts, the side bar's Rename..., prompt_goto_line (Goto Line... and
-# ctrl+g are the Goto overlay instead, goto_anything:input).
-INPUT_PANEL = "input:input"
-
 NOT_IN_INPUT_PANEL = ("PdfPane: not while an input panel is open -- close "
                       "it and print again")
 NOT_A_PDFPANE_VIEW = ("PdfPane: this tab is not a PdfPane view of %s -- "
@@ -270,7 +265,7 @@ def print_subject(view):
 
 def decide(view):
     """(kind, payload) for a Print on `view`."""
-    if view.element() == INPUT_PANEL:
+    if view.element() == findui.INPUT_PANEL:
         return REFUSE, NOT_IN_INPUT_PANEL
     subject = print_subject(view)
     if subject is not None:
