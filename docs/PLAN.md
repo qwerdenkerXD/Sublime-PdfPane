@@ -106,6 +106,56 @@ step in `flush_pending` (fixed), and five naming calls on views that have no
 file at all — the find diagnostics, the SyncTeX status, the extracted-text
 output and the two self-check views. Nothing else to do.
 
+## Reload bands: an index chunk that proposes a page on screen asks for its band  *(built 2026-11-22, branch `reload-bands`)*
+
+**The problem (master bf59828, measured).** After PdfPane: Reload or a rebuild by copy-over (the LaTeX loop) with a
+search up, the match bands on the page on screen did not come back by themselves -- 30 s and more, until a scroll that
+rendered a new page or F3. Rig README *Reload bands (bf59828)*, 4215: 7/32 palette reloads and 2/16 copy-overs missed;
+a miss never recovered by itself (bands [] at +1..+30 s in 9/9). Not a lie (the find key is erased by the reload, the
+bar names no match): class 2, common UX. Headless on big20k (20,000 pages, query "Hello", a reload; one run) master
+missed too: the full index read, no XML read at all.
+
+**The cause.** Bands are asked for only by `sync_text` (on-screen pages that are candidates and not resolved), and its
+only caller was `deliver()` after a render batch. The reload's `_drop_text` forgets the candidates
+(`SearchSession.forget`) and the band data; the index chunk that makes the page a candidate again
+(`_deliver_index` -> `search.absorb`) called only `_resume_step`, which re-drives a parked step or a list. When the
+re-render's last batch (the prefetch) landed before that chunk -- the two land within 0-14 ms of each other in 28/39
+sampled cycles, and all 9 misses were that order -- nothing asked. By code a search typed while the index builds had the
+same gap for any on-screen candidate the walk does not read.
+
+**What changed.**
+- `SearchSession.absorb` returns the pages it newly made candidates (behaviour otherwise unchanged).
+- `_deliver_index` calls `sync_text` after `_resume_step` when one of those pages is on screen -- the render path's own
+  call, no second band-request path. A chunk that proposes nothing on screen asks nothing: no `sync_text`, no wake, no
+  repaint.
+- `sync_text` no longer queues a page the walk has queued as urgent: in the same delivery the walk and the band ask for
+  the start page, and it was read twice (measured in I21 before the change; true of the render path too).
+
+**The cost (big20k, 313 chunks, headless, master vs fix, one run each).** sync_text calls per index: from renders 2 and
+2 in every scenario; from the index 0 (master) and 1 (fix, the screen's chunk) with "Hello" (every page a candidate),
+0 and 0 with a query that matches nothing. XML reads: at the open, 1 (the walk's 8 pages) on both; after a reload,
+master 0 (the bug), fix 1 (p. 1, its band). UI thread: the added `sync_text` 0.009-0.010 ms once per index; the gate
+0.43 us per chunk (64 new candidates, off screen); `absorb` median 0.052 vs 0.049 ms per chunk (the new-candidate
+set); `_deliver_index` totals within run noise (Hello at the open 138 vs 131 ms over 313 chunks). Probe:
+`~/.claude-scratch/pdfpane/reload-bands/impl/cost/`.
+
+**Rows** (index_order_probe; each red on its revert with a FAIL line, pycache purged, PYTHONDONTWRITEBYTECODE=1, each
+revert run twice):
+- I19 real: a reload of the same bytes, the index's first chunk held until the re-render is idle with every page it
+  wants; then the chunk: p. 1's band asked and delivered with no render after it. Revert (no call in _deliver_index):
+  rects [].
+- I20 real: a find typed while the first chunk is held (parked), the walk from p. 11, the view on p. 1; then the chunk:
+  p. 1 and p. 11 both have bands, no render after. Revert: p. 1 missing.
+- I21 fake, 1,300 pages, screen p. 900, needles 5/900/1200, the find typed before the index: 21 chunks, ONE sync_text
+  (the screen chunk's); p. 900 read once. Reverts: no call (0 calls), the call ungated (21), no urgent check in
+  sync_text (p. 900 read twice).
+- test_pdftext: absorb returns only the pages it newly proposes, plain and regex (revert: absorb returns None).
+
+**Runs.** On eb83ac0 the suite (1881 tests OK) and all 52 probes green (`rbands-impl`).
+
+**Not done.** The rig (4215/4213) re-run of the reload cycles on the fix; the order of the two near-simultaneous UI
+callbacks (the GIL suspicion) is still unmeasured and no longer decides anything.
+
 ## The stale find line: one owner for the find key  *(built 2026-11-22, branch `find-line`)*
 
 **The problem (master 95c58db).** The walk's line `'q' -- page N, match i of n on this page` names the search's
