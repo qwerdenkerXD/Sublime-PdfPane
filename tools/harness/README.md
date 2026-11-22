@@ -613,6 +613,23 @@ job in flight — that is how the links race above was reproduced.
   cause-true pause, the resets), Y14 (the dim rule). A `Scene(sidecar=True)` has a link column and its lookups
   answered on demand; a fake press's text point is its event's x.
 
+- `find_line_probe.py` — **the stale find line** (stale-find design,
+  Round 2, R2.4's headless rows H-word ... H-subplus; `find_line_probe.py
+  H-word H-move` runs those only), on matches_probe's fakes, every row
+  three times (`FIND_LINE_RUNS` changes it). The find key says "page N,
+  match i of n on that page", derived from the cursor by `_set_cursor`:
+  after every step, on every live place, `line_is_true` (the line names
+  the cursor and its page's n, no "this page" or "here", a progress line
+  only while a step is pending, a match line only with a cursor). The
+  moves (goto, PageDown, Back/Forward, a link, the outline, a forward
+  search's reveal, a scroll), the top-third hit and a clone, Escape and
+  the absent transient copy (the prompt's kept only with another view in
+  front, RM-away), the toggle's mode line, start_search's early event
+  lines, the gen and `_live()` of the event timer with no restore, a
+  reload (a parked step re-said, then answered), Find All on a new query
+  or over a pending step, a preview and its put-back, a non-live follow's
+  6 s, and the birth erase (the heir, a carried start, a load).
+
 ## Why this is not in `tests/`
 
 `tests/` is on `sys.path` when the suite runs, so a `tests/sublime.py` would
