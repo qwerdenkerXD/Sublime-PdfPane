@@ -1937,18 +1937,22 @@ class SearchSession:
         second query is a substring scan over strings already in memory --
         no subprocess, no parse -- which is the difference between a second
         search being instant and being impossible.
+
+        Returns the pages it made candidates that were not candidates
+        before: the Viewer asks for the bands of those on screen (an index
+        chunk landing after the render of the page it proposes).
         """
         if self.flags.regex:
-            for page in probes_by_page:
-                self.indexed.add(page)
-                self.candidates.add(page)
-            return
-        needles = needle_forms(self.query)
-        for page, probes in probes_by_page.items():
-            self.indexed.add(page)
-            if any(needle in probe
-                   for probe in probes for needle in needles):
-                self.candidates.add(page)
+            proposed = probes_by_page
+        else:
+            needles = needle_forms(self.query)
+            proposed = [page for page, probes in probes_by_page.items()
+                        if any(needle in probe
+                               for probe in probes for needle in needles)]
+        self.indexed.update(probes_by_page)
+        gained = set(proposed) - self.candidates
+        self.candidates |= gained
+        return gained
 
     def record_page(self, page, hits):
         """Exact hits for a page, from the authoritative XML.

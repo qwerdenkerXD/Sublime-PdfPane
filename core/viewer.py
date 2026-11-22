@@ -6276,8 +6276,9 @@ class Viewer:
             if any(first <= p <= last for p in touched
                    for first, last in self._ranges):
                 self.apply_phantoms()
-        if self.search is not None:
-            self.search.absorb(chunk)
+        # The pages this chunk made candidates of the search, if any.
+        gained = (self.search.absorb(chunk) if self.search is not None
+                  else set())
         self._index_read.add(lo // INDEX_CHUNK)
         if (len(self._index_read)
                 >= (self.n_pages() + INDEX_CHUNK - 1) // INDEX_CHUNK):
@@ -6287,6 +6288,17 @@ class Viewer:
         else:
             self._queue_index_chunk()
         self._resume_step()
+        # A page on screen this chunk made a candidate has its band asked
+        # for here, as a render's delivery asks (sync_text): after a reload
+        # or for a search typed while the index builds, the render of the
+        # page on screen can land BEFORE the chunk that proposes it, and no
+        # later render comes to ask -- the band stayed away until a scroll
+        # rendered a new page or F3 (reload-bands, measured 7/32 palette
+        # reloads, 2/16 copy-overs). After the step, so a page the walk has
+        # just queued as urgent is not queued twice. A chunk that proposes
+        # nothing on screen asks nothing: no wake, no repaint.
+        if gained and not gained.isdisjoint(self._on_screen()):
+            self.sync_text()
 
     def _book_scan(self, job, payload, error, version=None, after=None):
         """Called on the text worker with text_cond held, as soon as a scan
@@ -9990,6 +10002,9 @@ class Viewer:
 
     def sync_text(self):
         """Ask for the text of visible candidate pages. UI thread only.
+        Called after a render's delivery and after an index chunk that
+        proposed a page on screen (_deliver_index). A page the walk has
+        queued as urgent is not asked again: read twice otherwise.
 
         Deliberately not called from sync_wanted: that runs on the async
         thread, where reading the session would race every UI-thread
@@ -10006,6 +10021,7 @@ class Viewer:
         with self.text_cond:
             for page in pages:
                 if (page not in self._xml_want
+                        and page not in self._xml_urgent
                         and page not in self._xml_inflight):
                     self._xml_want.append(page)
             self._preempt_scan()

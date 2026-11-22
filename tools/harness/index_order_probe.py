@@ -26,11 +26,17 @@ his decision to Q-E, 2026-11-09; rows I1-I17).
     I18: Find All leaves no find step parked, so a reload after it does
     not scroll the view to a hit; nor does Find All again on a held,
     finished list after Escape (list_rebind), nor on a resumed one.
+  * I19-I21 (reload-bands): an index chunk that proposes a page on screen
+    asks for its band, also when the page's render landed first -- after a
+    reload (I19) and for a find typed while the index builds (I20); a
+    chunk that proposes nothing on screen asks nothing, and a page the
+    walk asks for in the same delivery is read once (I21).
 
 The rows with "real" run the shipped Viewer on the real MuPDF backend (and
 Poppler for I13) and real files in folders whose names have spaces: I7 on a
 1,300-page PDF written here, "needle" on pp. 898 and 1000 (the second
-attack's `big doc.pdf`, generated rather than shipped); I8-I10, I14's
+attack's `big doc.pdf`, generated rather than shipped); I19 and I20 on a
+70-page one, "needle" on pp. 1-30; I8-I10, I14's
 failed arm, I15's reload arms, I16 and I17 on verify.pdf (70 pages)
 replaced by inherited-box.pdf (21). The others run it on a fake backend
 that records every read and holds one on request, with over-inclusive
@@ -1063,6 +1069,155 @@ def find_all_then_a_reload():
               and v._pending_step is None and v.search.cursor is None,
               "parked=%s pending=%s cursor=%s" % (
                   parked, v._pending_step, v.search.cursor))
+    finally:
+        v.close()
+
+
+# ----------------------------------------------------------------------
+# reload-bands: an index chunk that proposes a page on screen asks for its
+# band (I19-I21)
+# ----------------------------------------------------------------------
+
+def needle_tab(name, needles, hold_first_read=False):
+    """A real tab on a 70-page PDF written here, "needle" on the 1-based
+    `needles`, opened at p. 1. With `hold_first_read`, the index's first
+    read (the screen's chunk, 1-64) is held from the open on: (v, doc,
+    reads, geometry, hold)."""
+    doc_src = os.path.join(TMP, "src " + name)
+    write_pdf(doc_src, 70, needles)
+    backend = detect_backend("mupdf")
+    reads = RealReads(backend)
+    hold = threading.Event()
+    if hold_first_read:
+        reads.hold_nth[1] = hold
+        reads.entered[1] = threading.Event()
+    v, doc, _backend = real_tab(doc_src, name, backend)
+    geometry = Geometry(backend)
+    return v, doc, doc_src, reads, geometry, hold
+
+
+def rendered(v):
+    """The render worker is idle with every page it wants: no render
+    delivery is owed, so none is left to ask for a band."""
+    with v.cond:
+        return (bool(v.wanted) and not v.inflight
+                and all(p in v.cache or p in v.failed for p in v.wanted))
+
+
+def count_renders(v):
+    """Every render delivery from now on, in a list."""
+    seen = []
+    real = v.deliver
+
+    def deliver(*args, **kw):
+        seen.append(args[4])
+        return real(*args, **kw)
+    v.deliver = deliver
+    return seen
+
+
+@row("I19")
+def reload_band_after_its_render():
+    """The rig's miss (reload-bands, bf59828): after a reload, the re-render
+    of the page on screen lands BEFORE the index chunk that makes it a
+    candidate again. The render's sync_text found no candidate; the chunk's
+    delivery asked nothing, and no render came after it: no band for 30 s.
+    Forced here: the chunk's read is held until the render is idle with
+    every page it wants. Revert: no sync_text in _deliver_index."""
+    v, doc, doc_src, reads, geometry, hold = needle_tab(
+        "reload bands.pdf", set(range(1, 31)))
+    try:
+        settle(v, lambda: v.index_state == "complete")
+        v.start_search("needle", page=0)
+        settle(v, lambda: 0 in v.text_rects)
+        screen = sorted(v._on_screen())
+        check("I19 real: before the reload, p. 1 on screen has its band",
+              0 in screen and 0 in v.text_rects, repr(screen))
+        n = len(reads.calls) + 1
+        reads.hold_nth[n] = hold
+        reads.entered[n] = threading.Event()
+        reload_to(v, doc, doc_src, geometry)        # the same bytes
+        settle(v, lambda: reads.entered[n].is_set() and rendered(v))
+        renders = count_renders(v)
+        check("I19 the re-render landed, the chunk held, no band",
+              reads.entered[n].is_set() and rendered(v)
+              and 0 not in v.search.candidates and not v.text_rects,
+              "entered=%s rendered=%s cand0=%s rects=%s" % (
+                  reads.entered[n].is_set(), rendered(v),
+                  0 in v.search.candidates, sorted(v.text_rects)))
+        hold.set()
+        settle(v, lambda: 0 in v.text_rects, timeout=5.0)
+        check("I19 then the chunk: p. 1's band is asked and delivered, "
+              "with no render after it", 0 in v.text_rects and not renders,
+              "rects=%s renders after=%s" % (sorted(v.text_rects), renders))
+    finally:
+        hold.set()
+        v.close()
+
+
+@row("I20")
+def typed_band_after_its_render():
+    """The same gap for a search typed while the index builds: the page on
+    screen is rendered, the chunk proposing it lands after, and the walk
+    reads only from the start page on (p. 11 here, the reveal stubbed so
+    the view stays on p. 1). Revert: no sync_text in _deliver_index."""
+    v, doc, doc_src, reads, geometry, hold = needle_tab(
+        "typed bands.pdf", set(range(1, 31)), hold_first_read=True)
+    v.reveal_hit = lambda page, hit: None
+    try:
+        settle(v, lambda: reads.entered[1].is_set() and rendered(v))
+        renders = count_renders(v)
+        v.start_search("needle", page=10)
+        line = find_line(v) or ""
+        check("I20 real: rendered, the first chunk held, the find parked",
+              reads.entered[1].is_set() and rendered(v)
+              and v._pending_step == 1 and "indexed" in line,
+              "%r pending=%s" % (line, v._pending_step))
+        hold.set()
+        settle(v, lambda: 0 in v.text_rects and 10 in v.text_rects,
+               timeout=5.0)
+        check("I20 then the chunk: the walk's p. 11 and p. 1 on screen "
+              "both have their band, with no render after it",
+              0 in v.text_rects and 10 in v.text_rects and not renders,
+              "rects=%s renders after=%s screen=%s" % (
+                  sorted(v.text_rects), renders, sorted(v._on_screen())))
+    finally:
+        hold.set()
+        v.close()
+
+
+@row("I21")
+def chunks_off_screen_ask_nothing():
+    """Only a chunk that proposes a page on screen asks (the cost bound: a
+    big document delivers a chunk per 64 pages). 1,300 fake pages, the
+    screen on p. 900, "needle" on pp. 5, 900 and 1200; the find typed
+    before the index: 21 chunks, ONE sync_text -- the screen chunk's. Its
+    page is read once, though the walk asks for it in the same delivery.
+    Reverts: no sync_text in _deliver_index (no call); the call without
+    its gate (21)."""
+    backend = FakeBackend(needles={4, 899, 1199})
+    v = fake_tab(1300, backend, page=900)
+    calls = []
+    real = v.sync_text
+
+    def sync_text():
+        calls.append(sorted(v._index_read))
+        return real()
+    v.sync_text = sync_text
+    try:
+        v.start_search("needle", page=899)
+        settle(v, lambda: v.index_state == "complete"
+               and v._pending_step is None and 899 in v.text_rects)
+        settle(v, lambda: False, timeout=0.2)
+        chunks = len(v._index_read)
+        check("I21 21 chunks, one sync_text: the screen chunk's (896-959)",
+              chunks == 21 and calls == [[899 // CHUNK]],
+              "chunks=%d calls=%s" % (chunks, calls))
+        xml = [(first, last) for form, first, last in backend.reads
+               if form == "xml" and first <= 899 <= last]
+        check("I21 p. 900 has its band and was read once",
+              899 in v.text_rects and len(xml) == 1,
+              "rects=%s reads=%s" % (899 in v.text_rects, xml))
     finally:
         v.close()
 
