@@ -2213,6 +2213,92 @@ class TestPrintIsWiredAsTheSpecSays(unittest.TestCase):
                 self.assertNotIn("ctrl+p", binding.get("keys", []), name)
 
 
+class TestTheExitHook(unittest.TestCase):
+    """Sublime's exit (exit cleanup, 2026-11-22; X1 of its rows): only the
+    listeners' on_exit runs then, after the API is down. What runs, in which
+    order and under which guards is pinned here; what it does is
+    tools/harness/exit_probe.py's (X2-X8)."""
+
+    PDFPANE = _defs(_tree("pdfpane.py"))
+    PRINTING = _defs(_tree("printing.py"))
+
+    def code(self, defs, name):
+        self.assertIn(name, defs, "%s is gone" % name)
+        return _code(defs[name])
+
+    def test_the_listener_runs_at_exit(self):
+        self.assertEqual(self.code(self.PDFPANE, "PdfPaneListener.on_exit"),
+                         "at_exit()")
+
+    def test_printing_then_g5_each_step_guarded_against_base_exception(self):
+        self.assertEqual(self.code(self.PDFPANE, "at_exit"), "\n".join([
+            "for step in (printing.at_exit, R.release_scratch):",
+            "    try:",
+            "        step()",
+            "    except BaseException:",
+            "        traceback.print_exc()"]))
+
+    def test_a_live_job_is_ended_before_the_instance_lock_goes(self):
+        self.assertEqual(self.code(self.PRINTING, "at_exit"), "\n".join([
+            "job = _job",
+            "if job is not None and job.thread is not None and "
+            "job.thread.is_alive():",
+            "    try:",
+            "        job.end_at_exit()",
+            "    except BaseException:",
+            "        log_traceback('end_at_exit')",
+            "quietly(_let_go_of_instance)"]))
+
+    def test_end_at_exit_kills_without_a_wait_and_writes_the_claim(self):
+        self.assertEqual(self.code(self.PRINTING, "Job.end_at_exit"),
+                         "\n".join(["self.cancel()",
+                                    "self.runner.kill_all(0)",
+                                    "if self.opened:",
+                                    "    self._write_final()"]))
+
+    def test_one_final_write_for_the_stop_and_the_exit(self):
+        self.assertEqual(
+            self.code(self.PRINTING, "Job._write_final"),
+            "self._state(self.final, self.failure_words if self.final == "
+            "'failed' else '')")
+        stop = _code(self.PRINTING["Job._stop"]).splitlines()
+        self.assertIn("    self._write_final()", stop)
+        self.assertLess(stop.index("self.failure_words = reason"),
+                        stop.index("self._claim(state)"))
+
+    def test_the_state_is_written_whole_under_the_state_lock(self):
+        body = self.PRINTING["Job._state"].body[1:]     # past the docstring
+        self.assertEqual(len(body), 1)
+        self.assertIsInstance(body[0], ast.With)
+        self.assertEqual(ast.unparse(body[0].items[0].context_expr),
+                         "self.state_lock")
+        inside = "\n".join(ast.unparse(s) for s in body[0].body)
+        self.assertIn("if st == 'running' and self.final is not None:",
+                      inside)
+        self.assertIn("printout.state(sorted(self.done), dict(self.failed), "
+                      "self.total, st, reason)", inside)
+
+    def test_a_kept_state_keeps_its_tmp(self):
+        self.assertIn("if printout.STATE in keep:\n"
+                      "        keep += (printout.STATE_TMP,)",
+                      _code(self.PRINTING["Job._clear"]))
+
+    def test_the_page_counts_as_opened_on_the_ui_thread(self):
+        opener = [n for n in ast.walk(self.PRINTING["Job._open"])
+                  if isinstance(n, ast.FunctionDef) and n.name == "open_it"]
+        self.assertEqual(len(opener), 1)
+        sets = [ast.unparse(n) for n in ast.walk(opener[0])
+                if isinstance(n, ast.If)
+                and ast.unparse(n.test) == "answer['ok']"]
+        self.assertEqual(sets, ["if answer['ok']:\n    self.opened = True"])
+
+    def test_the_marker_never_takes_the_instance_lock(self):
+        calls = [ast.unparse(n) for n in ast.walk(self.PRINTING["Job._mark"])
+                 if isinstance(n, ast.Call)
+                 and ast.unparse(n.func) == "instance_id"]
+        self.assertEqual(calls, ["instance_id(take=False)"])
+
+
 class TestTheSaveNet(unittest.TestCase):
     """The save net's wiring pins (docs/PLAN.md, "The save net, stage 1").
 
