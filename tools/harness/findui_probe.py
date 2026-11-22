@@ -230,6 +230,11 @@ class Window:
         # reaches on_activated is modelled only where asked.
         self.activate_on_show = False
         self.prompts = []               # (caption, initial) per input panel
+        self.inputs = []                # (field, on_done, on_cancel) per one
+        # Sublime activates an input panel's field. "inside": within
+        # show_input_panel, which is unmeasured, as "after" is; None: no
+        # activation modelled, as for every row before the park rows.
+        self.activate_input = None
         # Listed as every real window is: pwfocus's _front drops the
         # records of windows sublime.windows() no longer lists.
         sublime._windows.append(self)
@@ -246,12 +251,24 @@ class Window:
         return view.sheet() if view is not None and view.sheet_id() else None
 
     def show_input_panel(self, caption, initial, done, change, cancel):
-        """PdfPane's prompt, the fallback: it takes the find panel's place."""
+        """An input panel -- PdfPane's prompt, Go to page, anybody's: it
+        takes the find panel's place, and runs no show_panel."""
         self.prompts.append((caption, initial))
         self.panel = "input"
         widget = Widget(self, initial)
         widget.element = lambda: "input:input"
+        self.inputs.append((widget, done, cancel))
+        if self.activate_input == "inside":
+            self.focused = widget
+            listener.on_activated(widget)
         return widget
+
+    def input_activated(self):
+        """The last input panel's field, activated after the call returned
+        (activate_input "after"); nothing for the other models."""
+        if self.activate_input == "after":
+            self.focused = self.inputs[-1][0]
+            listener.on_activated(self.inputs[-1][0])
     def focus_view(self, view):
         self.focused = view
         listener.on_activated(view)
@@ -2561,6 +2578,135 @@ for route, event in (("a keystroke", lambda s: s.fake.type("lorem i",
 sublime.find_resources = real_find_resources
 preferences.erase("ignored_packages")
 F._vim = None
+
+# -- an input panel in find's place: the park collapses ------------------------
+#
+# His rule (PLAN item 1, decided 2026-09-12): "The panel closing collapses the
+# selection." show_input_panel -- Go to page, the password prompt, the print
+# range -- takes find's place with no show_panel, and its Escape is a
+# hide_panel over a panel that is no longer find, so neither hook saw it: the
+# park stayed, "150 characters selected" with no time limit (rig, 2026-11-22,
+# decoy counts and selection, B1 and B2). The field's activation decides
+# (findui._input_panel_over_find); whether Sublime activates it inside the
+# show_input_panel call or after it is unmeasured, so both are run.
+import PdfPane.core.printing as PR
+
+
+def parked_scene(activate):
+    """A walking search with the panel up, the park checked as there, and
+    the input panels modelled as activating `activate`."""
+    s = Scene().walking()
+    s.window.activate_input = activate
+    park = s.park()
+    ok = park and park == s.selection() and park[0][0] != park[0][1]
+    return s, park, ok
+
+
+def collapsed(s, park):
+    """The caret _rest leaves with the panel down: at the current set's end."""
+    return bool(park) and s.selection() == [(park[0][0], park[0][0])]
+
+
+for activate in ("inside", "after"):
+    for arm in ("enter", "escape"):
+        s, park, parked = parked_scene(activate)
+        P.PdfPaneGotoPageCommand(s.view).run(None)
+        s.window.input_activated()
+        at_open = s.selection()
+        field, done, cancel = s.window.inputs[-1]
+        if arm == "enter":
+            s.window.panel = None           # Sublime closes it, then on_done
+            done("3")
+        else:
+            s.window.run_command("hide_panel", {"cancel": True})
+        settle()
+        check("Go to page over the find panel (%s, activated %s): the park "
+              "collapses" % (arm, activate),
+              parked and s.window.prompts[-1][0].startswith("Go to page")
+              and collapsed(s, park) and at_open == s.selection(),
+              "%r -> %r, %r" % (park, at_open, s.selection()))
+        check("...and the search, its highlights and decoys stay, as under "
+              "the console (%s, %s)" % (arm, activate),
+              s.v.search is not None and s.v.suffix_region() is not None,
+              repr(s.v.search))
+    s, park, parked = parked_scene(activate)
+    with contextlib.redirect_stdout(io.StringIO()):
+        P._ask_password(s.window, "/tmp/x.pdf", None, lambda *a: None)
+    s.window.input_activated()
+    check("the password prompt over the find panel (activated %s): the park "
+          "collapses" % activate,
+          parked and s.window.prompts[-1][0].startswith("Password for")
+          and collapsed(s, park), "%r -> %r" % (park, s.selection()))
+    s, park, parked = parked_scene(activate)
+    s.v.backend.print_ext = "png"
+    PR.ask_pages(s.view, s.window, s.view, s.v)
+    s.window.input_activated()
+    check("the print range prompt over the find panel (activated %s): the "
+          "park collapses" % activate,
+          parked and s.window.prompts[-1][0] == PR.RANGE_CAPTION % (
+              N, PR.printout.estimate_mb(PR._pixels(s.v.layout.boxes),
+                                         "png"))
+          and collapsed(s, park), "%r -> %r" % (park, s.selection()))
+
+    # PdfPane's own prompt is find itself: vim switched on with Sublime's
+    # panel up, then ctrl+f -- the Vintage route to the fallback.
+    preferences.set("ignored_packages", ["Vintage"])
+    sublime.find_resources = vintage
+    F._vim = None
+    s, park, parked = parked_scene(activate)
+    preferences.set("ignored_packages", [])     # switched on, find up
+    replaced = []
+    real_replaced = F._panel_replaced
+    F._panel_replaced = lambda window: (replaced.append(window.id()),
+                                        real_replaced(window))
+    try:
+        with contextlib.redirect_stdout(io.StringIO()):
+            P.PdfPaneFindCommand(s.view).run(None)
+            s.window.input_activated()
+            settle()
+    finally:
+        F._panel_replaced = real_replaced
+    check("vim on, ctrl+f over the find panel opens PdfPane's prompt "
+          "(activated %s): find itself, not a panel in its place" % activate,
+          parked and s.window.prompts
+          and s.window.prompts[-1][0].startswith("Find in PDF")
+          and replaced == [] and F._state(s.window).hooked,
+          "%r %r %r" % (s.window.prompts[-1:], replaced,
+                        F._state(s.window).hooked))
+    sublime.find_resources = real_find_resources
+    preferences.erase("ignored_packages")
+    F._vim = None
+    F.close_for(s.window)
+
+# An overlay over the field keeps find up, and the park with it: Goto
+# Anything's ctrl+g in the field, the command palette (rig B3-B5).
+for overlay, element in (("goto", "goto_anything:input"),
+                         ("command_palette", "command_palette:input")):
+    s, park, parked = parked_scene("after")
+    s.window.run_command("show_overlay", {"overlay": overlay})
+    field = Widget(s.window)
+    field.element = lambda e=element: e
+    s.window.focused = field
+    listener.on_activated(field)
+    s.window.run_command("hide_overlay")
+    listener.on_activated(s.widget)
+    settle()
+    check("%s's overlay over the find field, then Escape: find up, the park "
+          "kept" % overlay, parked and s.window.panel == "find"
+          and s.selection() == park and F._state(s.window).hooked,
+          "%r -> %r" % (park, s.selection()))
+
+# With find closed, an input panel moves no caret of the reader's.
+s, park, parked = parked_scene("after")
+s.window.run_command("hide_panel", {"cancel": True})
+settle()
+s.view.selection[:] = [sublime.Region(s.v.line_start(2))]
+before = s.selection()
+P.PdfPaneGotoPageCommand(s.view).run(None)
+s.window.input_activated()
+check("Go to page with find closed: the reader's caret is left alone",
+      parked and s.selection() == before, "%r -> %r" % (before,
+                                                       s.selection()))
 
 # The self-check names the find UI in use, and why (step 7): what a report
 # from macOS or Linux, where the panel is unmeasured, most needs to say.

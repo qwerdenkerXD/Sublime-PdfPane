@@ -245,6 +245,10 @@ def note_active(view):
         return
     if view.settings().get("is_widget"):
         _FOCUS[window.id()] = "other"
+        if _input_panel_over_find(window, view):
+            trace("activated: the input panel, in find's place")
+            _panel_replaced(window)
+            return
         # Named, not just counted. "some other widget" was the line in the
         # first real trace that could not be told apart from the find panel
         # failing to be recognised, and that ambiguity cost a round.
@@ -262,6 +266,37 @@ def note_active(view):
           % (name, "this tab" if is_ours else "nothing"))
     if before != _ACTIVE[window.id()]:
         _target_changed(window, before, view if is_ours else None)
+
+
+def _input_panel_over_find(window, view):
+    """Is `view` an input panel's field taking the find panel's place?
+
+    show_input_panel -- Go to page, a password, the print range, PDF path,
+    another package's -- puts its field where find was and runs no
+    show_panel, so the pre-hook never sees find replaced, and its Escape is
+    a hide_panel over a panel that is no longer find. The park stayed under
+    it, "150 characters selected" with no time limit (rig, 2026-11-22,
+    decoy counts and selection, B1 and B2). The field's activation is the
+    one thing of it that reaches PdfPane, for every input panel, so the
+    rule is kept here: the panel closing collapses the selection (PLAN
+    item 1, decided 2026-09-12).
+
+    `hooked` says find's session was up; ONE panel slot says the input
+    panel ended it, whatever active_panel() reads at this activation
+    (unmeasured). An overlay's field -- Goto Anything, the command palette
+    -- is not input:input, and leaves find up. PdfPane's own prompt is
+    find itself, the fallback's, and keeps its own behaviour: owned once
+    shown, `opening` while show_input_panel runs, in case Sublime
+    activates the field inside that call.
+    """
+    element = getattr(view, "element", None)
+    state = _WINDOWS.get(window.id())       # asked, not made
+    if element is None or element() != INPUT_PANEL \
+            or state is None or not state.hooked:
+        return False
+    bar = bar_for(window)
+    return prompt_owning(view) is None \
+        and not (bar is not None and bar.opening)
 
 
 def recheck_vim(view):
@@ -345,6 +380,8 @@ def viewer_of(window):
 # key can be pressed in, which is wider. Sublime's element() spellings are
 # its API reference's (View.element in Lib/python314/sublime.py).
 FIND_FIELD = "find:input"
+# show_input_panel's field: one per window, shared by every input panel.
+INPUT_PANEL = "input:input"
 _FIND_FAMILY = (FIND_FIELD, "incremental_find:input",
                 "replace:input:find", "replace:input:replace",
                 "find_in_files:input:find", "find_in_files:input:location",
@@ -1983,10 +2020,11 @@ def _panel_closing(window, args):
 
 
 def _panel_replaced(window):
-    """Another panel takes find's place -- the console, an output panel --
-    and no hide_panel runs. Collapse as hide_panel does: a park left up
-    could have Find... from the menu prefill the field with the current
-    set's text, and search for the decoys (review of 2026-09-13)."""
+    """Another panel takes find's place -- the console, an output panel, an
+    input panel (_input_panel_over_find) -- and no hide_panel runs. Collapse
+    as hide_panel does: a park left up could have Find... from the menu
+    prefill the field with the current set's text, and search for the
+    decoys (review of 2026-09-13)."""
     state = _state(window)
     state.hooked = False
     state.calibration = None
@@ -2315,6 +2353,10 @@ class Prompt:
         # All closed, whose late on_cancel is not Escape (U1).
         self.shown = 0
         self.listed = None
+        # show_input_panel is running for this prompt: a field activated
+        # inside that call is the prompt's, though not yet held
+        # (_input_panel_over_find).
+        self.opening = False
 
     # Key, flag, and the word for it. One table, so the caption, the
     # legend and the toggle command cannot drift apart.
@@ -2359,9 +2401,13 @@ class Prompt:
         self.release()                  # the mark, off whatever held it
         self.shown += 1
         shown = self.shown
-        self.widget = sublime.show_input_panel(
-            self.window, self.caption(), text, self.done, self.typed,
-            lambda: self.cancelled(shown))
+        self.opening = True
+        try:
+            self.widget = sublime.show_input_panel(
+                self.window, self.caption(), text, self.done, self.typed,
+                lambda: self.cancelled(shown))
+        finally:
+            self.opening = False
         if self.widget is not None:
             settings = self.widget.settings()
             for key, value in self.SETTINGS.items():
