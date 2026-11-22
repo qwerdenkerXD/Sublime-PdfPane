@@ -338,10 +338,15 @@ def _rmtree(path):
 # So they live in one folder per process, and the process holds the OS lock
 # on a file in it for as long as it lives (printout.hold_lock: the OS lets go
 # when a process dies, crashed or not). Who makes a folder first sweeps the
-# temp folder of every other one whose lock nobody holds; a normal exit
-# removes its own. Only our own names go, never through a link, and a folder
-# holding anything else stays whole. Which process wrote a file, never how
-# old it is, decides.
+# temp folder of every other one whose lock nobody holds. Its own goes when
+# it stops: at a plugin reload or disable (release_scratch, from boot's
+# plugin_unloaded); at Sublime's exit (release_scratch again, from
+# PdfPaneListener.on_exit, because the plugin host runs no atexit -- 4215,
+# Windows, a normal exit; rig 'Scratch at exit', 2026-11-21); in a plain
+# Python process such as a test or a probe, at its exit (atexit,
+# _drop_scratch). A hard end leaves it for the next sweep. Only our own
+# names go, never through a link, and a folder holding anything else stays
+# whole. Which process wrote a file, never how old it is, decides.
 
 SCRATCH_PREFIX = "pdfpane-mutool-"
 SCRATCH_LOCK = "owner.lock"
@@ -371,7 +376,10 @@ _PAGE_FOLDERS = ((_TINT_NAME, _TINT_PAGE), (_SCAN_NAME, _SCAN_FILE),
 
 _scratch_guard = threading.Lock()       # over the two below
 _scratch = None         # (folder, its held lock file) once made
-_exiting = False        # the exit's cleanup ran (_drop_scratch)
+# Set at this module's stop (release_scratch: an unload, or Sublime's exit
+# through on_exit) or at a plain Python process's exit (_drop_scratch). No
+# folder is made after it.
+_exiting = False
 
 
 def scratch_folder():
@@ -441,9 +449,11 @@ def _hold_scratch(tmp):
 
 
 def _drop_scratch(folder, held):
-    """At a normal exit: let go of `folder` and remove it, and make no new
-    one. A worker still in mutool loses its script, which on POSIX it has
-    open or never needs."""
+    """At a plain Python process's exit (atexit). The plugin host runs no
+    atexit (4215, Windows, a normal exit; rig 'Scratch at exit', 2026-11-21);
+    there release_scratch does this, at an unload or in on_exit: let go of
+    `folder` and remove it, and make no new one. A worker still in mutool
+    loses its script, which on POSIX it has open or never needs."""
     global _exiting
     with _scratch_guard:
         _exiting = True
@@ -452,13 +462,14 @@ def _drop_scratch(folder, held):
 
 
 def release_scratch():
-    """SUB+ G-5, at the stop of this generation: what the exit's cleanup
-    does, now. This generation makes no folder after it (its late workers
-    end in _scratch_held, as at an exit), its lock goes, and its folder with
-    it unless something there is still in use (Windows) -- the next
-    generation's first use sweeps that one, now that no lock holds it. The
-    exit's own cleanup is done, so it goes too. A print job in flight was
-    cancelled by printing's plugin_unloaded before this."""
+    """SUB+ G-5, at the stop of this generation, and at Sublime's exit
+    (pdfpane.at_exit): what the exit's cleanup does, now. This generation
+    makes no folder after it (its late workers end in _scratch_held, as at
+    an exit), its lock goes, and its folder with it unless something there
+    is still in use (Windows) -- the next generation's first use sweeps that
+    one, now that no lock holds it. atexit's hook has nothing left to do, so
+    it goes too. A print job in flight was cancelled before this: by
+    printing's plugin_unloaded, or at the exit by printing.at_exit."""
     global _exiting
     atexit.unregister(_drop_scratch)
     with _scratch_guard:

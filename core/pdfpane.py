@@ -25,6 +25,7 @@ from . import pdftext
 from . import declined
 from . import savenet
 from . import selfcheck
+from . import printing          # already imported via selfcheck: no new cycle
 
 # The build floor: 4213, his decision. It was raised because set_name kept a
 # view's file_name() there (save-net/unnamed, 2026-10-16; on 4200 it clears
@@ -3950,6 +3951,9 @@ class PdfPaneListener(sublime_plugin.EventListener):
         except Exception:
             traceback.print_exc()
 
+    def on_exit(self):
+        at_exit()
+
 
 # --------------------------------------------------------- viewer commands
 
@@ -6787,3 +6791,26 @@ def plugin_unloaded():
         selfcheck.forget_phantoms()
     except Exception as e:                      # pragma: no cover
         print("PdfPane: could not clear the self-check phantoms:", e)
+
+
+def at_exit():
+    """Sublime's exit. Neither plugin_unloaded nor atexit runs then, only the
+    listeners' on_exit (4215, Windows, a normal exit: rig 'Scratch at exit',
+    2026-11-21, 3/3). It runs after the API is shut down, and its output goes
+    to a log file that Sublime keeps only when something was printed. So this
+    runs the unload steps whose absence leaves something on disk, or a page
+    saying something false, and only those, in boot's order: printing's, then
+    G-5. It makes no sublime call and prints nothing but a failed step's
+    traceback.
+
+    Each step is guarded on its own, so that the next one still runs after a
+    failure. The guard catches BaseException: Sublime's own wrapper
+    (add_profiling) catches only Exception, and a SystemExit (_scratch_held's
+    after the stop) would skip every later package's on_exit and Sublime's
+    log. Each step is idempotent, so a plugin_unloaded after this does no
+    harm."""
+    for step in (printing.at_exit, R.release_scratch):
+        try:
+            step()
+        except BaseException:
+            traceback.print_exc()

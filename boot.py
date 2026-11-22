@@ -18,6 +18,10 @@ core/ as one GENERATION:
                       generation; with no core, or a start that raises,
                       detach every tab.
 
+Sublime's exit runs none of these, and no atexit either (4215, Windows, a
+normal exit; rig 'Scratch at exit', 2026-11-21). Only the listeners' on_exit
+runs: core/pdfpane.py's at_exit.
+
 A DETACHED tab is named nowhere, captioned "<pdf> (PdfPane is off)", in Plain
 Text: while no PdfPane listener is registered nothing guards a save, and a
 tab named at its PDF would have its page lines written over the document

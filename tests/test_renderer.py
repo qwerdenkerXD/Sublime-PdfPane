@@ -1816,6 +1816,9 @@ class TestNothingOutlivesTheProcess(unittest.TestCase):
     twin_probe's geometry, measured 2026-10-16) or a killed run. Each left
     a pdfpane-*.js in the temp folder for good -- 23 of them in his Windows
     temp folder, 18 of them the links script.
+
+    These processes are plain Python, where atexit runs; the plugin host
+    runs none (tools/harness/exit_probe.py holds on_exit there).
     """
 
     def setUp(self):
