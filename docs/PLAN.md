@@ -106,6 +106,55 @@ step in `flush_pending` (fixed), and five naming calls on views that have no
 file at all — the find diagnostics, the SyncTeX status, the extracted-text
 output and the two self-check views. Nothing else to do.
 
+## The scrollbar slack dropped: fit width without the 2 em + 1  *(built 2026-11-22, branch `padding`)*
+
+**His decision** (2026-11-22, his words): "The two-sided padding for avoidong the scroll bar to appear on search can be
+dropped." Confirmed: "yes, both sides".
+
+**What it was.** Since inline pages (7ce192e; the record *Inline pages: one inline phantom per page*, 'x: one
+`paper_left()`') `fit_box` gave the host line's reserve as `ceil(3.75 em)` plus a slack of `ceil(2 em + 1)`, on both
+sides (his "centred", `HOST_RESERVE_BOTH_SIDES`). The slack had one job: with a query's host line laid, Sublime draws a
+horizontal scrollbar once the layout passes about `vw - (2 em + 0.5)` (rig *Inline fixes (fadfd89)*, a two-point fit,
+4213 and 4215), and the slack kept the layout under that, so a search brought no bar.
+
+**What changed.** `fit_box`'s host reserve is `ceil(3.75 em)` alone; the slack line is gone. Nothing else in the code:
+fit width (`fit_room` -> `target_width`), fit page and fit height (their zoom is relative to `fit_room`, their centring is
+`centre_pad` -> `fit_box`), a clone's width fit (`fit_room(clone) / fit_room(tab)`) and `centre_pad` all read
+`fit_box`, so all lost it at once. The fit page is `vw - 2 ceil(3.75 em) - 2 side`: **808 at a 900 px view and em 8.25
+(was 772: 36 px wider, 18 a side)**; 776 at em 11.55 (a User shield of 16; was 726). Still ~64 px narrower than the
+fold's `vw - 28` (872) at 11: what remains is the host reserve, 31 px a side.
+
+**What stays, and why.** The host reserve `ceil(3.75 em)` a side (his "30px narrower pages are fine"): the room of the
+host line (one space and the fold marker, measured 30-31 px at 11, RI-6), so the mark the find panel selects stays
+inside the viewport -- with the host laid the layout ends at `vw - ceil(3.75 em) - side + em + 5 + 3.64 em` < `vw` at
+every em (897.25 in 900 at em 8.25). `HOST_RESERVE_BOTH_SIDES` True: the page centred in the full viewport. `side`
+(`max(margin / 2, ceil(em + 5) + 1)`): the layout without a query ends at `vw - ceil(3.75 em) - side + em + 5`, under
+the bar's threshold at every em, so reading at fit brings no bar. `paper_left()`, `SIDE_SLACK` (Sublime's 17 px of x
+travel, a different thing despite the name) and the title detector are untouched.
+
+**What may now appear, accepted by him.** With a query's host line laid at fit, the layout passes `vw - (2 em + 0.5)`
+(897.25 > 883.5 at em 8.25; by the arithmetic whenever `1.89 em + 5.5 > side`, i.e. at every em with the default
+margin), so **Sublime may draw a horizontal scrollbar during a search**; it then takes 15 px of the viewport's height
+(measured). The viewport's width does not change with it, so poll()'s width refit does not fire. His decision accepts
+the bar. Rig: VERIFY's RB-I5, re-stated.
+
+**X-INLINE-CLONE-CENTRE moves back.** The inline record's offsets "with the final slack" were the slack's (it "doubled
+the clone's offset under 'centred'"). Re-measured by the same method (native_probe's row-92 shape: an 845 px tab
+fitted, its clone narrowed, Fit Width in the clone; the page's offset right of the view's centre, + right, - left; the
+method re-gave the old figures exactly on master 5547ca3 first): **centred** (the switch True) -- the tab 0; clones 830
++7, 815 +15, 800 +15.75, 700 +15.75, 600 +16.25, 463 +15.75. **The other placement** (False) -- the tab -15.5; clones
+830 -8.5, 815 -0.5, 800 / 700 / 600 / 463 +0.25. His call after his trial stays open.
+
+**Rows** (each revert red; runs with `__pycache__` purged and `PYTHONDONTWRITEBYTECODE=1`): inline_probe's ib7 now
+holds, at em 6.05 / 8.25 / 9.0 / 11.55 / 21, the layout without a host under the bar's threshold, the layout with the
+host (its measured 3.64 em) inside the viewport, the paper centred -- its old clause "with the host under the bar's
+threshold" was the slack's own pin and is gone (revert: no host reserve, red); **ib7's width row**, new: `fit_room` ==
+`vw - 2 ceil(3.75 em) - 2 side` at every em and 808 at 900 px / em 8.25, the expectation spelled out, not read from
+`fit_box` (revert: the slack back, red: 772). nav_probe's tab-x pins re-pinned by hand at 808: zoom in 1 / out 2 36.5
+-> 59, zoom in 2 / out 1 157 -> 185, zoom in 3 307.5 -> 343, `centre_pages` off zoomed in from his x 100 236.3 ->
+236.5 (revert: the slack back, red). landing_probe, ui_probe and native_probe read `fit_box` / `fit_room` and stayed
+green unchanged.
+
 ## Reload bands: an index chunk that proposes a page on screen asks for its band  *(built 2026-11-22, branch `reload-bands`)*
 
 **The problem (master bf59828, measured).** After PdfPane: Reload or a rebuild by copy-over (the LaTeX loop) with a
@@ -2757,19 +2806,23 @@ What a save of a PDF tab does now:
       **Fit width always reserves the host line** (his "30px narrower pages are fine"): `fit_box` -- the one helper
       behind the placement -- gives `side = max(horizontal_margin / 2, ceil(em + 5) + 1)` (em + 5 the layout's own
       extra after the paper, RI-4) and the host `ceil(3.75 em)` (30-31 px at 11, RI-6), both from `em_width()` read
-      at each call; the host's reserve is `ceil(3.75 em)` plus a slack of `ceil(2 em + 1)`, both in `fit_box`: with the
+      at each call; the host's reserve was `ceil(3.75 em)` plus a slack of `ceil(2 em + 1)`, both in `fit_box` (**the
+      slack dropped 2026-11-22 by his decision, *The scrollbar slack dropped*: a search may now bring a horizontal
+      bar, the fit page 808 at 900 px**): with the
       host laid Sublime draws the horizontal scrollbar once the layout passes about `vw - (2 em + 0.5)` -- `vw - 16.5`
       at the shield's 11 (em 8.25) and `vw - 24.9` at a User shield of 16 (em 11.55), the same on 4213 and 4215 and in
       any scheme (the rig's *Inline fixes (fadfd89)*; a27780d's RB-I5 had drawn one at 1,748 in 1,751, and fadfd89's
-      flat 4 px still laid out at `vw - 6.5`, ~10 px over). ib7 holds the layout with the host at its measured width
-      inside that threshold at every em; a flat 4 px turns it red. **The placement, his answer
+      flat 4 px still laid out at `vw - 6.5`, ~10 px over). ib7 held the layout with the host at its measured width
+      inside that threshold at every em (since 2026-11-22 it holds the layout WITHOUT the host there, and with it
+      inside the viewport). **The placement, his answer
       2026-11-20: "centred"** -- the fit page centred in the full viewport,
       the host's reserve on BOTH sides: `vw - 2 host - 2 side` (772 at a 900 px view and em 8.25: 100 px narrower than
-      the `vw - 28` before). It is ONE switch, `HOST_RESERVE_BOTH_SIDES` (now True), read only by `fit_box`; False
+      the `vw - 28` before; 808, 64 px narrower, since the slack went on 2026-11-22). It is ONE switch, `HOST_RESERVE_BOTH_SIDES` (now True), read only by `fit_box`; False
       gives the spec's first placement (`vw - host - 2 side`, centred in `vw - host`, ~16 px left of centre), with no
       consumer touched either way. **X-INLINE-CLONE-CENTRE** (class 3, look; found by native row 92 after the flip):
-      the tab's pad now holds the host's reserve on the left too. A clone's own Fit Width wants (host + side) = 64 px
-      each side (host 31 + slack 18 + side 15 at em 8.25), but Sublime lets the view travel only em + 5 + SIDE_SLACK =
+      the tab's pad now holds the host's reserve on the left too. A clone's own Fit Width wanted (host + side) = 64 px
+      each side (host 31 + slack 18 + side 15 at em 8.25; 46 since the slack went, 2026-11-22, and the figures below
+      are the slack's -- the current ones are in *The scrollbar slack dropped*), but Sublime lets the view travel only em + 5 + SIDE_SLACK =
       30.25 past the layout, so `fit_x` gives the furthest x it allows (F-1's own rule), the page whole. Re-check R2-2,
       with the final slack (`ceil(2 em + 1)`), from the harness (native_probe's row-92 shape: an 845 px tab fitted, its
       clone narrowed, Fit Width in the clone; the page's offset right of the view's centre, + right, - left; the same

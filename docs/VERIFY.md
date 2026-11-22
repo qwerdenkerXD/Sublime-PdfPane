@@ -804,10 +804,14 @@ between are your hands.
       clipping, the title at the bottom. RB-I3: gaps 2 / 22 / 100 each
       calibrated. RB-I4: a global `font_face` of Courier New -- the tab's
       face the shield's Consolas, the pitch the gap, single hairlines, no
-      stall. RB-I5: no horizontal scrollbar at
-      fit with and without a query, at 11 and at a User shield of 16; the
-      page ~100 px narrower than the fold's, centred; with the host laid
-      no horizontal bar (the 2 em + 1 slack). RB-I6: 10 find lays
+      stall. RB-I5 (re-stated 2026-11-22, his decision dropping the
+      2 em + 1 slack: PLAN 'The scrollbar slack dropped'): at fit, at 11
+      and at a User shield of 16, no horizontal scrollbar without a query;
+      the page ~64 px narrower than the fold's at 11 (808 in a 900 px
+      view, was 772), centred; with a query's host laid a horizontal bar
+      may show (accepted) -- when it comes and goes, by his eye -- and
+      the find panel's mark is on screen without a sideways scroll.
+      RB-I6: 10 find lays
       and clears leave `_title_scale` 1.0, no full push; the landings as
       RI-6. RB-I7: verify's fresh open draws pages 1 and 2's titles at +3 s
       and +8 s, 4/4, and a note's re-push keeps them. RB-I8: a fresh open

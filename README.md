@@ -310,7 +310,8 @@ neither reaches nor stalls them. To give them another, set it in
 `{ "font_size": 14 }`; on macOS and Linux, where Consolas is usually
 missing, set a face there too, for example `{ "font_face": "Menlo" }` or
 `{ "font_face": "Monospace" }`. At fit width the page is centred with room on both
-sides for the find panel's mark, so a search brings no horizontal scrollbar.
+sides for the find panel's mark, so the mark stays on screen; while a search
+is on, Sublime may show a horizontal scrollbar under the pages.
 
 ### The find panel
 
