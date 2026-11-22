@@ -276,6 +276,13 @@ on its revert (no call in list_rebind; no call in list_open) and green at the fi
 move nothing) and *resumed* (list_open with `resume`); matches_probe RF1-RF3 and tab_probe RF1t-RF3t through `F.act`
 (RF1 the measured bug via again()/list_rebind; RF2 a stopped list resumed; RF3 the reader's F3 step then Find All, on
 a new list -- as on 9665ba4 -- and on a held list -- the change above).
+The change drops any parked step of the live session there, Enter's own first step from start_search included (row
+R3-2), not only a reader's F3 -- the same rule list_open already applied; the line stays true (the cursor's own line).
+**Declared (class 3):** a list carried over a plugin reload and not yet adopted (the next matches tick, <=120 ms after
+the new Viewer loads): `list_rebind` returns False and the step lands, as on 9665ba4 (review, reproduced). **Rig**
+(README *Second Find All parked step fix (d09c94f)*, 4215, recorded): the second Find All left the PDF still in 20 of
+20 runs (rs-away, rs-stay, rs-shown, rs-noenter); master as positive control moved in each; rs-big unchanged. Not run:
+4213 and the results-tab form on the rig (the tab rows cover it headless).
 
 ## Sublime's exit: what PdfPane does at it  *(built 2026-11-22, branch `exit-cleanup`)*
 

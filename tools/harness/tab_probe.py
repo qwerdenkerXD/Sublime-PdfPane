@@ -3165,7 +3165,6 @@ def _():
         s.close()
 
 
-
 # Find All again after Escape, the tab form (matches_probe's RF1-RF3: the
 # same again() through _open_tab).
 
@@ -3182,6 +3181,7 @@ def _():
 @row("RF3t")
 def _():
     MP.refind_reader_step(TabScene, "RF3t")
+
 
 if __name__ == "__main__":
     # reopen_probe.py imports this module's fakes and runs its own rows.
