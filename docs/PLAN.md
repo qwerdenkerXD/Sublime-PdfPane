@@ -106,6 +106,40 @@ step in `flush_pending` (fixed), and five naming calls on views that have no
 file at all — the find diagnostics, the SyncTeX status, the extracted-text
 output and the two self-check views. Nothing else to do.
 
+## An input panel in find's place collapses the park  *(built 2026-11-22, branch `park-collapse`)*
+
+**The rule it keeps.** PLAN item 1, *Decided while planning, 2026-09-12* (his, each agreed one at a time): "The panel
+closing collapses the selection." With the find panel up, `_rest` parks the selection reversed over the decoys' current
+set; down, a caret at the set's end.
+
+**The bug (master 1bec0ea, measured).** Rig README *Decoy counts and selection (1bec0ea)*, 4215 and 4213: Go to page
+over an open find panel left the park standing -- Sublime's own "150 characters selected" from the input panel's
+activation until the next ctrl+f (~9 s and ~7 s there: no time limit), after Enter (B1) and after Escape (B2). The
+console (B7) and Escape in the find panel (B8) collapsed; the goto overlay, Goto Anything and the command palette over
+the field (B3-B5) keep find up, and the park with it, as the rule says. The cause: `command_passing` collapses only on
+a `show_panel` while find is up (`_panel_replaced`) or a `hide_panel` while find is up (`_panel_closing`), and
+`sublime.show_input_panel` runs no `show_panel`; its Escape is `hide_panel {"cancel": true}` with the active panel
+`input`, where `_panel_closing` returns at once. The same path by code: the password prompts, the print range, PDF path,
+and any other package's input panel.
+
+**The fix.** One place, the input field's activation (`findui.note_active`, the widget branch, which every input
+panel's field reaches): `_input_panel_over_find` -- an `input:input` field activated while find's session is
+`hooked` -- runs `_panel_replaced`, exactly as the console does. One panel slot: an input panel up means find's is
+down, whatever `active_panel()` reads at that activation (unmeasured), so it is not asked. Not PdfPane's own prompt,
+which is find itself (the fallback's): it is owned once shown, and `Prompt.opening` covers a field Sublime might
+activate inside the `show_input_panel` call (unmeasured too). Overlays' fields are not `input:input`, so B3-B5 stay as
+they are. The search, its highlights and the decoys stay (as under the console); F3 re-finds. Nothing else changed:
+the park while the panel is up, Enter/F3, the prompt, Find All, the decoy layout.
+
+**Rows** (findui_probe; each red on its revert, `__pycache__` purged, `PYTHONDONTWRITEBYTECODE=1`), both activation
+models (inside the call, after it): Go to page over the find panel, Enter and Escape -- the park collapses to the set's
+end and the search and decoys stay; the password prompt and the print range prompt -- the same (revert: the whole hook,
+all eight red); the Vintage route's prompt over the find panel -- not taken for a panel in find's place, `hooked` kept
+(revert: `opening`, the inside arm red; revert: the owner check, the after arm red); the goto overlay and the command
+palette over the field -- find up, the park kept (revert: the element check, both red); Go to page with find closed --
+the reader's caret left alone (revert: the `hooked` check, red). Rig: not re-run; the rows model Sublime's activation
+both ways because its timing is unmeasured.
+
 ## The scrollbar slack dropped: fit width without the 2 em + 1  *(built 2026-11-22, branch `padding`)*
 
 **His decision** (2026-11-22, his words): "The two-sided padding for avoidong the scroll bar to appear on search can be
