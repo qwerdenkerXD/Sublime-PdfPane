@@ -250,6 +250,14 @@ and sfm-preview (both also on master: their master red is atk_probe3/4 headless)
 also on 4213. The verdict (rig-m/tools/findverdict.py, used by sfsum.py and sfmsum.py; sf_probe.py records `pending`)
 reads the 16 kept master runs FALSE or COPY on every red row.
 
+**The rig, answered** (rig README *Find line fix (32655da)*, 2026-11-22, 4215 and, for sf-nat, sfm-top2 and sfm-preview,
+4213; recorded, bar crops looked at): all 19 runs at the fix read TRUE on every read with no copy; F3 lands as on master
+on every row that presses it; master is red on every row, sfm-listnew ("searching page 11..." standing with nothing
+pending) and sfm-preview (the bar naming p.2 while the cursor is on p.8, then p.9) included. Not measured on the rig:
+the prompt's kept copy with another tab in front (sfa-tab stopped 3/3 at the guard: a foreign window under the click
+point) -- it stands on the headless rows. Seen beside it, pre-existing (master too): after a palette Reload the bands
+come back by +6 s only in some runs; a separate thread.
+
 ## Sublime's exit: what PdfPane does at it  *(built 2026-11-22, branch `exit-cleanup`)*
 
 **The problem (master).** At a normal Sublime exit only the listeners' `on_exit` runs: no atexit, no module-level
