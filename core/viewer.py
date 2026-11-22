@@ -9149,14 +9149,7 @@ class Viewer:
         if refused is not None:
             return None, refused
         identity = self._list_identity()
-        # I18 (F8): the step Find All's own start_search parked goes, or a
-        # reload after it scrolls the view to a hit. Its progress line goes
-        # with it (stale find line, F1): the line is derived from the cursor
-        # again -- none for a new session's, the cursor's own line for a
-        # step parked on the live search (F3, then Find All).
-        if self._pending_step is not None:
-            self._pending_step = None
-            self._set_cursor(self.search.cursor)
+        self._list_takes_search()
         held = self._lists.get(token)
         if held is not None and resume is None and held.sink is sink \
                 and held.identity == identity and held.stopped is None:
@@ -9232,17 +9225,35 @@ class Viewer:
         """Find All asks again for a finished list under a new session of
         the same query and flags, on the same file (0.1's same list): the
         list becomes live on that session, reading nothing, so its preview
-        sets the cursor and F3 goes on from it (review 3, 2: U5). True if
-        it did. The caller has found it the same list (matches.List.same,
-        the only caller); a second test here never decided anything (C22,
-        review 4)."""
+        sets the cursor and F3 goes on from it (review 3, 2: U5); the step
+        parked before it goes, as in list_open (I18). True if it did. The
+        caller has found it the same list (matches.List.same, the only
+        caller); a second test here never decided anything (C22, review
+        4)."""
         sub = self._lists.get(token)
         session = self.search
         if sub is None or sub.final is None or session is None:
             return False
+        self._list_takes_search()
         sub.sink.move_identity(viewer=self, doc_gen=self.doc_gen,
                                search_gen=self.search_gen)
         return True
+
+    def _list_takes_search(self):
+        """I18 (F8): a list takes the live search -- list_open (a new list,
+        the same live one given back, a resumed one) and list_rebind (a
+        finished one made live on a new session) -- so the step parked
+        before it goes: Find All's own start_search's, or a reload after it
+        scrolls the view to a hit, and, through list_rebind, the next
+        delivery lands it, jumping the view to the first match (the rig's
+        *Second Find All parked step (9665ba4)*). A step parked on the live
+        search (F3, then Find All) goes too. Its progress line goes with it
+        (stale find line, F1): the line is derived from the cursor again --
+        none for a new session's, the cursor's own line for the live
+        search's. Only after the caller found a search to list."""
+        if self._pending_step is not None:
+            self._pending_step = None
+            self._set_cursor(self.search.cursor)
 
     def list_live(self, token):
         """Is `token`'s list live (0.1): its preview sets the cursor."""

@@ -24,7 +24,8 @@ his decision to Q-E, 2026-11-09; rows I1-I17).
     no index, at an open or a reload (F4). I14: the SyncTeX status line
     (A10). I15: inverse search's line on a page with no index (F5, B1).
     I18: Find All leaves no find step parked, so a reload after it does
-    not scroll the view to a hit.
+    not scroll the view to a hit; nor does Find All again on a held,
+    finished list after Escape (list_rebind), nor on a resumed one.
 
 The rows with "real" run the shipped Viewer on the real MuPDF backend (and
 Poppler for I13) and real files in folders whose names have spaces: I7 on a
@@ -989,7 +990,12 @@ def failed_then_save_as():
 def find_all_then_a_reload():
     """Find All leaves no step parked behind its count: on master the
     reload's _drop_text hid such a step, and since B3 keeps a parked step
-    for the reload to re-drive, it scrolled the view to a hit."""
+    for the reload to re-drive, it scrolled the view to a hit. The same on
+    the other paths a Find All takes: a held, finished list after Escape
+    is made live through list_rebind (on 9665ba4 the step stayed and the
+    next delivery jumped the view), a stopped one resumed through
+    list_open. Reverts: no _list_takes_search in list_open (the reload and
+    resumed arms), in list_rebind (the again arms)."""
     v, doc, backend = real_tab(VERIFY, "find all doc.pdf")
     geometry = Geometry(backend)
     try:
@@ -1015,6 +1021,48 @@ def find_all_then_a_reload():
               "unchanged", v.tab_place.current_page() == 29
               and find_line(v) == counted,
               "p. %d, %r" % (v.tab_place.current_page() + 1, find_line(v)))
+        # Find All again on the same query after Escape (the rig's *Second
+        # Find All parked step (9665ba4)*): the list is held and finished,
+        # so again() makes it live on the new session through list_rebind,
+        # not list_open; on 9665ba4 the step stayed parked and the next
+        # delivery jumped the view to the first match from p. 40.
+        v.start_search("the", page=29)      # a first Find All, listed
+        sink = Sink()
+        v.list_open("w2", sink)
+        settle(v, sink.finished)
+        v.clear_search()                    # Escape
+        v.tab_place.goto(40, remember=False)
+        v.sync_wanted()
+        v.start_search("the", page=39)      # findui's Find All, live None
+        parked = v._pending_step
+        rebound = v.list_rebind("w2")        # List.again, finished, not live
+        check("I18 again: the finished list rebinds, the step it found "
+              "parked goes, no cursor, no find line",
+              parked is not None and rebound and v._pending_step is None
+              and v.search.cursor is None and not find_line(v),
+              "parked=%s rebound=%s pending=%s cursor=%s %r" % (
+                  parked, rebound, v._pending_step, v.search.cursor,
+                  find_line(v)))
+        settle(v, lambda: v.search.cursor is not None, timeout=1.0)
+        v.sync_wanted()
+        check("I18 again, then the deliveries: no jump, still p. 40",
+              v.tab_place.current_page() == 39 and v.search.cursor is None
+              and not find_line(v),
+              "p. %d cursor=%s %r" % (v.tab_place.current_page() + 1,
+                                      v.search.cursor, find_line(v)))
+        # A list stopped for a reason that is not final (Escape while it
+        # read) is resumed through list_open: it drops the step as before.
+        v.clear_search()
+        v.start_search("the", page=39)
+        parked = v._pending_step
+        sub = v.list_subscription("w2")
+        resumed, _line = v.list_open("w2", sink, resume=(
+            sub.frontier, sub.count, sub.pages))
+        check("I18 resumed: list_open drops the step, as on 9665ba4",
+              parked is not None and resumed is not None
+              and v._pending_step is None and v.search.cursor is None,
+              "parked=%s pending=%s cursor=%s" % (
+                  parked, v._pending_step, v.search.cursor))
     finally:
         v.close()
 

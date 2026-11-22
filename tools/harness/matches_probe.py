@@ -1,8 +1,9 @@
 """Find All's list in the bottom panel (find-all design v3.7, build step 3;
 rows L1-L3f, L6, L7, L11, L13-L16, L19, L25-L30, S1-S3, S5-S8, S10, T8b,
 T18 and T19, the panel's halves; v3.6/v3.7's one source for identity, I1-I4,
-I6, I7, I11-I15, I18, S11; review 5's N-a and N-b; review 6's G1-G4, F5; rule 0.7's B1-B4, B6-B12; review 7's R7-A, R7-01, R7-05). `matches_probe.py L3 S2`
-runs those rows.
+I6, I7, I11-I15, I18, S11; review 5's N-a and N-b; review 6's G1-G4, F5; rule 0.7's B1-B4, B6-B12; review 7's R7-A, R7-01, R7-05); RF1-RF3, Find All again after Escape
+lands no parked step (refind-step). `matches_probe.py L3 S2` runs those
+rows.
 
 The real core/matches.py, findui.py, pdfpane.py's commands and listener, and
 the Viewer's list driver; the Sublime around them is a fake built from what
@@ -5891,6 +5892,184 @@ def _():
         V.forget_synctex()
         s.close()
         os.remove(sidecar)
+
+
+# ----------------------------------------------------------------------
+# Find All again after Escape (the rig's *Second Find All parked step
+# (9665ba4)*): every path a Find All takes drops the step its own
+# start_search parked (I18), list_rebind's too. tab_probe.py runs the same
+# rows in the tab form (RF1t-RF3t).
+# ----------------------------------------------------------------------
+
+def _spy_parked(v):
+    """Record the step parked when each start_search returns: proof the
+    row met the step it says is dropped."""
+    parked = []
+    start = v.start_search
+
+    def spied(*args, **kwargs):
+        line = start(*args, **kwargs)
+        parked.append(v._pending_step)
+        return line
+    v.start_search = spied
+    return parked
+
+
+def _where(s):
+    return (s.v.tab_place.current_page(), s.view.viewport_position()[1])
+
+
+def _acted(s, *verbs):
+    """`verbs` pressed in the PDF, in one tick as two quick keys are, the
+    queue drained; nothing pumped after."""
+    s.focus(s.view)
+    for verb in verbs:
+        F.act(s.window, verb)
+    settle(s.v, lambda: not F._state(s.window).queue
+           and not F._state(s.window).drain_armed, 5)
+
+
+def refind_finished(scene, name):
+    """A finished list held, the search cleared (Escape), the reader on p.
+    37: Find All again takes List.again -> list_rebind (not list_open);
+    no step stays pending, no cursor, no find line, and the deliveries
+    after it move nothing. On 9665ba4 the view jumped to p. 4. Revert:
+    list_rebind without _list_takes_search."""
+    s = scene(needles={3: 1, 20: 1, 30: 1}, n_pages=40, press=False)
+    field(s.window, "needle")
+    try:
+        s.v.tab_place.goto(26, remember=False)
+        s.v.sync_wanted()
+        s.focus(s.view)
+        s.find_all()
+        lst = s.lst()
+        s.v.clear_search()                  # Escape
+        s.v.tab_place.goto(37, remember=False)
+        s.v.sync_wanted()
+        before = _where(s)
+        parked = _spy_parked(s.v)
+        _acted(s, "all")
+        check("%s again: the same list, live through list_rebind, the "
+              "step it parked gone, no cursor" % name,
+              lst is not None and s.lst() is lst and parked == [1]
+              and s.v.list_live(lst.token) and s.v._pending_step is None
+              and s.v.search is not None and s.v.search.cursor is None,
+              "same=%s parked=%s live=%s pending=%s cursor=%s" % (
+                  s.lst() is lst, parked,
+                  lst is not None and s.v.list_live(lst.token),
+                  s.v._pending_step,
+                  s.v.search and s.v.search.cursor))
+        pump(s.v, 1.0)
+        sublime.drain_delayed()
+        sublime.drain()
+        check("%s again, then the deliveries: no jump, no cursor, no "
+              "find line" % name,
+              _where(s) == before and s.v.search.cursor is None
+              and not unwrap(s.view)._st.get("pdfpane_find"),
+              "where %s -> %s cursor=%s %r" % (
+                  before, _where(s), s.v.search.cursor,
+                  unwrap(s.view)._st.get("pdfpane_find")))
+    finally:
+        field(s.window, "needle")
+        s.close()
+
+
+def refind_stopped(scene, name):
+    """Unchanged: a list stopped while it read (Escape), Find All again
+    resumes it through list_open, which drops the step as on 9665ba4.
+    Revert: list_open without _list_takes_search."""
+    s = scene(needles={p: 1 for p in range(60)}, n_pages=60, press=False)
+    field(s.window, "needle")
+    try:
+        s.backend.delay = 0.02
+        s.v.tab_place.goto(26, remember=False)
+        s.v.sync_wanted()
+        _acted(s, "all")
+        settle(s.v, lambda: s.lst() is not None
+               and 5 < len(s.lst().rows) < 40, 20)
+        lst = s.lst()
+        s.v.clear_search()                  # Escape while it reads
+        stopped = lst.status.state if lst.status is not None else None
+        s.v.tab_place.goto(37, remember=False)
+        s.v.sync_wanted()
+        before = _where(s)
+        parked = _spy_parked(s.v)
+        _acted(s, "all")
+        check("%s stopped, again: resumed through list_open, the step "
+              "gone, no cursor" % name,
+              stopped == listing.STOPPED and s.lst() is lst
+              and parked == [1] and s.v._pending_step is None
+              and s.v.search.cursor is None,
+              "stopped=%s same=%s parked=%s pending=%s cursor=%s" % (
+                  stopped, s.lst() is lst, parked, s.v._pending_step,
+                  s.v.search.cursor))
+        settle(s.v, s.finished, 30)
+        check("%s stopped, again: it finishes, no jump, no cursor" % name,
+              s.finished() and _where(s) == before
+              and s.v.search.cursor is None,
+              "finished=%s where %s -> %s cursor=%s" % (
+                  s.finished(), before, _where(s), s.v.search.cursor))
+    finally:
+        field(s.window, "needle")
+        s.close()
+
+
+def refind_reader_step(scene, name):
+    """The reader's own F3 step, parked, then Find All on the same query
+    (stale find line route 22). (a) A new list (list_open): the step goes,
+    the cursor's line -- as on 9665ba4. (b) A finished list held, after
+    Escape (list_rebind): the same now; on 9665ba4 the step stayed parked
+    and landed (the view went to p. 4)."""
+    for arm in ("new list", "held list"):
+        s = scene(needles={3: 1, 20: 1, 30: 1}, n_pages=40, press=False)
+        field(s.window, "needle")
+        try:
+            s.v.tab_place.goto(26, remember=False)
+            s.v.sync_wanted()
+            if arm == "held list":
+                s.focus(s.view)
+                s.find_all()
+                s.v.clear_search()          # Escape
+                s.v.tab_place.goto(37, remember=False)
+                s.v.sync_wanted()
+            lst = s.lst()
+            before = _where(s)
+            parked = _spy_parked(s.v)
+            _acted(s, "next", "all")        # F3, and Find All before it lands
+            listed = s.lst()
+            check("%s reader's F3 step, %s: parked, then gone at Find All, "
+                  "no cursor" % (name, arm),
+                  parked == [1] and listed is not None
+                  and (listed is lst) == (arm == "held list")
+                  and s.v._pending_step is None
+                  and s.v.search.cursor is None,
+                  "parked=%s same=%s pending=%s cursor=%s" % (
+                      parked, listed is lst, s.v._pending_step,
+                      s.v.search.cursor))
+            settle(s.v, s.finished, 20)
+            pump(s.v, 0.5)
+            check("%s reader's F3 step, %s: nothing lands" % (name, arm),
+                  _where(s) == before and s.v.search.cursor is None,
+                  "where %s -> %s cursor=%s" % (before, _where(s),
+                                                s.v.search.cursor))
+        finally:
+            field(s.window, "needle")
+            s.close()
+
+
+@row("RF1")
+def _():
+    refind_finished(Scene, "RF1")
+
+
+@row("RF2")
+def _():
+    refind_stopped(Scene, "RF2")
+
+
+@row("RF3")
+def _():
+    refind_reader_step(Scene, "RF3")
 
 
 def run(rows):

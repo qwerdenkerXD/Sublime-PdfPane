@@ -2,7 +2,8 @@
 T1-T25, T7b, T20b, I9, I10 and S10 (the tab's half); design v3.12's P6,
 P12, P13 (one results tab per window and group is PdfPane's) and P7t, P4t
 (B7's and B3's tab halves); v3.13's P16 (a restored tab's links underlined
-again from its sources). `tab_probe.py T8 T17` runs those rows.
+again from its sources); RF1t-RF3t (matches_probe's RF1-RF3 in the tab
+form). `tab_probe.py T8 T17` runs those rows.
 
 The real core/matches.py, findui.py, pdfpane.py's commands and listener, and
 the Viewer's list driver, on matches_probe's fake Sublime (its window, PDF
@@ -3163,6 +3164,24 @@ def _():
         field(s.window, "needle")
         s.close()
 
+
+
+# Find All again after Escape, the tab form (matches_probe's RF1-RF3: the
+# same again() through _open_tab).
+
+@row("RF1t")
+def _():
+    MP.refind_finished(TabScene, "RF1t")
+
+
+@row("RF2t")
+def _():
+    MP.refind_stopped(TabScene, "RF2t")
+
+
+@row("RF3t")
+def _():
+    MP.refind_reader_step(TabScene, "RF3t")
 
 if __name__ == "__main__":
     # reopen_probe.py imports this module's fakes and runs its own rows.

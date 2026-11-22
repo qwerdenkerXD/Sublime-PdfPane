@@ -403,7 +403,8 @@ job in flight — that is how the links race above was reproduced.
   reload is re-driven; on Poppler no index starts. And the SyncTeX status
   line and inverse search's line for a page with no index, in each state.
   I18: a Find All supersedes a parked find step, so a reload after it
-  leaves the view where it was. The 1,300-page PDF it needs is written in
+  leaves the view where it was, and a Find All again on a held, finished
+  list (list_rebind) or a resumed one lands nothing. The 1,300-page PDF it needs is written in
   its own temp folder.
 
 - `disk_probe.py` — **the declined-reload rule, off the save path**
@@ -610,8 +611,12 @@ job in flight — that is how the links race above was reproduced.
   the cap), X5 (no probe on the UI thread), Y2/Y3 (inverse, forward and
   the status command on a failed run), Y4/Y5/Y15 (the probe: three-way,
   one at a time, the distro not cached), Y7-Y10 (the column, the
-  cause-true pause, the resets), Y14 (the dim rule). A `Scene(sidecar=True)` has a link column and its lookups
-  answered on demand; a fake press's text point is its event's x.
+  cause-true pause, the resets), Y14 (the dim rule). RF1-RF3 (tab_probe's
+  RF1t-RF3t the same in the tab form): Find All again after Escape on a
+  held, finished list (list_rebind), on a stopped one (resumed), and after
+  the reader's own parked F3 step leaves no step to land. A
+  `Scene(sidecar=True)` has a link column and its lookups answered on
+  demand; a fake press's text point is its event's x.
 
 - `find_line_probe.py` — **the stale find line** (stale-find design,
   Round 2, R2.4's headless rows H-word ... H-subplus; `find_line_probe.py

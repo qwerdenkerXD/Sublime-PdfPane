@@ -143,7 +143,8 @@ newest write wins, and every write bumps `find_status_gen`.
   `_set_cursor` at once (call 1, confirmed by the coordinator). **F3 is unchanged on every route**: each rerouted
   assignment writes the value it wrote before, at the same moment.
 - `list_open` re-derives the line when it drops a parked step (`_set_cursor(search.cursor)`): none for a new session,
-  the cursor's own line for a step parked on the live search.
+  the cursor's own line for a step parked on the live search. (Since `refind-step`, below, `list_rebind` too, through
+  the one helper `_list_takes_search`.)
 - `_set_search_status` uses `FIND_STATUS_KEY` and bumps the gen; `clear_find_status` asks `_live()` and erases.
 - A non-live row's follow line is an event line (`set_find_status`), like matches.py's frozen-tab landing.
 - start_search's two early answers go through `set_find_status`; `_search_unavailable()` is the one source of those two
@@ -257,6 +258,24 @@ pending) and sfm-preview (the bar naming p.2 while the cursor is on p.8, then p.
 the prompt's kept copy with another tab in front (sfa-tab stopped 3/3 at the guard: a foreign window under the click
 point) -- it stands on the headless rows. Seen beside it, pre-existing (master too): after a palette Reload the bands
 come back by +6 s only in some runs; a separate thread.
+
+**The second Find All's parked step** *(built 2026-11-22, branch `refind-step`)*. Measured (rig README *Second Find All
+parked step (9665ba4)*, 25 runs on 4215): after Escape cleared the search, Find All on the same query whose list was
+already held and finished jumped the PDF to the first match from the search's start (p.40 -> p.15, the current-match
+colour, the find line) 0.21-0.32 s after the key; the first Find All in the same place left it still. Class 2. Cause:
+the Find All starts a new session, and start_search ends in `step_search(1)`, which parks; `matches.open` finds the
+same list, `List.again` takes `list_rebind` (finished, not live) -- in the panel and in the results tab (`_open_tab`)
+alike -- and only `list_open` dropped the parked step (I18), so the next delivery landed it. The fix: I18 on every path
+a list takes the search. `Viewer._list_takes_search` drops the parked step and re-derives the line through
+`_set_cursor(search.cursor)` exactly as list_open did; list_open and list_rebind (when it rebinds) both call it. Same
+condition as before (any parked step), so a reader's own F3 step parked on the live search, then Find All on a held
+finished list after Escape, now goes as route 22 has it on list_open (no landing, the cursor's line); on 9665ba4 that
+step stayed parked and landed. A list stopped while reading still resumes through list_open, unchanged. Rows, each red
+on its revert (no call in list_rebind; no call in list_open) and green at the fix: index_order_probe I18's arms
+*again* (a held finished list, cleared, start_search, list_rebind: no step, no cursor, no find line; the deliveries
+move nothing) and *resumed* (list_open with `resume`); matches_probe RF1-RF3 and tab_probe RF1t-RF3t through `F.act`
+(RF1 the measured bug via again()/list_rebind; RF2 a stopped list resumed; RF3 the reader's F3 step then Find All, on
+a new list -- as on 9665ba4 -- and on a held list -- the change above).
 
 ## Sublime's exit: what PdfPane does at it  *(built 2026-11-22, branch `exit-cleanup`)*
 
