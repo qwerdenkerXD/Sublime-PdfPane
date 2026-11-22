@@ -293,7 +293,8 @@ module-global pin, toolpath_probe tp14/tp15, matches_probe R11-F2 and the find_t
 - Rig 9(b): the loud SyncTeX refusal's console line has one "PdfPane:". Row in tt7.
 
 **Declared (class 3, one line each):** a tab's Reload after a save of PdfPane's settings never says "SyncTeX ready"
-(the save drops the probe's cache, and a Reload does not ask; re-check RC3); a WSL `pdftoppm_path` whose optional
+(the save drops the probe's cache, and a Reload does not ask; re-check RC3), nor does a tab a plugin reload adopts (it
+no longer asks, and the new generation's cache is unknown; re-check 2, from RC2); a WSL `pdftoppm_path` whose optional
 `pdftocairo` fails beside it stays quiet
 (C3-a); a half-native, half-WSL Poppler find is dropped silently (C3-b); a bare-name file WSL cannot run says the
 install help after its true line (T9); `pdftoppm_path does not work` when only a sibling failed -- the full line names
