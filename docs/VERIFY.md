@@ -34,7 +34,7 @@ left, each answerable by a run of that rig (`../PdfPane-Rig`, frozen since
 2026-10-14) on its clean profile once its next build step (stage 1b) is in.
 Its first batch (2026-10-10) answered five, narrowed two, and found that a PDF
 tab never wears a project's scheme. Boxes marked [dev rig] are the dev rig's
-(`../PdfPane-DevRig`), the small rig agents drive while building: 32 are
+(`../PdfPane-DevRig`), the small rig agents drive while building: 31 are
 open, and Copy ▸ Image's jobs ran on it.
 Skip them in a sitting; a run that settles one moves it to
 *Answered* like any tick. Section 2 is gone from this list: it was a design
@@ -1142,31 +1142,6 @@ headless half is `native_probe.py` rows 85-91.
       ctrl+right-click on an unfocused selected P' and on P: does it fire,
       and in which view?
 
-## 16. Sublime's exit — new, 2026-11-22
-
-Built (design `~/.claude-scratch/pdfpane/exit-cleanup/design.md`, Round 2;
-`docs/PLAN.md`'s *Sublime's exit*). `PdfPaneListener.on_exit` runs
-printing's exit and then releases the scratch folder; the headless half is
-`exit_probe.py`.
-
-- [ ] [dev rig] **RIG-EX1: a normal exit leaves no scratch folder and no
-      print lock of that run** (4215). Reuse templeak's rig (the `tl-exit`
-      job, `probe/tl_probe.py`, `tools/templs.sh` extended to list
-      `pdfpane-instance-*.lock` in the private temp); one added py step after
-      the open, `PdfPane.core.printing.instance_id()`, its id logged; then the
-      rig's normal close (`run_command('exit')`, `reaped.ended` `[]`).
-      **Working** (fix commit by --repo/--commit, 3 runs): files/tmp holds no
-      `pdfpane-mutool-*` and no `pdfpane-instance-*.lock` after the exit; his
-      %TEMP% `pdfpane-mutool-*` listing (non-recursive) unchanged; TLProbe
-      logs ON_EXIT-LISTENER and no ATEXIT-*. **Control** (1 run, master
-      56735f1): the run's folder with owner.lock and the instance lock file
-      stay. Nothing to judge by eye: the answer is the listing lines in
-      `logs/*.temp.txt`. Optional: 1 run on 4213. **Also:** log
-      `threading.get_ident()` in on_exit and in a `set_timeout` callback --
-      does on_exit run on the UI thread? `open_it`'s `opened` (SC-6) assumes
-      it; if not, its window (the page open, the flag unseen) reopens, a
-      "Preparing…" page as H3's residuals.
-
 ## 7. Before release (M5), and only then
 
 - [ ] `selfcheck.py` still has no automated coverage beyond its find UI
@@ -1346,6 +1321,7 @@ in `docs/PLAN.md`; this is only an index so nothing looks unasked.
 | Typing says no "In selection" (the dev rig, fa-isel2, 2026-11-14, 4215 and 4213)? | **Yes** — no line in any typed or pasted query with In selection off (a39b3cb posted it 2 to 4 times per query, the same keys); each query searched. The line's true case could not be produced live: with In selection on, Sublime landed nowhere (*"Unable to find … in selection"*), so it stands on the harness's positive controls. |
 | The section drop, Part 1, on the build (the dev rig, 6653b4b and 9a35d75, 2026-11-21, 4215 and 4213)? | **Yes, after one fix** — SD-1/2/3/5/6/8 pass on 6653b4b: the § never leaves the bar through 16 rebuilds, a renamed section changes at the landing, a fresh open pushes once with the § in the titles, a killed walk still opens. SD-4b failed there (big20k's 20,000-item outline: `loadOutline()` ~7.7 s over 9p, the landing ~8 s later, the outline read twice); 9a35d75 skips the walk past 3 s, and the re-check read it once, landing as master within the drive's noise, pgfmanual still walking. SD-7b documents Part 2's case. PLAN, *The section drop after a rebuild, Part 1*. |
 | Outlines of damaged PDFs on the build (the dev rig, 9681c35, 2026-11-21, 4215 and 4213)? | **Yes** — OT-1: B's pages show no §, the panel's last row says nothing more can be shown and its pick leaves the reader where it was (same page and y, Back stack unchanged); a second fixture with a deeper cut kept the prefix's § before it. OT-2: M3's hole shows no §, the page after it its own. OT-3: pgfmanual, verify and rotated-and-large — 20 of 20 sampled pages equal a destination-sorted read computed from an independent mutool walk (rotated-and-large's 9 pages where master named "Part II" among them); the panels' rows equal the walk in outline order. OT-4: a plugin reload reads the outline through the worker, the same § on every page. Master, the same reads: 9 of 12 damaged pages wrong. PLAN, *Outlines of damaged PDFs (Part 2)*. |
+| RIG-EX1: does a normal exit leave no scratch folder and no print lock (the dev rig, 86dc5f4, 2026-11-22, 4215 ×3 and 4213 ×1)? | **Yes** — after each `run_command('exit')` (nothing reaped) the run's private temp held neither the `pdfpane-mutool-*` folder nor the `pdfpane-instance-*.lock`; master 56735f1's control left both. PdfPane's `on_exit` ran first of the listeners, printed nothing (the exit's captured output empty, 5/5), atexit still never ran; `on_exit`, a `set_timeout` callback and a rig step share the plugin host's MainThread (4215 and 4213), so `open_it`'s premise holds; 4213 dispatches `on_exit` at a real exit as 4215 does. PLAN, *Sublime's exit*. |
 
 ## Standing platform facts
 

@@ -899,8 +899,8 @@ class Job:
                 answer["ok"] = webbrowser.get(
                     using=self.browser).open_new_tab(url)
                 if answer["ok"]:
-                    # Here, on the UI thread, where the exit runs (inferred,
-                    # not measured, until RIG-EX1 answers): a page the
+                    # Here, on the UI thread, where the exit runs (measured:
+                    # RIG-EX1, 4215 and 4213): a page the
                     # browser has is one the exit must tell.
                     self.opened = True
             except Exception:

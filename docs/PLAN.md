@@ -228,11 +228,12 @@ thread's `_clear` start only after the exit's first refused replace; X6's live j
 leaves out enum classes and the harness's import hooks; the X5 save_places plant needs places dirtied, which every
 row's start does.
 
-**Rig:** RIG-EX1 is open in `docs/VERIFY.md` (dev rig, 4215: a normal exit leaves no scratch folder and no print lock
-of that run). RIG-EX2 (can File ▸ Exit come while a PdfPane modal is up, and does `on_exit` run then?) is optional.
-Open: which thread `on_exit` runs on (`open_it`'s comment infers the UI thread; RIG-EX1 logs it); where `log_path`
-points; whether 4213 dispatches `on_exit` at all on a real exit, and Linux/macOS hosts (both
-paths kept, idempotent).
+**Rig:** RIG-EX1 answered (rig README *Exit cleanup RIG-EX1 (86dc5f4)*, 2026-11-22): 3 of 3 normal exits on 4215 and 1 on
+4213 leave neither the scratch folder nor the instance lock; master's control leaves both; PdfPane's on_exit runs first and
+prints nothing; atexit still never runs. RIG-EX2 (can File ▸ Exit come while a PdfPane modal is up, and does `on_exit` run then?) is optional.
+Measured by RIG-EX1: `on_exit` runs on the plugin host's MainThread, the thread `set_timeout` callbacks run on (4215 and
+4213), and 4213 dispatches `on_exit` at a real exit. Sublime's exit log is `Data\Log\plugin_host-3.14-on_exit.log`,
+written only if a callback printed. Open: Linux/macOS hosts (both paths kept, idempotent).
 
 ## Outlines of damaged PDFs (Part 2)  *(built 2026-11-21, branch `outline-trust`)*
 
