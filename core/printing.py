@@ -899,8 +899,9 @@ class Job:
                 answer["ok"] = webbrowser.get(
                     using=self.browser).open_new_tab(url)
                 if answer["ok"]:
-                    # Here, on the UI thread, where the exit runs: a page
-                    # the browser has is one the exit must tell.
+                    # Here, on the UI thread, where the exit runs (inferred,
+                    # not measured, until RIG-EX1 answers): a page the
+                    # browser has is one the exit must tell.
                     self.opened = True
             except Exception:
                 print("PdfPane: the browser did not open %s:" % url)
@@ -1204,8 +1205,9 @@ def at_exit():
     holds it, about 2 s if the job's own write is retrying first. A job whose
     thread is still alive is ended here (Job.end_at_exit), whatever it has
     claimed: a claim the thread has not yet written is still owed to the
-    page. Each part is guarded on its own, BaseException included, so the
-    instance lock goes whatever the job's end did. The sweep is left to the
+    page. The job's end is guarded with BaseException included, so the
+    instance lock goes whatever it did; the let-go is quietly()'s, and
+    pdfpane.at_exit's guard takes anything else. The sweep is left to the
     next load, which takes every folder of a dead instance."""
     job = _job
     if job is not None and job.thread is not None and job.thread.is_alive():

@@ -46,8 +46,10 @@ TestTheExitHook):
   X4g1 _clear keeps a state.tmp whenever it keeps state.js; the sweep takes it
   X4g2 the exit's state write, retrying, meets no FileNotFoundError
   X4h  failed claimed, not yet written: the exit writes the thread's words
+  X4i  the browser has the page, the job's thread not yet woken: cancelled
   X5r  a step raising RuntimeError: the next step runs, the traceback logged
   X5s  the same with SystemExit
+  X5e  a SystemExit inside end_at_exit: the tool dead, the instance lock goes
   X6a  on_exit twice, then the unload steps: quiet, nothing comes back
   X6b  the unload steps, then on_exit
   X7   the job's late marker takes no new instance lock after the exit
@@ -72,7 +74,8 @@ import types
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROWS = ["X2", "X3", "X4a", "X4b", "X4c", "X4d", "X4e", "X4f", "X4g1", "X4g2",
-        "X4h", "X5r", "X5s", "X6a", "X6b", "X7", "X8d0", "X8d2"]
+        "X4h", "X4i", "X5r", "X5s", "X5e", "X6a", "X6b", "X7", "X8d0",
+        "X8d2"]
 HOLD = 20       # the longest any hold or wait may take, in seconds
 
 
@@ -668,6 +671,95 @@ def row_X4h():
     quiet_exit(out, raised, "X4h")
     gate.set()
     check("X4h the job's thread ended", join(job))
+    api_up(saved)
+    end_job(job)
+
+
+class HeldWake:
+    """The job's wake Event, whose wait() holds the job's thread once, the
+    first time it waits with state.js written -- in _open, before open_it
+    has run."""
+
+    def __init__(self, job, real, reached, gate):
+        self.job, self.real = job, real
+        self.reached, self.gate = reached, gate
+        self.fired = False
+
+    def set(self):
+        self.real.set()
+
+    def clear(self):
+        self.real.clear()
+
+    def is_set(self):
+        return self.real.is_set()
+
+    def wait(self, timeout=None):
+        if on_job_thread(self.job) and not self.fired and os.path.exists(
+                os.path.join(self.job.folder, printout.STATE)):
+            self.fired = True
+            self.reached.set()
+            self.gate.wait(HOLD)
+            return self.real.is_set()
+        return self.real.wait(timeout)
+
+
+def row_X4i():
+    prime()
+    job = running_job(FakeBackend())
+    reached, gate = threading.Event(), threading.Event()
+    job.wake = HeldWake(job, job.wake, reached, gate)
+    held_in_open = reached.wait(HOLD)       # no drain: open_it not yet run
+    sublime.drain()                         # open_it: the browser opens
+    check("X4i setup: open_it ran, the job's thread held in _open's wait",
+          held_in_open and len(BROWSER.opened) == 1
+          and job.final is None, (held_in_open, len(BROWSER.opened)))
+    saved = api_down()
+    out, raised, _ = exit_now()
+    state = job_state(job)["state"]
+    check("X4i at return: the page says cancelled", state == "cancelled",
+          state)
+    quiet_exit(out, raised, "X4i")
+    gate.set()
+    check("X4i the job's thread ended", join(job))
+    api_up(saved)
+    thread_silence("X4i")
+    end_job(job)
+
+
+def row_X5e():
+    prime()
+    backend, runners = sleeper()
+    job = running_job(backend)
+    halt_reached, halt_gate = threading.Event(), threading.Event()
+    job._halt = held(job, job._halt, halt_reached, halt_gate)
+    check("X5e setup: opened, its tool registered, an instance lock file",
+          wait_for(lambda: job.opened and registered(runners), HOLD)
+          and len(locks()) == 1, locks())
+    started = list(runners[0].procs)
+    real_write = job._write_final
+
+    def write_final():
+        if here_is_main():
+            raise SystemExit("planted by exit_probe in end_at_exit")
+        return real_write()
+    job._write_final = write_final
+    saved = api_down()
+    out, raised, _ = exit_now()
+    stopped = [s.stopped for s in started]
+    check("X5e a SystemExit inside end_at_exit: on_exit returns",
+          raised is None, repr(raised))
+    check("X5e ... the instance lock still goes", not locks(), locks())
+    check("X5e ... the tool was killed", bool(started) and all(stopped),
+          stopped)
+    check("X5e ... the scratch folder still goes", not mutool(), mutool())
+    check("X5e ... printing's own failure line is in the StringIO",
+          "PdfPane: end_at_exit failed:" in out
+          and "planted by exit_probe in end_at_exit" in out, out[-400:])
+    main = [c[2] for c in CALLS if c[1]]
+    check("X5 X5e: no API call on the main thread", not main, main)
+    halt_gate.set()
+    check("X5e the job's thread ended", join(job))
     api_up(saved)
     end_job(job)
 

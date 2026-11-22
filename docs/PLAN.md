@@ -215,9 +215,10 @@ test_wiring `TestTheExitHook` (X1: the hook's shape); `tools/harness/exit_probe.
 makes nothing), X3 (the instance lock), X4a (a real tool killed before `on_exit` returns), X4b (the page says cancelled
 while the job is still held), X4c (a job not yet opened gets no state.js), X4d (cancel, then quit), X4e (done claimed,
 not written: done), X4f (no running write over the exit's final one), X4g1/X4g2 (state.tmp kept; no
-FileNotFoundError under a modelled browser hold), X4h (failed claimed: the thread's words), X5 (no API call on the
-main thread in any row, none from the job's threads on the cancel rows, nothing printed; a raising step, RuntimeError
-and SystemExit), X6a/X6b (idempotent, both orders), X7 (no relock), X8d0/X8d2 (through Sublime's own `on_exit`,
+FileNotFoundError under a modelled browser hold), X4h (failed claimed: the thread's words), X4i (the browser has the
+page, the job's thread not yet woken: cancelled, through `open_it`'s own `opened`), X5 (no API call on the main thread
+in any row, none from the job's threads on the cancel rows, nothing printed; a raising step, RuntimeError and
+SystemExit; X5e, a SystemExit inside `end_at_exit`: the tool dead, the instance lock still goes), X6a/X6b (idempotent, both orders), X7 (no relock), X8d0/X8d2 (through Sublime's own `on_exit`,
 `add_profiling` and `decorate_handler`: the next package's `on_exit` runs even when a step raises SystemExit). 4213's
 `Lib/python314/sublime_plugin.py` is byte for byte 4215's (md5 4df9be1a…), so 4213's py314 host decorates `on_exit` as
 4215's does (R2.6's new question), and X8 passes on both files. The implementer's calls: X4a holds the job's thread
@@ -229,7 +230,8 @@ row's start does.
 
 **Rig:** RIG-EX1 is open in `docs/VERIFY.md` (dev rig, 4215: a normal exit leaves no scratch folder and no print lock
 of that run). RIG-EX2 (can File ▸ Exit come while a PdfPane modal is up, and does `on_exit` run then?) is optional.
-Open: where `log_path` points; whether 4213 dispatches `on_exit` at all on a real exit, and Linux/macOS hosts (both
+Open: which thread `on_exit` runs on (`open_it`'s comment infers the UI thread; RIG-EX1 logs it); where `log_path`
+points; whether 4213 dispatches `on_exit` at all on a real exit, and Linux/macOS hosts (both
 paths kept, idempotent).
 
 ## Outlines of damaged PDFs (Part 2)  *(built 2026-11-21, branch `outline-trust`)*

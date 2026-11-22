@@ -1161,7 +1161,11 @@ printing's exit and then releases the scratch folder; the headless half is
       logs ON_EXIT-LISTENER and no ATEXIT-*. **Control** (1 run, master
       56735f1): the run's folder with owner.lock and the instance lock file
       stay. Nothing to judge by eye: the answer is the listing lines in
-      `logs/*.temp.txt`. Optional: 1 run on 4213.
+      `logs/*.temp.txt`. Optional: 1 run on 4213. **Also:** log
+      `threading.get_ident()` in on_exit and in a `set_timeout` callback --
+      does on_exit run on the UI thread? `open_it`'s `opened` (SC-6) assumes
+      it; if not, its window (the page open, the flag unseen) reopens, a
+      "Preparing…" page as H3's residuals.
 
 ## 7. Before release (M5), and only then
 
