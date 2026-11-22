@@ -6813,3 +6813,250 @@ class TestInlinePages(unittest.TestCase):
         loaded = _code(pdfpane["plugin_loaded"])
         self.assertLess(loaded.index("V.header_from_settings()"),
                         loaded.index("V.carry_in"))
+
+
+# ------------------------------------------------------ the stale find line
+
+def _owned_nodes(tree):
+    """(owner, node, parent) for every node of `tree`: owner is the
+    module-level def or "Class.method" around it ("" at module level),
+    nested defs and lambdas counting as their outer def's."""
+    out = []
+
+    def walk(node, owner, parent):
+        out.append((owner, node, parent))
+        for child in ast.iter_child_nodes(node):
+            inner = owner
+            if isinstance(node, ast.Module) and isinstance(
+                    child, (ast.FunctionDef, ast.ClassDef)):
+                inner = child.name
+            elif isinstance(node, ast.ClassDef) and owner == node.name \
+                    and isinstance(child, ast.FunctionDef):
+                inner = "%s.%s" % (node.name, child.name)
+            walk(child, inner, node)
+    walk(tree, "", None)
+    return out
+
+
+def _docstrings(tree):
+    """The ids of every docstring's Constant node in `tree`."""
+    found = set()
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.Module, ast.ClassDef, ast.FunctionDef,
+                             ast.AsyncFunctionDef)) and node.body:
+            first = node.body[0]
+            if isinstance(first, ast.Expr) \
+                    and isinstance(first.value, ast.Constant) \
+                    and isinstance(first.value.value, str):
+                found.add(id(first.value))
+    return found
+
+
+def _code_strings(tree):
+    """(owner, text) of every string constant that is code, not a
+    docstring (comments are not in the tree at all)."""
+    skip = _docstrings(tree)
+    return [(owner, node.value) for owner, node, _parent in _owned_nodes(tree)
+            if isinstance(node, ast.Constant) and isinstance(node.value, str)
+            and id(node) not in skip]
+
+
+def _called(node):
+    """The name a Call calls: `f(...)` or `x.f(...)`, else None."""
+    func = node.func
+    if isinstance(func, ast.Attribute):
+        return func.attr
+    if isinstance(func, ast.Name):
+        return func.id
+    return None
+
+
+def _core_modules():
+    return sorted(name for name in os.listdir(CORE) if name.endswith(".py"))
+
+
+SEARCH_CALLS = ("start_search", "step_search")
+
+
+def _search_copies(tree):
+    """(owner, line) of every status_message whose argument carries what
+    start_search or step_search returned, by a name assigned from one (or
+    from such a name), a list it was appended to, or the call itself."""
+    by_owner = {}
+    for owner, node, _parent in _owned_nodes(tree):
+        by_owner.setdefault(owner, []).append(node)
+    found = []
+    for owner, nodes in by_owner.items():
+        tainted = set()
+
+        def carries(expr):
+            for sub in ast.walk(expr):
+                if isinstance(sub, ast.Call) and _called(sub) in SEARCH_CALLS:
+                    return True
+                if isinstance(sub, ast.Name) and sub.id in tainted:
+                    return True
+            return False
+        grown = True
+        while grown:
+            grown = False
+            for node in nodes:
+                targets, value = [], None
+                if isinstance(node, (ast.Assign, ast.AnnAssign,
+                                     ast.AugAssign)) and node.value:
+                    targets = node.targets if isinstance(node, ast.Assign) \
+                        else [node.target]
+                    value = node.value
+                elif isinstance(node, ast.Call) \
+                        and isinstance(node.func, ast.Attribute) \
+                        and node.func.attr in ("append", "extend", "insert") \
+                        and isinstance(node.func.value, ast.Name):
+                    targets, value = [node.func.value], node
+                if value is None or not carries(value):
+                    continue
+                for target in targets:
+                    for sub in ast.walk(target):
+                        if isinstance(sub, ast.Name) \
+                                and sub.id not in tainted:
+                            tainted.add(sub.id)
+                            grown = True
+        for node in nodes:
+            if isinstance(node, ast.Call) and _called(node) == \
+                    "status_message" and any(carries(arg)
+                                             for arg in node.args):
+                found.append((owner, node.lineno))
+    return found
+
+
+class TestTheFindLineHasOneOwner(unittest.TestCase):
+    """The stale find line (design 'Round 2', R2.1 and W-owner): the find
+    key is written only by the two Viewer writers and erased only in them,
+    the event timer, a Viewer's birth and STUCK_ERASED; the search's cursor
+    is assigned on the Viewer only by _set_cursor, which says its line;
+    findui posts no transient copy of a search's line but through
+    _post_if_key_unseen; no find line says "on this page"."""
+
+    WRITERS = {"Viewer._set_search_status", "Viewer.set_find_status"}
+    ERASERS = WRITERS | {"Viewer.clear_find_status", "Viewer.start"}
+
+    def key_uses(self, name):
+        """(owner, how) for every FIND_STATUS_KEY a module refers to."""
+        tree = _tree(name)
+        uses = []
+        for owner, node, parent in _owned_nodes(tree):
+            named = (isinstance(node, ast.Name) and node.id ==
+                     "FIND_STATUS_KEY") or (isinstance(node, ast.Attribute)
+                                            and node.attr == "FIND_STATUS_KEY")
+            if not named or isinstance(getattr(node, "ctx", None), ast.Store):
+                continue
+            if isinstance(parent, ast.Call) and node in parent.args:
+                uses.append((owner, _called(parent)))
+            elif isinstance(parent, ast.Tuple) and owner == "":
+                uses.append((owner, "tuple"))
+            else:
+                uses.append((owner, type(parent).__name__))
+        return uses
+
+    def test_the_key_is_written_and_erased_only_by_its_owners(self):
+        seen = set()
+        for name in _core_modules():
+            for owner, how in self.key_uses(name):
+                seen.add((owner, how))
+                if how in ("say", "set_status"):
+                    self.assertIn(owner, self.WRITERS, (name, owner, how))
+                elif how in ("unsay", "erase_status"):
+                    self.assertIn(owner, self.ERASERS, (name, owner, how))
+                else:
+                    # STUCK_ERASED's tuple, at module level, is the only
+                    # other use: stuck_clear erases it by that tuple.
+                    self.assertEqual((name, owner, how),
+                                     ("viewer.py", "", "tuple"))
+        # And both ways: each owner really does what it is listed for.
+        for expected in (("Viewer._set_search_status", "say"),
+                         ("Viewer._set_search_status", "unsay"),
+                         ("Viewer.set_find_status", "say"),
+                         ("Viewer.clear_find_status", "unsay"),
+                         ("Viewer.start", "erase_status"),
+                         ("", "tuple")):
+            self.assertIn(expected, seen)
+        stuck = _defs(_tree("viewer.py"))["stuck_clear"]
+        self.assertIn("STUCK_ERASED", _code(stuck))
+
+    def test_no_literal_key_name_in_code(self):
+        pattern = re.compile(r"\bpdfpane_find\b")
+        for name in _core_modules() + ["boot.py"]:
+            for owner, text in _code_strings(_tree(name)):
+                if pattern.search(text):
+                    # The constant's own definition, and nothing else.
+                    self.assertEqual((name, owner, text),
+                                     ("viewer.py", "", "pdfpane_find"))
+
+    def test_the_cursor_is_assigned_only_by_its_owner(self):
+        found = []
+        for name in _core_modules():
+            if name == "pdftext.py":
+                continue                # the model's own walk (R2.1)
+            for owner, node, _parent in _owned_nodes(_tree(name)):
+                targets = node.targets if isinstance(node, ast.Assign) \
+                    else [node.target] if isinstance(
+                        node, (ast.AugAssign, ast.AnnAssign)) else []
+                for target in targets:
+                    for sub in ast.walk(target):
+                        if isinstance(sub, ast.Attribute) \
+                                and sub.attr == "cursor":
+                            found.append((name, owner))
+        self.assertEqual(found, [("viewer.py", "Viewer._set_cursor")])
+
+    def test_a_session_s_forget_goes_through_the_owner(self):
+        forgets = 0
+        by_owner = {}
+        for owner, node, _parent in _owned_nodes(_tree("viewer.py")):
+            by_owner.setdefault(owner, []).append(node)
+        for owner, nodes in by_owner.items():
+            for node in nodes:
+                if not (isinstance(node, ast.Call)
+                        and _called(node) == "forget"
+                        and isinstance(node.func, ast.Attribute)):
+                    continue
+                receiver = ast.unparse(node.func.value)
+                if receiver != "session" and not receiver.endswith("search"):
+                    continue            # the scan's queue, not a session
+                forgets += 1
+                self.assertTrue(any(
+                    isinstance(later, ast.Call)
+                    and _called(later) == "_set_cursor"
+                    and later.lineno > node.lineno for later in nodes),
+                    "%s: %s.forget() with no _set_cursor after it"
+                    % (owner, receiver))
+        self.assertGreaterEqual(forgets, 1)
+
+    def test_findui_posts_no_copy_of_a_search_line(self):
+        self.assertEqual(_search_copies(_tree("findui.py")), [])
+        # The prompt's answers go through the one helper (RM-away).
+        calls = [owner for owner, node, _parent
+                 in _owned_nodes(_tree("findui.py"))
+                 if isinstance(node, ast.Call)
+                 and _called(node) == "_post_if_key_unseen"]
+        self.assertEqual(len(calls), 9, calls)
+
+    def test_the_copy_finder_can_see_a_copy(self):
+        """The instrument: each shape it must catch, caught."""
+        for source in (
+                "def f(v):\n m = v.step_search(1)\n"
+                " if m:\n  sublime.status_message(m)\n",
+                "def f(v):\n ms = []\n ms.append(v.start_search('q'))\n"
+                " m = next((x for x in ms if x), '')\n"
+                " sublime.status_message(m)\n",
+                "def f(v):\n sublime.status_message(v.step_search(1))\n"):
+            self.assertEqual(len(_search_copies(ast.parse(source))), 1,
+                             source)
+        self.assertEqual(_search_copies(ast.parse(
+            "def f(v, note):\n v.step_search(1)\n"
+            " sublime.status_message(note)\n")), [])
+
+    def test_no_find_line_says_this_page(self):
+        for owner, text in _code_strings(_tree("viewer.py")):
+            self.assertNotIn("on this page", text, owner)
+
+    def test_the_dead_sink_is_gone(self):
+        for name in _core_modules():
+            self.assertNotIn("status_sink", _read(name), name)
