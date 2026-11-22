@@ -384,8 +384,11 @@ close_all()
 # Fit width, by fit_box's arithmetic at em 6.05 / 8.25 / 9.0 / 11.55 / 21:
 # the layout (paper_left + paper + em + 5, + the host) inside the viewport
 # with and without a host line; the paper centred in the full viewport (his
-# "centred": the host's reserve on both sides); the em read at each call. Reverts: no host reserve; the margin
-# alone at em 21; the em cached.
+# "centred": the host's reserve on both sides); the em read at each call.
+# Without a host line the layout stays clear of Sublime's horizontal bar;
+# with one it may not (his decision 2026-11-22: the 2 em + 1 slack that kept
+# the bar away during a search dropped). Reverts: no host reserve; the
+# margin alone at em 21; the em cached; the slack back (ib7's width row).
 results = []
 for em in (6.05, 8.25, 9.0, 11.55, 21.0):
     v, view, _ = scene(5)
@@ -402,15 +405,36 @@ for em in (6.05, 8.25, 9.0, 11.55, 21.0):
     # His answer (2026-11-20): "centred" -- in the full viewport, the
     # host's reserve on both sides.
     centred = abs(left - (vw - paper) / 2.0) <= 1.0
-    # With the host laid Sublime draws a horizontal bar once the layout
-    # passes ~vw - (2 em + 0.5) (rig 'Inline fixes (fadfd89)': vw - 16.5 at
-    # em 8.25, vw - 24.9 at 11.55): the layout must stay inside that.
-    results.append((em, paper, left, right_edge <= vw,
-                    right_edge + host <= vw - (2 * em + 0.5), centred))
+    # Sublime draws a horizontal bar once the layout passes ~vw - (2 em +
+    # 0.5) (rig 'Inline fixes (fadfd89)': vw - 16.5 at em 8.25, vw - 24.9 at
+    # 11.55): at rest the layout stays inside that; with the host laid it
+    # stays inside the viewport (the mark on screen), the bar allowed.
+    results.append((em, paper, left,
+                    right_edge <= vw - (2 * em + 0.5),
+                    right_edge + host <= vw, centred))
     close_all()
-check("ib7 every em: the layout inside the viewport with and without a "
-      "host, the paper centred in the full viewport",
+check("ib7 every em: the layout clear of the bar without a host, inside "
+      "the viewport with one, the paper centred in the full viewport",
       all(r[3] and r[4] and r[5] for r in results), repr(results))
+# ib7's width row (his decision 2026-11-22): the fit page is the viewport
+# less the host's reserve and a side, each way, and nothing more --
+# vw - 2 ceil(3.75 em) - 2 side at every em, 808 at 900 px and em 8.25 (772
+# with the 2 em + 1 slack a side it had from 2026-11-21). Revert: the slack
+# back. The expectation is spelled out here, not read from fit_box.
+widths = []
+for em in (6.05, 8.25, 9.0, 11.55, 21.0):
+    v, view, _ = scene(5)
+    view.em = em
+    vw = view.viewport_extent()[0]
+    side = max(28 / 2.0, math.ceil(em + 5) + 1)
+    widths.append((em, V.fit_room(view),
+                   vw - 2 * math.ceil(3.75 * em) - 2 * side))
+    close_all()
+check("ib7 the fit page is vw - 2 host - 2 side at every em, 808 at "
+      "900 px and em 8.25: no scrollbar slack",
+      all(got == want for _em, got, want in widths)
+      and [got for em, got, _w in widths if em == 8.25] == [808],
+      repr(widths))
 # (F4) a page the box cannot hold but the viewport can: centred in the full
 # viewport, not left at x 4. Revert: 0 as soon as the box cannot hold it.
 v, view, _ = scene(5)

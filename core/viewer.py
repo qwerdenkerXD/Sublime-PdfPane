@@ -107,7 +107,14 @@ INLINE_LEFT = 4
 # The find panel's host line, laid after an inline page (one space and the
 # fold marker), in ems: 30 px at Consolas 11 (em 8.25), 31 at Courier New 11
 # (em 9.0) (rig RI-6, I9). Fit width reserves it always (his "30px narrower
-# pages are fine"), so no horizontal scrollbar comes with a query.
+# pages are fine"), so the mark a query selects there stays inside the
+# viewport. Not a horizontal scrollbar's room: Sublime draws one ~2 em
+# before the layout reaches the viewport's width, and a laid host passes
+# that -- so a search at fit width may bring a horizontal scrollbar. His
+# decision 2026-11-22: "The two-sided padding for avoidong the scroll bar to
+# appear on search can be dropped" ("yes, both sides"); that padding was a
+# slack of 2 em + 1 on top of this reserve, each side (PLAN, 'The scrollbar
+# slack dropped').
 HOST_EMS = 3.75
 # Where the fit page sits beside that reserve -- the one switch for it,
 # read only by fit_box. True (his answer 2026-11-20: "centred"): centred in
@@ -129,15 +136,12 @@ def fit_box(vw, em, margin):
     margin, whichever is more; the host line's room (HOST_EMS) is taken
     off the box's right, or off both sides (HOST_RESERVE_BOTH_SIDES), so
     the layout -- paper_left + paper + em + 5 + the host -- stays inside
-    the viewport, with a query or without."""
-    # And the slack Sublime keeps before it draws a horizontal scrollbar with
-    # the host line laid: the bar came once the layout passed ~vw - 16.5 at
-    # the shield's 11 (em 8.25) and ~vw - 24.9 at a User shield of 16 (em
-    # 11.55) -- about 2 em + 0.5 under viewport_extent's width (the rig's
-    # 'Inline fixes (fadfd89)', 4213 and 4215, any scheme). So 2 em + 1,
-    # rounded up.
-    slack = int(math.ceil(2 * em + 1))
-    host = int(math.ceil(HOST_EMS * em)) + slack
+    the viewport, with a query or without. Without a query it also stays
+    clear of Sublime's horizontal scrollbar (drawn once the layout passes
+    ~vw - (2 em + 0.5), the rig's 'Inline fixes (fadfd89)'); with a query's
+    host laid it does not, and the bar may show (his decision 2026-11-22,
+    HOST_EMS)."""
+    host = int(math.ceil(HOST_EMS * em))
     side = max(margin / 2.0, math.ceil(em + 5) + 1)
     left = host if HOST_RESERVE_BOTH_SIDES else 0
     return left, vw - host, side
