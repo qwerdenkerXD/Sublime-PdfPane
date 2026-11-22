@@ -2263,6 +2263,8 @@ class TestTheExitHook(unittest.TestCase):
             "'failed' else '')")
         stop = _code(self.PRINTING["Job._stop"]).splitlines()
         self.assertIn("    self._write_final()", stop)
+        self.assertIn("self.failure_words = reason", stop)
+        self.assertIn("self._claim(state)", stop)
         self.assertLess(stop.index("self.failure_words = reason"),
                         stop.index("self._claim(state)"))
 
