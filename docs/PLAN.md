@@ -131,13 +131,23 @@ same gap for any on-screen candidate the walk does not read.
 - `sync_text` no longer queues a page the walk has queued as urgent: in the same delivery the walk and the band ask for
   the start page, and it was read twice (measured in I21 before the change; true of the render path too).
 
-**The cost (big20k, 313 chunks, headless, master vs fix, one run each).** sync_text calls per index: from renders 2 and
-2 in every scenario; from the index 0 (master) and 1 (fix, the screen's chunk) with "Hello" (every page a candidate),
+**The cost (big20k, 313 chunks, headless, master vs fix, one run each).** sync_text calls per index: from renders equal on
+master and fix (2 with the view on p. 1; 3 with it on p. 10001 at the open, the review's run); from the index 0 (master) and 1 (fix, the screen's chunk) with "Hello" (every page a candidate),
 0 and 0 with a query that matches nothing. XML reads: at the open, 1 (the walk's 8 pages) on both; after a reload,
 master 0 (the bug), fix 1 (p. 1, its band). UI thread: the added `sync_text` 0.009-0.010 ms once per index; the gate
 0.43 us per chunk (64 new candidates, off screen); `absorb` median 0.052 vs 0.049 ms per chunk (the new-candidate
 set); `_deliver_index` totals within run noise (Hello at the open 138 vs 131 ms over 313 chunks). Probe:
 `~/.claude-scratch/pdfpane/reload-bands/impl/cost/`.
+
+**Review and rig.** The review (2026-11-22) accepted it: fixed in both orders and for a search typed while the index
+builds (real mutool); on big20k at most one added sync_text per index; the urgent-skip never drops a needed read (a
+failed urgent read is retried page by page; the one changed outcome is master's accidental re-read, which had
+contradicted its own "could not be read" line). Declared (class 3): the opposite order still reads a page twice (a page
+in the want queue then queued urgent by a step), pre-existing; a fully skipped sync_text still wakes the worker once
+per index. The rig (README *Reload bands fix (7a6352d)*, 4215 and 4213): bands back without a key in 37/38 palette
+Reloads and 19/19 copy-overs (master's earlier session: 25/32 and 14/16); a sync_text trace saw the index chunk ask in
+47/47 cycles, three of them in master's losing order (render first) -- all hits. The one palette exception was a load
+stall (30 s at 'loading v.pdf...', the fix's code not reached), the separate 'loading stall' thread.
 
 **Rows** (index_order_probe; each red on its revert with a FAIL line, pycache purged, PYTHONDONTWRITEBYTECODE=1, each
 revert run twice):
