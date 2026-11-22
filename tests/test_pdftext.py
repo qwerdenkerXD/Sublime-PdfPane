@@ -1905,6 +1905,20 @@ class TestAbsorbRetainedIndex(unittest.TestCase):
         s.absorb({0: ("alphabeta",)})
         self.assertEqual(s.candidates, {0})
 
+    def test_absorb_returns_only_the_pages_it_newly_proposes(self):
+        """What _deliver_index asks bands for (reload-bands): a page that
+        was a candidate already, or is none, is not in it."""
+        s = pdftext.SearchSession("gamma", 3)
+        self.assertEqual(s.absorb({0: ("alphabeta",), 1: ("betagamma",)}),
+                         {1})
+        self.assertEqual(s.absorb({1: ("betagamma",), 2: ("betagamma",)}),
+                         {2})
+        self.assertEqual(s.candidates, {1, 2})
+        regex = pdftext.SearchSession("g.mma", 3, flags=pdftext.Flags(
+            regex=True))
+        self.assertEqual(regex.absorb({0: ("alphabeta",)}), {0})
+        self.assertEqual(regex.absorb({0: ("alphabeta",), 1: ("x",)}), {1})
+
     def test_probes_of_prefers_the_precomputed_haystacks(self):
         page = Page([Line("ignored", (0, 0, 1, 1))], probes=["kept"])
         self.assertEqual(pdftext.probes_of(page), ("kept",))
