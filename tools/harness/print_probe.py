@@ -1132,7 +1132,7 @@ def older_mtime(path):
 
 # P1 (his rule, 2026-10-16): no timer and no age. The most recent FINISHED
 # print keeps its folder -- its dialog may still be open -- until the next
-# print starts (a) or Sublime closes (b) leaves a newer one; at the next
+# print starts (a) or the plugin unloads (b) leaves a newer one; at the next
 # plugin load (c) nothing can use them and all go. "Most recent" is the
 # job's own record in its marker, never a file's mtime.
 reset()
@@ -1208,7 +1208,8 @@ fourth = done_job()
 check("P1 a cancelled job's folder goes at the next print, the done one stays",
       not os.path.exists(cancelled.folder) and os.path.isdir(third.folder))
 
-# (b) Sublime closing / the plugin unloading.
+# (b) the plugin unloading (a reload or a disable; Sublime's exit:
+# exit_probe.py).
 reset()
 fifth = done_job()
 check("P1b two done folders, then unload: the older goes",

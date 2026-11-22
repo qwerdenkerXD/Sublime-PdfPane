@@ -503,9 +503,12 @@ class Job:
     """One print, from the copy to the last page. One at a time.
 
     Everything that waits or deletes runs on the job's own thread; the UI
-    thread only starts it, reads its count and cancels it. The final state
-    -- done, cancelled or failed -- is claimed once under the runner's lock,
-    and the first claim is what state.js says for good.
+    thread only starts it, reads its count and cancels it -- except at
+    Sublime's exit, where end_at_exit, on the UI thread, kills the job's
+    tools without a wait and writes its final state (the job's thread may
+    not live to). The final state -- done, cancelled or failed -- is claimed
+    once under the runner's lock, and the first claim is what state.js says
+    for good.
     """
 
     def __init__(self, name, path, password, backend, pages, marks, author,
@@ -543,6 +546,8 @@ class Job:
         self.chain = None           # the PDF the chain runs on (W-7)
         self.copy_fits = False      # WSL's /tmp has room for its copy
         self.lock = None            # the job lock, while it runs
+        self.failure_words = ""     # a failed stop's words, as the page says
+        self.state_lock = threading.Lock()  # over _state's whole body
 
     # -- the UI side -------------------------------------------------------
 
@@ -566,6 +571,24 @@ class Job:
             if self.final is None:
                 self.final = "cancelled"
         self.wake.set()
+
+    def end_at_exit(self):
+        """Sublime's exit, with this job's thread still alive. The thread may
+        not live to finish, so its last part is done here, on the UI thread.
+        The job is cancelled as cancel() does it, if nothing was claimed yet.
+        The tools on its runner are killed without a wait (kill_all(0)),
+        because nothing ends them with the host; geometry's mutool runs without
+        a runner and runs on, as any tool in flight does. If the browser has
+        the page, it is told what was claimed (_write_final): cancelled, done
+        (it then prints the finished pages) or failed. Otherwise the page
+        would say "Preparing" until the next start's sweep. The folder is the
+        next load's to sweep, as a dead instance's. It waits on the runner's
+        lock (at most across one tool's start), then on the state lock and
+        state.js's retries: about 1 s, about 2 s behind the thread's own."""
+        self.cancel()
+        self.runner.kill_all(0)
+        if self.opened:
+            self._write_final()
 
     def _progress(self):
         if self.final is not None:
@@ -783,7 +806,8 @@ class Job:
         with open(self._at(printout.MARKER), "w", encoding="utf-8") as f:
             f.write(printout.marker_text(
                 self.created, state, self.scratch and self.scratch[1],
-                instance_id()))
+                instance_id(take=False)))   # the start's sweep took it; never
+                                            # again after an unload or the exit
 
     def _plan(self, chosen):
         """(planned, chunks, workers) for [(page, box)]: each page's dpi and
@@ -874,6 +898,10 @@ class Job:
                     return
                 answer["ok"] = webbrowser.get(
                     using=self.browser).open_new_tab(url)
+                if answer["ok"]:
+                    # Here, on the UI thread, where the exit runs: a page
+                    # the browser has is one the exit must tell.
+                    self.opened = True
             except Exception:
                 print("PdfPane: the browser did not open %s:" % url)
                 traceback.print_exc()
@@ -961,25 +989,35 @@ class Job:
         finally:
             self.wake.set()
 
+    def _write_final(self):
+        """state.js says the claimed final state, a failure with its words:
+        _stop's write, and the exit's (the same claim again, never another)."""
+        self._state(self.final,
+                    self.failure_words if self.final == "failed" else "")
+
     def _state(self, st, reason=""):
-        """state.js, through state.tmp, so the page never reads half of
-        one. A running state is not written once the job is final."""
-        if st == "running" and self.final is not None:
-            return
-        text = printout.state(sorted(self.done), self.failed, self.total, st,
-                              reason)
-        tmp = self._at(printout.STATE_TMP)
-        with open(tmp, "w", encoding="utf-8") as f:
-            f.write(text)
-        for attempt in range(20):
-            try:
-                os.replace(tmp, self._at(printout.STATE))
+        """state.js, through state.tmp, so the page never reads half of one.
+        A running state is not written once the job is final. The whole body
+        runs under the job's state lock, so the exit's write and the thread's
+        never cross: a running state is never written after a final one, and
+        no write meets the other's state.tmp."""
+        with self.state_lock:
+            if st == "running" and self.final is not None:
                 return
-            except PermissionError:
-                # Windows: the browser has state.js open this instant.
-                if attempt == 19:
-                    raise
-                time.sleep(0.05)
+            text = printout.state(sorted(self.done), dict(self.failed),
+                                  self.total, st, reason)
+            tmp = self._at(printout.STATE_TMP)
+            with open(tmp, "w", encoding="utf-8") as f:
+                f.write(text)
+            for attempt in range(20):
+                try:
+                    os.replace(tmp, self._at(printout.STATE))
+                    return
+                except PermissionError:
+                    # Windows: the browser has state.js open this instant.
+                    if attempt == 19:
+                        raise
+                    time.sleep(0.05)
 
     def _halt(self):
         """Every process killed and waited for, and every thread of the
@@ -992,15 +1030,16 @@ class Job:
 
     def _stop(self, state, reason="", line=None):
         """Cancelled or failed, after the browser opened: _halt, every file
-        but the page and its state gone, and the state written. Written
-        once, here, as whichever was claimed first -- a cancel that came
-        before a failure is what the page says."""
+        but the page and its state gone, and the state written, as whichever
+        was claimed first (a cancel that came before a failure is what the
+        page says). The exit (end_at_exit) may write that same claim again,
+        never another."""
         self._halt()
         self._clear(keep=(printout.PAGE, printout.STATE))
+        self.failure_words = reason     # before the claim the exit may read
         self._claim(state)
         try:
-            self._state(self.final,
-                        reason if self.final == "failed" else "")
+            self._write_final()
         except OSError:
             traceback.print_exc()
         if line is not None:
@@ -1034,6 +1073,10 @@ class Job:
             keep = (printout.MARKER,)
         if keep:
             keep = tuple(keep) + (printout.MARKER,)     # the sweep's, later
+            if printout.STATE in keep:
+                # A state write may be under way on another thread (the
+                # exit's): its state.tmp stays, for the sweep.
+                keep += (printout.STATE_TMP,)
         if printout.unlink_ours(self.folder, names, keep) \
                 and printout.MARKER not in keep:
             try:
@@ -1153,12 +1196,33 @@ def plugin_loaded():
                      daemon=True, name="PdfPane print sweep").start()
 
 
+def at_exit():
+    """Sublime's exit (pdfpane.at_exit). plugin_unloaded never runs then, and
+    no thread of ours outlives the host. No sublime call. It waits only on
+    brief locks (the runner's, at most across one tool's start, and the
+    instance's) and on state.js: up to about 1 s of retries while the browser
+    holds it, about 2 s if the job's own write is retrying first. A job whose
+    thread is still alive is ended here (Job.end_at_exit), whatever it has
+    claimed: a claim the thread has not yet written is still owed to the
+    page. Each part is guarded on its own, BaseException included, so the
+    instance lock goes whatever the job's end did. The sweep is left to the
+    next load, which takes every folder of a dead instance."""
+    job = _job
+    if job is not None and job.thread is not None and job.thread.is_alive():
+        try:
+            job.end_at_exit()
+        except BaseException:
+            log_traceback("end_at_exit")
+    quietly(_let_go_of_instance)
+
+
 def plugin_unloaded():
     job = _job
     if job is not None and job.running():
         job.cancel()
-    # Sublime closing, or a reload: every finished folder but the newest
-    # done one. Here, not on a thread, which would not outlive the host. The
+    # A reload or a disable (Sublime's exit runs at_exit instead; no unload
+    # comes then): every finished folder but the newest done one. Here, on
+    # this thread, so it is done before the next load's own sweep starts. The
     # job just cancelled is still running, so this leaves it to its thread.
     quietly(sweep_now, True, False)
     # And the instance lock: what is left of this instance's is a dead

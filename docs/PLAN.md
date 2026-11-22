@@ -611,7 +611,9 @@ compared before and after, the marks, the print rules and the permission, then
 `print.html` and `state.js` (`printout.py`), the browser, the chunks (MuPDF PNM -> JPEG
 q95 4:4:4; Poppler PNG, contiguous runs), under a 50 Mpx budget of in-flight largest
 pages. Cancel (palette, File ▸ Cancel Printing during a job, `plugin_unloaded`) sets one
-flag under one lock; the kills, the waits and the deletes run on the job's own thread.
+flag under one lock; the kills, the waits and the deletes run on the job's own thread (at
+Sublime's exit, the UI thread kills the job's runner without a wait and writes the claimed
+final state: the job's thread may not live to).
 The first final state written to `state.js` wins. **No timer and no age (his decision,
 2026-10-16):** a new print's start and the plugin unloading remove every finished job folder
 but the most recent DONE one -- by the stamp in its own marker, never a file's mtime -- and

@@ -2408,7 +2408,8 @@ class KillableRunner:
     registers its run under the lock, and cancel() sets the flag under
     it -- so after a cancel no new process starts, and every one that had
     started is in `procs` for kill_all(). kill_all() waits, so it belongs on
-    the job's own thread, never the UI thread.
+    the job's own thread, never the UI thread -- but kill_all(0), which
+    waits for none, may run anywhere: the exit's (printing Job.end_at_exit).
     """
 
     def __init__(self):
