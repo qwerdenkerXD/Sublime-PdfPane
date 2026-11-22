@@ -127,16 +127,22 @@ fold's `vw - 28` (872) at 11: what remains is the host reserve, 31 px a side.
 **What stays, and why.** The host reserve `ceil(3.75 em)` a side (his "30px narrower pages are fine"): the room of the
 host line (one space and the fold marker, measured 30-31 px at 11, RI-6), so the mark the find panel selects stays
 inside the viewport -- with the host laid the layout ends at `vw - ceil(3.75 em) - side + em + 5 + 3.64 em` < `vw` at
-every em (897.25 in 900 at em 8.25). `HOST_RESERVE_BOTH_SIDES` True: the page centred in the full viewport. `side`
+every em by this arithmetic (897.25 in 900 at em 8.25). Measured on the rig (*Padding (2aaf990)*, 4215): at font 9
+(em 6.60) the laid host was 28.6 px (~4.34 em, not 3.64) and the layout 1.2 px past the 1751 px viewport, so about
+1 px of sideways travel exists there; no sideways scroll happened and the mark's selection stayed inside (class 3,
+declared). `HOST_RESERVE_BOTH_SIDES` True: the page centred in the full viewport. `side`
 (`max(margin / 2, ceil(em + 5) + 1)`): the layout without a query ends at `vw - ceil(3.75 em) - side + em + 5`, under
 the bar's threshold at every em, so reading at fit brings no bar. `paper_left()`, `SIDE_SLACK` (Sublime's 17 px of x
 travel, a different thing despite the name) and the title detector are untouched.
 
 **What may now appear, accepted by him.** With a query's host line laid at fit, the layout passes `vw - (2 em + 0.5)`
-(897.25 > 883.5 at em 8.25; by the arithmetic whenever `1.89 em + 5.5 > side`, i.e. at every em with the default
-margin), so **Sublime may draw a horizontal scrollbar during a search**; it then takes 15 px of the viewport's height
-(measured). The viewport's width does not change with it, so poll()'s width refit does not fire. His decision accepts
-the bar. Rig: VERIFY's RB-I5, re-stated.
+(897.25 > 883.5 at em 8.25; by the arithmetic whenever `side < 6.64 em + 5.5 - ceil(3.75 em)`, about `2.89 em + 5.5`,
+i.e. at every em with the default margin), so **Sublime may draw a horizontal scrollbar during a search**; it then takes 15 px of the viewport's height
+(measured). The bar stays while the query is in the find panel, also after Escape, and goes when the query is cleared
+(rig: the host line stays laid while a query is in the panel). The viewport's width does not change with it, so
+poll()'s width refit does not fire. His decision accepts the bar. Declared (class 3): a Split View clone shares the
+tab's pad, so a clone more than ~31.5 px narrower than its tab (em 8.25) now shows a bar without a query (before: from
+67.5 px) -- the look only, the X-INLINE-CLONE-CENTRE class. Rig: VERIFY's RB-I5, re-stated.
 
 **X-INLINE-CLONE-CENTRE moves back.** The inline record's offsets "with the final slack" were the slack's (it "doubled
 the clone's offset under 'centred'"). Re-measured by the same method (native_probe's row-92 shape: an 845 px tab
