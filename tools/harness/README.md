@@ -271,6 +271,18 @@ job in flight — that is how the links race above was reproduced.
   finished prints, B's own print survives a sweep that read `running` too
   early, and once A is SIGKILLed B's next sweep takes all of A's.
 
+- `exit_probe.py` — **Sublime's exit** (exit cleanup, 2026-11-22). At a
+  normal exit only the listeners' `on_exit` runs, after the API is shut
+  down. Each row in a child process of its own, on `print_fixture.py`,
+  with a recorder over the harness `sublime` module and every class of
+  the fakes that raises on the main thread: the scratch folder and the
+  print instance lock go, a running print is ended (its tool killed,
+  its page told what was claimed, under one state lock), a raising
+  step leaves the next to run, twice and after an unload is harmless,
+  and through Sublime's own dispatch (read from
+  `PDFPANE_SUBLIME_PLUGIN`, SKIPPED without it) the next package's
+  `on_exit` still runs.
+
 - `render_fail_probe.py` — **why a page did not come back.** Through the
   real render worker and `deliver()`: verify.pdf's page 69 with the real
   mutool prints `could not render page 69: too many separations` in the

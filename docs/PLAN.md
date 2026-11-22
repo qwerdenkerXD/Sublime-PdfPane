@@ -106,6 +106,132 @@ step in `flush_pending` (fixed), and five naming calls on views that have no
 file at all — the find diagnostics, the SyncTeX status, the extracted-text
 output and the two self-check views. Nothing else to do.
 
+## Sublime's exit: what PdfPane does at it  *(built 2026-11-22, branch `exit-cleanup`)*
+
+**The problem (master).** At a normal Sublime exit only the listeners' `on_exit` runs: no atexit, no module-level
+`on_exit()`, no `plugin_unloaded` (rig *Scratch at exit (3e4d688)*, 4215, Windows, 3/3 + control). It runs after the
+API is shut down, with stdout and stderr swapped for a StringIO that Sublime writes to a log file only when something
+was printed. PdfPane had no `on_exit`, so every normal exit left the run's `pdfpane-mutool-*` folder with its
+`owner.lock` (renderer's comment said "a normal exit removes its own"), every exit after a print left
+`pdfpane-instance-<id>.lock` (in %TEMP%; on Linux in ~/Downloads), and a print in flight left its page saying
+"Preparing page n of N…" until the next start's sweep, its tools running on. The spec is
+`~/.claude-scratch/pdfpane/exit-cleanup/design.md`, 'Round 2 -- build spec' with its spec-check amendments (Round 1,
+attack-hook.md, attack-verdicts.md and speccheck.md are its record).
+
+**What changed:**
+- `PdfPaneListener.on_exit` calls `pdfpane.at_exit`: `printing.at_exit`, then `R.release_scratch` (G-5), boot's order,
+  each step guarded on its own with `except BaseException`. Sublime's own wrapper (`add_profiling`, every blocking
+  EventListener callback, `on_exit` included) catches only Exception; a SystemExit (`_scratch_held`'s after the stop)
+  would skip every later package's `on_exit` and Sublime's log (attack H1; Round 1's "the loop has no try" was
+  wrong). No sublime call; nothing printed on the normal path, so Sublime deletes its log; each step idempotent.
+- `printing.at_exit`: a job whose THREAD is still alive is ended by `Job.end_at_exit`, whatever it has claimed (a
+  claim the thread has not written is still owed to the page: F1), guarded with `except BaseException` and
+  `log_traceback("end_at_exit")`; then `_let_go_of_instance`. The sweep stays the next load's, which takes every
+  folder of a dead instance.
+- `Job.end_at_exit`, on the UI thread: `cancel()`, `kill_all(0)` on the job's runner (nothing ends its tools with the
+  host), and, if the browser has the page, the claimed final state through `_write_final` -- the one write `_stop`
+  uses too. `failure_words` carries a failed stop's words, so the exit's rewrite never blanks them.
+- `_state` runs whole under a per-job `state_lock` (a leaf: never taken under `runner.lock`, nothing inside takes
+  another) and passes `dict(self.failed)`; `_clear` keeps `state.tmp` whenever it keeps `state.js` (F2). `_clear`
+  itself is not locked (it reaches `\\wsl.localhost`).
+- `opened` is set in `open_it`, on the UI thread, as soon as the browser took the page (SC-6); the job thread sets the
+  same flag after its wait, as before.
+- `_mark` uses `instance_id(take=False)`: the start's sweep took the lock. A late marker no longer takes a fresh lock
+  after the exit's let-go, nor after an unload's (H4/F6, the unload-time twin closed too).
+- atexit's `_drop_scratch` stays, for plain Python processes (tests, probes).
+
+At reload and disable nothing changes but H4's `take=False` and F2's serialized writes (invisible in the order they
+already ran) and kept `state.tmp` (only while a write is in flight).
+
+**Not at exit, by the step table (design §1):** the detach (B3: the session is written before `on_exit` and the API
+is down), the hand-over, `_leave_open_saves` (marks carry the process token), the held `save_on_focus_lost` (the next
+load restores it), the viewers' close (phantoms), `save_places` (`_cache_file` calls `sublime.cache_path()`), the
+print sweep.
+
+**Declared (class 3; R2.5):**
+- **X-EXIT-SWEEP (R2, F3):** a print folder an exit mid-print leaves can hold up to the document's size (`source.pdf`)
+  plus the finished pages and chunk files; on WSL its copy and PNMs stay in /tmp, named by the marker. It stays until
+  the next start's sweep (on Linux in ~/Downloads). Whether `_clear` finishes before the host dies is timing,
+  unmeasured on Windows; the thread `end_at_exit` wakes may reach `\\wsl.localhost` anyway, on a daemon thread that
+  does not block the exit. R2 stays out because the next start takes every folder of a dead instance and the case is
+  rare -- not for "no WSL I/O at exit".
+- **X-EXIT-HELD (H5):** the browser holding `state.js` at the exit: the write retries ≤ 1 s, up to ≤ ~2 s if the job
+  thread is in its own retry under the state lock first; then `log_traceback` prints the PermissionError, so Sublime
+  keeps a log file. The page stays "Preparing…" until the next start's sweep, whose poll error then shows the true
+  "These pages were cleared".
+- **X-EXIT-PLACES (P5d, F5):** File ▸ Exit loses the reading places since the last PdfPane tab close where Sublime does
+  not restore the tab; and a restored tab closed unseen (Close All / Close Others) before it is laid out writes the
+  older place (`remember_place` runs only when `reads()` holds; `close()` only saves). A scroll. The design's add-on
+  (Round 1 call 5: memoize the cache path, `save_places` first in at_exit) fixes both.
+- **X-EXIT-HOLD (P2):** a view held by a PdfPane modal at the exit keeps `save_on_focus_lost` false only if PdfPane
+  is gone at the next start.
+- **X-EXIT-RESIDUAL (H3):** (a) a new print started after the old job's final was set: `_job` names the new job while
+  the old job's thread may still be in `_stop`; (b) a reload mid-print, then a quit within the old job's `_stop`: the
+  new generation cannot reach the old `_job`. Both: a page saying "Preparing…" until the next start, after two user
+  actions inside a stop's window.
+- **X-EXIT-GEOMETRY (F4):** geometry's mutool (no runner) runs on after the exit to its timeout; no page is open yet.
+  On Windows the scratch folder may then be kept, and the next first use sweeps it. Passing the runner to geometry is
+  a separate item.
+- **X-EXIT-THREAD (SC-2):** on done or failed, the job thread's own `print(PREPARED …)` and `_post` (`set_timeout`)
+  can run after `on_exit` if it lives that long. That predates this work; `set_timeout` after the API shutdown is
+  unmeasured. The rows hold job-thread silence only on the cancel path.
+- **X-EXIT-MARK (SC-12):** if the start's `instance_id()` failed (said once), `_mark` no longer retries the take, so
+  the job's marker names no instance and its finished folder reads as a dead instance's. The job lock still protects
+  it while it runs.
+- **X-EXIT-STDOUT:** other threads' prints during `on_exit` land in Sublime's exit StringIO (sys.stdout is swapped
+  process-wide), e.g. the woken job thread's or the load's sweep thread's, so a log file may be kept. Cosmetic, not
+  caused by the hook.
+- **X-EXIT-AGAIN:** only if some future build ran `plugin_unloaded` after `on_exit`, its sweep would also take the
+  newest finished print folder, which the next start takes anyway. In-flight tools (render, scan, outline) run on to
+  their timeout after any host death, by design (no KILL_ON_JOB_CLOSE).
+- **A separate item, not this work: F7.** A dirty PdfPane tab (unsaved marks) restored at a start without PdfPane,
+  named at its PDF, can be saved over the PDF (data loss, rare; predates this; on_exit cannot fix it -- the session is
+  written before it). The coordinator records it, with a rig run first (attack-verdicts F7 lists the steps). Round 1's
+  open question 1 (B3) moved there.
+
+**Told:** no print sweep ever ran at Sublime's close -- `plugin_unloaded` never runs at exit -- so print_probe's P1
+comment "(b) Sublime closes" is now "(b) the plugin unloads", as this file's print section already words the rule ("a
+new print's start and the plugin unloading").
+
+**The calls (the designer's and the lead's, for him to overrule).** Round 1: (1) the hook on `PdfPaneListener`, the
+only EventListener, calling `pdfpane.at_exit`, with `from . import printing`; (2) atexit `_drop_scratch` kept for plain
+Python processes; (3) R1 (the "Preparing…" page) class 1, fixed with an exit-only form (`end_at_exit`), not a bare
+cancel, which does nothing at exit; (4) the print sweep out of `on_exit`; (5) `save_places` out (class 3; the add-on
+offered); (6) the detach impossible in `on_exit`, B3 left open (now F7's); (7) P2 not at exit; (8) nothing printed on
+the normal path; (9) printing first, then scratch; (10) no module flag "exited"; (11) a harness probe plus a static
+wiring row, not a `tests/` module; (12) the rig row primes the instance lock with `printing.instance_id()`, no real
+print. Round 2: (1) `except BaseException` also swallows KeyboardInterrupt and GeneratorExit at exit; (2)+(9) the API
+recorder is generic -- every class of the harness `sublime.py` and `print_fixture.py`, the Settings dict protocol
+beyond get/set -- not a named list; (3) `failure_words`, so the exit rewrites a claimed "failed" with the thread's
+words; (4) print_probe's rows on a cancelled or failed folder's exact contents stay exact (a `state.tmp` exists only
+mid-write); X4g alone holds the kept tmp; (5) the tmp keep is tied to keeping `state.js`, the abandon path still
+removes everything; (6) X8 reads Sublime's dispatch from `PDFPANE_SUBLIME_PLUGIN` and runs with 4215's and 4213's
+files; (7) H5's bound stated as ≤ ~2 s; (8) the recorder calls through on non-main threads, never changing the job
+thread's outcome; (10) printing.at_exit logs an escaped BaseException with `log_traceback("end_at_exit")`.
+The implementer's calls are listed with the rows below.
+
+**Rows** (each red on its named revert, `~/.claude-scratch/pdfpane/exit-cleanup/impl/reverts.py` and `reverts.out`):
+test_wiring `TestTheExitHook` (X1: the hook's shape); `tools/harness/exit_probe.py` X2 (the scratch folder; a late use
+makes nothing), X3 (the instance lock), X4a (a real tool killed before `on_exit` returns), X4b (the page says cancelled
+while the job is still held), X4c (a job not yet opened gets no state.js), X4d (cancel, then quit), X4e (done claimed,
+not written: done), X4f (no running write over the exit's final one), X4g1/X4g2 (state.tmp kept; no
+FileNotFoundError under a modelled browser hold), X4h (failed claimed: the thread's words), X5 (no API call on the
+main thread in any row, none from the job's threads on the cancel rows, nothing printed; a raising step, RuntimeError
+and SystemExit), X6a/X6b (idempotent, both orders), X7 (no relock), X8d0/X8d2 (through Sublime's own `on_exit`,
+`add_profiling` and `decorate_handler`: the next package's `on_exit` runs even when a step raises SystemExit). 4213's
+`Lib/python314/sublime_plugin.py` is byte for byte 4215's (md5 4df9be1a…), so 4213's py314 host decorates `on_exit` as
+4215's does (R2.6's new question), and X8 passes on both files. The implementer's calls: X4a holds the job's thread
+at `_halt`, so the plain-cancel revert is red by cause, not by a race; X4g1 reads the folder at `_clear`'s return (the
+thread's own write then consumes the tmp) and plants a stray `state.tmp` for the sweep's half; X4g2 also lets the job
+thread's `_clear` start only after the exit's first refused replace; X6's live job is held at `_halt`; the recorder
+leaves out enum classes and the harness's import hooks; the X5 save_places plant needs places dirtied, which every
+row's start does.
+
+**Rig:** RIG-EX1 is open in `docs/VERIFY.md` (dev rig, 4215: a normal exit leaves no scratch folder and no print lock
+of that run). RIG-EX2 (can File ▸ Exit come while a PdfPane modal is up, and does `on_exit` run then?) is optional.
+Open: where `log_path` points; whether 4213 dispatches `on_exit` at all on a real exit, and Linux/macOS hosts (both
+paths kept, idempotent).
+
 ## Outlines of damaged PDFs (Part 2)  *(built 2026-11-21, branch `outline-trust`)*
 
 **The problem (master).** `section_at` gives each page the last entry at or before it, over every `O` line that

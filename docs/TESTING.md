@@ -234,7 +234,7 @@ get exercised despite importing `sublime`, and it is the only layer that has
 ever caught a threading or lifecycle bug in this package. Both bugs it found
 were invisible to a full green suite *and* to reading the diff twice.
 
-Forty-four probes ship with it, and they are the only coverage the parts of
+Fifty-one probes ship with it, and they are the only coverage the parts of
 this package that talk to Sublime have. `example_probe.py` drives a search
 with the backend faked; `nav_probe.py` holds the back/forward stack and the
 remembered reading place, including the ratchet that walked it backwards one
@@ -245,7 +245,8 @@ drives both find UIs -- Sublime's panel heard through where its find lands
 on a real buffer, and the prompt that is its fallback, none of it reachable
 from `tests/`; `print_probe.py` drives Print, the `html_print` it hands on
 to and the print job, with a recording delegate registered as Default's
-and the browser a recorder. Three drive Copy ▸ Image through the real
+and the browser a recorder; `exit_probe.py` holds what runs at Sublime's
+exit, with the API down. Three drive Copy ▸ Image through the real
 viewer and the real MuPDF scan: `picture_scan_probe.py` the scan's
 scheduling on the text worker, `route_default_probe.py` the harness's fake
 clipboard route under master's own probes, and `copy_image_probe.py` the

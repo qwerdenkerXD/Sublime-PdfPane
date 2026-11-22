@@ -34,7 +34,7 @@ left, each answerable by a run of that rig (`../PdfPane-Rig`, frozen since
 2026-10-14) on its clean profile once its next build step (stage 1b) is in.
 Its first batch (2026-10-10) answered five, narrowed two, and found that a PDF
 tab never wears a project's scheme. Boxes marked [dev rig] are the dev rig's
-(`../PdfPane-DevRig`), the small rig agents drive while building: 31 are
+(`../PdfPane-DevRig`), the small rig agents drive while building: 32 are
 open, and Copy ▸ Image's jobs ran on it.
 Skip them in a sitting; a run that settles one moves it to
 *Answered* like any tick. Section 2 is gone from this list: it was a design
@@ -1141,6 +1141,27 @@ headless half is `native_probe.py` rows 85-91.
       drawn, then a press on Q's link. RQ-MM: the Example mousemap's
       ctrl+right-click on an unfocused selected P' and on P: does it fire,
       and in which view?
+
+## 16. Sublime's exit — new, 2026-11-22
+
+Built (design `~/.claude-scratch/pdfpane/exit-cleanup/design.md`, Round 2;
+`docs/PLAN.md`'s *Sublime's exit*). `PdfPaneListener.on_exit` runs
+printing's exit and then releases the scratch folder; the headless half is
+`exit_probe.py`.
+
+- [ ] [dev rig] **RIG-EX1: a normal exit leaves no scratch folder and no
+      print lock of that run** (4215). Reuse templeak's rig (the `tl-exit`
+      job, `probe/tl_probe.py`, `tools/templs.sh` extended to list
+      `pdfpane-instance-*.lock` in the private temp); one added py step after
+      the open, `PdfPane.core.printing.instance_id()`, its id logged; then the
+      rig's normal close (`run_command('exit')`, `reaped.ended` `[]`).
+      **Working** (fix commit by --repo/--commit, 3 runs): files/tmp holds no
+      `pdfpane-mutool-*` and no `pdfpane-instance-*.lock` after the exit; his
+      %TEMP% `pdfpane-mutool-*` listing (non-recursive) unchanged; TLProbe
+      logs ON_EXIT-LISTENER and no ATEXIT-*. **Control** (1 run, master
+      56735f1): the run's folder with owner.lock and the instance lock file
+      stay. Nothing to judge by eye: the answer is the listing lines in
+      `logs/*.temp.txt`. Optional: 1 run on 4213.
 
 ## 7. Before release (M5), and only then
 
