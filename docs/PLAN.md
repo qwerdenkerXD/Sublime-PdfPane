@@ -219,15 +219,16 @@ runs, 4215, R1/R2/R2s/R3 also 4213, his default Ubuntu-24.04, WSL mutool 1.23.10
 176-206 ms warm (an open's 188-242 ms on a worker, a save's 166-225 ms on the UI thread); R2 four spellings open and a
 mark saves in place (bytes checked inside WSL); R2s forward and inverse search through the share; **RW his winget
 mutool 1.28.5 opens, renders and saves a mark in place on a `\\wsl.localhost` PDF -- the Windows clause of S1 stays**;
-R3 S1 whole on the bar with no run naming the document, S3 with Sublime's box, the mark pending, Save As writes the
+R3 S1's text whole in the status and the console (on screen cut at 1920 px -- his eye, VERIFY §16) with no run naming the document, S3 with Sublime's box, the mark pending, Save As writes the
 copy (master under the same fake writes the mark); R4 S2 in WSL's own words, asked again; R5 print adds no ask. The rig
 found F1 (a drive-path print asked once, and a failing ask would have said a false S2 naming source.pdf) -> fixed
 (print's own copy is not a document, above), rerun 4/4: 0 asks. Not reachable live: S1m (Windows itself denies
 `\\wsl.localhost\<D>\mnt\c\...` with error 13 and PdfPane says 'no such file' -- pre-existing, left as is by his
 decision 2026-11-23: "we would fix it just to say something similar") and Find All's paused line (the text read is
 refused first; M10 headless). Declared (class 3): a `wsl --set-default` between print's scratch echo and its chain
-fails that print with mutool's 'cannot open' (no file of his written); after a default switch an open tab's find says
-"page N's text could not be read" with no S1 (the declared stale pass, seen live). Pre-existing, its own item: a
+fails that print with mutool's 'cannot open' (no file of his written); after a refusal, find says "no match ... (page
+N's text could not be read)" while the word is on screen and S1 is printed nowhere (a new surface). Seen live too: the
+declared stale pass (an open tab's reads on a stale cache after a default switch). Pre-existing, its own item: a
 failed forward search's line is set on the PDF's views while focus returns to the .tex, unseen (class 2).
 
 ## apply_phantoms' CPU: the trusted path, the bulk, close by the key, the kept memo  *(built 2026-11-23, branch `trusted-phantoms`)*
