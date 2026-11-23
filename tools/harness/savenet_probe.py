@@ -14318,8 +14318,12 @@ def _():
     path, view = locked_front("2b raises.pdf")
     real_verdict = P._verdict
 
+    class Planted(BaseException):
+        """Past `except Exception`, as F7's; not SystemExit, which is the
+        stop's own end and lets go of nothing (exit_probe X9c)."""
+
     def raising(back, path_, password):
-        raise SystemExit("the probe raises (2b (d))")
+        raise Planted("the probe raises (2b (d))")
     P._verdict = raising
     try:
         with held_probes() as works:
