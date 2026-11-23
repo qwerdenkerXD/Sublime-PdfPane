@@ -17507,7 +17507,11 @@ def _(arm, label):
 # ------------------------------------------- R2-1: a save that runs out of time
 
 def _spin(ms):
-    return "var t0 = Date.now(); while (Date.now() - t0 < %d) {}" % ms
+    """JS that holds the run `ms` ms of counted time (R._FORWARD_TIME_JS: a
+    J10 step back of the clock does not stretch it), in its own function so
+    it can stand in any block of the script."""
+    return ("(function () {%s var spun = stopwatch(); "
+            "while (spun() < %d) {} })();" % (R._FORWARD_TIME_JS, ms))
 
 
 @contextlib.contextmanager

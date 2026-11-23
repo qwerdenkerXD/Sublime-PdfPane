@@ -106,6 +106,34 @@ step in `flush_pending` (fixed), and five naming calls on views that have no
 file at all — the find diagnostics, the SyncTeX status, the extracted-text
 output and the two self-check views. Nothing else to do.
 
+## Counted time in every script: the outline walk under J10  *(built 2026-11-23, branch `forward-time`)*
+
+**The cause (measured, `~/.claude-scratch/pdfpane/p6/finding.md`).** J10: the WSL VM's realtime clock is stepped BACK
+by 2-3 s about every 31.5 s (journal 2026-11-22/23: 1,223 steps in 10.4 h, all backward), and mujs's `Date.now()`
+reads that clock (gettimeofday). The outline walk set `deadline = Date.now() + budget`, so a step inside it held a big
+outline's open or reload landing for the budget plus the step: 7.5 s against the 5 s X-SD-WALK promises, reproduced
+3/3 with an LD_PRELOAD step of 2.5 s (p6's flake, ~1 run in 6 while the VM steps). The skip check
+(`Date.now() - geometryBegan`) read a slow read short by the step, so it walked where it should skip. The picture
+scan already counted only Date.now's forward steps (design v4.1 10.12); Part 1's walk and skip missed that fact --
+a sweep-the-call-sites miss.
+
+**The fix.** ONE fragment, `_FORWARD_TIME_JS` (`now()` with the tests' `CLOCK`, and `stopwatch()`: the forward steps
+between its readings, a backward step counting 0), spliced once into each script that measures time:
+`_PICTURES_JS` (its slice, as before), `_OUTLINE_JS` and `_GEOMETRY_JS`. The walk reads a stopwatch per item; the
+geometry run's skip reads one started before its open, now once per page too, since a stopwatch read only twice
+cannot tell a step from a fast read. A step now costs the one interval it falls in (an item, a page; the open or a
+`loadOutline()` still hides up to its own length). Budgets and their values unchanged. The tests' spins (p6's
+25 ms entry, `_BUSY_JS`, test_timed_save's `spin` and pad timing, savenet_probe's `_spin`) count the same way, so a
+step no longer stretches a planted spin either. `tools/print/print.mjs` keeps `Date.now()`: Node, not mutool, and only
+a log line.
+
+**Rows** (test_renderer `TestGeometryOutline`; each red on its revert, `__pycache__` purged,
+`PYTHONDONTWRITEBYTECODE=1`): a scripted clock stepping back 2.5 s at the walk's 20th entry -- cut after 51 entries
+(revert, the deadline: 75); a read 4 s long by counted time whose clock says 1.5 s at the check -- OUTLINE-SKIPPED
+(revert, the difference: it walks); no script of renderer.py reads `Date.now` outside the fragment, which the three
+scripts splice once each (revert: any). test_picture_jobs row 3.29b (the slice under a step) green through the
+fragment; p6's real-time row green.
+
 ## An input panel in find's place collapses the park  *(built 2026-11-22, branch `park-collapse`)*
 
 **The rule it keeps.** PLAN item 1, *Decided while planning, 2026-09-12* (his, each agreed one at a time): "The panel
@@ -946,7 +974,8 @@ P counts unchanged. One whole-document mutool run fewer per open and per rebuild
   took ~7.7 s over 9p for big20k's 20,000 named-destination items -- the landing waited ~8 s more (the bar stuck on
   "13,241 of 20,000"), OUTLINE-CUT with no entry, then the worker read the whole outline again (14-16 s). Headless on
   ext4 it is 0.63 s for 100k entries, 1.66 s for 300k, 3.47 s for 600k (the review). So the geometry run **skips the
-  walk** when it has already run `WALK_SKIP_S` = 3 s (since before its open, on the script's own clock): it prints
+  walk** when it has already run `WALK_SKIP_S` = 3 s (since before its open, on the script's own counted clock, read
+  per page: *Counted time in every script*): it prints
   OUTLINE-SKIPPED, the entries are None, and the worker reads the outline once, as master always did. 3 s: pgfmanual's
   read, walk and wsl.exe spawn included, is 1.06-1.55 s (RS-2, SD-1) and must walk, about twice under it; big20k's
   7.3-9.5 s and the locked 10,368-page file's 8.6-11 s from the Windows drive must skip, more than twice over it. The
@@ -956,7 +985,7 @@ P counts unchanged. One whole-document mutool run fewer per open and per rebuild
 - **X-SD-SKIP (the skip's own cost):** a read over `WALK_SKIP_S` lands without its outline, so a rebuild of such a file
   drops the § at the landing (the None path) until the worker's read -- big20k on the Windows drive ~14-16 s (SD-4b's
   `outline()` times). Still better than master, which dropped it at the read's start, and than walking, which held the
-  landing ~8 s and then read the outline twice. Where the skip's clock starts (`geometryBegan`, before the open) is not
+  landing ~8 s and then read the outline twice. Where the skip's clock starts (`sinceBegan`, before the open) is not
   pinned by a row: the injected-clock row reads it only as "the run's start".
 
 **Part 2: outlines of damaged PDFs -- built 2026-11-21** (branch `outline-trust`; its own section below). Part 1 kept

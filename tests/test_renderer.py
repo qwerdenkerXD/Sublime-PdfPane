@@ -1781,8 +1781,10 @@ class TestRenderTinted(unittest.TestCase):
 
 # mutool spends this long inside a script that only waits, so a test can end
 # the process around it while the call is in flight; mutool then ends on its
-# own (and the test kills its session anyway).
-_BUSY_JS = ('var t = Date.now(); while (Date.now() - t < 3000) {} '
+# own (and the test kills its session anyway). Counted time, as every
+# script's (renderer._FORWARD_TIME_JS): a J10 step does not stretch it.
+_BUSY_JS = (renderer._FORWARD_TIME_JS +
+            'var spun = stopwatch(); while (spun() < 3000) {} '
             'print("done");\n')
 
 # A child process with its own temp folder: the backend found, then `body`.
@@ -4545,8 +4547,8 @@ var slowDoc = {
 		return items;
 	},
 	resolveLink: function (u) {
-		var t = Date.now();
-		while (Date.now() - t < 25) { }
+		var spun = stopwatch();         // the script's own, counted time (J10)
+		while (spun() < 25) { }
 		return 0;
 	}
 };
@@ -4576,12 +4578,20 @@ var slowDoc = {
     # second reading) finds the run long past WALK_SKIP_S.
     _LATE = ("var lateClock = 0;\n"
              "Date.now = function () { return (lateClock++) * 1e9; };\n")
-    # The same from its third reading on: the start and the skip check read
-    # 0, so the geometry run walks, and its budget cuts the walk.
-    _LATE_WALK = ("var lateClock = 0;\n"
+    # The same once the walk begins (the geometry run's call to it sets
+    # `walking`), 0 before: the skip check, however often its clock is read,
+    # finds no time gone, so the geometry run walks, and its budget cuts it.
+    _LATE_WALK = ("var lateClock = 0, walking = false;\n"
                   "Date.now = function () {\n"
-                  "\tlateClock++; return lateClock <= 2 ? 0 : lateClock * 1e9;\n"
+                  "\treturn walking ? (++lateClock) * 1e9 : 0;\n"
                   "};\n")
+
+    def late_walk(self):
+        """_GEOMETRY_JS under _LATE_WALK, its walk call setting `walking`."""
+        call = "walkOutline(doc, %d);" % int(renderer.WALK_BUDGET_S * 1000)
+        self.assertEqual(renderer._GEOMETRY_JS.count(call), 1)
+        return self._LATE_WALK + renderer._GEOMETRY_JS.replace(
+            call, "{ walking = true; %s }" % call)
 
     def test_p6_the_worker_walk_has_no_budget(self):
         """p6 (the review's F1): the worker's outline() walks with no
@@ -4593,8 +4603,7 @@ var slowDoc = {
         with mock.patch.object(renderer, "_OUTLINE_JS",
                                self._LATE + renderer._OUTLINE_JS):
             self.assertEqual(MUPDF.outline(VERIFY), whole)
-        with mock.patch.object(renderer, "_GEOMETRY_JS",
-                               self._LATE_WALK + renderer._GEOMETRY_JS):
+        with mock.patch.object(renderer, "_GEOMETRY_JS", self.late_walk()):
             boxes, entries = MUPDF.geometry_outline(VERIFY)
             rc, out, err = MUPDF._run_js(renderer._GEOMETRY_JS, VERIFY,
                                          args=("1",))
@@ -4626,6 +4635,81 @@ var slowDoc = {
         self.assertIsNone(entries)
         self.assertEqual(len(runs), 1)
         self.assertEqual(boxes, MUPDF.geometry(VERIFY))
+
+    def test_p6_a_backward_step_does_not_lengthen_the_walk(self):
+        """J10 in the walk: a scripted clock -- 100 ms an entry from the
+        walk's loadOutline on, 0 before, and a step back of 2.5 s at the
+        20th entry, as the VM's clock steps -- over a 400-entry outline
+        that resolves at once: the walk is cut after 51 entries, 5 s of
+        counted time, the step's entry counting 0 (no step: 50). Revert (a
+        deadline, Date.now() + budget): 75, the budget plus the step."""
+        budget = int(renderer.WALK_BUDGET_S * 1000)
+        call = "walkOutline(doc, %d);" % budget
+        self.assertEqual(renderer._GEOMETRY_JS.count(call), 1)
+        self.assertEqual(budget, 5000)
+        stepped = r"""
+var walking = false, entries = 0;
+Date.now = function () {
+	if (!walking) return 0;
+	entries++;
+	return 100 * entries - (entries >= 20 ? 2500 : 0);
+};
+var quickDoc = {
+	loadOutline: function () {
+		walking = true;
+		var items = [];
+		for (var i = 0; i < 400; i++) items.push({title: "E" + i, uri: "#page=1"});
+		return items;
+	},
+	resolveLink: function (u) { return 0; }
+};
+"""
+        script = stepped + renderer._GEOMETRY_JS.replace(
+            call, "walkOutline(quickDoc, %d);" % budget)
+        rc, out, err = MUPDF._run_js(script, OUTLINE, args=("1",))
+        said = _geometry_lines(out)
+        self.assertEqual(said[-1], "OUTLINE-CUT", err)
+        self.assertEqual(len([line for line in said if line.startswith("O ")]),
+                         51)
+
+    def test_p6_a_backward_step_does_not_hide_a_slow_read(self):
+        """J10 in the skip check: a scripted clock that reads 0 before the
+        open, 1.5 s after it, 4 s after the first page and then 1.5 s again
+        (a step back of 2.5 s) -- a read 4 s long by counted time whose
+        clock says 1.5 s at the check: OUTLINE-SKIPPED, no O line. Revert
+        (Date.now() - geometryBegan): 1.5 s, under WALK_SKIP_S, so it
+        walks."""
+        self.assertEqual(int(renderer.WALK_SKIP_S * 1000), 3000)
+        stepped = r"""
+var readings = 0;
+Date.now = function () {
+	var k = readings++;
+	return k === 0 ? 0 : k === 2 ? 4000 : 1500;
+};
+"""
+        rc, out, err = MUPDF._run_js(stepped + renderer._GEOMETRY_JS, VERIFY,
+                                     args=("1",))
+        said = _geometry_lines(out)
+        self.assertEqual(said[-1], "OUTLINE-SKIPPED", err)
+        self.assertFalse([line for line in said if line.startswith("O ")])
+
+    def test_p6_every_script_clock_is_counted_time(self):
+        """J10's sweep (DRY): `function stopwatch` once in renderer.py, in
+        _FORWARD_TIME_JS, which the three scripts that measure time splice
+        once each; and no script of renderer.py reads Date.now() outside
+        it. Revert: any deadline or difference read from Date.now()."""
+        with open(os.path.join(CORE, "renderer.py"), encoding="utf-8") as fh:
+            source = fh.read()
+        self.assertEqual(source.count("function stopwatch"), 1)
+        fragment = renderer._FORWARD_TIME_JS
+        for script in (renderer._GEOMETRY_JS, renderer._OUTLINE_JS,
+                       renderer._PICTURES_JS):
+            self.assertEqual(script.count(fragment), 1)
+        scripts = {name: value for name, value in vars(renderer).items()
+                   if name.endswith("_JS") and isinstance(value, str)}
+        self.assertGreater(len(scripts), 10)
+        for name, script in scripts.items():
+            self.assertNotIn("Date.now", script.replace(fragment, ""), name)
 
     def test_p7_the_count_reads_only_p_lines(self):
         """p7: LoadProgress on the new stream, split at every byte, counts

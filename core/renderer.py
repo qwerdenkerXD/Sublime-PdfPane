@@ -2900,6 +2900,32 @@ function saveIncremental() {
 }
 """
 
+# Time inside a script, ONE fragment for every script that measures any
+# (the picture scan's slice, the outline walk's budget, the geometry run's
+# skip check), spliced once into each; no script reads Date.now() itself.
+# The VM's realtime clock is stepped BACK by 2-3 s about every 31.5 s (J10),
+# and mujs has no monotonic clock: Date.now() reads gettimeofday. A deadline
+# (Date.now() + budget) therefore runs long by the step, and a difference
+# (Date.now() - began) reads short by it. A stopwatch counts only the
+# forward steps between its readings: a backward step counts 0, so it costs
+# the one interval it falls in, never the step (design v4.1 10.12). So it is
+# read often (per page, per item): in an interval with no reading in it --
+# an open, a loadOutline -- a step can still hide up to that interval.
+# CLOCK is the tests' scripted clock; null: Date.now.
+_FORWARD_TIME_JS = r"""
+var CLOCK = null;
+function now() { return CLOCK ? CLOCK() : Date.now(); }
+function stopwatch() {
+	var last = now(), counted = 0;
+	return function () {
+		var at = now();
+		if (at > last) counted += at - last;    // a backward step counts 0
+		last = at;
+		return counted;
+	};
+}
+"""
+
 # The outline walk, ONE fragment spliced into _OUTLINE_JS (the worker's
 # read) and into _GEOMETRY_JS (the open's and the reload's read, behind
 # scriptArgs[2] == "1"), so the two reads cannot drift apart (the section
@@ -2915,12 +2941,15 @@ function saveIncremental() {
 # own try: a throw prints OUTLINE-FAILED ("OUTLINE-FAILED cycle" for
 # mutool's "Cycle detected in outlines") and never fails the geometry
 # before it. OUTLINE-END
-# when it finished; OUTLINE-CUT past `budget` ms. Only the geometry run
+# when it finished; OUTLINE-CUT past `budget` ms of counted time (a
+# stopwatch from _FORWARD_TIME_JS, which a script splices before the walk,
+# started as the walk begins and read per item). Only the geometry run
 # passes one (WALK_BUDGET_S), so a huge outline cannot hold the landing
 # long (X-SD-WALK); the worker's outline() walks with none, as it always
 # did, and reads the whole outline the geometry run cut (the review, F1).
 WALK_BUDGET_S = 5
-# And the geometry run skips the walk when it has already run this long
+# And the geometry run skips the walk when it has already run this long,
+# counted from before its open and read once per page (_FORWARD_TIME_JS)
 # (OUTLINE-SKIPPED; the worker then reads the outline, as master did): the
 # budget is checked per item, and doc.loadOutline() before the first item
 # cannot be interrupted -- 7.7 s over 9p for big20k's 20,000 named-dest
@@ -2933,12 +2962,12 @@ WALK_BUDGET_S = 5
 WALK_SKIP_S = 3
 _OUTLINE_WALK_JS = r"""
 function walkOutline(d, budget) {
-	var deadline = Date.now() + budget;
+	var spent = stopwatch();
 	var cut = false;
 	function outlineItems(items, depth) {
 		if (!items) return;
 		for (var i = 0; i < items.length && !cut; i++) {
-			if (budget > 0 && Date.now() > deadline) { cut = true; return; }
+			if (budget > 0 && spent() > budget) { cut = true; return; }
 			var it = items[i];
 			var p = -1;
 			if (typeof it.page === "number") p = it.page;
@@ -2968,14 +2997,15 @@ function walkOutline(d, budget) {
 # produced by dvipdfm and friends. getBounds() resolves inheritance, applies
 # /Rotate, and intersects with the CropBox, which is the box `mutool draw`
 # actually rasterises.
-_GEOMETRY_JS = "var geometryBegan = Date.now();\n" + _OPEN_JS + \
-    _OUTLINE_WALK_JS + r"""
+_GEOMETRY_JS = _FORWARD_TIME_JS + "var sinceBegan = stopwatch();\n" + \
+    _OPEN_JS + _OUTLINE_WALK_JS + r"""
 if (locked) {
 	reportLock();
 } else {
 	var n = doc.countPages();
 	print("PAGES " + n);
 	for (var i = 0; i < n; i++) {
+		sinceBegan();                   // a reading per page: the skip's clock
 		var pg = doc.loadPage(i);
 		var b = pg.getBounds();
 		var mx0 = b[0], my0 = b[1], mx1 = b[2], my1 = b[3];
@@ -3008,7 +3038,7 @@ if (locked) {
 	// walk (SD-7: the flag flips only when something read is broken).
 	try { print("REPAIRED " + (doc.wasRepaired() ? 1 : 0)); } catch (e) { }
 	if (scriptArgs[2] == "1") {
-		if (Date.now() - geometryBegan > @WALK_SKIP_MS@) print("OUTLINE-SKIPPED");
+		if (sinceBegan() > @WALK_SKIP_MS@) print("OUTLINE-SKIPPED");
 		else walkOutline(doc, @WALK_BUDGET_MS@);
 	}
 }
@@ -3681,11 +3711,10 @@ function pictureDevice(on) {
 # A job is up to an index chunk's pages, and three things bound it (10.1):
 #   * the slice: at the first page boundary past SLICE_MS of counted time
 #     it writes `Y <n> slice` and ends, so a job holds the text worker 3 s
-#     plus two pages at most. Counted time is the sum of Date.now()'s
-#     forward steps between page boundaries: a backward step of the VM's
-#     clock (J10: ~2-2.5 s about every 30 s) counts 0, so it costs the one
-#     page it falls in, never the step (design v4.1 10.12; mujs has no
-#     monotonic clock). The first page is always scanned.
+#     plus two pages at most. Counted time is a stopwatch
+#     (_FORWARD_TIME_JS) read at each page boundary: a backward step of the
+#     VM's clock (J10) counts 0, so it costs the one page it falls in, never
+#     the step (design v4.1 10.12). The first page is always scanned.
 #   * the reopen: JPX is the one filter 1.23.10 decodes when an image loads,
 #     and the document's store keeps what it decoded. So each page's JPX
 #     pixels are counted from its resources -- forms, tiling patterns, soft
@@ -3699,17 +3728,15 @@ function pictureDevice(on) {
 # gc() after every page lets go of its display list.
 #
 # scriptArgs: the PDF, its password, the job's folder, then the pages.
-_PICTURES_JS = _OPEN_JS + _PICTURE_DEVICE_JS + r"""
+_PICTURES_JS = _FORWARD_TIME_JS + _OPEN_JS + _PICTURE_DEVICE_JS + r"""
 var LAZY = true;                // A4; the test of laziness turns it off
 var SLICE_MS = 3000;            // the tests set these three, as LAZY
 var HELD_MAX = 64 * 1048576;
 var PLACEMENTS_MAX = 5000;
 var REOPEN = scriptArgs[0];     // what a reopen opens: the tests point it away
-var CLOCK = null;               // the tests' scripted clock; null: Date.now
-function now() { return CLOCK ? CLOCK() : Date.now(); }
 var TRACE = false;              // the tests' counters: reopens, resource visits
 var folder = scriptArgs[2];
-var last = now(), counted = 0, held = 0, seen = {}, crowded = false, visits = 0;
+var sliceTime = stopwatch(), held = 0, seen = {}, crowded = false, visits = 0;
 function f2(v) { return String(Math.round(v * 100) / 100); }
 function f4(v) { return String(Math.round(v * 10000) / 10000); }
 function points(ps) {
@@ -3865,12 +3892,7 @@ if (locked) {
 	var out = new Buffer();
 	for (var a = 3; a < scriptArgs.length; a++) {
 		var n = parseInt(scriptArgs[a]);
-		if (a > 3) {
-			var at = now();
-			if (at > last) counted += at - last;    // a backward step counts 0
-			last = at;
-			if (counted > SLICE_MS) { out.writeLine("Y " + n + " slice"); break; }
-		}
+		if (a > 3 && sliceTime() > SLICE_MS) { out.writeLine("Y " + n + " slice"); break; }
 		if (a > 3 && held > HELD_MAX) {     // before the page's try, never in it
 			held = 0; seen = {};
 			try {
@@ -4079,7 +4101,7 @@ if (locked) {
 }
 """.replace("@PNG@", COPY_PNG).replace("@PAM@", COPY_PAM)
 
-_OUTLINE_JS = _OPEN_JS + _OUTLINE_WALK_JS + r"""
+_OUTLINE_JS = _FORWARD_TIME_JS + _OPEN_JS + _OUTLINE_WALK_JS + r"""
 if (locked) {
 	reportLock();
 } else {

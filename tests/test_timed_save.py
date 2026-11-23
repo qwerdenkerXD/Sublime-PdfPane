@@ -49,8 +49,11 @@ SLACK = 1.0
 
 
 def spin(ms):
-    """A planted spin: JS that holds the run `ms` milliseconds."""
-    return "var t0 = Date.now(); while (Date.now() - t0 < %d) {}" % ms
+    """A planted spin: JS that holds the run `ms` milliseconds of counted
+    time (R._FORWARD_TIME_JS: a J10 step back of the clock does not stretch
+    it). Its own function, so it can stand in any block of the script."""
+    return ("(function () {%s var spun = stopwatch(); "
+            "while (spun() < %d) {} })();" % (R._FORWARD_TIME_JS, ms))
 
 
 def filler(n):
@@ -180,8 +183,8 @@ class TestTheReportGetsOut(_Flushes):
         build = build[:build.index("\n")]
         probe = os.path.join(self.dir, "pad.js")
         with open(probe, "w") as f:
-            f.write("var t = Date.now();\n%s\nprint((Date.now() - t) + \" \" "
-                    "+ PAD.length);\n" % build)
+            f.write("%svar took = stopwatch();\n%s\nprint(took() + \" \" "
+                    "+ PAD.length);\n" % (R._FORWARD_TIME_JS, build))
         out = subprocess.run(MUPDF.argv("mutool", "run", probe),
                              capture_output=True, timeout=60).stdout.split()
         self.assertEqual(out[1], b"8192")
