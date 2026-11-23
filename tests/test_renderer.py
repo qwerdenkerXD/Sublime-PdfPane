@@ -6354,42 +6354,86 @@ class TestOtherDistro(unittest.TestCase):
             "(WSL did not name its default distribution).\n" % unc)
         self.assertEqual(trouble[0][renderer.ENTRY_KIND], "failed")
 
-    def test_m8_print_passes_on_the_cache(self):
-        """M8: a print's chain on the WSL scratch copy, the cache filled:
-        no printenv; a stale cache: one ask in all, and the chain runs.
-        Revert: a fresh ask inside apply_annotations."""
-        backend = self.mupdf()
-        copy = ("\\\\wsl.localhost\\Ubuntu-F15\\tmp\\pdfpane-print-1\\"
-                "a.pdf")
-        runner = _Runner(self.runs)
+    def print_chain(self, backend, echoed):
+        """A print's WSL chain as printing runs it: print_scratch (its
+        echo naming `echoed`), print_copy of a drive-path source, then
+        the marks, the print rules and a chunk on the copy. Returns
+        (the copy, the OtherDistro refusals raised)."""
+        runs = self.runs
+
+        class Runner:
+            def run(self, argv, timeout=120):
+                runs.append(list(argv))
+                if "mkdir -m 700" in " ".join(argv):
+                    return 0, (echoed + "\nFilesystem 1024-blocks Used "
+                               "Available Capacity Mounted on\n/dev/sdc "
+                               "1000000 1 999999 1% /\n").encode(), ""
+                if argv[len(argv) - 4:len(argv) - 2] == ["cp", "--"]:
+                    return 0, b"", ""
+                return 1, b"", "error: fake run"
+        runner = Runner()
         note = PageAnnotation(0, "Text", [(100.0, 100.0, 118.0, 118.0)],
                               "f15", (1.0, 1.0, 0.0))
+        scratch = backend.print_scratch(runner, "pdfpane-print-1")
+        copy = backend.print_copy(
+            # forward slashes: os.path.basename here is posixpath's
+            runner, "C:/Users/u/AppData/Local/Temp/pdfpane-print-1/"
+            "source.pdf", scratch)
+        refused = []
+        for call in (lambda: backend.apply_annotations(
+                        copy, additions=[note], runner=runner, w1=False),
+                     lambda: backend.prepare_print(runner, copy),
+                     lambda: backend.print_chunk(runner, copy, self.out,
+                                                 [1], 100, scratch=scratch)):
+            try:
+                call()
+            except RendererError as e:
+                if getattr(e, "distro_cause", None):
+                    refused.append(str(e))
+        return copy, refused
 
-        def chain():
-            for call in (lambda: backend.apply_annotations(
-                            copy, additions=[note], runner=runner, w1=False),
-                         lambda: backend.prepare_print(runner, copy),
-                         lambda: backend.print_chunk(runner, copy, self.out,
-                                                     [1], 100)):
-                try:
-                    call()
-                except RendererError as e:
-                    self.assertIsNone(getattr(e, "distro_cause", None), e)
+    def test_m8_print_passes_on_the_cache(self):
+        """M8 (as rig F1 corrected it): a print's chain on its WSL scratch
+        copy asks nothing -- the cache filled, or stale -- and its runs
+        name the copy's /tmp path, master's bytes. Reverts: a fresh ask
+        inside apply_annotations; print_copy's copy a plain host path."""
+        backend = self.mupdf()
         self.asked.answer = _named(self.OURS)
-        backend.path(copy)                      # the cache filled
-        before = self.asked.asks()
-        chain()
-        self.assertEqual(self.asked.asks(), before)
-        self.assertTrue(self.naming("/tmp/pdfpane-print-1/a.pdf"))
-        renderer.forget_default()
-        self.asked.answer = _named("Old-F15")
-        renderer.default_distro()               # a stale cache
-        self.asked.answer = _named(self.OURS)
-        before = self.asked.asks()
-        del self.runs[:]
-        chain()
-        self.assertEqual(self.asked.asks(), before + 1)
-        self.assertTrue(self.naming("/tmp/pdfpane-print-1/a.pdf"))
+        renderer.default_distro()               # the cache filled
+        for state in ("filled", "stale"):
+            with self.subTest(state):
+                if state == "stale":
+                    renderer.forget_default()
+                    self.asked.answer = _named("Old-F15")
+                    renderer.default_distro()
+                    self.asked.answer = _named(self.OURS)
+                before = self.asked.asks()
+                del self.runs[:]
+                copy, refused = self.print_chain(backend, self.OURS)
+                self.assertEqual((self.asked.asks(), refused), (before, []))
+                self.assertEqual(
+                    copy, "\\\\wsl.localhost\\Ubuntu-F15\\tmp\\"
+                    "pdfpane-print-1\\source.pdf")
+                self.assertTrue(self.naming(
+                    "/tmp/pdfpane-print-1/source.pdf"))
+
+    def test_f1_a_drive_path_print_asks_nothing(self):
+        """Rig F1: printing a drive-path PDF in a session whose cache is
+        empty asks the default distribution nothing, and with an ask that
+        would fail it never says S2 (master asked nothing either). Revert:
+        print_copy's copy a plain host path (the chain's runs go through
+        the document check: one ask, and S2 naming source.pdf)."""
+        backend = self.mupdf()
+        for answer in (_named(self.OURS), (1, b"oops\n", b"", None)):
+            with self.subTest(answer=answer):
+                renderer.forget_default()
+                self.asked.answer = answer
+                del self.runs[:]
+                _copy, refused = self.print_chain(backend, self.OURS)
+                self.assertEqual((self.asked.asks(), refused), (0, []))
+                self.assertIsNone(renderer._default)
+                self.assertTrue(self.naming(
+                    "/tmp/pdfpane-print-1/source.pdf"))
 
     def test_m15_discovery_asks_no_distribution(self):
         """M15: discovering a bare-name WSL mutool records no printenv.

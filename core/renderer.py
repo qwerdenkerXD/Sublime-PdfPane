@@ -1534,6 +1534,21 @@ class ToolPath(str):
         return self
 
 
+class ScratchCopy(str):
+    """The host path of print_copy's copy in print_scratch's folder, and
+    its `tool_path` there. The file is PdfPane's own, in the distribution
+    that has just named itself (print_scratch's echo), so Backend.path
+    hands the tool `tool_path` as it is: no document check, no ask of the
+    default distribution, no refusal (F15 rig F1). Read by attribute, as
+    a module reload of renderer leaves an in-flight print's object of the
+    old class."""
+
+    def __new__(cls, host, tool_path):
+        self = str.__new__(cls, host)
+        self.tool_path = tool_path
+        return self
+
+
 def is_wsl_override(path):
     r"""Is an explicit tool path one PdfPane runs inside WSL? On Windows only:
     a WSL UNC path (\\wsl$ or \\wsl.localhost, either slash or behind
@@ -2947,9 +2962,14 @@ class Backend:
     def path(self, p):
         """Translate a host path for whichever side the tool runs on: in
         WSL through wsl_doc_path, so every run naming a document of another
-        distribution than the default is refused before it starts (F15)."""
-        return (wsl_doc_path(p, self.doc_tool, self.doc_setting)
-                if self.mode == "wsl" else p)
+        distribution than the default is refused before it starts (F15) --
+        but print's own copy in WSL (a ScratchCopy) as its tool path."""
+        if self.mode != "wsl":
+            return p
+        own = getattr(p, "tool_path", None)
+        if own is not None:
+            return own
+        return wsl_doc_path(p, self.doc_tool, self.doc_setting)
 
     def check_document(self, pdf):
         """The in-place save's own ask (F15 rule 3): in WSL, raise
@@ -5933,7 +5953,10 @@ class MuPdfBackend(Backend):
             return None
         if sys.platform != "win32":
             return tool                 # off Windows the tool's /tmp is ours
-        return scratch[1].rstrip("\\/") + "\\" + os.path.basename(source)
+        # Ours, in the distribution print_scratch's echo named: the chain
+        # hands the tool `tool` with no document check (F15 rig F1).
+        return ScratchCopy(scratch[1].rstrip("\\/") + "\\"
+                           + os.path.basename(source), tool)
 
     def scratch_free(self, runner, scratch, timeout=30):
         if scratch is None:
