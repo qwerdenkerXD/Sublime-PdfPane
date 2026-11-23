@@ -15,7 +15,10 @@ answer row also checks that the PDF's `pdfpane_sync` is master's text,
 character for character, and that no status_message was used (BAR.showing
 is empty: option (b), not an echo) -- L/M excepted, which ARE status
 messages. The spec's rows (fwdfail/spec.md section 11) keep their names;
-the revert that turns each one RED is in the build notes.
+the revert that turns each one RED is in the build notes. F7-F9 also
+check the console line those three answers print once (his 'ok, write the
+console line', 2026-11-23), S1/S2 that a success prints none, N2 that the
+retried press prints once.
 
     D=$(mktemp -d); ln -s "$PWD" "$D/PdfPane"; cp tools/harness/*.py "$D/"
     cd "$D" && python3 forward_line_probe.py
@@ -456,8 +459,11 @@ def advance_to(t):
     sublime._now[0] = max(sublime._now[0], t)
 
 
+CONSOLE = []         # what the last press printed, line by line
+
+
 def answer_row(label, setup, expected, source=None, keep_focus=True,
-               modal=None):
+               modal=None, printed=None):
     """One press whose answer is a line: the TEX line is the PDF's, the
     PDF's is master's, no transient line, written with the focus back on
     the .tex, erased once at +6000. Returns what was seen."""
@@ -465,7 +471,11 @@ def answer_row(label, setup, expected, source=None, keep_focus=True,
     fresh()
     setup()
     start = sublime._now[0]
-    press(source, keep_focus=keep_focus)
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out):
+        press(source, keep_focus=keep_focus)
+    sys.stdout.write(out.getvalue())
+    CONSOLE[:] = [l for l in out.getvalue().splitlines() if l.strip()]
     seen = dict(tex=tex_line(source), pdf=pdf_line(), showing=BAR.showing,
                 messages=list(BAR.messages), errors=len(sublime._errors),
                 y=pdf.y, focused=focused_name(), runs=len(RUNS))
@@ -482,6 +492,13 @@ def answer_row(label, setup, expected, source=None, keep_focus=True,
               % (label, source.name),
               len(sets) == 1 and sets[0][4] == source.name,
               repr([(w[4], w[5] - start) for w in sets]))
+    if printed is not None:
+        # The console line (his 'ok, write the console line'): the bar's
+        # line, printed once; and never a success's line.
+        lines = [l for l in CONSOLE if l == expected]
+        check("%s: console line %s" % (label, "once" if printed
+                                       else "none of it"),
+              len(lines) == (1 if printed else 0), repr(CONSOLE))
     if modal is not None:
         check("%s: modal %d (the modal-once rule, unchanged)"
               % (label, modal), seen["errors"] == modal,
@@ -540,14 +557,14 @@ def real():
 # ================================================================ S1-S4
 
 def s1():
-    seen = answer_row("S1 success", ok, M["A"])
+    seen = answer_row("S1 success", ok, M["A"], printed=False)
     check("S1 the PDF moved (the landing ran)", seen["y"] > 0,
           "y=%.0f" % seen["y"])
 
 
 guarded("S1", s1)
 guarded("S2", lambda: answer_row("S2 stale success (the caveat whole)",
-                                 stale_success, M["B"]))
+                                 stale_success, M["B"], printed=False))
 CHAPTER = TexView(os.path.join(FIX, "chapter.tex"), row=4, name="CHAPTER",
                   vid=203)
 WIN._views.append(CHAPTER)
@@ -663,12 +680,13 @@ def untagged():
     DEFAULT[0] = (VIEW_NO_TAG, None)
 
 
-guarded("F7a", lambda: answer_row("F7 I1 not part of", untagged, M["I1"]))
+guarded("F7a", lambda: answer_row("F7 I1 not part of", untagged, M["I1"],
+                                  printed=True))
 CROPPED = TexView(os.path.join(FIX, "cropped.tex"), row=4, name="CROPPED",
                   vid=204)
 WIN._views.append(CROPPED)
 guarded("F7b", lambda: answer_row("F7 R2 real synctex, cropped.tex", real,
-                                  M["R2"], source=CROPPED))
+                                  M["R2"], source=CROPPED, printed=True))
 
 
 def untagged_stale():
@@ -677,14 +695,15 @@ def untagged_stale():
 
 
 guarded("F8", lambda: answer_row("F8 I2 not in the (stale) data",
-                                 untagged_stale, M["I2"]))
+                                 untagged_stale, M["I2"], printed=True))
 
 
 def empty():
     DEFAULT[0] = (VIEW_EMPTY, None)
 
 
-guarded("F9", lambda: answer_row("F9 J nothing for the line", empty, M["J"]))
+guarded("F9", lambda: answer_row("F9 J nothing for the line", empty, M["J"],
+                                 printed=True))
 
 
 def f10():
@@ -754,13 +773,19 @@ def n2():
     gate = Gate("", V.SyncProblem("exited with code 1", ""))
     ANSWERS.append(gate)
     DEFAULT[0] = (VIEW_EMPTY, None)
-    before = press(held=gate)
-    viewer.doc_gen += 1                     # on the UI thread, as a reload
-    gate.release()
-    deliver(before)
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out):
+        before = press(held=gate)
+        viewer.doc_gen += 1                 # on the UI thread, as a reload
+        gate.release()
+        deliver(before)
+    sys.stdout.write(out.getvalue())
     check("N2 again: the retry ran (2 runs) and TEX has its answer",
           len(RUNS) == 2 and tex_line() == M["J"] and pdf_line() == M["J"],
           "runs %d %r %r" % (len(RUNS), tex_line(), pdf_line()))
+    check("N2 again: one console line for the one press",
+          out.getvalue().splitlines().count(M["J"]) == 1,
+          repr(out.getvalue().splitlines()))
     advance()
 
 

@@ -8730,9 +8730,14 @@ class Viewer:
                                int(column), bool(retry),
                                bool(loud), tell_source)).start()
 
-    def _forward_line(self, text, tell_source=None):
+    def _forward_line(self, text, tell_source=None, console=False):
         """A forward search's answer: the PDF's line as every sync line, and
-        the same text on the view the press came from."""
+        the same text on the view the press came from. `console`: the line
+        is printed as well -- for the answers no other part prints (not
+        part of, not in the data, nothing for: his 'ok, write the console
+        line', 2026-11-23), as every failure already prints its own."""
+        if console:
+            print(text)
         self._set_sync_status(text)
         if tell_source is not None:
             tell_source(text, self)
@@ -8882,22 +8887,26 @@ class Viewer:
         if untagged is not None:
             # The one machine-readable "this file is not part of this
             # document" signal synctex gives, and it arrives on stdout with
-            # exit 0 like everything else.
+            # exit 0 like everything else. These three answers print their
+            # line too: nothing else does, and a press he did not watch
+            # left no trace once the 6 s line was gone.
             if stale:
                 return self._forward_line(
                     "PdfPane: %s is not in the SyncTeX data, which is %s "
                     "older than the PDF -- rebuild with -synctex=1"
-                    % (name, _duration(behind)), tell_source)
+                    % (name, _duration(behind)), tell_source,
+                    console=True)
             return self._forward_line(
                 "PdfPane: %s is not part of %s -- is this the right PDF?"
-                % (name, os.path.basename(self.path)), tell_source)
+                % (name, os.path.basename(self.path)), tell_source,
+                console=True)
         if not records:
             # `view` snaps to the nearest thing it knows and answers exit 0
             # even for a comment line, so an empty result really does mean
             # the document has nothing for this file at all.
             return self._forward_line(
                 "PdfPane: SyncTeX has nothing for %s:%d%s"
-                % (name, line, note), tell_source)
+                % (name, line, note), tell_source, console=True)
         if not self.layout or not self.n_pages():
             # A tab that exists but has no geometry yet would clamp every
             # page to 1 and announce it, which reads as an answer.
