@@ -1,12 +1,17 @@
 """Probe: what PdfPane does at Sublime's exit (exit cleanup, 2026-11-22).
 
-At a normal exit only the listeners' on_exit runs -- no plugin_unloaded, no
-atexit (4215, Windows; rig 'Scratch at exit', 2026-11-21) -- and it runs
-after Sublime has shut its API down, with stdout and stderr swapped for a
-StringIO that Sublime writes to a log file only when something was printed.
-PdfPaneListener.on_exit -> pdfpane.at_exit runs printing.at_exit (a live
-print job ended by Job.end_at_exit, the instance lock let go) and then
-renderer.release_scratch. These rows hold it, on print_fixture's fakes.
+At a normal exit neither plugin_unloaded nor atexit runs (4215, Windows;
+rig 'Scratch at exit', 2026-11-21); with hot_exit 'always' only the
+listeners' on_exit runs, with it false every view's on_pre_close and
+on_close run first (relay, 2026-11-23). on_exit runs after Sublime has shut
+its API down, with stdout and stderr swapped for a StringIO that Sublime
+writes to a log file only when something was printed. PdfPaneListener.on_exit
+-> pdfpane.at_exit runs three steps: printing.at_exit (a live print job
+ended by Job.end_at_exit, the instance lock let go), renderer.close_start_gate
+(the start gate, E1: no wsl.exe started suspended after it, one in its window
+resumed before it returns) and renderer.release_scratch. These rows hold it,
+on print_fixture's fakes; X9-X9c add tests/windows_fakes.py's Windows
+stand-ins (the same as test_killable's).
 
     D=$(mktemp -d); ln -s "$PWD" "$D/PdfPane"; cp tools/harness/*.py "$D/"
     cd "$D" && python3 exit_probe.py            every row
@@ -30,8 +35,8 @@ the job's threads. stdout and stderr are one StringIO during on_exit, read
 at its return, before any held thread is released.
 
 Each hold is an Event on a wrapper that blocks only on the job's own thread,
-so a row's interleaving is caused, never timed -- except X4f's release,
-which a timer makes 0.2 s after on_exit starts.
+so a row's interleaving is caused, never timed -- except X4f's and X9's
+releases, which a timer makes 0.2 s after on_exit starts.
 
 Rows (the exit-cleanup design's Round 2, R2.4; X1 is test_wiring's
 TestTheExitHook):
@@ -47,7 +52,7 @@ TestTheExitHook):
   X4g2 the exit's state write, retrying, meets no FileNotFoundError
   X4h  failed claimed, not yet written: the exit writes the thread's words
   X4i  the browser has the page, the job's thread not yet woken: cancelled
-  X5r  a step raising RuntimeError: the next step runs, the traceback logged
+  X5r  a step raising RuntimeError: the next steps run, the traceback logged
   X5s  the same with SystemExit
   X5e  a SystemExit inside end_at_exit: the tool dead, the instance lock goes
   X6a  on_exit twice, then the unload steps: quiet, nothing comes back
@@ -56,11 +61,17 @@ TestTheExitHook):
   X8d0 Sublime's own dispatch (read from PDFPANE_SUBLIME_PLUGIN, as
   X8d2 boot_probe reads the loader; SKIPPED without it): a normal exit, and
        a step raising SystemExit -- the next package's on_exit still runs
+  X9   a wsl.exe start parked between its suspended Popen and its resume:
+       on_exit returns only after the resume, silent, the folder gone
+  X9b  a wsl.exe start after the exit: SystemExit, nothing made or printed
+  X9c  _probe's geometry refused by the gate: the probe ends silently, no
+       traceback, no set_timeout
 """
 import __future__
 import ast
 import enum
 import importlib.abc
+import importlib.util
 import io
 import os
 import shutil
@@ -75,7 +86,7 @@ import types
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROWS = ["X2", "X3", "X4a", "X4b", "X4c", "X4d", "X4e", "X4f", "X4g1", "X4g2",
         "X4h", "X4i", "X5r", "X5s", "X5e", "X6a", "X6b", "X7", "X8d0",
-        "X8d2"]
+        "X8d2", "X9", "X9b", "X9c"]
 HOLD = 20       # the longest any hold or wait may take, in seconds
 
 
@@ -778,7 +789,7 @@ def row_X5(label, kind):
     api_up(saved)
     check("X5 %s: a raising step 1 (%s): on_exit returns" % (
         label, kind.__name__), raised is None, repr(raised))
-    check("X5 %s: ... step 2 still ran, the folder is gone" % label,
+    check("X5 %s: ... step 3 still ran, the folder is gone" % label,
           not mutool(), mutool())
     check("X5 %s: ... the traceback is in the StringIO" % label,
           "planted by exit_probe" in out and kind.__name__ in out,
@@ -880,6 +891,182 @@ def row_X7():
     end_job(job)
 
 
+# ---------------------------------------- X9: the start gate (E1)
+
+def windows_fakes():
+    """tests/windows_fakes.py, by path (tests/ is not a package): the same
+    fakes test_killable's Windows rows use."""
+    path = os.path.join(print_fixture.REPO, "tests", "windows_fakes.py")
+    spec = importlib.util.spec_from_file_location("windows_fakes", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+WF = windows_fakes()
+WSL = ["wsl.exe", "-e", "mutool"]
+
+
+def stand_in_windows(**answers):
+    """This row's renderer as on Windows (test_killable's _Windows): the
+    real _JobApi of this R over fake DLLs, a fake Popen, one call log. The
+    fake tool's pipes and exit wait for the row's end. -> (call log, the
+    events that end the fake tools)."""
+    calls = WF._Calls()
+    ends = threading.Event(), threading.Event()
+    R._ON_WINDOWS = True
+    R._JOBS = WF.job_api(R, calls, **answers)
+    R.subprocess = WF.fake_subprocess(
+        lambda argv, **kw: WF.FakePopen(calls, argv, eof=ends[0],
+                                        exits=ends[1], **kw))
+    return calls, ends
+
+
+def late_start(label):
+    """A wsl.exe start on a thread of its own, after the exit: -> (the
+    thread ended, what it made or the SystemExit's text, the exceptions
+    threading's hook saw, what was printed)."""
+    box, hooked = [], []
+
+    def start():
+        try:
+            box.append(R._Started(list(WSL)))
+        except SystemExit as e:
+            box.append(str(e))
+            raise
+    hook = threading.excepthook
+    threading.excepthook = lambda args: hooked.append(args.exc_type)
+    thread = threading.Thread(target=start, name=label, daemon=True)
+    try:
+        with quiet() as said:
+            thread.start()
+            thread.join(HOLD)
+    finally:
+        threading.excepthook = hook
+    return not thread.is_alive(), box, hooked, said.getvalue()
+
+
+def row_X9():
+    prime()
+    reached, release = threading.Event(), threading.Event()
+
+    def assign(*args):
+        reached.set()
+        release.wait(HOLD)
+        return 1
+    calls, ends = stand_in_windows(AssignProcessToJobObject=assign)
+    box = {}
+
+    def start():
+        try:
+            box["started"] = R._Started(list(WSL))
+        except BaseException as e:          # noqa: B036
+            box["raised"] = e
+    worker = threading.Thread(target=start, name="X9 start", daemon=True)
+    worker.start()
+    check("X9 setup: a wsl.exe start parked between its suspended Popen "
+          "and its resume", reached.wait(HOLD) and calls.names()
+          == ["CreateJobObjectW", "Popen", "AssignProcessToJobObject"],
+          calls.names())
+    timer = threading.Timer(0.2, release.set)
+    saved = api_down()
+    timer.start()
+    out, raised, took = exit_now()
+    calls.append(("on_exit returned",))
+    names = calls.names()
+    check("X9 on_exit returned after the release", took >= 0.15,
+          round(took, 3))
+    check("X9 ... NtResumeProcess logged before its return",
+          "NtResumeProcess" in names and names.index("NtResumeProcess")
+          < names.index("on_exit returned"), names)
+    worker.join(HOLD)
+    started = box.get("started")
+    check("X9 the start was resumed in its job",
+          started is not None and started.job == WF.JOB, box)
+    check("X9 the gate closed, nothing left counted",
+          R._gate_closed is True and R._unresumed == 0,
+          (R._gate_closed, R._unresumed))
+    check("X9 X2's folder is gone", not mutool(), mutool())
+    quiet_exit(out, raised, "X9")
+    api_up(saved)
+    timer.join(HOLD)
+    for end in ends:
+        end.set()
+
+
+def row_X9b():
+    prime()
+    calls, ends = stand_in_windows()
+    saved = api_down()
+    out, raised, _ = exit_now()
+    quiet_exit(out, raised, "X9b")
+    ended, box, hooked, said = late_start("X9b late start")
+    check("X9b a wsl.exe start after the exit: its thread ends by SystemExit",
+          ended and box == ["PdfPane: the process is exiting"]
+          and hooked == [SystemExit], (ended, box, hooked))
+    check("X9b ... nothing made (the call log is empty)", calls == [],
+          calls)
+    check("X9b ... nothing printed", said == "", said[-600:])
+    main = [c[2] for c in CALLS if c[1]]
+    check("X5 X9b: no API call on the main thread", not main, main)
+    api_up(saved)
+    for end in ends:
+        end.set()
+
+
+class GatedGeometry:
+    """A backend whose geometry() is a non-script wsl.exe run (Poppler's
+    pdfinfo's shape): through the stand-ins it reaches the start gate
+    itself, not _in_scratch. Records its thread and what it raised."""
+
+    def __init__(self):
+        self.entered = threading.Event()
+        self.threads, self.raised = [], []
+
+    def geometry(self, pdf, password=None):
+        self.threads.append(threading.current_thread())
+        self.entered.set()
+        try:
+            return R.run(["wsl.exe", "-e", "pdfinfo", pdf])
+        except BaseException as e:          # noqa: B036
+            self.raised.append(e)
+            raise
+
+
+def row_X9c():
+    prime()
+    calls, ends = stand_in_windows()
+    saved = api_down()
+    out, raised, _ = exit_now()
+    quiet_exit(out, raised, "X9c")
+    back = GatedGeometry()
+    ask = P._Ask(window, None, os.path.join(TMP, "read.pdf"))
+    before = len(CALLS)
+    with quiet() as said:
+        P._probe(ask, back, None)
+        entered = back.entered.wait(HOLD)
+        for thread in back.threads:
+            thread.join(HOLD)
+    ended = entered and not any(t.is_alive() for t in back.threads)
+    check("X9c setup: the probe's geometry ran on its own thread, ended",
+          ended and back.threads
+          and back.threads[0] is not threading.main_thread(),
+          (entered, back.threads))
+    check("X9c ... it met the gate's refusal (nothing made)",
+          [str(e) for e in back.raised] == ["PdfPane: the process is exiting"]
+          and all(type(e) is SystemExit for e in back.raised)
+          and calls == [], (back.raised, calls))
+    check("X9c ... the probe ended silently: nothing printed",
+          said.getvalue() == "", said.getvalue()[-600:])
+    timers = [c for c in CALLS[before:] if "set_timeout" in c[2]]
+    check("X9c ... and no set_timeout", not timers, timers)
+    main = [c[2] for c in CALLS if c[1]]
+    check("X5 X9c: no API call on the main thread", not main, main)
+    api_up(saved)
+    for end in ends:
+        end.set()
+
+
 # ------------------------------------------- X8: Sublime's own dispatch
 
 DISPATCH = ("add_profiling", "trap_exceptions", "decorate_handler",
@@ -961,7 +1148,7 @@ def row_X8(label, planted):
         check("X8d0 ... no scratch folder and no instance lock left",
               not mutool() and not locks(), (mutool(), locks()))
     else:
-        check("X8d2 step 1 raising SystemExit: step 2 ran, the folder gone",
+        check("X8d2 step 1 raising SystemExit: step 3 ran, the folder gone",
               not mutool(), mutool())
         check("X8d2 ... the next package's on_exit ran, nothing escaped",
               Sentinel.ran and escaped is None,

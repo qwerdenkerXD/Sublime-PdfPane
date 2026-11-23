@@ -12,8 +12,10 @@ over a fake kernel32 and ntdll and a fake Popen; whether wsl.exe's tree
 really lands in the job is the rig's (killable/design.md, R0 and R1).
 
 Rows H1-H13 of killable/design.md section 8; H10 and H12 are in
-test_wiring.py. The Windows fakes are tests/windows_fakes.py, shared with
-the harness's exit_probe.py.
+test_wiring.py. Rows G1-G6 are the exit's start gate (E1, PLAN's "Sublime's
+exit"): no wsl.exe left suspended when the plugin host dies at the exit;
+W1 is test_wiring's TestTheExitHook, X9-X9c tools/harness/exit_probe.py.
+The Windows fakes are tests/windows_fakes.py, shared with exit_probe.
 """
 
 import contextlib
@@ -701,6 +703,234 @@ class TestAStuckSaveSaysWhatItSaid(_Windows):
         self.assertIn("still holds its output", said)
         self.assertEqual((rc, out), (-1, b""))
         self.assertEqual(err, "TIMED OUT after 0.2s: wsl.exe")
+
+
+class _Gate(_Windows):
+    """The start gate's rows (E1): _Windows' stand-ins, the gate's two names
+    set clean here and reset only after every park is released and every
+    thread of the row joined -- a worker's `finally` after the reset would
+    leave the count at -1 for the next row."""
+
+    def setUp(self):
+        super().setUp()
+        R._gate_closed = False
+        R._unresumed = 0
+        self.assertEqual((R._gate_closed, R._unresumed), (False, 0))
+        # Registered first, so it runs last: after wind_down.
+        self.addCleanup(self.reset_gate)
+        self.parks, self.threads, self.taken = [], [], 0
+        self.park_lock = threading.Lock()
+        self.addCleanup(self.wind_down)
+
+    def reset_gate(self):
+        R._gate_closed = False
+        R._unresumed = 0
+
+    def wind_down(self):
+        for _reached, release in self.parks:
+            release.set()
+        for thread in self.threads:
+            thread.join(5)
+            self.assertFalse(thread.is_alive(), "a row's thread lives on")
+
+    def park(self):
+        """The next AssignProcessToJobObject waits here, between the
+        suspended Popen and NtResumeProcess: -> (reached, release)."""
+        events = threading.Event(), threading.Event()
+        self.parks.append(events)
+        return events
+
+    def assign(self, *args):
+        with self.park_lock:
+            parks = self.parks[self.taken:self.taken + 1]
+            self.taken += len(parks)
+        for reached, release in parks:
+            reached.set()
+            release.wait(10)
+        return 1
+
+    def parked_jobs(self, **answers):
+        self.jobs(AssignProcessToJobObject=self.assign, **answers)
+
+    def thread(self, fn):
+        """fn() on a thread of the row: -> (thread, box); box["value"] is
+        what it returned, box["raised"] what it raised."""
+        box = {}
+
+        def go():
+            try:
+                box["value"] = fn()
+            except BaseException as e:
+                box["raised"] = e
+        thread = threading.Thread(target=go, daemon=True)
+        self.threads.append(thread)
+        thread.start()
+        return thread, box
+
+    def start_wsl(self):
+        return self.thread(lambda: R._Started(["wsl.exe", "-e", "mutool"]))
+
+    def closer(self, wait):
+        """close_start_gate(wait) on a thread; its return goes into the
+        call log, so that it is ordered against the resume."""
+        def close():
+            returned = R.close_start_gate(wait=wait)
+            self.calls.append(("gate returned", returned))
+            return returned
+        return self.thread(close)
+
+
+class TestTheStartGate(_Gate):
+    """E1: from Sublime's exit on no wsl.exe is started suspended, and the
+    exit waits, bounded, for every one between its CreateProcess and its
+    resume. A park in the fake AssignProcessToJobObject sits exactly in that
+    window, so every interleaving here is caused; only 'has not returned
+    yet' is a wait (0.2 s)."""
+
+    def test_g1_a_parked_start_is_resumed_before_the_gate_returns(self):
+        reached, release = self.park()
+        self.parked_jobs()
+        worker, started = self.start_wsl()
+        self.assertTrue(reached.wait(5), "the start never reached Assign")
+        closer, gate = self.closer(5)
+        closer.join(0.2)
+        self.assertTrue(closer.is_alive(),
+                        "the gate returned with a start still suspended")
+        release.set()
+        closer.join(5)
+        worker.join(5)
+        self.assertEqual(gate, {"value": True})
+        names = self.calls.names()
+        self.assertLess(names.index("NtResumeProcess"),
+                        names.index("gate returned"), names)
+        self.assertEqual(started["value"].job, JOB)
+        self.assertEqual(R._unresumed, 0)
+
+    def test_g1b_two_in_flight_both_resumed_first(self):
+        first, second = self.park(), self.park()
+        self.parked_jobs()
+        workers = []
+        for reached, _release in (first, second):
+            workers.append(self.start_wsl()[0])
+            self.assertTrue(reached.wait(5), "a start never reached Assign")
+        closer, gate = self.closer(5)
+        first[1].set()
+        closer.join(0.2)
+        self.assertTrue(closer.is_alive(),
+                        "the gate returned after one of two resumes")
+        second[1].set()
+        closer.join(5)
+        self.assertEqual(gate, {"value": True})
+        names = self.calls.names()
+        resumes = [i for i, name in enumerate(names)
+                   if name == "NtResumeProcess"]
+        self.assertEqual(len(resumes), 2, names)
+        self.assertLess(max(resumes), names.index("gate returned"), names)
+        for worker in workers:
+            worker.join(5)
+
+    def test_g1k_a_resume_that_fails_is_killed_before_the_gate_returns(self):
+        reached, release = self.park()
+        self.parked_jobs(NtResumeProcess=-1073741823)
+        worker, started = self.start_wsl()
+        self.assertTrue(reached.wait(5), "the start never reached Assign")
+        closer, gate = self.closer(2)
+        closer.join(0.2)
+        self.assertTrue(closer.is_alive())
+        release.set()
+        closer.join(5)
+        worker.join(5)
+        self.assertEqual(gate, {"value": True})
+        names = self.calls.names()
+        self.assertLess(names.index("TerminateJobObject"),
+                        names.index("gate returned"), names)
+        self.assertIsInstance(started.get("raised"), OSError)
+        self.assertIn("could not be resumed", str(started["raised"]))
+
+    def test_g2_after_the_close_nothing_is_made(self):
+        self.assertTrue(R.close_start_gate(wait=0))
+        with self.assertRaises(SystemExit) as caught:
+            R._Started(["wsl.exe", "-e", "mutool"])
+        self.assertEqual(str(caught.exception),
+                         "PdfPane: the process is exiting")
+        self.assertEqual(self.calls, [])
+        self.assertEqual(R._unresumed, 0)
+
+    def test_g3_the_wait_is_bounded(self):
+        reached, _release = self.park()        # released by wind_down
+        self.parked_jobs()
+        self.start_wsl()
+        self.assertTrue(reached.wait(5), "the start never reached Assign")
+        start = time.monotonic()
+        closer, gate = self.closer(0.3)
+        closer.join(2)
+        self.assertFalse(closer.is_alive(), "the gate's wait has no bound")
+        self.assertEqual(gate, {"value": False})
+        self.assertLess(time.monotonic() - start, 0.3 + 0.5)
+
+    def test_g4_a_refusal_says_nothing_false(self):
+        hooked = []
+        self.addCleanup(setattr, threading, "excepthook",
+                        threading.excepthook)
+        threading.excepthook = lambda args: hooked.append(args.exc_type)
+        R.close_start_gate(wait=0)
+        argv = ["wsl.exe", "-e", "mutool"]
+        for label, call in (
+                ("run_bytes", lambda: R.run_bytes(argv, timeout=1)),
+                ("run_raw", lambda: R.run_raw(argv, timeout=1)),
+                ("KillableRunner.run",
+                 lambda: R.KillableRunner().run(argv, timeout=1))):
+            del hooked[:]
+            box = []
+            thread = threading.Thread(target=lambda: box.append(call()),
+                                      daemon=True)
+            self.threads.append(thread)
+            with contextlib.redirect_stdout(io.StringIO()) as out, \
+                    contextlib.redirect_stderr(io.StringIO()) as err:
+                thread.start()
+                thread.join(5)
+            self.assertFalse(thread.is_alive(), label)
+            self.assertEqual(box, [], label)
+            self.assertEqual((out.getvalue(), err.getvalue()), ("", ""),
+                             label)
+            self.assertEqual(hooked, [SystemExit], label)
+        self.assertEqual(self.calls, [])
+
+    def test_g5_no_gate_where_nothing_is_suspended(self):
+        self.assertTrue(R.close_start_gate(wait=0))
+        for label, argv, change in (
+                ("off Windows", ["wsl.exe", "-e", "mutool"],
+                 ("_ON_WINDOWS", False)),
+                ("a native tool", [r"C:\MuPDF\mutool.exe", "draw"], None),
+                ("no job API", ["wsl.exe", "-e", "mutool"], ("_JOBS", None))):
+            saved = R._ON_WINDOWS, R._JOBS
+            if change:
+                setattr(R, *change)
+            del self.calls[:]
+            try:
+                started, said = self.started(argv)
+            finally:
+                R._ON_WINDOWS, R._JOBS = saved
+            self.assertEqual(self.calls.names(), ["Popen"], label)
+            self.assertIsNone(started.job, label)
+            self.assertEqual(said, "", label)
+            started.closed = True
+        start = time.monotonic()
+        self.assertTrue(R.close_start_gate(wait=5))
+        self.assertLess(time.monotonic() - start, 0.1)
+        self.assertEqual(R._unresumed, 0)
+
+    def test_g6_a_start_whose_popen_raises_leaves_no_count(self):
+        def refuse(argv, **kw):
+            self.calls.append(("Popen", list(argv), kw["creationflags"]))
+            raise FileNotFoundError(2, "No such file", argv[0])
+        R.subprocess.Popen = refuse
+        rc, _out, err = R.run_bytes(["wsl.exe", "-e", "mutool"])
+        self.assertEqual(rc, -1)
+        self.assertTrue(err.startswith("FileNotFoundError: "), err)
+        start = time.monotonic()
+        self.assertTrue(R.close_start_gate(wait=0.5))
+        self.assertLess(time.monotonic() - start, 0.1)
 
 
 # A stand-in wsl.exe (a relay that hangs after mutool said SAVED): an orphan

@@ -812,7 +812,9 @@ class Rendered(dict):
 #      started, and nothing it started -- but for the two runs in a POSIX
 #      session of their own, _run_login_shell and the Linux clipboard route
 #      (clipboard._linux_route), whose kill is their group's, while its
-#      leader is unreaped (copy-image 10.15 v3).
+#      leader is unreaped (copy-image 10.15 v3). At Sublime's exit no
+#      wsl.exe is started suspended, and one already between its
+#      CreateProcess and its resume is waited for (the start gate, E1).
 #   3. A stop() wakes the thread that waits for the run.
 
 #: How long a killed run's tree has to let go of its output (s).
@@ -920,6 +922,62 @@ def _load_job_api():
 _JOBS = _load_job_api()
 _ON_WINDOWS = sys.platform == "win32"
 
+# The start gate (E1). A wsl.exe started suspended stays suspended for good,
+# in no job and with no parent, when the plugin host dies between its
+# CreateProcess and its resume -- which Sublime's exit did: a hand-over's
+# geometry start began 1-4 ms before the host died (relay, 3 of 5 exits).
+# So from the exit on (pdfpane.at_exit, the one caller of close_start_gate)
+# no wsl.exe is started suspended, and on_exit does not return while one is
+# still between its gate check and the end of its adopt, for up to
+# START_GATE_WAIT. Only suspended starts count (_Started with self.jobs):
+# nothing else can be left suspended. The one call inside the window that
+# is not a process call is _no_job's print, which during the gate's wait
+# goes to the exit's StringIO (true text, the log kept); no sublime call.
+
+#: Guards the two below; a leaf lock: nothing else is taken under it, and
+#: no process call is made under it.
+_start_gate = threading.Condition()
+#: Suspended starts between their gate check and the end of their adopt.
+_unresumed = 0
+#: Set once, by close_start_gate (Sublime's exit only).
+_gate_closed = False
+#: How long Sublime's exit waits for _unresumed to reach 0 (s).
+START_GATE_WAIT = 1.0
+
+
+def _enter_start_gate():
+    """A suspended start may begin: count it. After Sublime's exit closed the
+    gate, SystemExit instead, before anything is made -- the same silent end
+    as _scratch_held's after the stop."""
+    global _unresumed
+    with _start_gate:
+        if _gate_closed:
+            raise SystemExit("PdfPane: the process is exiting")
+        _unresumed += 1
+
+
+def _leave_start_gate():
+    """A counted start's every way out: adopt returned or raised, or
+    create() or Popen raised."""
+    global _unresumed
+    with _start_gate:
+        _unresumed -= 1
+        _start_gate.notify_all()
+
+
+def close_start_gate(wait=START_GATE_WAIT):
+    """Sublime's exit (pdfpane.at_exit), before release_scratch: no wsl.exe
+    is started suspended after this, and every one already between its
+    CreateProcess and its resume gets through its adopt -- resumed in its
+    job, or killed by adopt's own failure path -- before the host can die,
+    for up to `wait` s. True when none was left; never raises, prints
+    nothing. Idempotent. Not at an unload: the host lives then, so every
+    adopt ends by itself."""
+    global _gate_closed
+    with _start_gate:
+        _gate_closed = True
+        return _start_gate.wait_for(lambda: _unresumed == 0, wait)
+
 
 class _Started:
     """One tool PdfPane started: its output read to the end by two threads
@@ -928,7 +986,9 @@ class _Started:
     `session` starts it in a session of its own, killed as a group: only
     _run_login_shell and the Linux clipboard route (clipboard._linux_route,
     whose tool's server must outlive Sublime's SIGHUP), pinned by
-    test_wiring. Raises OSError when it cannot start, as Popen."""
+    test_wiring. Raises OSError when it cannot start, as Popen; and
+    SystemExit, making nothing, for a wsl.exe start that would be
+    suspended once Sublime's exit has closed the start gate."""
 
     def __init__(self, argv, session=False):
         si, flags = _hidden()
@@ -938,24 +998,33 @@ class _Started:
         self.wsl = (_ON_WINDOWS
                     and ntpath.basename(argv[0]).lower() == "wsl.exe")
         self.jobs = _JOBS if self.wsl else None
-        job = self.jobs.create() if self.jobs else None
-        if job:
-            flags |= CREATE_SUSPENDED
         extra = {"start_new_session": True} if session else {}
+        if self.jobs:
+            # A suspended start: counted until its adopt is over, refused
+            # (SystemExit, nothing made) once Sublime's exit closed the gate.
+            _enter_start_gate()
         try:
-            self.p = subprocess.Popen(argv, stdout=subprocess.PIPE,
-                                      stderr=subprocess.PIPE, startupinfo=si,
-                                      creationflags=flags, **extra)
-        except BaseException:
+            job = self.jobs.create() if self.jobs else None
             if job:
-                self.jobs.close(job)
-            raise
-        try:
-            self.job = self.jobs.adopt(job, self.p) if job else None
-        except OSError:
-            self.p.stdout.close()
-            self.p.stderr.close()
-            raise
+                flags |= CREATE_SUSPENDED
+            try:
+                self.p = subprocess.Popen(argv, stdout=subprocess.PIPE,
+                                          stderr=subprocess.PIPE,
+                                          startupinfo=si,
+                                          creationflags=flags, **extra)
+            except BaseException:
+                if job:
+                    self.jobs.close(job)
+                raise
+            try:
+                self.job = self.jobs.adopt(job, self.p) if job else None
+            except OSError:
+                self.p.stdout.close()
+                self.p.stderr.close()
+                raise
+        finally:
+            if self.jobs:
+                _leave_start_gate()
         self.lock = threading.Lock()
         self.closed = False         # the job's handle is closed: never again
         self.stopped = False

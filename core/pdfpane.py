@@ -684,6 +684,11 @@ def _probe(ask, back, password):
     def work():
         try:
             verdict = _verdict(back, path, password)
+        except SystemExit:
+            # The exit's start gate or _in_scratch after the stop: end
+            # silently (after the exit the API is down; after an unload this
+            # generation is retired, so _let_go's timer would not run).
+            return
         except BaseException:
             # _verdict's own except branch raised (F7): no verdict comes,
             # so this exit empties what the ask holds (X).
@@ -6807,14 +6812,20 @@ def plugin_unloaded():
 
 
 def at_exit():
-    """Sublime's exit. Neither plugin_unloaded nor atexit runs then, only the
-    listeners' on_exit (4215, Windows, a normal exit: rig 'Scratch at exit',
-    2026-11-21, 3/3). It runs after the API is shut down, and its output goes
-    to a log file that Sublime keeps only when something was printed. So this
-    runs the unload steps whose absence leaves something on disk, or a page
-    saying something false, and only those, in boot's order: printing's, then
-    G-5. It makes no sublime call and prints nothing but a failed step's
-    traceback.
+    """Sublime's exit. Neither plugin_unloaded nor atexit runs then (4215,
+    Windows, a normal exit: rig 'Scratch at exit', 2026-11-21, 3/3). With
+    hot_exit 'always' only the listeners' on_exit runs; with it false, every
+    view's on_pre_close and on_close run first, inside the exit command, and
+    a tab's hand-over can start a geometry read then (both measured: the
+    rig's lifecycle.txt, relay 2026-11-23; 'only_on_quit' never run).
+    on_exit runs after the API is shut down, and its output goes to a log
+    file that Sublime keeps only when something was printed. So this runs
+    the unload steps whose absence leaves something on disk, or a page
+    saying something false, and only those, in boot's order (printing's,
+    then G-5), plus the exit-only start gate (E1) between them: no wsl.exe
+    is started suspended after it, and one in its window is resumed before
+    the host can die. It makes no sublime call and prints nothing but a
+    failed step's traceback.
 
     Each step is guarded on its own, so that the next one still runs after a
     failure. The guard catches BaseException: Sublime's own wrapper
@@ -6822,7 +6833,7 @@ def at_exit():
     after the stop) would skip every later package's on_exit and Sublime's
     log. Each step is idempotent, so a plugin_unloaded after this does no
     harm."""
-    for step in (printing.at_exit, R.release_scratch):
+    for step in (printing.at_exit, R.close_start_gate, R.release_scratch):
         try:
             step()
         except BaseException:

@@ -2216,13 +2216,17 @@ class TestPrintIsWiredAsTheSpecSays(unittest.TestCase):
 
 
 class TestTheExitHook(unittest.TestCase):
-    """Sublime's exit (exit cleanup, 2026-11-22; X1 of its rows): only the
-    listeners' on_exit runs then, after the API is down. What runs, in which
-    order and under which guards is pinned here; what it does is
-    tools/harness/exit_probe.py's (X2-X8)."""
+    """Sublime's exit (exit cleanup, 2026-11-22; X1 of its rows): neither
+    plugin_unloaded nor atexit runs then; the listeners' on_exit runs after
+    the API is down (with hot_exit false, after every view's on_pre_close
+    and on_close). What runs, in which order and under which guards is
+    pinned here, and that only the exit closes the start gate (W1, E1);
+    what it does is tools/harness/exit_probe.py's (X2-X9c)."""
 
     PDFPANE = _defs(_tree("pdfpane.py"))
     PRINTING = _defs(_tree("printing.py"))
+    RENDERER = _defs(_tree("renderer.py"))
+    BOOT = _defs(_tree("boot.py"))
 
     def code(self, defs, name):
         self.assertIn(name, defs, "%s is gone" % name)
@@ -2232,13 +2236,30 @@ class TestTheExitHook(unittest.TestCase):
         self.assertEqual(self.code(self.PDFPANE, "PdfPaneListener.on_exit"),
                          "at_exit()")
 
-    def test_printing_then_g5_each_step_guarded_against_base_exception(self):
+    def test_printing_then_the_gate_then_g5_each_guarded(self):
+        """W1: print cancelled first, then the start gate, then the sweep;
+        each step guarded against BaseException."""
         self.assertEqual(self.code(self.PDFPANE, "at_exit"), "\n".join([
-            "for step in (printing.at_exit, R.release_scratch):",
+            "for step in (printing.at_exit, R.close_start_gate, "
+            "R.release_scratch):",
             "    try:",
             "        step()",
             "    except BaseException:",
             "        traceback.print_exc()"]))
+
+    def test_only_the_exit_closes_the_start_gate(self):
+        """W1: not at an unload, not at atexit (the host lives then, so
+        every adopt ends by itself)."""
+        for defs, name in ((self.BOOT, "plugin_unloaded"),
+                           (self.PDFPANE, "plugin_unloaded"),
+                           (self.RENDERER, "release_scratch"),
+                           (self.RENDERER, "_drop_scratch")):
+            self.assertNotIn("close_start_gate", _refs(defs[name]), name)
+        callers = sorted((name, qualified)
+                         for name in ["boot.py"] + _core_files()
+                         for qualified, node in _defs(_tree(name)).items()
+                         if "close_start_gate" in _refs(node))
+        self.assertEqual(callers, [("pdfpane.py", "at_exit")])
 
     def test_a_live_job_is_ended_before_the_instance_lock_goes(self):
         self.assertEqual(self.code(self.PRINTING, "at_exit"), "\n".join([
@@ -4560,6 +4581,8 @@ STATE = {
                  "_POPPLER_TOOLS": "constant",
                  "_VERSION_PATTERNS": "constant", "_exiting": "restart",
                  "_scratch": "restart",
+                 # The exit's start gate (E1): a new generation's is open.
+                 "_unresumed": "restart", "_gate_closed": "restart",
                  # WSL's default distribution as last asked (F15): a
                  # cache, asked again after a reload.
                  "_default": "restart"},

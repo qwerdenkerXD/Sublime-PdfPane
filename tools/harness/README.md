@@ -292,8 +292,10 @@ job in flight — that is how the links race above was reproduced.
   early, and once A is SIGKILLed B's next sweep takes all of A's.
 
 - `exit_probe.py` — **Sublime's exit** (exit cleanup, 2026-11-22). At a
-  normal exit only the listeners' `on_exit` runs, after the API is shut
-  down. Each row in a child process of its own, on `print_fixture.py`,
+  normal exit neither `plugin_unloaded` nor atexit runs; with `hot_exit`
+  'always' only the listeners' `on_exit` runs, with it false every view's
+  `on_pre_close` and `on_close` run first; `on_exit` runs after the API is
+  shut down. Each row in a child process of its own, on `print_fixture.py`,
   with a recorder over the harness `sublime` module and every class of
   the fakes that raises on the main thread: the scratch folder and the
   print instance lock go, a running print is ended (its tool killed,
@@ -301,7 +303,11 @@ job in flight — that is how the links race above was reproduced.
   step leaves the next to run, twice and after an unload is harmless,
   and through Sublime's own dispatch (read from
   `PDFPANE_SUBLIME_PLUGIN`, SKIPPED without it) the next package's
-  `on_exit` still runs.
+  `on_exit` still runs. The start gate (E1, X9-X9c, on
+  `tests/windows_fakes.py`'s Windows stand-ins): a wsl.exe start parked
+  between its suspended Popen and its resume is resumed before `on_exit`
+  returns, a later one is refused with nothing made or printed, and a
+  refused password probe ends silently.
 
 - `render_fail_probe.py` — **why a page did not come back.** Through the
   real render worker and `deliver()`: verify.pdf's page 69 with the real
