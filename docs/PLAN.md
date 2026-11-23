@@ -130,6 +130,16 @@ a Viewer comes to the heir later (adopted, not frozen, Find All finishes it), a 
 frozen at its close). Red on master (3 checks); red on revert R1 (the call removed), R2 (told at the "no renderer"
 return) and R3 (the other-view test dropped).
 
+**Review (2026-11-23, `~/.claude-scratch/pdfpane/e10/review.md`): land.** The rule is right for every close route that
+fires `on_close` (ctrl+w, the tab's x, a window close of both views, Close Other Tabs, an exit) and for every Viewer-less
+heir (no renderer, stuck, `_drawn_already`, retired); the `CLOSED` exclusion is exercised by the E10 row (the fake keeps
+closed views valid); the panel form freezes and leaves nothing parked (master leaked the `_LIST_HEIRS` entry); reverts
+red; 1907 OK, 53/0, boot 270/270. **Open, its own item:** Close Selected Tabs fires no `on_pre_close`/`on_close`, so a
+Viewer-less heir closed that way leaves the line "the PDF moved to its other view …" until a restart (master too; class
+1 by the letter, very rare; needs a small design — no measured hook runs after that route). Declared here: a heir whose
+load fails (`_kept`, a missing or locked file) freezes the lists "as read before c.pdf was closed" while the heir tab
+stays open with its own true line (master behaviour, outside this fix).
+
 ## A PDF of another WSL distribution is refused (F15)  *(built 2026-11-23, branch `f15-min`)*
 
 **The bug (by code, `~/.claude-scratch/pdfpane/f15/finding.md`).** On Windows with mutool, Poppler or synctex in WSL,
