@@ -4560,7 +4560,9 @@ class TestNoNewTimers(unittest.TestCase):
              ("viewer.py", "FLASH_MS"): 1,
              ("viewer.py", "SCHEME_LISTING_MS"): 2,
              ("viewer.py", "SCHEME_SETTLE_MS"): 2,
-             ("viewer.py", "SYNC_STATUS_MS"): 1,
+             # The second: the forward line's clear on the .tex
+             # (2026-11-23), the PDF line's 6 s twin on another view.
+             ("viewer.py", "SYNC_STATUS_MS"): 2,
              ("viewer.py", "max(20, _int_setting('poll_ms', 120))"): 1,
              # The rebuild start's threshold (2026-11-20): one timer per
              # rebuild, its delay his decision ("2s is ok"), the timer his
@@ -4726,7 +4728,10 @@ STATE = {
                # on_pre_close to the heir's load (3b carries the Lists).
                "_LIST_HEIRS": "restart",
                # L-1's lines for a tab with no loaded document.
-               "NOT_READY": "constant"},
+               "NOT_READY": "constant",
+               # A forward search's line on its .tex: erased at the stop,
+               # nothing crosses.
+               "_FORWARD": "restart", "_forward_gen": "restart"},
 }
 
 

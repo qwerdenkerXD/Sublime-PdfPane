@@ -746,6 +746,91 @@ SYNC_STATUS_MS = 6000
 FIND_STATUS_KEY = "pdfpane_find"
 FIND_STATUS_MS = SYNC_STATUS_MS
 
+# A forward search's answer on the view it was pressed in (the forward
+# line on the .tex, his (b), 2026-11-23): the command puts the focus back
+# on the .tex before the answer comes, so the PDF's own line sits on a bar
+# nobody looks at. Its own key on a view PdfPane does not own -- so erased
+# at a reload of the PDF that wrote it (forward_drop, as _drop_text erases
+# the PDF's) and by this generation at its stop (forward_erase_all), whose
+# timers never run after it.
+FORWARD_STATUS_KEY = "pdfpane_forward"
+
+#: source view id -> [view, press token, gen of the line standing or None,
+#: the Viewer that wrote that line or None]: the latest press from that
+#: view, and its line if one stands.
+_FORWARD = {}
+_forward_gen = 0
+
+
+def forward_press(source):
+    """A forward-search press from `source` that passed the command's
+    checks (UI thread): it becomes the latest press from that view, the line
+    an earlier press left there goes (it answered that press, not this
+    one), and entries of views that are no longer valid are dropped.
+    Returns tell_source(text, viewer), which writes `text` on `source` only
+    while this is still its latest press and `source` is valid, records
+    `viewer` as the line's writer, and arms the 6 s clear."""
+    for view_id, entry in list(_FORWARD.items()):
+        if not entry[0].is_valid():
+            del _FORWARD[view_id]
+    source_id = source.id()
+    previous = _FORWARD.get(source_id)
+    if previous is not None and previous[2] is not None:
+        source.erase_status(FORWARD_STATUS_KEY)
+    token = object()
+    _FORWARD[source_id] = [source, token, None, None]
+
+    def tell_source(text, viewer):
+        global _forward_gen
+        entry = _FORWARD.get(source_id)
+        if entry is None or entry[1] is not token or not source.is_valid():
+            return
+        _forward_gen += 1
+        gen = _forward_gen
+        entry[2], entry[3] = gen, viewer
+        source.set_status(FORWARD_STATUS_KEY, text)
+        sublime.set_timeout(lambda: _forward_clear(source_id, gen),
+                            SYNC_STATUS_MS)
+    return tell_source
+
+
+def _forward_clear(view_id, gen):
+    """The 6 s clear: a missing entry (pruned), a gen that is no longer the
+    standing one, or an invalid view -- nothing. Else erase, gen and
+    writer None."""
+    entry = _FORWARD.get(view_id)
+    if entry is None or entry[2] != gen or not entry[0].is_valid():
+        return
+    entry[0].erase_status(FORWARD_STATUS_KEY)
+    entry[2] = entry[3] = None
+
+
+def forward_drop(viewer):
+    """A reload of `viewer`'s PDF (_drop_text): every line THAT Viewer
+    wrote and that still stands on a valid view goes, with the PDF's line
+    -- it named the document before. A pending press (gen None) is
+    untouched: it still answers at the landing."""
+    for entry in _FORWARD.values():
+        if entry[2] is None or entry[3] is not viewer:
+            continue
+        if entry[0].is_valid():
+            entry[0].erase_status(FORWARD_STATUS_KEY)
+        entry[2] = entry[3] = None
+
+
+def forward_erase_all():
+    """At the generation's stop (shutdown): every line still standing on a
+    valid view goes, since the timers that would take them down never run
+    once retired; _FORWARD is emptied."""
+    for entry in list(_FORWARD.values()):
+        if entry[2] is None or not entry[0].is_valid():
+            continue
+        try:
+            entry[0].erase_status(FORWARD_STATUS_KEY)
+        except Exception:
+            traceback.print_exc()
+    _FORWARD.clear()
+
 # The page line while a destination of ours waits for Sublime to lay the
 # document out (fresh-open landings, design 3, 2.4; his wording,
 # 2026-11-17): the page the view SHOWS, then where it is going --
@@ -3912,13 +3997,15 @@ class Viewer:
         # and the build ended in no reload: in `changed` or `gone` it is
         # dropped, and the held line says so -- no dialog from a tick, and
         # no later Reload runs it; on a put-back (`claimed`) it runs now.
-        kept = []
+        # A dropped press is never run: only its .tex is told (the forward
+        # line on the .tex, C19).
+        kept, dropped = [], []
         self._press_dropped = False
         if left == declined.WRITING and self._after_reload \
                 and state not in (declined.WRITING, declined.RELOADING):
             kept, self._after_reload = self._after_reload, []
             if state != declined.CLAIMED:
-                kept, self._press_dropped = [], True
+                kept, dropped, self._press_dropped = [], kept, True
         self._say_disk()
         if self.reads_open and not was_open:
             self._reads_resumed()
@@ -3930,10 +4017,30 @@ class Viewer:
                 step()
             except Exception:
                 traceback.print_exc()
+        if dropped:
+            self._tell_dropped(dropped, self._disk_line())
 
-    def _say_disk(self):
-        """The declined state's line and setting on every view of the
-        buffer, a clone included; gone at every exit (0.4)."""
+    def _tell_dropped(self, steps, line):
+        """Kept forward-search presses that will never run (the build ended
+        declined, or the reload failed): each one's .tex is told `line`, the
+        line the PDF now holds. A step with no teller (not a press of the
+        command) is passed over; each call is guarded, as each kept step
+        is."""
+        if line is None:
+            return
+        for step in steps:
+            teller = getattr(step, "tell_source", None)
+            if teller is None:
+                continue
+            try:
+                teller(line, self)
+            except Exception:
+                traceback.print_exc()
+
+    def _disk_line(self):
+        """The declined state's held line, or None when the state holds
+        none: what _say_disk writes, and what a dropped forward search's
+        .tex is told (_tell_dropped)."""
         state = self.disk[0]
         line = None
         if state == declined.CHANGED:
@@ -3945,6 +4052,12 @@ class Viewer:
             line = declined.gone_line(self.path)
         if line is not None and self._press_dropped:
             line = declined.press_dropped_line(line, state)
+        return line
+
+    def _say_disk(self):
+        """The declined state's line and setting on every view of the
+        buffer, a clone included; gone at every exit (0.4)."""
+        line = self._disk_line()
         try:
             for place in self.live_places():
                 self._say_disk_on(place.view, line)
@@ -8596,23 +8709,37 @@ class Viewer:
     # -- forward search ----------------------------------------------------
 
     def forward_search(self, tex_path, line, column=1, retry=True,
-                       loud=False):
+                       loud=False, tell_source=None):
         """Show where a .tex line was typeset. Called on the UI thread.
 
         The subprocess is not run here: synctex is fast (2-3 ms on the
         fixture) but it is still a process spawn, and on Windows it is a
         wsl.exe spawn, which is not.
+
+        `tell_source`: the command's teller (forward_press), which puts
+        every answer on the view the press came from as well; None for
+        every other caller.
         """
         if not self.sync_enabled():
-            return self._set_sync_status(
-                "PdfPane: SyncTeX is off -- set \"synctex\" to true to use it")
+            return self._forward_line(
+                "PdfPane: SyncTeX is off -- set \"synctex\" to true to use it",
+                tell_source)
         tex_path = os.path.normpath(os.path.abspath(tex_path))
         threading.Thread(target=self._run_forward, daemon=True,
                          args=(self.doc_gen, tex_path, max(1, int(line)),
                                int(column), bool(retry),
-                               bool(loud))).start()
+                               bool(loud), tell_source)).start()
 
-    def _run_forward(self, gen, tex_path, line, column, retry, loud=False):
+    def _forward_line(self, text, tell_source=None):
+        """A forward search's answer: the PDF's line as every sync line, and
+        the same text on the view the press came from."""
+        self._set_sync_status(text)
+        if tell_source is not None:
+            tell_source(text, self)
+        return text
+
+    def _run_forward(self, gen, tex_path, line, column, retry, loud=False,
+                     tell_source=None):
         # Everything in here can raise: wsl_to_win refuses a path it cannot
         # map, the subprocess can die, the parse can meet anything. An
         # unguarded exception on a worker thread is a console traceback and a
@@ -8620,11 +8747,12 @@ class Viewer:
         try:
             spec = synctex_tool()
             if spec is None:
-                return self._post(gen,
-                                  lambda: self._sync_missing_tool(loud))
+                return self._post(gen, lambda: self._sync_missing_tool(
+                    loud, tell_source))
             sidecar = synctex.newest_sidecar(self.path)
             if sidecar is None:
-                return self._post(gen, lambda: self._sync_no_data(loud))
+                return self._post(gen, lambda: self._sync_no_data(
+                    loud, tell_source))
             stale, behind = synctex.staleness(
                 self.path, sidecar, build_time(self.path, self))
             out, error = run_synctex(
@@ -8637,15 +8765,20 @@ class Viewer:
         except Exception as e:
             message = declined.said_text(e)
             _console_detail(message)
-            return self._post(gen, lambda: self._set_sync_status(
-                "PdfPane: SyncTeX failed%s" % declined.reason(message)))
+            return self._post(gen, lambda: self._forward_line(
+                "PdfPane: SyncTeX failed%s" % declined.reason(message),
+                tell_source))
         # The reload this search was pressed for may have landed while
         # synctex was running. Ask again against the document that is now
         # loaded, once, rather than dropping the keypress in silence.
-        again = (lambda: self.forward_search(tex_path, line, column,
-                                             retry=False)) if retry else None
+        again = (lambda: self.forward_search(
+            tex_path, line, column, retry=False,
+            tell_source=tell_source)) if retry else None
+        # The teller last and by position: probes that stand in for
+        # _forward_done take its arguments as *args.
         self._post(gen, lambda: self._forward_done(
-            tex_path, line, records, untagged, error, stale, behind),
+            tex_path, line, records, untagged, error, stale, behind,
+            tell_source),
             on_stale=again)
 
     def _post(self, gen, callback, on_stale=None, late_line=True):
@@ -8674,8 +8807,8 @@ class Viewer:
     # cannot work deserves more than a status line -- the whole of the first
     # round of "it does nothing" was this message going unread -- but the
     # same message on every keypress would be worse than useless.
-    def _sync_cannot(self, key, short, long, loud):
-        self._set_sync_status(short)
+    def _sync_cannot(self, key, short, long, loud, tell_source=None):
+        self._forward_line(short, tell_source)
         # One "PdfPane:" on the console line: a text that starts with its
         # own "PdfPane ..." gets none added (the rig's tool-trouble run).
         line = long.replace("\n", " ")
@@ -8685,7 +8818,7 @@ class Viewer:
             pdfpane_modal(self.view.buffer_id(), sublime.error_message,
                           long)
 
-    def _sync_missing_tool(self, loud=False):
+    def _sync_missing_tool(self, loud=False, tell_source=None):
         """No synctex to run: "not found" only when the probe found none; a
         probe that FAILED says so, and is asked again next time (L3); a set
         synctex_path that does not work says that, never "not found" or
@@ -8693,8 +8826,9 @@ class Viewer:
         failure = synctex_failure()
         if failure is not None and synctex_known()[0] != "absent":
             _console_detail(failure)
-            return self._set_sync_status(
-                "PdfPane: SyncTeX failed%s" % declined.reason(failure))
+            return self._forward_line(
+                "PdfPane: SyncTeX failed%s" % declined.reason(failure),
+                tell_source)
         refusal = synctex_refusal()
         if refusal is not None:
             return self._sync_cannot(
@@ -8703,7 +8837,7 @@ class Viewer:
                                    R.SEE_SYNCTEX_STATUS),
                 "PdfPane cannot do LaTeX synchronisation: %s\n\nRun "
                 "\"PdfPane: SyncTeX status\" for the details."
-                % R.trouble_lines([refusal]), loud)
+                % R.trouble_lines([refusal]), loud, tell_source)
         self._sync_cannot(
             "tool",
             "PdfPane: synctex was not found -- install it or set "
@@ -8712,9 +8846,9 @@ class Viewer:
             "was not found.\n\nIt ships with TeX Live and MiKTeX. If it is "
             "installed somewhere unusual, set \"synctex_path\" in the "
             "PdfPane settings.\n\nRun \"PdfPane: SyncTeX status\" for the "
-            "details.", loud)
+            "details.", loud, tell_source)
 
-    def _sync_no_data(self, loud=False):
+    def _sync_no_data(self, loud=False, tell_source=None):
         base = os.path.splitext(os.path.basename(self.path))[0]
         self._sync_cannot(
             "data",
@@ -8725,10 +8859,10 @@ class Viewer:
             "without -synctex=1. Add that flag to your build (pdflatex "
             "-synctex=1, or latexmk -synctex=1), rebuild, and try "
             "again.\n\nRun \"PdfPane: SyncTeX status\" for the details."
-            % (os.path.basename(self.path), base, base), loud)
+            % (os.path.basename(self.path), base, base), loud, tell_source)
 
     def _forward_done(self, tex_path, line, records, untagged, error, stale,
-                      behind):
+                      behind, tell_source=None):
         name = os.path.basename(tex_path)
         # Computed before the branches, not after: a stale sidecar is the
         # commonest cause of "not part of this document" and of an empty
@@ -8742,32 +8876,34 @@ class Viewer:
             # A failed run (run_synctex's rule, v3.15): never parsed as an
             # answer.
             _console_detail(error)
-            return self._set_sync_status(
-                "PdfPane: SyncTeX failed%s" % declined.reason(error))
+            return self._forward_line(
+                "PdfPane: SyncTeX failed%s" % declined.reason(error),
+                tell_source)
         if untagged is not None:
             # The one machine-readable "this file is not part of this
             # document" signal synctex gives, and it arrives on stdout with
             # exit 0 like everything else.
             if stale:
-                return self._set_sync_status(
+                return self._forward_line(
                     "PdfPane: %s is not in the SyncTeX data, which is %s "
                     "older than the PDF -- rebuild with -synctex=1"
-                    % (name, _duration(behind)))
-            return self._set_sync_status(
+                    % (name, _duration(behind)), tell_source)
+            return self._forward_line(
                 "PdfPane: %s is not part of %s -- is this the right PDF?"
-                % (name, os.path.basename(self.path)))
+                % (name, os.path.basename(self.path)), tell_source)
         if not records:
             # `view` snaps to the nearest thing it knows and answers exit 0
             # even for a comment line, so an empty result really does mean
             # the document has nothing for this file at all.
-            return self._set_sync_status(
+            return self._forward_line(
                 "PdfPane: SyncTeX has nothing for %s:%d%s"
-                % (name, line, note))
+                % (name, line, note), tell_source)
         if not self.layout or not self.n_pages():
             # A tab that exists but has no geometry yet would clamp every
             # page to 1 and announce it, which reads as an answer.
-            return self._set_sync_status(
-                NOT_READY["loading"] % os.path.basename(self.path))
+            return self._forward_line(
+                NOT_READY["loading"] % os.path.basename(self.path),
+                tell_source)
         record = records[0]
         page = max(0, min(record.page - 1, self.n_pages() - 1))
         rect = synctex.record_box(record, self.layout.boxes[page])
@@ -8783,8 +8919,8 @@ class Viewer:
                 return
             if rect is not None:
                 self.flash_at(page, rect)
-            self._set_sync_status("PdfPane: %s:%d is on page %d%s"
-                                  % (name, line, page + 1, note))
+            self._forward_line("PdfPane: %s:%d is on page %d%s"
+                               % (name, line, page + 1, note), tell_source)
         self.reveal_rect(page, rect, landed)
 
     def reveal_rect(self, page, rect, then=None):
@@ -10627,18 +10763,23 @@ class Viewer:
             # retried by step 5 (failed_at). Master's drop-before-read is
             # kept: the pages are blank, as they were.
             print("PdfPane: reload of %s failed: %s" % (self.path, error))
-            self._after_reload = []
+            # A forward search kept for this reload is dropped; its .tex is
+            # told the line the PDF now holds (C20).
+            dropped, self._after_reload = self._after_reload, []
             if stamp is not None and stamp == self.claim:
                 # The file the tab claims did not change: master's failed
                 # reload, its line, and the state stays claimed -- "changed
                 # on disk" would be a lie about it.
-                self.say("pdfpane_err", "PdfPane: could not read %s again%s"
-                         % (os.path.basename(self.path),
-                            declined.reason(error)))
+                said = ("PdfPane: could not read %s again%s"
+                        % (os.path.basename(self.path),
+                           declined.reason(error)))
+                self.say("pdfpane_err", said)
                 self._enter(declined.CLAIMED, stamp)
             else:
                 self.failed_at, self.failed_why = stamp, error
                 self._enter(declined.CHANGED, stamp)
+                said = self._disk_line()
+            self._tell_dropped(dropped, said)
             # The index is *failed*, not merely empty, and stays so until a
             # reload succeeds (A5). An empty index would answer "no match"
             # for every search -- which the reader would take for an answer
@@ -10779,6 +10920,8 @@ class Viewer:
         self.line_boxes = {}
         self.flash = None
         self._set_sync_status("")
+        # The .tex lines this PDF's forward searches wrote go with it.
+        forward_drop(self)
         pages = set(self.text_rects)
         self.text_rects = {}
         self._hits_capped = {}
@@ -15072,6 +15215,12 @@ def shutdown():
     if findui is not None:
         findui.release_all()
     sublime.retired = True
+    # The forward lines still standing on .tex views: their clears never
+    # run once retired.
+    try:
+        forward_erase_all()
+    except Exception:
+        traceback.print_exc()
     for viewer in list(VIEWERS.values()):
         try:
             viewer.close()

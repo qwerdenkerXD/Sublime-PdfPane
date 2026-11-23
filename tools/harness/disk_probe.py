@@ -1414,6 +1414,7 @@ class _SrcView:
 
     def __init__(self, path, window):
         self.path, self.win, self._s = path, window, sublime._Settings()
+        self._status = {}
 
     def file_name(self): return self.path
     def sel(self): return [sublime.Region(0)]
@@ -1424,6 +1425,10 @@ class _SrcView:
     def window(self): return self.win
     def is_valid(self): return True
     def id(self): return 99001
+    # A real view's status keys: the command writes its forward line here
+    # (the forward line on the .tex, 2026-11-23).
+    def set_status(self, key, text): self._status[key] = text
+    def erase_status(self, key): self._status.pop(key, None)
 
 
 class _Win:

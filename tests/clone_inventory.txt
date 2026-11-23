@@ -318,6 +318,7 @@ core/selfcheck.py:2034	_Check.finish	self.view(other class)	_Check	T	diagnostic:
 core/selfcheck.py:2035	_Check.finish	self.view(other class)	_Check	T	diagnostic: measures the tab's own Viewer and view (a clone's palette says 'run this in the tab')
 core/selfcheck.py:2094	_Check.visual_note	self.view(other class)	_Check	T	diagnostic: measures the tab's own Viewer and view (a clone's palette says 'run this in the tab')
 core/viewer.py:783	<module>	VIEWERS.direct	VIEWERS = {}	B	every Viewer, by design
+core/viewer.py:792	forward_press	timer.any	lambda: _forward_clear(source_id, gen)	N	a forward search's line on its .tex: keyed on the source view, not a Viewer's view
 core/viewer.py:873	_drawn_already	x.view	other.view	B	the document's scheme per window; every view of the buffer (found: F-SCHEME)
 core/viewer.py:874	_drawn_already	VIEWERS.direct	VIEWERS.values	B	every Viewer, by design
 core/viewer.py:1054	_discover	timer.any	lambda: _discovered(found, error, trouble, key)	N	not bound to a view (a window, the generation, a job, a search generation)

@@ -4897,6 +4897,11 @@ class PdfPaneForwardSearchCommand(sublime_plugin.TextCommand):
                 % os.path.basename(path))
 
         source = self.view
+        # The press passed the command's checks: it is now the latest from
+        # this view, and every answer to it goes on this view's bar too (the
+        # forward line on the .tex). The focus is back here before any answer
+        # comes, so the PDF's own line alone is on a bar nobody looks at.
+        tell_source = V.forward_press(source)
 
         def ready():
             window = source.window() or sublime.active_window()
@@ -4915,7 +4920,11 @@ class PdfPaneForwardSearchCommand(sublime_plugin.TextCommand):
                 # loud: this is a command the user pressed, so "it cannot
                 # work and here is why" belongs in front of them, not in the
                 # status bar where the first round of it went unread.
-                viewer.forward_search(path, line, column, loud=True)
+                viewer.forward_search(path, line, column, loud=True,
+                                      tell_source=tell_source)
+            # A kept press that is dropped instead of run tells its .tex
+            # why (Viewer._tell_dropped reads it off the kept step).
+            show.tell_source = tell_source
 
             def refocus():
                 if keep_focus and window is not None and source.is_valid():
