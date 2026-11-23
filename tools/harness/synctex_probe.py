@@ -317,13 +317,18 @@ check("and says why", "-synctex=1" in (v2.view._status.get("pdfpane_sync")
 # forces it.
 
 from PdfPane.core.renderer import ToolSpec
+import PdfPane.core.renderer as R
 
 real_find_tool = V.find_tool
+real_distro = R.wsl_distro
 V.find_tool = lambda name, override=None, probe_login_shell=True, \
     report=None, **kw: ToolSpec(
     name, list(V.synctex_tool.__globals__.get("_argv_for_probe", ["synctex"])),
     "wsl", "synctex 1.5")
-V.wsl_distro = lambda report=None: "Ubuntu"
+# The default distribution: renderer's one cache (F15), faked to a name no
+# machine has.
+R.wsl_distro = lambda report=None: "NoSuchDistro-F15"
+R.forget_default()
 V.forget_synctex()
 
 spec = V.synctex_tool()
@@ -331,7 +336,7 @@ check("a wsl-mode tool is discovered without raising",
       spec is not None and spec.mode == "wsl", str(spec))
 check("a WSL source path comes back as a UNC path",
       V.from_tool(spec, "/home/franz/thesis/main.tex")
-      == r"\\wsl.localhost\Ubuntu\home\franz\thesis\main.tex",
+      == r"\\wsl.localhost\NoSuchDistro-F15\home\franz\thesis\main.tex",
       V.from_tool(spec, "/home/franz/thesis/main.tex"))
 check("a /mnt/c path comes back as a drive letter",
       V.from_tool(spec, "/mnt/c/Users/x/main.tex") == r"C:\Users\x\main.tex",
@@ -358,7 +363,8 @@ if have_latex:
                     "main.tex"], cwd=wsl_project, capture_output=True)
 
 if have_latex and os.path.isfile(os.path.join(wsl_project, "main.synctex.gz")):
-    V.wsl_distro = lambda report=None: ""
+    R.wsl_distro = lambda report=None: ""
+    R.forget_default()
     V.forget_synctex()
     inside = os.path.join(wsl_project, "main.pdf")
     v3 = V.Viewer(FakeView(), inside, backend)
@@ -380,7 +386,8 @@ else:
           % "a source inside WSL")
 
 V.find_tool = real_find_tool
-V.wsl_distro = V.wsl_distro
+R.wsl_distro = real_distro
+R.forget_default()
 V.forget_synctex()
 
 print("")

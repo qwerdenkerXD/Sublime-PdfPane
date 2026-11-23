@@ -68,8 +68,7 @@ from . import synctex
 from . import viewport
 from . import renderer as R
 from .renderer import (detect_backend, encode_png, find_tool, parse_color,
-                       solid_png, translucent_png, win_to_wsl,
-                       wsl_distro, wsl_to_win)
+                       solid_png, translucent_png, wsl_to_win)
 
 # Every renderer EXCEPTION is named through the module, never imported by
 # name. Sublime reloads plugin modules one at a time, importlib.reload
@@ -1032,18 +1031,16 @@ _tick_lock = threading.Lock()
 # add subprocesses to the path every PDF takes.
 _synctex_spec = None
 _synctex_probed = False
-_synctex_distro = ""
 _synctex_lock = threading.Lock()
 # The probe's three results (find-all 8.2, v3.15, L3): "present" and
 # "absent" are cached for the session (a settings change drops them,
 # forget_synctex); a FAILED probe is not, and its short reason is kept here
 # for what a list and a status line say. `_synctex_probing` is the Event of
-# the one probe running (L9); `_synctex_distro_ok` False keeps a failed
-# wsl_distro from being cached as "" (L10).
+# the one probe running (L9). A WSL synctex's distribution is renderer's
+# one cache (default_distro, F15 C4), asked where a path needs it.
 _synctex_failed = None
 _synctex_probing = None
 _synctex_last = None        # the last probe's own (state, spec, reason)
-_synctex_distro_ok = True
 #: The set synctex_path's trouble entry (renderer's shape) beside a
 #: "failed" or "absent" result, or None: it lives as long as the result it
 #: explains (R3-3).
@@ -1132,19 +1129,15 @@ def synctex_probe():
         cached, the next caller probes again (L3).
 
     One probe at a time (L9): a caller that finds one running waits for
-    its result instead of starting a second. A WSL synctex's distro is
-    asked here too; a failed ask is not kept as "" but asked again by the
-    next caller (L10)."""
+    its result instead of starting a second. A WSL synctex's distro is not
+    asked here: to_tool and from_tool read renderer's one cache (F15)."""
     global _synctex_probing, _synctex_last
     while True:
         with _synctex_lock:
             if _synctex_probed:
                 spec = _synctex_spec
-                retry_distro = (spec is not None and spec.mode == "wsl"
-                                and not _synctex_distro_ok)
-                if not retry_distro:
-                    return ("present", spec, None) if spec is not None \
-                        else ("absent", None, None)
+                return ("present", spec, None) if spec is not None \
+                    else ("absent", None, None)
             running = _synctex_probing
             if running is None:
                 running = _synctex_probing = threading.Event()
@@ -1174,19 +1167,14 @@ def _probe_synctex():
     It publishes only into the generation it read synctex_path in: a
     settings change while it ran (forget_synctex) leaves its result
     uncached, for its own caller only (R3-3, S2)."""
-    global _synctex_spec, _synctex_probed, _synctex_distro, _synctex_failed
-    global _synctex_distro_ok, _synctex_refused
+    global _synctex_spec, _synctex_probed, _synctex_failed, _synctex_refused
     with _synctex_lock:
         generation = _synctex_gen
-        cached = _synctex_spec if _synctex_probed else None
         override = (settings().get("synctex_path") or "").strip()
     trouble = []
-    if cached is not None:
-        found, report = cached, []          # only the distro is asked again
-    else:
-        report = []
-        found = find_tool("synctex", override or None, report=report,
-                          trouble=trouble)
+    report = []
+    found = find_tool("synctex", override or None, report=report,
+                      trouble=trouble)
     refusal = trouble[0] if trouble else None
     failures = [reason for reason in report if R.is_failure(reason)]
     if found is None and failures:
@@ -1195,20 +1183,9 @@ def _probe_synctex():
                 _synctex_failed = failures[0]
                 _synctex_refused = refusal
         return "failed", None, failures[0]
-    # A synctex running inside WSL reports paths in WSL's namespace, and
-    # turning /home/you/thesis.tex back into something Sublime can open needs
-    # the distro name. Asked for here, because it is a subprocess.
-    # Asked once: a \\wsl.localhost synctex_path has had its distro asked
-    # by find_tool, and carries it (toolpath R2-5).
-    asked = []
-    distro = ""
-    if found is not None and found.mode == "wsl":
-        distro = getattr(found, "distro", None) or wsl_distro(report=asked)
     with _synctex_lock:
         if generation == _synctex_gen:
             _synctex_spec, _synctex_probed = found, True
-            _synctex_distro = distro
-            _synctex_distro_ok = not asked
             _synctex_failed = None
             _synctex_refused = refusal if found is None else None
     return ("present", found, None) if found is not None \
@@ -1248,20 +1225,22 @@ def synctex_generation():
 
 
 def forget_synctex():
-    global _synctex_spec, _synctex_probed, _synctex_distro, _synctex_failed
-    global _synctex_distro_ok, _synctex_gen, _synctex_refused
+    global _synctex_spec, _synctex_probed, _synctex_failed, _synctex_gen
+    global _synctex_refused
     with _synctex_lock:
         _synctex_gen += 1
         _synctex_spec, _synctex_probed = None, False
-        _synctex_distro = ""
         _synctex_failed = None
         _synctex_refused = None
-        _synctex_distro_ok = True
 
 
 def to_tool(spec, path):
-    """A host path, as the side synctex runs on spells it."""
-    return win_to_wsl(path) if spec.mode == "wsl" else path
+    """A host path, as the side synctex runs on spells it: for a WSL
+    synctex through renderer's checked translator, which refuses a PDF or
+    a .tex of another distribution than the default (F15)."""
+    if spec.mode != "wsl":
+        return path
+    return R.wsl_doc_path(path, "synctex", "synctex_path")
 
 
 def from_tool(spec, path):
@@ -1271,13 +1250,15 @@ def from_tool(spec, path):
     path under /mnt/c comes back as a drive letter; one inside WSL itself
     needs the distro name to become a \\wsl.localhost UNC, and wsl_to_win
     raises rather than guess if it does not have one -- which is why every
-    caller of this runs inside the worker's try/except.
+    caller of this runs inside the worker's try/except. The name is
+    renderer's one cache, the D the same run's to_tool checked against
+    (F15 C4), asked only for a path that needs it.
     """
     if spec.mode != "wsl":
         return path
-    with _synctex_lock:
-        distro = _synctex_distro
-    return wsl_to_win(path, distro or None)
+    if not path.startswith("/") or R._MNT_RE.match(path):
+        return wsl_to_win(path)
+    return wsl_to_win(path, R.default_distro()[0] or None)
 
 
 class SyncProblem(str):
@@ -1338,6 +1319,11 @@ def _lookup_answer(found):
     kind = found[0]
     if kind == "raised":
         error = found[1]
+        if getattr(error, "distro_cause", None):
+            # A path of another WSL distribution (F15): PdfPane's own
+            # sentence, which the list pauses on at once -- a retry cannot
+            # change it.
+            return ("failed", str(error), "", "distro")
         return ("failed", sync_reason(error), str(error), None)
     if kind == "tool":
         if synctex_known()[0] == "absent":

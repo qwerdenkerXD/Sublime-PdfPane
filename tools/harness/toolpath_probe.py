@@ -78,8 +78,8 @@ check("tp4 ... mutool_path and pdftoppm_path name their own settings",
 # ------------------------------------------------------------------ tp7
 
 # A \\wsl.localhost synctex_path: find_tool asks the default distribution to
-# compare it, and the probe takes that answer instead of asking again --
-# one cold wsl.exe spawn fewer (R2-5).
+# compare it, and the probe asks none (R2-5; since F15 a synctex's
+# distribution is renderer's one cache, asked where a path needs it).
 asked = []
 
 
@@ -90,11 +90,11 @@ def wsl_distro(report=None):
 
 answers = {("wsl.exe", "-e", "/usr/bin/synctex", "-v"): (
     0, b"This is SyncTeX command line utility, version 1.5\n", b"", None)}
-real_run_raw, real_r_distro, real_v_distro = (R.run_raw, R.wsl_distro,
-                                              V.wsl_distro)
+real_run_raw, real_r_distro = R.run_raw, R.wsl_distro
 R.run_raw = lambda argv, timeout=120: answers.get(
     tuple(argv), (None, b"", b"", "could not be started: FileNotFoundError"))
-R.wsl_distro = V.wsl_distro = wsl_distro
+R.wsl_distro = wsl_distro
+R.forget_default()
 settings.set("synctex_path",
              "\\\\wsl.localhost\\Ubuntu-24.04\\usr\\bin\\synctex")
 lines = io.StringIO()
@@ -103,8 +103,8 @@ try:
         V.forget_synctex()
         state, spec, reason = V.synctex_probe()
 finally:
-    R.run_raw, R.wsl_distro, V.wsl_distro = (real_run_raw, real_r_distro,
-                                             real_v_distro)
+    R.run_raw, R.wsl_distro = real_run_raw, real_r_distro
+    R.forget_default()
     settings.erase("synctex_path")
     V.forget_synctex()
 check("tp7 a \\\\wsl.localhost synctex_path: found inside WSL",
@@ -182,10 +182,10 @@ def failing_distro(report=None):
     return ""
 
 
-real_run_raw, real_r_distro, real_v_distro = (R.run_raw, R.wsl_distro,
-                                              V.wsl_distro)
+real_run_raw, real_r_distro = R.run_raw, R.wsl_distro
 R.run_raw = lambda argv, timeout=120: (None, b"", b"", "timed out")
-R.wsl_distro = V.wsl_distro = failing_distro
+R.wsl_distro = failing_distro
+R.forget_default()
 settings.set("synctex_path",
              "\\\\wsl.localhost\\Ubuntu-24.04\\usr\\bin\\synctex")
 lines = io.StringIO()
@@ -195,8 +195,8 @@ try:
         result = V.synctex_probe()
         known = V.synctex_known()
 finally:
-    R.run_raw, R.wsl_distro, V.wsl_distro = (real_run_raw, real_r_distro,
-                                             real_v_distro)
+    R.run_raw, R.wsl_distro = real_run_raw, real_r_distro
+    R.forget_default()
     settings.erase("synctex_path")
     V.forget_synctex()
 unc = "\\\\wsl.localhost\\Ubuntu-24.04\\usr\\bin\\synctex"
@@ -224,7 +224,8 @@ def nodistro_distro(report=None):
 
 
 R.run_raw = lambda argv, timeout=120: (None, b"", b"", "timed out")
-R.wsl_distro = V.wsl_distro = nodistro_distro
+R.wsl_distro = nodistro_distro
+R.forget_default()
 settings.set("synctex_path", unc)
 lines = io.StringIO()
 try:
@@ -234,8 +235,8 @@ try:
         known = V.synctex_known()
         refusal = V.synctex_refusal()
 finally:
-    R.run_raw, R.wsl_distro, V.wsl_distro = (real_run_raw, real_r_distro,
-                                             real_v_distro)
+    R.run_raw, R.wsl_distro = real_run_raw, real_r_distro
+    R.forget_default()
     settings.erase("synctex_path")
     V.forget_synctex()
 said = ("PdfPane: synctex_path is set to %r, and WSL could not be asked for "

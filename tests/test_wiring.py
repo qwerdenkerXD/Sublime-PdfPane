@@ -4596,12 +4596,12 @@ STATE = {
                "_scheme_read_lately": "restart", "_scheme_said": "restart",
                "_scheme_setting": "restart", "_scheme_settled": "restart",
                "_scheme_waiting": "restart", "_scheme_woken": "restart",
-               "_scheme_worn": "restart", "_synctex_distro": "restart",
+               "_scheme_worn": "restart",
                "_synctex_probed": "restart", "_synctex_spec": "restart",
-               # The probe's failure, its guard and the distro's state
-               # (find-all v3.15): a reload probes afresh.
+               # The probe's failure and its guard (find-all v3.15): a
+               # reload probes afresh.
                "_synctex_failed": "restart", "_synctex_probing": "restart",
-               "_synctex_distro_ok": "restart", "_synctex_gen": "restart",
+               "_synctex_gen": "restart",
                "_synctex_last": "restart", "_synctex_refused": "restart",
                "_ticking": "restart", "_tried": "carried",
                "_carried": "restart", "_tried_before": "restart",

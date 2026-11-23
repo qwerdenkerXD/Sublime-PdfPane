@@ -143,6 +143,9 @@ PAUSED = {
     "setting_probe": ("%s (%%s)" + R.SEE_SYNCTEX_STATUS
                       + ", then Find All again"),
     "failures": "lookups failed (%s) -- Find All again to retry",
+    # A PDF or .tex of another WSL distribution than synctex's (F15): the
+    # refusal's own sentence, its ways out; no retry, which cannot help.
+    "distro": "%s",
 }
 #: A row's label, frozen or not: what a run's place is read from.
 _LABEL_AT = re.compile(r"p\. (\d+)(?: \(old\))?:")
@@ -1412,7 +1415,8 @@ class List(listing.Holder):
     def _failed(self, index, answer):
         """A failed lookup of row `index`: kept as failed, counted, said on
         the console once per reason per list, and the list paused at the
-        bound or at once for the sidecar gone."""
+        bound, or at once for the sidecar gone or a path of another WSL
+        distribution (F15)."""
         _kind, reason, detail, cause = (tuple(answer) + (None, None))[:4]
         self.sources[index] = ("failed", reason)
         self.attempts[index] = self.attempts.get(index, 0) + 1
@@ -1425,6 +1429,8 @@ class List(listing.Holder):
                   % (reason, " (%s)" % detail if detail else ""))
         if cause == "data":
             self._pause_for("data")
+        elif cause == "distro":
+            self._pause_for("distro", reason)
         elif cause == "probe":
             self._pause_probe(reason)
         elif self.fail_run >= FAIL_RUN or self.fail_total >= FAIL_CAP:

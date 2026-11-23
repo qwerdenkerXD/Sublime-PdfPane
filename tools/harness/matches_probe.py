@@ -37,6 +37,7 @@ the rig can say is in the README's R9, RT10, RT13 and RT14.
     D=$(mktemp -d); ln -s "$PWD" "$D/PdfPane"; cp tools/harness/*.py "$D/"
     cd "$D" && python3 matches_probe.py [ROW ...]
 """
+import contextlib
 import html
 import json
 import ntpath
@@ -5528,7 +5529,7 @@ def _():
 
 REAL_PROBE = V.synctex_probe
 REAL_FIND_TOOL = V.find_tool
-REAL_DISTRO = V.wsl_distro
+REAL_DISTRO = R.wsl_distro
 
 
 @row("Y4")
@@ -5613,9 +5614,9 @@ def _():
 
 @row("Y15")
 def _():
-    """The distro (L10): a failed wsl_distro() is not cached; the next
-    probe asks again, and a .tex inside WSL then converts. Revert: "" cached
-    -> every WSL .tex fails for the session."""
+    """The distro (L10, F15 C4): a failed ask of renderer's one cache is
+    not kept; the next lookup asks again, and a .tex inside WSL then
+    converts. Revert: "" cached -> every WSL .tex fails for the session."""
     spec = R.ToolSpec("synctex", ["wsl.exe", "-e", "synctex"], "wsl",
                       "synctex 1.5")
     asked = []
@@ -5624,13 +5625,14 @@ def _():
         asked.append(1)
         if len(asked) == 1:
             if report is not None:
-                report.append("WSL reported an error")
+                report.append(R.Reason(R.NOT_NAMED))
             return ""
-        return "Ubuntu"
+        return "NoSuchDistro-F15"
     try:
         V.find_tool = lambda name, override=None, probe_login_shell=True, \
             report=None, **kw: spec
-        V.wsl_distro = distro
+        R.wsl_distro = distro
+        R.forget_default()
         V.forget_synctex()
         V.synctex_probe()
         try:
@@ -5642,12 +5644,129 @@ def _():
         second = V.from_tool(spec, "/home/x/a.tex")
         check("Y15 a failed distro asked again, then the path converts",
               first == "raised" and len(asked) == 2
-              and second == "\\\\wsl.localhost\\Ubuntu\\home\\x\\a.tex",
+              and second
+              == "\\\\wsl.localhost\\NoSuchDistro-F15\\home\\x\\a.tex",
               repr((first, asked, second)))
     finally:
         V.find_tool = REAL_FIND_TOOL
-        V.wsl_distro = REAL_DISTRO
+        R.wsl_distro = REAL_DISTRO
+        R.forget_default()
         V.forget_synctex()
+
+
+F15_ASK = ["wsl.exe", "-e", "printenv", "WSL_DISTRO_NAME"]
+
+
+@contextlib.contextmanager
+def f15_windows(answer):
+    """sys.platform win32 and run_raw answering printenv's argv with the
+    name `answer[0]` (a list, changeable inside) -- a name no machine has
+    -- every other argv as a program that is not there; the default's
+    cache reset before and after. Yields the asks made."""
+    asks = []
+
+    def run_raw(argv, timeout=120):
+        if list(argv) == F15_ASK:
+            asks.append(answer[0])
+            return 0, answer[0].encode() + b"\n", b"", None
+        return None, b"", b"", "could not be started: FileNotFoundError: x"
+    real = sys.platform, R.run_raw
+    sys.platform, R.run_raw = "win32", run_raw
+    R.forget_default()
+    try:
+        yield asks
+    finally:
+        sys.platform, R.run_raw = real
+        R.forget_default()
+
+
+F15_SYNCTEX_S1 = (
+    "%s is inside WSL's Debian, and PdfPane runs synctex in your default WSL "
+    "distribution, Ubuntu-F15: open the PDF and its .tex files from a mount "
+    "of Debian inside Ubuntu-F15 (a \\\\wsl.localhost\\Ubuntu-F15\\... path)")
+
+
+@row("M9")
+def _():
+    """F15 M9, synctex on renderer's one cache: to_tool of a Debian PDF
+    and of a Debian .tex, D = Ubuntu-F15, raises the synctex S1 naming
+    the refused leaf; Ubuntu-F15 paths convert as today; from_tool builds
+    \\\\wsl.localhost\\<the cache's D>\\... -- the D to_tool checked
+    against, even when WSL would now answer another -- with no ask of its
+    own; a native synctex is untouched. (A failed ask not kept: Y15, on
+    the same cache.) Reverts: to_tool back to win_to_wsl; from_tool on
+    its own D."""
+    spec = R.ToolSpec("synctex", ["wsl.exe", "-e", "synctex"], "wsl",
+                      "synctex 1.5")
+    native = R.ToolSpec("synctex", ["synctex"], "native", "synctex 1.5")
+    answer = ["Ubuntu-F15"]
+    refused = {}
+    with f15_windows(answer) as asks:
+        for leaf in ("a.pdf", "a.tex"):
+            try:
+                V.to_tool(spec, "\\\\wsl.localhost\\Debian\\home\\u\\" + leaf)
+                refused[leaf] = None
+            except Exception as e:
+                refused[leaf] = (str(e), getattr(e, "distro_cause", None))
+        ours = (V.to_tool(spec, "\\\\wsl.localhost\\Ubuntu-F15\\home\\u\\"
+                          "a.pdf"),
+                V.to_tool(spec, "\\\\wsl$\\ubuntu-f15\\home\\u\\a.tex"))
+        asked = len(asks)
+        answer[0] = "Other-F15"              # WSL would answer another now
+        back = V.from_tool(spec, "/home/u/ch 1.tex")
+        drive = V.from_tool(spec, "/mnt/c/x/a.tex")
+        after = len(asks)
+        untouched = V.to_tool(native, "\\\\wsl.localhost\\Debian\\a.pdf")
+    check("M9 a Debian PDF and .tex: the synctex S1, naming the leaf",
+          refused == {leaf: (F15_SYNCTEX_S1 % leaf, "distro")
+                      for leaf in ("a.pdf", "a.tex")}, repr(refused))
+    check("M9 the default's paths convert as today",
+          ours == ("/home/u/a.pdf", "/home/u/a.tex"), repr(ours))
+    check("M9 from_tool: the cache's D, no ask of its own",
+          back == "\\\\wsl.localhost\\Ubuntu-F15\\home\\u\\ch 1.tex"
+          and drive == "C:\\x\\a.tex" and after == asked,
+          repr((back, drive, asks)))
+    check("M9 a native synctex: untouched",
+          untouched == "\\\\wsl.localhost\\Debian\\a.pdf", untouched)
+
+
+@row("M10")
+def _():
+    """F15 M10, Find All: a lookup raising S1 is "lookup failed", and the
+    list pauses at once (one failure, under FAIL_RUN) with S1 as its
+    line, no "retry"; the console says it once. Revert: _lookup_answer
+    through sync_reason (a path that "could not be converted", paused only
+    at the bound)."""
+    import io
+    error = R.OtherDistro(F15_SYNCTEX_S1 % "a.tex", "distro")
+    answer = V._lookup_answer(("raised", error))
+    s = Scene(sidecar=True, needles={p: 1 for p in range(8)}, n_pages=8)
+    try:
+        lst = s.lst()
+        lst.panel.height = 30
+        M.tick()
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            s.look.pending.pop(0)(answer)
+        head = lst._head_text()
+        lines = [line for line in out.getvalue().splitlines() if line]
+        check("M10 the answer: failed, S1, cause distro",
+              tuple(answer) == ("failed", str(error), "", "distro"),
+              repr(answer))
+        check("M10 paused at once on S1, no retry",
+              lst.pause == ("distro", str(error))
+              and str(error) in head and "retry" not in head
+              and "Find All again" not in head
+              and lst.sources.get(0, (None,))[0] == "failed", head)
+        check("M10 the console: the lookup's line and the pause's, once each",
+              lines == ["PdfPane: SyncTeX lookup failed -- " + str(error),
+                        "PdfPane: Find All's source links paused -- "
+                        + str(error)], repr(lines))
+        rows = rows_text(lst.panel)
+        check("M10 the row reads lookup failed",
+              any(M.LOOKUP_FAILED in line for line in rows), repr(rows[:6]))
+    finally:
+        s.close()
 
 
 WSL_NO_DISTRO = ("Windows Subsystem for Linux has no installed "
@@ -5782,11 +5901,12 @@ def _():
 
     def distro(report=None):
         if report is not None:
-            report.append("WSL reported an error")
+            report.append(R.Reason(R.NOT_NAMED))
         return ""
     try:
         V.find_tool = slow
-        V.wsl_distro = distro
+        R.wsl_distro = distro
+        R.forget_default()
         V.forget_synctex()
         threads = [threading.Thread(
             target=lambda: results.append(V.synctex_probe()))
@@ -5800,7 +5920,8 @@ def _():
               results == [("present", spec, None)] * 2, repr(results))
     finally:
         V.find_tool = REAL_FIND_TOOL
-        V.wsl_distro = REAL_DISTRO
+        R.wsl_distro = REAL_DISTRO
+        R.forget_default()
         V.forget_synctex()
 
 

@@ -29,6 +29,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sublime
 import PdfPane.core.viewer as V
 import PdfPane.core.synctex as synctex
+import PdfPane.core.renderer as R
 from PdfPane.core.renderer import ToolSpec
 
 TEX = r"C:\Users\Franz-Eric Sill\Documents\Git Repos\project\misc\guide.tex"
@@ -79,7 +80,11 @@ def fake_run(spec, args, timeout=20):
 viewer = V.Viewer(FakeView(), PDF, mock.Mock(supports_stext=True))
 viewer.layout = mock.Mock(boxes=[Box()])
 V.run_synctex = fake_run
-V._synctex_spec, V._synctex_probed, V._synctex_distro = SPEC, True, "Ubuntu"
+V._synctex_spec, V._synctex_probed = SPEC, True
+# The default distribution is renderer's one cache (F15); faked to a name no
+# machine has, so nothing here reads this box's $WSL_DISTRO_NAME.
+R.wsl_distro = lambda report=None: "NoSuchDistro-F15"
+R.forget_default()
 
 # From here to the end of the block, os.path answers as it does on Windows.
 # Nothing inside may touch the filesystem, so the two things that would are

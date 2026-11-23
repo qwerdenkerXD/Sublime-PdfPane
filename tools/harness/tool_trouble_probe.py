@@ -123,7 +123,7 @@ def world(answers=None, platform=None, distro=""):
     argv as a program that is not there; sys.platform as `platform`;
     wsl_distro answering `distro` (None: the real one, through run_raw)."""
     answers = dict(answers or {})
-    real = (sys.platform, R.run_raw, R.wsl_distro, V.wsl_distro)
+    real = (sys.platform, R.run_raw, R.wsl_distro)
 
     def run_raw(argv, timeout=120):
         RUNS.append(list(argv))
@@ -132,11 +132,13 @@ def world(answers=None, platform=None, distro=""):
     if platform:
         sys.platform = platform
     if distro is not None:
-        R.wsl_distro = V.wsl_distro = lambda report=None: distro
+        R.wsl_distro = lambda report=None: distro
+    R.forget_default()
     try:
         yield
     finally:
-        sys.platform, R.run_raw, R.wsl_distro, V.wsl_distro = real
+        sys.platform, R.run_raw, R.wsl_distro = real
+        R.forget_default()
 
 
 def settings(**kw):
