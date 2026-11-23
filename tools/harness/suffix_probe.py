@@ -242,6 +242,30 @@ check("a push after the splices keeps every phantom Sublime moved",
       % (API["query_phantoms"], API["add_phantom"], API["erase"],
          API["text_point"]))
 
+# Row ap4: the host line laid (page 3), then a page after it delivered: the
+# trusted path -- the canary alone, that page redrawn -- and every phantom
+# at its page's point read from the buffer now (no re-add of the pages after
+# the host line). Revert: _splice's point shift (the points refresh, and the
+# push takes the full path).
+queries = len(sublime.QUERIES)
+for k in API:
+    API[k] = 0
+v.cache[4] = "data:image/png;base64,ap4"
+v._html.pop(4, None)
+v.apply_phantoms()
+asked = sublime.QUERIES[queries:]
+check("ap4 a delivery with the host line laid: trusted, that page alone",
+      asked == [1] and API["update"] == 0 and API["add_phantom"] == 1
+      and API["erase"] == 1 and API["text_point"] == 0,
+      "queries %r update=%d add=%d erase=%d text_point=%d"
+      % (asked, API["update"], API["add_phantom"], API["erase"],
+         API["text_point"]))
+check("ap4 and every phantom at its shifted page point",
+      phantom_points(v) == [view.text_point(i, 0) for i in range(N)]
+      and v.view.phantoms_of("pdfpane")
+      == sorted((view.text_point(i, 0), v._pushed[i]) for i in range(N)),
+      "%r" % phantom_points(v))
+
 # -- what is not ours ------------------------------------------------------
 
 text = view.text
@@ -564,6 +588,14 @@ check("a keystroke at 782 pages: one splice, one fold, no text_point",
 check("and no push", API["query_phantoms"] == 0 and API["add_phantom"] == 0)
 check("and the points still true after %d of them" % presses,
       v._points == view.line_starts() and v.buffer_is_ours())
+
+# Row ap0 (the apply_phantoms CPU fix, S1): the harness counts every push's
+# queries by id (sublime.PUSHES): a trusted push makes no PhantomSet update
+# and asks ONE id, the canary. This probe must have run at least one, or its
+# rows proved nothing about the trusted path. Red under: the trusted path
+# reverted; a fixture whose record ids are None (every canary False).
+check("ap0 at least one push took the trusted path",
+      sublime.PUSHES["trusted"] >= 1, repr(sublime.PUSHES))
 
 print()
 print("RESULT:", "PASS" if not FAIL else "FAIL -- %s" % ", ".join(FAIL))

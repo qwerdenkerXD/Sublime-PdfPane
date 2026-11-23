@@ -538,6 +538,14 @@ check("fo3 an identical rebuild adds nothing",
       API["add_phantom"] == 0 and API["erase"] == 0,
       "add=%d erase=%d" % (API["add_phantom"], API["erase"]))
 
+# Row ap0 (the apply_phantoms CPU fix, S1): the harness counts every push's
+# queries by id (sublime.PUSHES): a trusted push makes no PhantomSet update
+# and asks ONE id, the canary. This probe must have run at least one, or its
+# rows proved nothing about the trusted path. Red under: the trusted path
+# reverted; a fixture whose record ids are None (every canary False).
+check("ap0 at least one push took the trusted path",
+      sublime.PUSHES["trusted"] >= 1, repr(sublime.PUSHES))
+
 print()
 print("RESULT:", "PASS" if not FAIL else "FAIL -- %s" % ", ".join(FAIL))
 sys.exit(1 if FAIL else 0)

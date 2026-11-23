@@ -190,6 +190,15 @@ job in flight — that is how the links race above was reproduced.
   Viewer push: a trusted push (apply_phantoms' trusted path: no PhantomSet
   update, one query of one id) or a full one. A probe that pushed prints
   `harness: pushes trusted N, full M, none K` at exit.
+- `trusted_probe.py` — **apply_phantoms' trusted path, the bulk, close by
+  the key and the activation that keeps the memo** (rows ap1-ap3, ap5-ap9,
+  ap6b-ap6d, ap8b, ap11, ap12): one changed page costs the canary's one
+  query, one add and one erase; a drop or a collapse behind the Viewer is
+  repaired; every page changed is one erase by key; close is one erase
+  through a view still open; restyle keeps the memo unless what it bakes
+  moved; a memo audit after every writer; and a differential against
+  43c4175's four functions -- what a page shows is master's. Rows ap0
+  (phantom_probe, suffix_probe) and ap4 (suffix_probe) beside it.
 - `status_probe.py` — how many of `poll()`'s eight-a-second status-bar and
   settings writes say anything new. 240 polls, 12. And that a
   `sublime.status_message` patched after the product's import is the one it
