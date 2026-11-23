@@ -5405,7 +5405,7 @@ class Viewer:
         last = record[-1]
         if last.id is None:
             return False
-        point = self._points[len(record) - 1]
+        point = self._points[-1]          # page n-1's: the points are fresh
         regions = self.view.query_phantoms([last.id])
         return len(regions) == 1 \
             and (regions[0].a, regions[0].b) == (point, point)

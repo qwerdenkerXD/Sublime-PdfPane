@@ -247,6 +247,7 @@ check("a push after the splices keeps every phantom Sublime moved",
 # at its page's point read from the buffer now (no re-add of the pages after
 # the host line). Revert: _splice's point shift (the points refresh, and the
 # push takes the full path).
+v.set_suffix(2, "qlorem ipsum dolor")    # a splice, its push not yet made
 queries = len(sublime.QUERIES)
 for k in API:
     API[k] = 0
