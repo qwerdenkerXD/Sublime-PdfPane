@@ -106,6 +106,55 @@ step in `flush_pending` (fixed), and five naming calls on views that have no
 file at all — the find diagnostics, the SyncTeX status, the extracted-text
 output and the two self-check views. Nothing else to do.
 
+## The scratch folder's owner never takes its own lock again  *(built 2026-11-23, branch `own-lock`)*
+
+**The cause (measured, `~/.claude-scratch/pdfpane/daemon-flake/finding.md`).** On POSIX a fork copies every open file
+into the child, where the copy stays until the child execs. A `flock` belongs to the open file description the copies
+share, so for that window `owner.lock` stays locked. `_drop_scratch` (atexit, and through `release_scratch` at an
+unload or in `on_exit`) closed its lock, and then `_sweep_one` took it again and `remove_dead_lock` took it once more.
+If any thread was starting a process at that moment, its pre-exec child held the process's own fd (fd 3) or the
+sweep's fd (fd 7), and the retake was refused. The folder then kept `owner.lock`, plus the script in flight when the
+first take failed. That is `test_a_daemon_worker_in_mutool_at_exit_leaves_nothing`'s flake: 5/100 at idle and 32/100
+under a 12-core CPU burner (the finding). The holder was caught in /proc: a child that was still python, with
+owner.lock open as fd 3 or 7. For users this is class 3: a 0-byte lock (± a script) that the next start's sweep
+removes. It needs Linux or macOS and a spawn beginning within about 1 ms of the drop. On Windows the mechanism does
+not exist: there is no fork, and handles are not inherited. That part is reasoned, not measured.
+
+**The fix.** `_drop_scratch` passes its HELD lock into `_sweep_one` as the sweep's take. The owner never lets go and
+then takes its own lock again. On POSIX every sweep (the owner's, or a sweep of a dead folder) empties the folder,
+unlinks `owner.lock` while still holding it, closes it, and only then removes the folder. Nothing takes a second
+`flock`, so a child's copy has nothing to refuse. This is printout's own unlink-while-held, as `remove_dead_lock`
+does it, minus the release and retake. Windows keeps today's order: let go first, then `remove_dead_lock`, because an
+open file cannot be unlinked there. If the lock passed in is no longer the file at the lock's path (`_holds` is
+False), it is closed and the sweep runs as an ordinary one. `_sweep_one` takes `nt`, the way printout's functions
+do, so the tests can fake the platform. Nothing else in printout's lock protocol changed.
+
+**Declared, not guarded (class 3, the severity rule).** A sweep's FIRST take can still meet a copy of the lock that
+some fork made earlier. Two cases: a copy of another live process's own take of a dead folder, in which case that
+sweep finishes the folder, or a copy of this process's earlier take of a folder that sweep then could not remove.
+Either way the folder is dead and the next sweep takes it. A fork inside a dead folder's take refuses nothing any
+more (row 3). The finding counted that case as part of the residual, but the same change fixes it.
+
+**Rows** (test_renderer `TestNothingOutlivesTheProcess`; each red on its revert, `__pycache__` purged,
+`PYTHONDONTWRITEBYTECODE=1`, `~/.claude-scratch/pdfpane/daemon-flake/impl/reverts.py` and `evidence/reverts.out`).
+A forked sleeper that never execs stands in for the spawn's child.
+- (1) A sleeper forked before `_drop_scratch` leaves nothing. Red on revert A (close first, then sweep) and on
+  master, where it leaves the folder.
+- (2) A sleeper forked as the owner's sweep reads its first entry leaves nothing.
+- (3) The same inside a sweep of a dead folder leaves nothing. Rows 2 and 3 go red on revert B (on POSIX too, let
+  go and then `remove_dead_lock`) and on master. Revert B also fails row 1, because the child holds the own fd at
+  the retake.
+- (4) A lock passed in that is not the file at the path is closed, and a file someone else holds there keeps the
+  folder. Red on revert C (no `_holds` check), which unlinks the holder's file.
+- (5) POSIX: unlinked while held, and `remove_dead_lock` never runs. Windows, faked with `nt`: the lock is closed
+  first, then `remove_dead_lock` runs with the file still in place. Red on revert D (Windows unlinks while holding
+  too) and on revert B.
+
+The rest of the class is green. Under a 12-core CPU burner capped at 64M, the daemon-worker test ×100:
+- HEAD: 0/100, twice.
+- master's renderer.py, interleaved with those runs: 45/100, then 48/100. Of the 48, 46 left the lock and the
+  script, and 2 left the lock alone.
+
 ## Counted time in every script: the outline walk under J10  *(built 2026-11-23, branch `forward-time`)*
 
 **The cause (measured, `~/.claude-scratch/pdfpane/p6/finding.md`).** J10: the WSL VM's realtime clock is stepped BACK
