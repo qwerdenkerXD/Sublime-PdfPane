@@ -731,8 +731,12 @@ the new Viewer loads): `list_rebind` returns False and the step lands, as on 966
 
 ## Sublime's exit: what PdfPane does at it  *(built 2026-11-22, branch `exit-cleanup`)*
 
-**The problem (master).** At a normal Sublime exit only the listeners' `on_exit` runs: no atexit, no module-level
-`on_exit()`, no `plugin_unloaded` (rig *Scratch at exit (3e4d688)*, 4215, Windows, 3/3 + control). It runs after the
+**The problem (master).** At a normal Sublime exit no atexit, no module-level `on_exit()` and no `plugin_unloaded`
+runs (rig *Scratch at exit (3e4d688)*, 4215, Windows, 3/3 + control). With hot_exit 'always' only the listeners'
+`on_exit` runs (set in memory: no on_pre_close or on_close at the exit, relay `relay-f3-hot`, 3/3); with it **false**
+every view's `on_pre_close` and `on_close` run first, inside the exit command, and then `on_exit` (the rig's
+`lifecycle.txt`, e.g. `relay/runs/20261123-200415-relay-f3-903d550/lifecycle.txt` 20:05:35.965-.984; the hand-over's
+frames in the relay's relay.jsonl, 8/8). 'only_on_quit' was never run: no claim about it. `on_exit` runs after the
 API is shut down, with stdout and stderr swapped for a StringIO that Sublime writes to a log file only when something
 was printed. PdfPane had no `on_exit`, so every normal exit left the run's `pdfpane-mutool-*` folder with its
 `owner.lock` (renderer's comment said "a normal exit removes its own"), every exit after a print left
@@ -742,8 +746,10 @@ was printed. PdfPane had no `on_exit`, so every normal exit left the run's `pdfp
 attack-hook.md, attack-verdicts.md and speccheck.md are its record).
 
 **What changed:**
-- `PdfPaneListener.on_exit` calls `pdfpane.at_exit`: `printing.at_exit`, then `R.release_scratch` (G-5), boot's order,
-  each step guarded on its own with `except BaseException`. Sublime's own wrapper (`add_profiling`, every blocking
+- `PdfPaneListener.on_exit` calls `pdfpane.at_exit`: `printing.at_exit`, then `R.close_start_gate` (the exit-only
+  start gate, E1, added 2026-11-23: see *The start gate* below), then `R.release_scratch` (G-5) -- the two unload
+  steps in boot's order, the gate between them and at no unload -- each step guarded on its own with
+  `except BaseException`. Sublime's own wrapper (`add_profiling`, every blocking
   EventListener callback, `on_exit` included) catches only Exception; a SystemExit (`_scratch_held`'s after the stop)
   would skip every later package's `on_exit` and Sublime's log (attack H1; Round 1's "the loop has no try" was
   wrong). No sublime call; nothing printed on the normal path, so Sublime deletes its log; each step idempotent.
@@ -769,7 +775,9 @@ already ran) and kept `state.tmp` (only while a write is in flight).
 **Not at exit, by the step table (design §1):** the detach (B3: the session is written before `on_exit` and the API
 is down), the hand-over, `_leave_open_saves` (marks carry the process token), the held `save_on_focus_lost` (the next
 load restores it), the viewers' close (phantoms), `save_places` (`_cache_file` calls `sublime.cache_path()`), the
-print sweep.
+print sweep. That list is `at_exit`'s and holds whole for hot_exit 'always'. At a hot_exit-**false** exit the
+hand-over (relay frames, 8/8) and the viewers' close with its `save_places` (a code read: `on_pre_close` →
+`Viewer.close()`, its `save_places()` call; not seen in a frame) DO run, inside `on_pre_close`, before `on_exit`.
 
 **Declared (class 3; R2.5):**
 - **X-EXIT-SWEEP (R2, F3):** a print folder an exit mid-print leaves can hold up to the document's size (`source.pdf`)
@@ -782,10 +790,12 @@ print sweep.
   thread is in its own retry under the state lock first; then `log_traceback` prints the PermissionError, so Sublime
   keeps a log file. The page stays "Preparing…" until the next start's sweep, whose poll error then shows the true
   "These pages were cleared".
-- **X-EXIT-PLACES (P5d, F5):** File ▸ Exit loses the reading places since the last PdfPane tab close where Sublime does
-  not restore the tab; and a restored tab closed unseen (Close All / Close Others) before it is laid out writes the
-  older place (`remember_place` runs only when `reads()` holds; `close()` only saves). A scroll. The design's add-on
-  (Round 1 call 5: memoize the cache path, `save_places` first in at_exit) fixes both.
+- **X-EXIT-PLACES (P5d, F5):** with hot_exit 'always' (no view closes at the exit), File ▸ Exit loses the reading
+  places since the last PdfPane tab close where Sublime does not restore the tab (with it false each view's close
+  saves them: a code read); and, at either value, a restored tab closed unseen (Close All / Close Others, or a
+  hot_exit-false exit's closes) before it is laid out writes the older place (`remember_place` runs only when
+  `reads()` holds; `close()` only saves). A scroll. The design's add-on (Round 1 call 5: memoize the cache path,
+  `save_places` first in at_exit) fixes both.
 - **X-EXIT-HOLD (P2):** a view held by a PdfPane modal at the exit keeps `save_on_focus_lost` false only if PdfPane
   is gone at the next start.
 - **X-EXIT-RESIDUAL (H3):** (a) a new print started after the old job's final was set: `_job` names the new job while
@@ -794,7 +804,11 @@ print sweep.
   actions inside a stop's window.
 - **X-EXIT-GEOMETRY (F4):** geometry's mutool (no runner) runs on after the exit to its timeout; no page is open yet.
   On Windows the scratch folder may then be kept, and the next first use sweeps it. Passing the runner to geometry is
-  a separate item.
+  a separate item. Since the start gate (E1, below): a wsl.exe geometry start after the gate is refused (SystemExit,
+  nothing made, silent); one in its suspended window is resumed in its job before `on_exit` returns and then runs on
+  as before (E1's D3). Print's runner runs never meet the gate (`end_at_exit` cancels the job first); its geometry
+  helper (no runner: `Job._call`'s helper thread) may be waited for or refused, its SystemExit kept in the helper's
+  box (`except BaseException`), silent. Declared with the gate: E1's D1-D3 and D5-D7.
 - **X-EXIT-THREAD (SC-2):** on done or failed, the job thread's own `print(PREPARED …)` and `_post` (`set_timeout`)
   can run after `on_exit` if it lives that long. That predates this work; `set_timeout` after the API shutdown is
   unmeasured. The rows hold job-thread silence only on the cancel path.
@@ -806,7 +820,10 @@ print sweep.
   caused by the hook.
 - **X-EXIT-AGAIN:** only if some future build ran `plugin_unloaded` after `on_exit`, its sweep would also take the
   newest finished print folder, which the next start takes anyway. In-flight tools (render, scan, outline) run on to
-  their timeout after any host death, by design (no KILL_ON_JOB_CLOSE).
+  their timeout after any host death, by design (no KILL_ON_JOB_CLOSE). The start gate (E1, below) changes only the
+  suspended start: none after the exit, and one in its window resumed in its job before `on_exit` returns (C6: not
+  killed). A native tool, a wsl.exe start without the job API and every start off Windows still start late at an
+  exit and run on (E1's D5). Declared with the gate: E1's D1-D3 and D5-D7.
 - **A separate item, not this work: F7.** A dirty PdfPane tab (unsaved marks) restored at a start without PdfPane,
   named at its PDF, can be saved over the PDF (data loss, rare; predates this; on_exit cannot fix it -- the session is
   written before it). Measured on the rig (2026-11-22): with hot_exit 'always' every PdfPane tab is stored as its page
@@ -860,6 +877,94 @@ prints nothing; atexit still never runs. RIG-EX2 (can File ▸ Exit come while a
 Measured by RIG-EX1: `on_exit` runs on the plugin host's MainThread, the thread `set_timeout` callbacks run on (4215 and
 4213), and 4213 dispatches `on_exit` at a real exit. Sublime's exit log is `Data\Log\plugin_host-3.14-on_exit.log`,
 written only if a callback printed. Open: Linux/macOS hosts (both paths kept, idempotent).
+
+### The start gate: no wsl.exe left suspended at the exit (E1)  *(built 2026-11-23, branch `exit-gate`)*
+
+**The bug (master 903d550, relay 2026-11-23, `~/.claude-scratch/pdfpane/relay/README.txt`).** `_Started` starts
+wsl.exe with `CREATE_SUSPENDED`, then `_JobApi.adopt` puts it in a fresh Job Object and resumes it (killable,
+2026-11-09; no KILL_ON_JOB_CLOSE on purpose). At a hot_exit-false exit a tab with a Split View clone hands over in
+`on_pre_close`, the heir's `Viewer.start` starts its geometry read on a daemon worker, and the plugin host died 1-4 ms
+after that start began (SPAWN-BEGIN → the probe's EXIT). A host dying between CreateProcess and the resume left the
+wsl.exe suspended (one thread, wait reason SUSPENDED, 0 ms cpu), in no job, with no parent, until reboot or a kill:
+**3 of 5 exits on 903d550, 3 of 5 on 7b92262**; controls 0/3 with hot_exit 'always' set in memory, 0/3 without the
+clone. The whole `__init__` took 13 and 15 ms on each pin (BEGIN → SPAWN, n = 4); the non-leaking hosts lived 9-14 ms
+past the probe's EXIT. Class 3 (invisible, no data loss); his decision 2026-11-23: "fix it". The spec is
+`~/.claude-scratch/pdfpane/exitclose/gate-design.md` (amended after two attacks; its spec check `gate-speccheck.md`,
+READY with edits; the sweep `exitclose/finding.md` E1).
+
+**The rule.** From Sublime's exit on, no wsl.exe is started suspended, and the exit does not return from PdfPane's
+`on_exit` while a suspended start is still between its CreateProcess and its resume -- bounded by `START_GATE_WAIT` =
+1.0 s (over 60x the measured 13-15 ms).
+- `renderer`: a leaf `threading.Condition` `_start_gate` guards `_unresumed` (the suspended starts between their gate
+  check and the end of their adopt) and `_gate_closed`. Only `_Started` with `self.jobs` (Windows, argv[0]'s basename
+  `wsl.exe`, the job API loaded) is counted: from the gate check, before `CreateJobObjectW`, until `adopt` returned
+  or raised or `create()`/Popen raised; the decrement is in a `finally` and `notify_all`s. Nothing else is counted or
+  refused: no other start can be left suspended.
+- `close_start_gate(wait)` sets `_gate_closed` and `wait_for`s `_unresumed == 0`; True when none was left; never
+  raises, prints nothing, idempotent. After it a suspended start raises `SystemExit("PdfPane: the process is
+  exiting")` before anything is made -- `_scratch_held`'s text and its silent end (C2: every OSError route of a
+  `_Started` caller prints or shows a failure, false at the exit; `threading` ends a thread on SystemExit without a
+  word). A waited-for start is resumed in its job (or killed by adopt's own failure path), never left suspended.
+- Only `pdfpane.at_exit` closes it, between `printing.at_exit` and `release_scratch` (C1, C4): the leak needs a host
+  that dies, and only the exit has one; at an unload the host lives and every adopt ends by itself, and a reload's
+  new renderer module starts with its gate open. Print is cancelled first, so its runner runs never meet the gate;
+  the sweep comes after, so a waited-for geometry script finds its script gone and fails at once in WSL, as the
+  relay's non-leaking runs did. A refused script run's script is unlinked by `_run_js`'s own `finally`; the sweep is
+  its backstop.
+- No sublime call is made inside the window; the one other call there is `_no_job`'s print (Assign failing, after the
+  resume), which during the gate's wait goes to the exit's StringIO (X-EXIT-STDOUT: true text, the log kept).
+- `_probe`'s worker ends silently on SystemExit (C10): the one refused start that printed -- a crash-shaped
+  traceback into the exit's log, and a `set_timeout` that never runs. It also silences the same traceback from
+  `_in_scratch`'s SystemExit after the stop.
+
+**The premise, inferred, not measured:** the host lives while `on_exit` BLOCKS (fsync'd appends made in `on_exit`
+land; the relay's non-leaking hosts lived 9-14 ms past EXIT; `printing.at_exit`'s ≤ ~2 s rests on the same premise,
+X-EXIT-HELD). If the host were cut off mid-wait, a start in the window is left as before, not worse; the fallback is
+then a process created inside its job (PROC_THREAD_ATTRIBUTE_JOB_LIST), not a longer bound. **Rig row RJ-F (open):**
+`relay-f3` on the built commit with the gate logged (GATE-BEGIN/GATE-END, REFUSED with its thread), master 903d550 as
+the positive control in the same session; a build run with GATE-BEGIN but no GATE-END stops the build. Until RJ-F
+has run, the fix is proven headless only.
+
+**Declared (class 3):**
+- **D1 crash or kill:** no `on_exit` runs, so a start in its ~15 ms window is still left suspended (the robust fix,
+  a process created in its job with KILL_ON_JOB_CLOSE until the resume, is not built).
+- **D2 a start slower than 1 s** between its gate check and its resume at an exit is left as before (not seen).
+- **D3 waited-for runs run on** after the host dies, to their end or failing without their script (X-EXIT-AGAIN,
+  X-EXIT-GEOMETRY), as non-leaking runs already did.
+- **D5 off Windows and native tools:** late starts at the exit are not refused (nothing to leak).
+- **D6 an old generation's late start:** after a plugin reload, an old generation's worker still mid-sequence starts
+  through its own module, whose gate nobody closes, and can leave a non-script wsl.exe suspended as before.
+- **D7 `on_exit` nested in a PdfPane modal (open RIG-EX2):** a save's later non-script main-thread start would meet
+  the SystemExit, which `add_profiling` does not catch (as `_in_scratch`'s already can for scripts); no guard
+  (Sublime's dispatch order).
+- D4 (`_probe`'s traceback) is fixed, not declared (X9c).
+
+**Rows** (each red on its revert and green restored; `~/.claude-scratch/pdfpane/exitclose/impl-reverts.md`):
+test_killable `TestTheStartGate` on the shared Windows fakes (`tests/windows_fakes.py`, also loaded by exit_probe):
+G1 (a start parked between its suspended Popen and its resume is resumed before the gate returns), G1b (two in
+flight: the gate waits for both), G1k (a resume that fails: killed by adopt before the gate returns), G2 (after the
+close nothing is made), G3 (the wait is bounded), G4 (a refusal ends `run_bytes`, `run_raw` and
+`KillableRunner.run`'s thread by SystemExit, nothing printed), G5 (no gate where nothing is suspended), G6 (a Popen
+that raises leaves no count); test_wiring `TestTheExitHook` W1 (the three-step loop; `at_exit` the only caller, not
+boot's or pdfpane's `plugin_unloaded`, `release_scratch` or `_drop_scratch`); exit_probe X9 (through the real
+`on_exit`: it returns only after the parked start's resume, silent, the folder gone), X9b (a start after the exit:
+SystemExit, nothing made or printed), X9c (`_probe` refused by the gate: no traceback, no `set_timeout`).
+`_unresumed` and `_gate_closed` are in test_wiring's STATE as "restart". The implementer's calls: the Windows fakes
+moved unchanged out of test_killable into `tests/windows_fakes.py`, which exit_probe loads by path (as buffer_view
+loads `find_stand_in.py`), its `job_api` taking the renderer module so a probe's `_JobApi` is its own renderer's;
+X9b and X9c each run their own exit without a park; X9c's backend is a stand-in whose `geometry` is a non-script
+wsl.exe run (Poppler's pdfinfo shape), so the refusal is the gate's, not `_in_scratch`'s; W1's caller scan covers
+boot.py and every core module; the pinned test is renamed `test_printing_then_the_gate_then_g5_each_guarded`, and
+exit_probe's X5/X8d2 labels say "step 3" (the folder's step now). One row changed knowingly: savenet_probe row 990
+2b (d) planted SystemExit as "the probe raising" and expected `_let_go`; SystemExit is now the stop's silent end, so
+it plants a BaseException of its own (still past `except Exception`, as F7's row 235 plants RuntimeError).
+
+**The calls (the designer's, for him to overrule):** C1 the gate closes only at the exit, a new flag, not `_exiting`;
+C2 the refusal is SystemExit with `_scratch_held`'s text; C3 only suspended starts are gated (a no-op off Windows);
+C4 the step between `printing.at_exit` and `release_scratch`; C5 1.0 s, silent when it runs out; C6 the waited-for
+start is resumed, not killed; C7 PLAN's S4 line on "the next tick gives it a Viewer" (15f) left for the thread
+list; C8 this commit also fixes the sweep's stale claims E1 does not cause (the hot_exit qualifier above, "Not at exit",
+X-EXIT-PLACES' first sentence); C9 D6 declared; C10 `_probe`'s `except SystemExit: return` taken.
 
 ## Outlines of damaged PDFs (Part 2)  *(built 2026-11-21, branch `outline-trust`)*
 
