@@ -106,6 +106,96 @@ step in `flush_pending` (fixed), and five naming calls on views that have no
 file at all — the find diagnostics, the SyncTeX status, the extracted-text
 output and the two self-check views. Nothing else to do.
 
+## A PDF of another WSL distribution is refused (F15)  *(built 2026-11-23, branch `f15-min`)*
+
+**The bug (by code, `~/.claude-scratch/pdfpane/f15/finding.md`).** On Windows with mutool, Poppler or synctex in WSL,
+`win_to_wsl` dropped the distribution of `\\wsl.localhost\X\home\u\a.pdf` and handed `/home/u/a.pdf` to `wsl.exe -e`,
+which runs in the DEFAULT distribution D. With no file there the open said mutool's "cannot open", a lie about his
+file; with one there, D's document was shown under X's name and ctrl+s wrote his marks into D's file, booked them as
+saved and never touched X's. Class 1. A native mutool never had it.
+
+**His decisions (2026-11-23).** B: "A user should be able to make it work by mounting the other distro and open the
+file from the mount or by using a Windows mutool" -- refuse with a true sentence naming the ways out. No multi-distro
+WSL work before 1.0: "With native mutool.exe it will work, so covering all the wsl edge cases when having a wsl mutool
+is not worth it for now. If people ask for it after 1.0, we can still patch it." The tools and their settings stay
+as they were (`wsl.exe -e`, the default distribution, a UNC tool path of another distribution refused with its old
+sentence, no `-d`). The spec is `~/.claude-scratch/pdfpane/f15/design-min.md` (round 3; its settled-findings table
+is the record of the attacks and the spec check).
+
+**The rule.** With a WSL tool, a `\\wsl.localhost\X\R` / `\\wsl$\X\R` document (either slash, behind `\\?\UNC\`, any
+case) is handed to the tool only when X is WSL's default distribution (casefold), as `/R` -- the bytes it had before.
+Otherwise `OtherDistro` (a `Said`) is raised before any run names it. Every other path is unchanged. D is one cache
+in renderer (`_default`, `default_distro`): a pass trusts it; a refusal asks again first, so it never rests on a stale
+D; the in-place save asks afresh (`Backend.check_document`, in `flush_pending` right after `_check_claim`). A failed
+ask is never kept. No lock, no ask at discovery, none for a drive path or a native tool.
+
+**Where.** `wsl_doc_path` is the one checked translator: `Backend.path` in WSL mode (every document run of both
+backends: open, reload, the password probe, render, text, search, outline, links, Copy, print), and `viewer.to_tool`
+for a WSL synctex (the PDF and the `.tex`). `win_to_wsl` stays pure (tool paths, `sibling_paths`, `w1_trigger`).
+`from_tool` maps synctex's output with the same cache, asked only for a path that needs a distribution; synctex's own
+distribution ask and its two globals (`_synctex_distro`, `_synctex_distro_ok`) are gone. `wsl_distro` now takes only
+one line with no whitespace or control character as an answer; any other non-answer that is not WSL's own UTF-16
+diagnostic reads "WSL did not name its default distribution" (also in the tool path's refusal, which read "WSL
+reported an error"), and its timeout carries its 20 s.
+
+**The sentences** (renderer, one writer each; test_wiring M16). S1, MuPDF: *a.pdf is inside WSL's Debian, and PdfPane
+runs mutool in your default WSL distribution, Ubuntu-24.04: set mutool_path to a Windows mutool (or put one on PATH
+and restart Sublime), then close every tab of a.pdf and open it again; or open it from a mount of Debian inside
+Ubuntu-24.04 (a \\wsl.localhost\Ubuntu-24.04\... path)* -- the Windows clause stays only if rig row RW passes
+(VERIFY §16), else it goes and the sentence goes back to him. S1, Poppler: the mount only. S1, synctex: *a.tex is
+inside WSL's Debian, ...: open the PDF and its .tex files from a mount of Debian inside Ubuntu-24.04 (...)*. S1m, a
+rest under `/mnt/<letter>` of another distribution (whose `/mnt` need not be the default's): *a.pdf is opened through
+WSL's Debian, and PdfPane runs mutool in your default WSL distribution, Ubuntu-24.04: open it as C:\work\a.pdf*. S2,
+the ask failed: *a.pdf is inside WSL's Debian, and WSL could not be asked for its default distribution, where PdfPane
+runs mutool (<why>); PdfPane asks again next time*. They show through the existing plumbing: the open's bar and
+console, a loaded tab's Reload lines, forward and inverse search, SyncTeX status's query, Find All (which pauses at
+once on S1, `PAUSED["distro"]`, no retry), and the save net: two causes, `FOUND["distro"]` (*... found it in a WSL
+distribution other than your default (see the console); Save As writes them to a copy on a Windows drive*, without a
+Viewer *they stay in this tab*) and `FOUND["distro unasked"]` (*... save again*, without a Viewer *PdfPane: Reload,
+then save again*). README and the tool paths' settings comment say it in one sentence (M18).
+
+**Declared (the severity rule; one line each).**
+- **The save's race -- his decision (Q3, 2026-11-23: "a", declare it).** A `wsl --set-default` landing in the
+  milliseconds between the in-place save's fresh ask and its `wsl.exe -e mutool run` spawn makes that run write the
+  marks into the new default's file at that path. Not closed in the save's own run (no `$WSL_DISTRO_NAME` check).
+- **A kept tab holding marks whose open is refused -- his decision (Q4, 2026-11-23: "as you recommend", declare it).**
+  No proven route writes its marks: they stay in the tab (Sublime's own box guards its close); S1's ways out reopen
+  the file without them. Rare: it needs marks restored from a session in which the file loaded, and a default switch
+  or a failed ask since.
+- After `wsl --set-default` while Sublime runs, a pass rests on the cached D until a refusal or a save of a UNC tab
+  asks again -- with a native mutool and a WSL synctex nothing else asks, so possibly for the session: page images,
+  text and jumps from the new default's same-path files, and an inverse search may open its same-path `.tex`. Never a
+  write by PdfPane.
+- A cold WSL slower than 20 s at an ask gives a true S2 where the run had 120 s; it is asked again.
+- A loaded tab's render says "could not draw page(s) N -- see the console" (the render keeps `str(e)`); the console
+  carries S1.
+- The mount way out is his words and WSL 2's (`/mnt/wsl` is shared between WSL 2 distributions); README names it
+  without a command.
+- Out of scope, listed: a drive letter mapped to `\\wsl.localhost\X` (coverage F9), and the renderer arm's endless
+  reload (messages M-10, threaded separately).
+
+**Rows** (each red on its revert, green restored; `__pycache__` purged and `PYTHONDONTWRITEBYTECODE=1` for every run;
+the table is `~/.claude-scratch/pdfpane/f15/impl/reverts.md`). Headless rows fake `sys.platform = "win32"` and the
+default distribution at `run_raw` with printenv's argv, names no machine has. test_renderer `TestOtherDistro`: M1 (every
+document call of both backends refused with S1, no run; and in every spelling), M2 (the default's document in every
+spelling: master's argv byte for byte, one ask), M3 (S1m), M4 (other paths and a native backend ask nothing), M5 (the
+cache's three rules), M7 (eight failed asks, each S2 with its why, never kept), M7b (the tool path's ask validates),
+M8 (print passes on the cache), M15 (discovery asks nothing). matches_probe M9 (synctex on the shared cache) and M10
+(Find All pauses at once). savenet_probe 1501-1505 = M6, M13, M14, M11, M12: a WSL-mode MuPDF through a stand-in
+`wsl.exe` that runs this machine's mutool, paths under the row's share read as another distribution's, and
+`renderer.wsl_distro` faked (`sys.platform` cannot be faked while real tools spawn). test_wiring `TestOtherDistro`
+M16-M18. Changed knowingly: test_savenet's table (two causes, `OURS_ONLY`, `NO_VIEWER`), test_wiring's state
+inventory (`_default` in, synctex's two globals out), and the harness seams that faked `V.wsl_distro` or
+`V._synctex_distro` (matches Y15 and R11-F5, synctex_probe, windows_probe, toolpath_probe, tool_trouble_probe), now
+`R.wsl_distro` with `R.forget_default()`. M2's second revert as the spec words it (matching the path unstripped) stays
+green: an unstripped `\\?\UNC\` path falls through to `win_to_wsl`, which strips it itself and runs it -- the
+bypass that opens for ANOTHER distribution's long spelling is caught by M1 over every spelling, which goes red on it.
+
+**The rig** (VERIFY §16, his default distribution only): R0 the ask's cost, R1 a drive path, R2 the default's share
+in every spelling (fixture in his default distribution's /tmp, made and removed by the job: his answer to Q1, "OK"),
+R2s synctex through the share, RW a Windows mutool on the share (his winget mutool: his answer to Q2), R3 the
+refusals on real surfaces, R4 the failed ask with WSL's real bytes, R5 print.
+
 ## apply_phantoms' CPU: the trusted path, the bulk, close by the key, the kept memo  *(built 2026-11-23, branch `trusted-phantoms`)*
 
 The design, its rows and the rig's measurements: `~/.claude-scratch/pdfpane/phantoms/design.md` (Round 2, B-0..B-9
@@ -984,8 +1074,8 @@ toolpath_probe tp14 (`carry_out(vouched=True)` with mutool_path set, native and 
 **Deferred:**
 - **F14 (class 2, pre-existing) -- closed 2026-11-21** by *Tool trouble on every surface* above: every surface that
   reports a tool missing names the setting.
-- **F15 (his answer pending):** another distribution's PDF (`\\wsl.localhost\<X>\...`) is mapped onto the default
-  distribution by `win_to_wsl`.
+- **F15 -- closed 2026-11-23** by *A PDF of another WSL distribution is refused (F15)* above: such a document is
+  refused before any run names it, with a sentence naming the ways out.
 - **F14's neighbour, SyncTeX status (pre-existing, a false sentence; review C3-7) -- closed 2026-11-21** by *Tool
   trouble on every surface* above: the status tab says the set path's own line, never NOT FOUND or Searched.
 - **SD-1's aside (pre-existing, not the section drop's; rig README *Section part 1 (6653b4b)*):** in 2 of 4 pgfmanual
@@ -1782,6 +1872,11 @@ to spare a restored PdfPane tab Sublime's "changed on disk" box (B20). Stage 1 i
 better in every one of them.
 
 ## Where 2026-09-23 left it — READ THIS FIRST
+
+**2026-11-23: a PDF of another WSL distribution is refused** (F15, branch `f15-min`): with a WSL tool, a
+`\\wsl.localhost\X\...` document of another distribution than the default is refused before any run names it, with a
+true sentence naming the ways out (a mount inside the default, or a Windows mutool, gated by rig row RW); the save
+asks afresh, and a save-net line says it. The section: *A PDF of another WSL distribution is refused (F15)*.
 
 **2026-11-21: tool paths keep the settings file's promise where it means something** (branch `toolpath`): on Windows a
 `mutool_path` / `pdftoppm_path` / `synctex_path` inside WSL runs there; off Windows a Windows path is refused with a

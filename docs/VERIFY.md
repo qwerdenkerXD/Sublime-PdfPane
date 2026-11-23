@@ -34,7 +34,7 @@ left, each answerable by a run of that rig (`../PdfPane-Rig`, frozen since
 2026-10-14) on its clean profile once its next build step (stage 1b) is in.
 Its first batch (2026-10-10) answered five, narrowed two, and found that a PDF
 tab never wears a project's scheme. Boxes marked [dev rig] are the dev rig's
-(`../PdfPane-DevRig`), the small rig agents drive while building: 31 are
+(`../PdfPane-DevRig`), the small rig agents drive while building: 39 are
 open, and Copy ▸ Image's jobs ran on it.
 Skip them in a sitting; a run that settles one moves it to
 *Answered* like any tick. Section 2 is gone from this list: it was a design
@@ -1145,6 +1145,57 @@ headless half is `native_probe.py` rows 85-91.
       drawn, then a press on Q's link. RQ-MM: the Example mousemap's
       ctrl+right-click on an unfocused selected P' and on P: does it fire,
       and in which view?
+
+## 16. A PDF of another WSL distribution — new, 2026-11-23
+
+Built (design `~/.claude-scratch/pdfpane/f15/design-min.md` §4; `docs/PLAN.md`'s
+*A PDF of another WSL distribution is refused (F15)*). With mutool, Poppler
+or synctex in WSL, a `\\wsl.localhost\X\...` PDF of another distribution
+than the default is refused before any run names it. The headless half is
+test_renderer `TestOtherDistro`, matches_probe M9-M10 and savenet_probe
+1501-1505. Every run: his default distribution only -- no second
+distribution, no `wsl --set-default`, nothing installed by the job. The
+fixture (his answer to Q1, "OK"): `\\wsl.localhost\<default>\tmp\pdfpane-f15\`
+with `a.pdf`, a C: copy reached through `\mnt\c`, and for R2s `a.tex` with
+its `a.synctex.gz`, made and removed by the job.
+
+- [ ] [dev rig] **R0 the ask's cost.** In the plugin host, warm, 10 runs of
+      `wsl.exe -e printenv WSL_DISTRO_NAME`: paid once per session, once per
+      in-place save of a UNC PDF (on the UI thread) and once per refusal.
+      Inferred until then: about 0.1-0.2 s.
+- [ ] [dev rig] **R1 a drive-path PDF.** Open, render, a mark saved (W1),
+      print: no printenv in the spawn log; today's behaviour. Also proves
+      S1m's way out (a drive path opens).
+- [ ] [dev rig] **R2 the default's share.** The fixture's `a.pdf` in each
+      spelling (`\\wsl$`, forward slashes, another case) and the C: copy
+      through `\\wsl.localhost\<default>\mnt\c\...`: opens with one ask for
+      the session; a mark saves in place (one ask), the bytes checked inside
+      WSL.
+- [ ] [dev rig] **R2s synctex through the share** (needs a synctex in his
+      WSL): forward and inverse search on R2's PDF and `.tex` through the
+      default's share work. Proves the synctex sentence's way out.
+- [ ] [dev rig] **RW a Windows mutool on the share** (his winget mutool, his
+      answer to Q2): with `mutool_path` set to it, R2's PDF through
+      `\\wsl.localhost\<default>\...` opens, renders, and a mark saves **in
+      place**; the bytes checked inside WSL. If the open or the save fails,
+      the Windows clause leaves S1 (and README's and the settings comment's
+      sentence) and the sentence goes back to him.
+- [ ] [dev rig] **R3 the refusals on real surfaces.** A probe fakes
+      `R.wsl_distro` to answer "NoSuchDistro" (no `run_raw`), then opens R2's
+      PDF: S1 whole in the bar, the console lines, no wsl.exe for the
+      document (the runner hook's count); the `\mnt\c` spelling: S1m naming
+      the C: path; with R2s's fixture a forward search: the synctex S1, and
+      a Find All with source links: the paused line; a loaded tab, the fake
+      switched on, a mark, ctrl+s: Sublime's box, S3, the mark pending, then
+      Save As to C: writes it.
+- [ ] [dev rig] **R4 the failed ask.** A `run_raw`-level fake returns WSL's
+      real missing-distribution bytes for printenv's argv: S2 with WSL's
+      words and code; the next open asks again.
+- [ ] [dev rig] **R5 print** with a pending mark and the WSL scratch: no
+      printenv beyond the session's first.
+- [ ] **Your eye, on R3's clips:** is each bar line -- S1, S1m, the synctex
+      S1, the paused Find All line, S3 -- readable whole at your window
+      width?
 
 ## 7. Before release (M5), and only then
 
