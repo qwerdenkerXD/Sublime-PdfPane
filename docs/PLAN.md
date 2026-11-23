@@ -132,6 +132,10 @@ ask is never kept. No lock, no ask at discovery, none for a drive path or a nati
 **Where.** `wsl_doc_path` is the one checked translator: `Backend.path` in WSL mode (every document run of both
 backends: open, reload, the password probe, render, text, search, outline, links, Copy, print), and `viewer.to_tool`
 for a WSL synctex (the PDF and the `.tex`). `win_to_wsl` stays pure (tool paths, `sibling_paths`, `w1_trigger`).
+Print's own copy in WSL is not a document: `print_copy` returns it as a `ScratchCopy` carrying its tool path, which
+`Backend.path` hands the tool as it is -- no check, no ask, no refusal, master's bytes (rig F1: the spec had it "pass on
+the cache", and with an empty cache a drive-path print asked once, 164-222 ms on print's thread, and a failing ask
+would have refused it with S2 naming `source.pdf`; master asks nothing). The job folder's copy is a drive path.
 `from_tool` maps synctex's output with the same cache, asked only for a path that needs a distribution; synctex's own
 distribution ask and its two globals (`_synctex_distro`, `_synctex_distro_ok`) are gone. `wsl_distro` now takes only
 one line with no whitespace or control character as an answer; any other non-answer that is not WSL's own UTF-16
@@ -189,7 +193,9 @@ default distribution at `run_raw` with printenv's argv, names no machine has. te
 document call of both backends refused with S1, no run; and in every spelling), M2 (the default's document in every
 spelling: master's argv byte for byte, one ask), M3 (S1m), M4 (other paths and a native backend ask nothing), M5 (the
 cache's three rules), M7 (eight failed asks, each S2 with its why, never kept), M7b (the tool path's ask validates),
-M8 (print passes on the cache), M15 (discovery asks nothing). matches_probe M9 (synctex on the shared cache) and M10
+M8 and F1 (print's chain on its scratch copy asks nothing, the cache filled, stale or empty, and never says S2 with a
+failing ask; reverts: the copy a plain host path, a fresh ask inside `apply_annotations`), M15 (discovery asks
+nothing). matches_probe M9 (synctex on the shared cache) and M10
 (Find All pauses at once). savenet_probe 1501-1505 = M6, M13, M14, M11, M12: a WSL-mode MuPDF through a stand-in
 `wsl.exe` that runs this machine's mutool, paths under the row's share read as another distribution's, and
 `renderer.wsl_distro` faked (`sys.platform` cannot be faked while real tools spawn). test_wiring `TestOtherDistro`
