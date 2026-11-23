@@ -453,12 +453,19 @@ def _drop_scratch(folder, held):
     atexit (4215, Windows, a normal exit; rig 'Scratch at exit', 2026-11-21);
     there release_scratch does this, at an unload or in on_exit: let go of
     `folder` and remove it, and make no new one. A worker still in mutool
-    loses its script, which on POSIX it has open or never needs."""
+    loses its script, which on POSIX it has open or never needs.
+
+    The held lock goes into the sweep as its take: the owner never lets go
+    and takes its own lock again. On POSIX a fork copies every open file
+    into the child until it execs, and a flock belongs to what the copies
+    share -- so while any thread of this process is starting a process,
+    the lock stays held through that child, and a second take is refused
+    (the daemon-worker test's flake, measured 2026-11-23: the folder kept
+    its owner.lock, or that and the script in flight)."""
     global _exiting
     with _scratch_guard:
         _exiting = True
-        held.close()
-        _sweep_one(folder)
+        _sweep_one(folder, held)
 
 
 def release_scratch():
@@ -492,26 +499,35 @@ def sweep_scratch(tmp):
             _sweep_one(os.path.join(tmp, name))
 
 
-def _sweep_one(folder):
+def _sweep_one(folder, own=None, nt=None):
     """Remove `folder` if no live process holds it, holding its lock while
     it empties it, so two sweeps never work on one folder. True when it
-    went; anything not ours inside keeps the whole folder."""
+    went; anything not ours inside keeps the whole folder.
+
+    `own`: this process's held lock on its own `folder` (_drop_scratch).
+    It is this sweep's take, so the lock is never let go and taken again;
+    it is closed here whatever happens. Should it no longer be the file at
+    the lock's path, it is closed first and the sweep is an ordinary one.
+    `nt` overrides the platform, for the tests."""
+    lock = os.path.join(folder, SCRATCH_LOCK)
+    windows = os.name == "nt" if nt is None else nt
+    held = None
+    if own is not None:
+        if _holds(folder, own):
+            held = own
+        else:
+            own.close()
     try:
         if not printout.real_dir(os.lstat(folder)):
             return False
         entries = os.listdir(folder)
-    except OSError:
-        return False
-    lock = os.path.join(folder, SCRATCH_LOCK)
-    held = None
-    if SCRATCH_LOCK in entries:
-        try:
+        if held is None and SCRATCH_LOCK in entries:
             if not stat.S_ISREG(os.lstat(lock).st_mode):
                 return False
-            held = printout.hold_lock(lock, create=False)
-        except OSError:
-            return False                # its process is alive
-    try:
+            try:
+                held = printout.hold_lock(lock, create=False, nt=nt)
+            except OSError:
+                return False            # its process is alive
         plan = []
         for entry in entries:
             if entry == SCRATCH_LOCK:
@@ -527,14 +543,23 @@ def _sweep_one(folder):
             for page in pages:
                 _unlink_gone(os.path.join(path, page))
             os.rmdir(path)
+        # The lock file last, by printout's own order. On POSIX it is
+        # unlinked while still held, as remove_dead_lock does, and never
+        # let go and taken again: a fork in flight anywhere in this process
+        # holds a copy of `held` until its child execs, and would refuse
+        # that second take (_drop_scratch).
+        if held is not None and not windows:
+            os.unlink(lock)
     except OSError:
         return False
     finally:
         if held is not None:
             held.close()
-    # The lock file last, by printout's own order; a no means another
-    # sweep has it, which finishes the folder.
-    if held is not None and not printout.remove_dead_lock(lock):
+    # Windows keeps let-go-then-unlink: an open file cannot be unlinked
+    # there, and there is no fork to hold a copy (reasoned, not measured);
+    # a no means another sweep has it, which finishes the folder.
+    if held is not None and windows and \
+            not printout.remove_dead_lock(lock, nt=nt):
         return False
     try:
         os.rmdir(folder)

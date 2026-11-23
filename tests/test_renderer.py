@@ -1973,6 +1973,132 @@ print(waited, len(made), os.listdir(os.environ["TMPDIR"]), flush=True)
         self.assertEqual(out.strip(), b"True 1 []", err)
         self.assertEqual(self.left(), {})
 
+    # A process starting another (any thread, any tool) forks first, and
+    # the child holds a copy of every open file until it execs -- the flock
+    # with it. A forked sleeper that never execs stands in for that child,
+    # its window made long (the daemon-worker test's flake, 2026-11-23).
+    _SLEEPER = """
+def sleeper():
+    pid = os.fork()
+    if pid == 0:
+        time.sleep(10)
+        os._exit(0)
+    return pid
+
+def outcome(pid):
+    alive = os.waitpid(pid, os.WNOHANG) == (0, 0)
+    left = os.listdir(os.environ["TMPDIR"])
+    os.kill(pid, 9)
+    os.waitpid(pid, 0)
+    return alive, left
+"""
+
+    def forks_inside_the_sweep(self):
+        """A sleeper forked as the sweep looks at its first entry -- once
+        the sweep holds the folder's lock."""
+        return self._SLEEPER + """
+real_ours, pids = renderer._ours, []
+
+def forks(path, entry):
+    if not pids:
+        pids.append(sleeper())
+    return real_ours(path, entry)
+renderer._ours = forks
+"""
+
+    @unittest.skipIf(os.name == "nt", "fork")
+    def test_a_spawn_begun_before_the_exit_s_cleanup_leaves_nothing(self):
+        """The owner never takes its own lock a second time: the child's
+        copy of it would refuse that take, and the folder would keep its
+        lock and the script in flight."""
+        p = self.child(self._SLEEPER + """
+folder = renderer.scratch_folder()
+open(os.path.join(folder, "script-abcd1234.js"), "w").close()
+pid = sleeper()
+renderer._drop_scratch(*renderer._scratch)
+print(*outcome(pid), flush=True)
+""")
+        out, err = p.communicate(timeout=30)
+        self.assertEqual(p.returncode, 0, err)
+        self.assertEqual(out.strip(), b"True []", err)
+        self.assertEqual(self.left(), {})
+
+    @unittest.skipIf(os.name == "nt", "fork")
+    def test_a_spawn_begun_inside_the_exit_s_cleanup_leaves_nothing(self):
+        """Nor once the sweep holds it: the lock file is unlinked while
+        held, never let go and taken again."""
+        p = self.child(self.forks_inside_the_sweep() + """
+folder = renderer.scratch_folder()
+open(os.path.join(folder, "script-abcd1234.js"), "w").close()
+renderer._drop_scratch(*renderer._scratch)
+print(len(pids), *outcome(pids[0]), flush=True)
+""")
+        out, err = p.communicate(timeout=30)
+        self.assertEqual(p.returncode, 0, err)
+        self.assertEqual(out.strip(), b"1 True []", err)
+        self.assertEqual(self.left(), {})
+
+    @unittest.skipIf(os.name == "nt", "fork")
+    def test_a_spawn_begun_inside_a_sweep_of_a_dead_folder_leaves_nothing(self):
+        """The same for any sweep: a dead process's folder goes whole.
+        Planted by the child, after its start's own sweep."""
+        p = self.child(self.forks_inside_the_sweep() + """
+renderer.scratch_folder()
+dead = os.path.join(os.environ["TMPDIR"], "pdfpane-mutool-deadbeef")
+os.mkdir(dead)
+for name in (renderer.SCRATCH_LOCK, "script-abcd1234.js"):
+    open(os.path.join(dead, name), "w").close()
+renderer._drop_scratch(*renderer._scratch)       # its own folder first
+renderer.sweep_scratch(os.environ["TMPDIR"])
+print(len(pids), *outcome(pids[0]), flush=True)
+""")
+        out, err = p.communicate(timeout=30)
+        self.assertEqual(p.returncode, 0, err)
+        self.assertEqual(out.strip(), b"1 True []", err)
+        self.assertEqual(self.left(), {})
+
+    def test_an_own_lock_that_is_not_the_file_at_its_path_is_let_go(self):
+        """Handed a lock that is no longer the file at the lock's path, the
+        sweep lets it go and is an ordinary one: a file there that someone
+        holds keeps the folder."""
+        folder, held = renderer._hold_scratch(self.tmp)
+        self.addCleanup(held.close)
+        lock = os.path.join(folder, renderer.SCRATCH_LOCK)
+        os.unlink(lock)
+        theirs = renderer.printout.hold_lock(lock)          # another open
+        self.addCleanup(theirs.close)
+        self.assertFalse(renderer._sweep_one(folder, held))
+        self.assertTrue(held.closed)
+        self.assertEqual(self.left(), {os.path.basename(folder):
+                                       [renderer.SCRATCH_LOCK]})
+        theirs.close()
+        self.assertTrue(renderer._sweep_one(folder))
+        self.assertEqual(self.left(), {})
+
+    def test_the_lock_goes_while_held_on_posix_let_go_first_on_windows(self):
+        """POSIX: unlinked while held, so no second take. Windows (faked:
+        `nt`): let go first, then printout.remove_dead_lock, as before --
+        an open file cannot be unlinked there."""
+        real = renderer.printout.remove_dead_lock
+        for nt in (False, True):
+            folder, held = renderer._hold_scratch(self.tmp)
+            self.addCleanup(held.close)
+            lock = os.path.join(folder, renderer.SCRATCH_LOCK)
+            open(os.path.join(folder, "script-abcd1234.js"), "w").close()
+            seen = []
+
+            def spy(path, nt=None):
+                seen.append((path, nt, held.closed, os.path.exists(path)))
+                return real(path)               # this platform's unlink
+            renderer.printout.remove_dead_lock = spy
+            try:
+                self.assertTrue(renderer._sweep_one(folder, held, nt=nt))
+            finally:
+                renderer.printout.remove_dead_lock = real
+            self.assertTrue(held.closed, nt)
+            self.assertEqual(seen, [(lock, True, True, True)] if nt else [])
+            self.assertEqual(self.left(), {}, nt)
+
     def test_a_live_folder_is_never_swept(self):
         folder, held = renderer._hold_scratch(self.tmp)
         self.addCleanup(held.close)
