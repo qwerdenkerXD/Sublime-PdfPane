@@ -3,7 +3,7 @@ T1-T25, T7b, T20b, I9, I10 and S10 (the tab's half); design v3.12's P6,
 P12, P13 (one results tab per window and group is PdfPane's) and P7t, P4t
 (B7's and B3's tab halves); v3.13's P16 (a restored tab's links underlined
 again from its sources); RF1t-RF3t (matches_probe's RF1-RF3 in the tab
-form). `tab_probe.py T8 T17` runs those rows.
+form); the exit-close sweep's E10 (a list parked for an heir with no Viewer). `tab_probe.py T8 T17` runs those rows.
 
 The real core/matches.py, findui.py, pdfpane.py's commands and listener, and
 the Viewer's list driver, on matches_probe's fake Sublime (its window, PDF
@@ -1718,6 +1718,97 @@ def _():
     finally:
         V.VIEWERS.pop(clone.id(), None)
         s.close()
+
+
+@row("E10")
+def _():
+    """The exit-close sweep's E10 (rig: reproduced 3/3 on 4215, 1/1 on
+    4213): the original closes while its tab reads, and the heir -- its
+    Split View clone, given the keys by the real on_pre_close -- gets NO
+    Viewer ("no renderer yet": discovery has no renderer); the list is
+    parked for it, "the PDF moved to its other view". Once the buffer's
+    last view closes, no Viewer can adopt it: the tab freezes as the PDF's
+    close freezes it, "frozen: as read before fake doc.pdf was closed",
+    and nothing stays parked. Arms: reading; finished before the hand-over
+    (no moved line, the same freeze); a Viewer comes to the heir later
+    (heir_of, as a Reload's or discovery's attach gives one): adopted, not
+    frozen, Find All goes on; a second clone is left when the heir closes:
+    still parked (it is the heir now), frozen at ITS close.
+    Reverts: on_close not telling the parked lists (the tab keeps the moved
+    line); the parked lists told at the "no renderer" return (frozen while
+    a Viewer can still come); the other-view test dropped (frozen while
+    the second clone is open)."""
+    for arm in ("reading", "finished", "a Viewer comes", "a second clone"):
+        s = TabScene(press=False, needles={p: 1 for p in range(60)},
+                     n_pages=60)
+        discovery = V._backend, V._backend_error
+        clone = None
+        try:
+            s.backend.delay = 0.001 if arm == "finished" else 0.02
+            s.focus(s.view)
+            F.act(s.window, "all")
+            if arm == "finished":
+                settle(s.v, s.finished, 20)
+            else:
+                settle(s.v, lambda: s.lst() is not None
+                       and 3 < len(s.lst().rows) < 30, 20)
+            lst = s.lst()
+            clone = clone_of(s.window, s.view, group=1)
+            second = clone_of(s.window, s.view, group=1, select=False) \
+                if arm == "a second clone" else None
+            # No renderer at the hand-over: discovery has not answered.
+            V._backend, V._backend_error = None, None
+            s.window.close_view(s.view)
+            moved = lst._foot_text()
+            check("E10 %s: the heir got no Viewer, the list parked for it, "
+                  "not frozen" % arm, V.for_view(clone) is None
+                  and "no renderer yet" in clone._st.get("pdfpane_err", "")
+                  and bool(V._LIST_HEIRS) and lst.frozen is None
+                  and lst.sub is not None
+                  and (("the PDF moved to its other view" in moved)
+                       == (arm != "finished")), moved)
+            if arm == "a Viewer comes":
+                V._backend, V._backend_error = s.backend, None
+                heir = heir_of(s, clone)
+                check("E10 a Viewer comes: the heir adopts the list, not "
+                      "frozen", lst.frozen is None and not V._LIST_HEIRS
+                      and heir.list_subscription(lst.token) is lst.sub
+                      and lst.identity.viewer is heir, lst._foot_text())
+                frontier = lst.status.frontier
+                before = len(s.backend.xml_pages())
+                s.view, s.v = clone, heir
+                s.focus(clone)
+                heir.start_search("needle")
+                s.find_all("needle")
+                again = s.backend.xml_pages()[before:]
+                check("E10 a Viewer comes: Find All finishes it on the heir",
+                      s.lst() is lst and len(lst.rows) == 60
+                      and lst.frozen is None and again
+                      and min(again) >= frontier, lst._foot_text())
+                continue
+            s.window.close_view(clone)
+            if second is not None:
+                check("E10 a second clone left: it is the heir now, the list "
+                      "still parked, not frozen",
+                      lst.frozen is None and bool(V._LIST_HEIRS)
+                      and second.settings().get("pdf_pane_path") == s.v.path
+                      and lst.pdf_view_id == second.id(), lst._foot_text())
+                s.window.close_view(second)
+            foot = lst._foot_text()
+            check("E10 %s: the last view closed: frozen as the PDF closed, "
+                  "nothing parked" % arm, lst.frozen is not None
+                  and lst.frozen["cause"] == M.FROZE_CLOSED
+                  and lst.sub is None and not V._LIST_HEIRS
+                  and foot.startswith("frozen: as read before fake doc.pdf "
+                                      "was closed (")
+                  and ("unfinished" in foot) == (arm != "finished")
+                  and foot.endswith("open it and Find All again"), foot)
+        finally:
+            V._backend, V._backend_error = discovery
+            V._LIST_HEIRS.clear()
+            if clone is not None:
+                V.VIEWERS.pop(clone.id(), None)
+            s.close()
 
 
 @row("T21")

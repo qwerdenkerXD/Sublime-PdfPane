@@ -3951,6 +3951,12 @@ class PdfPaneListener(sublime_plugin.EventListener):
         V.CLOSED.add(view.id())
         V.drop_carry(view)              # a carry never taken (C-10)
         V.view_closed(view)             # its deactivations' FIFO (V8-6)
+        # Find All's lists parked for an heir that got no Viewer: told the
+        # PDF closed once its buffer's last view is gone (E10).
+        try:
+            V.lists_parked_last_close(view)
+        except Exception:
+            traceback.print_exc()
         # Find All's panel moves to another view of the PDF in its window,
         # or goes with the last one (L14).
         try:

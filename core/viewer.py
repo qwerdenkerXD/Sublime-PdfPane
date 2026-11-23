@@ -14039,6 +14039,23 @@ def lists_parked_closed(view):
             traceback.print_exc()
 
 
+def lists_parked_last_close(view):
+    """on_close: `view` was its buffer's last open view, and lists are
+    still parked for an heir that never got a Viewer (no renderer yet, a
+    stuck tab): no view is left to adopt them, so they are told the PDF
+    closed -- a tab freezes as at the PDF's close (exit-close E10). While
+    another view of the buffer is open, a Viewer can still come to it (a
+    Reload, discovery's rebuild_views, the hand-over at its own close), so
+    they stay parked."""
+    key = _buffer_key(view)
+    if key not in _LIST_HEIRS:
+        return
+    if any(other.id() != view.id() and other.id() not in CLOSED
+           for other in live_views(key)):
+        return
+    lists_parked_closed(view)
+
+
 def list_release(token, cause, keep=None, sink=None):
     """`token`'s list, in any Viewer but `keep` or waiting for an heir,
     gives way to another (0.4): a list still reading says `cause`. With

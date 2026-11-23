@@ -3411,7 +3411,9 @@ def view_closed(view):
     buffer's last view (T16). A PDF view: a list asked from it moves to
     another view of its buffer -- in the same window for the panel, which
     is destroyed once the window shows none (L14, C2); in any window for a
-    tab, whose freeze, if none is left, has come at on_pre_close (T9)."""
+    tab, whose freeze, if none is left, has come at on_pre_close (T9) --
+    or, for a list parked for an heir that got no Viewer, at this on_close
+    just before, V.lists_parked_last_close (E10)."""
     tab = _TABS.get(view.buffer_id())
     if tab is not None:
         tab.view_closed(view)
