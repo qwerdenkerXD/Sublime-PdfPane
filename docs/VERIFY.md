@@ -34,7 +34,7 @@ left, each answerable by a run of that rig (`../PdfPane-Rig`, frozen since
 2026-10-14) on its clean profile once its next build step (stage 1b) is in.
 Its first batch (2026-10-10) answered five, narrowed two, and found that a PDF
 tab never wears a project's scheme. Boxes marked [dev rig] are the dev rig's
-(`../PdfPane-DevRig`), the small rig agents drive while building: 39 are
+(`../PdfPane-DevRig`), the small rig agents drive while building: 31 are
 open, and Copy ▸ Image's jobs ran on it.
 Skip them in a sitting; a run that settles one moves it to
 *Answered* like any tick. Section 2 is gone from this list: it was a design
@@ -1159,43 +1159,12 @@ fixture (his answer to Q1, "OK"): `\\wsl.localhost\<default>\tmp\pdfpane-f15\`
 with `a.pdf`, a C: copy reached through `\mnt\c`, and for R2s `a.tex` with
 its `a.synctex.gz`, made and removed by the job.
 
-- [ ] [dev rig] **R0 the ask's cost.** In the plugin host, warm, 10 runs of
-      `wsl.exe -e printenv WSL_DISTRO_NAME`: paid once per session, once per
-      in-place save of a UNC PDF (on the UI thread) and once per refusal.
-      Inferred until then: about 0.1-0.2 s.
-- [ ] [dev rig] **R1 a drive-path PDF.** Open, render, a mark saved (W1),
-      print: no printenv in the spawn log; today's behaviour. Also proves
-      S1m's way out (a drive path opens).
-- [ ] [dev rig] **R2 the default's share.** The fixture's `a.pdf` in each
-      spelling (`\\wsl$`, forward slashes, another case) and the C: copy
-      through `\\wsl.localhost\<default>\mnt\c\...`: opens with one ask for
-      the session; a mark saves in place (one ask), the bytes checked inside
-      WSL.
-- [ ] [dev rig] **R2s synctex through the share** (needs a synctex in his
-      WSL): forward and inverse search on R2's PDF and `.tex` through the
-      default's share work. Proves the synctex sentence's way out.
-- [ ] [dev rig] **RW a Windows mutool on the share** (his winget mutool, his
-      answer to Q2): with `mutool_path` set to it, R2's PDF through
-      `\\wsl.localhost\<default>\...` opens, renders, and a mark saves **in
-      place**; the bytes checked inside WSL. If the open or the save fails,
-      the Windows clause leaves S1 (and README's and the settings comment's
-      sentence) and the sentence goes back to him.
-- [ ] [dev rig] **R3 the refusals on real surfaces.** A probe fakes
-      `R.wsl_distro` to answer "NoSuchDistro" (no `run_raw`), then opens R2's
-      PDF: S1 whole in the bar, the console lines, no wsl.exe for the
-      document (the runner hook's count); the `\mnt\c` spelling: S1m naming
-      the C: path; with R2s's fixture a forward search: the synctex S1, and
-      a Find All with source links: the paused line; a loaded tab, the fake
-      switched on, a mark, ctrl+s: Sublime's box, S3, the mark pending, then
-      Save As to C: writes it.
-- [ ] [dev rig] **R4 the failed ask.** A `run_raw`-level fake returns WSL's
-      real missing-distribution bytes for printenv's argv: S2 with WSL's
-      words and code; the next open asks again.
-- [ ] [dev rig] **R5 print** with a pending mark and the WSL scratch: no
-      printenv beyond the session's first.
-- [ ] **Your eye, on R3's clips:** is each bar line -- S1, S1m, the synctex
-      S1, the paused Find All line, S3 -- readable whole at your window
-      width?
+- [ ] **Your eye, on R3's shots** (`~/.claude-scratch/pdfpane/f15/rig/shots/r3-bars.png`, six bars stacked; per
+      shot `rig/runs/20261123-153719-f15-r3-4215/` 16-r3-s1-bar, 49-R3-save, 58-r3-sync-bar, 81-r3-save-as; S2 in
+      `-153924-f15-r4-4215/16-r4-s2-bar.png`): is each bar line -- S1, the synctex S1, S3, S2 -- readable whole at
+      your window width? At the rig's 1920 px S1 is cut after "(a \\wsl.localhost\NoSuchDistro\..." and the
+      synctex S1 at "from a mount of U"; the console carries both whole. (S1m and the paused Find All line cannot
+      be produced live here.)
 
 ## 7. Before release (M5), and only then
 
@@ -1377,6 +1346,7 @@ in `docs/PLAN.md`; this is only an index so nothing looks unasked.
 | The section drop, Part 1, on the build (the dev rig, 6653b4b and 9a35d75, 2026-11-21, 4215 and 4213)? | **Yes, after one fix** — SD-1/2/3/5/6/8 pass on 6653b4b: the § never leaves the bar through 16 rebuilds, a renamed section changes at the landing, a fresh open pushes once with the § in the titles, a killed walk still opens. SD-4b failed there (big20k's 20,000-item outline: `loadOutline()` ~7.7 s over 9p, the landing ~8 s later, the outline read twice); 9a35d75 skips the walk past 3 s, and the re-check read it once, landing as master within the drive's noise, pgfmanual still walking. SD-7b documents Part 2's case. PLAN, *The section drop after a rebuild, Part 1*. |
 | Outlines of damaged PDFs on the build (the dev rig, 9681c35, 2026-11-21, 4215 and 4213)? | **Yes** — OT-1: B's pages show no §, the panel's last row says nothing more can be shown and its pick leaves the reader where it was (same page and y, Back stack unchanged); a second fixture with a deeper cut kept the prefix's § before it. OT-2: M3's hole shows no §, the page after it its own. OT-3: pgfmanual, verify and rotated-and-large — 20 of 20 sampled pages equal a destination-sorted read computed from an independent mutool walk (rotated-and-large's 9 pages where master named "Part II" among them); the panels' rows equal the walk in outline order. OT-4: a plugin reload reads the outline through the worker, the same § on every page. Master, the same reads: 9 of 12 damaged pages wrong. PLAN, *Outlines of damaged PDFs (Part 2)*. |
 | RIG-EX1: does a normal exit leave no scratch folder and no print lock (the dev rig, 86dc5f4, 2026-11-22, 4215 ×3 and 4213 ×1)? | **Yes** — after each `run_command('exit')` (nothing reaped) the run's private temp held neither the `pdfpane-mutool-*` folder nor the `pdfpane-instance-*.lock`; master 56735f1's control left both. PdfPane's `on_exit` ran first of the listeners, printed nothing (the exit's captured output empty, 5/5), atexit still never ran; `on_exit`, a `set_timeout` callback and a rig step share the plugin host's MainThread (4215 and 4213), so `open_it`'s premise holds; 4213 dispatches `on_exit` at a real exit as 4215 does. PLAN, *Sublime's exit*. |
+| F15 on the dev rig: does a PDF of another WSL distribution get refused, and does the default's still work (f15-min 452637d/bcf689e, 2026-11-23, 4215 and 4213)? | **Yes** — R0 the ask 176-206 ms; R1 a drive-path PDF asks nothing (print too after bcf689e); R2 four spellings of the default's share open and save in place; R2s synctex both ways through the share; RW a Windows mutool opens and saves in place on the share; R3 S1/S3/Save As on real surfaces, no run names the document; R4 S2 in WSL's words, asked again; R5 print adds no ask. Record: PLAN's F15 section. |
 
 ## Standing platform facts
 
