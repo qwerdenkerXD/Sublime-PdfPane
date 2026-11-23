@@ -3053,7 +3053,11 @@ elif ROUTE == "c4-close-raises":
     V0 = live().viewer
     viewer = V0.VIEWERS[TAB1.id()]
     erased, unwatched = [], []
-    viewer.ps.update = lambda phantoms: erased.append(list(phantoms))
+    # The pages go by the key, through the one eraser (the apply_phantoms
+    # CPU fix, B-6), and the record empties.
+    real_erase = viewer._erase_through_the_buffer
+    viewer._erase_through_the_buffer = lambda: (erased.append("by key"),
+                                                real_erase())[1]
     real_unwatch = V0._unwatch_tab
     V0._unwatch_tab = lambda view: (unwatched.append(view.id()),
                                     real_unwatch(view))
@@ -3066,7 +3070,8 @@ elif ROUTE == "c4-close-raises":
         say("  close raised (shutdown prints it)", e)
     check("the Viewer is closed for every delivery",
           viewer._closed and TAB1.id() not in V0.VIEWERS)
-    check("its phantoms were taken down", erased == [[]], erased)
+    check("its phantoms were taken down", erased == ["by key"]
+          and viewer.page_record() == [], erased)
     check("and the tab's settings callback", unwatched == [TAB1.id()],
           unwatched)
 
@@ -4304,15 +4309,20 @@ elif ROUTE == "fo7-detach-erase":
             branch, (TAB1.file_name() or "?", None))
         check("fo7 (a) %s: the branch it is" % branch,
               (TAB1.file_name(), record) == want, (TAB1.file_name(), record))
+        # The core's close erases by the key again (the apply_phantoms CPU
+        # fix, B-6: no erase by id, so no id to ignore): a second erase of
+        # the key after the detach's, harmless on a buffer already bare.
+        erases = [e for e in LOG[since:]
+                  if e == ("erase", TAB1.buf.bid, "pdfpane")]
         check("fo7 (b) %s: the core's close after it raised nothing, left no "
-              "phantom, its erased ids ignored" % branch,
+              "phantom, erased the key again" % branch,
               len(printed) == errors
               and all(not viewer.ps.phantoms for viewer in viewers)
-              and len(IGNORED) > ignored,
-              "%d raised, %r left, %d ignored"
+              and len(erases) >= 2 and len(IGNORED) == ignored,
+              "%d raised, %r left, %d erases of the key, %d ignored"
               % (len(printed) - errors,
                  [len(viewer.ps.phantoms) for viewer in viewers],
-                 len(IGNORED) - ignored))
+                 len(erases), len(IGNORED) - ignored))
         if branch != "saving":
             reload_boot()
     tb.print_exc = real_print_exc
