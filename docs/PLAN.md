@@ -123,6 +123,23 @@ with S1-S13); the rules the code leans on (I1, I2) are the comment at `Viewer._p
 - The bulk is strict (every page changed): a push that changes all but a few pages at a big page count pays an erase
   by id per page (~1.9 s at 20,000, as the rig's B1 zoom).
 
+**Seen, not a defect.** A pending mark restored at load (a restart, a hand-over) now shows its band right after the load,
+also on a page whose raster has not arrived; master showed it with that page's raster or after the first tab switch
+(`_load_pending` repaints like every other writer of `pending`).
+
+**Review and rig (2026-11-23).** Review (`phantoms/review/review.md`): no class 1 or 2; its own 16 reverts red; F1 (a
+stale memo on restored-mark pages once C5 removed activation's net) fixed by the repaint above, re-check LAND; two test
+gaps declared (the `before` half of `_load_pending` and repaint-vs-drop are not pinned). Rig (`phantoms/rig2/README.txt`,
+57 runs, master and build alternating, 4215 and 4213): big20k deliveries 12-24 ms (master 292-439), close's pages
+24-29 ms (869-1,210), the pgdn gauge hold 66-94 ms (336-399), the zoom push 0.71-0.75 s quiet (2.6-3.8 s; the 0.8 s bar
+holds only on a quiet machine, under load ~3x faster than master); pgfmanual's Find All delivery 5-16 ms (264-391); five
+activations keep the memo (master drops 1,321); CHECK and extents equal to master's at every step; P3 and S9 hold;
+**R-ATK1 passed** -- with a positive control that sees the jump every run, the bulk's erase-then-add matched master to
+the pixel in both views at every read, so the two-key order is not needed. The canary costs ~0.2 ms at 20,000 pages.
+A closed view whose buffer lives on in a clone answers `query_phantoms` with `[]` at once (the canary reads False, the
+full path runs). Declared (class 3): 1,321 adds cost either ~50-80 ms or ~175-300 ms from run to run, on both pins,
+unexplained; an edge-only scheme change shows the page edge only with the next delivery, as on master.
+
 ## The scratch folder's owner never takes its own lock again  *(built 2026-11-23, branch `own-lock`)*
 
 **The cause (measured, `~/.claude-scratch/pdfpane/daemon-flake/finding.md`).** On POSIX a fork copies every open file
