@@ -12,7 +12,8 @@ over a fake kernel32 and ntdll and a fake Popen; whether wsl.exe's tree
 really lands in the job is the rig's (killable/design.md, R0 and R1).
 
 Rows H1-H13 of killable/design.md section 8; H10 and H12 are in
-test_wiring.py.
+test_wiring.py. The Windows fakes are tests/windows_fakes.py, shared with
+the harness's exit_probe.py.
 """
 
 import contextlib
@@ -26,7 +27,6 @@ import sys
 import tempfile
 import threading
 import time
-import types
 import unittest
 
 CORE = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(
@@ -34,6 +34,9 @@ CORE = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(
 sys.path.insert(0, CORE)
 
 import renderer as R  # noqa: E402
+import windows_fakes  # noqa: E402
+from windows_fakes import (JOB, FakeDLL, FakePopen,  # noqa: E402
+                           _Calls, fake_subprocess)
 
 #: The grace the tests run with, so that a bounded give-up is quick to see.
 GRACE = 0.5
@@ -362,97 +365,10 @@ class TestATimeoutIsNeverNone(_Processes):
 
 # ------------------------------------------------- Windows, faked headless
 
-class _Calls(list):
-    def names(self):
-        return [call[0] for call in self]
-
-
-class FakeFunction:
-    """A ctypes function: records its calls; argtypes and restype are only
-    what the code under test sets."""
-
-    def __init__(self, name, calls, answer):
-        self.name, self.calls, self.answer = name, calls, answer
-
-    def __call__(self, *args):
-        self.calls.append((self.name,) + args)
-        return self.answer(*args) if callable(self.answer) else self.answer
-
-
-class FakeDLL:
-    def __init__(self, calls, answers):
-        self._calls = calls
-        self._answers = answers
-        self._made = {}
-
-    def __getattr__(self, name):
-        if name.startswith("_"):
-            raise AttributeError(name)
-        if name not in self._made:
-            if name not in self._answers:
-                raise AttributeError("function %r not found" % name)
-            self._made[name] = FakeFunction(name, self._calls,
-                                            self._answers[name])
-        return self._made[name]
-
-
-JOB = 0x7FF0_0000_0777          # a handle that does not fit in 32 bits
-
-
 def job_api(calls, **answers):
-    """The real _JobApi over a fake kernel32 and ntdll."""
-    kernel = {"CreateJobObjectW": JOB, "AssignProcessToJobObject": 1,
-              "TerminateJobObject": 1, "CloseHandle": 1}
-    nt = {"NtResumeProcess": 0}
-    for name, answer in answers.items():
-        (kernel if name in kernel else nt)[name] = answer
-    return R._JobApi(ctypes, FakeDLL(calls, kernel), FakeDLL(calls, nt))
-
-
-class FakePipe:
-    """A pipe whose reads block until `eof` is set: then its data in one
-    read, and its end."""
-
-    def __init__(self, eof, data=b""):
-        self.eof, self.data, self.closed = eof, data, False
-
-    def read1(self, size=-1):
-        self.eof.wait()
-        data, self.data = self.data, b""
-        return data
-
-    def close(self):
-        self.closed = True
-
-
-class FakePopen:
-    """Popen as _Started uses it. `exits` decides when wait() sees the exit,
-    `eof` when the pipes end; `reaped` starts it with its returncode set,
-    as a root reaped before its tree let go (A2)."""
-
-    def __init__(self, calls, argv, creationflags=0, eof=None, exits=None,
-                 code=0, reaped=False, out_eof=None, out=b"out", **kw):
-        calls.append(("Popen", list(argv), creationflags))
-        self.calls = calls
-        self.pid = 4242
-        self._handle = 0x7FF0_0000_0123
-        self.eof = eof if eof is not None else threading.Event()
-        self.exits = exits if exits is not None else threading.Event()
-        self.code = code
-        self.returncode = code if reaped else None
-        self.stdout = FakePipe(out_eof or self.eof, out)
-        self.stderr = FakePipe(self.eof)
-
-    def wait(self, timeout=None):
-        if self.returncode is None:
-            if not self.exits.wait(timeout):
-                raise subprocess.TimeoutExpired("fake", timeout)
-            self.returncode = self.code
-        return self.returncode
-
-    def kill(self):
-        self.calls.append(("p.kill",))
-        self.exits.set()
+    """The real _JobApi (this file's renderer) over a fake kernel32 and
+    ntdll."""
+    return windows_fakes.job_api(R, calls, **answers)
 
 
 class _Windows(unittest.TestCase):
@@ -471,11 +387,8 @@ class _Windows(unittest.TestCase):
             setattr(R, name, value)
         self.addCleanup(setattr, R, "_JOBS", R._JOBS)
         R._JOBS = job_api(self.calls)
-        fake = types.SimpleNamespace(
-            Popen=self.make_popen, PIPE=subprocess.PIPE,
-            TimeoutExpired=subprocess.TimeoutExpired)
         self.addCleanup(setattr, R, "subprocess", R.subprocess)
-        R.subprocess = fake
+        R.subprocess = fake_subprocess(self.make_popen)
 
     def make_popen(self, argv, **kw):
         options = dict(eof=self.eof, exits=self.exits)
