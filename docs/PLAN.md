@@ -228,6 +228,103 @@ heir's line "the PDF moved to its other view …" until a restart: built 2026-11
 load fails (`_kept`, a missing or locked file) freezes the lists "as read before c.pdf was closed" while the heir tab
 stays open with its own true line (master behaviour, outside this fix).
 
+## Forward search's answer on the .tex (F15 rig F5)  *(built 2026-11-23, branch `forward-line`)*
+
+**The bug (`~/.claude-scratch/pdfpane/fwdfail/finding.md`; seen live on 4215 and 4213, `fwdfail/rig/README.txt`).**
+`PdfPaneForwardSearchCommand.ready()` runs `show()` and then `refocus()` in one UI callback, and the answer comes in a
+later one. So every line a forward search wrote -- the page it found, the stale-data caveat, every failure -- went onto
+the PDF's views while the focus was already back on the `.tex`, and the bar shows only the focused view's keys. A failed
+press looked dead (I1/I2/J left no trace at all, not even on the console), and a jump lost its "rebuild it" caveat.
+Class 2 (B possibly 1).
+
+**His decision (2026-11-23, "ok, b").** A keyed status on the SOURCE view, for every forward-search line, success and
+the stale warning included; the PDF's own line stays as it is. The spec is `~/.claude-scratch/pdfpane/fwdfail/spec.md`
+(its section 14 settles the spec check, `speccheck.md`, and the re-check's RC1-RC4 are applied).
+
+**The rule.** A line that answers a forward-search press is written where it always was (the PDF's views,
+`pdfpane_sync`) and also on the view the press came from, under `pdfpane_forward` (`FORWARD_STATUS_KEY`). It stays
+SYNC_STATUS_MS and is then erased, unless a newer line on that view has replaced it; it also goes when the PDF's line
+goes at a reload of that PDF. Only the latest press from a view may write there, and a press that passes the command's
+own checks (a saved file, a PDF found) takes that view's previous line down. An invalid source gets nothing. When a
+generation stops, it erases every line of this key it left standing. No focus test, no window question, no transient:
+the bar shows the key whenever that `.tex` is focused, in any window.
+
+**Where.**
+- `viewer.forward_press(source)`, minted by the command after its two early returns, makes the press the latest from
+  that view in `_FORWARD` (source view id -> view, press token, the standing line's gen, its writer), erases the line an
+  earlier press left there, and drops entries of invalid views. It returns the teller `tell_source(text, viewer)`: it
+  writes only while its token is still the view's latest and the view is valid, records the writer and arms the 6 s
+  clear, `_forward_clear(view_id, gen)` -- a pruned entry, a newer gen or an invalid view: nothing.
+- `Viewer._forward_line(text, tell_source)` writes the PDF's line, then the teller's. The teller travels
+  `forward_search` -> `_run_forward` -> its posts (no tool, no data, the exception line), `again` (the retry after a
+  reload in the run), `_sync_cannot` / `_sync_missing_tool` / `_sync_no_data` (console and modal unchanged) and
+  `_forward_done`, which takes it by position, last (matches_probe and disk_probe fake it with `*args`). The success
+  line is written inside `landed()`: it comes with the landing or not at all. "SyncTeX is off" goes through it too,
+  reachable only by a kept press. Inverse search and Find All pass no teller.
+- A kept press (`disk_allows(rerun=show)`: RELOADING, WRITING, the `changed` dialog's Reload) is the `show` closure,
+  carrying `show.tell_source`. It answers at the landing like any press. Dropped instead -- the build ended `changed` or
+  `gone` (`_enter`) or the reload failed (`_reloaded`) -- it is never run: `_enter` keeps it in a separate list, and
+  `_tell_dropped` gives each step's teller the line the PDF now holds (guarded per call, after the kept-step loop).
+  `_disk_line()` is `_say_disk`'s line, factored out for it.
+- `_drop_text` calls `forward_drop(self)`: the standing lines this Viewer wrote go with the PDF's line (design 3, 2.4:
+  they would name a page of the document before it); a pending press keeps its turn.
+- `shutdown()` calls `forward_erase_all()` right after `retired = True`, guarded: a retired generation's clears never
+  run. A Sublime restart needs nothing (no `set_status` survives one; rck and RT).
+- Tests: `tools/harness/forward_line_probe.py` (the spec's rows S1-S4, F1-F10, N1-N5, X, T1-T4, V1, V2, K, K2, L/M, I,
+  R; each with its revert, red then green); test_wiring classifies `_FORWARD` / `_forward_gen` as restart and counts
+  the clear as the second SYNC_STATUS_MS timer in its timer baseline; the clone inventory classes that timer N;
+  disk_probe's fake `.tex` view got `set_status` / `erase_status`, as a real view has (its Y9 runs the real command).
+
+**Declared (class 3, one line each).**
+- **D1.** Out-of-order answers: the PDF's own line still shows whichever press answered last, as on master; the `.tex`
+  shows only the latest press's answer.
+- **D2.** The `.tex`'s line shows only while the `.tex` is focused: an answer that comes after he moved to another view
+  is seen only if he returns within 6 s.
+- **D4.** At 1920 px every forward line is expected to fit: B about 98 characters, I2 107, E 70, H's S1 258, against
+  the roughly 350 the F15 r3 bar showed (F15's cuts were the 370-character open line, and H composed after the save
+  line on the PDF's tab). That is inferred, not measured, since the `.tex`'s own keys come first. At narrower windows,
+  and with many `.tex` keys, his answer to the F15 rig's F6 (the cut bar line, open with him) decides both bars; if it
+  changes the budget, the stale caveat moves to the front (attack A10).
+- **D5.** A kept press (pressed while a build writes the PDF or the tab reloads) shows nothing on the `.tex` until the
+  reload lands, as on master; then it answers there, or says it was dropped.
+- **D6.** Silent drops stay silent on both views: the PDF tab closed during the run; a missing-tool / no-data /
+  exception answer dropped by a reload during the run; a second reload during `again`; a parked landing dropped by a
+  reload; a kept press from one `.tex` replaced by a kept press from another `.tex` into the same PDF (`_after_reload`
+  keeps the latest press per Viewer) -- the first `.tex`'s older line went at its press, and nothing replaces it.
+- **D7.** The other window's 18-56 ms flash at a press (rig S4) and `_open_pdf`'s "already open in another window" line
+  on that window's bar (S5) belong to `_open_pdf` and are unchanged.
+- **D8.** The first press per tab and reason (D1/E1/F1) now says it in four places: the modal, the console, the PDF's
+  key and the `.tex`'s key. Noise, not harm.
+- **D9.** After a plugin-host crash nothing of PdfPane runs, so no stop sweep either: a line written in the host's last
+  6 s stays on the `.tex` until that view closes. The host comes back only with a restart, which clears every status.
+- **D10.** `again` drops `loud`, as on master: when the retried run answers missing-tool or no-data, the first-time
+  modal comes one press later. The line itself shows on the `.tex`, so nothing is lost.
+
+**The calls (for him to overrule).**
+1. The source travels as a teller closure carrying the view and its press token; on a kept step it rides as
+   `show.tell_source`. The alternative was a raw view parameter plus a counter.
+2. Only the latest press per SOURCE view writes there, not per Viewer: a second `.tex`'s answer into the same PDF
+   belongs on its own bar.
+3. A press that passes the command's checks erases the line the previous press left on that view, at the press.
+4. The key is `pdfpane_forward`, separate from `pdfpane_sync` (STUCK_ERASED, `unsay("pdfpane_sync")` and the sweeps
+   keep apart from it).
+5. Leftovers are erased at the generation's stop from its own record, not by a load-time sweep of every view.
+6. The `.tex` line is the PDF's text, unchanged; D4 says why no rewording now and what his F6 answer would change.
+7. The lines a Viewer wrote are erased at that PDF's reload, with the PDF's line.
+8. A dropped kept press is told on the `.tex` with the PDF's drop line (`getattr(step, "tell_source")` at the two drop
+   sites, `_disk_line()` factored out of `_say_disk`).
+9. `again` keeps dropping `loud` (D10): pre-existing and unrequested.
+10. "SyncTeX is off", reachable only through a kept press, goes through the helper too.
+11. The disk refusals `disk_allows` does not keep (GONE, paused) are not written to the `.tex`: their lines come from
+    `disk_allows`, outside the forward chain, and the PDF they leave focused carries them.
+12. FS-4 (a press that opens the PDF leaves it hidden) counts as covered once the landing runs; whether a hidden,
+    still-unlaid fresh tab lands while hidden is rig row RF7, and a wait found there is reported, not patched here.
+13. `_forward_done` takes the teller by position, so the two probes that fake it stay unedited.
+14. The timer baseline in test_wiring ("His rule: no timers") gains this clear as its second SYNC_STATUS_MS site: the
+    6 s line of his (b) needs one, the twin of the PDF line's own.
+
+**Left for the rig:** VERIFY section 17, RF1-RF13 and the bar strips for his eye.
+
 ## A PDF of another WSL distribution is refused (F15)  *(built 2026-11-23, branch `f15-min`)*
 
 **The bug (by code, `~/.claude-scratch/pdfpane/f15/finding.md`).** On Windows with mutool, Poppler or synctex in WSL,

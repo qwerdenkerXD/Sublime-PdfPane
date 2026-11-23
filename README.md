@@ -533,7 +533,8 @@ on, and flashes a band there. It finds the PDF from `% !TEX root` and
 then the file's own — so an `\input`-ed chapter and an `-outdir` build both
 work. If none of that fits, name it per project: `"pdf_pane_pdf":
 "build/thesis.pdf"` in a `.sublime-project`'s `settings` block, relative to
-the `.tex`.
+the `.tex`. Its answer, the page it found or why it found none, shows on the
+`.tex`'s status bar for a few seconds, as well as on the PDF's.
 
 **Inverse search** is a right-click on the line you want, then *"PdfPane:
 Open the source of this line"*: the `.tex` that produced it opens at that
