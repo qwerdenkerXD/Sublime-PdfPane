@@ -171,6 +171,15 @@ then save again*). README and the tool paths' settings comment say it in one sen
   carries S1.
 - The mount way out is his words and WSL 2's (`/mnt/wsl` is shared between WSL 2 distributions); README names it
   without a command.
+- The review's three (class 3, `~/.claude-scratch/pdfpane/f15/review/review.md`), one line each:
+  - With one mark, the "distro" line reads "your 1 mark is not in a.pdf yet -- ...; Save As writes them to a copy on a
+    Windows drive" (without a Viewer "they stay in this tab"): "them" for one mark, as the "gone" line already says.
+  - A failed ask's own bytes (an exit with no WSL diagnostic, or an answer that is not one name) are kept as the
+    reason's `detail` but reach no console line: the document refusal prints S2 with "WSL did not name its default
+    distribution" only.
+  - On an unkeyed clone of a kept tab whose open was refused with marks, the "distro" no-Viewer form says "they stay in
+    this tab" where other causes say "its other tab"; closing the keyed tab hands the marks to the clone, so not false
+    in effect (rare: the declared kept-tab case plus a clone).
 - Out of scope, listed: a drive letter mapped to `\\wsl.localhost\X` (coverage F9), and the renderer arm's endless
   reload (messages M-10, threaded separately).
 
