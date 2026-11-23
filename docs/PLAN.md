@@ -121,7 +121,7 @@ a sweep-the-call-sites miss.
 between its readings, a backward step counting 0), spliced once into each script that measures time:
 `_PICTURES_JS` (its slice, as before), `_OUTLINE_JS` and `_GEOMETRY_JS`. The walk reads a stopwatch per item; the
 geometry run's skip reads one started before its open, now once per page too, since a stopwatch read only twice
-cannot tell a step from a fast read. A step now costs the one interval it falls in (an item, a page; the open or a
+cannot tell a step from a fast read. A step now costs at most the one interval it falls in (the smaller of that interval and the step) (an item, a page; the open or a
 `loadOutline()` still hides up to its own length). Budgets and their values unchanged. The tests' spins (p6's
 25 ms entry, `_BUSY_JS`, test_timed_save's `spin` and pad timing, savenet_probe's `_spin`) count the same way, so a
 step no longer stretches a planted spin either. `tools/print/print.mjs` keeps `Date.now()`: Node, not mutool, and only
@@ -138,6 +138,11 @@ walk's deadline: 3/3 at 7.51-7.53 s; the 25 ms entry's Date.now spin: 2 of 3 at 
 t15 -- one of the suite's known flakes -- 2/2 at 3.7-3.8 s against 5.58 s with its spin read from Date.now (2/2),
 so a J10 step inside a planted spin fails t15 (whether its observed flakes were that is not shown).
 
+
+**Review (2026-11-23): PASS.** Under the shim (a 2.5 s backward step) the walk ends at the budget wherever the step
+lands except inside one long uninterrupted stretch (a 0.7 s loadOutline: 5.7 s; master 7.53 s) -- the declared limit;
+the skip check skips a spread slow read master wrongly walks; 276 of 276 geometry/outline outputs and the picture jobs
+byte-identical to master on a quiet clock; the per-page read about 1 us a page (big20k 0.413 vs 0.390 s); 7 reverts red.
 ## An input panel in find's place collapses the park  *(built 2026-11-22, branch `park-collapse`)*
 
 **The rule it keeps.** PLAN item 1, *Decided while planning, 2026-09-12* (his, each agreed one at a time): "The panel
