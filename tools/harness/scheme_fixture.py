@@ -245,7 +245,7 @@ class Selection(list):
 VIEWS = []          # every view made, for the frozen and stale models
 
 
-class FakeView:
+class FakeView(sublime.ViewPhantoms):  # the buffer's phantoms (harness)
     _next = [300]
 
     def __init__(self, window, tab=True):

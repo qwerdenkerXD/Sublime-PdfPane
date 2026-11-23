@@ -65,7 +65,7 @@ class FakeWindow:
         return tab
 
 
-class FakeView:
+class FakeView(sublime.ViewPhantoms):  # the buffer's phantoms (harness)
     def __init__(self, ident, window):
         self._id = ident
         self._window = window

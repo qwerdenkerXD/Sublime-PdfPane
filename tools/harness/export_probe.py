@@ -50,7 +50,7 @@ def check(label, ok, detail=""):
         FAIL.append(label)
 
 
-class FakeView:
+class FakeView(sublime.ViewPhantoms):  # the buffer's phantoms (harness)
     def __init__(self, ident):
         self._id = ident
         self._s = sublime._Settings()

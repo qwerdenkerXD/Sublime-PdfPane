@@ -225,7 +225,6 @@ class Tab(BufferView):
     def clone(self):
         return Tab(None, self.store)
 
-    def erase_phantoms(self, key): pass
     def assign_syntax(self, syntax): pass
 
     def run_command(self, name, args=None):

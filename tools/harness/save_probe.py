@@ -54,7 +54,7 @@ shutil.copy(SRC, pdf)
 ORIGINAL = open(pdf, "rb").read()
 
 
-class FakeView:
+class FakeView(sublime.ViewPhantoms):  # the buffer's phantoms (harness)
     _next = 1
 
     def line_height(self): return 18.0      # what round 18 measured at

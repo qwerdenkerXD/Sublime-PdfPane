@@ -77,9 +77,11 @@ it takes the case that would hurt:
     finished, and PdfPane waits for the rest (fresh-open landings).
 
 `RealPhantomSet` is PhantomSet.update() copied out of `Lib/python33/sublime.py`
-of ST 4200, moved here from phantom_probe.py so that two probes share one
-copy. Its three sublime_api calls go to the view, as the real ones do, and
-are counted in API.
+of ST 4200, moved from phantom_probe.py to here and on to the harness's
+sublime.py (its PhantomSet), so that every probe shares one copy. Its three
+sublime_api calls go to the view, as the real ones do, and are counted in
+API by the view's side (sublime.ViewPhantoms). The phantoms are the
+BUFFER's: one store per Buffer, whichever view an id came through.
 """
 import importlib.util
 import os
@@ -106,93 +108,15 @@ def _load_stand_in():
 
 STAND_IN = _load_stand_in()
 
-API = {"text_point": 0, "query_phantoms": 0, "add_phantom": 0, "erase": 0}
-
-
-# -- Sublime's own Phantom/PhantomSet, from Lib/python33/sublime.py (4200).
-
-class RealPhantom:
-    def __init__(self, region, content, layout, on_navigate=None):
-        self.region = region
-        self.content = content
-        self.layout = layout
-        self.on_navigate = on_navigate
-        self.id = None
-
-    def to_tuple(self):
-        return ((self.region.a, self.region.b), self.content, self.layout,
-                self.on_navigate)
-
-
-class RealPhantomSet:
-    def __init__(self, view, key=""):
-        self.view = view
-        self.key = key
-        self.phantoms = []
-
-    def update(self, new_phantoms):
-        new_phantoms = {p.to_tuple(): p for p in new_phantoms}
-        # Where the view has moved each phantom to since it was put there:
-        # the half of the diff that decides whether a phantom is kept.
-        API["query_phantoms"] += len(self.phantoms)
-        regions = self.view.query_phantoms([p.id for p in self.phantoms])
-        for phantom, region in zip(self.phantoms, regions):
-            phantom.region = region
-        current = {p.to_tuple(): p for p in self.phantoms}
-        for key, p in new_phantoms.items():
-            try:
-                p.id = current[key].id
-            except KeyError:
-                API["add_phantom"] += 1
-                p.id = self.view.add_phantom(self.key, p.region, p.content,
-                                             p.layout, p.on_navigate)
-        new_ids = set([p.id for p in new_phantoms.values()])
-        for p in self.phantoms:
-            if p.id not in new_ids:
-                API["erase"] += 1
-                self.view.erase_phantom_by_id(p.id)
-        self.phantoms = [p for p in new_phantoms.values()]
-
-
-def _fake_time(method):
-    """Charge the time spent in here to the fake, not to the viewer."""
-    def timed(self, *args, **kwargs):
-        start = time.perf_counter()
-        try:
-            return method(self, *args, **kwargs)
-        finally:
-            self.fake_seconds += time.perf_counter() - start
-    return timed
-
-
-class Phantoms:
-    """The view's side of those three calls: where each phantom is now.
-
-    Timed as the fake's, because they are: in the editor they are API calls
-    whose cost the harness cannot see. Inside a timed apply_phantoms()
-    query_phantoms builds a Region per phantom, and until these were taken
-    off, one page redelivered at 338 pages read 1.1 ms against the 0.8 ms
-    phantom_probe measured before the PhantomSet moved here.
-    """
-
-    def __init__(self):
-        self.phantom_at = {}            # id -> point
-        self._next_id = 0
-        self.fake_seconds = 0.0
-
-    @_fake_time
-    def add_phantom(self, key, region, content, layout, on_navigate=None):
-        self._next_id += 1
-        self.phantom_at[self._next_id] = region.a
-        return self._next_id
-
-    @_fake_time
-    def query_phantoms(self, ids):
-        return [sublime.Region(self.phantom_at.get(i, -1)) for i in ids]
-
-    @_fake_time
-    def erase_phantom_by_id(self, phantom_id):
-        self.phantom_at.pop(phantom_id, None)
+# Sublime's own Phantom and PhantomSet, and the view's side of them, live in
+# the harness's sublime.py since 2026-11-23: one fake of the buffer's
+# phantoms that every probe's view shares. The names stay here for the
+# probes that import them.
+API = sublime.API
+RealPhantom = sublime.Phantom
+RealPhantomSet = sublime.PhantomSet
+Phantoms = sublime.ViewPhantoms
+_fake_time = sublime._fake_time
 
 
 # -- a view with a real buffer ------------------------------------------------
@@ -338,6 +262,8 @@ class Buffer:
         self.edits = []                 # (begin, end, old text), for undo()
         self.starts = None              # line starts of the text
         self._views = []                # the views on it, open ones only
+        # Its phantoms, whichever view added them (sublime.PhantomStore).
+        self.phantoms = sublime.PhantomStore()
 
     def views(self):
         return [sublime.fresh(view) for view in self._views]
@@ -412,6 +338,10 @@ class BufferView(Phantoms):
 
     def _count(self, name):
         self.calls[name] = self.calls.get(name, 0) + 1
+
+    def phantom_store(self):
+        """The buffer's phantoms: the same store from every view of it."""
+        return self.store.phantoms
 
     # -- what every probe's view answers
 
@@ -585,9 +515,11 @@ class BufferView(Phantoms):
                 return point + delta
             return start
 
+        # The buffer's phantoms, once: every view of it shows them.
+        at = self.store.phantoms.at
+        for phantom_id, point in at.items():
+            at[phantom_id] = moved(point)
         for view in list(self.store._views):
-            for phantom_id, point in view.phantom_at.items():
-                view.phantom_at[phantom_id] = moved(point)
             for name, point in view.points.items():
                 view.points[name] = moved(point)
             view._move_selection(moved)

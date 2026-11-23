@@ -70,14 +70,21 @@ class FakeView(Phantoms):
     line_px = 18.0                      # round 18's line height
     extent = None                       # what layout_extent() answers
 
+    _ids = [0]
+
     def __init__(self):
         sublime.made(self)            # open in a window (15g: liveness)
         Phantoms.__init__(self)
         self._s = sublime._Settings()
         self._st = {}
         self._size = 0
+        # Its own id, so its own buffer: the phantoms are the buffer's
+        # (sublime.ViewPhantoms), and the eraser finds a buffer's views by
+        # it (viewer.live_views). They all answered 1 until 2026-11-23.
+        FakeView._ids[0] += 1
+        self._id = FakeView._ids[0]
 
-    def id(self): return 1
+    def id(self): return self._id
     def line_height(self): return self.line_px
     def layout_extent(self): return self.extent
     def is_valid(self): return True

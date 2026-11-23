@@ -89,7 +89,6 @@ class Tab(BufferView):
     def name(self): return os.path.basename(self.path)
     def set_scratch(self, flag): pass
     def is_scratch(self): return True
-    def erase_phantoms(self, key): pass
     def assign_syntax(self, syntax): pass
 
 

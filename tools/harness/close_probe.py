@@ -38,7 +38,7 @@ class Box:
         self.w_pt, self.h_pt = 595.0, 842.0
 
 
-class FakeView:
+class FakeView(sublime.ViewPhantoms):  # the buffer's phantoms (harness)
     def line_height(self): return 18.0      # what round 18 measured at
     def __init__(self):
         self._s = sublime._Settings()

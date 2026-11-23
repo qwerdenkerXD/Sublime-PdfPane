@@ -1,6 +1,7 @@
 import fnmatch
 import os
 import tempfile
+import time
 
 LAYOUT_BLOCK = 2
 LAYOUT_INLINE = 0
@@ -214,18 +215,174 @@ class Region:
         if isinstance(x, Region):
             return self.begin() <= x.begin() and x.end() <= self.end()
         return self.begin() <= x <= self.end()
+# -- phantoms: the BUFFER's ----------------------------------------------------
+#
+# Sublime's own Phantom and PhantomSet (Lib/python33/sublime.py of ST 4200;
+# py314's update is the same diff), over ONE fake of the view's side that
+# every probe's view shares (ViewPhantoms): a phantom belongs to the buffer
+# (rig "Phantoms across views", 3/3), so an id added through one view is
+# found, moved and erased through any view of it, and erase_phantoms(key) is
+# buffer-wide (measured). Until 2026-11-23 the stub PhantomSet was a one-line
+# no-op with no ids, so a probe could neither see a push's API calls nor run
+# code that talks to the view by id (apply_phantoms' trusted path) -- every
+# record id was None and every such push would have taken another path.
+
+#: The view-side calls, counted across every view of the run (buffer_view.API
+#: is this dict): add_phantom and erase (by id) per call, query_phantoms per
+#: id asked, erase_phantoms per call, update per PhantomSet.update, and
+#: text_point where a probe's view counts it.
+API = {"text_point": 0, "query_phantoms": 0, "add_phantom": 0, "erase": 0,
+       "erase_phantoms": 0, "update": 0}
+#: How many ids each query_phantoms call asked, in call order (row ap0: a
+#: push whose only query asks one id is the trusted path's canary).
+QUERIES = []
+#: Every Viewer push the harness saw (_patch_viewer_made): "trusted" (no
+#: PhantomSet.update, its one query of one id), "full" (PhantomSet.update),
+#: "none" (nothing pushed: closed, not ours, or the identical list).
+PUSHES = {"trusted": 0, "full": 0, "none": 0}
+
+
 class Phantom:
     # region/layout/on_navigate are kept, not just the html: a probe that
     # wants to press a control has to be able to find its href and call the
-    # callback the way minihtml would.
+    # callback the way minihtml would. `id` is None until add_phantom has
+    # answered, as the real class's.
     def __init__(self, region, content, layout, on_navigate=None):
         self.region = region
         self.content = content
         self.layout = layout
         self.on_navigate = on_navigate
+        self.id = None
+
+    def to_tuple(self):
+        return ((self.region.a, self.region.b), self.content, self.layout,
+                self.on_navigate)
+
+
 class PhantomSet:
-    def __init__(self, view, key): self.view = view; self.key = key; self.phantoms = []
-    def update(self, ph): self.phantoms = ph
+    """Sublime's PhantomSet.update(), its three API calls to the view."""
+
+    def __init__(self, view, key=""):
+        self.view = view
+        self.key = key
+        self.phantoms = []
+
+    def update(self, new_phantoms):
+        API["update"] += 1
+        new_phantoms = {p.to_tuple(): p for p in new_phantoms}
+        # Where the view has moved each phantom to since it was put there:
+        # the half of the diff that decides whether a phantom is kept.
+        regions = self.view.query_phantoms([p.id for p in self.phantoms])
+        for phantom, region in zip(self.phantoms, regions):
+            phantom.region = region
+        current = {p.to_tuple(): p for p in self.phantoms}
+        for key, p in new_phantoms.items():
+            try:
+                p.id = current[key].id
+            except KeyError:
+                p.id = self.view.add_phantom(self.key, p.region, p.content,
+                                             p.layout, p.on_navigate)
+        new_ids = set([p.id for p in new_phantoms.values()])
+        for p in self.phantoms:
+            if p.id not in new_ids:
+                self.view.erase_phantom_by_id(p.id)
+        self.phantoms = [p for p in new_phantoms.values()]
+
+
+class PhantomStore:
+    """One buffer's phantoms: `at` id -> point (an edit moves it), `info` id
+    -> (key, content, layout, on_navigate)."""
+
+    def __init__(self):
+        self.at = {}
+        self.info = {}
+
+    def of_key(self, key):
+        """[(point, content)] of `key`'s phantoms, sorted."""
+        return sorted((self.at[i], info[1]) for i, info in self.info.items()
+                      if info[0] == key and i in self.at)
+
+
+_STORES = {}                    # ("buffer", id) / ("view", id) -> PhantomStore
+_phantom_ids = [0]              # one id sequence, as the editor's
+
+
+def _fake_time(method):
+    """Charge the time spent in here to the fake (`fake_seconds`), not to
+    the code under test: in the editor these are API calls whose cost the
+    harness cannot see."""
+    def timed(self, *args, **kwargs):
+        start = time.perf_counter()
+        try:
+            return method(self, *args, **kwargs)
+        finally:
+            self.fake_seconds = getattr(self, "fake_seconds", 0.0) \
+                + time.perf_counter() - start
+    timed.__name__ = method.__name__
+    return timed
+
+
+class ViewPhantoms:
+    """The view's side of phantoms, shared by every probe's view: the
+    buffer's store, found as viewer._buffer_key finds a buffer (its
+    buffer_id(), else the view's own id). A view whose buffer is an object
+    of its probe (buffer_view.BufferView) overrides phantom_store()."""
+
+    fake_seconds = 0.0
+
+    def __init__(self):
+        self.fake_seconds = 0.0
+
+    def phantom_store(self):
+        buffer_id = getattr(self, "buffer_id", None)
+        key = ("buffer", buffer_id()) if buffer_id is not None \
+            else ("view", self.id())
+        return _STORES.setdefault(key, PhantomStore())
+
+    @property
+    def phantom_at(self):
+        """id -> point of every phantom of the buffer (any key)."""
+        return self.phantom_store().at
+
+    @_fake_time
+    def add_phantom(self, key, region, content, layout, on_navigate=None):
+        API["add_phantom"] += 1
+        store = self.phantom_store()
+        _phantom_ids[0] += 1
+        phantom_id = _phantom_ids[0]
+        store.at[phantom_id] = region.a
+        store.info[phantom_id] = (key, content, layout, on_navigate)
+        return phantom_id
+
+    @_fake_time
+    def query_phantoms(self, ids):
+        """A Region per id; an id the buffer does not hold answers (-1, -1),
+        as the editor's (erased or never added)."""
+        ids = list(ids)
+        API["query_phantoms"] += len(ids)
+        QUERIES.append(len(ids))
+        at = self.phantom_store().at
+        return [Region(at.get(i, -1)) for i in ids]
+
+    @_fake_time
+    def erase_phantom_by_id(self, phantom_id):
+        API["erase"] += 1
+        store = self.phantom_store()
+        store.at.pop(phantom_id, None)
+        store.info.pop(phantom_id, None)
+
+    @_fake_time
+    def erase_phantoms(self, key):
+        API["erase_phantoms"] += 1
+        store = self.phantom_store()
+        for phantom_id in [i for i, info in store.info.items()
+                           if info[0] == key]:
+            store.at.pop(phantom_id, None)
+            store.info.pop(phantom_id, None)
+
+    def phantoms_of(self, key="pdfpane"):
+        """[(point, content)] of the buffer's phantoms of `key`, sorted."""
+        return self.phantom_store().of_key(key)
 class _Settings(dict):
     def get(self, k, d=None): return dict.get(self, k, d)
     def set(self, k, v): self[k] = v
@@ -267,12 +424,12 @@ def error_message(msg): _errors.append(msg)
 _errors = []
 
 
-class View:
+class View(ViewPhantoms):
     """The real module's class, as far as the declined-reload rule's (b)
     reads it at a pre (design 1.5): a probe's view that subclasses this has
     a `run_command(self, cmd, args=None)` frame in module `sublime`, its
     locals named as the real one's. `_run` is what the probe's view does
-    with it."""
+    with it. Its phantoms are its buffer's (ViewPhantoms)."""
 
     def run_command(self, cmd, args=None):
         return self._run(cmd, args)
@@ -391,6 +548,45 @@ def _patch_viewer_made(module):
         laid_out.track_module(module)
     if os.environ.get("PDFPANE_COUNT_SCANS"):
         _patch_viewer(module)
+    _patch_pushes(module)
+
+
+def _patch_pushes(module):
+    """Every push of a Viewer classified (PUSHES, row ap0): a PhantomSet
+    update in it is the full path; none, with exactly one query of one id
+    (the canary), the trusted path. Said at exit when a push was made, so a
+    run's log names the probes that took the trusted path."""
+    real = module.Viewer.apply_phantoms
+
+    def apply_phantoms(self, *args, **kwargs):
+        updates, queries = API["update"], len(QUERIES)
+        try:
+            return real(self, *args, **kwargs)
+        finally:
+            asked = QUERIES[queries:]
+            if API["update"] != updates:
+                PUSHES["full"] += 1
+            elif asked == [1]:
+                PUSHES["trusted"] += 1
+            else:
+                PUSHES["none"] += 1
+    apply_phantoms.__name__ = real.__name__
+    apply_phantoms.__qualname__ = real.__qualname__
+    apply_phantoms.__doc__ = real.__doc__
+    apply_phantoms.__wrapped__ = real
+    module.Viewer.apply_phantoms = apply_phantoms
+    if not _said_pushes:
+        _said_pushes.append(True)
+        _atexit.register(_say_pushes)
+
+
+_said_pushes = []
+
+
+def _say_pushes():
+    if PUSHES["trusted"] or PUSHES["full"]:
+        print("harness: pushes trusted %d, full %d, none %d"
+              % (PUSHES["trusted"], PUSHES["full"], PUSHES["none"]))
 
 
 class _Finder(_abc.MetaPathFinder):

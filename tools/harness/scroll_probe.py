@@ -38,7 +38,7 @@ def check(label, ok, detail=""):
     print("%-56s %s %s" % (label, "PASS" if ok else "FAIL", detail))
     if not ok: FAIL.append(label)
 
-class FakeView:
+class FakeView(sublime.ViewPhantoms):  # the buffer's phantoms (harness)
     def line_height(self): return 18.0      # what round 18 measured at
     def __init__(self): self._s = sublime._Settings(); self._st = {}; self.y = 0.0
     def id(self): return 1

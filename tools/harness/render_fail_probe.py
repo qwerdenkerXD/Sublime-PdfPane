@@ -50,7 +50,7 @@ class Box:
         self.w_pt, self.h_pt = 595.0, 842.0
 
 
-class FakeView:
+class FakeView(sublime.ViewPhantoms):  # the buffer's phantoms (harness)
     """Keeps every status write, in order: a later batch that succeeds
     erases pdfpane_err, so the write that matters is only in the log."""
 

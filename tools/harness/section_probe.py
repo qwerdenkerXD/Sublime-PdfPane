@@ -158,7 +158,6 @@ class Tab(BufferView):
     def set_scratch(self, flag): self.scratch = flag
     def is_scratch(self): return self.scratch
     def is_dirty(self): return self.dirty or not self.scratch
-    def erase_phantoms(self, key): pass
     def assign_syntax(self, syntax): pass
 
     def set_status(self, key, value):

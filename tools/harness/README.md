@@ -77,9 +77,9 @@ job in flight — that is how the links race above was reproduced.
   document built under `/home` whose recorded paths Windows cannot open.
 - `phantom_probe.py` — what `apply_phantoms()` costs at 338, 782 and 1000
   pages, against Sublime's **own** `PhantomSet.update()` copied out of
-  `Lib/python33/sublime.py` into `buffer_view.py`. The stub's `PhantomSet` is a one-line no-op, so
-  the diff — the interesting half of that question — is invisible without
-  it. Answers "does the diff already make this cheap": yes for the redraw,
+  `Lib/python33/sublime.py` -- the harness stub's `PhantomSet` since
+  2026-11-23 (it was a one-line no-op, which hid the diff, the interesting
+  half of that question). Answers "does the diff already make this cheap": yes for the redraw,
   no for the O(pages) paid to reach it. Also holds the page titles: two
   phantoms per page, the title inline and first, re-titled when the outline
   arrives, the line height changes or a title runs past its page.
@@ -175,10 +175,21 @@ job in flight — that is how the links race above was reproduced.
   it (`clone()`: two views on one buffer, as File ▸ New View into File
   makes), with folds kept by the buffer or, in a second mode, by each view (a fold that
   keeps its start through a replace would let a missing refold pass), a
-  `find` through `tests/find_stand_in.py`, and the copy of Sublime's
-  `PhantomSet` that `phantom_probe.py` uses too. The view's side of that
-  PhantomSet is timed as the fake's and taken off every timing, so the
-  numbers stay the viewer's own.
+  `find` through `tests/find_stand_in.py`. Its phantoms are its Buffer's:
+  the harness's one fake of the view's side of phantoms
+  (`sublime.ViewPhantoms`, below), timed as the fake's and taken off every
+  timing, so the numbers stay the viewer's own.
+- **Phantoms in the harness** (`sublime.py`, 2026-11-23): `Phantom` (its `id`
+  None until added) and `PhantomSet` are Sublime's own; `ViewPhantoms` is
+  the view's side, shared by every probe's view: `add_phantom`,
+  `query_phantoms` (an unknown id answers (-1, -1)), `erase_phantom_by_id`
+  and a buffer-wide `erase_phantoms(key)`, all on the BUFFER's store (found
+  by `buffer_id()`, as `viewer._buffer_key` finds a buffer), as measured
+  (rig "Phantoms across views"). `sublime.API` counts the calls (queries per
+  id), `QUERIES` each query's id count, and `PUSHES` classifies every
+  Viewer push: a trusted push (apply_phantoms' trusted path: no PhantomSet
+  update, one query of one id) or a full one. A probe that pushed prints
+  `harness: pushes trusted N, full M, none K` at exit.
 - `status_probe.py` — how many of `poll()`'s eight-a-second status-bar and
   settings writes say anything new. 240 polls, 12. And that a
   `sublime.status_message` patched after the product's import is the one it

@@ -4179,7 +4179,7 @@ class FakeSel(list):
     def add(self, r): self.append(r)
 
 
-class FakeView:
+class FakeView(sublime.ViewPhantoms):  # the buffer's phantoms (harness)
     _next = [1000]
 
     def line_height(self): return 18.0      # what round 18 measured at

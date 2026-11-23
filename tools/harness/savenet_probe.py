@@ -208,6 +208,9 @@ class Buf:
         # Every PhantomSet made through a view of it: phantoms belong to the
         # buffer (rig "Phantoms across views", 3/3).
         self.phantom_sets = []
+        # And the phantoms themselves, whichever view added them: the
+        # harness's one fake of the buffer's side (sublime.ViewPhantoms).
+        self.phantoms = sublime.PhantomStore()
         # Its PER_BUFFER settings (reload_file_on_change).
         self.settings = {}
 
@@ -363,17 +366,25 @@ def reachable(view):
 
 
 def erase_phantoms(view, key):
-    """view.erase_phantoms(key): buffer-wide, whichever view added them."""
+    """view.erase_phantoms(key): buffer-wide, whichever view added them,
+    through a view the API can still find."""
     if reachable(view):
-        for phantoms in view.buf.phantom_sets:
-            if phantoms.key == key:
-                phantoms.phantoms = []
+        sublime.ViewPhantoms.erase_phantoms(view, key)
 
 
 def shown(buf, key="pdfpane"):
-    """The phantoms of `key` the buffer holds: what every view of it lays."""
-    return [p for phantoms in buf.phantom_sets if phantoms.key == key
-            for p in phantoms.phantoms]
+    """The phantoms of `key` the buffer holds: what every view of it lays,
+    as Phantoms (region, content, layout, on_navigate, id), by point."""
+    store = buf.phantoms
+    found = []
+    for phantom_id, (k, content, layout, nav) in store.info.items():
+        if k == key and phantom_id in store.at:
+            point = store.at[phantom_id]
+            phantom = sublime.Phantom(sublime.Region(point), content, layout,
+                                      nav)
+            phantom.id = phantom_id
+            found.append(phantom)
+    return sorted(found, key=lambda p: (p.region.a, p.id))
 
 
 #: The buffer's settings, as measured (rig 'F1 arms (2911739)', f1-pvcheck x2,
@@ -492,6 +503,25 @@ class View(sublime.View):
     def is_scratch(self): return self.buf.scratch
     def is_dirty(self): return self.buf.dirty()
     def erase_phantoms(self, key): erase_phantoms(self, key)
+
+    # Its phantoms are its buffer's, reached only while the view is (a view
+    # gone from every window reaches none: BufferPhantoms).
+    def phantom_store(self): return self.buf.phantoms
+
+    def add_phantom(self, key, region, content, layout, on_navigate=None):
+        if not reachable(self):
+            return 0
+        return sublime.ViewPhantoms.add_phantom(self, key, region, content,
+                                                layout, on_navigate)
+
+    def query_phantoms(self, ids):
+        if not reachable(self):
+            return [sublime.Region(-1) for _ in ids]
+        return sublime.ViewPhantoms.query_phantoms(self, ids)
+
+    def erase_phantom_by_id(self, phantom_id):
+        if reachable(self):
+            sublime.ViewPhantoms.erase_phantom_by_id(self, phantom_id)
     # Its pane in the window: the group it is in, and the window x where
     # that group's pane starts. A press's window point converts by the
     # view's own pane and viewport (Sublime's window_to_layout).
@@ -12393,14 +12423,18 @@ def expected_mark(page=1):
 
 def heir_once(number, road, heir, orphan, path):
     """The heir laid once: the buffer's pages n (one phantom a page, the
-    fold), the orphan's set empty, and a press where the reader sees a word
+    fold), none of the orphan's phantoms up, and a press where the reader sees a word
     marks that word."""
     viewer = V.for_view(heir)
     n = viewer.n_pages()
     laid = len(shown(heir.buf))
+    # None of the orphan's phantoms is up: its ids are gone from the buffer
+    # (the set's record is Python, which Sublime never empties).
+    left = [p for p in getattr(orphan.ps, "phantoms", ())
+            if p.id in heir.buf.phantoms.at]
     check("row %d %s: the heir's pages laid once (%d phantoms, %d pages)"
-          % (number, road, laid, n), laid == n and not orphan.ps.phantoms,
-          "laid=%d orphan's=%d" % (laid, len(orphan.ps.phantoms)))
+          % (number, road, laid, n), laid == n and not left,
+          "laid=%d orphan's up=%d" % (laid, len(left)))
     want = expected_mark(1)
     reset_pending = list(viewer.pending)
     x, y = as_seen(viewer, 1, *word_point(viewer, 1))

@@ -241,7 +241,7 @@ def merged(*answers):
     return out
 
 
-class FakeView:
+class FakeView(sublime.ViewPhantoms):  # the buffer's phantoms (harness)
     def __init__(self):
         self._settings = sublime._Settings()
 
@@ -1198,7 +1198,7 @@ def _():
           got == want and "install" not in got, repr(got))
 
 
-class OpenedView:
+class OpenedView(sublime.ViewPhantoms):  # the buffer's phantoms (harness)
     """A tab the real load runs in (synctex_probe.py's, with what the load
     and the status tab read)."""
     _next = [700]

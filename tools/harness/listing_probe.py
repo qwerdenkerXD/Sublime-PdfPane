@@ -301,7 +301,6 @@ class Tab(BufferView):
     def is_scratch(self): return self.scratch
     def is_dirty(self): return self.dirty or not self.scratch
     def clone(self): return Tab(None, self.store)
-    def erase_phantoms(self, key): pass
     def assign_syntax(self, syntax): pass
 
     def run_command(self, name, args=None):

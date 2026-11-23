@@ -342,7 +342,7 @@ class FakeWindow:
     def active_view_in_group(self, group): return view
 
 
-class FakeView:
+class FakeView(sublime.ViewPhantoms):  # the buffer's phantoms (harness)
     def __init__(self):
         self._status = {}
         self._settings = sublime._Settings()

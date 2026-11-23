@@ -50,7 +50,7 @@ class CountingSettings(sublime._Settings):
         sublime._Settings.set(self, k, v)
 
 
-class FakeView:
+class FakeView(sublime.ViewPhantoms):  # the buffer's phantoms (harness)
     def line_height(self): return 18.0      # what round 18 measured at
 
     _next_id = 0

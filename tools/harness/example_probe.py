@@ -25,7 +25,7 @@ JOBS = []
 class Box:
     def __init__(self): self.w_pt, self.h_pt = 600.0, 800.0
 
-class FakeView:
+class FakeView(sublime.ViewPhantoms):  # the buffer's phantoms (harness)
     def line_height(self): return 18.0      # what round 18 measured at
     def __init__(self): self._status = {}; self.valid = True
     def id(self): return 1

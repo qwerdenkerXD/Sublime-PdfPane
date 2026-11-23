@@ -40,7 +40,7 @@ def settle(rounds=40):
     sublime.drain()
 
 
-class FakeView:
+class FakeView(sublime.ViewPhantoms):  # the buffer's phantoms (harness)
     def line_height(self): return 18.0      # what round 18 measured at
     def __init__(self, ident=1):
         self._id = ident; self._s = sublime._Settings(); self._st = {}

@@ -39,7 +39,7 @@ def check(label, ok, detail=""):
         FAIL.append(label)
 
 
-class FakeView:
+class FakeView(sublime.ViewPhantoms):  # the buffer's phantoms (harness)
     _next = [100]
 
     def line_height(self): return 18.0      # what round 18 measured at

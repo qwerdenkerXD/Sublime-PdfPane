@@ -343,7 +343,7 @@ SET_NAME_CLEARS = VIA == "clears" or os.environ.get(
     "BOOT_PROBE_SET_NAME") == "clears"
 
 
-class View:
+class View(sublime.ViewPhantoms):  # the buffer's phantoms (harness)
     _next = [10]
 
     def __init__(self, window, path, buf=None, transient=False):

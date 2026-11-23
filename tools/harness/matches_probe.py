@@ -559,7 +559,6 @@ class PdfTab(BufferView):
                 window.get_view_index(self)[0] >= 0 and not M._in_sight(self):
             return
         BufferView.set_viewport_position(self, p, animate)
-    def erase_phantoms(self, key): pass
     def assign_syntax(self, syntax): pass
 
     def clone(self):
