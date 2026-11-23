@@ -132,7 +132,7 @@ do, so the tests can fake the platform. Nothing else in printout's lock protocol
 **Declared, not guarded (class 3, the severity rule).** A sweep's FIRST take can still meet a copy of the lock that
 some fork made earlier. Two cases: a copy of another live process's own take of a dead folder, in which case that
 sweep finishes the folder, or a copy of this process's earlier take of a folder that sweep then could not remove.
-Either way the folder is dead and the next sweep takes it. A fork inside a dead folder's take refuses nothing any
+Either way the folder is dead and the next sweep takes it, unless it is kept for what it holds (a stranger in it: kept by every sweep, by design, as before). A fork inside a dead folder's take refuses nothing any
 more (row 3). The finding counted that case as part of the residual, but the same change fixes it.
 
 **Rows** (test_renderer `TestNothingOutlivesTheProcess`; each red on its revert, `__pycache__` purged,
@@ -155,6 +155,8 @@ The rest of the class is green. Under a 12-core CPU burner capped at 64M, the da
 - master's renderer.py, interleaved with those runs: 45/100, then 48/100. Of the 48, 46 left the lock and the
   script, and 2 left the lock alone.
 
+
+**Review and rig (2026-11-23).** Review GOOD: forks before the drop, inside the own sweep and inside a dead folder's sweep leave nothing on the branch (master leaves owner.lock); a multi-process probe (up to 12 live workers sharing one temp, random delays, crashes, spawns) saw 0 live folders swept on branch and master, while a deliberately broken copy was caught 333/333; the flaky test under load 0/50 twice vs master 17/50; 7 reverts red. Rig (*Own lock on Windows (1822282)*, 4215 and 4213): 6 normal exits, 2 of them with a job in flight, leave nothing; a forced kill's folder is swept by the next start's first scratch job -- the Windows path did not regress.
 ## Counted time in every script: the outline walk under J10  *(built 2026-11-23, branch `forward-time`)*
 
 **The cause (measured, `~/.claude-scratch/pdfpane/p6/finding.md`).** J10: the WSL VM's realtime clock is stepped BACK
