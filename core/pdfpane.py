@@ -2631,7 +2631,9 @@ class PdfPaneListener(sublime_plugin.EventListener):
         """The cause of a write that failed: a timed-out in-place save's
         own (`save_reason`, flush_pending's judgement of what it left:
         R2-1 R-C), never "changed" -- the file may be off the claim by
-        our own append; "changed" when the save's check found the file
+        our own append; a refusal of a document of another WSL
+        distribution, its `distro_cause` (F15: "distro", "distro
+        unasked"); "changed" when the save's check found the file
         changed, or when a stat once more finds it is no longer the claim
         (the declined-reload rule, design 2: a writer made mutool fail,
         vF6); else what the file says (savenet.why_unwritable), or
@@ -2639,6 +2641,9 @@ class PdfPaneListener(sublime_plugin.EventListener):
         judged = getattr(error, "save_reason", None)
         if judged:
             return judged
+        distro = getattr(error, "distro_cause", None)
+        if distro:
+            return distro
         if isinstance(error, R.ChangedOnDisk) or (
                 viewer is not None and viewer.claim is not None
                 and V.file_state(path) != viewer.claim):

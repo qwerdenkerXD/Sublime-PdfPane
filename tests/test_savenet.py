@@ -959,6 +959,16 @@ class TestStatusLine(unittest.TestCase):
                           "still unsaved",
         "gone": "PdfPane: your 2 marks are not in thesis.pdf yet -- they stay "
                 "unsaved here",
+        # F15: a PDF of another WSL distribution, refused before the run;
+        # one whose distribution WSL could not say. Past tense, as FOUND.
+        "distro": "PdfPane: your 2 marks are not in thesis.pdf yet -- the "
+                  "last save attempt found it in a WSL distribution other "
+                  "than your default (see the console); Save As writes them "
+                  "to a copy on a Windows drive",
+        "distro unasked": "PdfPane: your 2 marks are not in thesis.pdf yet "
+                          "-- the last save attempt found it in WSL, which "
+                          "could not be asked for its default distribution "
+                          "(see the console); save again",
     }
     COPY = "C:\\T\\pdfpane-saveas-x.pdf"
 
@@ -992,7 +1002,7 @@ class TestStatusLine(unittest.TestCase):
     #: The reasons whose line names our PDF (never a target).
     OURS_ONLY = ("not open", "loading", "noroom", "writable now", "changed",
                  "booking", "copy kept", "timed out", "cannot tell",
-                 "may be damaged", "gone")
+                 "may be damaged", "gone", "distro", "distro unasked")
 
     # With no loaded Viewer, on the kept tab: the remedy goes through
     # Reload, and each cause keeps its own step (E-8).
@@ -1038,6 +1048,17 @@ class TestStatusLine(unittest.TestCase):
         "booking": "PdfPane: your 2 marks are not in thesis.pdf yet -- "
                    "PdfPane could not finish updating the tab after the Save "
                    "As (see the console); PdfPane: Reload, then save again",
+        # F15: no Save As without a Viewer, so no promise; a Reload asks
+        # WSL again.
+        "distro": "PdfPane: your 2 marks are not in thesis.pdf yet -- the "
+                  "last save attempt found it in a WSL distribution other "
+                  "than your default (see the console); they stay in this "
+                  "tab",
+        "distro unasked": "PdfPane: your 2 marks are not in thesis.pdf yet "
+                          "-- the last save attempt found it in WSL, which "
+                          "could not be asked for its default distribution "
+                          "(see the console); PdfPane: Reload, then save "
+                          "again",
     }
 
     def test_every_line_of_the_table(self):

@@ -7534,6 +7534,12 @@ class Viewer:
             # the claim, else nothing is written and the save net refuses
             # with reason "changed"; W1 checks again inside its hold.
             self._check_claim()
+            # F15 rule 3: in WSL the one write that can reach another
+            # distribution's file asks which distribution is the default
+            # now, and a document of another is refused before the run
+            # (OtherDistro, the save net's "distro" or "distro unasked").
+            # A drive path never asks; a Save As writes a drive copy.
+            self.backend.check_document(target)
             # R2-1 R-C: the file just before the run, PdfPane's own, never
             # the claim (`expect` is None while claim_gen is 0): what a
             # run that ran out of time without SAVED left is judged
