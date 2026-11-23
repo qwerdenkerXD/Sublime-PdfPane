@@ -6156,6 +6156,24 @@ class TestOtherDistro(unittest.TestCase):
                     self.assertTrue(getattr(error, "said", False))
         self.assertEqual(self.naming("/home/u/a.pdf", "a.pdf"), [])
 
+    def test_m1_in_every_spelling(self):
+        r"""M1, the Debian document in M2's spellings -- \\wsl$, forward
+        slashes, \\?\UNC\, another case: refused alike, no run.
+        Revert: wsl_doc_path matching the path unstripped (the long
+        spelling falls through to win_to_wsl, which strips it itself, and
+        runs in the default distribution)."""
+        backend = self.mupdf()
+        for pdf in (r"\\wsl$\Debian\home\u\a.pdf",
+                    "//wsl.localhost/Debian/home/u/a.pdf",
+                    r"\\?\UNC\wsl.localhost\Debian\home\u\a.pdf",
+                    r"\\?\UNC\wsl$\debian\home\u\a.pdf",
+                    r"\\WSL.LOCALHOST\DEBIAN\home\u\a.pdf"):
+            for name, call in self.calls(backend, pdf):
+                with self.subTest(pdf=pdf, call=name):
+                    self.assertEqual(self.refused(call).distro_cause,
+                                     "distro")
+        self.assertEqual(self.naming("/home/u/a.pdf", "a.pdf"), [])
+
     def test_m2_the_default_distribution_runs_with_todays_bytes(self):
         """M2: a document of the default distribution in every spelling --
         \\\\wsl$, forward slashes, \\\\?\\UNC\\, another case, a \\mnt\\c\\
