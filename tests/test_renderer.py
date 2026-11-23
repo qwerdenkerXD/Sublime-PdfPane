@@ -5998,5 +5998,402 @@ class TestOutlineTrust(unittest.TestCase):
                          (["undefined", "B"], None))
 
 
+
+# ------------------------------------------------------------------ F15
+
+_ASK = ["wsl.exe", "-e", "printenv", "WSL_DISTRO_NAME"]
+_DEBIAN_DOC = "\\\\wsl.localhost\\Debian\\home\\u\\a.pdf"
+
+
+def _named(name):
+    """printenv's answer naming `name`, as run_raw returns it."""
+    return (0, name.encode("utf-8") + b"\n", b"", None)
+
+
+class _Distro:
+    """renderer.run_raw, faked for the default distribution's ask:
+    printenv's argv answered with `answer` (changeable between calls),
+    every other argv as a program that is not there; every call kept."""
+
+    def __init__(self, answer):
+        self.answer = answer
+        self.calls = []
+
+    def __call__(self, argv, timeout=120):
+        self.calls.append(list(argv))
+        return self.answer if list(argv) == _ASK else _NOT_FOUND
+
+    def asks(self):
+        return sum(1 for argv in self.calls if argv == _ASK)
+
+
+class _Runner:
+    """A print job's runner: every run kept, each answered as failed."""
+
+    def __init__(self, runs):
+        self.runs = runs
+
+    def run(self, argv, timeout=120):
+        self.runs.append(list(argv))
+        return 1, b"", "error: fake run"
+
+
+_PLACEMENT = type("Placement", (), {"size": (10, 10), "z": 0,
+                                    "matrix": (1, 0, 0, 1, 0, 0)})()
+
+
+class TestOtherDistro(unittest.TestCase):
+    """F15 (design-min, rows M1-M5, M7, M7b, M8, M15): with a WSL tool, a
+    document of another WSL distribution than the default is refused
+    before any run names it; one of the default runs with today's bytes.
+    win32 and the default distribution are faked -- names no machine has
+    -- at run_raw, with printenv's argv; every other run is kept, never
+    made."""
+
+    OURS = "Ubuntu-F15"
+
+    def setUp(self):
+        renderer.forget_default()
+        self.addCleanup(renderer.forget_default)
+        self.runs = []
+        self.asked = _Distro(_named(self.OURS))
+        self.out = tempfile.mkdtemp(prefix="pdfpane-f15-test-")
+        self.addCleanup(shutil.rmtree, self.out, True)
+
+        def run_bytes(argv, timeout=120, until_eof=False, grace=None, **kw):
+            self.runs.append(list(argv))
+            return 1, b"", "error: fake run"
+        for patch in (mock.patch.object(sys, "platform", "win32"),
+                      mock.patch.object(renderer, "run_raw", self.asked),
+                      mock.patch.object(renderer, "run_bytes", run_bytes)):
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    @staticmethod
+    def mupdf(mode="wsl"):
+        argv = ["wsl.exe", "-e", "mutool"] if mode == "wsl" else ["mutool"]
+        return MuPdfBackend({"mutool": renderer.ToolSpec(
+            "mutool", argv, mode, "mutool 1.23.10")})
+
+    @staticmethod
+    def poppler():
+        return PopplerBackend({name: renderer.ToolSpec(
+            name, ["wsl.exe", "-e", name], "wsl", name + " 24.02.0")
+            for name in ("pdftoppm", "pdfinfo", "pdftotext")})
+
+    def calls(self, backend, pdf, poppler=False):
+        """M1's surface: every call of `backend` that names `pdf`, as
+        (name, a callable)."""
+        runner = _Runner(self.runs)
+        if poppler:
+            return [("geometry", lambda: backend.geometry(pdf)),
+                    ("render", lambda: backend.render(pdf, [1], 100,
+                                                      page_count=1)),
+                    ("text", lambda: backend.text(pdf, [1], page_count=1))]
+        note = PageAnnotation(0, "Text", [(100.0, 100.0, 118.0, 118.0)],
+                              "f15", (1.0, 1.0, 0.0))
+        return [
+            ("geometry", lambda: backend.geometry(pdf)),
+            ("geometry_outline", lambda: backend.geometry_outline(pdf)),
+            ("render", lambda: backend.render(pdf, [1], 100, page_count=1)),
+            ("render_tinted", lambda: backend.render_tinted(
+                pdf, [1], 100, 0, 0xFFFFFF, page_count=1)),
+            ("text", lambda: backend.text(pdf, [1], page_count=1)),
+            ("stext", lambda: backend.stext(pdf, [1], page_count=1)),
+            ("outline", lambda: backend.outline(pdf)),
+            ("links", lambda: backend.links(pdf)),
+            ("annotations", lambda: backend.annotations(pdf)),
+            ("pictures", lambda: backend.pictures(pdf, [1], page_count=1)),
+            ("copy_picture", lambda: backend.copy_picture(pdf, 1,
+                                                          _PLACEMENT)),
+            ("apply_annotations", lambda: backend.apply_annotations(
+                pdf, additions=[note])),
+            ("prepare_print", lambda: backend.prepare_print(runner, pdf)),
+            ("print_chunk", lambda: backend.print_chunk(
+                runner, pdf, self.out, [1], 100)),
+        ]
+
+    def naming(self, *spellings):
+        """The kept runs that name any of `spellings`."""
+        return [argv for argv in self.runs
+                if any(s in token for token in argv for s in spellings)]
+
+    S1 = ("a.pdf is inside WSL's Debian, and PdfPane runs mutool in your "
+          "default WSL distribution, Ubuntu-F15: set mutool_path to a "
+          "Windows mutool (or put one on PATH and restart Sublime), then "
+          "close every tab of a.pdf and open it again; or open it from a "
+          "mount of Debian inside Ubuntu-F15 (a \\\\wsl.localhost\\"
+          "Ubuntu-F15\\... path)")
+    S1_POPPLER = ("a.pdf is inside WSL's Debian, and PdfPane runs pdftoppm "
+                  "in your default WSL distribution, Ubuntu-F15: open it "
+                  "from a mount of Debian inside Ubuntu-F15 (a "
+                  "\\\\wsl.localhost\\Ubuntu-F15\\... path)")
+
+    def refused(self, call):
+        """The OtherDistro `call` raised, or a failure."""
+        try:
+            call()
+        except RendererError as e:
+            if getattr(e, "distro_cause", None):
+                return e
+            self.fail("not refused: %s: %s" % (type(e).__name__, e))
+        self.fail("not refused: it returned")
+
+    def test_m1_another_distribution_is_refused_before_any_run(self):
+        """M1: D = Ubuntu-F15, a Debian document: every call of both
+        backends that names it raises S1 exactly, `distro_cause`
+        "distro", PdfPane's own sentence (`said`), and no run names it.
+        Revert: Backend.path back to win_to_wsl (apply_annotations then
+        records `mutool run <flush.js> /home/u/a.pdf`)."""
+        for backend, poppler, want in ((self.mupdf(), False, self.S1),
+                                       (self.poppler(), True,
+                                        self.S1_POPPLER)):
+            for name, call in self.calls(backend, _DEBIAN_DOC, poppler):
+                with self.subTest(backend=backend.name, call=name):
+                    error = self.refused(call)
+                    self.assertEqual(str(error), want)
+                    self.assertEqual(error.distro_cause, "distro")
+                    self.assertTrue(getattr(error, "said", False))
+        self.assertEqual(self.naming("/home/u/a.pdf", "a.pdf"), [])
+
+    def test_m2_the_default_distribution_runs_with_todays_bytes(self):
+        """M2: a document of the default distribution in every spelling --
+        \\\\wsl$, forward slashes, \\\\?\\UNC\\, another case, a \\mnt\\c\\
+        rest -- runs M1's calls with master's argv byte for byte (the
+        argv win_to_wsl gives, which master's Backend.path was), and the
+        whole set asks once. Revert: compare without casefold, or without
+        stripping \\\\?\\UNC\\ (those spellings refused)."""
+        spellings = [
+            "\\\\wsl.localhost\\Ubuntu-F15\\home\\u\\a.pdf",
+            "\\\\wsl$\\Ubuntu-F15\\home\\u\\a.pdf",
+            "//wsl.localhost/Ubuntu-F15/home/u/a.pdf",
+            "\\\\?\\UNC\\wsl.localhost\\Ubuntu-F15\\home\\u\\a.pdf",
+            "\\\\wsl.localhost\\ubuntu-f15\\home\\u\\a.pdf",
+            "\\\\wsl.localhost\\UBUNTU-F15\\mnt\\c\\x\\a.pdf",
+        ]
+        scratch = renderer.scratch_folder()
+
+        def argvs(backend, pdf, poppler):
+            got = []
+            for name, call in self.calls(backend, pdf, poppler):
+                del self.runs[:]
+                try:
+                    call()
+                except Exception as e:
+                    if getattr(e, "distro_cause", None):
+                        got.append((name, "refused", str(e)))
+                        continue
+                got.append((name, [[re.sub(re.escape(scratch) + r"\S*",
+                                           "<scratch>", token)
+                                    for token in argv]
+                                   for argv in self.runs]))
+            return got
+        for pdf in spellings:
+            for make, poppler in ((self.mupdf, False), (self.poppler, True)):
+                with self.subTest(pdf=pdf, poppler=poppler):
+                    master = make()
+                    master.path = renderer.win_to_wsl
+                    want = argvs(master, pdf, poppler)
+                    got = argvs(make(), pdf, poppler)
+                    self.assertEqual(got, want)
+                    # Every call made its runs: no golden is empty.
+                    self.assertTrue(all(len(entry) == 2 and entry[1]
+                                        for entry in want), want)
+        self.assertEqual(self.asked.asks(), 1)
+
+    def test_m3_another_distributions_mnt_names_the_drive_path(self):
+        """M3: \\\\wsl.localhost\\Debian\\mnt\\c\\x\\a.pdf, D = Ubuntu-F15:
+        S1m naming C:\\x\\a.pdf, no run. Revert: a /mnt pass-through for
+        X != D."""
+        pdf = "\\\\wsl.localhost\\Debian\\mnt\\c\\x\\a.pdf"
+        for name, call in self.calls(self.mupdf(), pdf):
+            with self.subTest(call=name):
+                error = self.refused(call)
+                self.assertEqual(
+                    str(error),
+                    "a.pdf is opened through WSL's Debian, and PdfPane runs "
+                    "mutool in your default WSL distribution, Ubuntu-F15: "
+                    "open it as C:\\x\\a.pdf")
+                self.assertEqual(error.distro_cause, "distro")
+        self.assertEqual(self.naming("/mnt/c/x/a.pdf", "a.pdf"), [])
+
+    def test_m4_other_paths_ask_nothing_and_are_unchanged(self):
+        """M4: a drive path, \\\\?\\C:\\, a POSIX path, the Save As copy in
+        %TEMP%, the print job folder: no printenv, win_to_wsl's path; a
+        native backend hands a UNC on unchanged, asking nothing. Revert:
+        wsl_doc_path asking before step 1."""
+        backend = self.mupdf()
+        for path in ("C:\\Users\\u\\a.pdf", "\\\\?\\C:\\Users\\u\\a.pdf",
+                     "/home/u/a.pdf",
+                     "C:\\Users\\u\\AppData\\Local\\Temp\\"
+                     "pdfpane-saveas-x1.pdf",
+                     "C:\\Users\\u\\AppData\\Local\\Temp\\pdfpane-print-1\\"
+                     "a.pdf"):
+            with self.subTest(path=path):
+                self.assertEqual(backend.path(path), win_to_wsl(path))
+                backend.check_document(path)
+        native = self.mupdf("native")
+        self.assertEqual(native.path(_DEBIAN_DOC), _DEBIAN_DOC)
+        native.check_document(_DEBIAN_DOC)
+        self.assertEqual(self.asked.calls, [])
+
+    def test_m5_a_pass_trusts_the_cache_a_refusal_asks_again(self):
+        """M5: the first UNC run asks once, later passes ask none; the
+        cache holds Ubuntu-F15 while WSL now answers Debian: a Debian
+        document asks once more and runs; an Ubuntu-F15 document then asks
+        once more and is refused with S1 naming Debian as the default.
+        Revert: a refusal on the cached D (S1 names Ubuntu-F15)."""
+        backend = self.mupdf()
+        ours = "\\\\wsl.localhost\\Ubuntu-F15\\home\\u\\b.pdf"
+        self.assertEqual(backend.path(ours), "/home/u/b.pdf")
+        self.assertEqual(backend.path(ours), "/home/u/b.pdf")
+        self.assertEqual(self.asked.asks(), 1)
+        self.asked.answer = _named("Debian")
+        self.assertEqual(backend.path(_DEBIAN_DOC), "/home/u/a.pdf")
+        self.assertEqual(self.asked.asks(), 2)
+        self.assertEqual(backend.path(_DEBIAN_DOC), "/home/u/a.pdf")
+        self.assertEqual(self.asked.asks(), 2)
+        error = self.refused(lambda: backend.path(ours))
+        self.assertEqual(self.asked.asks(), 3)
+        self.assertEqual(
+            str(error),
+            "b.pdf is inside WSL's Ubuntu-F15, and PdfPane runs mutool in "
+            "your default WSL distribution, Debian: set mutool_path to a "
+            "Windows mutool (or put one on PATH and restart Sublime), then "
+            "close every tab of b.pdf and open it again; or open it from a "
+            "mount of Ubuntu-F15 inside Debian (a \\\\wsl.localhost\\"
+            "Debian\\... path)")
+
+    def test_m5_the_saves_own_ask(self):
+        """Rule 3: check_document asks afresh whatever the cache holds,
+        and decides on that answer."""
+        backend = self.mupdf()
+        backend.path(_DEBIAN_DOC.replace("Debian", self.OURS))
+        self.asked.answer = _named("Debian")
+        error = self.refused(lambda: backend.check_document(
+            _DEBIAN_DOC.replace("Debian", self.OURS)))
+        self.assertEqual(self.asked.asks(), 2)
+        self.assertEqual(error.distro_cause, "distro")
+        backend.check_document(_DEBIAN_DOC)
+        self.assertEqual(self.asked.asks(), 3)
+
+    S2 = ("a.pdf is inside WSL's Debian, and WSL could not be asked for its "
+          "default distribution, where PdfPane runs mutool (%s); PdfPane "
+          "asks again next time")
+
+    def test_m7_a_failed_ask_refuses_and_is_never_kept(self):
+        """M7, through run_raw: WSL's own diagnostic, a timeout, a launch
+        error, rc 1 with ASCII, '' with rc 0, two lines, a name with a
+        space, a control character -- each S2 with its why, cause
+        "distro unasked", no run; the next run asks again. Revert:
+        caching the failure; accepting stdout as it comes."""
+        cases = [
+            ("WSL's diagnostic", _NODISTRO, _NODISTRO_SAID),
+            ("a timeout", _TIMEOUT, "PdfPane stopped its probe after 20 s"),
+            ("a launch error", _NOT_FOUND,
+             "wsl.exe could not be started: FileNotFoundError: x"),
+            ("rc 1 with ASCII", (1, b"oops\n", b"", None),
+             renderer.NOT_NAMED),
+            ("'' with rc 0", (0, b"", b"", None), renderer.NOT_NAMED),
+            ("two lines", (0, b"Debian\nUbuntu-F15\n", b"", None),
+             renderer.NOT_NAMED),
+            ("a space", (0, b"Debian Two\n", b"", None), renderer.NOT_NAMED),
+            ("a control character", (0, b"Deb\x07ian\n", b"", None),
+             renderer.NOT_NAMED),
+        ]
+        backend = self.mupdf()
+        for label, answer, why in cases:
+            with self.subTest(label):
+                renderer.forget_default()
+                self.asked.answer = answer
+                before = self.asked.asks()
+                error = self.refused(lambda: backend.geometry(_DEBIAN_DOC))
+                self.assertEqual(str(error), self.S2 % why)
+                self.assertEqual(error.distro_cause, "distro unasked")
+                self.refused(lambda: backend.geometry(_DEBIAN_DOC))
+                self.assertEqual(self.asked.asks(), before + 2)
+        self.assertEqual(self.runs, [])
+        self.asked.answer = _named("Debian")
+        self.assertEqual(backend.path(_DEBIAN_DOC), "/home/u/a.pdf")
+
+    def test_m7b_the_tool_paths_ask_validates_too(self):
+        """M7b: a \\\\wsl.localhost\\Other-F15\\usr\\bin\\mutool mutool_path
+        whose ask answers two lines is refused as WSL not naming its
+        default distribution. Revert: the validation removed (Other-F15
+        compared with a two-line name)."""
+        unc = "\\\\wsl.localhost\\Other-F15\\usr\\bin\\mutool"
+        self.asked.answer = (0, b"Other-F15\nx\n", b"", None)
+        trouble, report = [], []
+        lines = io.StringIO()
+        with contextlib.redirect_stdout(lines):
+            spec = find_tool("mutool", override_path=unc, report=report,
+                             trouble=trouble)
+        self.assertIsNone(spec)
+        self.assertEqual(
+            lines.getvalue(),
+            "PdfPane: mutool_path is set to %r, which names WSL's "
+            "Other-F15, and the default WSL distribution could not be asked "
+            "(WSL did not name its default distribution).\n" % unc)
+        self.assertEqual(trouble[0][renderer.ENTRY_KIND], "failed")
+
+    def test_m8_print_passes_on_the_cache(self):
+        """M8: a print's chain on the WSL scratch copy, the cache filled:
+        no printenv; a stale cache: one ask in all, and the chain runs.
+        Revert: a fresh ask inside apply_annotations."""
+        backend = self.mupdf()
+        copy = ("\\\\wsl.localhost\\Ubuntu-F15\\tmp\\pdfpane-print-1\\"
+                "a.pdf")
+        runner = _Runner(self.runs)
+        note = PageAnnotation(0, "Text", [(100.0, 100.0, 118.0, 118.0)],
+                              "f15", (1.0, 1.0, 0.0))
+
+        def chain():
+            for call in (lambda: backend.apply_annotations(
+                            copy, additions=[note], runner=runner, w1=False),
+                         lambda: backend.prepare_print(runner, copy),
+                         lambda: backend.print_chunk(runner, copy, self.out,
+                                                     [1], 100)):
+                try:
+                    call()
+                except RendererError as e:
+                    self.assertIsNone(getattr(e, "distro_cause", None), e)
+        self.asked.answer = _named(self.OURS)
+        backend.path(copy)                      # the cache filled
+        before = self.asked.asks()
+        chain()
+        self.assertEqual(self.asked.asks(), before)
+        self.assertTrue(self.naming("/tmp/pdfpane-print-1/a.pdf"))
+        renderer.forget_default()
+        self.asked.answer = _named("Old-F15")
+        renderer.default_distro()               # a stale cache
+        self.asked.answer = _named(self.OURS)
+        before = self.asked.asks()
+        del self.runs[:]
+        chain()
+        self.assertEqual(self.asked.asks(), before + 1)
+        self.assertTrue(self.naming("/tmp/pdfpane-print-1/a.pdf"))
+
+    def test_m15_discovery_asks_no_distribution(self):
+        """M15: discovering a bare-name WSL mutool records no printenv.
+        Revert: an ask added to discovery."""
+        answers = _Distro(_named(self.OURS))
+        answers.answer = None
+        version = (0, b"", _VERSION, None)
+
+        def run_raw(argv, timeout=120):
+            answers.calls.append(list(argv))
+            return version if list(argv) == _wsl("mutool") else _NOT_FOUND
+
+        def run_bytes(argv, timeout=120, until_eof=False, grace=None, **kw):
+            return 0, b"ok\n", ""
+        with mock.patch.object(renderer, "run_raw", run_raw), \
+                mock.patch.object(renderer, "run_bytes", run_bytes), \
+                contextlib.redirect_stdout(io.StringIO()):
+            backend = detect_backend("mupdf")
+        self.assertEqual((backend.name, backend.mode), ("mupdf", "wsl"))
+        self.assertNotIn(_ASK, answers.calls)
+        self.assertIsNone(renderer._default)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

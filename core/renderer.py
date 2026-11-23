@@ -75,6 +75,20 @@ class Said(RendererError):
     said = True
 
 
+class OtherDistro(Said):
+    """A document path WSL's default distribution cannot be trusted with
+    (F15): one inside another distribution, or one whose distribution
+    could not be compared because WSL could not be asked. Refused before
+    any run that names it. `distro_cause` is the save net's cause --
+    "distro" or "distro unasked" -- and is read by attribute: outside this
+    module never `isinstance` or `except OtherDistro`, which a module
+    reload breaks."""
+
+    def __init__(self, text, distro_cause):
+        Said.__init__(self, text)
+        self.distro_cause = distro_cause
+
+
 class PasswordRequired(RendererError):
     """The document is encrypted and we have no password."""
 
@@ -1841,6 +1855,11 @@ def _wsl_unc(path):
     return _WSL_UNC_RE.match(_strip_long_prefix(path))
 
 
+def _unc_rest(match):
+    """The POSIX path inside its distribution of a _wsl_unc `match`."""
+    return "/" + (match.group(2) or "").replace("\\", "/").lstrip("/")
+
+
 def _strip_long_prefix(path):
     r"""Drop the \\?\ / \\?\UNC\ escape that makes a path >260 chars legal."""
     if path.startswith("\\\\?\\UNC\\"):
@@ -1864,13 +1883,14 @@ def win_to_wsl(path):
 
     The \\wsl$ forms assume the distro in the path is the one our tools run
     in; translating across distros is not something we can do from here.
+    For a document wsl_doc_path checks that assumption first (F15): this
+    stays pure, for tool paths, sibling_paths and w1_trigger.
     """
     # A WSL UNC path first, either slash: "//wsl.localhost/..." starts
     # with "/" too (toolpath F6).
     m = _wsl_unc(path)
     if m:
-        rest = (m.group(2) or "").replace("\\", "/")
-        return "/" + rest.lstrip("/")
+        return _unc_rest(m)
 
     if path.startswith("/"):
         return path
@@ -1916,16 +1936,35 @@ def wsl_to_win(path, distro=None):
         "\\\\wsl.localhost path Windows can open." % path)
 
 
+#: How long the default distribution's ask may take (F15: paid once per
+#: session, once per refusal and once per in-place save of a UNC PDF).
+DISTRO_ASK_TIMEOUT = 20
+#: What every ask that did not name the default distribution says (F15,
+#: C5) -- an empty answer, anything that is not one name, an exit that is
+#: not WSL's own diagnostic: true whether printenv found the variable unset
+#: or WSL failed in a way it did not say.
+NOT_NAMED = "WSL did not name its default distribution"
+
+
+def _a_distro_name(text):
+    """Is `text` one distribution's name: one line, no whitespace or
+    control character in it?"""
+    return bool(text) and text.isprintable() and not any(
+        c.isspace() for c in text)
+
+
 def wsl_distro(report=None):
     """Ask WSL which distro `wsl.exe -e` lands in. '' if we cannot tell;
-    with `report`, a list, a failed ask (rc != 0, a timeout) adds its
-    reason, so the caller does not keep the '' (find-all v3.15, L10):
-    WSL's own UTF-16 diagnostic as its `wsl_said` Reason (Re-check R6),
-    else as before."""
+    with `report`, a list, a failed ask adds its reason, so the caller
+    does not keep the '' (find-all v3.15, L10): a launch error, a timeout
+    (`after` the ask's timeout), WSL's own UTF-16 diagnostic as its
+    `wsl_said` Reason (Re-check R6), else NOT_NAMED -- for every answer
+    that is not one name (F15, C5), its bytes the detail."""
     if sys.platform != "win32":
         return os.environ.get("WSL_DISTRO_NAME", "")
     rc, raw_out, _err, how = run_raw(
-        ["wsl.exe", "-e", "printenv", "WSL_DISTRO_NAME"], timeout=20)
+        ["wsl.exe", "-e", "printenv", "WSL_DISTRO_NAME"],
+        timeout=DISTRO_ASK_TIMEOUT)
     if how is not None and how != "timed out":
         # wsl.exe itself did not start: said as that, never "timed out"
         # (review F2); a failure all the same, so it is asked again.
@@ -1935,15 +1974,143 @@ def wsl_distro(report=None):
                                  launch=launch))
         return ""
     if how is not None:
-        rc = -1             # a timeout, as run() reported it
-    if rc != 0 and report is not None:
-        if rc == -1:
-            report.append("timed out")
-        elif wsl_said(raw_out):
+        if report is not None:
+            report.append(Reason("timed out", after=DISTRO_ASK_TIMEOUT))
+        return ""
+    if rc != 0 and wsl_said(raw_out):
+        if report is not None:
             report.append(wsl_line(raw_out))
-        else:
-            report.append("WSL reported an error")
-    return _decode(raw_out).strip() if rc == 0 else ""
+        return ""
+    name = _decode(raw_out).strip() if rc == 0 else ""
+    if _a_distro_name(name):
+        return name
+    if report is not None:
+        report.append(Reason(NOT_NAMED, "exit %s, stdout %r" % (rc, raw_out)))
+    return ""
+
+
+# The default distribution as WSL last answered, or None: never asked, or
+# the last ask failed -- a failure is never kept (F15). One cache for the
+# backends' document paths and synctex's (C4); no lock: two first asks at
+# once both spawn once, harmlessly.
+_default = None
+
+
+def _default_known(fresh=False):
+    """(name, None, from the cache) or ("", the reason, False): the cache
+    unless `fresh` or empty, else one ask, kept when it named one."""
+    global _default
+    known = _default
+    if known and not fresh:
+        return known, None, True
+    asked = []
+    name = wsl_distro(report=asked)
+    if name:
+        _default = name
+        return name, None, False
+    _default = None
+    return "", (asked[0] if asked else Reason(NOT_NAMED)), False
+
+
+def default_distro(fresh=False):
+    """WSL's default distribution: (name, None), or ("", the reason) when
+    WSL could not be asked. The cache answers unless `fresh` (F15, the
+    three rules of design-min 1); a worker's call -- an ask spawns."""
+    return _default_known(fresh)[:2]
+
+
+def forget_default():
+    """Drop the cached default distribution (a test seam)."""
+    global _default
+    _default = None
+
+
+#: The tools a refusal may tell to replace with a Windows build: only one
+#: a rig row proves opens and saves a \\wsl.localhost path (F15 RW).
+_WINDOWS_WAY = ("mutool",)
+
+
+def _share_of(distro):
+    return "\\\\wsl.localhost\\%s\\..." % distro
+
+
+def other_distro_said(leaf, named, default, tool, setting):
+    """S1 (F15): `leaf` is inside WSL's `named`, not the default
+    distribution `tool` runs in -- with the ways out a rig row proves:
+    for mutool a Windows build or a mount; else a mount (synctex's for the
+    PDF and its .tex files)."""
+    head = ("%s is inside WSL's %s, and PdfPane runs %s in your default WSL "
+            "distribution, %s: " % (leaf, named, tool, default))
+    mount = "a mount of %s inside %s (a %s path)" % (named, default,
+                                                     _share_of(default))
+    if tool == "synctex":
+        return head + "open the PDF and its .tex files from " + mount
+    way = "open it from " + mount
+    if tool in _WINDOWS_WAY:
+        way = ("set %s to a Windows %s (or put one on PATH and restart "
+               "Sublime), then close every tab of %s and open it again; or %s"
+               % (setting, tool, leaf, way))
+    return head + way
+
+
+def drive_path_said(leaf, named, default, tool, drive):
+    """S1m (F15): `leaf` is reached through another distribution's
+    /mnt/<letter>, which need not be the default's: its drive path."""
+    return ("%s is opened through WSL's %s, and PdfPane runs %s in your "
+            "default WSL distribution, %s: open it as %s"
+            % (leaf, named, tool, default, drive))
+
+
+def _unasked_why(reason):
+    """Why the default distribution's ask failed, for S2."""
+    if reason_kind(reason) == "wsl_said":
+        return wsl_text(reason)
+    after = getattr(reason, "after", None)
+    if after is not None:
+        return STOPPED_AFTER % after
+    launch = getattr(reason, "launch", None)
+    if launch:
+        return "wsl.exe could not be started: %s" % launch
+    return NOT_NAMED
+
+
+def distro_unasked_said(leaf, named, tool, reason):
+    """S2 (F15): `leaf` is inside WSL's `named`, and the default
+    distribution could not be asked to compare it."""
+    return ("%s is inside WSL's %s, and %s, where PdfPane runs %s (%s); "
+            "PdfPane asks again next time"
+            % (leaf, named, WSL_NOT_ASKED % "its default distribution", tool,
+               _unasked_why(reason)))
+
+
+def wsl_doc_path(path, tool, setting, fresh=False):
+    """A document's path as `tool`, run by `wsl.exe -e` in the default
+    distribution, opens it (F15, design-min 2.1): win_to_wsl's for every
+    path but a WSL UNC; a WSL UNC only when its distribution is the default
+    (casefold), as win_to_wsl spells it. Otherwise OtherDistro, before any
+    run names it: S1, S1m for a rest under /mnt/<letter> (another
+    distribution's /mnt need not be the default's), S2 when WSL could not
+    be asked. A refusal never rests on the cache: it asks again first.
+    `setting` is the tool's path setting, for S1's Windows way out."""
+    unc = _wsl_unc(path)
+    if unc is None:
+        return win_to_wsl(path)
+    named = unc.group(1)
+    rest = _unc_rest(unc)
+    default, why, cached = _default_known(fresh)
+    if cached and named.casefold() != default.casefold():
+        default, why, cached = _default_known(fresh=True)
+    if default and named.casefold() == default.casefold():
+        return rest
+    leaf = posixpath.basename(rest.rstrip("/")) or path
+    if not default:
+        raise OtherDistro(distro_unasked_said(leaf, named, tool, why),
+                          "distro unasked")
+    if _MNT_RE.match(rest):
+        raise OtherDistro(drive_path_said(leaf, named, default, tool,
+                                          wsl_to_win(rest)), "distro")
+    raise OtherDistro(other_distro_said(leaf, named, default, tool, setting),
+                      "distro")
 
 
 # ------------------------------------------------------------- PNG plumbing
@@ -2772,8 +2939,20 @@ class Backend:
         return "<Backend %s (%s) %s>" % (self.name, self.mode, versions)
 
     def path(self, p):
-        """Translate a host path for whichever side the tool runs on."""
-        return win_to_wsl(p) if self.mode == "wsl" else p
+        """Translate a host path for whichever side the tool runs on: in
+        WSL through wsl_doc_path, so every run naming a document of another
+        distribution than the default is refused before it starts (F15)."""
+        return (wsl_doc_path(p, self.doc_tool, self.doc_setting)
+                if self.mode == "wsl" else p)
+
+    def check_document(self, pdf):
+        """The in-place save's own ask (F15 rule 3): in WSL, raise
+        OtherDistro unless `pdf` is a document of the default distribution
+        as WSL names it NOW, not as the cache remembers -- the one write
+        that can reach another distribution's file decides on its own
+        answer. A drive path, and every path off WSL, never asks."""
+        if self.mode == "wsl":
+            wsl_doc_path(pdf, self.doc_tool, self.doc_setting, fresh=True)
 
     def argv(self, tool, *args):
         return list(self.tools[tool].argv) + [str(a) for a in args]
@@ -4750,6 +4929,8 @@ def _w1_frame(blob):
 class MuPdfBackend(Backend):
 
     name = "mupdf"
+    # The tool a refusal of a document names, and its path setting (F15).
+    doc_tool, doc_setting = "mutool", "mutool_path"
     # The exit status of a page mutool refuses on purpose ("error: too many
     # separations" and the like): its line explains it, so failure_reason
     # adds no "(exit 1)" through wsl.exe.
@@ -5879,6 +6060,7 @@ class CopiedPicture:
 class PopplerBackend(Backend):
 
     name = "poppler"
+    doc_tool, doc_setting = "pdftoppm", "pdftoppm_path"
     # pdftoppm(1), EXIT CODES: 1 opening the PDF, 2 opening an output file,
     # 3 PDF permissions, 99 any other error -- every one the tool's own
     # verdict, explained by its line (see MuPdfBackend.refusal_statuses).

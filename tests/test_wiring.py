@@ -4559,7 +4559,10 @@ STATE = {
                  "_POPPLER_PRINT_TOOLS": "constant",
                  "_POPPLER_TOOLS": "constant",
                  "_VERSION_PATTERNS": "constant", "_exiting": "restart",
-                 "_scratch": "restart"},
+                 "_scratch": "restart",
+                 # WSL's default distribution as last asked (F15): a
+                 # cache, asked again after a reload.
+                 "_default": "restart"},
     "savenet": {"FOUND": "constant", "REMEDIES": "constant",
                 "TARGET_REMEDIES": "constant", "SAVE_AS_SAID": "constant",
                 "KEPT_HOLDS": "constant"},
