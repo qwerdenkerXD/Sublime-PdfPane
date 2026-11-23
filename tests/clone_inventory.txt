@@ -405,8 +405,6 @@ core/viewer.py:2336	Viewer._claim	viewer.self.view	settings	B	document state on 
 core/viewer.py:2353	Viewer.close	VIEWERS.direct	VIEWERS.pop	T	the keyed view's Viewer (attach, open, close, failure): one per buffer
 core/viewer.py:2353	Viewer.close	id.keyed	VIEWERS.pop	T	the keyed view, on purpose: save net, hand-over, marks' state, loading (one key per buffer)
 core/viewer.py:2353	Viewer.close	viewer.self.view	id	T	the keyed view's id: the Viewer's key
-core/viewer.py:2362	Viewer.close	viewer.self.field	ps	B	one PhantomSet per buffer, on purpose (measured: phantoms are the buffer's)
-core/viewer.py:2371	Viewer.close	viewer.bare.self.view	arg of live	T	the keyed view, on purpose: save net, hand-over, marks' state, loading (one key per buffer)
 core/viewer.py:2378	Viewer.close	viewer.bare.self.view	arg of _unwatch_tab	T	the keyed view, on purpose: save net, hand-over, marks' state, loading (one key per buffer)
 core/viewer.py:2381	Viewer.close	viewer.self.view	id	T	the keyed view's id: the Viewer's key
 core/viewer.py:2382	Viewer.close	viewer.bare.self.view	arg of buffer_views	B	every view of the buffer
@@ -462,6 +460,10 @@ core/viewer.py:4915	Viewer.centre_pad	viewer.self.view	em_width	T	the pages' wid
 core/viewer.py:3373	Viewer.apply_phantoms	viewer.self.view	text_point	B	the buffer's text: its line starts and size
 core/viewer.py:3374	Viewer.apply_phantoms	viewer.self.view	size	B	the buffer's text: its line starts and size
 core/viewer.py:3400	Viewer.apply_phantoms	viewer.self.field	ps	B	one PhantomSet per buffer, on purpose (measured: phantoms are the buffer's)
+core/viewer.py:5363	Viewer.apply_phantoms	viewer.self.view	add_phantom	B	the buffer's phantoms
+core/viewer.py:5369	Viewer.apply_phantoms	viewer.self.view	erase_phantom_by_id	B	the buffer's phantoms
+core/viewer.py:5393	Viewer.page_record	viewer.self.field	ps	B	one PhantomSet per buffer, on purpose (measured: phantoms are the buffer's)
+core/viewer.py:5407	Viewer._last_page_holds	viewer.self.view	query_phantoms	B	the buffer's phantoms
 core/viewer.py:3407	Viewer.clones	viewer.bare.self.view	arg of buffer_views	B	every view of the buffer
 core/viewer.py:3408	Viewer.clones	viewer.self.view	id	T	the keyed view's id: the Viewer's key
 core/viewer.py:3409	Viewer.clones	settings.key	pdf_pane_path	B	finds the buffer's keyed view

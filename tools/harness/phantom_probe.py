@@ -214,9 +214,12 @@ for k in API:
 v.cache[100] = RASTER.replace("AAAA", "BBBB", 1)
 v._html.pop(100, None)
 v.apply_phantoms()
+# The trusted path (the apply_phantoms CPU fix, 2026-11-23): `_pushed`
+# proves where the phantoms are, so no query of every id -- the canary's one
+# id, the last page's, and no PhantomSet diff.
 check("fo12 a page whose html changed is pushed (one phantom a page)",
-      API["query_phantoms"] == 338,
-      "add_phantom=%d erase=%d" % (API["add_phantom"], API["erase"]))
+      API["query_phantoms"] == 1 and API["update"] == 0,
+      "query=%d update=%d" % (API["query_phantoms"], API["update"]))
 check("and only that page is redrawn", API["add_phantom"] == 1
       and API["erase"] == 1)
 check("its content is the new html",

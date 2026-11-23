@@ -2005,9 +2005,11 @@ class TestSchemeFollowsTheWindow(unittest.TestCase):
 
     def test_the_close_order(self):
         """A tab's scheme record goes after its workers are told to stop,
-        and a view already gone is no error."""
+        and a view already gone is no error. The pages go first: their erase
+        (the one eraser, by the key) before the scheme record."""
         body = self.code("Viewer.close")
-        self.assertLess(body.index("self.ps.update([])"), body.index("_unwatch_tab(self.view)"))
+        self.assertLess(body.index("self._erase_through_the_buffer()"),
+                        body.index("_unwatch_tab(self.view)"))
         unwatch = self.defs["_unwatch_tab"]
         guarded = [n for n in ast.walk(unwatch) if isinstance(n, ast.Try)
                    and "clear_on_change(SCHEME_WATCH)" in ast.unparse(n.body[0])]
@@ -3744,7 +3746,8 @@ class TestTheRetiredGeneration(unittest.TestCase):
                                     "self.doc_gen += 1"])
         tries = [i for i, n in enumerate(_statements(
             self.VIEWER["Viewer.close"])) if isinstance(n, ast.Try)]
-        erase = [i for i in tries if "self.ps.update([])" in body[i]]
+        erase = [i for i in tries
+                 if "self._erase_through_the_buffer()" in body[i]]
         unwatch = [i for i in tries if "_unwatch_tab(self.view)" in body[i]]
         later = min(i for i, line in enumerate(body)
                     if "save_places()" in line or "self.cond" in line)
@@ -5209,11 +5212,21 @@ class TestAnHeirsPagesOnce(unittest.TestCase):
 
     VIEWER = _defs(_tree("viewer.py"))
 
-    def test_close_erases_through_the_buffer_when_its_view_is_gone(self):
-        code = _code(self.VIEWER["Viewer.close"])
-        self.assertLess(code.index("self.ps.update([])"),
-                        code.index("self._erase_through_the_buffer()"))
-        self.assertIn("if not live(self.view):", code)
+    def test_close_erases_through_the_buffer(self):
+        """Close erases the pages by the key, through a view of the buffer
+        still open, whether or not its own view is (the apply_phantoms CPU
+        fix, B-6): the eraser's call is the first statement of its own try,
+        under no condition, and the record empties after it."""
+        close = self.VIEWER["Viewer.close"]
+        code = _code(close)
+        self.assertNotIn("self.ps.update(", code)
+        self.assertNotIn("if not live(self.view):", code)
+        tries = [n for n in _statements(close) if isinstance(n, ast.Try)
+                 and "self._erase_through_the_buffer()" in ast.unparse(n)]
+        self.assertEqual(len(tries), 1)
+        self.assertEqual(ast.unparse(tries[0].body[0]),
+                         "self._erase_through_the_buffer()")
+        self.assertIn("del record[:]", ast.unparse(tries[0]))
         erase = _code(self.VIEWER["Viewer._erase_through_the_buffer"])
         self.assertIn("live_views(self._shared_key)", erase)
         self.assertIn("survivors[0].erase_phantoms(self.ps.key)", erase)
@@ -5224,6 +5237,111 @@ class TestAnHeirsPagesOnce(unittest.TestCase):
         self.assertLess(adopt.index("orphan.close()"),
                         adopt.index("finish_hand_over(view, password, place)"))
         self.assertIn("viewer.close()", _code(self.VIEWER["shutdown"]))
+
+
+class TestThePagesRecord(unittest.TestCase):
+    """The apply_phantoms CPU fix (2026-11-23, row ap10): the trusted path
+    leans on I1 and I2 (the comment at `_pushed` in Viewer.__init__). One
+    eraser of the pages' key in core/, one reader of the set's record, the
+    record never re-bound, and I1's writer list the code's, both ways."""
+
+    VIEWER = _defs(_tree("viewer.py"))
+
+    @staticmethod
+    def _calls(name, attr):
+        """Where `name` calls `.attr(...)`: [(def, unparsed call)]."""
+        found = []
+        for node in ast.walk(_tree(name)):
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                for call in ast.walk(node):
+                    if isinstance(call, ast.Call) \
+                            and isinstance(call.func, ast.Attribute) \
+                            and call.func.attr == attr:
+                        found.append((node.name, ast.unparse(call)))
+        return found
+
+    def test_one_eraser_of_the_key(self):
+        """erase_phantoms is CALLED once in viewer.py, by the eraser, and
+        once in boot.py (_to_plain_text) -- counted by the AST, since a
+        docstring names it; never through self.view."""
+        self.assertEqual(self._calls("viewer.py", "erase_phantoms"), [
+            ("_erase_through_the_buffer",
+             "survivors[0].erase_phantoms(self.ps.key)")])
+        self.assertEqual([where for where, _ in
+                          self._calls("boot.py", "erase_phantoms")],
+                         ["_to_plain_text"])
+        for module in _package_modules():
+            self.assertNotIn("self.view.erase_phantoms", "\n".join(
+                call for _, call in self._calls(module, "erase_phantoms")),
+                module)
+        # Its two callers: close, and the bulk in apply_phantoms.
+        callers = sorted(name for name, node in self.VIEWER.items()
+                         if "self._erase_through_the_buffer()"
+                         in _code(node))
+        self.assertEqual(callers, ["Viewer.apply_phantoms", "Viewer.close"])
+
+    def test_one_reader_of_the_record(self):
+        """Only Viewer.page_record reads the set's `phantoms` in core/ and
+        boot.py (pdfpane.py's self-check through it); nothing assigns it."""
+        readers = []
+        for module in _package_modules():
+            tree = _tree(module)
+            for node in ast.walk(tree):
+                if not isinstance(node, (ast.FunctionDef,
+                                         ast.AsyncFunctionDef)):
+                    continue
+                for inner in ast.walk(node):
+                    if isinstance(inner, ast.Attribute) \
+                            and inner.attr == "phantoms" \
+                            and ast.unparse(inner.value).endswith("ps"):
+                        readers.append((module, node.name))
+                    if isinstance(inner, ast.Call) \
+                            and ast.unparse(inner.func) == "getattr" \
+                            and len(inner.args) > 1 \
+                            and isinstance(inner.args[1], ast.Constant) \
+                            and inner.args[1].value == "phantoms":
+                        readers.append((module, node.name))
+                    if isinstance(inner, ast.Assign) and any(
+                            ast.unparse(t).endswith("ps.phantoms")
+                            for t in inner.targets):
+                        readers.append((module, "ASSIGNED " + node.name))
+        self.assertEqual(sorted(set(readers)), [("viewer.py", "page_record")])
+        self.assertIn("type(record) is list",
+                      _code(self.VIEWER["Viewer.page_record"]))
+        pane = _read("pdfpane.py")
+        self.assertEqual(pane.count("viewer.page_record() or ()"), 2)
+
+    def test_the_writers_of_i1(self):
+        """I1's list of the code that sets `_pushed = None` names exactly
+        the defs that do (Viewer.__init__'s first value excluded), and its
+        buffer-wide erasers are exactly the two erase_phantoms callers."""
+        writers = set()
+        for name, node in self.VIEWER.items():
+            if name == "Viewer.__init__":
+                continue
+            for inner in ast.walk(node):
+                if isinstance(inner, ast.Assign) \
+                        and isinstance(inner.value, ast.Constant) \
+                        and inner.value.value is None \
+                        and any(isinstance(t, ast.Attribute)
+                                and t.attr == "_pushed"
+                                for t in inner.targets):
+                    writers.add(name.split(".")[-1])
+        source = _read("viewer.py")
+        comment = source[source.index("# I1 `_pushed is not None` means"):
+                         source.index("# I2 after PhantomSet.update")]
+        setters = comment[comment.index("those that set `_pushed = None`"):
+                          comment.index("the buffer-wide erasers")]
+        named = {word for word in re.findall(r"_?[a-z][a-z_]+", setters)
+                 if "Viewer." + word in self.VIEWER}
+        self.assertEqual(named, writers)
+        self.assertEqual(writers, {"write_buffer", "apply_phantoms", "close",
+                                   "_follow_rewrite",
+                                   "_erase_through_the_buffer"})
+        erasers = comment[comment.index("the buffer-wide erasers"):
+                          comment.index("Every Sublime action")]
+        self.assertIn("that eraser", erasers)
+        self.assertIn("_to_plain_text", erasers)
 
 
 class TestClones(unittest.TestCase):
@@ -5260,10 +5378,13 @@ class TestClones(unittest.TestCase):
                     if isinstance(call, ast.Attribute) and call.attr \
                             in ("PhantomSet", "add_phantom"):
                         made.append((name,))
+        # The Viewer's own add_phantom: apply_phantoms' trusted path draws
+        # the changed pages itself (the apply_phantoms CPU fix, B-2).
         self.assertEqual(sorted(set(made)), [
             ("matches.py",),
             ("matches.py", "List", "_foot"), ("matches.py", "List", "_say"),
-            ("viewer.py",), ("viewer.py", "Viewer", "__init__")])
+            ("viewer.py",), ("viewer.py", "Viewer", "__init__"),
+            ("viewer.py", "Viewer", "apply_phantoms")])
         on = {ast.unparse(node.func.value)
               for node in ast.walk(_tree("matches.py"))
               if isinstance(node, ast.Call)

@@ -894,9 +894,11 @@ VIEWERS = {}                    # view id -> Viewer
 class _SharedBuffer:
     """What the Viewers of one buffer share.
 
-    A clone -- File > New View into File, or two views of one PDF restored
-    after a restart, each given a Viewer of its own by rebuild_views() -- is
-    a second view on the same buffer. The text is the buffer's, so the find
+    A clone -- File > New View into File, or a second view of one PDF
+    restored after a restart -- is a second view on the same buffer, and it
+    has no Viewer: one live Viewer per buffer (NO-TWIN: one key per buffer,
+    attach's _drawn_already, and every heir's Viewer made after the old one
+    closed). The text is the buffer's, so the find
     panel's host line is too. Kept per Viewer, each took the other's suffix
     for a foreign buffer and rewrote it (review of 2026-09-13, point 7).
 
@@ -3009,8 +3011,53 @@ class Viewer:
         # enter indexed the whole document, with real subprocesses, for a
         # tab that no longer exists. close_probe.py reproduces it.
         self._closed = False
-        # The phantom list last handed to PhantomSet, and the text points it
-        # was built from. See apply_phantoms.
+        # The page html last pushed, and the text points it was pushed at.
+        # See apply_phantoms, whose trusted path rests on two rules:
+        #
+        # I1 `_pushed is not None` means: the phantoms up are, page for page,
+        # page_record()[i], holding _pushed[i], at _points[i] (or where
+        # Sublime moved them with a splice that _splice mirrored into
+        # _points). Two kinds of code remove or move them:
+        #   - those that set `_pushed = None`: write_buffer, the point
+        #     refresh in apply_phantoms, close, _follow_rewrite, and the
+        #     eraser (_erase_through_the_buffer) for the OTHER Viewers of the
+        #     buffer;
+        #   - the buffer-wide erasers: that eraser, and boot's
+        #     _to_plain_text, which the generation's stop follows in the
+        #     same unload.
+        # Every Sublime action that moves or removes them also changes the
+        # text, which _points_fresh (size, our generation, n) or
+        # buffer_is_ours notices. A drop or a collapse that changes no text
+        # is caught by the canary (_last_page_holds); a partial drop that
+        # spares the last page is declared (no known trigger: every eraser
+        # of Sublime's replaces the text, and another plugin erasing ids of
+        # our key is a key collision). The bulk and close erase BY KEY,
+        # which rests on NO-TWIN -- one live Viewer per buffer
+        # (_drawn_already; adopt and on_pre_close close the old Viewer
+        # first) -- and on the old generation closing before the new one
+        # pushes: boot.plugin_unloaded runs shutdown() before
+        # _forget_generation, and the new core imports after that, in the
+        # same reload_plugin call (rig 2026-11-23: the old close at
+        # 06:16:40.945, the new first push at 06:16:41.016).
+        #
+        # I2 after PhantomSet.update with n distinct regions, the record is
+        # that list in input order (Sublime's `self.phantoms = [p for p in
+        # new_phantoms.values()]`, 4213/4215 py314 and py33); the length
+        # check sends any dedup to the full path. The record-id rule: a
+        # Phantom enters the record only once add_phantom has returned its
+        # id, and at once (`record[i] = p` in the same step), so no record
+        # entry ever has the id None -- py314's update queries the ids that
+        # are not None but zips the answer over the whole list, so a None
+        # would shift every region after it. An exception half-way leaves
+        # `_pushed` at the old list and the record mixed; the next push's
+        # canary reads the last page. In a bulk the last page is old, so it
+        # was erased: the full path follows, keeps the new phantoms (their
+        # tuples match) and re-adds the erased ones. In the per-page path the
+        # canary holds, and the trusted diff re-adds the pages that differ.
+        # Declared: a raise inside erase_phantom_by_id on the per-page path
+        # leaves that page's old phantom up beside the new one (record[i]
+        # already holds the new): n + 1 until the next bulk or close (master
+        # leaked 2 there).
         self._pushed = None
         self._points = []
         self._points_size = -1
@@ -4051,18 +4098,28 @@ class Viewer:
         # raise below can leave it up: the phantoms (their on_navigate) and
         # the tab's settings callback, the scheme record and, once its
         # window has no PDF tab, the window's reading (box 25).
-        try:
-            self.ps.update([])
-        except Exception:
-            pass                    # the view is already gone; nothing to clear
+        #
         # Phantoms belong to the buffer (rig "Phantoms across views", 3/3): a
         # set bound to a view gone from every window reaches none of them, so
         # an heir's Viewer would lay every page a second time (rig "Master:
         # orphan phantoms": the extent doubled, a mark on another page). So
-        # they go by this set's key through a view of the buffer still open,
-        # before an heir pushes -- every road to one closes this Viewer first.
-        if not live(self.view):
+        # they go by this set's key through a view of the buffer still open
+        # -- the tab's own or a clone's -- before an heir pushes: every road
+        # to one closes this Viewer first. One call by the key, not an erase
+        # by id per page (PhantomSet.update([]) queried every id and erased
+        # 20,000 on big20k, 0.82-0.88 s; by the key 26-28 ms, rig
+        # 2026-11-23). Then the record empties, so the set erases nothing by
+        # id when it is collected.
+        try:
             self._erase_through_the_buffer()
+            record = self.page_record()
+            if record is not None:
+                del record[:]
+        except Exception:
+            # Nothing here raises today: the eraser reports its own failure
+            # and the record is a list or None. Kept so that a raise could
+            # never cost the rest of close(), the workers' stop included.
+            pass
         # The phantoms are gone, so the record of what was pushed must go
         # with them, or apply_phantoms would compare against a list that is
         # no longer up and skip a push it now owes.
@@ -4100,21 +4157,27 @@ class Viewer:
         _drop_copy_job(self)
 
     def _erase_through_the_buffer(self):
-        """erase_phantoms is buffer-wide (measured), so this Viewer's key
-        goes from every view of its buffer, through one still open. Another
-        Viewer of the same buffer loses its pages with it, and pushes them
-        again."""
+        """The ONE place in core/ that erases the pages' key (I1 at
+        `_pushed`), for close() and apply_phantoms' bulk. erase_phantoms is
+        buffer-wide (measured), so this Viewer's key goes from every view of
+        its buffer, through one still open. Another Viewer of the same
+        buffer loses its pages with it, and pushes them again. True if the
+        key was erased; False when no view of the buffer is open (an
+        orphan's last), or the erase raised."""
+        erased = False
         try:
             survivors = live_views(self._shared_key)
             if not survivors:
-                return
+                return False
             survivors[0].erase_phantoms(self.ps.key)
+            erased = True
             for other in list(VIEWERS.values()):
                 if other is not self and other._shared_key == self._shared_key:
                     other._pushed = None
                     sublime.set_timeout(other.apply_phantoms, 0)
         except Exception:
             traceback.print_exc()
+        return erased
 
     def _hand_on(self):
         """The orphan's own hand-over (C-59), queued by poll() for the UI
@@ -4856,9 +4919,11 @@ class Viewer:
         delta = len(text) - (b - a)
         if self.view.size() != size + delta:
             return False
-        # A clone's cached line starts go stale with this, so its next
-        # repaint reads them afresh rather than shifting them: a few ms
-        # there on a clone's search, accepted (review of the clone fix).
+        # The bump is the record of OUR edits, read by _points_fresh alone:
+        # the points shifted below stay fresh at the new generation, and
+        # points cached before an edit that kept the size (a move of the
+        # host line to another page) are not taken for fresh. A clone has
+        # no Viewer and no points of its own (NO-TWIN, _SharedBuffer).
         self._shared.generation += 1
         if fresh:
             after = self._points[line + 1:]
@@ -4921,6 +4986,9 @@ class Viewer:
         """
         if style is None:
             style = self._tab_style()
+        # What this bakes into every page's html, before: the memo goes only
+        # when one of them moved (below).
+        baked = (self.placeholder, self.failed_paper, self.edge, self.bands)
         background = parse_color(style.get("background"))
         self.tint = self._tint_colours(style)
         if self.tint is not None:
@@ -4949,10 +5017,26 @@ class Viewer:
         # The marks go with it: `invert` decides whether the page they lie
         # on is dark, and a wash tuned for white paper disappears into one
         # that is not. Rebuilt here because this is already the one place
-        # that knows, and it already drops the memo the bands are baked
-        # into.
+        # that knows, and it drops the memo the bands are baked into when
+        # they moved.
         self.bands = band_palette(self.invert)
-        self._html.clear()          # placeholders are baked into the html
+        # The placeholder, the failed sheet, the edge and the bands are
+        # baked into the html, so a move of any drops every page's memo.
+        # Only a move: restyle() runs this on every activation, and a
+        # whole-memo drop that changed nothing cost the next delivery a
+        # rebuild of every page (pgfmanual 220-270 ms to redraw 8, rig
+        # 2026-11-23). The tint goes to the rasters (restyle's
+        # invalidate()), never into the html. One exception keeps what a
+        # page shows as it was: a page whose hit bands were capped
+        # (MAX_HIT_BANDS, _capped_hits) kept those nearest the viewport at
+        # build time, and the whole-memo drop re-centred them at every
+        # activation; those pages, and only those, are still rebuilt.
+        if (self.placeholder, self.failed_paper, self.edge,
+                self.bands) != baked:
+            self._html.clear()
+        else:
+            for page in self._hits_capped:
+                self._html.pop(page, None)
 
     def restyle(self):
         """Pick up a colour change, and put it on the screen. True if so.
@@ -4966,7 +5050,9 @@ class Viewer:
         this can sit on an activation: one project_data() read, one style()
         read of the window's hidden panel (three for "auto"), a comparison
         of the tab's scheme settings, and a comparison of two short strings.
-        No file is opened after the first sync of a session.
+        No file is opened after the first sync of a session, and the pages'
+        memo is kept (refresh_placeholder drops it only when what it bakes
+        in moved), so the next delivery rebuilds only what changed.
 
         The tab's scheme first, and before the layout guard: it needs no
         document, and a tab still loading should wear it too. Then the
@@ -5200,8 +5286,9 @@ class Viewer:
         # ST 4200, copied into phantom_probe.py) over a 338-page document:
         # one page whose html actually changed costs exactly 1 add_phantom
         # and 1 erase_phantom_by_id, and a page whose memo was merely dropped
-        # and rebuilt identical costs neither. The diff is not the problem
-        # and is left alone.
+        # and rebuilt identical costs neither. The diff was not the problem;
+        # the query that feeds it was, at big page counts (the trusted path
+        # below, 2026-11-23).
         #
         # What is left is the O(pages) that is paid whatever the diff then
         # decides: one text_point() per page to build the list, and one
@@ -5215,7 +5302,8 @@ class Viewer:
         # 782 and 3.3 at 1000); the title is now the first row of the
         # page's own phantom, and the list is one per page again.
         #
-        # Two cuts, both of which change nothing about what is drawn:
+        # Two cuts here, both of which change nothing about what is drawn
+        # (the third, the trusted path, follows the html list):
         #
         #  * the text points are cached. They move when the buffer is
         #    rewritten, and view.size() is the one cheap question that
@@ -5244,6 +5332,45 @@ class Viewer:
         if self._pushed is not None and len(self._pushed) == len(htmls) \
                 and all(a is b for a, b in zip(self._pushed, htmls)):
             return
+        # The trusted path. PhantomSet.update asks the view where EVERY
+        # phantom is, and Sublime finds each id by a walk over all the
+        # buffer's phantoms from the front: one query of every id is O(n^2),
+        # 0.18-0.24 s of each delivery at 20,000 pages (rig 2026-11-23,
+        # 60-70 % of the push). `_pushed` already answers it (I1 and I2 at
+        # `_pushed` in __init__): the phantoms up are the record's, page for
+        # page, at the cached points. So only the pages whose html changed
+        # are redrawn -- by identity, then by equality, so a memo rebuilt
+        # identical draws nothing, as PhantomSet's diff did -- each added
+        # and its old one erased by id, PhantomSet's order. One query of one
+        # id is kept, the last page's (_last_page_holds): a drop or a
+        # collapse that changed no text takes the full path below, which
+        # repairs it as master did. When EVERY page changed (a zoom, a
+        # refit, an edge or a title size) the key is erased once and every
+        # page added (the bulk): an erase by id costs its position too,
+        # 20,000 of them 1.3 s.
+        record = self.page_record()
+        if (record is not None and self._pushed is not None and n
+                and len(self._pushed) == n and len(record) == n
+                and self._last_page_holds(record)):
+            changed = [i for i in range(n)
+                       if htmls[i] is not self._pushed[i]
+                       and htmls[i] != self._pushed[i]]
+            # No live view of the buffer (an orphan's): page by page.
+            bulk = len(changed) == n and self._erase_through_the_buffer()
+            for i in changed:
+                pt = self._points[i]
+                phantom = sublime.Phantom(sublime.Region(pt, pt), htmls[i],
+                                          sublime.LAYOUT_INLINE,
+                                          self._navigate)
+                phantom.id = self.view.add_phantom(
+                    self.ps.key, phantom.region, phantom.content,
+                    phantom.layout, phantom.on_navigate)
+                # Into the record as soon as its id exists (I2's rule).
+                old, record[i] = record[i], phantom
+                if not bulk and old.id is not None:
+                    self.view.erase_phantom_by_id(old.id)
+            self._pushed = htmls
+            return
         phantoms = []
         for i in range(n):
             pt = self._points[i]
@@ -5257,6 +5384,31 @@ class Viewer:
                                             self._navigate))
         self.ps.update(phantoms)
         self._pushed = htmls
+
+    def page_record(self):
+        """The pages' phantoms as the PhantomSet holds them -- page for page
+        after a push (I2 at `_pushed`) -- or None when this build's set has
+        no list `phantoms` (it is not in the API docs): then every push takes
+        the full path and close leaves the set alone. The one reader of
+        `ps.phantoms` (the self-check reads it through here); edited in
+        place, never re-bound, so a set without it raises nowhere."""
+        record = getattr(self.ps, "phantoms", None)
+        return record if type(record) is list else None
+
+    def _last_page_holds(self, record):
+        """The trusted path's canary: is the last page's phantom where
+        `_points` says? One query of one id (0.05-0.2 ms at 20,000 pages,
+        0.006-0.03 at 1,321). The LAST page, because a collapse -- Sublime's
+        read with every phantom up -- puts them all at point 0, page 0's own
+        point; a dropped id reads (-1, -1). Only exactly one region equal to
+        the point holds: an empty or a short reply does not."""
+        last = record[-1]
+        if last.id is None:
+            return False
+        point = self._points[len(record) - 1]
+        regions = self.view.query_phantoms([last.id])
+        return len(regions) == 1 \
+            and (regions[0].a, regions[0].b) == (point, point)
 
     def phantoms_up(self):
         """Has a set of our phantoms been pushed since the buffer was last

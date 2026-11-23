@@ -5892,8 +5892,8 @@ class PdfPaneSynctexStatusCommand(sublime_plugin.WindowCommand):
             say("  read only      %s   scratch %s"
                 % (view.is_read_only(), view.is_scratch()))
             say("  phantoms       %d in the set"
-                % len(getattr(viewer.ps, "phantoms", ())))
-            for phantom in getattr(viewer.ps, "phantoms", ())[:1]:
+                % len(viewer.page_record() or ()))
+            for phantom in (viewer.page_record() or ())[:1]:
                 say("  on_navigate    %r" % (phantom.on_navigate,))
             # Usable only when the probe this tab ran found synctex: never
             # "ready" under its own NOT FOUND, FAILED or refusal line (the

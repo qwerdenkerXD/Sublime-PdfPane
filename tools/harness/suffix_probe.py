@@ -231,8 +231,12 @@ v._html.clear(), v._titles.clear()
 for k in API:
     API[k] = 0
 v.apply_phantoms()
+# The push is the trusted path (the apply_phantoms CPU fix, 2026-11-23):
+# `_pushed` held through the splices, so no PhantomSet diff and no query of
+# every id -- the canary's one id, the last page's, is where _splice's
+# shifted points say.
 check("a push after the splices keeps every phantom Sublime moved",
-      API["query_phantoms"] == N and API["add_phantom"] == 0
+      API["query_phantoms"] == 1 and API["add_phantom"] == 0
       and API["erase"] == 0 and API["text_point"] == 0,
       "query=%d add=%d erase=%d text_point=%d"
       % (API["query_phantoms"], API["add_phantom"], API["erase"],
@@ -502,6 +506,10 @@ for per_view in (False, True):
     a.set_suffix(3, "qlorem")
     a.close()
     a.view.close()
+    # A's close erases the key buffer-wide (it rests on NO-TWIN: one live
+    # Viewer per buffer, which these two break on purpose) and queues B's
+    # push of every page; a tick later, as in the editor, B's pages are up.
+    sublime.drain()
     check("closing clone A: B keeps the host line, and it is B's buffer %s"
           % mode, b._host == (3, "qlorem") and b.buffer_is_ours())
     b.set_suffix(5, "qlorem")
