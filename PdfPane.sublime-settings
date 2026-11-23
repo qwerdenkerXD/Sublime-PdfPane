@@ -18,6 +18,9 @@
     // On Windows, a path inside WSL is accepted too -- "/usr/bin/mutool", or
     // "\\\\wsl.localhost\\<your default distro>\\usr\\bin\\mutool" (or with
     // forward slashes) -- and runs there; PDF paths are translated for it.
+    // A PDF inside another WSL distribution than the default is refused
+    // while mutool runs in WSL; open it from a mount inside the default
+    // distribution, or use a Windows mutool.
     // On Linux and macOS give the tool's path on that system.
     // Naming pdftoppm is enough for the Poppler backend: pdfinfo and
     // pdftotext are picked up from the same directory, on the same side.

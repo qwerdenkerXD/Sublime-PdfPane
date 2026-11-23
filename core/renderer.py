@@ -2034,13 +2034,19 @@ def _share_of(distro):
     return "\\\\wsl.localhost\\%s\\..." % distro
 
 
+def _runs_in(tool, default):
+    """Where `tool` runs: S1's and S1m's clause."""
+    return "PdfPane runs %s in your default WSL distribution, %s" % (tool,
+                                                                    default)
+
+
 def other_distro_said(leaf, named, default, tool, setting):
     """S1 (F15): `leaf` is inside WSL's `named`, not the default
     distribution `tool` runs in -- with the ways out a rig row proves:
     for mutool a Windows build or a mount; else a mount (synctex's for the
     PDF and its .tex files)."""
-    head = ("%s is inside WSL's %s, and PdfPane runs %s in your default WSL "
-            "distribution, %s: " % (leaf, named, tool, default))
+    head = "%s is inside WSL's %s, and %s: " % (leaf, named,
+                                                 _runs_in(tool, default))
     mount = "a mount of %s inside %s (a %s path)" % (named, default,
                                                      _share_of(default))
     if tool == "synctex":
@@ -2056,9 +2062,8 @@ def other_distro_said(leaf, named, default, tool, setting):
 def drive_path_said(leaf, named, default, tool, drive):
     """S1m (F15): `leaf` is reached through another distribution's
     /mnt/<letter>, which need not be the default's: its drive path."""
-    return ("%s is opened through WSL's %s, and PdfPane runs %s in your "
-            "default WSL distribution, %s: open it as %s"
-            % (leaf, named, tool, default, drive))
+    return "%s is opened through WSL's %s, and %s: open it as %s" % (
+        leaf, named, _runs_in(tool, default), drive)
 
 
 def _unasked_why(reason):

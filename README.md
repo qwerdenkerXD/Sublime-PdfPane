@@ -154,8 +154,10 @@ with no configuration.
 itself and translates paths across the boundary in both directions,
 including `\\wsl$` and `\\wsl.localhost` paths — so a TeX Live inside WSL
 and a PDF on the Windows side need no bridging of yours, which is the case it
-was built for. Subprocesses run with `CREATE_NO_WINDOW`, so nothing flashes
-on screen.
+was built for. A PDF inside another WSL distribution than the default is
+refused while mutool runs in WSL; open it from a mount inside the default
+distribution, or use a Windows mutool. Subprocesses run with
+`CREATE_NO_WINDOW`, so nothing flashes on screen.
 
 For SyncTeX you also need the `synctex` binary, which TeX Live and MiKTeX
 both ship, and a build that passes `-synctex=1` — without that flag there is

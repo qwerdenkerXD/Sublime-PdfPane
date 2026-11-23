@@ -7184,3 +7184,77 @@ class TestTheFindLineHasOneOwner(unittest.TestCase):
     def test_the_dead_sink_is_gone(self):
         for name in _core_modules():
             self.assertNotIn("status_sink", _read(name), name)
+
+
+class TestOtherDistro(unittest.TestCase):
+    """F15 (design-min, rows M16-M18): a PDF of another WSL distribution
+    than the default -- the sentences' one writer each, no reload-fragile
+    class test of OtherDistro outside renderer, and the README and the
+    settings comment saying it."""
+
+    #: A fragment only its sentence has, and the one owner that writes it.
+    WRITERS = {
+        "PdfPane runs %s in your default WSL distribution, %s": "_runs_in",
+        "%s is inside WSL's %s, and %s: ": "other_distro_said",
+        "%s is opened through WSL's %s": "drive_path_said",
+        "PdfPane asks again next time": "distro_unasked_said",
+        "WSL did not name its default distribution": "NOT_NAMED",
+        "in a WSL distribution other than your default": "FOUND",
+        "which could not be asked for its default distribution": "FOUND",
+        "Save As writes them to a copy on a Windows drive": "",
+        "a mount of %s inside %s": "other_distro_said",
+    }
+
+    def test_m16_each_sentence_has_one_writer(self):
+        """M16: every sentence of F15 is written in one place in core/, and
+        no document sentence tells `wsl --set-default` (only the tool
+        path's refusal does, as before). Revert: a second writer of S1 (a
+        copied string in viewer)."""
+        owned = [(module, owner, text) for module in _core_files()
+                 for owner, text in _owned_strings(module)]
+        for fragment, writer in self.WRITERS.items():
+            with self.subTest(fragment):
+                owners = [(module, owner) for module, owner, text in owned
+                          if fragment in text]
+                self.assertEqual(owners, [("renderer.py", writer)]
+                                 if writer not in ("FOUND", "")
+                                 else [("savenet.py", writer)])
+        for module, owner, text in owned:
+            if owner in ("other_distro_said", "drive_path_said", "_runs_in",
+                         "distro_unasked_said", "_unasked_why", "FOUND", "",
+                         "NOT_NAMED"):
+                self.assertNotIn("set-default", text, (module, owner))
+
+    def test_m17_no_class_test_of_other_distro(self):
+        """M17: viewer, pdfpane and matches read `distro_cause`; none
+        tests the class -- no isinstance(..., OtherDistro), no except
+        OtherDistro -- which a reload of renderer alone would break.
+        Revert: such a use."""
+        for name in ("viewer.py", "pdfpane.py", "matches.py"):
+            for node in ast.walk(_tree(name)):
+                if isinstance(node, ast.Call) and getattr(
+                        node.func, "id", "") == "isinstance":
+                    self.assertNotIn("OtherDistro", ast.unparse(node), name)
+                if isinstance(node, ast.ExceptHandler) and node.type:
+                    self.assertNotIn("OtherDistro", ast.unparse(node.type),
+                                     name)
+
+    SENTENCE = ("a PDF inside another WSL distribution than the default is "
+                "refused while mutool runs in WSL; open it from a mount "
+                "inside the default distribution, or use a Windows mutool")
+
+    def test_m18_the_readme_and_the_settings_say_it(self):
+        """M18: README and the tool paths' settings comment carry the
+        sentence. Revert: the sentence removed."""
+        readme = " ".join(_read("README.md").replace("`", "")
+                          .replace("**", "").split())
+        comment = " ".join(
+            line.strip()[2:].strip()
+            for line in _read("PdfPane.sublime-settings").splitlines()
+            if line.strip().startswith("//"))
+        for name, text in (("README.md", readme),
+                           ("PdfPane.sublime-settings", comment)):
+            with self.subTest(name):
+                self.assertIn(self.SENTENCE[1:], text)
+                at = text.index(self.SENTENCE[1:]) - 1
+                self.assertEqual(text[at].lower(), "a")
