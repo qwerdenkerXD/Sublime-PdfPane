@@ -274,7 +274,7 @@ the bar shows the key whenever that `.tex` is focused, in any window.
 - Tests: `tools/harness/forward_line_probe.py` (the spec's rows S1-S4, F1-F10, N1-N5, X, T1-T4, V1, V2, K, K2, L/M, I,
   R; each with its revert, red then green); test_wiring classifies `_FORWARD` / `_forward_gen` as restart and counts
   the clear as the second SYNC_STATUS_MS timer in its timer baseline; the clone inventory classes that timer N;
-  disk_probe's fake `.tex` view got `set_status` / `erase_status`, as a real view has (its Y9 runs the real command).
+  disk_probe's fake `.tex` view got `set_status` / `erase_status`, as a real view has (its Y9 runs the real command); tool_trouble_probe's two stand-in Viewers (tt7) took the new signatures, `_forward_line` and `_sync_cannot`'s `tell_source`.
 
 **Declared (class 3, one line each).**
 - **D1.** Out-of-order answers: the PDF's own line still shows whichever press answered last, as on master; the `.tex`

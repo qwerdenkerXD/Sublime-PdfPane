@@ -333,7 +333,12 @@ def sync_missing():
         def _set_sync_status(self, line):
             said["status"] = line
 
-        def _sync_cannot(self, key, short, long, loud):
+        # The Viewer's signatures as they are now: forward search's teller
+        # rides through both (the forward line on the .tex, 2026-11-23).
+        def _forward_line(self, line, tell_source=None):
+            said["status"] = line
+
+        def _sync_cannot(self, key, short, long, loud, tell_source=None):
             said["status"] = short
             said["modal"] = long
     out = io.StringIO()
@@ -691,6 +696,9 @@ def _():
         _sync_told = set()
 
         def _set_sync_status(self, line):
+            pass
+
+        def _forward_line(self, line, tell_source=None):
             pass
     for long, line in (
             (modal(SYNC_REFUSED), modal(SYNC_REFUSED).replace("\n", " ")),
