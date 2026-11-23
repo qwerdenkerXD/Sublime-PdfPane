@@ -19,11 +19,20 @@ one run, on the same input:
   A  _DEFER_TO emptied: the worker never steps aside (the convoy)
   B  as shipped: the main thread, and the UI thread by defer_to
 
-  P2  the per-call median of B < 1 ms, and of A > 3 ms
+  P2  the per-call MEAN of B < 2.5 ms (half a switch interval), and the
+      per-call median of A > 3 ms
 
 A > 3 ms is the instrument's own check: without it, a machine where the
 convoy does not form would pass B for nothing (measured here: A ~5.5 ms, one
-switch interval, B ~0.1-0.2 ms). A Python thread always has a frame, so this
+switch interval). B's calls form TWO groups in every run (2026-11-23,
+~/.claude-scratch/pdfpane/convoy/finding.md): ~0.08 ms when the call lands
+in the worker's courtesy sleep, ~1.1 ms when the worker takes the GIL during
+the call and runs to its next check (YIELD_EVERY, 1 ms, by design). About
+half the calls are slow, so B's MEDIAN flips between ~0.1 and ~1.1 ms on a
+few tens of microseconds of timer slack -- a median bar fails the product
+for nothing. The mean (= a poll's cost / CALLS) measured 0.02-1.00 ms in
+every condition tried and 5.4 ms with the courtesy a no-op: the bar has a
+2.5x margin on both sides. A Python thread always has a frame, so this
 tests the step-aside, not the idle gate; test_pdftext's T5 holds the gate.
 Revert courtesy to a no-op and B ~ A: FAIL.
 
@@ -122,7 +131,7 @@ def main():
         pdftext._DEFER_TO = shipped
         pdftext.defer_to(ident)
 
-    medians = {}
+    medians, means = {}, {}
     try:
         for label, defer in (("A", none), ("B", as_shipped)):
             calls, rounds = arm(text, pages, defer)
@@ -132,17 +141,20 @@ def main():
                 return
             ordered = sorted(calls)
             medians[label] = statistics.median(calls)
-            print("arm %s: %d calls, per call median %.2f ms, p95 %.2f, max "
-                  "%.1f; the worker parsed %d times" % (
-                      label, len(calls), medians[label],
+            means[label] = statistics.fmean(calls)
+            slow = sum(1 for c in calls if c >= 0.5)
+            print("arm %s: %d calls, per call median %.2f ms, mean %.2f, p95 "
+                  "%.2f, max %.1f, %d slow (>= 0.5 ms); the worker parsed %d "
+                  "times" % (
+                      label, len(calls), medians[label], means[label],
                       ordered[int(0.95 * (len(ordered) - 1))], ordered[-1],
-                      len(rounds)))
+                      slow, len(rounds)))
     finally:
         pdftext._DEFER_TO = shipped     # the UI thread is gone; its id reused
     check("P2 the convoy forms without the courtesy (A)", medians["A"] > 3.0,
           "median %.2f ms, bar > 3 ms" % medians["A"])
-    check("P2 and the courtesy dissolves it (B)", medians["B"] < 1.0,
-          "median %.2f ms, bar < 1 ms" % medians["B"])
+    check("P2 and the courtesy dissolves it (B)", means["B"] < 2.5,
+          "mean %.2f ms, bar < 2.5 ms" % means["B"])
 
 
 try:
