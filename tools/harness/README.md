@@ -548,7 +548,8 @@ job in flight — that is how the links race above was reproduced.
   `pdftext.defer_to` makes 20 `time.sleep(0)` calls every 120 ms, each
   timed. Arm A empties `pdftext._DEFER_TO` (no stepping aside), arm B is as
   built. PASS when A's per-call median is over 3 ms (the convoy formed) and
-  B's under 1 ms. Make `pdftext.courtesy` a no-op and B is A's ~5.4 ms.
+  B's per-call MEAN under 2.5 ms (B is bimodal, ~0.08 / ~1.1 ms, so not its
+  median). Make `pdftext.courtesy` a no-op and B is A's ~5.4 ms.
 
 - `parse_gc_probe.py` — **the worker's parse leaves fewer objects for the
   GC** (parse-stall round 2, 2026-11-16; P3). Headless, the real mutool, the

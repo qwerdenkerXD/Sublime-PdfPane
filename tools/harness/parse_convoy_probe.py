@@ -30,9 +30,10 @@ in the worker's courtesy sleep, ~1.1 ms when the worker takes the GIL during
 the call and runs to its next check (YIELD_EVERY, 1 ms, by design). About
 half the calls are slow, so B's MEDIAN flips between ~0.1 and ~1.1 ms on a
 few tens of microseconds of timer slack -- a median bar fails the product
-for nothing. The mean (= a poll's cost / CALLS) measured 0.02-1.00 ms in
-every condition tried and 5.4 ms with the courtesy a no-op: the bar has a
-2.5x margin on both sides. A Python thread always has a frame, so this
+for nothing. The mean (= a poll's cost / CALLS) measured 0.02-1.25 ms in
+every healthy condition tried (quiet, up to 16 CPU burners, 200 us timer
+slack) and 5.4-7.6 ms with the courtesy a no-op: about 2x margin on each
+side. A Python thread always has a frame, so this
 tests the step-aside, not the idle gate; test_pdftext's T5 holds the gate.
 Revert courtesy to a no-op and B ~ A: FAIL.
 

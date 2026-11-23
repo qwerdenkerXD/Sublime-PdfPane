@@ -294,8 +294,11 @@ round 2 on the same ~3 MB of JSON. P2: a Python thread registered with
 for a `sublime_api` call that gives the GIL up) every 120 ms, while a worker
 loops the count and `parse_json`. With `_DEFER_TO` emptied each call waits a
 whole switch interval (arm A, must be over 3 ms: the convoy formed, so the
-instrument could see it); as built, the per-call median must be under 1 ms
-(arm B; ~5.4 against ~0.1 ms here). A Python thread always has a frame, so
+instrument could see it); as built, the per-call MEAN must be under 2.5 ms,
+half a switch interval (arm B; ~5.4 against ~0.6 ms here). B's calls form two
+groups, ~0.08 ms and ~1.1 ms (the worker runs to its next YIELD_EVERY check),
+about half slow, so B's median flips on tens of microseconds of timer slack and
+is not the bar (`~/.claude-scratch/pdfpane/convoy/finding.md`). A Python thread always has a frame, so
 P2 tests the step-aside, not the idle gate, which `test_pdftext.py`'s T5
 holds. P3 counts the GC's gen-1 and gen-2 collections over ten runs of the
 count and `parse_json`, keeping what the index keeps, with the plain
