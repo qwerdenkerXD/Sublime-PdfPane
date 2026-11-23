@@ -156,8 +156,9 @@ class ToolSpec:
         self.mode = mode          # 'native' | 'wsl'
         self.version = version
         # The default WSL distribution, when finding the tool asked it (a
-        # \\wsl.localhost override): its synctex probe asks no second time
-        # (toolpath R2-5). Not carried across a plugin reload.
+        # \\wsl.localhost override, toolpath R2-5). Since F15 nothing reads
+        # it: synctex's paths go through renderer's one cache
+        # (default_distro). Not carried across a plugin reload.
         self.distro = distro
 
     def __repr__(self):
