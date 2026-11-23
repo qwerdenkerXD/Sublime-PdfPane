@@ -132,7 +132,11 @@ a log line.
 (revert, the deadline: 75); a read 4 s long by counted time whose clock says 1.5 s at the check -- OUTLINE-SKIPPED
 (revert, the difference: it walks); no script of renderer.py reads `Date.now` outside the fragment, which the three
 scripts splice once each (revert: any). test_picture_jobs row 3.29b (the slice under a step) green through the
-fragment; p6's real-time row green.
+fragment (revert: the stopwatch's forward-only test -- it and the walk and skip rows red); p6's real-time row green. Under
+the finding's LD_PRELOAD clock (mutool's gettimeofday stepped back 2.5 s at 2.0 s): p6 3/3 at 5.06 s (revert, the
+walk's deadline: 3/3 at 7.51-7.53 s; the 25 ms entry's Date.now spin: 2 of 3 at 7.53-7.54 s), and test_timed_save
+t15 -- one of the suite's known flakes -- 2/2 at 3.7-3.8 s against 5.58 s with its spin read from Date.now (2/2),
+so a J10 step inside a planted spin fails t15 (whether its observed flakes were that is not shown).
 
 ## An input panel in find's place collapses the park  *(built 2026-11-22, branch `park-collapse`)*
 
