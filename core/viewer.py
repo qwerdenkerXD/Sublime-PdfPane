@@ -7879,7 +7879,17 @@ class Viewer:
             self._set_sync_status(
                 "PdfPane: %d unsaved change(s) from an older PdfPane cannot "
                 "be applied -- the console lists them" % old)
+        before = {mark.annot.page for mark in self.pending}
         self.pending = restored
+        # Their pages' bands are baked into the html, and _loaded runs this
+        # after its first push: drop those memos and redraw, as every other
+        # writer of `pending` does. Master's activation dropped every memo
+        # and hid the missing drop after the first tab switch; since an
+        # activation keeps the memo (refresh_placeholder), it would show
+        # only with the page's next raster.
+        pages = before | {mark.annot.page for mark in restored}
+        if pages:
+            self.repaint_pages(pages)
         if restored:
             self.view.set_scratch(False)
             debug("restored %d pending annotation(s)" % len(restored))

@@ -106,6 +106,23 @@ step in `flush_pending` (fixed), and five naming calls on views that have no
 file at all — the find diagnostics, the SyncTeX status, the extracted-text
 output and the two self-check views. Nothing else to do.
 
+## apply_phantoms' CPU: the trusted path, the bulk, close by the key, the kept memo  *(built 2026-11-23, branch `trusted-phantoms`)*
+
+The design, its rows and the rig's measurements: `~/.claude-scratch/pdfpane/phantoms/design.md` (Round 2, B-0..B-9
+with S1-S13); the rules the code leans on (I1, I2) are the comment at `Viewer._pushed`.
+
+**Declared (class 3, the severity rule; no known trigger for any):**
+- An `add_phantom` raising inside a bulk (every page changed: the key is erased, then every page added) leaves the
+  document blank until the next push; master's PhantomSet adds first, so it kept the old pages up. Both show every
+  page once after the next push.
+- A raise inside `erase_phantom_by_id` on the per-page path leaves that page's old phantom up beside the new one:
+  n + 1 until the next bulk or close (master leaked 2 there).
+- A drop of some of the key's phantoms that spares the last page and changes no text is not seen by the canary
+  (`_last_page_holds`): those pages stay blank until a rewrite, a bulk or a close. Every Sublime eraser known also
+  replaces the text; another plugin erasing ids of the key "pdfpane" is a key collision.
+- The bulk is strict (every page changed): a push that changes all but a few pages at a big page count pays an erase
+  by id per page (~1.9 s at 20,000, as the rig's B1 zoom).
+
 ## The scratch folder's owner never takes its own lock again  *(built 2026-11-23, branch `own-lock`)*
 
 **The cause (measured, `~/.claude-scratch/pdfpane/daemon-flake/finding.md`).** On POSIX a fork copies every open file

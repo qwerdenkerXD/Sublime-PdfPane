@@ -12429,12 +12429,16 @@ def heir_once(number, road, heir, orphan, path):
     n = viewer.n_pages()
     laid = len(shown(heir.buf))
     # None of the orphan's phantoms is up: its ids are gone from the buffer
-    # (the set's record is Python, which Sublime never empties).
+    # (the set's record is Python, which Sublime never empties). And its
+    # record is empty: close empties it after the erase by key, so the set
+    # erases nothing by id when it is collected.
     left = [p for p in getattr(orphan.ps, "phantoms", ())
             if p.id in heir.buf.phantoms.at]
     check("row %d %s: the heir's pages laid once (%d phantoms, %d pages)"
-          % (number, road, laid, n), laid == n and not left,
-          "laid=%d orphan's up=%d" % (laid, len(left)))
+          % (number, road, laid, n),
+          laid == n and not left and not orphan.ps.phantoms,
+          "laid=%d orphan's up=%d orphan's record=%d"
+          % (laid, len(left), len(orphan.ps.phantoms)))
     want = expected_mark(1)
     reset_pending = list(viewer.pending)
     x, y = as_seen(viewer, 1, *word_point(viewer, 1))

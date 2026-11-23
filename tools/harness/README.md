@@ -192,7 +192,7 @@ job in flight — that is how the links race above was reproduced.
   `harness: pushes trusted N, full M, none K` at exit.
 - `trusted_probe.py` — **apply_phantoms' trusted path, the bulk, close by
   the key and the activation that keeps the memo** (rows ap1-ap3, ap5-ap9,
-  ap6b-ap6d, ap8b, ap11, ap12): one changed page costs the canary's one
+  ap6b-ap6e, ap8b, ap11, ap12): one changed page costs the canary's one
   query, one add and one erase; a drop or a collapse behind the Viewer is
   repaired; every page changed is one erase by key; close is one erase
   through a view still open; restyle keeps the memo unless what it bakes

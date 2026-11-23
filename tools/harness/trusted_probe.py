@@ -340,6 +340,29 @@ for kind in (TupleSet, HiddenSet):
     check("ap6d %s: the self-check's count reads 0" % kind.__name__,
           len(v.page_record() or ()) == 0)
 
+# -- ap6e: the canary's empty reply (S8) -------------------------------------
+# What query_phantoms answers through an orphan's dead view is unmeasured;
+# an empty (or short) reply holds nothing: the push takes the full path and
+# raises nothing (review F2). Revert: the canary's exactly-one-region test
+# (regions[0] of an empty reply raises).
+
+v = make(30)
+v.view.query_phantoms = lambda ids: []
+calls = Calls()
+change(v, 4)
+try:
+    v.apply_phantoms()
+    raised = None
+except Exception as error:
+    raised = repr(error)
+got = calls()
+v.view.__dict__.pop("query_phantoms", None)
+ok, detail = drawn(v)
+check("ap6e the canary's reply is empty: no raise, the full path",
+      raised is None and got["update"] == 1 and ok,
+      "%s update=%d %s" % (raised, got["update"], detail))
+v.close()
+
 # -- ap7: every page changed: the bulk --------------------------------------
 # The view in the editor's window (sublime.made), which live_views reads, so
 # the eraser finds it (S12). Revert Part 3a: n erases by id.
@@ -591,6 +614,64 @@ def drop_rasters(v):
     v._drop_rasters()
 
 
+def marked(page, serial):
+    """An unsaved highlight on `page` (a pending mark's annotation)."""
+    annot = PageAnnotation(page, "Highlight", [(70.0, 300.0, 240.0, 320.0)],
+                           obj=0)
+    annot.serial = serial
+    return V.PendingMark("add", annot)
+
+
+def quiet_scratch(v):
+    v.view.set_scratch = lambda flag: None
+
+
+def load_pending(v):
+    """_loaded's restore of the unsaved marks, after its first push: a mark
+    on page 2 in the tab's settings (review F1)."""
+    quiet_scratch(v)
+    v.view.settings().set("pdf_pane_pending",
+                          [V.mark_to_item(marked(2, "restored"))])
+    v._load_pending()
+
+
+def mark_push(v):
+    quiet_scratch(v)
+    v._push(marked(5, "made"))
+
+
+def mark_undo(v):
+    v.undo_mark()
+
+
+def mark_redo(v):
+    v.redo_mark()
+
+
+def probe_band(v):
+    """click_test's probe band on the current page."""
+    v.click_test()
+
+
+def preview(v):
+    """Find All's preview band of a row (page 7)."""
+    v.search = v.search or Session()
+    row = types.SimpleNamespace(page=7, width_pt=595.0, ordinal=0,
+                                rects=[(60.0, 200.0, 220.0, 214.0)])
+    v.preview_hit(v.tab_place, "probe-list", row)
+
+
+def cursor_move(v):
+    v.search = v.search or Session()
+    v.text_rects[4] = (595.0, hits_on(4, 3))
+    v.search.cursor = (4, 1)
+    v.reveal_hit(4, 1)
+
+
+def preview_end(v):
+    v.preview_clear("probe-list")
+
+
 WRITERS = [("deliver", deliver), ("evict", evict), ("links", links),
            ("hits", hits), ("annots", annots), ("flash", flash),
            ("clear_flash", unflash), ("restyle same", restyle_same),
@@ -598,11 +679,25 @@ WRITERS = [("deliver", deliver), ("evict", evict), ("links", links),
            ("set_invert on", invert_on), ("set_invert off", invert_off),
            ("apply_width", width), ("the outline", outline),
            ("regap (title size)", regap), ("regap back", regap_back),
-           ("_tighten_titles", tighten), ("a reload's _drop_rasters",
-                                          drop_rasters)]
+           ("_tighten_titles", tighten),
+           ("_load_pending (restored marks)", load_pending),
+           ("a mark made (_push)", mark_push), ("undo_mark", mark_undo),
+           ("redo_mark", mark_redo), ("click_test's probe band", probe_band),
+           ("preview_hit", preview), ("preview_clear", preview_end),
+           ("reveal_hit (the cursor moves)", cursor_move),
+           ("a reload's _drop_rasters", drop_rasters)]
 
+# The writers that must change what some page shows (so a row of theirs
+# could see a memo left behind): the review's F1 additions among them.
+DRAWS = {"deliver", "links", "hits", "annots", "flash", "clear_flash",
+         "restyle light", "set_invert on", "apply_width", "the outline",
+         "regap (title size)", "_load_pending (restored marks)",
+         "a mark made (_push)", "undo_mark", "redo_mark",
+         "click_test's probe band", "preview_hit",
+         "reveal_hit (the cursor moves)", "preview_clear"}
 v = make(16)
 for name, writer in WRITERS:
+    before = list(v._pushed or ())
     try:
         writer(v)
         sublime.drain()
@@ -611,8 +706,11 @@ for name, writer in WRITERS:
         error = None
     except Exception:
         stale, error = None, traceback.format_exc().splitlines()[-1]
+    moved = [i for i, (a, b) in enumerate(zip(before, v._pushed or ()))
+             if a != b]
     check("ap11 after %s: every memo == a fresh build" % name,
-          error is None and stale == [], error or "stale %s" % stale)
+          error is None and stale == [] and (moved or name not in DRAWS),
+          error or "stale %s, pages redrawn %s" % (stale, moved[:6]))
 V._HEADER[0] = HEADER
 v.close()
 
@@ -994,6 +1092,45 @@ for arm in arms:
     arm.close()
 check("ap12 closed: nothing of the key left in either buffer",
       not shown(master.view) and not shown(build.view))
+
+# The other ap8b raises cannot leave both arms equal, and the build is the
+# better one (questions.md Q-IMPL-1, the review's q1_probe): an add raising
+# after k > 0 adds leaves master's k new phantoms in no record, so master
+# shows those pages twice for good; a bulk's first add raising leaves the
+# build blank until the next push (declared, PLAN.md), master the old pages.
+# So after the healing push: CHECK on the build (each page once, at its
+# point, with its html), and every (point, content) the build shows is one
+# master shows too; master's surplus is printed, not asserted.
+for road, at in (("per page", 2), ("per page", 4), ("bulk", 0), ("bulk", 8),
+                 ("bulk", 15)):
+    pair = [make(16, cls=cls) for cls in (MasterViewer, V.Viewer)]
+    raised = []
+    for arm in pair:
+        if road == "bulk":
+            other_width(arm)
+        else:
+            for page in (3, 6, 9, 12, 15):
+                change(arm, page, "K")
+        disarm = raising_add(arm.view, at)
+        try:
+            arm.apply_phantoms()
+        except RuntimeError:
+            raised.append(True)
+        disarm()
+        change(arm, 1, "H")             # the healing push: a delivery
+        arm.apply_phantoms()
+    master_up, build_up = shown(pair[0].view), shown(pair[1].view)
+    ok, detail = drawn(pair[1])
+    surplus = len(master_up) - len(build_up)
+    check("ap12 %s, the add #%d raises: after the next push the build shows "
+          "each page once, all of them master's" % (road, at),
+          raised == [True, True] and ok
+          and set(build_up) <= set(master_up),
+          "%s; master shows %d (%d surplus, %d pairs only master shows)"
+          % (detail, len(master_up), surplus,
+             len(set(master_up) - set(build_up))))
+    for arm in pair:
+        arm.close()
 
 print()
 print("RESULT:", "PASS" if not FAIL else "FAIL -- %s" % ", ".join(FAIL))
