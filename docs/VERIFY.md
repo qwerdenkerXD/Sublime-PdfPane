@@ -34,7 +34,7 @@ left, each answerable by a run of that rig (`../PdfPane-Rig`, frozen since
 2026-10-14) on its clean profile once its next build step (stage 1b) is in.
 Its first batch (2026-10-10) answered five, narrowed two, and found that a PDF
 tab never wears a project's scheme. Boxes marked [dev rig] are the dev rig's
-(`../PdfPane-DevRig`), the small rig agents drive while building: 31 are
+(`../PdfPane-DevRig`), the small rig agents drive while building: 32 are
 open, and Copy ▸ Image's jobs ran on it.
 Skip them in a sitting; a run that settles one moves it to
 *Answered* like any tick. Section 2 is gone from this list: it was a design
@@ -1092,6 +1092,10 @@ that appears on a few dozen pages, then Find All.
       locked PDF tab not in front: the press focuses it and asks; a landing
       deep in the document, then a pane-width change: the band still on
       screen. If 5a–5c misbehave, it goes to him (no fallback).
+- [ ] [dev rig] **E10 on the build** (PLAN *Find All's list parked for an heir with no
+      Viewer*): the exit-close rig's jobs `e10-real` and `e10-plant` (its `tools/mk.py`), 4215 and 4213. **Pass:**
+      after the original closes, the "moved" line as before; after the heir closes, the results tab reads
+      `frozen: as read before c.pdf was closed (…)`, its subscription gone, also 6 s later.
 
 ## 14. Fresh-open landings — new, 2026-11-17
 

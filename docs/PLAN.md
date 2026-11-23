@@ -106,6 +106,30 @@ step in `flush_pending` (fixed), and five naming calls on views that have no
 file at all — the find diagnostics, the SyncTeX status, the extracted-text
 output and the two self-check views. Nothing else to do.
 
+## Find All's list parked for an heir with no Viewer freezes at the last close (E10)  *(built 2026-11-23, branch `e10-parked`)*
+
+**The bug (rig, `~/.claude-scratch/pdfpane/exitclose/rig/README.txt` E10: 3/3 on 4215, 1/1 on 4213, planted 4/4).**
+A PDF tab with a Split View clone closes while its Find All list reads. The hand-over parks the list for the clone
+(`_LIST_HEIRS`, "the PDF moved to its other view"), but the clone's attach gets no Viewer ("no renderer yet").
+Once the clone closes too, no view of the PDF is open, yet the results tab keeps the "moved" line, unfrozen:
+nothing adopts the parked list, `matches.view_closed` skips a tab whose `sub` is set, and only a missing file
+(`say_missing`) told parked lists before. Class 1 (a lying line), very rare.
+
+**The rule: the buffer's last on_close.** While any view of the buffer is open, a Viewer can still come to it (a
+Reload, discovery's `rebuild_views`, the hand-over at its own close to a further clone), and its load adopts the
+parked lists. The attach's "no renderer" return is therefore not a true point. Once the buffer's last view closes,
+no Viewer of that buffer can come. So `V.lists_parked_last_close`, called from `on_close` before `matches.view_closed`,
+hands the parked lists to the existing `lists_parked_closed` when no other open view of the buffer is left
+(`live_views`, without `CLOSED`). That is the same `gone_status(CLOSED)` a closing Viewer's `_lists_closing` gives:
+a tab freezes "frozen: as read before c.pdf was closed …", a panel is destroyed, nothing stays parked. A list that
+finished before the hand-over was parked silently too, and it freezes the same way. No new wording.
+
+**Rows** (tab_probe `E10`, the real on_pre_close / on_close through TabWindow; reverts in
+`~/.claude-scratch/pdfpane/e10/reverts.md`, `__pycache__` purged, `PYTHONDONTWRITEBYTECODE=1`): reading, finished,
+a Viewer comes to the heir later (adopted, not frozen, Find All finishes it), a second clone left (still parked,
+frozen at its close). Red on master (3 checks); red on revert R1 (the call removed), R2 (told at the "no renderer"
+return) and R3 (the other-view test dropped).
+
 ## A PDF of another WSL distribution is refused (F15)  *(built 2026-11-23, branch `f15-min`)*
 
 **The bug (by code, `~/.claude-scratch/pdfpane/f15/finding.md`).** On Windows with mutool, Poppler or synctex in WSL,
