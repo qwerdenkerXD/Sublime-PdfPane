@@ -105,19 +105,34 @@ class ClosedBuffer:
         return []
 
 
-def _buffer_closed(target):
+def _buffer_closed(target, buffer_id=None):
     """on_close_buffer for `target`'s buffer once no probe window lists a
     view of it -- after the last view's on_close on ctrl+w, the tab menu's
     closes and the API (closesel rig, 4215 + 4213). Not the _Editor's
     listing: it keeps a closed view that is still valid. A window close is
-    not routed here: whether it fires the hook is unmeasured."""
-    buffer_id = target.buffer_id()
+    not routed here: whether it fires the hook is unmeasured. `buffer_id`:
+    the id read while the view lived (a dead one answers 0)."""
+    if buffer_id is None:
+        buffer_id = target.buffer_id()
     if any(getattr(other, "buffer_id", lambda: None)() == buffer_id
            for window in sublime._windows for other in window.views()):
         return
     hook = getattr(listener, "on_close_buffer", None)   # called if defined
     if hook is not None:
         hook(ClosedBuffer(buffer_id))
+
+
+class _NoBuffer:
+    """Buffer(0): what a dead view's buffer() is -- no views."""
+
+    def id(self):
+        return 0
+
+    def views(self):
+        return []
+
+
+_NO_BUFFER = _NoBuffer()
 
 
 def _buffer_field(name, default):
@@ -156,6 +171,15 @@ class FakeTab(BufferView):
 
     def window(self):
         return None if self.closed else self._window
+
+    # A dead view answers buffer_id 0 and so an empty buffer: Sublime's
+    # View.is_valid() is `view_buffer_id(id) != 0` and View.buffer() is
+    # Buffer(self.buffer_id()) (4215 Lib/python314/sublime.py).
+    def buffer_id(self):
+        return self.store.id if self.valid else 0
+
+    def buffer(self):
+        return self.store if self.valid else _NO_BUFFER
 
     def element(self): return ""
     def set_name(self, name): self.store.tab_name = name
@@ -373,7 +397,7 @@ class TabWindow(MP.FakeWindow):
         else:
             target._window = None
 
-    def close_selected(self, views, buffers_first=False):
+    def close_selected(self, views, buffers_first=False, dead_by_post=False):
         """Close Selected Tabs (`close_selected`; closesel rig, 4215 + 4213,
         `~/.claude-scratch/pdfpane/closesel/README.txt`): on_window_command;
         NO on_pre_close and NO on_close; each closing view in turn is
@@ -384,8 +408,12 @@ class TabWindow(MP.FakeWindow):
         modelled: the harsh case, no activation anywhere);
         on_post_window_command; on_close_buffer for every buffer whose last
         view closed -- after the post, or before it (`buffers_first`): the
-        order varied by 1-3 ms."""
+        order varied by 1-3 ms. `dead_by_post`: the closed results tabs are
+        dead before the post-command (invalid, buffer_id 0, out of their
+        buffer's views) -- the post came at 6-30 ms, the first dead sample
+        at 11-37 ms."""
         targets = [unwrap(view) for view in views]
+        buffer_ids = [target.buffer_id() for target in targets]
         args = {"group": -1, "index": -1}
         listener.on_window_command(self, "close_selected", args)
         group = -1
@@ -405,12 +433,16 @@ class TabWindow(MP.FakeWindow):
 
         def buffers():
             seen = set()
-            for target in targets:
-                if target.buffer_id() not in seen:
-                    seen.add(target.buffer_id())
-                    _buffer_closed(target)
+            for target, buffer_id in zip(targets, buffer_ids):
+                if buffer_id not in seen:
+                    seen.add(buffer_id)
+                    _buffer_closed(target, buffer_id)
         if buffers_first:
             buffers()
+        if dead_by_post:
+            for target in targets:
+                if isinstance(target, FakeTab):
+                    _expire(target)
         listener.on_post_window_command(self, "close_selected", args)
         if not buffers_first:
             buffers()
@@ -2064,10 +2096,13 @@ def _():
     another tab, its PDF left open. As ctrl+w (T16): the list ends -- out
     of _TABS, its tick no more -- and Find All of the same query opens a
     new, live tab, so its line 'the list is in its tab' is true. Arms: the
-    post-command first, on_close_buffer first, ctrl+w (the control).
-    Revert: the post-command's view_gone call removed (the old list kept
-    and ticking, no new tab, the line false)."""
-    for arm in ("close selected", "buffer first", "ctrl+w"):
+    post-command first, on_close_buffer first, the tab dead by the post
+    (buffer_id 0 there), ctrl+w (the control).
+    Reverts: the post-command's view_gone call removed (the old list kept
+    and ticking, no new tab, the line false); the buffer id read at the
+    post instead of at the pre (the dead arm: the list never ends)."""
+    for arm in ("close selected", "buffer first", "dead by the post",
+                "ctrl+w"):
         label = "CS1 %s" % arm
         s = TabScene(needles={1: 1, 3: 1}, n_pages=12)
         try:
@@ -2079,7 +2114,8 @@ def _():
                 else:
                     other = s.window.add(FakeTab(), 0, select=False)
                     s.window.close_selected(
-                        [tab, other], buffers_first=arm == "buffer first")
+                        [tab, other], buffers_first=arm == "buffer first",
+                        dead_by_post=arm == "dead by the post")
             _expire(tab)
             if arm != "ctrl+w":
                 _no_close_hooks(label, hooks)
@@ -2135,6 +2171,11 @@ def _():
             s = TabScene(needles={1: 1, 3: 1, 7: 1}, n_pages=12,
                          form="panel")
             window2 = TabWindow() if where == "another window" else None
+            if window2 is not None:
+                # A project with no scheme, as boot_probe's windows answer:
+                # the clone's activation there follows it without a
+                # traceback that could hide a real one (R6).
+                window2.project_data = lambda: None
             clone = None
             discovery = V._backend, V._backend_error
             try:
@@ -2211,10 +2252,14 @@ def _():
     being read arrive there, and when the PDF closes the clone freezes:
     every label 'p. N (old):', the name '... (old)', the frozen header.
     Arms: finished, then the PDF closed; reading, then finished, then the
-    PDF closed; each by Close Selected and by ctrl+w (the control).
-    Revert: the post-command's view_gone call removed (the writes go to
-    the closed primary: the clone keeps live labels, rows stop)."""
-    for route in ("close selected", "ctrl+w"):
+    PDF closed; each by Close Selected, by Close Selected with the primary
+    dead by the post (buffer_id 0, an empty buffer()), and by ctrl+w (the
+    control).
+    Reverts: the post-command's view_gone call removed (the writes go to
+    the closed primary: the clone keeps live labels, rows stop); the rest
+    through the primary's buffer().views() (the dead arm: the list ends
+    while the clone shows it)."""
+    for route in ("close selected", "dead by the post", "ctrl+w"):
         for when in ("finished", "reading"):
             label = "CS3 %s, %s" % (route, when)
             if when == "reading":
@@ -2237,7 +2282,9 @@ def _():
                         s.window.close_view(tab)
                     else:
                         other = s.window.add(FakeTab(), 0, select=False)
-                        s.window.close_selected([tab, other])
+                        s.window.close_selected(
+                            [tab, other],
+                            dead_by_post=route == "dead by the post")
                 _expire(tab)
                 if route != "ctrl+w":
                     _no_close_hooks(label, hooks)
