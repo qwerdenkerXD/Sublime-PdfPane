@@ -94,9 +94,9 @@ save refusal. Two consequences reach ordinary reading:
       a second closes it; with the focus in the panel, one escape does both.
 - [ ] [dev rig] **A reload to a shorter PDF says nothing about the lost pages**
       (`docs/PLAN.md`, *A reload to a shorter PDF says nothing about the pages
-      it lost*; headless: `shrink_probe.py`). D1b's case on the build: an
-      8-page PDF open on page 8, copied over by a 5-page one, 3 runs, master
-      84a73af as the control. **Working:** no "could not render" line on the
+      it lost*; headless: `shrink_probe.py`). D1b's case on the build: the
+      63-page short.pdf open on page 8, copied over by short5.pdf (5 pages),
+      3 runs, master as the control. **Working:** no "could not render" line on the
       bar or the console, the bar never reads "Page 8 / 5" (frames), and it
       ends "Page 5 / 5"; master shows both lies.
 - [ ] **Space, on your own keyboard.** The rig sends the key through

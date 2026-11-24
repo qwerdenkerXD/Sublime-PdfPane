@@ -1,7 +1,8 @@
 """A PDF replaced by a SHORTER one says nothing about the pages it lost.
 
-Seen on the rig (D1b, 'Seen beside the boxes'; master 84a73af, 8 of 8): a
-document of 8 pages copied over by one of 5, the reader on page 8, and after
+Seen on the rig (D1b, 'Seen beside the boxes'; master 84a73af, 8 of 8): the
+63-page short.pdf copied over by short5.pdf (5 pages), the reader on page 8 (this probe
+models it with 8 pages copied over by 5), and after
 the reload the bar said "PdfPane: could not render page 8", then "could not
 render pages 6, 7, 9, 10" -- pages the file no longer has -- and showed
 "Page 8 / 5" for ~14 ms. A lying message (his severity rule: class 1).

@@ -109,7 +109,7 @@ output and the two self-check views. Nothing else to do.
 ## A reload to a shorter PDF says nothing about the pages it lost  *(built 2026-11-24, branch `shrink-render`)*
 
 **The bug (the D1b rig, `~/.claude-scratch/pdfpane/d1b/rig/README.txt`, 'Seen beside the boxes'; master 84a73af, 8 of
-8; class 1, a lying message).** 8 pages copied over by 5, the reader on page 8: after the reload the bar said
+8; class 1, a lying message).** The 63-page short.pdf copied over by short5.pdf (5 pages), the reader on page 8: after the reload the bar said
 "PdfPane: could not render page 8", then "could not render pages 6, 7, 9, 10" (~0.27 s; the console keeps both), and
 showed "Page 8 / 5" for ~14 ms. Through the read the poll keeps writing `wanted` from the old layout; `_reloaded` opens
 the reads (`_claim`, whose edge into `claimed` wakes the render worker) before its own `sync_wanted`, and in the editor
@@ -136,6 +136,14 @@ across the reload lands silent (green on master too: the generation); the contro
 Reverts in `~/.claude-scratch/pdfpane/shrink/reverts.md` (pycache purged, `PYTHONDONTWRITEBYTECODE=1`): all three red
 (19 rows), (a) alone red only on "asked past the end" (the lines stay silent: (b) ran), (b) alone green, (c) alone red
 on the bar (5 rows).
+
+**Review (2026-11-24, `~/.claude-scratch/pdfpane/shrink/review.md`): land.** Its own probe (real mutool, the real poll,
+reload and render worker): growing reloads drop nothing, 8 -> 5 -> 8 draws page 8 again, a clone ends 'Page 5 / 5', a
+search cursor past the end answers with nothing past it (with D1b's `old_match`), a real failure on a growing reload is
+still said; the fix does not depend on thread order (the layout swap precedes `_claim`, `reload()` bumps the
+generation). Declared (class 3): three diagnostic readers use `visible` directly and bypass the clamp (the find
+diagnostics, `_report_targets`, the self-check), all transient. Part (b) is a backstop no tested path reaches once (a)
+is in.
 
 ## A page's bands come with its picture (C6)  *(built 2026-11-24, branch `c6`)*
 
