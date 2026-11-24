@@ -132,6 +132,16 @@ and R3 (a wrong key); R2 (the `on_close` call removed) is red in the window-clos
 there, since `close_view` fires the buffer hook too. The sweep of other close-hook logic this route skips is
 `~/.claude-scratch/pdfpane/closesel/sweep.md` (report only).
 
+**Review (2026-11-24, `~/.claude-scratch/pdfpane/closesel/review.md`): land.** The fake matches the rig where the fix
+depends on it (closed views out of every `window.views()` at the post-command, `window()` None, `is_valid()` True — row
+Q7 pins 501584d); a list is told CLOSED exactly once in every hook order (ctrl+w, Close Selected both orders, a window
+close both orders, heir + second clone); a non-PDF buffer costs 0.46 µs and tells nothing; a raising `id()` is caught;
+a retired generation never gets the hook (Sublime's `unload_module` drops the listener); 6 reverts red; 1919 OK, 53/0,
+boot 270/270. Its sweep (`closesel/sweep.md`) found three more lines Close Selected Tabs can leave false (S1 a results tab
+closed that way: its list never ends and a Find All of the same query says 'the list is in its tab' with no tab; S2 the
+panel's asked-from view: Enter says 'not ready yet'; S3 a results tab's clone stops updating) — real by code, each to be
+seen on the rig before its own fix.
+
 ## Find All's list parked for an heir with no Viewer freezes at the last close (E10)  *(built 2026-11-23, branch `e10-parked`)*
 
 **The bug (rig, `~/.claude-scratch/pdfpane/exitclose/rig/README.txt` E10: 3/3 on 4215, 1/1 on 4213, planted 4/4).**
