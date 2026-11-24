@@ -3017,7 +3017,8 @@ class Viewer:
         # tick reads it again only when the file moved (v5 0.3).
         self._complete_seen = (None, True)
         # A carried build whose renderer.py is not this one: it reloads at
-        # the next complete tick (v5 0.1, the renderer arm).
+        # the next complete tick (v5 0.1, the renderer arm), once -- a
+        # reload of the claimed file ends it, failed or not (M-10).
         self._renderer_stale = False
         # The stored identity, read before start() claims (0.5): what the
         # restart, hand-over and adoption arm of the warning compares.
@@ -10783,6 +10784,11 @@ class Viewer:
                         % (os.path.basename(self.path),
                            declined.reason(error)))
                 self.say("pdfpane_err", said)
+                # The renderer arm ends here as at a success (M-10): kept,
+                # it read the same file again at every tick, a failure
+                # each time. Reload or a file change tries again, as the
+                # changed branch's failed_at already rules.
+                self._renderer_stale = False
                 self._enter(declined.CLAIMED, stamp)
             else:
                 self.failed_at, self.failed_why = stamp, error

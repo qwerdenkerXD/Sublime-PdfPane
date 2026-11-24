@@ -122,6 +122,7 @@ ROWS = [
     ("reading-offon", "pass"),
     ("closed-carried", "pass"),
     ("renderer-changed", "pass"),
+    ("renderer-fails", "pass"),
     ("midwrite", "pass"),
     ("stale-geom", "pass"),
     ("dirty-through", "pass"),
@@ -3825,6 +3826,111 @@ elif ROUTE == "renderer-changed":
     settle(lambda: loaded_tab(TAB1))
     check("an off/on, renderer.py unchanged: no renderer arm",
           not live().viewer.VIEWERS[TAB1.id()]._renderer_stale)
+
+elif ROUTE == "renderer-fails":
+    # M-10 (attack-min-messages): the renderer arm over a carried tab whose
+    # re-read fails, its file unchanged. The failure is the claimed file's
+    # (the claim and the state stay): it is tried once, then again only at
+    # Reload or a file change -- never at every disk tick. Control first: a
+    # re-read that succeeds ends the arm after one read. The geometry read
+    # is counted (and refused, while FAILING) on the live generation's
+    # backend class: a tool that fails this document every time.
+    TICKS = 8
+    READS = []
+    FAILING = [False]
+    holds_its_text(TAB1)               # so poll goes past its repair
+
+    def instrument():
+        """Count every geometry read of the live generation (one per
+        reload), refused while FAILING as a tool's run fails."""
+        v = live().viewer.VIEWERS[TAB1.id()]
+        cls = type(v.backend)
+        name = ("geometry_outline" if getattr(cls, "geometry_outline", None)
+                is not None else "geometry")
+        real = getattr(cls, name)
+
+        def read(self, *a, **k):
+            READS.append(name)
+            if FAILING[0]:
+                raise live().viewer.R.RendererError(
+                    "mutool: cannot open document (exit 1)")
+            return real(self, *a, **k)
+        setattr(cls, name, read)
+        return v
+
+    def ticks(v, n=TICKS):
+        """`n` of poll's disk ticks (every 0.7 s), each waiting for the
+        reload it started to answer: what n * 0.7 s do to the tab."""
+        printed = console(lambda: [
+            (setattr(v, "last_stat", 0.0), v.poll(), sublime.drain(),
+             settle(lambda: v.disk[0] != live().viewer.declined.RELOADING,
+                    20)) for _ in range(n)])
+        return printed.count("PdfPane: reload of ")
+
+    def carried(edit):
+        plant("core/renderer.py", *edit)
+        reload_boot()
+        settle(lambda: loaded_tab(TAB1))
+        return instrument()
+
+    # The control: the re-read succeeds.
+    v = carried(("import atexit\n", "import atexit  # edited 1\n"))
+    check("control: the carried tab's renderer arm is armed",
+          v._renderer_stale)
+    failed = ticks(v)
+    check("control: %d ticks, one read, the arm ended" % TICKS,
+          len(READS) == 1 and not v._renderer_stale and failed == 0
+          and v.disk[0] == live().viewer.declined.CLAIMED,
+          (len(READS), v._renderer_stale, failed, v.disk[0]))
+
+    # The loop: the same file, its re-read refused every time.
+    del READS[:]
+    v = carried(("# edited 1\n", "# edited 2\n"))
+    FAILING[0] = True
+    check("loop: the carried tab's renderer arm is armed", v._renderer_stale)
+    claim = v.claim
+    failed = ticks(v)
+    say("  reads and 'reload of ... failed' lines over %d ticks" % TICKS,
+        (len(READS), failed))
+    check("loop: %d ticks over the unchanged file, ONE failed read" % TICKS,
+          len(READS) == 1 and failed == 1, (len(READS), failed))
+    err = TAB1.get_status("pdfpane_err")
+    check("loop: the line says the failure truly, the claim kept",
+          err.startswith("PdfPane: could not read v.pdf again (mutool")
+          and v.claim == claim
+          and v.disk[0] == live().viewer.declined.CLAIMED, (err, v.disk[0]))
+
+    # Reload still tries again: once, then the ticks leave it.
+    del READS[:]
+    console(lambda: (v.reload(), settle(
+        lambda: v.disk[0] != live().viewer.declined.RELOADING, 20)))
+    failed = ticks(v)
+    check("Reload: tried again once, then no tick reads",
+          len(READS) == 1 and failed == 0, (len(READS), failed))
+
+    # A file change still tries again: once (changed, failed_at), and the
+    # line says it changed.
+    del READS[:]
+    another_program_writes(P1, os.path.join(FIX, "outline.pdf"))
+    failed = ticks(v)
+    disk = TAB1.get_status("pdfpane_disk")
+    check("a file change: tried again once, then no tick reads",
+          len(READS) == 1 and failed == 1
+          and v.disk[0] == live().viewer.declined.CHANGED
+          and "changed on disk and could not be read" in disk,
+          (len(READS), failed, v.disk[0], disk))
+
+    # And the tool works again: Reload reads it, the line goes.
+    FAILING[0] = False
+    del READS[:]
+    console(lambda: (v.reload(), settle(
+        lambda: v.disk[0] != live().viewer.declined.RELOADING, 20)))
+    ticks(v)
+    check("the tool back: Reload reads it, the tab claims it, no line",
+          len(READS) == 1 and v.disk[0] == live().viewer.declined.CLAIMED
+          and v.claim == live().viewer.file_state(P1)
+          and not TAB1.get_status("pdfpane_err"),
+          (len(READS), v.disk[0], TAB1.get_status("pdfpane_err")))
 
 elif ROUTE == "midwrite":
     # A vouched reload while a build is writing v.pdf (half of it there):

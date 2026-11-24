@@ -106,6 +106,30 @@ step in `flush_pending` (fixed), and five naming calls on views that have no
 file at all — the find diagnostics, the SyncTeX status, the extracted-text
 output and the two self-check views. Nothing else to do.
 
+## The renderer arm reloads once, not at every tick (M-10)  *(built 2026-11-24, branch `reload-loop`)*
+
+**The bug (attack M-10, `~/.claude-scratch/pdfpane/f15/attack-min-messages.md`; his "5. ok" 2026-11-24).** A tab
+carried across a generation hand-over whose renderer.py changed (a landing in the live repo, a Package Control update)
+gets `_renderer_stale` (`_start_carried`), and poll's disk tick reloads it at the next complete tick. A success clears
+the flag; a FAILED reload of the unchanged file kept it (the same-file branch of `_reloaded` keeps CLAIMED), so every
+tick (0.7 s) reloaded again, forever: a tool run each time, blank pages, "reload of ... failed" on the console, the
+error line flipping -- for any failure that persists in that arm (F15's refusal reaches it on purpose). Reproduced
+headless on master b2f92f7: 8 ticks, 8 geometry reads, 8 failed lines; the control (a re-read that succeeds) reads
+once and ends the arm.
+
+**The fix, one line: the same-file failure branch clears `_renderer_stale` too.** The read again happens at Reload or a
+file change, the rule the changed branch's `failed_at` already holds. The line stays "PdfPane: could not read v.pdf
+again (<reason>)" and the claim and CLAIMED stay; a success and the changed branch are untouched. `_renderer_stale` is
+set only in `_start_carried` and cleared only in `_reloaded`; a dropped answer (stale `doc_gen`, state WRITING) keeps
+it, as before, since nothing was read.
+
+**Rows** (boot_probe `renderer-fails`, both unload orders, the real hand-over with renderer.py edited, the live
+generation's geometry read counted and refused; reverts in `~/.claude-scratch/pdfpane/reloadloop/reverts.md`,
+`__pycache__` purged, `PYTHONDONTWRITEBYTECODE=1`): the control (1 read, arm ended); the loop (8 ticks, ONE failed
+read) and its true line; Reload tries again once and the ticks then leave it; a file change tries again once (CHANGED,
+"changed on disk and could not be read ... Reload tries again"); the tool back, Reload reads it and the line goes. The
+revert is red in the loop (8, 8) and Reload (9, 8) rows; mutations M-a to M-d show the other rows can go red.
+
 ## Close Selected Tabs runs Find All's close handling (Close Selected S1-S3)  *(built 2026-11-24, branch `close-selected`)*
 
 **The bugs (rig, `~/.claude-scratch/pdfpane/closesel/rig2/README.txt`: each 3/3 on 4215, 1/1 on 4213 at f364f69, every
@@ -419,7 +443,7 @@ then save again*). README and the tool paths' settings comment say it in one sen
     this tab" where other causes say "its other tab"; closing the keyed tab hands the marks to the clone, so not false
     in effect (rare: the declared kept-tab case plus a clone).
 - Out of scope, listed: a drive letter mapped to `\\wsl.localhost\X` (coverage F9), and the renderer arm's endless
-  reload (messages M-10, threaded separately).
+  reload (messages M-10: fixed 2026-11-24, branch `reload-loop`).
 
 **Rows** (each red on its revert, green restored; `__pycache__` purged and `PYTHONDONTWRITEBYTECODE=1` for every run;
 the table is `~/.claude-scratch/pdfpane/f15/impl/reverts.md`). Headless rows fake `sys.platform = "win32"` and the
