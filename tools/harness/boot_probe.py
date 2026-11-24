@@ -1220,8 +1220,9 @@ if ROUTE == "start":
     # tab (K2).
     V = live().viewer
     locked = View(WIN, None)
-    V.VIEWERS[locked.id()] = types.SimpleNamespace(locked=True,
-                                                   close=lambda: None)
+    V.VIEWERS[locked.id()] = types.SimpleNamespace(
+        locked=True, close=lambda gone=None: None)    # Viewer.close's
+    #                                                   signature (E10K)
     locked.dirty = True
     asked, real = [], live().pdfpane.prompt_password
     live().pdfpane.prompt_password = lambda *a, **k: asked.append(a)

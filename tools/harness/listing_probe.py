@@ -1812,9 +1812,11 @@ def _():
 def _():
     """Review 3's gap r45 (F2's second site): the heir's load fails, so no
     Viewer of the buffer adopts the parked lists: they are told the PDF
-    closed. An heir's failed load always ends in _kept (finish_hand_over's
-    on_error), which closes its Viewer, and close() takes the parked lists
-    (F2): that is the one site. Revert: close() takes nothing."""
+    could not be opened (UNOPENED, E10K: the heir tab stays open, so never
+    "closed"). An heir's failed load always ends in _kept
+    (finish_hand_over's on_error), which closes its Viewer, and close()
+    takes the parked lists (F2): that is the one site. Reverts: close()
+    takes nothing; _kept closing with no cause (told CLOSED)."""
     _r45("kept")
 
 
@@ -1837,10 +1839,10 @@ def _r45(arm):
         V._backend = Failing()
         P.PdfPaneListener().on_pre_close(view)
         view.close()
-        settle(v, lambda: sink.last.state == listing.CLOSED, 10)
+        settle(v, lambda: sink.last.state == listing.UNOPENED, 10)
         check("r45 the heir's load failed (%s): the parked list told "
-              "closed" % arm,
-              sink.last.state == listing.CLOSED and not V._LIST_HEIRS,
+              "it could not be opened" % arm,
+              sink.last.state == listing.UNOPENED and not V._LIST_HEIRS,
               "%s %r parked=%s" % (sink.last.state, sink.last.line,
                                    list(V._LIST_HEIRS)))
     finally:
@@ -1853,8 +1855,9 @@ def _r45(arm):
 def _():
     """Review 4: the file gone when the original closes, so the heir's
     attach returns at say_missing with no Viewer: the parked list is told
-    the PDF closed, and nothing stays parked -- also after the heir closes
-    too. Revert: the early return tells nothing."""
+    the PDF is missing (MISSING, E10K: the heir tab is open, so never
+    "closed"), and nothing stays parked -- also after the heir closes
+    too. Reverts: the early return tells nothing; it tells CLOSED."""
     path = copy_of("heir missing.pdf")
     view, v, _backend = open_tab(path)
     saved = V._backend
@@ -1877,8 +1880,9 @@ def _():
             pass
         pump(v, 0.3)
         parked = sum(len(subs) for _p, subs in V._LIST_HEIRS.values())
-        check("r4-heir the heir's file gone: the list told closed, none "
-              "parked", parked == 0 and sink.last.state == listing.CLOSED,
+        check("r4-heir the heir's file gone: the list told it is missing, "
+              "none parked",
+              parked == 0 and sink.last.state == listing.MISSING,
               "parked=%d %s %r" % (parked, sink.last.state, sink.last.line))
     finally:
         V._backend = saved
