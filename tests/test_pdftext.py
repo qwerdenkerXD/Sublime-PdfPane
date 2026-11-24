@@ -1868,8 +1868,8 @@ class TestTheWalkAndTheIndexOrder(unittest.TestCase):
 class TestTheWalkAfterAReload(unittest.TestCase):
     """D1b (design round 2, his decision 2026-11-22 "ok, b"): after a
     reload F3 goes on from the old match's page, found again -- not from
-    the search's start page. forget() keeps the place (page, ordinal, the
-    page's hits as read); the walk with no cursor starts from it: SAME
+    the search's start page. forget() keeps the old match (page, ordinal,
+    the page's hits as read); the walk with no cursor starts from it: SAME
     (the page's hits equal, the ordinal inside them) is the cursor's own
     walk; CHANGED walks the page as an ordinary page, first (A1); a page
     past the new end walks from the first page (shift+F3: the last).
@@ -1922,14 +1922,14 @@ class TestTheWalkAfterAReload(unittest.TestCase):
 
     V1 = {2: [1], 4: [1, 5, 9], 7: [3]}
 
-    def test_U1_forget_with_a_cursor_keeps_the_place(self):
+    def test_U1_forget_with_a_cursor_keeps_the_old_match(self):
         s = self.session()
         self.version(s, self.V1)
         s.cursor = (4, 1)
         read = s.resolved[4]
         s.forget()
-        self.assertEqual(s.place, (4, 1, self.hits(4, [1, 5, 9])))
-        self.assertIsNot(s.place[2], read)
+        self.assertEqual(s.old_match, (4, 1, self.hits(4, [1, 5, 9])))
+        self.assertIsNot(s.old_match[2], read)
         self.assertIsNone(s.cursor)
         self.assertEqual(s.advance(), (pdftext.PENDING, 0, 10))
 
@@ -2045,7 +2045,7 @@ class TestTheWalkAfterAReload(unittest.TestCase):
             self.assertEqual(self.step(s, direction, new),
                              (pdftext.HIT,) + answer, direction)
 
-    def test_U7_nothing_anywhere_is_none_and_the_place_stays(self):
+    def test_U7_nothing_anywhere_is_none_and_the_old_match_stays(self):
         """Guard: a query that matches nothing now says so; a later reload
         may bring matches back."""
         s = self.session()
@@ -2053,25 +2053,25 @@ class TestTheWalkAfterAReload(unittest.TestCase):
         s.cursor = (4, 1)
         self.reload(s, {})
         self.assertEqual(self.step(s, 1, {}), (pdftext.NONE,))
-        self.assertEqual(s.place[:2], (4, 1))
+        self.assertEqual(s.old_match[:2], (4, 1))
 
-    def test_U8_two_reloads_with_no_landing_keep_the_first_place(self):
+    def test_U8_two_reloads_with_no_landing_keep_the_first_old_match(self):
         s = self.session()
         self.version(s, self.V1)
         s.cursor = (4, 1)
         self.reload(s, {2: [1], 4: [1, 5], 7: [3]})
         self.reload(s, self.V1)
-        self.assertEqual(s.place, (4, 1, self.hits(4, [1, 5, 9])))
+        self.assertEqual(s.old_match, (4, 1, self.hits(4, [1, 5, 9])))
         self.assertEqual(self.step(s, 1, self.V1), (pdftext.HIT, 4, 2))
 
-    def test_U9_a_landing_between_two_reloads_moves_the_place(self):
+    def test_U9_a_landing_between_two_reloads_moves_the_old_match(self):
         s = self.session()
         self.version(s, self.V1)
         s.cursor = (4, 1)
         self.reload(s, self.V1)
         self.assertEqual(self.step(s, 1, self.V1), (pdftext.HIT, 4, 2))
         self.reload(s, self.V1)
-        self.assertEqual(s.place[:2], (4, 2))
+        self.assertEqual(s.old_match[:2], (4, 2))
         self.assertEqual(self.step(s, 1, self.V1), (pdftext.HIT, 7, 0))
 
     def test_U10_the_page_unread_is_asked_first_unindexed_is_passed(self):
@@ -2089,7 +2089,7 @@ class TestTheWalkAfterAReload(unittest.TestCase):
         self.assertEqual(self.step(s, 1, new), (pdftext.HIT, 7, 0))
         self.assertEqual(s.unread_passed, 2)
 
-    def test_U11_first_unread_starts_at_the_place(self):
+    def test_U11_first_unread_starts_at_the_old_match(self):
         s = self.session()
         self.version(s, self.V1)
         s.cursor = (4, 1)
@@ -2114,13 +2114,13 @@ class TestTheWalkAfterAReload(unittest.TestCase):
             self.assertEqual(self.step(s, direction, only),
                              (pdftext.HIT, 4, 0), direction)
 
-    def test_U13_no_cursor_and_no_place_is_the_start_page(self):
+    def test_U13_no_cursor_and_no_old_match_is_the_start_page(self):
         """Guard: as today (pins test_P3_first_unread_follows_a_reload_
         that_shortened_the_file's premise)."""
         s = self.session()
         self.version(s, self.V1)
         self.reload(s, self.V1)
-        self.assertIsNone(s.place)
+        self.assertIsNone(s.old_match)
         self.assertEqual(self.step(s, 1, self.V1), (pdftext.HIT, 2, 0))
         self.assertEqual(s.first_unread(1), None)
 
@@ -2132,7 +2132,7 @@ class TestTheWalkAfterAReload(unittest.TestCase):
         del s.resolved[4]
         s.cursor = (4, 2)
         self.reload(s, self.V1)
-        self.assertIsNone(s.place[2])
+        self.assertIsNone(s.old_match[2])
         self.assertEqual(self.step(s, 1, self.V1), (pdftext.HIT, 4, 0))
 
     def test_U15_the_page_failed_after_the_reload_is_never_asked(self):

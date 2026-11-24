@@ -1909,11 +1909,11 @@ class SearchSession:
         self.resolved = {}          # page -> [Hit], empty meaning "looked, none"
         self.failed = set()         # pages whose text could not be read
         self.cursor = None          # (page, index into resolved[page])
-        # Where the current match was when the document was reloaded (D1b):
+        # The current match as it was when the document was reloaded (D1b):
         # (page, ordinal, that page's hits as read -- None if it was never
         # read). Set by forget(), consulted by the walk only while the
         # cursor is None, gone with the session.
-        self.place = None
+        self.old_match = None
         # How many pages not indexed yet the last HIT passed on its way, so
         # the status line can say the answer came from beyond them. 0 after
         # any other outcome. Not `skipped`: that name is D-4's skipped views.
@@ -1980,16 +1980,17 @@ class SearchSession:
 
     def forget(self):
         """Drop everything derived from the document, keeping the query and
-        the current match's place (D1b R1): with a cursor, its page, its
-        ordinal and a copy of that page's hits as read, so the walk after
-        the reload goes on from it (advance, first_unread). With no cursor
-        the place held stays as it is: two reloads with no landing between
-        keep the first one's."""
+        the current match as `old_match` (D1b R1): with a cursor, its page,
+        its ordinal and a copy of that page's hits as read, so the walk
+        after the reload goes on from it (advance, first_unread). With no
+        cursor the old match held stays as it is: two reloads with no
+        landing between keep the first one's."""
         if self.cursor is not None:
             page, ordinal = self.cursor
             old_hits = self.resolved.get(page)
-            self.place = (page, ordinal,
-                          list(old_hits) if old_hits is not None else None)
+            self.old_match = (page, ordinal,
+                              list(old_hits) if old_hits is not None
+                              else None)
         self.indexed.clear()
         self.candidates.clear()
         self.resolved.clear()
@@ -2025,8 +2026,8 @@ class SearchSession:
         yet and answers from an indexed page beyond them, counting them in
         `unread_passed`.
 
-        With no cursor the walk starts from the old match's place after a
-        reload (_walk_from_place), else from start_page."""
+        With no cursor the walk starts from the old match after a
+        reload (_walk_from_old_match), else from start_page."""
         self.unread_passed = 0
         if self.n_pages <= 0 or not squash(self.query):
             return (NONE,)
@@ -2041,8 +2042,8 @@ class SearchSession:
                 return (HIT, page, nxt)
             start = (page + direction) % self.n_pages
             order = self._page_order(direction, start)
-        elif self.place is not None:
-            outcome, order = self._walk_from_place(direction)
+        elif self.old_match is not None:
+            outcome, order = self._walk_from_old_match(direction)
             if outcome is not None:
                 return outcome
         else:
@@ -2074,13 +2075,19 @@ class SearchSession:
             return (PENDING, len(self.indexed), self.n_pages)
         return (NONE,)
 
-    def _walk_from_place(self, direction):
+    def _first_page_past_the_end(self, direction):
+        """Where a walk starts when the old match's page is past the new
+        end: the first page forward, the last page backward -- as Sublime
+        clamps a selection to the end of a shorter buffer."""
+        return 0 if direction > 0 else max(0, self.n_pages - 1)
+
+    def _walk_from_old_match(self, direction):
         """The walk with no cursor after a reload (D1b R3), from the old
         match's page P: (outcome, None) when it answers at once, else
         (None, the page order to walk).
 
         - P past the new end: from the first page forward, the last page
-          backward (Sublime clamps a selection to a shorter buffer's end).
+          backward (_first_page_past_the_end).
         - P not a candidate now, failed, or not indexed yet: P as a start
           page -- a failed P is never asked for.
         - P a candidate: its hits read first (NEED), then compared with the
@@ -2090,10 +2097,10 @@ class SearchSession:
           its first match, backward its last -- so nothing on it is passed
           (A1); matches seen before the reload may show again.
         """
-        page, ordinal, old_hits = self.place
+        page, ordinal, old_hits = self.old_match
         if page >= self.n_pages:
-            first = 0 if direction > 0 else self.n_pages - 1
-            return None, self._page_order(direction, first)
+            return None, self._page_order(
+                direction, self._first_page_past_the_end(direction))
         if page not in self.candidates or page in self.failed:
             return None, self._page_order(direction, page)
         hits = self.resolved.get(page)
@@ -2118,10 +2125,10 @@ class SearchSession:
         left outstanding waits on, so the index can read it next."""
         if self.cursor is not None:
             first = (self.cursor[0] + direction) % max(1, self.n_pages)
-        elif self.place is not None:
-            first = self.place[0]
+        elif self.old_match is not None:
+            first = self.old_match[0]
             if first >= self.n_pages:
-                first = 0 if direction > 0 else max(0, self.n_pages - 1)
+                first = self._first_page_past_the_end(direction)
         else:
             first = self.start_page
         for page in self._page_order(direction, first):
