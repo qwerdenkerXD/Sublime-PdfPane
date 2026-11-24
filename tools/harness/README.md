@@ -199,6 +199,20 @@ job in flight — that is how the links race above was reproduced.
   moved; a memo audit after every writer; and a differential against
   43c4175's four functions -- what a page shows is master's. Rows ap0
   (phantom_probe, suffix_probe) and ap4 (suffix_probe) beside it.
+- `sheet_probe.py` — **C6: a page's bands come with its picture** (rows
+  c6-1..c6-7, c6-9, c6-10; c6-8 is test_wiring's
+  `TestTheSheetIsAMemoInput`): the placeholder carries only the flash, the
+  click test's bands and the pending marks, every other band and anchor
+  comes with the raster, the stretched raster or the failed sheet; they
+  arrive in the raster's own push and go with an eviction; a zoom keeps
+  them on the stretched pages, also with the reads gate closed (through
+  `_enter` and `_pause`, never a bare `reads_open`); a memo audit after
+  every sheet writer; the links push redraws only resident pages; the find
+  line's cap note; the self-check's line through the command's own
+  `_collect`; the click test on a placeholder.
+- `pages_fixture.py` is not a probe: the page fixture trusted_probe and
+  sheet_probe share (`make`, `raster`, `Calls`, the search `Session`,
+  `hits_on`, `memo_stale`).
 - `status_probe.py` — how many of `poll()`'s eight-a-second status-bar and
   settings writes say anything new. 240 polls, 12. And that a
   `sublime.status_message` patched after the product's import is the one it

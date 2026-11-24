@@ -6014,7 +6014,7 @@ class PdfPaneSynctexStatusCommand(sublime_plugin.WindowCommand):
                     % (page + 1,
                        html.count('<a href="%s"' % V.CLICK_HREF),
                        spans, len(links), 100.0 * area / page_area,
-                       "" if page in viewer.cache else "  (no raster yet)"))
+                       viewer.sheet_note(page)))
             if not usable:
                 say("    because: %s" % self._why_not(viewer, settings,
                                                       state))

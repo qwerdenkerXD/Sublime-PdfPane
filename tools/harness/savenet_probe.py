@@ -7102,6 +7102,10 @@ def _():
     build(path, "direct")
     view, viewer = open_tab(path)
     annots_ready(viewer)
+    # A note's hover comes with its page's sheet (C6): wait for page 1's
+    # raster before reading the titles.
+    if not wait_for(lambda: 0 in viewer.cache):
+        raise RuntimeError("page 1 was never drawn")
     direct = [a for a in viewer.annots_by_page.get(0, ()) if not a.obj]
     w, h = viewer.layout.page_size(0)
     titles = " ".join(t or "" for t in viewer.page_bands(0, w, h)[2])

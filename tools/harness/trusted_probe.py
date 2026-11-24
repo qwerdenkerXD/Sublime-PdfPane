@@ -30,10 +30,10 @@ import types
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sublime
-from buffer_view import API, BufferView
 import PdfPane.core.viewer as V
-from PdfPane.core.layout import Layout
 from PdfPane.core.renderer import PageAnnotation
+from pages_fixture import (raster, make, change, Calls, Session, hits_on,
+                           memo_stale)
 
 FAIL = []
 
@@ -42,68 +42,6 @@ def check(label, ok, detail=""):
     print("%-70s %s %s" % (label, "PASS" if ok else "FAIL", detail))
     if not ok:
         FAIL.append(label)
-
-
-class Box:
-    def __init__(self, h_pt=842.0):
-        self.w_pt, self.h_pt = 595.0, h_pt
-
-
-class FakeBackend:
-    name = "mupdf"
-    supports_invert = supports_tint = supports_links = supports_stext = True
-    supports_pictures = False
-    speed_factor = 1.0
-
-
-def raster(tag, page):
-    """A page's raster: distinct per page and per tag."""
-    return "data:image/png;base64," + tag * 40 + "%05d" % page
-
-
-def make(n, view=None, resident=12, cls=None, write=True):
-    """A Viewer of n pages on a fresh buffer -- or, given `view`, on that
-    view (a clone's heir, a twin: no write, the buffer is ours already)."""
-    if view is None:
-        view = BufferView()
-    else:
-        write = False
-    v = (cls or V.Viewer)(view, "/tmp/x.pdf", FakeBackend())
-    V.VIEWERS[view.id()] = v
-    v.layout = Layout([Box() for _ in range(n)], chrome=24.0)
-    v.layout.set_width(800)
-    v.width = 800
-    v.tab_place.visible = (0, 3)
-    v._ranges = [v.tab_place.visible]
-    # poll() and the deliveries run for their phantom half only.
-    v._complete_on_disk = lambda: False
-    v.sync_wanted = v.update_status = lambda: None
-    for page in range(min(n, resident)):
-        v.cache[page] = raster("A", page)
-    if write:
-        v.write_buffer()
-    v.apply_phantoms()
-    return v
-
-
-def change(v, page, tag="B"):
-    """A raster delivered for `page`: its memo dropped, as deliver() does."""
-    v.cache[page] = raster(tag, page)
-    v._html.pop(page, None)
-
-
-class Calls:
-    """The API calls from here on: each count's delta, and the id count of
-    every query."""
-
-    def __init__(self):
-        self.api = dict(API)
-        self.queries = len(sublime.QUERIES)
-
-    def __call__(self):
-        delta = {k: API[k] - self.api[k] for k in API}
-        delta["queries"] = sublime.QUERIES[self.queries:]
-        return delta
 
 
 def shown(view, key="pdfpane"):
@@ -486,40 +424,6 @@ check("ap9 inverted: placeholder and bands move, every memo dropped",
 # memo drop removed (apply_width's clear; flash_at's repaint).
 
 
-class Session:
-    """The search session as page_bands and the deliveries read it."""
-
-    def __init__(self):
-        self.cursor = None
-        self.candidates, self.resolved, self.failed = set(), set(), set()
-        self.recorded = {}
-
-    def record_page(self, page, hits):
-        self.recorded[page] = hits
-        self.resolved.add(page)
-
-    def mark_failed(self, page):
-        self.failed.add(page)
-
-
-def hits_on(page, count, top=40.0, step=1.4):
-    """`count` hits down a page: one rect each, in stext points."""
-    return [[(50.0, top + k * step, 120.0, top + k * step + 1.0)]
-            for k in range(count)]
-
-
-def memo_stale(v):
-    """Pages whose memo differs from a fresh build (attack-paths')."""
-    saved = dict(v._html)
-    stale = []
-    for page, html in saved.items():
-        v._html.pop(page, None)
-        if v.html(page) != html:
-            stale.append(page)
-        v._html[page] = html
-    return stale
-
-
 def links(v):
     link = types.SimpleNamespace(page=2, box=(60.0, 80.0, 300.0, 96.0),
                                  target=5, uri=None)
@@ -672,11 +576,15 @@ def preview_end(v):
     v.preview_clear("probe-list")
 
 
-WRITERS = [("deliver", deliver), ("evict", evict), ("links", links),
+# The sheet writers (evict, set_invert, a reload's _drop_rasters) run after
+# the band writers: a page's hits, preview band, annotations and links come
+# with its sheet (C6), so a band writer aimed at a page they left on the
+# placeholder draws nothing, and its row could not see a memo left behind.
+# That case has its own check below.
+WRITERS = [("deliver", deliver), ("links", links),
            ("hits", hits), ("annots", annots), ("flash", flash),
            ("clear_flash", unflash), ("restyle same", restyle_same),
            ("restyle light", restyle_light), ("restyle dark", restyle_dark),
-           ("set_invert on", invert_on), ("set_invert off", invert_off),
            ("apply_width", width), ("the outline", outline),
            ("regap (title size)", regap), ("regap back", regap_back),
            ("_tighten_titles", tighten),
@@ -685,6 +593,8 @@ WRITERS = [("deliver", deliver), ("evict", evict), ("links", links),
            ("redo_mark", mark_redo), ("click_test's probe band", probe_band),
            ("preview_hit", preview), ("preview_clear", preview_end),
            ("reveal_hit (the cursor moves)", cursor_move),
+           ("evict", evict),
+           ("set_invert on", invert_on), ("set_invert off", invert_off),
            ("a reload's _drop_rasters", drop_rasters)]
 
 # The writers that must change what some page shows (so a row of theirs
@@ -711,6 +621,24 @@ for name, writer in WRITERS:
     check("ap11 after %s: every memo == a fresh build" % name,
           error is None and stale == [] and (moved or name not in DRAWS),
           error or "stale %s, pages redrawn %s" % (stale, moved[:6]))
+# After the sheet writers every page is on its way (the placeholder): a band
+# writer there draws nothing, and every memo is still a fresh build (C6).
+held = [p for p in (10, 11) if v.sheet(p)[1] == V.SHEET_PLACEHOLDER]
+before = list(v._pushed or ())
+v._deliver_hits([10], {10: (595.0, 2, hits_on(10, 2, top=300.0), None)},
+                None)
+v._deliver_links([types.SimpleNamespace(page=11, box=(60.0, 80.0, 300.0,
+                                                      96.0),
+                                        target=5, uri=None)], None)
+sublime.drain()
+v.apply_phantoms()
+moved = [i for i, (a, b) in enumerate(zip(before, v._pushed or ()))
+         if a != b]
+stale = memo_stale(v)
+check("ap11 a band writer on a placeholder page draws nothing",
+      held == [10, 11] and moved == [] and stale == []
+      and 10 in v.text_rects and v.links_by_page.get(11),
+      "held %s, stale %s, pages redrawn %s" % (held, stale, moved[:6]))
 V._HEADER[0] = HEADER
 v.close()
 

@@ -223,7 +223,7 @@ v2._html.pop(page, None)
 v2.html(page)
 line = v2._cursor_line()
 check("the status line says when the cap bit",
-      "%d of them marked" % V.MAX_HIT_BANDS in line, line)
+      "  (at most %d of them marked)" % V.MAX_HIT_BANDS in line, line)
 v2.close()
 
 # ------------------------------------------------- 4. one bad page of eight

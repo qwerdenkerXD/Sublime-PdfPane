@@ -698,6 +698,17 @@ BAND_RANK_TEX = 3
 BAND_RANK_ANNOT = 4
 BAND_RANK_LINK = 5
 
+# The four sheets a page's phantom can show under its bands, as
+# Viewer.sheet() names them (C6): a raster rendered for the current width
+# and colours; an older raster stretched to the new size while a zoom's
+# re-render is on its way; the failed sheet, for a page the render answered
+# without; and the placeholder, a page on its way. Only the placeholder
+# withholds bands (Viewer.bands_held).
+SHEET_RASTER = "raster"
+SHEET_STRETCHED = "stretched"
+SHEET_FAILED = "failed"
+SHEET_PLACEHOLDER = "placeholder"
+
 # One colour per probe band, so a press can be reported by what was pressed
 # rather than by where the reader thinks they pressed.
 PROBE_BANDS = [
@@ -3184,9 +3195,11 @@ class Viewer:
         self._sync_ready_said = False   # "SyncTeX ready", said for this index
         self.text_rects = {}        # page -> (page_width_pt, [[rect, ...]])
         # page -> (bands shown, hits found) where MAX_HIT_BANDS bit. Written
-        # by page_bands as the html is built and read by the find status
-        # line, so the reader is told when a page is showing fewer marks
-        # than it has matches.
+        # by page_bands as the html of a page that carries its bands is
+        # built (C6: not on the placeholder), and read only by
+        # refresh_placeholder's carve-out, which re-centres those pages. The
+        # find line's cap note is derived from text_rects instead, so it is
+        # said whatever the page shows (_cursor_line).
         self._hits_capped = {}
         self._pad = 0               # centring pad, one value per layout
         self._pending_step = None   # direction awaited by find-next
@@ -5134,8 +5147,11 @@ class Viewer:
         # invalidate()), never into the html. One exception keeps what a
         # page shows as it was: a page whose hit bands were capped
         # (MAX_HIT_BANDS, _capped_hits) kept those nearest the viewport at
-        # build time, and the whole-memo drop re-centred them at every
-        # activation; those pages, and only those, are still rebuilt.
+        # the build that carried its sheet (C6: a placeholder builds no hit
+        # bands), and the whole-memo drop re-centred them at every
+        # activation; those pages, and only those, are still rebuilt. An
+        # entry left by a page that has since lost its raster costs that
+        # page one cheap rebuild here, identical, so nothing is drawn.
         if (self.placeholder, self.failed_paper, self.edge,
                 self.bands) != baked:
             self._html.clear()
@@ -5236,20 +5252,15 @@ class Viewer:
         same rebuild is ~0.02 ms, and PhantomSet.update() gets to reuse the
         interned hashes of the unchanged strings when it diffs.
 
-        Every writer of self.cache must drop the matching entry here.
+        Every writer of self.cache, self.stale and self.failed must drop
+        the matching entry here: they decide the page's sheet, and with it
+        its bands (sheet()).
         """
         cached = self._html.get(i)
         if cached is not None:
             return cached
         w, h = self.layout.page_size(i)
-        # Four states: resident; resident at the OLD size, while a zoom's
-        # re-render is on its way (see invalidate); on its way; and never
-        # coming. The last one used to borrow the third one's rectangle.
-        src = self.cache.get(i)
-        if src is None:
-            src = self.stale.get(i)
-        if src is None:
-            src = self.failed_paper if i in self.failed else self.placeholder
+        src, _kind = self.sheet(i)
         # overlay.py owns the markup, so the construct that took three
         # measured-but-wrong attempts to get right lives in one tested place.
         # The page is wrapped in a <div> whether or not it carries bands:
@@ -5264,6 +5275,63 @@ class Viewer:
             edge=self.edge, head=self.title(i))
         self._html[i] = built
         return built
+
+    def sheet(self, i):
+        """(src, kind): the sheet page `i` shows under its bands, and its
+        name (SHEET_*). The one reader of self.cache, self.stale and
+        self.failed for what a page looks like; html() and page_bands()
+        both go through it.
+
+        Four sheets, looked up in this order: a raster in `cache`; a raster
+        in `stale`, drawn at the new size while a zoom's re-render is on
+        its way (invalidate); the failed sheet, for a page the render
+        answered without (nothing retries it until _drop_rasters); and the
+        placeholder, a page on its way. The failed one used to borrow the
+        placeholder's rectangle.
+
+        The rule (C6, his "6. ok" and "yes to both", 2026-11-24): the
+        placeholder carries only the flash, the click test's bands and the
+        pending marks. Every other band and anchor comes with the page's
+        sheet: a raster, a stretched raster or the failed sheet
+        (bands_held). So the sheet is an input of the memo: every writer of
+        `cache`, `stale` and `failed` drops that page's html (or all of
+        it), and the next push builds the page with its sheet and its bands
+        together (pinned: test_wiring, sheet_probe c6-5).
+        """
+        src = self.cache.get(i)
+        if src is not None:
+            return src, SHEET_RASTER
+        src = self.stale.get(i)
+        if src is not None:
+            return src, SHEET_STRETCHED
+        if i in self.failed:
+            return self.failed_paper, SHEET_FAILED
+        return self.placeholder, SHEET_PLACEHOLDER
+
+    def bands_held(self, page):
+        """True while `page` withholds its bands: on the placeholder, the
+        page about to change under the pointer. Its hits, Find All's
+        preview band, its annotations' and its links' anchors come one
+        render later, with the picture they point into. The failed sheet
+        keeps them (his "yes", 2026-11-24): no picture will ever come
+        there. Read by page_bands and the self-check's line."""
+        return self.sheet(page)[1] == SHEET_PLACEHOLDER
+
+    def sheet_note(self, page):
+        """The self-check's word on `page`'s sheet, after its anchor count:
+        nothing on a raster or a stretched raster (both carry their
+        anchors), "(failed)" on the failed sheet, and on a page still on
+        its way whether its links and notes are still to come."""
+        kind = self.sheet(page)[1]
+        if kind == SHEET_FAILED:
+            return "  (failed)"
+        if not self.bands_held(page):
+            return ""
+        if self.links_by_page.get(page) or any(
+                self.text_of(annot).strip()
+                for annot in self.annots_by_page.get(page) or ()):
+            return "  (no raster yet -- links and notes come with it)"
+        return "  (no raster yet)"
 
     def title(self, i):
         """The header of page i -- the gap above it, its title, "page 3 of
@@ -5912,10 +5980,11 @@ class Viewer:
                 # a page mutool cannot draw lands here.
                 lost = [p for p in batch if p not in data]
                 self.failed.update(lost)
-                # And drop their html with it. `failed` is now read by
-                # page_html, which picks a different sheet for these -- so
-                # entering the set is a write to what a page LOOKS like, and
-                # every writer of that has to drop the memo. The loop above
+                # And drop their html with it. `failed` is read by sheet(),
+                # which picks a different sheet for these and lets their
+                # bands come with it (C6) -- so entering the set is a write
+                # to what a page LOOKS like, and every writer of that has to
+                # drop the memo. The loop above
                 # does it for the pages that arrived; without this the ones
                 # that did not would keep the placeholder they were built
                 # with until something else cleared the whole memo.
@@ -9039,6 +9108,12 @@ class Viewer:
         first fires and the second does not, something is covering those
         pixels -- and the only thing PdfPane draws after the line targets is
         the document's own links.
+
+        The probe's bands show on any sheet, the placeholder included (C6),
+        so the line this says is true at once. On a page whose raster has
+        not landed, the page's own links and notes are not in the phantom
+        yet: they join with the raster, so a press made before it tests the
+        page without them.
         """
         if not self.layout:
             return
@@ -9103,8 +9178,13 @@ class Viewer:
                 ]
                 note = ("%d bands on real text, of %d spans"
                         % (len(bands), count))
+        # The page being left is repainted too, as flash_at does: a probe
+        # band left baked into its memo would answer a press with the NEW
+        # probe's label (the press handler reads self.probe[1][index] and
+        # never the page in the href).
+        stale = self.probe[0] if self.probe is not None else None
         self.probe = (page, bands)
-        self.repaint_pages([page])
+        self.repaint_pages({page} if stale is None else {page, stale})
         message = ("PdfPane: page %d now carries %s -- press each one; it "
                    "names itself"
                    % (page + 1, note if on_a_line else
@@ -10165,14 +10245,20 @@ class Viewer:
                     % (session.query, page + 1, ordinal + 1))
         text = ("PdfPane: %r -- page %d, match %d of %d on that page"
                 % (session.query, page + 1, ordinal + 1, len(hits)))
-        capped = self._hits_capped.get(page)
-        if capped:
+        rects = self.text_rects.get(page)
+        if rects and len(rects[1]) > MAX_HIT_BANDS:
             # Every match is still walked; only the marks are bounded. Saying
             # so is the whole difference between a cap and a page that
             # quietly stopped highlighting -- find-next keeps working, and a
             # reader who counts the yellow bands would otherwise conclude it
             # had not.
-            text += "  (%d of them marked)" % capped[0]
+            #
+            # Derived from the hits and worded as the cap, so it is true
+            # whatever the page shows (C6): a page on its way carries no hit
+            # band until its raster lands, and this line is not written
+            # again when it does. Never from _hits_capped, which only a
+            # build of a page carrying its bands writes.
+            text += "  (at most %d of them marked)" % MAX_HIT_BANDS
         if unread_passed:
             # A hit beats an incomplete index, but the reader is told it is
             # not the next match in reading order for certain: pages
@@ -10384,9 +10470,17 @@ class Viewer:
         two stay aligned: overlay.clamp_bands drops what does not fit, and a
         dropped band would otherwise shift every later href onto the wrong
         rectangle.
+
+        Which bands a page carries follows its sheet (C6, sheet()): on the
+        placeholder only the flash, the click test's bands and the pending
+        marks; the hits, Find All's preview band, the annotations' and the
+        links' anchors come with the page's raster, stretched raster or
+        failed sheet (bands_held). The memo is rebuilt with the sheet,
+        because every writer of the sheet drops it.
         """
         bands, hrefs, titles = [], [], []
         pending = []
+        held = self.bands_held(page)
 
         def add(rect_list, width_pt, src, href, pad=0.5, rank=BAND_RANK_TEX,
                 title=None, top=None):
@@ -10419,8 +10513,11 @@ class Viewer:
                     "pdfpane:probe/%d/%d" % (page, i),
                     rank=BAND_RANK_PROBE)
 
-        entry = self.text_rects.get(page)
-        previewed = self._previewed
+        # Withheld on the placeholder: the hits, the preview band and (below)
+        # the annotations and the links. The flash above, the probe and the
+        # pending marks are shown on every sheet.
+        entry = None if held else self.text_rects.get(page)
+        previewed = None if held else self._previewed
         if entry and self.search is not None:
             width_pt, per_hit = entry
             cursor = self.search.cursor
@@ -10465,7 +10562,7 @@ class Viewer:
                     add([rect], width_pt, src, None,
                         rank=BAND_RANK_ANNOT, title=_pending_label(mark))
 
-        annots = self.annots_by_page.get(page)
+        annots = None if held else self.annots_by_page.get(page)
         if annots and self.layout:
             width_pt = self.layout.boxes[page].w_pt
             for annot in annots:
@@ -10477,7 +10574,7 @@ class Viewer:
                         rank=BAND_RANK_ANNOT,
                         title=_annot_label(annot, text))
 
-        links = self.links_by_page.get(page)
+        links = None if held else self.links_by_page.get(page)
         if links and self.layout:
             width_pt = self.layout.boxes[page].w_pt
             for link in links:

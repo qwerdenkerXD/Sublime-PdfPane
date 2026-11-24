@@ -17,6 +17,7 @@ import ast
 import json
 import os
 import re
+import textwrap
 import unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -7378,3 +7379,211 @@ class TestOtherDistro(unittest.TestCase):
                 self.assertIn(self.SENTENCE[1:], text)
                 at = text.index(self.SENTENCE[1:]) - 1
                 self.assertEqual(text[at].lower(), "a")
+
+
+#: The sheet's collections (C6): what a page shows under its bands.
+_SHEET = ("cache", "stale", "failed")
+_SHEET_WRITE_METHODS = {
+    "pop", "clear", "update", "add", "discard", "setdefault", "popitem",
+    "remove", "difference_update", "intersection_update",
+    "symmetric_difference_update"}
+
+
+def _self_attr(node, names):
+    """`self.<name>` with name in `names`: the name, else None."""
+    if isinstance(node, ast.Attribute) and node.attr in names \
+            and isinstance(node.value, ast.Name) and node.value.id == "self":
+        return node.attr
+    return None
+
+
+def _sheet_store(target):
+    """The sheet collection a store target writes (`self.cache = ...`,
+    `self.cache[k] = ...`, `del self.cache[k]`), else None."""
+    if isinstance(target, ast.Subscript):
+        target = target.value
+    return _self_attr(target, _SHEET)
+
+
+def _drops_memo(function):
+    """Does `function` drop `self._html` (a pop or a clear, a del of an
+    entry, or a rebinding)?"""
+    for node in ast.walk(function):
+        if isinstance(node, ast.Call) \
+                and isinstance(node.func, ast.Attribute) \
+                and node.func.attr in ("pop", "clear") \
+                and _self_attr(node.func.value, ("_html",)):
+            return True
+        if isinstance(node, ast.Delete) and any(
+                _self_attr(t.value if isinstance(t, ast.Subscript) else t,
+                           ("_html",)) for t in node.targets):
+            return True
+        if isinstance(node, ast.Assign) and any(
+                _self_attr(t, ("_html",)) for t in node.targets):
+            return True
+    return False
+
+
+def _invalidate_form(block, index):
+    """invalidate's form: `self.stale = <x>` directly after a
+    `self._drop_rasters()` statement in the same block, with no call
+    between them (none in <x> either)."""
+    statement = block[index]
+    if index == 0 or not isinstance(statement, ast.Assign) \
+            or len(statement.targets) != 1 \
+            or _self_attr(statement.targets[0], ("stale",)) is None \
+            or any(isinstance(n, ast.Call) for n in ast.walk(statement.value)):
+        return False
+    before = block[index - 1]
+    return (isinstance(before, ast.Expr) and isinstance(before.value, ast.Call)
+            and _self_attr(before.value.func, ("_drop_rasters",)) is not None
+            and not before.value.args and not before.value.keywords)
+
+
+def _sheet_writes(source, klass="Viewer"):
+    """{method: [(line, what)]} for every write of self.cache, self.stale or
+    self.failed inside class `klass` (its __init__ exempt), each method that
+    holds one, and [(method, line)] of the ones that drop no memo -- the
+    named exception being invalidate's form. A local name bound to one of
+    the three is a write too (an alias hides the writer)."""
+    tree = ast.parse(source)
+    writes, bare = {}, []
+    for node in tree.body:
+        if not (isinstance(node, ast.ClassDef) and node.name == klass):
+            continue
+        for item in node.body:
+            if not isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef)) \
+                    or item.name == "__init__":
+                continue
+            found, excused = [], 0
+            for sub in ast.walk(item):
+                for field in ("body", "orelse", "finalbody"):
+                    block = getattr(sub, field, None)
+                    if isinstance(block, list):
+                        excused += sum(1 for i in range(len(block))
+                                       if _invalidate_form(block, i))
+                if isinstance(sub, (ast.Assign, ast.AnnAssign, ast.AugAssign)):
+                    targets = (sub.targets if isinstance(sub, ast.Assign)
+                               else [sub.target])
+                    for target in targets:
+                        name = _sheet_store(target)
+                        if name:
+                            found.append((sub.lineno, "store " + name))
+                    value = sub.value
+                    if value is not None and _self_attr(value, _SHEET) \
+                            and any(isinstance(t, (ast.Name, ast.Tuple,
+                                                   ast.List))
+                                    for t in targets):
+                        found.append((sub.lineno, "alias of "
+                                      + _self_attr(value, _SHEET)))
+                elif isinstance(sub, ast.NamedExpr) \
+                        and _self_attr(sub.value, _SHEET):
+                    found.append((sub.lineno, "alias of "
+                                  + _self_attr(sub.value, _SHEET)))
+                elif isinstance(sub, ast.Delete):
+                    for target in sub.targets:
+                        name = _sheet_store(target)
+                        if name:
+                            found.append((sub.lineno, "del " + name))
+                elif isinstance(sub, (ast.With, ast.AsyncWith)):
+                    for with_item in sub.items:
+                        if _self_attr(with_item.context_expr, _SHEET) \
+                                and with_item.optional_vars is not None:
+                            found.append((sub.lineno, "alias of " + _self_attr(
+                                with_item.context_expr, _SHEET)))
+                elif isinstance(sub, ast.Call) \
+                        and isinstance(sub.func, ast.Attribute) \
+                        and sub.func.attr in _SHEET_WRITE_METHODS:
+                    name = _self_attr(sub.func.value, _SHEET)
+                    if name:
+                        found.append((sub.lineno,
+                                      "%s.%s" % (name, sub.func.attr)))
+            if not found:
+                continue
+            writes[item.name] = sorted(found)
+            aliases = [f for f in found if f[1].startswith("alias")]
+            if aliases or (not _drops_memo(item)
+                           and excused < len(found)):
+                bare.append((item.name, found[0][0]))
+    return writes, bare
+
+
+class TestTheSheetIsAMemoInput(unittest.TestCase):
+    """C6 (spec c6/design.md, row c6-8): a page's bands come with its sheet,
+    so the sheet is an input of the memo. (a) html and page_bands read none
+    of self.cache, self.stale and self.failed: both go through sheet()
+    (page_bands by bands_held). (b) Within class Viewer, every write of the
+    three is in a function that drops `_html` in the same function, but
+    invalidate's `self.stale = kept` right after `self._drop_rasters()`;
+    the writers are pinned both ways, so a new one fails until listed.
+    Attributes of other classes with these names are out of scope."""
+
+    #: Every Viewer method that writes the sheet, and why it may.
+    WRITERS = {
+        "deliver": "a raster arrives; a page lost to the failed sheet",
+        "evict": "a raster or a stretched raster dropped for the budget",
+        "_drop_rasters": "every sheet goes: a reload, an invert, a tint",
+        "flush_pending": "a save drops the saved pages' rasters",
+        "invalidate": "a zoom keeps the stretched pages, after "
+                      "_drop_rasters",
+    }
+
+    @classmethod
+    def setUpClass(cls):
+        cls.source = _read("viewer.py")
+        cls.defs = _defs(ast.parse(cls.source))
+
+    def test_c6_8a_html_and_page_bands_go_through_sheet(self):
+        for name in ("Viewer.html", "Viewer.page_bands"):
+            with self.subTest(name):
+                node = self.defs[name]
+                read = sorted({n.attr for n in ast.walk(node)
+                               if _self_attr(n, _SHEET)})
+                self.assertEqual(read, [], name)
+        self.assertIn("sheet", _refs(self.defs["Viewer.html"]))
+        self.assertIn("bands_held", _refs(self.defs["Viewer.page_bands"]))
+        self.assertIn("sheet", _refs(self.defs["Viewer.bands_held"]))
+
+    def test_c6_8b_every_writer_of_the_sheet_drops_the_memo(self):
+        writes, bare = _sheet_writes(self.source)
+        self.assertEqual(bare, [])
+        self.assertEqual(sorted(writes), sorted(self.WRITERS),
+                         "\n".join("%s: %s" % kv for kv in writes.items()))
+
+    def test_c6_8_the_pin_sees_a_writer_without_a_drop(self):
+        """The pin's own control: probe-local Viewer methods."""
+        source = textwrap.dedent('''
+            class Viewer:
+                def __init__(self):
+                    self.cache = {}
+                def bad(self, page):
+                    self.cache[page] = "x"
+                def bad_aug(self, lost):
+                    self.failed |= lost
+                def bad_method(self, page):
+                    self.stale.setdefault(page, "x")
+                def bad_alias(self, page):
+                    cache = self.cache
+                    cache.pop(page, None)
+                    self._html.pop(page, None)
+                def bad_late(self):
+                    self._drop_rasters()
+                    self.apply_width()
+                    self.stale = {}
+                def good(self, page):
+                    self.cache.pop(page, None)
+                    self._html.pop(page, None)
+                def good_form(self, kept):
+                    self._drop_rasters()
+                    self.stale = kept
+            class Other:
+                def ignored(self):
+                    self.cache[1] = 2
+            ''')
+        writes, bare = _sheet_writes(source)
+        self.assertEqual(sorted(name for name, _line in bare),
+                         ["bad", "bad_alias", "bad_aug", "bad_late",
+                          "bad_method"])
+        self.assertEqual(sorted(writes),
+                         ["bad", "bad_alias", "bad_aug", "bad_late",
+                          "bad_method", "good", "good_form"])
