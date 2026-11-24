@@ -10950,8 +10950,9 @@ class Viewer:
         # it left its "searching" line up with nothing outstanding.
         # The search's line ends with the version it described (stale find
         # line, route 10): the cursor goes through its owner, and with no
-        # search the line is erased all the same. A parked step's line is
-        # said again by reload()'s _resume_step, right after.
+        # search the line is erased all the same. The session keeps the old
+        # match's place (D1b), which the next walk starts from. A parked
+        # step's line is said again by reload()'s _resume_step, right after.
         if self.search is not None:
             self.search.forget()
             self._set_cursor(None)

@@ -1509,12 +1509,13 @@ _FIND_UNSUPPORTED = {
 }
 # Find All Under -- alt+f3, ctrl+super+g on macOS -- is not refused: in a
 # PDF tab it searches the find field's query from the FIRST page and walks
-# to its first match, as F3 does: from a live search's current match; from
-# the search's start page when it has none (after a reload, a Find All on a
-# new query, or escape putting back no match); from the reader's page for a
-# new search (his decision (b), 2026-09-13; findui.act's "first"). The key
-# is bound in a PDF tab; this hook is the net for the key with the focus in
-# the find field. Find All, the count, stays on the panel's button and in
+# to its first match, as F3 does: from a live search's current match; with
+# none, from the old match's place after a reload (D1b; escape putting back
+# no match after it included), else from the search's start page (a Find
+# All on a new query, escape putting back no match); from the reader's page
+# for a new search (his decision (b), 2026-09-13; findui.act's "first"). The
+# key is bound in a PDF tab; this hook is the net for the key with the focus
+# in the find field. Find All, the count, stays on the panel's button and in
 # the palette. From the Find menu these were taken to reach no hook
 # (measured only for File > Save on 4200; on 4213 the rig saw Find > Find
 # Next reach the hooks; the rest is unmeasured there): they land, and the

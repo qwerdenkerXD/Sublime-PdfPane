@@ -1865,6 +1865,290 @@ class TestTheWalkAndTheIndexOrder(unittest.TestCase):
         self.assertIsNone(pdftext.SearchSession("x", 0).first_unread(1))
 
 
+class TestTheWalkAfterAReload(unittest.TestCase):
+    """D1b (design round 2, his decision 2026-11-22 "ok, b"): after a
+    reload F3 goes on from the old match's page, found again -- not from
+    the search's start page. forget() keeps the place (page, ordinal, the
+    page's hits as read); the walk with no cursor starts from it: SAME
+    (the page's hits equal, the ordinal inside them) is the cursor's own
+    walk; CHANGED walks the page as an ordinary page, first (A1); a page
+    past the new end walks from the first page (shift+F3: the last).
+
+    Pages and ordinals 0-based. Every row puts the search's start page
+    where master's walk (no place) answers elsewhere, so each fails with
+    the place reverted; U7 and U13 are guards of what stays."""
+
+    START = 8                           # master's walks start here
+
+    def hits(self, page, spans):
+        """A page's hits, one per span start, in order (ordinal = index)."""
+        return [Hit(page, 0, start, start + 1) for start in spans]
+
+    def session(self, n_pages=10):
+        return pdftext.SearchSession("x", n_pages, self.START)
+
+    def version(self, s, pages, n_pages=None, read=True, unindexed=()):
+        """A document version, as a reload's index brings it: `pages`
+        {page: [span, ...]} its candidates, read when `read`; the page
+        count changed (and start_page clamped) as _reloaded does."""
+        if n_pages is not None:
+            s.n_pages = n_pages
+            s.start_page = min(s.start_page, max(0, n_pages - 1))
+        s.indexed = set(range(s.n_pages)) - set(unindexed)
+        s.candidates = set(pages)
+        if read:
+            for page, spans in pages.items():
+                s.record_page(page, self.hits(page, spans))
+
+    def reload(self, s, pages, **version):
+        s.forget()
+        self.version(s, pages, **version)
+
+    def step(self, s, direction, pages, failed=(), bound=20):
+        """One F3 (or shift+F3) as the Viewer drives it: every NEED answered
+        from `pages`; a page in `failed` fails its read again (mark_failed),
+        as the backend contract has it. A walk that keeps asking ends the
+        row at `bound` NEEDs."""
+        for _ in range(bound):
+            outcome = s.advance(direction)
+            if outcome[0] != pdftext.NEED:
+                return outcome
+            page = outcome[1]
+            if page in failed:
+                s.mark_failed(page)
+            else:
+                s.record_page(page, self.hits(page, pages.get(page, [])))
+        self.fail("the walk asked for a page %d times" % bound)
+
+    V1 = {2: [1], 4: [1, 5, 9], 7: [3]}
+
+    def test_U1_forget_with_a_cursor_keeps_the_place(self):
+        s = self.session()
+        self.version(s, self.V1)
+        s.cursor = (4, 1)
+        read = s.resolved[4]
+        s.forget()
+        self.assertEqual(s.place, (4, 1, self.hits(4, [1, 5, 9])))
+        self.assertIsNot(s.place[2], read)
+        self.assertIsNone(s.cursor)
+        self.assertEqual(s.advance(), (pdftext.PENDING, 0, 10))
+
+    def test_U2_same_goes_on_past_the_old_match(self):
+        """Master from the start page: forward p.2's, backward p.7's."""
+        for cursor, direction, answer in (((4, 1), 1, (4, 2)),
+                                          ((4, 1), -1, (4, 0)),
+                                          ((4, 2), 1, (7, 0)),
+                                          ((4, 0), -1, (2, 0))):
+            s = self.session()
+            self.version(s, self.V1)
+            s.cursor = cursor
+            self.reload(s, self.V1)
+            self.assertEqual(self.step(s, direction, self.V1),
+                             (pdftext.HIT,) + answer, (cursor, direction))
+
+    def test_U3_changed_walks_the_page_from_its_first_match(self):
+        new = {2: [1], 4: [1, 5, 7, 9], 7: [3]}
+        for direction, answer in ((1, (4, 0)), (-1, (4, 3))):
+            s = self.session()
+            self.version(s, self.V1)
+            s.cursor = (4, 1)
+            self.reload(s, new)
+            self.assertEqual(self.step(s, direction, new),
+                             (pdftext.HIT,) + answer, direction)
+
+    def test_U3b_a_fix_or_a_reflow_passes_nothing_on_the_page(self):
+        """A1's S1: P "A B C D", cursor B; A and B fixed, P "C D": C. S3, a
+        reflow: P "A B", cursor B; A and B pushed onto P-1, C up from P+1:
+        C."""
+        old = {2: [1], 4: [10, 20, 30, 40], 7: [3]}
+        new = {2: [1], 4: [30, 40], 7: [3]}
+        s = self.session()
+        self.version(s, old)
+        s.cursor = (4, 1)
+        self.reload(s, new)
+        self.assertEqual(self.step(s, 1, new), (pdftext.HIT, 4, 0))
+        self.assertEqual(s.current(), Hit(4, 0, 30, 31))
+        old = {3: [5], 4: [10, 20], 5: [30]}
+        new = {3: [5, 50, 60], 4: [1], 5: []}
+        s = self.session()
+        self.version(s, old)
+        s.cursor = (4, 1)
+        self.reload(s, new)
+        self.assertEqual(self.step(s, 1, new), (pdftext.HIT, 4, 0))
+
+    def test_U3c_shift_f3_on_a_page_with_a_match_added_above(self):
+        """A4: P "A B", cursor B; P "new A B": shift+F3 B, A, new --
+        nothing on P passed (C1b, the mirror of A1)."""
+        s = self.session()
+        self.version(s, {2: [1], 4: [20, 30]})
+        s.cursor = (4, 1)
+        new = {2: [1], 4: [5, 25, 35]}
+        self.reload(s, new)
+        self.assertEqual([self.step(s, -1, new) for _ in range(4)],
+                         [(pdftext.HIT, 4, 2), (pdftext.HIT, 4, 1),
+                          (pdftext.HIT, 4, 0), (pdftext.HIT, 2, 0)])
+
+    def test_U3d_the_same_count_with_a_span_moved_is_changed(self):
+        """Spec check finding 1: SAME is the hit LISTS equal, not their
+        counts. P "A B", cursor A; A fixed and a match added after B: P
+        "B X", the same count -- F3 lands on B, not X."""
+        s = self.session()
+        self.version(s, {2: [1], 7: [2, 10], 9: [4]})
+        s.cursor = (7, 0)
+        new = {2: [1], 7: [2, 20], 9: [4]}
+        self.reload(s, new)
+        self.assertEqual(self.step(s, 1, new), (pdftext.HIT, 7, 0))
+
+    def test_U4_fewer_matches_than_the_ordinal(self):
+        new = {2: [1], 4: [1, 5], 7: [3]}
+        for direction, answer in ((1, (4, 0)), (-1, (4, 1))):
+            s = self.session()
+            self.version(s, self.V1)
+            s.cursor = (4, 2)
+            self.reload(s, new)
+            self.assertEqual(self.step(s, direction, new),
+                             (pdftext.HIT,) + answer, direction)
+
+    def test_U4b_an_ordinal_past_the_old_list_is_changed(self):
+        """Spec check finding 9: a cursor's ordinal past its page's list as
+        read (a live row of an older list previewed on a re-read page) is
+        not SAME even when the lists are equal: the page is walked from
+        its first match (shift+F3: its last), never left at once."""
+        for direction, answer in ((1, (4, 0)), (-1, (4, 1))):
+            s = self.session()
+            self.version(s, {2: [1], 4: [1, 5], 7: [3]})
+            s.cursor = (4, 3)
+            self.reload(s, {2: [1], 4: [1, 5], 7: [3]})
+            self.assertEqual(self.step(s, direction, {}),
+                             (pdftext.HIT,) + answer, direction)
+
+    def test_U5_the_page_no_candidate_now(self):
+        new = {2: [1], 7: [3]}
+        for direction, answer in ((1, (7, 0)), (-1, (2, 0))):
+            s = self.session()
+            self.version(s, self.V1)
+            s.cursor = (4, 0)
+            self.reload(s, new)
+            self.assertEqual(self.step(s, direction, new),
+                             (pdftext.HIT,) + answer, direction)
+
+    def test_U6_the_page_past_the_new_end(self):
+        """10 pages -> 5, the new last page holding matches: forward from
+        the first page (not the last page's), backward the last page's.
+        Master: from the clamped start page (3 here)."""
+        new = {1: [3], 4: [2, 6]}
+        for direction, answer in ((1, (1, 0)), (-1, (4, 1))):
+            s = pdftext.SearchSession("x", 10, 3)
+            self.version(s, {8: [1]})
+            s.cursor = (8, 0)
+            self.reload(s, new, n_pages=5)
+            self.assertEqual(self.step(s, direction, new),
+                             (pdftext.HIT,) + answer, direction)
+
+    def test_U7_nothing_anywhere_is_none_and_the_place_stays(self):
+        """Guard: a query that matches nothing now says so; a later reload
+        may bring matches back."""
+        s = self.session()
+        self.version(s, self.V1)
+        s.cursor = (4, 1)
+        self.reload(s, {})
+        self.assertEqual(self.step(s, 1, {}), (pdftext.NONE,))
+        self.assertEqual(s.place[:2], (4, 1))
+
+    def test_U8_two_reloads_with_no_landing_keep_the_first_place(self):
+        s = self.session()
+        self.version(s, self.V1)
+        s.cursor = (4, 1)
+        self.reload(s, {2: [1], 4: [1, 5], 7: [3]})
+        self.reload(s, self.V1)
+        self.assertEqual(s.place, (4, 1, self.hits(4, [1, 5, 9])))
+        self.assertEqual(self.step(s, 1, self.V1), (pdftext.HIT, 4, 2))
+
+    def test_U9_a_landing_between_two_reloads_moves_the_place(self):
+        s = self.session()
+        self.version(s, self.V1)
+        s.cursor = (4, 1)
+        self.reload(s, self.V1)
+        self.assertEqual(self.step(s, 1, self.V1), (pdftext.HIT, 4, 2))
+        self.reload(s, self.V1)
+        self.assertEqual(s.place[:2], (4, 2))
+        self.assertEqual(self.step(s, 1, self.V1), (pdftext.HIT, 7, 0))
+
+    def test_U10_the_page_unread_is_asked_first_unindexed_is_passed(self):
+        for direction in (1, -1):
+            s = self.session()
+            self.version(s, self.V1)
+            s.cursor = (4, 1)
+            self.reload(s, self.V1, read=False)
+            self.assertEqual(s.advance(direction), (pdftext.NEED, 4))
+        s = self.session()
+        self.version(s, self.V1)
+        s.cursor = (4, 1)
+        new = {2: [1], 7: [3]}
+        self.reload(s, new, unindexed=(4, 5))
+        self.assertEqual(self.step(s, 1, new), (pdftext.HIT, 7, 0))
+        self.assertEqual(s.unread_passed, 2)
+
+    def test_U11_first_unread_starts_at_the_place(self):
+        s = self.session()
+        self.version(s, self.V1)
+        s.cursor = (4, 1)
+        s.forget()
+        self.assertEqual((s.first_unread(1), s.first_unread(-1)), (4, 4))
+        s.indexed = {4}
+        self.assertEqual((s.first_unread(1), s.first_unread(-1)), (5, 3))
+        s = pdftext.SearchSession("x", 10, 2)
+        self.version(s, {8: [1]})
+        s.cursor = (8, 0)
+        s.forget()
+        s.n_pages = 5
+        self.assertEqual((s.first_unread(1), s.first_unread(-1)), (0, 4))
+
+    def test_U12_the_only_match_on_the_page_wraps_onto_itself(self):
+        only = {4: [5]}
+        for direction in (1, -1):
+            s = self.session()
+            self.version(s, only)
+            s.cursor = (4, 0)
+            self.reload(s, only)
+            self.assertEqual(self.step(s, direction, only),
+                             (pdftext.HIT, 4, 0), direction)
+
+    def test_U13_no_cursor_and_no_place_is_the_start_page(self):
+        """Guard: as today (pins test_P3_first_unread_follows_a_reload_
+        that_shortened_the_file's premise)."""
+        s = self.session()
+        self.version(s, self.V1)
+        self.reload(s, self.V1)
+        self.assertIsNone(s.place)
+        self.assertEqual(self.step(s, 1, self.V1), (pdftext.HIT, 2, 0))
+        self.assertEqual(s.first_unread(1), None)
+
+    def test_U14_the_old_page_never_read_is_changed(self):
+        """The cursor on a page the session had not read (X-A5's form):
+        old hits unknown, never SAME."""
+        s = self.session()
+        self.version(s, self.V1)
+        del s.resolved[4]
+        s.cursor = (4, 2)
+        self.reload(s, self.V1)
+        self.assertIsNone(s.place[2])
+        self.assertEqual(self.step(s, 1, self.V1), (pdftext.HIT, 4, 0))
+
+    def test_U15_the_page_failed_after_the_reload_is_never_asked(self):
+        """Spec check finding 2: P's text fails after the reload: the walk
+        goes on to the next candidate (shift+F3: the previous); asking for
+        P again would park F3 under "searching page P..." for a read that
+        never happens."""
+        for direction, answer in ((1, (7, 0)), (-1, (2, 0))):
+            s = self.session()
+            self.version(s, self.V1)
+            s.cursor = (4, 1)
+            self.reload(s, self.V1, read=False)
+            self.assertEqual(self.step(s, direction, self.V1, failed={4}),
+                             (pdftext.HIT,) + answer, direction)
+
+
 class TestAbsorbRetainedIndex(unittest.TestCase):
     """The index belongs to the document, not to a query.
 
