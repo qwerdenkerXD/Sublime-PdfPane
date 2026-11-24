@@ -1158,19 +1158,19 @@ Built (design `~/.claude-scratch/pdfpane/f15/design-min.md` §4; `docs/PLAN.md`'
 *A PDF of another WSL distribution is refused (F15)*). With mutool, Poppler
 or synctex in WSL, a `\\wsl.localhost\X\...` PDF of another distribution
 than the default is refused before any run names it. The headless half is
-test_renderer `TestOtherDistro`, matches_probe M9-M10 and savenet_probe
+test_renderer `TestOtherDistro`, matches_probe M9-M10s and savenet_probe
 1501-1505. Every run: his default distribution only -- no second
 distribution, no `wsl --set-default`, nothing installed by the job. The
 fixture (his answer to Q1, "OK"): `\\wsl.localhost\<default>\tmp\pdfpane-f15\`
 with `a.pdf`, a C: copy reached through `\mnt\c`, and for R2s `a.tex` with
 its `a.synctex.gz`, made and removed by the job.
 
-- [ ] **Your eye, on R3's shots** (`~/.claude-scratch/pdfpane/f15/rig/shots/r3-bars.png`, six bars stacked; per
-      shot `rig/runs/20261123-153719-f15-r3-4215/` 16-r3-s1-bar, 49-R3-save, 58-r3-sync-bar, 81-r3-save-as; S2 in
-      `-153924-f15-r4-4215/16-r4-s2-bar.png`): is each bar line -- S1, the synctex S1, S3, S2 -- readable whole at
-      your window width? At the rig's 1920 px S1 is cut after "(a \\wsl.localhost\NoSuchDistro\..." and the
-      synctex S1 at "from a mount of U"; the console carries both whole. (S1m and the paused Find All line cannot
-      be produced live here.)
+- [ ] [dev rig] **The short bar lines** (PLAN *F15's refusals on the bar*; his answer to the eye box on R3's
+      shots, 2026-11-24: "shorter line"): R3's open and forward search, R4's S2, on the build. **Pass:** the bar
+      reads "PdfPane: could not open a.pdf -- a.pdf is inside WSL's \<X\>, PdfPane runs mutool in \<D\> -- see the
+      console", "PdfPane: SyncTeX failed (a.tex is inside WSL's \<X\>, PdfPane runs synctex in \<D\> -- see the
+      console)" and S2's "... could not be asked for its default distribution -- see the console", each whole at
+      1920 px; the console has each whole sentence as before. Then your eye: readable whole at your width?
 
 ## 17. Forward search's answer on the .tex — new, 2026-11-23
 

@@ -106,6 +106,76 @@ step in `flush_pending` (fixed), and five naming calls on views that have no
 file at all — the find diagnostics, the SyncTeX status, the extracted-text
 output and the two self-check views. Nothing else to do.
 
+## F15's refusals on the bar: a short line, the whole sentence on the console  *(built 2026-11-24, branch `wording`)*
+
+**The finding (f15 rig F6, VERIFY §16's eye box).** S1 did not fit the status bar at 1920 px: the open's line was cut
+after "(a \\wsl.localhost\NoSuchDistro\...", the synctex S1 at "from a mount of U" (`f15/rig/shots/r3-bars.png`).
+**His decision (2026-11-24): "3. shorter line".**
+
+**The rule.** The bar shows a short true line naming the file and both distributions; the console keeps the whole
+sentence with every way out, as before, in the same event. Each refusal carries its bar form as `brief`
+(`renderer.Said.brief`, set by `OtherDistro`), written by the same function as its sentence (`_refused` calls the
+writer twice, `brief=True` the second time; M16 pins one writer per sentence, bar forms included):
+
+| sentence | bar form |
+|---|---|
+| S1 (mutool; Poppler names pdftoppm) | *a.pdf is inside WSL's Debian, PdfPane runs mutool in Ubuntu-24.04 -- see the console* |
+| S1, synctex | *a.tex is inside WSL's Debian, PdfPane runs synctex in Ubuntu-24.04 -- see the console* |
+| S1m | *a.pdf is opened through WSL's Debian, PdfPane runs mutool in Ubuntu-24.04: open it as C:\work\a.pdf* (its one way out) |
+| S2 | *a.pdf is inside WSL's Debian, and WSL could not be asked for its default distribution -- see the console* |
+
+`declined.said_text` keeps the brief on the `SaidText`; `declined.reason` and `viewer.own_line` show it
+(`declined.bar_said`); every other text is as before. Surfaces (bar → console):
+
+| surface | bar, now | console (unchanged) |
+|---|---|---|
+| open, a new tab | "PdfPane: could not open a.pdf -- \<brief\>" | `_loaded`'s and `_open_failed`'s lines with the whole sentence |
+| open, a kept tab (`pdfpane_err`) | the same | the same |
+| reload, file unchanged (`pdfpane_err`) | "PdfPane: could not read a.pdf again (\<brief\>)" | "PdfPane: reload of \<path\> failed: \<S\>" |
+| reload, file changed (the declined line) | "PdfPane: a.pdf changed on disk and could not be read (\<brief\>) -- PdfPane: Reload tries again" | the same reload line |
+| forward / inverse search | "PdfPane: SyncTeX failed (\<brief\>)" | `_console_detail`'s "SyncTeX failed -- \<S\>" |
+| Find All's source-links line (header and foot) | "source links: \<brief\> -- ..." | "SyncTeX lookup failed -- \<S\>" and "Find All's source links paused -- \<S\>" (`_pause_for`'s `whole`) |
+| save (the save net) | unchanged: its FOUND line was short already ("... (see the console)") | "could not write the annotations into a.pdf (\<S\>)" |
+| render, Save As, Copy, print, text | unchanged: a plain-string error was "-- see the console" already; one through `reason` gets the brief | the whole text, as before |
+| SyncTeX status's report | unchanged: a report tab, not a bar ("the query itself failed: OtherDistro: \<S\>") | -- |
+
+The Find All line counts as a bar: one status line in the panel's header phantom and the tab's header. Its answer
+carries the brief as a fifth field (`("failed", S, "", "distro", brief)`); the row's stored reason stays the whole
+sentence. README and the settings comment never quoted the bar sentence (M18's sentence is unchanged).
+
+**Rows** (reverts in `~/.claude-scratch/pdfpane/wording/reverts.md`, `__pycache__` purged, `PYTHONDONTWRITEBYTECODE=1`):
+test_renderer `TestOtherDistro` M1/M3/M7 pin every brief; test_declined the brief through `reason`, `said_text` and
+`failed_line`; savenet_probe 1504 (an S2 arm added), 1505 (reload lines, the console whole) and 1502 (the kept tab's
+own line); matches_probe M9, M10 and the new M10s (forward and inverse search); test_wiring M16 (the bar forms'
+writers). Red on master 372b606 and on each revert: `reason` without the brief, `own_line` without it, `said_text`
+dropping it, `_lookup_answer` without it, no brief written. Changed knowingly: savenet_probe 1502/1504/1505 and
+matches_probe M9/M10 pinned the bar with the whole sentence.
+
+## A clone whose load fails freezes Find All's lists with the true cause (E10K)  *(built 2026-11-24, branch `wording`)*
+
+**The finding (E10 review item 4, `~/.claude-scratch/pdfpane/e10/review.md` §4, its row E10K).** When the Split View
+clone a list was parked for (E10) fails its load -- `_kept`: a load error or a locked file -- or attach finds its file
+missing (`say_missing`), the results tab froze "frozen: as read before c.pdf was closed … open it and Find All again"
+while the clone's tab was still open, saying "could not open …" / "needs a password" / "is not there right now".
+"Closed" is false there. **His decision (2026-11-24): "2. fix it".**
+
+**The rule.** `listing.gone_status` takes two more causes: `UNOPENED` (the clone's load failed) and `MISSING` (its file
+is not there); `CLOSED` stays for a real close. `_kept` closes the Viewer with `UNOPENED` (`Viewer.close(gone=...)` →
+`_lists_closing(gone)`), attach's missing branch tells the parked lists `MISSING` (`_lists_parked_gone(key, cause)`,
+the one teller of parked lists, CLOSED for E10/E10-CS). A results tab freezes:
+- *frozen: as read before c.pdf could not be opened (…) -- … -- its tab says why; once it opens, Find All again*
+- *frozen: as read before c.pdf went missing (…) -- … -- once it is back, Reload its tab and Find All again*
+
+Otherwise both behave as a close's freeze (`_HELD_FREEZES`): the rows kept, a follow goes through `open_at`, which
+brings the clone's tab with its own line (master did the same under "closed"); after a restart the refusal names the
+cause ("c.pdf could not be opened, and its matches were not kept across the restart"). A panel goes, as before.
+
+**Rows** (tab_probe `E10K`; reverts in `~/.claude-scratch/pdfpane/wording/reverts.md`): a load error, a locked file,
+missing (each: the clone tab open with its line; frozen with the true cause and its way on; nothing parked; the header
+too), and the ctrl+w control ("was closed"). Red on master 372b606 (the three failing arms), on R1 (`_kept` with no
+cause) and R2 (the missing branch telling CLOSED); the control, E10 and E10CS green throughout. test_wiring's
+parked-lists pins and its state inventory (`_FROZE_BY`) changed knowingly.
+
 ## The renderer arm reloads once, not at every tick (M-10)  *(built 2026-11-24, branch `reload-loop`)*
 
 **The bug (attack M-10, `~/.claude-scratch/pdfpane/f15/attack-min-messages.md`; his "5. ok" 2026-11-24).** A tab
@@ -259,9 +329,9 @@ heir (no renderer, stuck, `_drawn_already`, retired); the `CLOSED` exclusion is 
 closed views valid); the panel form freezes and leaves nothing parked (master leaked the `_LIST_HEIRS` entry); reverts
 red; 1907 OK, 53/0, boot 270/270. Close Selected Tabs, which fires no `on_pre_close`/`on_close`, left a Viewer-less
 heir's line "the PDF moved to its other view …" until a restart: built 2026-11-24 as its own item, *E10-CS* above
-(the freeze at `on_close_buffer` too). Declared here: a heir whose
-load fails (`_kept`, a missing or locked file) freezes the lists "as read before c.pdf was closed" while the heir tab
-stays open with its own true line (master behaviour, outside this fix).
+(the freeze at `on_close_buffer` too). A heir whose load fails (`_kept`, a locked file) or whose file is missing froze
+the lists "as read before c.pdf was closed" while the heir tab stayed open: fixed 2026-11-24, *A clone whose load
+fails freezes Find All's lists with the true cause (E10K)* above.
 
 ## Forward search's answer on the .tex (F15 rig F5)  *(built 2026-11-23, branch `forward-line`)*
 
@@ -425,7 +495,8 @@ console, a loaded tab's Reload lines, forward and inverse search, SyncTeX status
 once on S1, `PAUSED["distro"]`, no retry), and the save net: two causes, `FOUND["distro"]` (*... found it in a WSL
 distribution other than your default (see the console); Save As writes them to a copy on a Windows drive*, without a
 Viewer *they stay in this tab*) and `FOUND["distro unasked"]` (*... save again*, without a Viewer *PdfPane: Reload,
-then save again*). README and the tool paths' settings comment say it in one sentence (M18).
+then save again*). README and the tool paths' settings comment say it in one sentence (M18). Since 2026-11-24 the bar shows each
+sentence's short bar form and the console the whole: *F15's refusals on the bar* above.
 
 **Declared (the severity rule; one line each).**
 - **The save's race -- his decision (Q3, 2026-11-23: "a", declare it).** A `wsl --set-default` landing in the
@@ -488,7 +559,8 @@ runs, 4215, R1/R2/R2s/R3 also 4213, his default Ubuntu-24.04, WSL mutool 1.23.10
 176-206 ms warm (an open's 188-242 ms on a worker, a save's 166-225 ms on the UI thread); R2 four spellings open and a
 mark saves in place (bytes checked inside WSL); R2s forward and inverse search through the share; **RW his winget
 mutool 1.28.5 opens, renders and saves a mark in place on a `\\wsl.localhost` PDF -- the Windows clause of S1 stays**;
-R3 S1's text whole in the status and the console (on screen cut at 1920 px -- his eye, VERIFY §16) with no run naming the document, S3 with Sublime's box, the mark pending, Save As writes the
+R3 S1's text whole in the status and the console (on screen cut at 1920 px -- his eye, VERIFY §16; his answer
+2026-11-24, "shorter line": *F15's refusals on the bar* above) with no run naming the document, S3 with Sublime's box, the mark pending, Save As writes the
 copy (master under the same fake writes the mark); R4 S2 in WSL's own words, asked again; R5 print adds no ask. The rig
 found F1 (a drive-path print asked once, and a failing ask would have said a false S2 naming source.pdf) -> fixed
 (print's own copy is not a document, above), rerun 4/4: 0 asks. Not reachable live: S1m (Windows itself denies
@@ -2285,6 +2357,12 @@ to spare a restored PdfPane tab Sublime's "changed on disk" box (B20). Stage 1 i
 better in every one of them.
 
 ## Where 2026-09-23 left it — READ THIS FIRST
+
+**2026-11-24: F15's bar lines are short, and a failed clone's lists say why** (branch `wording`): a refusal of
+another WSL distribution's PDF shows a short line on the bar (the file and both distributions, "-- see the
+console") and its whole sentence on the console; a Find All list parked for a clone whose load fails or whose file is
+missing freezes "could not be opened" / "went missing", never "was closed" while that tab is open. The sections:
+*F15's refusals on the bar* and *A clone whose load fails freezes Find All's lists with the true cause (E10K)*.
 
 **2026-11-23: a PDF of another WSL distribution is refused** (F15, branch `f15-min`): with a WSL tool, a
 `\\wsl.localhost\X\...` document of another distribution than the default is refused before any run names it, with a
