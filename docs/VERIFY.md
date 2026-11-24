@@ -34,7 +34,7 @@ left, each answerable by a run of that rig (`../PdfPane-Rig`, frozen since
 2026-10-14) on its clean profile once its next build step (stage 1b) is in.
 Its first batch (2026-10-10) answered five, narrowed two, and found that a PDF
 tab never wears a project's scheme. Boxes marked [dev rig] are the dev rig's
-(`../PdfPane-DevRig`), the small rig agents drive while building: 32 are
+(`../PdfPane-DevRig`), the small rig agents drive while building: 33 are
 open, and Copy ▸ Image's jobs ran on it.
 Skip them in a sitting; a run that settles one moves it to
 *Answered* like any tick. Section 2 is gone from this list: it was a design
@@ -1098,6 +1098,14 @@ that appears on a few dozen pages, then Find All.
       `frozen: as read before c.pdf was closed (…)`, its subscription gone, also 6 s later. And E10-CS: the
       closesel rig's jobs `cs-e10-other` and `cs-e10-same` (`~/.claude-scratch/pdfpane/closesel/tools/mk.py`), the
       heir closed by Close Selected Tabs, 4215 and 4213: the same frozen line, `_LIST_HEIRS` empty, also 6 s later.
+- [ ] [dev rig] **Close Selected S1-S3 on the build** (PLAN *Close Selected Tabs runs Find All's close handling*):
+      the closesel rig2's jobs `cs2-s1-cs`, `cs2-s2-cs`, `cs2-s3-cs` (`~/.claude-scratch/pdfpane/closesel/rig2/tools/mk2.py`),
+      4215 and 4213, each beside its ctrl+w control (`cs2-s*-ctl`). **Pass:** S1 -- after the results tab + u.txt are closed by Close Selected Tabs, its list is out of
+      `_TABS` and its tick stops; Find All "the" again opens a new results tab beside c.pdf. S2 -- after c.pdf + u.txt
+      are closed that way, the panel's list points at the clone; Enter on the last row turns the clone to page 69, Down
+      previews row 2, no "not ready yet". S3 -- after the primary results tab + u.txt are closed that way and c.pdf is
+      then closed, the clone shows 91 `p. N (old):` labels, the name `... (old)` and the `frozen: as read before c.pdf
+      was closed` header.
 
 ## 14. Fresh-open landings — new, 2026-11-17
 

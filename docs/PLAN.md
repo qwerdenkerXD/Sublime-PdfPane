@@ -106,6 +106,42 @@ step in `flush_pending` (fixed), and five naming calls on views that have no
 file at all — the find diagnostics, the SyncTeX status, the extracted-text
 output and the two self-check views. Nothing else to do.
 
+## Close Selected Tabs runs Find All's close handling (Close Selected S1-S3)  *(built 2026-11-24, branch `close-selected`)*
+
+**The bugs (rig, `~/.claude-scratch/pdfpane/closesel/rig2/README.txt`: each 3/3 on 4215, 1/1 on 4213 at f364f69, every
+ctrl+w control good).** Close Selected Tabs fires no `on_pre_close` and no `on_close`, so `matches.view_closed` never ran
+for the views it closed. S1: a results tab closed that way kept its list (in `_TABS`, ticking every 120 ms, subscribed),
+and Find All of the same query opened nothing and said 'PdfPane: Find All "the" -- the list is in its tab'. S2: the
+panel's list kept the closed PDF view as `pdf_view_id`: Enter and Down said 'PdfPane: c.pdf is not ready yet' while its
+Split View clone showed the PDF. S3: a results tab's clone whose primary closed that way never got the freeze (no
+'(old)', the old header, the old name): the writes went to the closed primary. All three class 1 (a lying line or tab).
+
+**The rule: the views it closed are those its window listed at `on_window_command('close_selected')` that no window
+lists at its `on_post_window_command`; each gets on_close's Find All handling there.** Measured at the post-command: the
+closed views are out of every `window.views()`, `window()` None, `is_valid()` still True or already False -- so the test
+is the listing, never `is_valid()`. The listener keeps the window's views by ids (`_close_selected_seen`) and hands each
+one gone to `matches.view_gone(view_id, buffer_id)` (`_close_selected_gone`); on_close's `view_closed(view)` is now that
+same call, so ctrl+w and Close Selected run one path, by ids (a closed view can be invalid by the post, its
+`buffer_id()` then not its own). The other views of a buffer come from one helper by the windows (`_open_views`, the
+listing and `V.CLOSED`): for the PDF's lists as before, and now for a results tab's own views too, not through the
+closed primary's `buffer().views()`. Why the post-command and not `on_close_buffer`: S2 and S3 keep a clone, so the
+buffer hook never comes. Only Find All's close handling moves; on_close's other steps (findui's per-view state, a carry,
+the deactivation FIFO, the read-back) stay class 3 (sweep S4-S8) and are not routed here.
+
+**Rows** (tab_probe `CS1`-`CS3`, each arm by Close Selected and by ctrl+w; test_wiring
+`TestCloseSelectedRunsFindAllsClose`; a FakeTab gone invalid now takes no command, as rig2 S3 saw; reverts in
+`~/.claude-scratch/pdfpane/closesel/reverts2.md`, `__pycache__` purged, `PYTHONDONTWRITEBYTECODE=1`): CS1 the list ends,
+its tick stops, Find All again opens a new live tab (the post first, the buffer hook first); CS2 the list moves to a
+same-window clone and Enter reaches the clone's Viewer with no 'not ready', or the panel goes when the clone is in
+another window only; CS3 the clone becomes the list's surface: rows read after the close reach it, and the PDF's close
+freezes it ('(old)' labels, name, header), finished and mid-read.
+Red on master 8851cb7 core (12 checks: every Close Selected arm; every ctrl+w control and E10CS green), on RV2 (the
+post-command's call removed) and on RV3 ("closed" tested by `is_valid()`, which the fake, like the rig at the post,
+still answers True). Not pinned: RV4 (the results tab's rest through the primary's `self.views()`) stays green, as the
+fake's closed primary still answers `buffer()`; the helper is kept because the listing is the closed test the rig
+measured. RV5 shows the new FakeTab guard is what lets the fake see S3: without it the dead primary's writes reach the
+clone's shared text and CS3's label checks go green on master.
+
 ## E10's parked lists freeze on Close Selected Tabs too: `on_close_buffer` (E10-CS)  *(built 2026-11-24, branch `close-buffer`)*
 
 **The bug (rig, `~/.claude-scratch/pdfpane/closesel/README.txt`: 4/4 on 4215, 1/1 on 4213 at f364f69).** E10's freeze
