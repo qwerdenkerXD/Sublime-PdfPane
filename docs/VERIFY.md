@@ -34,7 +34,7 @@ left, each answerable by a run of that rig (`../PdfPane-Rig`, frozen since
 2026-10-14) on its clean profile once its next build step (stage 1b) is in.
 Its first batch (2026-10-10) answered five, narrowed two, and found that a PDF
 tab never wears a project's scheme. Boxes marked [dev rig] are the dev rig's
-(`../PdfPane-DevRig`), the small rig agents drive while building: 45 are
+(`../PdfPane-DevRig`), the small rig agents drive while building: 32 are
 open, and Copy ▸ Image's jobs ran on it.
 Skip them in a sitting; a run that settles one moves it to
 *Answered* like any tick. Section 2 is gone from this list: it was a design
@@ -1182,44 +1182,11 @@ cropped.tex, bare.pdf / bare.tex); FwdProbe also logs every view's `pdfpane_forw
 every press real, from the palette (at most 3 tries). Control: master 903d550 on RF1/RF2, where the `.tex` bar is
 empty.
 
-- [ ] [dev rig] **RF1** (4215 + 4213) A1 success, side by side. **Working:** the bar strips at +0.5 / +2 s show
-      "Line 5, Column 1", then "PdfPane: chapter.tex:5 is on page 2"; gone at +7 s; the PDF still scrolls and shows
-      the band. **Answers:** status.txt "view <tex> set pdfpane_forward" within 0.3 s of the press, erased at +6.0 s.
-- [ ] [dev rig] **RF2** (both) A2, the real "not part of". **Working:** the `.tex` bar shows "cropped.tex is not part
-      of main.pdf -- …" at +0.5 / +2 s; the PDF does not move. **Answers:** as RF1.
-- [ ] [dev rig] **RF3** (both) A3, a faked timeout. **Working:** the `.tex` bar shows "SyncTeX failed (timed out)".
-      **Answers:** as RF1.
-- [ ] [dev rig] **RF4** (both) A4a the first press (the box), A4b a repeat. **Working:** A4a the box as before, and
-      after Enter the `.tex` bar shows "no SyncTeX data beside bare.pdf …" until +6 s from the write; A4b the line, no
-      box. **Answers:** as RF1.
-- [ ] [dev rig] **RF5** (4215) A5, the PDF in a second window behind. **Working:** w2's bar (the `.tex`'s) shows the
-      success line; the flash and the "already open" line as before (D7). **Answers:** SNAP: w2 active, the key set.
-- [ ] [dev rig] **RF6** (both) one group: main.pdf a tab behind chapter.tex; a success. **Working:** the `.tex` bar
-      shows "chapter.tex:5 is on page 2", and the PDF tab is not shown. **Answers:** as RF1.
-- [ ] [dev rig] **RF7** (4215) FS-4: no PDF open, one group; (a) main.pdf, (b) fwd-clamp's fig.pdf with its own
-      `.tex`. **Record** the ms from the press to the `.tex` line, and whether it comes before the PDF tab is ever
-      shown. **Pass:** (a) under 1 s; (b) is a measurement, a wait is reported as a finding. **Answers:** status.txt
-      and the ACT lines.
-- [ ] [dev rig] **RF8** (4215) a word double-clicked in the `.tex`, then the press. **Working:** at +2 s the bar shows
-      "N characters selected" AND the line. **Answers:** SNAP and the still.
-- [ ] [dev rig] **RF9** (4215) two presses: press 1 faked to hang 3 s (FwdProbe's gated fake run_synctex, undone as in
-      A3), press 2 a real success 1 s later. **Working:** the `.tex` shows press 2's line, never "timed out"; the PDF's
-      key ends on press 1's failure (D1). **Answers:** status.txt's order.
-- [ ] [dev rig] **RF10** (4215) a plugin reload 1 s after a press. **Working:** the snap at +0.5 s shows the line; the
-      snap right after the reload shows no `pdfpane_forward` on the `.tex`, nor at +7 or +30 s; the control without
-      the reload shows the line at +2 s. **Answers:** status.txt: erased at the reload.
-- [ ] [dev rig] **RF11** (4215) keep_focus false (`view.run_command("pdf_pane_forward_search", {"keep_focus":
-      false})` through the py verb). **Working:** the PDF's bar shows the line once, no transient; the `.tex` key is
-      set. **Answers:** SNAP.
-- [ ] [dev rig] **RF12** (4215 + 4213) the stale caveat: the sidecar `os.utime`d 2 min older than the PDF through the
-      py verb, then a success press (chapter.tex:5). **Working:** the strips at +0.5 / +2 s show the whole line, ending
-      "(SyncTeX data is 2 minutes older than the PDF -- rebuild it)". **Record** the x where the line ends at 1920 px
-      (the evidence for the F15 rig's F6 question). **Answers:** status.txt and bars-RF12.png.
-- [ ] [dev rig] **RF13** (4215, optional) a success press, then a new main.pdf put at +1 s (the rig's `put`).
-      **Working:** the `.tex` key is erased at the reload, with the PDF's line. **Answers:** status.txt.
-- [ ] **Your eye, on the stills:** `stills/bars-RF*.png` (the "PdfPane: …" text after "Line N, Column 1" at +0.5 / +2
-      s, and gone at +7 s), RF6's still (the `.tex` in front, with the line), RF8's, and RF12's strip (the whole
-      caveat, and where it ends).
+- [ ] **Your eye, on the stills** (`~/.claude-scratch/pdfpane/fwdfail/rig2/stills/`): `allbars-left-core-4215.png`
+      beside `allbars-left-core-master.png`, and `bars-RF*.png` -- Sublime draws PdfPane's text BEFORE "Line N, Column
+      1": "PdfPane: chapter.tex:5 is on page 2, Line 5, Column 1" at +0.5 / +2 s, only "Line 5, Column 1" at +7 s;
+      master never shows PdfPane's text. Also RF6's still (the `.tex` in front, with the line), RF8's ("…, 4 characters
+      selected") and RF12's strip (the whole caveat, ending at x ~494 of a 1920 px bar).
 
 ## 7. Before release (M5), and only then
 
@@ -1403,6 +1370,7 @@ in `docs/PLAN.md`; this is only an index so nothing looks unasked.
 | RIG-EX1: does a normal exit leave no scratch folder and no print lock (the dev rig, 86dc5f4, 2026-11-22, 4215 ×3 and 4213 ×1)? | **Yes** — after each `run_command('exit')` (nothing reaped) the run's private temp held neither the `pdfpane-mutool-*` folder nor the `pdfpane-instance-*.lock`; master 56735f1's control left both. PdfPane's `on_exit` ran first of the listeners, printed nothing (the exit's captured output empty, 5/5), atexit still never ran; `on_exit`, a `set_timeout` callback and a rig step share the plugin host's MainThread (4215 and 4213), so `open_it`'s premise holds; 4213 dispatches `on_exit` at a real exit as 4215 does. PLAN, *Sublime's exit*. |
 | F15 on the dev rig: does a PDF of another WSL distribution get refused, and does the default's still work (f15-min 452637d/bcf689e, 2026-11-23, 4215 and 4213)? | **Yes** — R0 the ask 176-206 ms; R1 a drive-path PDF asks nothing (print too after bcf689e); R2 four spellings of the default's share open and save in place; R2s synctex both ways through the share; RW a Windows mutool opens and saves in place on the share; R3 S1/S3/Save As on real surfaces, no run names the document; R4 S2 in WSL's words, asked again; R5 print adds no ask. Record: PLAN's F15 section. |
 | Close Selected S1-S3 on the build (the dev rig, e8f2280, 2026-11-24, 4215 x3 + 4213 x1 per arm, master 8851cb7 as the control)? | **Yes** -- S1: the list ends, its tick stops, Find All again opens a new results tab; S2: Enter lands in the clone, no "not ready yet"; S3: the clone gets 91 `(old)` labels, the `(old)` name and the frozen header; master still shows each bug; ctrl+w controls good. Record: PLAN's *Close Selected Tabs runs Find All's close handling*. |
+| The forward line on the .tex on the build (the dev rig, ffbed54, 2026-11-24, 4215 + the core rows on 4213, master 903d550 as the control)? | **Yes** -- RF1-RF13 pass: the `.tex` bar shows the answer ~0.3 s after the press for 6 s (success, 'not part of' + one console line, a timeout, a missing sidecar, one group, a second window, a fresh open 0.8 s, a word selected, presses out of order, a plugin reload erasing it, keep_focus false, the stale caveat whole at 1920 px (459 px), a PDF reload erasing it); master never writes it. Record: PLAN's *Forward search's answer on the .tex*. |
 
 ## Standing platform facts
 

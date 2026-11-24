@@ -322,7 +322,9 @@ the bar shows the key whenever that `.tex` is focused, in any window.
     still-unlaid fresh tab lands while hidden is rig row RF7, and a wait found there is reported, not patched here.
 13. `_forward_done` takes the teller by position, so the two probes that fake it stay unedited.
 14. The timer baseline in test_wiring ("His rule: no timers") gains this clear as its second SYNC_STATUS_MS site: the
-    6 s line of his (b) needs one, the twin of the PDF line's own.
+    6 s line of his (b) needs one, the twin of the PDF line's own. **His approval, 2026-11-24 ("1. a"):** keep the
+    second timer (the alternative, riding on the PDF line's timer, fails for the drop lines and changes a 41-caller
+    signature).
 
 **The console line (his decision 2026-11-23, "ok, write the console line").** The three answers that printed nothing
 -- "X is not part of Y", "X is not in the SyncTeX data, which is ... older", "SyncTeX has nothing for X:N" -- now print
@@ -330,7 +332,13 @@ their bar line once to the console (`_forward_line(..., console=True)` in `_forw
 other forward-search failure already printed its own (`_sync_cannot`, `_console_detail`). A success prints nothing; a
 press prints once, `again` included. Rows F7-F9, S1/S2 and N2 of forward_line_probe.
 
-**Left for the rig:** VERIFY section 17, RF1-RF13 and the bar strips for his eye.
+**Review and rig (2026-11-23/24).** Review (`~/.claude-scratch/pdfpane/fwdfail/review.md`): rig next, no class 1/2;
+1907 OK, 54/0; 16 own reverts red. Rig (`fwdfail/rig2/README.txt`): RF1-RF13 pass on 4215, the core rows on 4213;
+master never writes the `.tex` line. Sublime draws PdfPane's key BEFORE "Line N, Column N" (W1), so a long line pushes
+those to the right; the 102-character stale line takes 459 px at 1920 px. Declared (class 3): the PDF's own line
+survives a plugin reload (N1, likely pre-existing); a fresh open's "SyncTeX ready" replaces the PDF's answer (N2,
+the `.tex` keeps it); a fresh open shows the blank PDF tab ~0.4 s first (N3, FS-4's own flash). The bar strips stay
+for his eye (VERIFY section 17).
 
 ## A PDF of another WSL distribution is refused (F15)  *(built 2026-11-23, branch `f15-min`)*
 
