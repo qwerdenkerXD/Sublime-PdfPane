@@ -106,6 +106,37 @@ step in `flush_pending` (fixed), and five naming calls on views that have no
 file at all — the find diagnostics, the SyncTeX status, the extracted-text
 output and the two self-check views. Nothing else to do.
 
+## A reload to a shorter PDF says nothing about the pages it lost  *(built 2026-11-24, branch `shrink-render`)*
+
+**The bug (the D1b rig, `~/.claude-scratch/pdfpane/d1b/rig/README.txt`, 'Seen beside the boxes'; master 84a73af, 8 of
+8; class 1, a lying message).** 8 pages copied over by 5, the reader on page 8: after the reload the bar said
+"PdfPane: could not render page 8", then "could not render pages 6, 7, 9, 10" (~0.27 s; the console keeps both), and
+showed "Page 8 / 5" for ~14 ms. Through the read the poll keeps writing `wanted` from the old layout; `_reloaded` opens
+the reads (`_claim`, whose edge into `claimed` wakes the render worker) before its own `sync_wanted`, and in the editor
+every API call in between lets the worker run: it took the old pages, asked mutool for them with the new page count,
+and each came back missing -- said as a failure of the document. `_reloaded`'s `update_status` (and the poll's, on the
+async thread) ran before `read_visible` re-read the view, so the bar named the old topmost page over the new count, and
+`remember_place` kept it. Reproduced headless on a743db1 (`shrink_probe.py`): exactly "could not render page 8", then
+"pages 6, 7", calls `([8], 5)`, `([6, 7], 5)`, and "Page 8 / 5".
+
+**The rule: only a page the document has can fail.** A render result or failure for a page past the end is dropped
+silently -- never cached, never in `failed`, never said -- and the worker never asks for one; a result of an older
+generation was already dropped (stale: `reload()` bumps `generation`, and the version check catches a batch read across
+the copy-over). A real failure of a page that exists is said as before. Three parts: `_next_batch` takes no page `>=
+n_pages()`; `deliver` drops such pages from a batch, and a batch of only such pages is silent, as a stale one (the belt:
+no real path reaches it once `_next_batch` filters); `Place.current_page` clamps to the last page, where the reload's
+anchor lands then (`position_from_anchor` clamps the same way). The order in `_reloaded` is unchanged.
+
+**Rows** (`shrink_probe.py`, 48 checks; fixtures made with `mutool merge` from verify.pdf: pages 1-8, 1-5, 65-69; the
+read held until the poll has run during it; the editor's order forced -- the worker takes its batch at the reads edge
+-- 3 runs, the natural order 2): no line on the bar or the console, no render asked past the end, nothing past the end
+failed, the bar never past the count and ending "Page 5 / 5", the new pages drawn; a batch of page 8 held in mutool
+across the reload lands silent (green on master too: the generation); the control, 65-69 whose page 5 mutool refuses:
+"could not render page 5" on the bar and "...: too many separations" on the console, and only that, `failed` = {4}.
+Reverts in `~/.claude-scratch/pdfpane/shrink/reverts.md` (pycache purged, `PYTHONDONTWRITEBYTECODE=1`): all three red
+(19 rows), (a) alone red only on "asked past the end" (the lines stay silent: (b) ran), (b) alone green, (c) alone red
+on the bar (5 rows).
+
 ## A page's bands come with its picture (C6)  *(built 2026-11-24, branch `c6`)*
 
 **His decisions.** "6. ok" to *draw link boxes and search highlights only on pages whose image has arrived*; and "yes to

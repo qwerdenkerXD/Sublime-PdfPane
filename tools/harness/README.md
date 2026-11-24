@@ -412,6 +412,16 @@ job in flight — that is how the links race above was reproduced.
   again. poll() asked for a newer mtime until 2026-10-19 and kept the old
   document on every older copy.
 
+- `shrink_probe.py` — **a reload to a shorter PDF says nothing about the
+  pages it lost.** 8 pages (`mutool merge` of verify.pdf) copied over by 5,
+  the reader on page 8, the read held until the poll has run during it:
+  no "could not render" line, no render asked past the new end, the bar
+  never "Page 8 / 5". The editor's order (the worker first at the reads
+  edge) is forced; the natural order is run too. Controls: a batch in
+  flight across the reload, and pages 65-69 whose last page mutool really
+  refuses -- said, with its reason. Until 2026-11-24 the worker took the
+  old layout's `wanted`, and the lost pages were said as failures.
+
 - `indexing_probe.py` — **the text index across a reload, and the menu row
   that says it is building** (design v4.1 10.10, his Q-R; rows M-R1, M-R2,
   M-I1). Through the real reload, index worker and MuPDF backend: a reload

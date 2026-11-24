@@ -34,7 +34,7 @@ left, each answerable by a run of that rig (`../PdfPane-Rig`, frozen since
 2026-10-14) on its clean profile once its next build step (stage 1b) is in.
 Its first batch (2026-10-10) answered five, narrowed two, and found that a PDF
 tab never wears a project's scheme. Boxes marked [dev rig] are the dev rig's
-(`../PdfPane-DevRig`), the small rig agents drive while building: 31 are
+(`../PdfPane-DevRig`), the small rig agents drive while building: 32 are
 open, and Copy ▸ Image's jobs ran on it.
 Skip them in a sitting; a run that settles one moves it to
 *Answered* like any tick. Section 2 is gone from this list: it was a design
@@ -92,6 +92,13 @@ save refusal. Two consequences reach ordinary reading:
       nothing of ours. With the find panel open and the focus in the tab,
       the first escape clears the highlights and leaves the panel open, and
       a second closes it; with the focus in the panel, one escape does both.
+- [ ] [dev rig] **A reload to a shorter PDF says nothing about the lost pages**
+      (`docs/PLAN.md`, *A reload to a shorter PDF says nothing about the pages
+      it lost*; headless: `shrink_probe.py`). D1b's case on the build: an
+      8-page PDF open on page 8, copied over by a 5-page one, 3 runs, master
+      84a73af as the control. **Working:** no "could not render" line on the
+      bar or the console, the bar never reads "Page 8 / 5" (frames), and it
+      ends "Page 5 / 5"; master shows both lies.
 - [ ] **Space, on your own keyboard.** The rig sends the key through
       AutoHotkey; only your keyboard says it holds there. In a PDF tab press
       space, then shift+space, then type a space in the find panel. **Working:**
