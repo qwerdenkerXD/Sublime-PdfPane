@@ -141,7 +141,8 @@ def shrink(replacement, editor, inflight=False):
         tick(v)
         if inflight and backend.holding.is_set():
             break
-    assert place.visible[0] == 7, place.visible
+    if place.visible[0] != 7:
+        raise RuntimeError("not on page 8: %r" % (place.visible,))
 
     # The read waits until the poll has run during it (a read takes time).
     hold_read, reading = threading.Event(), threading.Event()
@@ -171,7 +172,8 @@ def shrink(replacement, editor, inflight=False):
     console_mark = len(printed.getvalue())
     shutil.copyfile(replacement, doc)   # a copy-over: same inode, new bytes
     tick(v, 0.05)
-    assert reading.wait(10), "no reload started"
+    if not reading.wait(10):
+        raise RuntimeError("no reload started")
     for _ in range(3):                  # the poll during the read
         tick(v)
     hold_read.set()
