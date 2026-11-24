@@ -736,7 +736,7 @@ class List(listing.Holder):
             return
         if sublime.retired:
             return                  # the generation stops; matches carries
-        if status.state in (listing.CHANGED, listing.CLOSED):
+        if status.state in listing.GONE:
             self.sub = None
             self.status = status
             self._gone(status.state)
@@ -1820,7 +1820,7 @@ class List(listing.Holder):
                 listing.STOPPED if stopped else state[1], line,
                 not (self.stale or self.inert), data["frontier"],
                 data["count"], data["pages"])
-            if self.status.state not in (listing.CHANGED, listing.CLOSED):
+            if self.status.state not in listing.GONE:
                 self.last_status = self.status
         self.drawn = True
         self.link_keys = {int(index): key
@@ -1895,10 +1895,21 @@ _CARRIED_TABS = {}
 # Why a tab froze (4.5.4): stored at the freeze, never re-derived (TAB-4).
 FROZE_CHANGED = "changed"
 FROZE_CLOSED = "closed"
+# Its Split View clone's load failed or found the file missing, its tab
+# still open (E10K).
+FROZE_UNOPENED = "unopened"
+FROZE_MISSING = "missing"
 FROZE_RESTART = "restart"
 FROZE_REOPENED = "reopened"
 FROZE_RELOADED = "reloaded"
 FROZE_LOST = "lost"
+#: The freezes with no Viewer of the PDF left: the rows kept, a follow
+#: reopens it (its tab, where one is still open), as at its close.
+_HELD_FREEZES = (FROZE_CLOSED, FROZE_UNOPENED, FROZE_MISSING)
+#: The tab's freeze for each cause listing.gone_status takes.
+_FROZE_BY = {listing.CHANGED: FROZE_CHANGED, listing.CLOSED: FROZE_CLOSED,
+             listing.UNOPENED: FROZE_UNOPENED,
+             listing.MISSING: FROZE_MISSING}
 
 
 def _form():
@@ -2087,6 +2098,14 @@ def _froze_words(frozen):
     if cause == FROZE_CLOSED:
         return ("as read before %s was closed" % name, "%s was closed" % name,
                 "open it and Find All again")
+    if cause == FROZE_UNOPENED:
+        return ("as read before %s could not be opened" % name,
+                "%s could not be opened" % name,
+                "its tab says why; once it opens, Find All again")
+    if cause == FROZE_MISSING:
+        return ("as read before %s went missing" % name,
+                "%s went missing" % name,
+                "once it is back, Reload its tab and Find All again")
     if cause == FROZE_RESTART:
         return ("as read before Sublime was closed", "Sublime was closed",
                 "Find All lists it again")
@@ -2241,8 +2260,7 @@ class TabList(List):
         # says only that the rows are old, never how far they went -- a
         # panel made inert and then kept says what it had read (review 8).
         status = self.status
-        if status is not None and status.state in (listing.CHANGED,
-                                                   listing.CLOSED):
+        if status is not None and status.state in listing.GONE:
             status = self.last_status
         sub = self.sub
         if status is not None:
@@ -2443,10 +2461,11 @@ class TabList(List):
 
     def reopens(self):
         """Does following a row reopen the PDF: frozen because its PDF was
-        closed, the row data still held -- a closed freeze in this session
-        and plugin generation (C87)."""
+        closed (or its clone could not open it: _HELD_FREEZES), the row
+        data still held -- such a freeze in this session and plugin
+        generation (C87)."""
         return self.frozen is not None and not self.retired \
-            and self.frozen.get("cause") == FROZE_CLOSED and bool(self.rows)
+            and self.frozen.get("cause") in _HELD_FREEZES and bool(self.rows)
 
     def _frozen_refusal(self):
         """A frozen tab's line at Enter: a closed-frozen tab whose rows a
@@ -2457,10 +2476,10 @@ class TabList(List):
         lost = {"restart": "across the restart",
                 "reloaded": "across the plugin reload",
                 "reopened": "when this tab was reopened"}.get(self.lost_by)
-        if frozen.get("cause") == FROZE_CLOSED and lost is not None:
-            return ("PdfPane: this list is frozen -- %s was closed, and its "
-                    "matches were not kept %s -- open the PDF and Find All "
-                    "again" % (frozen.get("name") or "the PDF", lost))
+        if frozen.get("cause") in _HELD_FREEZES and lost is not None:
+            return ("PdfPane: this list is frozen -- %s, and its matches "
+                    "were not kept %s -- open the PDF and Find All again"
+                    % (_froze_words(frozen)[1], lost))
         return self._usable()
 
     def _reopen(self, view):
@@ -2873,8 +2892,7 @@ class TabList(List):
     # -- freezing (4.5.4)
 
     def _gone(self, cause):
-        self.freeze(FROZE_CHANGED if cause == listing.CHANGED
-                    else FROZE_CLOSED)
+        self.freeze(_FROZE_BY[cause])
 
     def freeze(self, cause, dated=True):
         """The rows no longer describe an open PDF: one rewrite (C47) --
@@ -2882,8 +2900,8 @@ class TabList(List):
         the undo stack cleared -- the name `… (old)`, the header and status
         with the cause, its time and the last state's facts after the
         links' build (C73), every found link live, rows never looked up
-        marked, the row data dropped -- kept at a CLOSED freeze, whose rows
-        reopen the PDF (4.5.4, v3.16 A; Z6). `dated`: the freeze's own date
+        marked, the row data dropped -- kept at a CLOSED freeze (or another
+        of _HELD_FREEZES), whose rows reopen the PDF (4.5.4, v3.16 A; Z6). `dated`: the freeze's own date
         and time, unknown for a restart."""
         if self.frozen is not None or self.retired:
             return
@@ -2911,7 +2929,7 @@ class TabList(List):
         self._relabel()
         # The labels stay underlined, put back on `p. N` (his decision).
         self._labels_from_text()
-        if cause != FROZE_CLOSED:
+        if cause not in _HELD_FREEZES:
             self.rows = []
         self.starts = []
         self.waiting = set()
@@ -2958,7 +2976,7 @@ class TabList(List):
                 and viewer.list_subscription(self.token) is self.sub:
             viewer.preview_clear(self.token)
         if self.frozen is not None \
-                and self.frozen.get("cause") == FROZE_CLOSED \
+                and self.frozen.get("cause") in _HELD_FREEZES \
                 and self.identity is not None and self.identity.path:
             try:
                 found = V.find_view(None, self.identity.path)

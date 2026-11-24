@@ -1807,9 +1807,11 @@ class TestParkedListsFreezeAtTheBuffersClose(unittest.TestCase):
         self.assertEqual(_code(self.viewer["_buffer_key"]).splitlines()[-1],
                          "return ('buffer', buffer_id())")
         self.assertEqual(_code(self.viewer["lists_parked_buffer_closed"]),
-                         "_lists_parked_told_closed(('buffer', buffer_id))")
+                         "_lists_parked_gone(('buffer', buffer_id), "
+                         "listing.CLOSED)")
         self.assertEqual(_code(self.viewer["lists_parked_closed"]),
-                         "_lists_parked_told_closed(_buffer_key(view))")
+                         "_lists_parked_gone(_buffer_key(view), "
+                         "listing.CLOSED)")
 
 
 class TestCloseSelectedRunsFindAllsClose(unittest.TestCase):
@@ -4633,7 +4635,9 @@ STATE = {
                 # status message's record, the last list Find All showed,
                 # and the one-tab record; the next open then just adds.
                 "_TRANSIENTS": "restart", "_OPENED": "restart",
-                "_PLACED": "restart", "PAUSED": "constant"},
+                "_PLACED": "restart", "PAUSED": "constant",
+                # A freeze's cause by gone_status's (E10K).
+                "_FROZE_BY": "constant"},
     "pdfpane": {"PdfPaneMenuFindCommand.DO": "constant",
                 "_SLOT": "restart", "_CHECKING": "restart",
                 "_declined": "restart",

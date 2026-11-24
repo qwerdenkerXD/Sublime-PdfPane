@@ -4171,7 +4171,11 @@ class Viewer:
         on what it wrote (_rebase_panels). Kept per buffer (_PANELS)."""
         return _PANELS.setdefault(self._shared_key, {})
 
-    def close(self):
+    def close(self, gone=None):
+        # `gone`: what Find All's lists with no heir are told (_lists_closing)
+        # -- the PDF CLOSED, unless the caller knows better (_kept: the
+        # tab stays open, its load failed, E10K).
+        #
         # The delivery gates first (round-2 F5'): every queued delivery
         # asks _closed or a generation, so none pushes onto a closed
         # Viewer once these are set. deliver and deliver_text ask both: a
@@ -4192,7 +4196,7 @@ class Viewer:
         # too: finish_hand_over's on_error ends in _kept (review 3, r45).
         try:
             self._lists_unparked()
-            self._lists_closing()
+            self._lists_closing(gone or listing.CLOSED)
         except Exception:
             traceback.print_exc()
         # Then what Sublime itself calls back into, each on its own, so no
@@ -9794,10 +9798,10 @@ class Viewer:
             traceback.print_exc()
         return None
 
-    def _lists_closing(self):
+    def _lists_closing(self, gone=listing.CLOSED):
         """The Viewer closes. With an heir (a hand-over), its lists wait for
         the heir's Viewer, a list still reading stopped (C42); without one
-        each is told its PDF closed (4.5.4)."""
+        each is told its PDF closed (4.5.4), or `gone`'s cause."""
         if not self._lists:
             return
         subs = list(self._lists.values())
@@ -9831,7 +9835,7 @@ class Viewer:
             _LIST_HEIRS[self._shared_key] = (self.path, subs)
             return
         for sub in subs:
-            self._list_gone(sub, listing.CLOSED)
+            self._list_gone(sub, gone)
 
     def _lists_unparked(self):
         """The lists a closing original parked for this buffer's heir, taken
@@ -13025,9 +13029,10 @@ def attach(view, password=None, unlockable=True, on_error=None):
     if not os.path.isfile(path):
         say_missing(view, path)
         # An heir with its file gone gets no Viewer: the lists its original
-        # parked for it are told the PDF closed, not left parked with
-        # their last line for good (review 4).
-        lists_parked_closed(view)
+        # parked for it are told the PDF is missing, not left parked with
+        # their last line for good (review 4) -- nor told "closed" while
+        # its tab is open (E10K).
+        _lists_parked_gone(_buffer_key(view), listing.MISSING)
         return None
     if _backend is None:
         message = ("PdfPane: no renderer yet for %s -- see the "
@@ -13072,7 +13077,9 @@ def _kept(view, path, message, unlockable=True):
     front."""
     viewer = VIEWERS.pop(view.id(), None)
     if viewer is not None:
-        viewer.close()
+        # The lists parked for it, when it is an heir: its tab stays open,
+        # so they say the PDF could not be opened, never "closed" (E10K).
+        viewer.close(gone=listing.UNOPENED)
     name = os.path.basename(path)
     _failed_at[view.id()] = file_state(path)
     if view.is_valid():
@@ -14188,7 +14195,7 @@ _LIST_HEIRS = {}
 def lists_parked_closed(view):
     """The lists parked in _LIST_HEIRS for `view`'s buffer, told the PDF
     closed and let go: no Viewer of the buffer will adopt them."""
-    _lists_parked_told_closed(_buffer_key(view))
+    _lists_parked_gone(_buffer_key(view), listing.CLOSED)
 
 
 def lists_parked_buffer_closed(buffer_id):
@@ -14198,15 +14205,17 @@ def lists_parked_buffer_closed(buffer_id):
     no Viewer of it can come: lists still parked for its heir are told the
     PDF closed. On a route that fired on_close, lists_parked_last_close
     told them there and nothing is left parked: a no-op."""
-    _lists_parked_told_closed(("buffer", buffer_id))
+    _lists_parked_gone(("buffer", buffer_id), listing.CLOSED)
 
 
-def _lists_parked_told_closed(key):
+def _lists_parked_gone(key, cause):
+    """The lists parked under `key`, told `cause` (listing.gone_status)
+    and let go."""
     parked = _LIST_HEIRS.pop(key, None)
     if parked is None:
         return
     for sub in parked[1]:
-        sub.said = listing.gone_status(sub, listing.CLOSED)
+        sub.said = listing.gone_status(sub, cause)
         try:
             sub.sink.list_status(sub.said)
         except Exception:

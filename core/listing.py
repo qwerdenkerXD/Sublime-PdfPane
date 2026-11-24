@@ -94,6 +94,13 @@ INDEX_FAILED = "the index failed"
 # Why a list's rows no longer describe an open PDF (0.1's rows valid).
 CHANGED = "changed"
 CLOSED = "closed"
+# The Split View clone it was handed to could not open it -- a load error,
+# a locked file -- or found it missing, its tab still open (E10K: never
+# "closed" while a tab of it is open).
+UNOPENED = "unopened"
+MISSING = "missing"
+#: Every cause gone_status takes.
+GONE = (CHANGED, CLOSED, UNOPENED, MISSING)
 
 # The header's state words (0.3).
 READING = "reading"
@@ -271,7 +278,7 @@ _xml_want, _xml_urgent or _xml_solo, or in flight (6.2, v3.12 C76)."""
 Status = collections.namedtuple(
     "Status", "state header line valid frontier count pages")
 Status.__doc__ = """What a list says: `state` one of READING, WAITING,
-STOPPED, DONE, CAPPED, CHANGED, CLOSED; `header` the phantom after the
+STOPPED, DONE, CAPPED, or a cause of GONE; `header` the phantom after the
 header's text; `line` the full status line under the last row; `valid`
 whether the rows still describe an open PDF."""
 
@@ -393,11 +400,15 @@ def _index_failure(facts):
 
 def gone_status(sub, cause):
     """A list whose rows no longer describe an open PDF: the PDF `CHANGED`
-    (a reload or hand-over bringing another claim) or was `CLOSED`.
+    (a reload or hand-over bringing another claim), was `CLOSED`, or its
+    clone's load left it `UNOPENED` or `MISSING` (E10K).
     core/matches.py re-lists a panel and freezes a tab on it (Q2)."""
-    line = ("the PDF changed -- its rows describe the version read before"
-            if cause == CHANGED else
-            "the PDF was closed -- its rows describe the version it showed")
+    if cause == CHANGED:
+        line = "the PDF changed -- its rows describe the version read before"
+    else:
+        line = "the PDF %s -- its rows describe the version it showed" % {
+            CLOSED: "was closed", UNOPENED: "could not be opened",
+            MISSING: "went missing"}[cause]
     return Status(cause, STOPPED, line, False, sub.frontier, sub.count,
                   sub.pages)
 

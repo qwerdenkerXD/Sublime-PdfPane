@@ -3,8 +3,9 @@ T1-T25, T7b, T20b, I9, I10 and S10 (the tab's half); design v3.12's P6,
 P12, P13 (one results tab per window and group is PdfPane's) and P7t, P4t
 (B7's and B3's tab halves); v3.13's P16 (a restored tab's links underlined
 again from its sources); RF1t-RF3t (matches_probe's RF1-RF3 in the tab
-form); the exit-close sweep's E10 (a list parked for an heir with no Viewer)
-and E10CS (that heir closed by Close Selected Tabs); the Close Selected
+form); the exit-close sweep's E10 (a list parked for an heir with no Viewer),
+E10CS (that heir closed by Close Selected Tabs) and E10K (that heir's load
+failing or its file missing, its tab open); the Close Selected
 sweep's CS1-CS3 (a results tab, a panel's PDF view, a results tab's primary
 closed by Close Selected Tabs). `tab_probe.py T8 T17` runs those rows.
 
@@ -69,6 +70,7 @@ import PdfPane.core.viewer as V
 import PdfPane.core.pdfpane as P
 import PdfPane.core.findui as F
 import PdfPane.core.matches as M
+import PdfPane.core.renderer as R
 from PdfPane.core import declined, listing, pdftext
 
 listener = MP.listener
@@ -2066,6 +2068,106 @@ def _():
             for view in (clone, second):
                 if view is not None:
                     V.VIEWERS.pop(view.id(), None)
+            s.close()
+
+
+@row("E10K")
+def _():
+    """E10K (the E10 review's item 4, his "fix it" 2026-11-24): the
+    Viewer-less heir a Find All list is parked for (E10) gets a Viewer as
+    an attach with _kept as its on_error gives it (a Reload's, the
+    hand-over's), and its load FAILS -- a load error, a locked file -- or
+    attach finds the file missing (say_missing). The heir tab stays open
+    with its own line, so the tab must not say the PDF "was closed": it
+    freezes "as read before fake doc.pdf could not be opened" / "went
+    missing", with that cause's way on, nothing parked, the rows kept (a
+    follow brings the heir tab, as at a close). Control: the heir closed
+    by ctrl+w still freezes "was closed".
+    Reverts: _kept closing the Viewer with no cause (frozen "was closed"
+    while the heir is open); the missing branch telling CLOSED."""
+    path = None
+    for arm in ("a load error", "a locked file", "missing", "ctrl+w"):
+        s, lst, clone, second, discovery = _e10_parked()
+        path = s.v.path
+        aside = path + ".aside"
+        try:
+            check("E10K %s: parked for the heir (the instrument)" % arm,
+                  lst.frozen is None and bool(V._LIST_HEIRS)
+                  and V.for_view(clone) is None, lst._foot_text())
+            if arm == "ctrl+w":
+                s.window.close_view(clone)
+            else:
+                V._backend, V._backend_error = s.backend, None
+
+                def geometry(pdf, password=None, arm=arm, **kw):
+                    if arm == "a locked file":
+                        raise R.PasswordRequired("fake doc.pdf needs a "
+                                                 "password")
+                    raise R.RendererError("mupdf: cannot open fake doc.pdf")
+                s.backend.geometry = geometry
+                if arm == "missing":
+                    # attach's missing branch, before any Viewer is made.
+                    os.rename(path, aside)
+                    V.attach(clone, on_error=V._kept)
+                else:
+                    # attach's end, past prepare_view (which the fakes do
+                    # not carry): the heir's Viewer, its load's failure
+                    # answered by _kept.
+                    heir = V.Viewer(clone, path, s.backend)
+                    V.VIEWERS[clone.id()] = heir
+                    heir.start(on_error=lambda message: V._kept(
+                        clone, path, message, True))
+                settle(s.v, lambda: lst.frozen is not None
+                       or clone._st.get("pdfpane_err"), 10)
+                sublime.drain()
+                said = clone._st.get("pdfpane_err") or ""
+                check("E10K %s: the heir tab is open, saying why"
+                      % arm, any(v.id() == clone.id()
+                                 for v in s.window.views())
+                      and V.for_view(clone) is None
+                      and ({"a load error": "could not open fake doc.pdf",
+                            "a locked file": "needs a password",
+                            "missing": "is not there right now"}[arm]
+                           in said), said)
+            foot = lst._foot_text()
+            # The causes' strings by getattr: master's core has neither,
+            # and its red must be the line, not an AttributeError.
+            unopened = getattr(M, "FROZE_UNOPENED", "unopened")
+            cause, phrase, way = {
+                "a load error": (unopened, "could not be opened",
+                                 "its tab says why; once it opens, Find "
+                                 "All again"),
+                "a locked file": (unopened, "could not be opened",
+                                  "its tab says why; once it opens, Find "
+                                  "All again"),
+                "missing": (getattr(M, "FROZE_MISSING", "missing"),
+                            "went missing",
+                            "once it is back, Reload its tab and Find All "
+                            "again"),
+                "ctrl+w": (M.FROZE_CLOSED, "was closed",
+                           "open it and Find All again")}[arm]
+            check("E10K %s: frozen 'as read before fake doc.pdf %s', its way "
+                  "on, nothing parked, the rows kept" % (arm, phrase),
+                  lst.frozen is not None and lst.frozen["cause"] == cause
+                  and lst.sub is None and not V._LIST_HEIRS
+                  and foot.startswith("frozen: as read before fake doc.pdf "
+                                      "%s (" % phrase)
+                  and "unfinished" in foot and foot.endswith(way)
+                  and (arm == "ctrl+w") == ("was closed" in foot)
+                  and lst.reopens(),
+                  foot + " | parked=%s" % bool(V._LIST_HEIRS))
+            if arm != "ctrl+w":
+                check("E10K %s: the tab's header says the same" % arm,
+                      ("before fake doc.pdf %s (" % phrase)
+                      in lst._head_text() and "was closed"
+                      not in lst._head_text(), lst._head_text())
+        finally:
+            if os.path.exists(aside):
+                os.rename(aside, path)
+            s.backend.__dict__.pop("geometry", None)
+            V._backend, V._backend_error = discovery
+            V._LIST_HEIRS.clear()
+            V.VIEWERS.pop(clone.id(), None)
             s.close()
 
 
