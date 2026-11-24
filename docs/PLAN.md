@@ -173,8 +173,10 @@ cause ("c.pdf could not be opened, and its matches were not kept across the rest
 **Rows** (tab_probe `E10K`; reverts in `~/.claude-scratch/pdfpane/wording/reverts.md`): a load error, a locked file,
 missing (each: the clone tab open with its line; frozen with the true cause and its way on; nothing parked; the header
 too), and the ctrl+w control ("was closed"). Red on master 372b606 (the three failing arms), on R1 (`_kept` with no
-cause) and R2 (the missing branch telling CLOSED); the control, E10 and E10CS green throughout. test_wiring's
-parked-lists pins and its state inventory (`_FROZE_BY`) changed knowingly.
+cause) and R2 (the missing branch telling CLOSED); the control, E10 and E10CS green throughout. listing_probe r45
+(the heir's load fails through the real hand-over) and r4-heir (its file gone) pinned "told closed": they pin
+`UNOPENED` and `MISSING` now, red on R1 and R2 respectively. Changed knowingly too: test_wiring's parked-lists pins and
+its state inventory (`_FROZE_BY`), boot_probe row 77's stub of `Viewer.close` (it takes `gone`).
 
 ## The renderer arm reloads once, not at every tick (M-10)  *(built 2026-11-24, branch `reload-loop`)*
 
