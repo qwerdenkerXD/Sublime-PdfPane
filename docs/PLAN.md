@@ -106,6 +106,87 @@ step in `flush_pending` (fixed), and five naming calls on views that have no
 file at all — the find diagnostics, the SyncTeX status, the extracted-text
 output and the two self-check views. Nothing else to do.
 
+## A page's bands come with its picture (C6)  *(built 2026-11-24, branch `c6`)*
+
+**His decisions.** "6. ok" to *draw link boxes and search highlights only on pages whose image has arrived*; and "yes to
+both" (2026-11-24): Q1, a page whose render FAILED keeps its bands, links and notes; Q2, pending (unsaved) marks are
+shown on a page still loading. Spec `~/.claude-scratch/pdfpane/c6/design.md` (round 2 + 2b; spec check
+`c6/speccheck.md` READY with edits; attacks `c6/attack-{placeholder,readers,exemptions}.md`).
+
+**The rule.** A page's phantom shows one of four sheets: a raster, a stretched raster (a zoom's old picture at the new
+size), the failed sheet, or the placeholder (a page on its way). **The placeholder carries only the flash, the click
+test's bands and the pending marks. Every other band and anchor -- the search hits, Find All's preview band, the
+annotations' and the links' anchors -- comes with the page's sheet: a raster, a stretched raster or the failed sheet.**
+One reader, `Viewer.sheet(i)` -> `(src, kind)` (`SHEET_RASTER`, `SHEET_STRETCHED`, `SHEET_FAILED`, `SHEET_PLACEHOLDER`),
+for `html` and `page_bands`; one predicate, `bands_held(page)`, for `page_bands` and the self-check's line. No new
+trigger: every writer of `cache`, `stale` and `failed` already drops that page's memo (deliver, its `lost` loop, evict,
+`_drop_rasters`, `flush_pending`; invalidate's `self.stale = kept` right after `_drop_rasters()`), so a page's bands
+arrive in the raster's own push and go with it. Pinned by test_wiring `TestTheSheetIsAMemoInput`.
+
+**Why (rig prototype B3C5C6, 4215, pgfmanual):** the links delivery 8-9 ms (master 330-511 ms, it rebuilt 1,212 link
+pages almost none of them drawn), the zoom push 64-121 ms (502-529), the UI hold after a recompile under 40 ms
+(1.3-1.4 s), after a zoom 0.45-0.48 s (1.5-1.7 s), 'end' 0.05 s (0.2 s). big20k (no links) unchanged.
+
+**What else changed.**
+- **The cap note** on the find line is derived from the hits (`text_rects`), no longer from `_hits_capped` (which only a
+  build of a page carrying its bands writes), and worded as the cap: *"(at most 500 of them marked)"*, on every sheet --
+  true on a page still loading, while the reads gate is closed and on a failed page. Raster pages say the new words too
+  (master: "(500 of them marked)"). `_hits_capped` is now read only by `refresh_placeholder`'s carve-out.
+- **The self-check's page line** (*PdfPane: SyncTeX status*) reads `Viewer.sheet_note(page)`: nothing on a raster or a
+  stretched raster (master said "no raster yet" on a stretched page), "(failed)" on the failed sheet, "(no raster yet --
+  links and notes come with it)" on a placeholder with links or a note, "(no raster yet)" otherwise.
+- **`click_test` repaints the page it leaves** as `flash_at` does: on master a second click test left the first page's
+  probe bands in its memo, and a press on one answered with the NEW probe's label (a lying diagnostic line).
+- README: the link paragraph ("once the page is drawn"), one sentence in *The find panel*, Find All's key table row
+  ("marked once the page is drawn").
+
+**Declared (class 3, one line each).**
+1. While the reads gate is closed -- the LaTeX build's `writing` (seconds, at every build), `reloading`, a declined
+   reload's `changed` and `gone`, paused -- a page with no raster (never drawn, evicted before the gate closed, or a
+   failed page after a zoom, refit or colour change made in that state) shows a bare placeholder: no hit bands, no
+   link or note anchors, until reads reopen and it renders. A find step or a list row landing there shows blank paper;
+   in `writing`, `reloading` and paused no line says why. The find line still names the match and the cap note stays
+   true; pending marks, the flash and the click test's bands still show. Master drew every band on the blank sheet.
+2. At an invert toggle, a tint change, a reload and a save of marks the saved or in-view pages go to the placeholder
+   until re-rendered, as on master; their bands now go with them for that moment (one render, ~0.2-0.5 s with MuPDF on
+   the rig) and come back with the raster.
+3. A press over a link or a note on a page whose raster has not arrived does nothing: no anchor, no hand. Master
+   followed the link blind and focused the tab.
+4. A stale `_hits_capped` entry (a capped page since evicted) makes an activation rebuild that page's bare html: no
+   draw (equal), ~0.02 ms.
+5. A page slow to render, or queued behind a slow batch (a heavy TikZ page; a batch of up to 8 behind one, up to the
+   render's 120 s timeout; Poppler ~5.4x MuPDF, from the code, not measured), shows its hit bands, list band, links and
+   note hovers only when drawn. The find line and Find All's list name the match meanwhile; a web link's address can be
+   copied from the context menu at once, an internal link can be neither read nor followed until the raster lands.
+6. The click test run on a page whose raster has not landed shows its bands at once, but the page's own links and notes
+   join only with the raster: presses made before it test the page without the document's links.
+
+**Calls (to overrule).** The coordinator's: the click test's bands exempt, the page not built whole, and `click_test`
+repainting the page it leaves; the cap note worded as the cap. The designer's: annotation anchors and Find All's preview
+band ride with the raster as links and hits do; the stretched raster counts as a sheet (also the reads-closed
+`_all_rasters` case); one reader and one predicate; `repaint_pages` unchanged (it still pops placeholder pages' memos);
+the rows in a new `sheet_probe.py`; "(failed)" in the self-check; `_report_targets` (dead code) left alone. The
+implementer's: the self-check suffix is `Viewer.sheet_note`, called by the command, and "links or notes" means a link
+or an annotation whose text (`text_of`, a pending note edit counted) is not blank; trusted_probe's page fixture moved to
+`tools/harness/pages_fixture.py`, shared with sheet_probe; ap11 runs `set_invert` after the band writers too (it drops
+every raster, as evict and `_drop_rasters` do); the README's failed-sheet clause reads "shows them on its blank sheet
+all the same".
+
+**Rows** (reverts in `~/.claude-scratch/pdfpane/c6/impl-reverts.md`, `__pycache__` purged,
+`PYTHONDONTWRITEBYTECODE=1`, each red and green): `tools/harness/sheet_probe.py` c6-1 (the four sheets by every band
+kind), c6-2 (bands in the raster's own trusted push), c6-3 (gone with an eviction, raster and stretched), c6-4 (a zoom
+keeps them on the stretched pages; the gate closed through `_enter(WRITING)` and `_pause()`, `_next_batch()` == []),
+c6-5 (the memo audit after every sheet writer), c6-6 (the links push redraws 10 resident pages of 1,212), c6-7 (the cap
+note through `_deliver_hits`, gate open, writing, paused, reopened), c6-9 (the self-check through the command's own
+`_collect`), c6-10 (the click test on a placeholder; the old page rebuilt); test_wiring c6-8 (html and page_bands go
+through `sheet()`; every writer pinned both ways, with its own control). Changed knowingly: trusted_probe ap11 (the
+sheet writers last, plus "a band writer on a placeholder page draws nothing"), savenet_probe row 186 (waits for page
+1's raster before reading the note titles), hits_probe's cap assert (the full new words). Found on the way: ap11's
+named revert "apply_width's clear" stays green on master a743db1 as on the build -- `apply_phantoms` drops every memo
+when the paper width moves (the title inputs), so that revert cannot show.
+
+**The full run** (bc47363 + these docs, MemoryMax=2000M): tests/run.py 1927 OK, 55 probes 0 failing, boot 272/272; every named revert red and green again except ap11's apply_width (above).
+
 ## F3 after a reload goes on from the old match (D1b)  *(built 2026-11-24, branch `d1b`)*
 
 **His decision (D1b = (b), 2026-11-22, "ok, b").** After PdfPane: Reload, and a rebuild by copy-over (the auto reload),

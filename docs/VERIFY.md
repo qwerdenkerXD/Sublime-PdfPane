@@ -34,7 +34,7 @@ left, each answerable by a run of that rig (`../PdfPane-Rig`, frozen since
 2026-10-14) on its clean profile once its next build step (stage 1b) is in.
 Its first batch (2026-10-10) answered five, narrowed two, and found that a PDF
 tab never wears a project's scheme. Boxes marked [dev rig] are the dev rig's
-(`../PdfPane-DevRig`), the small rig agents drive while building: 32 are
+(`../PdfPane-DevRig`), the small rig agents drive while building: 36 are
 open, and Copy ▸ Image's jobs ran on it.
 Skip them in a sitting; a run that settles one moves it to
 *Answered* like any tick. Section 2 is gone from this list: it was a design
@@ -1092,12 +1092,6 @@ that appears on a few dozen pages, then Find All.
       locked PDF tab not in front: the press focuses it and asks; a landing
       deep in the document, then a pane-width change: the band still on
       screen. If 5a–5c misbehave, it goes to him (no fallback).
-- [ ] [dev rig] **E10 on the build** (PLAN *Find All's list parked for an heir with no
-      Viewer*): the exit-close rig's jobs `e10-real` and `e10-plant` (its `tools/mk.py`), 4215 and 4213. **Pass:**
-      after the original closes, the "moved" line as before; after the heir closes, the results tab reads
-      `frozen: as read before c.pdf was closed (…)`, its subscription gone, also 6 s later. And E10-CS: the
-      closesel rig's jobs `cs-e10-other` and `cs-e10-same` (`~/.claude-scratch/pdfpane/closesel/tools/mk.py`), the
-      heir closed by Close Selected Tabs, 4215 and 4213: the same frozen line, `_LIST_HEIRS` empty, also 6 s later.
 
 ## 14. Fresh-open landings — new, 2026-11-17
 
@@ -1201,6 +1195,41 @@ F3 and the page the view shows (his eye on the stills); **answers**: the log's c
 
 
 All six [dev rig] boxes answered 2026-11-24 (*Answered*: 'D1b on the build').
+
+## 19. A page's bands come with its picture — new, 2026-11-24
+
+Built (spec `~/.claude-scratch/pdfpane/c6/design.md` §7; `docs/PLAN.md`'s *A page's bands come with its picture
+(C6)*). The placeholder carries only the flash, the click test's bands and the pending marks; hits, Find All's preview
+band and link and note anchors come with the page's raster, stretched raster or failed sheet. The headless half is
+`sheet_probe.py` c6-1..c6-10 and test_wiring c6-8. Every run: the build pinned by hash beside master a743db1 in the same
+hour, alternating, 4215 and 4213; rig2's tools and jobs (`~/.claude-scratch/pdfpane/phantoms/rig2/README.txt`), its box
+watch, its leftover check and his retry rule; thresholds on a quiet machine (rig2's load caveat), a loaded run reported
+with its load.
+
+- [ ] [dev rig] **R-C6-1, cost on pgfmanual** (job ph-pgf). **Pass:** the links push at open and the reload's links push
+      ≤ 30 ms (master 330-511 ms); the zoom push's `html_ms` ≤ 60 ms each way (master 282-311 ms; the push total is
+      reported, not judged); every other push within ±10 % of master's same step in aggregate; the gauge's max UI hold
+      after the reload (outside append) ≤ 0.15 s (1.3-1.4 s), after each zoom ≤ 0.7 s (1.5-1.7 s), at 'end' ≤ 0.1 s.
+- [ ] [dev rig] **R-C6-2, cost on big20k** (job ph-big): no links, so every push (deliveries, zoom, Find All 'Hello',
+      close) within ±10 % of master's aggregate.
+- [ ] [dev rig] **R-C6-3, drawing** (ph-corr, ph-p3, the restart pair ph-rs1/rs2): CHECK and the census at every step,
+      `layout_extent()` equal to master's at every step (tools/drawing.py over all runs).
+- [ ] [dev rig] **R-C6-4, the rule live** (new job ph-c6v on mk2's ph-ap6 pattern; pgfmanual, Mariana, invert off):
+      Find All 'node' and wait for the complete list (cap 90 s); goto a far page with hits and links, not resident (more
+      than 50 pages from any resident page); at once a state read of its pushed html and the find line, shots at +60,
+      +150 ms and settled 3 s, then the PUSH line carrying its raster; then a Highlight on p. 50, p. 50 evicted (a small
+      non-zero `cache_budget_mb`, or 0 restored right after), goto 1,000 and back, read at once. Every read records the
+      page's sheet (`viewer.sheet(p)[1]` on the build; `p in cache / stale / failed` on master); a read not on the
+      placeholder is not judged, re-run. **Pass:** before its raster the far page has 0 bands and 0 anchors (master: on
+      the placeholder); raster, bands and anchors land in ONE push; a capped page's line (if one is found) says "at most
+      500 of them marked"; the mark on evicted p. 50 IS on the placeholder in both arms.
+- [ ] [dev rig] **R-C6-5, links still work:** after the raster, a real press at the middle of a `link.box` on p. N (in
+      window coordinates, as fs-links aimed) follows it, in the tab and in a Split View clone, both arms.
+- [ ] **Your eye (R-C6-4's protocol):** open pgfmanual, Find All a common word, wait for the list, then jump far with a
+      list row (a page you have not seen). A working run LOOKS like this: the page comes up blank paper, then its text
+      and its yellow bands appear together; on master the yellow bands sit on blank paper for a moment first. Hover a
+      link only after the text is there. And the find line on a page with more than 500 matches now reads "(at most 500
+      of them marked)" (master: "(500 of them marked)").
 
 ## 7. Before release (M5), and only then
 
@@ -1387,6 +1416,8 @@ in `docs/PLAN.md`; this is only an index so nothing looks unasked.
 | The forward line on the .tex on the build (the dev rig, ffbed54, 2026-11-24, 4215 + the core rows on 4213, master 903d550 as the control)? | **Yes** -- RF1-RF13 pass: the `.tex` bar shows the answer ~0.3 s after the press for 6 s (success, 'not part of' + one console line, a timeout, a missing sidecar, one group, a second window, a fresh open 0.8 s, a word selected, presses out of order, a plugin reload erasing it, keep_focus false, the stale caveat whole at 1920 px (459 px), a PDF reload erasing it); master never writes it. Record: PLAN's *Forward search's answer on the .tex*. |
 | The short F15 bar lines and E10K on the build (the dev rig, 45756c3, 2026-11-24, 4215 x2 + 4213 x1, master 372b606 as the control)? | **Yes** -- every refusal's bar line whole at 1920 px (open, kept tab, reload, the changed-on-disk reload, SyncTeX, Find All's header, S2, S1m by plant), the whole sentence on the console in the same event, no wsl.exe for any refusal; a clone whose load fails freezes 'could not be opened' / 'went missing' with its way on (garbage, locked, missing, the F15 refusal); a real ctrl+w still 'was closed'; master says 'was closed' for all four and cuts the long lines. Record: PLAN's two sections. |
 | D1b on the build (the dev rig, 6c5b24b, 2026-11-24, 27 runs, a mutool oracle first, master 84a73af as the control)? | **Yes** -- all six section-18 boxes: D1B-pal 'page 8, match 2 of 2' / shift+F3 'page 7, match 1 of 1' (4215 + 4213; master 'page 1'); D1B-copy and D1B-fix as the oracle; D1B-short's session id unchanged in every arm; D1B-park 'page 9, match 1 of 1'; D1B-long parked and +0.2 s 'page 71 ... (skipped 125 pages that were not indexed yet)' (the window to chunk 2: 5.06-5.30 s; its window-closed branch not reached). The fix round after it (rename to `old_match`, one past-the-end helper) changes no behaviour. Record: PLAN's *F3 after a reload goes on from the old match*. |
+
+| [dev rig] E10 on the build: once the heir a parked list moved to is closed (Close Selected Tabs with the results tab in the other or the same group; ctrl+w), does the results tab read `frozen: as read before c.pdf was closed (…)`, its subscription gone, `_LIST_HEIRS` empty, also 6 s later? | **Yes, 12/12** (the dev rig, master 372b606, 2026-11-24, jobs cs-e10-other, cs-e10-same, cs-e10-ctl, each 4215 x3 + 4213 x1): after the original closed the 'moved' line as before; after the heir closed and 6 s later the frozen foot, the subscription gone, `_LIST_HEIRS` [], the tab named '(old)'. The exit-close rig's e10-real / e10-plant (the heir closed by `view.close()`) were not run: the same rig measured `view.close()` firing on_pre_close and on_close as ctrl+w does. Record: `~/.claude-scratch/pdfpane/closecmds/README.txt`. |
 
 ## Standing platform facts
 

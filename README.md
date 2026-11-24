@@ -330,6 +330,11 @@ and from the first page if the page is gone (`shift+f3`: the last). On a long
 document, until its text is indexed again after the reload, `f3` may answer
 out of order — from behind the match, or past pages not indexed yet — and
 the status bar says so.
+A page's search highlights, links and note hovers come with its picture:
+they appear when the page is drawn, and while the PDF is being rewritten by
+a build or a reload was declined, a page not yet drawn shows them only once
+it can be read again. A page that cannot be drawn shows them on its blank
+sheet all the same.
 Find All, the panel's button and its key, lists every match (below), and so
 does *PdfPane: List every match (Find All)* in the palette.
 
@@ -406,7 +411,7 @@ again goes on from where it stopped.
 
 | Key | In the list |
 | --- | --- |
-| `up` / `down`, `pageup` / `pagedown`, a click on a row | Show that match on the page, marked; with the search still live, `f3` in the PDF (or in the panel) goes on from it |
+| `up` / `down`, `pageup` / `pagedown`, a click on a row | Show that match on the page, marked once the page is drawn; with the search still live, `f3` in the PDF (or in the panel) goes on from it |
 | `enter`, keypad `enter`, a double-click | Go there: the PDF gets the keyboard, and back (`alt+left`, `ctrl+super+left` on a Mac) returns to where you were before you moved in the list |
 | `escape` | Put the page back where it was before you moved in the list |
 
@@ -554,8 +559,9 @@ The page itself is paper. The pointer is an arrow over the text, because a
 hand is a promise that a click will act and there it would not: nothing in
 a PDF is clickable by default, and in this editor the hand and the click
 are the same fact, so the one cannot be had without the other. The only
-live thing on a page is the document's own **hyperlinks**, which show a
-hand and a tooltip saying where they go before you follow them. A link acts
+live thing on a page is the document's own **hyperlinks**, which, once the
+page is drawn, show a hand and a tooltip saying where they go before you
+follow them. A link acts
 on the first click in whichever pane shows it, also when that pane is not
 the focused one: a PDF side by side with a text file or another PDF in one
 group, or either half of a *File ▸ Split View*. The pane you clicked
