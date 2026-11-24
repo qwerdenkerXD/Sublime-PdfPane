@@ -106,6 +106,32 @@ step in `flush_pending` (fixed), and five naming calls on views that have no
 file at all — the find diagnostics, the SyncTeX status, the extracted-text
 output and the two self-check views. Nothing else to do.
 
+## E10's parked lists freeze on Close Selected Tabs too: `on_close_buffer` (E10-CS)  *(built 2026-11-24, branch `close-buffer`)*
+
+**The bug (rig, `~/.claude-scratch/pdfpane/closesel/README.txt`: 4/4 on 4215, 1/1 on 4213 at f364f69).** E10's freeze
+runs at `on_close`, and Close Selected Tabs (`close_selected`) fires NO `on_pre_close` and NO `on_close`: a Viewer-less
+heir closed that way left its results tab saying "stopped at page N: the PDF moved to its other view … Find All again
+to finish it", `_LIST_HEIRS` still holding the list. Class 1 by the letter (a lying line), very rare.
+
+**The rule: the buffer's last close, at both hooks.** `EventListener.on_close_buffer(buffer)` fires on every route
+measured that closes a buffer's last view (ctrl+w, the tab menu's closes, Close Selected Tabs, the API), sync, once per
+buffer, `buffer.id()` the parked key. `PdfPaneListener.on_close_buffer` hands it to `V.lists_parked_buffer_closed`, which
+tells that buffer's parked lists the PDF closed through the same `gone_status(CLOSED)` (`_lists_parked_told_closed`,
+shared with `lists_parked_closed`). No test of open views is needed there: Sublime says none is left. E10's `on_close`
+call stays, because a window close is the one route that fires `on_close` where `on_close_buffer` was never measured;
+on a route that fires both, `on_close` comes first (measured) and the buffer hook finds nothing parked (a no-op). Once a
+rig run shows `on_close_buffer` at a window close, the `on_close` call and `lists_parked_last_close` can go.
+
+**Rows** (tab_probe `E10CS`; `TabWindow.close_selected` models the route as measured: no pre_close/close, the
+activations, the views out of every window's listing, the post, `on_close_buffer` after or before it; `close_view` now
+fires `on_close_buffer` after the buffer's last `on_close`; test_wiring `TestParkedListsFreezeAtTheBuffersClose`; reverts
+in `~/.claude-scratch/pdfpane/closesel/reverts.md`, `__pycache__` purged, `PYTHONDONTWRITEBYTECODE=1`): the post first,
+the buffer first, the heir with another tab (two buffers), a second clone left (no buffer close, still parked), the panel
+form (the panel goes), a window close (on_close only). Red on master f364f69 and on R1 (the buffer hook's call removed)
+and R3 (a wrong key); R2 (the `on_close` call removed) is red in the window-close arm only, and E10's rows stay green
+there, since `close_view` fires the buffer hook too. The sweep of other close-hook logic this route skips is
+`~/.claude-scratch/pdfpane/closesel/sweep.md` (report only).
+
 ## Find All's list parked for an heir with no Viewer freezes at the last close (E10)  *(built 2026-11-23, branch `e10-parked`)*
 
 **The bug (rig, `~/.claude-scratch/pdfpane/exitclose/rig/README.txt` E10: 3/3 on 4215, 1/1 on 4213, planted 4/4).**
@@ -134,9 +160,9 @@ return) and R3 (the other-view test dropped).
 fires `on_close` (ctrl+w, the tab's x, a window close of both views, Close Other Tabs, an exit) and for every Viewer-less
 heir (no renderer, stuck, `_drawn_already`, retired); the `CLOSED` exclusion is exercised by the E10 row (the fake keeps
 closed views valid); the panel form freezes and leaves nothing parked (master leaked the `_LIST_HEIRS` entry); reverts
-red; 1907 OK, 53/0, boot 270/270. **Open, its own item:** Close Selected Tabs fires no `on_pre_close`/`on_close`, so a
-Viewer-less heir closed that way leaves the line "the PDF moved to its other view …" until a restart (master too; class
-1 by the letter, very rare; needs a small design — no measured hook runs after that route). Declared here: a heir whose
+red; 1907 OK, 53/0, boot 270/270. Close Selected Tabs, which fires no `on_pre_close`/`on_close`, left a Viewer-less
+heir's line "the PDF moved to its other view …" until a restart: built 2026-11-24 as its own item, *E10-CS* above
+(the freeze at `on_close_buffer` too). Declared here: a heir whose
 load fails (`_kept`, a missing or locked file) freezes the lists "as read before c.pdf was closed" while the heir tab
 stays open with its own true line (master behaviour, outside this fix).
 

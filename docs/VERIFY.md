@@ -1095,7 +1095,9 @@ that appears on a few dozen pages, then Find All.
 - [ ] [dev rig] **E10 on the build** (PLAN *Find All's list parked for an heir with no
       Viewer*): the exit-close rig's jobs `e10-real` and `e10-plant` (its `tools/mk.py`), 4215 and 4213. **Pass:**
       after the original closes, the "moved" line as before; after the heir closes, the results tab reads
-      `frozen: as read before c.pdf was closed (…)`, its subscription gone, also 6 s later.
+      `frozen: as read before c.pdf was closed (…)`, its subscription gone, also 6 s later. And E10-CS: the
+      closesel rig's jobs `cs-e10-other` and `cs-e10-same` (`~/.claude-scratch/pdfpane/closesel/tools/mk.py`), the
+      heir closed by Close Selected Tabs, 4215 and 4213: the same frozen line, `_LIST_HEIRS` empty, also 6 s later.
 
 ## 14. Fresh-open landings — new, 2026-11-17
 
