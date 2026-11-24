@@ -1851,6 +1851,66 @@ def _r45(arm):
         done_closing(v)
 
 
+@row("RV-locked")
+def _():
+    """Reviewer's: the real hand-over route, the heir's load LOCKED
+    (PasswordRequired): told UNOPENED, nothing parked, the heir's own line
+    says it needs a password."""
+    _rv_heir("locked", lambda: R.PasswordRequired("needs a password"),
+             listing.UNOPENED, "password")
+
+
+@row("RV-distro")
+def _():
+    """Reviewer's: the real hand-over route, the heir's load refused as
+    another distribution's (S1): told UNOPENED; the heir's line is S1's bar
+    form, the console has S1 whole in the same event."""
+    err = R._refused(R.other_distro_said, "distro", "a.pdf", "Debian",
+                     "Ubuntu-F15", "mutool", "mutool_path")
+    _rv_heir("distro", lambda: err, listing.UNOPENED, err.brief, str(err))
+
+
+def _rv_heir(arm, make, want, line_has, console_has=None):
+    import io, contextlib
+    path = copy_of("rv heir %s.pdf" % arm)
+    view, v, _backend = open_tab(path, Counting())
+    saved = V._backend
+
+    class Failing(Counting):
+        def geometry(self, *a, **k):
+            raise make()
+    out = io.StringIO()
+    try:
+        sink = Sink()
+        v.start_search("the")
+        v.list_open("w1", sink)
+        settle(v, sink.finished, 30)
+        heir = view.clone()
+        heir.extent = LAID
+        sublime.made(heir)
+        V._backend = Failing()
+        with contextlib.redirect_stdout(out):
+            P.PdfPaneListener().on_pre_close(view)
+            view.close()
+            settle(v, lambda: sink.last.state == want, 10)
+            pump(v, 0.3)
+        err = heir.get_status("pdfpane_err") or ""
+        printed = out.getvalue()
+        check("RV %s: told %s, nothing parked, heir line %r" % (arm, want,
+                                                              line_has),
+              sink.last.state == want and not V._LIST_HEIRS
+              and line_has in err
+              and (console_has is None or console_has in printed)
+              and (console_has is None or console_has not in err),
+              "%s %r parked=%s err=%r printed=%r" % (
+                  sink.last.state, sink.last.line, list(V._LIST_HEIRS), err,
+                  printed[-600:]))
+    finally:
+        V._backend = saved
+        V._LIST_HEIRS.clear()
+        done_closing(v)
+
+
 @row("r4-heir")
 def _():
     """Review 4: the file gone when the original closes, so the heir's

@@ -462,6 +462,46 @@ def _():
         s.close()
 
 
+@row("RV-unopened")
+def _():
+    """Reviewer's: the PDF's tab stays open but its Viewer closes with
+    UNOPENED (_kept's route): frozen 'could not be opened', rows kept; a
+    follow brings that tab (open_at with no landing) and names no 'closed';
+    after a restart Enter names the true cause, not 'was closed'."""
+    s = TabScene(window=ReopenWindow())
+    try:
+        lst, tab = s.lst(), s.tab()
+        V.VIEWERS.pop(s.view.id(), None)
+        s.v.close(gone=listing.UNOPENED)
+        s.view.set_status("pdfpane_err", "PdfPane: could not open fake "
+                          "doc.pdf -- see the console; PdfPane: Reload tries "
+                          "again")
+        sublime.drain()
+        foot = lst._foot_text()
+        check("RV-unopened frozen with its cause, rows kept",
+              lst.frozen is not None and lst.frozen["cause"] == "unopened"
+              and bool(lst.rows) and "was closed" not in foot
+              and "could not be opened" in foot, foot)
+        with Opens(s) as opens:
+            press(tab, 1)
+            sublime.drain()
+            check("RV-unopened a follow brings the open tab, no landing",
+                  len(opens.calls) == 1 and lst.pending is None,
+                  repr(opens.calls))
+        restart([tab])
+        sublime.drain()
+        again = M._TABS.get(tab.buffer_id())
+        press(tab, 1)
+        sublime.drain()
+        line = tab._st.get(M.TAB_STATUS)
+        check("RV-unopened after a restart: the true cause named",
+              line == "PdfPane: this list is frozen -- fake doc.pdf could "
+              "not be opened, and its matches were not kept across the "
+              "restart -- open the PDF and Find All again", repr(line))
+    finally:
+        s.close()
+
+
 @row("Z5")
 def _():
     """Tabs with no row data, or frozen by another cause, refuse with their
