@@ -34,7 +34,7 @@ left, each answerable by a run of that rig (`../PdfPane-Rig`, frozen since
 2026-10-14) on its clean profile once its next build step (stage 1b) is in.
 Its first batch (2026-10-10) answered five, narrowed two, and found that a PDF
 tab never wears a project's scheme. Boxes marked [dev rig] are the dev rig's
-(`../PdfPane-DevRig`), the small rig agents drive while building: 33 are
+(`../PdfPane-DevRig`), the small rig agents drive while building: 32 are
 open, and Copy ▸ Image's jobs ran on it.
 Skip them in a sitting; a run that settles one moves it to
 *Answered* like any tick. Section 2 is gone from this list: it was a design
@@ -1098,14 +1098,6 @@ that appears on a few dozen pages, then Find All.
       `frozen: as read before c.pdf was closed (…)`, its subscription gone, also 6 s later. And E10-CS: the
       closesel rig's jobs `cs-e10-other` and `cs-e10-same` (`~/.claude-scratch/pdfpane/closesel/tools/mk.py`), the
       heir closed by Close Selected Tabs, 4215 and 4213: the same frozen line, `_LIST_HEIRS` empty, also 6 s later.
-- [ ] [dev rig] **Close Selected S1-S3 on the build** (PLAN *Close Selected Tabs runs Find All's close handling*):
-      the closesel rig2's jobs `cs2-s1-cs`, `cs2-s2-cs`, `cs2-s3-cs` (`~/.claude-scratch/pdfpane/closesel/rig2/tools/mk2.py`),
-      4215 and 4213, each beside its ctrl+w control (`cs2-s*-ctl`). **Pass:** S1 -- after the results tab + u.txt are closed by Close Selected Tabs, its list is out of
-      `_TABS` and its tick stops; Find All "the" again opens a new results tab beside c.pdf. S2 -- after c.pdf + u.txt
-      are closed that way, the panel's list points at the clone; Enter on the last row turns the clone to page 69, Down
-      previews row 2, no "not ready yet". S3 -- after the primary results tab + u.txt are closed that way and c.pdf is
-      then closed, the clone shows 91 `p. N (old):` labels, the name `... (old)` and the `frozen: as read before c.pdf
-      was closed` header.
 
 ## 14. Fresh-open landings — new, 2026-11-17
 
@@ -1361,6 +1353,7 @@ in `docs/PLAN.md`; this is only an index so nothing looks unasked.
 | Outlines of damaged PDFs on the build (the dev rig, 9681c35, 2026-11-21, 4215 and 4213)? | **Yes** — OT-1: B's pages show no §, the panel's last row says nothing more can be shown and its pick leaves the reader where it was (same page and y, Back stack unchanged); a second fixture with a deeper cut kept the prefix's § before it. OT-2: M3's hole shows no §, the page after it its own. OT-3: pgfmanual, verify and rotated-and-large — 20 of 20 sampled pages equal a destination-sorted read computed from an independent mutool walk (rotated-and-large's 9 pages where master named "Part II" among them); the panels' rows equal the walk in outline order. OT-4: a plugin reload reads the outline through the worker, the same § on every page. Master, the same reads: 9 of 12 damaged pages wrong. PLAN, *Outlines of damaged PDFs (Part 2)*. |
 | RIG-EX1: does a normal exit leave no scratch folder and no print lock (the dev rig, 86dc5f4, 2026-11-22, 4215 ×3 and 4213 ×1)? | **Yes** — after each `run_command('exit')` (nothing reaped) the run's private temp held neither the `pdfpane-mutool-*` folder nor the `pdfpane-instance-*.lock`; master 56735f1's control left both. PdfPane's `on_exit` ran first of the listeners, printed nothing (the exit's captured output empty, 5/5), atexit still never ran; `on_exit`, a `set_timeout` callback and a rig step share the plugin host's MainThread (4215 and 4213), so `open_it`'s premise holds; 4213 dispatches `on_exit` at a real exit as 4215 does. PLAN, *Sublime's exit*. |
 | F15 on the dev rig: does a PDF of another WSL distribution get refused, and does the default's still work (f15-min 452637d/bcf689e, 2026-11-23, 4215 and 4213)? | **Yes** — R0 the ask 176-206 ms; R1 a drive-path PDF asks nothing (print too after bcf689e); R2 four spellings of the default's share open and save in place; R2s synctex both ways through the share; RW a Windows mutool opens and saves in place on the share; R3 S1/S3/Save As on real surfaces, no run names the document; R4 S2 in WSL's words, asked again; R5 print adds no ask. Record: PLAN's F15 section. |
+| Close Selected S1-S3 on the build (the dev rig, e8f2280, 2026-11-24, 4215 x3 + 4213 x1 per arm, master 8851cb7 as the control)? | **Yes** -- S1: the list ends, its tick stops, Find All again opens a new results tab; S2: Enter lands in the clone, no "not ready yet"; S3: the clone gets 91 `(old)` labels, the `(old)` name and the frozen header; master still shows each bug; ctrl+w controls good. Record: PLAN's *Close Selected Tabs runs Find All's close handling*. |
 
 ## Standing platform facts
 

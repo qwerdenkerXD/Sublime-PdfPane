@@ -150,6 +150,13 @@ Declared, class 3 (review 2, R2): with two or more surviving clones, a results t
 `sublime.windows()` order, where master took the first of the closed primary's `buffer().views()` -- Sublime's real order
 there unmeasured; it decides only which window Find All again focuses; the one-clone case is identical.
 
+**Review and rig (2026-11-24).** Review (`~/.claude-scratch/pdfpane/closesel/review2.md`): land, no class 1/2; the
+snapshot is never stale (a cancelled command, a pre without a post, a view opened between, two windows); the FakeTab
+guard is faithful to rig2 S3; ctrl+w unchanged except the declared surface order. Rig (`closesel/rig3/README.txt`, 18
+runs): the fix 3/3 on 4215 + 1/1 on 4213 per arm, master 8851cb7 still shows each bug, ctrl+w controls good. Harness
+note: CS2's same-window arms print 2 tracebacks (the scene's TabWindow lacks `project_data`; giving it one makes the
+fake's attach fail for want of `retarget`) -- noise, the rows pass.
+
 ## E10's parked lists freeze on Close Selected Tabs too: `on_close_buffer` (E10-CS)  *(built 2026-11-24, branch `close-buffer`)*
 
 **The bug (rig, `~/.claude-scratch/pdfpane/closesel/README.txt`: 4/4 on 4215, 1/1 on 4213 at f364f69).** E10's freeze
