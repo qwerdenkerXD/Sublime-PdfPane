@@ -1812,6 +1812,45 @@ class TestParkedListsFreezeAtTheBuffersClose(unittest.TestCase):
                          "_lists_parked_told_closed(_buffer_key(view))")
 
 
+class TestCloseSelectedRunsFindAllsClose(unittest.TestCase):
+    """Close Selected Tabs fires no on_pre_close and no on_close (closesel
+    rig, 4215 + 4213): the views it closed -- listed in its window at
+    on_window_command, in no window at on_post_window_command -- get Find
+    All's on_close handling there, by ids (Close Selected S1-S3; tab_probe's
+    CS1-CS3 drive it)."""
+
+    def setUp(self):
+        self.pdfpane = _defs(_tree("pdfpane.py"))
+        self.matches = _defs(_tree("matches.py"))
+
+    def test_the_command_is_seen_before(self):
+        code = _code(self.pdfpane["PdfPaneListener.on_window_command"])
+        self.assertIn("if command_name == 'close_selected':\n"
+                      "    _close_selected_seen(window)", code)
+
+    def test_its_closed_views_get_view_gone_after(self):
+        code = _code(self.pdfpane["PdfPaneListener.on_post_window_command"])
+        self.assertIn("if command_name == 'close_selected':\n"
+                      "    for view_id, buffer_id in "
+                      "_close_selected_gone(window):\n"
+                      "        try:\n"
+                      "            matches.view_gone(view_id, buffer_id)\n"
+                      "        except Exception:\n"
+                      "            traceback.print_exc()", code)
+
+    def test_closed_means_listed_nowhere(self):
+        code = _code(self.pdfpane["_close_selected_gone"])
+        self.assertIn("include_transient=True", code)
+        self.assertIn("if pair[0] not in listed", code)
+        self.assertNotIn("is_valid", code)
+
+    def test_on_close_takes_the_same_path(self):
+        self.assertIn("matches.view_closed(view)",
+                      _code(self.pdfpane["PdfPaneListener.on_close"]))
+        self.assertEqual(_code(self.matches["view_closed"]),
+                         "view_gone(view.id(), view.buffer_id())")
+
+
 class TestSchemeFollowsTheWindow(unittest.TestCase):
     """The rules of box 25 that the probes cannot see break, read off the
     code (designs v3.2 to v3.6.1, "wiring"); scheme_follow_probe.py runs
@@ -4598,7 +4637,11 @@ STATE = {
                 "_declined": "restart",
                 "PdfPaneListener.HOLDS": "constant",
                 "_FIND_UNSUPPORTED": "constant", "_FONT_COMMANDS": "constant",
-                "_MENU_TARGET": "restart", "_offered_disable": "restart"},
+                "_MENU_TARGET": "restart", "_offered_disable": "restart",
+                # Filled at a Close Selected's on_window_command and taken
+                # at its post-command, inside one sync command: no reload
+                # comes between.
+                "_CLOSE_SELECTED": "restart"},
     "pdftext": {"TYPOGRAPHIC_LIGATURES": "constant",
                 "_AMBIGUOUS_IN_OT1": "constant", "_COMBINING": "constant",
                 "_DOTLESS": "constant", "_LIGATURES": "constant",

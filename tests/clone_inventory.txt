@@ -141,6 +141,8 @@ core/pdfpane.py:617	_front	x.view	ask.view.id	N	not a Viewer's view (pwfocus's a
 core/pdfpane.py:623	_front	x.view	ask.view.id	N	not a Viewer's view (pwfocus's ask, a sheet, a probe's own view)
 core/pdfpane.py:634	_front	settings.key	pdf_pane_path	R	T-wrong-1: the tab in front may be a clone: resolve its keyed view
 core/pdfpane.py:642	_ask	id.keyed	_SLOT[id]	N	pwfocus's slot is a window's
+core/pdfpane.py:1636	_close_selected_seen	id.keyed	_CLOSE_SELECTED[id]	N	a window's Close Selected Tabs: the views it listed, by ids, until the post-command
+core/pdfpane.py:1650	_close_selected_gone	id.keyed	_CLOSE_SELECTED.pop	N	a window's Close Selected Tabs: the views it listed, by ids, until the post-command
 core/pdfpane.py:647	_ask	id.keyed	_SLOT.get	N	pwfocus's slot is a window's
 core/pdfpane.py:648	_ask	id.keyed	_SLOT.pop	N	pwfocus's slot is a window's
 core/pdfpane.py:654	_ask	id.keyed	_SLOT.get	N	pwfocus's slot is a window's
@@ -779,7 +781,7 @@ core/viewer.py:7983	Viewer.source_of_hit	timer.any	lambda: answer(result)	N	not 
 core/viewer.py:8215	Viewer._match_position	field.on.other	place.reader_position	P	the place of the view acted in (or each live place)
 core/viewer.py:11383	list_release	VIEWERS.direct	VIEWERS.values	B	every Viewer, by design
 core/matches.py:1148	handoff	timer.any	run	N	not bound to a view (a window, the generation, a job, a search generation)
-core/matches.py:1160	view_closed	id.keyed	in V.CLOSED	P	Find All's panel: another view of the buffer in the window, never a closed one (L14)
+core/matches.py:3416	_open_views	id.keyed	in V.CLOSED	B	Find All's close handling: the open views of a buffer (the PDF's, the results tab's) left after one closed, never a closed one (L14, T16)
 core/matches.py:1170	window_closed	id.keyed	_LISTS.get	N	a window's (or a widget's) state, not a view's
 core/matches.py:1216	carry_in	id.keyed	_LISTS[id]	N	a window's (or a widget's) state, not a view's
 core/matches.py:1218	carry_in	id.keyed	_CARRIED[id]	N	a window's (or a widget's) state, not a view's

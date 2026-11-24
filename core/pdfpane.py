@@ -1620,6 +1620,41 @@ class _Gap:
         #                          when that read raised (or never ran)
 
 
+#: Close Selected Tabs (`close_selected`): window id -> (view id, buffer
+#: id) of every view its window listed at on_window_command.
+_CLOSE_SELECTED = {}
+
+
+def _close_selected_seen(window):
+    """on_window_command('close_selected'): the views its window lists now,
+    by ids -- a closed view can be invalid by the post-command, its
+    buffer_id() then no longer its own."""
+    if window is None:
+        return
+    try:
+        _CLOSE_SELECTED[window.id()] = [
+            (view.id(), view.buffer_id())
+            for view in window.views(include_transient=True)]
+    except Exception:
+        traceback.print_exc()
+
+
+def _close_selected_gone(window):
+    """on_post_window_command('close_selected'): the views it closed, as
+    (view id, buffer id) -- those its window listed at on_window_command
+    that no window lists now. Close Selected Tabs fires no on_pre_close and
+    no on_close; by its post-command the views it closed are out of every
+    window.views(), window() None, is_valid() still True or already False
+    (closesel rig, 4215 + 4213), so listing is the test, not is_valid()."""
+    seen = _CLOSE_SELECTED.pop(window.id(), None) if window is not None \
+        else None
+    if not seen:
+        return []
+    listed = {view.id() for each in sublime.windows()
+              for view in each.views(include_transient=True)}
+    return [pair for pair in seen if pair[0] not in listed]
+
+
 class PdfPaneListener(sublime_plugin.EventListener):
 
     def on_text_command(self, view, command_name, args):
@@ -1665,6 +1700,8 @@ class PdfPaneListener(sublime_plugin.EventListener):
         view = window.active_view() if window else None
         self._seen(window, "on_window_command", command_name)
         V.close_hook(window, command_name)
+        if command_name == "close_selected":
+            _close_selected_seen(window)
         self._find_passing(window, command_name, args, view)
         refuse = self._refuse_save(view, command_name,
                                    "pdf_pane_refuse_save_window")
@@ -2069,6 +2106,14 @@ class PdfPaneListener(sublime_plugin.EventListener):
     def on_post_window_command(self, window, command_name, args):
         self._seen(window, "on_post_window_command", command_name)
         V.close_post(window, command_name)
+        if command_name == "close_selected":
+            # It fired no on_close: Find All's close handling for the views
+            # it closed, here (_close_selected_gone).
+            for view_id, buffer_id in _close_selected_gone(window):
+                try:
+                    matches.view_gone(view_id, buffer_id)
+                except Exception:
+                    traceback.print_exc()
         if command_name in ("hide_panel", "show_panel") and window:
             # T4 (#8, RF-3b): a panel closed or changed -- the gate may be
             # open now.
@@ -3964,7 +4009,9 @@ class PdfPaneListener(sublime_plugin.EventListener):
         except Exception:
             traceback.print_exc()
         # Find All's panel moves to another view of the PDF in its window,
-        # or goes with the last one (L14).
+        # or goes with the last one (L14); a results tab's list ends with
+        # its buffer's last view (T16). Close Selected Tabs, which fires no
+        # on_close, runs the same at its post-command.
         try:
             matches.view_closed(view)
         except Exception:

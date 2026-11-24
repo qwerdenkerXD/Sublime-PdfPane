@@ -2968,15 +2968,19 @@ class TabList(List):
             del _TABS[self.tab_buffer]
         _CARRIED_TABS.pop(self.tab_buffer, None)
 
-    def view_closed(self, view):
-        """A view of the tab closed (on_close): at the buffer's last one
-        the list ends (4.5.5, T16); otherwise writes go through another."""
-        rest = [other for other in self.views() if other.id() != view.id()]
+    def view_closed(self, view_id):
+        """View `view_id` of the tab closed (view_gone): at the buffer's
+        last one the list ends (4.5.5, T16); otherwise writes go through
+        another. The rest by the windows, not through the closed view's
+        buffer: after Close Selected Tabs the closed primary can be invalid
+        already (closesel rig: from 11 ms), and through it the old route
+        never reached a clone (rig2 S3)."""
+        rest = _open_views(self.tab_buffer, view_id, sublime.windows())
         if not rest:
             self.closed = True
             self._end()
             return
-        if self.panel is not None and self.panel.id() == view.id():
+        if self.panel is not None and self.panel.id() == view_id:
             self.panel = rest[0]
 
     def saved(self):
@@ -3406,41 +3410,53 @@ def handoff(view, command, args=None, window_command=False):
     sublime.set_timeout(run, 0)
 
 
+def _open_views(buffer_id, closed_id, windows):
+    """The open views of buffer `buffer_id` in `windows`, view `closed_id`
+    left out: listed in a window -- a view Close Selected Tabs closed is in
+    none at its post-command (closesel rig, 4215 + 4213) -- and none a
+    window close has closed already (V.CLOSED: those stay listed until the
+    act ends)."""
+    return [view for window in windows for view in window.views()
+            if view.id() != closed_id and view.id() not in V.CLOSED
+            and view.buffer_id() == buffer_id]
+
+
 def view_closed(view):
-    """A view closed (on_close). A results tab's: its list ends at its
+    """A view closed (on_close): view_gone."""
+    view_gone(view.id(), view.buffer_id())
+
+
+def view_gone(view_id, buffer_id):
+    """View `view_id` of buffer `buffer_id` closed -- at its on_close, or
+    at the post-command of Close Selected Tabs, which fires no on_close and
+    by then may have left the view invalid (closesel rig): by ids, the
+    other views by their windows. A results tab's: its list ends at its
     buffer's last view (T16). A PDF view: a list asked from it moves to
     another view of its buffer -- in the same window for the panel, which
     is destroyed once the window shows none (L14, C2); in any window for a
     tab, whose freeze, if none is left, has come at on_pre_close (T9) --
     or, for a list parked for an heir that got no Viewer, at this on_close
     just before, V.lists_parked_last_close (E10)."""
-    tab = _TABS.get(view.buffer_id())
+    tab = _TABS.get(buffer_id)
     if tab is not None:
-        tab.view_closed(view)
+        tab.view_closed(view_id)
     for tab in list(_TABS.values()):
-        if tab.pdf_view_id != view.id() or tab.frozen is not None:
+        if tab.pdf_view_id != view_id or tab.frozen is not None:
             continue
-        other = next((candidate for window in sublime.windows()
-                      for candidate in window.views()
-                      if candidate.id() != view.id()
-                      and candidate.id() not in V.CLOSED
-                      and candidate.buffer_id() == tab.buffer_id), None)
-        if other is not None:
-            tab.pdf_view_id = other.id()
+        others = _open_views(tab.buffer_id, view_id, sublime.windows())
+        if others:
+            tab.pdf_view_id = others[0].id()
         elif tab.sub is None:
             # Its PDF's last view, and no Viewer had adopted the list yet
             # (a reload's carry before its tick): none will tell it the PDF
             # closed, so it is frozen here (review 8).
             tab.freeze(FROZE_CLOSED)
     for lst in list(_LISTS.values()):
-        if lst.pdf_view_id != view.id():
+        if lst.pdf_view_id != view_id:
             continue
-        other = next((candidate for candidate in lst.window.views()
-                      if candidate.id() != view.id()
-                      and candidate.id() not in V.CLOSED
-                      and candidate.buffer_id() == lst.buffer_id), None)
-        if other is not None:
-            lst.pdf_view_id = other.id()
+        others = _open_views(lst.buffer_id, view_id, [lst.window])
+        if others:
+            lst.pdf_view_id = others[0].id()
         else:
             lst.retire(destroy=True)
 

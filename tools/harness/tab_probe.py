@@ -4,8 +4,9 @@ P12, P13 (one results tab per window and group is PdfPane's) and P7t, P4t
 (B7's and B3's tab halves); v3.13's P16 (a restored tab's links underlined
 again from its sources); RF1t-RF3t (matches_probe's RF1-RF3 in the tab
 form); the exit-close sweep's E10 (a list parked for an heir with no Viewer)
-and E10CS (that heir closed by Close Selected Tabs). `tab_probe.py T8 T17`
-runs those rows.
+and E10CS (that heir closed by Close Selected Tabs); the Close Selected
+sweep's CS1-CS3 (a results tab, a panel's PDF view, a results tab's primary
+closed by Close Selected Tabs). `tab_probe.py T8 T17` runs those rows.
 
 The real core/matches.py, findui.py, pdfpane.py's commands and listener, and
 the Viewer's list driver, on matches_probe's fake Sublime (its window, PDF
@@ -214,6 +215,11 @@ class FakeTab(BufferView):
     # -- writes: RT3, R5
 
     def run_command(self, name, args=None):
+        if not self.valid:
+            # A closed view gone invalid takes no command: the freeze's
+            # writes through a primary Close Selected Tabs had closed never
+            # reached its Split View clone (closesel rig2 S3).
+            return
         if name == "pdf_pane_matches_write":
             self.writes += 1
             if (args or {}).get("edits") is not None:
@@ -2029,6 +2035,233 @@ def _():
                 if view is not None:
                     V.VIEWERS.pop(view.id(), None)
             s.close()
+
+
+def _expire(view):
+    """A view Close Selected Tabs closed is invalid 11-37 ms after the
+    command (closesel rig, 4215 + 4213), long before anything later: what
+    RT7's next tab does to a closed tab -- invalid, out of its buffer's
+    views -- done now."""
+    target = unwrap(view)
+    target.valid = False
+    if target in target.store._views:
+        target.store._views.remove(target)
+    if target in CLOSED_VALID:
+        CLOSED_VALID.remove(target)
+
+
+def _no_close_hooks(label, hooks):
+    check("%s: Close Selected fired no on_pre_close, no on_close (the "
+          "instrument)" % label,
+          hooks.seen["on_pre_close"] == hooks.seen["on_close"] == 0,
+          repr(hooks.seen))
+
+
+@row("CS1")
+def _():
+    """Close Selected S1 (closesel rig2: reproduced 3/3 on 4215, 1/1 on
+    4213 at f364f69): the results tab closed by Close Selected Tabs with
+    another tab, its PDF left open. As ctrl+w (T16): the list ends -- out
+    of _TABS, its tick no more -- and Find All of the same query opens a
+    new, live tab, so its line 'the list is in its tab' is true. Arms: the
+    post-command first, on_close_buffer first, ctrl+w (the control).
+    Revert: the post-command's view_gone call removed (the old list kept
+    and ticking, no new tab, the line false)."""
+    for arm in ("close selected", "buffer first", "ctrl+w"):
+        label = "CS1 %s" % arm
+        s = TabScene(needles={1: 1, 3: 1}, n_pages=12)
+        try:
+            lst = s.lst()
+            tab = s.tab(lst)
+            with _Hooks() as hooks:
+                if arm == "ctrl+w":
+                    s.window.close_view(tab)
+                else:
+                    other = s.window.add(FakeTab(), 0, select=False)
+                    s.window.close_selected(
+                        [tab, other], buffers_first=arm == "buffer first")
+            _expire(tab)
+            if arm != "ctrl+w":
+                _no_close_hooks(label, hooks)
+            ticked = [0]
+            real_tick = lst.tick
+
+            def counted():
+                ticked[0] += 1
+                return real_tick()
+            lst.tick = counted
+            ticks(3)
+            check("%s: the list ends, its tick no more" % label,
+                  lst.retired and lst.closed and ticked[0] == 0
+                  and all(other is not lst for other in M._TABS.values())
+                  and s.v.list_subscription(lst.token) is None,
+                  "retired=%s closed=%s ticks=%d" % (
+                      lst.retired, lst.closed, ticked[0]))
+            before = len(s.window.new_files)
+            mark = len(s.window.messages)
+            s.focus(s.view)
+            s.find_all("needle")
+            now = s.lst()
+            shown = s.tab(now) if now is not None else None
+            check("%s: Find All again opens a new, live tab; its line true"
+                  % label, len(s.window.new_files) == before + 1
+                  and now is not lst and shown is not None
+                  and shown.is_valid()
+                  and any(view.id() == shown.id()
+                          for view in s.window.views())
+                  and s.window.messages[mark:][-1:] == [
+                      'PdfPane: Find All "needle" -- the list is in its tab'],
+                  "new=%d same=%s lines=%r" % (
+                      len(s.window.new_files) - before, now is lst,
+                      s.window.messages[mark:]))
+        finally:
+            s.close()
+
+
+@row("CS2")
+def _():
+    """Close Selected S2 (closesel rig2: reproduced 3/3 on 4215, 1/1 on
+    4213 at f364f69): the panel form; the PDF view the list was asked from
+    closed by Close Selected Tabs with another tab. As ctrl+w (L14, C2):
+    with a Split View clone of it in the same window the list moves to the
+    clone, and Enter on a row lands there with no 'not ready yet'; with the
+    clone in another window only, the panel goes. Arms: each by Close
+    Selected and by ctrl+w (the control). Revert: the post-command's
+    view_gone call removed (the list keeps the closed view: 'fake doc.pdf
+    is not ready yet'; the panel stays)."""
+    for route in ("close selected", "ctrl+w"):
+        for where in ("same window", "another window"):
+            label = "CS2 %s, the clone in %s" % (route, where)
+            s = TabScene(needles={1: 1, 3: 1, 7: 1}, n_pages=12,
+                         form="panel")
+            window2 = TabWindow() if where == "another window" else None
+            clone = None
+            discovery = V._backend, V._backend_error
+            try:
+                lst = M._LISTS.get(s.window.id())
+                clone = clone_of(window2 or s.window, s.view, group=1,
+                                 select=False)
+                V._backend, V._backend_error = s.backend, None
+                with _Hooks() as hooks:
+                    if route == "ctrl+w":
+                        s.window.close_view(s.view)
+                    else:
+                        other = s.window.add(FakeTab(), 0, select=False)
+                        s.window.close_selected([s.view, other])
+                if route != "ctrl+w":
+                    _no_close_hooks(label, hooks)
+                    unwrap(s.view).valid = False
+                    s.v.poll()          # the orphan hands on (15g)
+                    settle(s.v, lambda: (sublime.drain(), s.v._closed)[1],
+                           5)
+                if where == "another window":
+                    check("%s: the panel goes with the PDF's last view in "
+                          "its window" % label, lst.retired
+                          and M._LISTS.get(s.window.id()) is None
+                          and M.NAME in s.window.destroyed,
+                          "retired=%s pdf_view_id=%s" % (
+                              lst.retired, lst.pdf_view_id))
+                    continue
+                heir = V.for_view(clone)
+                if heir is None:
+                    heir = heir_of(s, clone)   # the attach the fake cannot run
+                settle(heir, lambda: bool(heir.layout), 5)
+                check("%s: the list moves to the clone" % label,
+                      not lst.retired and lst.pdf_view_id == clone.id()
+                      and heir.list_subscription(lst.token) is lst.sub,
+                      "retired=%s pdf_view_id=%s clone=%s" % (
+                          lst.retired, lst.pdf_view_id, clone.id()))
+                panel = lst.panel
+                s.window.focus_view(panel)
+                panel.press(2 + M.List.FIRST_ROW_LINE)
+                MP.caret_tick()
+                followed = []
+                real_follow = heir.follow_hit
+
+                def follow_hit(place, token, row, query):
+                    followed.append((place is heir.place(clone), row))
+                    return real_follow(place, token, row, query)
+                heir.follow_hit = follow_hit
+                mark = len(s.window.messages)
+                M.follow(sublime.fresh(panel))
+                sublime.drain()
+                target = lst.rows[2]
+                check("%s: Enter on a row lands in the clone, no 'not "
+                      "ready'" % label,
+                      not any("not ready" in line
+                              for line in s.window.messages[mark:])
+                      and followed == [(True, target)],
+                      "followed=%r lines=%r" % (
+                          followed, s.window.messages[mark:]))
+            finally:
+                V._backend, V._backend_error = discovery
+                if clone is not None:
+                    V.VIEWERS.pop(clone.id(), None)
+                s.close()
+                if window2 is not None:
+                    sublime._windows.remove(window2)
+
+
+@row("CS3")
+def _():
+    """Close Selected S3 (closesel rig2: reproduced 3/3 on 4215, 1/1 on
+    4213 at f364f69, by the freeze): a results tab's Split View clone in
+    group 1 whose primary is closed by Close Selected Tabs with another
+    tab. As ctrl+w (T16): writes go through the clone -- the rows still
+    being read arrive there, and when the PDF closes the clone freezes:
+    every label 'p. N (old):', the name '... (old)', the frozen header.
+    Arms: finished, then the PDF closed; reading, then finished, then the
+    PDF closed; each by Close Selected and by ctrl+w (the control).
+    Revert: the post-command's view_gone call removed (the writes go to
+    the closed primary: the clone keeps live labels, rows stop)."""
+    for route in ("close selected", "ctrl+w"):
+        for when in ("finished", "reading"):
+            label = "CS3 %s, %s" % (route, when)
+            if when == "reading":
+                s = TabScene(press=False, needles={p: 1 for p in range(60)},
+                             n_pages=60)
+                s.backend.delay = 0.02
+                s.focus(s.view)
+                F.act(s.window, "all")
+                settle(s.v, lambda: s.lst() is not None
+                       and 3 < len(s.lst().rows) < 30, 20)
+            else:
+                s = TabScene(needles={1: 1, 3: 1}, n_pages=12)
+            try:
+                lst = s.lst()
+                tab = s.tab(lst)
+                clone = s.window.split_view(tab)
+                s.window.move_to_group(clone, 1)
+                with _Hooks() as hooks:
+                    if route == "ctrl+w":
+                        s.window.close_view(tab)
+                    else:
+                        other = s.window.add(FakeTab(), 0, select=False)
+                        s.window.close_selected([tab, other])
+                _expire(tab)
+                if route != "ctrl+w":
+                    _no_close_hooks(label, hooks)
+                check("%s: writes go through the clone" % label,
+                      not lst.retired and lst.panel is not None
+                      and lst.panel.id() == clone.id(),
+                      "panel=%s clone=%s" % (
+                          lst.panel.id() if lst.panel else None, clone.id()))
+                if when == "reading":
+                    settle(s.v, s.finished, 30)
+                    rows = [line for line in clone.text.split("\n")
+                            if line.startswith("p. ")]
+                    check("%s: the rows read after the close reach the "
+                          "clone" % label, len(lst.rows) == 60
+                          and len(rows) == 60, "rows %d, in the clone %d" % (
+                              len(lst.rows), len(rows)))
+                s.window.close_view(s.view)
+                sublime.drain()
+                frozen_checks(label, s, lst, clone,
+                              "frozen: as read before fake doc.pdf was "
+                              "closed", "open it and Find All again",
+                              kept=True)
+            finally:
+                s.close()
 
 
 @row("T21")
