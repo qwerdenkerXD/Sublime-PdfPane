@@ -2901,8 +2901,8 @@ class TabList(List):
         with the cause, its time and the last state's facts after the
         links' build (C73), every found link live, rows never looked up
         marked, the row data dropped -- kept at a CLOSED freeze (or another
-        of _HELD_FREEZES), whose rows reopen the PDF (4.5.4, v3.16 A; Z6). `dated`: the freeze's own date
-        and time, unknown for a restart."""
+        of _HELD_FREEZES), whose rows reopen the PDF (4.5.4, v3.16 A; Z6).
+        `dated`: the freeze's own date and time, unknown for a restart."""
         if self.frozen is not None or self.retired:
             return
         _CARRIED_TABS.pop(self.tab_buffer, None)
