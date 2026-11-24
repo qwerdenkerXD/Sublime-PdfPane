@@ -187,6 +187,16 @@ when the paper width moves (the title inputs), so that revert cannot show.
 
 **The full run** (bc47363 + these docs, MemoryMax=2000M): tests/run.py 1927 OK, 55 probes 0 failing, boot 272/272; every named revert red and green again except ap11's apply_width (above).
 
+**Review and rig (2026-11-24).** Review (`~/.claude-scratch/pdfpane/c6/review.md`): land after the rig, no class 1/2;
+its own probe through the real deliveries and the gate closed through the product in every state: a page is either the
+bare placeholder or the raster with all its bands and anchors, never one without the other; its AST memo audit over
+core/*.py and boot.py clean. Declared (class 3): apply_width's `_html.clear()` is pinned by no row (redundant by
+construction: apply_phantoms drops every memo when the paper width moves; master too); test_c6_8b checks whole functions
+(sheet_probe c6-5 pins the `lost` loop's pop). Rig (`c6/rig/README.txt`, 38 runs, 4215 + 4213, master a743db1
+alternating, a loaded machine): R-C6-1..5 pass -- pgfmanual's links push 13-21 ms (master 409-643), the hold after a
+reload 0-49 ms (1.8-2.1 s); a far jump shows blank paper, then text, bands and links in one push (master: bands on blank
+paper ~1.8 s first); real link presses follow in a tab and a Split View clone.
+
 ## F3 after a reload goes on from the old match (D1b)  *(built 2026-11-24, branch `d1b`)*
 
 **His decision (D1b = (b), 2026-11-22, "ok, b").** After PdfPane: Reload, and a rebuild by copy-over (the auto reload),

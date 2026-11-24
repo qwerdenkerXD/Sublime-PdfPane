@@ -29,12 +29,12 @@ anything needing your eye, anything about your keymap or your packages — is
 written down in `docs/PLAN.md`, and what is left in this file is in one of
 those classes or waiting for a sitting.
 
-**Boxes marked [rig] are the rig's, not yours** (classed 2026-09-29): 28 are
+**Boxes marked [rig] are the rig's, not yours** (classed 2026-09-29): 21 are
 left, each answerable by a run of that rig (`../PdfPane-Rig`, frozen since
 2026-10-14) on its clean profile once its next build step (stage 1b) is in.
 Its first batch (2026-10-10) answered five, narrowed two, and found that a PDF
 tab never wears a project's scheme. Boxes marked [dev rig] are the dev rig's
-(`../PdfPane-DevRig`), the small rig agents drive while building: 36 are
+(`../PdfPane-DevRig`), the small rig agents drive while building: 31 are
 open, and Copy ▸ Image's jobs ran on it.
 Skip them in a sitting; a run that settles one moves it to
 *Answered* like any tick. Section 2 is gone from this list: it was a design
@@ -1206,25 +1206,8 @@ hour, alternating, 4215 and 4213; rig2's tools and jobs (`~/.claude-scratch/pdfp
 watch, its leftover check and his retry rule; thresholds on a quiet machine (rig2's load caveat), a loaded run reported
 with its load.
 
-- [ ] [dev rig] **R-C6-1, cost on pgfmanual** (job ph-pgf). **Pass:** the links push at open and the reload's links push
-      ≤ 30 ms (master 330-511 ms); the zoom push's `html_ms` ≤ 60 ms each way (master 282-311 ms; the push total is
-      reported, not judged); every other push within ±10 % of master's same step in aggregate; the gauge's max UI hold
-      after the reload (outside append) ≤ 0.15 s (1.3-1.4 s), after each zoom ≤ 0.7 s (1.5-1.7 s), at 'end' ≤ 0.1 s.
-- [ ] [dev rig] **R-C6-2, cost on big20k** (job ph-big): no links, so every push (deliveries, zoom, Find All 'Hello',
-      close) within ±10 % of master's aggregate.
-- [ ] [dev rig] **R-C6-3, drawing** (ph-corr, ph-p3, the restart pair ph-rs1/rs2): CHECK and the census at every step,
-      `layout_extent()` equal to master's at every step (tools/drawing.py over all runs).
-- [ ] [dev rig] **R-C6-4, the rule live** (new job ph-c6v on mk2's ph-ap6 pattern; pgfmanual, Mariana, invert off):
-      Find All 'node' and wait for the complete list (cap 90 s); goto a far page with hits and links, not resident (more
-      than 50 pages from any resident page); at once a state read of its pushed html and the find line, shots at +60,
-      +150 ms and settled 3 s, then the PUSH line carrying its raster; then a Highlight on p. 50, p. 50 evicted (a small
-      non-zero `cache_budget_mb`, or 0 restored right after), goto 1,000 and back, read at once. Every read records the
-      page's sheet (`viewer.sheet(p)[1]` on the build; `p in cache / stale / failed` on master); a read not on the
-      placeholder is not judged, re-run. **Pass:** before its raster the far page has 0 bands and 0 anchors (master: on
-      the placeholder); raster, bands and anchors land in ONE push; a capped page's line (if one is found) says "at most
-      500 of them marked"; the mark on evicted p. 50 IS on the placeholder in both arms.
-- [ ] [dev rig] **R-C6-5, links still work:** after the raster, a real press at the middle of a `link.box` on p. N (in
-      window coordinates, as fs-links aimed) follows it, in the tab and in a Split View clone, both arms.
+
+All five [dev rig] boxes answered 2026-11-24 (*Answered*: 'C6 on the build').
 - [ ] **Your eye (R-C6-4's protocol):** open pgfmanual, Find All a common word, wait for the list, then jump far with a
       list row (a page you have not seen). A working run LOOKS like this: the page comes up blank paper, then its text
       and its yellow bands appear together; on master the yellow bands sit on blank paper for a moment first. Hover a
@@ -1418,6 +1401,7 @@ in `docs/PLAN.md`; this is only an index so nothing looks unasked.
 | D1b on the build (the dev rig, 6c5b24b, 2026-11-24, 27 runs, a mutool oracle first, master 84a73af as the control)? | **Yes** -- all six section-18 boxes: D1B-pal 'page 8, match 2 of 2' / shift+F3 'page 7, match 1 of 1' (4215 + 4213; master 'page 1'); D1B-copy and D1B-fix as the oracle; D1B-short's session id unchanged in every arm; D1B-park 'page 9, match 1 of 1'; D1B-long parked and +0.2 s 'page 71 ... (skipped 125 pages that were not indexed yet)' (the window to chunk 2: 5.06-5.30 s; its window-closed branch not reached). The fix round after it (rename to `old_match`, one past-the-end helper) changes no behaviour. Record: PLAN's *F3 after a reload goes on from the old match*. |
 
 | [dev rig] E10 on the build: once the heir a parked list moved to is closed (Close Selected Tabs with the results tab in the other or the same group; ctrl+w), does the results tab read `frozen: as read before c.pdf was closed (…)`, its subscription gone, `_LIST_HEIRS` empty, also 6 s later? | **Yes, 12/12** (the dev rig, master 372b606, 2026-11-24, jobs cs-e10-other, cs-e10-same, cs-e10-ctl, each 4215 x3 + 4213 x1): after the original closed the 'moved' line as before; after the heir closed and 6 s later the frozen foot, the subscription gone, `_LIST_HEIRS` [], the tab named '(old)'. The exit-close rig's e10-real / e10-plant (the heir closed by `view.close()`) were not run: the same rig measured `view.close()` firing on_pre_close and on_close as ctrl+w does. Record: `~/.claude-scratch/pdfpane/closecmds/README.txt`. |
+| C6 on the build (the dev rig, 96ecb13, 2026-11-24, 38 runs alternating with master a743db1, 4215 + 4213, a loaded machine)? | **Yes** -- R-C6-1 pgfmanual: links push 13-21 ms (master 409-643), zoom html 39-51 ms (330-491), the hold after a reload 0-49 ms (1.8-2.1 s), after a zoom 449-621 ms (1.6-2.3 s), three single-run misses under load reported, not judged; R-C6-2 big20k within +-10 % or cheaper; R-C6-3 0 CHECK/census failures, extents equal to master's in 49 groups; R-C6-4 a far page before its raster shows 0 bands and 0 anchors (master: hits and 23-48 anchors on blank paper), then raster, bands and anchors in ONE push, the cap line 'at most 500 of them marked', the pending mark on an evicted page shown; R-C6-5 real link presses follow in the tab and a Split View clone, both builds. Record: PLAN's *A page's bands come with its picture (C6)*. |
 
 ## Standing platform facts
 
