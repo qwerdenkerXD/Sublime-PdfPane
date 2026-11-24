@@ -2370,8 +2370,14 @@ class Place:
         return anchor if self.rows_laid() else self.last_anchor or anchor
 
     def current_page(self):
-        """0-based index of the topmost page in this view."""
-        return self.visible[0]
+        """0-based index of the topmost page in this view. Never past the
+        document's end: `visible` is the last read_visible's, and a reload
+        that shortened the document replaces the Layout before the next
+        read -- the bar said "Page 8 / 5" in between (the poll's thread
+        too), and the place kept was a page the file no longer has. The
+        last page is where the reload's anchor lands then
+        (position_from_anchor clamps the same way)."""
+        return min(self.visible[0], max(0, self.viewer.n_pages() - 1))
 
     def shown_page(self):
         """The page the bar names as ON SCREEN while a destination is owed
@@ -5873,8 +5879,15 @@ class Viewer:
         # a plain attribute, no stat.
         if not self.reads_open:
             return []
+        # Never a page past the document's end: `wanted` can be the last
+        # sync_wanted's of an older, longer layout -- the poll writes it
+        # through a reload's read, and _reloaded opens the reads before its
+        # own sync_wanted. Asked of the new file, every such page came back
+        # missing and was said as a failure of the document ("could not
+        # render page 8" of 5, the D1b rig).
+        n = self.n_pages()
         missing = [p for p in self.wanted
-                   if p not in self.cache and p not in self.failed
+                   if p < n and p not in self.cache and p not in self.failed
                    and p not in self.inflight]
         if not missing:
             return []
@@ -5970,6 +5983,17 @@ class Viewer:
                     stale, dropped = True, "claim_gen"
                 elif after != version[1]:
                     stale, dropped = True, "moved"
+            if not stale:
+                # A page past the document's end is no page of it: neither
+                # kept nor failed, and never said (the rule beside
+                # _next_batch's). Only a page that exists can fail; a batch
+                # of none of them says nothing at all, as a stale one.
+                n = self.n_pages()
+                past_end = [p for p in batch if p >= n]
+                if past_end:
+                    batch = [p for p in batch if p < n]
+                    data = {p: url for p, url in data.items() if p < n}
+                    stale = not batch
             if not stale:
                 self.cache.update(data)
                 for page in data:
