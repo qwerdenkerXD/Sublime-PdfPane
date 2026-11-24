@@ -34,7 +34,7 @@ left, each answerable by a run of that rig (`../PdfPane-Rig`, frozen since
 2026-10-14) on its clean profile once its next build step (stage 1b) is in.
 Its first batch (2026-10-10) answered five, narrowed two, and found that a PDF
 tab never wears a project's scheme. Boxes marked [dev rig] are the dev rig's
-(`../PdfPane-DevRig`), the small rig agents drive while building: 38 are
+(`../PdfPane-DevRig`), the small rig agents drive while building: 32 are
 open, and Copy ▸ Image's jobs ran on it.
 Skip them in a sitting; a run that settles one moves it to
 *Answered* like any tick. Section 2 is gone from this list: it was a design
@@ -1199,27 +1199,8 @@ draw -F txt per page, counted outside PdfPane) and confirms each discriminating 
 computed from it. Every job also on master 84a73af as the red control. **Working** for each: the bar's line after each
 F3 and the page the view shows (his eye on the stills); **answers**: the log's cursor and key after each F3.
 
-- [ ] [dev rig] **D1B-pal** (4215 + 4213) Go to page 1, Enter on "Marker", F3 to "page 8, match 1 of 2"; palette
-      Reload; at +6 s the key is empty; F3 -> "page 8, match 2 of 2" (master: page 1's). Arm 2: after the reload
-      shift+F3 -> p.7's Marker (master: page 1's).
-- [ ] [dev rig] **D1B-copy** as D1B-pal (start p.1) by `copy_over` of an identical copy -> "page 8, match 2 of 2"
-      (master: p.1).
-- [ ] [dev rig] **D1B-fix** Go to page 1, Enter, F3 to p.8 match 2 of 2; copy_over short-fix.pdf -> F3 "page 8, match
-      1 of N" (the page changed: its first; master: p.1).
-- [ ] [dev rig] **D1B-short** Go to page 3, Enter (start p.3), F3 to p.8; copy_over short5.pdf -> F3 the first Marker
-      from p.1 (master: p.3's); arm 2 shift+F3 the last Marker on p.1-5 (master: p.3's). Both arms log `search_gen`
-      and the session's id before and after the F3, the find panel open and closed, and assert them unchanged. **A
-      changed session id is a design defect of D1b (the 'research' path drops the place): stop and report.**
-- [ ] [dev rig] **D1B-park** sfm-park unchanged (start p.1, a forward step parked on p.9's XML across the reload) ->
-      at +6 s the landing is the first Marker after p.8's second (master, measured: p.1).
-- [ ] [dev rig] **D1B-long** (X-D1B-WRAP live, and its window) long.pdf, a query the oracle finds on exactly two pages
-      a < b of short.pdf, 3 <= a < b <= 63; if no plain string is, the fallback named before the run (a section-label
-      alternation with regex on, or a fixture built for it). Go to page 63+a+1, Enter, F3 to 63+b's last match.
-      PARKED arm: palette Reload and F3 at once -> "page 63+a, ... (skipped 125 pages that were not indexed yet)".
-      +0.2 s arm: F3 at +0.2 s after the landing; the expectation from the chunks the log shows read at the answer
-      (63+a with the note while chunk 2 is unread; else 126+a, no note, recorded as "window closed at +x s"); a line
-      the log does not derive fails. Then F3 once `index_state` is complete -> the walk comes back over 63+b. Record
-      the landing-to-chunk-2 time. Master: 63+b's first, no note.
+
+All six [dev rig] boxes answered 2026-11-24 (*Answered*: 'D1b on the build').
 
 ## 7. Before release (M5), and only then
 
@@ -1405,6 +1386,7 @@ in `docs/PLAN.md`; this is only an index so nothing looks unasked.
 | Close Selected S1-S3 on the build (the dev rig, e8f2280, 2026-11-24, 4215 x3 + 4213 x1 per arm, master 8851cb7 as the control)? | **Yes** -- S1: the list ends, its tick stops, Find All again opens a new results tab; S2: Enter lands in the clone, no "not ready yet"; S3: the clone gets 91 `(old)` labels, the `(old)` name and the frozen header; master still shows each bug; ctrl+w controls good. Record: PLAN's *Close Selected Tabs runs Find All's close handling*. |
 | The forward line on the .tex on the build (the dev rig, ffbed54, 2026-11-24, 4215 + the core rows on 4213, master 903d550 as the control)? | **Yes** -- RF1-RF13 pass: the `.tex` bar shows the answer ~0.3 s after the press for 6 s (success, 'not part of' + one console line, a timeout, a missing sidecar, one group, a second window, a fresh open 0.8 s, a word selected, presses out of order, a plugin reload erasing it, keep_focus false, the stale caveat whole at 1920 px (459 px), a PDF reload erasing it); master never writes it. Record: PLAN's *Forward search's answer on the .tex*. |
 | The short F15 bar lines and E10K on the build (the dev rig, 45756c3, 2026-11-24, 4215 x2 + 4213 x1, master 372b606 as the control)? | **Yes** -- every refusal's bar line whole at 1920 px (open, kept tab, reload, the changed-on-disk reload, SyncTeX, Find All's header, S2, S1m by plant), the whole sentence on the console in the same event, no wsl.exe for any refusal; a clone whose load fails freezes 'could not be opened' / 'went missing' with its way on (garbage, locked, missing, the F15 refusal); a real ctrl+w still 'was closed'; master says 'was closed' for all four and cuts the long lines. Record: PLAN's two sections. |
+| D1b on the build (the dev rig, 6c5b24b, 2026-11-24, 27 runs, a mutool oracle first, master 84a73af as the control)? | **Yes** -- all six section-18 boxes: D1B-pal 'page 8, match 2 of 2' / shift+F3 'page 7, match 1 of 1' (4215 + 4213; master 'page 1'); D1B-copy and D1B-fix as the oracle; D1B-short's session id unchanged in every arm; D1B-park 'page 9, match 1 of 1'; D1B-long parked and +0.2 s 'page 71 ... (skipped 125 pages that were not indexed yet)' (the window to chunk 2: 5.06-5.30 s; its window-closed branch not reached). The fix round after it (rename to `old_match`, one past-the-end helper) changes no behaviour. Record: PLAN's *F3 after a reload goes on from the old match*. |
 
 ## Standing platform facts
 

@@ -202,6 +202,12 @@ gave the same red sets; the probe series per revert is in `impl-reverts.md`. On 
 
 **Not done: the rig** (VERIFY 18, six [dev rig] boxes: D1B-pal, -copy, -fix, -short, -park, -long).
 
+**Rig (2026-11-24, `~/.claude-scratch/pdfpane/d1b/rig/README.txt`, 27 runs, a mutool oracle per page first):** all six
+D1B boxes pass on 6c5b24b and every master control gives the predicted master line (D1B-pal on 4215 and 4213);
+D1B-long's line "page 71, match 1 of 1 on that page  (skipped 125 pages that were not indexed yet)" is the oracle's, the
+window to chunk 2 measured 5.06-5.30 s (its window-closed branch not reached). Seen beside it on master too, its own
+item: a reload to FEWER pages briefly says "could not render page 8" for pages that no longer exist.
+
 ## F15's refusals on the bar: a short line, the whole sentence on the console  *(built 2026-11-24, branch `wording`)*
 
 **The finding (f15 rig F6, VERIFY §16's eye box).** S1 did not fit the status bar at 1920 px: the open's line was cut
