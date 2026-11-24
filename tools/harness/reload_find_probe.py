@@ -14,8 +14,11 @@ rebuild; a page's hits are equal across versions exactly when its count
 is -- the real-Hit list compare is U3d's). F3 and shift+F3 go through
 findui.act; line_is_true after every step. The search's start page is put
 where master's walk (no place) answers differently, so each behaviour row
-fails with the place reverted. Guards (F-escape-before, F-escape-after,
-F-new-query, F-no-cursor) pin what stays.
+fails with the place reverted. The review's rows X-span (page TEXT set
+per version, so a span moves with the count kept), X-only, X-unknown,
+X-ordinal, X-failed and X-ahead (P not indexed at the press) drive the
+rules a needle count cannot tell at the Viewer level. Guards
+(F-escape-before, F-escape-after, F-new-query, F-no-cursor) pin what stays.
 
 Every row runs RUNS times (3: stateful rows, the house rule).
 
@@ -31,9 +34,9 @@ ONLY_ROWS = set(sys.argv[1:])
 sys.argv = sys.argv[:1]
 import sublime
 import find_line_probe as FL
-from find_line_probe import (check, settle, pump, field, at_row, clone_of,
+from find_line_probe import (check, settle, pump, at_row, clone_of,
                              reload_scene, walked, key_of, invariant, MP, F,
-                             P, V, R)
+                             P, R)
 from PdfPane.core import pdftext
 
 RUNS = int(os.environ.get("RELOAD_FIND_RUNS", "3"))
@@ -457,7 +460,217 @@ def _():
                  [at(100, 2, 2), at(100, 1, 2), at(30, 1, 1)], at_once)
 
 
-# -- guards: green on every revert of the place, by design --------------
+# -- the review's rows (D1b review finding 1): the reverts a needle count
+# cannot tell, and the AHEAD branch of X-D1B-WRAP ----------------------
+
+def text_scene(texts, n_pages=N1, start=START):
+    """A scene whose page texts are `texts` {page: str} (else "hay")."""
+    counts = dict((p, t.split().count("needle")) for p, t in texts.items())
+    s = scene(dict((p, c) for p, c in counts.items() if c), n_pages, start)
+    s.backend.texts = dict(texts)
+    s.backend._text = lambda page: s.backend.texts.get(page, "hay")
+    return s
+
+
+V1T = {1: "needle", 7: "needle hay needle", 8: "needle", 10: "needle"}
+
+
+def span_arm(label, land_at, verb, v2_p8, wanted):
+    s = text_scene(V1T)
+    try:
+        if not land(s, land_at[0], land_at[1]):
+            return
+        s.backend.texts = dict(V1T)
+        s.backend.texts[7] = v2_p8
+        reload_as(s)
+        old = s.v.search.old_match
+        press(s, verb, timeout=10)
+        check("%s: the old match kept" % label, old is not None, repr(old))
+        expect(label, s, wanted)
+    finally:
+        s.close()
+
+
+@row("X-span")
+def _():
+    """Same count on p.8, one span moved: CHANGED (F3 p.8's first, shift+F3
+    its last). Control: the same text -> SAME. RV-j (count) answers SAME."""
+    span_arm("X-span control F3", (8, 1), "next", "needle hay needle",
+             at(8, 2, 2))
+    span_arm("X-span moved F3", (8, 1), "next", "hay needle needle",
+             at(8, 1, 2))
+    span_arm("X-span control shift+F3", (8, 2), "prev", "needle hay needle",
+             at(8, 1, 2))
+    span_arm("X-span moved shift+F3", (8, 2), "prev", "hay needle needle",
+             at(8, 2, 2))
+    # A line moved (the text the same, the match on another line index is
+    # not possible with one line per page here); the span moved by one
+    # character only:
+    span_arm("X-span one char F3", (8, 1), "next", " needle hay needle",
+             at(8, 1, 2))
+
+
+@row("X-only")
+def _():
+    """U12 at the Viewer: the only match of the document is on P, the page
+    the same: F3 and shift+F3 wrap onto it, never 'no match' (RV-h)."""
+    for verb in ("next", "prev"):
+        s = scene({7: 1}, N1, START)
+        try:
+            if not land(s, 8, 1):
+                continue
+            reload_as(s)
+            press(s, verb, timeout=10)
+            expect("X-only %s" % verb, s, at(8, 1, 1))
+        finally:
+            s.close()
+
+
+@row("X-unknown")
+def _():
+    """U14 at the Viewer: the cursor's page not read by the session at the
+    reload (constructed: resolved popped, X-A5's form): old hits unknown ->
+    CHANGED -> p.8's first (RV-i: SAME -> 2 of 3)."""
+    s = scene(V1, N1, START)
+    try:
+        if not land(s, 8, 1):
+            return
+        s.v.search.resolved.pop(7, None)
+        reload_as(s, with_(V1, {7: 3}))
+        check("X-unknown: old hits None", s.v.search.old_match is not None
+              and s.v.search.old_match[2] is None, repr(s.v.search.old_match))
+        press(s, "next", timeout=10)
+        expect("X-unknown", s, at(8, 1, 3))
+    finally:
+        s.close()
+
+
+@row("X-ordinal")
+def _():
+    """U4b at the Viewer: a cursor ordinal past p.8's list (constructed via
+    _set_cursor, the state a live row of an older list can leave), the
+    lists equal: CHANGED -> p.8's first / last (RV-l: p.9 / p.2)."""
+    for verb, wanted in (("next", at(8, 1, 2)), ("prev", at(8, 2, 2))):
+        s = scene(V1, N1, START)
+        try:
+            if not land(s, 8, 1):
+                continue
+            s.v._set_cursor((7, 3))
+            reload_as(s)
+            press(s, verb, timeout=10)
+            expect("X-ordinal %s" % verb, s, wanted)
+        finally:
+            s.close()
+
+
+@row("X-failed")
+def _():
+    """U15 at the Viewer: p.8's XML fails after the reload: F3 goes on to
+    p.9, shift+F3 to p.2; no step left parked under 'searching page 8'
+    (RV-k parks it forever)."""
+    for verb, wanted in (("next", at(9, 1, 1)), ("prev", at(2, 1, 1))):
+        s = scene(V1, N1, START)
+        real = s.backend.stext
+        state = {"fail": False}
+
+        def stext(path, pages, form="json", *a, **k):
+            if form == "xml" and state["fail"] and 8 in pages:
+                raise R.RendererError("p.8 fails on purpose")
+            return real(path, pages, form, *a, **k)
+        s.backend.stext = stext
+        try:
+            if not land(s, 8, 1):
+                continue
+            state["fail"] = True
+            reload_as(s)
+            F.act(s.window, verb)
+            done = settle(s.v, lambda: answered(s), 8)
+            check("X-failed %s: answered, nothing parked" % verb, done,
+                  repr((s.v._pending_step, key_of(s.view))))
+            expect("X-failed %s" % verb, s, wanted)
+            check("X-failed %s: p.8 failed in the session" % verb,
+                  7 in s.v.search.failed, repr(s.v.search.failed))
+        finally:
+            s.close()
+
+
+def ahead_arm(label, needles, land_at, verb, reader_page):
+    """200 pages, slow chunks; at P, the reader scrolled away to
+    `reader_page`, reload, F3 after the landing with no step waiting: the
+    screen's chunk is read first, so P may be unindexed at the press. The
+    answer, whatever the timing, must be true: N in the note == the pages
+    not indexed AT THE ANSWER, in walk order from P (P itself counted when
+    it was passed unindexed; the SAME continuation from P+-1)."""
+    s = scene(needles, 200, 1)
+    s.backend.delay = 0.25
+    snaps = []
+    real_set = s.v._set_cursor
+
+    def spy(cursor, unread_passed=0):
+        if cursor is not None and s.v.search is not None:
+            snaps.append((cursor, unread_passed,
+                          frozenset(s.v.search.indexed),
+                          dict((p, len(h)) for p, h in
+                               s.v.search.resolved.items())))
+        return real_set(cursor, unread_passed)
+    try:
+        if not land(s, land_at[0], land_at[1], verb):
+            return
+        settle(s.v, lambda: s.v.index_state == "complete", 60)
+        P_, I_ = s.v.search.cursor
+        s.v.tab_place.goto(reader_page, remember=False)
+        reload_as(s, wait=False)
+        settle(s.v, lambda: s.v.disk[0] != "reloading", 20)
+        reader = reader_page - 1
+        settle(s.v, lambda: reader in s.v.search.indexed, 20)
+        s.v._set_cursor = spy
+        indexed_at_press = frozenset(s.v.search.indexed)
+        F.act(s.window, verb)
+        settle(s.v, lambda: answered(s) and s.v.search.cursor is not None,
+               30)
+        cursor, passed, indexed, counts = snaps[-1]
+        n = 200
+        d = 1 if verb == "next" else -1
+        line = key_of(s.view)
+        if cursor[0] == P_:
+            # On P: SAME's next, or CHANGED's first -- no page passed.
+            ok = passed == 0 and "skipped" not in line
+        else:
+            if P_ in indexed:
+                walk = [(P_ + d * k) % n for k in range(1, n)]
+            else:
+                walk = [(P_ + d * k) % n for k in range(0, n)]
+            between = walk[:walk.index(cursor[0])]
+            unread = len([p for p in between if p not in indexed])
+            note = ("  (skipped 1 page that was not indexed yet)"
+                    if unread == 1 else
+                    "  (skipped %d pages that were not indexed yet)" % unread
+                    if unread else "")
+            # And nothing read with a match between was passed.
+            missed = [p for p in between if counts.get(p)]
+            ok = (passed == unread and line.endswith(" on that page" + note)
+                  and not missed)
+        check("%s: the line true (P %d unindexed at press: %s; answer %s)"
+              % (label, P_ + 1, P_ not in indexed_at_press,
+                 (cursor[0] + 1, cursor[1] + 1)), ok,
+              repr((line, passed, sorted(set(range(n)) - indexed)[:3])))
+        invariant(label, s.v)
+    finally:
+        s.close()
+
+
+@row("X-ahead")
+def _():
+    """X-D1B-WRAP's AHEAD branch: P unindexed at the press (the screen's
+    chunk first), so F3 passes P (R3.3): the note must count P too."""
+    ahead_arm("X-ahead forward", {29: 1, 99: 2, 169: 1}, (100, 1), "next",
+              170)
+    ahead_arm("X-ahead backward", {29: 1, 99: 2, 169: 1}, (100, 2), "prev",
+              30)
+
+
+
+# -- guards: green on every revert of the rule, by design --------------
 
 def escaped(s):
     """Escape in the tab (pdf_pane_find_clear): the search gone."""
