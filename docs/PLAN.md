@@ -137,10 +137,18 @@ another window only; CS3 the clone becomes the list's surface: rows read after t
 freezes it ('(old)' labels, name, header), finished and mid-read.
 Red on master 8851cb7 core (12 checks: every Close Selected arm; every ctrl+w control and E10CS green), on RV2 (the
 post-command's call removed) and on RV3 ("closed" tested by `is_valid()`, which the fake, like the rig at the post,
-still answers True). Not pinned: RV4 (the results tab's rest through the primary's `self.views()`) stays green, as the
-fake's closed primary still answers `buffer()`; the helper is kept because the listing is the closed test the rig
-measured. RV5 shows the new FakeTab guard is what lets the fake see S3: without it the dead primary's writes reach the
+still answers True). A closed results tab can be dead BY the post (the post at 6-30 ms, the first dead sample at 11-37
+ms), and a dead view answers `buffer_id()` 0 and an empty `buffer()` (4215 `sublime.py`: `is_valid()` is
+`view_buffer_id != 0`, `buffer()` is `Buffer(buffer_id())`); the fake does so since review 2 (R1), and CS1 and CS3 have a
+"dead by the post" arm. It pins both: RV4 (the results tab's rest through the primary's `self.views()`, master's) is red
+in CS3's dead arm (7 checks: the list ends while the clone shows it, mid-read rows stop), RVb (the buffer id read at the
+post, not kept from the pre) in CS1's and CS3's (7: S1 back, the clone stale); `~/.claude-scratch/pdfpane/closesel/reverts3.md`.
+RV5 shows the new FakeTab guard is what lets the fake see S3: without it the dead primary's writes reach the
 clone's shared text and CS3's label checks go green on master.
+
+Declared, class 3 (review 2, R2): with two or more surviving clones, a results tab's new surface is the first in
+`sublime.windows()` order, where master took the first of the closed primary's `buffer().views()` -- Sublime's real order
+there unmeasured; it decides only which window Find All again focuses; the one-clone case is identical.
 
 ## E10's parked lists freeze on Close Selected Tabs too: `on_close_buffer` (E10-CS)  *(built 2026-11-24, branch `close-buffer`)*
 
