@@ -176,7 +176,8 @@ a retired generation never gets the hook (Sublime's `unload_module` drops the li
 boot 270/270. Its sweep (`closesel/sweep.md`) found three more lines Close Selected Tabs can leave false (S1 a results tab
 closed that way: its list never ends and a Find All of the same query says 'the list is in its tab' with no tab; S2 the
 panel's asked-from view: Enter says 'not ready yet'; S3 a results tab's clone stops updating) — real by code, each to be
-seen on the rig before its own fix.
+seen on the rig before its own fix. (All three seen on the rig and fixed: *Close Selected Tabs runs Find All's
+close handling* above.)
 
 ## Find All's list parked for an heir with no Viewer freezes at the last close (E10)  *(built 2026-11-23, branch `e10-parked`)*
 
