@@ -116,13 +116,13 @@ his A2 answer (2026-11-24, "8. b"): Q1 (b) stands after a reload too -- no wait 
 spec check `speccheck-r2.md` (READY with edits, all applied: the design's text carries them).
 
 **What changed: all of it in `pdftext.SearchSession`; the Viewer's code is unchanged.**
-- `forget()` (the reload's `_drop_text`) keeps the PLACE when a cursor names a match: its page P, ordinal I and a copy
-  of P's hits as read (None if P was never read). With no cursor (no landing since an earlier reload) the place held
-  stays. It lives in the session: Escape, a new query, a toggle, Find All Under, a re-run and the heir drop it with
+- `forget()` (the reload's `_drop_text`) keeps the old match's PLACE (`old_match`) when a cursor names a match: its
+  page P, ordinal I and a copy of P's hits as read (None if P was never read). With no cursor (no landing since an
+  earlier reload) the place held stays. It lives in the session: Escape, a new query, a toggle, Find All Under, a re-run and the heir drop it with
   the session; a landing, a preview or a follow set the cursor and leave it, so Escape's put-back of no match returns
   F3 to it.
-- `advance()` with no cursor walks from the place (`_walk_from_place`): P past the new end -> from the first page
-  (shift+F3: the last); P no candidate now, failed or not indexed -> P as a start page (a failed P is never asked
+- `advance()` with no cursor walks from the place (`_walk_from_old_match`): P past the new end -> from the first page
+  (shift+F3: the last; `_first_page_past_the_end`, which `first_unread` uses too); P no candidate now, failed or not indexed -> P as a start page (a failed P is never asked
   for); P a candidate -> its hits read first, then SAME (the lists equal -- `Hit` equality on line and span -- and I
   inside them) is the cursor's own walk from (P, I), and CHANGED walks P as an ordinary page first: forward its first
   match, backward its last (A1, C1b: nothing on P is passed; matches seen may show again).
@@ -169,24 +169,38 @@ main thread's default "no" each, told him; Q4 (X-A5's fix as its own item) still
   line_is_true after every step, RUNS 3): F-same, F-fixed, F-fixed2, F-added, F-fewer, F-none-here, F-gone (needles on
   the new p.1 and p.5), F-nomatch (the place kept: the matches back -> from it), F-park-same / F-park-changed,
   F-twice, F-failed-good, F-list-putback, F-clone (revealed in the clone), F-index-first (200 pages: the first chunk
-  after the reload is P's), F-wrap (above); guards F-escape-before, F-escape-after (Escape and Find All Under after
-  the reload), F-new-query, F-no-cursor.
+  after the reload is P's), F-wrap (above); the review's rows (finding 1, folded in): X-span (a backend whose page
+  TEXT is set per version: a span moved with the count kept), X-only (the only match on P), X-unknown (old hits never
+  read), X-ordinal (an ordinal past the old list), X-failed (P's XML fails after the reload), X-ahead (the note true
+  on X-D1B-WRAP's AHEAD branch, P not indexed at the press); guards F-escape-before, F-escape-after (Escape and Find
+  All Under after the reload), F-new-query, F-no-cursor.
 - Reverts (14, each one change to `core/pdftext.py`): RV-a no place (master) turns every U row but U3c, U12, U13 and
   every F behaviour row red; RV-b SAME never; RV-c SAME always; RV-d past the end from the last page (U6, F-gone); RV-e
   first_unread from start_page (U11, F-index-first, F-wrap); RV-f a second forget clears the place (U8, F-twice,
   F-nomatch, F-failed-good); RV-g round 1's CHANGED (U3, U3b, U3c, U4, U4b, U14, F-fixed2, F-fewer, F-park-changed);
   RV-h no last visit of P (U12); RV-i unknown counted SAME (U14); RV-j SAME by count (U3d); RV-k a failed P asked
   again (U15); RV-l no ordinal clause (U4b); RV-m the place outside the session (F-escape-after, U13); RV-w a wait
-  instead of his (b) (F-wrap, U10). RV-h to RV-l are green at Viewer level by construction (the fake's hits are equal
-  exactly when their counts are; the real-Hit compare is U3d's and, live, the rig's D1B-fix).
+  instead of his (b) (F-wrap, U10). Each revert also turns a Viewer-level row red: RV-j X-span (only RV-j needed a
+  different fake -- the needle-count backend's hits are equal exactly when their counts are), RV-h X-only (it says
+  "no match for 'needle'" with a match on P), RV-i X-unknown, RV-k X-failed (F3 parked forever under "searching page
+  8..."), RV-l X-ordinal; the first series had no row of that shape for these five (review finding 1).
 
-**Runs.** On 68f069c (with this commit's README and VERIFY text) the full run (`runall.sh`, MemoryMax=2000M):
-1942 tests OK (master 84a73af: 1923, +19 U rows), 55 probes 0 failing (+ reload_find_probe, 342 checks at RUNS 3),
-boot 272/272. No existing test changed. The one behaviour difference in an old row, as the design predicted:
-find_line_probe H-reload's parked arm (asserts any current-match line) now lands "page 9, match 1 of 1" -- where the
-parked step was going -- instead of master's "page 1".
+**Runs.** On 68f069c (with the first docs commit's README and VERIFY text) the full run (`runall.sh`,
+MemoryMax=2000M): 1942 tests OK (master 84a73af: 1923, +19 U rows), 55 probes 0 failing (+ reload_find_probe, 342
+checks at RUNS 3), boot 272/272. No existing test changed. The one behaviour difference in an old row, as the design
+predicted: find_line_probe H-reload's parked arm (asserts any current-match line) now lands "page 9, match 1 of 1" --
+where the parked step was going -- instead of master's "page 1".
 
-**Not done: the rig** (VERIFY 18, six [dev rig] boxes: D1B-pal, -copy, -fix, -short, -park, -long), and the review.
+**Review (2026-11-24, `~/.claude-scratch/pdfpane/d1b/review.md`): land after the rig, once finding 1 is in.** No
+class-1 or class-2 behaviour defect; R1-R5 as written, every line after a reload true (a 200 000-session property fuzz
+of the design's equivalences, 0 mismatches), the place scoped to its session; the numbers above reproduced. Fix round 1
+(9a8de4d, 159f9cc): finding 1 -- the review's Viewer rows folded into reload_find_probe (above), so RV-h, RV-i, RV-j,
+RV-k and RV-l each turn a Viewer row red; finding 2 -- `SearchSession.place` renamed `old_match` ("place" is a view's
+Place everywhere around it); finding 3 -- `_first_page_past_the_end`, the past-the-end rule held once. The unit series
+gave the same red sets; the probe series per revert is in `impl-reverts.md`. On 159f9cc the full run: 1942 tests OK,
+55 probes 0 failing (reload_find_probe 456 checks at RUNS 3), boot 272/272.
+
+**Not done: the rig** (VERIFY 18, six [dev rig] boxes: D1B-pal, -copy, -fix, -short, -park, -long).
 
 ## F15's refusals on the bar: a short line, the whole sentence on the console  *(built 2026-11-24, branch `wording`)*
 
