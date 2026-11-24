@@ -106,6 +106,88 @@ step in `flush_pending` (fixed), and five naming calls on views that have no
 file at all — the find diagnostics, the SyncTeX status, the extracted-text
 output and the two self-check views. Nothing else to do.
 
+## F3 after a reload goes on from the old match (D1b)  *(built 2026-11-24, branch `d1b`)*
+
+**His decision (D1b = (b), 2026-11-22, "ok, b").** After PdfPane: Reload, and a rebuild by copy-over (the auto reload),
+F3 goes on from the OLD MATCH'S PAGE, found again -- not from the search's start page, which every caller of
+`reload()` reset it to before (rig-m *sfm-park*: a forward step parked on p.9 across a reload landed on p.1). With it
+his A2 answer (2026-11-24, "8. b"): Q1 (b) stands after a reload too -- no wait for the index. Design
+`~/.claude-scratch/pdfpane/d1b/design.md` (round 2, attacked twice: `atk-rule/attack-rule.md`, `attack-state.md`), its
+spec check `speccheck-r2.md` (READY with edits, all applied: the design's text carries them).
+
+**What changed: all of it in `pdftext.SearchSession`; the Viewer's code is unchanged.**
+- `forget()` (the reload's `_drop_text`) keeps the PLACE when a cursor names a match: its page P, ordinal I and a copy
+  of P's hits as read (None if P was never read). With no cursor (no landing since an earlier reload) the place held
+  stays. It lives in the session: Escape, a new query, a toggle, Find All Under, a re-run and the heir drop it with
+  the session; a landing, a preview or a follow set the cursor and leave it, so Escape's put-back of no match returns
+  F3 to it.
+- `advance()` with no cursor walks from the place (`_walk_from_place`): P past the new end -> from the first page
+  (shift+F3: the last); P no candidate now, failed or not indexed -> P as a start page (a failed P is never asked
+  for); P a candidate -> its hits read first, then SAME (the lists equal -- `Hit` equality on line and span -- and I
+  inside them) is the cursor's own walk from (P, I), and CHANGED walks P as an ordinary page first: forward its first
+  match, backward its last (A1, C1b: nothing on P is passed; matches seen may show again).
+- `first_unread()` starts from the place too (R4): a step that waits reads P's chunk first.
+- Prose made false, fixed: `forget`/`advance`/`first_unread` docstrings, `_drop_text`'s comment, Find All Under's
+  comment in pdfpane.py, the README's find-panel sentence.
+
+**Declared (class 3 unless marked; every line stays true).**
+- **X-D1B-WRAP (his (b), 2026-11-24, not the class rule; atk-state rated it class 2):** on a document over 64 pages
+  the index is read again after every reload; until it reaches the next match in the press's direction, F3 (or a step
+  parked across the reload) answers from a chunk already read -- a match BEHIND the old one (shift+F3: ahead), or,
+  with no step waiting (the screen's chunk or a list's frontier read first), one past P with P's remaining matches
+  skipped once -- with "(skipped N pages that were not indexed yet)", N exactly the pages passed unread; the next
+  presses come back over P. Pinned by F-wrap (200 pages: "page 70, ... (skipped 136 pages ...)", then p.100 1/2, 2/2,
+  p.170; the backward mirror).
+- **X-D1B-SHIFT:** the page is found by its number. A rebuild that removes whole pages before P can pass, once, the
+  matches between the old match and the text now on P; one that adds pages shows a few again. A reflow by lines passes
+  nothing unless it carries the old match itself across P's top (shift+F3: its bottom): then the matches that moved
+  with it are passed once.
+- **X-D1B-REPEAT:** a CHANGED page is walked from its first match (backward its last): up to I matches seen before the
+  reload show again; the commonest, the fix-and-rebuild loop where the page kept its old match, one extra press.
+- **X-D1B-PREVIEW:** a reload while a live Find All row is previewed makes that row the place (the cursor is the
+  row's); Escape after the reload puts nothing back (the anchor's doc_gen moved).
+- **X-A5 (before D1b, not changed here, C12):** F3 from a cursor on a page the session has not read (a live list's
+  row previewed after a same-file reload, before that page's screen read lands) passes that page's later matches;
+  one render plus one XML read wide. Q4 offers him a one-branch fix.
+
+**The calls (for him to overrule).** The main thread's: A1 (a CHANGED page from its first match), C1b (the backward
+mirror: from its last; the alternative "last ordinal < I" passes a match written above the old one), C12 (A5 not fixed
+inside D1b), C13 (the declared lines' classes). The designer's C1-C11 (design section 6): SAME/CHANGED by the page's
+hit list; the page by number; no direction remembered; no line between the reload and the landing; a page past the
+end is "after the last page"; the place replaced only by a reload with a cursor; the index policy unchanged except a
+waiting step's chunk order; unknown old hits count CHANGED; no place carried by the heir or a re-run; everything in
+SearchSession; the rig's fixtures by mutool merges. The implementer's: SAME also requires I inside the old list
+(spec check 9, the prototype's clause); the rows' fixtures and start pages (below). Open questions for him: Q1 (show
+the old match again by itself), Q2 (track the match by its text), Q3 (the heir and a re-run keep the match) -- the
+main thread's default "no" each, told him; Q4 (X-A5's fix as its own item) still open.
+
+**Rows** (each red on at least one revert, `~/.claude-scratch/pdfpane/d1b/impl-reverts.md`; `__pycache__` purged,
+`PYTHONDONTWRITEBYTECODE=1`, a copy of the tree per revert):
+- test_pdftext `TestTheWalkAfterAReload`, U1-U15 (with the spec check's U3d, U4b, U15), the session's rules; every
+  row's start page put where master's walk answers elsewhere; U7 and U13 guards of what stays.
+- `reload_find_probe.py` (new; real viewer.py/findui.py on find_line_probe's reload scene, F3 through findui,
+  line_is_true after every step, RUNS 3): F-same, F-fixed, F-fixed2, F-added, F-fewer, F-none-here, F-gone (needles on
+  the new p.1 and p.5), F-nomatch (the place kept: the matches back -> from it), F-park-same / F-park-changed,
+  F-twice, F-failed-good, F-list-putback, F-clone (revealed in the clone), F-index-first (200 pages: the first chunk
+  after the reload is P's), F-wrap (above); guards F-escape-before, F-escape-after (Escape and Find All Under after
+  the reload), F-new-query, F-no-cursor.
+- Reverts (14, each one change to `core/pdftext.py`): RV-a no place (master) turns every U row but U3c, U12, U13 and
+  every F behaviour row red; RV-b SAME never; RV-c SAME always; RV-d past the end from the last page (U6, F-gone); RV-e
+  first_unread from start_page (U11, F-index-first, F-wrap); RV-f a second forget clears the place (U8, F-twice,
+  F-nomatch, F-failed-good); RV-g round 1's CHANGED (U3, U3b, U3c, U4, U4b, U14, F-fixed2, F-fewer, F-park-changed);
+  RV-h no last visit of P (U12); RV-i unknown counted SAME (U14); RV-j SAME by count (U3d); RV-k a failed P asked
+  again (U15); RV-l no ordinal clause (U4b); RV-m the place outside the session (F-escape-after, U13); RV-w a wait
+  instead of his (b) (F-wrap, U10). RV-h to RV-l are green at Viewer level by construction (the fake's hits are equal
+  exactly when their counts are; the real-Hit compare is U3d's and, live, the rig's D1B-fix).
+
+**Runs.** On 68f069c (with this commit's README and VERIFY text) the full run (`runall.sh`, MemoryMax=2000M):
+1942 tests OK (master 84a73af: 1923, +19 U rows), 55 probes 0 failing (+ reload_find_probe, 342 checks at RUNS 3),
+boot 272/272. No existing test changed. The one behaviour difference in an old row, as the design predicted:
+find_line_probe H-reload's parked arm (asserts any current-match line) now lands "page 9, match 1 of 1" -- where the
+parked step was going -- instead of master's "page 1".
+
+**Not done: the rig** (VERIFY 18, six [dev rig] boxes: D1B-pal, -copy, -fix, -short, -park, -long), and the review.
+
 ## F15's refusals on the bar: a short line, the whole sentence on the console  *(built 2026-11-24, branch `wording`)*
 
 **The finding (f15 rig F6, VERIFY §16's eye box).** S1 did not fit the status bar at 1920 px: the open's line was cut
@@ -983,8 +1065,8 @@ own.
   parked across the reload (seen: rig-m *sfm-park*, a forward step from p.8 landed on p.1; headless H-reload the same).
   Options: (i) the start page (today); (ii) the old match's page (the analogy of Sublime keeping the selection across a
   reload, the attack's lead); (iii) the reader's page. **His answer: "ok, b" -- (ii), the old match's page found
-  again; designed separately (`~/.claude-scratch/pdfpane/d1b/design.md`), not built yet -- today's start page stands
-  until it lands.**
+  again; built 2026-11-24 (branch `d1b`): *F3 after a reload goes on from the old match (D1b)*, its declared lines
+  X-D1B-* there.**
 The line is true under every option (derived from the cursor; a reload erases it). Only the README sentence would grow
 if he picks (b), (c), (ii) or (iii).
 

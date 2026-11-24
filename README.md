@@ -323,8 +323,13 @@ reading, the matches are highlighted on the page, and the view goes to each
 one in turn. `f3` with the panel closed walks the same matches, and after
 `escape` has cleared them it finds the query in the panel's field again.
 After each step the status bar names the match, for example page 15, match
-2 of 5 on that page; while the find field holds that search and the PDF has
-not been reloaded, `f3` goes on from it.
+2 of 5 on that page; while the find field holds that search, `f3` goes on
+from it, also after the PDF is reloaded: past the match if its page is
+unchanged, from that page's first match if it changed (`shift+f3`: its last),
+and from the first page if the page is gone (`shift+f3`: the last). On a long
+document, until its text is indexed again after the reload, `f3` may answer
+out of order — from behind the match, or past pages not indexed yet — and
+the status bar says so.
 Find All, the panel's button and its key, lists every match (below), and so
 does *PdfPane: List every match (Find All)* in the palette.
 

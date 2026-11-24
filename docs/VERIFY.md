@@ -34,7 +34,7 @@ left, each answerable by a run of that rig (`../PdfPane-Rig`, frozen since
 2026-10-14) on its clean profile once its next build step (stage 1b) is in.
 Its first batch (2026-10-10) answered five, narrowed two, and found that a PDF
 tab never wears a project's scheme. Boxes marked [dev rig] are the dev rig's
-(`../PdfPane-DevRig`), the small rig agents drive while building: 32 are
+(`../PdfPane-DevRig`), the small rig agents drive while building: 38 are
 open, and Copy ▸ Image's jobs ran on it.
 Skip them in a sitting; a run that settles one moves it to
 *Answered* like any tick. Section 2 is gone from this list: it was a design
@@ -1185,6 +1185,41 @@ empty.
       1": "PdfPane: chapter.tex:5 is on page 2, Line 5, Column 1" at +0.5 / +2 s, only "Line 5, Column 1" at +7 s;
       master never shows PdfPane's text. Also RF6's still (the `.tex` in front, with the line), RF8's ("…, 4 characters
       selected") and RF12's strip (the whole caveat, ending at x ~494 of a 1920 px bar).
+
+## 18. F3 after a reload — new, 2026-11-24
+
+Built (design `~/.claude-scratch/pdfpane/d1b/design.md` round 2 with its spec check's edits; `docs/PLAN.md`'s *F3
+after a reload goes on from the old match (D1b)*). After a Reload or a rebuild by copy-over, F3 goes on from the old
+match's page. The headless half is test_pdftext `TestTheWalkAfterAReload` (U1-U15) and `reload_find_probe.py`. Every
+run: the dev rig, 4215 (D1B-pal also 4213), the build pinned by `--repo <the build's clone> --commit <hash>`;
+stale-find's rig-m `sfm_probe.py` (`views`, `park_and_reload`, `copy_over`); fixture short.pdf (63 pages, "Marker",
+p.8 twice), `short-fix.pdf` = `merge short.pdf 1-7,9-63`, `short5.pdf` = `merge short.pdf 1-5`, `long.pdf` = short.pdf
+1-63 three times (189 pages). Before any run an oracle counts the query per page from an independent text read (mutool
+draw -F txt per page, counted outside PdfPane) and confirms each discriminating page below; every expected landing is
+computed from it. Every job also on master 84a73af as the red control. **Working** for each: the bar's line after each
+F3 and the page the view shows (his eye on the stills); **answers**: the log's cursor and key after each F3.
+
+- [ ] [dev rig] **D1B-pal** (4215 + 4213) Go to page 1, Enter on "Marker", F3 to "page 8, match 1 of 2"; palette
+      Reload; at +6 s the key is empty; F3 -> "page 8, match 2 of 2" (master: page 1's). Arm 2: after the reload
+      shift+F3 -> p.7's Marker (master: page 1's).
+- [ ] [dev rig] **D1B-copy** as D1B-pal (start p.1) by `copy_over` of an identical copy -> "page 8, match 2 of 2"
+      (master: p.1).
+- [ ] [dev rig] **D1B-fix** Go to page 1, Enter, F3 to p.8 match 2 of 2; copy_over short-fix.pdf -> F3 "page 8, match
+      1 of N" (the page changed: its first; master: p.1).
+- [ ] [dev rig] **D1B-short** Go to page 3, Enter (start p.3), F3 to p.8; copy_over short5.pdf -> F3 the first Marker
+      from p.1 (master: p.3's); arm 2 shift+F3 the last Marker on p.1-5 (master: p.3's). Both arms log `search_gen`
+      and the session's id before and after the F3, the find panel open and closed, and assert them unchanged. **A
+      changed session id is a design defect of D1b (the 'research' path drops the place): stop and report.**
+- [ ] [dev rig] **D1B-park** sfm-park unchanged (start p.1, a forward step parked on p.9's XML across the reload) ->
+      at +6 s the landing is the first Marker after p.8's second (master, measured: p.1).
+- [ ] [dev rig] **D1B-long** (X-D1B-WRAP live, and its window) long.pdf, a query the oracle finds on exactly two pages
+      a < b of short.pdf, 3 <= a < b <= 63; if no plain string is, the fallback named before the run (a section-label
+      alternation with regex on, or a fixture built for it). Go to page 63+a+1, Enter, F3 to 63+b's last match.
+      PARKED arm: palette Reload and F3 at once -> "page 63+a, ... (skipped 125 pages that were not indexed yet)".
+      +0.2 s arm: F3 at +0.2 s after the landing; the expectation from the chunks the log shows read at the answer
+      (63+a with the note while chunk 2 is unread; else 126+a, no note, recorded as "window closed at +x s"); a line
+      the log does not derive fails. Then F3 once `index_state` is complete -> the walk comes back over 63+b. Record
+      the landing-to-chunk-2 time. Master: 63+b's first, no note.
 
 ## 7. Before release (M5), and only then
 
