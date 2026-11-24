@@ -3,7 +3,9 @@ T1-T25, T7b, T20b, I9, I10 and S10 (the tab's half); design v3.12's P6,
 P12, P13 (one results tab per window and group is PdfPane's) and P7t, P4t
 (B7's and B3's tab halves); v3.13's P16 (a restored tab's links underlined
 again from its sources); RF1t-RF3t (matches_probe's RF1-RF3 in the tab
-form); the exit-close sweep's E10 (a list parked for an heir with no Viewer). `tab_probe.py T8 T17` runs those rows.
+form); the exit-close sweep's E10 (a list parked for an heir with no Viewer)
+and E10CS (that heir closed by Close Selected Tabs). `tab_probe.py T8 T17`
+runs those rows.
 
 The real core/matches.py, findui.py, pdfpane.py's commands and listener, and
 the Viewer's list driver, on matches_probe's fake Sublime (its window, PDF
@@ -84,6 +86,35 @@ def row(name):
 
 #: Views closed and still valid until the next tab is made (RT7).
 CLOSED_VALID = []
+
+
+class ClosedBuffer:
+    """sublime.Buffer as on_close_buffer is handed it: its id() is the
+    closed views' buffer_id(), and views() is empty (closesel rig)."""
+
+    def __init__(self, buffer_id):
+        self._id = buffer_id
+
+    def id(self):
+        return self._id
+
+    def views(self):
+        return []
+
+
+def _buffer_closed(target):
+    """on_close_buffer for `target`'s buffer once no probe window lists a
+    view of it -- after the last view's on_close on ctrl+w, the tab menu's
+    closes and the API (closesel rig, 4215 + 4213). Not the _Editor's
+    listing: it keeps a closed view that is still valid. A window close is
+    not routed here: whether it fires the hook is unmeasured."""
+    buffer_id = target.buffer_id()
+    if any(getattr(other, "buffer_id", lambda: None)() == buffer_id
+           for window in sublime._windows for other in window.views()):
+        return
+    hook = getattr(listener, "on_close_buffer", None)   # called if defined
+    if hook is not None:
+        hook(ClosedBuffer(buffer_id))
 
 
 def _buffer_field(name, default):
@@ -320,12 +351,57 @@ class TabWindow(MP.FakeWindow):
                 nxt = rest[-1]
                 self.selected[group] = {nxt.id()}
                 self._focus_to(nxt)
+        self._closed(target)
+        listener.on_close(handle)
+        _buffer_closed(target)
+
+    def _closed(self, target):
+        """`target` is out of the window: window() None, still valid until
+        the next tab (RT7)."""
         if isinstance(target, FakeTab):
             target.closed = True
             CLOSED_VALID.append(target)
         else:
             target._window = None
-        listener.on_close(handle)
+
+    def close_selected(self, views, buffers_first=False):
+        """Close Selected Tabs (`close_selected`; closesel rig, 4215 + 4213,
+        `~/.claude-scratch/pdfpane/closesel/README.txt`): on_window_command;
+        NO on_pre_close and NO on_close; each closing view in turn is
+        activated a moment while still listed with its window, deactivated
+        and taken out (window() None, still valid); the view left in front
+        of its group is activated (an emptied group's new empty view is not
+        modelled: the harsh case, no activation anywhere);
+        on_post_window_command; on_close_buffer for every buffer whose last
+        view closed -- after the post, or before it (`buffers_first`): the
+        order varied by 1-3 ms."""
+        targets = [unwrap(view) for view in views]
+        args = {"group": -1, "index": -1}
+        listener.on_window_command(self, "close_selected", args)
+        group = -1
+        for target in targets:
+            self._focus_to(target)
+            listener.on_deactivated(sublime.fresh(target))
+            self.focused = None
+            group = max(0, self.get_view_index(target)[0])
+            self.remove(target)
+            self._closed(target)
+        rest = self.groups.get(group)
+        if rest:
+            self.selected[group] = {rest[-1].id()}
+            self._focus_to(rest[-1])
+
+        def buffers():
+            seen = set()
+            for target in targets:
+                if target.buffer_id() not in seen:
+                    seen.add(target.buffer_id())
+                    _buffer_closed(target)
+        if buffers_first:
+            buffers()
+        listener.on_post_window_command(self, "close_selected", args)
+        if not buffers_first:
+            buffers()
 
     def drag_to(self, view, window, group=0):
         """A drag of the tab to `window`'s tab bar (RT5, its raw logs): the
@@ -1808,6 +1884,144 @@ def _():
             V._LIST_HEIRS.clear()
             if clone is not None:
                 V.VIEWERS.pop(clone.id(), None)
+            s.close()
+
+
+def _e10_parked(form="tab", second_clone=False):
+    """The E10 state: a list reading, the original closed (ctrl+w) with no
+    renderer, its Split View clone the Viewer-less heir the list is parked
+    for. (scene, list, clone, second clone or None, discovery)."""
+    s = TabScene(press=False, needles={p: 1 for p in range(60)}, n_pages=60,
+                 form=form)
+    discovery = V._backend, V._backend_error
+    s.backend.delay = 0.02
+    s.focus(s.view)
+    F.act(s.window, "all")
+
+    def lst():
+        return M._LISTS.get(s.window.id()) if form == "panel" else s.lst()
+    settle(s.v, lambda: lst() is not None and 3 < len(lst().rows) < 30, 20)
+    clone = clone_of(s.window, s.view, group=1)
+    second = clone_of(s.window, s.view, group=1, select=False) \
+        if second_clone else None
+    V._backend, V._backend_error = None, None
+    s.window.close_view(s.view)
+    return s, lst(), clone, second, discovery
+
+
+class _Hooks:
+    """Counts the close hooks PdfPane's listener is handed while in use,
+    and passes each on (the instrument: Close Selected Tabs fires no
+    on_pre_close and no on_close)."""
+
+    NAMES = ("on_pre_close", "on_close", "on_close_buffer")
+
+    def __enter__(self):
+        self.seen = {name: 0 for name in self.NAMES}
+        for name in self.NAMES:
+            real = getattr(listener, name, None)
+            if real is None:
+                continue
+
+            def counted(*args, _name=name, _real=real):
+                self.seen[_name] += 1
+                return _real(*args)
+            setattr(listener, name, counted)
+        return self
+
+    def __exit__(self, *exc):
+        for name in self.NAMES:
+            listener.__dict__.pop(name, None)
+
+
+@row("E10CS")
+def _():
+    """E10-CS (closesel rig: reproduced 4/4 on 4215, 1/1 on 4213 at
+    f364f69): the Viewer-less heir a Find All list is parked for (E10) is
+    closed by Close Selected Tabs, which fires NO on_pre_close and NO
+    on_close; the buffer's on_close_buffer comes, after the post-command or
+    before it. The list freezes as at the PDF's close, nothing stays
+    parked -- the same as E10's ctrl+w. Arms: the post first; the buffer
+    first; the heir with another tab selected (two buffers closed); a
+    second clone left open (no on_close_buffer for the PDF: still parked,
+    not frozen); the panel form (the panel goes, nothing parked); a window
+    close of the heir -- on_pre_close and on_close, the heir listed until
+    the act ends, NO on_close_buffer (unmeasured there): frozen at its
+    on_close.
+    Reverts: the on_close_buffer call removed (the tab keeps the moved
+    line); the on_close call removed (the window close keeps it)."""
+    for arm in ("post first", "buffer first", "with another tab",
+                "a second clone left", "panel", "window close"):
+        form = "panel" if arm == "panel" else "tab"
+        s, lst, clone, second, discovery = _e10_parked(
+            form, second_clone=arm == "a second clone left")
+        try:
+            if form == "panel":
+                check("E10CS panel: the panel follows the heir, parked",
+                      not lst.retired and lst.pdf_view_id == clone.id()
+                      and bool(V._LIST_HEIRS), lst.status and lst.status.line)
+            else:
+                check("E10CS %s: parked for the heir, the moved line" % arm,
+                      lst.frozen is None and bool(V._LIST_HEIRS)
+                      and V.for_view(clone) is None
+                      and "the PDF moved to its other view"
+                      in lst._foot_text(), lst._foot_text())
+            with _Hooks() as hooks:
+                if arm == "window close":
+                    handle = sublime.fresh(unwrap(clone))
+                    listener.on_pre_close(handle)
+                    listener.on_close(handle)
+                    s.window.remove(unwrap(clone))
+                    unwrap(clone)._window = None
+                elif arm == "with another tab":
+                    other = s.window.add(FakeTab(), 1, select=False)
+                    s.window.close_selected([clone, other])
+                else:
+                    s.window.close_selected(
+                        [clone], buffers_first=arm == "buffer first")
+            if arm != "window close":
+                check("E10CS %s: Close Selected fired no on_pre_close, no "
+                      "on_close (the instrument)" % arm,
+                      hooks.seen["on_pre_close"] == hooks.seen["on_close"]
+                      == 0, repr(hooks.seen))
+            closed_buffers = hooks.seen["on_close_buffer"]
+            if arm == "a second clone left":
+                check("E10CS a second clone left: no on_close_buffer, still "
+                      "parked, not frozen", closed_buffers == 0
+                      and lst.frozen is None and bool(V._LIST_HEIRS),
+                      "%r %s" % (hooks.seen, lst._foot_text()))
+                s.window.close_view(second)
+            elif arm == "panel":
+                check("E10CS panel: the heir closed: the panel goes, "
+                      "nothing parked", lst.retired and not V._LIST_HEIRS,
+                      "retired=%s parked=%s hooks=%r" % (
+                          lst.retired, bool(V._LIST_HEIRS), hooks.seen))
+                continue
+            elif arm == "window close":
+                check("E10CS window close: no on_close_buffer (the "
+                      "instrument)", closed_buffers == 0, repr(hooks.seen))
+            else:
+                check("E10CS %s: on_close_buffer once per closed buffer "
+                      "(the instrument)" % arm, closed_buffers
+                      == (2 if arm == "with another tab" else 1),
+                      repr(hooks.seen))
+            sublime.drain()
+            foot = lst._foot_text()
+            check("E10CS %s: no view of the PDF left: frozen as the PDF "
+                  "closed, nothing parked" % arm, lst.frozen is not None
+                  and lst.frozen["cause"] == M.FROZE_CLOSED
+                  and lst.sub is None and not V._LIST_HEIRS
+                  and foot.startswith("frozen: as read before fake doc.pdf "
+                                      "was closed (")
+                  and "unfinished" in foot
+                  and foot.endswith("open it and Find All again"),
+                  foot + " | parked=%s" % bool(V._LIST_HEIRS))
+        finally:
+            V._backend, V._backend_error = discovery
+            V._LIST_HEIRS.clear()
+            for view in (clone, second):
+                if view is not None:
+                    V.VIEWERS.pop(view.id(), None)
             s.close()
 
 

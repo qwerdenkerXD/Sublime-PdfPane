@@ -3957,7 +3957,8 @@ class PdfPaneListener(sublime_plugin.EventListener):
         V.drop_carry(view)              # a carry never taken (C-10)
         V.view_closed(view)             # its deactivations' FIFO (V8-6)
         # Find All's lists parked for an heir that got no Viewer: told the
-        # PDF closed once its buffer's last view is gone (E10).
+        # PDF closed once its buffer's last view is gone (E10); a route with
+        # no on_close tells them at on_close_buffer (E10-CS).
         try:
             V.lists_parked_last_close(view)
         except Exception:
@@ -3966,6 +3967,18 @@ class PdfPaneListener(sublime_plugin.EventListener):
         # or goes with the last one (L14).
         try:
             matches.view_closed(view)
+        except Exception:
+            traceback.print_exc()
+
+    def on_close_buffer(self, buffer):
+        # The buffer's last view is gone, on every route that closes it --
+        # Close Selected Tabs too, which fires no on_pre_close and no
+        # on_close (closesel rig, 4215 + 4213): Find All's lists still
+        # parked for its heir are told the PDF closed (E10-CS). After an
+        # on_close that told them, nothing is parked: a no-op. The on_close
+        # call stays for a window close, where this hook is unmeasured.
+        try:
+            V.lists_parked_buffer_closed(buffer.id())
         except Exception:
             traceback.print_exc()
 

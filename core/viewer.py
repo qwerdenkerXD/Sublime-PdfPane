@@ -14028,7 +14028,21 @@ _LIST_HEIRS = {}
 def lists_parked_closed(view):
     """The lists parked in _LIST_HEIRS for `view`'s buffer, told the PDF
     closed and let go: no Viewer of the buffer will adopt them."""
-    parked = _LIST_HEIRS.pop(_buffer_key(view), None)
+    _lists_parked_told_closed(_buffer_key(view))
+
+
+def lists_parked_buffer_closed(buffer_id):
+    """on_close_buffer: buffer `buffer_id`'s last view is gone, on every
+    route that closes it -- Close Selected Tabs too, which fires no
+    on_pre_close and no on_close (closesel rig, 4215 + 4213, E10-CS) -- so
+    no Viewer of it can come: lists still parked for its heir are told the
+    PDF closed. On a route that fired on_close, lists_parked_last_close
+    told them there and nothing is left parked: a no-op."""
+    _lists_parked_told_closed(("buffer", buffer_id))
+
+
+def _lists_parked_told_closed(key):
+    parked = _LIST_HEIRS.pop(key, None)
     if parked is None:
         return
     for sub in parked[1]:
@@ -14046,7 +14060,8 @@ def lists_parked_last_close(view):
     closed -- a tab freezes as at the PDF's close (exit-close E10). While
     another view of the buffer is open, a Viewer can still come to it (a
     Reload, discovery's rebuild_views, the hand-over at its own close), so
-    they stay parked."""
+    they stay parked. A route with no on_close (Close Selected Tabs) is
+    lists_parked_buffer_closed's, at on_close_buffer (E10-CS)."""
     key = _buffer_key(view)
     if key not in _LIST_HEIRS:
         return

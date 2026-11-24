@@ -1772,6 +1772,46 @@ class TestSchemeRoutes(unittest.TestCase):
             self.assertIn(hook, CALLBACKS_4213)
 
 
+class TestParkedListsFreezeAtTheBuffersClose(unittest.TestCase):
+    """Find All's lists parked for a Viewer-less heir are told the PDF
+    closed at its buffer's last close (E10), on every route: on_close
+    where it fires, and on_close_buffer, which Close Selected Tabs fires
+    though it fires no on_pre_close and no on_close (E10-CS, closesel rig,
+    4215 + 4213). tab_probe's E10CS row drives both."""
+
+    def setUp(self):
+        self.listener = _defs(_tree("pdfpane.py"))
+        self.viewer = _defs(_tree("viewer.py"))
+
+    def test_the_buffer_close_hook_is_wired(self):
+        hook = self.listener.get("PdfPaneListener.on_close_buffer")
+        self.assertIsNotNone(hook, "PdfPaneListener.on_close_buffer")
+        self.assertIn("on_close_buffer", CALLBACKS_4213)
+        self.assertEqual([arg.arg for arg in hook.args.args],
+                         ["self", "buffer"])
+        guarded = [node for node in ast.walk(hook)
+                   if isinstance(node, ast.Try)
+                   and ast.unparse(node.body[0])
+                   == "V.lists_parked_buffer_closed(buffer.id())"]
+        self.assertEqual(len(guarded), 1)
+        self.assertEqual(ast.unparse(guarded[0].handlers[0].type),
+                         "Exception")
+
+    def test_on_close_still_tells_them(self):
+        self.assertIn("V.lists_parked_last_close(view)",
+                      _code(self.listener["PdfPaneListener.on_close"]))
+
+    def test_both_by_the_buffer_key(self):
+        """The hook's buffer id names the parked entry as _buffer_key names
+        a view's buffer (the rig: on_close_buffer's id() is the key's)."""
+        self.assertEqual(_code(self.viewer["_buffer_key"]).splitlines()[-1],
+                         "return ('buffer', buffer_id())")
+        self.assertEqual(_code(self.viewer["lists_parked_buffer_closed"]),
+                         "_lists_parked_told_closed(('buffer', buffer_id))")
+        self.assertEqual(_code(self.viewer["lists_parked_closed"]),
+                         "_lists_parked_told_closed(_buffer_key(view))")
+
+
 class TestSchemeFollowsTheWindow(unittest.TestCase):
     """The rules of box 25 that the probes cannot see break, read off the
     code (designs v3.2 to v3.6.1, "wiring"); scheme_follow_probe.py runs
