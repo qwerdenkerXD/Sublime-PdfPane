@@ -130,6 +130,17 @@ read) and its true line; Reload tries again once and the ticks then leave it; a 
 "changed on disk and could not be read ... Reload tries again"); the tool back, Reload reads it and the line goes. The
 revert is red in the loop (8, 8) and Reload (9, 8) rows; mutations M-a to M-d show the other rows can go red.
 
+**Review (2026-11-24, `~/.claude-scratch/pdfpane/reloadloop/review.md`): land.** The reproduction is faithful (a real
+4213 hand-over; every real failure -- F15's refusal, a damaged PDF, a timeout, a missing tool -- reaches the geometry
+read's `except`); the reviewer's own revert red in both unload orders; 1923 OK, 54/0, boot 272/272. Measured beside it
+(row rv-pages): a failed geometry read with drawing working redraws the pages with the old boxes and the next drawn batch
+erases the read line; with drawing failing too, "could not draw page(s) N (...)" replaces it. **Declared (class 3):**
+the read line names no remedy (it lasts until the next drawn batch or the draw line); a TRANSIENT failure now keeps the
+older renderer's boxes until Reload or a file change (wrong only if a landing changed what a box means); after a failed
+same-file reload and a failed reload of a changed file the bar shows both reasons, the older one in `pdfpane_err`; a
+second hand-over before the arm's one re-read lands drops the arm (the carry writes the current RENDERER_STAMP for a
+stale tab). Each has a one-line fix noted in the review, left for a later pass.
+
 ## Close Selected Tabs runs Find All's close handling (Close Selected S1-S3)  *(built 2026-11-24, branch `close-selected`)*
 
 **The bugs (rig, `~/.claude-scratch/pdfpane/closesel/rig2/README.txt`: each 3/3 on 4215, 1/1 on 4213 at f364f69, every
