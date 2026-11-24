@@ -178,6 +178,22 @@ cause) and R2 (the missing branch telling CLOSED); the control, E10 and E10CS gr
 `UNOPENED` and `MISSING` now, red on R1 and R2 respectively. Changed knowingly too: test_wiring's parked-lists pins and
 its state inventory (`_FROZE_BY`), boot_probe row 77's stub of `Viewer.close` (it takes `gone`).
 
+**Review and rig (2026-11-24).** Review (`~/.claude-scratch/pdfpane/wording/review.md`): rig next, no class 1/2; every
+surface's bar line short and true with the whole sentence on the console in the same event; M16 holds; E10K's every
+failed-load path gets the true cause, stuck / no-renderer heirs stay parked (never 'closed'); its rows RV-unopened (the
+restart refusal of an UNOPENED/MISSING frozen tab), RV-locked, RV-distro taken in. Rig (`wording/rig/README.txt`, 20
+runs): every short line whole at 1920 px (x 644-1446), master's cut; E10K's four failed loads freeze truly, ctrl+w
+still 'was closed'. **Declared (class 3):** the freeze is final -- once the failed clone tab is closed the header still
+says "its tab says why" (a follow reopens the PDF fresh); `SEE_CONSOLE` is defined in two modules (renderer imports no
+plugin module); a Reload of a loaded tab whose file is unchanged shows its read line for 25-68 ms before the draw line
+"could not draw page(s) …" replaces it on the same key (as on master; the console has the reason); a results tab in a
+half-width pane shows its header past the pane edge until scrolled.
+
+**Also declared by him (2026-11-24):** Sublime's find counter ("26 matches" = the decoys: 4 variants x 2 copies x 3 sets
++ the sentinel's 2; case or whole word on: 14) -- "if there is really no way to avoid that line, then it's Sublime
+behavior" (the counter rig found none, `~/.claude-scratch/pdfpane/counter/README.txt`); PdfPane's own total count is a
+deferred item of his. The Save As at start (class 3): "declare it".
+
 ## The renderer arm reloads once, not at every tick (M-10)  *(built 2026-11-24, branch `reload-loop`)*
 
 **The bug (attack M-10, `~/.claude-scratch/pdfpane/f15/attack-min-messages.md`; his "5. ok" 2026-11-24).** A tab

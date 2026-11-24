@@ -34,7 +34,7 @@ left, each answerable by a run of that rig (`../PdfPane-Rig`, frozen since
 2026-10-14) on its clean profile once its next build step (stage 1b) is in.
 Its first batch (2026-10-10) answered five, narrowed two, and found that a PDF
 tab never wears a project's scheme. Boxes marked [dev rig] are the dev rig's
-(`../PdfPane-DevRig`), the small rig agents drive while building: 33 are
+(`../PdfPane-DevRig`), the small rig agents drive while building: 32 are
 open, and Copy ▸ Image's jobs ran on it.
 Skip them in a sitting; a run that settles one moves it to
 *Answered* like any tick. Section 2 is gone from this list: it was a design
@@ -1165,12 +1165,10 @@ fixture (his answer to Q1, "OK"): `\\wsl.localhost\<default>\tmp\pdfpane-f15\`
 with `a.pdf`, a C: copy reached through `\mnt\c`, and for R2s `a.tex` with
 its `a.synctex.gz`, made and removed by the job.
 
-- [ ] [dev rig] **The short bar lines** (PLAN *F15's refusals on the bar*; his answer to the eye box on R3's
-      shots, 2026-11-24: "shorter line"): R3's open and forward search, R4's S2, on the build. **Pass:** the bar
-      reads "PdfPane: could not open a.pdf -- a.pdf is inside WSL's \<X\>, PdfPane runs mutool in \<D\> -- see the
-      console", "PdfPane: SyncTeX failed (a.tex is inside WSL's \<X\>, PdfPane runs synctex in \<D\> -- see the
-      console)" and S2's "... could not be asked for its default distribution -- see the console", each whole at
-      1920 px; the console has each whole sentence as before. Then your eye: readable whole at your width?
+- [ ] **Your eye, the short bar lines** (the dev rig's run is answered below): `~/.claude-scratch/pdfpane/wording/rig/
+      shots/build-bars-4215.png` beside `master-bars-4215.png` (nine bars each), `build-fa-panel-header.png`, and
+      `e10k-headers-4215-build-then-master.png`: readable whole at your width? At 1920 px every line ends between x
+      644 and 1446, with Sublime's right-hand items still drawn; master's were cut.
 
 ## 17. Forward search's answer on the .tex — new, 2026-11-23
 
@@ -1371,6 +1369,7 @@ in `docs/PLAN.md`; this is only an index so nothing looks unasked.
 | F15 on the dev rig: does a PDF of another WSL distribution get refused, and does the default's still work (f15-min 452637d/bcf689e, 2026-11-23, 4215 and 4213)? | **Yes** — R0 the ask 176-206 ms; R1 a drive-path PDF asks nothing (print too after bcf689e); R2 four spellings of the default's share open and save in place; R2s synctex both ways through the share; RW a Windows mutool opens and saves in place on the share; R3 S1/S3/Save As on real surfaces, no run names the document; R4 S2 in WSL's words, asked again; R5 print adds no ask. Record: PLAN's F15 section. |
 | Close Selected S1-S3 on the build (the dev rig, e8f2280, 2026-11-24, 4215 x3 + 4213 x1 per arm, master 8851cb7 as the control)? | **Yes** -- S1: the list ends, its tick stops, Find All again opens a new results tab; S2: Enter lands in the clone, no "not ready yet"; S3: the clone gets 91 `(old)` labels, the `(old)` name and the frozen header; master still shows each bug; ctrl+w controls good. Record: PLAN's *Close Selected Tabs runs Find All's close handling*. |
 | The forward line on the .tex on the build (the dev rig, ffbed54, 2026-11-24, 4215 + the core rows on 4213, master 903d550 as the control)? | **Yes** -- RF1-RF13 pass: the `.tex` bar shows the answer ~0.3 s after the press for 6 s (success, 'not part of' + one console line, a timeout, a missing sidecar, one group, a second window, a fresh open 0.8 s, a word selected, presses out of order, a plugin reload erasing it, keep_focus false, the stale caveat whole at 1920 px (459 px), a PDF reload erasing it); master never writes it. Record: PLAN's *Forward search's answer on the .tex*. |
+| The short F15 bar lines and E10K on the build (the dev rig, 45756c3, 2026-11-24, 4215 x2 + 4213 x1, master 372b606 as the control)? | **Yes** -- every refusal's bar line whole at 1920 px (open, kept tab, reload, the changed-on-disk reload, SyncTeX, Find All's header, S2, S1m by plant), the whole sentence on the console in the same event, no wsl.exe for any refusal; a clone whose load fails freezes 'could not be opened' / 'went missing' with its way on (garbage, locked, missing, the F15 refusal); a real ctrl+w still 'was closed'; master says 'was closed' for all four and cuts the long lines. Record: PLAN's two sections. |
 
 ## Standing platform facts
 
