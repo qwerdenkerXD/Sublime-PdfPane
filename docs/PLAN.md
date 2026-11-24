@@ -917,13 +917,17 @@ READY with edits; the sweep `exitclose/finding.md` E1).
   traceback into the exit's log, and a `set_timeout` that never runs. It also silences the same traceback from
   `_in_scratch`'s SystemExit after the stop.
 
-**The premise, inferred, not measured:** the host lives while `on_exit` BLOCKS (fsync'd appends made in `on_exit`
+**The premise, MEASURED by RJ-F (below):** the host lives while `on_exit` BLOCKS (fsync'd appends made in `on_exit`
 land; the relay's non-leaking hosts lived 9-14 ms past EXIT; `printing.at_exit`'s ≤ ~2 s rests on the same premise,
 X-EXIT-HELD). If the host were cut off mid-wait, a start in the window is left as before, not worse; the fallback is
-then a process created inside its job (PROC_THREAD_ATTRIBUTE_JOB_LIST), not a longer bound. **Rig row RJ-F (open):**
-`relay-f3` on the built commit with the gate logged (GATE-BEGIN/GATE-END, REFUSED with its thread), master 903d550 as
-the positive control in the same session; a build run with GATE-BEGIN but no GATE-END stops the build. Until RJ-F
-has run, the fix is proven headless only.
+then a process created inside its job (PROC_THREAD_ATTRIBUTE_JOB_LIST), not a longer bound. **Rig row RJ-F: PASS (2026-11-23,
+`~/.claude-scratch/pdfpane/exitclose/rjf/README.txt`).** `relay-f3` on 4d1cb33 (4215): 5 of 5 runs where the gate
+WAITED for a start in its window, 0 leftovers; 4213 once: the start refused on a worker, 0 leftovers; master 903d550
+in the same session: 4 of 5 left a suspended wsl.exe. GATE-END in every build run, the host's own EXIT line 6-12 ms
+after it; the longest wait 5.99 ms. (The probe's fsync widens the window, so how often the field waits rather than
+refuses is not measured; both leave nothing.) Review (`exitclose/review.md`): land, no class 1/2; its own probe of 15
+interleavings (parks at create, Popen and resume, two in flight, 60 x 8 racing starts, failed resume/assign/Popen,
+the bound) green; 7 reverts red; 1916 OK, 53/0, boot 270/270.
 
 **Declared (class 3):**
 - **D1 crash or kill:** no `on_exit` runs, so a start in its ~15 ms window is still left suspended (the robust fix,
