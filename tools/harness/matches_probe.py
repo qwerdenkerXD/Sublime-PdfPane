@@ -5684,6 +5684,22 @@ F15_SYNCTEX_S1 = (
     "%s is inside WSL's Debian, and PdfPane runs synctex in your default WSL "
     "distribution, Ubuntu-F15: open the PDF and its .tex files from a mount "
     "of Debian inside Ubuntu-F15 (a \\\\wsl.localhost\\Ubuntu-F15\\... path)")
+#: Its bar form (his "shorter line", 2026-11-24).
+F15_SYNCTEX_BRIEF = ("%s is inside WSL's Debian, PdfPane runs synctex in "
+                     "Ubuntu-F15 -- see the console")
+F15_SYNCTEX = R.ToolSpec("synctex", ["wsl.exe", "-e", "synctex"], "wsl",
+                         "synctex 1.5")
+
+
+def f15_refusal(leaf):
+    """The synctex S1 for a Debian `leaf`, as to_tool raises it."""
+    with f15_windows(["Ubuntu-F15"]):
+        try:
+            V.to_tool(F15_SYNCTEX,
+                      "\\\\wsl.localhost\\Debian\\home\\u\\" + leaf)
+        except Exception as e:
+            return e
+    raise AssertionError("not refused")
 
 
 @row("M9")
@@ -5707,7 +5723,8 @@ def _():
                 V.to_tool(spec, "\\\\wsl.localhost\\Debian\\home\\u\\" + leaf)
                 refused[leaf] = None
             except Exception as e:
-                refused[leaf] = (str(e), getattr(e, "distro_cause", None))
+                refused[leaf] = (str(e), getattr(e, "distro_cause", None),
+                                 getattr(e, "brief", None))
         ours = (V.to_tool(spec, "\\\\wsl.localhost\\Ubuntu-F15\\home\\u\\"
                           "a.pdf"),
                 V.to_tool(spec, "\\\\wsl$\\ubuntu-f15\\home\\u\\a.tex"))
@@ -5718,7 +5735,8 @@ def _():
         after = len(asks)
         untouched = V.to_tool(native, "\\\\wsl.localhost\\Debian\\a.pdf")
     check("M9 a Debian PDF and .tex: the synctex S1, naming the leaf",
-          refused == {leaf: (F15_SYNCTEX_S1 % leaf, "distro")
+          refused == {leaf: (F15_SYNCTEX_S1 % leaf, "distro",
+                             F15_SYNCTEX_BRIEF % leaf)
                       for leaf in ("a.pdf", "a.tex")}, repr(refused))
     check("M9 the default's paths convert as today",
           ours == ("/home/u/a.pdf", "/home/u/a.tex"), repr(ours))
@@ -5733,12 +5751,15 @@ def _():
 @row("M10")
 def _():
     """F15 M10, Find All: a lookup raising S1 is "lookup failed", and the
-    list pauses at once (one failure, under FAIL_RUN) with S1 as its
-    line, no "retry"; the console says it once. Revert: _lookup_answer
+    list pauses at once (one failure, under FAIL_RUN) with S1's bar form
+    as its line (his "shorter line", 2026-11-24), no "retry"; the console
+    says S1 whole once in each of its two lines. Reverts: _lookup_answer
     through sync_reason (a path that "could not be converted", paused only
-    at the bound)."""
+    at the bound); the pause on the whole sentence (the line carries S1
+    whole)."""
     import io
-    error = R.OtherDistro(F15_SYNCTEX_S1 % "a.tex", "distro")
+    error = f15_refusal("a.tex")
+    brief = F15_SYNCTEX_BRIEF % "a.tex"
     answer = V._lookup_answer(("raised", error))
     s = Scene(sidecar=True, needles={p: 1 for p in range(8)}, n_pages=8)
     try:
@@ -5750,12 +5771,13 @@ def _():
             s.look.pending.pop(0)(answer)
         head = lst._head_text()
         lines = [line for line in out.getvalue().splitlines() if line]
-        check("M10 the answer: failed, S1, cause distro",
-              tuple(answer) == ("failed", str(error), "", "distro"),
+        check("M10 the answer: failed, S1, cause distro, its bar form",
+              tuple(answer) == ("failed", str(error), "", "distro", brief),
               repr(answer))
-        check("M10 paused at once on S1, no retry",
-              lst.pause == ("distro", str(error))
-              and str(error) in head and "retry" not in head
+        check("M10 paused at once on S1's bar form, no retry",
+              lst.pause == ("distro", brief)
+              and brief in head and str(error) not in head
+              and "retry" not in head
               and "Find All again" not in head
               and lst.sources.get(0, (None,))[0] == "failed", head)
         check("M10 the console: the lookup's line and the pause's, once each",
@@ -5767,6 +5789,53 @@ def _():
               any(M.LOOKUP_FAILED in line for line in rows), repr(rows[:6]))
     finally:
         s.close()
+
+
+@row("M10s")
+def _():
+    """F15, his "shorter line" (2026-11-24): forward and inverse search
+    refused by the synctex S1 -- forward through the real to_tool of a
+    Debian .tex, inverse a lookup raising the S1 of a Debian PDF -- say
+    "PdfPane: SyncTeX failed (<its bar form>)" on the bar, and the console
+    says S1 whole. Revert: declined.reason without the brief (the bar
+    carries S1 whole)."""
+    import io
+    window = FakeWindow()
+    view, v, sidecar = sync_viewer(window, "m10s doc.pdf")
+    real_tool = V.synctex_tool
+    out = io.StringIO()
+    try:
+        V.synctex_tool = lambda: F15_SYNCTEX
+        with f15_windows(["Ubuntu-F15"]), contextlib.redirect_stdout(out):
+            v._run_forward(v.doc_gen, "\\\\wsl.localhost\\Debian\\home\\u\\"
+                           "a.tex", 3, 1, False)
+            sublime.drain()
+        forward = view._st.get("pdfpane_sync")
+        view._st.pop("pdfpane_sync", None)
+        refusal = f15_refusal("a.pdf")
+
+        def refused(*a, **k):
+            raise refusal
+        v._lookup_source = refused
+        with contextlib.redirect_stdout(out):
+            v._run_inverse(v.doc_gen, 0, 1.0, 1.0)
+            sublime.drain()
+        inverse = view._st.get("pdfpane_sync")
+        printed = out.getvalue()
+        check("M10s forward and inverse: the bar form on the bar",
+              forward == "PdfPane: SyncTeX failed (%s)"
+              % (F15_SYNCTEX_BRIEF % "a.tex")
+              and inverse == "PdfPane: SyncTeX failed (%s)"
+              % (F15_SYNCTEX_BRIEF % "a.pdf"), repr((forward, inverse)))
+        check("M10s forward and inverse: S1 whole on the console",
+              "PdfPane: SyncTeX failed -- " + F15_SYNCTEX_S1 % "a.tex"
+              in printed
+              and "PdfPane: SyncTeX failed -- " + F15_SYNCTEX_S1 % "a.pdf"
+              in printed, printed[-800:])
+    finally:
+        V.synctex_tool = real_tool
+        done_closing(v)
+        os.remove(sidecar)
 
 
 WSL_NO_DISTRO = ("Windows Subsystem for Linux has no installed "

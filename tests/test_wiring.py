@@ -7314,6 +7314,11 @@ class TestOtherDistro(unittest.TestCase):
         "which could not be asked for its default distribution": "FOUND",
         "Save As writes them to a copy on a Windows drive": "",
         "a mount of %s inside %s": "other_distro_said",
+        # The bar forms (his "shorter line", 2026-11-24): each sentence's
+        # own writer writes its bar form too.
+        "PdfPane runs %s in %s": "_runs_in",
+        "%s is inside WSL's %s, %s%s": "other_distro_said",
+        "%s is inside WSL's %s, and %s%s": "distro_unasked_said",
     }
 
     def test_m16_each_sentence_has_one_writer(self):

@@ -651,6 +651,32 @@ class TestAToolsTextOnTheBar(unittest.TestCase):
         self.assertFalse(getattr(declined.said_text(ValueError("x")), "said",
                                  False))
 
+    def test_a_sentence_with_a_brief_shows_its_brief(self):
+        """F15's sentences (his "shorter line", 2026-11-24): a `said`
+        error with a `brief` shows the brief on the bar -- through said_text
+        too, whose str() stays the whole sentence for the console; the
+        newline rule holds for the brief. Revert: reason() or said_text
+        ignoring `brief` (the bar carries the whole sentence)."""
+        class Said(Exception):
+            said = True
+            brief = None
+        whole = ("a.pdf is inside WSL's Debian, and PdfPane runs mutool in "
+                 "your default WSL distribution, Ubuntu: " + "w" * 200)
+        error = Said(whole)
+        error.brief = "a.pdf is inside WSL's Debian -- see the console"
+        self.assertEqual(declined.reason(error), " (%s)" % error.brief)
+        text = declined.said_text(error)
+        self.assertEqual(str(text), whole)
+        self.assertEqual(text.brief, error.brief)
+        self.assertEqual(declined.reason(text), " (%s)" % error.brief)
+        self.assertEqual(declined.failed_line("/a/a.pdf", text),
+                         "PdfPane: a.pdf changed on disk and could not be "
+                         "read (%s) -- PdfPane: Reload tries again"
+                         % error.brief)
+        error.brief = "a\nb"
+        self.assertEqual(declined.reason(error), " -- see the console")
+        self.assertIsNone(declined.said_text(Said(whole)).brief)
+
     def test_the_failed_reload_line(self):
         self.assertEqual(
             declined.failed_line("/a/k.pdf", "warning: one\nwarning: two"),

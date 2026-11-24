@@ -1407,8 +1407,9 @@ def _lookup_answer(found):
         if getattr(error, "distro_cause", None):
             # A path of another WSL distribution (F15): PdfPane's own
             # sentence, which the list pauses on at once -- a retry cannot
-            # change it.
-            return ("failed", str(error), "", "distro")
+            # change it -- and its bar form, the list's line.
+            return ("failed", str(error), "", "distro",
+                    declined.bar_said(error))
         return ("failed", sync_reason(error), str(error), None)
     if kind == "tool":
         if synctex_known()[0] == "absent":
@@ -13054,8 +13055,9 @@ def attach(view, password=None, unlockable=True, on_error=None):
 
 def own_line(message, name):
     """A failed open's line in PdfPane's own words when its error is one
-    (a `said` text of one line: review S-2), else None."""
-    text = str(message or "").strip()
+    (a `said` text of one line: review S-2; its `brief` when it has one,
+    the console printing the whole), else None."""
+    text = (declined.bar_said(message) if message else "").strip()
     if getattr(message, "said", False) and text and "\n" not in text:
         return "PdfPane: could not open %s -- %s" % (name, text)
     return None

@@ -144,7 +144,8 @@ PAUSED = {
                       + ", then Find All again"),
     "failures": "lookups failed (%s) -- Find All again to retry",
     # A PDF or .tex of another WSL distribution than synctex's (F15): the
-    # refusal's own sentence, its ways out; no retry, which cannot help.
+    # refusal's own sentence in its bar form, its ways out on the console;
+    # no retry, which cannot help.
     "distro": "%s",
 }
 #: A row's label, frozen or not: what a run's place is read from.
@@ -1358,16 +1359,17 @@ class List(listing.Holder):
         return (self.attempts.get(index, 0) < ROW_ATTEMPTS
                 and now - self.failed_at.get(index, now) >= RETRY_GAP_S)
 
-    def _pause_for(self, cause, reason=None, said=None):
+    def _pause_for(self, cause, reason=None, said=None, whole=None):
         """The list's lookups paused, its source-links line saying why, and
         one console line (v3.15). `said`: its text, when composed now (a
-        set synctex_path's), else PAUSED's."""
+        set synctex_path's), else PAUSED's. `whole`: the console's text,
+        where the line has a sentence's bar form (F15's)."""
         if self.pause == (cause, reason):
             return
         self.pause = (cause, reason)
         self.pause_said = said if said is not None else PAUSED[cause]
         print("PdfPane: Find All's source links paused -- %s"
-              % self._pause_text())
+              % (whole if whole is not None else self._pause_text()))
         self._say()
 
     def _pause_absent(self):
@@ -1417,7 +1419,8 @@ class List(listing.Holder):
         the console once per reason per list, and the list paused at the
         bound, or at once for the sidecar gone or a path of another WSL
         distribution (F15)."""
-        _kind, reason, detail, cause = (tuple(answer) + (None, None))[:4]
+        _kind, reason, detail, cause, brief = (tuple(answer)
+                                               + (None,) * 3)[:5]
         self.sources[index] = ("failed", reason)
         self.attempts[index] = self.attempts.get(index, 0) + 1
         self.failed_at[index] = _clock()
@@ -1430,7 +1433,9 @@ class List(listing.Holder):
         if cause == "data":
             self._pause_for("data")
         elif cause == "distro":
-            self._pause_for("distro", reason)
+            # The line says the sentence's bar form, the console the whole
+            # (his "shorter line", 2026-11-24).
+            self._pause_for("distro", brief or reason, whole=reason)
         elif cause == "probe":
             self._pause_probe(reason)
         elif self.fail_run >= FAIL_RUN or self.fail_total >= FAIL_CAP:

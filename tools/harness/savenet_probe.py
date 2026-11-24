@@ -19261,6 +19261,12 @@ F15_S1 = ("a.pdf is inside WSL's Debian, and PdfPane runs mutool in your "
 F15_S2 = ("a.pdf is inside WSL's Debian, and WSL could not be asked for its "
           "default distribution, where PdfPane runs mutool (WSL did not name "
           "its default distribution); PdfPane asks again next time")
+#: The bar forms of S1 and S2 (his "shorter line", 2026-11-24): the file
+#: and both distributions; the console keeps the whole sentence.
+F15_S1_BRIEF = ("a.pdf is inside WSL's Debian, PdfPane runs mutool in "
+                "Ubuntu-F15 -- see the console")
+F15_S2_BRIEF = ("a.pdf is inside WSL's Debian, and WSL could not be asked "
+                "for its default distribution -- see the console")
 F15_S3 = ("PdfPane: your 2 marks are not in a.pdf yet -- the last save "
           "attempt found it in a WSL distribution other than your default "
           "(see the console); ")
@@ -19332,13 +19338,16 @@ def _():
     reason "distro", S3's line, the console's line with S1; the ask
     failing at the save -> "distro unasked", its line with S2; the no-Viewer
     forms of both on the tab kept after Don't Save (its load refused the
-    same way): "they stay in this tab"; "PdfPane: Reload, then save again".
+    same way): "they stay in this tab"; "PdfPane: Reload, then save again";
+    that kept tab's own line the refusal's bar form, the console its whole
+    sentence (his "shorter line", 2026-11-24).
     Revert: _failed_cause without distro_cause ("unwritable ... when it can
-    be written")."""
-    for at_save, said, want, without in (
-            ("Ubuntu-F15", F15_S1, F15_S3, "they stay in this tab"),
+    be written"); own_line without the brief (the tab's line whole)."""
+    for at_save, said, want, without, brief in (
+            ("Ubuntu-F15", F15_S1, F15_S3, "they stay in this tab",
+             F15_S1_BRIEF),
             (None, F15_S2, F15_S3_UNASKED,
-             "PdfPane: Reload, then save again")):
+             "PdfPane: Reload, then save again", F15_S2_BRIEF)):
         reset()
         answer = ["Debian"]
         with f15_world(answer) as (asks, entered, ui):
@@ -19355,9 +19364,10 @@ def _():
                   "(%s) -- they are still unsaved" % said in printed
                   and entered == [],
                   repr((line(view), V.save_reason(view), printed[-600:])))
-            close(view, "nein")
-            wait_for(lambda: not heir.valid or err(heir))
-            run_for(500)
+            printed = console(lambda: (
+                close(view, "nein"),
+                wait_for(lambda: not heir.valid or err(heir)),
+                run_for(500)))
             check("row 1502 F15 M13 (%s): the kept tab's no-Viewer form"
                   % at_save,
                   is_kept(heir) and line(heir) == want + without
@@ -19365,6 +19375,11 @@ def _():
                   repr((is_kept(heir), line(heir), err(heir), unwritten(heir),
                         V.save_reason(heir), V.save_reason(view),
                         line(view))))
+            check("row 1502 F15 M13 (%s): the kept tab's own line is the "
+                  "bar form, the console the whole sentence" % at_save,
+                  err(heir) == "PdfPane: could not open a.pdf -- " + brief
+                  and "PdfPane: %s: %s" % (path, said) in printed,
+                  repr((err(heir), printed[-600:])))
 
 
 @row(1503)
@@ -19392,26 +19407,37 @@ def _():
 def _():
     """F15 M11, the open: a plain (unencrypted) Debian PDF opened while
     Ubuntu-F15 is the default -> the bar's "PdfPane: could not open a.pdf
-    -- <S1>" whole, the console's two lines, no password-probe line, and
-    no run names the document. Revert: OtherDistro without `said` (the bar
-    reads "-- see the console")."""
-    answer = ["Ubuntu-F15"]
-    with f15_world(answer) as (asks, entered, ui):
-        path = f15_copy("Debian", source=SMALL)
-        printed = console(lambda: (
-            V._open_pdf(WIN, path, False, None),
-            wait_for(lambda: any("could not open" in m for m in STATUS)),
-            run_for(500)))
-        check("row 1504 F15 M11: the bar says S1 whole",
-              "PdfPane: could not open a.pdf -- " + F15_S1 in STATUS,
-              repr(STATUS))
-        check("row 1504 F15 M11: the console's two lines, no probe line",
-              "PdfPane: %s: %s" % (path, F15_S1) in printed
-              and "PdfPane: could not open %s\n  %s" % (path, F15_S1)
-              in printed and "probe failed for another reason" not in printed,
-              printed[-800:])
-        check("row 1504 F15 M11: no run names the document",
-              f15_runs_naming(path) == [], repr(f15_runs_naming(path)))
+    -- <S1's bar form>" (his "shorter line", 2026-11-24), the console's two
+    lines with S1 whole, no password-probe line, and no run names the
+    document; the same with the ask failing: S2's bar form, S2 whole on
+    the console. Reverts: OtherDistro without `said` (the bar reads "--
+    see the console"); own_line without the brief (the bar says S1
+    whole)."""
+    for default, whole, brief in (("Ubuntu-F15", F15_S1, F15_S1_BRIEF),
+                                  (None, F15_S2, F15_S2_BRIEF)):
+        reset()
+        answer = [default]
+        with f15_world(answer) as (asks, entered, ui):
+            path = f15_copy("Debian", source=SMALL)
+            del STATUS[:]
+            printed = console(lambda: (
+                V._open_pdf(WIN, path, False, None),
+                wait_for(lambda: any("could not open" in m for m in STATUS)),
+                run_for(500)))
+            check("row 1504 F15 M11 (%s): the bar says the bar form"
+                  % default,
+                  "PdfPane: could not open a.pdf -- " + brief in STATUS
+                  and not any(whole in m for m in STATUS), repr(STATUS))
+            check("row 1504 F15 M11 (%s): the console's two lines, whole, "
+                  "no probe line" % default,
+                  "PdfPane: %s: %s" % (path, whole) in printed
+                  and "PdfPane: could not open %s\n  %s" % (path, whole)
+                  in printed
+                  and "probe failed for another reason" not in printed,
+                  printed[-800:])
+            check("row 1504 F15 M11 (%s): no run names the document"
+                  % default,
+                  f15_runs_naming(path) == [], repr(f15_runs_naming(path)))
 
 
 @row(1505)
@@ -19420,9 +19446,11 @@ def _():
     "Debian"; WSL then answers Ubuntu-F15, and another document's refusal
     refreshes the cache; a page not yet drawn -> "could not draw page(s) N
     -- see the console", S1 in the console; a Reload of the unchanged file
-    -> pdfpane_err "PdfPane: could not read a.pdf again (<S1>)"; the file
-    changed -> the declined line with S1. Revert: Backend.path back to
-    win_to_wsl (the reads go on)."""
+    -> pdfpane_err "PdfPane: could not read a.pdf again (<S1's bar form>)";
+    the file changed -> the declined line with S1's bar form; each with S1
+    whole on the console (his "shorter line", 2026-11-24). Reverts:
+    Backend.path back to win_to_wsl (the reads go on); declined.reason
+    without the brief (both lines carry S1 whole)."""
     answer = ["Debian"]
     with f15_world(answer) as (asks, entered, ui):
         path = f15_copy("Debian")
@@ -19446,22 +19474,32 @@ def _():
               drawn.startswith("PdfPane: could not draw page(s) ")
               and drawn.endswith(" -- see the console")
               and F15_S1 in printed, repr((drawn, printed[-400:])))
-        reload_tab(view)
-        wait_for(lambda: "again" in (err(view) or ""))
-        run_for(300)
-        check("row 1505 F15 M12: a Reload of the unchanged file",
+        printed = console(lambda: (
+            reload_tab(view),
+            wait_for(lambda: "again" in (err(view) or "")),
+            run_for(300)))
+        reloaded = "PdfPane: reload of %s failed: %s" % (path, F15_S1)
+        check("row 1505 F15 M12: a Reload of the unchanged file: the bar "
+              "form, S1 whole on the console",
               err(view) == "PdfPane: could not read a.pdf again (%s)"
-              % F15_S1, repr(err(view)))
+              % F15_S1_BRIEF and reloaded in printed,
+              repr((err(view), printed[-600:])))
         rewritten(path)
-        tick(viewer)
-        tick(viewer)
-        wait_for(lambda: viewer.disk[0] != "reloading", 20)
-        run_for(300)
-        check("row 1505 F15 M12: the file changed: the declined line with S1",
+
+        def changed():
+            tick(viewer)
+            tick(viewer)
+            wait_for(lambda: viewer.disk[0] != "reloading", 20)
+            run_for(300)
+        printed = console(changed)
+        check("row 1505 F15 M12: the file changed: the declined line with "
+              "S1's bar form, S1 whole on the console",
               view.get_status(V.declined.DISK_STATUS)
               == "PdfPane: a.pdf changed on disk and could not be read (%s) "
-              "-- PdfPane: Reload tries again" % F15_S1,
-              repr((view.get_status(V.declined.DISK_STATUS), viewer.disk)))
+              "-- PdfPane: Reload tries again" % F15_S1_BRIEF
+              and reloaded in printed,
+              repr((view.get_status(V.declined.DISK_STATUS), viewer.disk,
+                    printed[-600:])))
 
 
 # ------------------------------------------------------------------- run

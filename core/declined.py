@@ -99,15 +99,28 @@ SEE_CONSOLE = " -- see the console"
 
 class SaidText(str):
     """The text of a failure in PdfPane's own words (renderer.Said), kept
-    marked when the exception becomes a string (said_text)."""
+    marked when the exception becomes a string (said_text), with its
+    `brief`, the bar's form, when it has one."""
     said = True
+    brief = None
 
 
 def said_text(error):
     """`error`'s text, marked when it is PdfPane's own sentence (its
-    `said`), else the plain string."""
+    `said`, and its `brief`), else the plain string."""
     text = str(error) or error.__class__.__name__
-    return SaidText(text) if getattr(error, "said", False) else text
+    if not getattr(error, "said", False):
+        return text
+    said = SaidText(text)
+    said.brief = getattr(error, "brief", None)
+    return said
+
+
+def bar_said(error):
+    """What the bar shows of `error`: its `brief` when PdfPane's sentence
+    has one (renderer.Said: the console prints the whole), else its
+    text."""
+    return getattr(error, "brief", None) or str(error)
 
 
 def reason(error):
@@ -118,11 +131,13 @@ def reason(error):
     xref" and hid every key after it). The caller prints the full text.
     PdfPane's own sentence (`said`: renderer.Said, SaidText) is written for
     the bar, its cause and its remedy: one line of it passes whole,
-    whatever its length (review S-2); the newline rule holds for it too."""
+    whatever its length (review S-2), as its `brief` when it has one (the
+    bar form of a sentence too long for the bar); the newline rule holds
+    for it too."""
     # clipboard.error_text's rule: an exception with no message is named by
     # its class, never an empty bracket (batch 4, the Deferred sweep).
-    text = (str(error) or (type(error).__name__
-                           if isinstance(error, BaseException) else "")
+    text = (bar_said(error) or (type(error).__name__
+                                if isinstance(error, BaseException) else "")
             ).strip() if error is not None else ""
     one_line = text and "\n" not in text and "\r" not in text
     if one_line and (len(text) <= 100 or getattr(error, "said", False)):

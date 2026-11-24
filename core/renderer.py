@@ -71,8 +71,11 @@ class Said(RendererError):
     cause and the remedy -- not a tool's text (batch 3 review S-2):
     declined.reason passes it whole, whatever its length (one line), and a
     kept tab's line carries it. `said` marks it, and survives str() through
-    declined.said_text."""
+    declined.said_text. `brief`, when set, is the bar's form of a sentence
+    too long for it (F15's, his "shorter line" 2026-11-24): the bar shows
+    it, the console the whole sentence (str); it survives said_text too."""
     said = True
+    brief = None
 
 
 class OtherDistro(Said):
@@ -82,11 +85,12 @@ class OtherDistro(Said):
     any run that names it. `distro_cause` is the save net's cause --
     "distro" or "distro unasked" -- and is read by attribute: outside this
     module never `isinstance` or `except OtherDistro`, which a module
-    reload breaks."""
+    reload breaks. `brief`: the sentence's bar form (Said)."""
 
-    def __init__(self, text, distro_cause):
+    def __init__(self, text, distro_cause, brief=None):
         Said.__init__(self, text)
         self.distro_cause = distro_cause
+        self.brief = brief
 
 
 class PasswordRequired(RendererError):
@@ -2119,17 +2123,29 @@ def _share_of(distro):
     return "\\\\wsl.localhost\\%s\\..." % distro
 
 
-def _runs_in(tool, default):
-    """Where `tool` runs: S1's and S1m's clause."""
+#: What the bar form of a sentence shortened for the bar ends with: the
+#: rest is on the console (declined.SEE_CONSOLE's words; renderer imports
+#: no plugin module).
+SEE_CONSOLE = " -- see the console"
+
+
+def _runs_in(tool, default, brief=False):
+    """Where `tool` runs: S1's and S1m's clause; `brief`, the bar's."""
+    if brief:
+        return "PdfPane runs %s in %s" % (tool, default)
     return "PdfPane runs %s in your default WSL distribution, %s" % (tool,
                                                                     default)
 
 
-def other_distro_said(leaf, named, default, tool, setting):
+def other_distro_said(leaf, named, default, tool, setting, brief=False):
     """S1 (F15): `leaf` is inside WSL's `named`, not the default
     distribution `tool` runs in -- with the ways out a rig row proves:
     for mutool a Windows build or a mount; else a mount (synctex's for the
-    PDF and its .tex files)."""
+    PDF and its .tex files). `brief`: the bar's form, the file and both
+    distributions, its ways out on the console (his 2026-11-24)."""
+    if brief:
+        return "%s is inside WSL's %s, %s%s" % (
+            leaf, named, _runs_in(tool, default, brief), SEE_CONSOLE)
     head = "%s is inside WSL's %s, and %s: " % (leaf, named,
                                                  _runs_in(tool, default))
     mount = "a mount of %s inside %s (a %s path)" % (named, default,
@@ -2144,11 +2160,13 @@ def other_distro_said(leaf, named, default, tool, setting):
     return head + way
 
 
-def drive_path_said(leaf, named, default, tool, drive):
+def drive_path_said(leaf, named, default, tool, drive, brief=False):
     """S1m (F15): `leaf` is reached through another distribution's
-    /mnt/<letter>, which need not be the default's: its drive path."""
-    return "%s is opened through WSL's %s, and %s: open it as %s" % (
-        leaf, named, _runs_in(tool, default), drive)
+    /mnt/<letter>, which need not be the default's: its drive path.
+    `brief`: the bar's form, with its one way out, the drive path."""
+    return "%s is opened through WSL's %s, %s%s: open it as %s" % (
+        leaf, named, "" if brief else "and ",
+        _runs_in(tool, default, brief), drive)
 
 
 def _unasked_why(reason):
@@ -2164,13 +2182,23 @@ def _unasked_why(reason):
     return NOT_NAMED
 
 
-def distro_unasked_said(leaf, named, tool, reason):
+def distro_unasked_said(leaf, named, tool, reason, brief=False):
     """S2 (F15): `leaf` is inside WSL's `named`, and the default
-    distribution could not be asked to compare it."""
+    distribution could not be asked to compare it. `brief`: the bar's
+    form, its why and its remedy on the console."""
+    unasked = WSL_NOT_ASKED % "its default distribution"
+    if brief:
+        return "%s is inside WSL's %s, and %s%s" % (leaf, named, unasked,
+                                                    SEE_CONSOLE)
     return ("%s is inside WSL's %s, and %s, where PdfPane runs %s (%s); "
             "PdfPane asks again next time"
-            % (leaf, named, WSL_NOT_ASKED % "its default distribution", tool,
-               _unasked_why(reason)))
+            % (leaf, named, unasked, tool, _unasked_why(reason)))
+
+
+def _refused(said, distro_cause, *facts):
+    """The OtherDistro of sentence `said` over `facts`: the whole sentence,
+    and its bar form from the same writer."""
+    return OtherDistro(said(*facts), distro_cause, said(*facts, brief=True))
 
 
 def wsl_doc_path(path, tool, setting, fresh=False):
@@ -2194,13 +2222,13 @@ def wsl_doc_path(path, tool, setting, fresh=False):
         return rest
     leaf = posixpath.basename(rest.rstrip("/")) or path
     if not default:
-        raise OtherDistro(distro_unasked_said(leaf, named, tool, why),
-                          "distro unasked")
+        raise _refused(distro_unasked_said, "distro unasked", leaf, named,
+                       tool, why)
     if _MNT_RE.match(rest):
-        raise OtherDistro(drive_path_said(leaf, named, default, tool,
-                                          wsl_to_win(rest)), "distro")
-    raise OtherDistro(other_distro_said(leaf, named, default, tool, setting),
-                      "distro")
+        raise _refused(drive_path_said, "distro", leaf, named, default, tool,
+                       wsl_to_win(rest))
+    raise _refused(other_distro_said, "distro", leaf, named, default, tool,
+                   setting)
 
 
 # ------------------------------------------------------------- PNG plumbing

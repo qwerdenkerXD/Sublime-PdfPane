@@ -6124,6 +6124,9 @@ class TestOtherDistro(unittest.TestCase):
           "close every tab of a.pdf and open it again; or open it from a "
           "mount of Debian inside Ubuntu-F15 (a \\\\wsl.localhost\\"
           "Ubuntu-F15\\... path)")
+    #: S1's bar form: the file and both distributions (his 2026-11-24).
+    S1_BRIEF = ("a.pdf is inside WSL's Debian, PdfPane runs mutool in "
+                "Ubuntu-F15 -- see the console")
     S1_POPPLER = ("a.pdf is inside WSL's Debian, and PdfPane runs pdftoppm "
                   "in your default WSL distribution, Ubuntu-F15: open it "
                   "from a mount of Debian inside Ubuntu-F15 (a "
@@ -6142,16 +6145,20 @@ class TestOtherDistro(unittest.TestCase):
     def test_m1_another_distribution_is_refused_before_any_run(self):
         """M1: D = Ubuntu-F15, a Debian document: every call of both
         backends that names it raises S1 exactly, `distro_cause`
-        "distro", PdfPane's own sentence (`said`), and no run names it.
+        "distro", PdfPane's own sentence (`said`), its bar form (`brief`,
+        his "shorter line" 2026-11-24), and no run names it.
         Revert: Backend.path back to win_to_wsl (apply_annotations then
-        records `mutool run <flush.js> /home/u/a.pdf`)."""
-        for backend, poppler, want in ((self.mupdf(), False, self.S1),
-                                       (self.poppler(), True,
-                                        self.S1_POPPLER)):
+        records `mutool run <flush.js> /home/u/a.pdf`); the brief dropped
+        (the bar would carry S1 whole)."""
+        for backend, poppler, want, brief in (
+                (self.mupdf(), False, self.S1, self.S1_BRIEF),
+                (self.poppler(), True, self.S1_POPPLER,
+                 self.S1_BRIEF.replace("mutool", "pdftoppm"))):
             for name, call in self.calls(backend, _DEBIAN_DOC, poppler):
                 with self.subTest(backend=backend.name, call=name):
                     error = self.refused(call)
                     self.assertEqual(str(error), want)
+                    self.assertEqual(error.brief, brief)
                     self.assertEqual(error.distro_cause, "distro")
                     self.assertTrue(getattr(error, "said", False))
         self.assertEqual(self.naming("/home/u/a.pdf", "a.pdf"), [])
@@ -6232,6 +6239,10 @@ class TestOtherDistro(unittest.TestCase):
                     "a.pdf is opened through WSL's Debian, and PdfPane runs "
                     "mutool in your default WSL distribution, Ubuntu-F15: "
                     "open it as C:\\x\\a.pdf")
+                self.assertEqual(
+                    error.brief,
+                    "a.pdf is opened through WSL's Debian, PdfPane runs "
+                    "mutool in Ubuntu-F15: open it as C:\\x\\a.pdf")
                 self.assertEqual(error.distro_cause, "distro")
         self.assertEqual(self.naming("/mnt/c/x/a.pdf", "a.pdf"), [])
 
@@ -6298,6 +6309,8 @@ class TestOtherDistro(unittest.TestCase):
     S2 = ("a.pdf is inside WSL's Debian, and WSL could not be asked for its "
           "default distribution, where PdfPane runs mutool (%s); PdfPane "
           "asks again next time")
+    S2_BRIEF = ("a.pdf is inside WSL's Debian, and WSL could not be asked "
+                "for its default distribution -- see the console")
 
     def test_m7_a_failed_ask_refuses_and_is_never_kept(self):
         """M7, through run_raw: WSL's own diagnostic, a timeout, a launch
@@ -6327,6 +6340,7 @@ class TestOtherDistro(unittest.TestCase):
                 before = self.asked.asks()
                 error = self.refused(lambda: backend.geometry(_DEBIAN_DOC))
                 self.assertEqual(str(error), self.S2 % why)
+                self.assertEqual(error.brief, self.S2_BRIEF)
                 self.assertEqual(error.distro_cause, "distro unasked")
                 self.refused(lambda: backend.geometry(_DEBIAN_DOC))
                 self.assertEqual(self.asked.asks(), before + 2)
