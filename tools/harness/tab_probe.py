@@ -34,7 +34,9 @@ window calls around it as the tab rig measured them on 4215 and 4213
     window followed; a keyed move_to_group fires none (RT5);
   * closing: on_pre_close -> on_activated(next) -> on_close, window() None
     at on_close; the closed view stays is_valid() and writable until the
-    next tab is made (RT7);
+    next tab is made (RT7); then on_close_buffer at the buffer's last view;
+    Close Selected Tabs fires no on_pre_close and no on_close, only
+    on_close_buffer (closesel rig, TabWindow.close_selected);
   * hot exit keeps a tab's text, name and every view setting and loses its
     phantoms, regions and statuses; a restart sends plugin_loaded and no
     on_load; a project switch brings it back as a new view with on_load
@@ -337,7 +339,8 @@ class TabWindow(MP.FakeWindow):
 
     def close_view(self, view):
         """on_pre_close -> on_activated(next) -> on_close; window() None
-        at on_close; still valid until the next tab (RT7)."""
+        at on_close; still valid until the next tab (RT7); then
+        on_close_buffer if it was the buffer's last view (closesel rig)."""
         target = unwrap(view)
         handle = sublime.fresh(target)
         listener.on_pre_close(handle)
