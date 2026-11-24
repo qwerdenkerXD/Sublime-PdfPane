@@ -369,7 +369,8 @@ class TabWindow(MP.FakeWindow):
         `~/.claude-scratch/pdfpane/closesel/README.txt`): on_window_command;
         NO on_pre_close and NO on_close; each closing view in turn is
         activated a moment while still listed with its window, deactivated
-        and taken out (window() None, still valid); the view left in front
+        and taken out of every window's views (window() None, still valid:
+        the post-command saw them so); the view left in front
         of its group is activated (an emptied group's new empty view is not
         modelled: the harsh case, no activation anywhere);
         on_post_window_command; on_close_buffer for every buffer whose last
@@ -386,6 +387,8 @@ class TabWindow(MP.FakeWindow):
             group = max(0, self.get_view_index(target)[0])
             self.remove(target)
             self._closed(target)
+            if target in sublime._made:     # out of every window's views
+                sublime._made.remove(target)
         rest = self.groups.get(group)
         if rest:
             self.selected[group] = {rest[-1].id()}
