@@ -5859,6 +5859,11 @@ class MuPdfBackend(Backend):
                        "%s" % (rc, (err or out or "").strip()[:200]))
             if timed_out(err):
                 raise TimedOut(message)
+            if _REPAIRED_SAVE_RE.search(err or "") \
+                    or _REPAIRED_SAVE_RE.search(out or ""):
+                # mutool refused: the file is one it had to repair (EOF
+                # 3.1). Read on the raw output -- `message` is cut.
+                raise _repaired_file(pdf)
             raise RendererError(message)
         done = Flushed(records=_parse_marks(lines))
         for line in lines:
@@ -5965,6 +5970,12 @@ class MuPdfBackend(Backend):
             text = _decode(out)
             _raise_for_stderr(err, name, password)
             self._raise_for_lock(text, pdf, password)
+            if code == W1_NOT_SAVED and (
+                    _REPAIRED_SAVE_RE.search(err or "")
+                    or _REPAIRED_SAVE_RE.search(text or "")):
+                # W1's working copy is a byte copy: mutool refuses it as it
+                # refuses the file in place (EOF 3.1).
+                raise _repaired_file(pdf)
             if code == W1_NOT_SAVED:
                 raise RendererError(
                     "mutool did not save the annotations on the working "

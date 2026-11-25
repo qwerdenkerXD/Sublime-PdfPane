@@ -7810,11 +7810,19 @@ class Viewer:
         marks = list(self.pending)
         if not marks:
             return 0, [], 0, R.Flushed(), marks
-        return write_pending(
-            self.backend, into, self.password, marks,
-            (settings().get("annotation_author") or "").strip(),
-            settings().get("annotation_edit", "keep"),
-            read_pages=self.read_pages(marks)) + (marks,)
+        try:
+            return write_pending(
+                self.backend, into, self.password, marks,
+                (settings().get("annotation_author") or "").strip(),
+                settings().get("annotation_edit", "keep"),
+                read_pages=self.read_pages(marks)) + (marks,)
+        except R.RendererError as e:
+            if getattr(e, "save_cause", None) == "repaired":
+                # mutool refused the append onto the byte copy of a file
+                # it had to repair (EOF 3.1): named by the tab's file, never
+                # by PdfPane's temp copy mutool was run on.
+                raise R._repaired_file(self.path, copy=True)
+            raise
 
     def read_pages(self, marks):
         """{an object the `marks` edit: the pages this tab's read has it

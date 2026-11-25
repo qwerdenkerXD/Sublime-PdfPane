@@ -733,8 +733,9 @@ SAVE_AS_SAID = {
 # line (last_save_as_line): "timed out" (the file as it was: nothing
 # written), "cannot tell" (it changed and ends with %%EOF, or could not be
 # read: PdfPane's own append whose SAVED was lost, or another writer's),
-# "may be damaged" (changed, no final %%EOF: an append cut short), "gone"
-# (the file is not there).
+# "may be damaged" (changed, and does not end with %%EOF -- the strict
+# rule, renderer.ends_with_eof: an append cut short), "gone" (the file is
+# not there).
 TIMED_OUT = ("cannot tell", "gone", "may be damaged", "timed out")
 
 def discard_caption(n):
@@ -757,10 +758,13 @@ def discard_caption(n):
 # is (it holds something else than this tab's write, is empty, or the Save
 # As was cut short with no Viewer); "unreadable", a target that could not
 # be read to check; "booking", OUR PDF's line after a copy that went over
-# when PdfPane's own bookkeeping raised.
+# when PdfPane's own bookkeeping raised. And EOF 3.1-3.2's, our PDF's own,
+# on ctrl+s and Save As alike, none with a remedy: "repaired", mutool
+# refused to add to a file it had to repair; "no eof", the file changed
+# and does not end with %%EOF; "unread", it changed and could not be read.
 REASONS = (("not open", "loading", "noroom", "writable now", "changed",
-            "booking", "copy kept") + tuple(sorted(SAVE_AS_SAID))
-           + tuple(sorted(FOUND)) + TIMED_OUT)
+            "booking", "copy kept", "repaired", "no eof", "unread")
+           + tuple(sorted(SAVE_AS_SAID)) + tuple(sorted(FOUND)) + TIMED_OUT)
 
 # "copy kept" (batch 3, F-1): what the file the copy must go over holds,
 # read by its own path, in the save line that carries C-7's instruction.
@@ -858,6 +862,22 @@ def status_line(reason, n, name, here=True, opened=True, target=False,
         # decision of 2026-11-08); Reload works from a clone too.
         return ("PdfPane: %s changed on disk since this tab read it -- your "
                 "marks were not written; PdfPane: Reload, then save" % name)
+    if reason == "repaired":
+        # His F15 rule, "shorter line" (EOF 3.1, C25): the bar says mutool
+        # refused, and its own sentence is on the console. No remedy is
+        # proven, so none is named.
+        return ("PdfPane: %s not in %s yet -- mutool refused to write %s (see "
+                "the console)" % (marks, name, "it" if n == 1 else "them"))
+    if reason == "unread":
+        # EOF 3.2: the file changed and could not be read at the save --
+        # nothing is claimed about its bytes, and no remedy.
+        return ("PdfPane: %s not in %s yet -- %s changed on disk and could "
+                "not be read just now" % (marks, name, name))
+    if reason == "no eof":
+        # EOF 3.2 (C21): a save refused while the file does not end with
+        # %%EOF (a build writing it, or one that died) names no Reload.
+        return ("PdfPane: %s not in %s yet -- %s changed on disk and does "
+                "not end with %%%%EOF" % (marks, name, name))
     reload = "PdfPane: Reload" if here else "PdfPane: Reload in its other tab"
     if reason in TIMED_OUT:
         return _after_timeout_line(reason, n, name, opened, reload)

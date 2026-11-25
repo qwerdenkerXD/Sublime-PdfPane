@@ -186,6 +186,11 @@ def _verdict(back, path, password):
         # PasswordRequired ever produces.
         return "needs"
     except Exception as e:
+        if getattr(e, "recoverable", False):
+            # A recoverable DamagedDocument -- a reading mutool had to
+            # repair whose pages agree, or one without %%EOF -- opens, with
+            # its line on the page line (EOF 1.4).
+            return "opens"
         # Not this function's failure to report: opening the tab raises the
         # same thing again, and the Viewer says it in one place -- but which
         # of the two happened decides whether a prompt appears, so the
@@ -2687,8 +2692,11 @@ class PdfPaneListener(sublime_plugin.EventListener):
         unasked"); "changed" when the save's check found the file
         changed, or when a stat once more finds it is no longer the claim
         (the declined-reload rule, design 2: a writer made mutool fail,
-        vF6); else what the file says (savenet.why_unwritable), or
-        "other"."""
+        vF6) -- "no eof" instead when the file does not end with %%EOF,
+        "unread" when it cannot be read now (EOF 3.2: neither advises a
+        Reload); the error's own `save_cause` ("repaired": mutool refused
+        a file it had to repair, EOF 3.1); else what the file says
+        (savenet.why_unwritable), or "other"."""
         judged = getattr(error, "save_reason", None)
         if judged:
             return judged
@@ -2698,7 +2706,12 @@ class PdfPaneListener(sublime_plugin.EventListener):
         if isinstance(error, R.ChangedOnDisk) or (
                 viewer is not None and viewer.claim is not None
                 and V.file_state(path) != viewer.claim):
-            return "changed"
+            ends = V.complete_on_disk(path)
+            return ("no eof" if ends is False else
+                    "unread" if ends is None else "changed")
+        cause = getattr(error, "save_cause", None)
+        if cause:
+            return cause
         return savenet.why_unwritable(path) or "other"
 
     def _protect(self, view, gap):
@@ -3060,11 +3073,17 @@ class PdfPaneListener(sublime_plugin.EventListener):
             # With marks, the save line says it and stays until they are
             # written (F2); with none, the message above is all there is.
             # A copy refused because the PDF is not the claim is "changed"
-            # (the declined-reload rule, design 2).
+            # (the declined-reload rule, design 2) -- "no eof" or "unread"
+            # when it does not end with %%EOF or cannot be read now, and
+            # "repaired" when mutool refused to add to the copy of a file
+            # it had to repair (EOF 3.1, 3.2): those are the PDF's own
+            # causes, named at the PDF (no `named`), with no remedy (C26).
             # Otherwise "copy failed": PdfPane's own copy, never the
             # target, which was not touched (batch 2, item 1).
-            reason = "changed" if self._failed_cause(
-                viewer, ours, e) == "changed" else "copy failed"
+            cause = self._failed_cause(viewer, ours, e)
+            if cause in ("repaired", "no eof", "unread"):
+                return self._refuse(view, ours, cause, gap, own=False)
+            reason = "changed" if cause == "changed" else "copy failed"
             return self._refuse(view, ours, reason, gap, named=target,
                                 own=False)
         gap.kind = "save as"
