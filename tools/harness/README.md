@@ -417,6 +417,13 @@ job in flight — that is how the links race above was reproduced.
   hidden, no "do not fit", "could not read annotations" on the console
   (red until annotations() raised on a timeout or a non-zero exit).
 
+  Rows 1511-1517 are undo's line (docs/PLAN.md "undo's line"): the real
+  ctrl+z and ctrl+y commands, the line each says, then a save with one
+  more mark elsewhere, and what the file holds after it -- a removal
+  taken back (RV9905; ctrl+z twice on a saved mark), an edit taken back
+  and put back, the two refusals of a stale entry (row 198's world), and
+  the lines that were already true.
+
 - `reload_probe.py` — **a PDF replaced on disk reloads, whichever way its
   mtime moved.** Through the real `poll()`, reload and MuPDF backend, on a
   buffer that is the tab's: slides.pdf replaced by verify.pdf under an

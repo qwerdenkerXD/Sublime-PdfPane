@@ -106,6 +106,58 @@ step in `flush_pending` (fixed), and five naming calls on views that have no
 file at all — the find diagnostics, the SyncTeX status, the extracted-text
 output and the two self-check views. Nothing else to do.
 
+## undo's line: ctrl+z and ctrl+y say what the next save does  *(built 2026-11-25, branch `undo-line`)*
+
+**The bug (RV9905, seen by class1-ab's review on master 6e62f07; class 1: a lying line on a common action).**
+ctrl+z right after Remove on a saved note said "PdfPane: text will be removed on the next save -- ctrl+z again to
+keep it"; the removal had been taken back, and the next save kept the note (the file after it held
+['alpha2', 'beta']). `PdfPaneUndoMarkCommand` gave the "remove" wording -- written for a SAVED mark whose removal
+undo has just queued -- to every "remove" op, also one undo took off the pending list.
+
+**Every line undo and redo say, on master, against what the next save writes** (rows below; each saves with one
+more mark elsewhere, so the save truly writes):
+
+| Case | What it does to `pending` | Line on master | True? |
+|---|---|---|---|
+| ctrl+z of a pending addition | pops it (to `undone`) | took back one highlight -- ctrl+y to put it back | TRUE: not written |
+| ctrl+z of a pending edit | pops it | took back one text (one highlight) -- ctrl+y to put it back | FALSE: the mark stays, only the edit goes |
+| ctrl+z of a pending removal | pops it | text will be removed on the next save -- ctrl+z again to keep it | FALSE: the save keeps it (RV9905) |
+| ctrl+z of a mark saved this session (`made`) | queues its removal | highlight will be removed on the next save -- ctrl+z again to keep it | TRUE: removed |
+| ctrl+z twice on it | the second pops that removal | highlight will be removed on the next save -- ... | FALSE: the save keeps it |
+| ctrl+y of an addition | puts it back | put back one highlight | TRUE: written |
+| ctrl+y of an edit | puts it back | put back one text | FALSE: the mark never left, the edit comes back |
+| ctrl+y of a taken-back removal (also after ctrl+z twice) | queues it again | removing one text | TRUE: removed |
+| ctrl+y with nothing undone (also after any save: `flush_pending` empties `undone`) | nothing | nothing to redo | TRUE |
+| ctrl+z with no marks at all | nothing | nothing to undo | TRUE |
+| ctrl+z with marks in the file, nothing pending and no addition saved this session (a saved edit or removal is not in `made`) | nothing | nothing left to undo -- marks made before this session are part of the document; right-click one to remove it | TRUE |
+| ctrl+z after a save that wrote an addition | queues the last written addition's removal | the "will be removed" line | TRUE (the `made` row above) |
+| ctrl+z refused: the saved mark's number names another mark (M3, K6) | nothing | the read's hiding line: "1 of your change(s) do not fit X as it reads now -- hidden; a save tries them against the file and lists any that no longer fit" | FALSE: nothing was queued; the save tries and lists nothing |
+| ctrl+y refused: the undone entry does not fit (M3, K6) | nothing | the same hiding line | FALSE: the same |
+| either key while the tab is saved or read back | nothing | "X is being saved / read back -- mark again in a moment" | TRUE (row 149) |
+
+**The fix** (d500932; only the lines -- what undo and redo do is unchanged). A removal taken back says
+"PdfPane: <kind> kept -- ctrl+y to remove it": the command tells it from a queued one by whether the returned mark
+is on the pending list. An edit taken back says "PdfPane: the note is back to what is saved -- ctrl+y to put the edit
+back", its redo "PdfPane: put back the note's edit". The refusals say "PdfPane: your last saved mark no longer fits X
+(it was changed by another program) -- not taken back" and "PdfPane: that change no longer fits X (...) -- not put
+back" ("that change": an undone entry can come from Discard or a Remove of a pending mark, not only ctrl+z). The
+read's hiding line stays where it is true, at a read.
+
+**Rows.** `savenet_probe.py` 1511-1517 (4374fb4, 725e6d9): the real commands, then a save, and the file after it.
+1511 RV9905 (Remove, ctrl+z: "text kept"; the file keeps 'beta'); 1512 ctrl+z twice on a saved highlight ("will be
+removed", then "highlight kept"; the save keeps it); 1513 ctrl+z of an edit (the saved text kept); 1514 its ctrl+y
+(the edit written); 1515 and 1516 the refused ctrl+z and ctrl+y (row 198's stale `made` and `undone` entries: the
+mark that took the number kept, no "no longer fit" line from the save); 1517 the lines that were true, each against
+the save. Red on master: 1511-1516; 1517 green.
+
+**Reverts** (each alone on d500932, pycache purged, `PYTHONDONTWRITEBYTECODE=1`): the pending check off -> 1511 and
+1512 red; the edit's ctrl+z line off -> 1513 red; its ctrl+y line off -> 1514 red; either refusal back to the hiding
+line -> 1515, 1516 red. Each red on its own rows only; 1517 green in all five.
+
+**Left as it was.** After Remove then ctrl+z, Remove's own sync line ("text will be removed -- ctrl+s to do it, ctrl+z
+to keep it") stays on the bar until its timer, beside the new "kept" line (printed by row 1511); it is Remove's line,
+not undo's, and outside this fix's scope. "text" for a sticky note is every mark line's `kind.lower()`.
+
 ## The post-save walk holds its page: no SIGSEGV on a page of commented marks (class-1 (A))  *(built 2026-11-25, branch `class1-ab`)*
 
 **The bug (the class-1 triage, `~/.claude-scratch/pdfpane/class1-triage/README.txt` (A); master 6e62f07, real mutool
