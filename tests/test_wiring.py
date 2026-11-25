@@ -4255,6 +4255,19 @@ class TestTheHandOff(unittest.TestCase):
         "vouched": ["password"],
         "mark": ["page", "kind", "rects", "contents", "colour", "author",
                  "when", "obj", "record", "serial", "op", "text", "base",
+                 "stale"]},
+        # What PdfPane never confirmed of its last save crosses (undo-edit):
+        # ctrl+z claims nothing about it after a reload either.
+        5: {
+        "parts": ["views", "closed", "matches", "kept", "fallback",
+                  "reading", "backend"],
+        "tab": ["path", "undone", "made", "unfit", "unconfirmed", "boxes",
+                "stamp", "claim", "claim_gen", "disk", "built",
+                "password_needed", "renderer", "warning", "no_eof", "query",
+                "flags"],
+        "vouched": ["password"],
+        "mark": ["page", "kind", "rects", "contents", "colour", "author",
+                 "when", "obj", "record", "serial", "op", "text", "base",
                  "stale"]}}
 
     def fields(self, name):

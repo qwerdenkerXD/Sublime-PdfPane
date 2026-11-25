@@ -11101,12 +11101,13 @@ class Viewer:
     def take_carry(self, carry):
         """What the generation before this one held for this tab, taken by
         its next Viewer (C-9', C-13, C-7): its undo and redo, the stale set,
-        its search. Each field on its own: one that cannot be read is
+        the unconfirmed set (undo-edit), its search. Each field on its own: one that cannot be read is
         dropped with a line, and the others are taken."""
         for field, take in (
                 ("undone", lambda items: [mark_from_item(i) for i in items]),
                 ("made", lambda items: [annot_from_item(i) for i in items]),
                 ("unfit", lambda items: {tuple(i) for i in items}),
+                ("unconfirmed", lambda items: {tuple(i) for i in items}),
                 ("query", lambda query: query),
                 ("flags", lambda flags: pdftext.Flags(*flags)
                  if flags else None)):
@@ -15703,7 +15704,7 @@ def _require_plain(value, where):
 #: change of shape without a bump fails there. A load that finds another
 #: number drops the hand-over with one line (boot.py): the password is asked
 #: and the undo is lost, as at a restart.
-HANDOFF_FORMAT = 4
+HANDOFF_FORMAT = 5
 #: renderer.py as this generation imported it, (mtime_ns, size): what read
 #: the boxes a reload carries, and what discovered its backend (C-5', C-3').
 RENDERER_STAMP = file_state(R.__file__)
@@ -15721,6 +15722,10 @@ _CARRY = (
     ("undone", lambda v: [mark_to_item(m) for m in v.undone]),
     ("made", lambda v: [annot_to_item(a) for a in v.made]),
     ("unfit", lambda v: [list(i) for i in v.unfit if i is not None]),
+    # What PdfPane never confirmed of its last save (undo-edit, U1-2, F4):
+    # ctrl+z claims nothing about those marks after a reload either.
+    ("unconfirmed", lambda v: [list(i) for i in v.unconfirmed
+                               if i is not None]),
     ("boxes", lambda v: [list(b.as_tuple()) for b in v.layout.boxes]
      if v.layout is not None else None),
     ("stamp", lambda v: v.geometry_stamp),
