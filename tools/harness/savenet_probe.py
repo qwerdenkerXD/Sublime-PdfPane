@@ -19953,8 +19953,8 @@ def _():
           % (said, notes_in(path), highlights_in(path)))
     check("row 1516: a refused ctrl+y says \"not put back\" and promises no "
           "save; the save removes nothing and lists nothing",
-          said == ["PdfPane: what ctrl+z took no longer fits redo stale.pdf "
-                   "(it was changed by another program) -- not put back"]
+          said == ["PdfPane: that change no longer fits redo stale.pdf (it "
+                   "was changed by another program) -- not put back"]
           and notes_in(path) == ["took the number"]
           and highlights_in(path) == 1 and not viewer.pending
           and "no longer fit" not in printed,
