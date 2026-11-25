@@ -248,7 +248,7 @@ Nothing else rebases: no read, no queued edit, no failed or refused save, no orp
 next save -- ctrl+z again to keep it" -- and the second ctrl+z keeps the mark with its edited text. A saved edit was
 never a step on `made`; there is no "take back the edit".
 
-**The fix** (0d6526b; `core/viewer.py`, two ctrl+z lines in `core/pdfpane.py`). `flush_pending`'s edit loop calls
+**The fix** (fe2f85f; `core/viewer.py`, two ctrl+z lines in `core/pdfpane.py`). `flush_pending`'s edit loop calls
 `_rebase_held(mark.annot, records, edits[index][1])` beside `_book` for each applied edit; `_rebase_held` rebases
 `self.made` and every `self.booked` value by the gate above. The in-place branch's `R.TimedOut` handler calls
 `_unconfirm(marks)` when `after_timeout` says "cannot tell". `Viewer.unconfirmed` (a set, beside `unfit`);
@@ -256,35 +256,44 @@ never a step on `made`; there is no "take back the edit".
 identity. `PdfPaneUndoMarkCommand` says the "cannot tell" refusal for a STALE `made[-1]` in `unconfirmed` (else
 undo-line's "(it was changed by another program)"), and "took back that change -- PdfPane cannot tell ..." for a mark
 taken back onto `undone` whose identity is in `unconfirmed`. `_validate_marks`, the redo command, `_rebase_panels`
-and undo-line's other lines are unchanged.
+and undo-line's other lines are unchanged. And `unconfirmed` crosses a plugin reload (5d45899, the coordinator's
+call after the build found the gap): `_CARRY` carries it beside `unfit`, `take_carry` takes it back as a set of
+identities, `HANDOFF_FORMAT` 4 -> 5 with test_wiring's shape 5 (boot_probe 13b reads the number and needs no
+edit). Without it the next generation's set was empty, and the pre-fix lines came back after a plugin reload.
 
-**Rows.** `savenet_probe.py` 1521-1530 (2f95cfe): 1521 {note, highlight} x {default, keep, claim} x {read landed,
-not} in place, plus note/default/landed through W1 and through Save As (14 arms): ctrl+z says "will be removed" and
-the save removes it, no "another program" anywhere; 1522 A edited twice, B once, then z z z z y; 1523 a saved edit
-then Remove (save; z z) and edit + Remove pending (M7); 1524 the edit's save fails (planted RendererError), one of
-two edits orphaned; 1525 another program's change after ours (read, not read), a renumbering before ours, a change
-before ours; 1526 one object in two pages' /Annots, a note panel on the serial; 1527 the edit written and its report
-cut in the walk (`slow_save(walk=4000)`, FLUSH_TIMEOUT 1.5 s) -- "never read back" under default and keep, "then an
-edit read back", "an equal twin", "report cut, re-read succeeds"; 1528 another program's write at `/*SPIN saved*/`
-(between SAVED and the walk's re-open); 1529 the object moved to page 2 by another program, edited there; 1530 a
-"cannot tell" save, Reload, z z. Red on 2f95cfe (before the fix): every 1521 arm, 1522, 1523 "saved edit, Remove, z
-z", 1524 "one of two edits orphaned", 1525 "theirs after ours, not read", both 1526 arms, 1527 all but "an equal
+**Rows.** `savenet_probe.py` 1521-1530 (787eb2e), 1531 (a9af1d9): 1521 {note, highlight} x {default, keep, claim} x
+{read landed, not} in place, plus note/default/landed through W1 and through Save As (14 arms): ctrl+z says "will be
+removed" and the save removes it, no "another program" anywhere; 1522 A edited twice, B once, then z z z z y; 1523 a
+saved edit then Remove (save; z z) and edit + Remove pending (M7); 1524 the edit's save fails (planted
+RendererError), one of two edits orphaned; 1525 another program's change after ours (read, not read), a renumbering
+before ours, a change before ours; 1526 one object in two pages' /Annots, a note panel on the serial; 1527 the edit
+written and its report cut in the walk (`slow_save(walk=4000)`, FLUSH_TIMEOUT 1.5 s) -- "never read back" under
+default and keep, "then an edit read back", "an equal twin", "report cut, re-read succeeds"; 1528 another program's
+write at `/*SPIN saved*/` (between SAVED and the walk's re-open); 1529 the object moved to page 2 by another
+program, edited there; 1530 a "cannot tell" save, Reload, z z; 1531 1527's "never read back" state and 1530's, each
+then a plugin reload (the real carry_out through JSON, attach, take_carry): ctrl+z still says "cannot tell ...". Red
+on 2f95cfe (before the fix; 787eb2e after the rebase onto 8351460): every 1521 arm, 1522, 1523 "saved edit, Remove,
+z z", 1524 "one of two edits orphaned", 1525 "theirs after ours, not read", both 1526 arms, 1527 all but "an equal
 twin", 1530 -- exactly the R1 set plus 1527's "never read back" and 1530. Green on 0d6526b twice (each run: the 34
-arm checks and each row's control-tab check pass, none fails).
+arm checks and each row's control-tab check pass, none fails). On the rebased branch (5d45899) 1521-1531 green
+twice: the 36 arm checks and each row's control-tab check pass, none fails.
 
-**Reverts** (each alone, a temporary edit on 0d6526b, pycache purged, `PYTHONDONTWRITEBYTECODE=1`, 1500M cap). Each
-turned exactly its rows of the design's table red, nothing else: R1 the rebase off -> the red set above but 1530; R2
-`booked` not rebased -> 1521's six date-moving arms whose read landed (in place: note and highlight under default
-and claim; W1; Save As), 1522, 1523 "z z", 1524 "orphaned", 1525 "not read", both 1526 arms, 1527 "report cut,
-re-read succeeds"; R3 the identity-only rebase (no gate, no text test, no `unconfirmed`) -> 1525 "renumbered before
-ours" and "theirs before ours", both 1527 "never read back", 1528; R4 the gate by (page, obj) -> 1526 "one object on
-two pages"; R5 `made`/`booked` re-taken from every read -> 1524 "orphaned", 1525 "theirs after ours, read" and both
-"before ours", 1528; R6 the rebase from the pending edit before the write -> 1524 "the edit's save fails"; R7 no
-text test -> 1528; R8 no `unconfirmed` -> both 1527 "never read back"; R9 `unconfirmed` when the entry's own page
-has no read-back -> 1529; R10 `unconfirmed` not cleared by a confirmed rebase -> 1527 "then an edit read back"; R11
-a "cannot tell" save marks nothing -> 1530; R12 the rebase also for edits outside `done.changed` -> 1524 "orphaned";
-nosame (the gate without `same_record`) -> both 1525 "before ours"; noobj (the gate without the object number) ->
-1527 "an equal twin". Logs: `~/.claude-scratch/pdfpane/undo-edit/build/logs/`.
+**Reverts** (each alone, a temporary edit on 0d6526b, the fix before the rebase onto 8351460 made it fe2f85f;
+pycache purged, `PYTHONDONTWRITEBYTECODE=1`, 1500M cap). Each turned exactly its rows of the design's table red,
+nothing else: R1 the rebase off -> the red set above but 1530; R2 `booked` not rebased -> 1521's six date-moving
+arms whose read landed (in place: note and highlight under default and claim; W1; Save As), 1522, 1523 "z z", 1524
+"orphaned", 1525 "not read", both 1526 arms, 1527 "report cut, re-read succeeds"; R3 the identity-only rebase (no
+gate, no text test, no `unconfirmed`) -> 1525 "renumbered before ours" and "theirs before ours", both 1527 "never
+read back", 1528; R4 the gate by (page, obj) -> 1526 "one object on two pages"; R5 `made`/`booked` re-taken from
+every read -> 1524 "orphaned", 1525 "theirs after ours, read" and both "before ours", 1528; R6 the rebase from the
+pending edit before the write -> 1524 "the edit's save fails"; R7 no text test -> 1528; R8 no `unconfirmed` -> both
+1527 "never read back"; R9 `unconfirmed` when the entry's own page has no read-back -> 1529; R10 `unconfirmed` not
+cleared by a confirmed rebase -> 1527 "then an edit read back"; R11 a "cannot tell" save marks nothing -> 1530; R12
+the rebase also for edits outside `done.changed` -> 1524 "orphaned"; nosame (the gate without `same_record`) -> both
+1525 "before ours"; noobj (the gate without the object number) -> 1527 "an equal twin". Logs:
+`~/.claude-scratch/pdfpane/undo-edit/build/logs/`. On 5d45899: nocarry (the "unconfirmed" `_CARRY` entry dropped) ->
+both 1531 arms, nothing else of 1521-1531 (the new Viewer's set empty: "(it was changed by another program)", and
+"the note is back to what is saved").
 
 **Declared (class 3, design section 6).** A note panel keyed by (page, obj) is rebased by `_rebase_panels` without
 the whole-record gate (pre-existing; its commit re-checks M3). A `made` entry left `unconfirmed` stays refused for
@@ -295,11 +304,7 @@ only). Another program's text-only change before his edit (record unmoved) is fo
 holds only his text; one that moved the record is refused (1525 d). One object in two pages' /Annots: ctrl+z removes
 page 1's entry only (M8). An edit made between a Save As's pre and its post stays pending against the old record. A
 stale `booked` value of a removed mark whose number another program later gives to a new PdfPane mark marks that
-identity unfit. Found while building: a plugin reload's hand-over (`_CARRY`, `take_carry`) carries `made` and
-`unfit` but not `unconfirmed` (nor `booked`, as before), so after a plugin reload an unconfirmed `made` entry is
-judged by the next read alone: the pre-fix lines ("another program" refusal under the default, a removal the save
-orphans under "keep"; read from the code, not measured). It needs U1-2 or a "cannot tell" save and then a plugin
-reload; carrying it would bump HANDOFF_FORMAT (not in the spec's scope).
+identity unfit.
 
 **Open (scope call, not in this fix; design section 9).** Master's orphan line is false on one more path: a save
 that ends "cannot tell" whose append DID land, then Reload, then another save WITHOUT the advised Discard -- the
