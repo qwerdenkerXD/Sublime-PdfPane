@@ -19810,9 +19810,11 @@ def stale_undone(name):
 @row(1511)
 def _():
     """RV9905: ctrl+z right after Remove on a saved note takes the removal
-    back -- it says the note is kept, and the next save keeps it. Revert:
-    the "remove" wording for every "remove" op ("will be removed on the
-    next save" for a removal that was just taken back)."""
+    back -- it says the note is kept, Remove's own line ("will be removed
+    -- ctrl+s to do it") is taken down with it (review F1), and the next
+    save keeps it. Reverts: the "remove" wording for every "remove" op
+    ("will be removed on the next save" for a removal that was just taken
+    back); no clear of Remove's line (it stays SYNC_STATUS_MS)."""
     path = copy_of("undo removal.pdf", SMALL)
     saved_notes(path, ["alpha", "beta"], page=1)
     view, viewer = open_tab(path)
@@ -19826,11 +19828,12 @@ def _():
     in_file = sorted(a.contents for a in REAL.annotations(path))
     print("row 1511: ctrl+z said %r (sync line %r); file after the save %r"
           % (said, sync, in_file))
-    check("row 1511: ctrl+z after Remove says the note is kept, and the "
-          "next save keeps it",
+    check("row 1511: ctrl+z after Remove says the note is kept, Remove's "
+          "line goes, and the next save keeps it",
           said == ["PdfPane: text kept -- ctrl+y to remove it"]
-          and in_file == ["alpha2", "beta"] and not viewer.pending,
-          repr((said, in_file, ops(viewer))))
+          and sync == "" and in_file == ["alpha2", "beta"]
+          and not viewer.pending,
+          repr((said, sync, in_file, ops(viewer))))
 
 
 @row(1512)
@@ -20018,6 +20021,41 @@ def _(arm):
           said == want and notes_in(path) == notes
           and highlights_in(path) == wrote + 1 and not viewer.pending,
           repr((said, notes_in(path), highlights_in(path))))
+
+
+@row(1518, [("ctrl+y after Remove",), ("a newer line stays",)])
+def _(arm):
+    """Review F1, the ctrl+y path: Remove of a pending highlight drops it
+    and says "took the highlight back -- it was never saved"; ctrl+y puts
+    it back, says so, and takes Remove's line down -- the next save writes
+    the highlight. "a newer line stays": a sync line set after Remove's is
+    not Remove's, and ctrl+y leaves it up. Reverts: no clear of Remove's
+    line (it stays SYNC_STATUS_MS); a clear without the generation (the
+    newer line goes too)."""
+    path = copy_of("redo after remove %s.pdf" % arm, SMALL)
+    view, viewer = open_tab(path)
+    mark(viewer)
+    viewer.remove_annotation(viewer.pending[-1].annot)
+    removed = view.get_status("pdfpane_sync")
+    newer = "PdfPane: a newer line (planted)"
+    if arm == "a newer line stays":
+        viewer._set_sync_status(newer)
+    said = said_by(view, P.PdfPaneRedoMarkCommand)
+    sync = view.get_status("pdfpane_sync")
+    ctrl_s(view)
+    run_for(1500)
+    print("row 1518 (%s): Remove's line %r; ctrl+y said %r, sync line then "
+          "%r; highlights after the save %d"
+          % (arm, removed, said, sync, highlights_in(path)))
+    check("row 1518 (%s): ctrl+y after Remove of a pending mark says \"put "
+          "back\", %s, and the save writes it" % (
+              arm, "takes Remove's line down" if arm == "ctrl+y after Remove"
+              else "leaves a newer line up"),
+          removed == "PdfPane: took the highlight back -- it was never saved"
+          and said == ["PdfPane: put back one highlight"]
+          and sync == ("" if arm == "ctrl+y after Remove" else newer)
+          and highlights_in(path) == 1 and not viewer.pending,
+          repr((removed, said, sync, highlights_in(path))))
 
 
 # ------------------------------------------------------------------- run
