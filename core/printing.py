@@ -98,6 +98,11 @@ NOT_ALLOWED = ("PdfPane: this PDF does not allow printing -- \"PdfPane: "
 NOT_ALLOWED_WORDS = "this PDF does not allow printing"
 MARKS_WORDS = ("your unsaved marks could not be added -- save (ctrl+s) and "
                "print again")
+#: The print of a file mutool had to repair, made without the tab's
+#: unsaved marks: mutool refuses to add to it, and a save is refused the
+#: same way, so no ctrl+s is advised (EOF 3.1).
+MARKS_REFUSED = ("PdfPane: your unsaved marks are not in the print -- mutool "
+                 "refused to write them into %s (see the console)")
 NO_BROWSER = "PdfPane: no browser opened the pages -- see the console"
 PROGRESS = "PdfPane: preparing pages for printing -- %d of %d"
 PREPARED = "PdfPane: prepared %s for printing in %.1f s"
@@ -728,7 +733,15 @@ class Job:
         # opened, measured by the dev rig 2026-10-16). Whatever refuses from
         # here ends the page in its failed state, said on it and in the
         # status bar, and never prints.
-        boxes = self._call(self.backend.geometry, source, self.password)
+        try:
+            boxes = self._call(self.backend.geometry, source, self.password)
+        except R.DamagedDocument as e:
+            # A reading mutool had to repair, or a file without %%EOF, is a
+            # recoverable verdict with the boxes it read (EOF 1.4): the tab
+            # opened on them, so the print uses them too.
+            if not (e.recoverable and e.boxes):
+                raise
+            boxes = e.boxes
         self._check()
         chosen = [p for p in self.pages if 0 < p <= len(boxes)]
         planned, chunks, workers = self._plan([(p, boxes[p - 1])
@@ -749,6 +762,7 @@ class Job:
             self.chain = self._call(self.backend.print_copy, self.runner,
                                     source, self.scratch) or source
         self._check()
+        refused = False
         if self.marks:
             try:
                 done = self._call(V.write_pending, self.backend, self.chain,
@@ -756,14 +770,22 @@ class Job:
                                   self.edit_mode, self.runner, False)[3]
             except R.PrintCancelled:
                 raise
-            except Exception:
-                print("PdfPane: the unsaved marks could not be written "
-                      "into the print copy:")
-                traceback.print_exc()
-                raise _Refused(MARKS_FAILED, MARKS_WORDS)
+            except Exception as e:
+                if getattr(e, "save_cause", None) != "repaired":
+                    print("PdfPane: the unsaved marks could not be written "
+                          "into the print copy:")
+                    traceback.print_exc()
+                    raise _Refused(MARKS_FAILED, MARKS_WORDS)
+                # mutool refused to add to the copy of a file it had to
+                # repair (EOF 3.1): nothing was written, so the copy is the
+                # file as it is, and the print goes on without the marks.
+                # A save would be refused the same way: no ctrl+s advised.
+                print("PdfPane: your unsaved marks are not in the print -- "
+                      "%s" % R._repaired_file(self.path, copy=True))
+                refused, done = True, None
             # What no longer fits the file is not on the paper, and the
             # console says which (review F8 4; master said it too).
-            lines = V.orphan_lines(done)
+            lines = V.orphan_lines(done) if done is not None else []
             if lines:
                 print("PdfPane: %d of your unsaved change(s) are not in the "
                       "print -- they no longer fit %s:"
@@ -790,8 +812,8 @@ class Job:
         self._release_folder()
         elapsed = time.monotonic() - self.started
         print(PREPARED % (pages(self.total), elapsed))
-        _post(self.window, ONE_IN if self.total == 1
-              else ALL_IN % self.total)
+        _post(self.window, MARKS_REFUSED % self.name if refused
+              else ONE_IN if self.total == 1 else ALL_IN % self.total)
 
     def _at(self, name):
         return os.path.join(self.folder, name)

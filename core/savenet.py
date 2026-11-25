@@ -760,8 +760,9 @@ def discard_caption(n):
 # be read to check; "booking", OUR PDF's line after a copy that went over
 # when PdfPane's own bookkeeping raised. And EOF 3.1-3.2's, our PDF's own,
 # on ctrl+s and Save As alike, none with a remedy: "repaired", mutool
-# refused to add to a file it had to repair; "no eof", the file changed
-# and does not end with %%EOF; "unread", it changed and could not be read.
+# refused to add to a file it had to repair; "no eof", the file had
+# changed and did not end with %%EOF; "unread", it had changed and could not
+# be read (each worded as the attempt's finding).
 REASONS = (("not open", "loading", "noroom", "writable now", "changed",
             "booking", "copy kept", "repaired", "no eof", "unread")
            + tuple(sorted(SAVE_AS_SAID)) + tuple(sorted(FOUND)) + TIMED_OUT)
@@ -868,16 +869,20 @@ def status_line(reason, n, name, here=True, opened=True, target=False,
         # proven, so none is named.
         return ("PdfPane: %s not in %s yet -- mutool refused to write %s (see "
                 "the console)" % (marks, name, "it" if n == 1 else "them"))
+    # EOF 3.2: "unread" and "no eof" are what the save attempt found, in
+    # the past tense as the other held reasons: the line is held until the
+    # marks are written, and the file can change meanwhile (a build that
+    # finishes ends with %%EOF; the review's F2).
     if reason == "unread":
-        # EOF 3.2: the file changed and could not be read at the save --
-        # nothing is claimed about its bytes, and no remedy.
-        return ("PdfPane: %s not in %s yet -- %s changed on disk and could "
-                "not be read just now" % (marks, name, name))
+        # The file changed and could not be read at the save: nothing is
+        # claimed about its bytes, and no remedy.
+        return ("PdfPane: %s not in %s yet -- at the last save attempt %s "
+                "could not be read" % (marks, name, name))
     if reason == "no eof":
-        # EOF 3.2 (C21): a save refused while the file does not end with
-        # %%EOF (a build writing it, or one that died) names no Reload.
-        return ("PdfPane: %s not in %s yet -- %s changed on disk and does "
-                "not end with %%%%EOF" % (marks, name, name))
+        # A save refused while the file did not end with %%EOF (a build
+        # writing it, or one that died) names no Reload (C21).
+        return ("PdfPane: %s not in %s yet -- at the last save attempt %s "
+                "did not end with %%%%EOF" % (marks, name, name))
     reload = "PdfPane: Reload" if here else "PdfPane: Reload in its other tab"
     if reason in TIMED_OUT:
         return _after_timeout_line(reason, n, name, opened, reload)

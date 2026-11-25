@@ -7852,8 +7852,10 @@ class Viewer:
             if getattr(e, "save_cause", None) == "repaired":
                 # mutool refused the append onto the byte copy of a file
                 # it had to repair (EOF 3.1): named by the tab's file, never
-                # by PdfPane's temp copy mutool was run on.
-                raise R._repaired_file(self.path, copy=True)
+                # by PdfPane's temp copy mutool was run on -- and not
+                # chained to the error that named it, or the console's
+                # traceback would name the temp copy all the same.
+                raise R._repaired_file(self.path, copy=True) from None
             raise
 
     def read_pages(self, marks):
