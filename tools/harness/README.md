@@ -310,6 +310,9 @@ job in flight — that is how the links race above was reproduced.
   unrepaired files that need the bake keep the append (the copy drawn is
   source.pdf with the tab's bytes at its head, no other PDF made).
   Reverts: the fallback removed (EOF-P3/P2 red); always on (EOF-P6 red).
+  EOF-P7: a stand-in mutool that writes CRLF, as a Windows mutool.exe
+  does, natively -- a clean and a repaired file print, their links hidden
+  (revert: `_decode` without its "\r\n" -> "\n", both red).
 
 - `print_instances_probe.py` — **two Sublimes, one temp folder.** Two
   real processes on `print_fixture.py` (the fakes `print_probe.py` runs

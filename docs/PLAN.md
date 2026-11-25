@@ -106,6 +106,43 @@ step in `flush_pending` (fixed), and five naming calls on views that have no
 file at all — the find diagnostics, the SyncTeX status, the extracted-text
 output and the two self-check views. Nothing else to do.
 
+## A Windows mutool.exe's CRLF: every native print failed  *(built 2026-11-25, branch `print-repaired`)*
+
+**The bug (class 2: common UX; on master too; found by C-L8's dev-rig check, `~/.claude-scratch/pdfpane/print-repaired/rig/README.txt` F1).**
+His winget mutool.exe 1.28.5 ends every line "\r\n": the print rules' run printed `PRINT 1\r\nFULL\r\nBAKED 6 0\r\n`.
+`prepare_print` tested `re.search(r"^PRINT 1$", out, re.M)`, and `$` does not match before the "\r", so in native mode
+every print failed with "printing failed -- something went wrong", a clean PDF's too. `^PRINT 0$` (a no-print PDF
+would have said "something went wrong") and C-L8's `^FULL$` (a repaired file would have drawn its unbaked copy, and
+said nothing) were broken the same way. The marks' write was read right: `_script_lines` strips one "\r" per line.
+
+**The fix (only this).** `_decode`, the one decode every reader of a tool's text goes through (`run()`, the print
+runner's `_run_js`, and every direct call), turns "\r\n" into "\n" -- in its UTF-16 branch too. A lone "\r" stays
+(no tool ends a line with one, so it is text). `_script_lines` keeps its own one-"\r" strip (M12, tested), now a no-op
+on decoded text.
+
+**The sweep** (every reader of mutool's stdout or stderr, `git grep` for `re.M`, `splitlines`, `split("\n")`,
+anchored patterns and `_decode`):
+- broken by CRLF, fixed by `_decode`: `MuPdfBackend.prepare_print`'s `^PRINT 0$`, `^PRINT 1$` and `^FULL$`;
+- safe already (now also given "\n"): everything read through `_script_lines` -- the geometry verdict and the
+  outline walk's markers and `REPAIRED`, `_read_outline`, the annotations read (`_parse_marks`), the flush's report
+  (`_report_lines`: SAVED, FULL, the op lines), `_records_on`'s WALKED, the picture copy's report; the substring and
+  unanchored searches -- `_raise_for_lock`, `_raise_for_stderr`, `_REPAIR_RE`, `_REPAIRED_SAVE_RE`, `_write_error`,
+  `timed_out`, `_pages_agree`'s findall, `^BAKED `; the `splitlines()` readers -- `failure_reason`, `run_ending`,
+  `_script_errors` (print_chunk's E lines); the version read (`[^\s,]` stops at "\r"); the byte readers that handle
+  "\r\n" themselves (`_appending`, the loading count; tested); the stext JSON and XML (whitespace and XML line-end
+  rules);
+- not stdout, or never CRLF: W1's frame (WSL's mutool, through `sh`), the picture scan's job record (a Buffer saved to
+  a file, read with `newline=""`).
+The same decode serves the other tools; none of their readers was broken by a CRLF (pdfinfo's `^Encrypted:.*print:no`
+and `^Pages:`, synctex's `no_tag` and `error_line`, which strip, wsl.exe's exec and launch lines, which strip).
+
+**Rows.** `TestMutoolWritesCrlf` (test_print_render), on a stand-in mutool that rewrites the real one's stdout and
+stderr to CRLF: `_decode` (UTF-8, UTF-16, a lone "\r"), `prepare_print` on a clean copy (baked), a repaired one
+(written whole) and a no-print one (None), and guards (the marks' whole write, the geometry, the stand-in's CRLF).
+print_probe EOF-P7: a clean and a repaired file print natively through it, their links hidden, the tab's file
+byte-identical. Red on master 8351460 (`_decode`, clean, no-print) and on b280ec1 (those, repaired, both EOF-P7 rows);
+green here; the revert (`_decode` without the replace) turns the same rows red.
+
 ## A repaired file prints, with its marks: the print copy written whole (C-L8)  *(built 2026-11-25, branch `print-repaired`)*
 
 **The bug (class 2; on master too).** mutool refuses every incremental save onto a file it had to repair ("Can't do
@@ -145,8 +182,15 @@ against 0.029 / 0.058 s.
 
 **Declared (class 3):** on a repaired file, a marks write that fails for any OTHER reason (a disk or tool failure
 during the print) still says MARKS_FAILED's "save (ctrl+s) and print again", and that ctrl+s is refused there; rare.
-Not run live: the Windows route (a ScratchCopy on `\\wsl.localhost`, a native mutool.exe); `beside` is unit-tested on
-the Windows shape, and no VERIFY box was added (his call if he wants a dev-rig print of a pdfunite merge).
+`rewritten.pdf` is not counted in the WSL-side room check (`_scratch`'s `copy_fits` counts the copy once), so a large
+repaired file on a nearly full WSL /tmp can run out of room for its whole write; rare, and the line is then the
+disk's or master's advice (the review's F1).
+**Live** (the dev rig, 2026-11-25, b280ec1 against master 8351460; `~/.claude-scratch/pdfpane/print-repaired/rig/README.txt`):
+through wsl.exe on Windows -- a drive-path file, the chain's copy on `\\wsl.localhost` -- the hyperref merge printed,
+with one unsaved highlight in the print, on 4215 and 4213 (master failed both); the tab's file was never written and
+no copy was left. Natively, with his mutool.exe 1.28.5, every print failed, a clean PDF's too: the CRLF bug (the
+section above), fixed since; its native print is not re-run live yet. By hand, 1.28.5 refuses the repaired copy with
+the same sentence and the print rules print FULL.
 
 ## undo's line: ctrl+z and ctrl+y say what the next save does  *(built 2026-11-25, branch `undo-line`)*
 
