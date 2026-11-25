@@ -16405,13 +16405,19 @@ def _(arm, label):
             release_others()
         first = line(view)
         console(lambda: (ctrl_s(view), run_for(2500)))
+        # The target holds what Sublime's write left there, not a PDF:
+        # mutool cannot read it (-1). Until class-1 (B) annotations() read
+        # mutool's failure as "no annotations", and this compared that 0
+        # with the copy's own 0 (tmarks).
         check("%s: a held target: \"close it there, then Save As again\"; "
               "ctrl+s writes the mark into thesis.pdf, the target none, and "
               "the line goes" % tag, first == head(1, "untouched.pdf")
               + "the last save attempt found it open in another program; "
               "close it there, then Save As again"
-              and annots(path) == marks + 1 and annots(target) == tmarks
-              and not line(view), "first=%r now=%r" % (first, line(view)))
+              and annots(path) == marks + 1 and tmarks == 0
+              and annots(target) == -1 and not line(view),
+              "first=%r now=%r target=%r" % (first, line(view),
+                                             annots(target)))
     elif arm == "(g)":
         for case in ("read-only", "an existing target deleted in the gap"):
             reset()

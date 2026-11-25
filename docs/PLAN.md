@@ -194,6 +194,12 @@ planted runs (timed out: tab 4 -> 0, edit and removal stale, "2 of your change(s
 in `~/.claude-scratch/pdfpane/class1-ab/work/revB-*.log`): 1507 red on exactly the two planted runs, 3 of 3; the
 control green. Green on the fix.
 
+**Changed knowingly:** savenet_probe 253 (f) compared the Save As target's annotations after the save with the copy's
+own 0; the target then holds what Sublime's write left there, not a PDF, and that 0 was annotations() reading mutool's
+failure as "no annotations" -- (B)'s shape in the harness's own helper. The first gate run on the fix (5fffe70) failed
+on it alone (the helper's -1); the check now asks that the target cannot be read as a PDF (-1, the copy's own count 0
+before). Red on (B)'s revert too, as it should be.
+
 **No live check.** The error branch and its console line are shipped and unchanged; a real 120 s timeout of the read
 cannot be brought about on purpose in his setup.
 
