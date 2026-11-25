@@ -106,6 +106,97 @@ step in `flush_pending` (fixed), and five naming calls on views that have no
 file at all — the find diagnostics, the SyncTeX status, the extracted-text
 output and the two self-check views. Nothing else to do.
 
+## The post-save walk holds its page: no SIGSEGV on a page of commented marks (class-1 (A))  *(built 2026-11-25, branch `class1-ab`)*
+
+**The bug (the class-1 triage, `~/.claude-scratch/pdfpane/class1-triage/README.txt` (A); master 6e62f07, real mutool
+1.23.10; class 1 on W1, a false line and a save that never succeeds).** A save that adds or edits a mark on a page that
+already holds dozens of commented annotations made mutool die of SIGSEGV after SAVED, in the walk that reads the
+records back. Through W1 (his default: a drive-letter PDF in wsl mode) `|| frame 73` read the crash as "not saved":
+the mark stayed pending, the file untouched, the line "your 1 mark is not in x.pdf yet -- the last save attempt found
+it unwritable (see the console); save again when it can be written", and every save again failed the same way. In
+place R-B already kept the file right (written once, out of `pending`), but the mark was not booked into `made`
+("could not be read back"), so ctrl+z could not take it back that session. No mark was lost. Triage frequencies (W1,
+one note added): commented highlights at 60/100/200 a page 9 of 9 crashed; random notes of 20-400 characters 0/18 at
+<= 20, 1/6 at 30, 4/6 at 50.
+
+**The root cause: the walk did not hold the Page.** `_WALK_JS` read `d.loadPage(p).getAnnotations()`; an annotation
+does not keep its page alive in MuJS, so a GC cycle in the record loop freed the Page, and `getRect` /
+`getQuadPoints` on its annotations read freed memory. Whether it crashed depended on whether a cycle landed in the loop
+and what reused the block -- the allocation volume, which the note count and length and the script's path and size
+set, which is why the 2026-11-19 measurement (R2-1, below) read it as a matter of path length. The triage's 10-line
+pure-mutool reproduction (`class1-triage/probes/minimal/`): unheld + `gc()` rc 139 3 of 3, held rc 0 3 of 3. The tab's
+own read (`_ANNOTS_JS`, `var page = doc.loadPage(i)`) never crashed (42/42).
+
+**The fix** (40c3bbc). The walk holds the page in `pg` for the loop: `var pg = null; try { pg = d.loadPage(p); an =
+pg.getAnnotations(); } catch (e) { an = []; }` -- `loadPage` stays inside the try, as before. `_FLUSH_JS` and R-B's
+`_RECORDS_JS` both take the walk. **The sweep** (every mutool JS string in the repo, `git grep loadPage` and the
+page-child calls: a `loadPage(...)` result used unheld while its children are used), each now holding its page:
+`tests/test_renderer.py`'s two signed-note scripts (`doc.loadPage(0).createAnnotation('Text')`),
+`tools/harness/savenet_probe.py`'s `OTHER_APPEND_JS` (`createAnnotation("Square")`), and `tests/test_picture_scan.py`'s
+beginTile pin (`doc.loadPage(N).toDisplayList(false).run(...)`: a display list does not borrow its page, so this one
+was not the bug's shape; held so the pin's crash can only be beginTile's -- it still crashes). Every other site
+already held its page (`_GEOMETRY_JS`, `_ANNOTS_JS`, `_FLUSH_JS`'s `found` and additions, `_LINKS_JS`, `_TINT_JS`,
+`_PICTURES_JS`, `_COPY_JS`; the fixture builders and `scan-build-5bea892.js`, test_pictures, test_picture_scan's other
+scripts, annot_probe, listing_probe). test_renderer's p15 pins `_WALK_JS`'s new
+hash; the comments in `_cut_short`, test_timed_save and savenet_probe 265 that called the crash a matter of path
+length say it was the unheld page. W1's `|| frame 73` still reads any crash after SAVED as "not saved"; that is
+another item, not this one.
+
+**Rows.** `savenet_probe.py` 1506 (0c45347), six runs: one highlight saved on a page of commented highlights
+(`commented_highlights`: a mutool script that holds its page, comments of 20-400 characters, seeded), in place and
+through W1 (`REAL.w1_applies` forced: on Linux the real `_W1_SH` runs through sh natively). "reviewed": 200 comments,
+as the harness runs it; "GC planted": 60 comments with a collection forced at the walk's first record of each page and
+the freed memory reused (`gc_in_walk`, in `_FLUSH_JS` and `_RECORDS_JS` only); control: 5 comments. Each: the mark
+written once and booked (`made` 1), nothing pending, no save line, no "could not be read back", no "Segmentation".
+Red on master on all four non-control runs (W1: file 200 -> 200, pending 1, "unwritable"; in place: 200 -> 201, made
+0, "could not be read back"); the controls green.
+
+**Reverts** (the walk's unheld call back, alone, on 9c19ffe; pycache purged, `PYTHONDONTWRITEBYTECODE=1`, the gate's
+TMPDIR path length; output in `~/.claude-scratch/pdfpane/class1-ab/work/revA-*.log`): 1506 red on exactly the four
+non-control runs, 3 of 3 (4 "Segmentation fault" lines a run); the controls green. Green on the fix.
+
+**No live check.** The script runs unchanged through wsl.exe on the same mutool 1.23.10; the rows run it natively,
+both routes, on real mutool.
+
+## The tab's annotations read raises on a timeout or a non-zero exit (class-1 (B))  *(built 2026-11-25, branch `class1-ab`)*
+
+**The bug (the class-1 triage (B); master 6e62f07; class 1, a lying message, rare trigger).** `annotations()` ran
+`_ANNOTS_JS` and looked only for a password line and the lock line, never at rc or a timeout. A run cut by its 120 s
+timeout (stdout in whole 4,096-byte blocks only: often nothing) or ended by a throw or a crash (the pages before it)
+was parsed as the file's whole answer. `_deliver_annots` installed it and `_validate_marks` hid every pending edit or
+removal whose mark the cut lost, said "PdfPane: N of your change(s) do not fit x.pdf as it reads now -- hidden; a save
+tries them against the file and lists any that no longer fit" over a file that still had them all, and ctrl+z on a
+`made` mark answered STALE; the tab's existing marks lost their hit areas. The ops were hidden, not dropped: the next
+save validated them in the script against the real file. Triage row 7901: a planted timeout, tab 0 marks against the
+file's 4, `annots_state` "ready". Rare: natively the read of the 20,000-page file took 0.6 s; over 9p it is unmeasured.
+
+**The fix** (9c19ffe). After the password and lock checks, a run that timed out or exited non-zero raises
+`RendererError("x.pdf: <failure_reason>")` -- "timed out after 120s", "exited with status 1", "killed by signal 11",
+or the tool's own line -- as the geometry read fails on a run it cannot believe. `_deliver_annots`'s existing error
+branch, unchanged, takes it: `annots_state` "failed", the read the tab had kept, nothing validated or hidden, and on
+the console "PdfPane: could not read annotations: x.pdf: timed out after 120s". **What it says:** that console line
+only -- true; nothing on the bar (the error branch never wrote one, and no new wording was added: silence is not
+false). The sync line already up stays (row 1507: "text will be removed -- ctrl+s to do it, ctrl+z to keep it", still
+true, the op still pending). What follows, as for any failed read before: the tab's read stays the one before (a mark
+the save just wrote has no hit area until the next read), and nothing reads again until the next reload or save sets
+the state "absent". The links read (`_LINKS_JS`) has the same no-rc shape; losing links is class 3 and not this item.
+
+**Rows.** `savenet_probe.py` 1507 (0c45347), three runs on outline.pdf: gamma on page 1, alpha and beta on page 2, one
+mark saved this session (`made`), then an edit of alpha, a removal of beta and a pending highlight; the tab's read
+again on the real text worker. "timed out": a 3 s spin at `_ANNOTS_JS`'s start and that one run given 1 s; "exit": a
+throw before page 2, so mutool exits 1 after page 1's marks (a partial list); control: as shipped. The planted runs:
+the tab holds the file's 4, nothing stale, the sync line unchanged and no "do not fit", ctrl+z not STALE, state
+"failed", and the console names the file and why ("timed out after 1s"; "Error: planted"). Red on master on both
+planted runs (timed out: tab 4 -> 0, edit and removal stale, "2 of your change(s) do not fit", ctrl+z STALE; exit: 4
+-> 2, the same line); the control green.
+
+**Reverts** (annotations() without its check, alone, on 9c19ffe; pycache purged, `PYTHONDONTWRITEBYTECODE=1`; output
+in `~/.claude-scratch/pdfpane/class1-ab/work/revB-*.log`): 1507 red on exactly the two planted runs, 3 of 3; the
+control green. Green on the fix.
+
+**No live check.** The error branch and its console line are shipped and unchanged; a real 120 s timeout of the read
+cannot be brought about on purpose in his setup.
+
 ## invert "auto" + "simple" redraws the pages when the scheme flips  *(built 2026-11-25, branch `invert-auto`)*
 
 **The bug (reproduced headless on master d5309ae, `~/.claude-scratch/pdfpane/invert-auto/README.txt`; class 2).**
@@ -3536,7 +3627,8 @@ What a save of a PDF tab does now:
       over a file that had the notes (no SAVED out of the buffer, or a record cut), and the next save wrote them
       twice; here SAVED and the op lines arrive, R-B treats a run that died after SAVED as one the timeout cut, and
       a read again that crashes too books the notes into neither `made` nor `booked` -- written once, out of
-      `pending`. Not fixed here: its own item.
+      `pending`. Not fixed here: its own item. Its cause (the class-1 triage, 2026-11-25): not the path but the
+      walk's unheld Page, which the GC freed mid-walk; held since -- "The post-save walk holds its page" above.
     - **The review's follow-ups (2026-11-19):** the "cannot tell" line has one "PdfPane: " prefix; the four reasons
       have no Save As line entry (they are never kept at a target); a changed file that cannot be read right after
       the kill (on Windows, another program's exclusive handle) is "cannot tell", never "may be damaged" -- the

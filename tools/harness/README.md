@@ -405,6 +405,18 @@ job in flight — that is how the links race above was reproduced.
   thread saves, so the real code reads real stacks; Sublime's boxes, S and
   U, deactivating the active view; closes, switches and builds.
 
+  Rows 1506-1507 are the class-1 triage's (A) and (B) (2026-11-25), on
+  real mutool. 1506: one highlight saved on a page of commented highlights
+  (`commented_highlights`), in place and through W1 (`REAL.w1_applies`
+  forced, so the real `_W1_SH` runs through sh natively) -- 200 comments,
+  60 with a collection planted in the walk (`gc_in_walk`), and a control of
+  5: written once, booked, no save line (red until the walk held its page:
+  mutool's SIGSEGV after SAVED). 1507: the tab's annotations read after a
+  save, planted to time out and to exit 1 after page 1
+  (`annots_read_planted`), and a control: the tab keeps its read, nothing
+  hidden, no "do not fit", "could not read annotations" on the console
+  (red until annotations() raised on a timeout or a non-zero exit).
+
 - `reload_probe.py` — **a PDF replaced on disk reloads, whichever way its
   mtime moved.** Through the real `poll()`, reload and MuPDF backend, on a
   buffer that is the tab's: slides.pdf replaced by verify.pdf under an
