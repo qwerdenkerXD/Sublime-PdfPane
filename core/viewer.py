@@ -1521,8 +1521,8 @@ def budget_bytes():
     settings read, so never under a Viewer's cond (sync_wanted reads it
     and publishes it as `self.budget`)."""
     # `or DEFAULT_CACHE_BUDGET_MB` would be wrong here: 0 is a legitimate
-    # value meaning "keep only what is visible", and falsiness cannot tell
-    # it from unset.
+    # value meaning "keep only what is on screen, render nothing ahead",
+    # and falsiness cannot tell it from unset.
     return max(0, _int_setting("cache_budget_mb",
                                DEFAULT_CACHE_BUDGET_MB)) * 1024 * 1024
 

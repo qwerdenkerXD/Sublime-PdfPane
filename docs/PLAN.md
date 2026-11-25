@@ -178,7 +178,8 @@ evict after the outline's push (a design change).
 * L3 Anything that grows a kept page's html after its delivery (a Find All's bands, the outline's title with a
   character above U+00FF or a cut "…", an annotation's tooltip) lifts the kept set over the budget until the next
   delivery (measured 2 MiB -> 2.51 MiB; 112 -> 168 MiB at 128 with the scan clone). Memory only; master the same,
-  worse.
+  worse. A lowered budget, or a closed clone's pages when nothing is asked after it, waits the same way (the review:
+  budget 0, a clone at p.101 closed -- page 100 resident for 150 polls, gone at the next page turn).
 * L4 After a zoom at budget 0, the page just scrolled off keeps its stretched raster, off budget, until scrolled onto
   or away.
 * L5 A range that changes while nothing moves re-asks one page per change (no idle source of such a flip exists).
@@ -215,8 +216,27 @@ never-drawn page charged the largest resident charge) B19 in 3 of 3 (9 / 8 / 8 s
 of 3 (27 / 23 / 29 starved); R11 (every memo built, no lower-bound pass) B16 (96.2 ms). L-c's revert (the 1-byte
 candidates dropped first) and L-d's (rank by charge) are red on their rows.
 
-**Review: pending.** **Rig: pending** -- the VERIFY box (RG-1 to RG-6, the S1 jobs and tools reused against this
-branch's hash).
+**Review (2026-11-25, `~/.claude-scratch/pdfpane/budget/review.md`): land, after one doc line.** No class 1 or 2; the
+code as section 5 says, nothing outside it. Its own probes (`budget/reviewprobes/`): a fuzz (random page sizes, one or
+two views, prefetch 1-4, budgets 0-128, five random events a case; each step: no render once settled, no page that fits
+withheld, the cache within the budget in bytes) green, red on master 34 of 40, R1 33/40, R4 22/40; zoom out, a stretched
+zoom and a reload to a shorter document each landing with a batch in flight, at 0/1/128 and the scan clone, 16/16
+green (master 12 failures, loops of 7-13 renders); its landing run 1959 OK, 58/0, boot 272/272. The doc line is L3's
+last sentence (C3-1). Nits fixed: `budget_bytes`'s comment now says what 0 means in full; the clones record below no
+longer names `Layout.evict`.
+
+**Rig (2026-11-25, `~/.claude-scratch/pdfpane/budget/rig2/README.txt`, 23 runs, 4215 every arm, pgf-0/pgf-d also
+4213, master 12aef6d beside; every run done on the first try).** RG-1: every idle window of every build arm 0 RENDER,
+0 DELIVER, 0 mutool render processes, the plugin host's CPU as the default control's. RG-2: the clone at 64, zoom 2.0:
+0 holds >= 40 ms (master 14), cache [0, 199]. RG-3: the clone at 128: 0 renders idle, cache [0, 1, 198, 199, 200], a
+pgdn in either view lands on a drawn page in one change (master: the placeholder 391 ms and 2579 ms); a pgup back to
+page 0 shows the placeholder 0.92 s (master 1.48 s; L1: the forward turn's distance-1 page was kept, page 0 dropped).
+RG-4: no batch in flight at any key (0 of 18; master 18 of 18); each turn waits exactly one render of the page on
+screen (0.87-1.09 s, mean 1025 ms against master's 1005 ms, master's loop sometimes having the page in flight
+already) -- the row's 'master's + one poll' bar fails at 2 of 6 steps on that luck; L6 declares the wait, and the bar
+was the spec's error, not the build's. RG-5: pages 2-3 asked 15 ms after the raise, delivered at +1102 ms, then 0
+renders for 48.8 s. RG-6: 1 MB walk, at most 2 renders a page (1.75 a page), idle 0 (master 6-8 a turn, 50 in the
+idle minute).
 
 ## A reload to a shorter PDF says nothing about the pages it lost  *(built 2026-11-24, branch `shrink-render`)*
 
@@ -2510,7 +2530,7 @@ third was closed with its marks, and the last showed the PDF's bytes as text.
   scratch, no edit. It shows the tab's pages already, phantoms being the buffer's, and at most one live Viewer is attached per
   buffer (`attach` refuses a second). The tab's poll reads each clone's on-screen range (`clone_ranges`, the last read only):
   `wanted`, its priority by the nearest range (a page on screen in either view first, then below a viewport before above it),
-  the batch, `Layout.evict` and the stale sweep take them; `visible`, and so the status, stay the tab's. The poll also sets the
+  the batch, the budget's eviction and the stale sweep take them; `visible`, and so the status, stay the tab's. The poll also sets the
   clone's `context_menu` to `PdfPane Clone Context.sublime-menu` (highlight, note, remove, Copy, source), read with `get` --
   `has()` reads Preferences -- and written through `set_timeout`, the poll running on the async thread. Those commands, mark
   undo and redo and zoom resolve the tab per command (`_ReadsTheTab`: `run`, `is_visible`, `is_enabled` and `description`),

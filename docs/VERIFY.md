@@ -34,7 +34,7 @@ left, each answerable by a run of that rig (`../PdfPane-Rig`, frozen since
 2026-10-14) on its clean profile once its next build step (stage 1b) is in.
 Its first batch (2026-10-10) answered five, narrowed two, and found that a PDF
 tab never wears a project's scheme. Boxes marked [dev rig] are the dev rig's
-(`../PdfPane-DevRig`), the small rig agents drive while building: 33 are
+(`../PdfPane-DevRig`), the small rig agents drive while building: 31 are
 open, and Copy ▸ Image's jobs ran on it.
 Skip them in a sitting; a run that settles one moves it to
 *Answered* like any tick. Section 2 is gone from this list: it was a design
@@ -92,30 +92,6 @@ save refusal. Two consequences reach ordinary reading:
       nothing of ours. With the find panel open and the focus in the tab,
       the first escape clears the highlights and leaves the panel open, and
       a second closes it; with the focus in the panel, one escape does both.
-- [ ] [dev rig] **A reload to a shorter PDF says nothing about the lost pages**
-      (`docs/PLAN.md`, *A reload to a shorter PDF says nothing about the pages
-      it lost*; headless: `shrink_probe.py`). D1b's case on the build: the
-      63-page short.pdf open on page 8, copied over by short5.pdf (5 pages),
-      3 runs, master as the control. **Working:** no "could not render" line on the
-      bar or the console, the bar never reads "Page 8 / 5" (frames), and it
-      ends "Page 5 / 5"; master shows both lies.
-- [ ] [dev rig] **The budget holds the prefetch (S1)** (`docs/PLAN.md`, *The
-      budget holds the prefetch (S1)*; headless: `budget_probe.py`). The S1
-      jobs and tools (`~/.claude-scratch/pdfpane/budget/`, `tools/run.sh`
-      with `BUD_REPO` / `BUD_COMMIT` set to this build), 4215 every arm,
-      pgf-0 and pgf-d also 4213, master beside: RG-1 the loop arms
-      (`bud-pgf-0`, `bud-pgf-1`, `bud-ver-0`, `bud-sld-0`, new
-      `bud-clone-64`); RG-2 `bud-clone-64` at zoom 2.0; RG-3 `bud-clone-d`
-      at 128 and the controls; RG-4 `bud-step-0`, 3 runs on each side; RG-5
-      new `bud-raise` (0, then 128); RG-6 new `bud-walk-1`. **Working:**
-      every idle phase 0 DELIVER and 0 RENDER (sum.py's buckets 10-50 s), no
-      mutool render CPU; no hold >= 40 ms in the clone at zoom 2.0, its cache
-      [0, 199] at 64 and [0, 1, 198, 199, 200] at 128; `bud-raise` delivers
-      pages 2 and 3 within 2 s, then nothing; a page turn's wait at most
-      master's + one poll. On screen the idle clips do not change; at budget
-      0 a turn still shows the placeholder for one render, and in
-      `bud-clone-d` a turn shows the next page at once where master showed
-      the placeholder.
 - [ ] **Space, on your own keyboard.** The rig sends the key through
       AutoHotkey; only your keyboard says it holds there. In a PDF tab press
       space, then shift+space, then type a space in the find panel. **Working:**
@@ -1426,6 +1402,8 @@ in `docs/PLAN.md`; this is only an index so nothing looks unasked.
 
 | [dev rig] E10 on the build: once the heir a parked list moved to is closed (Close Selected Tabs with the results tab in the other or the same group; ctrl+w), does the results tab read `frozen: as read before c.pdf was closed (…)`, its subscription gone, `_LIST_HEIRS` empty, also 6 s later? | **Yes, 12/12** (the dev rig, master 372b606, 2026-11-24, jobs cs-e10-other, cs-e10-same, cs-e10-ctl, each 4215 x3 + 4213 x1): after the original closed the 'moved' line as before; after the heir closed and 6 s later the frozen foot, the subscription gone, `_LIST_HEIRS` [], the tab named '(old)'. The exit-close rig's e10-real / e10-plant (the heir closed by `view.close()`) were not run: the same rig measured `view.close()` firing on_pre_close and on_close as ctrl+w does. Record: `~/.claude-scratch/pdfpane/closecmds/README.txt`. |
 | C6 on the build (the dev rig, 96ecb13, 2026-11-24, 38 runs alternating with master a743db1, 4215 + 4213, a loaded machine)? | **Yes** -- R-C6-1 pgfmanual: links push 13-21 ms (master 409-643), zoom html 39-51 ms (330-491), the hold after a reload 0-49 ms (1.8-2.1 s), after a zoom 449-621 ms (1.6-2.3 s), three single-run misses under load reported, not judged; R-C6-2 big20k within +-10 % or cheaper; R-C6-3 0 CHECK/census failures, extents equal to master's in 49 groups; R-C6-4 a far page before its raster shows 0 bands and 0 anchors (master: hits and 23-48 anchors on blank paper), then raster, bands and anchors in ONE push, the cap line 'at most 500 of them marked', the pending mark on an evicted page shown; R-C6-5 real link presses follow in the tab and a Split View clone, both builds. Record: PLAN's *A page's bands come with its picture (C6)*. |
+| A reload to a shorter PDF on the build (the dev rig, 12aef6d, 2026-11-24, 4 runs, 4215 x3 + 4213, master d27ee22 as the control x3)? | **Yes** -- no 'could not render' on the bar or the console, no 'Page X / N' with X > N in the status log, the clip's bar only 'Page 8 / 63  100%' then 'Page 5 / 5  100%'; the control shows both lies in 3 of 3 ('Page 8 / 5' logged; 'could not render pages 6, 7, 9, 10' 339-374 ms on the clip); a page mutool really refuses (verify.pdf 65-69, page 5) still says 'could not render page 5' and 'this page could not be drawn'. A bar change shorter than a frame can be missing from the clip, so the status log answers too. Record: `~/.claude-scratch/pdfpane/shrink/rig/README.txt`; PLAN's *A reload to a shorter PDF says nothing about the pages it lost*. |
+| The budget holds the prefetch on the build (the dev rig, 8faa705, 2026-11-25, 23 runs, master 12aef6d beside)? | **Yes**, RG-1 to RG-6 -- idle 0 renders on every arm; the clone at 128 turns onto a drawn page in either view; at budget 0 every turn waits exactly one render (0.87-1.09 s; the row's bar against master's lucky in-flight batch was the spec's error, L6). Record: `~/.claude-scratch/pdfpane/budget/rig2/README.txt`; PLAN's *The budget holds the prefetch (S1)*, *Rig*. |
 
 ## Standing platform facts
 
