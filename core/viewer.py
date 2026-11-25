@@ -5227,11 +5227,18 @@ class Viewer:
             return False        # the pages keep their paper (box 25, design v3.6)
         style = ({"background": worn[0], "foreground": worn[1]} if worn
                  else self._tab_style())
+        before_invert = self.invert
         self._refresh_auto_invert(style)
         before_tint, before_paper = self.tint, self.placeholder
         self.refresh_placeholder(style)
-        if self.tint != before_tint:
-            self.invalidate()       # the rasters are stale too
+        # The rasters are stale when their colours moved: a new tint, or an
+        # "auto" invert that followed the scheme. The inversion is baked
+        # into the PNG (mutool draw -I), and under "invert_style": "simple"
+        # the tint is None on both sides, so the tint alone missed the
+        # flip and kept every cached page in the old polarity. No stretch:
+        # the old pixels are the wrong pixels, not the wrong size.
+        if self.tint != before_tint or self.invert != before_invert:
+            self.invalidate()
             return True
         if self.placeholder != before_paper:
             self.apply_phantoms()   # only the gaps between pages moved
