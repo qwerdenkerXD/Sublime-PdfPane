@@ -1753,17 +1753,13 @@ def report_no_backend():
 
 
 def complete_on_disk(path):
-    """True when the file ends in %%EOF within its last 2 KB: the poll's
-    test for a PDF a writer has finished (Viewer._complete_on_disk), and
-    Q-ACT's."""
-    try:
-        size = os.path.getsize(path)
-        with open(path, "rb") as f:
-            f.seek(max(0, size - 2048))
-            tail = f.read()
-    except OSError:
-        return False
-    return b"%%EOF" in tail
+    """Is the file a complete PDF on disk -- does it END with %%EOF
+    (R.ends_with_eof, EOF 1.1)? True, False, or None when it cannot be read
+    now: falsy, so no reader takes it as complete, and the readers that
+    must tell None apart (the tick, _answered, _failed_cause) do. The poll's
+    test (Viewer._complete_on_disk), Q-ACT's, the ask's answer's and the
+    save's cause's; the seam a row raises through."""
+    return R.ends_with_eof(path)
 
 
 def for_view(view):
@@ -3088,6 +3084,23 @@ class Viewer:
         self.built_ns = None
         self._built_claim = None
         self.warning = ""
+        # The warning is the no-%%EOF load line (EOF 1.4): a save that
+        # leaves %%EOF at the file's end clears it (flush_pending).
+        self._warning_no_eof = False
+        # The poll's own observation of the file (EOF 2, evidence E2): the
+        # last (mtime_ns, size) _tick_disk stat'ed, and the _mono() it first
+        # saw it. Set only there; never carried (C-L18).
+        self._observed = None
+        self._seen_at = _mono()
+        # The file as PdfPane's own stopped save left it ("may be damaged",
+        # evidence E1): the stopped tier while the file is still that.
+        self._stopped_at = None
+        # The quiet or stopped tier's line was posted once by the tick
+        # (the quiet edge); reset when the file changes or the state does.
+        self._quiet_said = False
+        # The (mtime_ns, size) the tick last saw and could not read: the
+        # unread tier, which says nothing about those bytes (EOF 2).
+        self._unread = None
         self.last_extent = None
         self.last_layout = None
         self.last_stat = 0.0
@@ -3451,7 +3464,7 @@ class Viewer:
 
         def work():
             boxes, warning, error, locked = None, "", None, False
-            entries = None
+            entries, no_eof = None, False
             # Just before the read that builds the layout: the claim (0.1),
             # and C-5''s stamp, from one stat.
             st = _stat(self.path)
@@ -3463,6 +3476,8 @@ class Viewer:
                 # helps nobody. Say so in the status bar and carry on.
                 if e.boxes and e.recoverable:
                     boxes, warning = e.boxes, str(e)
+                    no_eof = bool(getattr(e, "no_eof", False))
+                    entries = getattr(e, "outline", None)
                 else:
                     error = str(e)
             except R.PasswordRequired as e:
@@ -3477,7 +3492,7 @@ class Viewer:
             sublime.set_timeout(
                 lambda: self._loaded(gen, boxes, warning, error, locked,
                                      on_ready, on_error, stamp, st,
-                                     outline=entries), 0)
+                                     outline=entries, no_eof=no_eof), 0)
 
         threading.Thread(target=work, daemon=True).start()
 
@@ -3685,7 +3700,8 @@ class Viewer:
         return True
 
     def _loaded(self, gen, boxes, warning, error, locked, on_ready, on_error,
-                stamp=None, claim_st=None, carried=None, outline=None):
+                stamp=None, claim_st=None, carried=None, outline=None,
+                no_eof=False):
         if gen != self.generation or not self.view.is_valid():
             return
         self.locked = locked
@@ -3711,6 +3727,8 @@ class Viewer:
             return
 
         self.warning = warning
+        self._warning_no_eof = bool(warning) and no_eof
+        self._stopped_at = None
         if warning:
             print("PdfPane: %s" % warning)
         self._overwritten_gone()
@@ -4190,7 +4208,7 @@ class Viewer:
         follow_rename compares, follows the file as master's poll did --
         in memory only, never a claim, never the view's record (0.1)."""
         if self._closed or claim_gen != self.version[0] \
-                or self.disk[0] == declined.RELOADING:
+                or self.disk[0] == declined.RELOADING or complete is None:
             return
         # D-4: whatever the verdict, the warning goes once the file is a
         # PDF again -- read here, never the tick's `complete`, which a tick
@@ -4427,8 +4445,9 @@ class Viewer:
 
     def _overwritten_gone(self):
         """D-4 (batch 1 item 1): the warning goes when it stops being true
-        -- the file ends in %%EOF again, read now (complete_on_disk, 2 KB,
-        only while the tab carries the line). At the poll's decide and at
+        -- the file ends with %%EOF again, read now (complete_on_disk, the
+        strict end rule of EOF 1.1, only while the tab carries the line;
+        None, unreadable now, is not complete). At the poll's decide and at
         every successful read (_loaded, _reloaded); never at a render
         delivery, never at close; and at a refused mark
         (overwritten_mark_line). Its own try: a raise here never stops the
@@ -4704,8 +4723,9 @@ class Viewer:
             head = self.view.substr(sublime.Region(0, 9))
             if not (head.startswith("%PDF") or head.startswith("2550 4446")):
                 return False
+            # Complete by the strict end rule; None (unreadable now) is not.
             return file_state(self.path) != self.claim \
-                and complete_on_disk(self.path)
+                and complete_on_disk(self.path) is True
         except Exception:
             traceback.print_exc()
             return False
@@ -7990,6 +8010,11 @@ class Viewer:
             self.stat(by_save=True, text_kept=not any(
                 m.annot.kind not in TEXT_FREE_KINDS for m in marks))
             self.geometry_stamp = self.claim
+            if self._warning_no_eof and R.ends_with_eof(self.path) is True:
+                # The no-%%EOF load line stays true until a save leaves
+                # %%EOF at the file's end (EOF 1.4); a read that fails now
+                # keeps it until the next landing (C-L12).
+                self.warning, self._warning_no_eof = "", False
             # The raster is now stale: mutool draws annotations INTO the
             # page image, so the page has to be rendered again to show what
             # was just written. Dropping the raster is what asks for that.
@@ -10900,7 +10925,7 @@ class Viewer:
 
         def work():
             boxes, warning, error = None, "", None
-            entries = None
+            entries, no_eof = None, False
             # Just before the read: the claim, and C-5''s stamp (0.1).
             st = _stat(self.path)
             stamp = _state_of(st)
@@ -10909,6 +10934,8 @@ class Viewer:
             except R.DamagedDocument as e:
                 if e.boxes and e.recoverable:
                     boxes, warning = e.boxes, str(e)
+                    no_eof = bool(getattr(e, "no_eof", False))
+                    entries = getattr(e, "outline", None)
                 else:
                     error = str(e)
             except Exception as e:
@@ -10929,7 +10956,7 @@ class Viewer:
                 lambda: self._reloaded(
                     gen, chrome if current_header()[0] == header_then[0]
                     else current_header()[0], boxes, warning, error, stamp,
-                    st, outline=entries), 0)
+                    st, outline=entries, no_eof=no_eof), 0)
 
         threading.Thread(target=work, daemon=True).start()
 
@@ -10975,7 +11002,7 @@ class Viewer:
                            "flags": "last_flags"}.get(field, field), value)
 
     def _reloaded(self, gen, chrome, boxes, warning, error, stamp=None,
-                  claim_st=None, outline=None):
+                  claim_st=None, outline=None, no_eof=False):
         # P-3: whatever this answer is -- a landing, a failure, one dropped
         # for a stale generation -- the count no longer owns the line, and
         # every place writes its page line afresh at the landing or the next
@@ -11034,6 +11061,7 @@ class Viewer:
         self.unsay("pdfpane_err")
         self._overwritten_gone()
         self.warning = warning
+        self._warning_no_eof = bool(warning) and no_eof
 
         old_pages = self.n_pages()
         # Keep the calibrated chrome: it is a property of the editor's
@@ -11322,14 +11350,9 @@ class Viewer:
     # -- polling -----------------------------------------------------------
 
     def _complete_on_disk(self):
-        """True when the file ends in %%EOF within its last 2 KB.
-
-        The prototype waited for the size to stop changing. That is the wrong
-        test: mutool repairs a half-written PDF rather than failing, and
-        reports a plausible-but-wrong page count, so a reload timed a fraction
-        early silently shows a truncated document as if it were whole. An
-        atomic-rename writer (latexmk) passes this check on the first poll.
-        """
+        """complete_on_disk of the tab's file (R.ends_with_eof) -- True,
+        False, or None when it cannot be read now (the tick then reads it
+        again next time, and decides nothing)."""
         return complete_on_disk(self.path)
 
     def poll(self):
@@ -12911,22 +12934,13 @@ def after_timeout(path, before, error):
             a == b for a, b in ((before.st_dev, now.st_dev),
                                 (before.st_ino, now.st_ino)) if a and b):
         return "timed out"
-    return "may be damaged" if ends_with_eof(path) is False else "cannot tell"
+    return ("may be damaged" if R.ends_with_eof(path) is False
+            else "cannot tell")
 
 
-def ends_with_eof(path, window=1024):
-    """Does the file END with %%EOF, after trailing whitespace -- not only
-    hold one near its end, as complete_on_disk asks (a cut append can
-    leave the previous revision's within its window)? None when it cannot
-    be read: that says nothing either way."""
-    try:
-        with open(path, "rb") as f:
-            f.seek(0, os.SEEK_END)
-            f.seek(max(0, f.tell() - window))
-            tail = f.read()
-    except OSError:
-        return None
-    return tail.rstrip(b" \t\r\n\x00\x0c").endswith(b"%%EOF")
+def _mono():
+    """WRITING's tiers' clock (EOF 2): monotonic -- a row moves it."""
+    return time.monotonic()
 
 
 def _stat(path):
@@ -12979,7 +12993,8 @@ def retry_wanted(view):
     state = file_state(path)
     if state is None or state == _failed_at.get(view.id(), ()):
         return False
-    return complete_on_disk(path)
+    # Complete by the strict end rule; None (unreadable now) is not.
+    return complete_on_disk(path) is True
 
 
 def retry_on_activation(view):
@@ -13367,9 +13382,10 @@ KEPT_COPY_SAID = "your annotated copy is kept (see the console)"
 
 def overwritten_gone(view, path):
     """The warning goes from every view of `view`'s buffer when it stops
-    being true: `path` ends in %%EOF again, read now (complete_on_disk,
-    2 KB, only while `view` carries the line). Viewer._overwritten_gone's,
-    and a refused mark's. Its own try."""
+    being true: `path` ends with %%EOF again, read now (complete_on_disk,
+    the strict end rule of EOF 1.1, only while `view` carries the line;
+    None is not complete). Viewer._overwritten_gone's, and a refused
+    mark's. Its own try."""
     try:
         if not view.get_status(OVERWRITTEN) or not complete_on_disk(path):
             return

@@ -54,13 +54,18 @@ def decide(claim, now, complete, asks_first, reload_on_change,
 
       1. missing -> GONE;
       2. the claim again -> CLAIMED (a put-back);
-      3. not `complete` (no %%EOF near its end) -> WRITING, readers wait;
+      3. not `complete` (the file does not END with %%EOF: the strict rule,
+         renderer.ends_with_eof, EOF 1.1) -> WRITING, readers wait;
       4. the tab asks first (`asks_first`: unsaved marks, or
          always_prompt_for_file_reload on) -> CHANGED, so that his answer
          to PdfPane's ask decides (Q2 as of 2026-11-20, F1: Sublime's box
          no longer comes for a PdfPane tab);
       5. `reload_on_change` -> RELOAD, unless a reload of exactly this file
          failed (`failed_at`: no retry of it); otherwise CHANGED.
+
+    `complete` is tri-state: None (the file could not be read now) is no
+    verdict, and no caller passes it -- the tick reads again next time
+    (EOF 1.2); here it would count as not complete.
     """
     if now is None:
         return GONE

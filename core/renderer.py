@@ -143,12 +143,29 @@ class DamagedDocument(RendererError):
     offer "open anyway" instead of only a dead end. mutool silently repairs a
     truncated file and reports a plausible page count, so the failure has to
     be raised loudly here or it never surfaces at all.
+
+    `repaired`: mutool had to repair the file to read it (EOF 1.4) -- every
+    incremental save onto it is then refused (RepairedFile). `no_eof`: not
+    repaired, but the file does not end with %%EOF (ends_with_eof): the
+    warning a later save that leaves %%EOF at its end clears.
     """
 
-    def __init__(self, message, boxes=None, recoverable=False):
+    def __init__(self, message, boxes=None, recoverable=False,
+                 no_eof=False, repaired=False):
         RendererError.__init__(self, message)
         self.boxes = boxes
         self.recoverable = recoverable
+        self.no_eof = no_eof
+        self.repaired = repaired
+
+
+class RepairedFile(Said):
+    """mutool refused an incremental save because it had to repair the
+    file to read it (EOF 3.1): its stderr says "Can't do incremental writes
+    on a repaired file", and nothing was written. `save_cause` is read by
+    attribute (pdfpane._failed_cause), and the bar's line is the short F15
+    one -- mutool's sentence is this error's text, on the console."""
+    save_cause = "repaired"
 
 
 class ToolSpec:
@@ -2446,7 +2463,11 @@ def _resume_short(wanted, fetch, count, opens):
         if timed_out(err):
             raise RendererError(err)
         if not got and not confirmed:
-            opens()             # raises if the document is the problem
+            try:
+                opens()         # raises if the document is the problem
+            except DamagedDocument as e:
+                if not e.recoverable:
+                    raise       # a recoverable one opens (EOF 1.4)
             confirmed = True
         unreadable.append(todo[got])
         todo = todo[got + 1:]
@@ -2888,6 +2909,36 @@ _POPPLER_BROKEN_RE = re.compile(
     r"may not be a pdf file|invalid pdf|document stream is empty", re.I)
 
 
+# mutool's refusal of an incremental save onto a file it had to repair
+# (EOF 3.1). Matched on the run's raw stderr and stdout, never on a
+# RendererError's text, which is cut at 200 characters.
+_REPAIRED_SAVE_RE = re.compile(
+    r"Can't do incremental writes on a repaired file")
+
+
+def repaired_line(pdf):
+    """What a load mutool had to repair says (EOF 1.4): only what PdfPane
+    observed -- mutool's repair line, and whether the file ends with %%EOF.
+    No forecast and no remedy."""
+    name = os.path.basename(pdf)
+    if ends_with_eof(pdf) is False:
+        return ("%s does not end with %%%%EOF, and mutool had to repair it to "
+                "read it" % name)
+    return "%s: mutool had to repair it to read it" % name
+
+
+def _repaired_file(pdf, copy=False):
+    """mutool's refusal (RepairedFile), named by `pdf` -- on a Save As
+    (`copy`) the tab's file, whose byte copy mutool was run on, never
+    PdfPane's temp copy (EOF 3.1)."""
+    name = ("a copy of %s" if copy else "%s") % os.path.basename(pdf)
+    error = RepairedFile(
+        "mutool refused to add to %s: \"Can't do incremental writes on a "
+        "repaired file\" -- nothing was written" % name)
+    error.brief = "mutool refused to add to %s" % name
+    return error
+
+
 def _raise_for_stderr(err, what, password=None):
     """Turn a tool's stderr into the one failure the caller can act on."""
     if _PASSWORD_RE.search(err):
@@ -2896,25 +2947,55 @@ def _raise_for_stderr(err, what, password=None):
         raise PasswordRequired("%s is encrypted and needs a password" % what)
 
 
-def _ends_with_eof(pdf, window=2048):
-    """Does the file end with a %%EOF marker?
+#: ISO 32000-1 7.2.2's six white-space characters: NUL, HT, LF, FF, CR, SP.
+PDF_WHITESPACE = b"\x00\t\n\x0c\r "
+#: ends_with_eof's first read, from the end.
+EOF_SCAN_BLOCK = 4096
+#: How far back ends_with_eof looks past trailing whitespace (C-L2).
+EOF_SCAN_LIMIT = 1 << 20
 
-    The signal that separates the two documents mutool repairs identically.
-    Measured on the fixtures: every healthy one ends `%%EOF` within eight
-    bytes, and so does a copy whose startxref offset has been overwritten
-    with nines -- mutool repairs that and produces geometry byte-identical to
-    the healthy file. truncated.pdf, a 39 KB head of slides.pdf, has no %%EOF
-    anywhere near its end, and mutool repairs *it* into four plausible pages
-    of a document that has one and a bit.
-    """
+
+def ends_with_eof(path):
+    """Is the file on disk a complete PDF (EOF 1.1): do its bytes END with
+    %%EOF, followed only by PDF whitespace? Every reader asks this one
+    function (the poll, the geometry verdict, a timed-out save's outcome,
+    Q-ACT, the ask's answer, the save's cause).
+
+    True or False; None when the file cannot be read now -- no verdict,
+    falsy, so no reader takes it as complete. Anything but whitespace after
+    the marker is False: `startxref N` without it, `%EOF`, ^Z, a comment.
+    A marker anywhere else proves nothing: an incremental append cut short
+    leaves the previous revision's near the end (44 of 44 cut points of
+    one mark's append passed the old "%%EOF in the last 2 KB" test).
+
+    The last EOF_SCAN_BLOCK bytes are read first; when they are all
+    whitespace, the rest of the last EOF_SCAN_LIMIT in one read (4 KiB
+    steps over drvfs took 146-159 ms against about 6 ms), and nothing but
+    whitespace within the limit is False (C-L2). The 5 bytes before the
+    first non-whitespace one are then read where they lie, so a marker
+    split across a block's edge is found. At most 3 reads."""
     try:
-        with open(pdf, "rb") as f:
+        with open(path, "rb") as f:
             f.seek(0, os.SEEK_END)
-            size = f.tell()
-            f.seek(max(0, size - window))
-            return b"%%EOF" in f.read()
+            end = f.tell()
+            first = min(EOF_SCAN_BLOCK, end)
+            start = end - first
+            f.seek(start)
+            body_end = start + len(f.read(first).rstrip(PDF_WHITESPACE))
+            if body_end == start and start > 0:
+                # One all-whitespace block: the rest of the limit in one go.
+                more = min(EOF_SCAN_LIMIT, end) - first
+                start -= more
+                f.seek(start)
+                body_end = start + len(f.read(more).rstrip(PDF_WHITESPACE))
+                if body_end == start:
+                    return False    # only whitespace within the limit
+            if body_end < 5:
+                return False
+            f.seek(body_end - 5)
+            return f.read(5) == b"%%EOF"
     except OSError:
-        return False
+        return None
 
 
 # ------------------------------------------------------------ page geometry
@@ -5192,9 +5273,15 @@ class MuPdfBackend(Backend):
         repaired = [line for line in lines if line.startswith("REPAIRED ")]
         if rc != 0 or not ends or (_REPAIR_RE.search(err) and not repaired):
             return self.geometry_outline(pdf, password, progress, walk=False)
-        boxes = self._geometry_verdict(
-            pdf, password, rc, out, err,
-            walk_repaired=repaired[-1:] == ["REPAIRED 0"])
+        try:
+            boxes = self._geometry_verdict(
+                pdf, password, rc, out, err,
+                walk_repaired=repaired[-1:] == ["REPAIRED 0"])
+        except DamagedDocument as e:
+            # The walk's outline travels on a damaged verdict, so a
+            # recoverable landing needs no second read of it (C-L23).
+            e.outline = _read_outline(lines)
+            raise
         return boxes, _read_outline(lines)
 
     def _raise_for_tool(self, err, out, pdf, password):
@@ -5245,23 +5332,33 @@ class MuPdfBackend(Backend):
                 boxes=boxes)
 
         if _REPAIR_RE.search(err) and not walk_repaired:
-            # A rebuilt xref is not damage by itself. Any file whose
-            # startxref offset is stale makes mutool repair -- measured on
-            # the fixtures, overwriting the offset in slides.pdf,
-            # inherited-box.pdf and outline.pdf with nines makes mutool
-            # repair all three and then produce geometry byte-identical to
-            # the healthy file. Branding those "damaged" put a warning in the
-            # status bar for the life of the tab, over nothing. Two pieces of
-            # evidence say it is real: a page tree that disagrees with
-            # itself, or a file with no %%EOF, i.e. one that is cut short.
-            # truncated.pdf fails the second and still raises.
+            # A reading mutool had to repair is never healthy (EOF 1.4).
+            # Its geometry can match the healthy file's -- a stale startxref
+            # offset alone makes mutool repair slides.pdf, inherited-box.pdf
+            # and outline.pdf into byte-identical boxes -- but the repair is
+            # not "over nothing": mutool then refuses every incremental save
+            # onto the file ("Can't do incremental writes on a repaired
+            # file"), so a mark made here could never be written in place.
+            # The line says what was observed, and the tab opens when the
+            # page tree agrees with itself; when it does not, that is what
+            # stops the open, and the line names it.
             agree = self._pages_agree(pdf, count, password)
-            if agree and _ends_with_eof(pdf):
-                return boxes
+            line = repaired_line(pdf)
+            if not agree:
+                line += (" -- the pages mutool found do not match its page "
+                         "count")
+            raise DamagedDocument(line, boxes=boxes, recoverable=agree,
+                                  repaired=True)
+        # Not repaired, but cut short or with bytes after its end: mutool
+        # read it through a startxref within its last 1 KB (a cut early in
+        # an append reads the previous revision). The two causes cannot be
+        # told apart, so the line names both. None (unreadable now) is no
+        # verdict: the boxes stand (C-L24).
+        if ends_with_eof(pdf) is False:
             raise DamagedDocument(
-                "%s is damaged (mutool had to repair its xref); page count "
-                "and layout may be wrong" % name,
-                boxes=boxes, recoverable=agree)
+                "%s does not end with %%%%EOF: it may be cut short or have "
+                "bytes after its end" % name, boxes=boxes, recoverable=True,
+                no_eof=True)
         return boxes
 
     def _pages_agree(self, pdf, count, password=None):

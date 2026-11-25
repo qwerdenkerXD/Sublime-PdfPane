@@ -341,8 +341,8 @@ def status(sub, session, facts):
                     "PdfPane: Reload reads it again%s"
                     % (name, at, n_pages, listed_note))
     if reads is not None:
-        why = {"writing": "%s on disk has no %%EOF at its end (a build may "
-                          "still be writing it)",
+        why = {"writing": "%s on disk does not end with %%%%EOF",
+               "unread": "%s changed on disk and could not be read just now",
                "reloading": "%s is being read again",
                "gone": "%s is no longer on disk",
                "paused": "%s is changing on disk"}.get(reads, "%s is busy")
