@@ -1752,12 +1752,131 @@ if mupdf is not None:
               job is not None and job.final == "done"
               and window.status[-1:] == [PR.ALL_IN % pages],
               repr((job and job.final, window.status[-1:])))
-    # EOF-P2: a repaired file (outline.pdf, its startxref stale) with one
-    # pending mark: the print goes on without it; the bar says so and
-    # names no ctrl+s; the console has mutool's sentence, named by the
-    # tab's file, no traceback; the mark stays pending. Revert: the
-    # "repaired" branch removed (master's "save (ctrl+s) and print again",
-    # never printed).
+    # C-L8: printing a repaired file writes its THROWAWAY copy whole. mutool
+    # refuses every incremental save onto a file it had to repair, so the
+    # print rules' bake (a link annotation without /F is hidden) and the
+    # unsaved marks are written into the copy with a full save instead --
+    # and only on that refusal: every other file is appended to as before.
+    # Real mutool through the real job; every PDF the job unlinks is kept,
+    # and the copy the pages were drawn from is read. Reverts: the fallback
+    # removed (the repaired rows fail: "printing failed", or printed without
+    # the marks); the fallback always on (EOF-P6, the unrepaired rows, red:
+    # the copy is no longer an append of the tab's file).
+    FLAGS_JS = os.path.join(TMP, "link flags.js")
+    with open(FLAGS_JS, "w", encoding="utf-8") as f:
+        f.write('var doc = Document.openDocument(scriptArgs[0]);\n'
+                'for (var i = 0; i < doc.countPages(); i++) {\n'
+                '\tvar an = doc.findPage(i).get("Annots");\n'
+                '\tif (!an || !an.isArray()) continue;\n'
+                '\tfor (var k = 0; k < an.length; k++) {\n'
+                '\t\tvar a = an.get(k), f = a.get("F");\n'
+                '\t\tif (a.get("Subtype").asName() === "Link")\n'
+                '\t\t\tprint(f.isNumber() ? f.valueOf() : 0);\n'
+                '\t}\n}\n')
+
+    def link_flags(path):
+        """Every Link annotation's /F in `path` (0 for none)."""
+        run = subprocess.run(["mutool", "run", FLAGS_JS, path],
+                             capture_output=True, text=True)
+        return [int(word) for word in run.stdout.split()]
+
+    def printed_kept(view, backend):
+        """printed(), keeping every PDF the job unlinks: (job, console,
+        the copy the pages were drawn from as kept -- None if it was not
+        unlinked -- and the base names of the PDFs it unlinked)."""
+        drawn, kept = [], {}
+
+        def chunk(runner, pdf, *a, **k):
+            drawn.append(str(pdf))
+            return type(backend).print_chunk(backend, runner, pdf, *a, **k)
+
+        def keeping(path, *a, **k):
+            if str(path).endswith(".pdf") and os.path.isfile(path):
+                copy = os.path.join(TMP, "kept %d %s" % (
+                    len(kept), os.path.basename(path)))
+                shutil.copyfile(path, copy)
+                kept[str(path)] = copy
+            return real_unlink(path, *a, **k)
+
+        backend.print_chunk = chunk
+        os.unlink = keeping
+        try:
+            job, said = printed(view)
+        finally:
+            os.unlink = real_unlink
+            del backend.print_chunk
+        copy = kept.get(drawn[0]) if drawn else None
+        return job, said, copy, sorted(os.path.basename(p) for p in kept)
+
+    def pdfs_left(job):
+        return [n for n in (listing(job.folder) or []) if n.endswith(".pdf")]
+
+    def scratch_left(job):
+        """The job's folder in WSL's /tmp, if it is still there (removed
+        here by its exact name, so no probe leaves one)."""
+        left = "/tmp/" + os.path.basename(job.folder)
+        there = os.path.isdir(left)
+        if there:
+            shutil.rmtree(left)
+        return there
+
+    def a_mark():
+        return [V.PendingMark("add", R.PageAnnotation(
+            0, "Highlight", [(20.0, 20.0, 280.0, 40.0)], "",
+            V.HIGHLIGHT_COLOUR))]
+
+    def read(path):
+        with open(path, "rb") as f:
+            return f.read()
+
+    # The same MuPDF through a stand-in wsl.exe that runs its argv here,
+    # as tests/test_print_render.py's: the chain on its own copy in WSL's
+    # /tmp (W-7), the full save written there.
+    fake_wsl = os.path.join(TMP, "wsl.exe")
+    with open(fake_wsl, "w") as f:
+        f.write('#!/bin/sh\n[ "$1" = "-e" ] && shift\nexec "$@"\n')
+    os.chmod(fake_wsl, 0o755)
+    spec = mupdf.tools["mutool"]
+    wsl_mupdf = R.MuPdfBackend({"mutool": R.ToolSpec(
+        "mutool", [fake_wsl, "-e"] + list(spec.argv), "wsl", spec.version)})
+
+    hyperref = os.path.join(eof_fix, "pdfunite-hyperref+hyperref.pdf")
+    for label, backend, marks in (("in place", mupdf, False),
+                                  ("in place", mupdf, True),
+                                  ("through wsl.exe", wsl_mupdf, False),
+                                  ("through wsl.exe", wsl_mupdf, True)):
+        reset()
+        path, view, viewer = eof_tab("eof hyperref.pdf", hyperref)
+        viewer.backend = backend
+        viewer.pending = a_mark() if marks else []
+        before = read(path)
+        job, said, copy, unlinked = printed_kept(view, backend)
+        what = "EOF-P3 a pdfunite merge of hyperref PDFs, %s, %s" % (
+            label, "with a mark" if marks else "no marks")
+        check(what + ": printed, every page",
+              job is not None and job.final == "done"
+              and window.status[-1:] == [PR.ALL_IN % 4],
+              repr((job and job.final, window.status[-1:], said[-300:])))
+        flags = link_flags(copy) if copy else []
+        check(what + ": the copy drawn has its 6 links hidden",
+              len(flags) == 6 and all(f & 2 for f in flags), repr(flags))
+        if marks:
+            kinds = [a.kind for a in mupdf.annotations(copy)] if copy else []
+            check(what + ": ... and the mark",
+                  kinds.count("Highlight") == 1 and "not in the print"
+                  not in said, repr((kinds, said[-300:])))
+            check(what + ": ... and the mark is still pending",
+                  len(viewer.pending) == 1)
+        check(what + ": the tab's file byte-identical", read(path) == before)
+        check(what + ": no copy left behind",
+              job is not None and not pdfs_left(job)
+              and not scratch_left(job), repr((unlinked, job and
+                                               listing(job.folder))))
+
+    # EOF-P2: a repaired file (outline.pdf, its startxref stale; nothing to
+    # bake) with one pending mark: the mark is written whole into the copy
+    # and printed; no "not in the print" line. Master printed without it,
+    # the bar saying mutool refused.
     reset()
     with open(os.path.join(FIX, "outline.pdf"), "rb") as f:
         data = f.read()
@@ -1765,22 +1884,46 @@ if mupdf is not None:
     data = (data[:found.start(1)] + b"9" * (found.end(1) - found.start(1))
             + data[found.end(1):])
     path, view, viewer = eof_tab("eof stale.pdf", None, data)
-    viewer.pending = [V.PendingMark("add", R.PageAnnotation(
-        0, "Highlight", [(20.0, 20.0, 280.0, 40.0)], "", V.HIGHLIGHT_COLOUR))]
-    job, said = printed(view)
-    want = PR.MARKS_REFUSED % "eof stale.pdf"
-    check("EOF-P2 a repaired file with a mark: printed without it, the bar "
-          "says mutool refused, no ctrl+s",
+    viewer.pending = a_mark()
+    job, said, copy, unlinked = printed_kept(view, mupdf)
+    kinds = [a.kind for a in mupdf.annotations(copy)] if copy else []
+    check("EOF-P2 a repaired file with a mark: printed with it",
           job is not None and job.final == "done"
-          and window.status[-1:] == [want] and "ctrl+s" not in want,
-          repr((job and job.final, window.status[-1:])))
-    check("EOF-P2 ... the console: mutool's sentence, the tab's file, no "
-          "traceback, no temp name",
-          "Can't do incremental writes on a repaired file" in said
-          and "a copy of eof stale.pdf" in said
-          and "Traceback" not in said and "source.pdf" not in said,
+          and window.status[-1:] == [PR.ALL_IN % 3]
+          and kinds.count("Highlight") == 1,
+          repr((job and job.final, window.status[-1:], kinds)))
+    check("EOF-P2 ... no 'not in the print' line, no traceback",
+          "not in the print" not in said and "Traceback" not in said,
           said[-400:])
-    check("EOF-P2 ... and the mark is still pending", len(viewer.pending) == 1)
+    check("EOF-P2 ... the tab's file byte-identical, the mark still pending",
+          read(path) == data and len(viewer.pending) == 1)
+
+    # EOF-P6: a file mutool reads without a repair, whose annotations need
+    # the bake, takes today's path: the copy drawn is source.pdf appended
+    # to -- the tab's bytes at its head -- and no other PDF was made.
+    for label, name, backend, marks in (
+            ("links, in place", "links.pdf", mupdf, False),
+            ("annot-flags with a mark, in place", "annot-flags.pdf", mupdf,
+             True),
+            ("links with a mark, through wsl.exe", "links.pdf", wsl_mupdf,
+             True)):
+        reset()
+        path, view, viewer = eof_tab("eof unrepaired %s" % name,
+                                     os.path.join(FIX, "print", name))
+        viewer.backend = backend
+        viewer.pending = a_mark() if marks else []
+        before = read(path)
+        job, said, copy, unlinked = printed_kept(view, backend)
+        drawn = read(copy) if copy else b""
+        check("EOF-P6 unrepaired (%s): printed, the copy appended to, "
+              "source.pdf the only PDF made" % label,
+              job is not None and job.final == "done"
+              and len(drawn) > len(before) and drawn.startswith(before)
+              and set(unlinked) == {"source.pdf"},
+              repr((job and job.final, len(drawn), len(before), unlinked)))
+        check("EOF-P6 ... (%s) the tab's file byte-identical, nothing left"
+              % label, read(path) == before and not pdfs_left(job)
+              and not scratch_left(job))
 
 
 # ---------------------------------------------------------------- the end

@@ -39,6 +39,13 @@ pdfunite-verify+note.pdf      pdfunite (poppler 24.02.0) of verify.pdf + 1
 pdfunite-outline+outline.pdf  pdfunite of outline.pdf twice: 6 pages, no
                               annotations; ends with %%EOF, repaired (the
                               print row's: nothing to bake).
+pdfunite-hyperref+hyperref.pdf  pdfunite of hyperref.tex's PDF twice
+                              (pdflatex, TeX Live 2023, SOURCE_DATE_EPOCH
+                              1764057600; poppler 24.02.0): 4 pages, 6 link
+                              annotations, none with /F -- so the print
+                              rules hide each, and that write is a save
+                              mutool refuses incrementally (C-L8); ends
+                              with %%EOF, repaired.
 luatex-midbuild.pdf           a LuaTeX run's PDF sampled mid-build: no
                               %%EOF.
 lualatex-fatal-leftover.pdf   what a LuaLaTeX fatal error left: 13,043
@@ -192,7 +199,8 @@ def main():
              "%s should not end with %%EOF, and read without a repair"
              % name)
     for name in ("verify+note-nines.pdf", "verify+nul.pdf",
-                 "pdfunite-verify+note.pdf", "pdfunite-outline+outline.pdf"):
+                 "pdfunite-verify+note.pdf", "pdfunite-outline+outline.pdf",
+                 "pdfunite-hyperref+hyperref.pdf"):
         need(ends_with_eof(at(name)) and repairs(at(name)),
              "%s should end with %%EOF, and mutool repair it" % name)
     for name in ("luatex-midbuild.pdf", "lualatex-fatal-leftover.pdf"):

@@ -1,0 +1,12 @@
+% Two hyperref pages: an internal link each way and a URL, every link
+% annotation without /F (hyperref writes none). pdfunite of its PDF with
+% itself is tests/fixtures/eof/pdfunite-hyperref+hyperref.pdf.
+\pdfinfoomitdate=1
+\pdftrailerid{}
+\documentclass{article}
+\usepackage{hyperref}
+\begin{document}
+\section{One}\label{a} See section~\ref{b} and \url{https://example.org}.
+\newpage
+\section{Two}\label{b} Back to section~\ref{a}.
+\end{document}
