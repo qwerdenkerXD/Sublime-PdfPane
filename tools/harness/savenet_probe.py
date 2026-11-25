@@ -21170,6 +21170,78 @@ def _():
           repr(said))
 
 
+def plugin_reloaded(view):
+    """A plugin reload of the tab, as the unload and the next generation
+    do it: the real carry_out (through JSON, as plain data), the Viewer
+    closed, the carry handed in, the real attach -- take_carry and the
+    carried start. The new Viewer."""
+    import json
+    carry = json.loads(json.dumps(V._require_plain(
+        V.carry_out()[view.id()], "carry")))
+    old = V.VIEWERS.get(view.id())
+    old.close()
+    V.VIEWERS.pop(view.id(), None)
+    V._carried[view.id()] = carry
+    viewer = V.attach(view)
+    if viewer is None or not wait_for(lambda: viewer.layout is not None):
+        raise RuntimeError("plugin reload: no Viewer laid out")
+    run_for(1500)
+    return viewer
+
+
+@row(1531, [("never read back",), ("cannot tell",)])
+def _(arm):
+    """`unconfirmed` crosses a plugin reload (the hand-over, `_CARRY` and
+    `take_carry`). "never read back": 1527's U1-2 state (default), then a
+    plugin reload: ctrl+z is still refused with "cannot tell what your last
+    save left of that mark", never "(it was changed by another program)".
+    "cannot tell": 1530's state (a "cannot tell" save, Reload), then a
+    plugin reload: z takes the pending edit back with "cannot tell whether
+    X already has it", z is refused with the "cannot tell" line. Revert:
+    the "unconfirmed" carry entry dropped (the new Viewer's set empty: the
+    "another program" refusal, and "the note is back to what is saved")."""
+    tag = "row 1531 (%s)" % arm
+    path = copy_of("carried unconfirmed %s.pdf" % arm, SMALL)
+    view, viewer = open_tab(path)
+    annots_ready(viewer)
+    key = made_with_text(viewer, view, "note", "t1")
+    time.sleep(1.2)
+    viewer.note_annotation(held(viewer, key), "t2")
+    if arm == "never read back":
+        with nothing_read_back():
+            first = console(lambda: (ctrl_s(view), run_for(1500)))
+        run_for(1500)
+        annots_ready(viewer)
+    else:
+        with slow_save(timeout=1.5, grace=2.0, saved=6000):
+            first = console(lambda: (ctrl_s(view), run_for(1500)))
+        run_for(1500)
+        annots_ready(viewer)
+        reload_tab(view)
+        run_for(3000)
+        viewer = V.for_view(view)
+        annots_ready(viewer)
+    held_before = sorted(viewer.unconfirmed)
+    viewer = plugin_reloaded(view)
+    annots_ready(viewer)
+    carried = sorted(viewer.unconfirmed)
+    if arm == "never read back":
+        said = [said_by(view, P.PdfPaneUndoMarkCommand)]
+        want = [cannot_tell_line(path)]
+        seen = "could not be read back" in first
+    else:
+        said = [said_by(view, P.PdfPaneUndoMarkCommand) for _ in range(2)]
+        want = [["PdfPane: took back that change -- PdfPane cannot tell "
+                 "whether %s already has it" % os.path.basename(path)],
+                cannot_tell_line(path)]
+        seen = "cannot tell" in first
+    print("%s: first %r; unconfirmed before %r, after the reload %r; "
+          "ctrl+z %r" % (tag, first[-200:], held_before, carried, said))
+    check("%s: after a plugin reload ctrl+z still claims nothing PdfPane "
+          "did not observe" % tag,
+          seen and held_before and carried == held_before and said == want,
+          repr((held_before, carried, said)))
+
 
 # ------------------------------------------------------------------- run
 
