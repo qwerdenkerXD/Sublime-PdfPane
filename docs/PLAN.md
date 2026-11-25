@@ -143,6 +143,20 @@ status_probe red on the new row alone (invalidate [], cache [0]). Green on the f
 **No live check.** What the headless rows do not run is shipped and unchanged: the Preferences and activation
 routes into restyle (the "scheme" style takes them at every switch) and invalidate's re-render, the toggle's.
 
+**Review (2026-11-25, `~/.claude-scratch/pdfpane/invert-auto/review.md`): land.** Scope: `Viewer.restyle` only, the two
+probes, PLAN, the harness README. Its own probe (`invert-auto/review-probes/rev_invert_probe.py`, the real Viewer,
+invalidate and apply_phantoms): nothing readable (0.4) -- master keeps 4 old-polarity rasters, the fix empties the cache
+and keeps the pages as `stale` until reads reopen; a batch in flight at the flip -- master keeps cached pages 0 and 1
+old, the fix asks every page again; Find All hits and the flash during the flip -- master rebuilds page 1 with the old
+raster under the new band colours, the fix does one invalidate and one push, the flash in the new colours; an OS
+switch reaching only `on_activated_async` -- red on master, one invalidate on the fix; and as master, 0 redraws (1 for
+on + scheme, the tint) for invert on/off x simple/scheme, a backend that cannot invert, a hand-toggled tab, a switch
+between two dark or two light schemes. Plain invalidate (no stretch) judged right: a stretch would keep the wrong
+picture. No live check judged sound; only the eye can confirm the one render of the new placeholder colour before the
+new raster, as at a toggle. Its note 1 fixed here: `restyle_all`'s docstring names the auto invert. Note 2 (no shipped
+row for the activation-only route; the review's arm 8 covers it) left open in the threads. Its landing run: 1959 OK,
+59/0, boot 272/272, tmp left 16.
+
 ## The budget holds the prefetch (S1)  *(built 2026-11-25, branch `budget`)*
 
 **The defect (S1 on the dev rig, `~/.claude-scratch/pdfpane/budget/README.txt`; master 12aef6d, 16 live runs on 4215

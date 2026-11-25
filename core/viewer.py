@@ -12030,10 +12030,11 @@ def restyle_all(only=None):
         an unrelated render happened to re-push it.
 
     So: guard on the placeholder, which is what actually changed, and push.
-    `invalidate()` when the tint moved, because the RASTERS are stale then
-    too; `apply_phantoms()` when only the placeholder moved, because the
-    rasters are fine and re-rendering a document to recolour the gaps
-    between its pages would be a visible stall for nothing.
+    `invalidate()` when the tint or an auto invert moved, because the
+    RASTERS are stale then too; `apply_phantoms()` when only the
+    placeholder moved, because the rasters are fine and re-rendering a
+    document to recolour the gaps between its pages would be a visible
+    stall for nothing.
 
     A document that gained synctex data since it was opened is picked up
     here too: prepare_sync() is idempotent and declines for a document with
