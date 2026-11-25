@@ -5993,9 +5993,18 @@ class MuPdfBackend(Backend):
         return len(done.changed)
 
     def annotations(self, pdf, password=None):
+        """The file's annotations, every page's. A run that timed out or
+        exited non-zero raises: its stdout is cut (whole 4,096-byte blocks
+        only, or the pages before a throw), and read as the whole answer it
+        hid the tab's pending ops on the marks it lost under a false "do
+        not fit" (class-1 triage (B))."""
         rc, out, err = self._run_js(_ANNOTS_JS, pdf, password=password)
-        _raise_for_stderr(err, os.path.basename(pdf), password)
+        name = os.path.basename(pdf)
+        _raise_for_stderr(err, name, password)
         self._raise_for_lock(out, pdf, password)
+        if timed_out(err) or rc != 0:
+            raise RendererError("%s: %s" % (name, failure_reason(
+                rc, err, self.mode == "wsl")))
         return _parse_marks(_script_lines(out))
 
 
