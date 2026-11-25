@@ -158,6 +158,14 @@ non-control runs, 3 of 3 (4 "Segmentation fault" lines a run); the controls gree
 **No live check.** The script runs unchanged through wsl.exe on the same mutool 1.23.10; the rows run it natively,
 both routes, on real mutool.
 
+**Review (2026-11-25, `~/.claude-scratch/pdfpane/class1-ab/review.md`): land.** Its own sweep (loadPage, findPage,
+the page-child calls, every script with openDocument or scriptArgs) found no unheld page left; a pure walk with a forced
+`gc()` on 120 long notes: the old line SIGSEGV 3 of 3, the fix rc 0 3 of 3; its edit row (one note's text on a page of
+sticky notes, 120 and 150 notes): master 'could not be read back' in place and on W1 'found it unwritable' with a
+"Segmentation fault", the fix 6 of 6; a page that throws inside the walk: master and the fix alike (written once, no
+crash). Its landing run: 1959 OK, 59/0, boot 272/272. Declared (class 3): a page that throws in the walk leaves the
+written mark out of `made`, as on master.
+
 ## The tab's annotations read raises on a timeout or a non-zero exit (class-1 (B))  *(built 2026-11-25, branch `class1-ab`)*
 
 **The bug (the class-1 triage (B); master 6e62f07; class 1, a lying message, rare trigger).** `annotations()` ran
@@ -202,6 +210,14 @@ before). Red on (B)'s revert too, as it should be.
 
 **No live check.** The error branch and its console line are shipped and unchanged; a real 120 s timeout of the read
 cannot be brought about on purpose in his setup.
+
+**Review (2026-11-25, `~/.claude-scratch/pdfpane/class1-ab/review.md`): land.** The one product caller (the text
+worker) takes the existing error branch; every fixture reads the same count on master and the fix. Its row after a
+failed read: the real ctrl+z and ctrl+y, then a second save (the failure gone; still failing): nothing hidden, the second
+save writes the edit and the removal; master refuses ctrl+y with a false '1 of your change(s) do not fit' and keeps the
+removed mark in the file. Declared (class 3): after a failed read the bar says nothing and existing marks have no hit
+area until the next reload or save; a COMPLETE output with rc != 0 now loses a valid read (an end marker in
+`_ANNOTS_JS` would keep it); the console reason carries mutool's JS stack frame with the deleted script's path.
 
 ## invert "auto" + "simple" redraws the pages when the scheme flips  *(built 2026-11-25, branch `invert-auto`)*
 
