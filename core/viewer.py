@@ -4057,6 +4057,7 @@ class Viewer:
         `rearm` and wakes both workers (v5 0.2)."""
         was_open = self.reads_open
         left = self.disk[0]
+        self._quiet_said = False
         self.disk = (state, seen)
         self.paused = False
         self.reads_open = state == declined.CLAIMED
@@ -4119,9 +4120,36 @@ class Viewer:
                     else declined.disk_line(self.path))
         elif state == declined.GONE:
             line = declined.gone_line(self.path)
+        elif state == declined.WRITING and not self.view.get_status(
+                OVERWRITTEN):
+            tier = self._writing_tier()
+            if tier == "quiet" or (tier == "stopped" and save_reason(
+                    self.view)[0] != "may be damaged"):
+                line = self._writing_reply(tier)
         if line is not None and self._press_dropped:
             line = declined.press_dropped_line(line, state)
         return line
+
+    def _writing_tier(self):
+        """WRITING's tier (EOF 2), first match wins: "unread" (the poll last
+        saw the file change and could not read it -- nothing is said about
+        bytes PdfPane did not read), "stopped" (the file is as PdfPane's
+        own stopped save left it), "quiet" (the poll has seen no change for
+        WRITING_QUIET_S), else "writing"."""
+        seen = self.disk[1]
+        if self._observed is not None and self._observed == self._unread:
+            return "unread"
+        if self._stopped_at is not None and seen == self._stopped_at:
+            return "stopped"
+        if seen is not None and seen == self._observed \
+                and _mono() - self._seen_at >= declined.WRITING_QUIET_S:
+            return "quiet"
+        return "writing"
+
+    def _writing_reply(self, tier=None):
+        """WRITING's line for an action or an answer, by the tier now."""
+        return declined.writing_line(self.path,
+                                     tier or self._writing_tier())
 
     def _say_disk(self):
         """The declined state's line and setting on every view of the
@@ -7585,7 +7613,10 @@ class Viewer:
         if state == "paused":
             return declined.paused_line(self.path)
         if state == declined.WRITING:
-            return declined.writing_line(self.path)
+            said = self.view.get_status(OVERWRITTEN)
+            if said:
+                return said
+            return self._writing_reply()
         if state == declined.RELOADING:
             return declined.reloading_line(self.path)
         if state == declined.GONE:
@@ -7896,6 +7927,10 @@ class Viewer:
                     read_pages=self.read_pages(marks))
             except R.TimedOut as e:
                 e.save_reason = after_timeout(target, before, e)
+                if e.save_reason == "may be damaged":
+                    # The stopped tier's evidence (EOF 2, E1): the file as
+                    # PdfPane's own stopped save left it.
+                    self._stopped_at = file_state(target)
                 raise
         if getattr(done, "in_place_fallback", False):
             # W1's copy-in failed (exit 71), and the save went in place,
@@ -9938,8 +9973,13 @@ class Viewer:
             reading_now = frozenset(self._xml_want) | frozenset(
                 self._xml_urgent) | frozenset(self._xml_solo) \
                 | frozenset(self._xml_inflight)
+        reads = self.reading_state()
+        if reads == declined.WRITING and self._writing_tier() == "unread":
+            # Find All's waiting line makes no %%EOF claim about bytes
+            # PdfPane could not read (EOF 3, the unread tier).
+            reads = "unread"
         return listing.Facts(
-            self.path, self.n_pages(), self.reading_state(),
+            self.path, self.n_pages(), reads,
             self.index_state, self._index_error, self.has_text,
             self.unreadable_pages
             | (session.failed if session is not None else set()),
@@ -11028,6 +11068,7 @@ class Viewer:
         # The hold ends here, before anything below can raise: a `reading`
         # left behind would park every later find for good (B10).
         self._reload_hold = "failed" if error else None
+        self._stopped_at = None         # a landing: the tab reads the file
         if error:
             # The declined state with its reason (0.3), its line on the
             # state's own key; the claim stays, and this file is not
@@ -11593,24 +11634,53 @@ class Viewer:
         was decided on (`seen`), when a reader paused, or for the renderer
         arm. Nothing during a reload. Any change, not only a newer one: a
         PDF replaced by a copy that kept an older mtime (cp -p, rsync -t,
-        unzip, Explorer's copy-and-replace) is a different document too."""
+        unzip, Explorer's copy-and-replace) is a different document too.
+
+        WRITING's tiers (EOF 2) read what this tick observes: the first
+        stat of a new (mtime_ns, size) stamps `_seen_at`; a file that stays
+        as it is past WRITING_QUIET_S posts the quiet (or stopped) line once
+        (the quiet edge); a change after that line takes it away (E5 F4). A
+        completeness that cannot be read now (None) is no verdict: no
+        decide, nothing cached, the unread tier -- the next tick reads
+        again."""
         state, seen = self.disk
         if state == declined.RELOADING:
             return
         claim_gen, claim = self.version
         st = _stat(self.path)
         now = _state_of(st)
+        # The poll's own observation stamps the time (EOF 2, E2).
+        if now != self._observed:
+            self._observed, self._seen_at = now, _mono()
+            if state == declined.WRITING and self._quiet_said:
+                # E5 F4: a held quiet line goes with the quiet it said.
+                self._quiet_said = False
+                sublime.set_timeout(self._say_disk, 0)
         stale = self._renderer_stale and state == declined.CLAIMED
         if now == seen and not self.paused and not stale:
+            # The quiet edge: the tier left "writing" while nothing changed.
+            if state == declined.WRITING and not self._quiet_said \
+                    and self._writing_tier() != "writing":
+                self._quiet_said = True
+                sublime.set_timeout(self._say_disk, 0)
+                sublime.set_timeout(self._lists_say, 0)
             return
         if now is None:
             complete = False
         elif now == claim:
-            complete = self._complete_on_disk() if stale else True
+            # The file the tab read: its completeness is irrelevant, and the
+            # renderer arm re-reads its own claimed bytes once (C4).
+            complete = True
         else:
             known, complete = self._complete_seen
             if known != now:
                 complete = self._complete_on_disk()
+                if complete is None:
+                    # Unreadable now: no verdict, nothing cached; the next
+                    # tick reads again (E4 F1), the unread tier meanwhile.
+                    self._unread = now
+                    return
+                self._unread = None
                 self._complete_seen = (now, complete)
         sublime.set_timeout(
             lambda n=now, c=complete, g=claim_gen, s=st:
@@ -14318,13 +14388,26 @@ def set_save_status(view, reason, name, at=None, copy=None, holds=None):
             [copy, holds] if copy else []))
         if other.id() == view.id():
             line = text
+    _resay_writing(view)
     return line
+
+
+def _resay_writing(view):
+    """The stopped tier's held line follows the save line (EOF 2): held
+    only while the save line does not itself say "may be damaged" (C6), so
+    a Discard, a ctrl+z or a second ctrl+s brings it at once. The Viewer is
+    found by viewer_of, so a clone's save line reaches its tab (clone pin
+    C); only in WRITING."""
+    viewer = viewer_of(view)
+    if viewer is not None and viewer.disk[0] == declined.WRITING:
+        viewer._say_disk()
 
 
 def clear_save_status(view):
     for other in buffer_views(view):
         other.erase_status(SAVE_STATUS)
         other.settings().erase("pdf_pane_save_reason")
+    _resay_writing(view)
 
 
 def _built_of_text(value):
@@ -15186,16 +15269,31 @@ def _answered(record, ok):
     the window stays enabled and the async thread is frozen while it is
     up, so the same guards again, and completeness: a tab closed, a state
     `claimed` (a put-back, a palette Reload) or `reloading`, or a claim_gen
-    that moved does nothing; a file a build is still writing gives the
-    line and no reload; otherwise reload()."""
+    that moved does nothing; otherwise the file is read (complete_on_disk,
+    EOF 1.2):
+
+      * None (cannot be read now): unreadable_line, no reload, no decide;
+      * False (does not end with %%EOF): decide(now, False) -- CHANGED
+        becomes WRITING, and that state's reply is said, unless the file
+        is exactly the claim again (the put-back: CLAIMED, no line); no
+        reload, and from then on the poll's tiers;
+      * True: reload()."""
     if not ok:
         return
     tab, viewer = _record_tab(record)
     if viewer is None or record.claim_gen != viewer.claim_gen \
             or viewer.disk[0] != declined.CHANGED:
         return
-    if not complete_on_disk(viewer.path):
-        viewer.tab_place._set_sync_status(declined.writing_line(viewer.path))
+    ends = complete_on_disk(viewer.path)
+    if ends is None:
+        viewer.tab_place._set_sync_status(
+            declined.unreadable_line(viewer.path))
+        return
+    if not ends:
+        viewer.decide(file_state(viewer.path), False, viewer.claim_gen)
+        if viewer.disk[0] != declined.CLAIMED:
+            viewer.tab_place._set_sync_status(
+                viewer.state_reply(viewer.disk[0]))
         return
     viewer.reload()
 

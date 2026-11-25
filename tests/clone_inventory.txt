@@ -847,3 +847,8 @@ core/viewer.py:9724	Viewer._reloaded	field.on.other	place._status_line	P	each pl
 core/viewer.py:2984	Viewer._say_final	timer.any	write	N	not bound to a view (a window, the generation, a job, a search generation)
 core/viewer.py:4025	Viewer.asks_first	viewer.bare.self.view	arg of unwritten	T	the keyed view, on purpose: save net, hand-over, marks' state, loading (one key per buffer)
 core/viewer.py:4026	Viewer.asks_first	viewer.self.view	settings	T	the keyed tab's always_prompt_for_file_reload, as decide read it (the declined-reload rule's step 4, F1)
+core/viewer.py:4124	Viewer._disk_line	viewer.bare.self.view	arg of save_reason	B	EOF 2: the save line is the buffer's (set_save_status writes every view); the stopped line follows it
+core/viewer.py:4120	Viewer._disk_line	viewer.self.view	get_status	T	EOF 2: the write-nothing warning is said on every view at once; the tab's copy is the buffer's
+core/viewer.py:7613	Viewer.state_reply	viewer.self.view	get_status	T	EOF 2: the write-nothing warning is said on every view at once; the tab's copy is the buffer's
+core/viewer.py:11653	Viewer._tick_disk	timer.any	self._say_disk	N	not bound to a view (a window, the generation, a job, a search generation)
+core/viewer.py:11661	Viewer._tick_disk	timer.any	self._lists_say	N	not bound to a view (a window, the generation, a job, a search generation)

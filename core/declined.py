@@ -175,12 +175,38 @@ def press_dropped_line(line, state):
             "search again")
 
 
-def writing_line(path):
-    """An explicit action, or the ask's answer, while the file has no
-    %%EOF at its end (v5 1.1, design 1.3)."""
-    return ("PdfPane: %s on disk has no %%%%EOF at its end (a build may "
-            "still be writing it) -- once it is done, PdfPane: Reload reads "
-            "it" % _base(path))
+#: EOF 2: no change the poll saw for this long moves WRITING's line to the
+#: "quiet" tier (his answer of 2026-11-25: 30 s, and the quiet line is held
+#: on the bar).
+WRITING_QUIET_S = 30
+
+
+def writing_line(path, tier="writing"):
+    """WRITING's line (EOF 2, 3), by tier -- each says only what PdfPane
+    observed, and none names Reload: "writing" (the poll saw the file change
+    less than WRITING_QUIET_S ago, or has not seen it yet), "quiet" (no
+    change seen for WRITING_QUIET_S), "stopped" (the file is as PdfPane's
+    stopped save left it), "unread" (the poll saw it change and could not
+    read it: nothing is said about its bytes)."""
+    name = _base(path)
+    if tier == "quiet":
+        return ("PdfPane: %s on disk does not end with %%%%EOF and has not "
+                "changed for %d s -- it may be cut short or have bytes after "
+                "its end" % (name, WRITING_QUIET_S))
+    if tier == "stopped":
+        return ("PdfPane: %s on disk does not end with %%%%EOF ever since "
+                "PdfPane stopped its save -- it may be damaged" % name)
+    if tier == "unread":
+        return ("PdfPane: %s changed on disk and could not be read just now"
+                % name)
+    return "PdfPane: %s on disk does not end with %%%%EOF" % name
+
+
+def unreadable_line(path):
+    """The ask's Reload answered while the file cannot be read at that
+    moment (_answered, EOF 1.2): nothing reloaded, nothing decided."""
+    return ("PdfPane: %s could not be read just now -- it was not reloaded"
+            % _base(path))
 
 
 def reloading_line(path):
