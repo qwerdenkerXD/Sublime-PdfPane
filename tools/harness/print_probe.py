@@ -1702,6 +1702,87 @@ if mupdf is not None:
           "edit\"" % (blue.kind, blue.obj) in said, said[-400:])
 
 
+if mupdf is not None:
+    # EOF (the review's F1 and F4): a file mutool had to repair, or one
+    # without %%EOF, opens on the recoverable verdict's boxes -- and prints
+    # on them, with no marks; with marks, a repaired file's copy is refused
+    # by mutool, and the print goes on without them, saying so with no
+    # ctrl+s. Real mutool, the committed tests/fixtures/eof/ files.
+    import re as _re
+
+    def eof_tab(name, source, data=None):
+        path = os.path.join(TMP, name)
+        if data is None:
+            shutil.copyfile(source, path)
+        else:
+            with open(path, "wb") as f:
+                f.write(data)
+        try:
+            boxes = mupdf.geometry(path)
+        except R.DamagedDocument as e:
+            boxes = e.boxes
+        view = View(window, file_name=path,
+                    settings={"pdf_pane_path": path, "pdf_pane": True})
+        window.active = view
+        viewer = FakeViewer(view, path, mupdf, boxes=boxes)
+        V.VIEWERS[view.id()] = viewer
+        return path, view, viewer
+
+    def printed(view, seconds=180):
+        with quiet() as said:
+            del window.panels[:]
+            html_print(view)
+            if PR._job is None and window.panels:
+                window.panels[-1][2]("1-3")     # the range prompt (70 pages)
+            job = PR._job
+            wait_job(job, seconds)
+        return job, said.getvalue()
+
+    eof_fix = os.path.join(FIX, "eof")
+    # EOF-P1: no marks. Revert: printing._run without its DamagedDocument
+    # handler (both fail, "could not prepare the pages ... source.pdf").
+    for label, source, pages in (
+            ("pdfunite", os.path.join(eof_fix,
+                                      "pdfunite-outline+outline.pdf"), 6),
+            ("cut30", os.path.join(eof_fix, "outline+mark-cut30.pdf"), 3)):
+        reset()
+        path, view, viewer = eof_tab("eof %s.pdf" % label, source)
+        job, said = printed(view)
+        check("EOF-P1 %s (no marks): printed, every page asked for" % label,
+              job is not None and job.final == "done"
+              and window.status[-1:] == [PR.ALL_IN % pages],
+              repr((job and job.final, window.status[-1:])))
+    # EOF-P2: a repaired file (outline.pdf, its startxref stale) with one
+    # pending mark: the print goes on without it; the bar says so and
+    # names no ctrl+s; the console has mutool's sentence, named by the
+    # tab's file, no traceback; the mark stays pending. Revert: the
+    # "repaired" branch removed (master's "save (ctrl+s) and print again",
+    # never printed).
+    reset()
+    with open(os.path.join(FIX, "outline.pdf"), "rb") as f:
+        data = f.read()
+    found = list(_re.finditer(rb"startxref\s+(\d+)", data))[-1]
+    data = (data[:found.start(1)] + b"9" * (found.end(1) - found.start(1))
+            + data[found.end(1):])
+    path, view, viewer = eof_tab("eof stale.pdf", None, data)
+    viewer.pending = [V.PendingMark("add", R.PageAnnotation(
+        0, "Highlight", [(20.0, 20.0, 280.0, 40.0)], "", V.HIGHLIGHT_COLOUR))]
+    job, said = printed(view)
+    want = PR.MARKS_REFUSED % "eof stale.pdf"
+    check("EOF-P2 a repaired file with a mark: printed without it, the bar "
+          "says mutool refused, no ctrl+s",
+          job is not None and job.final == "done"
+          and window.status[-1:] == [want] and "ctrl+s" not in want,
+          repr((job and job.final, window.status[-1:])))
+    check("EOF-P2 ... the console: mutool's sentence, the tab's file, no "
+          "traceback, no temp name",
+          "Can't do incremental writes on a repaired file" in said
+          and "a copy of eof stale.pdf" in said
+          and "Traceback" not in said and "source.pdf" not in said,
+          said[-400:])
+    check("EOF-P2 ... and the mark is still pending", len(viewer.pending) == 1)
+
+
 # ---------------------------------------------------------------- the end
 
 reset()

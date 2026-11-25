@@ -20085,6 +20085,17 @@ def _sha(path):
     return hashlib.sha256(read(path)).hexdigest()
 
 
+def _both_streams(fn):
+    """What fn printed on both streams -- Sublime's console shows both, and
+    a traceback goes to stderr (still printed)."""
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+        fn()
+    text = out.getvalue()
+    sys.stdout.write(text)
+    return text
+
+
 def _repaired_case(row_no, label, source):
     """A file mutool had to repair, in place and through W1 (forced): the
     load line is the fact only; a mark through the real Highlight command
@@ -20112,7 +20123,7 @@ def _repaired_case(row_no, label, source):
             want = savenet.status_line("repaired", 1, base)
             target = os.path.join(folder(), "the copy %s %s.pdf"
                                   % (label, route))
-            printed2 = console(lambda: save_as(view, target))
+            printed2 = _both_streams(lambda: save_as(view, target))
             said2 = line(view)
             view.buf.name = path
             check("row %d %s: the load line states the fact only"
@@ -20137,10 +20148,13 @@ def _repaired_case(row_no, label, source):
                   and unwritten(view) == 1 and _sha(path) == src_sha,
                   repr((said2, os.path.exists(target), unwritten(view))))
             check("row %d %s: the Save As message names the tab's file (a "
-                  "copy of it), never PdfPane's temp copy; mutool's words "
-                  "on the console" % (row_no, route),
+                  "copy of it), never PdfPane's temp copy -- nor does the "
+                  "console's traceback, whose chained cause would (the "
+                  "rig's F3); mutool's words on the console"
+                  % (row_no, route),
                   ("refused to add to a copy of %s" % base) in printed2
                   and "saveas-" not in printed2
+                  and "During handling of the above exception" not in printed2
                   and "Can't do incremental writes on a repaired file"
                   in printed2, repr(printed2[-300:]))
         finally:
@@ -20230,6 +20244,7 @@ def _():
               viewer.disk[0] == "writing"
               and said == savenet.status_line("no eof", 1,
                                               os.path.basename(path))
+              and "at the last save attempt" in said
               and "Reload" not in said and unwritten(view) == 1, repr(said))
 
 
@@ -20249,8 +20264,37 @@ def _():
               viewer.disk[0] == "writing"
               and said == savenet.status_line("no eof", 1,
                                               os.path.basename(path))
+              and "at the last save attempt" in said
               and "Reload" not in said and not os.path.exists(target)
               and unwritten(view) == 1, repr(said))
+
+
+@row(8804)
+def _():
+    # The review's F2 (class 1): ctrl+s over a build's leftover (no
+    # %%EOF), then the build finishes -- a complete file -- and the tick
+    # declines it: the held save line is the attempt's finding, still true
+    # (master's present-tense "does not end with %%EOF" was then false).
+    # Revert: the present-tense wording.
+    path, view, viewer = _leftover_over("f2", "lualatex-fatal-leftover.pdf")
+    console(lambda: ctrl_s(view))
+    said = line(view) or ""
+    shutil.copyfile(FIXTURE, path)
+    st = os.stat(path)
+    os.utime(path, ns=(st.st_mtime_ns + 3 * 10 ** 9,
+                       st.st_mtime_ns + 3 * 10 ** 9))
+    tick(viewer)
+    run_for(1500)
+    viewer = V.for_view(view) or viewer
+    held = line(view) or ""
+    check("row 8804: the 'no eof' line names the save attempt; once the "
+          "build ends with a complete file it is still held, and still "
+          "true", said == savenet.status_line(
+              "no eof", 1, os.path.basename(path)) and held == said
+          and R.ends_with_eof(path) is True
+          and "at the last save attempt" in held
+          and "does not end" not in held and unwritten(view) == 1,
+          repr((said, held, viewer.disk[0])))
 
 
 @row(9906)
@@ -20313,6 +20357,7 @@ def _():
     check("row 9908: unreadable at save -> the unread line, no %%EOF claim, "
           "no Reload", said == savenet.status_line("unread", 1,
                                                     "unread908.pdf")
+          and "at the last save attempt" in said and "just now" not in said
           and "Reload" not in said, repr(said))
 
 

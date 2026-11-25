@@ -974,11 +974,12 @@ class TestStatusLine(unittest.TestCase):
         # sentence is on the console.
         "repaired": "PdfPane: your 2 marks are not in thesis.pdf yet -- "
                     "mutool refused to write them (see the console)",
-        "no eof": "PdfPane: your 2 marks are not in thesis.pdf yet -- "
-                  "thesis.pdf changed on disk and does not end with %%EOF",
-        "unread": "PdfPane: your 2 marks are not in thesis.pdf yet -- "
-                  "thesis.pdf changed on disk and could not be read just "
-                  "now",
+        # Both worded as the attempt's finding: held until the marks are
+        # written, they stay true when the file changes (review F2).
+        "no eof": "PdfPane: your 2 marks are not in thesis.pdf yet -- at the "
+                  "last save attempt thesis.pdf did not end with %%EOF",
+        "unread": "PdfPane: your 2 marks are not in thesis.pdf yet -- at the "
+                  "last save attempt thesis.pdf could not be read",
     }
     COPY = "C:\\T\\pdfpane-saveas-x.pdf"
 
@@ -1285,21 +1286,23 @@ class TestStatusLine(unittest.TestCase):
         """EOF U7: "repaired", "no eof" and "unread" are the same line for
         1 and 2 marks' counts, on the tab and on a clone, with a Viewer and
         without -- no Reload, no Save As, no remedy at all (C21, C25) --
-        and the lengths the rig's R1 measures. Revert: the rev3 bar text
-        (mutool's quote and "Save As writes them into a copy")."""
+        and the lengths the rig's R1 measures; "no eof" and "unread" say
+        what the last save attempt found, never the file's present state
+        (review F2). Reverts: the rev3 bar text (mutool's quote and "Save
+        As writes them into a copy"); the present-tense "changed on disk
+        and does not end with %%EOF"."""
         one = {
             "repaired": "PdfPane: your 1 mark is not in thesis.pdf yet -- "
                         "mutool refused to write it (see the console)",
-            "no eof": "PdfPane: your 1 mark is not in thesis.pdf yet -- "
-                      "thesis.pdf changed on disk and does not end with "
+            "no eof": "PdfPane: your 1 mark is not in thesis.pdf yet -- at "
+                      "the last save attempt thesis.pdf did not end with "
                       "%%EOF",
-            "unread": "PdfPane: your 1 mark is not in thesis.pdf yet -- "
-                      "thesis.pdf changed on disk and could not be read just "
-                      "now",
+            "unread": "PdfPane: your 1 mark is not in thesis.pdf yet -- at "
+                      "the last save attempt thesis.pdf could not be read",
         }
         lengths = {("repaired", 1): 93, ("repaired", 2): 97,
-                   ("no eof", 1): 103, ("no eof", 2): 105,
-                   ("unread", 1): 106, ("unread", 2): 108}
+                   ("no eof", 1): 107, ("no eof", 2): 109,
+                   ("unread", 1): 102, ("unread", 2): 104}
         for reason in one:
             for n, want in ((1, one[reason]), (2, self.TABLE[reason])):
                 for here in (True, False):
@@ -1314,6 +1317,11 @@ class TestStatusLine(unittest.TestCase):
                 self.assertNotIn("Save As", want, reason)
                 self.assertNotIn("again", want, reason)
         self.assertNotIn("incremental", one["repaired"])
+        for reason in ("no eof", "unread"):
+            self.assertIn("-- at the last save attempt thesis.pdf ",
+                          one[reason])
+            self.assertNotIn("just now", one[reason])
+            self.assertNotIn("does not end", one[reason])
 
     def test_the_table_is_every_reason(self):
         self.assertEqual(sorted(self.TABLE), sorted(savenet.REASONS))

@@ -6,7 +6,9 @@ rule for a complete PDF on disk").
     python3 tests/fixtures/build-eof-fixtures.py
 
 Needs mutool only (1.23.10 measured); every annotation's date is fixed, so
-a rerun gives the same bytes. The derived files:
+a rerun gives the same bytes -- but for outline+mark.pdf and its 90 % cut:
+mutool writes a fresh second /ID into an xref-stream file's append (its
+length is fixed, so every size and cut point stays). The derived files:
 
 base.pdf                 `mutool create`: one page of text.
 rev1.pdf                 base.pdf + 1 note (an incremental save).
@@ -34,6 +36,9 @@ pdfunite-verify+note.pdf      pdfunite (poppler 24.02.0) of verify.pdf + 1
                               note: 70 pages, 6 annotations; ends with
                               %%EOF, and mutool repairs it (its trailer's
                               /Size is too small, poppler bug 106758).
+pdfunite-outline+outline.pdf  pdfunite of outline.pdf twice: 6 pages, no
+                              annotations; ends with %%EOF, repaired (the
+                              print row's: nothing to bake).
 luatex-midbuild.pdf           a LuaTeX run's PDF sampled mid-build: no
                               %%EOF.
 lualatex-fatal-leftover.pdf   what a LuaLaTeX fatal error left: 13,043
@@ -187,7 +192,7 @@ def main():
              "%s should not end with %%EOF, and read without a repair"
              % name)
     for name in ("verify+note-nines.pdf", "verify+nul.pdf",
-                 "pdfunite-verify+note.pdf"):
+                 "pdfunite-verify+note.pdf", "pdfunite-outline+outline.pdf"):
         need(ends_with_eof(at(name)) and repairs(at(name)),
              "%s should end with %%EOF, and mutool repair it" % name)
     for name in ("luatex-midbuild.pdf", "lualatex-fatal-leftover.pdf"):
