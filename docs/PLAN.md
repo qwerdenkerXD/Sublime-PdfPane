@@ -122,7 +122,7 @@ more mark elsewhere, so the save truly writes):
 | ctrl+z of a pending addition | pops it (to `undone`) | took back one highlight -- ctrl+y to put it back | TRUE: not written |
 | ctrl+z of a pending edit | pops it | took back one text (one highlight) -- ctrl+y to put it back | FALSE: the mark stays, only the edit goes |
 | ctrl+z of a pending removal | pops it | text will be removed on the next save -- ctrl+z again to keep it | FALSE: the save keeps it (RV9905) |
-| ctrl+z of a mark saved this session (`made`) | queues its removal | highlight will be removed on the next save -- ctrl+z again to keep it | TRUE: removed |
+| ctrl+z of a mark saved this session (`made`) | queues its removal | highlight will be removed on the next save -- ctrl+z again to keep it | TRUE: removed -- except a mark whose text PdfPane edited and saved since (F2 below, open) |
 | ctrl+z twice on it | the second pops that removal | highlight will be removed on the next save -- ... | FALSE: the save keeps it |
 | ctrl+y of an addition | puts it back | put back one highlight | TRUE: written |
 | ctrl+y of an edit | puts it back | put back one text | FALSE: the mark never left, the edit comes back |
@@ -134,6 +134,7 @@ more mark elsewhere, so the save truly writes):
 | ctrl+z refused: the saved mark's number names another mark (M3, K6) | nothing | the read's hiding line: "1 of your change(s) do not fit X as it reads now -- hidden; a save tries them against the file and lists any that no longer fit" | FALSE: nothing was queued; the save tries and lists nothing |
 | ctrl+y refused: the undone entry does not fit (M3, K6) | nothing | the same hiding line | FALSE: the same |
 | either key while the tab is saved or read back | nothing | "X is being saved / read back -- mark again in a moment" | TRUE (row 149) |
+| ctrl+z after Remove; ctrl+y after Remove of a pending mark | (as above) | Remove's own sync line ("text will be removed -- ctrl+s to do it, ctrl+z to keep it"; "took the highlight back -- it was never saved") stays up SYNC_STATUS_MS, 6000 ms, beside the true line and past it (a status message lasts 4-5 s) | FALSE (the review's F1) |
 
 **The fix** (d500932; only the lines -- what undo and redo do is unchanged). A removal taken back says
 "PdfPane: <kind> kept -- ctrl+y to remove it": the command tells it from a queued one by whether the returned mark
@@ -143,20 +144,36 @@ back", its redo "PdfPane: put back the note's edit". The refusals say "PdfPane: 
 back" ("that change": an undone entry can come from Discard or a Remove of a pending mark, not only ctrl+z). The
 read's hiding line stays where it is true, at a read.
 
-**Rows.** `savenet_probe.py` 1511-1517 (4374fb4, 725e6d9): the real commands, then a save, and the file after it.
-1511 RV9905 (Remove, ctrl+z: "text kept"; the file keeps 'beta'); 1512 ctrl+z twice on a saved highlight ("will be
+And Remove's own line goes with the act it announced (24fc1fa, the review's F1): `remove_annotation` records its
+line's generation (`mark_line_gen`, -1 until Remove says one) after each of its two `_set_sync_status` calls, and both
+commands, after an undo or redo that ran (neither None nor STALE), call `clear_sync_status(mark_line_gen)`. That is
+the generation-gated clear the expiry timer already uses ("take the message down, unless a newer one has replaced
+it"), so it takes down only Remove's line, and only while it is the current one.
+
+**Open: F2, the edited mark** (the review's; it changes what undo does and what counts as the same record, so it gets
+its own design). A mark made this session, saved, then its text edited and saved: `made` and `booked` keep the add's
+record, and every edit moves the record's date. ctrl+z then either queues a removal that the save refuses as "no
+longer fit (it was changed by another program)" -- the flush's re-read not landed yet -- or, once it has, is refused
+with "your last saved mark no longer fits X (it was changed by another program)". PdfPane changed it, and the user
+cannot ctrl+z their own note; nothing is lost. The review's prototype: `~/.claude-scratch/pdfpane/undo-line/rv/`
+`proto-made-rebase.diff`.
+
+**Rows.** `savenet_probe.py` 1511-1518 (4ad287b, 068e263, 2c75e0c): the real commands, then a save, and the file
+after it. 1511 RV9905 (Remove, ctrl+z: "text kept", Remove's line gone; the file keeps 'beta'); 1512 ctrl+z twice on a saved highlight ("will be
 removed", then "highlight kept"; the save keeps it); 1513 ctrl+z of an edit (the saved text kept); 1514 its ctrl+y
 (the edit written); 1515 and 1516 the refused ctrl+z and ctrl+y (row 198's stale `made` and `undone` entries: the
 mark that took the number kept, no "no longer fit" line from the save); 1517 the lines that were true, each against
-the save. Red on master: 1511-1516; 1517 green.
+the save; 1518 Remove of a pending highlight then ctrl+y ("put back", Remove's line gone, the save writes it) and its
+arm "a newer line stays" (a sync line set after Remove's is left up). Red on master: 1511-1516; 1517 green. 1511 and
+1518's first arm were red again on 0ef9968 (Remove's line still up); its second arm green.
 
-**Reverts** (each alone on d500932, pycache purged, `PYTHONDONTWRITEBYTECODE=1`): the pending check off -> 1511 and
-1512 red; the edit's ctrl+z line off -> 1513 red; its ctrl+y line off -> 1514 red; either refusal back to the hiding
-line -> 1515, 1516 red. Each red on its own rows only; 1517 green in all five.
+**Reverts** (each alone, pycache purged, `PYTHONDONTWRITEBYTECODE=1`). On d500932 (the line fix before the rebase
+onto 6fc8bcf; 0ef9968 after it): the pending check off -> 1511 and 1512 red; the edit's ctrl+z line off -> 1513 red;
+its ctrl+y line off -> 1514 red; either refusal back to the hiding line -> 1515, 1516 red; 1517 green in all five. On
+24fc1fa: ctrl+z's clear off -> 1511 red; ctrl+y's clear off -> 1518's first arm red; ctrl+y's clear without the
+generation -> 1518's "a newer line stays" red. Each red on its own rows only.
 
-**Left as it was.** After Remove then ctrl+z, Remove's own sync line ("text will be removed -- ctrl+s to do it, ctrl+z
-to keep it") stays on the bar until its timer, beside the new "kept" line (printed by row 1511); it is Remove's line,
-not undo's, and outside this fix's scope. "text" for a sticky note is every mark line's `kind.lower()`.
+"text" for a sticky note is every mark line's `kind.lower()`.
 
 ## The post-save walk holds its page: no SIGSEGV on a page of commented marks (class-1 (A))  *(built 2026-11-25, branch `class1-ab`)*
 
