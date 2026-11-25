@@ -5555,7 +5555,7 @@ class TestClones(unittest.TestCase):
         self.assertIn("self._ranges", _code(self.VIEWER["Viewer._next_batch"]))
         evict = _code(self.VIEWER["Viewer.evict"])
         self.assertIn("ranges = list(self._ranges)", evict)
-        self.assertIn("self.layout.evict(resident, ranges, budget)", evict)
+        self.assertIn("dropped_for_budget(resident, ranges, budget)", evict)
         read = _code(self.VIEWER["Place.read_visible"])
         self.assertIn("self.viewer.clone_range(self.view)", read)
 
@@ -7523,7 +7523,7 @@ class TestTheSheetIsAMemoInput(unittest.TestCase):
         "deliver": "a raster arrives; a page lost to the failed sheet",
         "evict": "a raster or a stretched raster dropped for the budget",
         "_drop_rasters": "every sheet goes: a reload, an invert, a tint",
-        "flush_pending": "a save drops the saved pages' rasters",
+        "_drop_saved_rasters": "a save drops the saved pages' rasters",
         "invalidate": "a zoom keeps the stretched pages, after "
                       "_drop_rasters",
     }
@@ -7587,3 +7587,272 @@ class TestTheSheetIsAMemoInput(unittest.TestCase):
         self.assertEqual(sorted(writes),
                          ["bad", "bad_alias", "bad_aug", "bad_late",
                           "bad_method", "good", "good_form"])
+
+
+def _is_cond(node):
+    """`self.cond`, the render worker's lock."""
+    return _self_attr(node, ("cond",)) is not None
+
+
+def _lexical(function, visit, locked=False):
+    """Call visit(node, locked) for every node of `function`, `locked` True
+    inside a `with self.cond:` block (lexically: a def or lambda written
+    there counts as inside)."""
+    def walk(node, locked):
+        visit(node, locked)
+        if isinstance(node, (ast.With, ast.AsyncWith)):
+            for item in node.items:
+                walk(item, locked)
+            inner = locked or any(_is_cond(item.context_expr)
+                                  for item in node.items)
+            for statement in node.body:
+                walk(statement, inner)
+            return
+        for child in ast.iter_child_nodes(node):
+            walk(child, locked)
+    walk(function, locked)
+
+
+def _attr_writes(function, name):
+    """[(node, locked)] for every write of `self.<name>` in `function`: a
+    store (`self.x = `, `self.x[k] = `, `self.x += `), a del of it or an
+    entry, and a call of one of its writing methods."""
+    found = []
+
+    def target_hit(target):
+        if isinstance(target, ast.Subscript):
+            target = target.value
+        return _self_attr(target, (name,)) is not None
+
+    def visit(node, locked):
+        if isinstance(node, (ast.Assign, ast.AnnAssign, ast.AugAssign)):
+            targets = (node.targets if isinstance(node, ast.Assign)
+                       else [node.target])
+            if any(target_hit(t) for t in targets):
+                found.append((node, locked))
+        elif isinstance(node, ast.Delete):
+            if any(target_hit(t) for t in node.targets):
+                found.append((node, locked))
+        elif isinstance(node, ast.Call) \
+                and isinstance(node.func, ast.Attribute) \
+                and node.func.attr in _SHEET_WRITE_METHODS \
+                and _self_attr(node.func.value, (name,)):
+            found.append((node, locked))
+    _lexical(function, visit)
+    return found
+
+
+def _viewer_methods(source):
+    """{name: def} of class Viewer's methods in `source`."""
+    for node in ast.parse(source).body:
+        if isinstance(node, ast.ClassDef) and node.name == "Viewer":
+            return {item.name: item for item in node.body
+                    if isinstance(item, (ast.FunctionDef,
+                                         ast.AsyncFunctionDef))}
+    return {}
+
+
+def _unlocked_cache_writes(source):
+    """[(method, line)] of every write of self.cache in class Viewer that
+    is not inside a `with self.cond:` block, __init__'s `self.cache = {}`
+    exempt."""
+    bare = []
+    for name, function in _viewer_methods(source).items():
+        for node, locked in _attr_writes(function, "cache"):
+            if locked:
+                continue
+            if name == "__init__" and isinstance(node, ast.Assign) \
+                    and ast.unparse(node) == "self.cache = {}":
+                continue
+            bare.append((name, node.lineno))
+    return bare
+
+
+#: A call that reads the settings: none may run under the render cond.
+_SETTINGS_READS = {"_int_setting", "settings", "budget_bytes",
+                   "load_settings"}
+
+
+def _settings_reads_under_cond(source):
+    """[(function, line, call)] of every settings read inside a `with
+    self.cond:` block, anywhere in the module."""
+    found = []
+    for function in _functions(ast.parse(source)):
+        def visit(node, locked, function=function):
+            if not locked or not isinstance(node, ast.Call):
+                return
+            func = node.func
+            called = (func.id if isinstance(func, ast.Name) else
+                      func.attr if isinstance(func, ast.Attribute) else None)
+            if called in _SETTINGS_READS:
+                found.append((function.name, node.lineno,
+                              ast.unparse(node)))
+        _lexical(function, visit)
+    return sorted(set(found))
+
+
+class TestTheBudgetHoldsThePrefetch(unittest.TestCase):
+    """The budget's rule (docs/PLAN.md, "The budget holds the prefetch
+    (S1)"): K1 keep -- evict drops resident pages off screen farthest first
+    until the charges fit; K2 ask -- _next_batch renders a window page only
+    if K1 would keep it; K3 forget -- a page's remembered charge goes when
+    its raster can differ. Pins W-a to W-h; the behaviour is
+    tools/harness/budget_probe.py's."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.source = _read("viewer.py")
+        cls.methods = _viewer_methods(cls.source)
+
+    def test_w_a_one_reader_of_the_setting(self):
+        found = []
+        for name in _core_files():
+            tree = _tree(name)
+            for function in _functions(tree):
+                for node in ast.walk(function):
+                    if isinstance(node, ast.Constant) \
+                            and node.value == "cache_budget_mb":
+                        found.append((name, function.name))
+            found += [(name, None) for node in tree.body
+                      if not isinstance(node, (ast.FunctionDef,
+                                               ast.ClassDef))
+                      for sub in ast.walk(node)
+                      if isinstance(sub, ast.Constant)
+                      and sub.value == "cache_budget_mb"]
+        self.assertEqual(found, [("viewer.py", "budget_bytes")])
+
+    def test_w_b_k2_asks_what_k1_keeps(self):
+        batch = _code(self.methods["_next_batch"])
+        self.assertIn("for p in set(missing) | self.inflight:", batch)
+        self.assertIn("charges[p] = self.charged.get(p, 1)", batch)
+        self.assertIn("dropped_for_budget(charges, self._ranges, "
+                      "self.budget)", batch)
+        self.assertLess(batch.index("missing = [p for p in self.wanted"),
+                        batch.index("dropped_for_budget("))
+        self.assertLess(batch.index("dropped_for_budget("),
+                        batch.index("on_screen = "))
+        # sync_wanted publishes the budget under the cond, read outside it.
+        sync = self.methods["sync_wanted"]
+        published, read = [], []
+
+        def visit(node, locked):
+            if isinstance(node, ast.Assign) \
+                    and ast.unparse(node) == "self.budget = budget":
+                published.append(locked)
+            if isinstance(node, ast.Call) \
+                    and ast.unparse(node) == "budget_bytes()":
+                read.append(locked)
+        _lexical(sync, visit)
+        self.assertEqual((published, read), ([True], [False]))
+        # evict builds the kept pages' memos between its two passes.
+        evict = _code(self.methods["evict"])
+        first = evict.index("dropped_for_budget(")
+        built = evict.index("self.html(", first)
+        self.assertGreater(evict.index("dropped_for_budget(", built), built)
+        self.assertEqual(evict.count("dropped_for_budget("), 2)
+
+    def test_w_c_the_writers_of_the_charges(self):
+        writers = sorted(name for name, function in self.methods.items()
+                         if _attr_writes(function, "charged"))
+        self.assertEqual(writers, sorted([
+            "__init__", "evict", "deliver", "_drop_rasters",
+            "_drop_saved_rasters"]))
+
+    def test_w_d_the_charges_are_no_sheet_input(self):
+        for name in ("sheet", "html", "page_bands", "bands_held"):
+            with self.subTest(name):
+                read = [n for n in ast.walk(self.methods[name])
+                        if _self_attr(n, ("charged",))]
+                self.assertEqual(read, [], name)
+
+    def test_w_e_a_page_whose_raster_goes_loses_its_charge(self):
+        """Every pop of a page's raster pops its charge, except evict's:
+        a page dropped for the budget keeps its charge, which is what K2
+        reads."""
+        popping = []
+        for name, function in self.methods.items():
+            cache_pops = [ast.unparse(node.args[0])
+                          for node in ast.walk(function)
+                          if isinstance(node, ast.Call)
+                          and isinstance(node.func, ast.Attribute)
+                          and node.func.attr == "pop" and node.args
+                          and _self_attr(node.func.value, ("cache",))]
+            if not cache_pops:
+                continue
+            popping.append(name)
+            if name == "evict":
+                continue
+            charge_pops = [ast.unparse(node.args[0])
+                           for node in ast.walk(function)
+                           if isinstance(node, ast.Call)
+                           and isinstance(node.func, ast.Attribute)
+                           and node.func.attr == "pop" and node.args
+                           and _self_attr(node.func.value, ("charged",))]
+            self.assertEqual(sorted(cache_pops), sorted(charge_pops), name)
+        self.assertEqual(sorted(popping), ["_drop_saved_rasters", "evict"])
+
+    def test_w_f_every_write_of_the_cache_holds_the_cond(self):
+        """K2 iterates the cache on the worker, under the cond."""
+        self.assertEqual(_unlocked_cache_writes(self.source), [])
+
+    def test_w_f_the_pin_sees_an_unlocked_write(self):
+        """W-f's control: a planted unlocked pop, and revert R9."""
+        source = textwrap.dedent('''
+            class Viewer:
+                def __init__(self):
+                    self.cache = {}
+                def good(self, page):
+                    with self.cond:
+                        self.cache.pop(page, None)
+                def bad(self, page):
+                    self.cache.pop(page, None)
+                def bad_store(self, page, url):
+                    with self.text_cond:
+                        self.cache[page] = url
+            ''')
+        self.assertEqual([name for name, _line
+                          in _unlocked_cache_writes(source)],
+                         ["bad", "bad_store"])
+        saved = textwrap.dedent('''
+            class Viewer:
+                def _drop_saved_rasters(self, pages):
+                    for page in pages:
+                        self.cache.pop(page, None)
+                        self.charged.pop(page, None)
+                        self._html.pop(page, None)
+            ''')
+        self.assertEqual([name for name, _line
+                          in _unlocked_cache_writes(saved)],
+                         ["_drop_saved_rasters"])
+
+    def test_w_g_the_default_is_one_number(self):
+        default = _constant("viewer.py", "DEFAULT_CACHE_BUDGET_MB")
+        with open(src("PdfPane.sublime-settings"), encoding="utf-8") as fh:
+            shipped = json.loads(strip_comments(fh.read()))
+        self.assertEqual(shipped["cache_budget_mb"], default)
+        readme = " ".join(_read("README.md").split())
+        self.assertIn("`cache_budget_mb` (%d by default" % default, readme)
+
+    def test_w_h_no_settings_read_under_the_cond(self):
+        """The worker never touches the settings API, and the UI thread
+        never holds the cond across one (a5 F1)."""
+        self.assertEqual(_settings_reads_under_cond(self.source), [])
+
+    def test_w_h_the_pin_sees_a_read_under_the_cond(self):
+        """W-h's control: revision 2's `self.budget = budget_bytes()`
+        under the lock."""
+        source = textwrap.dedent('''
+            class Viewer:
+                def sync_wanted(self):
+                    cap = self.batch_cap()
+                    with self.cond:
+                        self.cap = cap
+                        self.budget = budget_bytes()
+                def fine(self):
+                    budget = budget_bytes()
+                    with self.cond:
+                        self.budget = budget
+            ''')
+        self.assertEqual([(name, call) for name, _line, call
+                          in _settings_reads_under_cond(source)],
+                         [("sync_wanted", "budget_bytes()")])

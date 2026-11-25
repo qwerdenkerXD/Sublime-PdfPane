@@ -61,7 +61,8 @@ from . import listing
 from . import pdftext
 from . import clipboard
 from . import pictures
-from .layout import Layout, next_index_chunk, page_priority
+from .layout import Layout, dropped_for_budget, next_index_chunk, \
+    page_priority
 from . import savenet
 from . import scheme
 from . import synctex
@@ -1509,6 +1510,21 @@ def debug(message):
     """
     if settings().get("debug", False):
         print("PdfPane: " + message)
+
+
+#: cache_budget_mb's value when it is not set: the shipped setting's.
+DEFAULT_CACHE_BUDGET_MB = 128
+
+
+def budget_bytes():
+    """The raster budget in bytes: the one reader of cache_budget_mb. A
+    settings read, so never under a Viewer's cond (sync_wanted reads it
+    and publishes it as `self.budget`)."""
+    # `or DEFAULT_CACHE_BUDGET_MB` would be wrong here: 0 is a legitimate
+    # value meaning "keep only what is visible", and falsiness cannot tell
+    # it from unset.
+    return max(0, _int_setting("cache_budget_mb",
+                               DEFAULT_CACHE_BUDGET_MB)) * 1024 * 1024
 
 
 def _int_setting(key, default):
@@ -2999,6 +3015,16 @@ class Viewer:
         self.inflight = set()       # pages the worker is rendering right now
         self.wanted = []            # page snapshot for the worker, best first
         self.cap = 1                # pages per batch, alongside self.wanted
+        self.budget = None          # budget_bytes() at the last sync_wanted
+        # What each page cost at the last evict that saw it, in bytes, at
+        # this raster generation (the budget's rule, PLAN "The budget holds
+        # the prefetch"). K1, keep: evict drops resident pages off screen,
+        # farthest first, until the charges fit. K2, ask: _next_batch
+        # renders a window page only if K1 would keep it were it rendered
+        # now -- charged its entry here, or 1 byte if it has none. K3,
+        # forget: an entry goes when the page's raster can differ (its
+        # delivery, _drop_rasters, _drop_saved_rasters).
+        self.charged = {}
         self._ranges = []           # every view's pages on screen, with it
         # Set by a press the page-click command placed, until the
         # on_navigate that follows it: that callback must not focus again.
@@ -5746,7 +5772,8 @@ class Viewer:
     # -- the scheduler -----------------------------------------------------
 
     def prefetch(self):
-        """Pages to keep ready on each side of the visible range.
+        """Pages to keep ready on each side of the visible range, as far
+        as the budget holds them (K2, _next_batch).
 
         Scaled by the backend's measured cost per page: the 2-page window that
         costs ~80 ms on MuPDF costs nearly half a second on Poppler, and a
@@ -5802,6 +5829,7 @@ class Viewer:
         # picks its chunks by the same priority.
         order = sorted(window, key=lambda page: page_priority(page, ranges))
         cap = self.batch_cap()
+        budget = budget_bytes()     # a settings read: never under the cond
         if ranges != self._ranges and self.index_state == "building":
             # The screen moved while the index builds: a chunk asked for
             # and not taken yet follows it at once, rather than after the
@@ -5815,6 +5843,7 @@ class Viewer:
             self._ranges = ranges   # every view's on-screen pages
             self.cap = cap          # read here so the worker never touches
             self._wake = True       # the settings API
+            self.budget = budget
             self.cond.notify()
             render_failed = set(self.failed)
         # The scan's order is the render's, every view's pages on screen
@@ -5874,6 +5903,10 @@ class Viewer:
         follows in the next call: measured at 4x zoom, the visible page went
         from 1147 ms to 461 ms that way, and the prefetch costs the same
         total either way.
+
+        K2 (see `self.charged`): a window page is asked only if evict would
+        keep it were it rendered now, so the budget bounds the prefetch and
+        nothing is rendered only to be dropped.
         """
         # Nothing reads unless the state is `claimed` and not paused (0.2):
         # a plain attribute, no stat.
@@ -5891,6 +5924,23 @@ class Viewer:
                    and p not in self.inflight]
         if not missing:
             return []
+        # K2. A page not resident, or in flight, is charged what it cost at
+        # the last evict that saw it, or 1 byte if it has none: a
+        # never-drawn page's cost is unknown, and an estimate could withhold
+        # a page that fits. A resident page is charged its charge. The test
+        # is evict's own, so what is asked is what will be kept; without it
+        # a page the budget cannot hold was rendered, dropped and asked
+        # again at every delivery for the tab's life (S1). `budget` is None
+        # until the first sync_wanted.
+        if self.budget is not None:
+            charges = {p: self._charge(p) for p in self.cache}
+            for p in set(missing) | self.inflight:
+                charges[p] = self.charged.get(p, 1)
+            dropped = set(dropped_for_budget(charges, self._ranges,
+                                             self.budget))
+            missing = [p for p in missing if p not in dropped]
+            if not missing:
+                return []
         on_screen = [p for p in missing
                      if any(first <= p <= last for first, last
                             in self._ranges)]
@@ -5997,6 +6047,7 @@ class Viewer:
             if not stale:
                 self.cache.update(data)
                 for page in data:
+                    self.charged.pop(page, None)
                     self._html.pop(page, None)
                     self.stale.pop(page, None)
                 # Do not retry a page that failed: the same call would fail
@@ -6063,30 +6114,44 @@ class Viewer:
         self.sync_text()
 
     def evict(self):
-        # `or 64` would be wrong here: 0 is a legitimate value meaning "keep
-        # only what is visible", and falsiness cannot tell it from unset.
-        budget = max(0, _int_setting("cache_budget_mb", 64)) * 1024 * 1024
+        budget = budget_bytes()
         ranges = list(self._ranges)
         # Snapshot under the lock: the worker and _drop_rasters both mutate
         # self.cache, and a clear() landing mid-iteration would raise
         # "dictionary changed size during iteration" straight out of a
         # set_timeout callback, losing the delivery -- with the pages already
         # retired from `inflight`, so they would simply never appear.
+        #
+        # Two passes, because a page's charge is exact only once its memo
+        # is built (the html carries its bands and its header), and
+        # building the memo of a page about to be dropped copies its URL
+        # for nothing (10-20 ms a scan page). The first pass charges a page
+        # without a memo its lower bound (_charge); a lower bound can only
+        # drop fewer pages, so what it drops goes anyway. The memo of every
+        # page it keeps is built -- memoised: the push right after reuses
+        # it -- and the second pass decides on exact charges.
         with self.cond:
-            # What is RETAINED, not what was received. A page costs its
-            # data: URL twice over -- once in self.cache and once inside the
-            # memoised phantom html that quotes it -- and CPython stores an
-            # ASCII str at one byte per character plus a 49-byte header, so
-            # `len(url)` alone understated the real figure by half. The
-            # budget is a promise about memory, and it was measuring a
+            resident = {page: self._charge(page) for page in self.cache}
+        surely_dropped = set(dropped_for_budget(resident, ranges, budget))
+        for page in resident:
+            if page not in surely_dropped:
+                self.html(page)
+        with self.cond:
+            # What is RETAINED, not what was received, in bytes. A page
+            # costs its data: URL twice over -- once in self.cache and once
+            # inside the memoised phantom html that quotes it -- so
+            # `len(url)` alone understated the real figure by half. And
+            # CPython stores the html at two bytes a character whenever its
+            # header or a tooltip holds one above U+00FF, which `len` cannot
+            # see: sys.getsizeof (_charge) counts what each string holds.
+            # The budget is a promise about memory, and it was measuring a
             # different quantity than the one that grows.
-            resident = {}
-            for page in self.cache:
-                url = self.cache[page]
-                html = self._html.get(page)
-                resident[page] = len(url) + (len(html) if html else 0)
-        dropped = self.layout.evict(resident, ranges, budget)
+            resident = {page: self._charge(page) for page in self.cache}
+        dropped = dropped_for_budget(resident, ranges, budget)
         with self.cond:
+            # Every charge, the dropped pages' too: that is what K2 reads
+            # to leave a page the budget cannot hold unrendered.
+            self.charged.update(resident)
             for page in dropped:
                 self.cache.pop(page, None)
                 self._html.pop(page, None)
@@ -6097,6 +6162,29 @@ class Viewer:
                                     for first, last in ranges)]:
                 self.stale.pop(page, None)
                 self._html.pop(page, None)
+
+    def _drop_saved_rasters(self, pages):
+        """A save drew marks into these pages: their rasters, memos and
+        charges go, so they are asked again. Under the cond, as every
+        writer of the cache: the worker iterates it (K2)."""
+        with self.cond:
+            for page in pages:
+                self.cache.pop(page, None)
+                self.charged.pop(page, None)
+                self._html.pop(page, None)
+
+    def _charge(self, page):
+        """The bytes resident `page` retains: its URL and its memo html.
+        Without a memo (a delivery not yet evicted, a memo dropped since):
+        what it cost at the last evict, never less than its URL twice --
+        the html quotes the URL, so that is a lower bound. Called with
+        self.cond held; `_html.get` is one atomic read of a dict the UI
+        thread writes."""
+        url = sys.getsizeof(self.cache[page])
+        html = self._html.get(page)
+        if html is not None:
+            return url + sys.getsizeof(html)
+        return max(2 * url, self.charged.get(page, 0))
 
     def _drop_rasters(self):
         """Forget every raster. Bumping the generation first is what makes the
@@ -6115,6 +6203,7 @@ class Viewer:
             self.stale.clear()
             self._html.clear()
             self.failed.clear()
+            self.charged.clear()
             del self.wanted[:]
 
     # -- search ------------------------------------------------------------
@@ -7892,9 +7981,7 @@ class Viewer:
             # The raster is now stale: mutool draws annotations INTO the
             # page image, so the page has to be rendered again to show what
             # was just written. Dropping the raster is what asks for that.
-            for page in pages:
-                self.cache.pop(page, None)
-                self._html.pop(page, None)
+            self._drop_saved_rasters(pages)
             self.annots_state = "absent"
             self.start_annots()
             self.sync_wanted()

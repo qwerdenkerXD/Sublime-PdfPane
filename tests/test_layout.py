@@ -13,8 +13,8 @@ import unittest
 sys.path.insert(0, os.path.join(
     os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "core"))
 
-from layout import (Layout, MAX_CHROME, chunk_key, nearest_range,
-                    next_index_chunk, page_priority)
+from layout import (Layout, MAX_CHROME, chunk_key, dropped_for_budget,
+                    nearest_range, next_index_chunk, page_priority)
 
 
 class PageBox(object):
@@ -372,16 +372,17 @@ class TestAnchor(unittest.TestCase):
 
 
 class TestEvict(unittest.TestCase):
+    """dropped_for_budget, evict's rule (K1); also row L-a of the budget's
+    rule (PLAN "The budget holds the prefetch")."""
 
     def test_no_op_under_budget(self):
-        lay = Layout(ROTATED)
         resident = dict((p, 100 * 1024) for p in range(10))
-        self.assertEqual(lay.evict(resident, [(4, 5)], 2 * 1024 * 1024), [])
+        self.assertEqual(
+            dropped_for_budget(resident, [(4, 5)], 2 * 1024 * 1024), [])
 
     def test_drops_farthest_first_until_it_fits(self):
-        lay = Layout(ROTATED)
         resident = dict((p, 1000) for p in range(20))       # 20 KB resident
-        dropped = lay.evict(resident, [(10, 11)], 15000)
+        dropped = dropped_for_budget(resident, [(10, 11)], 15000)
         # Distances from [10, 11]: 0 is 10 back, 19 is 8 ahead, so the tail
         # only starts losing pages once the head is down to the same distance.
         self.assertEqual(dropped, [0, 1, 2, 19, 3])
@@ -389,35 +390,78 @@ class TestEvict(unittest.TestCase):
         self.assertLessEqual(remaining, 15000)
 
     def test_never_drops_a_visible_page(self):
-        lay = Layout(ROTATED)
         resident = dict((p, 900 * 1024) for p in range(30, 40))
-        dropped = lay.evict(resident, [(33, 36)], 1024)         # absurdly tight
+        dropped = dropped_for_budget(resident, [(33, 36)],
+                                     1024)              # absurdly tight
         self.assertEqual(sorted(dropped), [30, 31, 32, 37, 38, 39])
         for page in range(33, 37):
             self.assertNotIn(page, dropped)
 
     def test_visible_alone_over_budget_drops_nothing(self):
-        lay = Layout(ROTATED)
         resident = {5: 4 * 1024 * 1024, 6: 4 * 1024 * 1024}
-        self.assertEqual(lay.evict(resident, [(5, 6)], 1024), [])
+        self.assertEqual(dropped_for_budget(resident, [(5, 6)], 1024), [])
 
     def test_a_scanned_page_evicts_more_than_a_vector_one(self):
         """Byte-budgeted, not count-based: one heavy page can free the budget
         where several light ones could not."""
-        lay = Layout(ROTATED)
         heavy = {0: 8 * 1024 * 1024, 4: 20 * 1024, 5: 20 * 1024,
                  6: 20 * 1024, 7: 20 * 1024}
-        self.assertEqual(lay.evict(heavy, [(5, 6)], 1024 * 1024), [0])
+        self.assertEqual(
+            dropped_for_budget(heavy, [(5, 6)], 1024 * 1024), [0])
 
     def test_ties_prefer_dropping_pages_behind_the_viewport(self):
-        lay = Layout(ROTATED)
         resident = {8: 1000, 12: 1000, 10: 1000}
-        self.assertEqual(lay.evict(resident, [(10, 10)], 1500), [8, 12])
+        self.assertEqual(
+            dropped_for_budget(resident, [(10, 10)], 1500), [8, 12])
 
     def test_budget_of_zero_clears_everything_off_screen(self):
-        lay = Layout(ROTATED)
         resident = dict((p, 500) for p in range(6))
-        self.assertEqual(sorted(lay.evict(resident, [(2, 3)], 0)), [0, 1, 4, 5])
+        self.assertEqual(sorted(dropped_for_budget(resident, [(2, 3)], 0)),
+                         [0, 1, 4, 5])
+
+
+class TestBudgetFit(unittest.TestCase):
+    """The budget's rule (PLAN "The budget holds the prefetch"): K2 asks a
+    page only if dropped_for_budget would keep it, a page never drawn
+    charged 1 byte. L-a is TestEvict above; these are L-b to L-d."""
+
+    def test_l_b_budget_zero_drops_every_page_off_screen(self):
+        """Budget 0: no page costs 0 bytes, so even a candidate charged 1
+        byte is dropped -- nothing off screen is asked -- and with no range
+        on screen everything goes."""
+        charges = dict((p, 1) for p in range(10))
+        self.assertEqual(sorted(dropped_for_budget(charges, [(4, 5)], 0)),
+                         [0, 1, 2, 3, 6, 7, 8, 9])
+        self.assertEqual(sorted(dropped_for_budget(charges, [], 0)),
+                         list(range(10)))
+
+    def test_l_c_a_far_resident_page_goes_before_a_near_candidate(self):
+        """A page the reader moved away from makes room for the window:
+        the 1-byte candidate next to the screen is kept, the far resident
+        page dropped."""
+        charges = {0: 1000, 10: 500, 11: 1}
+        self.assertEqual(dropped_for_budget(charges, [(10, 10)], 1500), [0])
+
+    def test_l_d_raising_a_charge_never_keeps_a_dropped_page(self):
+        """K1 is monotonic, which is what makes K2 true (a lower bound
+        drops a subset) and evict's first pass safe: 500 seeded cases."""
+        rng = random.Random(20261124)
+        for case in range(500):
+            pages = rng.sample(range(40), rng.randint(1, 14))
+            charges = dict((p, rng.randint(1, 1000)) for p in pages)
+            first = rng.randint(0, 39)
+            ranges = [(first, first + rng.randint(0, 2))]
+            if rng.random() < 0.5:
+                other = rng.randint(0, 39)
+                ranges.append((other, other))
+            budget = rng.randint(0, sum(charges.values()))
+            before = set(dropped_for_budget(charges, ranges, budget))
+            raised = dict(charges)
+            page = rng.choice(pages)
+            raised[page] += rng.randint(1, 1000)
+            after = set(dropped_for_budget(raised, ranges, budget))
+            self.assertLessEqual(before, after,
+                                 (case, charges, ranges, budget, page))
 
 
 class TestLargeDocument(unittest.TestCase):

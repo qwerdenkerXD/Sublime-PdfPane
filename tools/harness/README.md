@@ -422,6 +422,18 @@ job in flight — that is how the links race above was reproduced.
   refuses -- said, with its reason. Until 2026-11-24 the worker took the
   old layout's `wanted`, and the lost pages were said as failures.
 
+- `budget_probe.py` — **the budget holds the prefetch** (S1; rows B1-B19
+  of its spec). The real Viewer, worker, delivery, evict and push, a backend
+  faking PNGs of S1's measured sizes (pgfmanual, scan500 at zoom 2 in a
+  clone, slides), fixed ranges: at budget 0, 1, 2 and 3 MB, 64 and the
+  default, no page is rendered once the tab has settled, the kept set fits
+  in bytes, a raised budget, a jump and back, a raster drop, a zoom, capped
+  hit bands, an en dash in the header and a save's raster drop against the
+  worker each hold; B19 sweeps budgets at every boundary of a window across
+  two views (its own process, ~130 s). Until 2026-11-25 a window page the
+  budget could not hold was rendered, dropped and asked again at every
+  delivery for the tab's life.
+
 - `indexing_probe.py` — **the text index across a reload, and the menu row
   that says it is building** (design v4.1 10.10, his Q-R; rows M-R1, M-R2,
   M-I1). Through the real reload, index worker and MuPDF backend: a reload

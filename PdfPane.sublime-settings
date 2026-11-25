@@ -28,14 +28,21 @@
     "pdftoppm_path": "",
 
     // Pages kept rasterised on each side of the visible range, so scrolling
-    // does not wait on a render. Poppler is several times slower per page,
-    // so a large value costs more there than it does on MuPDF.
+    // does not wait on a render, as far as cache_budget_mb holds them.
+    // Poppler is several times slower per page, so a large value costs more
+    // there than it does on MuPDF.
     "prefetch_pages": 2,
 
-    // Memory budget for rasterised pages, in megabytes. Pages are evicted
-    // furthest-from-the-viewport first once the resident set exceeds it.
+    // Memory budget for rasterised pages, in megabytes. A page on screen in
+    // any view is always kept, whatever this says. Beyond those, pages are
+    // kept nearest the screen first while they fit, and a page that would
+    // not fit is not rendered ahead at all: prefetch_pages gives way to
+    // this. 0 keeps only the pages on screen and renders nothing ahead. It
+    // is a ceiling, not an allocation: a document whose pages are light
+    // uses far less.
     // It counts what is RETAINED for a page: the base64 data: URL and the
-    // phantom html that quotes it, which is what actually grows. Sublime's
+    // phantom html that quotes it, which is what actually grows, in bytes,
+    // as Python stores the two strings, counted at each delivery. Sublime's
     // own decoded pixels are not visible from here and are not counted, so
     // a document of huge scanned pages will use more than this number says.
     // This is a byte budget rather than a page count because page weight
@@ -43,7 +50,7 @@
     // base64 for vector text at a 1400px render width, and several megabytes
     // for a scanned page at the same width. A page count that is comfortable
     // for the first is a memory problem for the second.
-    "cache_budget_mb": 64,
+    "cache_budget_mb": 128,
 
     // How often the viewer checks for scrolling, resizing and file changes.
     // Sublime exposes no scroll event, so this is a poll. Lower feels more

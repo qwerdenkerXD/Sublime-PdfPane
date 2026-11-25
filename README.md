@@ -983,11 +983,20 @@ Preferences > Package Settings > PdfPane > Settings. Every key is commented
 there. The ones worth knowing:
 
 - `backend` — `"auto"`, `"mupdf"` or `"poppler"`
-- `cache_budget_mb` — how much a tab keeps of what it has rendered. A byte
-  budget, not a page count, because a page of vector text costs about 250 KB
-  at a 1400px render width and a scanned page costs several megabytes. It
-  counts what PdfPane retains — the inlined page and the phantom quoting it —
-  not the pixels Sublime decodes from them, which no plugin can see.
+- `cache_budget_mb` (128 by default) — how much a tab keeps of what it has
+  rendered, in megabytes. A page on screen in any view is always kept,
+  whatever it says. Beyond those, pages are kept nearest the screen first
+  while they fit, and a page that would not fit is not rendered ahead at all.
+  0 keeps only the pages on screen and renders nothing ahead. It is a
+  ceiling, not an allocation: a document whose pages are light uses far
+  less. A byte budget, not a page count, because a page of vector text costs
+  about 250 KB at a 1400px render width and a scanned page costs several
+  megabytes. It counts what PdfPane retains — the inlined page and the
+  phantom quoting it, in bytes as Python stores them — not the pixels
+  Sublime decodes from them, which no plugin can see.
+- `prefetch_pages` (2 by default) — pages rendered ahead on each side of the
+  screen, so scrolling does not wait on a render, as far as
+  `cache_budget_mb` holds them.
 - `invert` — `"off"`, `"on"` or `"auto"` (follow the colour scheme)
 - `invert_style` — `"scheme"` remaps the page onto your colour scheme (needs
   MuPDF, ~8% more render time); `"simple"` is the usual per-channel inversion
