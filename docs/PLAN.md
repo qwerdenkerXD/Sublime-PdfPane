@@ -142,6 +142,7 @@ stderr to CRLF: `_decode` (UTF-8, UTF-16, a lone "\r"), `prepare_print` on a cle
 print_probe EOF-P7: a clean and a repaired file print natively through it, their links hidden, the tab's file
 byte-identical. Red on master 8351460 (`_decode`, clean, no-print) and on b280ec1 (those, repaired, both EOF-P7 rows);
 green here; the revert (`_decode` without the replace) turns the same rows red.
+On master the repaired and marks rows also error (the `full` keyword is missing there).
 
 ## A repaired file prints, with its marks: the print copy written whole (C-L8)  *(built 2026-11-25, branch `print-repaired`)*
 
@@ -189,8 +190,20 @@ disk's or master's advice (the review's F1).
 through wsl.exe on Windows -- a drive-path file, the chain's copy on `\\wsl.localhost` -- the hyperref merge printed,
 with one unsaved highlight in the print, on 4215 and 4213 (master failed both); the tab's file was never written and
 no copy was left. Natively, with his mutool.exe 1.28.5, every print failed, a clean PDF's too: the CRLF bug (the
-section above), fixed since; its native print is not re-run live yet. By hand, 1.28.5 refuses the repaired copy with
-the same sentence and the print rules print FULL.
+section above), fixed since. By hand, 1.28.5 refuses the repaired copy with the same sentence and the print rules
+print FULL. Re-run live on the CRLF fix (78868d1; the rig README's 'ROUND 2', 4 runs on 4215): natively the repaired
+merge prints (written whole, links hidden, 2.1 s), with one highlight (the mark in the copy), the clean control
+prints (appended); the WSL route still prints; master natively fails; the tab's file unchanged, nothing left in the
+job folder, %TEMP% or WSL /tmp.
+
+**Review (2026-11-25, `~/.claude-scratch/pdfpane/print-repaired/review.md`): land.** Its own probes
+(`print-repaired/review-probes/`): a 3-file hyperref merge prints in place and through wsl.exe with the mark, links
+hidden, the copy unrepaired; his file is never opened for writing (every save call grepped: `full` is set only from
+printing's job); five endings (done, cancel, a failing chunk, a plugin reload, a crash then the sweep) leave nothing;
+AES-256 and RC4 keep their password and permissions, a print-disallowed file still refuses. Its re-check of the CRLF
+round: its own sweep of every reader of tool output finds no CRLF breakage left and no reader that relied on a '\r';
+its CRLF wrapper breaks only prepare_print's three patterns on b280ec1, none on the fix. Its landing run 1984 OK,
+59/0; the CRLF round's suite 1991 OK.
 
 ## undo's line: ctrl+z and ctrl+y say what the next save does  *(built 2026-11-25, branch `undo-line`)*
 
