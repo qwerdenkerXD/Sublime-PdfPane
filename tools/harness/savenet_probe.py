@@ -19506,6 +19506,233 @@ def _():
                     printed[-600:])))
 
 
+# ------------------------- class 1 (A) and (B): the walk's page, the tab's read
+
+# A reviewed page: highlights, each with a comment, appended through mutool
+# by a script that holds its Page (`texts` is put in as a JSON literal).
+HIGHLIGHTS_JS = """
+var doc = Document.openDocument(scriptArgs[0]);
+var page = doc.loadPage(0);
+var texts = /*TEXTS*/[];
+for (var i = 0; i < texts.length; i++) {
+	var y = 760 - (i % 60) * 11;
+	var a = page.createAnnotation("Highlight");
+	a.setQuadPoints([[50, y, 400, y, 50, y + 10, 400, y + 10]]);
+	a.setColor([1, 1, 0]);
+	a.setContents(texts[i]);
+	a.update();
+}
+doc.save(scriptArgs[0], "incremental");
+"""
+
+
+def commented_highlights(path, n, seed=1506):
+    """`n` highlights on page 1 of `path`, each with a comment of 20-400
+    characters (seeded): the class-1 triage's (A) page."""
+    import json
+    import random
+    import subprocess
+    rng = random.Random(seed)
+    texts = ["".join(rng.choice("abcdefgh ") for _ in range(
+        rng.randint(20, 400))) for _ in range(n)]
+    js = os.path.join(folder(), "highlights.js")
+    with open(js, "w", encoding="utf-8") as fh:
+        fh.write(HIGHLIGHTS_JS.replace("/*TEXTS*/[]", json.dumps(texts)))
+    subprocess.run(REAL.argv("mutool", "run", js, path), capture_output=True,
+                   timeout=120, check=True)
+
+
+# A collection forced at the first record of each page the walk reads, and
+# the freed memory reused: what MuJS's own GC does when a cycle lands in the
+# walk (triage (A): its 10-line reproduction, rc 139 3/3 unheld, 0 held).
+GC_AT_FIRST_RECORD = (
+    ' if (j === 0) { gc(); var junk = []; for (var k = 0; k < 2000; k++)'
+    ' junk.push({s: Array(50).join("y") + k}); gc(); }')
+
+
+@contextlib.contextmanager
+def gc_in_walk():
+    """The flush script and R-B's read with GC_AT_FIRST_RECORD planted at
+    the top of readMark (the walk's reader; _ANNOTS_JS left alone)."""
+    head = "function readMark(i, j, a) {"
+    saved = R._FLUSH_JS, R._RECORDS_JS
+    for script in saved:
+        if script.count(head) != 1:
+            raise RuntimeError("gc_in_walk: readMark is not once in a script")
+    R._FLUSH_JS, R._RECORDS_JS = (script.replace(head, head
+                                                 + GC_AT_FIRST_RECORD)
+                                  for script in saved)
+    try:
+        yield
+    finally:
+        R._FLUSH_JS, R._RECORDS_JS = saved
+
+
+CROWDS = [(route, crowd, notes, planted)
+          for route in ("in place", "W1")
+          for crowd, notes, planted in (("control", 5, False),
+                                        ("reviewed", 200, False),
+                                        ("reviewed, GC planted", 60, True))]
+
+
+@row(1506, CROWDS)
+def _(route, crowd, notes, planted):
+    """Class-1 triage (A): one highlight saved on a page of `notes`
+    commented highlights, in place and through W1 (REAL.w1_applies forced
+    true: on Linux the real _W1_SH runs through sh natively). The walk after
+    the save read the page's annotations without holding the Page
+    (`d.loadPage(p).getAnnotations()`), MuJS's GC freed it mid-walk, and
+    mutool died of SIGSEGV after SAVED: through W1 the mark stayed pending
+    under "unwritable"; in place it was written but not booked (made 0, "could
+    not be read back"). "reviewed": 200 comments, which crashed on master
+    as the harness runs it; "GC planted": 60, a collection forced in the
+    walk (gc_in_walk). Control: 5 comments. Revert: the walk's
+    `var pg = d.loadPage(p)` back to the unheld call (each reviewed arm
+    red)."""
+    tag = "row 1506 (A) %s, %d %s" % (route, notes, crowd)
+    path = copy_of("crowd %s %d.pdf" % (route, notes), SMALL)
+    commented_highlights(path, notes)
+    before = annots(path)
+    if route == "W1":
+        REAL.w1_applies = lambda pdf: True
+    try:
+        view, viewer = open_tab(path)
+        annots_ready(viewer)
+        mark(viewer)
+        del STATUS[:]
+        with gc_in_walk() if planted else contextlib.nullcontext():
+            printed = console(lambda: ctrl_s(view))
+        after = annots(path)
+        print("ROW1506 %s: file %d->%d pending=%d made=%d dirty=%s line=%r"
+              % (tag, before, after, len(viewer.pending), len(viewer.made),
+                 view.is_dirty(), line(view)))
+        check("%s: the mark written once and booked, nothing pending, no "
+              "save line, nothing 'could not be read back' (the walk holds "
+              "its page)" % tag,
+              before == notes and after == before + 1 and not viewer.pending
+              and len(viewer.made) == 1 and not line(view)
+              and "could not be read back" not in printed
+              and "Segmentation" not in printed,
+              repr((before, after, len(viewer.pending), len(viewer.made),
+                    line(view), printed.strip()[-300:])))
+    finally:
+        REAL.__dict__.pop("w1_applies", None)
+
+
+@contextlib.contextmanager
+def annots_read_planted(arm):
+    """The tab's own annotations read (_ANNOTS_JS) made to fail: "timed
+    out" -- a spin at its start, and that one script's run given 1 s;
+    "exit" -- a throw before page 2, so mutool exits 1 after page 1's marks
+    (a partial list). "control": as shipped."""
+    if arm == "control":
+        yield
+        return
+    marker = "/*PLANTED %s*/" % arm
+    real_js, real_run = R._ANNOTS_JS, R.run
+    if arm == "timed out":
+        head = "if (locked) {"
+        plant = marker + _spin(3000) + "\n" + head
+    else:
+        head = "\t\tvar page = doc.loadPage(i);"
+        plant = ("\t\t" + marker + 'if (i === 1) throw new Error("planted");'
+                 "\n" + head)
+    if real_js.count(head) != 1:
+        raise RuntimeError("annots_read_planted: %r is not once" % head)
+    R._ANNOTS_JS = real_js.replace(head, plant)
+
+    def run(argv, *args, **kwargs):
+        scripts = [a for a in argv if str(a).endswith(".js")]
+        if arm == "timed out" and scripts:
+            try:
+                with open(scripts[0], encoding="utf-8") as fh:
+                    ours = marker in fh.read()
+            except OSError:
+                ours = False
+            if ours:
+                kwargs["timeout"] = 1
+        return real_run(argv, *args, **kwargs)
+    R.run = run
+    try:
+        yield
+    finally:
+        R._ANNOTS_JS, R.run = real_js, real_run
+
+
+@row(1507, [("control",), ("timed out",), ("exit",)])
+def _(arm):
+    """Class-1 triage (B): the tab's own annotations read, after a save,
+    ends in a timeout or a non-zero exit. annotations() never looked at
+    either, so the cut output (none on a timeout, page 1's marks before an
+    exit) was read as the file's whole answer: _validate_marks hid the
+    pending edit and removal of page 2's notes, said "2 of your change(s)
+    do not fit", and ctrl+z answered STALE. Now it raises, and
+    _deliver_annots's error branch keeps the read it had, validates nothing,
+    and says "could not read annotations" on the console. Control: the same
+    read as shipped. Revert: annotations() without its rc/timeout check
+    (both planted arms red)."""
+    tag = "row 1507 (B) %s" % arm
+    path = copy_of("read %s.pdf" % arm, SMALL)
+    saved_notes(path, ["gamma"])
+    saved_notes(path, ["alpha", "beta"], page=1)
+    view, viewer = open_tab(path)
+    annots_ready(viewer)
+    mark(viewer)
+    ctrl_s(view)                    # one mark saved this session: `made`
+    annots_ready(viewer)
+    made = len(viewer.made)
+    viewer.note_annotation(record_of(viewer, "alpha", 1), "alpha, edited")
+    viewer.remove_annotation(record_of(viewer, "beta", 1))
+    viewer.add_pending(R.PageAnnotation(
+        0, "Highlight", [(72.0, 300.0, 200.0, 318.0)], "",
+        V.HIGHLIGHT_COLOUR))
+    held_before = sum(len(v) for v in viewer.annots_by_page.values())
+    sync_before = view.get_status("pdfpane_sync") or ""
+    del STATUS[:]
+
+    def read_again_on_the_worker():
+        viewer.annots_state = "absent"
+        viewer.start_annots()
+        wait_for(lambda: viewer.annots_state in ("ready", "failed"), 20)
+        run_for(300)
+    with annots_read_planted(arm):
+        printed = console(read_again_on_the_worker)
+    stale = [(m.op, m.stale) for m in viewer.pending]
+    sync = view.get_status("pdfpane_sync") or ""
+    on_disk = len(REAL.annotations(path))
+    held = sum(len(v) for v in viewer.annots_by_page.values())
+    pending = list(viewer.pending)
+    del viewer.pending[:]           # ctrl+z: past the pending ops, to `made`
+    answer = viewer.undo_mark()
+    viewer.pending[:] = pending
+    bar = " | ".join(STATUS)
+    print("ROW1507 %s: made=%d file_has=%d held %d->%d annots_state=%s "
+          "stale=%r ctrl+z=%s sync %r -> %r bar=%r console=%r"
+          % (tag, made, on_disk, held_before, held, viewer.annots_state,
+             stale, "STALE" if answer is V.STALE else type(answer).__name__,
+             sync_before, sync, bar, printed.strip()[-300:]))
+    hides_nothing = (made == 1 and on_disk == 4 and held == on_disk
+                     and not any(s for _, s in stale)
+                     and "do not fit" not in sync and sync == sync_before
+                     and answer is not V.STALE)
+    if arm == "control":
+        check("%s: the read as shipped holds the file's marks, nothing "
+              "hidden, nothing said" % tag,
+              hides_nothing and viewer.annots_state == "ready"
+              and "could not read annotations" not in printed,
+              repr((held, on_disk, stale, sync, printed.strip()[-200:])))
+    else:
+        reason = "timed out after 1s" if arm == "timed out" \
+            else "Error: planted"
+        check("%s: the failed read keeps the tab's read -- nothing hidden, "
+              "no 'do not fit', ctrl+z not STALE -- and the console says "
+              "it could not read the annotations, and why" % tag,
+              hides_nothing and viewer.annots_state == "failed"
+              and "PdfPane: could not read annotations: " in printed
+              and reason in printed and os.path.basename(path) in printed,
+              repr((held, on_disk, stale, sync, printed.strip()[-300:])))
+
+
 # ------------------------------------------------------------------- run
 
 def capture(fn):
