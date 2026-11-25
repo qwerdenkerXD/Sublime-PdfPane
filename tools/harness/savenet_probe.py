@@ -20968,26 +20968,45 @@ def nothing_read_back():
         R._RECORDS_JS = kept_records_js
 
 
-def cannot_tell_line(path):
-    return ["PdfPane: cannot tell what your last save left of that mark in "
-            "%s -- not taken back" % os.path.basename(path)]
+def never_confirmed_line(path):
+    """ctrl+z's refusal of a `made` entry in `unconfirmed` (undo-edit F4's
+    wording, true in every state it is reached in)."""
+    return ["PdfPane: a save of that mark in %s was never confirmed -- not "
+            "taken back" % os.path.basename(path)]
+
+
+def took_back_unsure_line(path):
+    return ["PdfPane: took back that change -- PdfPane cannot tell whether "
+            "%s already has it" % os.path.basename(path)]
+
+
+def unsure_redo_line(path):
+    return ["PdfPane: that change no longer fits %s as it reads now (PdfPane "
+            "cannot tell whether its last save wrote it) -- not put back"
+            % os.path.basename(path)]
 
 
 @row(1527, [("default", "never read back"), ("keep", "never read back"),
             ("keep", "then an edit read back"),
+            ("default", "then an edit read back"),
             ("default", "an equal twin"),
             ("default", "report cut, re-read succeeds")])
 def _(mode, case):
     """U1-2 and its neighbours: PdfPane's edit of a made note is written
     (CHANGED, SAVED) and its report cut in the walk. "never read back": R-B's
-    re-read runs out of time too -- ctrl+z is refused with "cannot tell what
-    your last save left of that mark", never "(it was changed by another
+    re-read runs out of time too -- ctrl+z is refused with "a save of that
+    mark in X was never confirmed", never "(it was changed by another
     program)", nothing queued, the note kept (reverts: R8 no `unconfirmed`
     -- default: the "another program" refusal; keep: a removal the save
     orphans; R1 the rebase off; R3 the identity-only rebase). "then an edit
-    read back": a later edit of the note, read back, confirms it -- ctrl+z
-    queues its removal, the save removes it (reverts: R10 `unconfirmed` not
-    cleared by a confirmed rebase; R1). "an equal twin": two notes of equal
+    read back", keep: a later edit of the note, read back, confirms it --
+    ctrl+z queues its removal, the save removes it (reverts: R10
+    `unconfirmed` not cleared by a confirmed rebase; R1). The same under
+    default: the unconfirmed save moved the date, so the held record is not
+    the later edit's base and stays unconfirmed -- ctrl+z refused with the
+    same line, true (PdfPane cannot tell whether that move was its own),
+    the note kept (review finding 4; revert: R8, the "another program"
+    refusal). "an equal twin": two notes of equal
     records written in one save, A edited and never read back -- B
     (untouched) is not unconfirmed, ctrl+z queues B's removal, the save
     removes B (revert: noobj, the gate without the object number). "report
@@ -21036,9 +21055,14 @@ def _(mode, case):
              twin and in_file(path, twin), equal, printed[-300:]))
     if case == "never read back":
         ok = ("could not be read back" in first
-              and said == cannot_tell_line(path)
+              and said == never_confirmed_line(path)
               and not any(op == "remove" for op, _o, _t, _s in queued)
               and after is not None and after.startswith("t2")
+              and "not written" not in printed)
+    elif case == "then an edit read back" and mode != "keep":
+        ok = (said == never_confirmed_line(path)
+              and not any(op == "remove" for op, _o, _t, _s in queued)
+              and after is not None and after.startswith("t3")
               and "not written" not in printed)
     elif case == "an equal twin":
         ok = (equal and "could not be read back" in first
@@ -21141,8 +21165,8 @@ def _():
     append with SAVED lost ("cannot tell"); he Reloads, as its line says.
     ctrl+z takes the pending edit back saying PdfPane cannot tell whether
     the file already has it (never "the note is back to what is saved"),
-    and the next ctrl+z is refused with "cannot tell what your last save
-    left of that mark" (never "(it was changed by another program)").
+    and the next ctrl+z is refused with "a save of that mark in X was never
+    confirmed" (never "(it was changed by another program)").
     Revert: R11 a "cannot tell" save marks nothing unconfirmed."""
     path = copy_of("cannot tell reload.pdf", SMALL)
     view, viewer = open_tab(path)
@@ -21164,9 +21188,7 @@ def _():
     check("row 1530: after 'cannot tell' and a Reload, ctrl+z claims nothing "
           "PdfPane did not observe",
           "cannot tell" in first and said == [
-              ["PdfPane: took back that change -- PdfPane cannot tell whether "
-               "%s already has it" % os.path.basename(path)],
-              cannot_tell_line(path)],
+              took_back_unsure_line(path), never_confirmed_line(path)],
           repr(said))
 
 
@@ -21193,13 +21215,15 @@ def plugin_reloaded(view):
 def _(arm):
     """`unconfirmed` crosses a plugin reload (the hand-over, `_CARRY` and
     `take_carry`). "never read back": 1527's U1-2 state (default), then a
-    plugin reload: ctrl+z is still refused with "cannot tell what your last
-    save left of that mark", never "(it was changed by another program)".
+    plugin reload: ctrl+z is still refused with "a save of that mark in X
+    was never confirmed", never "(it was changed by another program)".
     "cannot tell": 1530's state (a "cannot tell" save, Reload), then a
     plugin reload: z takes the pending edit back with "cannot tell whether
-    X already has it", z is refused with the "cannot tell" line. Revert:
-    the "unconfirmed" carry entry dropped (the new Viewer's set empty: the
-    "another program" refusal, and "the note is back to what is saved")."""
+    X already has it" (its `unsure` crosses in the pending mirror), z is
+    refused with the "never confirmed" line. Reverts: nocarry, the
+    "unconfirmed" carry entry dropped (the new Viewer's set empty: the
+    "another program" refusal -- both arms); R1, R3, R8: "never read
+    back"."""
     tag = "row 1531 (%s)" % arm
     path = copy_of("carried unconfirmed %s.pdf" % arm, SMALL)
     view, viewer = open_tab(path)
@@ -21227,13 +21251,11 @@ def _(arm):
     carried = sorted(viewer.unconfirmed)
     if arm == "never read back":
         said = [said_by(view, P.PdfPaneUndoMarkCommand)]
-        want = [cannot_tell_line(path)]
+        want = [never_confirmed_line(path)]
         seen = "could not be read back" in first
     else:
         said = [said_by(view, P.PdfPaneUndoMarkCommand) for _ in range(2)]
-        want = [["PdfPane: took back that change -- PdfPane cannot tell "
-                 "whether %s already has it" % os.path.basename(path)],
-                cannot_tell_line(path)]
+        want = [took_back_unsure_line(path), never_confirmed_line(path)]
         seen = "cannot tell" in first
     print("%s: first %r; unconfirmed before %r, after the reload %r; "
           "ctrl+z %r" % (tag, first[-200:], held_before, carried, said))
@@ -21241,6 +21263,139 @@ def _(arm):
           "did not observe" % tag,
           seen and held_before and carried == held_before and said == want,
           repr((held_before, carried, said)))
+
+
+def cannot_tell_save(view, viewer, key, text, reload=True, after_run=None):
+    """Edit (page, obj) to `text`; its in-place save times out after the
+    append with SAVED lost ("cannot tell"; with `after_run` cutting
+    PdfPane's own append, "may be damaged"); with `reload`, Reload. The
+    Viewer, and the save's console."""
+    time.sleep(1.2)
+    viewer.note_annotation(held(viewer, key), text)
+    with slow_save(timeout=1.5, grace=2.0, saved=6000, after_run=after_run):
+        first = console(lambda: (ctrl_s(view), run_for(1500)))
+    run_for(1500)
+    annots_ready(viewer)
+    if reload:
+        reload_tab(view)
+        run_for(3000)
+        viewer = V.for_view(view)
+        annots_ready(viewer)
+    return viewer, first
+
+
+def pre_session_note(path, text):
+    """A note in the file before the tab opens (author "", PdfPane's own
+    script, as another session would write it): its (page, obj)."""
+    V.write_pending(REAL, path, None, [V.PendingMark(
+        "add", R.PageAnnotation(0, "Text", [(100.0, 100.0, 118.0, 118.0)],
+                                text, (1.0, 1.0, 0.0)))], "", "keep")
+    recs = [a for a in REAL.annotations(path) if a.kind == "Text"]
+    return recs[-1].page, recs[-1].obj
+
+
+@row(1532, [("made",), ("pre-session",)])
+def _(arm):
+    """Review RV9961: a "cannot tell" save of an edit, Reload, the context
+    menu's Discard (the save line's own advice), then a NEW edit of the
+    same note, and ctrl+z. That edit was never sent: "the note is back to
+    what is saved" -- never "PdfPane cannot tell whether X already has it".
+    Both a note made this session and one from before it. Revert: fix 1
+    off (the take-back line keyed by the mark's identity in `unconfirmed`,
+    the op's identity put there)."""
+    tag = "row 1532 (%s)" % arm
+    path = copy_of("discard then edit %s.pdf" % arm, SMALL)
+    if arm == "pre-session":
+        key = pre_session_note(path, "t1")
+        view, viewer = open_tab(path)
+        annots_ready(viewer)
+    else:
+        view, viewer = open_tab(path)
+        annots_ready(viewer)
+        key = made_with_text(viewer, view, "note", "t1")
+    viewer, first = cannot_tell_save(view, viewer, key, "t2")
+    P.PdfPaneDropPendingCommand(view).run(None)
+    run_for(500)
+    viewer.note_annotation(held(viewer, key), "t3")
+    said = said_by(view, P.PdfPaneUndoMarkCommand)
+    print("%s: first %r; ctrl+z on the new edit %r"
+          % (tag, first[-160:], said))
+    check("%s: ctrl+z of an edit never sent claims no doubt about the file"
+          % tag, "cannot tell" in first and said == [
+              "PdfPane: the note is back to what is saved -- ctrl+y to put "
+              "the edit back"], repr(said))
+
+
+@row(1533, [("default",), ("keep",)])
+def _(mode):
+    """Review RV9963's y: 1530's "cannot tell" save, Reload; ctrl+z takes
+    the pending edit back ("cannot tell whether X already has it"); ctrl+y
+    is refused -- the op no longer fits the file PdfPane's own timed-out
+    save may have written -- with "PdfPane cannot tell whether its last
+    save wrote it", never "(it was changed by another program)"; ctrl+z is
+    refused with "never confirmed". Revert: fix 2 off (ctrl+y's "another
+    program" refusal)."""
+    tag = "row 1533 (%s)" % mode
+    path = copy_of("cannot tell redo %s.pdf" % mode, SMALL)
+    view, viewer = open_tab(path)
+    annots_ready(viewer)
+    key = made_with_text(viewer, view, "note", "t1")
+    with edit_mode(mode):
+        viewer, first = cannot_tell_save(view, viewer, key, "t2")
+        said = [said_by(view, P.PdfPaneUndoMarkCommand),
+                said_by(view, P.PdfPaneRedoMarkCommand),
+                said_by(view, P.PdfPaneUndoMarkCommand)]
+    print("%s: first %r; file %r; z y z %r"
+          % (tag, first[-160:], in_file(path, key), said))
+    check("%s: after 'cannot tell' and a Reload, z y z claim nothing "
+          "PdfPane did not observe" % tag,
+          "cannot tell" in first and said == [
+              took_back_unsure_line(path), unsure_redo_line(path),
+              never_confirmed_line(path)], repr(said))
+
+
+def cut_own_append(sizes):
+    """after_run: PdfPane's own append cut just before its final %%EOF (the
+    kill mid-write, review RV9964 "eof"): mutool still reads the edit."""
+    def cut(target):
+        with open(target, "rb") as fh:
+            data = fh.read()
+        with open(target, "r+b") as fh:
+            fh.truncate(data.rindex(b"%%EOF"))
+        sizes.append(os.path.getsize(target))
+    return cut
+
+
+@row(1534)
+def _():
+    """Review RV9964 "reload, eof": the edit's in-place save is held after
+    its append with SAVED lost, and its own append is cut just before the
+    final %%EOF ("may be damaged"); mutool still reads the edit ("t2"), and
+    he Reloads. ctrl+z takes the pending edit back with "cannot tell
+    whether X already has it" (never "the note is back to what is saved",
+    false: the tab shows t2), ctrl+y is refused with "PdfPane cannot tell
+    whether its last save wrote it", ctrl+z with "never confirmed" (never
+    "(it was changed by another program)"). Revert: fix 3 off (a "may be
+    damaged" save marks nothing)."""
+    tag = "row 1534"
+    path = copy_of("may be damaged reload.pdf", SMALL)
+    view, viewer = open_tab(path)
+    annots_ready(viewer)
+    key = made_with_text(viewer, view, "note", "t1")
+    sizes = []
+    viewer, first = cannot_tell_save(view, viewer, key, "t2",
+                                     after_run=cut_own_append(sizes))
+    reads = in_file(path, key)
+    said = [said_by(view, P.PdfPaneUndoMarkCommand),
+            said_by(view, P.PdfPaneRedoMarkCommand),
+            said_by(view, P.PdfPaneUndoMarkCommand)]
+    print("%s: cut to %r; first %r; mutool reads %r; z y z %r"
+          % (tag, sizes, first[-160:], reads, said))
+    check("%s: after 'may be damaged' and a Reload, z y z claim nothing "
+          "PdfPane did not observe" % tag,
+          "may be damaged" in first and reads == "t2" and said == [
+              took_back_unsure_line(path), unsure_redo_line(path),
+              never_confirmed_line(path)], repr((reads, said)))
 
 
 # ------------------------------------------------------------------- run
