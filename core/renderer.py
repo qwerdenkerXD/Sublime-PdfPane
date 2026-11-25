@@ -655,20 +655,28 @@ _LITERAL_ESCAPES = re.compile("[\u2028\u2029\ud800-\udfff]")
 
 
 def _decode(blob):
-    """Bytes -> str, tolerating wsl.exe's UTF-16 error output.
+    """Bytes -> str, tolerating wsl.exe's UTF-16 error output, with every
+    "\r\n" read as "\n".
 
     wsl.exe writes its own diagnostics ("no installed distributions") as
     UTF-16LE while the guest's output is UTF-8. Getting this wrong turns an
     actionable message into mojibake in the console.
+
+    A Windows mutool.exe ends its lines "\r\n" (1.28.5, measured on the dev
+    rig 2026-11-25), and an anchored "^PRINT 1$" never matched before the
+    "\r": every native print failed. Every reader of a tool's text gets it
+    through here, so this is the one place line endings are made "\n". A
+    lone "\r" is left alone: no tool ends a line with one, so it is text.
     """
     if not blob:
         return ""
     if b"\x00" in blob[:64]:
         try:
-            return blob.decode("utf-16-le").replace("\x00", "")
+            text = blob.decode("utf-16-le").replace("\x00", "")
+            return text.replace("\r\n", "\n")
         except UnicodeDecodeError:
             pass
-    return blob.decode("utf-8", "replace")
+    return blob.decode("utf-8", "replace").replace("\r\n", "\n")
 
 
 def timed_out(err):
