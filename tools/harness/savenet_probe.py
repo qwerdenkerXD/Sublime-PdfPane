@@ -19741,6 +19741,285 @@ def _(arm):
               repr((held, on_disk, stale, sync, printed.strip()[-300:])))
 
 
+# ------------------------------- undo's line (2026-11-25; RV9905, class 1)
+
+# ctrl+z and ctrl+y say what the next save does (docs/PLAN.md "undo's
+# line"). Each row reads the line the real command says, then saves -- with
+# one more mark elsewhere, so the save truly runs and writes -- and asserts
+# what the file holds after it.
+
+def said_by(view, command):
+    """The bar lines one run of the real command (P.PdfPaneUndoMarkCommand
+    or P.PdfPaneRedoMarkCommand) says."""
+    del STATUS[:]
+    command(view).run(None)
+    return list(STATUS)
+
+
+def mark_elsewhere(viewer):
+    """A highlight away from mark()'s, so a save has something to write."""
+    viewer.add_pending(R.PageAnnotation(
+        0, "Highlight", [ELSEWHERE], "", V.HIGHLIGHT_COLOUR))
+
+
+def highlights_in(path):
+    return sum(1 for a in REAL.annotations(path) if a.kind == "Highlight")
+
+
+def stale_made(name):
+    """A highlight saved this session whose number then names another mark
+    ("took the number": object b moved into the highlight's object a, as a
+    renumbering by another program leaves it), the file read and claimed
+    again: `made`'s entry is unfit (row 198's second arm). Returns (path,
+    view, viewer)."""
+    path = copy_of(name, SMALL)
+    saved_notes(path, ["took the number"])
+    view, viewer = open_tab(path)
+    annots_ready(viewer)
+    other = record_of(viewer, "took the number")
+    mark(viewer)
+    ctrl_s(view)
+    run_for(1500)
+    move_into(path, viewer.made[-1].obj, other.obj)
+    viewer.stat()
+    read_again(viewer, path)
+    return path, view, viewer
+
+
+def stale_undone(name):
+    """A saved highlight's removal undone into `undone`, then its number
+    names another mark, the file read and claimed again: the undone removal
+    is stale (row 198's first arm). Returns (path, view, viewer)."""
+    rect = (72.0, 300.0, 200.0, 318.0)
+    path = copy_of(name, SMALL)
+    REAL.write_annotations(path, [R.PageAnnotation(
+        0, "Highlight", [rect], "", (1.0, 1.0, 0.0))])
+    saved_notes(path, ["took the number"])
+    view, viewer = open_tab(path)
+    annots_ready(viewer)
+    high = [a for a in viewer.annots_by_page[0] if a.kind == "Highlight"][0]
+    other = record_of(viewer, "took the number")
+    viewer.remove_annotation(high)
+    viewer.undo_mark()
+    move_into(path, high.obj, other.obj)
+    viewer.stat()
+    read_again(viewer, path)
+    return path, view, viewer
+
+
+@row(1511)
+def _():
+    """RV9905: ctrl+z right after Remove on a saved note takes the removal
+    back -- it says the note is kept, and the next save keeps it. Revert:
+    the "remove" wording for every "remove" op ("will be removed on the
+    next save" for a removal that was just taken back)."""
+    path = copy_of("undo removal.pdf", SMALL)
+    saved_notes(path, ["alpha", "beta"], page=1)
+    view, viewer = open_tab(path)
+    annots_ready(viewer)
+    viewer.remove_annotation(record_of(viewer, "beta", 1))
+    said = said_by(view, P.PdfPaneUndoMarkCommand)
+    sync = view.get_status("pdfpane_sync")
+    viewer.note_annotation(record_of(viewer, "alpha", 1), "alpha2")
+    ctrl_s(view)
+    run_for(1500)
+    in_file = sorted(a.contents for a in REAL.annotations(path))
+    print("row 1511: ctrl+z said %r (sync line %r); file after the save %r"
+          % (said, sync, in_file))
+    check("row 1511: ctrl+z after Remove says the note is kept, and the "
+          "next save keeps it",
+          said == ["PdfPane: text kept -- ctrl+y to remove it"]
+          and in_file == ["alpha2", "beta"] and not viewer.pending,
+          repr((said, in_file, ops(viewer))))
+
+
+@row(1512)
+def _():
+    """ctrl+z twice on a highlight saved this session: the first queues its
+    removal and says so (true: a save would remove it), the second takes the
+    removal back -- it says the highlight is kept, and the next save keeps
+    it. Revert: the "remove" wording for every "remove" op (the second
+    ctrl+z says "will be removed on the next save" too)."""
+    path = copy_of("undo twice.pdf", SMALL)
+    view, viewer = open_tab(path)
+    mark(viewer)
+    ctrl_s(view)
+    run_for(1500)
+    written = highlights_in(path)
+    first = said_by(view, P.PdfPaneUndoMarkCommand)
+    second = said_by(view, P.PdfPaneUndoMarkCommand)
+    mark_elsewhere(viewer)
+    ctrl_s(view)
+    run_for(1500)
+    after = highlights_in(path)
+    print("row 1512: first %r second %r; highlights %d -> %d"
+          % (first, second, written, after))
+    check("row 1512: ctrl+z twice on a saved highlight: \"will be removed\", "
+          "then \"kept\"; the next save keeps it",
+          written == 1 and first == [
+              "PdfPane: highlight will be removed on the next save -- ctrl+z "
+              "again to keep it"]
+          and second == ["PdfPane: highlight kept -- ctrl+y to remove it"]
+          and after == 2 and not viewer.pending,
+          repr((first, second, written, after)))
+
+
+@row(1513)
+def _():
+    """ctrl+z after editing a saved note's text takes the edit back: it
+    says the note is back to its saved text (not that the note was taken
+    back), and the next save keeps the saved text. Revert: the add's
+    wording for an edit ("took back one text" -- the note is still there)."""
+    path = copy_of("undo edit.pdf", SMALL)
+    saved_notes(path, ["alpha"])
+    view, viewer = open_tab(path)
+    annots_ready(viewer)
+    viewer.note_annotation(record_of(viewer, "alpha"), "alpha, edited")
+    said = said_by(view, P.PdfPaneUndoMarkCommand)
+    mark_elsewhere(viewer)
+    ctrl_s(view)
+    run_for(1500)
+    print("row 1513: ctrl+z said %r; notes after the save %r, highlights %d"
+          % (said, notes_in(path), highlights_in(path)))
+    check("row 1513: ctrl+z after an edit says the note is back to what is "
+          "saved; the next save keeps the saved text",
+          said == ["PdfPane: the note is back to what is saved -- ctrl+y to "
+                   "put the edit back"]
+          and notes_in(path) == ["alpha"] and highlights_in(path) == 1
+          and not viewer.pending,
+          repr((said, notes_in(path), highlights_in(path))))
+
+
+@row(1514)
+def _():
+    """ctrl+y after ctrl+z took an edit back puts the EDIT back: it says
+    so (not that the note was put back -- it never left), and the next save
+    writes the edited text. Revert: the add's wording for an edit ("put
+    back one text")."""
+    path = copy_of("redo edit.pdf", SMALL)
+    saved_notes(path, ["alpha"])
+    view, viewer = open_tab(path)
+    annots_ready(viewer)
+    viewer.note_annotation(record_of(viewer, "alpha"), "alpha, edited")
+    P.PdfPaneUndoMarkCommand(view).run(None)
+    said = said_by(view, P.PdfPaneRedoMarkCommand)
+    ctrl_s(view)
+    run_for(1500)
+    print("row 1514: ctrl+y said %r; notes after the save %r"
+          % (said, notes_in(path)))
+    check("row 1514: ctrl+y of an edit says the edit is back; the next save "
+          "writes it",
+          said == ["PdfPane: put back the note's edit"]
+          and notes_in(path) == ["alpha, edited"] and not viewer.pending,
+          repr((said, notes_in(path))))
+
+
+@row(1515)
+def _():
+    """ctrl+z refused on a saved highlight whose number another program
+    gave to another mark (M3, K6): the line says it was not taken back, and
+    promises nothing of a save -- the next save tries nothing for it, lists
+    nothing, and the mark that took the number stays. Revert: the read's
+    hiding line ("a save tries them against the file and lists any that no
+    longer fit")."""
+    path, view, viewer = stale_made("undo stale.pdf")
+    said = said_by(view, P.PdfPaneUndoMarkCommand)
+    mark_elsewhere(viewer)
+    printed = console(lambda: (ctrl_s(view), run_for(1500)))
+    print("row 1515: ctrl+z said %r; notes after the save %r, highlights %d"
+          % (said, notes_in(path), highlights_in(path)))
+    check("row 1515: a refused ctrl+z says \"not taken back\" and promises "
+          "no save; the save lists nothing and keeps the other mark",
+          said == ["PdfPane: your last saved mark no longer fits undo "
+                   "stale.pdf (it was changed by another program) -- not "
+                   "taken back"]
+          and notes_in(path) == ["took the number"]
+          and highlights_in(path) == 1 and not viewer.pending
+          and "no longer fit" not in printed,
+          repr((said, notes_in(path), highlights_in(path), printed[-200:])))
+
+
+@row(1516)
+def _():
+    """ctrl+y refused on an undone removal whose mark's number another
+    program gave to another mark (M3, K6): the line says it was not put
+    back, and promises nothing of a save -- the next save removes nothing
+    and lists nothing. Revert: the read's hiding line."""
+    path, view, viewer = stale_undone("redo stale.pdf")
+    said = said_by(view, P.PdfPaneRedoMarkCommand)
+    mark_elsewhere(viewer)
+    printed = console(lambda: (ctrl_s(view), run_for(1500)))
+    print("row 1516: ctrl+y said %r; notes after the save %r, highlights %d"
+          % (said, notes_in(path), highlights_in(path)))
+    check("row 1516: a refused ctrl+y says \"not put back\" and promises no "
+          "save; the save removes nothing and lists nothing",
+          said == ["PdfPane: what ctrl+z took no longer fits redo stale.pdf "
+                   "(it was changed by another program) -- not put back"]
+          and notes_in(path) == ["took the number"]
+          and highlights_in(path) == 1 and not viewer.pending
+          and "no longer fit" not in printed,
+          repr((said, notes_in(path), highlights_in(path), printed[-200:])))
+
+
+@row(1517, [("undo an add",), ("redo an add",), ("redo a removal",),
+            ("nothing to redo",), ("nothing to undo",),
+            ("nothing left to undo",)])
+def _(arm):
+    """The lines that were already true stay so, each against what the
+    next save writes: ctrl+z of a pending highlight ("took back"; not
+    written), its ctrl+y ("put back"; written), ctrl+y of a taken-back
+    removal ("removing"; removed), and the three "nothing" lines (nothing
+    changes)."""
+    path = copy_of("true %s.pdf" % arm, SMALL)
+    if arm in ("redo a removal", "nothing left to undo"):
+        saved_notes(path, ["alpha", "beta"])
+    view, viewer = open_tab(path)
+    annots_ready(viewer)
+    if arm == "undo an add":
+        mark(viewer)
+        said = said_by(view, P.PdfPaneUndoMarkCommand)
+        want = ["PdfPane: took back one highlight -- ctrl+y to put it back"]
+        wrote = 0
+    elif arm == "redo an add":
+        mark(viewer)
+        P.PdfPaneUndoMarkCommand(view).run(None)
+        said = said_by(view, P.PdfPaneRedoMarkCommand)
+        want = ["PdfPane: put back one highlight"]
+        wrote = 1
+    elif arm == "redo a removal":
+        viewer.remove_annotation(record_of(viewer, "beta"))
+        P.PdfPaneUndoMarkCommand(view).run(None)
+        said = said_by(view, P.PdfPaneRedoMarkCommand)
+        want = ["PdfPane: removing one text"]
+        wrote = 0
+    elif arm == "nothing to redo":
+        said = said_by(view, P.PdfPaneRedoMarkCommand)
+        want = ["PdfPane: nothing to redo"]
+        wrote = 0
+    elif arm == "nothing to undo":
+        said = said_by(view, P.PdfPaneUndoMarkCommand)
+        want = ["PdfPane: nothing to undo"]
+        wrote = 0
+    else:
+        said = said_by(view, P.PdfPaneUndoMarkCommand)
+        want = ["PdfPane: nothing left to undo -- marks made before this "
+                "session are part of the document; right-click one to remove "
+                "it"]
+        wrote = 0
+    mark_elsewhere(viewer)
+    ctrl_s(view)
+    run_for(1500)
+    notes = (["alpha"] if arm == "redo a removal" else ["alpha", "beta"]
+             if arm == "nothing left to undo" else [])
+    print("row 1517 (%s): said %r; notes after the save %r, highlights %d"
+          % (arm, said, notes_in(path), highlights_in(path)))
+    check("row 1517 (%s): the line stays true, and the save writes what it "
+          "says" % arm,
+          said == want and notes_in(path) == notes
+          and highlights_in(path) == wrote + 1 and not viewer.pending,
+          repr((said, notes_in(path), highlights_in(path))))
+
+
 # ------------------------------------------------------------------- run
 
 def capture(fn):
