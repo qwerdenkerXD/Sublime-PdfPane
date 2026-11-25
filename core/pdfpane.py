@@ -5431,8 +5431,12 @@ class PdfPaneUndoMarkCommand(PdfPaneBase):
         mark = viewer.undo_mark()
         if mark is V.STALE:
             # The saved mark it would take back does not fit the file as it
-            # reads now: its number may name another mark (M3, K6).
-            return sublime.status_message(viewer._unfit_line(1))
+            # reads now: its number may name another mark (M3, K6). Nothing
+            # is queued, so no save tries it: not the read's hiding line.
+            return sublime.status_message(
+                "PdfPane: your last saved mark no longer fits %s (it was "
+                "changed by another program) -- not taken back"
+                % os.path.basename(viewer.path))
         if mark is None:
             sublime.status_message(
                 "PdfPane: nothing to undo"
@@ -5441,13 +5445,24 @@ class PdfPaneUndoMarkCommand(PdfPaneBase):
                 "session are part of the document; right-click one to "
                 "remove it")
             return
-        if mark.op == "remove":
+        kind = mark.annot.kind.lower()
+        if mark.op == "remove" and any(m is mark for m in viewer.pending):
+            # A saved mark: its removal was queued.
             sublime.status_message(
                 "PdfPane: %s will be removed on the next save -- ctrl+z "
-                "again to keep it" % mark.annot.kind.lower())
+                "again to keep it" % kind)
+        elif mark.op == "remove":
+            # A queued removal taken back: the mark stays in the file.
+            sublime.status_message(
+                "PdfPane: %s kept -- ctrl+y to remove it" % kind)
+        elif mark.op == "note":
+            # An edit taken back: the mark stays, with the text it has saved.
+            sublime.status_message(
+                "PdfPane: the note is back to what is saved -- ctrl+y to put "
+                "the edit back")
         else:
             sublime.status_message("PdfPane: took back one %s -- ctrl+y to "
-                                   "put it back" % mark.annot.kind.lower())
+                                   "put it back" % kind)
 
 
 class PdfPaneRedoMarkCommand(PdfPaneBase):
@@ -5461,9 +5476,14 @@ class PdfPaneRedoMarkCommand(PdfPaneBase):
             return
         mark = viewer.redo_mark()
         if mark is V.STALE:
-            return sublime.status_message(viewer._unfit_line(1))
+            # Refused and kept off the pending list: no save tries it.
+            return sublime.status_message(
+                "PdfPane: that change no longer fits %s (it was changed by "
+                "another program) -- not put back"
+                % os.path.basename(viewer.path))
         sublime.status_message(
             "PdfPane: nothing to redo" if mark is None else
+            "PdfPane: put back the note's edit" if mark.op == "note" else
             "PdfPane: %s one %s"
             % ("removing" if mark.op == "remove" else "put back",
                mark.annot.kind.lower()))
