@@ -20502,6 +20502,675 @@ def _():
           repr((cut, landed)))
 
 
+# ------------------------------------- undo of an edited saved mark (F2)
+
+# What annotation_author / annotation_edit are for the EDIT (the add is
+# always written with author ""): "default" -- no author, so "keep"
+# behaves as "claim" and the date moves; "keep" -- an author: an "Edited
+# by" line in the text, author and date untouched (mutool 1.23.10's
+# setContents moves no /M: measured 2026-11-25); "claim" -- the author
+# moves to "R. Marginal" and the date moves.
+EDIT_MODES = {"default": ("", "keep"), "keep": ("R. Marginal", "keep"),
+              "claim": ("R. Marginal", "claim")}
+TEXT_MARKS = {"note": ("Text", (100.0, 100.0, 118.0, 118.0), (1.0, 1.0, 0.0)),
+              "highlight": ("Highlight", (72.0, 300.0, 200.0, 318.0),
+                            V.HIGHLIGHT_COLOUR)}
+
+
+@contextlib.contextmanager
+def edit_mode(mode):
+    settings = V.settings()
+    kept = settings.get("annotation_author"), settings.get("annotation_edit")
+    author, how = EDIT_MODES[mode]
+    settings.set("annotation_author", author)
+    settings.set("annotation_edit", how)
+    try:
+        yield
+    finally:
+        settings.set("annotation_author", kept[0] or "")
+        settings.set("annotation_edit", kept[1] or "keep")
+
+
+def made_with_text(viewer, view, kind, text, page=0):
+    """A `kind` mark with `text` made and saved by the tab, its read landed:
+    `made`'s last entry. Returns its (page, obj)."""
+    subtype, rect, colour = TEXT_MARKS[kind]
+    if kind == "highlight" and viewer.made:
+        rect = (72.0, 340.0, 200.0, 358.0)      # beside the first
+    viewer.add_pending(R.PageAnnotation(page, subtype, [rect], text, colour))
+    ctrl_s(view)
+    run_for(1500)
+    annots_ready(viewer)
+    return viewer.made[-1].page, viewer.made[-1].obj
+
+
+def held(viewer, key):
+    """The tab's read record of (page, obj)."""
+    found = [a for a in viewer.annots_by_page.get(key[0], ())
+             if a.obj == key[1]]
+    if len(found) != 1:
+        raise RuntimeError((key, found))
+    return found[0]
+
+
+def edit_saved(view, viewer, key, text, landed=True, save=None):
+    """PdfPane's own edit of (page, obj) to `text`, saved (by `save`, else
+    ctrl+s). The date has one-second steps: the sleep lets an edit move it.
+    `landed` False: the flush's own re-read never lands (start_annots
+    stubbed for the save)."""
+    time.sleep(1.2)
+    viewer.note_annotation(held(viewer, key), text)
+    if not landed:
+        viewer.start_annots = lambda: None
+    try:
+        (save or ctrl_s)(view)
+        run_for(1500)
+    finally:
+        viewer.__dict__.pop("start_annots", None)
+    if landed:
+        annots_ready(viewer)
+
+
+def another_program_edits(viewer, path, key, text, read=True):
+    """Another program edits (page, obj)'s text and claims it (author
+    "Other", the date moved); the tab's poll claims the file, and with
+    `read` the annotations read lands."""
+    time.sleep(1.2)
+    rec = [a for a in REAL.annotations(path)
+           if (a.page, a.obj) == tuple(key)][0]
+    V.write_pending(REAL, path, None, [V.PendingMark(
+        "note", rec, text, base=savenet.note_text(rec.contents))],
+        "Other", "claim")
+    viewer.stat()
+    if read:
+        read_again(viewer, path)
+
+
+def in_file(path, key):
+    """(page, obj)'s contents in the file, or None."""
+    for a in REAL.annotations(path):
+        if (a.page, a.obj) == tuple(key):
+            return a.contents
+    return None
+
+
+def will_remove(kind):
+    return ["PdfPane: %s will be removed on the next save -- ctrl+z again "
+            "to keep it" % TEXT_MARKS[kind][0].lower()]
+
+
+def refused(said, viewer):
+    """ctrl+z refused (STALE): nothing queued, a "fit" line (master's
+    hiding line or undo-line's "no longer fits ... not taken back")."""
+    return (len(said) == 1 and "fit" in said[0] and not viewer.pending)
+
+
+ROW1521 = ([(kind, mode, landed, "in place")
+            for kind in ("note", "highlight")
+            for mode in ("default", "keep", "claim")
+            for landed in (True, False)]
+           + [("note", "default", True, "W1"),
+              ("note", "default", True, "Save As")])
+
+
+@row(1521, ROW1521)
+def _(kind, mode, landed, route):
+    """F2 (RV9957, RV9958): a mark made this session with text, saved, its
+    text then edited by PdfPane and saved; ctrl+z, then a save. ctrl+z
+    says the mark will be removed, and the save removes it -- no "no longer
+    fit(s) ... another program" from ctrl+z or the save. `landed`: the
+    edit's own re-read landed before ctrl+z (made is checked against the
+    file), or not (the queued removal is checked by the save's script).
+    Routes: in place, W1 (REAL.w1_applies forced), a Save As of the edit
+    (the tab then on the copy). Reverts (PLAN's undo-edit labels): R1 the
+    rebase off -- every arm red; R2 `booked` not rebased -- the six
+    date-moving arms whose read landed (in place: note and highlight under
+    default and claim; W1; Save As) red, `unfit` being keyed by identity."""
+    tag = "row 1521 (%s, %s, %s, %s)" % (
+        kind, mode, "read landed" if landed else "read not landed", route)
+    path = copy_of("edited made %s %s %s %s.pdf"
+                   % (kind, mode, landed, route.replace(" ", "")), SMALL)
+    if route == "W1":
+        REAL.w1_applies = lambda pdf: True
+    try:
+        view, viewer = open_tab(path)
+        annots_ready(viewer)
+        key = made_with_text(viewer, view, kind, "t1")
+        save = None
+        if route == "Save As":
+            target = os.path.join(os.path.dirname(path),
+                                  "edited made as %s.pdf" % mode)
+            save = lambda v: save_as(v, target)
+        with edit_mode(mode):
+            edit_saved(view, viewer, key, "t2", landed, save)
+        if route == "Save As":
+            path = target
+        written = in_file(path, key)
+        said = said_by(view, P.PdfPaneUndoMarkCommand)
+        mark_elsewhere(viewer)
+        printed = console(lambda: (ctrl_s(view), run_for(1500)))
+        sync = view.get_status("pdfpane_sync") or ""
+        after = in_file(path, key)
+    finally:
+        REAL.__dict__.pop("w1_applies", None)
+    print("ROW1521 %s: written %r; ctrl+z %r; after the save %r; sync %r; "
+          "console %r" % (tag, written, said, after, sync, printed[-300:]))
+    check("%s: ctrl+z says the mark will be removed and the save removes it, "
+          "no 'another program' anywhere" % tag,
+          written is not None and written.startswith("t2")
+          and said == will_remove(kind) and after is None
+          and "not written" not in printed and "fit" not in sync,
+          repr((written, said, after, sync, printed[-300:])))
+
+
+@row(1522)
+def _():
+    """Several edits, several saves, then ctrl+z and ctrl+y: note A made,
+    highlight B (a comment) made; A edited and saved twice, B once. ctrl+z
+    walks `made` newest first: B will be removed, B kept, A will be
+    removed, A kept; ctrl+y removes A again; the save removes A and keeps
+    B with its edited comment. Reverts: R1 the rebase off (the first
+    ctrl+z refused); R2 `booked` not rebased."""
+    path = copy_of("edited twice.pdf", SMALL)
+    view, viewer = open_tab(path)
+    annots_ready(viewer)
+    a = made_with_text(viewer, view, "note", "a1")
+    b = made_with_text(viewer, view, "highlight", "b1")
+    edit_saved(view, viewer, a, "a2")
+    edit_saved(view, viewer, a, "a3")
+    edit_saved(view, viewer, b, "b2")
+    said = [said_by(view, P.PdfPaneUndoMarkCommand) for _ in range(4)]
+    said.append(said_by(view, P.PdfPaneRedoMarkCommand))
+    printed = console(lambda: (ctrl_s(view), run_for(1500)))
+    sync = view.get_status("pdfpane_sync") or ""
+    want = [will_remove("highlight"),
+            ["PdfPane: highlight kept -- ctrl+y to remove it"],
+            will_remove("note"),
+            ["PdfPane: text kept -- ctrl+y to remove it"],
+            ["PdfPane: removing one text"]]
+    print("ROW1522: said %r; A %r B %r; sync %r; console %r"
+          % (said, in_file(path, a), in_file(path, b), sync, printed[-300:]))
+    check("row 1522: z z z z y after edited saves walks `made` as it is in "
+          "the file; the save removes A, keeps B's edited comment",
+          said == want and in_file(path, a) is None
+          and in_file(path, b) == "b2" and "not written" not in printed
+          and "fit" not in sync,
+          repr((said, in_file(path, a), in_file(path, b), sync)))
+
+
+@row(1523, [("saved edit, Remove, save",), ("saved edit, Remove, z z",),
+            ("edit and Remove pending, save",)])
+def _(arm):
+    """An edit then Remove of a mark made this session. "saved edit,
+    Remove, save": removed, no orphan, and ctrl+z then has nothing of it
+    to take back (a control; its own revert would be the removal loop
+    leaving `made` -- ctrl+z offers a removed mark). "saved edit, Remove,
+    z z": the second ctrl+z queues the mark's removal and the save does it
+    (reverts: R1 the rebase off; R2 `booked` not rebased). "edit and Remove
+    pending, save": M7, the removal only; nothing left in `made`
+    (control)."""
+    tag = "row 1523 (%s)" % arm
+    path = copy_of("edit remove %s.pdf" % arm.replace(",", ""), SMALL)
+    view, viewer = open_tab(path)
+    annots_ready(viewer)
+    key = made_with_text(viewer, view, "note", "n1")
+    if arm == "edit and Remove pending, save":
+        viewer.note_annotation(held(viewer, key), "n2")
+    else:
+        edit_saved(view, viewer, key, "n2")
+    viewer.remove_annotation(held(viewer, key))
+    said = []
+    if arm == "saved edit, Remove, z z":
+        said = [said_by(view, P.PdfPaneUndoMarkCommand) for _ in range(2)]
+    printed = console(lambda: (ctrl_s(view), run_for(1500)))
+    annots_ready(viewer)
+    after = in_file(path, key)
+    then = said_by(view, P.PdfPaneUndoMarkCommand)
+    print("%s: said %r; after %r; ctrl+z then %r; made %d; console %r"
+          % (tag, said, after, then, len(viewer.made), printed[-300:]))
+    want = ([["PdfPane: text kept -- ctrl+y to remove it"], will_remove("note")]
+            if arm == "saved edit, Remove, z z" else [])
+    check("%s: the mark is removed, no orphan, `made` holds nothing of it"
+          % tag,
+          said == want and after is None and "not written" not in printed
+          and not viewer.made and then and then[0].startswith(
+              "PdfPane: nothing"),
+          repr((said, after, then, len(viewer.made))))
+
+
+@row(1524, [("the edit's save fails",), ("one of two edits orphaned",)])
+def _(arm):
+    """A save that does not write the edit rebases nothing. "the edit's
+    save fails" (a planted RendererError): the edit stays pending; ctrl+z
+    takes it back, ctrl+z again queues the mark's removal (it fits: the
+    file was never changed), the save removes it. Revert: R6 the rebase
+    taken from the pending edit before the write (`made` gets the typed text: the
+    save orphans the removal). "one of two edits orphaned": made B then A;
+    both edited, then another program edits B and the file is read again
+    (B's edit hidden); the save writes A's edit and orphans B's. ctrl+z
+    then removes A (rebased), and the next ctrl+z is refused for B (another
+    program did change it). Reverts: R1 the rebase off and R2 `booked` not
+    rebased (A refused); R5 `made`/`booked` re-taken from every read (B
+    queued); R12 the rebase also for edits outside `done.changed` (B's
+    orphaned edit rebased)."""
+    tag = "row 1524 (%s)" % arm
+    path = copy_of("edit refused %s.pdf" % arm, SMALL)
+    view, viewer = open_tab(path)
+    annots_ready(viewer)
+    if arm == "the edit's save fails":
+        key = made_with_text(viewer, view, "note", "n1")
+        viewer.note_annotation(held(viewer, key), "n2")
+        BACKEND.write_fails = R.RendererError("planted (row 1524)")
+        try:
+            failed = console(lambda: (ctrl_s(view), run_for(1500)))
+        finally:
+            BACKEND.write_fails = None
+        kept = [m.op for m in viewer.pending]
+        said = [said_by(view, P.PdfPaneUndoMarkCommand) for _ in range(2)]
+        printed = console(lambda: (ctrl_s(view), run_for(1500)))
+        after = in_file(path, key)
+        print("%s: pending after the failed save %r; said %r; after %r; "
+              "console %r" % (tag, kept, said, after, printed[-300:]))
+        check("%s: nothing rebased: z takes the edit back, z queues the "
+              "removal, the save removes the mark" % tag,
+              "planted" in failed and kept == ["note"] and said == [
+                  ["PdfPane: the note is back to what is saved -- ctrl+y to "
+                   "put the edit back"], will_remove("note")]
+              and after is None and "not written" not in printed,
+              repr((kept, said, after, printed[-300:])))
+        return
+    b = made_with_text(viewer, view, "note", "b1")
+    a = made_with_text(viewer, view, "highlight", "a1")
+    time.sleep(1.2)
+    viewer.note_annotation(held(viewer, a), "a2")
+    viewer.note_annotation(held(viewer, b), "b2")
+    another_program_edits(viewer, path, b, "theirs")
+    printed = console(lambda: (ctrl_s(view), run_for(1500)))
+    annots_ready(viewer)
+    first = said_by(view, P.PdfPaneUndoMarkCommand)
+    console(lambda: (ctrl_s(view), run_for(1500)))
+    annots_ready(viewer)
+    second = said_by(view, P.PdfPaneUndoMarkCommand)
+    print("%s: flush console %r; ctrl+z %r; then %r [%s]; A %r B %r"
+          % (tag, printed[-300:], first, second, ops(viewer),
+             in_file(path, a), in_file(path, b)))
+    check("%s: A's written edit rebased (removed by ctrl+z and the save), "
+          "B's orphaned edit not (its ctrl+z refused, theirs kept)" % tag,
+          "not written (changed by another program)" in printed
+          and first == will_remove("highlight") and refused(second, viewer)
+          and in_file(path, a) is None and in_file(path, b) == "theirs",
+          repr((first, second, in_file(path, a), in_file(path, b))))
+
+
+@row(1525, [("theirs after ours, read",), ("theirs after ours, not read",),
+            ("renumbered before ours",), ("theirs before ours",)])
+def _(arm):
+    """A stale record stays stale. "theirs after ours": PdfPane's edit
+    saved, then another program edits the mark: with the read landed,
+    ctrl+z is refused; without it, ctrl+z queues and the save orphans it
+    as "changed by another program" -- both true, theirs kept. "renumbered
+    before ours": the made note's number names a colleague's note (another
+    program), the tab reads it, he edits that note and saves: ctrl+z is
+    refused -- never a removal of the colleague's note. "theirs before
+    ours": another program edits the made note, the tab reads it, he edits
+    it again and saves: ctrl+z refused. Reverts: R5 `made`/`booked`
+    re-taken from every read ("theirs after ours, read", both "before
+    ours" red); R3 the identity-only rebase and nosame (the gate without
+    `same_record`): both "before ours" red; R1 the rebase off and R2
+    `booked` not rebased: "theirs after ours, not read" red (unrebased,
+    ctrl+z is refused before the save can orphan it -- the arm proves it
+    reached the rebased state)."""
+    tag = "row 1525 (%s)" % arm
+    path = copy_of("stale stays %s.pdf" % arm.replace(",", ""), SMALL)
+    if arm == "renumbered before ours":
+        saved_notes(path, ["took the number"], page=1, author="Colleague")
+    view, viewer = open_tab(path)
+    annots_ready(viewer)
+    key = made_with_text(viewer, view, "note", "n1")
+    printed = ""
+    if arm.startswith("theirs after ours"):
+        edit_saved(view, viewer, key, "n2")
+        another_program_edits(viewer, path, key, "theirs",
+                              read=arm.endswith(", read"))
+        said = said_by(view, P.PdfPaneUndoMarkCommand)
+        mark_elsewhere(viewer)
+        printed = console(lambda: (ctrl_s(view), run_for(1500)))
+        want_file = "theirs"
+        if arm.endswith(", read"):
+            ok = refused(said, viewer)
+        else:
+            ok = (said == will_remove("note")
+                  and "not written (changed by another program)" in printed)
+            viewer.pending[:] = []
+    else:
+        if arm == "renumbered before ours":
+            other = record_of(viewer, "took the number", 1)
+            move_into(path, key[1], other.obj, page=1)
+            # the number now names the colleague's note -- on page 1 too?
+            viewer.stat()
+            read_again(viewer, path)
+            target = [a for p in viewer.annots_by_page.values() for a in p
+                      if a.obj == key[1]]
+            want_file = "theirs2"
+            time.sleep(1.2)
+            viewer.note_annotation(target[0], "theirs2")
+            ctrl_s(view)
+            run_for(1500)
+            annots_ready(viewer)
+            key = (target[0].page, target[0].obj)
+        else:
+            another_program_edits(viewer, path, key, "theirs")
+            want_file = "mine"
+            edit_saved(view, viewer, key, "mine")
+        said = said_by(view, P.PdfPaneUndoMarkCommand)
+        mark_elsewhere(viewer)
+        printed = console(lambda: (ctrl_s(view), run_for(1500)))
+        ok = refused(said, viewer)
+    after = in_file(path, key)
+    print("%s: ctrl+z %r; the mark after the save %r; console %r"
+          % (tag, said, after, printed[-300:]))
+    check("%s: the stale record stays stale; the mark another program "
+          "changed is kept" % tag,
+          ok and after is not None and after.startswith(want_file),
+          repr((said, after, printed[-300:])))
+
+
+@row(1526, [("one object on two pages",), ("a panel on the serial",)])
+def _(arm):
+    """The same mark under two keys. "one object on two pages": the made
+    note's object put in page 2's /Annots too (another program; it still
+    fits), edited through page 2 and saved: the object's page-1 entry is
+    rebased, ctrl+z queues its removal, the save removes it (page 2's entry
+    stays: M8, declared). Revert: R4 the gate by (page, obj) instead of
+    the object (ctrl+z refused). "a panel on the serial": a note panel open on
+    the pending addition across its save and an edit's save resolves the
+    mark, and its record is the file's (the commit's test, pdfpane.py's
+    `resolve` then `same_record`). Reverts: R1 the rebase off and R2
+    `booked` not rebased turn both arms red."""
+    tag = "row 1526 (%s)" % arm
+    path = copy_of("same mark %s.pdf" % arm, SMALL)
+    view, viewer = open_tab(path)
+    annots_ready(viewer)
+    if arm == "one object on two pages":
+        key = made_with_text(viewer, view, "note", "n1")
+        rc, out, err = REAL._run_js(DUPLICATE % {"to": 1, "obj": key[1]},
+                                    path)
+        if "DUPLICATED" not in out:
+            raise RuntimeError((out, err))
+        viewer.stat()
+        read_again(viewer, path)
+        edit_saved(view, viewer, (1, key[1]), "n2")
+        read_again(viewer, path)            # the edit's read, landed for sure
+        said = said_by(view, P.PdfPaneUndoMarkCommand)
+        printed = console(lambda: (ctrl_s(view), run_for(1500)))
+        print("%s: ctrl+z %r; page 1 %r page 2 %r; console %r"
+              % (tag, said, in_file(path, key), in_file(path, (1, key[1])),
+                 printed[-300:]))
+        check("%s: ctrl+z queues the page-1 entry's removal, the save does "
+              "it, no orphan" % tag,
+              said == will_remove("note") and in_file(path, key) is None
+              and "not written" not in printed,
+              repr((said, in_file(path, key), printed[-300:])))
+        return
+    subtype, rect, colour = TEXT_MARKS["note"]
+    annot = R.PageAnnotation(0, subtype, [rect], "n1", colour)
+    viewer.add_pending(annot)
+    panel = V.NotePanel(V.identity(annot), None, None)
+    viewer.open_panels[-1526] = panel
+    try:
+        ctrl_s(view)
+        run_for(1500)
+        annots_ready(viewer)
+        key = (viewer.made[-1].page, viewer.made[-1].obj)
+        edit_saved(view, viewer, key, "n2")
+        found = viewer.resolve(panel.key)
+        same = found is not None and V.same_record(panel.record, found)
+    finally:
+        viewer.open_panels.pop(-1526, None)
+    print("%s: resolved %r; panel record %r; same %r"
+          % (tag, found and (found.obj, found.record, found.contents),
+             panel.record and panel.record.record, same))
+    check("%s: the panel's serial resolves the edited mark, its record the "
+          "file's" % tag,
+          same and found.contents == "n2" and panel.contents == "n2",
+          repr((found, panel.record)))
+
+
+# Another program's write between our SAVED and the walk's re-open (attack U1).
+GAP_JS = """(function () {
+	var d2 = Document.openDocument(scriptArgs[0]);
+	if (d2.needsPassword()) d2.authenticatePassword(pw);
+	var pg = d2.loadPage(%(page)d);
+	var an = pg.getAnnotations();
+	for (var j = 0; j < an.length; j++) {
+		var o = an[j].getObject();
+		if (o.isIndirect() && o.asIndirect() === %(obj)d) {
+			an[j].setContents("theirs in the gap");
+			an[j].setAuthor("Other");
+			an[j].update();
+		}
+	}
+	d2.getTrailer().delete("XRefStm");
+	d2.save(scriptArgs[0], "incremental");
+})();"""
+
+
+@contextlib.contextmanager
+def nothing_read_back():
+    """The edit's run cut in the walk after SAVED (FLUSH_TIMEOUT 1.5 s) and
+    R-B's re-read run past FLUSH_GRACE: nothing of the object read back."""
+    kept_records_js = R._RECORDS_JS
+    R._RECORDS_JS = R._RECORDS_JS.replace("/*SPIN walk*/", _spin(4000), 1)
+    try:
+        with slow_save(timeout=1.5, grace=2.0, walk=4000):
+            yield
+    finally:
+        R._RECORDS_JS = kept_records_js
+
+
+def cannot_tell_line(path):
+    return ["PdfPane: cannot tell what your last save left of that mark in "
+            "%s -- not taken back" % os.path.basename(path)]
+
+
+@row(1527, [("default", "never read back"), ("keep", "never read back"),
+            ("keep", "then an edit read back"),
+            ("default", "an equal twin"),
+            ("default", "report cut, re-read succeeds")])
+def _(mode, case):
+    """U1-2 and its neighbours: PdfPane's edit of a made note is written
+    (CHANGED, SAVED) and its report cut in the walk. "never read back": R-B's
+    re-read runs out of time too -- ctrl+z is refused with "cannot tell what
+    your last save left of that mark", never "(it was changed by another
+    program)", nothing queued, the note kept (reverts: R8 no `unconfirmed`
+    -- default: the "another program" refusal; keep: a removal the save
+    orphans; R1 the rebase off; R3 the identity-only rebase). "then an edit
+    read back": a later edit of the note, read back, confirms it -- ctrl+z
+    queues its removal, the save removes it (reverts: R10 `unconfirmed` not
+    cleared by a confirmed rebase; R1). "an equal twin": two notes of equal
+    records written in one save, A edited and never read back -- B
+    (untouched) is not unconfirmed, ctrl+z queues B's removal, the save
+    removes B (revert: noobj, the gate without the object number). "report
+    cut, re-read succeeds": R-B's re-read gives the record -- the rebase
+    holds, ctrl+z queues, the save removes it (reverts: R1 the rebase off;
+    R2 `booked` not rebased)."""
+    tag = "row 1527 (%s, %s)" % (mode, case)
+    path = copy_of("unread edit %s %s.pdf" % (mode, case.replace(",", "")),
+                   SMALL)
+    view, viewer = open_tab(path)
+    annots_ready(viewer)
+    if case == "an equal twin":
+        subtype, rect, colour = TEXT_MARKS["note"]
+        viewer.add_pending(R.PageAnnotation(0, subtype, [rect], "a1", colour))
+        viewer.add_pending(R.PageAnnotation(0, subtype, [rect], "b1", colour))
+        ctrl_s(view)
+        run_for(1500)
+        annots_ready(viewer)
+        key = (viewer.made[0].page, viewer.made[0].obj)
+        twin = (viewer.made[1].page, viewer.made[1].obj)
+        equal = V.same_record(viewer.made[0], viewer.made[1])
+    else:
+        key = made_with_text(viewer, view, "note", "t1")
+        twin, equal = None, True
+    time.sleep(1.2)
+    with edit_mode(mode):
+        viewer.note_annotation(held(viewer, key), "t2")
+        if case == "report cut, re-read succeeds":
+            with slow_save(timeout=1.5, grace=2.0, walk=4000):
+                first = console(lambda: (ctrl_s(view), run_for(1500)))
+        else:
+            with nothing_read_back():
+                first = console(lambda: (ctrl_s(view), run_for(1500)))
+        run_for(1500)
+        annots_ready(viewer)
+        if case == "then an edit read back":
+            edit_saved(view, viewer, key, "t3")
+    said = said_by(view, P.PdfPaneUndoMarkCommand)
+    queued = ops(viewer)
+    mark_elsewhere(viewer)
+    printed = console(lambda: (ctrl_s(view), run_for(1500)))
+    after = in_file(path, key)
+    print("%s: first save %r; ctrl+z %r; queued %r; after %r; twin %r "
+          "(equal %r); console %r"
+          % (tag, first[-200:], said, queued, after,
+             twin and in_file(path, twin), equal, printed[-300:]))
+    if case == "never read back":
+        ok = ("could not be read back" in first
+              and said == cannot_tell_line(path)
+              and not any(op == "remove" for op, _o, _t, _s in queued)
+              and after is not None and after.startswith("t2")
+              and "not written" not in printed)
+    elif case == "an equal twin":
+        ok = (equal and "could not be read back" in first
+              and said == will_remove("note") and in_file(path, twin) is None
+              and after is not None and after.startswith("t2")
+              and "not written" not in printed)
+    else:
+        ok = (said == will_remove("note") and after is None
+              and "not written" not in printed)
+    check("%s: ctrl+z says only what PdfPane observed, and the save does "
+          "what it says" % tag, ok,
+          repr((said, queued, after, twin and in_file(path, twin),
+                printed[-300:])))
+
+
+@row(1528)
+def _():
+    """U1-1: between PdfPane's SAVED and the run's own re-open, another
+    program writes the edited note (text "theirs in the gap", author
+    "Other"): the read-back is theirs, not the text PdfPane wrote, so
+    `made` is not rebased -- ctrl+z is refused "(it was changed by another
+    program)" (true) and the save keeps their note. Revert: the rebase
+    without the text test, R7 (ctrl+z queues, the save removes their
+    note); also R5 `made`/`booked` re-taken from every read and R3 the
+    identity-only rebase."""
+    tag = "row 1528"
+    path = copy_of("gap write.pdf", SMALL)
+    view, viewer = open_tab(path)
+    annots_ready(viewer)
+    key = made_with_text(viewer, view, "note", "t1")
+    time.sleep(1.2)
+    viewer.note_annotation(held(viewer, key), "mine")
+    with slow_save(timeout=60, grace=60,
+                   saved=GAP_JS % {"page": key[0], "obj": key[1]}):
+        first = console(lambda: (ctrl_s(view), run_for(1500)))
+    annots_ready(viewer)
+    said = said_by(view, P.PdfPaneUndoMarkCommand)
+    mark_elsewhere(viewer)
+    printed = console(lambda: (ctrl_s(view), run_for(1500)))
+    after = in_file(path, key)
+    print("%s: ctrl+z %r; after the save %r; console %r"
+          % (tag, said, after, printed[-300:]))
+    check("%s: a write in the gap is another program's: refused, theirs "
+          "kept" % tag,
+          refused(said, viewer) and "another program" in said[0]
+          and after == "theirs in the gap",
+          repr((said, after, printed[-300:])))
+
+
+# Another program moves an annotation object from page 1's /Annots to
+# page 2's (speccheck probe 1599).
+MOVE_PAGE = R._OPEN_JS + r"""
+var p0 = doc.findPage(0), p1 = doc.findPage(%(to)d);
+var a0 = p0.get("Annots"), ref = null, at = -1;
+for (var i = 0; i < a0.length; i++)
+	if (a0.get(i).isIndirect() && a0.get(i).asIndirect() === %(obj)d) { ref = a0.get(i); at = i; }
+var a1 = p1.get("Annots");
+if (!a1 || !a1.isArray()) { a1 = doc.newArray(); a1.push(ref); p1.put("Annots", a1); }
+else { a1.push(ref); }
+a0.delete(at);
+saveIncremental();
+print("MOVEDPAGE");
+"""
+
+
+@row(1529)
+def _():
+    """F2 (spec check): another program moves the made note's object to
+    page 2's /Annots; the tab reads it (ctrl+z refused, "another program":
+    true); he edits it on page 2 and saves -- read back on page 2. ctrl+z is
+    still the true "(it was changed by another program)" refusal, never
+    "cannot tell": the object WAS read back. Revert: R9 `unconfirmed`
+    taken when the entry's own page has no read-back record."""
+    path = copy_of("moved page.pdf", SMALL)
+    view, viewer = open_tab(path)
+    annots_ready(viewer)
+    key = made_with_text(viewer, view, "note", "n1")
+    rc, out, err = REAL._run_js(MOVE_PAGE % {"to": 1, "obj": key[1]}, path)
+    if "MOVEDPAGE" not in out:
+        raise RuntimeError((out, err))
+    viewer.stat()
+    read_again(viewer, path)
+    before = said_by(view, P.PdfPaneUndoMarkCommand)
+    edit_saved(view, viewer, (1, key[1]), "n2")
+    read_again(viewer, path)
+    said = said_by(view, P.PdfPaneUndoMarkCommand)
+    print("row 1529: before the edit %r; after it %r; file p2 %r"
+          % (before, said, in_file(path, (1, key[1]))))
+    check("row 1529: an object read back on another page is not 'cannot "
+          "tell'; the refusal stays the true 'another program'",
+          refused(before, viewer) and "another program" in before[0]
+          and refused(said, viewer) and "another program" in said[0]
+          and in_file(path, (1, key[1])) == "n2",
+          repr((before, said)))
+
+
+@row(1530)
+def _():
+    """F4 (spec check 1597): the edit's in-place save times out after the
+    append with SAVED lost ("cannot tell"); he Reloads, as its line says.
+    ctrl+z takes the pending edit back saying PdfPane cannot tell whether
+    the file already has it (never "the note is back to what is saved"),
+    and the next ctrl+z is refused with "cannot tell what your last save
+    left of that mark" (never "(it was changed by another program)").
+    Revert: R11 a "cannot tell" save marks nothing unconfirmed."""
+    path = copy_of("cannot tell reload.pdf", SMALL)
+    view, viewer = open_tab(path)
+    annots_ready(viewer)
+    key = made_with_text(viewer, view, "note", "t1")
+    time.sleep(1.2)
+    viewer.note_annotation(held(viewer, key), "t2")
+    with slow_save(timeout=1.5, grace=2.0, saved=6000):
+        first = console(lambda: (ctrl_s(view), run_for(1500)))
+    run_for(1500)
+    annots_ready(viewer)
+    reload_tab(view)
+    run_for(3000)
+    viewer = V.for_view(view)
+    annots_ready(viewer)
+    said = [said_by(view, P.PdfPaneUndoMarkCommand) for _ in range(2)]
+    print("row 1530: first %r; file %r; ctrl+z x2 %r"
+          % (first[-250:], in_file(path, key), said))
+    check("row 1530: after 'cannot tell' and a Reload, ctrl+z claims nothing "
+          "PdfPane did not observe",
+          "cannot tell" in first and said == [
+              ["PdfPane: took back that change -- PdfPane cannot tell whether "
+               "%s already has it" % os.path.basename(path)],
+              cannot_tell_line(path)],
+          repr(said))
+
+
+
 # ------------------------------------------------------------------- run
 
 def capture(fn):
