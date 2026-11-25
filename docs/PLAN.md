@@ -232,34 +232,59 @@ script wrote (with the "Edited by" line under "keep"). Otherwise:
 - the object read back, but not on this entry's page: another program moved it. Kept, not `unconfirmed`; the true
   refusal stays (1529);
 - nothing of the object read back (the report cut after SAVED and R-B's re-read failed, U1-2): kept, and its
-  identity goes into `unconfirmed`. ctrl+z on it says "PdfPane: cannot tell what your last save left of that mark in
-  X -- not taken back" and claims no cause (1527). A later edit of it, read back with its text, clears it;
+  identity goes into `unconfirmed`. ctrl+z on it says "PdfPane: a save of that mark in X was never confirmed -- not
+  taken back" and claims no cause (1527). A later edit of it, read back with its text, clears it only under "keep"
+  with an author, where the unconfirmed save left the record as it was (1527 c); under the default and "claim" that
+  save moved the date, the held record is not the later edit's base, and the mark stays refused for the session --
+  the line still true, since PdfPane cannot tell whether that move was its own (1527 "default, then an edit read
+  back"; declared below);
 - a held record not `same_record` to `mark.annot` was not the file's before this write (another program changed or
   renumbered it): left exactly as it is, so the next read keeps it unfit (1525).
 
-A save that ends "cannot tell" (in place, timed out after its append with SAVED lost, `after_timeout`) puts every op
-it sent, and every held record of an edited or removed mark of it (same object, `same_record`), into `unconfirmed`.
-ctrl+z of such a `made` entry gets the same "cannot tell" refusal; ctrl+z of such a pending op takes it back, as the
-save line's own remedy (Discard) would, and says "PdfPane: took back that change -- PdfPane cannot tell whether X
-already has it" (1530). A written removal discards its mark's identity from `unconfirmed` (not pinned by a row).
-Nothing else rebases: no read, no queued edit, no failed or refused save, no orphaned edit.
+A save that cannot tell what it wrote -- "cannot tell" (in place, timed out after its append with SAVED lost,
+`after_timeout`) or "may be damaged" (the same, its own append cut: no %%EOF at the end) -- marks every op it sent
+`unsure` (a flag on the op, in the pending mirror and the hand-over), and puts every held record of an edited or
+removed mark of it (same object, `same_record`) into `unconfirmed`. ctrl+z of such a `made` entry gets the same
+"never confirmed" refusal; ctrl+z of an `unsure` op takes it back, as the save line's own remedy (Discard) would,
+and says "PdfPane: took back that change -- PdfPane cannot tell whether X already has it" (1530, 1534); ctrl+y of
+it, once it no longer fits the file as it reads (a Reload of PdfPane's own write), says "PdfPane: that change no
+longer fits X as it reads now (PdfPane cannot tell whether its last save wrote it) -- not put back" (1533, 1534).
+The flag is the op's, never the mark's: a later op of the same mark was never sent, and its take-back says "the note
+is back to what is saved" (1532). A written removal discards its mark's identity from `unconfirmed` (not pinned by a
+row). Nothing else rebases: no read, no queued edit, no failed or refused save, no orphaned edit.
 
-**What ctrl+z does after a saved edit** (his decision): it queues the MARK's removal -- "<kind> will be removed on the
-next save -- ctrl+z again to keep it" -- and the second ctrl+z keeps the mark with its edited text. A saved edit was
-never a step on `made`; there is no "take back the edit".
+**What ctrl+z does after a saved edit** (his decision): it queues the MARK's removal -- "<kind> will be removed on
+the next save -- ctrl+z again to keep it" -- and the second ctrl+z keeps the mark with its edited text. A saved edit
+was never a step on `made`; there is no "take back the edit".
 
 **The fix** (fe2f85f; `core/viewer.py`, two ctrl+z lines in `core/pdfpane.py`). `flush_pending`'s edit loop calls
 `_rebase_held(mark.annot, records, edits[index][1])` beside `_book` for each applied edit; `_rebase_held` rebases
 `self.made` and every `self.booked` value by the gate above. The in-place branch's `R.TimedOut` handler calls
-`_unconfirm(marks)` when `after_timeout` says "cannot tell". `Viewer.unconfirmed` (a set, beside `unfit`);
-`undo_mark` returns STALE for a `made[-1]` in `unfit` or in `unconfirmed`; the removal loop discards the removed
-identity. `PdfPaneUndoMarkCommand` says the "cannot tell" refusal for a STALE `made[-1]` in `unconfirmed` (else
-undo-line's "(it was changed by another program)"), and "took back that change -- PdfPane cannot tell ..." for a mark
-taken back onto `undone` whose identity is in `unconfirmed`. `_validate_marks`, the redo command, `_rebase_panels`
-and undo-line's other lines are unchanged. And `unconfirmed` crosses a plugin reload (5d45899, the coordinator's
-call after the build found the gap): `_CARRY` carries it beside `unfit`, `take_carry` takes it back as a set of
-identities, `HANDOFF_FORMAT` 4 -> 5 with test_wiring's shape 5 (boot_probe 13b reads the number and needs no
-edit). Without it the next generation's set was empty, and the pre-fix lines came back after a plugin reload.
+`_unconfirm(marks)` when `after_timeout` says "cannot tell" (or "may be damaged", the fix round).
+`Viewer.unconfirmed` (a set, beside `unfit`); `undo_mark` returns STALE for a `made[-1]` in `unfit` or in
+`unconfirmed`; the removal loop discards the removed identity. `PdfPaneUndoMarkCommand` says the "never confirmed"
+refusal for a STALE `made[-1]` in `unconfirmed` (else undo-line's "(it was changed by another program)"), and "took
+back that change -- PdfPane cannot tell ..." for an `unsure` op taken back onto `undone`. `_validate_marks`,
+`redo_mark`, `_rebase_panels` and undo-line's other lines are unchanged; the redo command gains one refusal (below).
+And `unconfirmed` crosses a plugin reload (5d45899, the coordinator's call after the build found the gap): `_CARRY`
+carries it beside `unfit`, `take_carry` takes it back as a set of identities, `HANDOFF_FORMAT` 4 -> 5 with
+test_wiring's shape 5 (boot_probe 13b reads the number and needs no edit). Without it the next generation's set was
+empty, and the pre-fix lines came back after a plugin reload.
+
+**The review's fix round** (4d63b89; review `~/.claude-scratch/pdfpane/undo-edit/review.md`, findings 1-4, each a
+false line on the "cannot tell" path or its sibling "may be damaged", class 1, rare). 1: the take-back line was
+keyed by the MARK's identity in `unconfirmed`, so an edit made after the advised Discard, never sent, said "PdfPane
+cannot tell whether X already has it" (RV9961, row 1532): now `PendingMark.unsure` (a slot, default False;
+`mark_to_item` writes it, `mark_from_item` reads it with .get; test_wiring's shape 5 `mark` list gains it, no
+further format bump), set by `_unconfirm` on each op it sent, which adds only the held `made`/`booked` identities to
+`unconfirmed` and then saves the mirror; the undo command tests `mark.unsure`. 2: ctrl+y after that take-back,
+Reload having made the op stale against PdfPane's own write, said "(it was changed by another program)" (RV9963, row
+1533): the redo command, before its STALE line, says "that change no longer fits X as it reads now (PdfPane cannot
+tell whether its last save wrote it) -- not put back" when `undone[-1].unsure`. 3: a "may be damaged" save left the
+same false lines once a Reload read PdfPane's own cut append (RV9964 "reload, eof", row 1534): `_unconfirm` runs for
+it too. 4: "cannot tell what your last save left of that mark" was false after a later save of the mark that was
+read back (under the default and "claim"; RV9962): the coordinator's wording, true in every state, "PdfPane: a save
+of that mark in X was never confirmed -- not taken back" (1527 "default, then an edit read back").
 
 **Rows.** `savenet_probe.py` 1521-1530 (787eb2e), 1531 (a9af1d9): 1521 {note, highlight} x {default, keep, claim} x
 {read landed, not} in place, plus note/default/landed through W1 and through Save As (14 arms): ctrl+z says "will be
@@ -271,34 +296,47 @@ written and its report cut in the walk (`slow_save(walk=4000)`, FLUSH_TIMEOUT 1.
 default and keep, "then an edit read back", "an equal twin", "report cut, re-read succeeds"; 1528 another program's
 write at `/*SPIN saved*/` (between SAVED and the walk's re-open); 1529 the object moved to page 2 by another
 program, edited there; 1530 a "cannot tell" save, Reload, z z; 1531 1527's "never read back" state and 1530's, each
-then a plugin reload (the real carry_out through JSON, attach, take_carry): ctrl+z still says "cannot tell ...". Red
-on 2f95cfe (before the fix; 787eb2e after the rebase onto 8351460): every 1521 arm, 1522, 1523 "saved edit, Remove,
-z z", 1524 "one of two edits orphaned", 1525 "theirs after ours, not read", both 1526 arms, 1527 all but "an equal
-twin", 1530 -- exactly the R1 set plus 1527's "never read back" and 1530. Green on 0d6526b twice (each run: the 34
-arm checks and each row's control-tab check pass, none fails). On the rebased branch (5d45899) 1521-1531 green
-twice: the 36 arm checks and each row's control-tab check pass, none fails.
+then a plugin reload (the real carry_out through JSON, attach, take_carry): ctrl+z still says "never confirmed" (or
+"cannot tell whether X already has it" for the carried `unsure` op); and, from the review (38a315a): 1527 "default,
+then an edit read back" (the refusal); 1532 a "cannot tell" save, Reload, Discard, a new edit, z (made and
+pre-session notes); 1533 a "cannot tell" save, Reload, z y z (default, keep); 1534 a "may be damaged" save whose cut
+append still reads, Reload, z y z. Red on 2f95cfe (before the fix; 787eb2e after the rebase onto 8351460): every
+1521 arm, 1522, 1523 "saved edit, Remove, z z", 1524 "one of two edits orphaned", 1525 "theirs after ours, not
+read", both 1526 arms, 1527 all but "an equal twin", 1530 -- exactly the R1 set plus 1527's "never read back" and
+1530. Green on 0d6526b twice (each run: the 34 arm checks and each row's control-tab check pass, none fails). On the
+rebased branch (5d45899) 1521-1531 green twice: the 36 arm checks and each row's control-tab check pass, none fails.
+On the fix round (4d63b89) 1521-1534 green twice: 42 arm checks and 14 control-tab checks, none fails.
 
-**Reverts** (each alone, a temporary edit on 0d6526b, the fix before the rebase onto 8351460 made it fe2f85f;
-pycache purged, `PYTHONDONTWRITEBYTECODE=1`, 1500M cap). Each turned exactly its rows of the design's table red,
-nothing else: R1 the rebase off -> the red set above but 1530; R2 `booked` not rebased -> 1521's six date-moving
-arms whose read landed (in place: note and highlight under default and claim; W1; Save As), 1522, 1523 "z z", 1524
+**Reverts** (each alone, a temporary edit, pycache purged, `PYTHONDONTWRITEBYTECODE=1`, 1500M cap; first on 0d6526b,
+before the rebase, for 1521-1530 -- each turned exactly its rows of the design's table red -- and all again on the
+fix round, 4d63b89, over 1521-1534). On 4d63b89, each turned red exactly: R1 the rebase off -> every 1521 arm, 1522,
+1523 "saved edit, Remove, z z", 1524 "one of two edits orphaned", 1525 "theirs after ours, not read", both 1526
+arms, 1527 all but "an equal twin", 1531 "never read back"; R2 `booked` not rebased -> 1521's six date-moving arms
+whose read landed (in place: note and highlight under default and claim; W1; Save As), 1522, 1523 "z z", 1524
 "orphaned", 1525 "not read", both 1526 arms, 1527 "report cut, re-read succeeds"; R3 the identity-only rebase (no
-gate, no text test, no `unconfirmed`) -> 1525 "renumbered before ours" and "theirs before ours", both 1527 "never
-read back", 1528; R4 the gate by (page, obj) -> 1526 "one object on two pages"; R5 `made`/`booked` re-taken from
-every read -> 1524 "orphaned", 1525 "theirs after ours, read" and both "before ours", 1528; R6 the rebase from the
-pending edit before the write -> 1524 "the edit's save fails"; R7 no text test -> 1528; R8 no `unconfirmed` -> both
-1527 "never read back"; R9 `unconfirmed` when the entry's own page has no read-back -> 1529; R10 `unconfirmed` not
-cleared by a confirmed rebase -> 1527 "then an edit read back"; R11 a "cannot tell" save marks nothing -> 1530; R12
-the rebase also for edits outside `done.changed` -> 1524 "orphaned"; nosame (the gate without `same_record`) -> both
-1525 "before ours"; noobj (the gate without the object number) -> 1527 "an equal twin". Logs:
-`~/.claude-scratch/pdfpane/undo-edit/build/logs/`. On 5d45899: nocarry (the "unconfirmed" `_CARRY` entry dropped) ->
-both 1531 arms, nothing else of 1521-1531 (the new Viewer's set empty: "(it was changed by another program)", and
-"the note is back to what is saved").
+gate, no text test, no `unconfirmed`) -> 1525 "renumbered before ours" and "theirs before ours", 1527 both "never
+read back" and "default, then an edit read back", 1528, 1531 "never read back"; R4 the gate by (page, obj) -> 1526
+"one object on two pages"; R5 `made`/`booked` re-taken from every read -> 1524 "orphaned", 1525 "theirs after ours,
+read" and both "before ours", 1527 "default, then an edit read back", 1528; R6 the rebase from the pending edit
+before the write -> 1524 "the edit's save fails"; R7 no text test -> 1528; R8 no `unconfirmed` -> 1527 both "never
+read back" and "default, then an edit read back", 1531 "never read back"; R9 `unconfirmed` when the entry's own
+page has no read-back -> 1529; R10 `unconfirmed` not cleared by a confirmed rebase -> 1527 "keep, then an edit read
+back"; R11 an unsure save marks nothing -> 1530, 1531 "cannot tell", both 1533 arms, 1534; R12 the rebase also for
+edits outside `done.changed` -> 1524 "orphaned"; nosame (the gate without `same_record`) -> both 1525 "before ours",
+1527 "default, then an edit read back"; noobj (the gate without the object number) -> 1527 "an equal twin"; nocarry
+(the "unconfirmed" `_CARRY` entry dropped) -> both 1531 arms; fix 1 off (the take-back keyed by the mark's identity,
+the op's identity in `unconfirmed`) -> both 1532 arms ("cannot tell whether X already has it" for an edit never
+sent); fix 2 off (ctrl+y's unsure refusal dropped) -> both 1533 arms, 1534 ("(it was changed by another program)");
+fix 3 off ("may be damaged" marks nothing) -> 1534 ("the note is back to what is saved", then "another program").
+Logs and the revert edits: `~/.claude-scratch/pdfpane/undo-edit/build/logs/`, `build/revert.py`.
 
 **Declared (class 3, design section 6).** A note panel keyed by (page, obj) is rebased by `_rebase_panels` without
 the whole-record gate (pre-existing; its commit re-checks M3). A `made` entry left `unconfirmed` stays refused for
-the rest of the session unless a later edit of it is read back, and meanwhile blocks ctrl+z from reaching older
-marks (Remove by right-click still works). Another program's write in the gap between our SAVED and the re-open that
+the rest of the session -- under "keep" with an author a later edit of it, read back, clears it; under the default
+and "claim" nothing does (the review's finding 4) -- and meanwhile blocks ctrl+z from reaching older marks (Remove
+by right-click still works). A Split View clone taking over a closed tab (`hand_over`) gets only the pending mirror
+(its ops' `unsure` included), never `made`, `undone` or `unconfirmed`: the old restart-equivalent loss of undo, as
+before. Another program's write in the gap between our SAVED and the re-open that
 keeps OUR text and changes only author, colour or date is rebased (a gap of microseconds to milliseconds, in place
 only). Another program's text-only change before his edit (record unmoved) is forgiven: ctrl+z removes a note that
 holds only his text; one that moved the record is refused (1525 d). One object in two pages' /Annots: ctrl+z removes
@@ -309,8 +347,8 @@ identity unfit.
 **Open (scope call, not in this fix; design section 9).** Master's orphan line is false on one more path: a save
 that ends "cannot tell" whose append DID land, then Reload, then another save WITHOUT the advised Discard -- the
 resent edit is orphaned with "(it was changed by another program)" though PdfPane's own timed-out save wrote it
-(throwaway probe 1596). Nothing is lost. A narrow fix: an orphaned op whose identity is in `unconfirmed` says "not
-written (PdfPane cannot tell whether an earlier save already wrote it)".
+(throwaway probe 1596; a "may be damaged" save reaches it too). Nothing is lost. A narrow fix: an orphaned `unsure`
+op says "not written (PdfPane cannot tell whether an earlier save already wrote it)".
 
 ## undo's line: ctrl+z and ctrl+y say what the next save does  *(built 2026-11-25, branch `undo-line`)*
 
@@ -340,8 +378,9 @@ more mark elsewhere, so the save truly writes):
 | ctrl+z refused: the saved mark's number names another mark (M3, K6) | nothing | the read's hiding line: "1 of your change(s) do not fit X as it reads now -- hidden; a save tries them against the file and lists any that no longer fit" | FALSE: nothing was queued; the save tries and lists nothing |
 | ctrl+y refused: the undone entry does not fit (M3, K6) | nothing | the same hiding line | FALSE: the same |
 | either key while the tab is saved or read back | nothing | "X is being saved / read back -- mark again in a moment" | TRUE (row 149) |
-| ctrl+z refused: the last save of that mark was never confirmed (never read back, or "cannot tell"; undo-edit) | nothing | cannot tell what your last save left of that mark in X -- not taken back | TRUE (1527, 1530) |
-| ctrl+z of a pending op after a "cannot tell" save (undo-edit) | pops it | took back that change -- PdfPane cannot tell whether X already has it | TRUE (1530) |
+| ctrl+z refused: a save of that mark was never confirmed (never read back, "cannot tell" or "may be damaged"; undo-edit) | nothing | a save of that mark in X was never confirmed -- not taken back | TRUE (1527, 1530, 1534) |
+| ctrl+z of an op sent by a save that cannot tell ("cannot tell", "may be damaged"; undo-edit) | pops it | took back that change -- PdfPane cannot tell whether X already has it | TRUE (1530, 1534); a later op of the mark, never sent, says its own line (1532) |
+| ctrl+y of that op once it no longer fits (undo-edit) | nothing | that change no longer fits X as it reads now (PdfPane cannot tell whether its last save wrote it) -- not put back | TRUE (1533, 1534) |
 | ctrl+z after Remove; ctrl+y after Remove of a pending mark | (as above) | Remove's own sync line ("text will be removed -- ctrl+s to do it, ctrl+z to keep it"; "took the highlight back -- it was never saved") stays up SYNC_STATUS_MS, 6000 ms, beside the true line and past it (a status message lasts 4-5 s) | FALSE (the review's F1) |
 
 **The fix** (d500932; only the lines -- what undo and redo do is unchanged). A removal taken back says
