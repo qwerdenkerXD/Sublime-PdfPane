@@ -405,6 +405,22 @@ job in flight — that is how the links race above was reproduced.
   thread saves, so the real code reads real stacks; Sublime's boxes, S and
   U, deactivating the active view; closes, switches and builds.
 
+  Rows 9901-9912, 9990 and 9991 are EOF's save side (docs/PLAN.md, "EOF";
+  2026-11-25), on real mutool and the committed tests/fixtures/eof/: a file
+  mutool had to repair (verify + 1 note with a stale startxref, 9901; a
+  pdfunite output, 9902), in place and through W1 forced -- the load line
+  the fact only, a mark through the real Highlight command accepted, ctrl+s
+  and Save As each the short refusal with mutool's sentence on the console
+  and "a copy of x.pdf", never the temp copy; a cut append under an open
+  tab, WRITING then Reload's both-facts line and the refusal (9903); ctrl+s
+  and Save As in WRITING over E1's LuaTeX leftovers, the "no eof" line with
+  no Reload (9990, 9991); a real second ctrl+s in the stopped tier (9906);
+  `_verdict`'s "opens" (9907); an unreadable moment at the save, "unread"
+  (9908); the ask's answer -- a build began writing, the put-back of a claim
+  without %%EOF, the file unreadable (9909 A-C); a lazily repaired file that
+  saves (9910); Q-ACT on a cut file (9911); his_reload_landed on a cut file
+  (9912). Each check names its revert.
+
   Rows 1506-1507 are the class-1 triage's (A) and (B) (2026-11-25), on
   real mutool. 1506: one highlight saved on a page of commented highlights
   (`commented_highlights`), in place and through W1 (`REAL.w1_applies`
@@ -518,6 +534,20 @@ job in flight — that is how the links race above was reproduced.
   end honestly and forward search repeats (D20), Find's stopped line (D21),
   a clone made in the state (D23), the re-asks and rearm (D30). Its save
   path's rows are savenet_probe's 306-340 (row 300 + N is DN).
+  The EOF-* rows (docs/PLAN.md, "EOF"; `disk_probe.py EOF-T1` runs one) pin
+  the strict %%EOF rule's readers and WRITING's tiers, the tiers' clock moved
+  by a skew on `V._mono`: the four tier texts (EOF-TEXTS); a press kept
+  silently in every tier, QUIET held at +31 s (EOF-T1, EOF-T1S); STOPPED held
+  once the save line stops saying "may be damaged" (EOF-T3, EOF-T3B); the
+  quiet clock across a carried claim (EOF-T4); the renderer arm reads no
+  tail (EOF-T5); an unreadable moment decides nothing (EOF-N1,
+  EOF-DECIDE-NONE); the no-%%EOF line cleared by a save that ends with
+  %%EOF, Save As and in place (EOF-N3, EOF-2); OVERWRITTEN's own line
+  (EOF-N4, EOF-9); QUIET taken away by an unread change, and Find All's
+  "unread" (EOF-F4); the load line across a plugin reload (EOF-CARRY); a
+  real build with and without a 31 s pause (EOF-4); every committed complete
+  output opens clean and is reloaded by the poll (EOF-11); `_stopped_at`
+  kept at a dropped answer (EOF-STOPPED-DROPPED). Each row names its revert.
 
 
 - `picture_scan_probe.py` — **Copy ▸ Image's scan, scheduled on the text

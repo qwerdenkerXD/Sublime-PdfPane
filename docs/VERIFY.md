@@ -34,7 +34,7 @@ left, each answerable by a run of that rig (`../PdfPane-Rig`, frozen since
 2026-10-14) on its clean profile once its next build step (stage 1b) is in.
 Its first batch (2026-10-10) answered five, narrowed two, and found that a PDF
 tab never wears a project's scheme. Boxes marked [dev rig] are the dev rig's
-(`../PdfPane-DevRig`), the small rig agents drive while building: 31 are
+(`../PdfPane-DevRig`), the small rig agents drive while building: 33 are
 open, and Copy ▸ Image's jobs ran on it.
 Skip them in a sitting; a run that settles one moves it to
 *Answered* like any tick. Section 2 is gone from this list: it was a design
@@ -1213,6 +1213,34 @@ All five [dev rig] boxes answered 2026-11-24 (*Answered*: 'C6 on the build').
       and its yellow bands appear together; on master the yellow bands sit on blank paper for a moment first. Hover a
       link only after the text is there. And the find line on a page with more than 500 matches now reads "(at most 500
       of them marked)" (master: "(500 of them marked)").
+
+## 20. A cut or repaired PDF on disk (EOF) — new, 2026-11-25
+
+Built (spec `~/.claude-scratch/pdfpane/eof/design.md` revision 4 + 4b, section 6; `docs/PLAN.md`'s *EOF: one rule for
+"a complete PDF on disk"*). A file is complete only when it ENDS with `%%EOF`; a file mutool had to repair, or one
+without `%%EOF`, says so on the page line; WRITING's line says which tier it is in; mutool's refusal of a repaired file
+is a short line on the bar and its own sentence on the console. The headless half is test_renderer U1-U6, U7 in
+test_declined / test_savenet / test_listing, `disk_probe.py` EOF-*, `savenet_probe.py` 9901-9912, 9990, 9991. Every
+run: the dev rig, 4215, the build pinned by `--repo <the build's clone> --commit <hash>`; generated PDFs only (the
+committed `tests/fixtures/eof/` files, or made by the job), never his. **The line that answers** is each status key's
+value in the job's settings read: `pdfpane_disk`, `pdfpane_save` and `pdfpane` (the page line). He says how much of
+each line shows on the bar, alone and combined.
+
+- [ ] [dev rig] **R1, does every new held line fit, alone and combined?** Alone: QUIET (an open drive PDF replaced by
+      a cut copy, wait 35 s; 131 characters); STOPPED (a planted `_stopped_at` job, no kill; 108); the repaired save
+      line (a generated pdfunite output, a mark, ctrl+s; 93); the repaired load line (the committed
+      `verify+note-nines.pdf`; 46 + the page line's own parts); the no-`%%EOF` + repaired load line (the committed
+      `rev2-cut75.pdf`; 74 + the page line); the "no eof" save line (a mark, then `luatex-midbuild.pdf` copied over
+      the PDF, ctrl+s; 103, 2 marks 105); the "unread" save line (a mark, the PDF replaced and held open exclusively
+      by another program, ctrl+s; 106, 2 marks 108); the no-`%%EOF` load line (the committed
+      `outline+mark-cut60.pdf`; 83 + the page line). Combined, the worst: the no-`%%EOF` file + 2 marks + a planted
+      `_stopped_at` + ctrl+s (the page line + 83 + 105 + 108). Combined, the common: 1 mark, then the LuaTeX leftover
+      copied over the PDF, ctrl+s, wait 35 s (103 + 131). **Working:** each line is on the bar from its start; **tell
+      me** how much of each, and of each combination, shows -- any shortening is your call.
+- [ ] [dev rig] **R2, W1 on Windows.** A generated pdfunite output on a drive path, a mark, ctrl+s, then Save As.
+      **Working:** the short refusal both times ("your 1 mark is not in x.pdf yet -- mutool refused to write it (see
+      the console)"), no copy made, and the console carries mutool's sentence ("Can't do incremental writes on a
+      repaired file"), the Save As's naming "a copy of x.pdf", never a `saveas-` temp name.
 
 ## 7. Before release (M5), and only then
 
