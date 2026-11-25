@@ -350,6 +350,17 @@ resent edit is orphaned with "(it was changed by another program)" though PdfPan
 (throwaway probe 1596; a "may be damaged" save reaches it too). Nothing is lost. A narrow fix: an orphaned `unsure`
 op says "not written (PdfPane cannot tell whether an earlier save already wrote it)".
 
+**Review (2026-11-25/26, `~/.claude-scratch/pdfpane/undo-edit/review.md`): land after its fix round.** Its first round
+found four false lines on the "cannot tell" path and its sibling "may be damaged" (RV9961-RV9964,
+`undo-edit/rv/rv-rows.py`); the fix round closed them (the per-op `unsure` flag, ctrl+y's refusal, "may be damaged"
+unconfirming too, the never-confirmed refusal). Its re-check on the branch rebased onto 5fbc92c: RV9957/RV9958 (the bug)
+and RV9961-RV9966 true; seven new checks true -- an amended pending edit after a "cannot tell" save (RV9967), a Split
+View clone taking over in 1530's state with the flag carried by the pending mirror (RV9968), a plugin reload in 1534's
+state (RV9969), a "cannot tell" save whose append did not stay, then a read-back clearing `unconfirmed` (RV9970); rows
+1521-1534 twice; three reverts each red on exactly its rows; its landing run 1991 OK, 59/0. Declared (class 3,
+pre-existing, master's): a clone heir's ctrl+z after the pending ops says "nothing left to undo -- marks made before this
+session are part of the document" though the note was made this session -- undo is not handed over to a clone heir.
+
 ## undo's line: ctrl+z and ctrl+y say what the next save does  *(built 2026-11-25, branch `undo-line`)*
 
 **The bug (RV9905, seen by class1-ab's review on master 6e62f07; class 1: a lying line on a common action).**
