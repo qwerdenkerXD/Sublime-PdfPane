@@ -1226,21 +1226,24 @@ committed `tests/fixtures/eof/` files, or made by the job), never his. **The lin
 value in the job's settings read: `pdfpane_disk`, `pdfpane_save` and `pdfpane` (the page line). He says how much of
 each line shows on the bar, alone and combined.
 
-- [ ] [dev rig] **R1, does every new held line fit, alone and combined?** Alone: QUIET (an open drive PDF replaced by
-      a cut copy, wait 35 s; 131 characters); STOPPED (a planted `_stopped_at` job, no kill; 108); the repaired save
-      line (a generated pdfunite output, a mark, ctrl+s; 93); the repaired load line (the committed
-      `verify+note-nines.pdf`; 46 + the page line's own parts); the no-`%%EOF` + repaired load line (the committed
-      `rev2-cut75.pdf`; 74 + the page line); the "no eof" save line (a mark, then `luatex-midbuild.pdf` copied over
-      the PDF, ctrl+s; 103, 2 marks 105); the "unread" save line (a mark, the PDF replaced and held open exclusively
-      by another program, ctrl+s; 106, 2 marks 108); the no-`%%EOF` load line (the committed
-      `outline+mark-cut60.pdf`; 83 + the page line). Combined, the worst: the no-`%%EOF` file + 2 marks + a planted
-      `_stopped_at` + ctrl+s (the page line + 83 + 105 + 108). Combined, the common: 1 mark, then the LuaTeX leftover
-      copied over the PDF, ctrl+s, wait 35 s (103 + 131). **Working:** each line is on the bar from its start; **tell
-      me** how much of each, and of each combination, shows -- any shortening is your call.
+- [ ] [dev rig] **R1, does every new held line fit, alone and combined?** The counts are for a file called
+      `thesis.pdf`; a line naming another file is longer or shorter by its name (the fixture's own count in
+      brackets). Alone: QUIET (an open drive PDF replaced by a cut copy, wait 35 s; 131 characters); STOPPED (a
+      planted `_stopped_at` job, no kill; 108); the repaired save line (a generated pdfunite output, a mark, ctrl+s;
+      93); the repaired load line (the committed `verify+note-nines.pdf`; 46 [57] + the page line's own parts); the
+      no-`%%EOF` + repaired load line (the committed `rev2-cut75.pdf`; 74 [78] + the page line); the "no eof" save
+      line (a mark, then `luatex-midbuild.pdf` copied over the PDF, ctrl+s; 107, 2 marks 109); the "unread" save line
+      (a mark, the PDF replaced and held open exclusively by another program, then **Save As** -- ctrl+s shows the
+      "held" line there instead, from its check before the save; 102, 2 marks 104); the no-`%%EOF` load line (the
+      committed `outline+mark-cut60.pdf`; 83 [95] + the page line). Combined, the worst: the no-`%%EOF` file + 2
+      marks + a planted `_stopped_at` + ctrl+s (the page line + 83 + 109 + 108). Combined, the common: 1 mark, then
+      the LuaTeX leftover copied over the PDF, ctrl+s, wait 35 s (107 + 131). **Working:** each line is on the bar
+      from its start; **tell me** how much of each, and of each combination, shows -- any shortening is your call.
 - [ ] [dev rig] **R2, W1 on Windows.** A generated pdfunite output on a drive path, a mark, ctrl+s, then Save As.
       **Working:** the short refusal both times ("your 1 mark is not in x.pdf yet -- mutool refused to write it (see
       the console)"), no copy made, and the console carries mutool's sentence ("Can't do incremental writes on a
-      repaired file"), the Save As's naming "a copy of x.pdf", never a `saveas-` temp name.
+      repaired file"), the Save As's naming "a copy of x.pdf", never a `saveas-` temp name -- its traceback included
+      (no chained cause names the temp copy).
 
 ## 7. Before release (M5), and only then
 

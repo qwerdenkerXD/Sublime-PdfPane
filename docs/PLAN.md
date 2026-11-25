@@ -206,9 +206,10 @@ most 3 reads. True, False, or None when the file cannot be read now (no verdict,
 marker is False (`%EOF`, `%%eof`, ^Z, a comment, junk); more than 1 MiB of whitespace is False (C-L2).
 `viewer.complete_on_disk` returns it (tri-state, the seam rows raise through); `viewer.ends_with_eof` is gone, and
 `renderer._ends_with_eof` with it. Every reader asks it: the poll's tick (None: no decide, nothing cached, the next
-tick reads again), `Viewer.decide` (None returns at once), `ask_reload_after_save` (None drops the ask, C-L11), `_answered`
-(below), Q-ACT's `retry_wanted`, `his_reload_landed` and `overwritten_gone` (None is not complete), `after_timeout`
-(None is "cannot tell", as shipped), the geometry verdict, the no-`%%EOF` warning's clear, and `_failed_cause`.
+tick reads again), `Viewer.decide` (None returns at once), `ask_reload_after_save` (None drops the ask, C-L11),
+`_answered` (below), Q-ACT's `retry_wanted`, `his_reload_landed` and `overwritten_gone` (None is not complete),
+`after_timeout` (None is "cannot tell", as shipped), the geometry verdict, the no-`%%EOF` warning's clear, and
+`_failed_cause`.
 
 **The verdict and the load lines** (`_geometry_verdict`; C7, C27). A reading mutool had to repair is never healthy --
 the stale-`startxref` repair is not "over nothing": mutool then refuses every incremental save onto the file. It
@@ -239,9 +240,21 @@ As, `write_copy` names it by the tab's file ("a copy of thesis.pdf"), never PdfP
 lines, none with a remedy (his F15 "shorter line": the bar names the file, the console keeps mutool's sentence):
 
 - `PdfPane: your 1 mark is not in thesis.pdf yet -- mutool refused to write it (see the console)` (93; 2 marks 97);
-- `PdfPane: your 1 mark is not in thesis.pdf yet -- thesis.pdf changed on disk and does not end with %%EOF` (103/105);
-- `PdfPane: your 1 mark is not in thesis.pdf yet -- thesis.pdf changed on disk and could not be read just now`
-  (106/108).
+- `PdfPane: your 1 mark is not in thesis.pdf yet -- at the last save attempt thesis.pdf did not end with %%EOF`
+  (107/109);
+- `PdfPane: your 1 mark is not in thesis.pdf yet -- at the last save attempt thesis.pdf could not be read` (102/104).
+
+The last two name what the save attempt found, as the other held reasons do: the line is held until the marks are
+written, and a build that finishes meanwhile leaves a file that does end with `%%EOF` (the review's F2; the spec's
+"changed on disk and does not end with %%EOF" was then false).
+
+**Printing** (the review's F1 and F4). `printing._run` reads the geometry verdict too: a recoverable DamagedDocument
+prints on its boxes, as the tab opened on them (the build first failed every repaired or no-`%%EOF` PDF there -- an
+unrequested change, fixed). With unsaved marks, mutool refuses to add them to a repaired file's print copy, and a save
+is refused the same way, so no ctrl+s is advised: the print goes on without them (nothing was written into the copy),
+the bar says `PdfPane: your unsaved marks are not in the print -- mutool refused to write them into thesis.pdf (see
+the console)` (114), the console has mutool's sentence named by the tab's file, and the marks stay pending. Every
+other marks failure keeps master's "save (ctrl+s) and print again".
 
 **WRITING's tiers** (C4, C6, C11, C24). Nothing on disk tells "still being written" from "cut and finished", so each
 line names its evidence: the poll's own observation (`_observed`, `_seen_at`, set only in `_tick_disk` at a new
@@ -273,7 +286,8 @@ again and undo is lost (no users before 1.0). boot_probe's 13b plants the tree's
 
 **Commits** (on 6fc8bcf): fixtures e6cb92e; rows, red first, 8a09f31; the rule, its readers and the verdict's load
 lines 0ebb8b8 (the plan's steps 1 and 2 in one commit: the verdict reads the rule, and the old test is not kept beside
-it); the save side fbdf694; the carry 3214428; the tiers 6628350.
+it); the save side fbdf694; the carry 3214428; the tiers 6628350; docs 1ee9e7b; the review's fix round: rows f431538,
+the code 371489b.
 
 **Rows.** Unit: test_renderer U1 (True, False, None), U1b (at most 3 reads), U2 (repaired, cut + repaired, no
 `%%EOF`), U2b (pages disagree), U3 (the 44 cut points of the 3-note append: 3 complete, none healthy), U5 (the refusal
@@ -283,11 +297,14 @@ tab and clone, with and without a Viewer, and their lengths) and test_listing (t
 (test_renderer's broken-xref, truncated, p4 and ot1 rows; test_declined's writing line; test_savenet's table;
 test_timed_save t11; test_wiring `SHAPES[4]`). `disk_probe.py` EOF-TEXTS, EOF-T1, EOF-T1S, EOF-T3, EOF-T3B, EOF-T4,
 EOF-T5, EOF-N1, EOF-N3, EOF-N4, EOF-F4, EOF-DECIDE-NONE, EOF-CARRY, EOF-2, EOF-4, EOF-9, EOF-11 and
-EOF-STOPPED-DROPPED; `savenet_probe.py` 9901-9903, 9906-9912, 9990, 9991 (9909 (C) is EOF-8b, 9911 EOF-7 Q-ACT, 9912
-EOF-10 `his_reload_landed`), rows 265 t11 and 324 (D24) on the new lines; boot_probe 13b. Fixtures:
-`tests/fixtures/eof/` -- derived by `tests/fixtures/build-eof-fixtures.py` (mutool only, fixed dates, byte-identical
-reruns) and captured bytes (a pdfunite output, a LuaTeX mid-build file, a LuaLaTeX fatal leftover, two lazily repaired
-files); no row needs pdfunite, TeX or gs, and the mutool rows skip loudly without it.
+EOF-STOPPED-DROPPED; `savenet_probe.py` 8804 (the held "no eof" line once the build ends), 9901-9903 (9901/9902's Save
+As read on both streams: no traceback names the temp copy), 9906-9912, 9990, 9991 (9909 (C) is EOF-8b, 9911 EOF-7
+Q-ACT, 9912 EOF-10 `his_reload_landed`), rows 265 t11 and 324 (D24) on the new lines; `print_probe.py` EOF-P1 (a
+pdfunite output and the 30 % cut print, no marks) and EOF-P2 (a repaired file with a mark); boot_probe 13b. Fixtures:
+`tests/fixtures/eof/` -- derived by `tests/fixtures/build-eof-fixtures.py` (mutool only, fixed dates; a rerun is
+byte-identical but for the second /ID mutool writes into outline+mark.pdf's append and its 90 % cut) and captured
+bytes (two pdfunite outputs, a LuaTeX mid-build file, a LuaLaTeX fatal leftover, two lazily repaired files); no row
+needs pdfunite, TeX or gs, and the mutool rows skip loudly without it.
 
 **Reverts** (each applied alone to the build's tree, its rows run, the file restored; pycache purged,
 `PYTHONDONTWRITEBYTECODE=1`, under a 1500M cap; `~/.claude-scratch/pdfpane/eof/build/reverts.py`, log
@@ -307,16 +324,27 @@ as False (9909 C); an up-front refusal on a repaired load (9910); the refusal na
 rule (9903, 9911, 9912); Save As mapping "no eof" / "repaired" to "changed" / "copy failed" (9901, 9991);
 `_failed_cause` without "no eof" (9990); None as "changed" (9908); the rev3 bar text (9901); `_verdict` without the
 recoverable check (9907). Red on 6fc8bcf before the code: every new unit row; every disk row but EOF-11 (a control);
-every save row but 9907 (master calls both files healthy); 13b passes there (relative).
+every save row but 9907 (master calls both files healthy); 13b passes there (relative). The review's fix round
+(f431538 rows, red on 1ee9e7b; 371489b the code; `reverts_fix.py`, `reverts-fix.log`): 5 of 5 red --
+printing without its DamagedDocument handler (EOF-P1, both files); the "repaired" branch removed (EOF-P2: master's
+"save (ctrl+s) and print again", nothing printed); the present-tense "no eof" line (8804, 9990, 9991, U7); the
+"just now" unread line (9908, U7); `write_copy` without `from None` (9901, 9902: "During handling ...
+pdfpane-saveas-").
 
 **Class 3, declared** (spec section 7): C-L1 (an internal `%%EOF` at a writer's end for a moment), C-L2, C-L3 (junk
 or ^Z after `%%EOF`, or not a PDF, reads "cut short or have bytes after its end"), C-L4 (a build paused over 30 s
-holds QUIET), C-L7, C-L8 (printing a repaired file whose marks need baking fails in mutool's words), C-L9, C-L10,
+holds QUIET), C-L7, C-L8 (corrected: a repaired file whose OWN annotations need baking -- `prepare_print`'s
+incremental save -- fails to print with "printing failed -- something went wrong -- see the console", mutool's
+sentence only in the console's traceback, as on master (both measured on `pdfunite-verify+note.pdf`); pending marks are
+the Printing paragraph's), C-L9, C-L10,
 C-L11, C-L12, C-L13 (a Save As copy of a no-`%%EOF` or repaired file is a byte copy; the load line still names the old
 file), C-L14, C-L15, C-L16, C-L17, C-L18, C-L20, C-L21, C-L23, C-L24.
 
 **Open for him:** H3 (STOPPED held after a Discard, a ctrl+z or a second ctrl+s); C27 (cut + repaired keeps only the
-facts); R1's answers (VERIFY §20). Live checks: VERIFY §20, R1 and R2 ([dev rig]).
+facts); R1's answers (VERIFY §20); the "no eof" / "unread" wording as the attempt's finding (the coordinator's call);
+the print of a repaired file with marks going on without them (the implementer's call; the alternative is a refusal);
+C-L8 as corrected (a repaired file whose own annotations need baking does not print, as on master). Live checks:
+VERIFY §20, R1 and R2 ([dev rig]).
 
 ## The post-save walk holds its page: no SIGSEGV on a page of commented marks (class-1 (A))  *(built 2026-11-25, branch `class1-ab`)*
 

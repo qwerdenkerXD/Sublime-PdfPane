@@ -299,7 +299,10 @@ job in flight — that is how the links race above was reproduced.
   new print, an unload and a load remove (the newest done one stays until
   the next load), what a failed write says, and the WSL-side folder a
   wsl.exe MuPDF puts its PNMs in, with every way it is removed. And once
-  with the real mutool: unsaved marks print as saved.
+  with the real mutool: unsaved marks print as saved. EOF-P1/EOF-P2 (EOF,
+  the review's F1 and F4): a pdfunite output and a cut file print on the
+  verdict's boxes; a repaired file with a mark prints without it, saying
+  mutool refused, with no ctrl+s.
 
 - `print_instances_probe.py` — **two Sublimes, one temp folder.** Two
   real processes on `print_fixture.py` (the fakes `print_probe.py` runs
@@ -405,7 +408,7 @@ job in flight — that is how the links race above was reproduced.
   thread saves, so the real code reads real stacks; Sublime's boxes, S and
   U, deactivating the active view; closes, switches and builds.
 
-  Rows 9901-9912, 9990 and 9991 are EOF's save side (docs/PLAN.md, "EOF";
+  Rows 8804, 9901-9912, 9990 and 9991 are EOF's save side (docs/PLAN.md, "EOF";
   2026-11-25), on real mutool and the committed tests/fixtures/eof/: a file
   mutool had to repair (verify + 1 note with a stale startxref, 9901; a
   pdfunite output, 9902), in place and through W1 forced -- the load line
@@ -419,7 +422,9 @@ job in flight — that is how the links race above was reproduced.
   (9908); the ask's answer -- a build began writing, the put-back of a claim
   without %%EOF, the file unreadable (9909 A-C); a lazily repaired file that
   saves (9910); Q-ACT on a cut file (9911); his_reload_landed on a cut file
-  (9912). Each check names its revert.
+  (9912); and the held "no eof" line once the build ends with a complete
+  file, still the attempt's true finding (8804). Each check names its
+  revert.
 
   Rows 1506-1507 are the class-1 triage's (A) and (B) (2026-11-25), on
   real mutool. 1506: one highlight saved on a page of commented highlights
