@@ -3691,9 +3691,10 @@ class Viewer:
             claim_gen = 0
         state = carried.get("disk")
         built = _built_of_text(carried.get("built"))
-        self._loaded(self.generation, boxes, "", None, False, on_ready,
-                     on_error, stamp, None,
-                     carried=(claim_gen, claim, state, built))
+        self._loaded(self.generation, boxes, carried.get("warning") or "",
+                     None, False, on_ready, on_error, stamp, None,
+                     carried=(claim_gen, claim, state, built),
+                     no_eof=bool(carried.get("no_eof")))
         if RENDERER_STAMP is None \
                 or carried.get("renderer") != RENDERER_STAMP:
             self._renderer_stale = True
@@ -15533,7 +15534,7 @@ def _require_plain(value, where):
 #: change of shape without a bump fails there. A load that finds another
 #: number drops the hand-over with one line (boot.py): the password is asked
 #: and the undo is lost, as at a restart.
-HANDOFF_FORMAT = 3
+HANDOFF_FORMAT = 4
 #: renderer.py as this generation imported it, (mtime_ns, size): what read
 #: the boxes a reload carries, and what discovered its backend (C-5', C-3').
 RENDERER_STAMP = file_state(R.__file__)
@@ -15563,6 +15564,10 @@ _CARRY = (
     ("built", lambda v: v.built_ns),
     ("password_needed", lambda v: v.password is not None),
     ("renderer", lambda v: RENDERER_STAMP),
+    # The load's warning (a repaired or no-%%EOF reading, EOF 1.4) crosses
+    # a plugin reload: the carried start reads no geometry to say it again.
+    ("warning", lambda v: v.warning),
+    ("no_eof", lambda v: v._warning_no_eof),
     ("query", lambda v: v.search.query if v.search is not None
      else v.last_query),
     ("flags", lambda v: list(v.search.flags) if v.search is not None
