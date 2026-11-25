@@ -106,6 +106,43 @@ step in `flush_pending` (fixed), and five naming calls on views that have no
 file at all — the find diagnostics, the SyncTeX status, the extracted-text
 output and the two self-check views. Nothing else to do.
 
+## invert "auto" + "simple" redraws the pages when the scheme flips  *(built 2026-11-25, branch `invert-auto`)*
+
+**The bug (reproduced headless on master d5309ae, `~/.claude-scratch/pdfpane/invert-auto/README.txt`; class 2).**
+With `invert: "auto"` and `invert_style: "simple"` (both documented, neither the default), on a mupdf tab whose
+`pdf_pane_invert` is unset, a light <-> dark scheme switch left every cached page in the OLD polarity, while pages
+not yet drawn came in the new one: a scroll showed both. `Viewer.restyle` -> `_refresh_auto_invert` did flip
+`self.invert`, but restyle invalidated only when the tint moved, and under "simple" the tint is None on both sides;
+the placeholder moved, so only `apply_phantoms()` ran, re-pushing the old rasters. The inversion is baked into the
+PNG (`mutool draw -I`), so a kept raster is the wrong picture, and `_next_batch` renders only pages missing from the
+cache: they stayed until an eviction, zoom, resize, reload or a toggle by hand. Not Sublime's: the fake answered the
+new scheme and `invert` flipped; the guard was PdfPane's own.
+
+**The trigger.** Any route to restyle with a scheme of the other side: Preferences' `color_scheme` set
+(`preferences_changed` -> `restyle_all`, enough alone), or an OS switch under `color_scheme: "auto"` or a project
+change (`on_activated_async` -> restyle).
+
+**The fix** (686c660). restyle takes `self.invert` before `_refresh_auto_invert` and invalidates when the tint OR
+the invert moved; nothing else changed. No stretch, as the tint path and `set_invert`: the old pixels are the wrong
+pixels, not the wrong size (`invalidate`'s docstring). When nothing reads (0.4) invalidate still keeps every drawn
+page until the reads open, as for a tint (R6).
+
+**Rows.** `tools/harness/invert_auto_probe.py` (ab8381d): every page drawn through the real `deliver()`, stamped with
+its polarity; under "simple" dark->light and light->dark, each by the Preferences route alone and with the tab's
+activation after it: the invert followed, one `invalidate()`, no page in the old polarity, all four pages to render
+again. Controls: "scheme" both ways (the tint moves), the reader's `set_invert`, an activation with nothing moved
+(False, no push, the cache kept). `tools/harness/status_probe.py`'s "and follows the scheme when it changes" stubbed
+invalidate to a no-op and asserted only `invert`, which is why it passed on master; now under "simple", with a page
+drawn, "and drops the rasters drawn in the old polarity" asserts the real invalidate ran and the cache is empty.
+
+**Reverts** (restyle as on d5309ae, alone, on 686c660; pycache purged, `PYTHONDONTWRITEBYTECODE=1`; output in
+`~/.claude-scratch/pdfpane/invert-auto/runs/`): invert_auto_probe 12 rows red, exactly the four simple arms' old
+polarity, redraw and invalidate rows (cache still INVERTED / PLAIN, pushed only `phantoms`), every control green;
+status_probe red on the new row alone (invalidate [], cache [0]). Green on the fix.
+
+**No live check.** What the headless rows do not run is shipped and unchanged: the Preferences and activation
+routes into restyle (the "scheme" style takes them at every switch) and invalidate's re-render, the toggle's.
+
 ## The budget holds the prefetch (S1)  *(built 2026-11-25, branch `budget`)*
 
 **The defect (S1 on the dev rig, `~/.claude-scratch/pdfpane/budget/README.txt`; master 12aef6d, 16 live runs on 4215
@@ -232,9 +269,10 @@ longer names `Layout.evict`.
 pgdn in either view lands on a drawn page in one change (master: the placeholder 391 ms and 2579 ms); a pgup back to
 page 0 shows the placeholder 0.92 s (master 1.48 s; L1: the forward turn's distance-1 page was kept, page 0 dropped).
 RG-4: no batch in flight at any key (0 of 18; master 18 of 18); each turn waits exactly one render of the page on
-screen (0.87-1.09 s, mean 1025 ms against master's 1005 ms, master's loop sometimes having the page in flight
-already) -- the row's 'master's + one poll' bar fails at 2 of 6 steps on that luck; L6 declares the wait, and the bar
-was the spec's error, not the build's. RG-5: pages 2-3 asked 15 ms after the raise, delivered at +1102 ms, then 0
+screen (0.87-1.09 s), master's loop sometimes having the page in flight already. By the letter the row fails BOTH
+its bars on that luck: the mean (1025 ms against master's 1005 ms, +20 ms; 1008 with S1's run) and the per-step
+'master's + one poll (150 ms)' (over at steps 1 and 4; at steps 1 and 6 with S1's run in master's mean; pairwise 6
+of 18 steps over); L6 declares the wait, and the bars were the spec's error, not the build's. RG-5: pages 2-3 asked 15 ms after the raise, delivered at +1102 ms, then 0
 renders for 48.8 s. RG-6: 1 MB walk, at most 2 renders a page (1.75 a page), idle 0 (master 6-8 a turn, 50 in the
 idle minute).
 

@@ -217,7 +217,9 @@ job in flight — that is how the links race above was reproduced.
   settings writes say anything new. 240 polls, 12. And that a
   `sublime.status_message` patched after the product's import is the one it
   calls: `core/host.py` binds late (SUB+ G-7), so every probe's patch of the
-  stub reaches the code.
+  stub reaches the code. And that `invert: "auto"` follows a scheme change
+  and, under `invert_style: "simple"`, drops the rasters drawn in the old
+  polarity (red until 2026-11-25: its stub of `invalidate()` hid that).
 - `hits_probe.py` — what a highlight band costs in phantom html at real
   densities (where `MAX_HIT_BANDS` comes from), and what one unreadable page
   costs the seven batched with it. Its section 6 holds parse-stall round 2's
@@ -433,6 +435,18 @@ job in flight — that is how the links race above was reproduced.
   two views (its own process, ~130 s). Until 2026-11-25 a window page the
   budget could not hold was rendered, dropped and asked again at every
   delivery for the tab's life.
+
+- `invert_auto_probe.py` — **`invert: "auto"` with `invert_style:
+  "simple"` redraws every page when the scheme flips light <-> dark.**
+  The real Viewer and scheme code behind `scheme_fixture.py`: every page
+  drawn through the real `deliver()`, stamped with its polarity, then
+  Preferences' `color_scheme` switched dark->light and light->dark, by the
+  Preferences route alone and with the tab's activation after it: one
+  `invalidate()`, no page left in the old polarity, every page drawn again.
+  Controls: `invert_style: "scheme"` (the tint moves), the reader's own
+  toggle, an activation with nothing moved (no redraw). Until 2026-11-25
+  only a moved tint invalidated, and under "simple" the cached pages kept
+  the old polarity while new ones came in the new.
 
 - `indexing_probe.py` — **the text index across a reload, and the menu row
   that says it is building** (design v4.1 10.10, his Q-R; rows M-R1, M-R2,
