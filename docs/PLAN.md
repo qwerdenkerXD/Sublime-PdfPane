@@ -173,7 +173,18 @@ its ctrl+y line off -> 1514 red; either refusal back to the hiding line -> 1515,
 24fc1fa: ctrl+z's clear off -> 1511 red; ctrl+y's clear off -> 1518's first arm red; ctrl+y's clear without the
 generation -> 1518's "a newer line stays" red. Each red on its own rows only.
 
-"text" for a sticky note is every mark line's `kind.lower()`.
+**Review (2026-11-25, `~/.claude-scratch/pdfpane/undo-line/review.md`): land after its fix round.** Its own case table
+and rows (RV9951-RV9959, `undo-line/rv/`): every new line true against the file after the next save; the pending,
+undone and made states after every step and the files after every save identical on master and the fix; the rebase
+onto 6fc8bcf keeps rows 1506-1507 and 1511-1518; its F1 (Remove's line standing 6000 ms beside the undo's) closed by
+the generation-gated clear (RV9955 reads '' at 0 ms; a newer line stays, RV9959); its landing run 1959 OK, 59/0, boot
+272/272. Its F2 (a mark made this session, saved, its text edited and saved, then ctrl+z) is its own fix, designed
+separately (`~/.claude-scratch/pdfpane/undo-edit/`). Declared (class 3): ctrl+z of a pending removal that another
+program's change made stale says "<kind> kept", and the ctrl+y it offers is then refused; a sticky note is "text" in
+"text kept" (every mark line's `kind.lower()`) but "the note" in "the note is back to what is saved"; a ctrl+z that
+undoes a LATER act still takes Remove's line down while that line is true (Remove beta, add a mark, ctrl+z: the add
+goes and "text will be removed -- ctrl+s to do it, ctrl+z to keep it" is cleared though beta's removal is queued;
+nothing false is shown, the strike-through and hover still say it).
 
 ## The post-save walk holds its page: no SIGSEGV on a page of commented marks (class-1 (A))  *(built 2026-11-25, branch `class1-ab`)*
 
