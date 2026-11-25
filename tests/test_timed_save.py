@@ -361,8 +361,10 @@ class TestTheGrace(_Flushes):
     def test_t11_another_failure_is_not_a_timeout(self):
         """t11: a run that fails with no SAVED for another reason than its
         timeout (mutool: "Can't do incremental writes on a repaired file")
-        raises a plain RendererError, never TimedOut -- the save line
-        stays master's. Revert: TimedOut for any run with no SAVED."""
+        raises a RendererError, never TimedOut -- here mutool's refusal
+        of a file it had to repair, RepairedFile, whose `save_cause` is
+        "repaired" (EOF 3.1). Revert: TimedOut for any run with no
+        SAVED."""
         path = self.copy(VERIFY)
         data = self.read(path)
         found = re.compile(rb"startxref\s*(\d+)").search(
@@ -373,7 +375,10 @@ class TestTheGrace(_Flushes):
         with self.assertRaises(R.RendererError) as raised:
             self.flush(path, additions=[note(0, "repaired")])
         self.assertNotIsInstance(raised.exception, R.TimedOut)
-        self.assertIn("did not report saving", str(raised.exception))
+        self.assertEqual(getattr(raised.exception, "save_cause", None),
+                         "repaired")
+        self.assertIn("Can't do incremental writes on a repaired file",
+                      str(raised.exception))
 
 
 class TestTheLiveReader(unittest.TestCase):

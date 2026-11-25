@@ -969,6 +969,16 @@ class TestStatusLine(unittest.TestCase):
                           "-- the last save attempt found it in WSL, which "
                           "could not be asked for its default distribution "
                           "(see the console); save again",
+        # EOF 3.1-3.2: our PDF's own causes, on ctrl+s and Save As alike,
+        # none with a remedy. "repaired" is the F15 bar line: mutool's
+        # sentence is on the console.
+        "repaired": "PdfPane: your 2 marks are not in thesis.pdf yet -- "
+                    "mutool refused to write them (see the console)",
+        "no eof": "PdfPane: your 2 marks are not in thesis.pdf yet -- "
+                  "thesis.pdf changed on disk and does not end with %%EOF",
+        "unread": "PdfPane: your 2 marks are not in thesis.pdf yet -- "
+                  "thesis.pdf changed on disk and could not be read just "
+                  "now",
     }
     COPY = "C:\\T\\pdfpane-saveas-x.pdf"
 
@@ -1002,7 +1012,8 @@ class TestStatusLine(unittest.TestCase):
     #: The reasons whose line names our PDF (never a target).
     OURS_ONLY = ("not open", "loading", "noroom", "writable now", "changed",
                  "booking", "copy kept", "timed out", "cannot tell",
-                 "may be damaged", "gone", "distro", "distro unasked")
+                 "may be damaged", "gone", "distro", "distro unasked",
+                 "repaired", "no eof", "unread")
 
     # With no loaded Viewer, on the kept tab: the remedy goes through
     # Reload, and each cause keeps its own step (E-8).
@@ -1269,6 +1280,40 @@ class TestStatusLine(unittest.TestCase):
                     self.assertNotIn("found it", line, reason)
                     self.assertIn("your 1 mark is not in copy.pdf yet", line)
                     self.assertTrue(line.endswith("Save As again"), line)
+
+    def test_u7_the_eof_lines_are_one_line_everywhere(self):
+        """EOF U7: "repaired", "no eof" and "unread" are the same line for
+        1 and 2 marks' counts, on the tab and on a clone, with a Viewer and
+        without -- no Reload, no Save As, no remedy at all (C21, C25) --
+        and the lengths the rig's R1 measures. Revert: the rev3 bar text
+        (mutool's quote and "Save As writes them into a copy")."""
+        one = {
+            "repaired": "PdfPane: your 1 mark is not in thesis.pdf yet -- "
+                        "mutool refused to write it (see the console)",
+            "no eof": "PdfPane: your 1 mark is not in thesis.pdf yet -- "
+                      "thesis.pdf changed on disk and does not end with "
+                      "%%EOF",
+            "unread": "PdfPane: your 1 mark is not in thesis.pdf yet -- "
+                      "thesis.pdf changed on disk and could not be read just "
+                      "now",
+        }
+        lengths = {("repaired", 1): 93, ("repaired", 2): 97,
+                   ("no eof", 1): 103, ("no eof", 2): 105,
+                   ("unread", 1): 106, ("unread", 2): 108}
+        for reason in one:
+            for n, want in ((1, one[reason]), (2, self.TABLE[reason])):
+                for here in (True, False):
+                    for opened in (True, False):
+                        line = savenet.status_line(reason, n, "thesis.pdf",
+                                                   here, opened)
+                        self.assertEqual(line, want, (reason, n, here,
+                                                      opened))
+                self.assertEqual(len(want), lengths[(reason, n)],
+                                 (reason, n))
+                self.assertNotIn("Reload", want, reason)
+                self.assertNotIn("Save As", want, reason)
+                self.assertNotIn("again", want, reason)
+        self.assertNotIn("incremental", one["repaired"])
 
     def test_the_table_is_every_reason(self):
         self.assertEqual(sorted(self.TABLE), sorted(savenet.REASONS))

@@ -4242,6 +4242,19 @@ class TestTheHandOff(unittest.TestCase):
         "vouched": ["password"],
         "mark": ["page", "kind", "rects", "contents", "colour", "author",
                  "when", "obj", "record", "serial", "op", "text", "base",
+                 "stale"]},
+        # The load's warning and its no-%%EOF flag cross (EOF 1.4): the
+        # carried start reads no geometry to say it again.
+        4: {
+        "parts": ["views", "closed", "matches", "kept", "fallback",
+                  "reading", "backend"],
+        "tab": ["path", "undone", "made", "unfit", "boxes", "stamp",
+                "claim", "claim_gen", "disk", "built",
+                "password_needed", "renderer", "warning", "no_eof", "query",
+                "flags"],
+        "vouched": ["password"],
+        "mark": ["page", "kind", "rects", "contents", "colour", "author",
+                 "when", "obj", "record", "serial", "op", "text", "base",
                  "stale"]}}
 
     def fields(self, name):

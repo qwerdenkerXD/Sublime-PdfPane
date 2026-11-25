@@ -473,6 +473,28 @@ class TestTheStatus(unittest.TestCase):
                                         facts(1321, reads="changed")).state,
                          listing.DONE)
 
+    def test_u7_the_writing_and_unread_waits_as_rendered(self):
+        """EOF U7: the writing wait renders %%EOF (master's literal gave
+        "%EOF") and names no Reload; the unread wait makes no %%EOF claim
+        about bytes PdfPane could not read."""
+        doc = Doc(1321, {5})
+        doc.index(*range(339))
+        doc.read(5, 1)
+        sub = sub_for()
+        listing.advance(sub, doc.session, doc.store)
+        writing = listing.status(sub, doc.session, facts(1321,
+                                                         reads="writing"))
+        self.assertEqual(writing.line, "a doc.pdf on disk does not end with "
+                         "%%EOF -- listing waits at page 340 of 1321")
+        unread = listing.status(sub, doc.session, facts(1321,
+                                                        reads="unread"))
+        self.assertEqual(unread.line, "a doc.pdf changed on disk and could "
+                         "not be read just now -- listing waits at page 340 "
+                         "of 1321")
+        for status in (writing, unread):
+            self.assertEqual(status.state, listing.WAITING)
+            self.assertNotIn("Reload", status.line)
+
     def test_a_stop_says_why_and_the_way_on(self):
         """L12: a new query, a toggle or the search cleared stops a list
         still reading with its own line; Find All of it again goes on."""

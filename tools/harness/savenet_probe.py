@@ -13197,8 +13197,11 @@ def _():
             name, "reloads" if want_reload else "no reload by the answer"),
             bool(calls) == want_reload, repr(calls))
         if want_line:
+            # The writing tier's line (EOF 2): the answer's decide moved
+            # the tab to WRITING (row 9909).
             check("row 324 (D24): %s -- the writing line" % name,
-                  "no %%EOF at its end" in view.get_status("pdfpane_sync"),
+                  view.get_status("pdfpane_sync")
+                  == V.declined.writing_line(path, "writing"),
                   repr(view.get_status("pdfpane_sync")))
         del ASKED[:]
         return path, view, viewer
@@ -17873,9 +17876,12 @@ def _(arm, label):
              "t8": "cannot tell", "t16": "may be damaged",
              "t16u": "cannot tell", "t17": "gone"}
     if arm == "t11":
-        check("%s: no SAVED, no timeout: master's line, never \"timed out\" "
-              "(TimedOut for any run with no SAVED)" % tag,
-              said == savenet.status_line("other", 1, base)
+        # mutool's refusal of a file it had to repair (EOF 3.1): its own
+        # short line, never "timed out".
+        check("%s: no SAVED, no timeout: mutool's refusal, never \"timed "
+              "out\" (TimedOut for any run with no SAVED)" % tag,
+              said == savenet.status_line("repaired", 1, base)
+              and "mutool refused to write it" in said
               and "timed out" not in said and unwritten(view) == 1,
               repr(said))
         return
@@ -20056,6 +20062,399 @@ def _(arm):
           and sync == ("" if arm == "ctrl+y after Remove" else newer)
           and highlights_in(path) == 1 and not viewer.pending,
           repr((removed, said, sync, highlights_in(path))))
+
+# ------------------------------- EOF: the save side (rows 9901-9912)
+#
+# docs/PLAN.md, "EOF": mutool refuses an incremental save onto a file it
+# had to repair -- the short F15 line on the bar, mutool's sentence on the
+# console, ctrl+s and Save As alike, no remedy; a save refused while the
+# file does not end with %%EOF ("no eof") or cannot be read ("unread")
+# names no Reload; the ask's answer reads the strict rule; Q-ACT and
+# his_reload_landed read it too. On the committed fixtures of
+# tests/fixtures/eof/ and real mutool. Each check names its revert.
+
+EOF_FIX = os.path.join(REPO, "tests", "fixtures", "eof")
+
+
+def _eof(name):
+    return os.path.join(EOF_FIX, name)
+
+
+def _sha(path):
+    import hashlib
+    return hashlib.sha256(read(path)).hexdigest()
+
+
+def _repaired_case(row_no, label, source):
+    """A file mutool had to repair, in place and through W1 (forced): the
+    load line is the fact only; a mark through the real Highlight command
+    is accepted (his answer 4); ctrl+s and Save As each give the short
+    refusal, mutool's words on the console, nothing written anywhere.
+    Reverts: the rev3 bar text (mutool's quote and a Save As remedy); Save
+    As mapped to "copy failed"; the refusal named by the temp copy."""
+    for route in ("inplace", "w1"):
+        reset()
+        path = copy_of("%s %s.pdf" % (label, route), source)
+        base = os.path.basename(path)
+        src_sha = _sha(path)
+        if route == "w1":
+            REAL.w1_applies = lambda pdf: True
+        try:
+            view, viewer = open_tab(path)
+            annots_ready(viewer)
+            warn = viewer.warning
+            x, y = word_point(viewer, 1)
+            held = len(viewer.pending)
+            P.PdfPaneHighlightHereCommand(view).run(None, {"x": x, "y": y})
+            marked = wait_for(lambda: len(viewer.pending) == held + 1, 30)
+            printed = console(lambda: ctrl_s(view))
+            said = line(view)
+            want = savenet.status_line("repaired", 1, base)
+            target = os.path.join(folder(), "the copy %s %s.pdf"
+                                  % (label, route))
+            printed2 = console(lambda: save_as(view, target))
+            said2 = line(view)
+            view.buf.name = path
+            check("row %d %s: the load line states the fact only"
+                  % (row_no, route),
+                  warn == "%s: mutool had to repair it to read it" % base,
+                  warn)
+            check("row %d %s: a mark through the real Highlight command is "
+                  "accepted (his answer: marks allowed)" % (row_no, route),
+                  marked, repr(len(viewer.pending)))
+            check("row %d %s: ctrl+s -> the short refusal on the bar, "
+                  "mutool's words on the console, no remedy"
+                  % (row_no, route),
+                  said == want and "mutool refused to write it" in said
+                  and "Can't do incremental writes on a "
+                  "repaired file" in printed and "Save As" not in said
+                  and "Reload" not in said and unwritten(view) == 1,
+                  repr((said, printed[-160:])))
+            check("row %d %s: Save As -> the same refusal at the PDF, no "
+                  "copy made, the mark still pending, the source untouched"
+                  % (row_no, route),
+                  said2 == want and not os.path.exists(target)
+                  and unwritten(view) == 1 and _sha(path) == src_sha,
+                  repr((said2, os.path.exists(target), unwritten(view))))
+            check("row %d %s: the Save As message names the tab's file (a "
+                  "copy of it), never PdfPane's temp copy; mutool's words "
+                  "on the console" % (row_no, route),
+                  ("refused to add to a copy of %s" % base) in printed2
+                  and "saveas-" not in printed2
+                  and "Can't do incremental writes on a repaired file"
+                  in printed2, repr(printed2[-300:]))
+        finally:
+            REAL.__dict__.pop("w1_applies", None)
+
+
+@row(9901)
+def _():
+    # verify.pdf + 1 saved note, its startxref stale.
+    _repaired_case(9901, "verify-nines", _eof("verify+note-nines.pdf"))
+
+
+@row(9902)
+def _():
+    # A pdfunite output with 6 marks.
+    _repaired_case(9902, "unite", _eof("pdfunite-verify+note.pdf"))
+
+
+@row(9903)
+def _():
+    # The triage's 7903 turned round (defect (a)): a 3-note append cut at
+    # 85 % under an open tab: WRITING, not reloaded; Reload lands with the
+    # no-%%EOF + repaired line; ctrl+s gives mutool's refusal. Revert: the
+    # shipped 2 KB rule (it reloads by itself).
+    path = copy_of("c903.pdf", SMALL)
+    view, viewer = open_tab(path)
+    annots_ready(viewer)
+    before = os.path.getsize(path)
+    work = os.path.join(os.path.dirname(path), "other.pdf")
+    shutil.copyfile(path, work)
+    saved_notes(work, ["other 1", "other 2", "other 3"])
+    data = read(work)
+    with open(path, "wb") as fh:
+        fh.write(data[:before + int((len(data) - before) * 0.85)])
+    tick(viewer)
+    run_for(3000)
+    tick(viewer)
+    run_for(1500)
+    check("row 9903: a cut append is WRITING, not reloaded",
+          viewer.disk[0] == "writing" and viewer.claim != V.file_state(path),
+          repr(viewer.disk))
+    P.PdfPaneReloadCommand(view).run(None)
+    wait_for(lambda: V.for_view(view) is not None
+             and V.for_view(view).claim == V.file_state(path))
+    run_for(1500)
+    viewer = V.for_view(view)
+    check("row 9903: Reload lands with the no-%%EOF + repaired line (the "
+          "facts only)", viewer.warning == "c903.pdf does not end with "
+          "%%EOF, and mutool had to repair it to read it",
+          repr(viewer.warning))
+    mark(viewer)
+    console(lambda: ctrl_s(view))
+    check("row 9903: ctrl+s -> mutool's refusal",
+          line(view) == savenet.status_line("repaired", 1, "c903.pdf")
+          and "mutool refused to write it" in line(view), repr(line(view)))
+
+
+def _leftover_over(label, leftover):
+    """A marked tab whose PDF a build then left without %%EOF (E1's LuaTeX
+    mid-build file, or a LuaLaTeX fatal error's leftover): WRITING."""
+    path = copy_of("%s %s" % (label, leftover), SMALL)
+    view, viewer = open_tab(path)
+    annots_ready(viewer)
+    mark(viewer)
+    shutil.copyfile(_eof(leftover), path)
+    st = os.stat(path)
+    os.utime(path, ns=(st.st_mtime_ns + 10 ** 9, st.st_mtime_ns + 10 ** 9))
+    tick(viewer)
+    run_for(1000)
+    return path, view, viewer
+
+
+LEFTOVERS = ("luatex-midbuild.pdf", "lualatex-fatal-leftover.pdf")
+
+
+@row(9990)
+def _():
+    # Spec check 10: ctrl+s in WRITING advises no Reload. Revert:
+    # _failed_cause without "no eof" (the shipped "changed" line).
+    for leftover in LEFTOVERS:
+        reset()
+        path, view, viewer = _leftover_over("sc", leftover)
+        console(lambda: ctrl_s(view))
+        said = line(view) or ""
+        check("row 9990 %s: WRITING, ctrl+s -> the no-%%%%EOF save line, no "
+              "Reload advice, marks kept" % leftover,
+              viewer.disk[0] == "writing"
+              and said == savenet.status_line("no eof", 1,
+                                              os.path.basename(path))
+              and "Reload" not in said and unwritten(view) == 1, repr(said))
+
+
+@row(9991)
+def _():
+    # Spec check 3 finding 1: Save As in WRITING advises no Reload, and no
+    # copy is made. Revert: Save As maps "no eof" to "changed".
+    for leftover in LEFTOVERS:
+        reset()
+        path, view, viewer = _leftover_over("sa", leftover)
+        target = os.path.join(folder(), "the copy %s" % leftover)
+        console(lambda: save_as(view, target))
+        view.buf.name = path
+        said = line(view) or ""
+        check("row 9991 %s: WRITING, Save As -> the no-%%%%EOF line, no "
+              "Reload, no copy, marks kept" % leftover,
+              viewer.disk[0] == "writing"
+              and said == savenet.status_line("no eof", 1,
+                                              os.path.basename(path))
+              and "Reload" not in said and not os.path.exists(target)
+              and unwritten(view) == 1, repr(said))
+
+
+@row(9906)
+def _():
+    # Spec check 3 finding 7: in the stopped tier a REAL second ctrl+s
+    # reaches "no eof", and the STOPPED line is held at once. Revert:
+    # _resay_writing a no-op.
+    path = copy_of("stop906.pdf", SMALL)
+    view, viewer = open_tab(path)
+    annots_ready(viewer)
+    mark(viewer)
+    with open(path, "ab") as fh:     # as the stopped save left it
+        fh.write(b"\n12 0 obj\n<< /Type /Annot /Subtype /Highlight /Rect [")
+    viewer._stopped_at = V.file_state(path)
+    V.set_save_status(view, "may be damaged", os.path.basename(path))
+    tick(viewer)
+    run_for(500)
+    before = view.get_status("pdfpane_disk")
+    console(lambda: ctrl_s(view))
+    run_for(200)
+    check("row 9906: stopped tier; a real ctrl+s -> the no-%%EOF save line, "
+          "and the STOPPED line held", not before
+          and line(view) == savenet.status_line("no eof", 1, "stop906.pdf")
+          and view.get_status("pdfpane_disk")
+          == V.declined.writing_line(path, "stopped"),
+          repr((before, line(view), view.get_status("pdfpane_disk"))))
+
+
+@row(9907)
+def _():
+    # _verdict: a recoverable DamagedDocument opens (no "another reason"
+    # line). Revert: the recoverable check removed.
+    for source in (_eof("pdfunite-verify+note.pdf"),
+                   _eof("verify+note-nines.pdf")):
+        path = copy_of("verdict %s" % os.path.basename(source), source)
+        printed = console(lambda: P._verdict(REAL, path, None))
+        check("row 9907 %s: _verdict says opens, no console line"
+              % os.path.basename(source),
+              P._verdict(REAL, path, None) == "opens"
+              and "another reason" not in printed, repr(printed[-200:]))
+
+
+@row(9908)
+def _():
+    # Spec check 3 finding 5a: a file changed and unreadable at the save
+    # gets the "unread" line -- no %%EOF claim, no Reload. Revert: the
+    # shipped "changed" for None.
+    path = copy_of("unread908.pdf", SMALL)
+    view, viewer = open_tab(path)
+    annots_ready(viewer)
+    mark(viewer)
+    shutil.copyfile(FIXTURE, path)
+    real = V.complete_on_disk
+    V.complete_on_disk = lambda p: None      # the read fails at that moment
+    try:
+        console(lambda: ctrl_s(view))
+        said = line(view) or ""
+    finally:
+        V.complete_on_disk = real
+    check("row 9908: unreadable at save -> the unread line, no %%EOF claim, "
+          "no Reload", said == savenet.status_line("unread", 1,
+                                                    "unread908.pdf")
+          and "Reload" not in said, repr(said))
+
+
+@row(9909)
+def _():
+    # Spec check 4 finding 3: _answered. (A) the ask's Reload answered
+    # after a build began writing: decide(False) moves CHANGED -> WRITING,
+    # the writing line, no reload. (B) the put-back: a tab whose claim
+    # itself lacks %%EOF, the file put back to exactly the claim while the
+    # ask is up: CLAIMED, no line, no reload. Revert: master's branch
+    # (stays CHANGED, says the line). (C) EOF-8b: the file unreadable at
+    # the answer: unreadable_line, no decide, no reload. Revert: None
+    # answered as False.
+    world_on()
+    path, view, viewer = declined_tab("ans-a.pdf")
+    calls = counting_reloads(viewer)
+
+    def build_writes():
+        data = read(path)
+        with open(path, "wb") as fh:
+            fh.write(data[:len(data) // 2])
+        return True
+    ANSWERS.append(build_writes)
+    world_menu_save(view)
+    check("row 9909 (A): the answer after a build began writing -> WRITING, "
+          "the writing line, no reload",
+          not calls and viewer.disk[0] == "writing"
+          and view.get_status("pdfpane_sync")
+          == V.declined.writing_line(path, "writing"),
+          repr((calls, viewer.disk, view.get_status("pdfpane_sync"))))
+    del ASKED[:]
+    reset()
+    world_on()
+    path = copy_of("ans-b.pdf", _eof("outline+mark-cut30.pdf"))
+    view, viewer = open_tab(path)
+    mark(viewer)
+    world_activate(view)
+    claim, claimed = viewer.claim, read(path)
+    replaced(path)
+    tick(viewer)
+    calls = counting_reloads(viewer)
+    view.set_status("pdfpane_sync", "")
+
+    def put_back():
+        with open(path, "wb") as fh:
+            fh.write(claimed)
+        os.utime(path, ns=(claim[0], claim[0]))
+        return True
+    ANSWERS.append(put_back)
+    world_menu_save(view)
+    check("row 9909 (B): the put-back of a claim without %%EOF -> claimed, "
+          "no line, no reload", not calls and viewer.disk[0] == "claimed"
+          and not view.get_status("pdfpane_sync"),
+          repr((calls, viewer.disk, view.get_status("pdfpane_sync"))))
+    del ASKED[:]
+    reset()
+    world_on()
+    path, view, viewer = declined_tab("ans-c.pdf")
+    calls = counting_reloads(viewer)
+    view.set_status("pdfpane_sync", "")
+
+    def unreadable():
+        os.chmod(path, 0)
+        return True
+    ANSWERS.append(unreadable)
+    try:
+        world_menu_save(view)
+        state = viewer.disk[0]
+    finally:
+        os.chmod(path, 0o644)
+    check("row 9909 (C, EOF-8b): the file unreadable at the answer -> the "
+          "unreadable line, no decide, no reload",
+          not calls and state == "changed"
+          and view.get_status("pdfpane_sync")
+          == V.declined.unreadable_line(path),
+          repr((calls, state, view.get_status("pdfpane_sync"))))
+    del ASKED[:]
+
+
+@row(9910)
+def _():
+    # Spec check 4 finding 6: the refusal only when mutool refused. A file
+    # mutool repairs lazily (the geometry run's REPAIRED 1) whose save of a
+    # mark on page 1 works: written, nothing pending, the load line stays.
+    # Revert: an up-front refusal on a repaired load.
+    path = copy_of("lazy910.pdf", _eof("lazy-p3content-plus4.pdf"))
+    view, viewer = open_tab(path)
+    annots_ready(viewer)
+    warn = viewer.warning
+    mark(viewer)
+    console(lambda: ctrl_s(view))
+    viewer = V.for_view(view)
+    check("row 9910: lazy repair -> the load line, the save writes, nothing "
+          "pending, no refusal line", warn == "lazy910.pdf: mutool had to "
+          "repair it to read it" and unwritten(view) == 0
+          and not line(view) and viewer.warning == warn,
+          repr((warn, unwritten(view), line(view))))
+
+
+@row(9911)
+def _():
+    # EOF-7, Q-ACT: a kept tab whose file a build rewrote as the 3-note
+    # append cut at 75 % (no %%EOF) does not retry at his activation; the
+    # complete file does. Revert: the shipped 2 KB rule (the cut retries:
+    # the previous revision's %%EOF is within its last 2 KB).
+    path, heir, _ = kept_heir("qact.pdf")
+    rewritten(path, read(_eof("rev2-cut75.pdf")))
+    attempts = STARTS.count(heir.id())
+    activate(heir)
+    run_for(1000)
+    cut = STARTS.count(heir.id()) == attempts and is_kept(heir)
+    rewritten(path, read(_eof("rev2.pdf")))
+    activate(heir)
+    wait_for(lambda: loaded(heir))
+    check("row 9911 (EOF-7): Q-ACT -- the cut file: no retry at the "
+          "activation; the complete file: reopened",
+          cut and loaded(heir), "cut=%s loaded=%s" % (cut, loaded(heir)))
+
+
+@row(9912)
+def _():
+    # EOF-10, his_reload_landed: a buffer that begins with the PDF's bytes
+    # and the file cut at 85 % of an append: not landed; the whole append:
+    # landed. Revert: the shipped 2 KB rule (the cut reads as landed).
+    path = copy_of("landed.pdf", SMALL)
+    view, viewer = open_tab(path)
+    annots_ready(viewer)
+    before = os.path.getsize(path)
+    work = os.path.join(os.path.dirname(path), "whole.pdf")
+    shutil.copyfile(path, work)
+    saved_notes(work, ["note 1", "note 2", "note 3"])
+    whole = read(work)
+    with open(path, "wb") as fh:
+        fh.write(whole[:before + int((len(whole) - before) * 0.85)])
+    view.buf.text = read(path).decode("latin-1")
+    cut = viewer.his_reload_landed()
+    shutil.copyfile(work, path)
+    view.buf.text = read(path).decode("latin-1")
+    landed = viewer.his_reload_landed()
+    check("row 9912 (EOF-10): his_reload_landed -- the cut file: no; the "
+          "whole append: yes", cut is False and landed is True,
+          repr((cut, landed)))
 
 
 # ------------------------------------------------------------------- run

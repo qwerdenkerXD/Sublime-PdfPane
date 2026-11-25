@@ -12,6 +12,7 @@ parked in a `run_command` of a class in a module named "sublime" below an
 import threading
 import types
 import unittest
+from unittest import mock
 
 import declined
 
@@ -180,11 +181,43 @@ class TestTheLines(unittest.TestCase):
             declined.failed_line("/a/x.pdf", "boom"),
             "PdfPane: x.pdf changed on disk and could not be read (boom) -- "
             "PdfPane: Reload tries again")
-        self.assertEqual(
-            declined.writing_line("/a/x.pdf"),
-            "PdfPane: x.pdf on disk has no %%EOF at its end (a build may "
-            "still be writing it) -- once it is done, PdfPane: Reload reads "
-            "it")
+        self.assertEqual(declined.writing_line("/a/x.pdf"),
+                         "PdfPane: x.pdf on disk does not end with %%EOF")
+
+    def test_u7_the_writing_tiers_as_rendered(self):
+        """EOF U7: the four tier lines as the bar shows them -- %%EOF
+        rendered, the quiet one formatted from WRITING_QUIET_S, none with
+        " yet", "try again" or a Reload; and the ask's unreadable answer.
+        Reverts: a literal "30 s"; "%%EOF" in a %-formatted literal."""
+        lines = {
+            "writing": "PdfPane: thesis.pdf on disk does not end with %%EOF",
+            "quiet": "PdfPane: thesis.pdf on disk does not end with %%EOF "
+                     "and has not changed for 30 s -- it may be cut short "
+                     "or have bytes after its end",
+            "stopped": "PdfPane: thesis.pdf on disk does not end with %%EOF "
+                       "ever since PdfPane stopped its save -- it may be "
+                       "damaged",
+            "unread": "PdfPane: thesis.pdf changed on disk and could not be "
+                      "read just now",
+        }
+        lengths = {"writing": 51, "quiet": 131, "stopped": 108, "unread": 66}
+        for tier, line in lines.items():
+            said = declined.writing_line("/a/thesis.pdf", tier)
+            self.assertEqual(said, line, tier)
+            self.assertEqual(len(said), lengths[tier], tier)
+            self.assertNotIn(" yet", said, tier)
+            self.assertNotIn("try again", said, tier)
+            self.assertNotIn("Reload", said, tier)
+        self.assertEqual(declined.writing_line("/a/thesis.pdf"),
+                         lines["writing"])
+        with mock.patch.object(declined, "WRITING_QUIET_S", 45):
+            self.assertIn("has not changed for 45 s -- ",
+                          declined.writing_line("/a/thesis.pdf", "quiet"))
+        said = declined.unreadable_line("/a/thesis.pdf")
+        self.assertEqual(said, "PdfPane: thesis.pdf could not be read just "
+                               "now -- it was not reloaded")
+        self.assertEqual(len(said), 69)
+        self.assertNotIn("try again", said)
 
     def test_the_dialog_says_marks_only_with_marks(self):
         """D13: {marks} one sentence, only with unsaved marks; forward search

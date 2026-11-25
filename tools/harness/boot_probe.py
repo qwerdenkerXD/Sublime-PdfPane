@@ -25,6 +25,7 @@ case), and the routes, each modelled by the call Sublime makes for it:
   R-off    PdfPane disabled and enabled: unload_plugin, then reload_plugin
 """
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -3648,7 +3649,14 @@ elif ROUTE == "13b":
     TABE = opened(encrypted("e.pdf"), PASSWORD)
     WIN.front = TABE            # pwfocus: only the tab in front is asked
     with_undo(TAB1)
-    plant("core/viewer.py", "HANDOFF_FORMAT = 3\n", "HANDOFF_FORMAT = 4\n")
+    # The number the tree has now, plus one: read from viewer.py, never
+    # pinned here, so a later bump needs no edit of this route.
+    with open(os.path.join(TREE, "core", "viewer.py"),
+              encoding="utf-8") as f:
+        number = int(re.search(r"^HANDOFF_FORMAT = (\d+)$", f.read(),
+                               re.M).group(1))
+    plant("core/viewer.py", "HANDOFF_FORMAT = %d\n" % number,
+          "HANDOFF_FORMAT = %d\n" % (number + 1))
     said = console(lambda: (reload_boot(), settle(loaded)))
     check("the line: from another version", "from another version" in said)
     check("the undo is empty", not live().viewer.VIEWERS[TAB1.id()].undone)

@@ -1553,6 +1553,583 @@ def _():
         close(v)
 
 
+# ------------------------------------- EOF: the strict rule and the tiers
+#
+# docs/PLAN.md, "EOF": a file is complete when it ENDS with %%EOF
+# (renderer.ends_with_eof, tri-state); WRITING's tiers -- writing, quiet
+# (no change seen for WRITING_QUIET_S, its line held), stopped (the file as
+# PdfPane's own stopped save left it), unread (it changed and could not be
+# read). The tiers' clock is V._mono, moved here by SKEW. Each row names
+# the revert that fails it.
+
+EOF_FIX = os.path.join(FIX, "eof")
+_REAL_MONO = getattr(V, "_mono", time.monotonic)
+SKEW = [0.0]
+V._mono = lambda: _REAL_MONO() + SKEW[0]
+
+
+def _eof(name):
+    return os.path.join(EOF_FIX, name)
+
+
+def _cut_file(path, source=SLIDES):
+    """A build's half-written PDF: no %%EOF at its end (the last 4 KB's
+    markers broken), a later mtime."""
+    with open(source, "rb") as fh:
+        data = fh.read()
+    cut = data[:-4096] + data[-4096:].replace(b"%%EOF", b"% EOF")
+    with open(path, "wb") as fh:
+        fh.write(cut)
+    os.utime(path, (time.time() + 60, time.time() + 60))
+
+
+def _skewed(fn):
+    """A row run with the tiers' clock reset before and after."""
+    def run():
+        SKEW[0] = 0.0
+        try:
+            fn()
+        finally:
+            SKEW[0] = 0.0
+    run.__doc__ = fn.__doc__
+    return run
+
+
+def _stopped_tab(name):
+    """A tab whose own save ran out of time and left the file cut: the
+    stopped tier, its save line set as on_pre_save sets it."""
+    path = copy_of(name)
+    view, v, backend = open_tab(path)
+    mark(v)
+    real_wp = V.write_pending
+
+    def timed_out(backend_, target, *a, **k):
+        with open(target, "ab") as fh:
+            fh.write(b"\n12 0 obj\n<< /Type /Annot /Subtype /Highlight "
+                     b"/Rect [")
+        raise R.TimedOut("ran out of time (planted)")
+    V.write_pending = timed_out
+    reason = None
+    try:
+        try:
+            v.flush_pending()
+        except R.TimedOut as e:
+            reason = e.save_reason
+    finally:
+        V.write_pending = real_wp
+    V.set_save_status(view, "may be damaged", os.path.basename(path))
+    tick(v)
+    return path, view, v, reason
+
+
+def _sync(view):
+    return view._st.get("pdfpane_sync")
+
+
+@row("EOF-TEXTS")
+def _():
+    """The four tier lines as rendered: %%EOF (not "%EOF"), no " yet", no
+    "try again", no Reload. Revert: any tier's text pinned (U7 pins each
+    exactly)."""
+    for tier in ("writing", "quiet", "stopped", "unread"):
+        text = declined.writing_line("/x/thesis.pdf", tier)
+        check("EOF-TEXTS %s (%d chars): %%%%EOF rendered, no 'yet', no "
+              "'try again', no Reload" % (tier, len(text)),
+              ("%%EOF" in text or tier == "unread")
+              and "%EOF" not in text.replace("%%EOF", "")
+              and " yet" not in text and "try again" not in text
+              and "Reload" not in text, text)
+
+
+@row("EOF-T1")
+@_skewed
+def _():
+    """E2 T1: a forward search pressed in WRITING is kept silently in the
+    writing and the quiet tiers, the latest replacing the earlier; the
+    QUIET line is held at +31 s with no suffix; Reload runs the latest
+    press only. Revert: the quiet edge removed from _tick_disk (no line
+    held)."""
+    path = copy_of("t1.pdf")
+    view, v, backend = open_tab(path)
+    f = _Fwd(v)
+    try:
+        _cut_file(path)
+        tick(v)
+        f.press(3)
+        check("EOF-T1 writing tier: the press kept, nothing said",
+              v._writing_tier() == "writing" and len(v._after_reload) == 1
+              and said(view) is None and _sync(view) is None,
+              repr((said(view), _sync(view))))
+        SKEW[0] = 31.0
+        tick(v)
+        sublime.drain()
+        check("EOF-T1 +31 s: the quiet line held, no forward-search suffix",
+              said(view) == declined.writing_line(path, "quiet"),
+              repr(said(view)))
+        f.press(5)
+        check("EOF-T1 a press in quiet: kept silently, replacing",
+              len(v._after_reload) == 1 and _sync(view) is None
+              and said(view) == declined.writing_line(path, "quiet"),
+              repr((_sync(view), said(view))))
+        v.reload()
+        settle(lambda: v.disk[0] == declined.CLAIMED, 20)
+        pump(0.8)
+        check("EOF-T1 Reload runs the latest press only", f.runs == [5],
+              repr(f.runs))
+    finally:
+        f.restore()
+    close(v)
+
+
+@row("EOF-T1S")
+@_skewed
+def _():
+    """The stopped tier keeps a press silently too. Revert: the press
+    dropped in the stopped tier."""
+    path, view, v, reason = _stopped_tab("t1s.pdf")
+    f = _Fwd(v)
+    try:
+        f.press(7)
+        check("EOF-T1S stopped tier: the press kept silently, no suffix",
+              v._writing_tier() == "stopped" and len(v._after_reload) == 1
+              and _sync(view) is None, repr((v._writing_tier(),
+                                              _sync(view))))
+    finally:
+        f.restore()
+    close(v)
+
+
+@row("EOF-T3")
+@_skewed
+def _():
+    """Spec check 1's T3: the stopped line follows the save line. No disk
+    line while the save line says "may be damaged", still none at +31 s
+    (the quiet edge spent), and right after the Discard -- no tick -- the
+    STOPPED line. Revert: _resay_writing a no-op."""
+    path, view, v, reason = _stopped_tab("t3.pdf")
+    check("EOF-T3 stopped tier; the save line holds it, no disk line",
+          reason == "may be damaged" and v._writing_tier() == "stopped"
+          and said(view) is None, repr((reason, said(view))))
+    SKEW[0] = 31.0
+    tick(v)
+    sublime.drain()
+    check("EOF-T3 +31 s, the save line still holding: still no disk line",
+          said(view) is None, repr(said(view)))
+    v.drop_pending()
+    sublime.drain()
+    check("EOF-T3 right after the Discard (no tick): the stopped line held",
+          said(view) == declined.writing_line(path, "stopped")
+          and not view._st.get(V.SAVE_STATUS), repr(said(view)))
+    close(v)
+
+
+@row("EOF-T3B")
+@_skewed
+def _():
+    """A second ctrl+s replaces the save line with "no eof" (as
+    _failed_cause gives in WRITING): the stopped line is held at once.
+    Revert: _resay_writing a no-op."""
+    path, view, v, reason = _stopped_tab("t3b.pdf")
+    SKEW[0] = 31.0
+    tick(v)
+    sublime.drain()
+    V.set_save_status(view, "no eof", os.path.basename(path))
+    sublime.drain()
+    check("EOF-T3B the save line replaced: the stopped line is held",
+          said(view) == declined.writing_line(path, "stopped"),
+          repr(said(view)))
+    close(v)
+
+
+@row("EOF-T4")
+@_skewed
+def _():
+    """E2 T4: a carried claim does not restart the quiet clock. Revert:
+    `_seen_at` stamped in _enter."""
+    path = copy_of("t4.pdf")
+    view, v, backend = open_tab(path)
+    _cut_file(path)
+    tick(v)
+    SKEW[0] = 600.0
+    tick(v)
+    sublime.drain()
+    before = said(view)
+    v._claim_carried(v.claim_gen, v.claim, v.disk[0])
+    tick(v)
+    sublime.drain()
+    check("EOF-T4 after the carried claim: still quiet, the line held",
+          before == declined.writing_line(path, "quiet")
+          and v._writing_tier() == "quiet" and said(view) == before,
+          repr((v._writing_tier(), said(view))))
+    close(v)
+
+
+@row("EOF-T5")
+@_skewed
+def _():
+    """E2 T5 / C4: the renderer arm on a claimed file without %%EOF reads
+    no tail: it re-reads the claimed file once (1 geometry read), then
+    nothing per tick. Revert: master's stale branch (a tail read per
+    tick)."""
+    path = copy_of("t5.pdf")
+    _cut_file(path)
+    view, v, backend = open_tab(path)
+    check("EOF-T5 the open: the no-%%EOF warning",
+          "does not end with %%EOF" in v.warning and v._warning_no_eof,
+          repr(v.warning))
+    v._renderer_stale = True
+    reads = [0]
+    real_cod = v._complete_on_disk
+    v._complete_on_disk = lambda: (reads.__setitem__(0, reads[0] + 1),
+                                   real_cod())[1]
+    geo = backend.calls["geometry"]
+    for _ in range(10):
+        tick(v)
+        settle(lambda: v.disk[0] == declined.CLAIMED, 10)
+    pump(0.3)
+    check("EOF-T5 10 ticks: no tail read, the arm reloaded once and ended",
+          reads[0] == 0 and not v._renderer_stale
+          and backend.calls["geometry"] - geo == 1,
+          repr((reads[0], v._renderer_stale,
+                backend.calls["geometry"] - geo)))
+    close(v)
+
+
+@row("EOF-N1")
+@_skewed
+def _():
+    """E4 N1: an unreadable moment is no verdict -- no decide, nothing
+    cached; once readable, the next tick reads and reloads. Revert: the
+    tick caches None as False."""
+    path = copy_of("n1.pdf", OUTLINE)
+    view, v, backend = open_tab(path)
+    replaced(path, VERIFY)
+    os.chmod(path, 0)
+    try:
+        tick(v)
+        state1 = v.disk[0]
+        cached = v._complete_seen
+    finally:
+        os.chmod(path, 0o644)
+    for _ in range(3):
+        tick(v)
+        settle(lambda: v.disk[0] == declined.CLAIMED
+               and v.claim == V.file_state(path), 10)
+    check("EOF-N1 unreadable: no decide, nothing cached; readable: reloaded",
+          state1 == declined.CLAIMED and cached[0] != V.file_state(path)
+          and v.disk[0] == declined.CLAIMED
+          and v.claim == V.file_state(path), repr((state1, cached, v.disk)))
+    close(v)
+
+
+@row("EOF-N3")
+@_skewed
+def _():
+    """E4 N3: a Save As with marks of a no-%%EOF file clears the warning
+    once the copy ends with %%EOF. Revert: the clear removed."""
+    path = copy_of("n3 doc.pdf", _eof("outline+mark-cut30.pdf"))
+    view, v, backend = open_tab(path)
+    had = v.warning
+    mark(v)
+    into = os.path.join(os.path.dirname(path), "n3 copy.pdf")
+    v.flush_pending(into=into)
+    sublime.drain()
+    check("EOF-N3 the copy ends with %%EOF; the warning is gone",
+          "does not end with %%EOF" in had and R.ends_with_eof(into)
+          and v.warning == "" and not v._warning_no_eof,
+          repr((had[:40], v.warning)))
+    close(v)
+
+
+@row("EOF-N4")
+@_skewed
+def _():
+    """E4 N4: under the write-nothing warning every WRITING reply is the
+    warning's own line, and no quiet line is held. Revert: the tier
+    replies under OVERWRITTEN."""
+    path = copy_of("n4.pdf")
+    view, v, backend = open_tab(path)
+    with open(path, "w") as fh:
+        fh.write("page one text\npage two text\n")
+    os.utime(path, (time.time() + 60, time.time() + 60))
+    said_line = "PdfPane: n4.pdf was overwritten -- planted warning line"
+    V.say_overwritten(view, said_line)
+    tick(v)
+    allowed = v.disk_allows("copy text")
+    check("EOF-N4 copy text: the warning's own line",
+          not allowed and v.disk[0] == declined.WRITING
+          and _sync(view) == said_line, repr(_sync(view)))
+    SKEW[0] = 31.0
+    tick(v)
+    sublime.drain()
+    check("EOF-N4 +31 s: no quiet line held under the warning",
+          said(view) is None, repr(said(view)))
+    close(v)
+
+
+@row("EOF-F4")
+@_skewed
+def _():
+    """E5 F4: the held QUIET line goes when the file changes and cannot be
+    read; the reply is the unread line; Find All's facts read "unread".
+    Reverts: the F4 re-say; the unread tier; Find All's override."""
+    path = copy_of("f4.pdf")
+    view, v, backend = open_tab(path)
+    _cut_file(path)
+    tick(v)
+    SKEW[0] = 31.0
+    tick(v)
+    sublime.drain()
+    held = said(view)
+    _cut_file(path, OUTLINE)
+    os.chmod(path, 0)
+    try:
+        SKEW[0] = 40.0
+        tick(v)
+        sublime.drain()
+        after = said(view)
+        reply = v.state_reply(declined.WRITING)
+        list_reads = v._list_facts().reads
+    finally:
+        os.chmod(path, 0o644)
+    check("EOF-F4 the quiet line held, then gone once the file changed",
+          held == declined.writing_line(path, "quiet") and after is None,
+          repr((held, after)))
+    check("EOF-F4 the reply about the unread bytes says only that they "
+          "could not be read", reply == declined.writing_line(path, "unread"),
+          repr(reply))
+    check("EOF-F4 Find All's waiting line says unread, not 'does not end "
+          "with %%EOF'", list_reads == "unread", repr(list_reads))
+    close(v)
+
+
+@row("EOF-DECIDE-NONE")
+def _():
+    """decide(now, None, gen) changes nothing. Revert: `or complete is
+    None` dropped from decide's guard."""
+    path = copy_of("dn.pdf")
+    view, v, backend = open_tab(path)
+    before = v.disk
+    replaced(path, OUTLINE)
+    v.decide(V.file_state(path), None, v.claim_gen)
+    check("EOF-DECIDE-NONE decide(None): state and seen unchanged",
+          v.disk == before, repr((before, v.disk)))
+    close(v)
+
+
+@row("EOF-CARRY")
+def _():
+    """The load's warning and its no-%%EOF flag cross a plugin reload: the
+    real carry_out -> a new Viewer's _start_carried. Revert: the _CARRY
+    entries."""
+    path = copy_of("carry.pdf", _eof("outline+mark-cut30.pdf"))
+    view, v, backend = open_tab(path)
+    had, flag = v.warning, v._warning_no_eof
+    carry = V.carry_out()[view.id()]
+    close(v)
+    view2 = Tab(path)
+    view2.extent = LAID
+    for key in ("pdf_pane", "pdf_pane_path", "pdf_pane_view"):
+        view2.settings().set(key, view.settings().get(key))
+    v2 = V.Viewer(view2, path, Counting(REAL))
+    V.VIEWERS[view2.id()] = v2
+    v2.start(carried=carry)
+    settle(lambda: v2.layout is not None, 30)
+    check("EOF-CARRY the warning and its no-%%EOF flag survive a plugin "
+          "reload", had and v2.warning == had and v2._warning_no_eof == flag
+          is True, repr((had[:40], v2.warning[:40], v2._warning_no_eof)))
+    close(v2)
+
+
+@row("EOF-2")
+@_skewed
+def _():
+    """A cut in the first KB of an append (outline + one mark, cut at 30 %):
+    mutool reads it unrepaired. Written over an open tab: WRITING, not
+    read; PdfPane: Reload lands with the no-%%EOF line; a mark and a save
+    write it, the file ends with %%EOF, and the line is gone. Reverts:
+    branch 2 dropped (no line at the landing); the clear removed (the line
+    stays)."""
+    path = copy_of("eof2.pdf", OUTLINE)
+    view, v, backend = open_tab(path)
+    replaced(path, _eof("outline+mark-cut30.pdf"))
+    tick(v)
+    check("EOF-2 the cut written over the tab: WRITING, not read",
+          v.disk[0] == declined.WRITING and v.claim != V.file_state(path),
+          repr(v.disk))
+    v.reload()
+    settle(lambda: v.disk[0] == declined.CLAIMED
+           and v.claim == V.file_state(path), 20)
+    landed = v.warning
+    check("EOF-2 Reload lands with the no-%%EOF line",
+          landed == "eof2.pdf does not end with %%EOF: it may be cut short "
+          "or have bytes after its end" and v._warning_no_eof,
+          repr(landed))
+    mark(v)
+    v.flush_pending()
+    sublime.drain()
+    check("EOF-2 the save wrote: the file ends with %%EOF, the line gone",
+          not v.pending and R.ends_with_eof(path) is True
+          and v.warning == "" and not v._warning_no_eof,
+          repr((len(v.pending), v.warning)))
+    close(v)
+
+
+def _build(path, data, steps, fraction=1.0):
+    """A build writing `data` over `path` in `steps` chunks up to
+    `fraction` of it: each chunk a later mtime, none ending with %%EOF."""
+    for i in range(1, steps + 1):
+        cut = data[:int(len(data) * fraction * i / (steps + 1))]
+        with open(path, "wb") as fh:
+            fh.write(cut)
+        stamp = os.path.getmtime(path) + 2
+        os.utime(path, (stamp, stamp))
+        yield i
+
+
+@row("EOF-4")
+@_skewed
+def _():
+    """A real build: the file grows each tick, without %%EOF, for 40 s of
+    the tiers' clock, then is whole -- no held line, the writing reply
+    throughout, then the poll reloads it with no warning. Control: a 31 s
+    pause mid-build holds the QUIET line, and the completion erases it.
+    Revert: `_seen_at` taken only at the first sight (not at each change):
+    the quiet line during the build."""
+    with open(SLIDES, "rb") as fh:
+        whole = fh.read()
+    path = copy_of("eof4.pdf", OUTLINE)
+    view, v, backend = open_tab(path)
+    held, replies = [], set()
+    for i in _build(path, whole, 20):
+        SKEW[0] = 2.0 * i
+        tick(v)
+        sublime.drain()
+        held.append(said(view))
+        replies.add(v.state_reply(declined.WRITING))
+    check("EOF-4 40 s of growth: no held line, the writing reply throughout",
+          v.disk[0] == declined.WRITING and held == [None] * 20
+          and replies == {declined.writing_line(path, "writing")},
+          repr((v.disk[0], set(held), replies)))
+    replaced(path, SLIDES)
+    tick(v)
+    settle(lambda: v.disk[0] == declined.CLAIMED
+           and v.claim == V.file_state(path), 20)
+    check("EOF-4 whole: reloaded by the poll, no warning, no line",
+          v.claim == V.file_state(path) and v.warning == ""
+          and said(view) is None, repr((v.disk, v.warning, said(view))))
+    close(v)
+    SKEW[0] = 0.0
+    path = copy_of("eof4 pause.pdf", OUTLINE)
+    view, v, backend = open_tab(path)
+    for i in _build(path, whole, 5, 0.5):
+        SKEW[0] = 2.0 * i
+        tick(v)
+    SKEW[0] += 31.0
+    tick(v)
+    sublime.drain()
+    paused = said(view)
+    replaced(path, SLIDES)
+    tick(v)
+    settle(lambda: v.disk[0] == declined.CLAIMED
+           and v.claim == V.file_state(path), 20)
+    pump(0.2)
+    check("EOF-4 control: a 31 s pause holds QUIET; the completion reloads "
+          "and erases it", paused == declined.writing_line(path, "quiet")
+          and v.claim == V.file_state(path) and said(view) is None,
+          repr((paused, v.disk, said(view))))
+    close(v)
+
+
+@row("EOF-9")
+@_skewed
+def _():
+    """The write-nothing warning's clear reads the strict rule: page text
+    over the PDF whose last 2 KB hold "%%EOF" as text, not at its end --
+    a tick keeps the warning; the PDF back, a tick clears it. Revert: the
+    2 KB rule (the warning cleared by the text)."""
+    path = copy_of("eof9.pdf")
+    view, v, backend = open_tab(path)
+    with open(path, "w") as fh:
+        fh.write("page one text\nit ends with %%EOF, says the manual\n"
+                 "page two text\n")
+    os.utime(path, (time.time() + 60, time.time() + 60))
+    said_line = "PdfPane: eof9.pdf was overwritten -- planted warning line"
+    V.say_overwritten(view, said_line)
+    tick(v)
+    sublime.drain()
+    kept = view.get_status(V.OVERWRITTEN)
+    replaced(path, VERIFY)
+    tick(v)
+    settle(lambda: v.disk[0] != declined.RELOADING, 20)
+    pump(0.2)
+    check("EOF-9 page text with %%EOF inside: the warning stays; the PDF "
+          "back: it goes", kept == said_line
+          and not view.get_status(V.OVERWRITTEN),
+          repr((kept, view.get_status(V.OVERWRITTEN))))
+    close(v)
+
+
+@row("EOF-11")
+@_skewed
+def _():
+    """Controls: every committed complete output -- the fixtures but
+    truncated.pdf, and the EOF set's mutool create chain and outline +
+    mark -- opens with no warning, and written over an open tab each is
+    reloaded by the poll by itself (pdfunite's, and the other repaired
+    ones, warn by design: U2). Revert: the rule without its whitespace (a
+    file ending "%%EOF\n" read as not complete)."""
+    names = sorted(f for f in os.listdir(FIX) if f.endswith(".pdf")
+                   and f != "truncated.pdf")
+    outputs = [os.path.join(FIX, f) for f in names] + [
+        _eof(f) for f in ("base.pdf", "rev1.pdf", "rev2.pdf",
+                          "outline+mark.pdf")]
+    opened, reloaded = [], []
+    for source in outputs:
+        name = os.path.basename(source)
+        path = copy_of(name, source)
+        view, v, backend = open_tab(path)
+        if v.warning:
+            opened.append((name, v.warning))
+        close(v)
+        V.VIEWERS.clear()
+        path = copy_of("over " + name, OUTLINE)
+        view, v, backend = open_tab(path)
+        replaced(path, source)
+        tick(v)
+        settle(lambda: v.disk[0] == declined.CLAIMED
+               and v.claim == V.file_state(path), 30)
+        if v.claim != V.file_state(path) or v.warning:
+            reloaded.append((name, v.disk[0], v.warning))
+        close(v)
+        V.VIEWERS.clear()
+    check("EOF-11 %d committed outputs: each opens with no warning"
+          % len(outputs), not opened, repr(opened))
+    check("EOF-11 each written over an open tab: reloaded by the poll, no "
+          "warning", not reloaded, repr(reloaded))
+
+
+@row("EOF-STOPPED-DROPPED")
+@_skewed
+def _():
+    """`_stopped_at` goes at a real landing, never at a dropped answer: a
+    reload whose answer is dropped (a stale generation) keeps the stopped
+    tier; a landing ends it. Revert: the clear above the dropped-answer
+    return."""
+    path, view, v, reason = _stopped_tab("stopdrop.pdf")
+    stopped = v._stopped_at
+    v._reloaded(v.doc_gen - 1, None, None, "", None)
+    sublime.drain()
+    kept = v._stopped_at
+    v.reload()
+    settle(lambda: v.disk[0] == declined.CLAIMED
+           and v.claim == V.file_state(path), 20)
+    check("EOF-STOPPED-DROPPED a dropped answer keeps the stopped tier; a "
+          "landing ends it", stopped is not None and kept == stopped
+          and v._stopped_at is None, repr((stopped, kept, v._stopped_at)))
+    close(v)
+
+
 # ------------------------------------------------------------------- run
 
 wanted = [a for a in sys.argv[1:] if a in ROWS]

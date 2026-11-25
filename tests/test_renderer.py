@@ -2525,13 +2525,46 @@ class TestRotateAgainstTheRasteriser(unittest.TestCase):
             self.check(POPPLER, value)
 
 
-# ---------------------------------------------- repaired is not the same as
-#                                                 damaged
+# ---------------------------------------------- a repaired reading, and the
+#                                                 strict %%EOF rule (EOF)
 
-class TestARepairedDocumentIsNotAutomaticallyDamaged(unittest.TestCase):
-    """mutool rebuilds the xref of plenty of readable PDFs -- anything whose
-    startxref offset is stale. Branding those damaged left a warning in the
-    status bar for the life of the tab, over nothing."""
+EOF_FIXTURES = os.path.join(FIXTURES, "eof")
+
+
+def _eof_fixture(name):
+    return os.path.join(EOF_FIXTURES, name)
+
+
+def _variant(src, name, tail=b"", cut=None):
+    """A copy of `src` in BUILT, `tail` appended, or its last `cut` bytes
+    dropped first."""
+    with open(src, "rb") as f:
+        data = f.read()
+    if cut:
+        data = data[:-cut]
+    path = os.path.join(BUILT, name)
+    with open(path, "wb") as f:
+        f.write(data + tail)
+    return path
+
+
+def _repo_pdfs():
+    """Every committed PDF outside tests/fixtures/eof/ (the EOF set names
+    its own)."""
+    found = []
+    for folder, dirs, files in os.walk(FIXTURES):
+        dirs[:] = [d for d in dirs if os.path.join(folder, d) != EOF_FIXTURES]
+        found += [os.path.join(folder, f) for f in files
+                  if f.endswith(".pdf")]
+    return sorted(found)
+
+
+class TestARepairedReadingIsNeverHealthy(unittest.TestCase):
+    """EOF 1.4: mutool rebuilds the xref of plenty of readable PDFs --
+    anything whose startxref offset is stale -- and the geometry is then
+    the healthy file's. That is not damage of the layout, but it is not
+    nothing: mutool refuses every incremental save onto such a file. The
+    verdict says what was observed, and the tab opens."""
 
     @needs_mupdf
     def test_only_the_truncated_fixture_makes_mutool_repair(self):
@@ -2547,7 +2580,9 @@ class TestARepairedDocumentIsNotAutomaticallyDamaged(unittest.TestCase):
         self.assertEqual(repaired, ["truncated.pdf"])
 
     @needs_mupdf
-    def test_a_broken_xref_alone_is_not_damage(self):
+    def test_a_broken_xref_alone_is_a_recoverable_repaired_reading(self):
+        """The stale startxref: a recoverable DamagedDocument whose boxes
+        are the healthy file's, its text the fact and nothing else."""
         for src in (SLIDES, INHERITED, OUTLINE):
             name = os.path.basename(src)
             broken = break_the_xref(src, "badxref-" + name)
@@ -2555,7 +2590,14 @@ class TestARepairedDocumentIsNotAutomaticallyDamaged(unittest.TestCase):
                                             MUPDF.path(broken)))
             self.assertTrue(renderer._REPAIR_RE.search(err),
                             "%s did not make mutool repair" % name)
-            self.assertEqual([b.as_tuple() for b in MUPDF.geometry(broken)],
+            with self.assertRaises(DamagedDocument) as caught:
+                MUPDF.geometry(broken)
+            e = caught.exception
+            self.assertTrue(e.recoverable and e.repaired, name)
+            self.assertFalse(e.no_eof, name)
+            self.assertEqual(str(e), "badxref-%s: mutool had to repair it to "
+                             "read it" % name)
+            self.assertEqual([b.as_tuple() for b in e.boxes],
                              [b.as_tuple() for b in MUPDF.geometry(src)],
                              "%s: the repaired geometry differs" % name)
 
@@ -2564,29 +2606,323 @@ class TestARepairedDocumentIsNotAutomaticallyDamaged(unittest.TestCase):
         """The other side of the same judgement. truncated.pdf is a 39 KB
         head of slides.pdf: mutool repairs it into four plausible pages of a
         document that has one and a bit, and `mutool pages` agrees with the
-        count, so the page-tree check alone would have waved it through."""
+        count -- so its line says both facts: no %%EOF, and the repair."""
         self.assertTrue(MUPDF._pages_agree(TRUNCATED, 4),
-                        "the page count check no longer catches this, so the "
-                        "%%EOF check is now the only thing standing here")
-        with self.assertRaises(DamagedDocument):
+                        "the page count check no longer catches this")
+        with self.assertRaises(DamagedDocument) as caught:
             MUPDF.geometry(TRUNCATED)
+        self.assertEqual(str(caught.exception), "truncated.pdf does not end "
+                         "with %%EOF, and mutool had to repair it to read it")
 
-    def test_the_completeness_check_separates_the_two(self):
-        for pdf in sorted(PAGE_COUNTS):
-            self.assertTrue(renderer._ends_with_eof(pdf),
-                            os.path.basename(pdf))
-        self.assertFalse(renderer._ends_with_eof(TRUNCATED))
-        self.assertFalse(renderer._ends_with_eof(
-            os.path.join(FIXTURES, "pdfpane-no-such-file.pdf")))
 
-    def test_a_marker_further_back_than_the_window_is_not_found(self):
-        """It is the *end* of the file that has to be intact -- a %%EOF from
-        an earlier incremental save says nothing about the last one."""
-        path = os.path.join(BUILT, "eof-then-junk.pdf")
-        with open(path, "wb") as f:
-            f.write(b"%%EOF" + b"\x00" * 4096)
-        self.assertFalse(renderer._ends_with_eof(path))
-        self.assertTrue(renderer._ends_with_eof(path, window=8192))
+class TestTheEofRule(unittest.TestCase):
+    """EOF 1.1: a file on disk is a complete PDF when its bytes END with
+    %%EOF, followed only by PDF whitespace (ISO 32000-1 7.2.2's six bytes);
+    None when it cannot be read now."""
+
+    def test_u1_true(self):
+        """U1, True: every committed PDF but truncated.pdf; whitespace
+        tails (2,000 SP, 4,096 NUL, 30 KB NUL, CR LF FF HT); a marker split
+        across the 4 KiB block's edge. Reverts: a 1,024-byte window (the
+        2,000 SP and 4,096 NUL rows); no split read (the split row)."""
+        pdfs = [p for p in _repo_pdfs() if p != TRUNCATED]
+        self.assertGreater(len(pdfs), 15)
+        for pdf in pdfs:
+            self.assertIs(renderer.ends_with_eof(pdf), True, pdf)
+        for name in ("base.pdf", "rev1.pdf", "rev2.pdf", "outline+mark.pdf",
+                     "verify+note-nines.pdf", "verify+nul.pdf",
+                     "pdfunite-verify+note.pdf"):
+            self.assertIs(renderer.ends_with_eof(_eof_fixture(name)), True,
+                          name)
+        for tail in (b" " * 2000, b"\x00" * 4096, b"\x00" * 30000,
+                     b"\r\n\x0c\t\x00 "):
+            path = _variant(OUTLINE, "u1-tail.pdf", tail)
+            self.assertIs(renderer.ends_with_eof(path), True, tail[:4])
+        # outline.pdf ends "%%EOF\n": its LF dropped, the block's first 3
+        # bytes are the marker's last 3.
+        path = _variant(OUTLINE, "u1-split.pdf",
+                        b" " * (renderer.EOF_SCAN_BLOCK - 3), cut=1)
+        with open(path, "rb") as f:
+            data = f.read()
+        self.assertEqual(data[-renderer.EOF_SCAN_BLOCK:][:3], b"EOF")
+        self.assertIs(renderer.ends_with_eof(path), True)
+
+    @needs_mupdf
+    def test_u1_true_for_mutool_clean_l(self):
+        """U1, True: a linearized rewrite (mutool clean -l)."""
+        path = os.path.join(BUILT, "u1-clean-l.pdf")
+        rc, _out, err = run(MUPDF.argv("mutool", "clean", "-l",
+                                       MUPDF.path(OUTLINE), MUPDF.path(path)))
+        self.assertEqual(rc, 0, err)
+        self.assertIs(renderer.ends_with_eof(path), True)
+
+    def test_u1_false(self):
+        """U1, False: truncated.pdf, 20 bytes of junk, ^Z, a comment, %EOF,
+        %%eof, %%EO, no marker at all, more than 1 MiB of NUL, an empty
+        file, and the EOF set's cut and leftover files. Reverts: the 2 KB
+        "in" test (junk20, ^Z, the comment, the cuts); no 1 MiB bound (the
+        1 MiB + 4 KiB row)."""
+        self.assertIs(renderer.ends_with_eof(TRUNCATED), False)
+        for name in ("rev2-cut75.pdf", "outline+mark-cut30.pdf",
+                     "outline+mark-cut60.pdf", "outline+mark-cut90.pdf",
+                     "luatex-midbuild.pdf", "lualatex-fatal-leftover.pdf"):
+            self.assertIs(renderer.ends_with_eof(_eof_fixture(name)), False,
+                          name)
+        for label, tail, cut in (
+                ("junk20", b"0123456789abcdefghij", None),
+                ("ctrl-z", b"\x1a", None),
+                ("comment", b"% a comment\n", None),
+                ("%EOF", b"%EOF\n", 6),
+                ("%%eof", b"%%eof\n", 6),
+                ("%%EO", b"%%EO\n", 6),
+                ("no marker", b"startxref\n99\n", 6),
+                ("1 MiB + 4 KiB NUL", b"\x00" * ((1 << 20) + 4096), None)):
+            path = _variant(OUTLINE, "u1-false.pdf", tail, cut)
+            self.assertIs(renderer.ends_with_eof(path), False, label)
+        empty = _variant(OUTLINE, "u1-empty.pdf", cut=os.path.getsize(OUTLINE))
+        self.assertEqual(os.path.getsize(empty), 0)
+        self.assertIs(renderer.ends_with_eof(empty), False)
+        with open(OUTLINE, "rb") as f:
+            self.assertTrue(f.read().endswith(b"%%EOF\n"))
+
+    def test_u1_none(self):
+        """U1, None: a missing file, and one that cannot be read."""
+        self.assertIsNone(renderer.ends_with_eof(
+            os.path.join(BUILT, "pdfpane-no-such-file.pdf")))
+        if os.name != "posix" or os.geteuid() == 0:
+            self.skipTest("chmod 0 is no bar here")
+        path = _variant(OUTLINE, "u1-unreadable.pdf")
+        os.chmod(path, 0)
+        try:
+            self.assertIsNone(renderer.ends_with_eof(path))
+        finally:
+            os.chmod(path, 0o644)
+
+    def test_u1b_at_most_three_reads(self):
+        """U1b: 900 KiB of NUL after the marker costs at most 3 reads (the
+        last block, the rest of the limit in one, the marker). Revert: a
+        4 KiB loop -- 225 reads."""
+        path = _variant(OUTLINE, "u1b.pdf", b"\x00" * (900 * 1024))
+        reads = []
+        real_open = open
+
+        class Counted:
+            def __init__(self, f):
+                self.f = f
+
+            def __enter__(self):
+                self.f.__enter__()
+                return self
+
+            def __exit__(self, *exc):
+                return self.f.__exit__(*exc)
+
+            def read(self, *a):
+                reads.append(a)
+                return self.f.read(*a)
+
+            def __getattr__(self, name):
+                return getattr(self.f, name)
+
+        with mock.patch("builtins.open",
+                        lambda *a, **k: Counted(real_open(*a, **k))):
+            self.assertIs(renderer.ends_with_eof(path), True)
+        self.assertLessEqual(len(reads), 3, len(reads))
+
+
+@needs_mupdf
+class TestTheGeometryVerdictOnEof(unittest.TestCase):
+    """EOF 1.4's verdict and load lines, on real mutool."""
+
+    def verdict(self, path):
+        try:
+            return MUPDF.geometry(path)
+        except DamagedDocument as e:
+            return e
+
+    def test_u2_repaired_is_the_fact_only(self):
+        """U2: a repaired reading that ends with %%EOF raises with
+        `repaired`, recoverable, the healthy boxes, and exactly the fact:
+        outline + 4,096 NUL; a stale startxref on outline, slides and
+        inherited-box; the pdfunite output; verify + 1 note, stale. Reverts:
+        "agree and %%EOF -> healthy" (rev 1); any clause appended to the
+        line."""
+        cases = [(_variant(OUTLINE, "u2-nul.pdf", b"\x00" * 4096), OUTLINE),
+                 (_eof_fixture("pdfunite-verify+note.pdf"), None),
+                 (_eof_fixture("verify+note-nines.pdf"), None),
+                 (_eof_fixture("verify+nul.pdf"), None)]
+        cases += [(break_the_xref(src, "u2-stale-" + os.path.basename(src)),
+                   src) for src in (OUTLINE, SLIDES, INHERITED)]
+        for path, healthy in cases:
+            name = os.path.basename(path)
+            e = self.verdict(path)
+            self.assertIsInstance(e, DamagedDocument, name)
+            self.assertTrue(e.repaired and e.recoverable, name)
+            self.assertFalse(e.no_eof, name)
+            self.assertEqual(str(e), "%s: mutool had to repair it to read it"
+                             % name)
+            if healthy:
+                self.assertEqual(e.boxes, MUPDF.geometry(healthy), name)
+
+    def test_u2_cut_and_repaired_keeps_both_facts(self):
+        """U2: the 3-note append cut at 75 % -- no %%EOF, and repaired --
+        says exactly both facts (C27), "%%EOF" rendered. Revert: "%%EOF" in
+        a %-formatted source literal ("%EOF")."""
+        e = self.verdict(_eof_fixture("rev2-cut75.pdf"))
+        self.assertIsInstance(e, DamagedDocument)
+        self.assertTrue(e.repaired)
+        self.assertFalse(e.no_eof)
+        self.assertEqual(str(e), "rev2-cut75.pdf does not end with %%EOF, "
+                         "and mutool had to repair it to read it")
+        self.assertEqual(len(str(e).replace("rev2-cut75.pdf",
+                                            "thesis.pdf")), 74)
+
+    def test_u2_no_eof_unrepaired(self):
+        """U2: not repaired, no %%EOF -- junk20, ^Z, and the 882-byte mark
+        cut at 264, 529 and 793 bytes: `no_eof`, recoverable, the boxes
+        mutool read (the previous revision's), the line naming both causes.
+        Revert: branch 2 dropped (healthy)."""
+        healthy = MUPDF.geometry(OUTLINE)
+        mark = os.path.getsize(_eof_fixture("outline+mark.pdf")) \
+            - os.path.getsize(OUTLINE)
+        self.assertEqual(mark, 882)
+        cases = [_variant(OUTLINE, "u2-junk20.pdf", b"0123456789abcdefghij"),
+                 _variant(OUTLINE, "u2-ctrlz.pdf", b"\x1a")]
+        for percent, at in ((30, 264), (60, 529), (90, 793)):
+            path = _eof_fixture("outline+mark-cut%d.pdf" % percent)
+            self.assertEqual(os.path.getsize(path) - os.path.getsize(OUTLINE),
+                             at)
+            cases.append(path)
+        for path in cases:
+            name = os.path.basename(path)
+            e = self.verdict(path)
+            self.assertIsInstance(e, DamagedDocument, name)
+            self.assertTrue(e.no_eof and e.recoverable, name)
+            self.assertFalse(e.repaired, name)
+            self.assertEqual(str(e), "%s does not end with %%%%EOF: it may "
+                             "be cut short or have bytes after its end"
+                             % name)
+            self.assertEqual(e.boxes, healthy, name)
+        self.assertEqual(len("thesis.pdf does not end with %%EOF: it may be "
+                             "cut short or have bytes after its end"), 83)
+
+    def test_u2b_pages_that_disagree_stop_the_open_and_say_so(self):
+        """U2b: a repaired reading whose page tree disagrees with itself is
+        not recoverable, and its line names that cause. Revert: the suffix
+        dropped."""
+        path = break_the_xref(OUTLINE, "u2b-stale-outline.pdf")
+        with mock.patch.object(MuPdfBackend, "_pages_agree",
+                               lambda self, *a, **k: False):
+            e = self.verdict(path)
+        self.assertIsInstance(e, DamagedDocument)
+        self.assertFalse(e.recoverable)
+        self.assertEqual(str(e), "u2b-stale-outline.pdf: mutool had to "
+                         "repair it to read it -- the pages mutool found do "
+                         "not match its page count")
+
+    def test_u3_the_44_cut_points(self):
+        """U3: every cut point of the 3-note append (rev1 -> rev2): the
+        rule's answer is the one computed from where the cut falls (only
+        whitespace past the old %%EOF, or the append's own marker whole),
+        3 complete, and no cut that is not complete reads healthy.
+        Reverts: the 2 KB rule (44 of 44 complete); "repaired + agree ->
+        healthy, whatever the end" (the long cuts healthy)."""
+        before = os.path.getsize(_eof_fixture("rev1.pdf"))
+        with open(_eof_fixture("rev2.pdf"), "rb") as f:
+            data = f.read()
+        n = len(data) - before
+        self.assertGreater(n, 1700)
+        own_marker = data.rindex(b"%%EOF") + 5
+        step = max(1, n // 40)
+        points = sorted(set(list(range(1, n, step)) + [n - 8, n - 1, n]))
+        self.assertEqual(len(points), 44)
+        path = os.path.join(BUILT, "u3-cut.pdf")
+        complete, healthy = [], []
+        for k in points:
+            with open(path, "wb") as f:
+                f.write(data[:before + k])
+            expect = (data[before:before + k].strip(renderer.PDF_WHITESPACE)
+                      == b"" or before + k >= own_marker)
+            self.assertIs(renderer.ends_with_eof(path), expect, k)
+            if expect:
+                complete.append(k)
+                continue
+            if not isinstance(self.verdict(path), DamagedDocument):
+                healthy.append(k)
+        self.assertEqual(len(complete), 3, complete)
+        self.assertEqual(healthy, [])
+
+    def test_u6_resume_short_opens_a_recoverable_document(self):
+        """U6 (E4 F4): text and stext of verify.pdf + ^Z (no %%EOF, read
+        unrepaired) over its unreadable page: _resume_short's opens() takes
+        the recoverable DamagedDocument as "opens", so the reads go on.
+        Revert: opens() unwrapped (they raise)."""
+        path = _variant(VERIFY, "u6 verify z.pdf", b"\x1a")
+        e = self.verdict(path)
+        self.assertTrue(isinstance(e, DamagedDocument) and e.no_eof)
+        for pages in ([69], list(range(60, 71)), [69, 70]):
+            got = MUPDF.text(path, pages, page_count=70)
+            self.assertEqual(sorted(got), sorted(pages))
+            self.assertTrue(MUPDF.stext(path, pages, page_count=70))
+
+
+@needs_mupdf
+class TestTheRepairedRefusal(unittest.TestCase):
+    """U5 (EOF 3.1): mutool refuses an incremental save onto a file it had
+    to repair; the save raises RepairedFile -- `save_cause` "repaired", a
+    Said with mutool's sentence -- in place and through W1, and nothing is
+    written. Reverts: no regex (a plain RendererError); the regex on the
+    error's text (cut at 200 characters, so mutool's sentence is not in it
+    on W1)."""
+
+    def setUp(self):
+        self.dir = tempfile.mkdtemp(prefix="pdfpane eof refusal ")
+        self.addCleanup(shutil.rmtree, self.dir, True)
+
+    def cases(self):
+        stale = break_the_xref(OUTLINE, "u5-stale-outline.pdf")
+        nul = _variant(OUTLINE, "u5-nul-outline.pdf", b"\x00" * 4096)
+        for src in (stale, nul, _eof_fixture("rev2-cut75.pdf"),
+                    _eof_fixture("pdfunite-verify+note.pdf")):
+            path = os.path.join(self.dir, "a case " + os.path.basename(src))
+            shutil.copyfile(src, path)
+            yield path
+
+    def refused(self, backend, path):
+        before = os.path.getsize(path)
+        with self.assertRaises(renderer.RendererError) as caught:
+            backend.apply_annotations(path, additions=[PageAnnotation(
+                0, "Text", [(100.0, 100.0, 118.0, 118.0)], "u5",
+                (1.0, 1.0, 0.0))])
+        e = caught.exception
+        name = os.path.basename(path)
+        self.assertEqual(getattr(e, "save_cause", None), "repaired", name)
+        self.assertIsInstance(e, renderer.Said, name)
+        self.assertEqual(str(e), "mutool refused to add to %s: \"Can't do "
+                         "incremental writes on a repaired file\" -- nothing "
+                         "was written" % name)
+        self.assertEqual(e.brief, "mutool refused to add to %s" % name)
+        self.assertEqual(os.path.getsize(path), before, name)
+
+    def test_u5_in_place(self):
+        for path in self.cases():
+            self.refused(MUPDF, path)
+
+    def test_u5_through_w1(self):
+        """W1 forced: its stand-in wsl.exe and held handle (TestW1's)."""
+        TestW1.setUp(self)
+        for path in self.cases():
+            self.refused(self.w1, path)
+
+    def test_u5_a_copy_names_the_tab_s_file(self):
+        """Save As's form (spec check 4 finding 1): named by the tab's
+        file, never by PdfPane's temp copy."""
+        e = renderer._repaired_file("/x/thesis.pdf", copy=True)
+        self.assertEqual(e.save_cause, "repaired")
+        self.assertEqual(e.brief, "mutool refused to add to a copy of "
+                         "thesis.pdf")
+        self.assertIn("a copy of thesis.pdf: \"Can't do incremental writes",
+                      str(e))
 
 
 # ---------------------------------------------------------- encrypted PDFs
@@ -4584,8 +4920,10 @@ class TestGeometryOutline(unittest.TestCase):
     def test_p4_a_repair_line_and_the_repaired_flag(self):
         """p4: stderr says mutool repaired. With REPAIRED 0 the walk did
         it, after the pages were read clean: no warning, no second opinion.
-        With REPAIRED 1, today's verdict (the second opinion asked). With no
-        REPAIRED line at all: geometry() run again."""
+        With REPAIRED 1, the verdict on a repaired reading (the second
+        opinion asked): a recoverable DamagedDocument with the healthy
+        boxes and the walk's outline on it (EOF 1.4). With no REPAIRED line
+        at all: geometry() run again."""
         repair = "warning: repairing PDF document\n"
         expected = MUPDF.geometry(OUTLINE)
         for flag, agreed, runs_made in (("0", 0, 1), ("1", 1, 1),
@@ -4609,7 +4947,16 @@ class TestGeometryOutline(unittest.TestCase):
                 with mock.patch.object(renderer, "run_bytes", runs), \
                         mock.patch.object(MuPdfBackend, "_pages_agree",
                                           second_opinion):
-                    boxes, entries = MUPDF.geometry_outline(OUTLINE)
+                    try:
+                        boxes, entries = MUPDF.geometry_outline(OUTLINE)
+                    except DamagedDocument as e:
+                        self.assertEqual(flag, "1")
+                        self.assertTrue(e.repaired and e.recoverable)
+                        self.assertEqual(str(e), "outline.pdf: mutool had "
+                                         "to repair it to read it")
+                        boxes, entries = e.boxes, e.outline
+                    else:
+                        self.assertNotEqual(flag, "1")
                 self.assertEqual(boxes, expected)
                 self.assertEqual(len(agree), agreed)
                 self.assertEqual(runs.scripts(), runs_made)
@@ -5895,10 +6242,18 @@ class TestOutlineTrust(unittest.TestCase):
         b8, c1); holes (K1, K4, M3, M4, q05/q18/q19's MID [2, 4)); "loops"
         (F, F2, G); x items skipped at any page (q11-q14, q21-q23)."""
         self.assertEqual(sorted(self.cases), sorted(_OUTLINE_READS))
+        repaired = []
         for name, path in sorted(self.cases.items()):
             with self.subTest(name):
                 worker = MUPDF.outline(path)
-                boxes, landed = MUPDF.geometry_outline(path)
+                try:
+                    boxes, landed = MUPDF.geometry_outline(path)
+                except DamagedDocument as e:
+                    # A case mutool repairs at load (EOF 1.4): a recoverable
+                    # verdict, and the walk's outline travels on it.
+                    self.assertTrue(e.repaired and e.recoverable, name)
+                    repaired.append(name)
+                    landed = e.outline
                 self.assertEqual(worker, landed)
                 want = _OUTLINE_READS[name]
                 if want is None:
@@ -5907,6 +6262,9 @@ class TestOutlineTrust(unittest.TestCase):
                 entries, gaps = worker
                 self.assertEqual(([t for _d, t, _p in entries], gaps.cut_from,
                                   gaps.holes, gaps.why), want)
+        self.assertEqual(repaired, ["L1_page2_lost", "L2_page2_stale",
+                                    "N1_prerepaired_hdr",
+                                    "N2_prerepaired_nametree_lost"])
         # q05's MID: kept (the panel lists it), out of the index, its hole.
         entries, gaps = MUPDF.outline(self.cases["q05_dest_dangling_ref"])
         self.assertEqual(entries[2], (0, "MID", 1))
