@@ -312,19 +312,31 @@ check("an unsaved mark is not the colour of a search hit, on either paper",
 
 # `invert: "auto"` was a load-time decision only: a reader who set it and
 # then switched to a light scheme kept a document remapped for a dark one.
+# Under "invert_style": "simple", where the tint is None on both sides, so
+# only the invert itself says the rasters are stale: the inversion is baked
+# into the PNG (mutool draw -I), and a restyle that left the cache kept
+# every drawn page in the old polarity (invert_auto_probe.py).
 auto = V.Viewer(FakeView(), "/tmp/a.pdf", FakeBackend())
 auto.layout = Layout([Box() for _ in range(4)], chrome=24.0)
 auto.layout.set_width(800)
 auto.width = 800
 auto.apply_phantoms = lambda: None
-auto.invalidate = lambda: None
+DROPPED = []
+auto.invalidate = lambda: (DROPPED.append("invalidate"),
+                           V.Viewer.invalidate(auto))
 V.settings().set("invert", "auto")
+V.settings().set("invert_style", "simple")
 auto.view.style = lambda: {"background": "#101820"}
 auto.invert = auto._initial_invert()
+auto.refresh_placeholder()
 check("auto follows a dark scheme at load", auto.invert is True)
+auto.cache[0] = "data:image/png;base64,INVERTED"   # a page drawn dark
 auto.view.style = lambda: {"background": "#fdf6e3"}
 auto.restyle()
 check("and follows the scheme when it changes", auto.invert is False)
+check("and drops the rasters drawn in the old polarity",
+      DROPPED == ["invalidate"] and not auto.cache,
+      "invalidate %s, cache %s" % (DROPPED, sorted(auto.cache)))
 
 # But not over the reader. set_invert writes pdf_pane_invert, and a tab
 # whose inversion was chosen by hand must keep it.
@@ -335,6 +347,7 @@ auto.restyle()
 check("a tab told what to do is not overruled by the scheme",
       auto.invert is True)
 V.settings().set("invert", "off")
+V.settings().set("invert_style", "scheme")
 
 # ----------------------------------------------------------------------
 # a transient message stops being permanent
