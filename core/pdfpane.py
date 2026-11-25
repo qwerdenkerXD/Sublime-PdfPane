@@ -5445,6 +5445,9 @@ class PdfPaneUndoMarkCommand(PdfPaneBase):
                 "session are part of the document; right-click one to "
                 "remove it")
             return
+        # Remove's line ("will be removed", "took ... back") is no longer
+        # true once its act is undone: down with it, if it is still up.
+        viewer.clear_sync_status(viewer.mark_line_gen)
         kind = mark.annot.kind.lower()
         if mark.op == "remove" and any(m is mark for m in viewer.pending):
             # A saved mark: its removal was queued.
@@ -5481,6 +5484,8 @@ class PdfPaneRedoMarkCommand(PdfPaneBase):
                 "PdfPane: that change no longer fits %s (it was changed by "
                 "another program) -- not put back"
                 % os.path.basename(viewer.path))
+        if mark is not None:
+            viewer.clear_sync_status(viewer.mark_line_gen)   # as undo's
         sublime.status_message(
             "PdfPane: nothing to redo" if mark is None else
             "PdfPane: put back the note's edit" if mark.op == "note" else

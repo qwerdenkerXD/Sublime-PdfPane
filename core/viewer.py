@@ -3113,6 +3113,9 @@ class Viewer:
         self.edge = None            # the page's own hairline, or None
         self.tint = None            # (ink, paper) for scheme-matched dark mode
         self.sync_status_gen = 0    # stamps a transient message's expiry
+        # Remove's own line's stamp: a ctrl+z or ctrl+y after it takes that
+        # line down while it is still the current one (-1: none yet).
+        self.mark_line_gen = -1
         self.find_status_gen = 0    # the same, for the find panel's key
         self.cond = threading.Condition()
         self._wake = False
@@ -7694,6 +7697,7 @@ class Viewer:
             self._set_sync_status(
                 "PdfPane: took the %s back -- it was never saved"
                 % annot.kind.lower())
+            self.mark_line_gen = self.sync_status_gen
             return "dropped"
         if not annot.obj:
             return "fixed"
@@ -7704,6 +7708,7 @@ class Viewer:
         self._set_sync_status(
             "PdfPane: %s will be removed -- ctrl+s to do it, ctrl+z to "
             "keep it" % annot.kind.lower())
+        self.mark_line_gen = self.sync_status_gen
         return "queued"
 
     def add_pending(self, annot):
