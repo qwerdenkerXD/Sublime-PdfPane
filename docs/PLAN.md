@@ -106,6 +106,118 @@ step in `flush_pending` (fixed), and five naming calls on views that have no
 file at all — the find diagnostics, the SyncTeX status, the extracted-text
 output and the two self-check views. Nothing else to do.
 
+## The budget holds the prefetch (S1)  *(built 2026-11-25, branch `budget`)*
+
+**The defect (S1 on the dev rig, `~/.claude-scratch/pdfpane/budget/README.txt`; master 12aef6d, 16 live runs on 4215
+and 4213; class 2).** `sync_wanted` asks for the window -- the pages on screen in any view and `prefetch_pages` on
+each side -- `deliver` caches what came back, `evict` drops resident pages farthest first until the charge fits
+`cache_budget_mb` (never a page on screen), and `_next_batch` asks for every window page not cached. So a window page
+the budget could not hold was rendered, dropped in the same delivery and asked again, for as long as the tab was open.
+pgfmanual at budget 0: ~0.8 core of mutool, the same 2 pages 43 times a minute; at 1 MB the same, number for number;
+verify.pdf at 0: 185 a minute; slides at 0: 164 in 42 s while a page was off screen, none once all four were on it;
+and at the then-shipped 64 MB, scan500 in a Split View clone at zoom 2.0: 6 pages 18 times a minute, the UI held 41-82 ms a
+delivery. Invisible while idle (no pixel changed in 16 clips); at budget 0 every page turn showed the placeholder
+0.34-1.5 s, partly behind the loop's own batch in flight. That budget 0 re-rendered the prefetch pages at every
+delivery was first seen in the native-opening C6 review and reproduced 2026-11-07. Two smaller defects fed it: a
+freshly delivered page was charged half (evict ran before the push, so its html was not built: pgfmanual's page 1
+696,166 then 1,392,619 bytes; in the clone page 200 alternated kept and dropped), and the charge counted characters,
+not bytes.
+
+**The rule** (spec `~/.claude-scratch/pdfpane/budget/design.md`, revision 3, attacked twice).
+* **K1 -- keep.** A page on screen is always kept, whatever the budget. At each delivery the other resident pages
+  are dropped farthest first until the total charge fits; what fits stays. A page's **charge** (`Viewer._charge`) is
+  the bytes it retains, `sys.getsizeof(url) + sys.getsizeof(html)` with its memo html; without a memo, what it cost
+  at the last evict that saw it, never less than `2 * getsizeof(url)` (the html quotes the URL: a lower bound).
+  evict decides in two passes: the lower bound drops what surely goes (K1 is monotonic), the memo of every other
+  resident page is built (memoised: the push right after reuses it), and the second pass decides on exact charges.
+* **K2 -- ask.** A page of the window is rendered only if K1 would keep it were it rendered now: in `_next_batch`, at
+  every wake, `dropped_for_budget` over the resident charges, each missing or in-flight page charged its `charged`
+  entry or **1 byte** if it has none. What is asked is exactly what will be kept.
+* **K3 -- forget.** `charged` (page -> bytes at the last evict, the dropped pages' too) loses a page's entry when its
+  raster can differ: its delivery, every raster drop (`_drop_rasters`: zoom, refit, resize, invert, tint, reload), a
+  save's drop (`_drop_saved_rasters`).
+
+What follows: no event list (a scroll, a jump, a closed clone, a raised budget take effect at the next poll); under a
+fixed state each window page is rendered at most once while its charge is unknown, and once more only beside a page in
+flight; the budget holds at each delivery, in bytes; **budget 0 keeps only what is on screen and renders nothing
+ahead** (documented for the first time); a budget that holds the window changes nothing against master. Threads: every
+writer of `self.cache` holds `self.cond` (the save's pops moved under it, into `_drop_saved_rasters`); no settings read
+happens under the cond -- `budget_bytes()`, the one reader of the setting, is read in `sync_wanted` beside
+`batch_cap()` and published as `self.budget` (None until then: K2 skipped). C6: `charged` is no sheet input; a page K2
+withholds is a placeholder with its bands held, as an evicted page always was.
+
+**The default is 128 MB** (his decision, 2026-11-24): `DEFAULT_CACHE_BUDGET_MB`, pinned to the shipped setting and the
+README (W-g). At 128 a page turn waits for a render only for pages over 64 MiB in one view (~32 MiB with both views
+of a clone).
+
+**The build.** `core/layout.py`: `Layout.evict` became the module function `dropped_for_budget`, verbatim (nothing
+else called it). `core/viewer.py`: `DEFAULT_CACHE_BUDGET_MB`, `budget_bytes()`, `self.budget` and `self.charged`,
+K2 in `_next_batch`, `deliver` forgets the delivered pages' charges, `_charge`, evict's two passes, `_drop_rasters`
+clears `charged`, `_drop_saved_rasters` (flush_pending calls it). The settings comment and README say what the budget
+means, 0 included; `prefetch_pages` gives way to it.
+
+**Calls (mine, for him to overrule; the spec's section 9).** One rule re-tested at every wake (K2 = K1 itself), not an
+event list: A4's list lost on renders (a flipping range 600 renders in 150 polls against 5; the B8 walk 4 a page
+against 2). The charge exact at each delivery, in bytes, so at a tight budget fewer pages are kept than master held
+(the clone at 64 keeps [0, 199]). A never-drawn page charged 1 byte, not an estimate: an estimate withholds pages that
+fit (B19 under R10a/R10b). Budget 0 legal, no minimum. `charged` remembers every page's last charge, so a resident
+page whose memo the activation dropped is charged that, not the lower bound (B15). evict's order (distance first)
+kept, and K2 uses it. The lower bound stays `2 * getsizeof(url)`, not widened from the title memo (a stale wide title
+would overcharge and withhold a page that fits). The outline/title/tooltip growth declared (L3), not cured by an
+evict after the outline's push (a design change).
+
+**Declared (class 3, no design round).**
+* L1 Wherever the whole window exceeds the budget, a page the budget cannot hold is rendered again each time it
+  comes back on screen, and at a place never drawn the window pages that do not fit are rendered once and dropped:
+  off screen at most once a page a raster generation, plus one beside a page in flight (B8: <= 2 a page; scrolling
+  pgfmanual at 1 MB 1.74 renders a page against master's 16.4). At 128: one view above ~25.6 MiB a page, a two-view
+  clone above ~12.8 MiB (the scan clone at zoom 2). CPU only, bounded by the reader's moves.
+* L2 A remembered charge larger than the page's next one (bands that shrank; a header back from two bytes a
+  character to one, only through `page_title_size`) can withhold an off-screen page that would now fit, until its
+  next raster drop; on screen it is asked.
+* L3 Anything that grows a kept page's html after its delivery (a Find All's bands, the outline's title with a
+  character above U+00FF or a cut "…", an annotation's tooltip) lifts the kept set over the budget until the next
+  delivery (measured 2 MiB -> 2.51 MiB; 112 -> 168 MiB at 128 with the scan clone). Memory only; master the same,
+  worse.
+* L4 After a zoom at budget 0, the page just scrolled off keeps its stretched raster, off budget, until scrolled onto
+  or away.
+* L5 A range that changes while nothing moves re-asks one page per change (no idle source of such a flip exists).
+* L6 A page enters the screen blank for about one render where the budget holds nothing ahead: at 0 and 1 MB on
+  every scroll step, and at 128 at a page turn for pages over 64 MiB (~32 MiB in a clone), as on master.
+* L7 Perf only: evict builds a memo the push then rebuilds when a pad or header input moved since the last push, and
+  under a two-byte header the lower bound understates, so one memo a delivery is built for a page pass 2 drops.
+
+**Rows** (`tools/harness/budget_probe.py`, B1-B19 of the spec's section 6; the real Viewer, worker, delivery, evict,
+push, restyle and zoom, a backend faking PNGs of S1's measured sizes; 3 runs on 173e6d4, pycache purged,
+`PYTHONDONTWRITEBYTECODE=1`, under MemoryMax=2000M, all 19 rows green each time). B1 budget 0 on pgfmanual's p.1: 0
+renders in 150 polls, only p.1 ever rendered (master: 300, 230 a page); B13 0 `apply_phantoms` in that window (master
+150); B2 then p.7: renders {0: 1, 6: 1}; B3 1 MB: no page twice; B8 a walk p.2-p.7 at 1 MB: at most 2 renders a page
+({0: 1, 1: 2, 2: 2, 3: 2, 4: 2, 5: 1, 6: 2, 7: 1}), 0 after; B4 the scan clone at 64: cache [0, 199], 0 after; B4c the
+same at 128: [0, 1, 198, 199, 200] at 22.39 MiB each, within 128; B5/B6 controls as master; B7 0 then the default: the
+window within 5 polls; B9 3 MB, a jump to p.501 and back: [9, 10, 11, 12] both times; B10 a raster drop forgets the
+charges; B11 a zoom after a scroll at 0: the page just left stays stretched and is never asked; B14 15 s of a save's
+drop against K2 at a 1 us switch interval (310-318 k drops): the worker alive, p.51 drawn; B15 4 activations with
+capped hits: 0 renders; B16 a delivery whose whole batch K1 drops: evict 0.02-0.07 ms (report: the scan clone's first
+evict 45.5-53.0 ms with its push 0.3 ms; pgfmanual evict 0.13-0.22 + push 0.40-0.53 ms); B17 500 bands a page: fits
+after the push; B18 an en dash in every header: fits in bytes; B19 A1's sweep reduced (240 configurations, 130 s): no
+loop, no starvation, nothing over the budget. `test_layout`: TestEvict on `dropped_for_budget` (L-a), TestBudgetFit
+L-b to L-d; `test_wiring`'s TestTheBudgetHoldsThePrefetch: W-a to W-h, the W-f and W-h controls in the test.
+
+**Reverts** (one edit each, alone, on 173e6d4; scripts and output in `~/.claude-scratch/pdfpane/budget/build/`:
+`revert_apply.py`, `reverts.sh`, `runs/series.out`, `runs/unitreverts.out`), red on exactly the spec's rows: R1 (K2
+removed) 11 rows -- B1, B13, B2, B3, B8, B4, B4c, B11, B15, B16, B19 (240 of 240 configurations looping); R2 (evict
+writes no charge) B8, B4, B4c, B15, B16, B19; R3 (no memo built) B17, B19 (S3b, 86 over); R3b (`len`) B18, B19 (S3b);
+R3c (a page without memo charged its URL once) B8, B15, B16; R4 (a remembered page never asked again) B8, B9; R5
+(`_drop_rasters` keeps the charges) B10; R6 (the budget read once at init) B7; R7 (in-flight pages left out) B8; R8 (a
+resident page without memo charged `2 * url` only) B15, B16; R9 (the save's drop without the cond) B14 in 3 of 3 (the
+worker dead after 11,277 / 5,225 / 1,128 drops, "dictionary changed size during iteration") and W-f; R10a (a
+never-drawn page charged the largest resident charge) B19 in 3 of 3 (9 / 8 / 8 starved); R10b (twice that) B19 in 3
+of 3 (27 / 23 / 29 starved); R11 (every memo built, no lower-bound pass) B16 (96.2 ms). L-c's revert (the 1-byte
+candidates dropped first) and L-d's (rank by charge) are red on their rows.
+
+**Review: pending.** **Rig: pending** -- the VERIFY box (RG-1 to RG-6, the S1 jobs and tools reused against this
+branch's hash).
+
 ## A reload to a shorter PDF says nothing about the pages it lost  *(built 2026-11-24, branch `shrink-render`)*
 
 **The bug (the D1b rig, `~/.claude-scratch/pdfpane/d1b/rig/README.txt`, 'Seen beside the boxes'; master 84a73af, 8 of

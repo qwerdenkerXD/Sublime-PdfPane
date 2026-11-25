@@ -34,7 +34,7 @@ left, each answerable by a run of that rig (`../PdfPane-Rig`, frozen since
 2026-10-14) on its clean profile once its next build step (stage 1b) is in.
 Its first batch (2026-10-10) answered five, narrowed two, and found that a PDF
 tab never wears a project's scheme. Boxes marked [dev rig] are the dev rig's
-(`../PdfPane-DevRig`), the small rig agents drive while building: 32 are
+(`../PdfPane-DevRig`), the small rig agents drive while building: 33 are
 open, and Copy ▸ Image's jobs ran on it.
 Skip them in a sitting; a run that settles one moves it to
 *Answered* like any tick. Section 2 is gone from this list: it was a design
@@ -99,6 +99,23 @@ save refusal. Two consequences reach ordinary reading:
       3 runs, master as the control. **Working:** no "could not render" line on the
       bar or the console, the bar never reads "Page 8 / 5" (frames), and it
       ends "Page 5 / 5"; master shows both lies.
+- [ ] [dev rig] **The budget holds the prefetch (S1)** (`docs/PLAN.md`, *The
+      budget holds the prefetch (S1)*; headless: `budget_probe.py`). The S1
+      jobs and tools (`~/.claude-scratch/pdfpane/budget/`, `tools/run.sh`
+      with `BUD_REPO` / `BUD_COMMIT` set to this build), 4215 every arm,
+      pgf-0 and pgf-d also 4213, master beside: RG-1 the loop arms
+      (`bud-pgf-0`, `bud-pgf-1`, `bud-ver-0`, `bud-sld-0`, new
+      `bud-clone-64`); RG-2 `bud-clone-64` at zoom 2.0; RG-3 `bud-clone-d`
+      at 128 and the controls; RG-4 `bud-step-0`, 3 runs on each side; RG-5
+      new `bud-raise` (0, then 128); RG-6 new `bud-walk-1`. **Working:**
+      every idle phase 0 DELIVER and 0 RENDER (sum.py's buckets 10-50 s), no
+      mutool render CPU; no hold >= 40 ms in the clone at zoom 2.0, its cache
+      [0, 199] at 64 and [0, 1, 198, 199, 200] at 128; `bud-raise` delivers
+      pages 2 and 3 within 2 s, then nothing; a page turn's wait at most
+      master's + one poll. On screen the idle clips do not change; at budget
+      0 a turn still shows the placeholder for one render, and in
+      `bud-clone-d` a turn shows the next page at once where master showed
+      the placeholder.
 - [ ] **Space, on your own keyboard.** The rig sends the key through
       AutoHotkey; only your keyboard says it holds there. In a PDF tab press
       space, then shift+space, then type a space in the find panel. **Working:**
