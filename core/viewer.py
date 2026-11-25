@@ -3361,7 +3361,8 @@ class Viewer:
         # And what this session has actually written, so that ctrl+z can
         # reach a mark the reader has already saved: undoing one queues its
         # removal, which the next save carries out. Each as the flush's own
-        # fresh read of the file has it (M4).
+        # fresh read of the file has it (M4), and as each later flush that
+        # edited it read it back with the text it wrote.
         self.made = []
         # A written addition's serial -> its record in the file, from the
         # same read (M4): a note panel opened on it while it was pending
@@ -3369,6 +3370,10 @@ class Viewer:
         # the last read of the file did not fit: stale, refused on use (M3).
         self.booked = {}
         self.unfit = set()
+        # The identities of marks and of `made` and `booked` records whose
+        # last save PdfPane never confirmed: never read back (U1-2), or a
+        # save that cannot tell (F4). ctrl+z claims nothing about them.
+        self.unconfirmed = set()
         # The search a reload carried (C-7): the prompt prefills it, and a
         # find-next with no search starts it again, from the page he is on.
         self.last_query = None
@@ -7939,6 +7944,8 @@ class Viewer:
                     # The stopped tier's evidence (EOF 2, E1): the file as
                     # PdfPane's own stopped save left it.
                     self._stopped_at = file_state(target)
+                if e.save_reason == "cannot tell":
+                    self._unconfirm(marks)
                 raise
         if getattr(done, "in_place_fallback", False):
             # W1's copy-in failed (exit 71), and the save went in place,
@@ -7948,9 +7955,12 @@ class Viewer:
         # Save As's are the ones write_copy wrote at its pre; any made since
         # stays pending. And they are booked as the file now says they are,
         # from the run's own fresh read (M4): an edited mark's records
-        # replace the read ones, every entry of its object (K7); a written
-        # addition goes into `made` -- so ctrl+z reaches it, /UserUnit's
-        # 180 x 180 note included -- and into `booked`, under its serial.
+        # replace the read ones, every entry of its object (K7), and its
+        # `made` and `booked` records are rebased too, when they held the
+        # record the edit was made against and the read-back says what was
+        # written (_rebase_held); a written addition goes into `made` -- so
+        # ctrl+z reaches it, /UserUnit's 180 x 180 note included -- and into
+        # `booked`, under its serial.
         pages = {m.annot.page for m in marks}
         sent = getattr(done, "sent", {"remove": [], "edit": [], "add": []})
         fresh = {}
@@ -7959,7 +7969,9 @@ class Viewer:
             pages.add(rec.page)
         for index, mark in enumerate(sent["edit"]):
             if index in done.changed:
-                self._book(fresh.get(mark.annot.obj, ()))
+                records = fresh.get(mark.annot.obj, ())
+                self._book(records)
+                self._rebase_held(mark.annot, records, edits[index][1])
         for index, mark in enumerate(sent["add"]):
             obj = done.added.get(index)
             records = fresh.get(obj, ())
@@ -7973,6 +7985,7 @@ class Viewer:
             if index in done.removed:
                 key = identity(mark.annot)
                 self.made = [a for a in self.made if identity(a) != key]
+                self.unconfirmed.discard(key)
                 self.annots_by_page[mark.annot.page] = [
                     a for a in self.annots_by_page.get(mark.annot.page, ())
                     if identity(a) != key]
@@ -8096,6 +8109,53 @@ class Viewer:
                     if a.obj != rec.obj]
             self.annots_by_page[rec.page] = here + [rec]
 
+    def _rebase_held(self, before, records, written):
+        """PdfPane's own edit, written: the script found `before` in the
+        file and wrote `written` into it. Every `made` entry and `booked`
+        value that held that record -- the same object, any page's entry of
+        it (M8, K7), and the same record every field but its contents (M3)
+        -- is the record the run read back for its own (page, obj) (M4),
+        when that read-back says what PdfPane wrote; that also confirms it
+        (`unconfirmed` cleared). Another text there is another program's
+        write after ours (U1-1); a read-back with no record on this
+        entry's page is another program's move: both kept as they were,
+        the next read keeps them unfit. Nothing of the object read back (a
+        report cut after SAVED whose re-read failed, U1-2): kept, and
+        `unconfirmed`. One held as another record was not the file's
+        before this write, and stays as it is."""
+        after = {(r.page, r.obj): r for r in records}
+
+        def rebased(held):
+            if held.obj != before.obj or not same_record(held, before):
+                return held
+            if not records:                 # nothing of it read back (U1-2)
+                self.unconfirmed.add(identity(held))
+                return held
+            rec = after.get((held.page, held.obj))
+            if rec is None:                 # read back on another page (F2)
+                return held
+            if savenet.note_text(rec.contents) != savenet.note_text(written):
+                return held                 # another program's, after ours
+            self.unconfirmed.discard(identity(held))    # confirmed (F3)
+            return rec
+        self.made = [rebased(a) for a in self.made]
+        for serial, held in list(self.booked.items()):
+            self.booked[serial] = rebased(held)
+
+    def _unconfirm(self, marks):
+        """A save that cannot tell whether it wrote `marks` (F4): each op's
+        mark, and every `made` entry and `booked` value that held an edited
+        or removed mark's record, is unknown."""
+        for mark in marks:
+            key = identity(mark.annot)
+            if key is not None:
+                self.unconfirmed.add(key)
+            if mark.op != "add" and mark.annot.obj:
+                for held in self.made + list(self.booked.values()):
+                    if held.obj == mark.annot.obj \
+                            and same_record(held, mark.annot):
+                        self.unconfirmed.add(identity(held))
+
     def _orphan(self, done):
         """The ops the flush's script could not fit to the file (M6): off
         the pending list -- not onto `undone`, a redo would apply them
@@ -8161,9 +8221,12 @@ class Viewer:
             self.update_status()
             return mark
         if self.made:
-            if identity(self.made[-1]) in self.unfit:
+            if identity(self.made[-1]) in self.unfit \
+                    or identity(self.made[-1]) in self.unconfirmed:
                 # The file no longer has it as it was written (M3, K6): its
-                # number may name another mark now. Refused, kept.
+                # number may name another mark now. Or PdfPane never
+                # confirmed what its last save left of it (`unconfirmed`).
+                # Refused, kept.
                 return STALE
             annot = self.made.pop()
             self._push(PendingMark("remove", annot,

@@ -5449,6 +5449,13 @@ class PdfPaneUndoMarkCommand(PdfPaneBase):
             return
         mark = viewer.undo_mark()
         if mark is V.STALE:
+            if V.identity(viewer.made[-1]) in viewer.unconfirmed:
+                # Its last save was never read back, or could not tell
+                # whether it wrote: no cause is claimed (U1-2, F4).
+                return sublime.status_message(
+                    "PdfPane: cannot tell what your last save left of that "
+                    "mark in %s -- not taken back"
+                    % os.path.basename(viewer.path))
             # The saved mark it would take back does not fit the file as it
             # reads now: its number may name another mark (M3, K6). Nothing
             # is queued, so no save tries it: not the read's hiding line.
@@ -5467,6 +5474,13 @@ class PdfPaneUndoMarkCommand(PdfPaneBase):
         # Remove's line ("will be removed", "took ... back") is no longer
         # true once its act is undone: down with it, if it is still up.
         viewer.clear_sync_status(viewer.mark_line_gen)
+        if V.identity(mark.annot) in viewer.unconfirmed \
+                and any(m is mark for m in viewer.undone):
+            # Taken back from a save that cannot tell whether it wrote it
+            # (F4): what the file holds is not claimed.
+            return sublime.status_message(
+                "PdfPane: took back that change -- PdfPane cannot tell "
+                "whether %s already has it" % os.path.basename(viewer.path))
         kind = mark.annot.kind.lower()
         if mark.op == "remove" and any(m is mark for m in viewer.pending):
             # A saved mark: its removal was queued.
