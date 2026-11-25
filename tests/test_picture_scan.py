@@ -471,7 +471,8 @@ print("page.run " + n + " list " + m);
 
     def test_a_begintile_handler_breaks_mutool_on_the_tile_page(self):
         script = renderer._OPEN_JS + r"""
-doc.loadPage(%d).toDisplayList(false).run({ beginTile: function () { return 0; },
+var page = doc.loadPage(%d);
+page.toDisplayList(false).run({ beginTile: function () { return 0; },
 	fillImage: function () {} }, Matrix.identity);
 print("survived");
 """ % (PAGE["tiles"] - 1)

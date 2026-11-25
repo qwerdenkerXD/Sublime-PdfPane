@@ -219,9 +219,10 @@ class TestACutReport(_Flushes):
         (3,204 dashes) that puts a block's end inside a record of the walk,
         and a spin after the page's records: the kill comes inside it, the
         cut falling inside a note's text (measured: the bytes before the
-        cut fix its place). Few notes: mutool 1.23.10 dies of SIGSEGV in
-        the walk after 30 notes on one page when the script's path is long
-        (10 did not; measured 2026-11-19, master too)."""
+        cut fix its place). Few notes: mutool 1.23.10 died of SIGSEGV in
+        the walk after 30 notes on one page when the script's path was long
+        (10 did not; measured 2026-11-19), while the walk left its Page
+        unheld (held since 2026-11-25, savenet_probe 1506)."""
         notes = [note(0, "note %d %s" % (i, "x" * 62), 100.0 + 2 * i)
                  for i in range(count)]
         with planted(timeout=1.5, saved=filler(3205), walk=3000):
@@ -267,8 +268,9 @@ class TestACutReport(_Flushes):
         self.assertTrue(all(r.contents in texts for r in done.records))
 
     def test_a_crash_after_saved_is_a_cut_report(self):
-        """R-B for a run that died after SAVED -- mutool 1.23.10 does, of
-        SIGSEGV, in the walk after many long notes on one page: SAVED and
+        """R-B for a run that died after SAVED -- mutool 1.23.10 did, of
+        SIGSEGV, in the walk after many long notes on one page while the
+        walk left its Page unheld (held since 2026-11-25): SAVED and
         the op lines are believed, the cut line dropped, the records read
         again. Here a wrapper kills mutool with SIGSEGV inside the planted
         walk."""

@@ -1097,7 +1097,8 @@ class TestAnnotations(unittest.TestCase):
         with open(script, "w") as fh:
             fh.write("""
 var doc = Document.openDocument(scriptArgs[0]);
-var a = doc.loadPage(0).createAnnotation('Text');
+var page = doc.loadPage(0);
+var a = page.createAnnotation('Text');
 a.setRect([50, 50, 74, 74]);
 a.setContents("a note with a name on it");
 a.setAuthor("R. Marginal");
@@ -1158,7 +1159,8 @@ doc.save(scriptArgs[0], 'incremental');
         with open(script, "w") as fh:
             fh.write("""
 var doc = Document.openDocument(scriptArgs[0]);
-var a = doc.loadPage(0).createAnnotation('Text');
+var page = doc.loadPage(0);
+var a = page.createAnnotation('Text');
 a.setRect([100, 100, 118, 118]);
 a.setContents("theirs");
 a.setAuthor("R. Marginal");
@@ -4873,8 +4875,9 @@ Date.now = function () {
     def test_p15_one_walk_one_verdict(self):
         """p15 (DRY): `function walkOutline` once in the source, spliced
         into both scripts and into no save script; the save walk _WALK_JS
-        as it was at 3408fb7; geometry() is geometry_outline(walk=False)'s
-        boxes, by source and on the fixtures."""
+        as it was at 3408fb7 but for its Page held in `pg` (class-1 (A),
+        2026-11-25); geometry() is geometry_outline(walk=False)'s boxes, by
+        source and on the fixtures."""
         with open(os.path.join(CORE, "renderer.py"), encoding="utf-8") as fh:
             source = fh.read()
         self.assertEqual(source.count("function walkOutline"), 1)
@@ -4885,7 +4888,7 @@ Date.now = function () {
         import hashlib
         self.assertEqual(
             hashlib.sha256(renderer._WALK_JS.encode("utf-8")).hexdigest(),
-            "9b5d7ab77af0691aff897561007228a92735e0afb0b4e43cd206d45e78112270")
+            "2219eabf475817752860ce3f0a384c7041cee51550d012429d2d067ac05851f8")
         import ast
         tree = ast.parse(source)
         mupdf = next(n for n in tree.body if isinstance(n, ast.ClassDef)

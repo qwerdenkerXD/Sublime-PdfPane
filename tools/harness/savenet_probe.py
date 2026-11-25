@@ -17615,7 +17615,8 @@ def texts(path):
 # Another program's incremental save of the file: a Square, through mutool.
 OTHER_APPEND_JS = """
 var doc = Document.openDocument(scriptArgs[0]);
-var a = doc.loadPage(0).createAnnotation("Square");
+var page = doc.loadPage(0);
+var a = page.createAnnotation("Square");
 a.setRect([10, 10, 50, 50]);
 a.update();
 doc.save(scriptArgs[0], "incremental");
@@ -17696,9 +17697,10 @@ def _(arm, label):
         # (3,204 dashes, which no reader parses) putting a block's end
         # inside a walk record, the kill inside the page's spin, its cut
         # inside a note's text (the bytes before it fix its place). Few
-        # notes: mutool 1.23.10 dies of SIGSEGV in the walk after 30 notes
-        # on one page when the script's path is long (10 did not; measured
-        # 2026-11-19, master too).
+        # notes: mutool 1.23.10 died of SIGSEGV in the walk after 30 notes
+        # on one page when the script's path was long (10 did not; measured
+        # 2026-11-19), while the walk left its Page unheld (held since
+        # 2026-11-25, row 1506).
         count = 6 if arm == "t4" else 30
         for i in range(count):
             note_mark(viewer, "note %d %s" % (i, "x" * 62 if arm == "t4"

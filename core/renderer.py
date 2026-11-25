@@ -3536,6 +3536,14 @@ _MARKUP_KINDS = ("Highlight", "Underline", "StrikeOut", "Squiggly")
 # after its last record -- a page whose WALKED arrived came whole. Only the
 # pages the caller names, never every page: on 20,000 pages the full walk
 # was 94 % of a flush (attack 2), the window a timeout fell into.
+#
+# The Page is held in `pg` while its annotations are read: an annotation
+# does not keep its page alive in MuJS, so `d.loadPage(p).getAnnotations()`
+# left the page to the GC, a cycle in the loop freed it, and getRect /
+# getQuadPoints read freed memory -- mutool 1.23.10 died of SIGSEGV after
+# SAVED on a page of dozens of commented marks, more often the longer the
+# script's path (class-1 triage (A), 2026-11-25: a 10-line reproduction rc
+# 139 3/3 unheld, 0 held; savenet_probe 1506).
 _WALK_JS = r"""
 function walk(d, pages, objs) {
 	var n = d.countPages();
@@ -3543,7 +3551,10 @@ function walk(d, pages, objs) {
 		var p = pages[i];
 		var an = [];
 		if (p >= 0 && p < n) {
-			try { an = d.loadPage(p).getAnnotations(); } catch (e) { an = []; }
+			/* pg holds the Page: the note above _WALK_JS. */
+			var pg = null;
+			try { pg = d.loadPage(p); an = pg.getAnnotations(); }
+			catch (e) { an = []; }
 		}
 		for (var j = 0; j < an.length; j++) {
 			var m = readMark(p, j, an[j]);
@@ -4727,9 +4738,10 @@ def _appending(out):
 
 def _cut_short(rc, err):
     """Did a flush's run end before its script did -- its timeout's kill,
-    or a crash (mutool 1.23.10 dies of SIGSEGV in the walk after many long
-    notes on one page, measured 2026-11-19, master too)? Its stdout then
-    ends where the last 4,096-byte block did (R2-1 R-B)."""
+    or a crash (mutool 1.23.10 died of SIGSEGV in the walk after many long
+    notes on one page while the walk left its Page unheld -- measured
+    2026-11-19, held since 2026-11-25 -- and any other crash)? Its stdout
+    then ends where the last 4,096-byte block did (R2-1 R-B)."""
     return timed_out(err) or (rc is not None and rc != 0)
 
 
