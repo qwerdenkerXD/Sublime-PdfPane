@@ -333,18 +333,33 @@ pdfpane-saveas-").
 
 **Class 3, declared** (spec section 7): C-L1 (an internal `%%EOF` at a writer's end for a moment), C-L2, C-L3 (junk
 or ^Z after `%%EOF`, or not a PDF, reads "cut short or have bytes after its end"), C-L4 (a build paused over 30 s
-holds QUIET), C-L7, C-L8 (corrected: a repaired file whose OWN annotations need baking -- `prepare_print`'s
-incremental save -- fails to print with "printing failed -- something went wrong -- see the console", mutool's
-sentence only in the console's traceback, as on master (both measured on `pdfunite-verify+note.pdf`); pending marks are
-the Printing paragraph's), C-L9, C-L10,
+holds QUIET), C-L7, C-L9, C-L10,
 C-L11, C-L12, C-L13 (a Save As copy of a no-`%%EOF` or repaired file is a byte copy; the load line still names the old
 file), C-L14, C-L15, C-L16, C-L17, C-L18, C-L20, C-L21, C-L23, C-L24.
 
 **Open for him:** H3 (STOPPED held after a Discard, a ctrl+z or a second ctrl+s); C27 (cut + repaired keeps only the
 facts); R1's answers (VERIFY §20); the "no eof" / "unread" wording as the attempt's finding (the coordinator's call);
 the print of a repaired file with marks going on without them (the implementer's call; the alternative is a refusal);
-C-L8 as corrected (a repaired file whose own annotations need baking does not print, as on master). Live checks:
-VERIFY §20, R1 and R2 ([dev rig]).
+C-L8 is NOT class 3 (the review's re-check): a repaired file whose OWN annotations need baking does not print --
+`prepare_print` marks every annotation without the Print flag hidden and saves incrementally, which mutool refuses on a
+repaired file; the line is "printing failed -- something went wrong -- see the console" (vague, true), mutool's
+sentence only in the traceback; as on master. hyperref's link annotations carry no /F, so EVERY pdfunite merge of
+hyperref documents hits it (measured: a hyperref PDF alone prints, `pdfunite h.pdf h.pdf` fails, on master and here)
+-- CLASS 2, its own open item (a candidate: a full, non-incremental save of PdfPane's own throwaway print copy, his
+call since it touches the full-save idea he dropped for Save As). Live checks: VERIFY §20, R1 and R2 ([dev rig]).
+
+**Review (2026-11-25, `~/.claude-scratch/pdfpane/eof/review.md`): land after the fix round.** Its own probes (real
+mutool, pdfunite and pdflatex; `eof/review-probes/`): a real pdflatex build with a 36 s pause holds QUIET at 28.9 s and
+reloads at the end with no line; cut appends at 15/50/97 % stay WRITING with no Reload, then the full file reloads
+(master reloads each cut); an unreadable file at the ticks gives the `unread` reply, then reloads when readable (master
+never reloads); a plugin reload on a cut tab keeps the warning and WRITING (master loses the warning); a pdfunite output
+with a mark: ctrl+s and Save As give the 93-char line, no target, the source untouched. Its findings F1 (printing broke
+on every repaired / no-%%EOF file), F2 (the held 'no eof' line went false once the build completed), F3 (VERIFY R1's
+recipe), F4 (printing a repaired file with marks advised ctrl+s) and the rig's temp name in the traceback: closed by the
+fix round (re-checked on its own probes; two reverts red). Printing without the marks judged the true outcome (the
+marks can never be written into this file; master prints orphaned edits without them too). Declared (class 3): the
+"not in the print" notice is a passing status message while his eyes are on the browser, and the printed page itself
+says nothing about the missing marks.
 
 ## The post-save walk holds its page: no SIGSEGV on a page of commented marks (class-1 (A))  *(built 2026-11-25, branch `class1-ab`)*
 
