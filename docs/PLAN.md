@@ -205,6 +205,108 @@ round: its own sweep of every reader of tool output finds no CRLF breakage left 
 its CRLF wrapper breaks only prepare_print's three patterns on b280ec1, none on the fix. Its landing run 1984 OK,
 59/0; the CRLF round's suite 1991 OK.
 
+## ctrl+z of a mark PdfPane made and then edited  *(built 2026-11-25, branch `undo-edit`)*
+
+**The bug (undo-line's review F2, RV9957/RV9958; class 1: a lying line on a normal session's path).** A mark made
+this session with text (a note, or a highlight with a comment) is saved, its text edited by PdfPane and saved, and
+ctrl+z pressed. `made` and `booked` still held the add's record: `flush_pending` booked the edit only into
+`annots_by_page`. Under "claim", and under the default (no author: "keep" acts as "claim"), the edit moves the date;
+once that read landed, `made` was unfit and ctrl+z said "your last saved mark no longer fits X (it was changed by
+another program) -- not taken back". Under "keep" with an author the record does not move (mutool 1.23.10's
+`setContents` + `update` leaves /M, measured), and neither does any record whose read has not landed: ctrl+z queued
+a removal whose base was the ADD's text, said "will be removed", and the save orphaned it, "1 of your change(s) no
+longer fit X (it was changed by another program)". PdfPane made that change. Nothing was lost; both lines lied about
+the cause, the first also about what the save would do. And `unfit` is keyed by identity, which `made` and `booked`
+share: a stale `booked` value refuses the `made` entry of the same mark, so both must move together.
+
+**The rule** (design `~/.claude-scratch/pdfpane/undo-edit/design.md`, revision 3: attacked (U1), spec-checked).
+A held record (`made` entry, `booked` value) stands for "the file's record of (page, obj) as last confirmed". Only
+the flush that added the mark, and a flush whose script reports an edit of that OBJECT applied (`index in
+done.changed`), move it. The script has just verified, inside the run and under the claim, that the object's record
+was the edit's `mark.annot` (kind, colour, author, date, rects within NEAR_PT) with the base text. So every held
+record with that object number that is `same_record` to `mark.annot` was the file's record just before PdfPane's
+write; it becomes the run's read-back for its own (page, obj), text included -- if that read-back says the text the
+script wrote (with the "Edited by" line under "keep"). Otherwise:
+- another text in the read-back: another program wrote between our SAVED and the run's re-open (U1-1). Kept; the
+  "(it was changed by another program)" refusal is true (1528);
+- the object read back, but not on this entry's page: another program moved it. Kept, not `unconfirmed`; the true
+  refusal stays (1529);
+- nothing of the object read back (the report cut after SAVED and R-B's re-read failed, U1-2): kept, and its
+  identity goes into `unconfirmed`. ctrl+z on it says "PdfPane: cannot tell what your last save left of that mark in
+  X -- not taken back" and claims no cause (1527). A later edit of it, read back with its text, clears it;
+- a held record not `same_record` to `mark.annot` was not the file's before this write (another program changed or
+  renumbered it): left exactly as it is, so the next read keeps it unfit (1525).
+
+A save that ends "cannot tell" (in place, timed out after its append with SAVED lost, `after_timeout`) puts every op
+it sent, and every held record of an edited or removed mark of it (same object, `same_record`), into `unconfirmed`.
+ctrl+z of such a `made` entry gets the same "cannot tell" refusal; ctrl+z of such a pending op takes it back, as the
+save line's own remedy (Discard) would, and says "PdfPane: took back that change -- PdfPane cannot tell whether X
+already has it" (1530). A written removal discards its mark's identity from `unconfirmed` (not pinned by a row).
+Nothing else rebases: no read, no queued edit, no failed or refused save, no orphaned edit.
+
+**What ctrl+z does after a saved edit** (his decision): it queues the MARK's removal -- "<kind> will be removed on the
+next save -- ctrl+z again to keep it" -- and the second ctrl+z keeps the mark with its edited text. A saved edit was
+never a step on `made`; there is no "take back the edit".
+
+**The fix** (0d6526b; `core/viewer.py`, two ctrl+z lines in `core/pdfpane.py`). `flush_pending`'s edit loop calls
+`_rebase_held(mark.annot, records, edits[index][1])` beside `_book` for each applied edit; `_rebase_held` rebases
+`self.made` and every `self.booked` value by the gate above. The in-place branch's `R.TimedOut` handler calls
+`_unconfirm(marks)` when `after_timeout` says "cannot tell". `Viewer.unconfirmed` (a set, beside `unfit`);
+`undo_mark` returns STALE for a `made[-1]` in `unfit` or in `unconfirmed`; the removal loop discards the removed
+identity. `PdfPaneUndoMarkCommand` says the "cannot tell" refusal for a STALE `made[-1]` in `unconfirmed` (else
+undo-line's "(it was changed by another program)"), and "took back that change -- PdfPane cannot tell ..." for a mark
+taken back onto `undone` whose identity is in `unconfirmed`. `_validate_marks`, the redo command, `_rebase_panels`
+and undo-line's other lines are unchanged.
+
+**Rows.** `savenet_probe.py` 1521-1530 (2f95cfe): 1521 {note, highlight} x {default, keep, claim} x {read landed,
+not} in place, plus note/default/landed through W1 and through Save As (14 arms): ctrl+z says "will be removed" and
+the save removes it, no "another program" anywhere; 1522 A edited twice, B once, then z z z z y; 1523 a saved edit
+then Remove (save; z z) and edit + Remove pending (M7); 1524 the edit's save fails (planted RendererError), one of
+two edits orphaned; 1525 another program's change after ours (read, not read), a renumbering before ours, a change
+before ours; 1526 one object in two pages' /Annots, a note panel on the serial; 1527 the edit written and its report
+cut in the walk (`slow_save(walk=4000)`, FLUSH_TIMEOUT 1.5 s) -- "never read back" under default and keep, "then an
+edit read back", "an equal twin", "report cut, re-read succeeds"; 1528 another program's write at `/*SPIN saved*/`
+(between SAVED and the walk's re-open); 1529 the object moved to page 2 by another program, edited there; 1530 a
+"cannot tell" save, Reload, z z. Red on 2f95cfe (before the fix): every 1521 arm, 1522, 1523 "saved edit, Remove, z
+z", 1524 "one of two edits orphaned", 1525 "theirs after ours, not read", both 1526 arms, 1527 all but "an equal
+twin", 1530 -- exactly the R1 set plus 1527's "never read back" and 1530. Green on 0d6526b twice (each run: the 34
+arm checks and each row's control-tab check pass, none fails).
+
+**Reverts** (each alone, a temporary edit on 0d6526b, pycache purged, `PYTHONDONTWRITEBYTECODE=1`, 1500M cap). Each
+turned exactly its rows of the design's table red, nothing else: R1 the rebase off -> the red set above but 1530; R2
+`booked` not rebased -> 1521's six date-moving arms whose read landed (in place: note and highlight under default
+and claim; W1; Save As), 1522, 1523 "z z", 1524 "orphaned", 1525 "not read", both 1526 arms, 1527 "report cut,
+re-read succeeds"; R3 the identity-only rebase (no gate, no text test, no `unconfirmed`) -> 1525 "renumbered before
+ours" and "theirs before ours", both 1527 "never read back", 1528; R4 the gate by (page, obj) -> 1526 "one object on
+two pages"; R5 `made`/`booked` re-taken from every read -> 1524 "orphaned", 1525 "theirs after ours, read" and both
+"before ours", 1528; R6 the rebase from the pending edit before the write -> 1524 "the edit's save fails"; R7 no
+text test -> 1528; R8 no `unconfirmed` -> both 1527 "never read back"; R9 `unconfirmed` when the entry's own page
+has no read-back -> 1529; R10 `unconfirmed` not cleared by a confirmed rebase -> 1527 "then an edit read back"; R11
+a "cannot tell" save marks nothing -> 1530; R12 the rebase also for edits outside `done.changed` -> 1524 "orphaned";
+nosame (the gate without `same_record`) -> both 1525 "before ours"; noobj (the gate without the object number) ->
+1527 "an equal twin". Logs: `~/.claude-scratch/pdfpane/undo-edit/build/logs/`.
+
+**Declared (class 3, design section 6).** A note panel keyed by (page, obj) is rebased by `_rebase_panels` without
+the whole-record gate (pre-existing; its commit re-checks M3). A `made` entry left `unconfirmed` stays refused for
+the rest of the session unless a later edit of it is read back, and meanwhile blocks ctrl+z from reaching older
+marks (Remove by right-click still works). Another program's write in the gap between our SAVED and the re-open that
+keeps OUR text and changes only author, colour or date is rebased (a gap of microseconds to milliseconds, in place
+only). Another program's text-only change before his edit (record unmoved) is forgiven: ctrl+z removes a note that
+holds only his text; one that moved the record is refused (1525 d). One object in two pages' /Annots: ctrl+z removes
+page 1's entry only (M8). An edit made between a Save As's pre and its post stays pending against the old record. A
+stale `booked` value of a removed mark whose number another program later gives to a new PdfPane mark marks that
+identity unfit. Found while building: a plugin reload's hand-over (`_CARRY`, `take_carry`) carries `made` and
+`unfit` but not `unconfirmed` (nor `booked`, as before), so after a plugin reload an unconfirmed `made` entry is
+judged by the next read alone: the pre-fix lines ("another program" refusal under the default, a removal the save
+orphans under "keep"; read from the code, not measured). It needs U1-2 or a "cannot tell" save and then a plugin
+reload; carrying it would bump HANDOFF_FORMAT (not in the spec's scope).
+
+**Open (scope call, not in this fix; design section 9).** Master's orphan line is false on one more path: a save
+that ends "cannot tell" whose append DID land, then Reload, then another save WITHOUT the advised Discard -- the
+resent edit is orphaned with "(it was changed by another program)" though PdfPane's own timed-out save wrote it
+(throwaway probe 1596). Nothing is lost. A narrow fix: an orphaned op whose identity is in `unconfirmed` says "not
+written (PdfPane cannot tell whether an earlier save already wrote it)".
+
 ## undo's line: ctrl+z and ctrl+y say what the next save does  *(built 2026-11-25, branch `undo-line`)*
 
 **The bug (RV9905, seen by class1-ab's review on master 6e62f07; class 1: a lying line on a common action).**
@@ -221,7 +323,7 @@ more mark elsewhere, so the save truly writes):
 | ctrl+z of a pending addition | pops it (to `undone`) | took back one highlight -- ctrl+y to put it back | TRUE: not written |
 | ctrl+z of a pending edit | pops it | took back one text (one highlight) -- ctrl+y to put it back | FALSE: the mark stays, only the edit goes |
 | ctrl+z of a pending removal | pops it | text will be removed on the next save -- ctrl+z again to keep it | FALSE: the save keeps it (RV9905) |
-| ctrl+z of a mark saved this session (`made`) | queues its removal | highlight will be removed on the next save -- ctrl+z again to keep it | TRUE: removed -- except a mark whose text PdfPane edited and saved since (F2 below, open) |
+| ctrl+z of a mark saved this session (`made`) | queues its removal | highlight will be removed on the next save -- ctrl+z again to keep it | TRUE: removed, also a mark whose text PdfPane edited and saved since (F2, fixed: "ctrl+z of a mark PdfPane made and then edited") |
 | ctrl+z twice on it | the second pops that removal | highlight will be removed on the next save -- ... | FALSE: the save keeps it |
 | ctrl+y of an addition | puts it back | put back one highlight | TRUE: written |
 | ctrl+y of an edit | puts it back | put back one text | FALSE: the mark never left, the edit comes back |
@@ -233,6 +335,8 @@ more mark elsewhere, so the save truly writes):
 | ctrl+z refused: the saved mark's number names another mark (M3, K6) | nothing | the read's hiding line: "1 of your change(s) do not fit X as it reads now -- hidden; a save tries them against the file and lists any that no longer fit" | FALSE: nothing was queued; the save tries and lists nothing |
 | ctrl+y refused: the undone entry does not fit (M3, K6) | nothing | the same hiding line | FALSE: the same |
 | either key while the tab is saved or read back | nothing | "X is being saved / read back -- mark again in a moment" | TRUE (row 149) |
+| ctrl+z refused: the last save of that mark was never confirmed (never read back, or "cannot tell"; undo-edit) | nothing | cannot tell what your last save left of that mark in X -- not taken back | TRUE (1527, 1530) |
+| ctrl+z of a pending op after a "cannot tell" save (undo-edit) | pops it | took back that change -- PdfPane cannot tell whether X already has it | TRUE (1530) |
 | ctrl+z after Remove; ctrl+y after Remove of a pending mark | (as above) | Remove's own sync line ("text will be removed -- ctrl+s to do it, ctrl+z to keep it"; "took the highlight back -- it was never saved") stays up SYNC_STATUS_MS, 6000 ms, beside the true line and past it (a status message lasts 4-5 s) | FALSE (the review's F1) |
 
 **The fix** (d500932; only the lines -- what undo and redo do is unchanged). A removal taken back says
@@ -249,12 +353,15 @@ commands, after an undo or redo that ran (neither None nor STALE), call `clear_s
 the generation-gated clear the expiry timer already uses ("take the message down, unless a newer one has replaced
 it"), so it takes down only Remove's line, and only while it is the current one.
 
-**Open: F2, the edited mark** (the review's; it changes what undo does and what counts as the same record, so it gets
-its own design). A mark made this session, saved, then its text edited and saved: `made` and `booked` keep the add's
-record, and every edit moves the record's date. ctrl+z then either queues a removal that the save refuses as "no
-longer fit (it was changed by another program)" -- the flush's re-read not landed yet -- or, once it has, is refused
-with "your last saved mark no longer fits X (it was changed by another program)". PdfPane changed it, and the user
-cannot ctrl+z their own note; nothing is lost. The review's prototype: `~/.claude-scratch/pdfpane/undo-line/rv/`
+**F2, the edited mark: fixed** (the review's; its own design, `~/.claude-scratch/pdfpane/undo-edit/design.md`,
+and section "ctrl+z of a mark PdfPane made and then edited"). A mark made this session, saved, then its text edited
+and saved: `made` and `booked` kept the add's record. The edit moves the record's date under "claim", and under the
+default (no author, so "keep" acts as "claim"); under "keep" with an author it moves only the text, author and date
+untouched (mutool 1.23.10's `setContents` + `update`, measured 2026-11-25), so "every edit moves the record's date",
+said here before, was false. ctrl+z then either queued a removal against the add's text that the save refused as "no
+longer fit (it was changed by another program)" -- every "keep" arm, and the flush's re-read not landed yet -- or,
+once a moved record was read, was refused with "your last saved mark no longer fits X (it was changed by another
+program)". PdfPane changed it; nothing was lost. The review's prototype: `~/.claude-scratch/pdfpane/undo-line/rv/`
 `proto-made-rebase.diff`.
 
 **Rows.** `savenet_probe.py` 1511-1518 (4ad287b, 068e263, 2c75e0c): the real commands, then a save, and the file

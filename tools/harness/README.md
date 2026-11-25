@@ -456,6 +456,21 @@ job in flight — that is how the links race above was reproduced.
   lines that were already true, and Remove's own sync line taken down by
   the ctrl+z (1511) or ctrl+y (1518) that undoes it, a newer line left up.
 
+  Rows 1521-1530 are ctrl+z of an edited mark (docs/PLAN.md "ctrl+z of a
+  mark PdfPane made and then edited"): a mark made this session, saved,
+  its text edited by PdfPane and saved, then the real ctrl+z and a save
+  with one more mark elsewhere -- "will be removed" and the save removes
+  it, under default, keep and claim, read landed or not, in place, W1 and
+  Save As (1521); several edits then z z z z y (1522); edit then Remove
+  (1523); a failed save and an orphaned edit rebase nothing (1524);
+  another program's change before or after ours stays refused (1525); one
+  object on two pages and a panel on the serial (1526); an edit written
+  and never read back, refused with "cannot tell what your last save left
+  of that mark", and its neighbours (1527, the walk cut by `slow_save`); a
+  write in the gap between SAVED and the re-open (1528); an object moved
+  to another page (1529); a "cannot tell" save, Reload, then z z (1530).
+  Each docstring names the reverts that turn it red.
+
 - `reload_probe.py` — **a PDF replaced on disk reloads, whichever way its
   mtime moved.** Through the real `poll()`, reload and MuPDF backend, on a
   buffer that is the tab's: slides.pdf replaced by verify.pdf under an

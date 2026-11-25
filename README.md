@@ -84,10 +84,8 @@ position.
   point it is drawn from the file and turns yellow. `ctrl+z` and `ctrl+y`
   walk back and forth through everything you have done, including marks
   saved this session, where undo queues their removal rather than pretending
-  the file never changed — except, for now, a saved mark whose text you
-  edited and saved again: its removal is refused, at the `ctrl+z` or at the
-  save. Every write is an append, so the document you had is still at the
-  head of the document you get.
+  the file never changed. Every write is an append, so the document you had
+  is still at the head of the document you get.
 
   A mark is named by its object in the file, never by its text or its
   place, so a save changes exactly the marks you changed. **If another
