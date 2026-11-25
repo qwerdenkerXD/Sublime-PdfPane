@@ -106,6 +106,48 @@ step in `flush_pending` (fixed), and five naming calls on views that have no
 file at all — the find diagnostics, the SyncTeX status, the extracted-text
 output and the two self-check views. Nothing else to do.
 
+## A repaired file prints, with its marks: the print copy written whole (C-L8)  *(built 2026-11-25, branch `print-repaired`)*
+
+**The bug (class 2; on master too).** mutool refuses every incremental save onto a file it had to repair ("Can't do
+incremental writes on a repaired file"), and every pdfunite output is one. The print writes into its throwaway copy
+twice -- the unsaved marks, then the print rules' bake (`prepare_print` hides every annotation without the Print
+flag) -- both incrementally. hyperref's link annotations carry no /F, so every pdfunite merge of hyperref documents
+failed with "PdfPane: printing failed -- something went wrong -- see the console"; and a repaired file with unsaved
+marks printed without them (8351460's "your unsaved marks are not in the print" line).
+
+**The fix (his decision 2026-11-25, "ok, then do it"; only this).** Both writes into the copy go through
+`saveCopy(full)` (`renderer._SAVE_COPY_JS`): the append first, as before; on exactly that refusal, the whole document
+is written to `rewritten.pdf` beside the copy (`R.beside`: beside a ScratchCopy on WSL's side, a ScratchCopy too), and
+the chain goes on from it. It reads without a repair, so the bake after the marks appends to it. `apply_annotations`
+takes `full=` and reports a whole write as `Flushed.saved_to`; `prepare_print(full=)` returns the prepared copy's path,
+None when printing is not allowed (Poppler's returns its `pdf` and writes nothing). Every other file takes the
+unchanged path: an append, no `rewritten.pdf`. A save of the reader's file names no `full` and calls
+`saveIncremental()` exactly as before; his PDF is never opened for writing. The job unlinks `rewritten.pdf` with
+`source.pdf`, and it is one of the sweep's names and of the WSL-side folder's (`printout.REWRITTEN`). `MARKS_REFUSED`
+and its branch are gone: nothing reaches it now. Measured on 1.23.10: the refusal is thrown before a byte is written,
+and the whole write keeps the document's encryption.
+
+**Rows** (`print_probe`, real mutool through the real job; the copy the pages were drawn from is kept and read; new
+captured fixture `tests/fixtures/eof/pdfunite-hyperref+hyperref.pdf`, from `hyperref.tex` beside it): EOF-P3 the merge
+prints in place and through a stand-in wsl.exe (the chain on WSL's /tmp), with and without a mark -- the copy drawn
+has all 6 links hidden and the mark, the tab's file is byte-identical, no copy is left; EOF-P2 the stale-startxref file
+prints WITH its mark, and there is no "not in the print" line; EOF-P6 unrepaired files that need the bake (links.pdf;
+annot-flags.pdf with a mark; links.pdf with a mark through wsl.exe): the copy drawn is source.pdf appended to, and no
+other PDF is made. 12 rows red on master 8351460 (EOF-P3, EOF-P2), green here. Reverts: the fallback removed, the same
+12 red; the fallback always on, EOF-P6's 3 rows and T7b's 3 red. Unit: `TestARepairedCopyIsWrittenWhole` (6),
+`TestBeside` (3, the Windows ScratchCopy shape too), the F15 chain names `/tmp/pdfpane-print-1/rewritten.pdf` with no
+ask, and the sweep takes the WSL-side folder with it.
+
+**Timing** (the job's two runs, marks and print rules, native mutool 1.23.10, medians): pdfunite-verify+note.pdf
+(182 KB, 70 pages, repaired, written whole) 0.012 s without marks and 0.023 s with one, against 0.008 / 0.018 s for
+the same document after `mutool clean` (appended); a pdfunite of verify.pdf x10 (1.6 MB, 700 pages) 0.059 / 0.090 s
+against 0.029 / 0.058 s.
+
+**Declared (class 3):** on a repaired file, a marks write that fails for any OTHER reason (a disk or tool failure
+during the print) still says MARKS_FAILED's "save (ctrl+s) and print again", and that ctrl+s is refused there; rare.
+Not run live: the Windows route (a ScratchCopy on `\\wsl.localhost`, a native mutool.exe); `beside` is unit-tested on
+the Windows shape, and no VERIFY box was added (his call if he wants a dev-rig print of a pdfunite merge).
+
 ## undo's line: ctrl+z and ctrl+y say what the next save does  *(built 2026-11-25, branch `undo-line`)*
 
 **The bug (RV9905, seen by class1-ab's review on master 6e62f07; class 1: a lying line on a common action).**
@@ -248,13 +290,11 @@ The last two name what the save attempt found, as the other held reasons do: the
 written, and a build that finishes meanwhile leaves a file that does end with `%%EOF` (the review's F2; the spec's
 "changed on disk and does not end with %%EOF" was then false).
 
-**Printing** (the review's F1 and F4). `printing._run` reads the geometry verdict too: a recoverable DamagedDocument
-prints on its boxes, as the tab opened on them (the build first failed every repaired or no-`%%EOF` PDF there -- an
-unrequested change, fixed). With unsaved marks, mutool refuses to add them to a repaired file's print copy, and a save
-is refused the same way, so no ctrl+s is advised: the print goes on without them (nothing was written into the copy),
-the bar says `PdfPane: your unsaved marks are not in the print -- mutool refused to write them into thesis.pdf (see
-the console)` (114), the console has mutool's sentence named by the tab's file, and the marks stay pending. Every
-other marks failure keeps master's "save (ctrl+s) and print again".
+**Printing** (the review's F1 and F4; C-L8 fixed since). `printing._run` reads the geometry verdict too: a
+recoverable DamagedDocument prints on its boxes, as the tab opened on them (the build first failed every repaired or
+no-`%%EOF` PDF there -- an unrequested change, fixed). A repaired file's print copy, which mutool will not add to, is
+written whole instead, so its unsaved marks and its print rules are in the print ("A repaired file prints, with its
+marks", above); the marks stay pending. Every other marks failure keeps master's "save (ctrl+s) and print again".
 
 **WRITING's tiers** (C4, C6, C11, C24). Nothing on disk tells "still being written" from "cut and finished", so each
 line names its evidence: the poll's own observation (`_observed`, `_seen_at`, set only in `_tick_disk` at a new
@@ -339,14 +379,9 @@ file), C-L14, C-L15, C-L16, C-L17, C-L18, C-L20, C-L21, C-L23, C-L24.
 
 **Open for him:** H3 (STOPPED held after a Discard, a ctrl+z or a second ctrl+s); C27 (cut + repaired keeps only the
 facts); R1's answers (VERIFY §20); the "no eof" / "unread" wording as the attempt's finding (the coordinator's call);
-the print of a repaired file with marks going on without them (the implementer's call; the alternative is a refusal);
-C-L8 is NOT class 3 (the review's re-check): a repaired file whose OWN annotations need baking does not print --
-`prepare_print` marks every annotation without the Print flag hidden and saves incrementally, which mutool refuses on a
-repaired file; the line is "printing failed -- something went wrong -- see the console" (vague, true), mutool's
-sentence only in the traceback; as on master. hyperref's link annotations carry no /F, so EVERY pdfunite merge of
-hyperref documents hits it (measured: a hyperref PDF alone prints, `pdfunite h.pdf h.pdf` fails, on master and here)
--- CLASS 2, its own open item (a candidate: a full, non-incremental save of PdfPane's own throwaway print copy, his
-call since it touches the full-save idea he dropped for Save As). Live checks: VERIFY §20, R1 and R2 ([dev rig]).
+C-L8 (class 2, not class 3 -- the review's re-check: every pdfunite merge of hyperref documents failed to print, and
+a repaired file with marks printed without them) is FIXED by his decision: the print copy is written whole on mutool's
+refusal ("A repaired file prints, with its marks", above). Live checks: VERIFY §20, R1 and R2 ([dev rig]).
 
 **Review (2026-11-25, `~/.claude-scratch/pdfpane/eof/review.md`): land after the fix round.** Its own probes (real
 mutool, pdfunite and pdflatex; `eof/review-probes/`): a real pdflatex build with a 36 s pause holds QUIET at 28.9 s and
@@ -356,10 +391,9 @@ never reloads); a plugin reload on a cut tab keeps the warning and WRITING (mast
 with a mark: ctrl+s and Save As give the 93-char line, no target, the source untouched. Its findings F1 (printing broke
 on every repaired / no-%%EOF file), F2 (the held 'no eof' line went false once the build completed), F3 (VERIFY R1's
 recipe), F4 (printing a repaired file with marks advised ctrl+s) and the rig's temp name in the traceback: closed by the
-fix round (re-checked on its own probes; two reverts red). Printing without the marks judged the true outcome (the
-marks can never be written into this file; master prints orphaned edits without them too). Declared (class 3): the
-"not in the print" notice is a passing status message while his eyes are on the browser, and the printed page itself
-says nothing about the missing marks.
+fix round (re-checked on its own probes; two reverts red). The fix round's print without the marks, and its "not in
+the print" notice, are gone since: C-L8's fix writes them into the copy ("A repaired file prints, with its marks",
+above).
 
 ## The post-save walk holds its page: no SIGSEGV on a page of commented marks (class-1 (A))  *(built 2026-11-25, branch `class1-ab`)*
 

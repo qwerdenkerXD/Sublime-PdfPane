@@ -299,10 +299,17 @@ job in flight — that is how the links race above was reproduced.
   new print, an unload and a load remove (the newest done one stays until
   the next load), what a failed write says, and the WSL-side folder a
   wsl.exe MuPDF puts its PNMs in, with every way it is removed. And once
-  with the real mutool: unsaved marks print as saved. EOF-P1/EOF-P2 (EOF,
-  the review's F1 and F4): a pdfunite output and a cut file print on the
-  verdict's boxes; a repaired file with a mark prints without it, saying
-  mutool refused, with no ctrl+s.
+  with the real mutool: unsaved marks print as saved. EOF-P1 (EOF, the
+  review's F1): a pdfunite output and a cut file print on the verdict's
+  boxes. C-L8, real mutool, every PDF the job unlinks kept and the copy
+  the pages were drawn from read: EOF-P3 a pdfunite merge of hyperref PDFs
+  (links without /F) prints in place and through a stand-in wsl.exe (the
+  chain on WSL's /tmp), with and without a mark -- its copy written whole,
+  every link hidden, the mark in it, the tab's file byte-identical, no
+  copy left; EOF-P2 a repaired file with a mark prints WITH it; EOF-P6
+  unrepaired files that need the bake keep the append (the copy drawn is
+  source.pdf with the tab's bytes at its head, no other PDF made).
+  Reverts: the fallback removed (EOF-P3/P2 red); always on (EOF-P6 red).
 
 - `print_instances_probe.py` — **two Sublimes, one temp folder.** Two
   real processes on `print_fixture.py` (the fakes `print_probe.py` runs
