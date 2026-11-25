@@ -5450,12 +5450,13 @@ class PdfPaneUndoMarkCommand(PdfPaneBase):
         mark = viewer.undo_mark()
         if mark is V.STALE:
             if V.identity(viewer.made[-1]) in viewer.unconfirmed:
-                # Its last save was never read back, or could not tell
-                # whether it wrote: no cause is claimed (U1-2, F4).
+                # A save of it was never read back, or could not tell
+                # whether it wrote: no cause is claimed (U1-2, F4). True
+                # also after a later save of it that was read back, which
+                # cannot tell whether the earlier one moved the record.
                 return sublime.status_message(
-                    "PdfPane: cannot tell what your last save left of that "
-                    "mark in %s -- not taken back"
-                    % os.path.basename(viewer.path))
+                    "PdfPane: a save of that mark in %s was never confirmed "
+                    "-- not taken back" % os.path.basename(viewer.path))
             # The saved mark it would take back does not fit the file as it
             # reads now: its number may name another mark (M3, K6). Nothing
             # is queued, so no save tries it: not the read's hiding line.
@@ -5474,10 +5475,9 @@ class PdfPaneUndoMarkCommand(PdfPaneBase):
         # Remove's line ("will be removed", "took ... back") is no longer
         # true once its act is undone: down with it, if it is still up.
         viewer.clear_sync_status(viewer.mark_line_gen)
-        if V.identity(mark.annot) in viewer.unconfirmed \
-                and any(m is mark for m in viewer.undone):
-            # Taken back from a save that cannot tell whether it wrote it
-            # (F4): what the file holds is not claimed.
+        if mark.unsure and any(m is mark for m in viewer.undone):
+            # Taken back, an op a save sent and cannot tell whether it
+            # wrote (F4): what the file holds is not claimed.
             return sublime.status_message(
                 "PdfPane: took back that change -- PdfPane cannot tell "
                 "whether %s already has it" % os.path.basename(viewer.path))
@@ -5511,6 +5511,14 @@ class PdfPaneRedoMarkCommand(PdfPaneBase):
         if viewer is None:
             return
         mark = viewer.redo_mark()
+        if mark is V.STALE and viewer.undone[-1].unsure:
+            # An op a save sent and cannot tell whether it wrote (F4): the
+            # file may hold PdfPane's own write of it, so no cause is
+            # claimed.
+            return sublime.status_message(
+                "PdfPane: that change no longer fits %s as it reads now "
+                "(PdfPane cannot tell whether its last save wrote it) -- not "
+                "put back" % os.path.basename(viewer.path))
         if mark is V.STALE:
             # Refused and kept off the pending list: no save tries it.
             return sublime.status_message(

@@ -4257,7 +4257,9 @@ class TestTheHandOff(unittest.TestCase):
                  "when", "obj", "record", "serial", "op", "text", "base",
                  "stale"]},
         # What PdfPane never confirmed of its last save crosses (undo-edit):
-        # ctrl+z claims nothing about it after a reload either.
+        # the unconfirmed set, and a mark's `unsure` (an op a save that
+        # cannot tell sent); ctrl+z claims nothing about it after a reload
+        # either.
         5: {
         "parts": ["views", "closed", "matches", "kept", "fallback",
                   "reading", "backend"],
@@ -4268,7 +4270,7 @@ class TestTheHandOff(unittest.TestCase):
         "vouched": ["password"],
         "mark": ["page", "kind", "rects", "contents", "colour", "author",
                  "when", "obj", "record", "serial", "op", "text", "base",
-                 "stale"]}}
+                 "stale", "unsure"]}}
 
     def fields(self, name):
         return [ast.literal_eval(entry.elts[0])

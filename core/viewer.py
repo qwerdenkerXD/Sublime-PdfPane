@@ -290,10 +290,13 @@ class PendingMark:
     edit's text (M5, K5): the script changes nothing if the file no longer
     says it. `stale` marks an op the last read of the file did not fit: it
     is hidden -- not shown, struck, found or applied -- until a read fits it
-    again, and only the flush orphans it (M3, K4).
+    again, and only the flush orphans it (M3, K4). `unsure` marks an op a
+    save sent and cannot tell whether it wrote ("cannot tell", "may be
+    damaged"; undo-edit F4): ctrl+z and ctrl+y of it claim nothing about
+    the file.
     """
 
-    __slots__ = ("op", "annot", "text", "base", "stale")
+    __slots__ = ("op", "annot", "text", "base", "stale", "unsure")
 
     def __init__(self, op, annot, text=None, base=None):
         self.op = op                # "add", "remove" or "note"
@@ -301,6 +304,7 @@ class PendingMark:
         self.text = text            # "note" only: what it will say
         self.base = base            # "note", "remove": the record's text
         self.stale = False
+        self.unsure = False         # sent by a save that cannot tell
 
     def __repr__(self):
         return "PendingMark(%s, %r)" % (self.op, self.annot)
@@ -334,10 +338,12 @@ def annot_from_item(item):
 
 def mark_to_item(mark):
     """A PendingMark's plain form: its mark's, and the op, its text, its
-    base and whether it is stale (attack carry F7: a stale op stays
-    refused). An older mirror has no `stale`: read with .get."""
+    base, whether it is stale (attack carry F7: a stale op stays refused)
+    and whether a save that cannot tell sent it (`unsure`). An older
+    mirror has neither `stale` nor `unsure`: read with .get."""
     item = annot_to_item(mark.annot)
-    item.update(op=mark.op, text=mark.text, base=mark.base, stale=mark.stale)
+    item.update(op=mark.op, text=mark.text, base=mark.base, stale=mark.stale,
+                unsure=mark.unsure)
     return item
 
 
@@ -345,6 +351,7 @@ def mark_from_item(item):
     mark = PendingMark(item.get("op", "add"), annot_from_item(item),
                        item.get("text"), item.get("base"))
     mark.stale = bool(item.get("stale"))
+    mark.unsure = bool(item.get("unsure"))
     return mark
 
 
@@ -3370,9 +3377,10 @@ class Viewer:
         # the last read of the file did not fit: stale, refused on use (M3).
         self.booked = {}
         self.unfit = set()
-        # The identities of marks and of `made` and `booked` records whose
-        # last save PdfPane never confirmed: never read back (U1-2), or a
-        # save that cannot tell (F4). ctrl+z claims nothing about them.
+        # The identities of `made` and `booked` records whose last save
+        # PdfPane never confirmed: never read back (U1-2), or a save that
+        # cannot tell (F4; its ops carry `unsure`). ctrl+z claims nothing
+        # about them.
         self.unconfirmed = set()
         # The search a reload carried (C-7): the prompt prefills it, and a
         # find-next with no search starts it again, from the page he is on.
@@ -7944,7 +7952,7 @@ class Viewer:
                     # The stopped tier's evidence (EOF 2, E1): the file as
                     # PdfPane's own stopped save left it.
                     self._stopped_at = file_state(target)
-                if e.save_reason == "cannot tell":
+                if e.save_reason in ("cannot tell", "may be damaged"):
                     self._unconfirm(marks)
                 raise
         if getattr(done, "in_place_fallback", False):
@@ -8143,18 +8151,19 @@ class Viewer:
             self.booked[serial] = rebased(held)
 
     def _unconfirm(self, marks):
-        """A save that cannot tell whether it wrote `marks` (F4): each op's
-        mark, and every `made` entry and `booked` value that held an edited
-        or removed mark's record, is unknown."""
+        """A save that cannot tell whether it wrote `marks` ("cannot tell",
+        "may be damaged"; F4): each op it sent is `unsure`, and every `made`
+        entry and `booked` value that held an edited or removed mark's
+        record is unconfirmed. The flag is on the op, never on the mark: a
+        later op of the same mark was never sent."""
         for mark in marks:
-            key = identity(mark.annot)
-            if key is not None:
-                self.unconfirmed.add(key)
+            mark.unsure = True
             if mark.op != "add" and mark.annot.obj:
                 for held in self.made + list(self.booked.values()):
                     if held.obj == mark.annot.obj \
                             and same_record(held, mark.annot):
                         self.unconfirmed.add(identity(held))
+        self._save_pending()            # the mirror carries `unsure` (C-13)
 
     def _orphan(self, done):
         """The ops the flush's script could not fit to the file (M6): off
@@ -11101,8 +11110,9 @@ class Viewer:
     def take_carry(self, carry):
         """What the generation before this one held for this tab, taken by
         its next Viewer (C-9', C-13, C-7): its undo and redo, the stale set,
-        the unconfirmed set (undo-edit), its search. Each field on its own: one that cannot be read is
-        dropped with a line, and the others are taken."""
+        the unconfirmed set (undo-edit), its search. Each field on its own:
+        one that cannot be read is dropped with a line, and the others are
+        taken."""
         for field, take in (
                 ("undone", lambda items: [mark_from_item(i) for i in items]),
                 ("made", lambda items: [annot_from_item(i) for i in items]),
