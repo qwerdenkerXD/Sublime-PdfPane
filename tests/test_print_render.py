@@ -503,6 +503,17 @@ HYPERREF_MERGE = os.path.join(HERE, "fixtures", "eof",
                               "pdfunite-hyperref+hyperref.pdf")
 
 
+def link_flags(pdf, folder):
+    """Every Link annotation's /F in `pdf` (_LINK_FLAGS_JS, written to
+    `folder`), read by the real mutool."""
+    js = os.path.join(folder, "flags.js")
+    with open(js, "w") as f:
+        f.write(_LINK_FLAGS_JS)
+    run = subprocess.run(["mutool", "run", js, pdf], capture_output=True,
+                         text=True)
+    return [int(word) for word in run.stdout.split()]
+
+
 @needs_mupdf
 class TestARepairedCopyIsWrittenWhole(unittest.TestCase):
     """C-L8: mutool refuses every incremental save onto a file it had to
@@ -523,12 +534,7 @@ class TestARepairedCopyIsWrittenWhole(unittest.TestCase):
         return copy
 
     def link_flags(self, pdf):
-        js = os.path.join(self.dir, "flags.js")
-        with open(js, "w") as f:
-            f.write(_LINK_FLAGS_JS)
-        run = subprocess.run(["mutool", "run", js, pdf],
-                             capture_output=True, text=True)
-        return [int(word) for word in run.stdout.split()]
+        return link_flags(pdf, self.dir)
 
     def same_bytes(self, a, b):
         with open(a, "rb") as fa, open(b, "rb") as fb:
@@ -601,6 +607,94 @@ class TestARepairedCopyIsWrittenWhole(unittest.TestCase):
         self.assertFalse(os.path.exists(self.full))
         with open(fixture("links.pdf"), "rb") as a, open(copy, "rb") as b:
             self.assertTrue(b.read().startswith(a.read()))
+
+
+# A mutool that writes as a Windows mutool.exe does (1.28.5, measured on
+# the dev rig 2026-11-25): every line of stdout and stderr ends "\r\n". It
+# runs its argv -- the real mutool -- and passes its exit status on.
+CRLF_MUTOOL = r"""#!/usr/bin/env python3
+import subprocess, sys
+run = subprocess.run(sys.argv[1:], capture_output=True)
+sys.stdout.buffer.write(run.stdout.replace(b"\n", b"\r\n"))
+sys.stderr.buffer.write(run.stderr.replace(b"\n", b"\r\n"))
+sys.exit(run.returncode)
+"""
+
+
+def crlf_mupdf(folder, renderer=R):
+    """A native MuPdfBackend whose mutool writes CRLF (CRLF_MUTOOL), of
+    `renderer` -- a harness probe passes its own module, PdfPane.core's, so
+    that what the backend raises is what printing catches."""
+    stand_in = os.path.join(folder, "mutool-crlf")
+    with open(stand_in, "w") as f:
+        f.write(CRLF_MUTOOL)
+    os.chmod(stand_in, 0o755)
+    spec = MUPDF.tools["mutool"]
+    return renderer.MuPdfBackend({"mutool": renderer.ToolSpec(
+        "mutool", [stand_in] + list(spec.argv), spec.mode, spec.version)})
+
+
+@needs_mupdf
+class TestMutoolWritesCrlf(unittest.TestCase):
+    """A Windows mutool.exe ends its lines "\r\n" (rig, 2026-11-25): every
+    native print failed -- prepare_print's "^PRINT 1$" never matched before
+    the "\r" -- a clean PDF's too. The tool's text is decoded in one place,
+    _decode, which turns "\r\n" into "\n" for every reader. Revert: that
+    line removed (the print rows raise, or say nothing is allowed)."""
+
+    def setUp(self):
+        self.dir = tempfile.mkdtemp(prefix="pdfpane-print-test-")
+        self.addCleanup(shutil.rmtree, self.dir, True)
+        self.crlf = crlf_mupdf(self.dir)
+        self.full = os.path.join(self.dir, printout.REWRITTEN)
+
+    def copy_of(self, src):
+        copy = os.path.join(self.dir, printout.SOURCE)
+        shutil.copyfile(src, copy)
+        return copy
+
+    def test_the_stand_in_writes_crlf(self):
+        run = subprocess.run(self.crlf.argv("mutool", "-v"),
+                             capture_output=True)
+        self.assertIn(b"\r\n", run.stdout + run.stderr)
+
+    def test_decode_reads_crlf_as_lf(self):
+        self.assertEqual(R._decode(b"PRINT 1\r\nFULL\r\nBAKED 6 0\r\n"),
+                         "PRINT 1\nFULL\nBAKED 6 0\n")
+        self.assertEqual(R._decode("x\r\ny\r\n".encode("utf-16-le")),
+                         "x\ny\n")
+        self.assertEqual(R._decode(b"a\rb\n"), "a\rb\n")  # a lone CR stays
+
+    def test_a_clean_copy_is_baked(self):
+        copy = self.copy_of(fixture("links.pdf"))
+        self.assertEqual(self.crlf.prepare_print(R.KillableRunner(), copy),
+                         copy)
+        flags = link_flags(copy, self.dir)
+        self.assertTrue(flags and all(f & 2 for f in flags), flags)
+
+    def test_a_repaired_copy_is_written_whole(self):
+        copy = self.copy_of(HYPERREF_MERGE)
+        self.assertEqual(self.crlf.prepare_print(R.KillableRunner(), copy,
+                                                 full=self.full), self.full)
+        flags = link_flags(self.full, self.dir)
+        self.assertTrue(len(flags) == 6 and all(f & 2 for f in flags), flags)
+
+    def test_a_no_print_copy_is_refused_as_one(self):
+        copy = self.copy_of(fixture("noprint.pdf"))
+        self.assertIsNone(self.crlf.prepare_print(R.KillableRunner(), copy))
+
+    def test_the_marks_write_whole_too(self):
+        copy = self.copy_of(HYPERREF_MERGE)
+        mark = R.PageAnnotation(0, "Highlight", [(20.0, 20.0, 280.0, 40.0)],
+                                "", (1.0, 1.0, 0.0))
+        done = self.crlf.apply_annotations(
+            copy, additions=[mark], runner=R.KillableRunner(), w1=False,
+            full=self.full)
+        self.assertEqual((done.saved_to, len(done.added)), (self.full, 1))
+
+    def test_the_geometry_reads_the_same(self):
+        self.assertEqual(self.crlf.geometry(fixture("links.pdf")),
+                         MUPDF.geometry(fixture("links.pdf")))
 
 
 class TestBeside(unittest.TestCase):

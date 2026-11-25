@@ -256,8 +256,8 @@ class TestSweepChoice(unittest.TestCase):
 
     def test_our_names(self):
         for name in ("print.html", "state.js", "state.tmp", "source.pdf",
-                     "rewritten.pdf", "pdfpane-print.json", "page-0001.jpg", "page-0001.png",
-                     "page-0001.part", "page-0001.pnm", "page-12345.jpg",
+                     "rewritten.pdf", "pdfpane-print.json", "page-0001.jpg",
+                     "page-0001.png", "page-0001.part", "page-0001.pnm", "page-12345.jpg",
                      "chunk-3.pdf", "chunk-3-1.png", "chunk-12-04.png"):
             self.assertTrue(P.is_ours(name), name)
         for name in ("thesis.pdf", "page-1.jpg", "page-0001.jpeg",

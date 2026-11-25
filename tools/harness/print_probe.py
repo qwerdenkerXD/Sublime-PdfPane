@@ -1927,6 +1927,33 @@ if mupdf is not None:
               % label, read(path) == before and not pdfs_left(job)
               and not scratch_left(job))
 
+    # EOF-P7: a mutool that ends its lines "\r\n", as a Windows mutool.exe
+    # does (1.28.5, the dev rig 2026-11-25), natively: a clean file and a
+    # repaired one print, their links hidden in the copy drawn. On master
+    # every native print failed ("^PRINT 1$" never matched before the
+    # "\r"). Revert: _decode without its "\r\n" -> "\n" (both red).
+    from test_print_render import crlf_mupdf
+    crlf = crlf_mupdf(TMP, R)
+    for label, source, pages in (
+            ("clean links.pdf", os.path.join(FIX, "print", "links.pdf"), 1),
+            ("repaired hyperref merge", hyperref, 4)):
+        reset()
+        path, view, viewer = eof_tab("eof crlf %s.pdf" % label, source)
+        viewer.backend = crlf
+        before = read(path)
+        job, said, copy, unlinked = printed_kept(view, crlf)
+        flags = link_flags(copy) if copy else []
+        check("EOF-P7 a CRLF mutool, %s: printed, its links hidden" % label,
+              job is not None and job.final == "done"
+              and window.status[-1:] == [PR.ONE_IN if pages == 1
+                                         else PR.ALL_IN % pages]
+              and flags and all(f & 2 for f in flags),
+              repr((job and job.final, window.status[-1:], flags,
+                    said[-300:])))
+        check("EOF-P7 ... (%s) the tab's file byte-identical, nothing left"
+              % label, read(path) == before and job is not None
+              and not pdfs_left(job))
+
 
 # ---------------------------------------------------------------- the end
 
