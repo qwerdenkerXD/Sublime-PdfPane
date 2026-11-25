@@ -6755,9 +6755,12 @@ class TestOtherDistro(unittest.TestCase):
             runner, "C:/Users/u/AppData/Local/Temp/pdfpane-print-1/"
             "source.pdf", scratch)
         refused = []
+        # The whole copy's place (C-L8), named as printing names it.
+        whole = renderer.beside(copy, "rewritten.pdf")
         for call in (lambda: backend.apply_annotations(
-                        copy, additions=[note], runner=runner, w1=False),
-                     lambda: backend.prepare_print(runner, copy),
+                        copy, additions=[note], runner=runner, w1=False,
+                        full=whole),
+                     lambda: backend.prepare_print(runner, copy, full=whole),
                      lambda: backend.print_chunk(runner, copy, self.out,
                                                  [1], 100, scratch=scratch)):
             try:
@@ -6791,6 +6794,10 @@ class TestOtherDistro(unittest.TestCase):
                     "pdfpane-print-1\\source.pdf")
                 self.assertTrue(self.naming(
                     "/tmp/pdfpane-print-1/source.pdf"))
+                # The print rules name the whole copy's /tmp path too
+                # (C-L8), with no ask.
+                self.assertTrue(self.naming(
+                    "/tmp/pdfpane-print-1/rewritten.pdf"))
 
     def test_f1_a_drive_path_print_asks_nothing(self):
         """Rig F1: printing a drive-path PDF in a session whose cache is

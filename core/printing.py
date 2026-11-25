@@ -98,11 +98,6 @@ NOT_ALLOWED = ("PdfPane: this PDF does not allow printing -- \"PdfPane: "
 NOT_ALLOWED_WORDS = "this PDF does not allow printing"
 MARKS_WORDS = ("your unsaved marks could not be added -- save (ctrl+s) and "
                "print again")
-#: The print of a file mutool had to repair, made without the tab's
-#: unsaved marks: mutool refuses to add to it, and a save is refused the
-#: same way, so no ctrl+s is advised (EOF 3.1).
-MARKS_REFUSED = ("PdfPane: your unsaved marks are not in the print -- mutool "
-                 "refused to write them into %s (see the console)")
 NO_BROWSER = "PdfPane: no browser opened the pages -- see the console"
 PROGRESS = "PdfPane: preparing pages for printing -- %d of %d"
 PREPARED = "PdfPane: prepared %s for printing in %.1f s"
@@ -676,14 +671,14 @@ class Job:
         if self.runner.cancelled:
             raise R.PrintCancelled("printing was cancelled")
 
-    def _call(self, fn, *args):
-        """fn(*args) on a helper thread, so that a cancel is heard while it
-        runs: the helper's process is killed from here."""
+    def _call(self, fn, *args, **kwargs):
+        """fn(*args, **kwargs) on a helper thread, so that a cancel is heard
+        while it runs: the helper's process is killed from here."""
         box = {}
 
         def helper():
             try:
-                box["value"] = fn(*args)
+                box["value"] = fn(*args, **kwargs)
             except BaseException as e:
                 box["error"] = e
             finally:
@@ -762,30 +757,30 @@ class Job:
             self.chain = self._call(self.backend.print_copy, self.runner,
                                     source, self.scratch) or source
         self._check()
-        refused = False
+        # Where the chain's copy is written whole when mutool will not add
+        # to it, as it had to repair it (C-L8): beside it, PdfPane's own
+        # throwaway file like the copy -- never the tab's file. The marks
+        # and the print rules each try the append first; the first that is
+        # refused writes the copy whole there, and the chain goes on from
+        # it (no repair now, so whatever comes after appends to it).
+        whole = R.beside(self.chain, printout.REWRITTEN)
         if self.marks:
             try:
                 done = self._call(V.write_pending, self.backend, self.chain,
                                   self.password, self.marks, self.author,
-                                  self.edit_mode, self.runner, False)[3]
+                                  self.edit_mode, self.runner, False,
+                                  full=whole)[3]
             except R.PrintCancelled:
                 raise
-            except Exception as e:
-                if getattr(e, "save_cause", None) != "repaired":
-                    print("PdfPane: the unsaved marks could not be written "
-                          "into the print copy:")
-                    traceback.print_exc()
-                    raise _Refused(MARKS_FAILED, MARKS_WORDS)
-                # mutool refused to add to the copy of a file it had to
-                # repair (EOF 3.1): nothing was written, so the copy is the
-                # file as it is, and the print goes on without the marks.
-                # A save would be refused the same way: no ctrl+s advised.
-                print("PdfPane: your unsaved marks are not in the print -- "
-                      "%s" % R._repaired_file(self.path, copy=True))
-                refused, done = True, None
+            except Exception:
+                print("PdfPane: the unsaved marks could not be written "
+                      "into the print copy:")
+                traceback.print_exc()
+                raise _Refused(MARKS_FAILED, MARKS_WORDS)
+            self.chain = getattr(done, "saved_to", None) or self.chain
             # What no longer fits the file is not on the paper, and the
             # console says which (review F8 4; master said it too).
-            lines = V.orphan_lines(done) if done is not None else []
+            lines = V.orphan_lines(done)
             if lines:
                 print("PdfPane: %d of your unsaved change(s) are not in the "
                       "print -- they no longer fit %s:"
@@ -793,12 +788,17 @@ class Job:
                 for line in lines:
                     print(line)
         self._check()
-        if not self._call(self.backend.prepare_print, self.runner,
-                          self.chain, self.password):
+        prepared = self._call(self.backend.prepare_print, self.runner,
+                              self.chain, self.password,
+                              full=None if self.chain == whole else whole)
+        if not prepared:
             raise _Refused(NOT_ALLOWED, NOT_ALLOWED_WORDS)
+        self.chain = prepared
         self._check()
         self._chunks(planned, chunks, workers)
         os.unlink(source)
+        if self.chain == self._at(printout.REWRITTEN):
+            os.unlink(self.chain)       # the scratch folder's goes with it
         if not self._claim("done"):
             raise R.PrintCancelled("printing was cancelled")
         self._state("done")
@@ -812,8 +812,8 @@ class Job:
         self._release_folder()
         elapsed = time.monotonic() - self.started
         print(PREPARED % (pages(self.total), elapsed))
-        _post(self.window, MARKS_REFUSED % self.name if refused
-              else ONE_IN if self.total == 1 else ALL_IN % self.total)
+        _post(self.window, ONE_IN if self.total == 1
+              else ALL_IN % self.total)
 
     def _at(self, name):
         return os.path.join(self.folder, name)

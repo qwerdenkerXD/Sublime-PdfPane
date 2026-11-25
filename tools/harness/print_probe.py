@@ -1018,11 +1018,12 @@ check("T19 ... nothing drawn, and the folder a failed job's",
 
 # --- the browser opens before the print rules, however long they take
 class SlowRules(FakeBackend):
-    def prepare_print(self, runner, pdf, password=None, timeout=120):
+    def prepare_print(self, runner, pdf, password=None, timeout=120,
+                      full=None):
         self.calls.append(("rules begin", len(BROWSER.opened)))
         time.sleep(1.0)
         return FakeBackend.prepare_print(self, runner, pdf, password,
-                                         timeout)
+                                         timeout, full)
 
 
 reset()
@@ -1488,7 +1489,7 @@ class ChainBackend(WslBackend):
 
     def apply_annotations(self, pdf, removals=(), edits=(), additions=(),
                           password=None, author="", claim=False, runner=None,
-                          w1=True):
+                          w1=True, full=None):
         self.chain.append(("marks", pdf, runner, w1))
         if self.slow:
             runner.run(["sleep", "30"], timeout=60)
@@ -1496,9 +1497,10 @@ class ChainBackend(WslBackend):
             f.write(b"% the marks\n")
         return R.Flushed()
 
-    def prepare_print(self, runner, pdf, password=None, timeout=120):
+    def prepare_print(self, runner, pdf, password=None, timeout=120,
+                      full=None):
         self.chain.append(("prepare", pdf))
-        return True
+        return pdf
 
     def print_chunk(self, runner, pdf, out_dir, pages, dpi, password=None,
                     timeout=120, key=0, scratch=None):

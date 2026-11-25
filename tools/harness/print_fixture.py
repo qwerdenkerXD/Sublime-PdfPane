@@ -210,9 +210,10 @@ class FakeBackend:
 
     def can_print(self): return self.cairo
 
-    def prepare_print(self, runner, pdf, password=None, timeout=120):
+    def prepare_print(self, runner, pdf, password=None, timeout=120,
+                      full=None):
         self.calls.append("prepare_print")
-        return self.allow
+        return pdf if self.allow else None
 
     def geometry(self, pdf, password=None):
         self.calls.append("geometry")

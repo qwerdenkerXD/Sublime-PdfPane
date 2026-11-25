@@ -1813,7 +1813,8 @@ def reader_state(view):
 
 
 def write_pending(backend, path, password, marks, author, edit_mode,
-                  runner=None, w1=True, expect=None, read_pages=None):
+                  runner=None, w1=True, expect=None, read_pages=None,
+                  full=None):
     """Write pending `marks` into the PDF at `path`: ONE mutool run, its
     removals, then its note edits, then its additions, then one
     incremental save (backend.apply_annotations; design 14.23.15.3).
@@ -1840,7 +1841,10 @@ def write_pending(backend, path, password, marks, author, edit_mode,
     its hold (the declined-reload rule, design 2); the print passes none.
     `read_pages` ({an edited object: the pages the tab's read has it on},
     Viewer.read_pages) widens the read after the save to every entry of
-    an edited object (M8, K7); the print passes none.
+    an edited object (M8, K7); the print passes none. `full` is the
+    print's alone: where its copy is written whole when mutool will not add
+    to it, as it had to repair it (apply_annotations; C-L8). The Flushed's
+    `saved_to` then names it.
 
     `author` is annotation_author, `edit_mode` annotation_edit ("keep" or
     "claim"). Returns (written, edits, changed, done): what the save
@@ -1880,6 +1884,8 @@ def write_pending(backend, path, password, marks, author, edit_mode,
     checked = {"expect": expect} if expect is not None else {}
     if read_pages:
         checked["read_pages"] = read_pages
+    if full is not None:
+        checked["full"] = full
     done = backend.apply_annotations(
         path, removals=[(m.annot, base(m)) for m in going],
         edits=[(m.annot, text, base(m)) for m, (_a, text)

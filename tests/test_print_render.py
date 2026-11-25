@@ -378,8 +378,8 @@ class TestBakingThePrintRules(unittest.TestCase):
     def baked(self, src, password=None):
         copy = os.path.join(self.dir, "source.pdf")
         shutil.copyfile(src, copy)
-        self.assertTrue(MUPDF.prepare_print(R.KillableRunner(), copy,
-                                            password))
+        self.assertEqual(MUPDF.prepare_print(R.KillableRunner(), copy,
+                                             password), copy)
         return copy
 
     def test_every_other_page_renders_pixel_identical(self):
@@ -472,16 +472,159 @@ class TestBakingThePrintRules(unittest.TestCase):
     def test_a_document_that_refuses_printing_is_refused(self):
         copy = os.path.join(self.dir, "source.pdf")
         shutil.copyfile(fixture("noprint.pdf"), copy)
-        self.assertFalse(MUPDF.prepare_print(R.KillableRunner(), copy))
+        self.assertIsNone(MUPDF.prepare_print(R.KillableRunner(), copy))
         with open(fixture("noprint.pdf"), "rb") as a, open(copy, "rb") as b:
             self.assertEqual(a.read(), b.read())        # and left alone
 
     @needs_poppler
     def test_poppler_refuses_it_too(self):
-        self.assertFalse(POPPLER.prepare_print(R.KillableRunner(),
-                                               fixture("noprint.pdf")))
-        self.assertTrue(POPPLER.prepare_print(R.KillableRunner(),
-                                              fixture("annot-flags.pdf")))
+        self.assertIsNone(POPPLER.prepare_print(R.KillableRunner(),
+                                                fixture("noprint.pdf")))
+        self.assertEqual(POPPLER.prepare_print(R.KillableRunner(),
+                                               fixture("annot-flags.pdf")),
+                         fixture("annot-flags.pdf"))
+
+
+# The print's flags read: every Link annotation's /F, 0 for none.
+_LINK_FLAGS_JS = r"""
+var doc = Document.openDocument(scriptArgs[0]);
+for (var i = 0; i < doc.countPages(); i++) {
+	var an = doc.findPage(i).get("Annots");
+	if (!an || !an.isArray()) continue;
+	for (var k = 0; k < an.length; k++) {
+		var a = an.get(k), f = a.get("F");
+		if (a.get("Subtype").asName() === "Link")
+			print(f.isNumber() ? f.valueOf() : 0);
+	}
+}
+"""
+
+HYPERREF_MERGE = os.path.join(HERE, "fixtures", "eof",
+                              "pdfunite-hyperref+hyperref.pdf")
+
+
+@needs_mupdf
+class TestARepairedCopyIsWrittenWhole(unittest.TestCase):
+    """C-L8: mutool refuses every incremental save onto a file it had to
+    repair, and a pdfunite merge of hyperref PDFs is one whose links (no
+    /F) the print rules must hide. The print's copy is then written whole
+    to the `full` it names -- the bake's and the marks' -- and only on that
+    refusal. Reverts: _SAVE_COPY_JS's fallback removed (the repaired cases
+    raise); the fallback always on (the unrepaired case writes `full`)."""
+
+    def setUp(self):
+        self.dir = tempfile.mkdtemp(prefix="pdfpane-print-test-")
+        self.addCleanup(shutil.rmtree, self.dir, True)
+        self.full = os.path.join(self.dir, printout.REWRITTEN)
+
+    def copy_of(self, src):
+        copy = os.path.join(self.dir, printout.SOURCE)
+        shutil.copyfile(src, copy)
+        return copy
+
+    def link_flags(self, pdf):
+        js = os.path.join(self.dir, "flags.js")
+        with open(js, "w") as f:
+            f.write(_LINK_FLAGS_JS)
+        run = subprocess.run(["mutool", "run", js, pdf],
+                             capture_output=True, text=True)
+        return [int(word) for word in run.stdout.split()]
+
+    def same_bytes(self, a, b):
+        with open(a, "rb") as fa, open(b, "rb") as fb:
+            return fa.read() == fb.read()
+
+    def test_the_bake_writes_a_repaired_copy_whole(self):
+        copy = self.copy_of(HYPERREF_MERGE)
+        self.assertEqual(MUPDF.prepare_print(R.KillableRunner(), copy,
+                                             full=self.full), self.full)
+        self.assertTrue(self.same_bytes(copy, HYPERREF_MERGE))  # refused
+        flags = self.link_flags(self.full)
+        self.assertEqual(len(flags), 6)
+        self.assertTrue(all(f & 2 for f in flags), flags)
+        run = subprocess.run(["mutool", "pages", self.full],
+                             capture_output=True, text=True)
+        self.assertNotIn("repair", run.stderr)          # whole, not appended
+
+    def test_without_full_it_is_refused_as_before(self):
+        copy = self.copy_of(HYPERREF_MERGE)
+        with self.assertRaises(R.RendererError):
+            MUPDF.prepare_print(R.KillableRunner(), copy)
+        self.assertTrue(self.same_bytes(copy, HYPERREF_MERGE))
+
+    def test_an_unrepaired_copy_is_appended_to_as_before(self):
+        copy = self.copy_of(fixture("links.pdf"))
+        self.assertEqual(MUPDF.prepare_print(R.KillableRunner(), copy,
+                                             full=self.full), copy)
+        self.assertFalse(os.path.exists(self.full))
+        with open(fixture("links.pdf"), "rb") as a, open(copy, "rb") as b:
+            original, baked = a.read(), b.read()
+        self.assertTrue(len(baked) > len(original)
+                        and baked.startswith(original))
+        self.assertTrue(all(f & 2 for f in self.link_flags(copy)))
+
+    def test_the_marks_write_a_repaired_copy_whole(self):
+        copy = self.copy_of(HYPERREF_MERGE)
+        mark = R.PageAnnotation(0, "Highlight", [(20.0, 20.0, 280.0, 40.0)],
+                                "", (1.0, 1.0, 0.0))
+        done = MUPDF.apply_annotations(copy, additions=[mark],
+                                       runner=R.KillableRunner(), w1=False,
+                                       full=self.full)
+        self.assertEqual(done.saved_to, self.full)
+        self.assertEqual(len(done.added), 1)
+        self.assertEqual([r.kind for r in done.records], ["Highlight"])
+        self.assertTrue(self.same_bytes(copy, HYPERREF_MERGE))
+        self.assertEqual([a.kind for a in MUPDF.annotations(self.full)
+                          if a.kind == "Highlight"], ["Highlight"])
+        # ... and the print rules then append to the whole copy.
+        self.assertEqual(MUPDF.prepare_print(R.KillableRunner(), self.full),
+                         self.full)
+        self.assertTrue(all(f & 2 for f in self.link_flags(self.full)))
+
+    def test_a_save_without_full_is_refused_as_before(self):
+        copy = self.copy_of(HYPERREF_MERGE)
+        mark = R.PageAnnotation(0, "Highlight", [(20.0, 20.0, 280.0, 40.0)],
+                                "", (1.0, 1.0, 0.0))
+        with self.assertRaises(R.RepairedFile):
+            MUPDF.apply_annotations(copy, additions=[mark])
+        self.assertTrue(self.same_bytes(copy, HYPERREF_MERGE))
+        self.assertFalse(os.path.exists(self.full))
+
+    def test_an_unrepaired_save_appends_with_full_named(self):
+        copy = self.copy_of(fixture("links.pdf"))
+        mark = R.PageAnnotation(0, "Highlight", [(20.0, 20.0, 280.0, 40.0)],
+                                "", (1.0, 1.0, 0.0))
+        done = MUPDF.apply_annotations(copy, additions=[mark],
+                                       runner=R.KillableRunner(), w1=False,
+                                       full=self.full)
+        self.assertIsNone(done.saved_to)
+        self.assertFalse(os.path.exists(self.full))
+        with open(fixture("links.pdf"), "rb") as a, open(copy, "rb") as b:
+            self.assertTrue(b.read().startswith(a.read()))
+
+
+class TestBeside(unittest.TestCase):
+    """The whole copy's path, beside the chain's (C-L8)."""
+
+    def test_a_plain_path(self):
+        self.assertEqual(R.beside("/a/b/source.pdf", "rewritten.pdf"),
+                         "/a/b/rewritten.pdf")
+
+    def test_a_scratch_copy_stays_one(self):
+        copy = R.ScratchCopy("/host/tmp/job/source.pdf",
+                             "/tmp/job/source.pdf")
+        whole = R.beside(copy, "rewritten.pdf")
+        self.assertIsInstance(whole, R.ScratchCopy)
+        self.assertEqual(whole, "/host/tmp/job/rewritten.pdf")
+        self.assertEqual(whole.tool_path, "/tmp/job/rewritten.pdf")
+
+    def test_a_windows_scratch_copy(self):
+        copy = R.ScratchCopy("\\\\wsl.localhost\\Ubuntu\\tmp\\job\\"
+                             "source.pdf", "/tmp/job/source.pdf")
+        whole = R.beside(copy, "rewritten.pdf")
+        self.assertEqual((whole, whole.tool_path), (
+            "\\\\wsl.localhost\\Ubuntu\\tmp\\job\\rewritten.pdf",
+            "/tmp/job/rewritten.pdf"))
 
 
 # ------------------------------------------------------------------- T6

@@ -36,10 +36,14 @@ STATE = "state.js"
 STATE_TMP = "state.tmp"
 PAGE = "print.html"
 SOURCE = "source.pdf"
+# The print chain's copy written whole, beside it, when mutool will not add
+# to the copy because it had to repair it (renderer._SAVE_COPY_JS; C-L8).
+REWRITTEN = "rewritten.pdf"
 
 # Every name a job can leave behind. The sweep unlinks these and nothing
 # else; a folder that holds anything more stays.
 _OURS = re.compile(r"^(?:print\.html|state\.js|state\.tmp|source\.pdf|"
+                   r"rewritten\.pdf|"
                    r"pdfpane-print\.json|pdfpane-print\.lock|"
                    r"page-\d{4,}\.(?:jpg|png|part|pnm)|"
                    r"chunk-\d+\.pdf|chunk-\d+-\d+\.png)$")
@@ -446,8 +450,10 @@ def unlink_ours(folder, entries, keep=()):
     return not stuck
 
 
-# The page PNMs, and the print chain's own copy of the document (W-7).
-_SCRATCH_ENTRY = re.compile(r"^(page-\d{4,}\.pnm|source\.pdf)$")
+# The page PNMs, and the print chain's own copy of the document (W-7),
+# written whole there too when it had to be (REWRITTEN).
+_SCRATCH_ENTRY = re.compile(r"^(page-\d{4,}\.pnm|source\.pdf|"
+                            r"rewritten\.pdf)$")
 
 
 def clear_scratch(path, job_name):

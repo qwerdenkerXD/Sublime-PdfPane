@@ -256,7 +256,7 @@ class TestSweepChoice(unittest.TestCase):
 
     def test_our_names(self):
         for name in ("print.html", "state.js", "state.tmp", "source.pdf",
-                     "pdfpane-print.json", "page-0001.jpg", "page-0001.png",
+                     "rewritten.pdf", "pdfpane-print.json", "page-0001.jpg", "page-0001.png",
                      "page-0001.part", "page-0001.pnm", "page-12345.jpg",
                      "chunk-3.pdf", "chunk-3-1.png", "chunk-12-04.png"):
             self.assertTrue(P.is_ours(name), name)
@@ -340,6 +340,14 @@ class TestSweepOnRealFiles(unittest.TestCase):
 
     def test_its_wsl_side_folder_goes_with_it(self):
         scratch = self.wsl_side("pdfpane-print-w")
+        job = self.done("pdfpane-print-w", 1, scratch=scratch)
+        P.sweep_folder(self.root, keep_latest=False)
+        self.assertFalse(os.path.exists(scratch) or os.path.exists(job))
+
+    def test_with_the_whole_copy_in_it_too(self):
+        """C-L8: the chain's copy written whole there goes as well."""
+        scratch = self.wsl_side("pdfpane-print-w", (
+            "page-0001.pnm", P.SOURCE, P.REWRITTEN))
         job = self.done("pdfpane-print-w", 1, scratch=scratch)
         P.sweep_folder(self.root, keep_latest=False)
         self.assertFalse(os.path.exists(scratch) or os.path.exists(job))

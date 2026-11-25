@@ -1639,6 +1639,22 @@ class ScratchCopy(str):
         return self
 
 
+def beside(path, name):
+    """The file `name` in the folder of the print chain's copy `path`: a
+    ScratchCopy's sibling a ScratchCopy too, each of its two paths with
+    its own leaf swapped (the host's a \\wsl.localhost path on Windows,
+    the tool's WSL's), any other path's a plain path. Read by attribute,
+    as ScratchCopy is."""
+    tool = getattr(path, "tool_path", None)
+    if tool is None:
+        return os.path.join(os.path.dirname(path), name)
+
+    def swapped(p):
+        cut = max(p.rfind("/"), p.rfind("\\"))
+        return p[:cut + 1] + name
+    return ScratchCopy(swapped(path), swapped(tool))
+
+
 def is_wsl_override(path):
     r"""Is an explicit tool path one PdfPane runs inside WSL? On Windows only:
     a WSL UNC path (\\wsl$ or \\wsl.localhost, either slash or behind
@@ -3244,9 +3260,12 @@ class Backend:
         """Whether this backend has every tool a print needs."""
         return False
 
-    def prepare_print(self, runner, pdf, password=None, timeout=120):
-        """Make a COPY of a document print as it should, in place; returns
-        whether the document allows printing."""
+    def prepare_print(self, runner, pdf, password=None, timeout=120,
+                      full=None):
+        """Make a COPY of a document print as it should, in place. Returns
+        the prepared copy's path -- `pdf`, or `full` where the copy had to
+        be written whole there (C-L8) -- or None when the document does not
+        allow printing."""
         raise RendererError("the %s backend cannot print" % self.name)
 
     def print_chunk(self, runner, pdf, out_dir, pages, dpi, password=None,
@@ -3305,6 +3324,32 @@ function reportLock() { print(pw ? "BADPASSWORD" : "PASSWORD"); }
 function saveIncremental() {
 	doc.getTrailer().delete("XRefStm");
 	doc.save(scriptArgs[0], "incremental");
+}
+"""
+
+# A print's save into its THROWAWAY copy (C-L8), and only that: the print
+# rules' bake and the unsaved marks. saveCopy(full) appends, as every save
+# does; when mutool refuses that because it had to repair the file (EOF
+# 3.1 -- every pdfunite output is one), it writes the whole document to
+# `full` instead, a file beside the copy, and says "FULL": the chain goes
+# on from there. Never on the refusal of anything else, and never without
+# `full` -- a save of the reader's own file has none, and calls
+# saveIncremental() as before. Measured 1.23.10: the refusal is thrown
+# before a byte is written, the copy is left as it was, and the whole
+# write keeps the document's encryption.
+_SAVE_COPY_JS = r"""
+function saveCopy(full) {
+	try {
+		saveIncremental();
+		return scriptArgs[0];
+	} catch (e) {
+		if (!full || String(e).indexOf(
+				"Can't do incremental writes on a repaired file") < 0)
+			throw e;
+	}
+	doc.save(full, "");
+	print("FULL");
+	return full;
 }
 """
 
@@ -3665,7 +3710,7 @@ if (locked) {
 }
 """
 
-_FLUSH_JS = _OPEN_JS + _READ_MARK_JS + _WALK_JS + r"""
+_FLUSH_JS = _OPEN_JS + _SAVE_COPY_JS + _READ_MARK_JS + _WALK_JS + r"""
 function near(a, b) { return Math.abs(a - b) < %(near)s; }
 function noteText(t) {
 	return String(t).replace(/\r\n/g, "\n").replace(/\r/g, "\n");
@@ -3807,11 +3852,17 @@ if (locked) {
 	print("SAVING");
 	print(PAD);
 	/*SPIN saving*/
-	saveIncremental();
+	/* ops.full: the print's copy only (_SAVE_COPY_JS); the read below is of
+	 * the file the save wrote. */
+	var savedTo = scriptArgs[0];
+	if (ops.full)
+		savedTo = saveCopy(ops.full);
+	else
+		saveIncremental();
 	/*SPIN saved*/
 	print("SAVED");
 	print(PAD);
-	var fresh = Document.openDocument(scriptArgs[0]);
+	var fresh = Document.openDocument(savedTo);
 	if (fresh.needsPassword()) fresh.authenticatePassword(pw);
 	walk(fresh, ops.walk || [], touched);
 }
@@ -4533,6 +4584,8 @@ if (locked) {
 # incrementally, so that `mutool draw` draws the page as Acrobat prints it:
 # draw and pdftoppm follow the SCREEN's annotation and layer rules (measured,
 # docs/PLAN.md). The copy keeps its encryption: an incremental save appends.
+# A copy mutool had to repair is written whole to scriptArgs[2] instead,
+# when the caller names one (_SAVE_COPY_JS; C-L8).
 #
 #   - An annotation (a widget too) without the Print flag (bit 4) gets
 #     Hidden (bit 2); NoView (bit 32) is cleared, so NoView+Print prints.
@@ -4543,7 +4596,7 @@ if (locked) {
 #
 # The same run says whether the document allows printing at all, before it
 # changes anything: "PRINT 1" or "PRINT 0". Then "BAKED <annots> <layers>".
-_PRINT_RULES_JS = _OPEN_JS + r"""
+_PRINT_RULES_JS = _OPEN_JS + _SAVE_COPY_JS + r"""
 function bake() {
 	var PRINT = 4, HIDDEN = 2, NOVIEW = 32, n = doc.countPages();
 	var changed = 0, ocgs = 0, touched = false;
@@ -4610,7 +4663,7 @@ function bake() {
 		touched = true;
 	}
 	if (changed || touched)
-		saveIncremental();
+		saveCopy(scriptArgs.length > 2 ? scriptArgs[2] : "");
 	print("BAKED " + changed + " " + ocgs);
 }
 if (locked) {
@@ -5012,6 +5065,10 @@ class Flushed:
         # W1's copy-in failed (exit 71), and the save was written in place
         # instead, slowly (W-5): the caller's status line says so once.
         self.in_place_fallback = False
+        # The print's copy was written whole, to this path, because mutool
+        # would not add to it (apply_annotations' `full`; C-L8); None when
+        # the save appended, as every other save does.
+        self.saved_to = None
 
 
 # W1 (step 14; design 14.23.14.1): the 50 MB flush of a /mnt/<letter> PDF
@@ -5689,7 +5746,7 @@ class MuPdfBackend(Backend):
 
     def apply_annotations(self, pdf, removals=(), edits=(), additions=(),
                           password=None, author="", claim=False, runner=None,
-                          w1=True, expect=None, read_pages=None):
+                          w1=True, expect=None, read_pages=None, full=None):
         """Change the annotations of `pdf`, in place, in ONE mutool run
         with one incremental save (_FLUSH_JS): `removals` (annotation,
         base) pairs, `edits` (annotation, new text, base) triples, then
@@ -5736,6 +5793,13 @@ class MuPdfBackend(Backend):
         (R-C); a report the timeout cut after SAVED is believed for SAVED
         and its op lines, and the records it cut are read once more, on
         their pages (R-B). With no SAVED, a timeout raises TimedOut.
+
+        `full` is the print's alone (C-L8): its chain's copy is PdfPane's
+        throwaway file, and when mutool refuses to add to it because it had
+        to repair it, the whole document is written to `full`, beside it
+        (_SAVE_COPY_JS), and the Flushed's `saved_to` says so. Never W1's:
+        a run with `full` is always this in-place one. A save of the
+        reader's file passes none, and is refused as before.
         """
         spec = {"remove": [], "edit": [], "add": []}
         for annot, base in removals or ():
@@ -5763,6 +5827,8 @@ class MuPdfBackend(Backend):
         for entry in spec["edit"]:
             walk.update(read_pages.get(entry["obj"], ()))
         spec["walk"] = sorted(int(page) for page in walk)
+        if full is not None:
+            spec["full"] = self.path(full)
         # In the script's source, every character as itself, not an argument
         # (review F2; the comment at `var ops`). Escaped still: U+2028 and
         # U+2029, which MuJS's JSON.parse refuses raw, and a lone surrogate,
@@ -5777,7 +5843,7 @@ class MuPdfBackend(Backend):
         literal = "JSON.parse(%s)" % json.dumps(inner, ensure_ascii=False)
         script = _FLUSH_JS.replace("/*SPEC*/null", literal, 1)
         fallback = False
-        if w1 and self.w1_applies(pdf):
+        if w1 and full is None and self.w1_applies(pdf):
             done = self._apply_w1(pdf, script, password, runner, expect)
             if done is not None:
                 return done
@@ -5792,9 +5858,12 @@ class MuPdfBackend(Backend):
             timeout=savenet.FLUSH_TIMEOUT,
             grace=(savenet.FLUSH_GRACE, _appending))
         done = self._flushed(rc, out, err, pdf, password)
+        if full is not None and "FULL" in _script_lines(out):
+            done.saved_to = full
         if _cut_short(rc, err):
             self._read_cut_records(done, _report_lines(out, True), spec,
-                                   read_pages, pdf, password)
+                                   read_pages, done.saved_to or pdf,
+                                   password)
         done.in_place_fallback = fallback
         return done
 
@@ -6192,26 +6261,31 @@ class MuPdfBackend(Backend):
         lines = _decode(out).splitlines()
         return _df_free(lines[-1]) if rc == 0 and lines else None
 
-    def prepare_print(self, runner, pdf, password=None, timeout=120):
-        """Bake the print rules into `pdf`, a COPY, in place. Returns whether
-        the document allows printing; a document that does not is left as
-        it was."""
-        rc, out, err = self._run_js(_PRINT_RULES_JS, pdf, password=password,
-                                    timeout=timeout, runner=runner)
+    def prepare_print(self, runner, pdf, password=None, timeout=120,
+                      full=None):
+        """Bake the print rules into `pdf`, a COPY, in place. Returns its
+        path, or None when the document does not allow printing (it is then
+        left as it was). With `full`, a copy mutool will not add to, as it
+        had to repair it, is written whole to `full` instead, and `full` is
+        returned (_SAVE_COPY_JS; C-L8)."""
+        rc, out, err = self._run_js(_PRINT_RULES_JS, pdf,
+                                    args=(self.path(full),) if full else (),
+                                    password=password, timeout=timeout,
+                                    runner=runner)
         _raise_for_stderr(err, os.path.basename(pdf), password)
         self._raise_for_lock(out, pdf, password)
         if _write_error(err):
             raise PrintFailed(PRINT_WRITE,
                               failure_reason(rc, err, self.mode == "wsl"))
         if re.search(r"^PRINT 0$", out, re.M):
-            return False
+            return None
         if not (re.search(r"^PRINT 1$", out, re.M)
                 and re.search(r"^BAKED ", out, re.M)):
             raise RendererError(
                 failure_reason(rc, err, self.mode == "wsl",
                                self.refusal_statuses)
                 or "the print rules could not be applied")
-        return True
+        return full if full and re.search(r"^FULL$", out, re.M) else pdf
 
     def print_chunk(self, runner, pdf, out_dir, pages, dpi, password=None,
                     timeout=120, key=0, scratch=None):
@@ -6540,9 +6614,11 @@ class PopplerBackend(Backend):
         what applies the print rules here (see print_chunk)."""
         return "pdftocairo" in self.tools
 
-    def prepare_print(self, runner, pdf, password=None, timeout=120):
-        """Whether the document allows printing, from pdfinfo. Nothing to
-        bake: pdftocairo applies the print rules chunk by chunk."""
+    def prepare_print(self, runner, pdf, password=None, timeout=120,
+                      full=None):
+        """`pdf` when the document allows printing (pdfinfo says), else
+        None. Nothing to bake, so nothing is written and `full` is never
+        used: pdftocairo applies the print rules chunk by chunk."""
         rc, out, err = runner.run(self.argv("pdfinfo", *(
             self._pw(password) + [self.path(pdf)])), timeout=timeout)
         out = _decode(out)
@@ -6552,7 +6628,9 @@ class PopplerBackend(Backend):
                 failure_reason(rc, err, self.mode == "wsl",
                                self.refusal_statuses)
                 or "pdfinfo failed on the copy")
-        return not re.search(r"^Encrypted:.*\bprint:no\b", out, re.M)
+        if re.search(r"^Encrypted:.*\bprint:no\b", out, re.M):
+            return None
+        return pdf
 
     def print_chunk(self, runner, pdf, out_dir, pages, dpi, password=None,
                     timeout=120, key=0, scratch=None):
