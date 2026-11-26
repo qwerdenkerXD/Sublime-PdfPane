@@ -21980,8 +21980,11 @@ def raw_save(tool, mode, path, choose):
         printed += "\n" + (view.get_status("pdfpane_sync") or "")
         after = [a for page in sorted(viewer.annots_by_page)
                  for a in viewer.annots_by_page[page]]
+        # An orphan's console line names its object; a line that names
+        # none counts against every mark.
         orphaned = {int(n) for n in ORPHANED_OBJECT.findall(printed)}
-        if "not written" in printed or "no longer fit" in printed:
+        if not orphaned and ("not written" in printed
+                             or "no longer fit" in printed):
             orphaned.add(-1)
     else:
         backend = win_mupdf()
