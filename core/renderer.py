@@ -3636,7 +3636,7 @@ if (locked) {
 # where a removal and an addition would drop it, and it is a raw write: its
 # text (and /T, /M as annotation_edit says) put straight into the
 # dictionary, no setter and no update(), so the producer's /AP, /Rect and
-# every other key stay -- update() replaced another program's look and, on
+# every other key but /RC stay (its own popup's copies follow it) -- update() replaced another program's look and, on
 # mutool 1.23.10, moved its /Rect (raw-edit W1). A FreeText, whose look
 # mupdf draws from its text, is redrawn (setContents, update()), its READ
 # rect kept (measured, 1.23.10 and 1.28.5).

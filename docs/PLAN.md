@@ -198,7 +198,7 @@ the native path, discovery and wsl code are unchanged; the tab's Python side is 
 - 1562, `noap_pdf` page 1 and `popup_pdf` (F1's op before F2's): an own popup's copies, its /RC, the plain popup, the
   exact keys; the popup F2 shares but F1 owns identical in "F2 alone" and carrying F1's text when both are edited.
 Red on master de10581 (rows commit 90d2655): 1560 (b) and (c) on own /AP and /Rotate 90, (b) on no /AP too
-(update() writes mupdf's /AP and /Rect into it), (e) under keep on own /AP and /Rotate 90, both tools; 1561
+(update() writes mupdf's /AP into it, and on 1.23.10 a new /Rect), (e) under keep on own /AP and /Rotate 90, both tools; 1561
 remove+edit and remove+remove on both tools, remove+edit+edit on 1.23.10; 1562 the copies, the /RC, the exact keys
 and the popup F1 owns. Green on master: edit+edit, the FreeTexts arm, the plain popup, "F2 alone".
 
@@ -212,6 +212,18 @@ R7 the /Parent check off -- 1562 "F2 alone", and with every mark F1's popup and 
 by the wrong mode -- 1560 (b), (c) everywhere, (e) under the default and keep; R11 /T without claim -- 1560 (b),
 (c), (e) under keep; R12 the popup's keys put whether it carries them or not -- 1562 the plain popup and exact keys.
 Logs: `~/.claude-scratch/pdfpane/raw-edit/logs/`.
+
+**Review (2026-11-26, `~/.claude-scratch/pdfpane/raw-edit/review.md`): land.** The JS identical to the spec's
+prototype line for line; only `_FLUSH_JS` and the `OWN_WRITE_LEAVES` comment changed. Its own rows (9781-9785,
+`raw-edit/review-ev/`), on mutool 1.23.10 and mutool.exe 1.28.5: a mixed save on one page (2 removals, 15 edits, 2
+additions, own-/AP and no-/AP marks of 12 kinds, every annotation_edit value) orphans nothing, changes exactly rule 2's
+keys and leaves untouched marks and popups byte-identical; the same on an AES-256 and an RC4-128 copy, on the W1 route
+and in the print's flush (a copy mutool must repair written whole); foreign marks edited and saved twice: nothing
+orphaned, and after a "cannot tell" save + Reload every resent op is judged PdfPane's own (no "another program");
+`pdfDate` byte-identical to `setModificationDate`. Its gate with the Windows mutool exported: 1991 OK, 59/0, 0 NOT RUN.
+Declared (class 3): row 1560's docstring misstates three master/revert cells PLAN states rightly; `writeNote`'s comment
+omits the /RC deletion; `MUPDF_FREETEXT` drops /Rect and /RD from check (b) on 1.23.10 too (a rewrite there shows only
+through the read-rect checks); master is also red on 1560 (b) no /AP and (e) under keep, both master's real behaviour.
 
 ## A Windows mutool.exe's CRLF: every native print failed  *(built 2026-11-25, branch `print-repaired`)*
 

@@ -21691,7 +21691,8 @@ OFFSET_DATES = (b"/CreationDate (D:20240101115900+01'00') "
 
 
 def foreign_pdf(path):
-    """Page 1: marks of every readable kind with their OWN /AP, /RC, /NM,
+    """Page 1: Text, Highlight, Square, Circle, Stamp and FreeText marks (and an
+    Ink, which PdfPane does not read) with their OWN /AP, /RC, /NM,
     /Subj and popups (one plain, one holding a /Contents copy), as Acrobat
     and Preview write them; page 2 the same without /AP, plus a callout
     FreeText (/IT /FreeTextCallout, /CL, /RD [100 10 10 40], /LE) and a
