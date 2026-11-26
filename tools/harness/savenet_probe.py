@@ -65,6 +65,8 @@ import atexit
 import io
 import contextlib
 import functools
+import inspect
+import json
 import os
 import re
 import shutil
@@ -7523,9 +7525,11 @@ def _():
     read_again(viewer, path)
     del STATUS[:]
     said = console(lambda: (PANELS.answer("typed on it"), sublime.drain()))
-    check("row 198: a stale booked entry at the commit: \"gone\", the text "
-          "in the console, nothing queued",
-          any("that note is gone" in m for m in STATUS)
+    check("row 198: another mark under a booked entry's number at the "
+          "commit: moved, recoloured or replaced, the text in the console, "
+          "nothing queued (his answer 2026-11-26)",
+          any("that note was moved, recoloured or replaced by another "
+              "program" in m for m in STATUS)
           and '"typed on it"' in said and not viewer.pending
           and PANELS.up is None,
           "status=%r pending=%r" % (STATUS[-1:], ops(viewer)))
@@ -7802,15 +7806,15 @@ def _():
     read_again(viewer, path)
     del STATUS[:]
     said = console(lambda: (PANELS.answer("his text"), sublime.drain()))
-    back = reopened("his text") and any(
-        "changed by another program while you typed" in m for m in STATUS)
-    PANELS.answer(PANELS.widgets[-1].text)
-    sublime.drain()
+    back = PANELS.up is not None
+    told = any("changed or replaced by another program -- your text is in "
+               "the console" in m for m in STATUS)
     ctrl_s(view)
-    check("row 180: a changed base: the panel back with his text, theirs in "
-          "the console, and the second Enter writes his",
-          back and '"theirs, meanwhile"' in said
-          and notes_in(path) == ["his text"],
+    check("row 180: a changed base: said, theirs and his text in the "
+          "console, nothing written (his decision 2026-11-26)",
+          told and not back and '"theirs, meanwhile"' in said
+          and '"his text"' in said
+          and notes_in(path) == ["theirs, meanwhile"],
           "back=%s notes=%r" % (back, notes_in(path)))
     reset()
     path = copy_of("typed gone.pdf", SMALL)
@@ -11754,10 +11758,12 @@ def _():
         ctrl_s(view)
         landed = [(a.obj, a.contents, a.author) for a in REAL.annotations(path)
                   if "HIS TYPED TEXT" in (a.contents or "")]
-        check("row 203 %s: the commit says the note is gone, his text in the "
-              "console, and nothing lands in the other mark" % case,
+        check("row 203 %s: another mark under his number: moved, "
+              "recoloured or replaced, his text in the console, and nothing "
+              "lands in the other mark (his answer 2026-11-26)" % case,
               not landed and not reopened
-              and any("that note is gone" in m for m in status)
+              and any("that note was moved, recoloured or replaced by "
+                      "another program" in m for m in status)
               and "HIS TYPED TEXT" in said
               and any(a.obj == his.obj and V.same_record(other, a)
                       and a.contents == other.contents
@@ -22267,6 +22273,1118 @@ def _(tool, arm):
     else:
         check("%s: the popup F1 owns is identical after F2's edit" % tag,
               not bad["shared"], repr(bad["shared"]))
+
+
+# ---------------------------------------------------- the note panel's rule
+
+PROVENANCE_JS = R._OPEN_JS + r"""
+var pg = doc.loadPage(%(page)d), an = pg.getAnnotations();
+for (var j = 0; j < an.length; j++) {
+	var o = an[j].getObject();
+	if (o.isIndirect() && o.asIndirect() === %(obj)d) {
+		%(act)s
+		an[j].update();
+	}
+}
+saveIncremental();
+print("TOUCHED");
+"""
+PANEL_ACTS = {
+    "author": 'an[j].setAuthor("Other");',
+    "date": 'an[j].setModificationDate(new Date());',
+    "move": 'an[j].setRect([300, 500, 318, 518]);',
+    "recolour": 'an[j].setColor([0, 1, 0]);',
+    "delete": 'pg.deleteAnnotation(an[j]); continue;',
+}
+
+
+def another_program_touches(viewer, path, key, act):
+    """Another program (mutool) changes (page, obj) by PANEL_ACTS[act], its
+    text untouched; the tab's poll claims it and the read lands."""
+    time.sleep(1.2)
+    rc, out, err = REAL._run_js(PROVENANCE_JS % {
+        "page": key[0], "obj": key[1], "act": PANEL_ACTS[act]}, path)
+    if "TOUCHED" not in out:
+        raise RuntimeError((rc, out, err))
+    viewer.stat()
+    read_again(viewer, path)
+
+
+def foreign_edit(viewer, path, key, text, how):
+    """Another program edits (page, obj)'s text. "no move": mupdf's
+    setContents alone (REAL.update_annotations: /M and author kept);
+    "date": mupdf's edit that stamps /M (PdfPane's script, no author);
+    "date and author": also signs it ("Other")."""
+    time.sleep(1.2)
+    rec = [a for a in REAL.annotations(path) if (a.page, a.obj) == key][0]
+    if how == "no move":
+        REAL.update_annotations(path, [(rec, text)])
+    else:
+        V.write_pending(REAL, path, None, [V.PendingMark(
+            "note", rec, text, base=savenet.note_text(rec.contents))],
+            "Other" if how == "date and author" else "", "claim")
+    viewer.stat()
+    read_again(viewer, path)
+
+
+def panel_enter(text):
+    del STATUS[:]
+    said = console(lambda: (PANELS.answer(text), sublime.drain()))
+    return said, list(STATUS)
+
+
+OWN_CAUSE = "PdfPane's own earlier save may have changed it"
+# The panel's two "changed" bar lines (rev 3b): another program's, which
+# writes nothing (his decision 2026-11-26), and the own one, which offers.
+REPLACED_LINE = ("PdfPane: that note was changed or replaced by another "
+                 "program -- your text is in the console")
+OWN_LINE = ("PdfPane: that note was changed or replaced, maybe by PdfPane's "
+            "own earlier save -- enter writes your text over it, esc keeps it")
+
+
+def says(status, line):
+    return any(line in m for m in status)
+
+
+@row(1540, [("no move",), ("date",), ("date and author",),
+            ("date, a new note",)])
+def _(how):
+    """Another program edits a note's text while its panel is open: Enter
+    says "changed by another program while you typed", prints their text,
+    reopens with his; a second Enter and a save write his. "date" and
+    "date and author" move /M (and /T): the same note, never "gone".
+    Revert: the panel's identity back to same_record ."""
+    tag = "row 1540 (%s)" % how
+    path = copy_of("panel foreign %s.pdf" % how.replace(" ", ""), SMALL)
+    view, viewer = open_tab(path)
+    annots_ready(viewer)
+    if how == "date, a new note":
+        viewer.note_at(0, 300.0, 400.0, "t1")
+        open_note(view, viewer, viewer.pending[-1].annot)
+        ctrl_s(view)
+        run_for(1500)
+        annots_ready(viewer)
+        key = (viewer.made[-1].page, viewer.made[-1].obj)
+        how = "date"
+    else:
+        key = made_with_text(viewer, view, "note", "t1")
+        open_note(view, viewer, held(viewer, key))
+    foreign_edit(viewer, path, key, "theirs", how)
+    said, status = panel_enter("his text")
+    back = PANELS.up is not None
+    queued = ops(viewer)
+    after = in_file(path, key)
+    print("%s: console %r; status %r; reopened %r; ops %r; file %r"
+          % (tag, said[-300:], status[-1:], back, queued, after))
+    check("%s: changed or replaced by another program: theirs and his text "
+          "in the console, nothing written" % tag,
+          status == [REPLACED_LINE] and '"theirs"' in said
+          and '"his text"' in said and not back and not queued
+          and after == "theirs", repr((said[-300:], status, queued, after)))
+
+
+@row(1541, [("author",), ("date",), ("move",), ("recolour",),
+            ("delete",)])
+def _(act):
+    """Another program changes a note but not its text while its panel is
+    open. "author", "date": the same note, its text unchanged -- Enter
+    writes his text, no line about another program. "move", "recolour":
+    PdfPane cannot tell the note from another mark under its number --
+    "moved, recoloured or replaced by another program", his text in the
+    console, nothing queued. Revert: the panel's identity back to same_record ("gone")."""
+    tag = "row 1541 (%s)" % act
+    path = copy_of("panel touch %s.pdf" % act, SMALL)
+    view, viewer = open_tab(path)
+    annots_ready(viewer)
+    key = made_with_text(viewer, view, "note", "t1")
+    open_note(view, viewer, held(viewer, key))
+    another_program_touches(viewer, path, key, act)
+    said, status = panel_enter("his text")
+    queued = ops(viewer)
+    print("%s: console %r; status %r; ops %r"
+          % (tag, said[-200:], status[-1:], queued))
+    if act in ("author", "date"):
+        # rev 3 (G1): an author or date moved is a change too: said, his
+        # text kept, nothing queued before a second Enter.
+        ok = (status == [REPLACED_LINE] and '"his text"' in said
+              and PANELS.up is None and not queued)
+    elif act == "delete":
+        ok = (status == ["PdfPane: that note is gone -- your text is in the "
+                         "console"] and '"his text"' in said
+              and not queued and PANELS.up is None)
+    else:
+        ok = (any("moved, recoloured or replaced by another program" in m
+                  for m in status) and '"his text"' in said
+              and not queued and PANELS.up is None)
+    check("%s: the line says what PdfPane saw" % tag, ok,
+          repr((said[-200:], status, queued)))
+
+
+def keep_original(original):
+    """after_run: the file's own bytes put back after PdfPane's run (its
+    append undone, the date moved): "cannot tell", nothing of it landed."""
+    def put_back(target):
+        with open(target, "wb") as fh:
+            fh.write(original)
+    return put_back
+
+
+@row(1542, [(mode, arm) for mode in ("default", "keep")
+            for arm in ("open before", "open after, reload",
+                        "open after, read")])
+def _(mode, arm):
+    """PdfPane's own save of a note's edit (t2) ends "cannot tell" and its
+    append landed; a panel open on the note from before the read: Enter
+    says PdfPane's own earlier save may have changed it -- never "another
+    program", never "gone" -- prints what it reads now, reopens with his
+    t3; a second Enter queues t3 on the note as it reads. Reverts:
+    the own flag never set (keep: "changed by another program"; default under the
+    old identity: "gone")."""
+    tag = "row 1542 (%s, %s)" % (mode, arm)
+    path = copy_of("panel own %s %s.pdf" % (mode, arm.split(",")[-1]
+                                            .strip()), SMALL)
+    with edit_mode(mode):
+        view, viewer = open_tab(path)
+        annots_ready(viewer)
+        key = made_with_text(viewer, view, "note", "t1")
+        if arm == "open before":
+            time.sleep(1.2)
+            viewer.note_annotation(held(viewer, key), "t2")
+            open_note(view, viewer, held(viewer, key))
+            with slow_save(timeout=1.5, grace=2.0, saved=6000):
+                first = console(lambda: (menu_save(view), run_for(1500)))
+            run_for(1500)
+            read_again(viewer, path)
+        else:
+            viewer, first = cannot_tell_save(view, viewer, key, "t2",
+                                             reload=False)
+            open_note(view, viewer, held(viewer, key))
+            if "reload" in arm:
+                reload_tab(view)
+                run_for(3000)
+                viewer = V.for_view(view)
+                annots_ready(viewer)
+            else:
+                read_again(viewer, path)
+        landed = in_file(path, key)
+        said, status = panel_enter("t3")
+        back = reopened("t3")
+        PANELS.answer(PANELS.widgets[-1].text if back else "")
+        sublime.drain()
+        queued = [(o, t, s) for o, _b, t, s in ops(viewer)]
+        reload_tab(view)
+        run_for(3000)
+        viewer = V.for_view(view)
+        annots_ready(viewer)
+        mark_elsewhere(viewer)
+        printed, sync = console(lambda: (ctrl_s(view), run_for(1500))), \
+            view.get_status("pdfpane_sync")
+        after = in_file(path, key)
+    print("%s: SAVE console %r; sync %r; after %r"
+          % (tag, printed[-400:], sync, after))
+    check("%s: the save writes t3 and lists t2 as PdfPane's own" % tag,
+          after is not None and after.startswith("t3")
+          and any(l.startswith(UNSURE_ORPHAN) and '"t2"' in l
+                  for l in printed.splitlines())
+          and "another program" not in printed,
+          repr((printed[-400:], sync, after)))
+    print("%s: first %r; landed %r; console %r; status %r; reopened %r; "
+          "ops %r" % (tag, first[-80:], landed, said[-250:], status[-1:],
+                      back, queued))
+    check("%s: PdfPane's own save is never another program's" % tag,
+          "cannot tell" in first and landed.startswith("t2") and back
+          and says(status, OWN_LINE)
+          and not any("another program" in m or "gone" in m for m in status)
+          and "another program" not in said and json.dumps(landed) in said
+          and ("note", "t3", False) in queued,
+          repr((said[-250:], status, queued)))
+
+
+@row(1543, [("unchanged",), ("then another program",)])
+def _(arm):
+    """PdfPane's own save ends "cannot tell" with nothing of it in the file
+    (its append undone); a panel opened before it, and a read that shows
+    the note as the panel has it. "unchanged": Enter queues his text, no
+    line. "then another program": another program then edits the note --
+    Enter says "changed by another program" (the read showed PdfPane's
+    write was not there), never PdfPane's own. Revert: a read never clears the flag ("then another program" says PdfPane's own)."""
+    tag = "row 1543 (%s)" % arm
+    path = copy_of("panel own unlanded %s.pdf" % arm.split()[0], SMALL)
+    view, viewer = open_tab(path)
+    annots_ready(viewer)
+    key = made_with_text(viewer, view, "note", "t1")
+    time.sleep(1.2)
+    viewer.note_annotation(held(viewer, key), "t2")
+    open_note(view, viewer, held(viewer, key))
+    original = read(path)
+    with slow_save(timeout=1.5, grace=2.0, saved=6000,
+                   after_run=keep_original(original)):
+        first = console(lambda: (menu_save(view), run_for(1500)))
+    run_for(1500)
+    viewer.stat()
+    read_again(viewer, path)
+    landed = in_file(path, key)
+    if arm != "unchanged":
+        foreign_edit(viewer, path, key, "theirs", "date")
+    said, status = panel_enter("t3")
+    print("%s: first %r; landed %r; console %r; status %r"
+          % (tag, first[-80:], landed, said[-200:], status[-1:]))
+    if arm == "unchanged":
+        ok = landed == "t1" and not any("changed" in m for m in status)
+    else:
+        ok = (landed == "t1" and says(status, REPLACED_LINE)
+              and OWN_CAUSE not in said)
+    check("%s: an own write the read showed absent is not PdfPane's" % tag,
+          "cannot tell" in first and ok, repr((first[-80:], said[-200:],
+                                                status)))
+
+
+@row(1544)
+def _():
+    """U1-1 under an open panel: another program writes the note between
+    PdfPane's SAVED and its run's re-read (GAP_JS): the read-back is not
+    what PdfPane wrote, so the panel is not rebased -- Enter says "changed
+    by another program", their text in the console; never a silent write
+    over theirs. Revert: the edit's rebase without the text test (the panel rebased on their
+    record: Enter queues his text over theirs in silence)."""
+    tag = "row 1544"
+    path = copy_of("panel gap write.pdf", SMALL)
+    view, viewer = open_tab(path)
+    annots_ready(viewer)
+    key = made_with_text(viewer, view, "note", "t1")
+    time.sleep(1.2)
+    viewer.note_annotation(held(viewer, key), "mine")
+    open_note(view, viewer, held(viewer, key))
+    with slow_save(timeout=60, grace=60,
+                   saved=GAP_JS % {"page": key[0], "obj": key[1]}):
+        first = console(lambda: (ctrl_s(view), run_for(1500)))
+    annots_ready(viewer)
+    said, status = panel_enter("his text")
+    print("%s: file %r; console %r; status %r"
+          % (tag, in_file(path, key), said[-200:], status[-1:]))
+    check("%s: their write in the gap is another program's" % tag,
+          in_file(path, key) == "theirs in the gap"
+          and says(status, REPLACED_LINE) and '"theirs in the gap"' in said,
+          repr((said[-200:], status)))
+
+
+@row(1545, [("default",), ("keep",), ("a new note",)])
+def _(mode):
+    """R-B (U1-2) under an open panel: PdfPane's edit is written (CHANGED,
+    SAVED) and nothing of it read back; the tab's read then lands. Enter
+    says PdfPane's own earlier save may have changed it, never "another
+    program" or "gone". Revert: the own flag never set."""
+    tag = "row 1545 (%s)" % mode
+    path = copy_of("panel unread %s.pdf" % mode, SMALL)
+    if mode == "a new note":
+        view, viewer = open_tab(path)
+        annots_ready(viewer)
+        viewer.note_at(0, 300.0, 400.0, "t1")
+        open_note(view, viewer, viewer.pending[-1].annot)
+        with nothing_read_back():
+            first = console(lambda: (ctrl_s(view), run_for(1500)))
+        run_for(1500)
+        annots_ready(viewer)
+        read_again(viewer, path)
+        said, status = panel_enter("t3")
+        texts = [a.contents for a in REAL.annotations(path)
+                 if a.kind == "Text"]
+        print("%s: first %r; file %r; console %r; status %r; ops %r"
+              % (tag, first[-120:], texts, said[-200:], status[-1:],
+                 ops(viewer)))
+        check("%s: a new note written and never read back is not gone"
+              % tag, "could not be read back" in first and texts == ["t1"]
+              and not any("gone" in m for m in status),
+              repr((first[-120:], said[-200:], status)))
+        return
+    with edit_mode(mode):
+        view, viewer = open_tab(path)
+        annots_ready(viewer)
+        key = made_with_text(viewer, view, "note", "t1")
+        time.sleep(1.2)
+        viewer.note_annotation(held(viewer, key), "t2")
+        open_note(view, viewer, held(viewer, key))
+        with nothing_read_back():
+            first = console(lambda: (ctrl_s(view), run_for(1500)))
+        run_for(1500)
+        annots_ready(viewer)
+        read_again(viewer, path)
+        said, status = panel_enter("t3")
+    print("%s: first %r; file %r; console %r; status %r"
+          % (tag, first[-80:], in_file(path, key), said[-200:], status[-1:]))
+    check("%s: an own write never read back is never another program's"
+          % tag, "could not be read back" in first
+          and says(status, OWN_LINE)
+          and not any("another program" in m or "gone" in m for m in status),
+          repr((first[-120:], said[-200:], status)))
+
+
+@row(1546, [("confirmed, clone",), ("unsure, clone",)])
+def _(arm):
+    """A Split View clone: the panel opened from the clone's window, the
+    save from the tab. "confirmed": the flush rebases the panel -- Enter
+    queues his text, no line. "unsure": the own line, as from the tab.
+    Revert: the own flag never set ("unsure, clone" red)."""
+    tag = "row 1546 (%s)" % arm
+    path = copy_of("panel clone %s.pdf" % arm.split(",")[0], SMALL)
+    view, viewer = open_tab(path)
+    annots_ready(viewer)
+    key = made_with_text(viewer, view, "note", "t1")
+    other = clone(view)
+    time.sleep(1.2)
+    viewer.note_annotation(held(viewer, key), "t2")
+    open_note(other, viewer, held(viewer, key))
+    if arm.startswith("confirmed"):
+        first = console(lambda: (ctrl_s(view), run_for(1500)))
+        annots_ready(viewer)
+    else:
+        with slow_save(timeout=1.5, grace=2.0, saved=6000):
+            first = console(lambda: (ctrl_s(view), run_for(1500)))
+        run_for(1500)
+        read_again(viewer, path)
+    said, status = panel_enter("t3")
+    print("%s: first %r; file %r; console %r; status %r"
+          % (tag, first[-80:], in_file(path, key), said[-200:], status[-1:]))
+    if arm.startswith("confirmed"):
+        ok = status == ["PdfPane: note written -- ctrl+s to keep it"]
+    else:
+        ok = ("cannot tell" in first and says(status, OWN_LINE)
+              and not any("another program" in m for m in status))
+    check("%s: the clone's panel says what PdfPane saw" % tag, ok,
+          repr((first[-80:], said[-200:], status)))
+
+
+
+# ---- the note panel's rule: attack 1's rows
+
+FOREIGN_JS = R._OPEN_JS + r"""
+var pg = doc.loadPage(0);
+var a = pg.createAnnotation("%(kind)s");
+a.setRect([100, 100, 118, 118]); a.setContents("t1");
+a.setColor(%(colour)s); a.setAuthor("Other"); a.update();
+/* as Acrobat or Preview write one: its own /AP, a /Rect of its own size */
+a.getObject().put("Rect", %(rect)s);
+saveIncremental();
+print("FOREIGN");
+"""
+ATK_FOREIGN = {"Text": ("[1, 1, 0]", "[100, 100, 120, 120]"),
+           "Square": ("[1, 0, 0]", "[100, 100, 160, 140]")}
+
+
+def foreign_mark(path, kind):
+    """Another program's mark (kind) with its own /AP, before the tab
+    opens: its (page, obj)."""
+    colour, rect = ATK_FOREIGN[kind]
+    rc, out, err = REAL._run_js(FOREIGN_JS % {"kind": kind, "colour": colour,
+                                              "rect": rect}, path)
+    if "FOREIGN" not in out:
+        raise RuntimeError((rc, out, err))
+    recs = [a for a in REAL.annotations(path) if a.kind == kind]
+    return recs[-1].page, recs[-1].obj
+
+
+def rects_in(path, key):
+    for a in REAL.annotations(path):
+        if (a.page, a.obj) == tuple(key):
+            return a.rects
+    return None
+
+
+@row(1550, [(kind, case) for kind in ("Text", "Square")
+            for case in ("confirmed", "cannot tell", "R-B", "gap")])
+def _(kind, case):
+    """A mark another program made (its own /AP, a /Rect of its own size),
+    edited by PdfPane under an open panel. PdfPane's raw edit (d1546a2)
+    moves nothing: "confirmed" writes, "cannot tell" and R-B give the own
+    line, never "moved". "gap": another program edits it inside PdfPane's
+    run with mupdf's update(), which redraws it -- moved (Text, 20 -> 18
+    pt) or not (Square): the moved line or the changed-or-replaced one."""
+    tag = "row 1550 (%s, %s)" % (kind, case)
+    path = copy_of("atk foreign %s %s.pdf" % (kind, case), SMALL)
+    key = foreign_mark(path, kind)
+    before = rects_in(path, key)
+    view, viewer = open_tab(path)
+    annots_ready(viewer)
+    time.sleep(1.2)
+    viewer.note_annotation(held(viewer, key), "t2")
+    open_note(view, viewer, held(viewer, key))
+    first = ""
+    if case == "confirmed":
+        first = console(lambda: (ctrl_s(view), run_for(1500)))
+        annots_ready(viewer)
+    elif case == "cannot tell":
+        with slow_save(timeout=1.5, grace=2.0, saved=6000):
+            first = console(lambda: (menu_save(view), run_for(1500)))
+        run_for(1500)
+        read_again(viewer, path)
+    elif case == "R-B":
+        with nothing_read_back():
+            first = console(lambda: (ctrl_s(view), run_for(1500)))
+        run_for(1500)
+        annots_ready(viewer)
+        read_again(viewer, path)
+    else:
+        with slow_save(timeout=60, grace=60,
+                       saved=GAP_JS % {"page": key[0], "obj": key[1]}):
+            first = console(lambda: (ctrl_s(view), run_for(1500)))
+        annots_ready(viewer)
+    after = rects_in(path, key)
+    text = in_file(path, key)
+    said, status = panel_enter("t3")
+    print("%s: rects before %r after %r; file %r; first %r; console %r; "
+          "status %r" % (tag, before, after, text, first[-100:], said[-250:],
+                         status[-1:]))
+    moved_line = any("moved, recoloured or replaced" in m for m in status)
+    if case == "confirmed":
+        ok = status == ["PdfPane: note written -- ctrl+s to keep it"]
+    elif case == "gap":
+        # GAP_JS's own update() redraws the mark: another program moved
+        # it when its read rects moved past NEAR_PT (Text 20 -> 18 pt), and
+        # only re-signed it otherwise (Square +0.5 pt).
+        moved = any(abs(x - y) >= savenet.NEAR_PT
+                    for r, q in zip(before, after) for x, y in zip(r, q))
+        ok = (moved_line if moved else says(status, REPLACED_LINE))
+        moved_line = False
+    else:
+        ok = says(status, OWN_LINE)
+    check("%s: the line says who moved or changed it" % tag,
+          ok and not moved_line,
+          repr((before, after, status)))
+
+
+def rb_new_note(path):
+    """1545's 'a new note': a note added, its panel open, written with
+    nothing read back, then the tab's read. (view, viewer, key)."""
+    view, viewer = open_tab(path)
+    annots_ready(viewer)
+    viewer.note_at(0, 300.0, 400.0, "t1")
+    open_note(view, viewer, viewer.pending[-1].annot)
+    with nothing_read_back():
+        first = console(lambda: (ctrl_s(view), run_for(1500)))
+    run_for(1500)
+    annots_ready(viewer)
+    read_again(viewer, path)
+    recs = [a for a in REAL.annotations(path) if a.kind == "Text"
+            and a.contents == "t1"]
+    return view, viewer, (recs[-1].page, recs[-1].obj), first
+
+
+@row(1551, [("their text",), ("moved",), ("recoloured",)])
+def _(arm):
+    """R-B on a new note (1545): the panel is re-keyed with no
+    record, so no read ever confirms it and no identity is ever asked.
+    A read shows his t1; then another program edits / moves / recolours it.
+    The rule says: "changed by another program" / "moved, recoloured or
+    replaced"."""
+    tag = "row 1551 (%s)" % arm
+    path = copy_of("atk rb new %s.pdf" % arm, SMALL)
+    view, viewer, key, first = rb_new_note(path)
+    panel = list(viewer.open_panels.values())[-1]
+    flags = (panel.key, panel.record is None, getattr(panel, "own_unconfirmed", None))
+    if arm == "their text":
+        foreign_edit(viewer, path, key, "theirs", "date")
+    else:
+        another_program_touches(viewer, path, key,
+                                "move" if arm == "moved" else "recolour")
+    said, status = panel_enter("t3")
+    print("%s: first %r; panel %r; console %r; status %r; ops %r"
+          % (tag, first[-80:], flags, said[-250:], status[-1:], ops(viewer)))
+    if arm == "their text":
+        ok = says(status, REPLACED_LINE) and OWN_CAUSE not in said
+    else:
+        ok = (any("moved, recoloured or replaced" in m for m in status)
+              and not ops(viewer))
+    check("%s: a read that showed his note confirms it" % tag, ok,
+          repr((flags, said[-250:], status)))
+
+
+@row(1552, [("default",), ("keep",)])
+def _(mode):
+    """a read begun BEFORE the
+    unsure save delivers after it (the file as it was: t1, the panel's
+    base), then a read after the save (t2, landed). The flag must survive
+    the first: Enter says PdfPane's own, never another program."""
+    tag = "row 1552 (%s)" % mode
+    path = copy_of("atk inflight %s.pdf" % mode, SMALL)
+    with edit_mode(mode):
+        view, viewer = open_tab(path)
+        annots_ready(viewer)
+        key = made_with_text(viewer, view, "note", "t1")
+        time.sleep(1.2)
+        viewer.note_annotation(held(viewer, key), "t2")
+        open_note(view, viewer, held(viewer, key))
+        in_flight = REAL.annotations(path)      # read before the save
+        gen = viewer._annots_gen
+        with slow_save(timeout=1.5, grace=2.0, saved=6000):
+            first = console(lambda: (menu_save(view), run_for(1500)))
+        run_for(1500)
+        same_gen = viewer._annots_gen == gen    # nothing bumped it
+        if "gen" not in inspect.signature(
+                viewer._deliver_annots).parameters:
+            check("%s: the delivery takes the read's number" % tag, False,
+                  "no gen parameter")
+            return
+        viewer._deliver_annots(in_flight, None, gen)
+        panel = list(viewer.open_panels.values())[-1]
+        own_after_stale = getattr(panel, "own_unconfirmed", None)
+        read_again(viewer, path)
+        landed = in_file(path, key)
+        said, status = panel_enter("t3")
+    print("%s: first %r; gen kept %r; own after the stale read %r; landed "
+          "%r; console %r; status %r" % (tag, first[-80:], same_gen,
+                                         own_after_stale, landed,
+                                         said[-200:], status[-1:]))
+    check("%s: a read begun before the write never clears the flag" % tag,
+          "cannot tell" in first and landed.startswith("t2")
+          and says(status, OWN_LINE)
+          and not any("another program" in m for m in status),
+          repr((own_after_stale, said[-200:], status)))
+
+
+REORDER_JS = R._OPEN_JS + r"""
+var pages = doc.getTrailer().get("Root").get("Pages");
+var kids = pages.get("Kids");
+var a = kids.get(0), b = kids.get(1);
+kids.put(0, b); kids.put(1, a);
+saveIncremental();
+print("REORDERED");
+"""
+
+
+@row(1554)
+def _():
+    """R-B on a new note (1545's arm), the tab's read lands; then
+    another program gives the note's number to a colleague's note (the
+    model's move, as row 203 (a)). The rule: "moved, recoloured or
+    replaced", nothing lands in the colleague's mark."""
+    tag = "row 1554"
+    path = copy_of("atk rb new renumbered.pdf", SMALL)
+    saved_notes(path, ["colleague's note"], author="a colleague",
+                colour=(0.0, 1.0, 0.0))
+    hers = [a for a in REAL.annotations(path) if a.kind == "Text"][0]
+    view, viewer, key, first = rb_new_note(path)
+    move_into(path, key[1], hers.obj)
+    viewer.stat()
+    read_again(viewer, path)
+    del STATUS[:]
+    said = console(lambda: (PANELS.answer("HIS TYPED TEXT"),
+                            sublime.drain()))
+    status = list(STATUS)
+    reopened = PANELS.up is not None
+    if reopened:
+        PANELS.answer(PANELS.widgets[-1].text)
+        sublime.drain()
+    status2 = list(STATUS)
+    ctrl_s(view)
+    run_for(1500)
+    landed = [(a.obj, a.contents, a.author, a.record)
+              for a in REAL.annotations(path)
+              if "HIS TYPED TEXT" in (a.contents or "")]
+    print("%s: first %r; console %r; status %r; reopened %r; landed %r"
+          % (tag, first[-60:], said[-250:], status2[-2:], reopened, landed))
+    check("%s: nothing lands in the colleague's mark" % tag,
+          not landed and any("moved, recoloured or replaced" in m
+                             for m in status),
+          repr((said[-250:], status2, landed)))
+
+
+GAP_ADD_JS = """(function () {
+	var d2 = Document.openDocument(scriptArgs[0]);
+	if (d2.needsPassword()) d2.authenticatePassword(pw);
+	var pg = d2.loadPage(0);
+	var an = pg.getAnnotations();
+	for (var j = 0; j < an.length; j++) {
+		if (an[j].getContents() === "t1") {
+			an[j].setContents("theirs in the gap");
+			an[j].setAuthor("Other");
+			an[j].update();
+		}
+	}
+	d2.getTrailer().delete("XRefStm");
+	d2.save(scriptArgs[0], "incremental");
+})();"""
+
+
+@row(1555)
+def _():
+    """U1-1 for an ADDITION under an open panel (design 2.4 / 4:
+    `wrote` {serial: contents}): his new note t1, its panel open, saved;
+    another program edits the new note between SAVED and the re-read.
+    Enter must say "changed by another program", never write his text over
+    theirs in silence."""
+    tag = "row 1555"
+    path = copy_of("atk gap add.pdf", SMALL)
+    view, viewer = open_tab(path)
+    annots_ready(viewer)
+    viewer.note_at(0, 300.0, 400.0, "t1")
+    open_note(view, viewer, viewer.pending[-1].annot)
+    with slow_save(timeout=60, grace=60, saved=GAP_ADD_JS):
+        first = console(lambda: (ctrl_s(view), run_for(1500)))
+    annots_ready(viewer)
+    texts = [a.contents for a in REAL.annotations(path) if a.kind == "Text"]
+    said, status = panel_enter("his text")
+    print("%s: first %r; file %r; console %r; status %r; ops %r"
+          % (tag, first[-80:], texts, said[-200:], status[-1:], ops(viewer)))
+    check("%s: their write in the gap is another program's" % tag,
+          texts == ["theirs in the gap"]
+          and says(status, REPLACED_LINE),
+          repr((said[-200:], status, ops(viewer))))
+
+
+@row(1556)
+def _():
+    """two sticky notes of the same
+    kind, place and colour (a duplicate), his and a colleague's, with
+    other text, authors and dates; another program gives his number to the
+    colleague's note (row 203 (a)'s model). Under the old rule the author
+    and date told them apart ("gone"); under 2.1 Enter says "changed by
+    another program" and a second Enter writes into the colleague's."""
+    tag = "row 1556"
+    path = copy_of("atk twin.pdf", SMALL)
+    saved_notes(path, ["his note"], author="him")
+    time.sleep(1.2)
+    saved_notes(path, ["colleague's note"], author="a colleague")
+    his, hers = [a for a in REAL.annotations(path) if a.kind == "Text"]
+    view, viewer = open_tab(path)
+    annots_ready(viewer)
+    open_note(view, viewer, held(viewer, (his.page, his.obj)))
+    move_into(path, his.obj, hers.obj)
+    viewer.stat()
+    read_again(viewer, path)
+    del STATUS[:]
+    said = console(lambda: (PANELS.answer("HIS TYPED TEXT"),
+                            sublime.drain()))
+    first_status = list(STATUS)
+    if PANELS.up is not None:
+        PANELS.answer(PANELS.widgets[-1].text)
+        sublime.drain()
+    ctrl_s(view)
+    run_for(1500)
+    landed = [(a.obj, a.contents, a.author) for a in REAL.annotations(path)
+              if "HIS TYPED TEXT" in (a.contents or "")]
+    print("%s: records %r / %r; console %r; status %r; landed %r"
+          % (tag, his.record, hers.record, said[-200:], first_status,
+             landed))
+    check("%s: changed or replaced, what is there and its author named, "
+          "nothing written" % tag,
+          first_status == [REPLACED_LINE]
+          and '"colleague\'s note"' in said and '"a colleague"' in said
+          and not landed, repr((said[-200:], first_status, landed)))
+
+
+@row(1553)
+def _():
+    """another program swaps pages 1 and 2 (no renumbering) while
+    the panel is open on a note of page 1: the note is in the file, its
+    number unchanged. What Enter says."""
+    tag = "row 1553"
+    path = copy_of("atk reorder.pdf", SMALL)
+    view, viewer = open_tab(path)
+    annots_ready(viewer)
+    key = made_with_text(viewer, view, "note", "t1")
+    open_note(view, viewer, held(viewer, key))
+    time.sleep(1.2)
+    rc, out, err = REAL._run_js(REORDER_JS, path)
+    if "REORDERED" not in out:
+        raise RuntimeError((rc, out, err))
+    viewer.stat()
+    read_again(viewer, path)
+    where = [(a.page, a.obj, a.contents) for a in REAL.annotations(path)
+             if a.obj == key[1]]
+    said, status = panel_enter("his text")
+    print("%s: key %r; in the file %r; console %r; status %r"
+          % (tag, key, where, said[-200:], status[-1:]))
+    check("%s: [declare] a note on a reordered page reads 'gone' though it "
+          "is in the file" % tag,
+          any("gone" in m for m in status), repr((where, status)))
+
+
+@row(1557)
+def _():
+    """Rev 2, the attack's lead: U1-1 for an ADDITION, no panel: his new
+    note t1 saved; another program edits it between SAVED and the re-read.
+    `made` and `booked` hold it as PdfPane wrote it, so ctrl+z and the save
+    after it never remove their text: the save says "changed by another
+    program" and keeps their note. Revert: the addition booked as read back (the read-back
+    booked as his: ctrl+z queues its removal, the save removes their
+    note)."""
+    tag = "row 1557"
+    path = copy_of("gap add undo.pdf", SMALL)
+    view, viewer = open_tab(path)
+    annots_ready(viewer)
+    viewer.note_at(0, 300.0, 400.0, "t1")
+    with slow_save(timeout=60, grace=60, saved=GAP_ADD_JS):
+        first = console(lambda: (ctrl_s(view), run_for(1500)))
+    annots_ready(viewer)
+    said = said_by(view, P.PdfPaneUndoMarkCommand)
+    mark_elsewhere(viewer)
+    printed = console(lambda: (ctrl_s(view), run_for(1500)))
+    texts = [a.contents for a in REAL.annotations(path) if a.kind == "Text"]
+    print("%s: ctrl+z %r; console %r; file %r"
+          % (tag, said, printed[-300:], texts))
+    check("%s: ctrl+z refuses at once, truly; their note kept" % tag,
+          said == ["PdfPane: your last saved mark no longer fits %s (it was "
+                   "changed by another program) -- not taken back"
+                   % os.path.basename(path)]
+          and "theirs in the gap" in texts and "not written" not in printed,
+          repr((said, printed[-300:], texts)))
+
+
+
+# ---- the note panel's rule: attack 2's rows
+
+@row(1580, [("plain",), ("/UserUnit",)])
+def _(arm):
+    """R-B on a new note (1545's arm) on a /UserUnit 10 page:
+    the panel's base is the addition as SENT (18 x 18), the file reads it
+    back as mupdf's update() drew it (180 x 180, row 184). The rule says
+    PdfPane's own: never 'moved, recoloured or replaced by another
+    program'."""
+    tag = "row 1580 (%s)" % arm
+    if arm == "plain":
+        path = copy_of("atk2 rb plain.pdf", SMALL)
+        x, y = 300.0, 400.0
+    else:
+        path = copy_of("atk2 rb userunit.pdf", SMALL_TARGETS["userunit.pdf"])
+        x, y = 20.0, 20.0
+    view, viewer = open_tab(path)
+    annots_ready(viewer)
+    viewer.note_at(0, x, y, "t1")
+    sent = list(viewer.pending[-1].annot.rects)
+    open_note(view, viewer, viewer.pending[-1].annot)
+    with nothing_read_back():
+        first = console(lambda: (ctrl_s(view), run_for(1500)))
+    run_for(1500)
+    annots_ready(viewer)
+    panel = list(viewer.open_panels.values())[-1]
+    flags = (panel.key, getattr(panel, "own_unconfirmed", None))
+    recs = [(a.obj, a.rects, a.contents) for a in REAL.annotations(path)
+            if a.kind == "Text"]
+    said, status = panel_enter("t3")
+    print("%s: first %r; sent %r; file %r; panel %r; console %r; status %r; "
+          "ops %r" % (tag, first[-80:], sent, recs, flags, said[-250:],
+                      status[-1:], ops(viewer)))
+    check("%s: PdfPane's own addition is never 'moved by another program'"
+          % tag, "could not be read back" in first
+          and not any("moved, recoloured or replaced" in m or "gone" in m
+                      for m in status),
+          repr((sent, recs, said[-250:], status)))
+
+
+TWIN_DELETE_JS = R._OPEN_JS + r"""
+var pg = doc.loadPage(0), an = pg.getAnnotations();
+for (var j = 0; j < an.length; j++) {
+	var o = an[j].getObject();
+	if (o.isIndirect() && o.asIndirect() === %(obj)d) pg.deleteAnnotation(an[j]);
+}
+saveIncremental();
+print("DELETED");
+"""
+
+
+@row(1581, [("ok notes, deleted and cleaned",),
+            ("ok notes, cleaned file, deleted and cleaned",),
+            ("ok notes, model",), ("empty highlights, model",)])
+def _(arm):
+    """the declared same-text twin. Two marks of the same
+    kind, place, colour AND text (two reviewers' "ok" notes; one word
+    highlighted twice, row 181), his and a colleague's. His panel open;
+    another program hands his number to hers -- by deleting his and a
+    `mutool clean -gggg` (a full rewrite), or by the model's move. Enter
+    with a rewritten text: what it says, and what lands where."""
+    tag = "row 1581 (%s)" % arm
+    path = copy_of("atk2 twin %s.pdf" % arm.replace(",", ""), SMALL)
+    if "cleaned file" in arm:       # a file a full save already compacted
+        cleaned = path + ".cleaned.pdf"
+        R.subprocess.run(["mutool", "clean", "-gggg", path, cleaned],
+                         capture_output=True, timeout=120)
+        shutil.copyfile(cleaned, path)
+        os.unlink(cleaned)
+    if arm.startswith("empty"):
+        rect = (72.0, 300.0, 200.0, 318.0)
+        REAL.write_annotations(path, [R.PageAnnotation(
+            0, "Highlight", [rect], "", (1.0, 1.0, 0.0))], author="him")
+        time.sleep(1.2)
+        REAL.write_annotations(path, [R.PageAnnotation(
+            0, "Highlight", [rect], "", (1.0, 1.0, 0.0))],
+            author="a colleague")
+        kind = "Highlight"
+    else:
+        saved_notes(path, ["ok"], author="him")
+        time.sleep(1.2)
+        saved_notes(path, ["ok"], author="a colleague")
+        kind = "Text"
+    his, hers = [a for a in REAL.annotations(path) if a.kind == kind]
+    view, viewer = open_tab(path)
+    annots_ready(viewer)
+    open_note(view, viewer, held(viewer, (his.page, his.obj)))
+    time.sleep(1.2)
+    if "deleted" in arm:
+        rc, out, err = REAL._run_js(TWIN_DELETE_JS % {"obj": his.obj}, path)
+        if "DELETED" not in out:
+            raise RuntimeError((rc, out, err))
+        cleaned = path + ".cleaned.pdf"
+        R.subprocess.run(["mutool", "clean", "-gggg", path, cleaned],
+                         capture_output=True, timeout=120)
+        shutil.copyfile(cleaned, path)
+        os.unlink(cleaned)
+    else:
+        move_into(path, his.obj, hers.obj)
+    now = [(a.obj, a.contents, a.author, a.record) for a in
+           REAL.annotations(path) if a.kind == kind]
+    viewer.stat()
+    read_again(viewer, path)
+    typed = "done, see v2" if kind == "Text" else "his note"
+    said, status = panel_enter(typed)
+    reopened = PANELS.up is not None
+    if reopened:
+        PANELS.answer(PANELS.widgets[-1].text)
+        sublime.drain()
+    ctrl_s(view)
+    run_for(1500)
+    after = [(a.obj, a.contents, a.author) for a in REAL.annotations(path)
+             if a.kind == kind]
+    print("%s: his %r hers %r; after the other program %r; console %r; "
+          "status %r; reopened %r; file after %r"
+          % (tag, (his.obj, his.record), (hers.obj, hers.record), now,
+             said[-200:], status, reopened, after))
+    under = [n for n in now if n[0] == his.obj]
+    if under:
+        # Rev 3 (G1): her mark under his number: said, named, and only a
+        # second (knowing) Enter writes.
+        ok = (under[0][2] == "a colleague"
+              and status == [REPLACED_LINE] and '"a colleague"' in said
+              and [(o, c, a) for o, c, a, _r in now] == after)
+    else:
+        # The control: nothing under his number (her note renumbered
+        # elsewhere): "gone" (his answer), her note untouched.
+        ok = (status == ["PdfPane: that note is gone -- your text is in the "
+                         "console"]
+              and [(o, c, a) for o, c, a, _r in now] == after)
+    check("%s: [the twin] his text never lands in the colleague's mark "
+          "without a line" % tag, ok, repr((now, status, after)))
+
+
+@row(1582, [("tab",), ("heir",)])
+def _(arm):
+    """1543's "then another program" (an own "cannot tell"
+    save with nothing of it in the file, a read that shows the note as the
+    panel has it, then another program edits it), with the tab closed onto
+    its clone in between ("heir"): the heir's Viewer counts its reads from
+    0, the panel's stamp is the closed Viewer's. The rule: the read showed
+    PdfPane's write absent, so Enter says another program."""
+    tag = "row 1582 (%s)" % arm
+    path = copy_of("atk2 heir gen %s.pdf" % arm, SMALL)
+    view, viewer = open_tab(path)
+    annots_ready(viewer)
+    key = made_with_text(viewer, view, "note", "t1")
+    time.sleep(1.2)
+    viewer.note_annotation(held(viewer, key), "t2")
+    heir = clone(view)
+    open_note(view, viewer, held(viewer, key))
+    original = read(path)
+    with slow_save(timeout=1.5, grace=2.0, saved=6000,
+                   after_run=keep_original(original)):
+        first = console(lambda: (menu_save(view), run_for(1500)))
+    run_for(1500)
+    panel = list(viewer.open_panels.values())[-1]
+    stamp = getattr(panel, "own_unconfirmed", None)
+    if arm == "heir":
+        close(view, "nein")
+        sublime.drain()
+        wait_for(lambda: V.for_view(heir) is not None
+                 and V.for_view(heir).layout is not None)
+        run_for(1500)
+        now_viewer = V.for_view(heir)
+        annots_ready(now_viewer)
+        # the heir's own reads, through the real delivery (job gens)
+        for _i in range(1):
+            now_viewer.annots_state = "absent"
+            now_viewer.start_annots()
+            annots_ready(now_viewer)
+    else:
+        now_viewer = viewer
+        viewer.stat()
+        viewer.annots_state = "absent"
+        viewer.start_annots()
+        annots_ready(viewer)
+    panel = list(now_viewer.open_panels.values())[-1]
+    gens = (stamp, now_viewer._annots_gen, getattr(panel, "own_unconfirmed", None))
+    landed = in_file(path, key)
+    foreign_edit(now_viewer, path, key, "theirs", "date")
+    said, status = panel_enter("t3")
+    print("%s: first %r; landed %r; stamp, gen, own after the read %r; "
+          "console %r; status %r" % (tag, first[-80:], landed, gens,
+                                     said[-200:], status[-1:]))
+    check("%s: an own write the read showed absent is not PdfPane's" % tag,
+          "cannot tell" in first and landed == "t1"
+          and says(status, REPLACED_LINE) and OWN_CAUSE not in said,
+          repr((gens, said[-200:], status)))
+
+
+@row(1583)
+def _():
+    """F5's "the plain line stays where only the text moved,
+    because no mark handed a number keeps the author and the date to the
+    second". Two notes PdfPane added at one spot in ONE save (the same
+    author, the same /M); his panel on the first; another program hands
+    the first's number to the second."""
+    tag = "row 1583"
+    path = copy_of("atk2 same second.pdf", SMALL)
+    view, viewer = open_tab(path)
+    annots_ready(viewer)
+    viewer.note_at(0, 300.0, 400.0, "first")
+    viewer.note_at(0, 300.0, 400.0, "second")
+    ctrl_s(view)
+    run_for(1500)
+    annots_ready(viewer)
+    first, second = sorted((a for a in viewer.annots_by_page[0]
+                            if a.kind == "Text"), key=lambda a: a.obj)
+    open_note(view, viewer, first)
+    time.sleep(1.2)
+    move_into(path, first.obj, second.obj)
+    viewer.stat()
+    read_again(viewer, path)
+    said, status = panel_enter("his text")
+    print("%s: first %r second %r; console %r; status %r"
+          % (tag, (first.obj, first.contents, first.record),
+             (second.obj, second.contents, second.record), said[-200:],
+             status[-1:]))
+    check("%s: another note under his number: changed or replaced, "
+          "nothing written" % tag,
+          status == [REPLACED_LINE] and PANELS.up is None
+          and not ops(viewer),
+          repr((first.record, second.record, status)))
+
+
+@row(1584)
+def _():
+    """The purge of older `written_unread` entries: an own "cannot tell"
+    save with nothing of it in the file, no panel open; a read that shows
+    the note as it was; THEN the panel opened, then another program edits
+    it. The read showed PdfPane's write absent, so the panel opened after
+    it carries no own flag: changed or replaced by another program, nothing
+    written. Revert: the purge off (the own line)."""
+    tag = "row 1584"
+    path = copy_of("panel purge.pdf", SMALL)
+    view, viewer = open_tab(path)
+    annots_ready(viewer)
+    key = made_with_text(viewer, view, "note", "t1")
+    time.sleep(1.2)
+    viewer.note_annotation(held(viewer, key), "t2")
+    original = read(path)
+    with slow_save(timeout=1.5, grace=2.0, saved=6000,
+                   after_run=keep_original(original)):
+        first = console(lambda: (menu_save(view), run_for(1500)))
+    run_for(1500)
+    viewer.stat()
+    read_again(viewer, path)
+    open_note(view, viewer, held(viewer, key))
+    panel = list(viewer.open_panels.values())[-1]
+    flag = getattr(panel, "own_unconfirmed", None)
+    foreign_edit(viewer, path, key, "theirs", "date")
+    said, status = panel_enter("t3")
+    print("%s: first %r; flag at open %r; console %r; status %r"
+          % (tag, first[-80:], flag, said[-200:], status[-1:]))
+    check("%s: a panel opened after the read that showed the write absent "
+          "carries no own flag" % tag,
+          "cannot tell" in first and in_file(path, key) == "theirs"
+          and status == [REPLACED_LINE] and OWN_CAUSE not in said,
+          repr((flag, said[-200:], status)))
+
+
+@row(1585)
+def _():
+    """The flag's clear at a confirmed rebase: the panel open, an own
+    "cannot tell" save that landed (t2), a Reload (the read shows t2: the
+    flag holds), then PdfPane's own CONFIRMED edit of the note (t3, read
+    back; the tab's later read stubbed, so only the rebase can clear),
+    then another program edits it: changed or replaced by another program.
+    Revert: the rebase leaves the flag (the own line)."""
+    tag = "row 1585"
+    path = copy_of("panel rebase clear.pdf", SMALL)
+    view, viewer = open_tab(path)
+    annots_ready(viewer)
+    key = made_with_text(viewer, view, "note", "t1")
+    time.sleep(1.2)
+    viewer.note_annotation(held(viewer, key), "t2")
+    open_note(view, viewer, held(viewer, key))
+    with slow_save(timeout=1.5, grace=2.0, saved=6000):
+        first = console(lambda: (menu_save(view), run_for(1500)))
+    run_for(1500)
+    reload_tab(view)
+    run_for(3000)
+    viewer = V.for_view(view)
+    annots_ready(viewer)
+    panel = list(viewer.open_panels.values())[-1]
+    before = getattr(panel, "own_unconfirmed", None)
+    edit_saved(view, viewer, key, "t3", landed=False)
+    after = getattr(panel, "own_unconfirmed", None)
+    landed = in_file(path, key)
+    foreign_edit(viewer, path, key, "theirs", "date")
+    said, status = panel_enter("t4")
+    print("%s: first %r; flag before %r after the confirmed save %r; landed "
+          "%r; console %r; status %r" % (tag, first[-80:], before, after,
+                                         landed, said[-200:], status[-1:]))
+    check("%s: a confirmed rebase clears the own flag" % tag,
+          "cannot tell" in first and before is not None
+          and landed is not None and landed.startswith("t3")
+          and status == [REPLACED_LINE] and OWN_CAUSE not in said,
+          repr((before, after, landed, said[-200:], status)))
+
+
+@row(1586, [("twin",), ("re-signed",)])
+def _(arm):
+    """Rev 3c: the own variant offers only what PdfPane's own unconfirmed
+    write could have changed. His note ("him"), its panel open, his edit
+    saved "cannot tell" with nothing of it landed; then another program
+    either hands his number to a colleague's same-look note ("twin") or
+    re-signs his note as "a colleague" with new text ("re-signed"). The
+    author moved, which PdfPane's write under the default never does: the
+    no-offer line, the colleague named, nothing written. Revert: the offer
+    for any change while the own flag is set (the own line, a reopen)."""
+    tag = "row 1586 (%s)" % arm
+    path = copy_of("panel own twin %s.pdf" % arm.replace("-", ""), SMALL)
+    saved_notes(path, ["his note"], author="him")
+    time.sleep(1.2)
+    saved_notes(path, ["colleague's note"], author="a colleague")
+    his, hers = [a for a in REAL.annotations(path) if a.kind == "Text"]
+    view, viewer = open_tab(path)
+    annots_ready(viewer)
+    key = (his.page, his.obj)
+    time.sleep(1.2)
+    viewer.note_annotation(held(viewer, key), "t2")
+    open_note(view, viewer, held(viewer, key))
+    original = read(path)
+    with slow_save(timeout=1.5, grace=2.0, saved=6000,
+                   after_run=keep_original(original)):
+        first = console(lambda: (menu_save(view), run_for(1500)))
+    run_for(1500)
+    panel = list(viewer.open_panels.values())[-1]
+    flag = getattr(panel, "own_unconfirmed", None)
+    time.sleep(1.2)
+    if arm == "twin":
+        move_into(path, his.obj, hers.obj)
+    else:
+        rec = [a for a in REAL.annotations(path) if a.obj == his.obj][0]
+        V.write_pending(REAL, path, None, [V.PendingMark(
+            "note", rec, "theirs", base=savenet.note_text(rec.contents))],
+            "a colleague", "claim")
+    viewer.stat()
+    read_again(viewer, path)
+    said, status = panel_enter("t3")
+    texts = [(a.obj, a.contents, a.author) for a in REAL.annotations(path)
+             if a.kind == "Text"]
+    print("%s: first %r; flag %r; console %r; status %r; reopened %r; "
+          "file %r" % (tag, first[-80:], flag, said[-250:], status[-1:],
+                       PANELS.up is not None, texts))
+    check("%s: a change PdfPane's own write could not make is another "
+          "program's: nothing offered, nothing written" % tag,
+          "cannot tell" in first and flag is not None
+          and status == [REPLACED_LINE] and '"a colleague"' in said
+          and PANELS.up is None and not any(
+              "t3" in (c or "") for _o, c, _a in texts),
+          repr((flag, said[-250:], status, texts)))
 
 
 # ------------------------------------------------------------------- run
