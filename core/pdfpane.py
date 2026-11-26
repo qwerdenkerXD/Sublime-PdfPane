@@ -5699,12 +5699,15 @@ class PdfPaneNoteHereCommand(PdfPaneBase):
         # the file was read as (a saved mark's; a pending one has none yet),
         # and its contents now. One per window, as the panel is. Opened on a
         # mark PdfPane wrote and has not read back, it carries that write's
-        # read number: a change Enter finds may be PdfPane's own.
+        # read number and the text it sent: a change Enter finds may be
+        # PdfPane's own.
+        written = viewer.written_unread.get(V.identity(annot))
         panel = V.NotePanel(V.identity(annot),
                             annot if annot is not None and annot.obj
                             else None,
                             annot.contents if annot is not None else None,
-                            viewer.written_unread.get(V.identity(annot)))
+                            written[0] if written else None,
+                            written[1] if written else None)
         viewer.open_panels[window.id()] = panel
 
         def done(typed):
@@ -5790,7 +5793,8 @@ class PdfPaneNoteHereCommand(PdfPaneBase):
                     " (author: %s)" % json.dumps(mark.author)
                     if mark.author else "")
                 if panel.own_unconfirmed is not None \
-                        and V.own_write_could_explain(base, mark):
+                        and V.own_write_could_explain(
+                            base, mark, panel.contents, panel.own_sent):
                     print("PdfPane: %s's note was changed or replaced (%s) "
                           "-- %s" % (name, V.ORPHAN_CAUSES["unsure"], reads))
                     if mark.obj:

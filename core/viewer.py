@@ -450,16 +450,19 @@ class NotePanel:
     panel has (unchanged: its text, author and date). A flush that writes
     the mark rebases both. `own_unconfirmed` is the read number current at
     PdfPane's own write of the mark that no read has shown yet, or None:
-    a change found then may be PdfPane's own."""
+    a change found then may be PdfPane's own. `own_sent` is the text that
+    write sent."""
 
-    __slots__ = ("key", "record", "contents", "own_unconfirmed")
+    __slots__ = ("key", "record", "contents", "own_unconfirmed", "own_sent")
 
-    def __init__(self, key, record, contents, own_unconfirmed=None):
+    def __init__(self, key, record, contents, own_unconfirmed=None,
+                 own_sent=None):
         self.key = key
         self.record = record
         self.contents = contents
         # A number, never a bool: test it with `is None` (0 is a number).
         self.own_unconfirmed = own_unconfirmed
+        self.own_sent = own_sent
 
 
 def identity(annot):
@@ -532,15 +535,29 @@ def same_mark(old, new):
                     for x, y in zip(old_colour, new_colour)))
 
 
-def own_write_could_explain(base, now):
+def sent_note_text(text, author, edit_mode):
+    """What a note edit to `text` sends under annotation_author `author`
+    and annotation_edit `edit_mode` (write_pending's rule): "keep" with an
+    author adds the "Edited by" line; "claim", or no author, sends the
+    text as typed."""
+    claim = edit_mode == "claim" or not author
+    return text if claim else _edited_by(text, author)
+
+
+def own_write_could_explain(base, now, contents, sent):
     """Could PdfPane's own unconfirmed write of this note, under the
     current annotation_author and annotation_edit, have turned `base` into
-    `now` (the same mark)? Such a write moves the text; /M under the
-    default and "claim" (write_pending's `claim`); /T only under "claim"
-    with an author, to that author. A base PdfPane sent (no record)
-    carries no date, and its author is the configured one. Anything else
-    is another program's change, never offered for overwriting (his
-    decision 2026-11-26)."""
+    `now` (the same mark)? Such a write leaves the text the panel has
+    (`contents`) or the text it sent (`sent`), never another; /M moved
+    under the default and "claim" (write_pending's `claim`); /T only
+    under "claim" with an author, to that author. A base PdfPane sent (no
+    record) carries no date, and its author is the configured one.
+    Anything else is another program's change, never offered for
+    overwriting (his decision 2026-11-26)."""
+    text = savenet.note_text(now.contents)
+    if text != savenet.note_text(contents) and (
+            sent is None or text != savenet.note_text(sent)):
+        return False
     author = (settings().get("annotation_author") or "").strip()
     mode = settings().get("annotation_edit", "keep")
     stamps_date = mode == "claim" or not author
@@ -1983,7 +2000,7 @@ def write_pending(backend, path, password, marks, author, edit_mode,
     # nobody says nothing, and leaving the date untouched as well would make
     # an edited note indistinguishable from an untouched one.
     claim = edit_mode == "claim" or not author
-    edits = [(m.annot, m.text if claim else _edited_by(m.text, author))
+    edits = [(m.annot, sent_note_text(m.text, author, edit_mode))
              for m in noted]
     checked = {"expect": expect} if expect is not None else {}
     if read_pages:
@@ -3512,10 +3529,11 @@ class Viewer:
         # cannot tell (F4; its ops carry `unsure`). ctrl+z claims nothing
         # about them.
         self.unconfirmed = set()
-        # PdfPane's own note writes it has not read back: {identity: the
-        # read number current at the write}. A note panel opened on one
-        # takes its number (NotePanel.own_unconfirmed); a later read that
-        # delivers drops the older ones (_deliver_annots).
+        # PdfPane's own note writes it has not read back: {identity: (the
+        # read number current at the write, the text it sent)}. A note
+        # panel opened on one takes both (NotePanel.own_unconfirmed,
+        # own_sent); a later read that delivers drops the older ones
+        # (_deliver_annots).
         self.written_unread = {}
         # The search a reload carried (C-7): the prompt prefills it, and a
         # find-next with no search starts it again, from the page he is on.
@@ -7195,7 +7213,7 @@ class Viewer:
             return gen is None or gen > written_at
         # PdfPane's own unconfirmed writes this read shows are no longer
         # unread: a panel opened later is not told they may be its own.
-        self.written_unread = {key: at for key, at
+        self.written_unread = {key: (at, sent) for key, (at, sent)
                                in self.written_unread.items()
                                if not begun_after(at)}
         # An open panel whose own unconfirmed write this read shows was
@@ -8346,10 +8364,15 @@ class Viewer:
                 # An own note write not read back: an open panel on it, and
                 # one opened later, may meet its change at Enter.
                 key = identity(mark.annot)
-                self.written_unread[key] = self._annots_gen
+                sent = sent_note_text(
+                    mark.text,
+                    (settings().get("annotation_author") or "").strip(),
+                    settings().get("annotation_edit", "keep"))
+                self.written_unread[key] = (self._annots_gen, sent)
                 for panel in self.open_panels.values():
                     if self._panel_identity(panel) == key:
                         panel.own_unconfirmed = self._annots_gen
+                        panel.own_sent = sent
             if mark.op != "add" and mark.annot.obj:
                 for held in self.made + list(self.booked.values()):
                     if held.obj == mark.annot.obj \
@@ -8414,7 +8437,9 @@ class Viewer:
                 panel.key = key
                 panel.record = sent_annot
                 panel.own_unconfirmed = self._annots_gen
-                self.written_unread[key] = self._annots_gen
+                panel.own_sent = sent_annot.contents
+                self.written_unread[key] = (self._annots_gen,
+                                            sent_annot.contents)
                 continue
             if key and key[0] == "serial" and key[1] in self.booked:
                 # Written now: the record it was booked as, under its serial
@@ -8427,7 +8452,9 @@ class Viewer:
                         rec.page == key[1] for rec in fresh.get(key[2], ())):
                     # Written, nothing of it read back (R-B).
                     panel.own_unconfirmed = self._annots_gen
-                    self.written_unread[key] = self._annots_gen
+                    panel.own_sent = wrote[key[2]]
+                    self.written_unread[key] = (self._annots_gen,
+                                                wrote[key[2]])
                 for rec in fresh.get(key[2], ()):
                     if rec.page == key[1]:
                         if key[2] in wrote and \

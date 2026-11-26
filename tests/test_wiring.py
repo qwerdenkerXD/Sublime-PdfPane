@@ -3534,7 +3534,10 @@ class TestTheKeptTab(unittest.TestCase):
         # The offer only after PdfPane's own unconfirmed write, and only
         # for a change that write could have made.
         self.assertIn("panel.own_unconfirmed is not None", code)
-        self.assertIn("V.own_write_could_explain(base, mark)", code)
+        # ... and holds the text the panel has or the text that write
+        # sent (the build review's F1, row 1587).
+        self.assertIn("V.own_write_could_explain(base, mark, panel.contents, "
+                      "panel.own_sent)", code)
         highlight = self.VIEWER["Viewer._highlight_done"].body
         self.assertIn("reading_back(self.view)", ast.unparse(highlight[0]))
 
