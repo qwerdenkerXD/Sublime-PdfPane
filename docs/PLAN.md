@@ -350,21 +350,48 @@ Discard -- the resent edit was orphaned with "not written (changed by another pr
 change(s) no longer fit X (it was changed by another program)", though PdfPane's own timed-out save wrote it
 (throwaway probe 1596; a "may be damaged" save reaches it too, review RV9964 "reload, eof"). Nothing was lost: the
 file holds the text, the console printed it. The fix (only the lines; what is written and orphaned is unchanged):
-`orphan_causes` gives each orphaned op its cause -- "its page is gone", else, for an op whose `unsure` is set,
-"PdfPane cannot tell whether an earlier save already wrote it", else "changed by another program" -- and
-`orphan_lines` says it on each console line (the tab's flush and a print's flush into its copy). The tab's line
-names a cause only when every op has it: all `unsure`, "N of your change(s) no longer fit X as it reads now
-(PdfPane cannot tell whether its earlier save wrote them) -- they were not written; the console lists them"; none,
-master's "(it was changed by another program)" line (a gone page included, as before); a mix, "N of your
-change(s) no longer fit X as it reads now -- they were not written; the console lists them and why". The read's
-hiding line names no cause and stays; ctrl+z's and ctrl+y's refusals are not orphan lines (their `unsure` cases
-were fixed above). Rows: `savenet_probe.py` 1535 "cannot tell" (1596's setup), "may be damaged" (RV9964's
-"reload, eof": the append cut before its final %%EOF, mutool still reads "t2") and "mixed" (a highlight's edit a
-"cannot tell" save sent, a note's edit another program overwrote: each console line its own cause, the tab's line
-the mix's); each checks the file held "t2" before the save and after it. Red on master f2354f8: all three arms.
-Reverts (bytecode purged, `PYTHONDONTWRITEBYTECODE=1`): the `unsure` check off in `orphan_causes` -> all three
-arms red; the mix said as all unsure (`elif unsure:`) -> "mixed" red only. Logs:
-`~/.claude-scratch/pdfpane/orphan-unsure/logs/`.
+`orphan_causes` gives each orphaned op its cause -- "its page is gone" (an addition's page), else "PdfPane's own
+earlier save may have changed it" for an op whose `unsure` is set AND whose flush-script reason PdfPane's own landed
+write leaves (`OWN_WRITE_LEAVES`: an edit's "edited" -- "keep" with an author moves only the text -- or "another" --
+the default and "claim" move the date and author; a removal's "gone"), else "changed by another program" -- and
+`orphan_lines` says it on each console line (the tab's flush and a print's flush into its copy). An edited note
+that is gone, or a removed note that changed, PdfPane's own write cannot explain: "another program", unsure or not.
+The tab's line names a cause only when every op has it: all `unsure`, "N of your change(s) no longer fit X
+(PdfPane's own earlier save may have changed it) -- they were not written; the console lists them"; none, master's
+"(it was changed by another program)" line (a gone page included, as before); a mix, "N of your change(s) no longer
+fit X -- they were not written; the console lists them and why". The print's header said "N of your unsaved
+change(s) are not in the print": false for an unsure op whose earlier write landed (the copy holds it); now "...
+were not added to the print -- they no longer fit X:". The read's hiding line names no cause and stays; ctrl+z's and
+ctrl+y's refusals are not orphan lines (their `unsure` cases were fixed above). README's "a save before that writes
+them a second time" (the "cannot tell" paragraph) said so of every op; measured by the review (its 7703), only an
+addition is written twice, an edit or a removal is orphaned: README now says that.
+
+Its review (2026-11-26, `~/.claude-scratch/pdfpane/orphan-unsure/review.md`, throwaway rows 7701-7713 in
+`orphan-unsure/rv/`) found the first wording false on a reachable path (F1, class 1): `note_annotation` amends an
+unsure op in place and the flag stays, so after "cannot tell", an edit of the same note to "t3", Reload and a save,
+the console said "PdfPane cannot tell whether an earlier save already wrote it -- your text: "t3"" though no save
+sent "t3"; the cause above is its wording, true for an amended op. F2: `unsure` overrode a reason PdfPane's write
+cannot give (an unsure edit of a note another program's file no longer has said "cannot tell"); the
+`OWN_WRITE_LEAVES` test. F3: the print's header. Checked against `_FLUSH_JS`'s `found()`: its reasons are "gone" (no
+object, its page out of range, or no entry of the number on the page), "another" (kind, colour, author, date or
+rects differ), "edited" (the text differs from the base), and "page" for an addition only; an addition is never
+orphaned by its own earlier write (it is written again), so it has no entry. Declared, not here: the note panel's
+"changed by another program while you typed" and "that note is gone" after a landed "cannot tell" save (the review's
+(6)), filed as their own item.
+
+Rows: `savenet_probe.py` 1535 -- "cannot tell" (1596's setup), "cannot tell, keep" ("keep" with an author: the
+script's "edited"), "may be damaged" (RV9964's "reload, eof": the append cut before its final %%EOF, mutool still
+reads "t2"), "mixed" (a highlight's edit a "cannot tell" save sent, a note's edit another program overwrote: each
+console line its own cause, the tab's line the mix's), "amended" (F1, RV 7707) and "unsure, then gone" (F2, RV 7702:
+another program's file without the note; "another program" on both lines); each checks the op was `unsure` before
+the save and the file held "t2" before and after it. Red on master f2354f8: "cannot tell", "may be damaged",
+"mixed"; red on ea31296 (the first wording): all five arms then present ("cannot tell, keep" came with the fix
+commit). Reverts on the fix (bytecode purged, `PYTHONDONTWRITEBYTECODE=1`), each red on exactly these arms: the
+`unsure` test off -> every arm but "unsure, then gone"; the mix said as all unsure (`elif unsure:`) -> "mixed"; the
+first wording ("cannot tell whether an earlier save already wrote it") -> every arm but "unsure, then gone"; the
+`OWN_WRITE_LEAVES` test off -> "unsure, then gone"; "edited" dropped from its "note" entry -> "cannot tell, keep".
+`print_probe.py` T7c, the marks arms and EOF-P2 test the new header. Logs:
+`~/.claude-scratch/pdfpane/orphan-unsure/logs/` (`r2-*`).
 
 **Review (2026-11-25/26, `~/.claude-scratch/pdfpane/undo-edit/review.md`): land after its fix round.** Its first round
 found four false lines on the "cannot tell" path and its sibling "may be damaged" (RV9961-RV9964,

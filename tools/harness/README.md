@@ -476,9 +476,11 @@ job in flight — that is how the links race above was reproduced.
   (1534); and the orphan of PdfPane's own earlier write (orphan-unsure):
   a "cannot tell" or "may be damaged" save whose append landed, Reload,
   a save without the Discard -- the resent edit's console line and the
-  tab's line say PdfPane cannot tell whether its earlier save wrote it,
-  never "another program"; a mixed batch says each op's own cause on the
-  console and none on the tab (1535). Each docstring names the reverts
+  tab's line say PdfPane's own earlier save may have changed it, never
+  "another program", also under "keep" and for an edit amended before the
+  Reload; a mixed batch says each op's own cause on the console and none
+  on the tab; an unsure edit whose note another program's file no longer
+  has says "another program" (1535). Each docstring names the reverts
   that turn it red.
 
 - `reload_probe.py` — **a PDF replaced on disk reloads, whichever way its
