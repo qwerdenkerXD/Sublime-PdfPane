@@ -39,6 +39,8 @@ flight.
 """
 
 import contextlib
+import copy
+import itertools
 import json
 import math
 import os
@@ -430,6 +432,11 @@ ANNOT_TOOLTIP_COLS = 68
 ANNOT_TOOLTIP_LINES = 24
 
 
+# Every Viewer's annotation reads, numbered from one counter: a note
+# panel's stamp taken under one Viewer is comparable in its heir's (a
+# clone's), which reads the same buffer's panels (_PANELS).
+_ANNOTS_READS = itertools.count(1)
+
 # A stale `made` or `undone` entry: its ctrl+z or ctrl+y is refused (M3).
 STALE = object()
 
@@ -438,17 +445,21 @@ class NotePanel:
     """An open note panel's mark (M10, K5): its identity, the record it
     was read as when the panel opened (None for a pending addition, which
     the file has not read back yet), and that record's contents. The
-    commit asks M3's whole-record rule of the record then and the record
-    now -- a number another program gave to another mark is "gone" -- and
-    compares the contents apart. A flush that writes the mark rebases
-    both."""
+    commit asks whether the mark under the identity now is the same note
+    (same_mark: kind, place, colour) and whether it is still what the
+    panel has (unchanged: its text, author and date). A flush that writes
+    the mark rebases both. `own_unconfirmed` is the read number current at
+    PdfPane's own write of the mark that no read has shown yet, or None:
+    a change found then may be PdfPane's own."""
 
-    __slots__ = ("key", "record", "contents")
+    __slots__ = ("key", "record", "contents", "own_unconfirmed")
 
-    def __init__(self, key, record, contents):
+    def __init__(self, key, record, contents, own_unconfirmed=None):
         self.key = key
         self.record = record
         self.contents = contents
+        # A number, never a bool: test it with `is None` (0 is a number).
+        self.own_unconfirmed = own_unconfirmed
 
 
 def identity(annot):
@@ -474,6 +485,92 @@ def same_record(old, new):
                     for r, q in zip(old.rects, new.rects)
                     for a, b in zip(r, q))
             and tuple(old.record or ()) == tuple(new.record or ()))
+
+
+# Two colour components of one colour differ by less than this (a PDF real
+# read back through float32); a recolour moves one by 1/255 or more.
+NEAR_COLOUR = 1e-4
+
+
+def colour_values(annot):
+    """A mark's colour as numbers: readMark's printed form for a read
+    record ("1,1,0"), the colour tuple for a mark PdfPane sent."""
+    if annot.record:
+        text = annot.record[0] or ""
+        try:
+            return tuple(float(v) for v in text.split(",") if v != "")
+        except ValueError:
+            return (text,)
+    return tuple(float(v) for v in (annot.colour or ()))
+
+
+def _centre(rect):
+    return ((rect[0] + rect[2]) / 2.0, (rect[1] + rect[3]) / 2.0)
+
+
+def same_mark(old, new):
+    """Is `new` the note an open panel's base `old` is: its kind, its
+    rects (as many, each side within savenet.NEAR_PT) and its colour (as
+    many components, each within NEAR_COLOUR)? Not its text, author or
+    date: those are `unchanged`'s. A Text PdfPane sent and has not read
+    back (no record) by its rect's centre: mupdf sizes the icon by the
+    page's /UserUnit (row 1580). PdfPane's own edit never changes what
+    this compares (the raw note edit)."""
+    old_colour, new_colour = colour_values(old), colour_values(new)
+    if not old.record and old.kind == "Text" and len(old.rects) == 1:
+        placed_alike = len(new.rects) == 1 and all(
+            abs(x - y) < savenet.NEAR_PT
+            for x, y in zip(_centre(old.rects[0]), _centre(new.rects[0])))
+    else:
+        placed_alike = len(old.rects) == len(new.rects) and all(
+            abs(x - y) < savenet.NEAR_PT
+            for r, q in zip(old.rects, new.rects) for x, y in zip(r, q))
+    return (old.kind == new.kind and placed_alike
+            and len(old_colour) == len(new_colour)
+            and all(x == y if isinstance(x, str) or isinstance(y, str)
+                    else abs(x - y) < NEAR_COLOUR
+                    for x, y in zip(old_colour, new_colour)))
+
+
+def own_write_could_explain(base, now):
+    """Could PdfPane's own unconfirmed write of this note, under the
+    current annotation_author and annotation_edit, have turned `base` into
+    `now` (the same mark)? Such a write moves the text; /M under the
+    default and "claim" (write_pending's `claim`); /T only under "claim"
+    with an author, to that author. A base PdfPane sent (no record)
+    carries no date, and its author is the configured one. Anything else
+    is another program's change, never offered for overwriting (his
+    decision 2026-11-26)."""
+    author = (settings().get("annotation_author") or "").strip()
+    mode = settings().get("annotation_edit", "keep")
+    stamps_date = mode == "claim" or not author
+    if base is None:
+        return True
+    if not base.record:
+        return (now.author or "") == author
+    if not now.record:
+        return False
+    _colour, base_author, base_when = tuple(base.record)
+    _colour, now_author, now_when = tuple(now.record)
+    if now_author != base_author and not (
+            mode == "claim" and author and now_author == author):
+        return False
+    if now_when != base_when and not stamps_date:
+        return False
+    return True
+
+
+def unchanged(base, now, contents):
+    """Is the note `now` (the same mark as `base`) still what the panel
+    has: its text `contents`, and, when the base is a read record, that
+    record whole -- its author and date too, so another program that only
+    re-signs or re-dates it has changed it. A base PdfPane sent has no
+    author or date to compare."""
+    if savenet.note_text(now.contents) != savenet.note_text(contents):
+        return False
+    if base is not None and base.record:
+        return same_record(base, now)
+    return True
 
 
 def _pending_label(mark):
@@ -3415,6 +3512,11 @@ class Viewer:
         # cannot tell (F4; its ops carry `unsure`). ctrl+z claims nothing
         # about them.
         self.unconfirmed = set()
+        # PdfPane's own note writes it has not read back: {identity: the
+        # read number current at the write}. A note panel opened on one
+        # takes its number (NotePanel.own_unconfirmed); a later read that
+        # delivers drops the older ones (_deliver_annots).
+        self.written_unread = {}
         # The search a reload carried (C-7): the prompt prefills it, and a
         # find-next with no search starts it again, from the page he is on.
         self.last_query = None
@@ -6660,7 +6762,7 @@ class Viewer:
         if job[0] == "annots":
             if job[1] == self._annots_gen \
                     and self._text_kept(job, version, after):
-                self._deliver_annots(payload, error)
+                self._deliver_annots(payload, error, job[1])
             return
 
         # And an outline belongs to the document too. A read taken before
@@ -7065,13 +7167,16 @@ class Viewer:
         self.annots_state = "reading"
         self._ensure_text_worker()
         with self.text_cond:
-            self._annots_gen += 1
+            self._annots_gen = next(_ANNOTS_READS)
             self._annots_want = True
             self._preempt_scan()
             self._text_wake = True
             self.text_cond.notify()
 
-    def _deliver_annots(self, annots, error):
+    def _deliver_annots(self, annots, error, gen=None):
+        """A read of the file's annotations lands. `gen` is its read
+        number (deliver passes job[1]); None means one begun now, later
+        than every own write: such a read shows what each of them left."""
         if error or annots is None:
             self.annots_state = "failed"
             print("PdfPane: could not read annotations: %s"
@@ -7083,6 +7188,29 @@ class Viewer:
                 by_page.setdefault(annot.page, []).append(annot)
         self.annots_by_page = by_page
         self.annots_state = "ready"
+
+        def begun_after(written_at):
+            # A read begun after an own write (a later read number) shows
+            # what that write left; one begun before it cannot (row 1552).
+            return gen is None or gen > written_at
+        # PdfPane's own unconfirmed writes this read shows are no longer
+        # unread: a panel opened later is not told they may be its own.
+        self.written_unread = {key: at for key, at
+                               in self.written_unread.items()
+                               if not begun_after(at)}
+        # An open panel whose own unconfirmed write this read shows was
+        # what the panel has: the write is confirmed, and the panel's base
+        # is the record now. One that shows anything else keeps its flag,
+        # and Enter asks whether its own write could have made the change.
+        for panel in self.open_panels.values():
+            if panel.own_unconfirmed is None or panel.record is None \
+                    or not begun_after(panel.own_unconfirmed):
+                continue
+            now = self.resolve(panel.key)
+            if now is not None and same_mark(panel.record, now) \
+                    and unchanged(panel.record, now, panel.contents):
+                panel.own_unconfirmed = None
+                panel.record = now
         pages = self._validate_marks()
         if by_page:
             debug("annotations: %d on %d page(s)"
@@ -7127,7 +7255,12 @@ class Viewer:
         self.unfit = set()
         for annot in self.made + list(self.booked.values()):
             rec = by_key.get((annot.page, annot.obj))
-            if rec is None or not same_record(annot, rec):
+            # Its text too: a mark PdfPane wrote whose text in the file is
+            # not PdfPane's was changed by another program (U1-1), and its
+            # ctrl+z would take THEIR note away.
+            if rec is None or not same_record(annot, rec) \
+                    or savenet.note_text(rec.contents) \
+                    != savenet.note_text(annot.contents):
                 self.unfit.add(identity(annot))
         if hidden:
             self._set_sync_status(self._unfit_line(hidden))
@@ -8020,8 +8153,16 @@ class Viewer:
                        None)
             if rec is not None:
                 self._book(records)
-                self.made.append(rec)
-                self.booked[mark.annot.serial] = rec
+                ours = rec
+                if savenet.note_text(rec.contents) \
+                        != savenet.note_text(mark.annot.contents):
+                    # Another program's text after ours (U1-1): booked as
+                    # PdfPane wrote it, so every later check sees theirs as
+                    # a change -- the panel's Enter, and ctrl+z (unfit).
+                    ours = copy.copy(rec)
+                    ours.contents = mark.annot.contents
+                self.made.append(ours)
+                self.booked[mark.annot.serial] = ours
         for index, mark in enumerate(sent["remove"]):
             if index in done.removed:
                 key = identity(mark.annot)
@@ -8031,7 +8172,17 @@ class Viewer:
                     a for a in self.annots_by_page.get(mark.annot.page, ())
                     if identity(a) != key]
         self._orphan(done)
-        self._rebase_panels(fresh)
+        wrote = {}
+        for index, mark in enumerate(sent["edit"]):
+            if index in done.changed:
+                wrote[mark.annot.obj] = edits[index][1]
+        unread_adds = {}
+        for index, mark in enumerate(sent["add"]):
+            obj = done.added.get(index)
+            if obj and mark.annot.serial not in self.booked:
+                unread_adds[mark.annot.serial] = (
+                    ("obj", mark.annot.page, obj), mark.annot)
+        self._rebase_panels(fresh, wrote, unread_adds)
         if written and self.view.is_valid():
             # Newly written marks: a later change of the file can move them
             # (0.5).
@@ -8191,6 +8342,14 @@ class Viewer:
         later op of the same mark was never sent."""
         for mark in marks:
             mark.unsure = True
+            if mark.op == "note" and mark.annot.obj:
+                # An own note write not read back: an open panel on it, and
+                # one opened later, may meet its change at Enter.
+                key = identity(mark.annot)
+                self.written_unread[key] = self._annots_gen
+                for panel in self.open_panels.values():
+                    if self._panel_identity(panel) == key:
+                        panel.own_unconfirmed = self._annots_gen
             if mark.op != "add" and mark.annot.obj:
                 for held in self.made + list(self.booked.values()):
                     if held.obj == mark.annot.obj \
@@ -8226,22 +8385,58 @@ class Viewer:
         self._set_sync_status(line % (len(found),
                                       os.path.basename(self.path)))
 
-    def _rebase_panels(self, fresh):
+    def _panel_identity(self, panel):
+        """The identity a note panel is on: its key, or for a serial key
+        the identity of the record its addition was booked as."""
+        key = panel.key
+        if key and key[0] == "serial" and key[1] in self.booked:
+            return identity(self.booked[key[1]])
+        return key
+
+    def _rebase_panels(self, fresh, wrote=None, unread_adds=None):
         """A flush that wrote the mark an open note panel is on rebases the
         panel on what it wrote (M10, K5): PdfPane's own write -- an "Edited
-        by" line, a claimed date -- is never "another program"."""
+        by" line, a claimed date -- is never "another program". `wrote` is
+        {edited object: the text written}; the rebase takes a read-back
+        only when it holds that text (_rebase_held's test): another
+        program's, after ours, stays a change. `unread_adds` is {serial:
+        (its identity, the mark sent)} for each addition written with
+        nothing read back (R-B). A write read back nowhere flags the panel
+        (own_unconfirmed); a rebase on what the file says clears it."""
+        wrote = wrote or {}
+        unread_adds = unread_adds or {}
         for panel in self.open_panels.values():
             key = panel.key
+            if key and key[0] == "serial" and key[1] in unread_adds:
+                # Written, its number known, nothing read back (R-B): keyed
+                # to its number, its base the addition as PdfPane sent it.
+                key, sent_annot = unread_adds[key[1]]
+                panel.key = key
+                panel.record = sent_annot
+                panel.own_unconfirmed = self._annots_gen
+                self.written_unread[key] = self._annots_gen
+                continue
             if key and key[0] == "serial" and key[1] in self.booked:
                 # Written now: the record it was booked as, under its serial
-                # still -- so a booked record gone stale reads "gone" (M3).
+                # still -- so Enter judges what is under its number by it.
                 panel.record = self.booked[key[1]]
                 panel.contents = panel.record.contents
+                panel.own_unconfirmed = None
             if key and key[0] == "obj":
+                if key[2] in wrote and not any(
+                        rec.page == key[1] for rec in fresh.get(key[2], ())):
+                    # Written, nothing of it read back (R-B).
+                    panel.own_unconfirmed = self._annots_gen
+                    self.written_unread[key] = self._annots_gen
                 for rec in fresh.get(key[2], ()):
                     if rec.page == key[1]:
+                        if key[2] in wrote and \
+                                savenet.note_text(rec.contents) \
+                                != savenet.note_text(wrote[key[2]]):
+                            continue            # another program's, after
                         panel.record = rec
                         panel.contents = rec.contents
+                        panel.own_unconfirmed = None
 
     def _refresh_failed(self, target):
         """Say that the WRITE succeeded and the repaint did not.
@@ -8470,8 +8665,11 @@ class Viewer:
     def resolve(self, key):
         """The mark an identity names now (M10), or None: a pending
         addition by its serial, else the record it was booked as when it
-        was written; a saved mark's current record. None too when it is
-        hidden or stale (M3), or marked for removal (K8): nothing to edit."""
+        was written; a saved mark's current record. None too for a pending
+        addition gone stale (M3), or one marked for removal (K8): nothing to
+        edit. A booked record that no longer fits (unfit) is followed to
+        what is under its number now, and the note panel's Enter says what
+        that is (same_mark, unchanged)."""
         if key is None:
             return None
         if key[0] == "serial":
@@ -8479,7 +8677,7 @@ class Viewer:
                 if mark.op == "add" and mark.annot.serial == key[1]:
                     return None if mark.stale else mark.annot
             rec = self.booked.get(key[1])
-            if rec is None or identity(rec) in self.unfit:
+            if rec is None:
                 return None
             key = identity(rec)
         for annot in self.annots_by_page.get(key[1]) or ():

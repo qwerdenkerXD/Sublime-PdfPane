@@ -5697,11 +5697,14 @@ class PdfPaneNoteHereCommand(PdfPaneBase):
         # What the panel is open on, kept by the Viewer so that a flush
         # writing that mark rebases it (M10, K5): its identity, the record
         # the file was read as (a saved mark's; a pending one has none yet),
-        # and its contents now. One per window, as the panel is.
+        # and its contents now. One per window, as the panel is. Opened on a
+        # mark PdfPane wrote and has not read back, it carries that write's
+        # read number: a change Enter finds may be PdfPane's own.
         panel = V.NotePanel(V.identity(annot),
                             annot if annot is not None and annot.obj
                             else None,
-                            annot.contents if annot is not None else None)
+                            annot.contents if annot is not None else None,
+                            viewer.written_unread.get(V.identity(annot)))
         viewer.open_panels[window.id()] = panel
 
         def done(typed):
@@ -5747,36 +5750,65 @@ class PdfPaneNoteHereCommand(PdfPaneBase):
             # The mark, by its identity now (M10): its serial while pending,
             # else the record it was booked as when written; its number in
             # the file. Not found -- removed, undone, orphaned, hidden, or
-            # marked for removal (K8) -- there is nothing to edit. Nor when
-            # the record under that number is not the one the panel opened
-            # on, every field but its contents (M3's whole-record rule, K2):
-            # another program gave the number to another mark (review F1).
+            # marked for removal (K8) -- there is nothing to edit. Found,
+            # it is the same note when its kind, place and colour are the
+            # base's (same_mark): the record the panel opened on, or for an
+            # addition the record it was booked as. Else another program
+            # moved or recoloured it, or put a different mark under its
+            # number.
             mark = now.resolve(panel.key)
-            if mark is not None and panel.record is not None \
-                    and not V.same_record(panel.record, mark):
-                mark = None
+            base = panel.record
+            if base is None and panel.key and panel.key[0] == "serial":
+                base = now.booked.get(panel.key[1])
+            if mark is not None and base is not None \
+                    and not V.same_mark(base, mark):
+                print("PdfPane: that note was moved, recoloured or replaced "
+                      "by another program -- your text: %s"
+                      % json.dumps(text))
+                return sublime.status_message(
+                    "PdfPane: that note was moved, recoloured or replaced "
+                    "by another program -- your text is in the console")
             if mark is None:
                 print("PdfPane: that note is gone -- your text: %s"
                       % json.dumps(text))
                 return sublime.status_message(
                     "PdfPane: that note is gone -- your text is in the "
                     "console")
-            if savenet.note_text(mark.contents) \
-                    != savenet.note_text(panel.contents):
-                # Another program edited it while the panel was open: the
-                # record now against the record at the open, never
-                # text_of() (K5). His text is kept, theirs printed, and the
-                # reopened commit's base is theirs, so a second Enter writes
-                # over it knowingly, once.
-                print("PdfPane: %s's note was changed by another program -- "
-                      "their text: %s" % (name, json.dumps(mark.contents)))
-                panel.contents = mark.contents
-                sublime.status_message(
-                    "PdfPane: that note was changed by another program while "
-                    "you typed -- your text is kept: enter writes it over "
-                    "theirs, esc keeps theirs")
-                return sublime.set_timeout(
-                    lambda: ask(keyed.window() or window, typed), 0)
+            if not V.unchanged(base, mark, panel.contents):
+                # The note's text, author or date is not what the panel's
+                # base says: an edit of this note, or another note given
+                # its number (a twin, rows 1581, 1583) -- PdfPane cannot
+                # tell, so it says both. Another program's: nothing is
+                # written, Enter or not (his decision 2026-11-26, "never
+                # offer to overwrite"); his text goes to the console and he
+                # opens the note again. After PdfPane's own unconfirmed
+                # write, a change that write could have made may be its
+                # own: his text is offered over what is there (his "keep
+                # asking"), once.
+                reads = "it now reads: %s%s" % (
+                    json.dumps(mark.contents),
+                    " (author: %s)" % json.dumps(mark.author)
+                    if mark.author else "")
+                if panel.own_unconfirmed is not None \
+                        and V.own_write_could_explain(base, mark):
+                    print("PdfPane: %s's note was changed or replaced (%s) "
+                          "-- %s" % (name, V.ORPHAN_CAUSES["unsure"], reads))
+                    if mark.obj:
+                        panel.record = mark
+                    panel.contents = mark.contents
+                    panel.own_unconfirmed = None
+                    sublime.status_message(
+                        "PdfPane: that note was changed or replaced, maybe "
+                        "by PdfPane's own earlier save -- enter writes your "
+                        "text over it, esc keeps it")
+                    return sublime.set_timeout(
+                        lambda: ask(keyed.window() or window, typed), 0)
+                print("PdfPane: %s's note was changed or replaced by another "
+                      "program -- %s -- your text: %s"
+                      % (name, reads, json.dumps(text)))
+                return sublime.status_message(
+                    "PdfPane: that note was changed or replaced by another "
+                    "program -- your text is in the console")
             if not text and not now.text_of(mark).strip():
                 return              # nothing was there, nothing was typed
             did = now.note_annotation(mark, text)

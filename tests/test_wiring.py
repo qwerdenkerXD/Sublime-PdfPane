@@ -2899,9 +2899,16 @@ class TestTheSaveNet(unittest.TestCase):
         ("viewer.py", "PdfPane: %d of your change(s) do not fit %s as it "
          "reads now -- hidden; a save tries them against the file and lists "
          "any that no longer fit", "do not fit thesis.pdf as it reads now"),
-        ("pdfpane.py", "PdfPane: that note was changed by another program "
-         "while you typed -- your text is kept: enter writes it over theirs, "
-         "esc keeps theirs", None),
+        # The note panel's Enter (2026-11-26): another program's change
+        # writes nothing (his "never offer to overwrite"); PdfPane's own
+        # unconfirmed one is offered; a different mark is left alone.
+        ("pdfpane.py", "PdfPane: that note was changed or replaced by another "
+         "program -- your text is in the console", None),
+        ("pdfpane.py", "PdfPane: that note was changed or replaced, maybe by "
+         "PdfPane's own earlier save -- enter writes your text over it, esc "
+         "keeps it", None),
+        ("pdfpane.py", "PdfPane: that note was moved, recoloured or replaced "
+         "by another program -- your text is in the console", None),
         ("pdfpane.py", "PdfPane: that note is gone -- your text is in the "
          "console", None),
         ("pdfpane.py", "PdfPane: %s is no longer open -- your note text is "
@@ -3513,8 +3520,21 @@ class TestTheKeptTab(unittest.TestCase):
                             code.index("now.resolve(panel.key)"))
         self.assertEqual(code.count("ask(window, typed)")
                          + code.count("ask(keyed.window() or window, typed)"),
-                         3)              # held, not laid out, changed base
+                         3)              # held, not laid out, own
+        # The same three: another program's change reopens nothing.
         self.assertEqual(code.count("sublime.set_timeout("), 3)
+        # The same note is the same mark (kind, place, colour), and it is
+        # unchanged when its text, author and date are the base's -- never
+        # same_record, which put another mark under his number as "gone".
+        self.assertIn("V.same_mark(base, mark)", code)
+        self.assertIn("V.unchanged(base, mark, panel.contents)", code)
+        self.assertNotIn("same_record", code)
+        self.assertLess(code.index("V.same_mark(base, mark)"),
+                        code.index("that note is gone"))
+        # The offer only after PdfPane's own unconfirmed write, and only
+        # for a change that write could have made.
+        self.assertIn("panel.own_unconfirmed is not None", code)
+        self.assertIn("V.own_write_could_explain(base, mark)", code)
         highlight = self.VIEWER["Viewer._highlight_done"].body
         self.assertIn("reading_back(self.view)", ast.unparse(highlight[0]))
 
@@ -4724,6 +4744,11 @@ STATE = {
                "ORPHAN_CAUSES": "constant", "OWN_WRITE_LEAVES": "constant",
                "LIGHT_PAPER_BANDS": "constant", "PROBE_BANDS": "constant",
                "PROBE_COLOURS": "constant", "SAVES": "restart", "_ROUTE": "restart",
+               # The read numbers (one counter for every Viewer, so a note
+               # panel's stamp compares in an heir's): a reload starts the
+               # Viewers and the buffers' panels (_PANELS) afresh, and the
+               # counter with them.
+               "_ANNOTS_READS": "restart",
                "_COPY_SLOT": "restart", "_COPY_TOKENS": "restart",
                "VIEWERS": "restart", "VIEW_SETTINGS": "constant",
                "_PANELS": "restart", "_SHARED": "restart",
@@ -4782,7 +4807,7 @@ STATE = {
 class TestEveryStateIsClassified(unittest.TestCase):
 
     MUTABLE_CALLS = ("dict", "list", "set", "defaultdict", "OrderedDict",
-                     "deque", "Counter")
+                     "deque", "Counter", "count")
 
     def found(self, name):
         tree = _tree(name)
