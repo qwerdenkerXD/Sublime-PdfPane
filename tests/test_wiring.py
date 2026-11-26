@@ -2888,14 +2888,14 @@ class TestTheSaveNet(unittest.TestCase):
          "lists them", None),
         # The orphans of a save that cannot tell (orphan-unsure): all of
         # them, and a mix with another program's.
-        ("viewer.py", "PdfPane: %d of your change(s) no longer fit %s as it "
-         "reads now (PdfPane cannot tell whether its earlier save wrote "
-         "them) -- they were not written; the console lists them", None),
-        ("viewer.py", "PdfPane: %d of your change(s) no longer fit %s as it "
-         "reads now -- they were not written; the console lists them and "
-         "why", None),
-        ("viewer.py", "PdfPane cannot tell whether an earlier save already "
-         "wrote it", None),
+        ("viewer.py", "PdfPane: %d of your change(s) no longer fit %s "
+         "(PdfPane's own earlier save may have changed it) -- they were not "
+         "written; the console lists them", None),
+        ("viewer.py", "PdfPane: %d of your change(s) no longer fit %s -- they "
+         "were not written; the console lists them and why", None),
+        ("viewer.py", "PdfPane's own earlier save may have changed it", None),
+        ("printing.py", "PdfPane: %d of your unsaved change(s) were not added "
+         "to the print -- they no longer fit %s:", None),
         ("viewer.py", "PdfPane: %d of your change(s) do not fit %s as it "
          "reads now -- hidden; a save tries them against the file and lists "
          "any that no longer fit", "do not fit thesis.pdf as it reads now"),
@@ -4721,7 +4721,7 @@ STATE = {
                   "_WIDTH_SEEN": "restart", "_WIDTH_SETS": "restart",
                   "_keep": "restart"},
     "viewer": {"CLOSED": "carried", "DARK_PAPER_BANDS": "constant",
-               "ORPHAN_CAUSES": "constant",
+               "ORPHAN_CAUSES": "constant", "OWN_WRITE_LEAVES": "constant",
                "LIGHT_PAPER_BANDS": "constant", "PROBE_BANDS": "constant",
                "PROBE_COLOURS": "constant", "SAVES": "restart", "_ROUTE": "restart",
                "_COPY_SLOT": "restart", "_COPY_TOKENS": "restart",

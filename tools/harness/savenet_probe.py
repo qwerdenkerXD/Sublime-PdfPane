@@ -21428,8 +21428,8 @@ def orphan_said(printed, text):
             and line.endswith("-- your text: %s" % json.dumps(text))]
 
 
-@row(1535, [("cannot tell",), ("may be damaged",), ("mixed",), ("amended",),
-            ("unsure, then gone",)])
+@row(1535, [("cannot tell",), ("cannot tell, keep",), ("may be damaged",),
+            ("mixed",), ("amended",), ("unsure, then gone",)])
 def _(arm):
     """An orphan of PdfPane's own earlier write (PLAN "ctrl+z of a mark
     PdfPane made and then edited", its open item; throwaway probe 1596,
@@ -21438,7 +21438,10 @@ def _(arm):
     the file); he Reloads and saves again WITHOUT the advised Discard: the
     resent edit is orphaned -- its console line and the tab's line say
     PdfPane's own earlier save may have changed it, never "(changed by
-    another program)". "may be damaged": the same with the append cut just
+    another program)". Under the default the edit moved the date (the
+    script's "another"); "cannot tell, keep" ("keep" with an author) moved
+    only the text, an "Edited by" line in it (the script's "edited").
+    "may be damaged": the same with the append cut just
     before its final %%EOF (mutool still reads "t2"). "mixed": a
     highlight's edit sent by a save that cannot tell, then a note's edit
     another program overwrites: each console line says its own cause, the
@@ -21454,7 +21457,15 @@ def _(arm):
     unsure (`elif unsure:`; "mixed" red); the old wording ("cannot tell
     whether an earlier save already wrote it"; "amended" red, every unsure
     arm with it); OWN_WRITE_LEAVES' `why` test off ("unsure, then gone"
+    red); "edited" dropped from its "note" entry ("cannot tell, keep"
     red)."""
+    mode = "keep" if arm.endswith(", keep") else "default"
+    with edit_mode(mode):
+        orphan_of_own_write(arm)
+
+
+def orphan_of_own_write(arm):
+    """Row 1535's arm `arm`, under the edit mode its caller set."""
     tag = "row 1535 (%s)" % arm
     path = copy_of("orphan unsure %s.pdf" % arm.replace(" ", "")
                    .replace(",", ""), SMALL)
@@ -21505,6 +21516,9 @@ def _(arm):
           % (tag, first[-160:], landed, before, printed[-400:], sync, after))
     seen = "may be damaged" if arm == "may be damaged" else "cannot tell"
     sent_unsure = any(op[2] == text and op[4] for op in before)
+    # "keep" with an author writes "t2" and an "Edited by" line under it.
+    landed = landed and landed.split("\n")[0]
+    after = (after[0] and after[0].split("\n")[0], after[1])
     if arm == "unsure, then gone":
         lines_true = (len(mine) == 1 and mine[0].startswith(OTHER_ORPHAN)
                       and sync == orphan_bar(1, path, "other"))

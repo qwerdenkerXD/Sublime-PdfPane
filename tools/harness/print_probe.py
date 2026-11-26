@@ -1698,8 +1698,8 @@ if mupdf is not None:
     said = said.getvalue()
     check("T7c a pending edit that no longer fits: the print runs, and the "
           "console names it with his text",
-          job.final == "done" and "1 of your unsaved change(s) are not in "
-          "the print" in said and "not written (changed by another "
+          job.final == "done" and "1 of your unsaved change(s) were not "
+          "added to the print" in said and "not written (changed by another "
           "program): %s on page 1, object %d -- your text: \"his print "
           "edit\"" % (blue.kind, blue.obj) in said, said[-400:])
 
@@ -1865,8 +1865,8 @@ if mupdf is not None:
         if marks:
             kinds = [a.kind for a in mupdf.annotations(copy)] if copy else []
             check(what + ": ... and the mark",
-                  kinds.count("Highlight") == 1 and "not in the print"
-                  not in said, repr((kinds, said[-300:])))
+                  kinds.count("Highlight") == 1 and "not added to the "
+                  "print" not in said, repr((kinds, said[-300:])))
             check(what + ": ... and the mark is still pending",
                   len(viewer.pending) == 1)
         check(what + ": the tab's file byte-identical", read(path) == before)
@@ -1877,7 +1877,7 @@ if mupdf is not None:
 
     # EOF-P2: a repaired file (outline.pdf, its startxref stale; nothing to
     # bake) with one pending mark: the mark is written whole into the copy
-    # and printed; no "not in the print" line. Master printed without it,
+    # and printed; no "not added to the print" line. Master printed without it,
     # the bar saying mutool refused.
     reset()
     with open(os.path.join(FIX, "outline.pdf"), "rb") as f:
@@ -1894,8 +1894,8 @@ if mupdf is not None:
           and window.status[-1:] == [PR.ALL_IN % 3]
           and kinds.count("Highlight") == 1,
           repr((job and job.final, window.status[-1:], kinds)))
-    check("EOF-P2 ... no 'not in the print' line, no traceback",
-          "not in the print" not in said and "Traceback" not in said,
+    check("EOF-P2 ... no 'not added to the print' line, no traceback",
+          "not added to the print" not in said and "Traceback" not in said,
           said[-400:])
     check("EOF-P2 ... the tab's file byte-identical, the mark still pending",
           read(path) == data and len(viewer.pending) == 1)

@@ -778,12 +778,15 @@ class Job:
                 traceback.print_exc()
                 raise _Refused(MARKS_FAILED, MARKS_WORDS)
             self.chain = getattr(done, "saved_to", None) or self.chain
-            # What no longer fits the file is not on the paper, and the
-            # console says which (review F8 4; master said it too).
-            lines = V.orphan_lines(done)
+            # What no longer fits the file was not added to the copy, and
+            # the console says which (review F8 4; master said it too). Not
+            # "not in the print": an op a save that cannot tell sent may be
+            # in the file, and so on the paper, by that save's own write
+            # (the orphan-unsure review's F3).
+            lines = V.orphan_lines(V.orphan_causes(done))
             if lines:
-                print("PdfPane: %d of your unsaved change(s) are not in the "
-                      "print -- they no longer fit %s:"
+                print("PdfPane: %d of your unsaved change(s) were not added "
+                      "to the print -- they no longer fit %s:"
                       % (len(lines), self.name))
                 for line in lines:
                     print(line)
