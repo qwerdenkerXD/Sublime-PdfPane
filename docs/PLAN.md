@@ -183,7 +183,10 @@ after another program wrote into his new note: refused (the existing true line).
 entry's number: the moved line) and 203 (a)-(d) (another mark under his number: the moved line). Red on d1546a2
 (rows commit ccc8fed) everywhere but the controls: 180's and 198's other arms, 1541 delete, 1543 unchanged, 1546
 confirmed, 1550 confirmed (Text, Square), 1553 (the declare row) and 1581's control arm; 1542's keep arms are red
-through their line check only, 1552 by its signature check.
+through their line check only, 1552 by its signature check. The first gate run saw 1541's "date" arm write his
+text once: the other program's re-date to "now" read as the date PdfPane's own save stamped (/M has one-second
+steps); not reproduced in 8 lone runs of the row (3 under CPU load) nor in 4 runs of the row set and the whole probe.
+The act now re-dates to 2001-01-01, and the row prints the records it judged (base, after the touch, at Enter).
 
 **Reverts** (one per rule, on the built code, each a temporary text edit measured red through its rows, then put
 back; bytecode purged, `PYTHONDONTWRITEBYTECODE=1`):
