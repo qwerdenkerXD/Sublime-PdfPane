@@ -1918,10 +1918,13 @@ ORPHAN_CAUSES = {
 
 # The flush script's orphan reasons (_FLUSH_JS's found()) that PdfPane's own
 # landed write of an op leaves behind, by the op: an edit moves the text
-# ("edited"; "keep" with an author) or the date and author too ("another";
-# the default and "claim"); a removal leaves no object ("gone"). Any other
-# reason -- an edited note gone, a removed note changed -- PdfPane's write
-# cannot give: another program's (the review's F2).
+# ("edited"; "keep" with an author), and the date and author too
+# ("another": the default and "claim"), never the place PdfPane reads (the
+# raw write; a FreeText's redraw keeps its read rect, measured on 1.23.10
+# and 1.28.5); a removal leaves no object ("gone"). Not narrowed by mode:
+# the op does not record the annotation_edit its unsure save sent it
+# under. Any other reason -- an edited note gone, a removed note changed --
+# PdfPane's write cannot give: another program's (the review's F2).
 OWN_WRITE_LEAVES = {"note": ("edited", "another"), "remove": ("gone",)}
 
 

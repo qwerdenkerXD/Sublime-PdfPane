@@ -3632,9 +3632,14 @@ if (locked) {
 # leaves a longer file whose original is intact at the head, which is what
 # makes writing to the document itself defensible rather than reckless. A
 # delete is an append too (it GREW the file by 186 bytes, 2026-08-27), and
-# so is an edit (690 bytes): setContents in place keeps the annotation's
-# identity, author, date and appearance, where a removal and an addition
-# would drop them.
+# so is an edit. Written in place, an edit keeps the annotation's identity,
+# where a removal and an addition would drop it, and it is a raw write: its
+# text (and /T, /M as annotation_edit says) put straight into the
+# dictionary, no setter and no update(), so the producer's /AP, /Rect and
+# every other key stay -- update() replaced another program's look and, on
+# mutool 1.23.10, moved its /Rect (raw-edit W1). A FreeText, whose look
+# mupdf draws from its text, is redrawn (setContents, update()), its READ
+# rect kept (measured, 1.23.10 and 1.28.5).
 #
 # A removal or an edit names its mark by OBJECT NUMBER on the op's page
 # (M9), never by contents and never by index: master's key -- kind, exact
@@ -3648,6 +3653,11 @@ if (locked) {
 # never applied elsewhere. A removal deletes every entry of the number on
 # that page (M8). An addition whose page the file no longer has is orphaned
 # too, not the end of the run (K3: "Page not found", nothing written).
+# Every removal and edit is matched in ONE pass before the run's first write
+# of any kind: a mark without /AP is read by the rect mupdf synthesizes when
+# its page loads, which is what the tab's record holds, and any write
+# discards those appearances -- a found() after it read the file's raw /Rect
+# and orphaned the op as another program's (raw-edit W2-W4, no-update M3).
 #
 # After the save, the file is opened afresh in the same run and every entry
 # of each object edited or added is printed by readMark (M4, K7): what the
@@ -3740,6 +3750,49 @@ function fits(m, r) {
 			if (!near(m.rects[k][e], r.rects[k][e])) return false;
 	return true;
 }
+/* PDF date of `d`, as mupdf's setModificationDate writes it. */
+function pdfDate(d) {
+	function two(n) { return (n < 10 ? "0" : "") + n; }
+	return "D:" + d.getUTCFullYear() + two(d.getUTCMonth() + 1) +
+	       two(d.getUTCDate()) + two(d.getUTCHours()) +
+	       two(d.getUTCMinutes()) + two(d.getUTCSeconds()) + "Z";
+}
+/* Whether mupdf draws this mark's look from its text: FreeText (measured,
+ * 1.23.10 and 1.28.5; of the kinds readMark reads, the only one). */
+function drawsText(a) {
+	return String(a.getType()) === "FreeText";
+}
+/* Op s's text, author and date into annotation a: put straight into its
+ * dictionary, no setter and no update(), so the producer's /AP and /Rect
+ * stay; a mark whose look is its text is drawn anew by mupdf. The mark's
+ * own Popup (its /Parent is the mark) follows: each copy of an entry it
+ * carries, and its /RC goes whenever the text moves. */
+function writeNote(a, s) {
+	var o = a.getObject(), popup = o.get("Popup");
+	var dicts = [o];
+	if (popup !== null && popup.isDictionary()) {
+		var sub = popup.get("Subtype"), parent = popup.get("Parent");
+		if (sub !== null && sub.isName() && sub.asName() === "Popup" &&
+		    parent !== null && parent.isIndirect() &&
+		    parent.asIndirect() === o.asIndirect())
+			dicts.push(popup);
+	}
+	var drawn = drawsText(a), when = pdfDate(new Date());
+	for (var k = 0; k < dicts.length; k++) {
+		var d = dicts[k], own = k === 0;
+		if (s.claim && s.author && (own || d.get("T") !== null))
+			d.put("T", doc.newString(s.author));
+		if (s.claim && (own || d.get("M") !== null))
+			d.put("M", doc.newString(when));
+		if (!(own && drawn) && (own || d.get("Contents") !== null))
+			d.put("Contents", doc.newString(s.text));
+		d.delete("RC");
+	}
+	if (drawn) {
+		a.setContents(s.text);
+		a.update();
+	}
+}
 /* The entries of op s's mark on its page, or [] after printing it as an
  * orphan: gone, another mark under its number, or edited since. */
 function found(what, i, s) {
@@ -3791,29 +3844,29 @@ if (locked) {
 	print("SIZE\t" + doc.countObjects());
 	print(PAD);
 	var touched = {};
+	var gone = [], fixed = [];
+	for (var i = 0; i < ops.remove.length; i++)
+		gone.push(found("remove", i, ops.remove[i]));
+	for (var i = 0; i < ops.edit.length; i++)
+		fixed.push(found("edit", i, ops.edit[i]));
 	for (var i = 0; i < ops.remove.length; i++) {
-		var f = found("remove", i, ops.remove[i]);
+		var f = gone[i];
 		if (!f.length) continue;
 		for (var h = 0; h < f[1].length; h++) f[0].deleteAnnotation(f[1][h]);
 		print("REMOVED\t" + i + "\t" + f[1].length);
 	}
 	for (var i = 0; i < ops.edit.length; i++) {
 		var s = ops.edit[i];
-		var f = found("edit", i, s);
+		var f = fixed[i];
 		if (!f.length) continue;
 		var a = f[1][0];
-		a.setContents(s.text);
+		writeNote(a, s);
 		/* `claim` makes the annotation the editor's: author and date both
 		 * move. `keep` leaves the provenance alone -- a reviewer's comment
 		 * stays theirs, with their date, after you fix a typo in it -- and
 		 * the fact that it was edited is carried in the text instead,
 		 * composed on the Python side where the previous such line can be
 		 * found and rewritten rather than stacked. */
-		if (s.claim) {
-			if (s.author) a.setAuthor(s.author);
-			a.setModificationDate(new Date());
-		}
-		a.update();
 		touched[s.obj] = true;
 		print("CHANGED\t" + i);
 	}
