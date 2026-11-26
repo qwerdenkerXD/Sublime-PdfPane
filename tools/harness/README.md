@@ -483,6 +483,23 @@ job in flight — that is how the links race above was reproduced.
   has says "another program" (1535). Each docstring names the reverts
   that turn it red.
 
+  Rows 1560-1562 are the note edit's raw write (docs/PLAN.md "The note
+  edit: a raw write"), on generated fixtures (`foreign_pdf`, `noap_pdf`,
+  `popup_pdf`) and a raw dictionary dump of every annotation (`DUMP_JS`):
+  mutool 1.23.10 through the tab, and mutool.exe 1.28.5 through
+  `write_pending` on the exe `PDFPANE_MUTOOL_WIN` names -- unset, each
+  1.28.5 arm prints NOT RUN, never a PASS, and RESULT lists them, so the
+  gate exports it and counts 0 NOT RUN lines. Another program's marks
+  edited in one save write exactly rule 2's keys (an equality, by mode),
+  their read rects stay, a FreeText is redrawn with its read rect kept,
+  and a resend is orphaned "edited" under keep, "another" otherwise
+  (1560); every removal and edit on a page of marks without /AP is
+  matched before the first write, none orphaned (1561); the mark's own
+  popup takes the copies it carries and loses its /RC, a plain popup
+  stays as it was, and a popup F2 shares but F1 owns is untouched by
+  F2's edit (1562). Each docstring names the
+  reverts that turn it red.
+
 - `reload_probe.py` — **a PDF replaced on disk reloads, whichever way its
   mtime moved.** Through the real `poll()`, reload and MuPDF backend, on a
   buffer that is the tab's: slides.pdf replaced by verify.pdf under an

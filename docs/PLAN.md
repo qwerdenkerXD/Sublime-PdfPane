@@ -106,6 +106,113 @@ step in `flush_pending` (fixed), and five naming calls on views that have no
 file at all — the find diagnostics, the SyncTeX status, the extracted-text
 output and the two self-check views. Nothing else to do.
 
+## The note edit: a raw write, and every op matched before the first write  *(built 2026-11-26, branch `raw-edit`)*
+
+**The finding (design `~/.claude-scratch/pdfpane/raw-edit/design.md`, rev 2b; measured on mutool 1.23.10 and on his
+winget mutool.exe 1.28.5, generated PDFs only).** Master's edit of a note (`_FLUSH_JS`: `setContents`, `setAuthor` and
+`setModificationDate` under claim, then `update()`) was wrong five ways:
+- **W1 (class 1 and 2).** An edit of another program's mark with its own /AP (Acrobat, Preview, Okular) replaced the
+  producer's /AP with mupdf's, and on 1.23.10 moved its /Rect: a Text 20x20 became 18x18, a Stamp resized, a Square
+  or Circle grew 0.5 or 1.5 a side, a Highlight shrank to its quads. 1.28.5 regenerates at the save, update() or
+  not. The read-back records moved, so a colleague's look was replaced on every typo fix.
+- **W2-W4 (class 1).** On a page of marks without /AP, one save that removed a mark and edited another orphaned the
+  edit as "not written (changed by another program)", his text not written; two removals orphaned the second (the
+  mark stayed); a removal and several edits orphaned every edit on 1.23.10 (1.28.5 wrote them only because the first
+  edit's update() happened to re-synthesize). The cause (no-update M3): a mark without /AP gets an in-memory
+  appearance when its page loads, and mupdf reads that synthesized rect -- the tab's record holds it. Any write in
+  the run (a setter, a raw put, `deleteAnnotation`) discards those appearances, and a later `found()` on the page
+  read the file's raw /Rect, which does not fit the record.
+- **W5 (class 2).** A mark whose Popup holds its own copy of /Contents (and /T, /M, /RC) kept the old text in the
+  copy, on both tools.
+
+**The rules (his decisions 2026-11-26: "as you recommend" -- the raw write for every kind but FreeText, the matching
+fix -- and, for FreeText, "Redraw anyway (today)").**
+1. Only edits take the raw write, on every kind `readMark` reads (Text, Highlight, Underline, StrikeOut, Squiggly,
+   Square, Circle, Stamp, Caret, FileAttachment, Sound, Redact) except FreeText. Removals and additions are
+   unchanged. Line, Ink, Polygon and PolyLine are never read (getRect throws on both tools), so never edited.
+2. `writeNote(a, s)` puts /Contents (`doc.newString`: the same bytes `setContents` writes) straight into the
+   annotation's dictionary and deletes its /RC; /T (the author) only under claim with an author; /M
+   (`"D:" + UTC + "Z"`, `setModificationDate`'s form) under the default and claim, never under "keep" with an author,
+   whose "Edited by" line is in the text (composed in Python, unchanged). No setter and no update() on a
+   non-FreeText mark: the setter is what marks an annotation dirty, and so regenerated. Nothing else in its
+   dictionary changes -- /AP, /Rect, /RD, /QuadPoints, /C, /NM, /CreationDate, /Subj, /IRT, /Popup.
+   **FreeText**, whose look mupdf draws from its text, takes /T and /M by the same puts, then `setContents` and
+   `update()`: mupdf draws it anew. Its READ rect stays within NEAR_PT on both tools (typewriter, bordered,
+   rotated, callout, cloudy), but the file changes: 1.28.5 rewrites /Rect and /RD of a FreeText with /RD and adds
+   `/RD [0 0 0 0]` to one without; 1.23.10 keeps them and redraws the look.
+3. The mark's own Popup -- a /Popup dictionary whose /Parent is the edited mark itself -- takes each of /Contents,
+   /T and /M that it carries, where the mark's moved, and its /RC is deleted on every edit, copy or not. A popup
+   without those keys gets nothing; a popup shared with another mark (its /Parent that mark) is never touched by
+   this mark's edit.
+4. Every removal's and every edit's mark is matched by `found()` (unchanged: the object number on the op's page,
+   `fits`, the base) in ONE pass, all removals then all edits, before the script's first write of any kind; then
+   the removals delete, the edits write and the additions create, in master's order. An op orphaned in the pass
+   writes nothing, as before. What is compared is the reading of a page the run has not written to, which is the
+   reading the tab's read made.
+5. The walk after the save and the tab's next read give the record PdfPane held, with the new contents (and /T, /M
+   as rule 2 says): no Python change in `apply_annotations`, `write_pending`, `flush_marks`, `flush_pending` or
+   `_rebase_held`.
+
+**What changes beside it.** `ORPHAN_CAUSES`: unchanged. `OWN_WRITE_LEAVES` keeps `("edited", "another")` for an
+edit, its comment rewritten: a resend of PdfPane's own landed edit is orphaned "edited" under "keep" with an author
+(every kind, FreeText included; master gave "another" for an own-/AP Text, Square, Circle or Stamp, its rect moved by
+update()), and "another" under the default and claim (the date, and the author, moved). Not narrowed by mode: the
+op does not record the `annotation_edit` its unsure save sent it under. ctrl+z after a saved edit pops a pending op
+or queues the REMOVAL of a mark PdfPane added; no path writes old text back, and **a saved edit of another
+program's mark cannot be undone at all** -- so the /RC an edit deletes never comes back by any route (master the
+same).
+
+**Declared (class 3, one line each).**
+- FreeText's redraw, kept by his decision: the fill is lost and a border added on a plain box, U+2713 draws as a dot
+  (both tools); on 1.23.10 a callout loses its leader line and arrow and becomes an opaque box filling its /Rect
+  (about 4x the drawn area), a cloudy box loses its cloud and grows 8 pt a side, bordered; on 1.28.5 /Rect and /RD
+  are rewritten (the read rect unchanged).
+- A non-FreeText whose own /AP draws its text (no producer known to; r1 constructed one) shows the old text after
+  the edit.
+- 1.28.5 embeds whole fonts on each FreeText edit: about +44 KB a save, about +450 KB with U+2713 or an emoji.
+- 1.23.10 writes a NUL in the text as U+FFFD U+FFFD; 1.28.5 writes U+001F as byte 0x1F (mutool's `newString`).
+- An edit deletes a rich-text note's /RC (its formatting), and nothing in PdfPane restores it (master the same).
+- An unsure "keep" edit that another program then moves, recolours or re-signs is said to be "PdfPane's own
+  earlier save may have changed it", though the keep write leaves only "edited": the op does not record its mode.
+- Pre-existing: a mark without /AP read by one mutool and saved by another (pending marks restored after a restart
+  whose discovery found a different mutool) is orphaned "changed by another program" -- the two tools' drawn rects
+  differ by about 1 pt. Master the same.
+- Two fitting edits of one object in one flush are unreachable; if they happened, both would be written and the
+  later would win.
+- Unmeasured: what Acrobat or Preview show of a popup's copy (PDF 32000-1 12.5.6.14 says a popup shows its
+  parent's text). His to look at, if he has such a reader: a foreign note with a popup, edited and saved by PdfPane,
+  should look unchanged on the page, its popup showing the new text.
+
+**Rows** (`savenet_probe.py`, generated fixtures `foreign_pdf`, `noap_pdf`, `popup_pdf`, a raw dictionary dump
+`DUMP_JS`; 1.23.10 through the tab, 1.28.5 through `write_pending` on the mutool.exe `PDFPANE_MUTOOL_WIN` names --
+NOT RUN without it, listed beside RESULT, never a PASS; so the gate runs with it exported and requires 0 NOT RUN
+lines, and no rig row is needed: the change is `_FLUSH_JS` only, the 1.28.5 arms run the real mutool.exe on it, and
+the native path, discovery and wsl code are unchanged; the tab's Python side is the same code for both tools):
+- 1560, every readable mark of `foreign_pdf` edited in one save, each its own text, per tool and mode, checked by
+  arm (own /AP, no /AP, /Rotate 90, FreeTexts): (a) no orphan, the file's text is what was sent; (b) the mark's
+  changed raw keys EQUAL rule 2's set; (c) the read records' rects within NEAR_PT, author and date as the mode
+  promises; (d) a FreeText redrawn, its /RC gone, its read rect kept; (e) the op resent orphaned "edited" under keep,
+  "another" otherwise.
+- 1561, `noap_pdf` page 2: remove+edit, remove+remove, edit+edit, remove+edit+edit in one save -- every removal
+  gone, every edit's text written, nothing orphaned.
+- 1562, `noap_pdf` page 1 and `popup_pdf` (F1's op before F2's): an own popup's copies, its /RC, the plain popup, the
+  exact keys; the popup F2 shares but F1 owns identical in "F2 alone" and carrying F1's text when both are edited.
+Red on master de10581 (rows commit 90d2655): 1560 (b) and (c) on own /AP and /Rotate 90, (b) on no /AP too
+(update() writes mupdf's /AP and /Rect into it), (e) under keep on own /AP and /Rotate 90, both tools; 1561
+remove+edit and remove+remove on both tools, remove+edit+edit on 1.23.10; 1562 the copies, the /RC, the exact keys
+and the popup F1 owns. Green on master: edit+edit, the FreeTexts arm, the plain popup, "F2 alone".
+
+**Reverts** (on the built code, through these rows, both tools; bytecode purged, `PYTHONDONTWRITEBYTECODE=1`): R1
+update() after the raw write -- nothing red (inert, as measured; so "no update()" is not pinned by a row); R2 the
+setters back for non-FreeText -- 1560 (b), (c) on own /AP and /Rotate 90, (b) on no /AP, (e) under keep on own /AP
+and /Rotate 90; R3 FreeText written raw -- 1560 (d); R4 each op matched just before its write -- 1560 no /AP, every
+1561 arm, and 1562's `noap_pdf` on 1.23.10; R5 the popup left out -- 1562 copies, /RC, exact keys and F1's popup;
+R7 the /Parent check off -- 1562 "F2 alone", and with every mark F1's popup and its copies; R8 the popup's /RC deleted only with a
+/Contents copy -- 1562 /RC (G) and exact keys; R9 the mark's /RC kept -- 1560 (b) on every non-FreeText arm; R10 /M
+by the wrong mode -- 1560 (b), (c) everywhere, (e) under the default and keep; R11 /T without claim -- 1560 (b),
+(c), (e) under keep; R12 the popup's keys put whether it carries them or not -- 1562 the plain popup and exact keys.
+Logs: `~/.claude-scratch/pdfpane/raw-edit/logs/`.
+
 ## A Windows mutool.exe's CRLF: every native print failed  *(built 2026-11-25, branch `print-repaired`)*
 
 **The bug (class 2: common UX; on master too; found by C-L8's dev-rig check, `~/.claude-scratch/pdfpane/print-repaired/rig/README.txt` F1).**
