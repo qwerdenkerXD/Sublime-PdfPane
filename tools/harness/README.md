@@ -500,7 +500,7 @@ job in flight — that is how the links race above was reproduced.
   F2's edit (1562). Each docstring names the
   reverts that turn it red.
 
-  Rows 1540-1557 and 1580-1586 are the note panel's Enter (docs/PLAN.md
+  Rows 1540-1557 and 1580-1587 are the note panel's Enter (docs/PLAN.md
   "The note panel's Enter"): what counts as the same note (its kind,
   place and colour) and who changed it. Another program that edits the
   text, re-signs or re-dates the note, or hands its number to a twin:
@@ -512,7 +512,8 @@ job in flight — that is how the links race above was reproduced.
   damaged", or a read-back that missed the mark (R-B), on foreign marks
   and /UserUnit pages too -- the own line and a reopen, and the next save
   writes his text (1542, 1545, 1546, 1550, 1580), but only for a change
-  PdfPane's own write could have made (1586); the own flag is cleared by
+  PdfPane's own write could have made (1586), and a text only when it is
+  the text that write sent (1587); the own flag is cleared by
   a later read that shows the note as the panel has it (1543, 1582, the
   heir's read numbers from one counter), by a confirmed rebase (1585),
   and a panel opened after such a read carries none (1584); a read begun

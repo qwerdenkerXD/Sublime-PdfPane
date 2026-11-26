@@ -102,10 +102,11 @@ position.
   One another program moved or recoloured, or replaced by a different mark,
   is left alone too, and so is one that is gone. After a save that could
   not confirm what it wrote, the panel says the change may be PdfPane's
-  own, keeps your text, and enter writes it over the note as it is now. An
-  annotation the file keeps inside its page's list rather than as an object
-  of its own (some tools write them) is shown with its comment, but cannot
-  be removed or edited here. A tab left modified across an update from a
+  own when the note holds what that save wrote, keeps your text, and enter
+  writes it over the note as it is now. An annotation the file keeps
+  inside its page's list rather than as an object of its own (some tools
+  write them) is shown with its comment, but cannot be removed or edited
+  here. A tab left modified across an update from a
   PdfPane older than this one keeps its unsaved new marks; its unsaved edits
   and removals, which that version named by their text, are dropped when it
   opens, each listed in the console with any text you typed.
