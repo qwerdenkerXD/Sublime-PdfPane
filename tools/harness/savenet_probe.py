@@ -21542,6 +21542,729 @@ def orphan_of_own_write(arm):
           repr((landed, before, mine, theirs, sync, after)))
 
 
+# ------------------------------- the note edit's raw write (raw-edit design)
+# Rows 1560-1562 (docs/PLAN.md "The note edit: a raw write"): what
+# PdfPane's edit of a note writes into another program's mark, on generated
+# fixtures, on mutool 1.23.10 through the tab and on mutool.exe 1.28.5
+# through write_pending (the tab's own Python side minus the tab). The
+# 1.28.5 arms run the exe named by PDFPANE_MUTOOL_WIN; unset, each prints
+# NOT RUN, never a PASS, and RESULT lists them.
+
+NOT_RUN = []
+
+
+def win_mupdf():
+    """The 1.28.5 backend, or None when PDFPANE_MUTOOL_WIN is unset: of
+    the generation the rows run on."""
+    exe = os.environ.get("PDFPANE_MUTOOL_WIN")
+    if not exe:
+        return None
+
+    class WinMuPdf(R.MuPdfBackend):
+        """mutool.exe through interop: only path() differs (a Windows
+        path)."""
+
+        def path(self, p):
+            return R.subprocess.check_output(["wslpath", "-w", str(p)],
+                                             text=True).strip()
+    return WinMuPdf({"mutool": R.ToolSpec("mutool", [exe], "native",
+                                          "1.28.5")})
+
+
+def not_run(tag):
+    print("%s: NOT RUN (no mutool 1.28.5)" % tag)
+    NOT_RUN.append(tag)
+
+
+class GeneratedPdf:
+    """A generated PDF: annotation objects numbered from 10, each page's
+    /Annots, Helvetica at 5 and a /Multiply ExtGState at 7."""
+
+    PAGES = (3, 4, 8)
+
+    def __init__(self, pages):
+        self.objs, self.annots, self.next = {}, [[] for _ in range(pages)], 10
+
+    def new(self, body=b""):
+        number = self.next
+        self.next += 1
+        self.objs[number] = body
+        return number
+
+    def form(self, w, h, content):
+        content = content.encode("latin-1")
+        extra = b" /ExtGState << /GS0 7 0 R >>" if b"/GS0" in content else b""
+        return self.new(b"<< /Type /XObject /Subtype /Form /BBox [0 0 %g %g] "
+                        b"/Resources << /Font << /Helv 5 0 R >>%s >> "
+                        b"/Length %d >>\nstream\n%s\nendstream"
+                        % (w, h, extra, len(content), content))
+
+    def popup(self, parent, rect, extra=b""):
+        return self.new(b"<< /Type /Annot /Subtype /Popup /Rect [%g %g %g %g] "
+                        b"/Parent %d 0 R /Open false /F 28 %s >>"
+                        % (tuple(rect) + (parent, extra)))
+
+    def put(self, page, number, body, popup=None):
+        self.objs[number] = body
+        self.annots[page].append(number)
+        if popup is not None:
+            self.annots[page].append(popup)
+
+    def write(self, path, rotate=()):
+        objs = dict(self.objs)
+        kids = self.PAGES[:len(self.annots)]
+        objs[1] = b"<< /Type /Catalog /Pages 2 0 R >>"
+        objs[2] = b"<< /Type /Pages /Kids [%s] /Count %d >>" % (
+            b" ".join(b"%d 0 R" % k for k in kids), len(kids))
+        objs[5] = (b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica "
+                   b"/Encoding /WinAnsiEncoding >>")
+        body = b"BT /Helv 10 Tf 20 20 Td (raw-edit fixture) Tj ET"
+        objs[6] = b"<< /Length %d >>\nstream\n%s\nendstream" % (len(body),
+                                                               body)
+        objs[7] = b"<< /Type /ExtGState /BM /Multiply >>"
+        for index, kid in enumerate(kids):
+            objs[kid] = (
+                b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] "
+                b"/Rotate %d /Resources << /Font << /Helv 5 0 R >> >> "
+                b"/Contents 6 0 R /Annots [%s] >>"
+                % (90 if index in rotate else 0,
+                   b" ".join(b"%d 0 R" % a for a in self.annots[index])))
+        size = max(objs) + 1
+        out = b"%PDF-1.7\n%\xe2\xe3\xcf\xd3\n"
+        offsets = {}
+        for number in range(1, size):
+            if number in objs:
+                offsets[number] = len(out)
+                out += b"%d 0 obj\n%s\nendobj\n" % (number, objs[number])
+        xref = len(out)
+        out += b"xref\n0 %d\n0000000000 65535 f \n" % size
+        for number in range(1, size):
+            out += (b"%010d 00000 n \n" % offsets[number] if number in offsets
+                    else b"0000000000 65535 f \n")
+        out += (b"trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n"
+                b"%%%%EOF\n" % (size, xref))
+        with open(path, "wb") as fh:
+            fh.write(out)
+        return path
+
+
+# The marks of foreign_pdf's pages, as Acrobat and Preview write them:
+# (kind, rect, extra keys, own /AP's content, contents, /RC, popup).
+FOREIGN_MARKS = [
+    ("Text", [300, 500, 320, 520], "/C [1 1 0] /Name /Comment",
+     "1 1 0 rg 0 0 0 RG 0.5 w 0.25 0.25 19.5 19.5 re B 0 g 4 12 m 16 12 l S "
+     "4 8 m 16 8 l S", "sticky", True, "plain"),
+    ("Text", [100, 400, 140, 460], "/C [0 0 1] /Name /Note",
+     "0 0 1 rg 0 0 40 60 re f 1 g 5 30 30 20 re f", "tall sticky", False,
+     None),
+    ("Highlight", [50, 700, 300, 720],
+     "/QuadPoints [60 715 290 715 60 702 290 702] /C [1 1 0] /CA 1",
+     "/GS0 gs 1 1 0 rg 10 2 230 13 re f", "hl comment", True, "contents"),
+    ("Square", [350, 100, 450, 200], "/C [1 0 0] /BS << /W 1 /S /S >>",
+     "1 0 0 RG 1 w 0.5 0.5 99 99 re S", "square", False, None),
+    ("Square", [100, 100, 200, 200],
+     "/C [0 0.5 0] /BS << /W 3 /S /S >> /IC [0.8 1 0.8]",
+     "0 0.5 0 RG 0.8 1 0.8 rg 3 w 1.5 1.5 97 97 re B", "thick square", False,
+     None),
+    ("Circle", [400, 300, 500, 400], "/C [0 0 1] /BS << /W 1 >>",
+     "0 0 1 RG 1 w 50 99.5 m 77 99.5 99.5 77 99.5 50 c 99.5 23 77 0.5 50 0.5 "
+     "c 23 0.5 0.5 23 0.5 50 c 0.5 77 23 99.5 50 99.5 c S", "circle", False,
+     None),
+    ("Stamp", [220, 230, 380, 280], "/Name /Approved",
+     "0 0.6 0 RG 3 w 2 2 156 46 re S BT 0 0.6 0 rg /Helv 24 Tf 12 15 Td "
+     "(APPROVED) Tj ET", "stamp", False, None),
+    ("Ink", [60, 250, 200, 380],
+     "/InkList [[70 260 120 360 190 270]] /C [1 0 1] /BS << /W 2 >>",
+     "1 0 1 RG 2 w 10 10 m 60 110 l 130 20 l S", "ink", False, None),
+    ("FreeText", [300, 600, 520, 650],
+     "/DA (/Helv 14 Tf 0 0 1 rg) /DS (font: Helvetica 14pt; color:#0000FF)",
+     "1 1 0.8 rg 0 0 220 50 re f BT 0 0 1 rg /Helv 14 Tf 6 20 Td "
+     "(free text original) Tj ET", "free text original", True, None),
+]
+ROTATED_MARKS = {("Text", 300), ("Square", 350), ("FreeText", 300),
+                 ("Highlight", 50)}
+RICH = ('<?xml version="1.0"?><body xmlns="http://www.w3.org/1999/xhtml" '
+        'xmlns:xfa="http://www.xfa.org/schema/xfa-data/1.0/" '
+        'xfa:APIVersion="Acrobat:23.6.0" xfa:spec="2.0.2">')
+OFFSET_DATES = (b"/CreationDate (D:20240101115900+01'00') "
+                b"/M (D:20240101120000+01'00') /F 28")
+
+
+def foreign_pdf(path):
+    """Page 1: marks of every readable kind with their OWN /AP, /RC, /NM,
+    /Subj and popups (one plain, one holding a /Contents copy), as Acrobat
+    and Preview write them; page 2 the same without /AP, plus a callout
+    FreeText (/IT /FreeTextCallout, /CL, /RD [100 10 10 40], /LE) and a
+    cloudy one (/BE, /RD [8 8 8 8]), each with its own /AP; page 3 /Rotate
+    90 with own-/AP marks (no-update/mkfix.py and m/mkreal.py)."""
+    pdf = GeneratedPdf(3)
+    for page in range(3):
+        with_ap = page != 1
+        for kind, rect, extra, ap, contents, rc, popup in FOREIGN_MARKS:
+            if page == 2 and (kind, rect[0]) not in ROTATED_MARKS:
+                continue
+            x0, y0, x1, y1 = rect
+            number = pdf.new()
+            contents += "" if with_ap else " noap"
+            parts = ["/Type /Annot /Subtype /%s /Rect [%g %g %g %g]"
+                     % (kind, x0, y0, x1, y1), "/Contents (%s)" % contents,
+                     "/T (Colleague) /M (D:20240101120000Z) /CreationDate "
+                     "(D:20240101115900Z) /F 4 /Subj (%s) /NM (nm-%s-%d)"
+                     % (kind, kind, number), extra]
+            if rc:
+                parts.append('/RC (<?xml version="1.0"?><body xmlns='
+                             '"http://www.w3.org/1999/xhtml"><p>%s</p>'
+                             '</body>)' % contents)
+            if with_ap:
+                parts.append("/AP << /N %d 0 R >>"
+                             % pdf.form(x1 - x0, y1 - y0, ap))
+            pop = None
+            if popup is not None and with_ap:
+                pop = pdf.popup(number, [x1, y1 - 80, x1 + 160, y1],
+                                ("/Contents (%s)" % contents).encode("latin-1")
+                                if popup == "contents" else b"")
+                parts.append("/Popup %d 0 R" % pop)
+            pdf.put(page, number, ("<< %s >>" % " ".join(parts))
+                    .encode("latin-1"), pop)
+    ds = (b"/DS (font: Helvetica,sans-serif 12.0pt; text-align:left; "
+          b"color:#000000)")
+    callout = pdf.new()
+    pdf.put(1, callout, (
+        b"<< /Type /Annot /Subtype /FreeText /IT /FreeTextCallout "
+        b"/Rect [300 600 500 700] /CL [310 610 350 650 400 650] "
+        b"/RD [100 10 10 40] /LE /OpenArrow /BS << /W 1 >> /C [1 1 0.8] "
+        b"/DA (0 0 1 rg /Helv 10 Tf 0 0 1 RG) " + ds +
+        b" /Contents (callout old) /RC (" + RICH.encode() +
+        b"<p>callout old</p></body>) /NM (ft-0002) /T (Alice) /Subj (Callout) "
+        + OFFSET_DATES + b" /AP << /N %d 0 R >> >>" % pdf.form(
+            200, 100, "0 0 1 RG 1 w 10 10 m 50 50 l 100 50 l S 1 1 0.8 rg "
+            "100.5 10.5 89 49 re B BT /Helv 10 Tf 0 0 1 rg 105 45 Td "
+            "(callout old) Tj ET")))
+    cloudy = pdf.new()
+    pdf.put(1, cloudy, (
+        b"<< /Type /Annot /Subtype /FreeText /Rect [50 300 250 400] "
+        b"/BE << /S /C /I 1 >> /RD [8 8 8 8] /BS << /W 1 >> /C [0.8 1 0.8] "
+        b"/DA (0 0 0 rg /Helv 12 Tf) /Contents (cloudy old) /NM (ft-0003) "
+        b"/T (Alice) " + OFFSET_DATES + b" /AP << /N %d 0 R >> >>" % pdf.form(
+            200, 100, "0.8 1 0.8 rg 8 8 184 84 re f BT /Helv 12 Tf 0 g 12 70 "
+            "Td (cloudy old) Tj ET")))
+    return pdf.write(path, rotate=(2,))
+
+
+def noap_pdf(path):
+    """Page 1: a Line with /Cap true and its own /AP drawing its caption, a
+    Text whose Popup carries /Contents, /T, /M and /RC copies, and a Text
+    with a plain Popup; page 2: Text, Square, Circle and Stamp with no /AP,
+    and a Line (m/mkline.py)."""
+    pdf = GeneratedPdf(2)
+    who = b"/T (Colleague) /M (D:20240101120000Z) /F 4"
+    caption = (b"0 0 1 RG 1 w 0 10 m 300 10 l S BT /Helv 10 Tf 0 0 1 rg "
+               b"120 14 Td (caption old) Tj ET")
+    line = pdf.new()
+    pdf.put(0, line, b"<< /Type /Annot /Subtype /Line /Rect [100 390 400 420] "
+            b"/L [100 400 400 400] /Cap true /C [0 0 1] /Contents (caption old)"
+            b" %s /AP << /N %d 0 R >> >>"
+            % (who, pdf.form(300, 30, caption.decode())))
+    copies = pdf.new()
+    pop = pdf.popup(copies, [320, 440, 480, 520],
+                    b"/Contents (popup copies) /T (Colleague) "
+                    b"/M (D:20240101120000Z) /RC (<p>popup copies</p>)")
+    pdf.put(0, copies, b"<< /Type /Annot /Subtype /Text /Rect [300 500 320 520]"
+            b" /C [1 1 0] /Contents (popup copies) %s /Popup %d 0 R "
+            b"/RC (<p>popup copies</p>) >>" % (who, pop), pop)
+    plain = pdf.new()
+    pop = pdf.popup(plain, [120, 540, 280, 620])
+    pdf.put(0, plain, b"<< /Type /Annot /Subtype /Text /Rect [100 600 120 620] "
+            b"/C [0 1 0] /Contents (plain popup) %s /Popup %d 0 R >>"
+            % (who, pop), pop)
+    for body in (b"/Subtype /Text /Rect [300 500 320 520] /C [1 1 0] "
+                 b"/Contents (noap text)",
+                 b"/Subtype /Square /Rect [350 100 450 200] /C [1 0 0] "
+                 b"/BS << /W 1 >> /Contents (noap square)",
+                 b"/Subtype /Circle /Rect [400 300 500 400] /C [0 0 1] "
+                 b"/BS << /W 1 >> /Contents (noap circle)",
+                 b"/Subtype /Stamp /Rect [220 230 380 280] /Name /Approved "
+                 b"/Contents (noap stamp)",
+                 b"/Subtype /Line /Rect [100 690 400 720] /L [100 700 400 700] "
+                 b"/Cap true /C [0 0 1] /Contents (noap caption)"):
+        pdf.put(1, pdf.new(), b"<< /Type /Annot %s %s >>" % (body, who))
+    return pdf.write(path)
+
+
+def popup_pdf(path):
+    """r1's popup shapes (m/mkreal.py), each with its own /AP: D, a
+    Highlight whose popup carries /Contents, /T, /M and /RC copies; F1 and
+    F2, sharing one popup whose /Parent is F1; G, whose popup holds /RC
+    only; H, whose /Contents is an indirect string its popup shares.
+    Returns {name: object number}, the popups' included."""
+    pdf = GeneratedPdf(1)
+    icon = ("1 0.82 0 rg 0 0 0 RG 0.5 w 0.25 0.25 19.5 19.5 re B 0 g "
+            "4 12 m 16 12 l S 4 8 m 16 8 l S")
+    d = pdf.new()
+    pd = pdf.popup(d, [300, 560, 480, 640],
+                   b"/Contents (hl \\200 bullet) /T (Alice) "
+                   b"/M (D:20240101120000+01'00') /RC (<p>hl \\200 bullet</p>)")
+    pdf.put(0, d, b"<< /Type /Annot /Subtype /Highlight /Rect [50 600 300 620] "
+            b"/QuadPoints [60 615 290 615 60 602 290 602] /C [1 1 0] /CA 1 "
+            b"/Contents (hl \\200 bullet) /RC (<p>hl \\200 bullet</p>) "
+            b"/NM (a1b2c3d4-0004) /T (Alice) /Subj (Highlight) " + OFFSET_DATES
+            + b" /AP << /N %d 0 R >> /Popup %d 0 R >>"
+            % (pdf.form(250, 20, "1 1 0 rg 10 2 230 13 re f"), pd), pd)
+    f1, f2 = pdf.new(), pdf.new()
+    ps = pdf.popup(f1, [150, 420, 330, 500],
+                   b"/Contents (shared one) /T (Alice) "
+                   b"/M (D:20240101120000+01'00')")
+    pdf.put(0, f1, b"<< /Type /Annot /Subtype /Text /Rect [150 500 170 520] "
+            b"/C [0 1 0] /Contents (shared one) /NM (a1b2c3d4-0006) /T (Alice) "
+            + OFFSET_DATES + b" /AP << /N %d 0 R >> /Popup %d 0 R >>"
+            % (pdf.form(20, 20, icon), ps), ps)
+    pdf.put(0, f2, b"<< /Type /Annot /Subtype /Text /Rect [180 500 200 520] "
+            b"/C [0 0 1] /Contents (shared two) /NM (a1b2c3d4-0007) /T (Alice) "
+            + OFFSET_DATES + b" /AP << /N %d 0 R >> /Popup %d 0 R >>"
+            % (pdf.form(20, 20, icon), ps))
+    g = pdf.new()
+    pg = pdf.popup(g, [210, 320, 390, 400], b"/RC (<p>rc only popup</p>)")
+    pdf.put(0, g, b"<< /Type /Annot /Subtype /Text /Rect [210 400 230 420] "
+            b"/C [1 0 1] /Contents (rc only popup) /RC (<p>rc only popup</p>) "
+            b"/NM (a1b2c3d4-0008) /T (Alice) " + OFFSET_DATES
+            + b" /AP << /N %d 0 R >> /Popup %d 0 R >>"
+            % (pdf.form(20, 20, icon), pg), pg)
+    h = pdf.new()
+    shared = pdf.new(b"(indirect contents)")
+    ph = pdf.popup(h, [260, 220, 440, 300], b"/Contents %d 0 R" % shared)
+    pdf.put(0, h, b"<< /Type /Annot /Subtype /Text /Rect [260 300 280 320] "
+            b"/C [0 1 1] /Contents %d 0 R /NM (a1b2c3d4-0009) /T (Alice) "
+            % shared + OFFSET_DATES + b" /AP << /N %d 0 R >> /Popup %d 0 R >>"
+            % (pdf.form(20, 20, icon), ph), ph)
+    pdf.write(path)
+    return {"D": d, "F1": f1, "F2": f2, "G": g, "H": h, "shared popup": ps}
+
+
+# Every /Annots entry of every page, raw: one D line per key, the /AP /N
+# stream's decoded bytes as JSON (no-update/dump.js).
+DUMP_JS = r"""
+var doc = Document.openDocument(scriptArgs[0]);
+var n = doc.countPages();
+function show(v) {
+	try { return String(v); } catch (e) { return "?" + e; }
+}
+function bytes(nn) {
+	try {
+		if (!nn.isStream()) return "(not a stream) " + show(nn);
+		var b = nn.readStream();
+		if (typeof b.asString === "function") return b.asString();
+		var cs = [];
+		for (var i = 0; i < b.length; i++) cs.push(String.fromCharCode(b[i]));
+		return cs.join("");
+	} catch (x) { return "ERR " + x; }
+}
+for (var i = 0; i < n; i++) {
+	var arr = doc.findPage(i).get("Annots");
+	if (!arr || !arr.isArray()) continue;
+	for (var j = 0; j < arr.length; j++) {
+		var e = arr.get(j);
+		var num = e.isIndirect() ? e.asIndirect() : 0;
+		var keys = [];
+		e.forEach(function (v, k) { keys.push(String(k)); });
+		keys.sort();
+		for (var q = 0; q < keys.length; q++) {
+			var k = keys[q], v = e.get(k), at = "D\t" + i + "\t" + num + "\t";
+			if (k === "AP") {
+				var nn = v.get("N"), keysN = [], others = [];
+				print(at + "AP.N.bytes\t" + JSON.stringify(bytes(nn)));
+				try { nn.forEach(function (vv, kk) { if (String(kk) !== "Length" && String(kk) !== "Filter") keysN.push(String(kk) + "=" + show(vv)); }); } catch (x) {}
+				keysN.sort();
+				print(at + "AP.N.dict\t" + JSON.stringify(keysN.join(" ")));
+				print(at + "AP.N.ref\t" + (nn.isIndirect() ? nn.asIndirect() : 0));
+				v.forEach(function (vv, kk) { if (String(kk) !== "N") others.push(String(kk)); });
+				print(at + "AP.other\t" + others.join(","));
+			} else if (k === "Popup" || k === "Parent") {
+				print(at + k + "\t" + (v.isIndirect() ? v.asIndirect() + " 0 R" : show(v)));
+			} else {
+				print(at + k + "\t" + JSON.stringify(show(v)));
+			}
+		}
+	}
+}
+"""
+
+
+def raw_dump(backend, path):
+    """{object number: {key: raw value}} of every /Annots entry."""
+    rc, out, err = backend._run_js(DUMP_JS, path)
+    if rc != 0:
+        raise RuntimeError("dump: %r %r" % (rc, err[-300:]))
+    found = {}
+    for text in out.splitlines():
+        if text.startswith("D\t"):
+            _d, _page, number, key, value = text.split("\t", 4)
+            found.setdefault(int(number), {})[key] = value
+    return found
+
+
+def changed(before, after):
+    return {k for k in set(before) | set(after) if before.get(k) != after.get(k)}
+
+
+def typed(annot):
+    """The text typed into `annot`: a different one for every mark."""
+    return "EDITED %s p%d o%d é✓" % (annot.kind, annot.page + 1, annot.obj)
+
+
+def sent(mode, text):
+    """What the edit writes for `text` under `mode` (EDIT_MODES)."""
+    author, how = EDIT_MODES[mode]
+    return (text if how == "claim" or not author
+            else V._edited_by(text, author))
+
+
+def rule2_keys(mode, record, dumped):
+    """Rule 2's changed keys of a mark for `mode`: /Contents always; /RC
+    where it had one; /M under the default and claim; /T under claim where
+    the author differs."""
+    want = {"Contents"} | ({"RC"} & set(dumped))
+    if mode != "keep":
+        want.add("M")
+    if mode == "claim" and record.author != EDIT_MODES[mode][0]:
+        want.add("T")
+    return want
+
+
+def near_rects(a, b):
+    return (a is not None and b is not None and len(a.rects) == len(b.rects)
+            and all(abs(x - y) < savenet.NEAR_PT for r, s in zip(a.rects, b.rects)
+                    for x, y in zip(r, s)))
+
+
+def promised(mode, before, after):
+    """`after`'s author and date as `mode` promises against `before`."""
+    if after is None:
+        return False
+    author = EDIT_MODES[mode][0]
+    if mode == "default":
+        return after.author == before.author and after.when != before.when
+    if mode == "keep":
+        return after.author == before.author and after.when == before.when
+    return after.author == author and after.when != before.when
+
+
+ORPHANED_OBJECT = re.compile(r"^PdfPane: not written.*object (\d+)", re.M)
+
+
+def editable(annot):
+    """A mark PdfPane reads, so can edit: Ink, Line and their kin have no
+    rects (getRect throws on both tools)."""
+    return annot.kind != "Ink" and bool(annot.rects)
+
+
+def raw_save(tool, mode, path, choose):
+    """One save of the ops `choose(records)` -> (removals, edits) picks
+    from the file's read records: on 1.23.10 the tab's (note_annotation,
+    remove_annotation, ctrl+s, its read after), on 1.28.5 write_pending
+    and a read. Returns (backend, before, after records by (page, obj),
+    the removals, the edits, the objects orphaned, the console)."""
+    if tool == "1.23.10":
+        backend = REAL
+        view, viewer = open_tab(path)
+        annots_ready(viewer)
+        before = [a for page in sorted(viewer.annots_by_page)
+                  for a in viewer.annots_by_page[page]]
+        removals, edits = choose(before)
+        with edit_mode(mode):
+            for annot in removals:
+                viewer.remove_annotation(annot)
+            for annot in edits:
+                viewer.note_annotation(annot, typed(annot))
+            printed = console(lambda: (ctrl_s(view), run_for(1500)))
+        annots_ready(viewer)
+        printed += "\n" + (view.get_status("pdfpane_sync") or "")
+        after = [a for page in sorted(viewer.annots_by_page)
+                 for a in viewer.annots_by_page[page]]
+        orphaned = {int(n) for n in ORPHANED_OBJECT.findall(printed)}
+        if "not written" in printed or "no longer fit" in printed:
+            orphaned.add(-1)
+    else:
+        backend = win_mupdf()
+        before = backend.annotations(path)
+        removals, edits = choose(before)
+        author, how = EDIT_MODES[mode]
+        marks = ([V.PendingMark("remove", a,
+                                base=savenet.note_text(a.contents))
+                  for a in removals]
+                 + [V.PendingMark("note", a, typed(a),
+                                  base=savenet.note_text(a.contents))
+                    for a in edits])
+        done = []
+        printed = console(lambda: done.append(V.write_pending(
+            backend, path, None, marks, author, how)))
+        flushed = done[0][3]
+        sent_ops = {"remove": removals, "edit": edits}
+        orphaned = {sent_ops[op][index].obj
+                    for op, index, _why in flushed.orphans}
+        after = backend.annotations(path)
+    return (backend, before, {(a.page, a.obj): a for a in after}, removals,
+            edits, orphaned, printed)
+
+
+def resend(backend, path, mode, edits):
+    """Each edit's op sent again, as an unsure save resends it, into a copy
+    of the saved file: {object: the script's orphan reason, or
+    "WRITTEN AGAIN"}."""
+    again = os.path.join(os.path.dirname(path), "resent " +
+                         os.path.basename(path))
+    shutil.copy(path, again)
+    author, how = EDIT_MODES[mode]
+    done = V.write_pending(backend, again, None, [V.PendingMark(
+        "note", a, typed(a), base=savenet.note_text(a.contents))
+        for a in edits], author, how)[3]
+    why = {a.obj: "WRITTEN AGAIN" for a in edits}
+    for _op, index, reason in done.orphans:
+        why[edits[index].obj] = reason
+    return why
+
+
+def raw_group(annot):
+    """Row 1560's arm of a foreign_pdf mark."""
+    if annot.kind == "FreeText":
+        return "FreeTexts"
+    return ("own /AP", "no /AP", "/Rotate 90")[annot.page]
+
+
+MUPDF_FREETEXT = {"AP.N.bytes", "AP.N.dict", "AP.N.ref", "AP.other", "RD",
+                  "Rect"}
+
+
+@row(1560, [(tool, mode) for tool in ("1.23.10", "1.28.5")
+            for mode in ("default", "keep", "claim")])
+def _(tool, mode):
+    """PdfPane's edit writes only the note (W1): every readable mark of
+    foreign_pdf edited in one save, each with its own text, and checked by
+    arm -- own /AP (page 1), no /AP (page 2), /Rotate 90 (page 3) and
+    FreeTexts (typewriter, callout, cloudy, on the rotated page). (a) no
+    "not written" line and no orphan, each mark's file text is what was
+    sent; (b) a mark's changed raw keys EQUAL rule 2's set for the mode
+    (an equality, never a subset): a non-FreeText's /AP, /Rect, /RD and
+    /QuadPoints untouched, a FreeText's /AP (and on 1.28.5 /RD, /Rect) its
+    redraw's; (c) the records after the read: rects within NEAR_PT, author
+    and date as the mode promises; (d) a FreeText redrawn, its /RC gone,
+    its READ rect within NEAR_PT; (e) the same op resent is orphaned
+    "edited" under keep, "another" under the default and claim
+    (OWN_WRITE_LEAVES). Red on master: (b), (c) on own /AP, /Rotate 90 and
+    no /AP (update() writes mupdf's /AP and /Rect), (e) under keep on own
+    /AP. Reverts: R2 setters for non-FreeText -- (b), (c) on own /AP and
+    /Rotate 90, (e) under keep on 1.28.5; R3 FreeText raw -- (d); R4 each
+    op matched just before its write -- no /AP (a); R9 the mark's /RC kept
+    -- (b) where it had one; R10 /M by the wrong mode -- (b), (c); R11 /T
+    without claim -- (b), (c) under keep; R1 update() after the raw write
+    shows nothing."""
+    tag = "row 1560 (%s, %s)" % (tool, mode)
+    if tool == "1.28.5" and win_mupdf() is None:
+        not_run(tag)
+        return
+    path = foreign_pdf(os.path.join(folder(), "foreign %s.pdf" % mode))
+    backend = REAL if tool == "1.23.10" else win_mupdf()
+    dumped = raw_dump(backend, path)
+    backend, before, after, _rm, edits, orphaned, printed = raw_save(
+        tool, mode, path, lambda marks: ([], [a for a in marks
+                                             if editable(a)]))
+    now = raw_dump(backend, path)
+    file_text = {(a.page, a.obj): a.contents
+                 for a in backend.annotations(path)}
+    why = resend(backend, path, mode, edits)
+    want_why = "edited" if mode == "keep" else "another"
+    print("%s: orphaned %r; console %r" % (tag, sorted(orphaned),
+                                           printed[-300:]))
+    for group in ("own /AP", "no /AP", "/Rotate 90", "FreeTexts"):
+        marks = [a for a in edits if raw_group(a) == group]
+        bad = {"a": [], "b": [], "c": [], "d": [], "e": []}
+        for a in marks:
+            label = "%s p%d o%d" % (a.kind, a.page + 1, a.obj)
+            b0, b1 = dumped.get(a.obj, {}), now.get(a.obj, {})
+            text = sent(mode, typed(a))
+            if a.obj in orphaned or -1 in orphaned or file_text.get(
+                    (a.page, a.obj)) != text:
+                bad["a"].append((label, file_text.get((a.page, a.obj))))
+            keys = changed(b0, b1)
+            if a.kind == "FreeText":
+                keys -= MUPDF_FREETEXT
+            want = rule2_keys(mode, a, b0)
+            if keys != want:
+                bad["b"].append((label, sorted(keys), sorted(want)))
+            reread = after.get((a.page, a.obj))
+            if not (near_rects(a, reread) and promised(mode, a, reread)
+                    and reread.contents == text):
+                bad["c"].append((label, reread and (reread.rects,
+                                                    reread.author,
+                                                    reread.when)))
+            if a.kind == "FreeText" and not (
+                    "AP.N.bytes" in changed(b0, b1) and "RC" not in b1
+                    and near_rects(a, reread)):
+                bad["d"].append(label)
+            if why.get(a.obj) != want_why:
+                bad["e"].append((label, why.get(a.obj)))
+        print("%s %s: %d marks; %r" % (tag, group, len(marks), bad))
+        check("%s %s: (a) no orphan, each mark's file text is what was "
+              "sent" % (tag, group), marks and not bad["a"], repr(bad["a"]))
+        check("%s %s: (b) each mark's changed keys equal rule 2's"
+              % (tag, group), not bad["b"], repr(bad["b"][:3]))
+        check("%s %s: (c) the read records: rects within NEAR_PT, author "
+              "and date as the mode promises" % (tag, group), not bad["c"],
+              repr(bad["c"][:3]))
+        if group == "FreeTexts":
+            check("%s %s: (d) redrawn, its /RC gone, its read rect kept"
+                  % (tag, group), not bad["d"], repr(bad["d"]))
+        check("%s %s: (e) the op resent is orphaned %r" % (tag, group,
+                                                           want_why),
+              not bad["e"], repr(bad["e"][:3]))
+
+
+RAW_PLANS = {"remove+edit": (["Text"], ["Square"]),
+             "remove+remove": (["Text", "Square"], []),
+             "edit+edit": ([], ["Square", "Circle"]),
+             "remove+edit+edit": (["Stamp"], ["Text", "Circle", "Square"])}
+
+
+@row(1561, [(tool, arm) for tool in ("1.23.10", "1.28.5")
+            for arm in RAW_PLANS])
+def _(tool, arm):
+    """Every op matched before the save's first write (W2-W4): noap_pdf's
+    page 2 (Text, Square, Circle, Stamp without /AP), mode default -- one
+    save of the arm's removals and edits. No "not written" line and no
+    orphan, every removed mark gone from the file, every edit's text in it.
+    Red on master: remove+edit and remove+remove on both tools,
+    remove+edit+edit on 1.23.10 (the console's "not written (changed by
+    another program): Square on page 2, object N"); edit+edit green. Revert
+    R4 (each op matched just before its own write): every arm red, on both
+    tools."""
+    tag = "row 1561 (%s, %s)" % (tool, arm)
+    if tool == "1.28.5" and win_mupdf() is None:
+        not_run(tag)
+        return
+    path = noap_pdf(os.path.join(folder(), "noap %s.pdf"
+                                 % arm.replace("+", " ")))
+    going, noted = RAW_PLANS[arm]
+
+    def choose(marks):
+        page = {a.kind: a for a in marks if a.page == 1}
+        return [page[k] for k in going], [page[k] for k in noted]
+    backend, _before, _after, removals, edits, orphaned, printed = raw_save(
+        tool, "default", path, choose)
+    in_the_file = {(a.page, a.obj): a.contents
+                   for a in backend.annotations(path)}
+    gone = [in_the_file.get((a.page, a.obj)) for a in removals]
+    texts = [in_the_file.get((a.page, a.obj)) for a in edits]
+    print("%s: removed %r edited %r orphaned %r console %r"
+          % (tag, gone, texts, sorted(orphaned), printed[-300:]))
+    check("%s: every removal and edit on a page of marks without /AP is "
+          "written, none orphaned" % tag,
+          not orphaned and gone == [None] * len(removals)
+          and texts == [typed(a) for a in edits],
+          repr((gone, texts, sorted(orphaned), printed[-300:])))
+
+
+@row(1562, [(tool, arm) for tool in ("1.23.10", "1.28.5")
+            for arm in ("default", "keep", "claim", "F2 alone")])
+def _(tool, arm):
+    """The mark's own popup follows; a shared popup does not (W5): noap_pdf
+    page 1 and popup_pdf, every mark edited in one save per file (F1's op
+    before F2's, each mark its own text) under the arm's mode, or only F2
+    ("F2 alone", default). An own popup (its /Parent the edited mark): each
+    copy it carries of /Contents, /T, /M equals the mark's new value where
+    the mark's moved and is unchanged where not (H's indirect entry
+    included), its /RC is gone (D's, G's /RC-only popup), and its changed
+    keys are exactly those; the plain popup is identical; the popup F2
+    shares but F1 owns is identical in "F2 alone" and carries F1's text,
+    never F2's, when both are edited. Red on master: the copies, the /RC
+    and the exact keys. Reverts: R5 the popup left out -- the copies, /RC
+    and exact keys; R7 the /Parent check off -- the shared popup, in "F2
+    alone" and with every mark; R8 the popup's /RC deleted only with a
+    /Contents copy -- G's /RC; R12 the popup's keys put whether it carries
+    them or not -- the plain popup and the exact keys."""
+    tag = "row 1562 (%s, %s)" % (tool, arm)
+    if tool == "1.28.5" and win_mupdf() is None:
+        not_run(tag)
+        return
+    mode = "default" if arm == "F2 alone" else arm
+    where = folder()
+    named = popup_pdf(os.path.join(where, "popups %s.pdf" % arm))
+    files = [os.path.join(where, "popups %s.pdf" % arm)]
+    if arm != "F2 alone":
+        files.append(noap_pdf(os.path.join(where, "noap popups %s.pdf"
+                                           % arm)))
+    backend = REAL if tool == "1.23.10" else win_mupdf()
+    bad = {"copies": [], "rc": [], "plain": [], "exact": [], "shared": [],
+           "written": []}
+    for path in files:
+        dumped = raw_dump(backend, path)
+        only_f2 = arm == "F2 alone"
+
+        def choose(marks):
+            edits = sorted((a for a in marks if a.page == 0 and editable(a)
+                            and (not only_f2 or a.obj == named["F2"])),
+                           key=lambda a: a.obj)
+            return [], edits
+        backend, _b, after, _r, edits, orphaned, printed = raw_save(
+            tool, mode, path, choose)
+        now = raw_dump(backend, path)
+        print("%s %s: edited %r orphaned %r console %r"
+              % (tag, os.path.basename(path), [a.obj for a in edits],
+                 sorted(orphaned), printed[-200:]))
+        if orphaned or not edits:
+            bad["written"].append((os.path.basename(path), sorted(orphaned)))
+        moved = {}
+        for a in edits:
+            b0, b1 = dumped[a.obj], now[a.obj]
+            moved[a.obj] = changed(b0, b1)
+            if "Popup" not in b0:
+                continue
+            pop = int(b0["Popup"].split()[0])
+            p0, p1 = dumped[pop], now[pop]
+            if p0.get("Parent") != "%d 0 R" % a.obj:
+                continue            # F2's: F1 owns it (checked below)
+            label = "%s o%d popup %d" % (a.kind, a.obj, pop)
+            for key in ("Contents", "T", "M"):
+                if key in p0 and p1.get(key) != (
+                        b1.get(key) if key in moved[a.obj] else p0[key]):
+                    bad["copies"].append((label, key, p0[key], p1.get(key)))
+            if "RC" in p1:
+                bad["rc"].append(label)
+            want = ({"RC"} & set(p0)) | {k for k in ("Contents", "T", "M")
+                                         if k in p0 and k in moved[a.obj]}
+            if changed(p0, p1) != want:
+                bad["exact"].append((label, sorted(changed(p0, p1)),
+                                     sorted(want)))
+            if not {"Contents", "T", "M", "RC"} & set(p0) and p0 != p1:
+                bad["plain"].append(label)
+        if path == files[0]:
+            shared = named["shared popup"]
+            p0, p1 = dumped[shared], now[shared]
+            if only_f2 and p0 != p1:
+                bad["shared"].append(("F2 alone", sorted(changed(p0, p1))))
+            if not only_f2 and not (
+                    p1.get("Contents") == now[named["F1"]]["Contents"]
+                    != now[named["F2"]]["Contents"]):
+                bad["shared"].append(("all marks", p1.get("Contents")))
+    print("%s: %r" % (tag, bad))
+    check("%s: every edit written, none orphaned" % tag, not bad["written"],
+          repr(bad["written"]))
+    if arm != "F2 alone":
+        check("%s: an own popup's copies follow the mark's moved keys, the "
+              "rest unchanged" % tag, not bad["copies"],
+              repr(bad["copies"][:3]))
+        check("%s: every own popup's /RC is gone" % tag, not bad["rc"],
+              repr(bad["rc"]))
+        check("%s: the plain popup is identical" % tag, not bad["plain"],
+              repr(bad["plain"]))
+        check("%s: each own popup's changed keys are exactly its /RC and "
+              "the copies the mark moved" % tag, not bad["exact"],
+              repr(bad["exact"][:3]))
+        check("%s: the popup F1 owns carries F1's text, never F2's" % tag,
+              not bad["shared"], repr(bad["shared"]))
+    else:
+        check("%s: the popup F1 owns is identical after F2's edit" % tag,
+              not bad["shared"], repr(bad["shared"]))
+
+
 # ------------------------------------------------------------------- run
 
 def capture(fn):
@@ -21595,5 +22318,8 @@ check("row 71: [model] the lift: no edit refused on a read-only buffer, "
       "across every row run", not REFUSED_EDITS, repr(REFUSED_EDITS[:5]))
 print("model fallbacks touched (no-ops):", sorted(UNKNOWN))
 print()
+if NOT_RUN:
+    print("NOT RUN (no mutool 1.28.5; PDFPANE_MUTOOL_WIN unset): %d arm(s): "
+          "%s" % (len(NOT_RUN), "; ".join(NOT_RUN)))
 print("RESULT:", "PASS" if not FAIL else "FAIL -- %s" % ", ".join(FAIL))
 sys.exit(1 if FAIL else 0)
