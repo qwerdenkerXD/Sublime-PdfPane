@@ -22291,7 +22291,10 @@ print("TOUCHED");
 """
 PANEL_ACTS = {
     "author": 'an[j].setAuthor("Other");',
-    "date": 'an[j].setModificationDate(new Date());',
+    # A fixed date years back: /M has one-second steps, and a date of "now"
+    # can read as the one PdfPane's own save stamped (row 1541's date arm
+    # once did, in a full run).
+    "date": 'an[j].setModificationDate(new Date(Date.UTC(2001, 0, 1)));',
     "move": 'an[j].setRect([300, 500, 318, 518]);',
     "recolour": 'an[j].setColor([0, 1, 0]);',
     "delete": 'pg.deleteAnnotation(an[j]); continue;',
@@ -22387,22 +22390,31 @@ def _(how):
             ("delete",)])
 def _(act):
     """Another program changes a note but not its text while its panel is
-    open. "author", "date": the same note, its text unchanged -- Enter
-    writes his text, no line about another program. "move", "recolour":
-    PdfPane cannot tell the note from another mark under its number --
-    "moved, recoloured or replaced by another program", his text in the
-    console, nothing queued. Revert: the panel's identity back to same_record ("gone")."""
+    open. "author", "date": the same note, re-signed or re-dated -- a
+    change: "changed or replaced by another program", his text in the
+    console, nothing written. "move", "recolour": PdfPane cannot tell the
+    note from another mark under its number -- "moved, recoloured or
+    replaced by another program", his text in the console, nothing
+    queued. "delete": "gone". Reverts: the panel's identity back to
+    same_record ("gone"); author or date not a change (the note
+    written)."""
     tag = "row 1541 (%s)" % act
     path = copy_of("panel touch %s.pdf" % act, SMALL)
     view, viewer = open_tab(path)
     annots_ready(viewer)
     key = made_with_text(viewer, view, "note", "t1")
-    open_note(view, viewer, held(viewer, key))
+    base = held(viewer, key)
+    open_note(view, viewer, base)
     another_program_touches(viewer, path, key, act)
+    now = [a.record for a in viewer.annots_by_page.get(key[0], ())
+           if a.obj == key[1]]
     said, status = panel_enter("his text")
     queued = ops(viewer)
-    print("%s: console %r; status %r; ops %r"
-          % (tag, said[-200:], status[-1:], queued))
+    at_enter = [a.record for a in viewer.annots_by_page.get(key[0], ())
+                if a.obj == key[1]]
+    print("%s: base %r, read after the touch %r, after Enter %r; console "
+          "%r; status %r; ops %r" % (tag, base.record, now, at_enter,
+                                     said[-200:], status[-1:], queued))
     if act in ("author", "date"):
         # An author or date moved is a change too: said, his text in the
         # console, nothing queued, no panel back.
