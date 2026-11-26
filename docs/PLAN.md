@@ -237,6 +237,18 @@ Green twice on the built commit: the rows above and the neighbours 181, 197, 200
 1534, 1535, 1560-1562 (1.28.5 through `PDFPANE_MUTOOL_WIN`, 0 NOT RUN).
 Logs and the revert edits: `~/.claude-scratch/pdfpane/note-panel/blogs/`, `note-panel/reverts.py`.
 
+**Review (2026-11-26, `~/.claude-scratch/pdfpane/note-panel/review.md`): land after its fix round.** Its own rows
+(9101-9107, `note-panel/rv/`, real mutool 1.23.10): a colleague's same-look note under his number after `mutool clean
+-gggg` -- the no-offer line, her name in the console, nothing written, her note intact (master: "gone"); PdfPane's own
+timed-out save then Enter -- the offer when the note holds the sent text (keep with an author, claim, default), the
+second Enter writes only his text, Esc writes nothing; another program re-dating an unchanged note -- refused once, his
+text in the console; a Split View clone's panel; a real plugin reload; ctrl+z after another program wrote into his new
+note -- refused, their note kept (master queued the removal of THEIR note). Its F1 (the own offer over another
+program's text after an unconfirmed save, its RV7 = row 1587) closed by revision 3d; its re-check: the sent text
+pinned on the timeout path ("Edited by" included) and for an R-B edit, the four rows the fix round re-pointed still
+pin the read clear, the purge and the counter. Its landing run 1991 OK, 59/0, boot 272/272, NOT RUN 0. Declared
+(class 3): an R-B addition's sent text has no row of its own (right by construction).
+
 ## The note edit: a raw write, and every op matched before the first write  *(built 2026-11-26, branch `raw-edit`)*
 
 **The finding (design `~/.claude-scratch/pdfpane/raw-edit/design.md`, rev 2b; measured on mutool 1.23.10 and on his
