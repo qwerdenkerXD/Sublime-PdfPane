@@ -344,11 +344,27 @@ page 1's entry only (M8). An edit made between a Save As's pre and its post stay
 stale `booked` value of a removed mark whose number another program later gives to a new PdfPane mark marks that
 identity unfit.
 
-**Open (scope call, not in this fix; design section 9).** Master's orphan line is false on one more path: a save
-that ends "cannot tell" whose append DID land, then Reload, then another save WITHOUT the advised Discard -- the
-resent edit is orphaned with "(it was changed by another program)" though PdfPane's own timed-out save wrote it
-(throwaway probe 1596; a "may be damaged" save reaches it too). Nothing is lost. A narrow fix: an orphaned `unsure`
-op says "not written (PdfPane cannot tell whether an earlier save already wrote it)".
+**Fixed (2026-11-26, branch `orphan-unsure`; was open: design section 9).** Master's orphan line was false on one
+more path: a save that ends "cannot tell" whose append DID land, then Reload, then another save WITHOUT the advised
+Discard -- the resent edit was orphaned with "not written (changed by another program)" and the tab said "1 of your
+change(s) no longer fit X (it was changed by another program)", though PdfPane's own timed-out save wrote it
+(throwaway probe 1596; a "may be damaged" save reaches it too, review RV9964 "reload, eof"). Nothing was lost: the
+file holds the text, the console printed it. The fix (only the lines; what is written and orphaned is unchanged):
+`orphan_causes` gives each orphaned op its cause -- "its page is gone", else, for an op whose `unsure` is set,
+"PdfPane cannot tell whether an earlier save already wrote it", else "changed by another program" -- and
+`orphan_lines` says it on each console line (the tab's flush and a print's flush into its copy). The tab's line
+names a cause only when every op has it: all `unsure`, "N of your change(s) no longer fit X as it reads now
+(PdfPane cannot tell whether its earlier save wrote them) -- they were not written; the console lists them"; none,
+master's "(it was changed by another program)" line (a gone page included, as before); a mix, "N of your
+change(s) no longer fit X as it reads now -- they were not written; the console lists them and why". The read's
+hiding line names no cause and stays; ctrl+z's and ctrl+y's refusals are not orphan lines (their `unsure` cases
+were fixed above). Rows: `savenet_probe.py` 1535 "cannot tell" (1596's setup), "may be damaged" (RV9964's
+"reload, eof": the append cut before its final %%EOF, mutool still reads "t2") and "mixed" (a highlight's edit a
+"cannot tell" save sent, a note's edit another program overwrote: each console line its own cause, the tab's line
+the mix's); each checks the file held "t2" before the save and after it. Red on master f2354f8: all three arms.
+Reverts (bytecode purged, `PYTHONDONTWRITEBYTECODE=1`): the `unsure` check off in `orphan_causes` -> all three
+arms red; the mix said as all unsure (`elif unsure:`) -> "mixed" red only. Logs:
+`~/.claude-scratch/pdfpane/orphan-unsure/logs/`.
 
 **Review (2026-11-25/26, `~/.claude-scratch/pdfpane/undo-edit/review.md`): land after its fix round.** Its first round
 found four false lines on the "cannot tell" path and its sibling "may be damaged" (RV9961-RV9964,

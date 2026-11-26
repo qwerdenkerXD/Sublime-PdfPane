@@ -456,7 +456,7 @@ job in flight — that is how the links race above was reproduced.
   lines that were already true, and Remove's own sync line taken down by
   the ctrl+z (1511) or ctrl+y (1518) that undoes it, a newer line left up.
 
-  Rows 1521-1534 are ctrl+z of an edited mark (docs/PLAN.md "ctrl+z of a
+  Rows 1521-1535 are ctrl+z of an edited mark (docs/PLAN.md "ctrl+z of a
   mark PdfPane made and then edited"): a mark made this session, saved,
   its text edited by PdfPane and saved, then the real ctrl+z and a save
   with one more mark elsewhere -- "will be removed" and the save removes
@@ -473,7 +473,13 @@ job in flight — that is how the links race above was reproduced.
   carry_out, attach and take_carry (1531); from the review: an edit made
   after Discard, never sent (1532), ctrl+y after a "cannot tell" take-back
   (1533), a "may be damaged" save whose cut append reads, Reload, z y z
-  (1534). Each docstring names the reverts that turn it red.
+  (1534); and the orphan of PdfPane's own earlier write (orphan-unsure):
+  a "cannot tell" or "may be damaged" save whose append landed, Reload,
+  a save without the Discard -- the resent edit's console line and the
+  tab's line say PdfPane cannot tell whether its earlier save wrote it,
+  never "another program"; a mixed batch says each op's own cause on the
+  console and none on the tab (1535). Each docstring names the reverts
+  that turn it red.
 
 - `reload_probe.py` — **a PDF replaced on disk reloads, whichever way its
   mtime moved.** Through the real `poll()`, reload and MuPDF backend, on a

@@ -21443,8 +21443,9 @@ def _(arm):
     highlight's edit sent by a save that cannot tell, then a note's edit
     another program overwrites: each console line says its own cause, the
     tab's line names none and points to the console. What is written and
-    orphaned is unchanged: the file keeps "t2" (and theirs). Revert: the
-    `unsure` check off in the orphan's cause (every arm red)."""
+    orphaned is unchanged: the file keeps "t2" (and theirs). Reverts: the
+    `unsure` check off in the orphan's cause (every arm red); the mix said
+    as all unsure (`elif unsure:`; "mixed" red)."""
     tag = "row 1535 (%s)" % arm
     path = copy_of("orphan unsure %s.pdf" % arm.replace(" ", ""), SMALL)
     view, viewer = open_tab(path)
