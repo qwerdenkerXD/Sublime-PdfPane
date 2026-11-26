@@ -23398,6 +23398,51 @@ def _(arm):
           repr((flag, said[-250:], status, texts)))
 
 
+@row(1587, [("unlanded",), ("landed",)])
+def _(arm):
+    """The build review's RV7. PdfPane's own edit (t2) saved "cannot
+    tell" -- "unlanded": its append undone (the file keeps t1); "landed":
+    t2 in the file -- with the panel open; then, before any read of the
+    tab, another program edits the note's text to "theirs" (mupdf
+    setContents, /M and author kept); the read lands. PdfPane wrote t2, never "theirs": by his "never
+    offer to overwrite", Enter says another program and writes nothing.
+    Revert: the own offer's text test off (the offer; a second Enter
+    queues t3 over "theirs")."""
+    tag = "row 1587 (%s)" % arm
+    path = copy_of("rv7 own then theirs %s.pdf" % arm, SMALL)
+    view, viewer = open_tab(path)
+    annots_ready(viewer)
+    key = made_with_text(viewer, view, "note", "t1")
+    time.sleep(1.2)
+    viewer.note_annotation(held(viewer, key), "t2")
+    open_note(view, viewer, held(viewer, key))
+    original = read(path)
+    spins = {"after_run": keep_original(original)} if arm == "unlanded" \
+        else {}
+    with slow_save(timeout=1.5, grace=2.0, saved=6000, **spins):
+        first = console(lambda: (menu_save(view), run_for(1500)))
+    run_for(1500)
+    landed = in_file(path, key)
+    panel = list(viewer.open_panels.values())[-1]
+    flag = getattr(panel, "own_unconfirmed", None)
+    foreign_edit(viewer, path, key, "theirs", "no move")
+    said, status = panel_enter("t3")
+    back = PANELS.up is not None
+    if back:
+        PANELS.answer(PANELS.widgets[-1].text)
+        sublime.drain()
+    queued = [(o, obj, t) for o, obj, t, _s in ops(viewer)]
+    print("%s: first %r; landed %r; flag %r; file now %r; console %r; "
+          "status %r; back %r; ops %r" % (tag, first[-60:], landed, flag,
+                                          in_file(path, key), said[-250:],
+                                          status, back, queued))
+    check("%s: another program's text after an own unconfirmed save is "
+          "never offered for overwriting" % tag,
+          "cannot tell" in first and status == [REPLACED_LINE]
+          and not back and ("note", key[1], "t3") not in queued,
+          repr((said[-250:], status, queued)))
+
+
 # ------------------------------------------------------------------- run
 
 def capture(fn):
