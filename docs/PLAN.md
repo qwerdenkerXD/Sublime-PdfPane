@@ -377,7 +377,11 @@ object, its page out of range, or no entry of the number on the page), "another"
 rects differ), "edited" (the text differs from the base), and "page" for an addition only; an addition is never
 orphaned by its own earlier write (it is written again), so it has no entry. Declared, not here: the note panel's
 "changed by another program while you typed" and "that note is gone" after a landed "cannot tell" save (the review's
-(6)), filed as their own item.
+(6)), and the broader pre-existing case where another program's edit moves /M and the panel says "that note is gone"
+(the review's row 7711) -- filed together as their own item (being designed). Its re-check on a4f6c50: land -- F1-F3
+and the README closed on its own rows (7702, 7703, 7705, 7707, 7713); behaviour identical to master; `OWN_WRITE_LEAVES`
+checked against `found()` again; two reverts red on exactly their arms. Declared (class 3): "gone" for an unsure removal
+also covers one whose page another program deleted; the line says only "may have", so it stays true.
 
 Rows: `savenet_probe.py` 1535 -- "cannot tell" (1596's setup), "cannot tell, keep" ("keep" with an author: the
 script's "edited"), "may be damaged" (RV9964's "reload, eof": the append cut before its final %%EOF, mutool still
