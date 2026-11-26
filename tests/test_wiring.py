@@ -2886,6 +2886,16 @@ class TestTheSaveNet(unittest.TestCase):
         ("viewer.py", "PdfPane: %d of your change(s) no longer fit %s (it was "
          "changed by another program) -- they were not written; the console "
          "lists them", None),
+        # The orphans of a save that cannot tell (orphan-unsure): all of
+        # them, and a mix with another program's.
+        ("viewer.py", "PdfPane: %d of your change(s) no longer fit %s as it "
+         "reads now (PdfPane cannot tell whether its earlier save wrote "
+         "them) -- they were not written; the console lists them", None),
+        ("viewer.py", "PdfPane: %d of your change(s) no longer fit %s as it "
+         "reads now -- they were not written; the console lists them and "
+         "why", None),
+        ("viewer.py", "PdfPane cannot tell whether an earlier save already "
+         "wrote it", None),
         ("viewer.py", "PdfPane: %d of your change(s) do not fit %s as it "
          "reads now -- hidden; a save tries them against the file and lists "
          "any that no longer fit", "do not fit thesis.pdf as it reads now"),

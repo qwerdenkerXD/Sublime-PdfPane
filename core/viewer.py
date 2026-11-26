@@ -1905,24 +1905,41 @@ def write_pending(backend, path, password, marks, author, edit_mode,
     return written, edits, len(done.changed), done
 
 
-def orphan_lines(done):
-    """One console line per op a flush's script could not fit to the file
-    (M6), with any typed text: the tab's flush prints them (_orphan), and
-    so does a print's flush into its copy (review F8 4)."""
+# Why an op a flush's script could not fit to the file was not written
+# (M6), as its console line says it. "unsure": a save that cannot tell
+# whether it wrote sent the op (F4), so the file may hold PdfPane's own
+# write of it -- never claimed as another program's change.
+ORPHAN_CAUSES = {
+    "page": "its page is gone",
+    "unsure": "PdfPane cannot tell whether an earlier save already wrote it",
+    "other": "changed by another program"}
+
+
+def orphan_causes(done):
+    """(mark, cause) per op a flush's script could not fit to the file
+    (M6): its PendingMark, and a key of ORPHAN_CAUSES."""
     sent = getattr(done, "sent", None)
     if not sent or not done.orphans:
         return []
-    lines = []
+    found = []
     for op, index, why in done.orphans:
         mark = sent[op][index]
-        lines.append("PdfPane: not written (%s): %s on page %d, %s%s"
-                     % ("its page is gone" if why == "page"
-                        else "changed by another program", mark.annot.kind,
-                        mark.annot.page + 1, "object %d" % mark.annot.obj
-                        if mark.annot.obj else "a new mark",
-                        " -- your text: %s" % json.dumps(mark.text or "")
-                        if mark.op == "note" else ""))
-    return lines
+        found.append((mark, "page" if why == "page"
+                      else "unsure" if mark.unsure else "other"))
+    return found
+
+
+def orphan_lines(done):
+    """One console line per op a flush's script could not fit to the file
+    (M6), with its cause and any typed text: the tab's flush prints them
+    (_orphan), and so does a print's flush into its copy (review F8 4)."""
+    return ["PdfPane: not written (%s): %s on page %d, %s%s"
+            % (ORPHAN_CAUSES[cause], mark.annot.kind, mark.annot.page + 1,
+               "object %d" % mark.annot.obj
+               if mark.annot.obj else "a new mark",
+               " -- your text: %s" % json.dumps(mark.text or "")
+               if mark.op == "note" else "")
+            for mark, cause in orphan_causes(done)]
 
 
 # The load's line, one stem for every form of it (the rebuild start, round
@@ -8168,17 +8185,33 @@ class Viewer:
     def _orphan(self, done):
         """The ops the flush's script could not fit to the file (M6): off
         the pending list -- not onto `undone`, a redo would apply them
-        again -- one console line each, with any typed text, and the
-        tab's line once."""
+        again -- one console line each, with its cause and any typed text,
+        and the tab's line once. The tab's line names a cause only when
+        every op has it: ops a save that cannot tell sent ("unsure") may
+        be in the file by PdfPane's own write, the rest were changed by
+        another program (a page gone included); a mix names none."""
         lines = orphan_lines(done)
         if not lines:
             return
         for line in lines:
             print(line)
-        self._set_sync_status(
-            "PdfPane: %d of your change(s) no longer fit %s (it was changed "
-            "by another program) -- they were not written; the console "
-            "lists them" % (len(done.orphans), os.path.basename(self.path)))
+        unsure = sum(1 for _mark, cause in orphan_causes(done)
+                     if cause == "unsure")
+        if not unsure:
+            line = ("PdfPane: %d of your change(s) no longer fit %s (it was "
+                    "changed by another program) -- they were not written; "
+                    "the console lists them")
+        elif unsure == len(lines):
+            line = ("PdfPane: %d of your change(s) no longer fit %s as it "
+                    "reads now (PdfPane cannot tell whether its earlier save "
+                    "wrote them) -- they were not written; the console lists "
+                    "them")
+        else:
+            line = ("PdfPane: %d of your change(s) no longer fit %s as it "
+                    "reads now -- they were not written; the console lists "
+                    "them and why")
+        self._set_sync_status(line % (len(lines),
+                                      os.path.basename(self.path)))
 
     def _rebase_panels(self, fresh):
         """A flush that wrote the mark an open note panel is on rebases the
