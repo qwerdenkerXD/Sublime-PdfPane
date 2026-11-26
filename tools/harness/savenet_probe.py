@@ -21398,24 +21398,23 @@ def _():
               never_confirmed_line(path)], repr((reads, said)))
 
 
-UNSURE_ORPHAN = ("PdfPane: not written (PdfPane cannot tell whether an "
-                 "earlier save already wrote it): ")
+UNSURE_ORPHAN = ("PdfPane: not written (PdfPane's own earlier save may "
+                 "have changed it): ")
 OTHER_ORPHAN = "PdfPane: not written (changed by another program): "
 
 
 def orphan_bar(n, path, cause):
     """The save's line for `n` orphaned ops: `cause` "unsure" (each sent by
-    a save that cannot tell), "other" (another program), "mixed"."""
+    a save that cannot tell, and PdfPane's own write explains it), "other"
+    (another program), "mixed"."""
     name = os.path.basename(path)
     if cause == "unsure":
-        return ("PdfPane: %d of your change(s) no longer fit %s as it reads "
-                "now (PdfPane cannot tell whether its earlier save wrote "
-                "them) -- they were not written; the console lists them"
-                % (n, name))
+        return ("PdfPane: %d of your change(s) no longer fit %s (PdfPane's "
+                "own earlier save may have changed it) -- they were not "
+                "written; the console lists them" % (n, name))
     if cause == "mixed":
-        return ("PdfPane: %d of your change(s) no longer fit %s as it reads "
-                "now -- they were not written; the console lists them and "
-                "why" % (n, name))
+        return ("PdfPane: %d of your change(s) no longer fit %s -- they were "
+                "not written; the console lists them and why" % (n, name))
     return ("PdfPane: %d of your change(s) no longer fit %s (it was changed "
             "by another program) -- they were not written; the console lists "
             "them" % (n, name))
@@ -21429,7 +21428,8 @@ def orphan_said(printed, text):
             and line.endswith("-- your text: %s" % json.dumps(text))]
 
 
-@row(1535, [("cannot tell",), ("may be damaged",), ("mixed",)])
+@row(1535, [("cannot tell",), ("may be damaged",), ("mixed",), ("amended",),
+            ("unsure, then gone",)])
 def _(arm):
     """An orphan of PdfPane's own earlier write (PLAN "ctrl+z of a mark
     PdfPane made and then edited", its open item; throwaway probe 1596,
@@ -21437,17 +21437,27 @@ def _(arm):
     times out after its append with SAVED lost, the append landed ("t2" in
     the file); he Reloads and saves again WITHOUT the advised Discard: the
     resent edit is orphaned -- its console line and the tab's line say
-    PdfPane cannot tell whether its earlier save wrote it, never "(changed
-    by another program)". "may be damaged": the same with the append cut
-    just before its final %%EOF (mutool still reads "t2"). "mixed": a
+    PdfPane's own earlier save may have changed it, never "(changed by
+    another program)". "may be damaged": the same with the append cut just
+    before its final %%EOF (mutool still reads "t2"). "mixed": a
     highlight's edit sent by a save that cannot tell, then a note's edit
     another program overwrites: each console line says its own cause, the
-    tab's line names none and points to the console. What is written and
-    orphaned is unchanged: the file keeps "t2" (and theirs). Reverts: the
-    `unsure` check off in the orphan's cause (every arm red); the mix said
-    as all unsure (`elif unsure:`; "mixed" red)."""
+    tab's line names none and points to the console. "amended" (the
+    orphan-unsure review's F1, RV 7707): the unsure edit amended to "t3"
+    before the Reload -- no save sent "t3", so the line claims no doubt
+    about whether a save wrote it. "unsure, then gone" (F2, RV 7702):
+    after the "cannot tell" save another program's file has no such note
+    -- PdfPane's own edit never removes a mark, so the lines say "another
+    program". What is written and orphaned is unchanged: the file keeps
+    "t2" (and theirs). Reverts: the `unsure` check off in the orphan's
+    cause (every arm but "unsure, then gone" red); the mix said as all
+    unsure (`elif unsure:`; "mixed" red); the old wording ("cannot tell
+    whether an earlier save already wrote it"; "amended" red, every unsure
+    arm with it); OWN_WRITE_LEAVES' `why` test off ("unsure, then gone"
+    red)."""
     tag = "row 1535 (%s)" % arm
-    path = copy_of("orphan unsure %s.pdf" % arm.replace(" ", ""), SMALL)
+    path = copy_of("orphan unsure %s.pdf" % arm.replace(" ", "")
+                   .replace(",", ""), SMALL)
     view, viewer = open_tab(path)
     annots_ready(viewer)
     other = None
@@ -21459,37 +21469,63 @@ def _(arm):
     sizes = []
     viewer, first = cannot_tell_save(
         view, viewer, key, "t2", after_run=cut_own_append(sizes)
-        if arm == "may be damaged" else None)
+        if arm == "may be damaged" else None,
+        reload=arm not in ("amended", "unsure, then gone"))
     landed = in_file(path, key)
+    text = "t2"
+    if arm == "amended":
+        text = "t3"
+        viewer.note_annotation(held(viewer, key), text)
+        reload_tab(view)
+        run_for(3000)
+        viewer = V.for_view(view)
+        annots_ready(viewer)
+    if arm == "unsure, then gone":
+        # Another program's file: page 1 of the fixture, the note not in it.
+        one = os.path.join(os.path.dirname(path), "orphan gone one.pdf")
+        R.subprocess.run(["mutool", "merge", "-o", one, SMALL, "1"],
+                         capture_output=True, timeout=120)
+        replace_pdf(path, one)
+        reload_now([viewer], 1)
+        annots_ready(viewer)
     if other is not None:
         time.sleep(1.2)
         viewer.note_annotation(held(viewer, other), "b2")
         another_program_edits(viewer, path, other, "theirs")
-    before = ops(viewer)
+    before = [(m.op, m.annot.obj, m.text, m.stale, m.unsure)
+              for m in viewer.pending]
     mark_elsewhere(viewer)
     printed = console(lambda: (ctrl_s(view), run_for(1500)))
     annots_ready(viewer)
     sync = view.get_status("pdfpane_sync")
-    mine, theirs = orphan_said(printed, "t2"), orphan_said(printed, "b2")
+    mine, theirs = orphan_said(printed, text), orphan_said(printed, "b2")
     after = in_file(path, key), other and in_file(path, other)
     print("%s: first %r; the file before %r; ops before %r; console %r; "
           "sync %r; the file after %r"
           % (tag, first[-160:], landed, before, printed[-400:], sync, after))
     seen = "may be damaged" if arm == "may be damaged" else "cannot tell"
-    lines_true = (len(mine) == 1 and mine[0].startswith(UNSURE_ORPHAN)
-                  and "another program" not in mine[0])
+    sent_unsure = any(op[2] == text and op[4] for op in before)
+    if arm == "unsure, then gone":
+        lines_true = (len(mine) == 1 and mine[0].startswith(OTHER_ORPHAN)
+                      and sync == orphan_bar(1, path, "other"))
+        want_after = (None, None)
+    else:
+        lines_true = (len(mine) == 1 and mine[0].startswith(UNSURE_ORPHAN)
+                      and "another program" not in mine[0]
+                      and "cannot tell" not in mine[0])
+        want_after = ("t2", other and "theirs")
     if arm == "mixed":
         lines_true = (lines_true and len(theirs) == 1
                       and theirs[0].startswith(OTHER_ORPHAN)
                       and sync == orphan_bar(2, path, "mixed"))
-    else:
+    elif arm != "unsure, then gone":
         lines_true = lines_true and sync == orphan_bar(1, path, "unsure")
-    check("%s: the orphan of PdfPane's own earlier write says PdfPane cannot "
-          "tell, never 'another program'; nothing else changes" % tag,
-          seen in first and landed == "t2" and lines_true
-          and after == ("t2", other and "theirs")
+    check("%s: each orphan's lines say its true cause -- PdfPane's own "
+          "earlier save, or another program; nothing else changes" % tag,
+          seen in first and landed == "t2" and sent_unsure and lines_true
+          and after == want_after
           and printed.count("PdfPane: not written") == (2 if other else 1),
-          repr((landed, mine, theirs, sync, after)))
+          repr((landed, before, mine, theirs, sync, after)))
 
 
 # ------------------------------------------------------------------- run
