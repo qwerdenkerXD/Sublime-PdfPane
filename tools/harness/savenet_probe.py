@@ -22353,10 +22353,11 @@ def says(status, line):
             ("date, a new note",)])
 def _(how):
     """Another program edits a note's text while its panel is open: Enter
-    says "changed by another program while you typed", prints their text,
-    reopens with his; a second Enter and a save write his. "date" and
-    "date and author" move /M (and /T): the same note, never "gone".
-    Revert: the panel's identity back to same_record ."""
+    says "changed or replaced by another program", prints their text and
+    his, reopens nothing, and nothing is written (his decision
+    2026-11-26). "date" and "date and author" move /M (and /T): the same
+    note, never "gone". Reverts: the panel's identity back to same_record
+    ("gone"); every change offered for overwriting."""
     tag = "row 1540 (%s)" % how
     path = copy_of("panel foreign %s.pdf" % how.replace(" ", ""), SMALL)
     view, viewer = open_tab(path)
@@ -22518,8 +22519,12 @@ def _(arm):
     (its append undone); a panel opened before it, and a read that shows
     the note as the panel has it. "unchanged": Enter queues his text, no
     line. "then another program": another program then edits the note --
-    Enter says "changed by another program" (the read showed PdfPane's
-    write was not there), never PdfPane's own. Revert: a read never clears the flag ("then another program" says PdfPane's own)."""
+    Enter says "changed or replaced by another program" (the read showed
+    PdfPane's write was not there), never PdfPane's own. Another program
+    writes PdfPane's own sent text (t2), re-dated: the one change the own
+    offer's text test cannot tell from PdfPane's write (row 1587 has their
+    own text), so only this rule answers it. Revert: a read never clears
+    the flag ("then another program" says PdfPane's own)."""
     tag = "row 1543 (%s)" % arm
     path = copy_of("panel own unlanded %s.pdf" % arm.split()[0], SMALL)
     view, viewer = open_tab(path)
@@ -22537,7 +22542,7 @@ def _(arm):
     read_again(viewer, path)
     landed = in_file(path, key)
     if arm != "unchanged":
-        foreign_edit(viewer, path, key, "theirs", "date")
+        foreign_edit(viewer, path, key, "t2", "date")
     said, status = panel_enter("t3")
     print("%s: first %r; landed %r; console %r; status %r"
           % (tag, first[-80:], landed, said[-200:], status[-1:]))
@@ -22556,9 +22561,10 @@ def _():
     """U1-1 under an open panel: another program writes the note between
     PdfPane's SAVED and its run's re-read (GAP_JS): the read-back is not
     what PdfPane wrote, so the panel is not rebased -- Enter says "changed
-    by another program", their text in the console; never a silent write
-    over theirs. Revert: the edit's rebase without the text test (the panel rebased on their
-    record: Enter queues his text over theirs in silence)."""
+    or replaced by another program", their text in the console; never a
+    silent write over theirs. Revert: the edit's rebase without the text
+    test (the panel rebased on their record: Enter queues his text over
+    theirs in silence)."""
     tag = "row 1544"
     path = copy_of("panel gap write.pdf", SMALL)
     view, viewer = open_tab(path)
@@ -22783,11 +22789,12 @@ def rb_new_note(path):
 
 @row(1551, [("their text",), ("moved",), ("recoloured",)])
 def _(arm):
-    """R-B on a new note (1545): the panel is re-keyed with no
-    record, so no read ever confirms it and no identity is ever asked.
-    A read shows his t1; then another program edits / moves / recolours it.
-    The rule says: "changed by another program" / "moved, recoloured or
-    replaced"."""
+    """R-B on a new note (1545): the panel is re-keyed to its number with
+    the addition as sent for its base. A read shows his t1, which clears
+    the own flag; then another program edits / moves / recolours it:
+    "changed or replaced by another program" / "moved, recoloured or
+    replaced". Reverts: the R-B stamp off (every arm); no sent base
+    (master's re-key with no record: "moved", "recoloured")."""
     tag = "row 1551 (%s)" % arm
     path = copy_of("atk rb new %s.pdf" % arm, SMALL)
     view, viewer, key, first = rb_new_note(path)
@@ -22945,12 +22952,13 @@ def _():
 
 @row(1556)
 def _():
-    """two sticky notes of the same
-    kind, place and colour (a duplicate), his and a colleague's, with
-    other text, authors and dates; another program gives his number to the
-    colleague's note (row 203 (a)'s model). Under the old rule the author
-    and date told them apart ("gone"); under 2.1 Enter says "changed by
-    another program" and a second Enter writes into the colleague's."""
+    """Two sticky notes of the same kind, place and colour (a duplicate),
+    his and a colleague's, with other text, authors and dates; another
+    program gives his number to the colleague's note (row 203 (a)'s
+    model). On master the author and date told them apart ("gone"); now
+    it is the same mark with another text, author and date: "changed or
+    replaced by another program", what is there and its author named,
+    and nothing written."""
     tag = "row 1556"
     path = copy_of("atk twin.pdf", SMALL)
     saved_notes(path, ["his note"], author="him")
@@ -23178,12 +23186,17 @@ def _(arm):
 
 @row(1582, [("tab",), ("heir",)])
 def _(arm):
-    """1543's "then another program" (an own "cannot tell"
-    save with nothing of it in the file, a read that shows the note as the
-    panel has it, then another program edits it), with the tab closed onto
-    its clone in between ("heir"): the heir's Viewer counts its reads from
-    0, the panel's stamp is the closed Viewer's. The rule: the read showed
-    PdfPane's write absent, so Enter says another program."""
+    """1543's "then another program" (an own "cannot tell" save with
+    nothing of it in the file, a read that shows the note as the panel has
+    it, then another program edits it), with the tab closed onto its clone
+    in between ("heir"): the panel's stamp is the closed Viewer's, the read
+    the heir's, and both numbers come from one counter. The rule: the read
+    showed PdfPane's write absent, so Enter says another program. Another
+    program writes PdfPane's own sent text (t2), re-dated: the one change
+    the own offer's text test cannot tell from PdfPane's write (row 1587
+    has their own text), so only this rule answers it. Revert: a counter
+    per Viewer (the heir's read numbers start low, so its read never clears
+    the flag: the own line)."""
     tag = "row 1582 (%s)" % arm
     path = copy_of("atk2 heir gen %s.pdf" % arm, SMALL)
     view, viewer = open_tab(path)
@@ -23222,7 +23235,7 @@ def _(arm):
     panel = list(now_viewer.open_panels.values())[-1]
     gens = (stamp, now_viewer._annots_gen, getattr(panel, "own_unconfirmed", None))
     landed = in_file(path, key)
-    foreign_edit(now_viewer, path, key, "theirs", "date")
+    foreign_edit(now_viewer, path, key, "t2", "date")
     said, status = panel_enter("t3")
     print("%s: first %r; landed %r; stamp, gen, own after the read %r; "
           "console %r; status %r" % (tag, first[-80:], landed, gens,
@@ -23275,7 +23288,10 @@ def _():
     the note as it was; THEN the panel opened, then another program edits
     it. The read showed PdfPane's write absent, so the panel opened after
     it carries no own flag: changed or replaced by another program, nothing
-    written. Revert: the purge off (the own line)."""
+    written. Another program writes PdfPane's own sent text (t2), re-dated:
+    the one change the own offer's text test cannot tell from PdfPane's
+    write (row 1587 has their own text), so only this rule answers it.
+    Revert: the purge off (the own line)."""
     tag = "row 1584"
     path = copy_of("panel purge.pdf", SMALL)
     view, viewer = open_tab(path)
@@ -23293,13 +23309,13 @@ def _():
     open_note(view, viewer, held(viewer, key))
     panel = list(viewer.open_panels.values())[-1]
     flag = getattr(panel, "own_unconfirmed", None)
-    foreign_edit(viewer, path, key, "theirs", "date")
+    foreign_edit(viewer, path, key, "t2", "date")
     said, status = panel_enter("t3")
     print("%s: first %r; flag at open %r; console %r; status %r"
           % (tag, first[-80:], flag, said[-200:], status[-1:]))
     check("%s: a panel opened after the read that showed the write absent "
           "carries no own flag" % tag,
-          "cannot tell" in first and in_file(path, key) == "theirs"
+          "cannot tell" in first and in_file(path, key) == "t2"
           and status == [REPLACED_LINE] and OWN_CAUSE not in said,
           repr((flag, said[-200:], status)))
 
@@ -23309,9 +23325,12 @@ def _():
     """The flag's clear at a confirmed rebase: the panel open, an own
     "cannot tell" save that landed (t2), a Reload (the read shows t2: the
     flag holds), then PdfPane's own CONFIRMED edit of the note (t3, read
-    back; the tab's later read stubbed, so only the rebase can clear),
-    then another program edits it: changed or replaced by another program.
-    Revert: the rebase leaves the flag (the own line)."""
+    back; the tab's later read stubbed, so only the rebase can clear), then
+    another program edits it: changed or replaced by another program.
+    Another program writes PdfPane's own sent text (t2), re-dated: the one
+    change the own offer's text test cannot tell from PdfPane's write (row
+    1587 has their own text), so only this rule answers it. Revert: the
+    rebase leaves the flag (the own line)."""
     tag = "row 1585"
     path = copy_of("panel rebase clear.pdf", SMALL)
     view, viewer = open_tab(path)
@@ -23332,7 +23351,7 @@ def _():
     edit_saved(view, viewer, key, "t3", landed=False)
     after = getattr(panel, "own_unconfirmed", None)
     landed = in_file(path, key)
-    foreign_edit(viewer, path, key, "theirs", "date")
+    foreign_edit(viewer, path, key, "t2", "date")
     said, status = panel_enter("t4")
     print("%s: first %r; flag before %r after the confirmed save %r; landed "
           "%r; console %r; status %r" % (tag, first[-80:], before, after,
