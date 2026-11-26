@@ -21398,6 +21398,99 @@ def _():
               never_confirmed_line(path)], repr((reads, said)))
 
 
+UNSURE_ORPHAN = ("PdfPane: not written (PdfPane cannot tell whether an "
+                 "earlier save already wrote it): ")
+OTHER_ORPHAN = "PdfPane: not written (changed by another program): "
+
+
+def orphan_bar(n, path, cause):
+    """The save's line for `n` orphaned ops: `cause` "unsure" (each sent by
+    a save that cannot tell), "other" (another program), "mixed"."""
+    name = os.path.basename(path)
+    if cause == "unsure":
+        return ("PdfPane: %d of your change(s) no longer fit %s as it reads "
+                "now (PdfPane cannot tell whether its earlier save wrote "
+                "them) -- they were not written; the console lists them"
+                % (n, name))
+    if cause == "mixed":
+        return ("PdfPane: %d of your change(s) no longer fit %s as it reads "
+                "now -- they were not written; the console lists them and "
+                "why" % (n, name))
+    return ("PdfPane: %d of your change(s) no longer fit %s (it was changed "
+            "by another program) -- they were not written; the console lists "
+            "them" % (n, name))
+
+
+def orphan_said(printed, text):
+    """The console's orphan lines that carry `text` as his text."""
+    import json
+    return [line for line in printed.splitlines()
+            if line.startswith("PdfPane: not written")
+            and line.endswith("-- your text: %s" % json.dumps(text))]
+
+
+@row(1535, [("cannot tell",), ("may be damaged",), ("mixed",)])
+def _(arm):
+    """An orphan of PdfPane's own earlier write (PLAN "ctrl+z of a mark
+    PdfPane made and then edited", its open item; throwaway probe 1596,
+    review RV9964 "reload, eof"). "cannot tell": the edit's in-place save
+    times out after its append with SAVED lost, the append landed ("t2" in
+    the file); he Reloads and saves again WITHOUT the advised Discard: the
+    resent edit is orphaned -- its console line and the tab's line say
+    PdfPane cannot tell whether its earlier save wrote it, never "(changed
+    by another program)". "may be damaged": the same with the append cut
+    just before its final %%EOF (mutool still reads "t2"). "mixed": a
+    highlight's edit sent by a save that cannot tell, then a note's edit
+    another program overwrites: each console line says its own cause, the
+    tab's line names none and points to the console. What is written and
+    orphaned is unchanged: the file keeps "t2" (and theirs). Revert: the
+    `unsure` check off in the orphan's cause (every arm red)."""
+    tag = "row 1535 (%s)" % arm
+    path = copy_of("orphan unsure %s.pdf" % arm.replace(" ", ""), SMALL)
+    view, viewer = open_tab(path)
+    annots_ready(viewer)
+    other = None
+    if arm == "mixed":
+        other = made_with_text(viewer, view, "note", "b1")
+        key = made_with_text(viewer, view, "highlight", "t1")
+    else:
+        key = made_with_text(viewer, view, "note", "t1")
+    sizes = []
+    viewer, first = cannot_tell_save(
+        view, viewer, key, "t2", after_run=cut_own_append(sizes)
+        if arm == "may be damaged" else None)
+    landed = in_file(path, key)
+    if other is not None:
+        time.sleep(1.2)
+        viewer.note_annotation(held(viewer, other), "b2")
+        another_program_edits(viewer, path, other, "theirs")
+    before = ops(viewer)
+    mark_elsewhere(viewer)
+    printed = console(lambda: (ctrl_s(view), run_for(1500)))
+    annots_ready(viewer)
+    sync = view.get_status("pdfpane_sync")
+    mine, theirs = orphan_said(printed, "t2"), orphan_said(printed, "b2")
+    after = in_file(path, key), other and in_file(path, other)
+    print("%s: first %r; the file before %r; ops before %r; console %r; "
+          "sync %r; the file after %r"
+          % (tag, first[-160:], landed, before, printed[-400:], sync, after))
+    seen = "may be damaged" if arm == "may be damaged" else "cannot tell"
+    lines_true = (len(mine) == 1 and mine[0].startswith(UNSURE_ORPHAN)
+                  and "another program" not in mine[0])
+    if arm == "mixed":
+        lines_true = (lines_true and len(theirs) == 1
+                      and theirs[0].startswith(OTHER_ORPHAN)
+                      and sync == orphan_bar(2, path, "mixed"))
+    else:
+        lines_true = lines_true and sync == orphan_bar(1, path, "unsure")
+    check("%s: the orphan of PdfPane's own earlier write says PdfPane cannot "
+          "tell, never 'another program'; nothing else changes" % tag,
+          seen in first and landed == "t2" and lines_true
+          and after == ("t2", other and "theirs")
+          and printed.count("PdfPane: not written") == (2 if other else 1),
+          repr((landed, mine, theirs, sync, after)))
+
+
 # ------------------------------------------------------------------- run
 
 def capture(fn):
