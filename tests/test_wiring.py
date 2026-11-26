@@ -4721,6 +4721,7 @@ STATE = {
                   "_WIDTH_SEEN": "restart", "_WIDTH_SETS": "restart",
                   "_keep": "restart"},
     "viewer": {"CLOSED": "carried", "DARK_PAPER_BANDS": "constant",
+               "ORPHAN_CAUSES": "constant",
                "LIGHT_PAPER_BANDS": "constant", "PROBE_BANDS": "constant",
                "PROBE_COLOURS": "constant", "SAVES": "restart", "_ROUTE": "restart",
                "_COPY_SLOT": "restart", "_COPY_TOKENS": "restart",
