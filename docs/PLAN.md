@@ -106,6 +106,111 @@ step in `flush_pending` (fixed), and five naming calls on views that have no
 file at all — the find diagnostics, the SyncTeX status, the extracted-text
 output and the two self-check views. Nothing else to do.
 
+## The note panel's Enter: what counts as the same note, and who changed it  *(built 2026-11-26, branch `note-panel`)*
+
+**The finding (design `~/.claude-scratch/pdfpane/note-panel/design.md`, rev 3c; prototype `proto-r3c`, never lands;
+the orphan-unsure review's item (6) and its row 7711).** Master's Enter in a note panel judged the note by M3's whole
+record (`same_record`) and then its text, and was wrong in four ways (rows red on d1546a2):
+- **A (class 1-2).** Another program that edits a note's text and moves its /M (mupdf's own edit does), or only its
+  author or date, or moves or recolours it: Enter said *that note is gone*, though it is there (1540, 1541).
+- **B (class 2).** After PdfPane's own unconfirmed save ("cannot tell", "may be damaged", or a save whose read-back
+  missed the mark, R-B) -- also on foreign marks and on /UserUnit pages -- Enter said *gone*, or *changed by another
+  program* with his own text shown as theirs (1542, 1545, 1550, 1580).
+- **C (class 1).** Another program's write in the gap between SAVED and the re-read (U1-1), on an edit or an
+  addition: the panel was rebased on THEIR record and Enter wrote his text over theirs with no line (1544, 1555); on
+  an addition, ctrl+z then queued the removal and the save removed THEIR note (1557).
+- **D (class 1-2).** A same-look mark under his number: *gone*, or *changed by another program* and a second Enter
+  wrote over theirs (1556, 1581, 1583).
+
+**The rule.**
+1. **The same note** is the mark the panel's key resolves to now -- a pending addition by its serial, else the
+   record under (page, obj), through `booked` for a written addition, with no `unfit` filter -- whose kind, read
+   rects (as many, each within NEAR_PT) and colour (as many components, each within `NEAR_COLOUR = 1e-4`; readMark's
+   printed form against a sent mark's tuple) match the base (`same_mark`). The base is `panel.record`; for a serial
+   key the `booked` record; for a panel re-keyed after R-B the addition as PdfPane sent it, compared by its rect's
+   centre for a Text, since mupdf sizes the icon by /UserUnit. Author and date are not identity. This rests on the
+   raw edit: PdfPane's own edit never changes kind, colour or read rects.
+2. **Unchanged** (`unchanged`): its text is the panel's, and for a read base the author and date are as read.
+3. **Own** (`NotePanel.own_unconfirmed`, tested with `is None`: the read number of PdfPane's own write of the mark not
+   read back yet). Read numbers come from one module-wide counter, `_ANNOTS_READS`, so a stamp compares in an heir's.
+   Set by `_unconfirm` for `note` ops, by an R-B flush (an edit, or an addition re-keyed to its number with its sent
+   base), and at the panel's open from `Viewer.written_unread`. Cleared by a confirmed rebase, by the own reopen, and
+   by a delivered read numbered after the stamp that finds the note `unchanged`; that read also purges the older
+   `written_unread` entries (`deliver` passes the read's number; None means "begun now").
+4. **Enter**, after the refusals it had (held, not laid out):
+   - nothing under the key: *PdfPane: that note is gone -- your text is in the console* (unchanged);
+   - not the same note: *PdfPane: that note was moved, recoloured or replaced by another program -- your text is in
+     the console*, nothing written;
+   - the same, not unchanged, and not own -- or own, but a change PdfPane's write could not make
+     (`own_write_could_explain`: the text; /M under the default and claim; /T only under claim with an author, to that
+     author) -- *PdfPane: that note was changed or replaced by another program -- your text is in the console*; the
+     console says what it reads now (and its author, when it has one) and his text. **Nothing is written** (his
+     decision 2026-11-26, "never offer to overwrite"), and no panel comes back;
+   - the same, not unchanged, own and explainable: *PdfPane: that note was changed or replaced, maybe by PdfPane's own
+     earlier save -- enter writes your text over it, esc keeps it*; the console names the cause and what it reads now;
+     the panel is rebased, its flag cleared, and reopened with his text (his "keep asking").
+   "Changed or replaced" always: PdfPane cannot tell an edit of the note from another note under its number. Every
+   bar line is at most 133 characters (F15).
+5. **The flush and ctrl+z.** `_rebase_panels` rebases an edit's panel only on PdfPane's own text (`_rebase_held`'s
+   test). An addition whose read-back text is not PdfPane's is booked in `made` and `booked` as PdfPane wrote it.
+   `unfit` also holds a `made` or `booked` record whose text in the file is not its text, so ctrl+z of such a mark is
+   refused at once: *your last saved mark no longer fits X (it was changed by another program) -- not taken back*
+   (after the existing `unconfirmed` test, which keeps its "never confirmed" line).
+
+**His decisions (2026-11-26).** No Option S: the own variant keeps asking. A renumbered note with nothing under its
+number: "gone". A different mark under the same number: "moved, recoloured or replaced". Never offer to overwrite
+another program's change (text, author or date): the no-offer line, his text in the console, nothing written. ctrl+z
+after another program wrote into his new note: refused (the existing true line).
+
+**Declared (class 3, one line each).**
+- A page another program reordered: "gone", though the note is in the file (row 1553).
+- The same colour in another colour space reads "recoloured" -- true: the numbers changed.
+- Another program that edits a foreign-/AP Text through mupdf's update() moves its rect 20 -> 18 pt: "moved,
+  recoloured or replaced" (true; nothing written; row 1550's gap arm).
+- **The rebase's line.** A U1-1 gap write (inside PdfPane's own mutool run) that keeps PdfPane's text and moves only
+  its author, date, colour or place: the flush's rebase takes its record with no line. The rebase test is the text;
+  his text lands on the same object, and no data is harmed.
+- A twin whose author and date are exactly what PdfPane's own write would leave (the same author; under the default,
+  any date), handed his number between an unconfirmed save and Enter, gets the own offer: a knowing offer.
+- annotation_edit or annotation_author changed between an unconfirmed save and Enter: his own write's change can read
+  as another program's -- the no-offer line, nothing written, his text in the console.
+- A serial-keyed panel across its tab's close: "gone" (K8, pre-existing).
+- A rebuild that re-dates an unchanged note (a LaTeX-made comment) under an open panel refuses once: "changed or
+  replaced by another program", nothing written; he opens the note again (the coordinator's G1, his to overrule).
+
+**Rows** (`savenet_probe.py`; real mutool 1.23.10, mutool.exe 1.28.5 for 1560-1562): 1540-1546, 1550-1557,
+1580-1586, and the changed asserts of 180 (a changed base: said, nothing written), 198 (another mark under a booked
+entry's number: the moved line) and 203 (a)-(d) (another mark under his number: the moved line). Red on d1546a2
+(rows commit ccc8fed) everywhere but the controls: 180's and 198's other arms, 1541 delete, 1543 unchanged, 1546
+confirmed, 1550 confirmed (Text, Square), 1553 (the declare row) and 1581's control arm; 1542's keep arms are red
+through their line check only, 1552 by its signature check.
+
+**Reverts** (one per rule, on the built code, each a temporary text edit measured red through its rows, then put
+back; bytecode purged, `PYTHONDONTWRITEBYTECODE=1`):
+- the identity is `same_mark` (back to `same_record`) -> 1540 date x3, 1541 author, date, move, recolour;
+- no `unfit` filter in `resolve` -> 198 booked, 1540 a new note;
+- `_unconfirm` flags and stamps -> 1542 every arm (12 checks), 1546 unsure, 1550 cannot tell x2, 1552 x2;
+- an R-B write flags, stamps and re-keys -> 1545 x3, 1550 R-B x2, 1551 x3, 1580 x2;
+- the open takes the stamp -> 1542 open after x4 (8 checks);
+- a later read clears -> 1543 then another program, 1551 their text;
+- a later read purges older `written_unread` entries -> 1584;
+- a confirmed rebase clears -> 1585;
+- the edit's rebase only on PdfPane's text -> 1544;
+- the R-B sent base -> 1551 x3, 1554;
+- the read number's stamp (`gen > stamp`) -> 1552 x2;
+- the addition booked as PdfPane wrote it -> 1555, 1557;
+- author or date is a change -> 1541 author, date, 1581 x3;
+- "changed or replaced" always -> 1540 no move, 1583;
+- a sent Text by its centre -> 1580 /UserUnit;
+- one counter -> 1582 heir;
+- never offer to overwrite -> 180 changed base, 1540 x4, 1556, 1581 x3, 1583;
+- ctrl+z's text test -> 1557;
+- the own offer only for what an own write could change -> 1586 twin, re-signed.
+
+Green twice on the built commit: the rows above and the neighbours 181, 197, 200, 201, 204, 208, 1526-1528, 1532,
+1534, 1535, 1560-1562 (1.28.5 through `PDFPANE_MUTOOL_WIN`, 0 NOT RUN).
+Logs and the revert edits: `~/.claude-scratch/pdfpane/note-panel/blogs/`, `note-panel/reverts.py`.
+
 ## The note edit: a raw write, and every op matched before the first write  *(built 2026-11-26, branch `raw-edit`)*
 
 **The finding (design `~/.claude-scratch/pdfpane/raw-edit/design.md`, rev 2b; measured on mutool 1.23.10 and on his
@@ -450,7 +555,8 @@ fix 3 off ("may be damaged" marks nothing) -> 1534 ("the note is back to what is
 Logs and the revert edits: `~/.claude-scratch/pdfpane/undo-edit/build/logs/`, `build/revert.py`.
 
 **Declared (class 3, design section 6).** A note panel keyed by (page, obj) is rebased by `_rebase_panels` without
-the whole-record gate (pre-existing; its commit re-checks M3). A `made` entry left `unconfirmed` stays refused for
+the whole-record gate (pre-existing; its commit asks `same_mark` and `unchanged`, and since the note panel's item the
+rebase takes only a read-back holding PdfPane's text). A `made` entry left `unconfirmed` stays refused for
 the rest of the session -- under "keep" with an author a later edit of it, read back, clears it; under the default
 and "claim" nothing does (the review's finding 4) -- and meanwhile blocks ctrl+z from reaching older marks (Remove
 by right-click still works). A Split View clone taking over a closed tab (`hand_over`) gets only the pending mirror
@@ -497,7 +603,7 @@ rects differ), "edited" (the text differs from the base), and "page" for an addi
 orphaned by its own earlier write (it is written again), so it has no entry. Declared, not here: the note panel's
 "changed by another program while you typed" and "that note is gone" after a landed "cannot tell" save (the review's
 (6)), and the broader pre-existing case where another program's edit moves /M and the panel says "that note is gone"
-(the review's row 7711) -- filed together as their own item (being designed). Its re-check on a4f6c50: land -- F1-F3
+(the review's row 7711) -- filed together as their own item, built 2026-11-26 ("The note panel's Enter"). Its re-check on a4f6c50: land -- F1-F3
 and the README closed on its own rows (7702, 7703, 7705, 7707, 7713); behaviour identical to master; `OWN_WRITE_LEAVES`
 checked against `found()` again; two reverts red on exactly their arms. Declared (class 3): "gone" for an unsure removal
 also covers one whose page another program deleted; the line says only "may have", so it stays true.

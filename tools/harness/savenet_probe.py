@@ -22334,8 +22334,8 @@ def panel_enter(text):
 
 
 OWN_CAUSE = "PdfPane's own earlier save may have changed it"
-# The panel's two "changed" bar lines (rev 3b): another program's, which
-# writes nothing (his decision 2026-11-26), and the own one, which offers.
+# The panel's two "changed" bar lines: another program's, which writes
+# nothing (his decision 2026-11-26), and the own one, which offers.
 REPLACED_LINE = ("PdfPane: that note was changed or replaced by another "
                  "program -- your text is in the console")
 OWN_LINE = ("PdfPane: that note was changed or replaced, maybe by PdfPane's "
@@ -22404,8 +22404,8 @@ def _(act):
     print("%s: console %r; status %r; ops %r"
           % (tag, said[-200:], status[-1:], queued))
     if act in ("author", "date"):
-        # rev 3 (G1): an author or date moved is a change too: said, his
-        # text kept, nothing queued before a second Enter.
+        # An author or date moved is a change too: said, his text in the
+        # console, nothing queued, no panel back.
         ok = (status == [REPLACED_LINE] and '"his text"' in said
               and PANELS.up is None and not queued)
     elif act == "delete":
@@ -22907,11 +22907,11 @@ GAP_ADD_JS = """(function () {
 
 @row(1555)
 def _():
-    """U1-1 for an ADDITION under an open panel (design 2.4 / 4:
-    `wrote` {serial: contents}): his new note t1, its panel open, saved;
-    another program edits the new note between SAVED and the re-read.
-    Enter must say "changed by another program", never write his text over
-    theirs in silence."""
+    """U1-1 for an ADDITION under an open panel: his new note t1, its panel
+    open, saved; another program edits the new note between SAVED and the
+    re-read. The addition is booked as PdfPane wrote it, so Enter says
+    "changed or replaced by another program" and writes nothing, never his
+    text over theirs in silence."""
     tag = "row 1555"
     path = copy_of("atk gap add.pdf", SMALL)
     view, viewer = open_tab(path)
@@ -23001,13 +23001,14 @@ def _():
 
 @row(1557)
 def _():
-    """Rev 2, the attack's lead: U1-1 for an ADDITION, no panel: his new
-    note t1 saved; another program edits it between SAVED and the re-read.
-    `made` and `booked` hold it as PdfPane wrote it, so ctrl+z and the save
-    after it never remove their text: the save says "changed by another
-    program" and keeps their note. Revert: the addition booked as read back (the read-back
-    booked as his: ctrl+z queues its removal, the save removes their
-    note)."""
+    """U1-1 for an ADDITION, no panel: his new note t1 saved; another
+    program edits it between SAVED and the re-read. `made` and `booked`
+    hold it as PdfPane wrote it, so its text in the file is not its text:
+    unfit, and ctrl+z refuses at once with "(it was changed by another
+    program) -- not taken back"; their note is kept. Reverts: the addition
+    booked as read back (ctrl+z queues its removal, and the save removes
+    their note), or ctrl+z's text test off (ctrl+z promises the removal,
+    and the save withdraws it as "changed by another program")."""
     tag = "row 1557"
     path = copy_of("gap add undo.pdf", SMALL)
     view, viewer = open_tab(path)
@@ -23028,7 +23029,6 @@ def _():
                    % os.path.basename(path)]
           and "theirs in the gap" in texts and "not written" not in printed,
           repr((said, printed[-300:], texts)))
-
 
 
 # ---- the note panel's rule: attack 2's rows
@@ -23150,8 +23150,7 @@ def _(arm):
              said[-200:], status, reopened, after))
     under = [n for n in now if n[0] == his.obj]
     if under:
-        # Rev 3 (G1): her mark under his number: said, named, and only a
-        # second (knowing) Enter writes.
+        # Her mark under his number: said, named, nothing written.
         ok = (under[0][2] == "a colleague"
               and status == [REPLACED_LINE] and '"a colleague"' in said
               and [(o, c, a) for o, c, a, _r in now] == after)
@@ -23224,11 +23223,11 @@ def _(arm):
 
 @row(1583)
 def _():
-    """F5's "the plain line stays where only the text moved,
-    because no mark handed a number keeps the author and the date to the
-    second". Two notes PdfPane added at one spot in ONE save (the same
-    author, the same /M); his panel on the first; another program hands
-    the first's number to the second."""
+    """A twin that carries the same author and date: two notes PdfPane
+    added at one spot in ONE save (the same author, the same /M); his
+    panel on the first; another program hands the first's number to the
+    second. Only the text differs, and the line still says "changed or
+    replaced": PdfPane cannot tell an edit from another note."""
     tag = "row 1583"
     path = copy_of("atk2 same second.pdf", SMALL)
     view, viewer = open_tab(path)
@@ -23335,7 +23334,7 @@ def _():
 
 @row(1586, [("twin",), ("re-signed",)])
 def _(arm):
-    """Rev 3c: the own variant offers only what PdfPane's own unconfirmed
+    """The own variant offers only what PdfPane's own unconfirmed
     write could have changed. His note ("him"), its panel open, his edit
     saved "cannot tell" with nothing of it landed; then another program
     either hands his number to a colleague's same-look note ("twin") or

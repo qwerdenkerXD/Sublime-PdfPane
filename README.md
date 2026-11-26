@@ -94,15 +94,20 @@ position.
   another mark: the status bar says *N of your change(s) do not fit
   thesis.pdf as it reads now*, and the next save tries them against the
   file and lists any that no longer fit in the console, with any text you
-  typed. A note changed by another program while you type in its panel
-  comes back to you with your text kept: enter writes it over theirs, escape
-  keeps theirs; one whose place in the file another program gave to another
-  mark is gone, and your text is in the console. An annotation the file
-  keeps inside its page's list rather than as an object of its own (some
-  tools write them) is shown with its comment, but cannot be removed or
-  edited here. A tab left modified across an update from a PdfPane older
-  than this one keeps its unsaved new marks; its unsaved edits and
-  removals, which that version named by their text, are dropped when it
+  typed. If another program changes a note while its panel is open -- its
+  text, its author or its date -- enter writes nothing: PdfPane cannot tell
+  an edit from another note put under its number, so it says the note was
+  changed or replaced, and the console holds what it reads now (and its
+  author, when it has one) and your text; open the note again to edit it.
+  One another program moved or recoloured, or replaced by a different mark,
+  is left alone too, and so is one that is gone. After a save that could
+  not confirm what it wrote, the panel says the change may be PdfPane's
+  own, keeps your text, and enter writes it over the note as it is now. An
+  annotation the file keeps inside its page's list rather than as an object
+  of its own (some tools write them) is shown with its comment, but cannot
+  be removed or edited here. A tab left modified across an update from a
+  PdfPane older than this one keeps its unsaved new marks; its unsaved edits
+  and removals, which that version named by their text, are dropped when it
   opens, each listed in the console with any text you typed.
 
   Set `annotation_author` and the marks you make carry your name, the way

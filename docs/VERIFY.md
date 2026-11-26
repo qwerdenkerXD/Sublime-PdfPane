@@ -720,10 +720,11 @@ between are your hands.
 - [ ] [dev rig] **The note panel gives your text back** (R40). A note's
       panel, text typed, and enter pressed three times: while the rig holds
       a save of the tab open, after *PdfPane: Reload*, and after the note
-      was edited in another program. **Looks like:** each time the panel comes back holding what
-      you typed, the caret at its end; the third time the status bar says
-      *that note was changed by another program while you typed*, and a
-      second enter writes yours. The first cause is recorded already
+      was edited in another program. **Looks like:** the first two times the panel comes back
+      holding what you typed, the caret at its end; the third time the status bar says
+      *that note was changed or replaced by another program -- your text is in the console*,
+      no panel comes back, and nothing is written (the console holds theirs and yours). The
+      first cause is recorded already
       (3/3 at `931130e`; `PdfPane-DevRig/runs/20261024-145653-r40-held`,
       `-150254-` and `-150349-r40-held`, shots `29-after-enter-in-hold`
       and `32-reopened`): your text in the panel, the caret right after

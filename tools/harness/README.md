@@ -500,6 +500,29 @@ job in flight — that is how the links race above was reproduced.
   F2's edit (1562). Each docstring names the
   reverts that turn it red.
 
+  Rows 1540-1557 and 1580-1586 are the note panel's Enter (docs/PLAN.md
+  "The note panel's Enter"): what counts as the same note (its kind,
+  place and colour) and who changed it. Another program that edits the
+  text, re-signs or re-dates the note, or hands its number to a twin:
+  "changed or replaced by another program", theirs and his text in the
+  console, nothing written (1540, 1541, 1556, 1581, 1583); one moved,
+  recoloured or replaced by a different mark: "moved, recoloured or
+  replaced" (1541, 1551, 1554; and 198, 203); deleted or renumbered:
+  "gone". After PdfPane's own unconfirmed save -- "cannot tell", "may be
+  damaged", or a read-back that missed the mark (R-B), on foreign marks
+  and /UserUnit pages too -- the own line and a reopen, and the next save
+  writes his text (1542, 1545, 1546, 1550, 1580), but only for a change
+  PdfPane's own write could have made (1586); the own flag is cleared by
+  a later read that shows the note as the panel has it (1543, 1582, the
+  heir's read numbers from one counter), by a confirmed rebase (1585),
+  and a panel opened after such a read carries none (1584); a read begun
+  before the save never clears it (1552). Another program's write in the
+  gap between SAVED and the re-read, on an edit or an addition, is never
+  taken as PdfPane's (1544, 1555), and ctrl+z of such an addition is
+  refused, their note kept (1557). 1553 declares a reordered page's
+  "gone". The reverts that turn each red, one per rule, are listed in
+  that PLAN entry.
+
 - `reload_probe.py` — **a PDF replaced on disk reloads, whichever way its
   mtime moved.** Through the real `poll()`, reload and MuPDF backend, on a
   buffer that is the tab's: slides.pdf replaced by verify.pdf under an
