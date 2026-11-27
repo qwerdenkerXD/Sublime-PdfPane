@@ -145,15 +145,26 @@ output and the two self-check views. Nothing else to do.
 - 1595, the four reload routes (vouched and off/on, "314" and "33"): the link box answered Cancel with a plugin
   reload inside it. The key is empty right after and past the expiry.
 - 1593's "a kept heir" (4 arms) now expects the line said before the close, gone at the keep, and gone across the
-  reload. So it no longer tells shutdown's erase: with that erase off, 1593 is 52 red, not 56. The section below's
-  "places only" revert is told by no arm now: no row has a sync line on a view with no Viewer at the reload.
+  reload. So it no longer tells shutdown's erase: with that erase off, 1593 is 52 red, not 56.
+- **The review's fix round** (2026-11-27, `~/.claude-scratch/pdfpane/kept-line/review.md`: land, three class-3
+  findings, fixed forward). F1: `sync_erase_all`'s docstring named a kept heir's line as its no-Viewer case; it now
+  names a closed Viewer's late line. F2 and F3, coverage:
+  - 1596 (the review's 9976; the four reload routes): with 1593's arm changed, no row told the erase's breadth. 4213's
+    ctrl+w (the closed view still valid), the heir's load fails, and a second, unkeyed clone is still a place of the
+    closed old Viewer, which writes a line late (planted, the f1-handover review's F3 shape). The clone, with no
+    Viewer and no keys, shows it; the reload takes it down. Green on 88554a9.
+  - copy_image_probe 10.12: Copy ▸ Image's write held past its check, ctrl+w, the heir's load fails. The keep leaves
+    the held line on the heir, and the job's late call takes it down after the write. Green on 88554a9.
 
 **Reverts** (each alone on 3ef431a, rows 1594 and 1595, pycache purged, `PYTHONDONTWRITEBYTECODE=1`):
 - the `sublime.retired` guard off: 1595's 4 red, nothing else;
 - no `kept_lines_gone` at `_kept`: 1594's 10 arms but "the file gone" red;
 - none at attach's missing branch: "the file gone" red (2);
 - no generation step: the two "a newer line" cases red (4);
-- the erase on the kept view only, not its buffer's: "a second clone" red (2).
+- the erase on the kept view only, not its buffer's: "a second clone" red (2);
+- the fix round's (on ab93eea plus its rows; savenet 1593-1596 and the whole copy_image_probe): shutdown's erase on
+  the live Viewers' places only, before they close: 1596 red (4), and copy_image 10.11 (that mutation erases the
+  copy's held line too); the keep erases Copy ▸ Image's held line too (shutdown unchanged): 10.12 alone red.
 
 ## A sync line goes with the generation that said it: the plugin reload  *(built 2026-11-27, branch `f5-reload`)*
 
@@ -209,7 +220,8 @@ orders, x 15 cases, 60 arms):
 
 **Reverts** (each alone, pycache purged, `PYTHONDONTWRITEBYTECODE=1`):
 - shutdown's erase off: row 1593's 56 red (on c933ab5);
-- the erase on the Viewers' live places only (before they close): "a kept heir" red (4; on c933ab5);
+- the erase on the Viewers' live places only (before they close): "a kept heir" red (4; on c933ab5). Since the
+  keep takes the kept heir's line down ("A kept tab says no "ctrl+s"", above), row 1596 tells it (4 red);
 - Copy ▸ Image's held line erased too: copy_image_probe's 10.11 plant red (the first gate run of c27158b found it; the
   exemption came after).
 

@@ -1692,6 +1692,37 @@ def _():
           repr(sync_line(other)))
 
 
+@row(1012)
+def _():
+    # The kept-line review's F3: the tab closed with its clone open while
+    # the write runs past its check, and the heir's load fails, so it is
+    # kept (_kept, kept_lines_gone). The keep takes the heir's sync line
+    # down, but not the copy's held line: its job runs on, and its late
+    # call takes the line down. Revert: the keep erases it too.
+    fresh()
+    path, view, viewer, other = full_clone("kept heir 1012.pdf")
+    gate = Gate(block="after")
+    with route_is(sublime.FakeRoute(gate)):
+        click(view, press(viewer, view, *UPRIGHT))
+        wait_for(gate.entered.is_set, 30)
+        with heir_load_fails(other) as fail:
+            close(view)
+            wait_for(lambda: V.for_view(other) is None and not fail[0], 30)
+            run_for(300)
+        kept, at_keep = is_kept(other), sync_line(other)
+        gate.leave.set()
+        wait_for(lambda: not copy_threads(), 30)
+        run_for(3000)
+    print("row 10.12: kept %r; at the keep %r; after the job %r; writes %d"
+          % (kept, at_keep, sync_line(other), len(WRITES)))
+    check("row 10.12 the plant: the heir kept, the write past its check",
+          kept and not fail[0], repr((kept, fail)))
+    check("row 10.12 the keep leaves the copy's held line; the job's late "
+          "call takes it down", at_keep == V.COPYING_LINE
+          and len(WRITES) == 1 and not sync_line(other),
+          repr((at_keep, len(WRITES), sync_line(other))))
+
+
 @row(1011)
 def _():
     # And across a plugin reload: the new generation's Viewer says a line

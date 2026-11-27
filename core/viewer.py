@@ -16170,12 +16170,13 @@ def shutdown():
 
 def sync_erase_all():
     """At the generation's stop (shutdown): the sync line goes from every
-    view of every window, whichever Viewer said it, or none (a kept heir's,
-    whose Viewer closed). What would take it down -- its expiry, its read's
-    answer, the save, ctrl+z or Discard that takes its op off the list --
-    is this generation's and never runs once retired, and the next
-    generation's Viewers hold none of its stamps (the hand-over review's
-    F5). A line still true goes too: "ctrl+s to do it" for an op that
+    view of every window, whichever Viewer said it, or none (a line a
+    closed Viewer wrote late onto a view no Viewer holds: the f1-handover
+    review's F3; savenet row 1596). What would take it down -- its expiry,
+    its read's answer, the save, ctrl+z or Discard that takes its op off
+    the list -- is this generation's and never runs once retired, and the
+    next generation's Viewers hold none of its stamps (the hand-over
+    review's F5). A line still true goes too: "ctrl+s to do it" for an op that
     crosses the reload, which the new Viewer does not say again (PLAN, "A
     sync line goes with the generation that said it"). Copy ▸ Image's held
     line stays: its job runs on, and its late call takes it down

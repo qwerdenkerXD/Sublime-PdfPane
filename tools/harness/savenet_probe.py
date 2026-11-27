@@ -24298,7 +24298,7 @@ def _(route, order, case):
     and goes at its own (green on master). Reverts: shutdown's erase off
     (every arm but "a newer line" and, since row 1594's fix, "a kept heir"
     red); the erase on the Viewers' places only ("a kept heir" red before
-    row 1594's fix; since, no arm here tells it)."""
+    row 1594's fix; since, row 1596 tells it)."""
     tag = "row 1593 (%s, the %s order, %s)" % (route, order, case)
     path = copy_of("plugin reload %s %s %s.pdf" % (
         route.replace("/", ""), order, case.replace(" ", "").replace(
@@ -24481,6 +24481,26 @@ KEPT_LINE_CASES = ("remove", "highlight", "a second clone", "a newer line",
 KEPT_NEWER = "PdfPane: the new Viewer's own line (planted after the Reload)"
 
 
+@contextlib.contextmanager
+def heir_load_fails(heir, fails=True):
+    """Inside it, `heir`'s first geometry read raises, so its load fails
+    and the heir is kept (_kept). Yields `fail`: [False] once that read
+    raised (or at once with `fails` False)."""
+    real = V.Viewer._read_geometry
+    fail = [fails]
+
+    def failing(self, counted):
+        if self.view.id() == heir.id() and fail[0]:
+            fail[0] = False
+            raise RuntimeError("planted: the heir's first read fails")
+        return real(self, counted)
+    V.Viewer._read_geometry = failing
+    try:
+        yield fail
+    finally:
+        V.Viewer._read_geometry = real
+
+
 @row(1594, [(route, case) for route in ("ctrl+w", "hookless")
             for case in KEPT_LINE_CASES])
 def _(route, case):
@@ -24534,23 +24554,12 @@ def _(route, case):
         expect = REMOVE_LINE
     try:
         said = lines()
-        real = V.Viewer._read_geometry
-        fail = [case != "the file gone"]
-
-        def failing(self, counted):
-            if self.view.id() == heir.id() and fail[0]:
-                fail[0] = False
-                raise RuntimeError("planted: the heir's first read fails")
-            return real(self, counted)
-        V.Viewer._read_geometry = failing
-        try:
+        with heir_load_fails(heir, case != "the file gone") as fail:
             if case == "the file gone":
                 os.remove(path)
             hand_to_clone(route, view, heir)
             wait_for(lambda: V.for_view(heir) is None and not fail[0])
             run_for(300)
-        finally:
-            V.Viewer._read_geometry = real
         kept = is_kept(heir)
         at_keep = lines()
         kept_line = heir.get_status("pdfpane_err")
@@ -24646,6 +24655,55 @@ def _(route, order):
     check("%s: the old generation writes no line after the box" % tag,
           len(asked) == 1 and laid and right_after == "" and later == "",
           repr((asked, laid, right_after, later)))
+
+
+# ------------------- the reload's erase reaches a view no Viewer holds
+
+LATE_CLOSED_LINE = "PdfPane: a late line of the closed Viewer (planted)"
+
+
+@row(1596, BOTH)
+def _(route, order):
+    """The breadth of shutdown's erase (sync_erase_all: every view of every
+    window, whichever Viewer said the line, or none), which since row
+    1594's fix no kept heir tells (the kept-line review's F2, its 9976). A
+    view with a sync line, no live Viewer, and no keys: 4213's ctrl+w (the
+    closed view still valid), the heir's load fails (kept), and a second,
+    unkeyed clone is still a place of the closed old Viewer. That Viewer
+    writes a line late (planted, as the f1-handover review's 9808: the
+    shape of its F3), which lands on the second clone, not on the kept
+    heir (its place was taken). Then a plugin reload: the clone's line
+    goes. Green on master; red with the erase on the live Viewers' places
+    only."""
+    tag = "row 1596 a closed Viewer's late line (%s, %s)" % (route, order)
+    path = copy_of("late line %s %s.pdf" % (route.replace("/", ""), order),
+                   SMALL)
+    saved_notes(path, ["alpha", "beta"])
+    view, viewer = open_tab(path)
+    annots_ready(viewer)
+    heir = clone(view)
+    other = clone(view)
+    run_for(1500)
+    viewer.remove_annotation(record_of(viewer, "alpha"))
+    with heir_load_fails(heir) as fail:
+        hand_to_clone("ctrl+w, its view still valid", view, heir)
+        wait_for(lambda: V.for_view(heir) is None and not fail[0])
+        run_for(300)
+    kept = is_kept(heir)
+    viewer._set_sync_status(LATE_CLOSED_LINE)
+    before = (other.get_status("pdfpane_sync"),
+              any(V.for_view(v) is not None for v in (heir, other)),
+              bool(other.settings().get("pdf_pane_path")))
+    reloaded(1596, route, order)
+    sublime.drain()
+    after = other.get_status("pdfpane_sync")
+    print("%s: kept %r; before the reload (the clone's line, a Viewer, the "
+          "clone keyed) %r; after the reload %r"
+          % (tag, kept, before, after))
+    check("%s: the line on a view with no Viewer and no keys goes at the "
+          "reload" % tag,
+          kept and before == (LATE_CLOSED_LINE, False, False)
+          and after == "", repr((kept, before, after)))
 
 
 # ------------------------------------------------------------------- run
