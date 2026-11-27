@@ -23917,14 +23917,16 @@ def _(route, case):
     after the heir's load and a refused ctrl+s, the removal pending
     (green on master). "a newer line": written by the heir's Viewer 2 s after
     the hand-over, it stays through a save of Remove's op and past the old
-    line's expiry, and goes at its own (green on master). Reverts: no carry
-    (every red arm red); the expiry not forwarded (the expiry, reloading
-    red); the save line's op not mapped (ctrl+s, Discard of Remove and
-    highlight red); the forward without the generation (a newer line red);
-    the stamps not taken (ctrl+z arms red). "the heir's own line": its new
-    Viewer says a line at its start (planted; no route does today), 2 s
-    after Remove's: it stays past Remove's expiry and goes at its own
-    (green on master)."""
+    line's expiry, and goes at its own (green on master). "the heir's own
+    line": its new Viewer says a line at its start (planted; no route does
+    today), 2 s after Remove's: it stays past Remove's expiry and goes at
+    its own (green on master). Reverts: no take at finish_hand_over (the 24
+    red-on-master arms red); the clear not passed on to the heir (the
+    expiry, reloading red); passed on without the generation (a newer line
+    red); the generation not continued (the 24 and a newer line red); the
+    save line's stamp not taken, or its op not found in the heir's list
+    (the 18 ctrl+s, ctrl+z and Discard arms red); taken over a line of the
+    heir's own (the heir's own line red)."""
     tag = "row 1591 (%s, %s)" % (route, case)
     path = copy_of("handover line %s %s.pdf" % (
         {"ctrl+w": "w", "hookless": "h", "a save's pre": "s"}[route],

@@ -106,6 +106,76 @@ step in `flush_pending` (fixed), and five naming calls on views that have no
 file at all — the find diagnostics, the SyncTeX status, the extracted-text
 output and the two self-check views. Nothing else to do.
 
+## A sync line goes on with the view that inherits it: the hand-over's "ctrl+s to do it", its expiry, "reloading"  *(built 2026-11-27, branch `f1-handover`)*
+
+**The finding (the bar-line review's F1, `~/.claude-scratch/pdfpane/b1-lines/review.md`, row 9007; master e27422c and
+9bb4f30 the same). Class 1, permanent.** A tab with a Split View clone closes and the clone inherits (ctrl+w's
+hand-over, or an adoption after a close with no hook). The clone's sync line from before the close -- Remove's "ctrl+s
+to do it", the highlight's "ctrl+s to keep it", "reloading", any act's line -- never went: not at its 6 s expiry, not
+at the save that wrote its op (still there at +7 s), not at ctrl+z or Discard, not at the reload's answer. The expiry
+timer and the stamps (`mark_line_gen`, `save_line_gen`/`save_line_mark`, `reload_line_gen`) belong to the Viewer that
+let go. Its clears reach only its own places, and the heir's place was taken out of it (`taken_place`). The heir's new
+Viewer starts at generation 0 and holds no stamp.
+
+**The rule: the heir's Viewer carries the line on. It is not erased** (criterion 2). A line that is still true at the
+hand-over stays true after it: "ctrl+s to do it" for an op still pending is the case that matters, and erasing it would
+take it down early. So the hand-over carries the old Viewer's line state over, and the line ends as it would have on a
+tab with no hand-over:
+- `finish_hand_over` is the one junction of every route by which a clone inherits: the close's `on_pre_close`
+  (ctrl+w), `adopt` at an event (`adopt_survivor`: on_activated, a first text command), at the orphan's poll
+  (`_hand_on`), and at a save's pre (`attach_now=False`, attached at the post by `_attach_adopted`). There, after
+  `tab_place.take(place)`, `take_sync_lines(place.viewer)`: `place` is the heir's own place in the Viewer that let go.
+  Without one, that Viewer never wrote a line on the heir, so there is nothing to carry.
+- `take_sync_lines(old)`: the heir's Viewer continues `old`'s `sync_status_gen` and takes `save_line_gen`. Every
+  stamp then compares across the hand-over, so a newer line is never cleared. `old._sync_heir` is set to the new
+  Viewer. `save_line_mark` is found by identity in `old.pending`. Its index in the mirror the heir
+  was handed (`_give_keys`: `old`'s list, in order) waits in `_save_line_at` until `_load_pending` restores that item
+  and names the restored mark. `drop_false_save_line` then works unchanged: a save, ctrl+z or Discard that takes the
+  op off the heir's list takes the line down. Remove's undo stamp `mark_line_gen` is not taken. The heir has no undo
+  history from `old` (the mirror carries only the pending list), and undo's clear by that stamp takes a still-true
+  line down (the review's F3). This happens only while the heir's Viewer
+  has written no sync line of its own (generation 0): one it wrote is already on the heir in its own numbering, and
+  continuing `old`'s generation would mix the two. No route writes one before the take today, and the row plants one.
+- `clear_sync_status(gen)` of a Viewer with a `_sync_heir` passes the same gated clear on to it. That covers the old
+  Viewer's 6 s expiry and its Reload's answer: the read runs on after the close, `_reloaded` is posted unguarded, and
+  its clear of `reload_line_gen` is the answer that takes "reloading" down. The old Viewer's own clear of its own
+  places then runs as before. `reload_line_gen` itself is not carried: only the old Viewer's answer clears it.
+- Nothing else changes. The heir's Viewer writes its own lines as before. Held lines are not touched (below), and
+  neither is a second clone's line.
+
+**Rows** (`savenet_probe.py`). 1591, three routes ("ctrl+w", "hookless" adopted at its activation, "a save's pre") x
+eleven cases, 33 arms:
+- Remove's and the highlight's line with ctrl+s (the file written), ctrl+z and Discard: gone at once.
+- "reloading" pressed in the clone, its read held across the hand-over: there while it reads, gone at the answer.
+- "the expiry": there after the hand-over and the heir's load, gone past `SYNC_STATUS_MS` from its write.
+
+These 24 arms are red on master. The other nine are green on master:
+- "still true": Remove's line after the heir's load and a refused (read-only) ctrl+s, the removal still pending.
+- "a newer line": the heir's line written 2 s later stays through a save of Remove's op and past the old line's
+  expiry, and goes at its own.
+- "the heir's own line": its Viewer says a line at its start (planted) 2 s after Remove's. It stays past Remove's
+  expiry and goes at its own.
+
+**Reverts** (each alone on 40da998, pycache purged, `PYTHONDONTWRITEBYTECODE=1`, row 1591; master e27422c with the
+row: the 24 red, the 9 green):
+- no `take_sync_lines` at `finish_hand_over`: the 24 red;
+- the clear not passed on to the heir: "the expiry" and "reloading" red (6);
+- passed on without the generation: "a newer line" red (3);
+- the generation not continued: the 24 and "a newer line" red (27; the heir's numbering collides with the old
+  stamps);
+- the save line's stamp not taken, or its op not found in `_load_pending`: the 18 ctrl+s, ctrl+z and Discard arms
+  red;
+- taken over a line of the heir's own (no generation-0 test): "the heir's own line" red (3).
+
+**Left as they were (reported, not in F1's scope).**
+- A held line ("looking for the word...", "reading the text...", "reading page N...", "looking up the source...")
+  standing on the heir at the hand-over. It has no expiry by design, and its work's answer goes to the closed Viewer
+  and is dropped (`_post` gates on `doc_gen`, which `close` moves), so it stays until a line replaces it (read from the
+  code, no row). The copy's held line has its own take-down on every view of the buffer (U2).
+- A second clone beside the heir keeps the old Viewer's clears exactly as before (that Viewer still holds its place,
+  and its own clear runs unchanged after the pass-on). It is not the heir, and the heir's Viewer has no place for it
+  until it is used. Not measured.
+
 ## Row 1527's flake: PdfPane's own /M dates tie under a clock step  *(built 2026-11-27, branch `t1527`)*
 
 **The cause (class 3, test-only; diagnosis `~/.claude-scratch/pdfpane/flake-1527/README.txt`).** savenet row 1527's
