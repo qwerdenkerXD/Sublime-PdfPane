@@ -7432,8 +7432,8 @@ def _():
           "refused=%s notes=%r" % (refused, notes_in(path)))
     # (d) The same with "claim", whose write moves the note's author and
     # date: the record the panel opened on is rebased with its contents,
-    # so the commit is not "gone" (review F1's rule). Revert: the flush
-    # rebases the contents only ((d) reads "gone").
+    # so the commit is not "removed or hidden" (review F1's rule). Revert: the flush
+    # rebases the contents only ((d) reads "removed or hidden").
     reset()
     settings.set("annotation_author", "R. Marginal")
     settings.set("annotation_edit", "claim")
@@ -7459,7 +7459,7 @@ def _():
     check("row 197 (d): a save with \"claim\" (author and date moved) while "
           "the panel is open: the commit after it writes, not \"gone\"",
           authors == ["R. Marginal"] and notes_in(path) == ["new"]
-          and not any("gone" in m or "another program" in m
+          and not any("removed or hidden" in m or "another program" in m
                       for m in status),
           "authors=%r status=%r notes=%r" % (authors, status, notes_in(path)))
 
@@ -7470,7 +7470,7 @@ def _():
     # removal undone into `undone`, then the number names another mark:
     # ctrl+y refused with the line, no other mark struck. The same for a
     # stale `made` entry and ctrl+z, and for a stale `booked` entry at a
-    # note's commit ("gone", the text in the console). Revert: undone, made
+    # note's commit ("removed or hidden", the text in the console). Revert: undone, made
     # and booked not validated.
     rect = (72.0, 300.0, 200.0, 318.0)
     reset()
@@ -7570,7 +7570,7 @@ def _():
 @row(200)
 def _():
     # M7, K8: the note panel open on N, N removed through the context menu,
-    # then Enter: "gone", the typed text in the console, nothing queued.
+    # then Enter: "removed or hidden", the typed text in the console, nothing queued.
     # Revert: a mark marked for removal accepted by the commit (its text
     # dropped silently at the flush).
     reset()
@@ -7582,9 +7582,10 @@ def _():
     viewer.remove_annotation(record_of(viewer, "N"))
     del STATUS[:]
     said = console(lambda: (PANELS.answer("typed into N"), sublime.drain()))
-    check("row 200: a note removed while its panel is open: \"gone\", the "
+    check("row 200: a note removed while its panel is open: \"removed or "
+          "hidden\", the "
           "typed text in the console, nothing queued but the removal",
-          any("that note is gone" in m for m in STATUS)
+          any("that note was removed or hidden" in m for m in STATUS)
           and '"typed into N"' in said and PANELS.up is None
           and [m.op for m in viewer.pending] == ["remove"],
           "status=%r ops=%r" % (STATUS[-1:], ops(viewer)))
@@ -7709,7 +7710,7 @@ def _():
     # (b) M10 (step 12b): the commit re-resolves the mark by its identity
     # -- across a flush (a pending note's serial, through `booked`), across
     # a Save As's adoption, and in an heir -- and the edit lands on it.
-    # Revert: `is` (each reads "gone").
+    # Revert: `is` (each reads "removed or hidden").
     for case in ("across a flush", "across a Save As", "in an heir"):
         reset()
         path = copy_of("by identity %s.pdf" % case, SMALL)
@@ -7743,7 +7744,7 @@ def _():
         check("row 170 (b): the commit re-resolves its mark by identity %s"
               % case,
               got == [("note", "edited %s" % case)]
-              and not any("gone" in m for m in STATUS),
+              and not any("removed or hidden" in m for m in STATUS),
               "pending=%r status=%r" % (got, STATUS[-1:]))
 
 
@@ -7826,7 +7827,7 @@ def _():
     said = console(lambda: (PANELS.answer("typed on it"), sublime.drain()))
     check("row 180: a gone mark: no reopen, the typed text in the console",
           PANELS.up is None and '"typed on it"' in said
-          and any("that note is gone" in m for m in STATUS)
+          and any("that note was removed or hidden" in m for m in STATUS)
           and not viewer.pending,
           "up=%s status=%r" % (PANELS.up is not None, STATUS[-1:]))
 
@@ -11679,7 +11680,7 @@ def _():
     # Review F1: a note panel open on a mark while another program gives
     # that mark's number to ANOTHER mark. The commit applies M3's
     # whole-record rule to the open panel: the record under the number is
-    # not the one the panel opened on, so the note is "gone" -- his text in
+    # not the one the panel opened on, so the note is "removed or hidden" -- his text in
     # the console, no reopen, nothing written into the other mark. (a) and
     # (b) by the model's move (another program reusing a number), (c) and
     # (d) by a real `mutool clean -gggg`, as a LaTeX rebuild renumbers;
@@ -11977,7 +11978,7 @@ def _():
     # file's "old", the panel opened on the tab, the tab closed onto its
     # clone (C8), ctrl+s in the heir while the panel is up, then Enter: the
     # heir's flush rebases the panel (open panels are the buffer's), so
-    # PdfPane's own write is neither "another program" ("keep") nor "gone"
+    # PdfPane's own write is neither "another program" ("keep") nor "removed or hidden"
     # ("claim"). Revert: the panels a Viewer's own (the heir rebases none).
     settings = V.settings()
     kept = settings.get("annotation_author"), settings.get("annotation_edit")
@@ -12012,7 +12013,8 @@ def _():
         notes = notes_in(path)
         check("row 208: \"%s\", a save in the heir while the panel is open: "
               "the commit after it writes" % mode,
-              not any("another program" in m or "gone" in m for m in status)
+              not any("another program" in m or "removed or hidden" in m
+                      for m in status)
               and len(notes) == 1 and notes[0].startswith("new"),
               "status=%r notes=%r" % (status, notes))
 
@@ -22356,8 +22358,9 @@ def _(how):
     says "changed or replaced by another program", prints their text and
     his, reopens nothing, and nothing is written (his decision
     2026-11-26). "date" and "date and author" move /M (and /T): the same
-    note, never "gone". Reverts: the panel's identity back to same_record
-    ("gone"); every change offered for overwriting."""
+    note, never "removed or hidden". Reverts: the panel's identity back to
+    same_record ("removed or hidden"); every change offered for
+    overwriting."""
     tag = "row 1540 (%s)" % how
     path = copy_of("panel foreign %s.pdf" % how.replace(" ", ""), SMALL)
     view, viewer = open_tab(path)
@@ -22396,9 +22399,9 @@ def _(act):
     console, nothing written. "move", "recolour": PdfPane cannot tell the
     note from another mark under its number -- "moved, recoloured or
     replaced by another program", his text in the console, nothing
-    queued. "delete": "gone". Reverts: the panel's identity back to
-    same_record ("gone"); author or date not a change (the note
-    written)."""
+    queued. "delete": "removed or hidden". Reverts: the panel's identity
+    back to same_record ("removed or hidden"); author or date not a change
+    (the note written)."""
     tag = "row 1541 (%s)" % act
     path = copy_of("panel touch %s.pdf" % act, SMALL)
     view, viewer = open_tab(path)
@@ -22422,8 +22425,8 @@ def _(act):
         ok = (status == [REPLACED_LINE] and '"his text"' in said
               and PANELS.up is None and not queued)
     elif act == "delete":
-        ok = (status == ["PdfPane: that note is gone -- your text is in the "
-                         "console"] and '"his text"' in said
+        ok = (status == ["PdfPane: that note was removed or hidden -- your "
+                         "text is in the console"] and '"his text"' in said
               and not queued and PANELS.up is None)
     else:
         ok = (any("moved, recoloured or replaced by another program" in m
@@ -22449,10 +22452,10 @@ def _(mode, arm):
     """PdfPane's own save of a note's edit (t2) ends "cannot tell" and its
     append landed; a panel open on the note from before the read: Enter
     says PdfPane's own earlier save may have changed it -- never "another
-    program", never "gone" -- prints what it reads now, reopens with his
-    t3; a second Enter queues t3 on the note as it reads. Reverts:
-    the own flag never set (keep: "changed by another program"; default under the
-    old identity: "gone")."""
+    program", never "removed or hidden" -- prints what it reads now,
+    reopens with his t3; a second Enter queues t3 on the note as it reads.
+    Reverts: the own flag never set (keep: "changed by another program";
+    default under the old identity: "removed or hidden")."""
     tag = "row 1542 (%s, %s)" % (mode, arm)
     path = copy_of("panel own %s %s.pdf" % (mode, arm.split(",")[-1]
                                             .strip()), SMALL)
@@ -22507,7 +22510,7 @@ def _(mode, arm):
     check("%s: PdfPane's own save is never another program's" % tag,
           "cannot tell" in first and landed.startswith("t2") and back
           and says(status, OWN_LINE)
-          and not any("another program" in m or "gone" in m for m in status)
+          and not any("another program" in m or "removed or hidden" in m for m in status)
           and "another program" not in said and json.dumps(landed) in said
           and ("note", "t3", False) in queued,
           repr((said[-250:], status, queued)))
@@ -22591,7 +22594,7 @@ def _(mode):
     """R-B (U1-2) under an open panel: PdfPane's edit is written (CHANGED,
     SAVED) and nothing of it read back; the tab's read then lands. Enter
     says PdfPane's own earlier save may have changed it, never "another
-    program" or "gone". Revert: the own flag never set."""
+    program" or "removed or hidden". Revert: the own flag never set."""
     tag = "row 1545 (%s)" % mode
     path = copy_of("panel unread %s.pdf" % mode, SMALL)
     if mode == "a new note":
@@ -22612,7 +22615,7 @@ def _(mode):
                  ops(viewer)))
         check("%s: a new note written and never read back is not gone"
               % tag, "could not be read back" in first and texts == ["t1"]
-              and not any("gone" in m for m in status),
+              and not any("removed or hidden" in m for m in status),
               repr((first[-120:], said[-200:], status)))
         return
     with edit_mode(mode):
@@ -22633,7 +22636,7 @@ def _(mode):
     check("%s: an own write never read back is never another program's"
           % tag, "could not be read back" in first
           and says(status, OWN_LINE)
-          and not any("another program" in m or "gone" in m for m in status),
+          and not any("another program" in m or "removed or hidden" in m for m in status),
           repr((first[-120:], said[-200:], status)))
 
 
@@ -22955,7 +22958,8 @@ def _():
     """Two sticky notes of the same kind, place and colour (a duplicate),
     his and a colleague's, with other text, authors and dates; another
     program gives his number to the colleague's note (row 203 (a)'s
-    model). On master the author and date told them apart ("gone"); now
+    model). On master the author and date told them apart ("removed or
+    hidden"); now
     it is the same mark with another text, author and date: "changed or
     replaced by another program", what is there and its author named,
     and nothing written."""
@@ -23014,9 +23018,9 @@ def _():
     said, status = panel_enter("his text")
     print("%s: key %r; in the file %r; console %r; status %r"
           % (tag, key, where, said[-200:], status[-1:]))
-    check("%s: [declare] a note on a reordered page reads 'gone' though it "
-          "is in the file" % tag,
-          any("gone" in m for m in status), repr((where, status)))
+    check("%s: [declare] a note on a reordered page reads 'removed or "
+          "hidden' though it is in the file" % tag,
+          any("removed or hidden" in m for m in status), repr((where, status)))
 
 
 @row(1557)
@@ -23086,7 +23090,7 @@ def _(arm):
                       status[-1:], ops(viewer)))
     check("%s: PdfPane's own addition is never 'moved by another program'"
           % tag, "could not be read back" in first
-          and not any("moved, recoloured or replaced" in m or "gone" in m
+          and not any("moved, recoloured or replaced" in m or "removed or hidden" in m
                       for m in status),
           repr((sent, recs, said[-250:], status)))
 
@@ -23176,9 +23180,9 @@ def _(arm):
               and [(o, c, a) for o, c, a, _r in now] == after)
     else:
         # The control: nothing under his number (her note renumbered
-        # elsewhere): "gone" (his answer), her note untouched.
-        ok = (status == ["PdfPane: that note is gone -- your text is in the "
-                         "console"]
+        # elsewhere): "removed or hidden" (his answer), her note untouched.
+        ok = (status == ["PdfPane: that note was removed or hidden -- your "
+                         "text is in the console"]
               and [(o, c, a) for o, c, a, _r in now] == after)
     check("%s: [the twin] his text never lands in the colleague's mark "
           "without a line" % tag, ok, repr((now, status, after)))
@@ -23476,6 +23480,1094 @@ def capture(fn):
     return out
 
 
+# ------------------------------- which annotations are marks (hidden-marks)
+# Rows 9201-9210 and 9302-9306 (design ~/.claude-scratch/pdfpane/hidden-
+# marks/design.md rev 3c; PLAN "Which annotations are marks"): the read
+# keeps a page's annotation only when the screen draws it (isMark;
+# replies, groups and review states are the reply feature's); the locks (ReadOnly,
+# Locked, LockedContents) refuse the changes they name, in the tab
+# (Viewer.refusal) and in the save script (found()'s "locked"). Generated
+# fixtures only; 1.23.10 through the tab, mutool.exe 1.28.5 through
+# win_mupdf() where named (NOT RUN without PDFPANE_MUTOOL_WIN).
+
+def cells_pdf(path, cases, named=(), catalog=b""):
+    """One page of 40 x 40 pt cells, one annotation per case: (label,
+    subtype, /F or None or a raw bytes value, extra keys with @NAME for a
+    named object's reference, appearance: True a solid square, None none,
+    or (content, extra form keys)). `named` (name, body) objects come
+    first, from object 10; @FIRST is the first cell. Returns {label: obj}.
+    """
+    objs, annots, numbers, made = {}, [], {}, {}
+    nxt = [10]
+
+    def new(body=b""):
+        n = nxt[0]
+        nxt[0] += 1
+        objs[n] = body
+        return n
+
+    def refs(b):
+        for name in sorted(numbers, key=len, reverse=True):
+            b = b.replace(b"@" + name.encode(), b"%d 0 R" % numbers[name])
+        return b
+
+    for name, body in named:
+        numbers[name] = new()
+    for name, body in named:
+        objs[numbers[name]] = refs(body)
+
+    def form(content, extra=b""):
+        c = content.encode("latin-1")
+        return new(b"<< /Type /XObject /Subtype /Form /BBox [0 0 40 40] %s "
+                   b"/Length %d >>\nstream\n" % (refs(extra), len(c)) + c
+                   + b"\nendstream")
+    solid = "0.1 0.4 0.9 rg 0 0 40 40 re f"
+    for k, (label, sub, flags, extra, ap) in enumerate(cases):
+        col, row_ = k % 6, k // 6
+        x0, y0 = 40 + col * 90, 700 - row_ * 100
+        n = new()
+        if "FIRST" not in numbers:
+            numbers["FIRST"] = n
+        made[label] = (n, x0, y0)
+        e = refs(extra).replace(b"@QP", b"%g %g %g %g %g %g %g %g" % (
+            x0, y0 + 40, x0 + 40, y0 + 40, x0, y0, x0 + 40, y0))
+        body = (b"<< /Type /Annot /Subtype /" + sub.encode()
+                + b" /Rect [%g %g %g %g] " % (x0, y0, x0 + 40, y0 + 40)
+                + (b"" if b"/Contents" in e
+                   else b"/Contents (%s) " % label.encode())
+                + b"/T (Tester) /M (D:20240101120000Z) " + e)
+        if isinstance(flags, bytes):
+            body += b" /F " + flags
+        elif flags is not None:
+            body += b" /F %d" % flags
+        if sub == "Text":
+            body += b" /C [1 0.8 0] /Name /Comment"
+        if ap is True:
+            body += b" /AP << /N %d 0 R >>" % form(solid)
+        elif isinstance(ap, tuple):
+            body += b" /AP << /N %d 0 R >>" % form(*ap)
+        objs[n] = body + b" >>"
+        annots.append(n)
+    objs[1] = b"<< /Type /Catalog /Pages 2 0 R " + refs(catalog) + b" >>"
+    objs[2] = b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>"
+    objs[5] = b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>"
+    objs[3] = (b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] "
+               b"/Resources << /Font << /Helv 5 0 R >> >> /Annots ["
+               + b" ".join(b"%d 0 R" % n for n in annots) + b"] >>")
+    _write_objs(path, objs)
+    return made
+
+
+def _write_objs(path, objs):
+    size = max(objs) + 1
+    out = b"%PDF-1.7\n%\xe2\xe3\xcf\xd3\n"
+    offsets = {}
+    for n in range(1, size):
+        if n in objs:
+            offsets[n] = len(out)
+            out += b"%d 0 obj\n" % n + objs[n] + b"\nendobj\n"
+    xref = len(out)
+    out += b"xref\n0 %d\n0000000000 65535 f \n" % size
+    for n in range(1, size):
+        out += (b"%010d 00000 n \n" % offsets[n] if n in offsets
+                else b"0000000000 65535 f \n")
+    out += (b"trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n"
+            % (size, xref))
+    with open(path, "wb") as fh:
+        fh.write(out)
+
+
+LAYERS = (("ON", b"<< /Type /OCG /Name (Layer on) >>"),
+          ("OFF", b"<< /Type /OCG /Name (Layer off) >>"),
+          ("OCMD", b"<< /Type /OCMD /OCGs [@ON] /P /AllOff >>"))
+LAYERED = b"/OCProperties << /OCGs [@ON @OFF] /D << /BaseState /ON /OFF [@OFF] /Order [@ON @OFF] >> >>"
+FLAG_CASES = [
+    ("plain", "Text", None, b"", True),
+    ("print4", "Text", 4, b"", True),
+    ("invisible1-text", "Text", 1, b"", True),
+    ("invisible1-unknown", "Foo", 1, b"", True),
+    ("unknown0", "Foo", 0, b"", True),
+    ("hidden2", "Text", 2, b"", True),
+    ("hidden6", "Text", 6, b"", True),
+    ("f30", "Text", 30, b"", True),
+    ("noview32", "Text", 32, b"", True),
+    ("noview36", "Text", 36, b"", True),
+    ("nozoom8", "Text", 8, b"", True),
+    ("norotate16", "Text", 16, b"", True),
+    ("readonly64", "Text", 64, b"", True),
+    ("locked128", "Text", 128, b"", True),
+    ("togglenoview256", "Text", 256, b"", True),
+    ("togglenoview288", "Text", 288, b"", True),
+    ("lockedcontents512", "Text", 512, b"", True),
+    ("review-f30-noap", "Text", 30, b"/IRT @FIRST /StateModel (Review) /State (Accepted)", None),
+    ("review-f4-ap", "Text", 4, b"/IRT @FIRST /StateModel (Review) /State (Rejected)", True),
+    ("marked-f30-noap", "Text", 30, b"/IRT @FIRST /StateModel (Marked) /State (Marked)", None),
+    ("reply-R", "Text", 4, b"/IRT @FIRST /RT /R", True),
+    ("reply-Group", "Text", 4, b"/IRT @FIRST /RT /Group", True),
+    ("popup", "Popup", 0, b"/Parent @FIRST /Open true", True),
+    ("oc-off", "Square", 4, b"/OC @OFF", True),
+    ("oc-on", "Square", 4, b"/OC @ON", True),
+    ("ocmd-alloff", "Square", 4, b"/OC @OCMD", True),
+    ("square-hidden2", "Square", 2, b"", True),
+    ("highlight-hidden2", "Highlight", 2, b"/QuadPoints [@QP]", True),
+    ("text-noap", "Text", 4, b"", None),
+    ("text-noap-hidden2", "Text", 2, b"", None),
+    ("statemodel-noIRT-f4", "Text", 4, b"/StateModel (Review) /State (None)", True),
+    ("f-not-number", "Text", b"(x)", b"", True),
+]
+FLAG_MARKS = {"plain", "print4", "nozoom8", "norotate16", "readonly64",
+              "locked128", "togglenoview256", "lockedcontents512", "oc-on",
+              "text-noap", "f-not-number", "reply-R", "reply-Group",
+              "review-f4-ap", "statemodel-noIRT-f4"}
+# Painted by mutool draw, never a mark: an unknown type (no rect). The
+# drawn replies and states above are marks until the reply feature.
+FLAG_DRAWN_NOT_MARKS = {"unknown0"}
+
+
+def flags_pdf(path, layered=True):
+    """FLAG_CASES on one page; `layered` puts /OCProperties in the catalog
+    (the layers are there either way, unnamed by it without)."""
+    return cells_pdf(path, FLAG_CASES, LAYERS, LAYERED if layered else b"")
+
+
+MARK_DUMP_JS = R._OPEN_JS + r"""
+var n = doc.countPages();
+function s(v) { if (v === null || v === undefined) return "-";
+	if (v.isIndirect && v.isIndirect()) return v.asIndirect() + "R";
+	return String(v); }
+for (var i = 0; i < n; i++) {
+	var an = doc.findPage(i).get("Annots");
+	if (!an || !an.isArray()) continue;
+	for (var k = 0; k < an.length; k++) {
+		var o = an.get(k);
+		if (String(o.get("Subtype")) == "/Popup") continue;
+		print("D\t" + o.asIndirect() + "\tT=" + s(o.get("T")) + "\tF=" +
+		      s(o.get("F")) + "\tState=" + s(o.get("State")) + "\tIRT=" +
+		      s(o.get("IRT")) + "\tM=" + s(o.get("M")) + "\tAP=" +
+		      s(o.get("AP")) + "\tRect=" + s(o.get("Rect")) +
+		      "\tContents=" + s(o.get("Contents")));
+	}
+}
+"""
+
+
+def mark_dump(backend, path):
+    """{object: its raw /T /F /State /IRT /M /AP /Rect /Contents}, every
+    /Annots entry but popups, hidden ones included."""
+    rc, out, err = backend._run_js(MARK_DUMP_JS, path)
+    if rc != 0:
+        raise RuntimeError((rc, err[-300:]))
+    return {int(l.split("\t")[1]): l.split("\t", 2)[2]
+            for l in out.splitlines() if l.startswith("D\t")}
+
+
+def page_point(viewer, x_pt, y_pt):
+    """The layout point of page 1's (x_pt, y_pt), y down."""
+    w0, _h0 = viewer.layout.page_size(0)
+    scale = w0 / viewer.layout.boxes[0].w_pt
+    return (x_pt * scale + viewer.paper_left(),
+            viewer.layout.offsets()[0] + viewer.layout.chrome + y_pt * scale)
+
+
+def menu_at(cls, view, pt):
+    command = cls(view)
+    command.layout_point = lambda event, pt=pt: pt
+    return command
+
+
+def anchors(viewer):
+    wait_for(lambda: (run_for(200) or True) and not viewer.bands_held(0), 30)
+    w0, h0 = viewer.layout.page_size(0)
+    _bands, hrefs, titles = viewer.page_bands(0, w0, h0)
+    return [t for h, t in zip(hrefs, titles) if h == V.CLICK_HREF]
+
+
+def painted(backend, path, cells):
+    """{label: any non-white pixel in its 40 x 40 cell}: mutool draw of
+    page 1 at 72 dpi by `backend`'s mutool."""
+    out = os.path.join(folder(), "draw.ppm")
+    argv = list(backend.tools["mutool"].argv)
+    R.subprocess.run(argv + ["draw", "-q", "-r", "72", "-o",
+                             backend.path(out), backend.path(path), "1"],
+                     capture_output=True, timeout=120)
+    with open(out, "rb") as fh:
+        data = fh.read()
+    head = data.split(b"\n", 3)
+    wpx = int(head[1].split()[0])
+    px = head[3]
+    found = {}
+    for label, (_n, x0, y0) in cells.items():
+        top = 792 - (int(y0) + 40)
+        found[label] = any(
+            px[((top + y) * wpx + int(x0) + x) * 3:
+               ((top + y) * wpx + int(x0) + x) * 3 + 3] != b"\xff\xff\xff"
+            for y in range(40) for x in range(40))
+    return found
+
+
+def thread_pdf(path, shape):
+    """Page 1: A, Alice's note at [300 650 320 670] with its popup; and by
+    `shape`: "state" -- B, Bob's reply beside A, C his hidden "Accepted"
+    on A (the triage's fixture). Returns {name: obj}."""
+    objs, annots, names = {}, [], {}
+    nxt = [10]
+
+    def new(body=b""):
+        n = nxt[0]
+        nxt[0] += 1
+        objs[n] = body
+        return n
+    icon = (b"1 0.82 0 rg 0 0 0 RG 0.5 w 0.25 0.25 19.5 19.5 re B 0 g 4 12 m "
+            b"16 12 l S 4 8 m 16 8 l S")
+
+    def form():
+        return new(b"<< /Type /XObject /Subtype /Form /BBox [0 0 20 20] "
+                   b"/Length %d >>\nstream\n%s\nendstream" % (len(icon), icon))
+    prov = b"/CreationDate (D:20240101115900+01'00') /M (D:20240101120000+01'00')"
+
+    def note(name, rect, who, text, extra=b"", ap=True, popup=True):
+        n = new()
+        names[name] = n
+        pop = None
+        if popup:
+            pop = new(b"<< /Type /Annot /Subtype /Popup /Rect [320 570 500 670] "
+                      b"/Parent %d 0 R /Open false /F 28 >>" % n)
+        objs[n] = (b"<< /Type /Annot /Subtype /Text /Rect [%g %g %g %g] "
+                   b"/C [1 0.82 0] /Name /Comment /Contents (%s) /T (%s) /F 28 "
+                   % (rect + (text, who)) + prov + b" " + extra
+                   + (b" /AP << /N %d 0 R >>" % form() if ap else b"")
+                   + (b" /Popup %d 0 R" % pop if pop else b"") + b" >>")
+        annots.append(n)
+        if pop:
+            annots.append(pop)
+        return n
+    A_RECT = (300, 650, 320, 670)
+    a = note("A", A_RECT, b"Alice", b"Alice's note")
+    if shape == "state":
+        note("B", (340, 650, 360, 670), b"Bob", b"Bob's reply",
+             b"/IRT %d 0 R /RT /R" % a)
+    c = new(b"<< /Type /Annot /Subtype /Text /Rect [300 650 320 670] "
+            b"/Name /Comment /IRT %d 0 R /State (Accepted) /StateModel "
+            b"(Review) /Contents (Accepted set by Bob) /NM (rt-0003) /T "
+            b"(Bob) /M (D:20240102120000+01'00') /F 30 >>" % a)
+    names["C"] = c
+    annots.append(c)
+    objs[1] = b"<< /Type /Catalog /Pages 2 0 R >>"
+    objs[2] = b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>"
+    objs[5] = (b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica "
+               b"/Encoding /WinAnsiEncoding >>")
+    body = b"BT /Helv 12 Tf 72 700 Td (A reviewed paragraph.) Tj ET"
+    objs[6] = b"<< /Length %d >>\nstream\n%s\nendstream" % (len(body), body)
+    objs[3] = (b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] "
+               b"/Resources << /Font << /Helv 5 0 R >> >> /Contents 6 0 R "
+               b"/Annots [" + b" ".join(b"%d 0 R" % n for n in annots) + b"] >>")
+    _write_objs(path, objs)
+    return names
+
+
+A_CENTRE = (310.0, 792.0 - 660.0)
+
+
+def thread_tab(path):
+    view, viewer = open_tab(path)
+    annots_ready(viewer)
+    return view, viewer
+
+
+@row(9201, [("look", ""), ("edit", "default"), ("edit", "claim"),
+            ("remove", "")])
+def _(what, mode=None):
+    """The hidden review state C (/StateModel, /F 30, A's /Rect) on Alice's
+    note A, Bob's reply B beside it (triage 1126 item 1): the tab reads A
+    and B, never C (hidden: /F 30); A's icon is A's (hover, press, the
+    menu's text); an edit or removal lands on A, and B's and C's
+    dictionaries are byte-for-byte what they were. Red on master. Revert
+    R1 (the read's isMark call): every arm red."""
+    tag = "row 9201 (%s%s)" % (what, ", " + mode if mode else "")
+    path = os.path.join(folder(), "review thread %s %s.pdf" % (what, mode))
+    names = thread_pdf(path, "state")
+    before = mark_dump(REAL, path)
+    view, viewer = thread_tab(path)
+    read = sorted(a.contents for a in viewer.annots_by_page.get(0, ()))
+    hot = anchors(viewer)
+    under = viewer.annot_at(0, *A_CENTRE)
+    shown = []
+    viewer._show_annot = lambda annot: shown.append(annot)
+    pt = page_point(viewer, *A_CENTRE)
+    viewer.click(pt[0], pt[1])
+    sublime.drain()
+    print("%s: read %r anchors %r under %r press %r" % (
+        tag, read, [t.split("\n")[0] for t in hot],
+        under and under.contents, shown and shown[-1].contents))
+    check("%s: the tab reads A and B, never C; A's icon is A's (anchors, "
+          "annot_at, the press)" % tag,
+          read == ["Alice's note", "Bob's reply"] and len(hot) == 2
+          and not any("Accepted" in (t or "") for t in hot)
+          and under is not None
+          and under.contents == "Alice's note"
+          and shown and shown[-1].contents == "Alice's note",
+          repr((read, hot, under and under.contents)))
+    ev = {"x": 0.0, "y": 0.0}
+    said = ""
+    with edit_mode(mode or "default"):
+        if what == "edit":
+            menu_at(P.PdfPaneNoteHereCommand, view, pt).run(None, ev)
+            sublime.drain()
+            prefilled = PANELS.widgets[-1].text if PANELS.widgets else None
+            check("%s: the menu's note row opens on Alice's text" % tag,
+                  prefilled == "Alice's note", repr(prefilled))
+            PANELS.answer("my reply to Alice")
+            sublime.drain()
+            said = console(lambda: (ctrl_s(view), run_for(1500)))
+        elif what == "remove":
+            menu_at(P.PdfPaneRemoveHereCommand, view, pt).run(None, ev)
+            sublime.drain()
+            said = console(lambda: (ctrl_s(view), run_for(1500)))
+    after = mark_dump(REAL, path)
+    A, B, C = names["A"], names["B"], names["C"]
+    print("%s: save said %r" % (tag, said[-200:]))
+    if what != "look":
+        check("%s: B and C byte-for-byte as before" % tag,
+              after.get(B) == before.get(B) and after.get(C) == before.get(C),
+              repr((before.get(C), after.get(C))))
+    if what == "edit":
+        check("%s: the edit lands on A%s" % (
+            tag, ", signed by the editor" if mode == "claim" else ""),
+              "Contents=(my reply to Alice)" in (after.get(A) or "")
+              and (mode != "claim" or "T=(R. Marginal)" in after.get(A)),
+              repr(after.get(A)))
+    if what == "remove":
+        check("%s: the removal takes A only; B and C stay" % tag,
+              A not in after and set(after) == {B, C},
+              repr(sorted(after)))
+
+
+@row(9203, [(tool, layers) for tool in ("1.23.10", "1.28.5")
+            for layers in ("layered", "unlayered")])
+def _(tool, layers):
+    """Which annotations are marks, by flag, state, reply and layer:
+    flags_pdf's 32 cells, with /OCProperties (layered) or without. Without
+    it no layer hides anything (oc-off and ocmd-alloff are marks) and
+    nothing is run: the flag test alone decides. [instrument] mutool draw
+    paints exactly the marks and FLAG_DRAWN_NOT_MARKS -- so it could see a
+    hidden cell drawn. The read is exactly the marks (1.23.10 through the
+    tab: one anchor each, annot_at None on every other cell), and so is the
+    flush's walk (_records_on of every cell). Reverts: R1 the read's call
+    (every read); R2 Invisible out of NOT_SHOWN and R3 NoView out -- the
+    unlayered arms (a layered document's run() hides them too); R4 no run
+    -- the layered arms (oc-off, ocmd-alloff); R9 the walk's call (the
+    walk check): each red. The drawn replies and review states are marks
+    (the reply feature's, later)."""
+    tag = "row 9203 (%s, %s)" % (tool, layers)
+    if tool == "1.28.5" and win_mupdf() is None:
+        not_run(tag)
+        return
+    backend = REAL if tool == "1.23.10" else win_mupdf()
+    path = os.path.join(folder(), "flags %s %s.pdf" % (tool, layers))
+    cells = flags_pdf(path, layers == "layered")
+    marks = FLAG_MARKS | (
+        set() if layers == "layered" else {"oc-off", "ocmd-alloff"})
+    drawn = {k for k, v in painted(backend, path, cells).items() if v}
+    want = marks | FLAG_DRAWN_NOT_MARKS
+    check("%s: [instrument] mutool draw paints exactly the marks and the "
+          "unknown type" % tag, drawn == want,
+          repr(sorted(drawn ^ want)))
+    label = {n: k for k, (n, _x, _y) in cells.items()}
+    if tool == "1.23.10":
+        view, viewer = open_tab(path)
+        annots_ready(viewer)
+        read = {label.get(a.obj) for a in viewer.annots_by_page.get(0, ())}
+        hot = anchors(viewer)
+        stray = [k for k, (_n, x0, y0) in cells.items()
+                 if k not in marks and viewer.annot_at(
+                     0, x0 + 20.0, 792.0 - y0 - 20.0) is not None]
+        check("%s: the tab's read is the marks, one anchor each, nothing "
+              "under any other cell" % tag,
+              read == marks and len(hot) == len(marks)
+              and not stray, repr((sorted(read ^ marks), len(hot),
+                                   stray)))
+    else:
+        read = {label.get(a.obj) for a in backend.annotations(path)}
+        check("%s: the read is the marks" % tag, read == marks,
+              repr(sorted(read ^ marks)))
+    walked = {label.get(a.obj) for a in backend._records_on(
+        path, sorted(n for n, _x, _y in cells.values()), [0], None)}
+    check("%s: the flush's walk books only the marks" % tag,
+          walked == marks, repr(sorted(walked ^ marks)))
+
+
+HIDE_ACTS = {
+    "Hidden": 'o.put("F", 2);',
+    "NoView": 'o.put("F", 36);',
+    "Invisible": 'o.put("F", 5);',
+    "layer off": 'o.put("OC", doc.newIndirect(%(OFF)d, 0));',
+}
+LOCK_ACTS = {"ReadOnly": 'o.put("F", 64);', "Locked": 'o.put("F", 128);',
+             "LockedContents": 'o.put("F", 512);'}
+TOUCH_JS = R._OPEN_JS + r"""
+var pg = doc.loadPage(%(page)d), an = pg.getAnnotations();
+for (var j = 0; j < an.length; j++) {
+	var o = an[j].getObject();
+	if (o.isIndirect() && o.asIndirect() === %(obj)d) { %(act)s }
+}
+saveIncremental();
+print("TOUCHED");
+"""
+
+
+def another_program_sets(path, obj, act, page=0, **refs):
+    """Another program (mutool, raw puts, incremental save) changes object
+    `obj` on `page` by `act` (HIDE_ACTS or LOCK_ACTS)."""
+    rc, out, err = REAL._run_js(TOUCH_JS % {"page": page, "obj": obj,
+                                            "act": act % refs}, path)
+    if "TOUCHED" not in out:
+        raise RuntimeError((rc, out, err))
+
+
+def op_then_change(tool, op, path, obj, act, **refs):
+    """An op on `obj` ("edit", "remove", "edit, unsure") made against the
+    file's read, then another program's `act`, then the save: 1.23.10
+    through the tab (the read after the change lands first), 1.28.5
+    through write_pending. (the line after the read, the console and bar,
+    the raw dictionary after the change, after the save)."""
+    line = ""
+    if tool == "1.23.10":
+        backend = REAL
+        view, viewer = open_tab(path)
+        annots_ready(viewer)
+        rec = [a for a in viewer.annots_by_page[0] if a.obj == obj][0]
+        if op.startswith("edit"):
+            viewer.note_annotation(rec, "his text")
+        else:
+            viewer.remove_annotation(rec)
+        if op.endswith("unsure"):
+            viewer.pending[-1].unsure = True
+        time.sleep(1.2)
+        another_program_sets(path, obj, act, **refs)
+        viewer.stat()
+        read_again(viewer, path)
+        line = view.get_status("pdfpane_sync") or ""
+        changed_ = mark_dump(REAL, path)
+        printed = console(lambda: (ctrl_s(view), run_for(1500)))
+        printed += "\n" + (view.get_status("pdfpane_sync") or "")
+    else:
+        backend = win_mupdf()
+        rec = [a for a in backend.annotations(path) if a.obj == obj][0]
+        mark = (V.PendingMark("note", rec, "his text",
+                              base=savenet.note_text(rec.contents))
+                if op.startswith("edit") else
+                V.PendingMark("remove", rec,
+                              base=savenet.note_text(rec.contents)))
+        if op.endswith("unsure"):
+            mark.unsure = True
+        another_program_sets(path, obj, act, **refs)
+        changed_ = mark_dump(backend, path)
+        done = []
+        printed = console(lambda: done.append(V.write_pending(
+            backend, path, None, [mark], "", "keep")))
+        printed += "\n".join(V.orphan_lines(V.orphan_causes(done[0][3])))
+    return line, printed, changed_, mark_dump(backend, path)
+
+
+@row(9204, [(tool, op, how) for tool in ("1.23.10", "1.28.5")
+            for op in ("edit", "remove", "edit, unsure")
+            for how in HIDE_ACTS])
+def _(tool, op, how):
+    """A mark read shown, then hidden by another program (a flag, or a
+    layer off) before the save of an op on it: orphaned "not written
+    (changed by another program)", never "own earlier save" -- an unsure
+    op too, the layer-off one included: its text is still the op's base,
+    so PdfPane's own write did not land, and an own write that leaves a
+    mark undrawn always changes its text ("edited"/"another" first) --
+    the mark as they left it. 1.23.10 through the tab: the read after the
+    change hides the op ("do not fit"). Reverts: R7 found()'s two not-a-
+    mark tests off -- every arm red; R8 found() saying "another" -- the
+    unsure flag arms red; UL "undrawn" back in OWN_WRITE_LEAVES -- the
+    layer-off unsure arms red; R1 -- the 1.23.10 "do not fit" red; R2-R4
+    their own column red (the fixture is unlayered but for "layer
+    off")."""
+    tag = "row 9204 (%s, %s, %s)" % (tool, op, how)
+    if tool == "1.28.5" and win_mupdf() is None:
+        not_run(tag)
+        return
+    path = os.path.join(folder(), "hide %s %s %s.pdf" % (
+        tool, op.replace(",", ""), how))
+    # Unlayered but for "layer off": a layered document's run() would hide
+    # a flagged mark too, and the flag test would go untested (R2, R3).
+    cells = flags_pdf(path, how == "layer off")
+    obj = cells["plain"][0]
+    line, printed, hidden, after = op_then_change(
+        tool, op, path, obj, HIDE_ACTS[how], OFF=11)
+    print("%s: line %r said %r" % (tag, line, printed[-300:]))
+    if tool == "1.23.10":
+        check("%s: the read after the change hides the op ('do not fit')"
+              % tag, "do not fit" in line, repr(line))
+    check("%s: orphaned with its true cause, the mark as they left it" % tag,
+          "not written (changed by another program)" in printed
+          and "own earlier save" not in printed
+          and after.get(obj) == hidden.get(obj) and obj in after,
+          repr((printed[-300:], hidden.get(obj), after.get(obj))))
+
+
+@row(9205, [(how,) for how in ("Hidden", "NoView")])
+def _(how):
+    """ctrl+z of a note PdfPane made that another program then hid:
+    refused ("no longer fits ... changed by another program -- not taken
+    back"), nothing queued. Reverts: R1 red; R3 the NoView arm red."""
+    tag = "row 9205 (%s)" % how
+    path = copy_of("undo hidden %s.pdf" % how, SMALL)
+    view, viewer = open_tab(path)
+    annots_ready(viewer)
+    key = made_with_text(viewer, view, "note", "mine")
+    time.sleep(1.2)
+    another_program_sets(path, key[1], HIDE_ACTS[how], page=key[0])
+    viewer.stat()
+    read_again(viewer, path)
+    del STATUS[:]
+    undo_key(view)
+    print("%s: undo said %r" % (tag, list(STATUS)))
+    check("%s: ctrl+z refused, nothing queued" % tag,
+          not viewer.pending and any("not taken back" in m for m in STATUS),
+          repr((list(STATUS), [m.op for m in viewer.pending])))
+
+
+LOCK_CASES = [
+    ("none", "Text", 4, b"", True),
+    ("ro64", "Text", 64, b"", True),
+    ("locked128", "Text", 128, b"", True),
+    ("lc512", "Text", 512, b"", True),
+    ("ro-locked192", "Text", 192, b"", True),
+    ("locked-lc640", "Text", 640, b"", True),
+    ("all704", "Text", 704, b"", True),
+    ("hl-locked128", "Highlight", 132, b"/QuadPoints [@QP] /C [1 1 0]", True),
+    ("hl-lc516", "Highlight", 516, b"/QuadPoints [@QP] /C [1 1 0]", True),
+    ("hl-ro68", "Highlight", 68, b"/QuadPoints [@QP] /C [1 1 0]", True),
+]
+# (edit refused, remove refused) by the cell's flags, Table 165
+LOCK_TABLE = {"none": (False, False), "ro64": (True, True),
+              "locked128": (False, True), "lc512": (True, False),
+              "ro-locked192": (True, True), "locked-lc640": (True, True),
+              "all704": (True, True), "hl-locked128": (False, True),
+              "hl-lc516": (True, False), "hl-ro68": (True, True)}
+
+
+def locks_pdf(path):
+    return cells_pdf(path, LOCK_CASES)
+
+
+@row(9206, [("1.23.10",), ("1.28.5",)])
+def _(tool):
+    """The read carries each mark's locks: getFlags() & (64|128|512), on
+    both tools (1.28.5 adds NoZoom|NoRotate to a Text's flags: a mask).
+    Revert L0 (the field read as 0): red."""
+    tag = "row 9206 (%s)" % tool
+    if tool == "1.28.5" and win_mupdf() is None:
+        not_run(tag)
+        return
+    backend = REAL if tool == "1.23.10" else win_mupdf()
+    path = os.path.join(folder(), "locks %s.pdf" % tool)
+    cells = locks_pdf(path)
+    flags = {k: f for k, _s, f, _e, _a in LOCK_CASES}
+    got = {a.obj: a.locks for a in backend.annotations(path)}
+    bad = {k: (got.get(n), flags[k] & R.LOCKS)
+           for k, (n, _x, _y) in cells.items()
+           if got.get(n) != flags[k] & R.LOCKS}
+    check("%s: every mark's locks are its /F's lock bits" % tag, not bad,
+          repr(bad))
+
+
+@row(9207, [(cell,) for cell, *_ in LOCK_CASES])
+def _(cell):
+    """Honour the locks (his decision 2026-11-26), 1.23.10 through the tab:
+    over the cell the note and remove rows are enabled exactly as
+    LOCK_TABLE says, a refused row's caption ends in its reason ("-- its
+    text is locked", "-- it is locked", "-- it is read-only"); running a
+    refused command queues nothing and says the refusal on the bar; an
+    allowed one queues as before; the hover anchor and the press work on
+    every cell (ReadOnly reads like any note, his decision); after the
+    save a refused cell's dictionary is byte-for-byte as it was. The
+    exact lines: "that note ..." for a Text, never "that text"; over a
+    highlight also the highlight row ("Remove this highlight"), greyed
+    with the reason and refusing with the line. Reverts: L1 refusal always
+    None -- every refused case red; L1b ReadOnly out of the gate -- the
+    ReadOnly cells red; L1c Locked and LockedContents swapped -- the
+    128/512 cells red; L7 the highlight row ungated -- the refused hl-*
+    cells red; L8 the noun back to the kind ("that text") -- the Text
+    cells refusing a removal red."""
+    tag = "row 9207 (%s)" % cell
+    path = os.path.join(folder(), "lock ui %s.pdf" % cell)
+    cells = locks_pdf(path)
+    n, x0, y0 = cells[cell]
+    before = mark_dump(REAL, path)
+    view, viewer = open_tab(path)
+    annots_ready(viewer)
+    hot = anchors(viewer)
+    centre = (x0 + 20.0, 792.0 - y0 - 20.0)
+    shown = []
+    viewer._show_annot = lambda annot: shown.append(annot)
+    pt = page_point(viewer, *centre)
+    viewer.click(pt[0], pt[1])
+    sublime.drain()
+    check("%s: hover anchor and the press read it like any note" % tag,
+          any(cell in (t or "") for t in hot)
+          and shown and shown[-1].obj == n, repr((hot, shown)))
+    ev = {"x": 0.0, "y": 0.0}
+    note_cmd = menu_at(P.PdfPaneNoteHereCommand, view, pt)
+    rem_cmd = menu_at(P.PdfPaneRemoveHereCommand, view, pt)
+    rows = (note_cmd.is_visible(ev), note_cmd.is_enabled(ev),
+            note_cmd.description(ev), rem_cmd.is_visible(ev),
+            rem_cmd.is_enabled(ev), rem_cmd.description(ev))
+    no_edit, no_remove = LOCK_TABLE[cell]
+    read_only = cell.startswith(("ro", "all")) or cell == "hl-ro68"
+    reason = " -- it is read-only" if read_only else None
+    noun = "highlight" if cell.startswith("hl") else "note"
+    edit_line = ("PdfPane: that note is read-only in the file -- it cannot "
+                 "be changed" if read_only else "PdfPane: that note's text "
+                 "is locked in the file -- it cannot be edited")
+    remove_line = ("PdfPane: that %s is read-only in the file -- it cannot "
+                   "be changed" % noun if read_only else "PdfPane: that %s "
+                   "is locked in the file -- it cannot be removed" % noun)
+    if noun == "highlight":
+        # The highlight row: over a saved highlight it offers "Remove this
+        # highlight" (master's), so a lock greys it too, with the reason.
+        # The cells hold no page text: text_under answers as over a word.
+        hl_cmd = menu_at(P.PdfPaneHighlightHereCommand, view, pt)
+        hl_cmd.text_under = lambda event: True
+        hl_row = (hl_cmd.is_visible(ev), hl_cmd.is_enabled(ev),
+                  hl_cmd.description(ev))
+        del STATUS[:]
+        hl_cmd.run(None, ev)
+        sublime.drain()
+        hl_said = list(STATUS)
+        hl_ops = [m.op for m in viewer.pending]
+        print("%s: highlight row %r said %r ops %r" % (tag, hl_row, hl_said,
+                                                       hl_ops))
+        check("%s: the highlight row greyed with the reason and refusing "
+              "with the line, or removing" % tag,
+              hl_row[0] and hl_row[1] == (not no_remove)
+              and (hl_row[2] == "Remove this highlight" + (
+                  reason or " -- it is locked") and remove_line in hl_said
+                  and hl_ops == [] if no_remove else
+                  hl_row[2] == "Remove this highlight"
+                  and hl_ops == ["remove"]),
+              repr((hl_row, hl_said, hl_ops)))
+        if hl_ops:
+            viewer.undo_mark()      # the rows below start from no op
+    print("%s: rows %r" % (tag, rows))
+    check("%s: the rows: shown, enabled exactly when allowed, a refused "
+          "one's caption with its reason" % tag,
+          rows[0] and rows[3] and rows[1] == (not no_edit)
+          and rows[4] == (not no_remove)
+          and (rows[2].endswith(reason or " -- its text is locked")
+               if no_edit else " -- " not in rows[2])
+          and (rows[5].endswith(reason or " -- it is locked")
+               if no_remove else " -- " not in rows[5]), repr(rows))
+    del STATUS[:]
+    note_cmd.run(None, ev)
+    sublime.drain()
+    opened = PANELS.up is not None
+    if opened:
+        PANELS.answer("his edit of %s" % cell)
+        sublime.drain()
+    edit_said = list(STATUS)
+    del STATUS[:]
+    rem_cmd.run(None, ev)
+    sublime.drain()
+    remove_said = list(STATUS)
+    ops = sorted(m.op for m in viewer.pending)
+    print("%s: edit %r %r remove %r pending %r" % (
+        tag, opened, edit_said, remove_said, ops))
+    want_ops = sorted(([] if no_edit else ["note"])
+                      + ([] if no_remove else ["remove"]))
+    check("%s: refused commands queue nothing and say why; allowed ones "
+          "queue" % tag,
+          ops == want_ops and opened == (not no_edit)
+          and (not no_edit or edit_line in edit_said)
+          and (not no_remove or remove_line in remove_said),
+          repr((opened, edit_said, remove_said, ops)))
+    ctrl_s(view)
+    run_for(1500)
+    after = mark_dump(REAL, path)
+    if no_edit and no_remove:
+        check("%s: the locked mark is byte-for-byte as it was" % tag,
+              after.get(n) == before.get(n),
+              repr((before.get(n), after.get(n))))
+
+
+@row(9208, [(tool, op, lock) for tool in ("1.23.10", "1.28.5")
+            for op in ("edit", "remove", "edit, unsure")
+            for lock in LOCK_ACTS])
+def _(tool, op, lock):
+    """Another program locks a mark after an op on it was queued; the save:
+    an op the lock refuses (edit: ReadOnly, LockedContents; remove:
+    ReadOnly, Locked) is orphaned "not written (it is locked in the file)"
+    -- never "changed by another program", never "own earlier save" -- and
+    the mark is as they left it; one it does not refuse is written.
+    Reverts: L2 found()'s lock check off -- the refusing arms red; L3
+    "locked" mapped like any other reason -- every refusing arm red."""
+    tag = "row 9208 (%s, %s, %s)" % (tool, op, lock)
+    if tool == "1.28.5" and win_mupdf() is None:
+        not_run(tag)
+        return
+    path = os.path.join(folder(), "lock net %s %s %s.pdf" % (
+        tool, op.replace(",", ""), lock))
+    cells = flags_pdf(path)
+    obj = cells["plain"][0]
+    _line, printed, locked_, after = op_then_change(tool, op, path, obj,
+                                                    LOCK_ACTS[lock])
+    refuses = lock == "ReadOnly" or (lock == "Locked") == (op == "remove")
+    print("%s: said %r" % (tag, printed[-300:]))
+    if refuses:
+        check("%s: orphaned as locked, the mark as they left it" % tag,
+              "not written (it is locked in the file)" in printed
+              and "another program" not in printed
+              and (tool == "1.28.5" or "touch marks locked in" in printed)
+              and "own earlier save" not in printed
+              and after.get(obj) == locked_.get(obj),
+              repr((printed[-300:], after.get(obj))))
+    else:
+        check("%s: not refused by this lock: written" % tag,
+              "not written" not in printed
+              and (obj not in after if op == "remove"
+                   else "his text" in (after.get(obj) or "")),
+              repr((printed[-300:], after.get(obj))))
+
+
+@row(9209, [("1.23.10", mode) for mode in ("default", "keep", "claim")]
+     + [("1.28.5", "claim, locked after the read")])
+def _(tool, mode):
+    """An edit of a Locked note (its text may change, its properties may
+    not -- Table 165): the text is written; under claim /T stays Tester's;
+    /M moves under default and claim and stays under keep. "locked after the read": the lock is
+    set after the op, and the script's own check keeps /T. Reverts: L4 the
+    script's keepAuthor off -- the claim arms red."""
+    tag = "row 9209 (%s, %s)" % (tool, mode)
+    if tool == "1.28.5" and win_mupdf() is None:
+        not_run(tag)
+        return
+    path = os.path.join(folder(), "locked claim %s.pdf" % mode.split(",")[0])
+    if tool == "1.23.10":
+        cells = locks_pdf(path)
+        obj = cells["locked128"][0]
+        view, viewer = open_tab(path)
+        annots_ready(viewer)
+        rec = [a for a in viewer.annots_by_page[0] if a.obj == obj][0]
+        with edit_mode(mode):
+            time.sleep(1.2)
+            viewer.note_annotation(rec, "his words")
+            ctrl_s(view)
+            run_for(1500)
+        after = mark_dump(REAL, path)[obj]
+    else:
+        cells = flags_pdf(path)
+        obj = cells["plain"][0]
+        backend = win_mupdf()
+        rec = [a for a in backend.annotations(path) if a.obj == obj][0]
+        another_program_sets(path, obj, LOCK_ACTS["Locked"])
+        author, how = EDIT_MODES["claim"]
+        V.write_pending(backend, path, None, [V.PendingMark(
+            "note", rec, "his words", base=savenet.note_text(rec.contents))],
+            author, how)
+        after = mark_dump(backend, path)[obj]
+    print("%s: after %r" % (tag, after))
+    kept_m = "M=(D:20240101120000Z)" in after
+    check("%s: the text written, /T kept, /M %s" % (
+        tag, "kept" if mode == "keep" else "moved"),
+          "his words" in after and "T=(Tester)" in after
+          and kept_m == (mode == "keep"), repr(after))
+
+
+@row(9210, [("undo",), ("redo",)])
+def _(how):
+    """ctrl+z of a note PdfPane made, after another program set Locked on
+    it (and the file was read): refused with the lock's line "-- not taken
+    back", nothing queued. ctrl+y of an undone edit of a note another
+    program then made LockedContents: refused "-- not put back". The exact
+    lines ("that note", never "that text"). Reverts: L1 both red; L8 the
+    undo arm red."""
+    tag = "row 9210 (%s)" % how
+    path = copy_of("undo locked %s.pdf" % how, SMALL)
+    view, viewer = open_tab(path)
+    annots_ready(viewer)
+    key = made_with_text(viewer, view, "note", "mine")
+    if how == "redo":
+        viewer.note_annotation(held(viewer, key), "mine, edited")
+        undo_key(view)
+    time.sleep(1.2)
+    another_program_sets(path, key[1], LOCK_ACTS[
+        "Locked" if how == "undo" else "LockedContents"], page=key[0])
+    viewer.stat()
+    read_again(viewer, path)
+    del STATUS[:]
+    if how == "undo":
+        undo_key(view)
+        want = "PdfPane: that note is locked in the file -- not taken back"
+    else:
+        P.PdfPaneRedoMarkCommand(view).run(None)
+        sublime.drain()
+        want = ("PdfPane: that note's text is locked in the file -- not put "
+                "back")
+    print("%s: said %r pending %r" % (tag, list(STATUS),
+                                      [m.op for m in viewer.pending]))
+    check("%s: refused with the lock's line, nothing queued" % tag,
+          not viewer.pending and want in STATUS,
+          repr((list(STATUS), [m.op for m in viewer.pending])))
+
+
+def freetext_pdf(path, layered):
+    """Tess's FreeText (no border, no fill, mupdf makes its look from its
+    text) beside a paragraph; on a layer that is ON, or on none."""
+    oc = b" /OC 9 0 R" if layered else b""
+    objs = {9: b"<< /Type /OCG /Name (Comments) >>",
+            10: (b"<< /Type /Annot /Subtype /FreeText /Rect [300 600 460 630] "
+                 b"/DA (/Helv 10 Tf 0 g) /BS << /W 0 >> /Contents (typed "
+                 b"words) /T (Tess) /M (D:20240102120000Z) /F 4" + oc + b" >>")}
+    objs[1] = (b"<< /Type /Catalog /Pages 2 0 R%s >>" % (
+        b" /OCProperties << /OCGs [9 0 R] /D << /Order [9 0 R] >> >>"
+        if layered else b""))
+    objs[2] = b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>"
+    objs[5] = b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>"
+    body = b"BT /Helv 12 Tf 72 700 Td (A paragraph with a comment.) Tj ET"
+    objs[6] = b"<< /Length %d >>\nstream\n%s\nendstream" % (len(body), body)
+    objs[3] = (b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] "
+               b"/Resources << /Font << /Helv 5 0 R >> >> /Contents 6 0 R "
+               b"/Annots [10 0 R] >>")
+    _write_objs(path, objs)
+    return 10
+
+
+@row(9302, [("layered",), ("not layered",)])
+def _(variant):
+    """Attack F4, declared class 3: he clears a FreeText whose look is its
+    text. In a layered document the cleared FreeText draws nothing, so the
+    read after the save no longer has it (the rule: drawn by run()); in
+    one without layers nothing is run and it stays. Either way no false
+    line: "wrote 1", nothing about another program. Then the same edit is
+    sent again as an unsure op (a save that could not tell whether it
+    wrote, F4): its orphan hedges, "PdfPane's own earlier save may have
+    changed it", never "another program" -- in the layered document too,
+    where the FreeText now paints nothing: found() tests the record and
+    the text (own reasons, PdfPane's write changed them) before
+    "undrawn", which is never PdfPane's own. Reverts: R4 (no run) -- the
+    layered arm red (it stays); UB the "undrawn" test back in front of
+    the record and base tests -- the layered arm's retry red."""
+    tag = "row 9302 (%s)" % variant
+    path = os.path.join(folder(), "freetext %s.pdf" % variant)
+    obj = freetext_pdf(path, variant == "layered")
+    view, viewer = open_tab(path)
+    annots_ready(viewer)
+    rec = [a for a in viewer.annots_by_page.get(0, ()) if a.obj == obj]
+    check("%s: the FreeText is a mark before" % tag, len(rec) == 1,
+          repr(rec))
+    time.sleep(1.2)
+    viewer.note_annotation(rec[0], "")
+    said = console(lambda: (ctrl_s(view), run_for(2000)))
+    annots_ready(viewer)
+    left = [a.obj for a in viewer.annots_by_page.get(0, ())]
+    print("%s: said %r left %r" % (tag, said[-300:], left))
+    check("%s: written, no false line; %s" % (
+        tag, "gone from the read" if variant == "layered" else "still read"),
+          "wrote 1" in said and "another program" not in said
+          and (left == [] if variant == "layered" else left == [obj]),
+          repr((said[-300:], left)))
+    retry = V.PendingMark("note", rec[0], "",
+                          base=savenet.note_text(rec[0].contents))
+    retry.unsure = True
+    done = []
+    again = console(lambda: done.append(V.write_pending(
+        REAL, path, None, [retry], "", "keep")))
+    again += "\n".join(V.orphan_lines(V.orphan_causes(done[0][3])))
+    print("%s: the unsure retry said %r" % (tag, again[-300:]))
+    check("%s: the unsure retry hedges, never 'another program'" % tag,
+          "not written (PdfPane's own earlier save may have changed it)"
+          in again and "another program" not in again, repr(again[-300:]))
+
+
+@row(9303, [(how,) for how in ("Hidden", "Invisible", "layer off",
+                                "LockedContents",
+                                "LockedContents, back to the base")])
+def _(how):
+    """Attack F2: the note panel open on "plain"; another program hides it
+    (or locks its text); the file is read again; Enter. Hidden: "that note
+    was removed or hidden -- your text is in the console" (true: the note
+    is in the file, hidden), never "gone"; a lock: "that note's text is
+    locked in the file -- your text is in the console". His words in the
+    console; nothing queued. "back to the base": an edit queued first, the
+    panel opened again, the lock, then Enter with the saved text -- the
+    edit is taken back ("the note is back to what is saved"), nothing
+    pending: a lock never keeps him from cancelling his own op. Reverts:
+    P1 the old "gone" line -- the hidden arms red; L1 -- the lock arm red
+    (queued); L6 the lock checked before the revert -- the base arm red."""
+    tag = "row 9303 (%s)" % how
+    path = os.path.join(folder(), "panel %s.pdf" % how)
+    cells = flags_pdf(path)
+    obj, x0, y0 = cells["plain"]
+    view, viewer = open_tab(path)
+    annots_ready(viewer)
+    anchors(viewer)
+    pt = page_point(viewer, x0 + 20.0, 792.0 - y0 - 20.0)
+    base = how.endswith("back to the base")
+    if base:
+        menu_at(P.PdfPaneNoteHereCommand, view, pt).run(None,
+                                                         {"x": 0, "y": 0})
+        sublime.drain()
+        PANELS.answer("his edit")
+        sublime.drain()
+    menu_at(P.PdfPaneNoteHereCommand, view, pt).run(None, {"x": 0, "y": 0})
+    sublime.drain()
+    time.sleep(1.2)
+    act = LOCK_ACTS.get(how.split(",")[0]) or HIDE_ACTS[how]
+    another_program_sets(path, obj, act, OFF=11)
+    viewer.stat()
+    read_again(viewer, path)
+    del STATUS[:]
+    typed = "plain" if base else "his new words"
+    said = console(lambda: (PANELS.answer(typed), sublime.drain()))
+    if base:
+        print("%s: bar %r pending %r" % (tag, list(STATUS),
+                                         [m.op for m in viewer.pending]))
+        check("%s: his own edit taken back under the lock" % tag,
+              "PdfPane: the note is back to what is saved -- nothing left "
+              "to write" in STATUS and not viewer.pending,
+              repr((list(STATUS), [m.op for m in viewer.pending])))
+        return
+    want = ("PdfPane: that note's text is locked in the file -- your text "
+            "is in the console" if how in LOCK_ACTS else
+            "PdfPane: that note was removed or hidden -- your text is in "
+            "the console")
+    print("%s: bar %r console %r" % (tag, list(STATUS), said[-200:]))
+    check("%s: the true line, his words in the console, nothing queued"
+          % tag, want in STATUS and "his new words" in said
+          and not viewer.pending, repr((list(STATUS), said[-200:])))
+
+
+@row(9304, [(how, reread) for how in ("Hidden", "layer off")
+            for reread in ("unread", "read")])
+def _(how, reread):
+    """Attack: his own note, made and saved; another program hides it;
+    ctrl+z with no read since (unread) or after one, then ctrl+s. The
+    hidden note stays as they left it, and no line blames PdfPane's own
+    save. The "unread" arms pin master's on-disk guard, which refuses the
+    save before found() ("changed on disk since this tab read it"): green
+    on master and under every revert; found()'s net is 9204's (R7). The
+    "read" arms are kept by either net -- the tab's refusal (9205) or
+    found() (9204) -- so only both reverted together (R1R7) turn them red."""
+    tag = "row 9304 (%s, %s)" % (how, reread)
+    path = copy_of("own hidden %s %s.pdf" % (how, reread), SMALL)
+    view, viewer = open_tab(path)
+    annots_ready(viewer)
+    key = made_with_text(viewer, view, "note", "mine")
+    time.sleep(1.2)
+    act = HIDE_ACTS[how]
+    if how == "layer off":          # SMALL has no layer: one, OFF
+        act = ('var g = doc.addObject(doc.newDictionary()); '
+               'g.put("Type", doc.newName("OCG")); '
+               'g.put("Name", doc.newString("L")); '
+               'var p = doc.newDictionary(), a2 = doc.newArray(), '
+               'off = doc.newArray(); a2.push(g); off.push(g); '
+               'p.put("OCGs", a2); var dd = doc.newDictionary(); '
+               'dd.put("OFF", off); p.put("D", dd); '
+               'doc.getTrailer().get("Root").put("OCProperties", p); '
+               'o.put("OC", g);')
+    another_program_sets(path, key[1], act, page=key[0])
+    hidden = mark_dump(REAL, path)
+    if reread == "read":
+        viewer.stat()
+        read_again(viewer, path)
+    del STATUS[:]
+    undo_key(view)
+    undo_said = list(STATUS)
+    del STATUS[:]
+    said = console(lambda: (ctrl_s(view), run_for(1500)))
+    after = mark_dump(REAL, path)
+    print("%s: ctrl+z %r save %r bar %r" % (tag, undo_said, said[-300:],
+                                             list(STATUS)))
+    check("%s: the hidden note as they left it; no line blames PdfPane's "
+          "own save" % tag,
+          after.get(key[1]) == hidden.get(key[1])
+          and "own earlier save" not in said + " ".join(STATUS + undo_said),
+          repr((undo_said, said[-300:], list(STATUS))))
+
+
+ATK_NAMED = (
+    ("ON", b"<< /Type /OCG /Name (Layer on) >>"),
+    ("OFF", b"<< /Type /OCG /Name (Layer off) >>"),
+    ("VOFF", b"<< /Type /OCG /Name (ViewState off) /Usage << /View << /ViewState /OFF >> >> >>"),
+    ("PONLY", b"<< /Type /OCG /Name (Print only) /Usage << /Print << /PrintState /ON >> /View << /ViewState /OFF >> >> >>"),
+    ("VENOT", b"<< /Type /OCMD /VE [/Not @ON] >>"),
+    ("VEOR", b"<< /Type /OCMD /VE [/Or @OFF @ON] >>"),
+    ("VEAND", b"<< /Type /OCMD /VE [/And @OFF @ON] >>"),
+    ("VEONLY", b"<< /Type /OCMD /OCGs [@ON] /P /AnyOn /VE [/Not @ON] >>"),
+    ("OCMDEMPTY", b"<< /Type /OCMD /OCGs [] /P /AllOn >>"),
+)
+ATK_CATALOG = (b"/OCProperties << /OCGs [@ON @OFF @VOFF @PONLY] /D << "
+               b"/BaseState /ON /OFF [@OFF] /Order [@ON @OFF] /AS [<< /Event "
+               b"/View /OCGs [@VOFF @PONLY] /Category [/View] >> << /Event "
+               b"/Print /OCGs [@PONLY] /Category [/Print] >>] >> >>")
+SOLID = "0.1 0.4 0.9 rg 0 0 40 40 re f"
+ATK_CASES = [
+    ("plain", "Text", 4, b"", True),
+    ("ap-form-oc-off", "Square", 4, b"", (SOLID, b"/OC @OFF")),
+    ("ap-bdc-oc-off", "Square", 4, b"", ("/OC /L BDC " + SOLID + " EMC",
+                                         b"/Resources << /Properties << /L @OFF >> >>")),
+    ("ve-not-on", "Square", 4, b"/OC @VENOT", True),
+    ("ve-or", "Square", 4, b"/OC @VEOR", True),
+    ("ve-and", "Square", 4, b"/OC @VEAND", True),
+    ("ve-over-p", "Square", 4, b"/OC @VEONLY", True),
+    ("ocmd-empty", "Square", 4, b"/OC @OCMDEMPTY", True),
+    ("viewstate-off", "Square", 4, b"/OC @VOFF", True),
+    ("printonly-layer", "Square", 4, b"/OC @PONLY", True),
+    ("oc-dangling", "Square", 4, b"/OC 999 0 R", True),
+    ("oc-on-empty-ap", "Square", 4, b"/OC @ON", ("", b"")),
+    ("clean-empty-ap", "Square", 4, b"", ("", b"")),
+    ("oc-on-noap-text", "Text", 4, b"/OC @ON", None),
+    ("oc-on-noap-square", "Square", 4, b"/OC @ON /C [1 0 0]", None),
+    ("f-neg1", "Text", -1, b"", True),
+    ("f-real2", "Text", b"2.0", b"", True),
+    ("state-null", "Text", 4, b"/State null", True),
+    ("oc-null", "Square", 4, b"/OC null", True),
+    ("as-missing", "Square", 4, b"/AS /Nope", None),
+]
+# Drawn on screen by mupdf (both tools, the attack's judge): the marks.
+ATK_MARKS = {"plain", "ap-form-oc-off", "ve-not-on", "ve-or", "ve-and",
+             "ve-over-p", "ocmd-empty", "oc-dangling", "oc-on-noap-text",
+             "oc-on-noap-square", "state-null", "oc-null"}
+
+
+@row(9306, [("1.23.10",), ("1.28.5",)])
+def _(tool):
+    """Attack F3-F5, the layered document: the read is exactly what mutool
+    draw paints (ATK_MARKS) -- optional content inside the appearance
+    (ap-bdc-oc-off) hides a mark, an empty appearance is no mark with or
+    without /OC (uniform in a layered document), /VE is ignored as mupdf
+    ignores it. And the same cells in a document without /OCProperties:
+    every cell whose flags show it is a mark, nothing is run. Reverts: R4
+    no run -- red; R4b run only for marks naming /OC (rev 1) --
+    ap-bdc-oc-off and clean-empty-ap red."""
+    tag = "row 9306 (%s)" % tool
+    if tool == "1.28.5" and win_mupdf() is None:
+        not_run(tag)
+        return
+    backend = REAL if tool == "1.23.10" else win_mupdf()
+    path = os.path.join(folder(), "layers %s.pdf" % tool)
+    cells = cells_pdf(path, ATK_CASES, ATK_NAMED, ATK_CATALOG)
+    label = {n: k for k, (n, _x, _y) in cells.items()}
+    drawn = {k for k, v in painted(backend, path, cells).items() if v}
+    read = {label.get(a.obj) for a in backend.annotations(path)}
+    print("%s: drawn %r read %r" % (tag, sorted(drawn), sorted(read)))
+    check("%s: [instrument] mutool draw paints exactly ATK_MARKS" % tag,
+          drawn == ATK_MARKS, repr(sorted(drawn ^ ATK_MARKS)))
+    check("%s: the read is what the screen draws" % tag, read == ATK_MARKS,
+          repr(sorted(read ^ ATK_MARKS)))
+    plain_path = os.path.join(folder(), "no layers %s.pdf" % tool)
+    cells = cells_pdf(plain_path, ATK_CASES, ATK_NAMED, b"")
+    label = {n: k for k, (n, _x, _y) in cells.items()}
+    read = {label.get(a.obj) for a in backend.annotations(plain_path)}
+    want = set(cells) - {"f-neg1", "f-real2"}
+    check("%s: without /OCProperties every shown cell is a mark" % tag,
+          read == want, repr(sorted(read ^ want)))
+
+
 # The rows of the read-back machinery, dormant under F1: each runs under
 # THE BELT (the buffer's reload_file_on_change kept true), the one state in
 # which that machinery still acts.
@@ -23498,9 +24590,10 @@ for number in sorted(ROWS):
             fn(*run)
         except Exception as e:
             traceback.print_exc()
-            check("row %d ran to its end%s" % (number, " (%s, %s)" % run
-                                               if run else ""), False,
-                  repr(e))
+            # Any arity: a 1- or 3-tuple arm broke the "%s, %s" here, and
+            # the whole run with it (hidden-marks rev 3, master run).
+            check("row %d ran to its end%s" % (number, " (%s)" % ", ".join(
+                str(v) for v in run) if run else ""), False, repr(e))
         sentinel(number)
 if not only_model and (not wanted or "once" in sys.argv[1:]):
     once_only()
