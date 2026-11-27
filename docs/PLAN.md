@@ -3912,8 +3912,9 @@ better in every one of them.
 ## Where 2026-09-23 left it — READ THIS FIRST
 
 **2026-11-27: marks are what the screen draws, and the file's locks refuse what they name** (branch
-`hidden-marks`): an annotation hidden by its flags (Invisible, Hidden, NoView), on a layer that paints nothing, or a
-review state is not a mark -- not read, not hoverable, not edited; a Locked / ReadOnly / LockedContents mark is read
+`hidden-marks`): an annotation hidden by its flags (Invisible, Hidden, NoView) or on a layer that paints nothing is
+not a mark -- not read, not hoverable, not edited (a hidden review state falls under that rule; a drawn one is
+still a mark until the reply feature); a Locked / ReadOnly / LockedContents mark is read
 like any other and its refused rows are greyed with the reason. Replies are still read as marks: the **reply feature**
 is open (his word 2026-11-26), with its own section. The section: *Which annotations are marks, and the locks the
 file sets*.
