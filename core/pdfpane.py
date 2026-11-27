@@ -6354,7 +6354,12 @@ class PdfPaneReloadCommand(PdfPaneBase):
         viewer = self.loaded()
         if viewer:
             viewer.reload()
-            sublime.status_message("PdfPane: reloading")
+            # Keyed, on the view he pressed in, so the answer takes it
+            # down (Viewer._reloaded): a status message outlived a fast
+            # reload by Sublime's 4-5 s. After reload(): its _drop_text
+            # empties the sync key.
+            viewer.place(self.view)._set_sync_status("PdfPane: reloading")
+            viewer.reload_line_gen = viewer.sync_status_gen
 
 
 class PdfPanePressCommand(sublime_plugin.TextCommand):

@@ -11480,6 +11480,10 @@ class Viewer:
         self._count_owner = None
         for place in self.live_places():
             place._status_line = None
+        # PdfPane: Reload's "reloading" is over with any answer -- a
+        # landing, a failure, a dropped one -- unless a newer line has
+        # replaced it.
+        self.clear_sync_status(self.reload_line_gen)
         if gen != self.doc_gen or not self.view.is_valid():
             # A dropped answer is never permanent: poll's next tick decides
             # the file afresh (no `seen`).

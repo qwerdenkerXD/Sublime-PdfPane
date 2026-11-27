@@ -248,6 +248,7 @@ core/pdfpane.py:5059	PdfPaneSynctexStatusCommand._collect	settings.key	pdf_pane_
 core/pdfpane.py:5135	PdfPaneSynctexStatusCommand._collect	timer.any	lambda: self._show(text)	N	not bound to a view (a window, the generation, a job, a search generation)
 core/pdfpane.py:5164	PdfPaneReloadCommand.is_enabled	settings.key	pdf_pane_path	R	the command resolves the tab (§2.6a)
 core/pdfpane.py:5174	PdfPaneReloadCommand.run	settings.key	pdf_pane_path	R	the command resolves the tab (§2.6a)
+core/pdfpane.py:6361	PdfPaneReloadCommand.run	field.on.viewer	viewer.place(self.view)._set_sync_status	P	the act's line in the view it came from (F-STATUS)
 core/pdfpane.py:5241	PdfPaneOutlineCommand._wait	timer.view	lambda: self._wait(window, viewer, tries - 1)	P	a timer capturing a view: checks place.live at run (W4)
 core/pdfpane.py:5259	PdfPaneOutlineCommand._show	field.on.other	place.current_page	P	the place of the view acted in (or each live place)
 core/pdfpane.py:5267	PdfPaneOutlineCommand._show	field.on.other	place.reader_position	P	the place of the view acted in (or each live place)
