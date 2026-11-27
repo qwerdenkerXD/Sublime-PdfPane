@@ -127,10 +127,23 @@ in the file, "will be removed", the removal alone queued, the note removed, no o
 (`sleep(1.1` none, all in savenet_probe.py). For each: does its check need two PdfPane-script dates to differ? One does
 (1527, pinned). For the other 38, the verdict rests on an author, a text, a flag, a lock or a fixture date, never on
 the date moving. An instrument confirmed it: in a scratch copy, both of the flush script's stamps were frozen at one
-date, so every pair of PdfPane-script dates ties. Under it, every row with a site or a helper that holds one (1521-1535,
-1540-1546, 1550-1553, 1556, 1562, 1581-1588, 9203-9210, 9302-9304) gave 784 PASS and 1 FAIL, exactly 1527's arm.
-Not swept (declared): reverts whose redness needs a date to move (1521's R2 "date-moving arms", 1540's identity
-revert) can go falsely green on a tie; no product comparison orders /M or mtimes on these paths.
+date, so every pair of PdfPane-script dates ties. Under it, the 1.23.10 arms of every row with a site or a helper
+that holds one (1521-1535, 1540-1546, 1550-1553, 1556, 1562, 1581-1588, 9203-9205, 9208-9210, 9302-9304; 9206 and
+9207 hold none) gave 784 PASS and 1 FAIL, exactly 1527's arm. Its 28 1.28.5 arms (1562, 9203, 9204, 9208) were NOT
+RUN there (no PDFPANE_MUTOOL_WIN); the review reran them frozen: 0 FAIL. mupdf stamps no /M of its own on these
+paths (createAnnotation, the setters, update(): measured by the review, 1.23.10 and 1.28.5), so the instrument
+covers every date that can tie.
+
+**The review's fix round** (2026-11-27, `~/.claude-scratch/pdfpane/t1527/review.md`). F2: row 1540's "date" arms
+needed their foreign /M off the add's; on a tie they tested no date move, and the identity revert (the panel's
+`same_record` back) went falsely green on two of them. Both add paths now run in `stamped_at()`, and the arm checks
+that the date moved. Under a frozen clock (every argument-less `new Date()` in the flush script at one date, scratch
+only), the row is green and the revert is red on all three date arms. F5: 1527's "an equal twin" saves its two adds
+in `stamped_at()`, since its `equal` needs one second for both. F6: print_probe's T19 and W-7 upper bounds use
+`time.monotonic()`; a backward step could only make them pass falsely. F3: 1521's R2 turns 8 arms red, with and
+without a tie (the review's measure; the docstring and the undo-edit reverts said six). No product comparison orders
+/M or mtimes on these paths. Off them, synctex's `staleness` has 2.0 s of slack, more than the ~1.5 s steps
+(declared, class 3).
 
 **Rows** 1527 x40 beside a clock logger (`flake-1527/bin/clocklog.py`): 40 PASS. The logger saw 47 steps of about -1.4 s;
 8 runs had one inside the old arm's add->t2 window. Reverts: the add pin off -> the tie arm still passes; the old arm
@@ -858,8 +871,9 @@ On the fix round (4d63b89) 1521-1534 green twice: 42 arm checks and 14 control-t
 before the rebase, for 1521-1530 -- each turned exactly its rows of the design's table red -- and all again on the
 fix round, 4d63b89, over 1521-1534). On 4d63b89, each turned red exactly: R1 the rebase off -> every 1521 arm, 1522,
 1523 "saved edit, Remove, z z", 1524 "one of two edits orphaned", 1525 "theirs after ours, not read", both 1526
-arms, 1527 all but "an equal twin", 1531 "never read back"; R2 `booked` not rebased -> 1521's six date-moving arms
-whose read landed (in place: note and highlight under default and claim; W1; Save As), 1522, 1523 "z z", 1524
+arms, 1527 all but "an equal twin", 1531 "never read back"; R2 `booked` not rebased -> 1521's arms
+whose read landed (8 at t1527, the review's measure, with and without a forced date tie: in place, note and highlight
+under every mode; W1; Save As), 1522, 1523 "z z", 1524
 "orphaned", 1525 "not read", both 1526 arms, 1527 "report cut, re-read succeeds"; R3 the identity-only rebase (no
 gate, no text test, no `unconfirmed`) -> 1525 "renumbered before ours" and "theirs before ours", 1527 both "never
 read back" and "default, then an edit read back", 1528, 1531 "never read back"; R4 the gate by (page, obj) -> 1526
