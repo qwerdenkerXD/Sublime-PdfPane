@@ -124,8 +124,10 @@ for the same reason. One line is left: Copy ▸ Image's held "copying the image.
 and whose late call takes it down (`_copy_ui`, review 10's F5; copy_image_probe 10.11 holds it up across the reload).
 No generation gate is needed. Shutdown runs before the next generation loads (boot.py's
 `plugin_unloaded`, then the new `plugin_loaded`, in both unload orders), or at a start that raised, on that start's
-own lines. Nothing of the stopped generation writes after it, so every line it erases is its own, and a newer line is
-the next generation's, written later. Nothing else changes.
+own lines. Timers, worker deliveries and async work of the stopped generation write nothing after it, so every line
+it erases is its own, and a newer line is the next generation's, written later -- with one exception the review found:
+code that goes on after one of our modals returns, when a plugin reload was nested inside that modal (V9-4), still
+runs in the old generation (below, F1 and F2). Nothing else changes.
 
 **Erase, not carry (my call, 2026-11-27).** The erase also takes down a line that is still true: "ctrl+s to do it" or
 "ctrl+s to keep it" for an op that crosses the reload in the pending mirror, up to 6 s before its expiry. The new
@@ -160,6 +162,21 @@ orders, x 15 cases, 60 arms):
 - the erase on the Viewers' live places only (before they close): "a kept heir" red (4; on c933ab5);
 - Copy ▸ Image's held line erased too: copy_image_probe's 10.11 plant red (the first gate run of c27158b found it; the
   exemption came after).
+
+**The review (2026-11-27, `~/.claude-scratch/pdfpane/f5-reload/review.md`, hostile rows 9951-9959): land.** Rows
+1588-1593 626 PASS; its rows 9951 (two windows), 9953 (a forward line), 9954 (a search in flight), 9955 (the old
+generation's late timers) green on the build, red on master; every savenet row that reloads (24) and the forward_line,
+boot, exit, copy_image, tab, reopen and listing probes give the same verdicts on build and master. Calls (a)-(c)
+agreed. Three findings, all on master too, none from this branch:
+- **F1 (class 3, docs):** a reload nested in the 'Open this link?' box, answered Cancel, lets the old Viewer write
+  'link not opened' after the erase, and it never goes (9956). The claim above is narrowed; the guard
+  (`_set_sync_status` returns while `sublime.retired`) is its own item.
+- **F2 (class 1 by the rule, its own item):** a reload nested in Discard's box, answered Discard (9957): the old
+  generation says 'discarded 1 unsaved mark -- ctrl+z puts it back' and sets the tab scratch while the new Viewer still
+  holds the op. To be reproduced in a live Sublime first (can a plugin reload run inside our modal there?).
+- **F3 (class 1 short-lived, its own item):** after ctrl+w, a clone whose load fails keeps the mark ('is not open in
+  this tab -- your 1 mark is kept in it') while the old 'ctrl+s to do it' stands beside it until the old expiry, though
+  ctrl+s there writes nothing (9958, 9959; no reload needed).
 
 ## A held line goes when its dropped answer would have ended it: the hand-over's "reading..." lines  *(built 2026-11-27, branch `f1-handover`)*
 
