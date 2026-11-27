@@ -261,7 +261,16 @@ is measured beside them.
 
 **Green twice on the built commit** (5eb7022): the 13 rows, both tools, 412 PASS 0 FAIL 0 NOT RUN each run; the moved
 rows and their neighbours (170, 180, 197, 200, 208, 1540-1542, 1545, 1553, 1556, 1580, 1581) 158 PASS 0 FAIL;
-test_wiring, test_renderer and test_savenet 799 tests OK. The full gate: the landing line below.
+test_wiring, test_renderer and test_savenet 799 tests OK.
+
+**The full gate on 195e62f (2026-11-27): NOT GREEN, not landed.** Suite 1991 tests OK; savenet_probe 4054 PASS 0 FAIL;
+0 NOT RUN; probes 59, failing 2 -- print_probe (T7b) and write_probe ("Print's half of the save"). Both edit the
+blue square of `print/annot-flags.pdf`, NoView+Print: hidden on screen, so no longer a mark (declared above: a
+print-only mark can be neither edited nor removed), and both crash unpacking the read (3 squares expected, 2 read).
+Both pass on a5545cf. Measured, not committed (`hidden-marks/build-work/print-write-experiment.diff`): with the
+edit moved to the green square (no flags) write_probe passes, and print_probe has one red check, T7b "and the
+edited note" -- the print bake hides green (no Print flag) in the copy, and the copy is read through the filtered
+read. Neither probe is named by the design: how they change is open, the coordinator's call.
 
 ## The note panel's Enter: what counts as the same note, and who changed it  *(built 2026-11-26, branch `note-panel`)*
 
