@@ -23501,8 +23501,9 @@ def _(arm):
     run stays. Reverts: no clear after the flush (remove, highlight, Save
     As red); the clear without the generation (orphaned, a newer line red);
     the highlight's line not recorded (highlight red); Remove's not
-    recorded (remove, Save As red); the clear before the write (refused,
-    failed, cannot tell red)."""
+    recorded (remove, Save As red); the clear on every save, before its
+    write (failed, cannot tell red); at the ctrl+s press, before its checks
+    (refused, failed, cannot tell red)."""
     tag = "row 1588 (%s)" % arm
     path = copy_of("save line %s.pdf" % arm.replace(" ", "")
                    .replace("(", "").replace(")", ""), SMALL)
