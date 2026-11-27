@@ -3299,10 +3299,13 @@ class Viewer:
         # Remove's own line's stamp: a ctrl+z or ctrl+y after it takes that
         # line down while it is still the current one (-1: none yet).
         self.mark_line_gen = -1
-        # The stamp of the line that tells him to save an op ("ctrl+s to
-        # do it": Remove's of a saved mark, a highlight's): a save that
-        # wrote takes it down while it is still the current one (-1: none).
+        # The line that tells him to save an op ("ctrl+s to do it":
+        # Remove's of a saved mark, a highlight's): its stamp and the op it
+        # names. Once that op is pending no more -- saved, undone,
+        # discarded -- the line goes, while it is still the current one
+        # (drop_false_save_line; -1 and None: none yet).
         self.save_line_gen = -1
+        self.save_line_mark = None
         # The stamp of PdfPane: Reload's "reloading": its landing, or its
         # failure, takes it down while it is still the current one.
         self.reload_line_gen = -1
@@ -7425,7 +7428,7 @@ class Viewer:
         self._set_sync_status(
             "PdfPane: highlighted %s -- ctrl+s to keep it, or "
             "\"Discard unsaved marks\"" % (text if len(text) < 30 else "it"))
-        self.save_line_gen = self.sync_status_gen
+        self._names_save(self.pending[-1])
 
     def copy_unit_at(self, x, y, unit):
         """Put the word or the line under a layout point on the clipboard.
@@ -7983,13 +7986,31 @@ class Viewer:
             return "already"
         if self.refusal(annot, "remove"):
             return "locked"
-        self._push(PendingMark("remove", annot,
-                               base=savenet.note_text(annot.contents)))
+        queued = PendingMark("remove", annot,
+                             base=savenet.note_text(annot.contents))
+        self._push(queued)
         self._set_sync_status(
             "PdfPane: %s will be removed -- ctrl+s to do it, ctrl+z to "
             "keep it" % annot.kind.lower())
-        self.mark_line_gen = self.save_line_gen = self.sync_status_gen
+        self.mark_line_gen = self.sync_status_gen
+        self._names_save(queued)
         return "queued"
+
+    def _names_save(self, mark):
+        """The sync line just said tells him to save `mark`'s op ("ctrl+s
+        to do it"): drop_false_save_line takes it down once that op is
+        pending no more."""
+        self.save_line_gen, self.save_line_mark = self.sync_status_gen, mark
+
+    def drop_false_save_line(self):
+        """Take down the line that told him to save an op, once that op is
+        no longer pending -- written or orphaned by a flush, undone, or
+        discarded -- unless a newer line has replaced it. While the op is
+        pending the line is true and stays, whatever else changed (a
+        ctrl+z of a later act)."""
+        named = self.save_line_mark
+        if named is not None and not any(m is named for m in self.pending):
+            self.clear_sync_status(self.save_line_gen)
 
     def add_pending(self, annot):
         """Hold a new annotation until the reader saves.
@@ -8034,6 +8055,7 @@ class Viewer:
         self.undone.extend(reversed(self.pending))
         self.pending = []
         self._save_pending()
+        self.drop_false_save_line()     # nothing is left for ctrl+s to do
         if self.view.is_valid():
             self.view.set_scratch(True)
         if pages:
@@ -8242,7 +8264,7 @@ class Viewer:
         # the orphan's (that op, or another, not written), W1's in-place
         # line, any written during the run. A save that never got here
         # (refused, failed, cannot tell) keeps it: it is still true.
-        self.clear_sync_status(self.save_line_gen)
+        self.drop_false_save_line()
         # THE WRITE IS DONE HERE. Everything below is bookkeeping and
         # repaint, and NONE of it may reach the caller as an exception:
         # on_pre_save reports one as "could not write the annotations into
@@ -8529,6 +8551,10 @@ class Viewer:
             mark = self.pending.pop()
             self.undone.append(mark)
             self._save_pending()
+            # A highlight's "ctrl+s to keep it" for the one taken back. A
+            # redo never takes an op off the pending list: nothing to do
+            # there.
+            self.drop_false_save_line()
             if not self.pending and self.view.is_valid():
                 self.view.set_scratch(True)
             self.repaint_pages({mark.annot.page})
