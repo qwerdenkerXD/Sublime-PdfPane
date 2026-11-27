@@ -20540,6 +20540,36 @@ def edit_mode(mode):
         settings.set("annotation_edit", kept[1] or "keep")
 
 
+# The dates PdfPane's flush script stamps: an addition's /M, and a note
+# edit's under the default and "claim" (writeNote). Both read the wall
+# clock, and /M has one-second steps. The VM's wall clock steps back about
+# 1.2 s every ~32 s, so two of them a time.sleep(1.2) apart can read as one
+# (row 1527's flake, 2026-11-27; row 1541's, dbab278). A row whose verdict
+# needs a date to MOVE stamps the earlier one long ago (stamped_at).
+FLUSH_DATES = ("a.setModificationDate(new Date());",
+               "when = pdfDate(new Date())")
+LONG_AGO = "new Date(Date.UTC(2001, 0, 1))"
+
+
+@contextlib.contextmanager
+def stamped_at(date_js=LONG_AGO):
+    """Every date PdfPane's flush stamps inside the block (FLUSH_DATES) is
+    `date_js` (a mujs Date expression): by default 2001-01-01, which no
+    later "now" can read as."""
+    kept = R._FLUSH_JS
+    script = kept
+    for stamp in FLUSH_DATES:
+        if script.count(stamp) != 1:
+            raise RuntimeError("stamped_at: %r is not in the flush script "
+                               "once" % stamp)
+        script = script.replace(stamp, stamp.replace("new Date()", date_js))
+    R._FLUSH_JS = script
+    try:
+        yield
+    finally:
+        R._FLUSH_JS = kept
+
+
 def made_with_text(viewer, view, kind, text, page=0):
     """A `kind` mark with `text` made and saved by the tab, its read landed:
     `made`'s last entry. Returns its (page, obj)."""
@@ -20998,6 +21028,7 @@ def unsure_redo_line(path):
 @row(1527, [("default", "never read back"), ("keep", "never read back"),
             ("keep", "then an edit read back"),
             ("default", "then an edit read back"),
+            ("default", "in the add's second, then an edit read back"),
             ("default", "an equal twin"),
             ("default", "report cut, re-read succeeds")])
 def _(mode, case):
@@ -21015,7 +21046,15 @@ def _(mode, case):
     the later edit's base and stays unconfirmed -- ctrl+z refused with the
     same line, true (PdfPane cannot tell whether that move was its own),
     the note kept (review finding 4; revert: R8, the "another program"
-    refusal). "an equal twin": two notes of equal
+    refusal). The add is stamped long ago (stamped_at), so t2's date always
+    moves it: /M has one-second steps, and a wall clock stepped back put t2
+    in the add's second in ~5% of runs (2026-11-27). "in the add's second,
+    then an edit read back": that tie, pinned (t2 stamped with the add's
+    own date) -- the date did not move, the held record IS the later
+    edit's base, so the read-back confirms it as under keep: ctrl+z queues
+    the removal, true, and the save removes PdfPane's own note, nothing
+    else (the arm checks that the dates tied and that t3 was in the file).
+    "an equal twin": two notes of equal
     records written in one save, A edited and never read back -- B
     (untouched) is not unconfirmed, ctrl+z queues B's removal, the save
     removes B (revert: noobj, the gate without the object number). "report
@@ -21038,8 +21077,14 @@ def _(mode, case):
         twin = (viewer.made[1].page, viewer.made[1].obj)
         equal = V.same_record(viewer.made[0], viewer.made[1])
     else:
-        key = made_with_text(viewer, view, "note", "t1")
+        # The default's read-back arm judges a date that moved: the add
+        # long ago, so no clock puts t2 in its second.
+        moves = mode == "default" and case == "then an edit read back"
+        with stamped_at() if moves else contextlib.nullcontext():
+            key = made_with_text(viewer, view, "note", "t1")
         twin, equal = None, True
+    tie = case == "in the add's second, then an edit read back"
+    read_back = case.endswith("then an edit read back")
     time.sleep(1.2)
     with edit_mode(mode):
         viewer.note_annotation(held(viewer, key), "t2")
@@ -21047,20 +21092,26 @@ def _(mode, case):
             with slow_save(timeout=1.5, grace=2.0, walk=4000):
                 first = console(lambda: (ctrl_s(view), run_for(1500)))
         else:
-            with nothing_read_back():
+            with stamped_at("new Date(%s)" % json.dumps(
+                    viewer.made[-1].record[2])) if tie \
+                    else contextlib.nullcontext(), nothing_read_back():
                 first = console(lambda: (ctrl_s(view), run_for(1500)))
         run_for(1500)
         annots_ready(viewer)
-        if case == "then an edit read back":
+        dates = (viewer.made[-1].record[2], held(viewer, key).record[2])
+        before = None
+        if read_back:
             edit_saved(view, viewer, key, "t3")
+            before = in_file(path, key)
     said = said_by(view, P.PdfPaneUndoMarkCommand)
     queued = ops(viewer)
     mark_elsewhere(viewer)
     printed = console(lambda: (ctrl_s(view), run_for(1500)))
     after = in_file(path, key)
-    print("%s: first save %r; ctrl+z %r; queued %r; after %r; twin %r "
+    print("%s: the add's date and the file's after t2 %r; first save %r; "
+          "ctrl+z %r; queued %r; before the save %r; after %r; twin %r "
           "(equal %r); console %r"
-          % (tag, first[-200:], said, queued, after,
+          % (tag, dates, first[-200:], said, queued, before, after,
              twin and in_file(path, twin), equal, printed[-300:]))
     if case == "never read back":
         ok = ("could not be read back" in first
@@ -21069,10 +21120,15 @@ def _(mode, case):
               and after is not None and after.startswith("t2")
               and "not written" not in printed)
     elif case == "then an edit read back" and mode != "keep":
-        ok = (said == never_confirmed_line(path)
+        ok = (dates[0] != dates[1] and said == never_confirmed_line(path)
               and not any(op == "remove" for op, _o, _t, _s in queued)
               and after is not None and after.startswith("t3")
               and "not written" not in printed)
+    elif tie:
+        ok = (dates[0] == dates[1] and before is not None
+              and before.startswith("t3") and said == will_remove("note")
+              and [op for op, _o, _t, _s in queued] == ["remove"]
+              and after is None and "not written" not in printed)
     elif case == "an equal twin":
         ok = (equal and "could not be read back" in first
               and said == will_remove("note") and in_file(path, twin) is None
@@ -21083,8 +21139,8 @@ def _(mode, case):
               and "not written" not in printed)
     check("%s: ctrl+z says only what PdfPane observed, and the save does "
           "what it says" % tag, ok,
-          repr((said, queued, after, twin and in_file(path, twin),
-                printed[-300:])))
+          repr((dates, said, queued, before, after,
+                twin and in_file(path, twin), printed[-300:])))
 
 
 @row(1528)
