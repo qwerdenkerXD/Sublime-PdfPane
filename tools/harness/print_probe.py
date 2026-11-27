@@ -587,9 +587,9 @@ html_print(view)
 job = PR._job
 wait_for(lambda: any(argv[:1] == ["sleep"] for argv, _p in Recorder.made))
 os.unlink = recording_unlink
-t0 = time.time()
+t0 = time.monotonic()
 PR.PdfPaneCancelPrintingCommand(window).run()
-took = time.time() - t0
+took = time.monotonic() - t0
 check("T19 cancel returns at once on the UI thread", took < 0.2,
       "%.3f s" % took)
 check("T19 the status says printing cancelled",
@@ -1542,10 +1542,10 @@ with quiet():
     job = PR._job
     wait_for(lambda: any(c[0] == "marks" for c in backend.chain), 10)
     time.sleep(0.3)
-    began = time.time()
+    began = time.monotonic()
     job.cancel()
     wait_job(job, 20)
-    took = time.time() - began
+    took = time.monotonic() - began
 check("W-7 a Cancel during the marks' write kills it: the job ends at once",
       job.final == "cancelled" and took < 10, "final=%s took=%.1f s" % (
           job.final, took))
