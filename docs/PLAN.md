@@ -106,6 +106,163 @@ step in `flush_pending` (fixed), and five naming calls on views that have no
 file at all — the find diagnostics, the SyncTeX status, the extracted-text
 output and the two self-check views. Nothing else to do.
 
+## Which annotations are marks, and the locks the file sets  *(built 2026-11-27, branch `hidden-marks`)*
+
+**The finding (triage 1126 item 1; design `~/.claude-scratch/pdfpane/hidden-marks/design.md`, rev 3c with his
+amendments of 2026-11-27 from the delta check `hidden-marks/deltacheck.md`; the attack `hidden-marks/attack.md`; the
+ISO text in `hidden-marks/spec-quotes.md`).** Master read every entry of a page's `getAnnotations()` as a mark:
+- **Class 1-2.** Acrobat's review state on Alice's note -- a Text with /State, /F 30 (Hidden|NoView|NoZoom|NoRotate),
+  on her /Rect, never drawn -- took her hover, press and menu; his edit landed in Bob's state record (row 9201). Every
+  annotation the page does not draw (Hidden, NoView, Invisible, a layer that is off) had a hit area where the page
+  shows nothing, and a save wrote into it (9203, 9204).
+- **Class 2.** The file's locks were ignored: a ReadOnly, Locked or LockedContents note was edited and removed like
+  any other (9207, 9208).
+- **Class 1 (attack F2).** The note panel's Enter said *that note is gone* for a note another program hid, which is
+  still in the file.
+
+**The rules.**
+1. **A mark is an entry of a page's `getAnnotations()` that the screen draws** (`isMark(a, layers)` in
+   `_READ_MARK_JS`): none of Invisible (1), Hidden (2), NoView (32) is set, on every type; and when the catalog has
+   /OCProperties (the document has layers), the mark's own `run()` makes a paint call. Without /OCProperties nothing
+   is run: no optional content hides anything there (MEASURED, both tools). Every other flag leaves a mark a mark:
+   Print, NoZoom, NoRotate, ReadOnly, Locked, LockedContents, ToggleNoView alone. The rule is mupdf's screen, where it
+   differs from the spec: mupdf hides Invisible on a known type too, ignores ToggleNoView and /VE, and hides a
+   /ViewState OFF layer that poppler draws (no guard against mutool's behaviour). One predicate, three callers: the
+   tab's read (`_ANNOTS_JS`), the flush's walk (`_WALK_JS`), and `found()`. Every consumer of the read (hit areas,
+   tooltips, `annot_at`, `covers`, `_validate_marks`, the panel's `resolve`, `_book`, the print's flush into its copy)
+   gets the rule from it unchanged.
+2. **`found()` orphans an op whose mark is no longer one**, in this order: *gone*, *hidden* (its flags hide it --
+   another program's, PdfPane never writes /F), *locked* (rule 3), *another* (another record under its number),
+   *edited* (its text is not the op's base), then *undrawn* (its flags are clear, but in a layered document it paints
+   nothing). **`undrawn` comes after the record and the text, and it is not in `OWN_WRITE_LEAVES`** (his amendment,
+   the delta check's finding 1). An op is queued only for a text other than its base, so an own write that left a mark
+   painting nothing (a FreeText whose look is its text, emptied: row 9302) changed its text or record and orphans
+   first as *edited* or *another*, which still hedge for an unsure op ("PdfPane's own earlier save may have changed
+   it"). A mark whose text is still the base and paints nothing was not changed by PdfPane: an unsure op on it says
+   "changed by another program" (9204's layer-off arms). Rev 3c tested *undrawn* first and hedged there, against a
+   mark that was never PdfPane's and whose save visibly did not land.
+3. **The locks** (ISO 32000-1 Table 165; his decisions 2026-11-26):
+
+   | flags | Edit (text) | Remove | Reading: hover, press, Copy ▸ Note |
+   |---|---|---|---|
+   | ReadOnly (64) | refused | refused | like any note (his decision, against the spec's "should not respond to mouse clicks") |
+   | Locked (128) | allowed; under `claim` /T stays, the text and /M are written | refused | like any note |
+   | LockedContents (512) | refused | allowed | like any note |
+   | any two or all three | the union | the union | like any note |
+
+   - `readMark` prints `locks` (`getFlags() & 704`, a mask: 1.28.5 ORs NoZoom|NoRotate into every Text's flags);
+     `PageAnnotation.locks` holds it, outside `record`, so a lock never makes a record "another".
+   - **One gate, `Viewer.refusal(annot, op)`**, on the locks of the mark's current record: `note_annotation` (an edit
+     or an amend; going back to the base is allowed and always wins), `remove_annotation`, `undo_mark`, `redo_mark`,
+     the panel's Enter, and the menu's note row, remove row and the highlight row's *Remove this highlight*.
+   - **The menu: greyed, with the reason** (his decision): the rows stay, disabled, their caption ending in "-- its
+     text is locked", "-- it is locked" or "-- it is read-only". A sanctioned exception to the context-menu rule,
+     restated in `PdfPane Context.sublime-menu`'s header.
+   - **The lines** name the file, never a person: *that note's text is locked in the file -- it cannot be edited*;
+     *that <kind> is locked in the file -- it cannot be removed*; *that <kind> is read-only in the file -- it cannot
+     be changed* -- "note" for a Text. ctrl+z and ctrl+y end theirs in "-- not taken back" / "-- not put back"; the
+     panel's Enter in "-- your text is in the console".
+   - **The save script's net** for a lock set after the read: `found()`'s *locked*, kept as it is by `orphan_causes`
+     (`ORPHAN_CAUSES["locked"]` "it is locked in the file"); the tab's line *N of your change(s) touch marks locked in
+     X -- they were not written; the console lists them* when every op has it. `writeNote` checks Locked itself
+     before it puts /T.
+4. **The panel's line for a note it cannot resolve**: *PdfPane: that note was removed or hidden -- your text is in
+   the console*. `resolve` cannot tell a removal (by anyone) from a hide, so the line names both.
+
+**Measured (2026-11-26, both tools; `hidden-marks/probe/flags.pdf`, 32 cells).** `run()` paints nothing exactly where
+`mutool draw` paints nothing. Popups are never listed by `getAnnotations()`; an unknown type is listed but reads no
+rect, so neither is a mark, as on master. Optional content inside an appearance (`/OC /L BDC … EMC`, /L off) is drawn
+by neither tool, and is hidden by the catalog gate (attack F3). PdfPane's own marks (Text, Highlight) are never
+flag-hidden: `writeNote` puts /T, /M, /Contents and deletes /RC, never /F or /OC. The print's Hidden bake runs on the
+print job's own copy, which nothing reads back into a tab. **The cost** (`annotations()`, 20,000 Highlights, best of
+3, 1.23.10): no /OCProperties +6 to +9 %; every mark on an ON layer +53 to +59 % (run() for every mark of a layered
+document).
+
+**Declared (class 3, one line each).**
+- mupdf hides Invisible on a known type, where Acrobat and poppler draw it; it ignores ToggleNoView and /VE. PdfPane
+  follows mupdf's screen.
+- A print-only mark (NoView + Print) can be neither edited nor removed. It still prints.
+- In a layered document a mark whose appearance paints nothing is not a mark: a cleared FreeText leaves the read
+  after its save (row 9302). In an unlayered one it stays.
+- A layered document pays run() for every mark (+53 to +59 % on 20,000 layered marks).
+- His own made mark, locked since and on top of `made`: every later ctrl+z repeats "-- not taken back", as STALE
+  does.
+- The print's console header says "they no longer fit X" for an op a lock refused; the per-op line under it gives the
+  true cause.
+- A pending op on a mark a later read shows locked stays shown until the save, which orphans it with the lock's line.
+- The R-B race: a mark hidden between a cut flush and its re-read is not booked; its edit stays unconfirmed until the
+  next read.
+- Optional content is the default (/D) state. PdfPane has no layer switch.
+
+**Open: the reply feature** (his word 2026-11-26: "things related to replies should be part of the reply feature
+work"). Replies read, shown and added -- every reply and thread rule is his decision for that feature. Until then a
+reply, a group member or a review state that the screen DRAWS is a mark, as on master (rows 9201, 9203); Acrobat's own
+states are hidden (/F 30), so they are not marks now.
+- **Known class 2 until then (attack F1):** a reply drawn on its parent's /Rect takes the parent's press, hover and
+  menu, and his edit lands in the reply's record (MEASURED on master and on rev 1, with and without the reply's own
+  /AP).
+- **His answers so far (2026-11-26):** replies "not shown individually" (hover, press and the menu reach the thread's
+  root); "Keep the replies"; review states "Not now"; threaded display later. Still his: whether a reply's own icon,
+  drawn away from its root, opens the root; the threaded display; adding replies.
+- **The neighbour:** PdfPane's removal of a parent takes only the mark and its own popup; its reply and state keep an
+  /IRT to an object no longer in /Annots (MEASURED, 1.23.10; kept by his "Keep the replies").
+- **Starting material:** rev 3's thread rules, `hidden-marks/design.rev3.md` sections 1.1-1.2 and
+  `hidden-marks/probe/prototype-rev3-full.diff` -- a root is an entry whose /IRT names no other entry of its page; rows
+  9301 (the stacked reply) and 9305 (chain, group, dangling, cycle, a root's removal keeping its replies) with reverts
+  R5 (state skip), R6 (the /IRT test) and R6b (the page test), all green on rev 3 and each revert red. The spec's
+  Table 170 (RT /R: "shall not display replies to an annotation individually"; /Group; IRT "on the same page") and
+  12.5.6.3 are in `spec-quotes.md`; the attack's hand-built thread is `hidden-marks/atk/mkthread.py`. Unmeasured:
+  where Acrobat puts a reply's /Rect.
+
+**Rows** (`savenet_probe.py` 9201, 9203-9210, 9302-9304, 9306; generated fixtures; mutool 1.23.10 through the tab,
+mutool.exe 1.28.5 through `PDFPANE_MUTOOL_WIN`), and the existing rows' move from "that note is gone" to "that note
+was removed or hidden" (170, 180, 197, 200, 208, 1541, 1542, 1545, 1553, 1580, 1581; the docstrings of 1540, 1541,
+1542, 1545, 1556 and the 1580/1581 control's comment). Red on a5545cf with the rows (566fc4f): the 13 rows 299 PASS,
+112 FAIL, every row red but 9304's unread arms (they pin master's on-disk guard) and 9302's unlayered control; 9206
+by an AttributeError (master's PageAnnotation has no `locks`); the moved rows 152 PASS, 5 FAIL (180, 200, 1541, 1553,
+1581: the rows that assert the line).
+
+**Reverts** (each alone on the built code, its rows on both tools, bytecode purged, `PYTHONDONTWRITEBYTECODE=1`;
+FAIL counted without the RESULT line; logs `~/.claude-scratch/pdfpane/hidden-marks/build-work/logs/`):
+
+| revert | FAIL | red (rows: arms) |
+|---|---|---|
+| R1 the read's isMark call | 27 | 9201 every arm; 9203 every arm; 9204 the 12 1.23.10 arms ("do not fit"); 9205 both |
+| R2 Invisible out of NOT_SHOWN | 13 | 9203 the unlayered arms; 9204 the Invisible arms |
+| R3 NoView out of NOT_SHOWN | 14 | 9203 the unlayered arms; 9204 the NoView arms; 9205 NoView |
+| R4 no run() | 16 | 9203 the layered arms; 9204 the layer-off arms; 9302 layered; 9306 both |
+| R4b run() only for a mark naming /OC (rev 1) | 4 | 9306 both |
+| R7 found()'s two not-a-mark tests off | 24 | 9204 every arm |
+| R8 found() says "another" for hidden and undrawn | 8 | 9204 the 8 unsure arms (the layer-off ones included) |
+| R9 the walk's isMark call | 4 | 9203 the walk check, every arm |
+| R1R7 R1 and R7 together | 2 | 9304 the read arms |
+| UB the undrawn test back in front of the record and base tests | 1 | 9302 the layered arm's unsure retry ("changed by another program") |
+| UL "undrawn" back in OWN_WRITE_LEAVES | 2 | 9204 the two layer-off unsure arms (the hedge) |
+| U3c both, rev 3c's code | 2 | 9204 the two layer-off unsure arms |
+| L0 the locks field read as 0 | 22 | 9206 both; 9207 every locked cell |
+| L1 refusal always None | 23 | 9207 every locked cell; 9210 both; 9303 LockedContents |
+| L1b ReadOnly out of the gate | 9 | 9207 ro64, ro-locked192, all704, hl-ro68 |
+| L1c Locked and LockedContents swapped | 10 | 9207 locked128, lc512, hl-locked128, hl-lc516 |
+| L7 the highlight row ungated | 2 | 9207 hl-locked128, hl-ro68 |
+| L8 the noun back to the kind ("that text") | 6 | 9207 the five Text cells refusing a removal; 9210 undo |
+| L2 found()'s lock check off | 12 | 9208 every refusing arm |
+| L3 "locked" mapped like any other reason | 12 | 9208 every refusing arm |
+| L5 the tab's "locked" line off | 6 | 9208 the 1.23.10 refusing arms (the tab's line) |
+| L4 writeNote's keepAuthor off | 2 | 9209 both claim arms |
+| L6 the lock checked before going back to the base | 1 | 9303 LockedContents, back to the base |
+| P1 the panel's old "gone" line | 8 | 180, 200, 1541 delete, 1553, 1581's control; 9303 Hidden, Invisible, layer off |
+
+Against rev 3c's table: R8 now reddens the two layer-off unsure arms too (8, was 6), because 9204 expects "another
+program" there. Rev 3c's U1 and U2 are gone with the hedge they pinned. His amendment asked for one revert that moves
+the undrawn test back in front of the base test and turns 9204's layer-off arms red; measured, that move alone (UB)
+turns 9302's retry red and leaves 9204 green, because "undrawn" is no longer an own reason wherever it is tested. The
+9204 arms are pinned by UL (the leaves), so both halves of the fix have their revert, and U3c (rev 3c's code whole)
+is measured beside them.
+
+**Green twice on the built commit** (5eb7022): the 13 rows, both tools, 412 PASS 0 FAIL 0 NOT RUN each run; the moved
+rows and their neighbours (170, 180, 197, 200, 208, 1540-1542, 1545, 1553, 1556, 1580, 1581) 158 PASS 0 FAIL;
+test_wiring, test_renderer and test_savenet 799 tests OK. The full gate: the landing line below.
+
 ## The note panel's Enter: what counts as the same note, and who changed it  *(built 2026-11-26, branch `note-panel`)*
 
 **The finding (design `~/.claude-scratch/pdfpane/note-panel/design.md`, rev 3d; prototype `proto-r3d`, never lands;
@@ -141,7 +298,8 @@ record (`same_record`) and then its text, and was wrong in four ways (rows red o
    by a delivered read numbered after the stamp that finds the note `unchanged`; that read also purges the older
    `written_unread` entries (`deliver` passes the read's number; None means "begun now").
 4. **Enter**, after the refusals it had (held, not laid out):
-   - nothing under the key: *PdfPane: that note is gone -- your text is in the console* (unchanged);
+   - nothing under the key: *PdfPane: that note is gone -- your text is in the console* (unchanged; since
+     2026-11-27 *that note was removed or hidden*, "Which annotations are marks" rule 4);
    - not the same note: *PdfPane: that note was moved, recoloured or replaced by another program -- your text is in
      the console*, nothing written;
    - the same, not unchanged, and not own -- or own, but a change PdfPane's write could not make

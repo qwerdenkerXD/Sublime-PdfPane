@@ -111,6 +111,16 @@ position.
   and removals, which that version named by their text, are dropped when it
   opens, each listed in the console with any text you typed.
 
+  **What the page does not show is left alone.** An annotation the page
+  does not draw -- hidden, meant only for paper, or in a layer that is
+  switched off -- gets no pointer text, no click and no menu row, and a
+  save never writes into it. **A file can also lock a note**: read-only
+  (nothing may change), locked (it stays, but its text may be edited, and
+  your edit keeps its author), or its text locked (it may be removed, not
+  edited). A locked note reads like any other, but the menu rows that would
+  change it are greyed, with the reason, and the lock is honoured by
+  `ctrl+z`, `ctrl+y` and the note panel's enter too.
+
   Set `annotation_author` and the marks you make carry your name, the way
   every other reader writes it. It ships empty, and empty means the mark
   carries no author at all: a name in a file you hand to someone else should

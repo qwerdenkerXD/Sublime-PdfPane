@@ -507,8 +507,8 @@ job in flight — that is how the links race above was reproduced.
   "changed or replaced by another program", theirs and his text in the
   console, nothing written (1540, 1541, 1556, 1581, 1583); one moved,
   recoloured or replaced by a different mark: "moved, recoloured or
-  replaced" (1541, 1551, 1554; and 198, 203); deleted or renumbered:
-  "gone". After PdfPane's own unconfirmed save -- "cannot tell", "may be
+  replaced" (1541, 1551, 1554; and 198, 203); deleted, renumbered or
+  hidden: "removed or hidden". After PdfPane's own unconfirmed save -- "cannot tell", "may be
   damaged", or a read-back that missed the mark (R-B), on foreign marks
   and /UserUnit pages too -- the own line and a reopen, and the next save
   writes his text (1542, 1545, 1546, 1550, 1580), but only for a change
@@ -521,8 +521,31 @@ job in flight — that is how the links race above was reproduced.
   gap between SAVED and the re-read, on an edit or an addition, is never
   taken as PdfPane's (1544, 1555), and ctrl+z of such an addition is
   refused, their note kept (1557). 1553 declares a reordered page's
-  "gone". The reverts that turn each red, one per rule, are listed in
-  that PLAN entry.
+  "removed or hidden". The reverts that turn each red, one per rule, are
+  listed in that PLAN entry.
+
+  Rows 9201, 9203-9210, 9302-9304 and 9306 are which annotations are
+  marks and the locks the file sets (docs/PLAN.md "Which annotations are
+  marks"), on generated fixtures (`cells_pdf`, `flags_pdf`, `locks_pdf`,
+  `thread_pdf`, `freetext_pdf`, `ATK_CASES`), a raw dictionary dump that
+  includes hidden entries (`mark_dump`) and mutool draw's pixels per cell
+  (`painted`, the instrument: it could see a hidden cell drawn); mutool
+  1.23.10 through the tab, mutool.exe 1.28.5 where named (NOT RUN without
+  `PDFPANE_MUTOOL_WIN`). The triage's hidden review state on Alice's note
+  is never read, and her icon is hers (9201); the read and the flush's
+  walk are exactly the marks, with layers and without (9203, 9306);
+  another program's hide after an op orphans it "changed by another
+  program", an unsure op too, the mark as they left it (9204), and
+  refuses ctrl+z (9205); the read carries the locks (9206); the menu rows
+  over a locked mark are greyed with the reason and refuse with the
+  exact line (9207); a lock set after an op orphans it "it is locked in
+  the file" (9208); a Locked note's edit keeps its author (9209); ctrl+z
+  and ctrl+y refuse under a lock set since (9210); an emptied layered
+  FreeText leaves the read with no false line, and its unsure retry
+  hedges (9302); the panel's Enter after a hide or a lock says the true
+  line, and going back to the base still wins (9303); his own hidden note
+  is never blamed on PdfPane's own save (9304). Each docstring names the
+  reverts that turn it red, and that PLAN entry lists them as measured.
 
 - `reload_probe.py` — **a PDF replaced on disk reloads, whichever way its
   mtime moved.** Through the real `poll()`, reload and MuPDF backend, on a
