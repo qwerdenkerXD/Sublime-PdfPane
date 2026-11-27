@@ -23849,6 +23849,215 @@ def _(arm):
               repr((landed, page_line, failed_line)))
 
 
+HANDOVER_ROUTES = ("ctrl+w", "hookless", "a save's pre")
+HANDOVER_CASES = ("remove, ctrl+s", "remove, ctrl+z", "remove, Discard",
+                  "highlight, ctrl+s", "highlight, ctrl+z",
+                  "highlight, Discard", "reloading", "the expiry",
+                  "still true", "a newer line", "the heir's own line")
+HEIRS_OWN_LINE = "PdfPane: the heir's own line (planted at its start)"
+
+
+def hand_to_clone(route, view, heir, planted=False):
+    """The tab closes and its clone inherits, by `route`: "ctrl+w" (the
+    close's on_pre_close hands over and attaches), "hookless" (Close
+    Selected Tabs: no hook, the orphan's heir adopted at its activation),
+    "a save's pre" (no hook, nothing adopting at an event: a save of the
+    clone adopts at its pre and attaches at its post). `planted`: the
+    heir's new Viewer says a sync line of its own at its start."""
+    real_start = V.Viewer.start
+
+    def start(viewer, *args, **kwargs):
+        real_start(viewer, *args, **kwargs)
+        if viewer.view.id() == heir.id():
+            viewer._set_sync_status(HEIRS_OWN_LINE)
+    if planted:
+        V.Viewer.start = start
+    try:
+        _hand_to_clone(route, view, heir)
+    finally:
+        V.Viewer.start = real_start
+
+
+def _hand_to_clone(route, view, heir):
+    if route == "ctrl+w":
+        L.on_pre_close(view)
+        view.win.views_.remove(view)
+        view.buf.views.remove(view)
+        view.valid = False
+        L.on_close(view)
+        sublime.drain()
+        run_queued()
+    elif route == "hookless":
+        hookless_close(view, "nein")
+        hook(heir, "on_activated")
+    else:
+        with no_event_adoption():
+            hookless_close(view, "nein")
+            menu_save(heir)
+            run_for(100)
+    sublime.drain()
+
+
+@row(1591, [(route, case) for route in HANDOVER_ROUTES
+            for case in HANDOVER_CASES])
+def _(route, case):
+    """The review of b1-lines, F1 (class 1, permanent): after a tab with a
+    clone closes and the clone inherits, a sync line on the clone never
+    went -- not at its expiry, not at the save, ctrl+z or Discard that made
+    "ctrl+s to do it" / "ctrl+s to keep it" false, not "reloading" at the
+    reload's answer. The expiry was the old Viewer's, whose closed view
+    clears nothing; the heir's Viewer held no stamp. Every route by which a
+    clone inherits (HANDOVER_ROUTES: the close's hand-over, an adoption at
+    an event, a save's pre; the orphan's poll is adopt's too). Remove's line
+    and the highlight's, each with ctrl+s (the file written), ctrl+z and
+    Discard: gone at once (red on master). "reloading" (pressed in the
+    clone, its read held across the hand-over): there while the read runs,
+    gone at its answer (red). "the expiry": there after the hand-over, gone
+    past SYNC_STATUS_MS from its write (red). "still true": Remove's line
+    after the heir's load and a refused ctrl+s, the removal pending
+    (green on master). "a newer line": written by the heir's Viewer 2 s after
+    the hand-over, it stays through a save of Remove's op and past the old
+    line's expiry, and goes at its own (green on master). Reverts: no carry
+    (every red arm red); the expiry not forwarded (the expiry, reloading
+    red); the save line's op not mapped (ctrl+s, Discard of Remove and
+    highlight red); the forward without the generation (a newer line red);
+    the stamps not taken (ctrl+z arms red). "the heir's own line": its new
+    Viewer says a line at its start (planted; no route does today), 2 s
+    after Remove's: it stays past Remove's expiry and goes at its own
+    (green on master)."""
+    tag = "row 1591 (%s, %s)" % (route, case)
+    path = copy_of("handover line %s %s.pdf" % (
+        {"ctrl+w": "w", "hookless": "h", "a save's pre": "s"}[route],
+        case.replace(" ", "").replace(",", "").replace("+", "")), SMALL)
+    saved_notes(path, ["alpha", "beta"])
+    view, viewer = open_tab(path)
+    annots_ready(viewer)
+    heir = clone(view)
+    run_for(1500)
+    newer = "PdfPane: a newer line (planted after the hand-over)"
+    t0 = sublime._now[0]
+    log = []
+    reloading = case == "reloading"
+    if reloading:
+        WIN.active = heir
+        BACKEND.gate.clear()
+        reload_tab(heir)
+        expect = RELOADING_LINE
+    elif case.startswith("highlight"):
+        viewer._highlight_done(0, ("word", ELSEWHERE), None)
+        expect = HIGHLIGHT_LINE
+    else:
+        viewer.remove_annotation(record_of(viewer, "alpha"))
+        expect = REMOVE_LINE
+    log.append(("act", heir.get_status("pdfpane_sync")))
+    own = case == "the heir's own line"
+    if own:
+        run_for(2000)
+    try:
+        hand_to_clone(route, view, heir, planted=own)
+        handed_at = sublime._now[0]
+        heir_viewer = V.for_view(heir)
+        log.append(("handed", heir_viewer is not None,
+                    heir.get_status("pdfpane_sync")))
+    finally:
+        if reloading:
+            BACKEND.gate.set()
+    wait_for(lambda: V.for_view(heir) is not None
+             and V.for_view(heir).layout is not None)
+    sublime.drain()
+    heir_viewer = V.for_view(heir)
+    loaded = (sublime._now[0] - t0, heir.get_status("pdfpane_sync"),
+              ops(heir_viewer))
+    log.append(("loaded",) + loaded)
+    said, after, extra = None, None, None
+    if case.endswith("ctrl+s"):
+        del STATUS[:]
+        console(lambda: ctrl_s(heir))
+        said = list(STATUS)
+        after = heir.get_status("pdfpane_sync")
+        extra = (notes_in(path), highlights_in(path))
+    elif case.endswith("ctrl+z"):
+        said = said_by(heir, P.PdfPaneUndoMarkCommand)
+        after = heir.get_status("pdfpane_sync")
+    elif case.endswith("Discard"):
+        del STATUS[:]
+        P.PdfPaneDropPendingCommand(heir).run(None)
+        said = list(STATUS)
+        after = heir.get_status("pdfpane_sync")
+    elif case == "the expiry":
+        run_for(t0 + V.SYNC_STATUS_MS + 500 - sublime._now[0])
+        after = heir.get_status("pdfpane_sync")
+    elif own:
+        run_for(t0 + V.SYNC_STATUS_MS + 500 - sublime._now[0])
+        extra = heir.get_status("pdfpane_sync")
+        run_for(handed_at + V.SYNC_STATUS_MS + 500 - sublime._now[0])
+        after = heir.get_status("pdfpane_sync")
+    elif case == "still true":
+        read_only(path)
+        try:
+            del STATUS[:]
+            console(lambda: ctrl_s(heir))
+            said = list(STATUS)
+        finally:
+            writable(path)
+        after = heir.get_status("pdfpane_sync")
+        extra = (save_line(heir), notes_in(path))
+    elif case == "a newer line":
+        run_for(2000)
+        written = sublime._now[0]
+        heir_viewer._set_sync_status(newer)
+        del STATUS[:]
+        console(lambda: ctrl_s(heir))
+        said = list(STATUS)
+        at_save = heir.get_status("pdfpane_sync")
+        run_for(t0 + V.SYNC_STATUS_MS + 500 - sublime._now[0])
+        at_old = heir.get_status("pdfpane_sync")
+        run_for(written + V.SYNC_STATUS_MS + 500 - sublime._now[0])
+        after = heir.get_status("pdfpane_sync")
+        extra = (at_save, at_old, notes_in(path))
+    log.append(("after", sublime._now[0] - t0, said, after, extra,
+                ops(heir_viewer)))
+    print("%s: %r" % (tag, log))
+    handed_ok = log[0][1] == expect and log[1][1] \
+        and log[1][2] == (HEIRS_OWN_LINE if own else expect)
+    if reloading:
+        check("%s: \"reloading\" there while the read runs, gone at its "
+              "answer" % tag,
+              handed_ok and log[1][2] == RELOADING_LINE
+              and loaded[1] == "", repr(log))
+    elif case == "the expiry":
+        check("%s: the line there after the hand-over, gone past "
+              "SYNC_STATUS_MS from its write" % tag,
+              handed_ok and loaded[0] < V.SYNC_STATUS_MS
+              and loaded[1] == expect and after == "", repr(log))
+    elif case == "still true":
+        check("%s: Remove's line, still true, stays: after the heir's load "
+              "and a refused ctrl+s" % tag,
+              handed_ok and loaded[1] == expect and after == expect
+              and "read-only" in extra[0] and "alpha" in extra[1]
+              and any(o[0] == "remove" for o in ops(heir_viewer)),
+              repr(log))
+    elif own:
+        check("%s: the heir's own line stays past the line it replaced's "
+              "expiry, and goes at its own" % tag,
+              handed_ok and loaded[1] == HEIRS_OWN_LINE
+              and extra == HEIRS_OWN_LINE and after == "", repr(log))
+    elif case == "a newer line":
+        check("%s: the heir's newer line stays through the save and past "
+              "the old line's expiry, and goes at its own" % tag,
+              handed_ok and loaded[1] == expect
+              and extra[0] == newer and extra[1] == newer and after == ""
+              and extra[2] == ["beta"], repr(log))
+    else:
+        wrote = case.endswith("ctrl+s")
+        check("%s: the line goes with the op it named" % tag,
+              handed_ok and loaded[1] == expect and after == ""
+              and not heir_viewer.pending and said
+              and (not wrote or (extra[0] == ["beta"] if case.startswith(
+                  "remove") else extra[1] == 1)),
+              repr(log))
+
+
 # ------------------------------------------------------------------- run
 
 def capture(fn):

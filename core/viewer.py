@@ -3309,6 +3309,13 @@ class Viewer:
         # The stamp of PdfPane: Reload's "reloading": its landing, or its
         # failure, takes it down while it is still the current one.
         self.reload_line_gen = -1
+        # A hand-over (take_sync_lines): the Viewer that took this one's
+        # sync line over with its view, which every later clear of this
+        # one's goes on to (None: none); and, in the heir, the index in the
+        # mirror of the op the line it took names, which _load_pending
+        # finds (None: none).
+        self._sync_heir = None
+        self._save_line_at = None
         self.find_status_gen = 0    # the same, for the find panel's key
         self.cond = threading.Condition()
         self._wake = False
@@ -8638,7 +8645,9 @@ class Viewer:
         raw = self.view.settings().get("pdf_pane_pending") or []
         restored = []
         old = 0
-        for item in raw:
+        # The op a sync line taken at a hand-over names (take_sync_lines).
+        named_at = self._save_line_at
+        for index, item in enumerate(raw):
             try:
                 mark = mark_from_item(item)
             except (KeyError, TypeError, ValueError) as e:
@@ -8663,6 +8672,8 @@ class Viewer:
                          if mark.op == "note" else ""))
                 continue
             restored.append(mark)
+            if index == named_at:
+                self.save_line_mark = mark
         if old:
             self._set_sync_status(
                 "PdfPane: %d unsaved change(s) from an older PdfPane cannot "
@@ -9293,11 +9304,44 @@ class Viewer:
         return text
 
     def clear_sync_status(self, gen=None):
-        """Take the message down, unless a newer one has replaced it."""
+        """Take the message down, unless a newer one has replaced it. After
+        a hand-over the line on the heir is its Viewer's, under this one's
+        stamps (take_sync_lines): this one's clears -- its expiry, its
+        Reload's answer -- go on to it, gated by the same generation."""
+        if gen is not None and self._sync_heir is not None:
+            self._sync_heir.clear_sync_status(gen)
         if gen is not None and gen != self.sync_status_gen:
             return
         if self.view.is_valid():
             self.unsay("pdfpane_sync")
+
+    def take_sync_lines(self, old):
+        """A hand-over (finish_hand_over): the heir's view still shows the
+        sync line `old` -- the Viewer that let go of it -- said there, and
+        that line is still true or false as it was: "ctrl+s to do it" for an
+        op still pending, "reloading" while the read runs. So this Viewer,
+        the heir's, carries it on instead of erasing it: it continues
+        `old`'s generation and takes the save line's stamp and op, so a
+        save, ctrl+z or Discard here that takes that op off the list takes
+        the line down (drop_false_save_line) as on a tab with no hand-over,
+        and a newer line is never taken down; `old`'s own expiry and its
+        Reload's answer (its read runs on, and its answer comes to `old`)
+        go on to here (clear_sync_status). The op is found in this Viewer's
+        list by its index in the mirror the heir was handed (_give_keys:
+        `old`'s list, in order), once _load_pending reads it. Remove's undo
+        stamp (`mark_line_gen`) is not taken: the heir has no undo history
+        of `old`'s, and undo's clear by it takes down a line still true
+        (the review's F3). Only while this Viewer has written no line of
+        its own: one it wrote is on the heir already, in its own numbering.
+        """
+        if self.sync_status_gen != 0:
+            return
+        self.sync_status_gen = old.sync_status_gen
+        self.save_line_gen = old.save_line_gen
+        named = old.save_line_mark
+        self._save_line_at = next((index for index, mark in enumerate(
+            old.pending) if mark is named), None)
+        old._sync_heir = self
 
     def set_find_status(self, text):
         """What the find panel answers, on FIND_STATUS_KEY, and it goes away.
@@ -15112,6 +15156,9 @@ def finish_hand_over(heir, password, place=None):
     viewer = attach(heir, password, on_error=_kept)
     if viewer is not None and place is not None:
         viewer.tab_place.take(place)
+        # And the sync line the Viewer that let go said on it (F1 of the
+        # bar-line review): its expiry and its stamps go on here.
+        viewer.take_sync_lines(place.viewer)
     # The heir's line was written while it was a clone ("its other tab");
     # it is the tab now (kept-attack-v36 4).
     refresh_save_status(heir)
