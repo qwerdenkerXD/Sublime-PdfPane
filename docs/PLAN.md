@@ -106,6 +106,52 @@ step in `flush_pending` (fixed), and five naming calls on views that have no
 file at all — the find diagnostics, the SyncTeX status, the extracted-text
 output and the two self-check views. Nothing else to do.
 
+## A kept tab says no "ctrl+s"; a retired generation writes no sync line  *(built 2026-11-27, branch `kept-line`)*
+
+**The findings (the plugin-reload review, `~/.claude-scratch/pdfpane/f5-reload/review.md`, F3 and F1; master too).**
+- **F3, class 1 short-lived (a lying line), no reload needed.** ctrl+w (or a close with no hook), the clone inherits
+  Remove's "ctrl+s to do it" or the highlight's "ctrl+s to keep it" (`take_sync_lines`), and its load fails: `_kept`
+  keeps it with no Viewer. The kept line says "is not open in this tab -- your 1 mark is kept in it", ctrl+s writes
+  nothing, and the sync line stood beside it until the old expiry (the review's 9958, 9959). **Another kept route,
+  class 1 permanent:** the PDF gone at the close, the heir gets no Viewer at all (attach's missing branch: no `_kept`,
+  no `_sync_heir`, its place taken from the old Viewer), and the line stood for good beside "is not there right now".
+- **F1, class 3.** A plugin reload nested inside "Open this link?", answered Cancel: the old Viewer said "link not
+  opened" after shutdown's erase, and its expiry, a retired timer, never ran (9956).
+
+**The fix.**
+- `kept_lines_gone(view, closed)`, at `_kept` and at attach's missing branch: with no Viewer behind the tab no
+  "ctrl+s" line on its buffer is true, so the sync line goes from every view of the buffer, the kept line stays.
+  The erase is `sync_erase_all`'s, factored out as `_erase_sync_lines`: Copy ▸ Image's held line stays, its job's
+  late call takes it down. `closed`, the heir's Viewer the keep closed, steps its `sync_status_gen`, so a clear the old
+  Viewer passes on through it (its expiry, a held read's dropped answer) never matches again. That is the
+  generation gate: a newer line -- the next Viewer's, after a Reload on the kept tab -- stays. This also closes the
+  f1-handover review's declared F2 (its row 9807, both arms red on 88554a9, green here). Its declared F1 (9802, the
+  second clone's newer line, through the old Viewer's own orphan clear) and F3 (9808) are unchanged.
+- `_set_sync_status` writes nothing while `sublime.retired` (`host.retired`, set by `shutdown`): the old generation's
+  code after a modal with a reload nested in it says no sync line, as its timers, deliveries and panel answers
+  already say none (host.py).
+- Nothing else changes. F2 (Discard's box after a nested reload) is its own item.
+
+**Rows** (`savenet_probe.py`; all 16 arms red on 88554a9):
+- 1594, routes ctrl+w and "hookless" (the heir adopted at its activation) x six cases, 12 arms:
+  - "remove", "highlight": the line is gone at the keep and past the old expiry; the kept line stays; ctrl+s writes
+    nothing and says no "ctrl+s".
+  - "a second clone": the other clone's line goes too.
+  - "the file gone": the same with the PDF deleted before the close (red on master past the expiry: for good).
+  - "a newer line": after the keep, Reload opens the tab again and its Viewer says a line before the old expiry. It
+    stays past the old expiry and goes at its own.
+  - "a held read, a newer line": the same with Copy ▸ Page's held "reading page 1..." and its read held across the
+    keep. The held line goes at the keep, and the dropped answer leaves the newer line.
+- 1595, the four reload routes (vouched and off/on, "314" and "33"): the link box answered Cancel with a plugin
+  reload inside it. The key is empty right after and past the expiry.
+
+**Reverts** (each alone on 3ef431a, rows 1594 and 1595, pycache purged, `PYTHONDONTWRITEBYTECODE=1`):
+- the `sublime.retired` guard off: 1595's 4 red, nothing else;
+- no `kept_lines_gone` at `_kept`: 1594's 10 arms but "the file gone" red;
+- none at attach's missing branch: "the file gone" red (2);
+- no generation step: the two "a newer line" cases red (4);
+- the erase on the kept view only, not its buffer's: "a second clone" red (2).
+
 ## A sync line goes with the generation that said it: the plugin reload  *(built 2026-11-27, branch `f5-reload`)*
 
 **The finding (the hand-over review's F5, `~/.claude-scratch/pdfpane/f1-handover/review.md`, its rows 9804 and 9809 in
@@ -127,7 +173,8 @@ No generation gate is needed. Shutdown runs before the next generation loads (bo
 own lines. Timers, worker deliveries and async work of the stopped generation write nothing after it, so every line
 it erases is its own, and a newer line is the next generation's, written later -- with one exception the review found:
 code that goes on after one of our modals returns, when a plugin reload was nested inside that modal (V9-4), still
-runs in the old generation (below, F1 and F2). Nothing else changes.
+runs in the old generation (below, F1 and F2). It writes no sync line since `_set_sync_status`'s retired guard (F1,
+"A kept tab says no "ctrl+s"", above). Nothing else changes.
 
 **Erase, not carry (my call, 2026-11-27).** The erase also takes down a line that is still true: "ctrl+s to do it" or
 "ctrl+s to keep it" for an op that crosses the reload in the pending mirror, up to 6 s before its expiry. The new
@@ -168,15 +215,16 @@ orders, x 15 cases, 60 arms):
 generation's late timers) green on the build, red on master; every savenet row that reloads (24) and the forward_line,
 boot, exit, copy_image, tab, reopen and listing probes give the same verdicts on build and master. Calls (a)-(c)
 agreed. Three findings, all on master too, none from this branch:
-- **F1 (class 3, docs):** a reload nested in the 'Open this link?' box, answered Cancel, lets the old Viewer write
-  'link not opened' after the erase, and it never goes (9956). The claim above is narrowed; the guard
-  (`_set_sync_status` returns while `sublime.retired`) is its own item.
+- **F1 (class 3):** a reload nested in the 'Open this link?' box, answered Cancel, lets the old Viewer write
+  'link not opened' after the erase, and it never goes (9956). The claim above is narrowed. Fixed since:
+  `_set_sync_status` writes nothing while `sublime.retired` (row 1595; "A kept tab says no "ctrl+s"", above).
 - **F2 (class 1 by the rule, its own item):** a reload nested in Discard's box, answered Discard (9957): the old
   generation says 'discarded 1 unsaved mark -- ctrl+z puts it back' and sets the tab scratch while the new Viewer still
   holds the op. To be reproduced in a live Sublime first (can a plugin reload run inside our modal there?).
-- **F3 (class 1 short-lived, its own item):** after ctrl+w, a clone whose load fails keeps the mark ('is not open in
-  this tab -- your 1 mark is kept in it') while the old 'ctrl+s to do it' stands beside it until the old expiry, though
-  ctrl+s there writes nothing (9958, 9959; no reload needed).
+- **F3 (class 1 short-lived):** after ctrl+w, a clone whose load fails keeps the mark ('is not open in this tab --
+  your 1 mark is kept in it') while the old 'ctrl+s to do it' stands beside it until the old expiry, though ctrl+s
+  there writes nothing (9958, 9959; no reload needed). Fixed since, with the heir whose file is gone (for good there):
+  `kept_lines_gone` (row 1594; "A kept tab says no "ctrl+s"", above).
 
 ## A held line goes when its dropped answer would have ended it: the hand-over's "reading..." lines  *(built 2026-11-27, branch `f1-handover`)*
 
@@ -297,7 +345,8 @@ Declared (class 3, a TRUE line taken down early, nothing false said):
   early (9802; allowed by the orphan clear).
 - **F2:** the heir's load fails (`_kept`), a Reload makes a new Viewer, and the old expiry or the old held read's
   dropped answer, passed on through the closed heir, erases the new Viewer's own line -- with a held read, until that
-  read answers (9807).
+  read answers (9807). Fixed since: the keep steps the closed heir's generation (`kept_lines_gone`, row 1594's "a
+  newer line" cases; "A kept tab says no "ctrl+s"", above).
 - **F3:** `_set_sync_status` checks `view.is_valid()`, not `_closed`: on 4213 a line the closed old Viewer writes after
   the hand-over takes the heir's next generation and its passed-on expiry takes the heir's line early (9808 planted; a
   forward search's `on_stale` retry is a possible trigger, read only).
