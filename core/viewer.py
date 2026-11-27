@@ -3299,6 +3299,13 @@ class Viewer:
         # Remove's own line's stamp: a ctrl+z or ctrl+y after it takes that
         # line down while it is still the current one (-1: none yet).
         self.mark_line_gen = -1
+        # The stamp of the line that tells him to save an op ("ctrl+s to
+        # do it": Remove's of a saved mark, a highlight's): a save that
+        # wrote takes it down while it is still the current one (-1: none).
+        self.save_line_gen = -1
+        # The stamp of PdfPane: Reload's "reloading": its landing, or its
+        # failure, takes it down while it is still the current one.
+        self.reload_line_gen = -1
         self.find_status_gen = 0    # the same, for the find panel's key
         self.cond = threading.Condition()
         self._wake = False
@@ -7418,6 +7425,7 @@ class Viewer:
         self._set_sync_status(
             "PdfPane: highlighted %s -- ctrl+s to keep it, or "
             "\"Discard unsaved marks\"" % (text if len(text) < 30 else "it"))
+        self.save_line_gen = self.sync_status_gen
 
     def copy_unit_at(self, x, y, unit):
         """Put the word or the line under a layout point on the clipboard.
@@ -7980,7 +7988,7 @@ class Viewer:
         self._set_sync_status(
             "PdfPane: %s will be removed -- ctrl+s to do it, ctrl+z to "
             "keep it" % annot.kind.lower())
-        self.mark_line_gen = self.sync_status_gen
+        self.mark_line_gen = self.save_line_gen = self.sync_status_gen
         return "queued"
 
     def add_pending(self, annot):
@@ -8228,6 +8236,13 @@ class Viewer:
         # second copy of a mark the document already has. Deleting one that
         # is already in the file is a different operation and is not built.
         del self.undone[:]
+        # The line that told him to save ("ctrl+s to do it") is false now:
+        # the op it named went with this flush and is pending no more.
+        # Down with it while it is the current line -- a newer one stays:
+        # the orphan's (that op, or another, not written), W1's in-place
+        # line, any written during the run. A save that never got here
+        # (refused, failed, cannot tell) keeps it: it is still true.
+        self.clear_sync_status(self.save_line_gen)
         # THE WRITE IS DONE HERE. Everything below is bookkeeping and
         # repaint, and NONE of it may reach the caller as an exception:
         # on_pre_save reports one as "could not write the annotations into
