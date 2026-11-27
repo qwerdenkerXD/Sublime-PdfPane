@@ -106,6 +106,57 @@ step in `flush_pending` (fixed), and five naming calls on views that have no
 file at all — the find diagnostics, the SyncTeX status, the extracted-text
 output and the two self-check views. Nothing else to do.
 
+## A sync line goes with the generation that said it: the plugin reload  *(built 2026-11-27, branch `f5-reload`)*
+
+**The finding (the hand-over review's F5, `~/.claude-scratch/pdfpane/f1-handover/review.md`, its rows 9804 and 9809 in
+`rv/hostile-rows.patch`; master 21093ab the same). Class 1, permanent.** A plugin reload by a real route (Sublime's
+reload of an unchanged boot.py, or PdfPane off and on) retires the generation (`host.retired`): no expiry, read
+answer or save-line take-down of it runs again, and the next generation's Viewers start at generation 0 with none of
+its stamps. So a sync line standing at the reload stood for good: Remove's "ctrl+s to do it" past its expiry and past
+the ctrl+s that wrote its op, the highlight's "ctrl+s to keep it", "reloading", the held "reading..." lines, with or
+without a hand-over before. The bar-line review's plugin-reload sequences used the manual `plugin_reloaded` helper,
+which closes the Viewer but retires nothing, so the old timers still ran there.
+
+**The fix: a stopping generation takes its sync lines down.** `shutdown`, after the Viewers close, calls
+`sync_erase_all`: `pdfpane_sync` is erased on every view of every window, whichever Viewer said it, or none (a kept
+heir's, whose Viewer `_kept` closed). This is what `forward_erase_all` already does for the forward lines on the .tex,
+for the same reason. No generation gate is needed. Shutdown runs before the next generation loads (boot.py's
+`plugin_unloaded`, then the new `plugin_loaded`, in both unload orders), or at a start that raised, on that start's
+own lines. Nothing of the stopped generation writes after it, so every line it erases is its own, and a newer line is
+the next generation's, written later. Nothing else changes.
+
+**Erase, not carry (my call, 2026-11-27).** The erase also takes down a line that is still true: "ctrl+s to do it" or
+"ctrl+s to keep it" for an op that crosses the reload in the pending mirror, up to 6 s before its expiry. The new
+Viewer does not say it again. Carrying it was weighed and not built:
+- A carry needs a new carry field (a `HANDOFF_FORMAT` bump), the line's remaining time on a clock the timers share, and
+  a re-say on the views it stood on once `_load_pending` names its op (as `take_sync_lines` does at a hand-over).
+  Leaving the line on the view for the new Viewer to adopt instead is worse: it stands for good whenever no Viewer
+  adopts it (a kept tab, a start that raised, PdfPane left off).
+- What erasing costs: a transient line at most 6 s old, only when a plugin reload lands within 6 s of a Remove or a
+  highlight. Nothing false is said: the op is still pending, the tab still dirty, and ctrl+s still writes it.
+- **Declared (class 3, the severity rule: a rare UX-only coincidence):** after a plugin reload, a still-true "ctrl+s to
+  do it" / "ctrl+s to keep it" goes at the reload instead of at its expiry.
+
+**Rows** (`savenet_probe.py` 1593, through `reloads.py`'s routes: vouched and off/on, each in the "314" and "33" unload
+orders, x 15 cases, 60 arms):
+- Red on master (56 arms):
+  - Remove's line with the expiry, ctrl+s, ctrl+z and Discard after the reload; the highlight's with ctrl+s;
+  - "a clone": the line on the tab and its clone;
+  - "after a hand-over": ctrl+w, the clone inherits, then the reload, with the expiry and with ctrl+s;
+  - "a kept heir": ctrl+w, the clone's load fails (`_kept`, no Viewer holds it), then the reload;
+  - "reloading": its read held across the reload;
+  - the four held lines (Highlight, Copy ▸ Word, Copy ▸ Page, inverse search), each read held across the reload.
+  In each, the key is empty right after the reload and stays empty past the expiry or the answer. The op is pending on
+  the new Viewer and the tab dirty, ctrl+s writes it, and ctrl+z and Discard take it off.
+- Green on master (4 arms): "a newer line", the new Viewer's own line written 1 s after the reload, stays past the old
+  line's expiry and goes at its own.
+- The review's 9804 (x2) is green on the build. 9809's real route reads '' right after the reload, as its manual helper
+  does.
+
+**Reverts** (each alone on c933ab5, pycache purged, `PYTHONDONTWRITEBYTECODE=1`, row 1593):
+- shutdown's erase off: the 56 red;
+- the erase on the Viewers' live places only (before they close): "a kept heir" red (4).
+
 ## A held line goes when its dropped answer would have ended it: the hand-over's "reading..." lines  *(built 2026-11-27, branch `f1-handover`)*
 
 **The finding (the coordinator, 2026-11-27: F1's criterion 1 covers them). Class 1, permanent.** A held sync line --
@@ -229,10 +280,10 @@ Declared (class 3, a TRUE line taken down early, nothing false said):
 - **F3:** `_set_sync_status` checks `view.is_valid()`, not `_closed`: on 4213 a line the closed old Viewer writes after
   the hand-over takes the heir's next generation and its passed-on expiry takes the heir's line early (9808 planted; a
   forward search's `on_stale` retry is a possible trigger, read only).
-- **F5 is its own item (class 1, master too):** after a plugin reload by the REAL route, a sync line never goes --
-  Remove's 'ctrl+s to do it' stays even after the ctrl+s that wrote its op (9804, 9809). The bar-line review's
-  plugin-reload case below used the manual `plugin_reloaded` helper, which retires no generation, so its 'true on the
-  build' does not cover the real route.
+- **F5 was its own item (class 1, master too), built since:** after a plugin reload by the REAL route, a sync line
+  never went -- Remove's 'ctrl+s to do it' stayed even after the ctrl+s that wrote its op (9804, 9809). The bar-line
+  review's plugin-reload case below used the manual `plugin_reloaded` helper, which retires no generation. The fix is
+  "A sync line goes with the generation that said it", above.
 
 ## Row 1527's flake: PdfPane's own /M dates tie under a clock step  *(built 2026-11-27, branch `t1527`)*
 
@@ -341,8 +392,9 @@ landing that read -> failed red.
 
 **The review (2026-11-27, `~/.claude-scratch/pdfpane/b1-lines/review.md`): land.** Rows 1588-1590, 1511, 1518 109 PASS;
 all 13 reverts red as named; hostile sequences (highlight + Remove + ctrl+z + ctrl+s, ctrl+z/ctrl+y, two views, a note
-edit with a Remove, a plugin reload with a line up or during a Reload (through the manual `plugin_reloaded` helper only
--- by the real route a sync line never goes, the hand-over review's F5, above), Reload of a clone then the tab, a save during a
+edit with a Remove, a plugin reload with a line up or during a Reload (through the manual `plugin_reloaded` helper only;
+by the real route the line stood for good until the F5 fix, and now goes at the reload: "A sync line goes with the
+generation that said it", above), Reload of a clone then the tab, a save during a
 reload, Discard or ctrl+z inside the save's run) true on the build. Three findings, all the same on master:
 - **F1 (class 1, its own item):** after a tab with a clone closes (hookless or ctrl+w), the clone's 'ctrl+s to do it' /
   'ctrl+s to keep it' never goes, not even after a save that wrote its op: the expiry belongs to the old Viewer, whose
