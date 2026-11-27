@@ -7457,7 +7457,8 @@ def _():
         settings.set("annotation_author", kept[0] or "")
         settings.set("annotation_edit", kept[1] or "keep")
     check("row 197 (d): a save with \"claim\" (author and date moved) while "
-          "the panel is open: the commit after it writes, not \"gone\"",
+          "the panel is open: the commit after it writes, not \"removed or "
+          "hidden\"",
           authors == ["R. Marginal"] and notes_in(path) == ["new"]
           and not any("removed or hidden" in m or "another program" in m
                       for m in status),
@@ -22613,7 +22614,8 @@ def _(mode):
         print("%s: first %r; file %r; console %r; status %r; ops %r"
               % (tag, first[-120:], texts, said[-200:], status[-1:],
                  ops(viewer)))
-        check("%s: a new note written and never read back is not gone"
+        check("%s: a new note written and never read back is not called "
+              "removed or hidden"
               % tag, "could not be read back" in first and texts == ["t1"]
               and not any("removed or hidden" in m for m in status),
               repr((first[-120:], said[-200:], status)))
@@ -22958,8 +22960,8 @@ def _():
     """Two sticky notes of the same kind, place and colour (a duplicate),
     his and a colleague's, with other text, authors and dates; another
     program gives his number to the colleague's note (row 203 (a)'s
-    model). On master the author and date told them apart ("removed or
-    hidden"); now
+    model). On master the author and date told them apart ("gone", master's
+    line then); now
     it is the same mark with another text, author and date: "changed or
     replaced by another program", what is there and its author named,
     and nothing written."""

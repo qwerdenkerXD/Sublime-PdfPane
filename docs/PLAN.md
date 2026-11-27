@@ -242,7 +242,7 @@ FAIL counted without the RESULT line; logs `~/.claude-scratch/pdfpane/hidden-mar
 | L0 the locks field read as 0 | 22 | 9206 both; 9207 every locked cell |
 | L1 refusal always None | 23 | 9207 every locked cell; 9210 both; 9303 LockedContents |
 | L1b ReadOnly out of the gate | 9 | 9207 ro64, ro-locked192, all704, hl-ro68 |
-| L1c Locked and LockedContents swapped | 10 | 9207 locked128, lc512, hl-locked128, hl-lc516 |
+| L1c Locked and LockedContents swapped | 10 | 9207 locked128, lc512, hl-locked128, hl-lc516 (run on all 13 rows, the review: 16 -- also 9209 ×3, 9210 ×2, 9303's LockedContents arm) |
 | L7 the highlight row ungated | 2 | 9207 hl-locked128, hl-ro68 |
 | L8 the noun back to the kind ("that text") | 6 | 9207 the five Text cells refusing a removal; 9210 undo |
 | L2 found()'s lock check off | 12 | 9208 every refusing arm |
@@ -259,9 +259,9 @@ turns 9302's retry red and leaves 9204 green, because "undrawn" is no longer an 
 9204 arms are pinned by UL (the leaves), so both halves of the fix have their revert, and U3c (rev 3c's code whole)
 is measured beside them.
 
-**Green twice on the built commit** (5eb7022): the 13 rows, both tools, 412 PASS 0 FAIL 0 NOT RUN each run; the moved
+**Green twice on the built commit** (5eb7022): the 13 rows, both tools, 411 PASS 0 FAIL 0 NOT RUN each run (412 in 5eb7022's message counted the RESULT line); the moved
 rows and their neighbours (170, 180, 197, 200, 208, 1540-1542, 1545, 1553, 1556, 1580, 1581) 158 PASS 0 FAIL;
-test_wiring, test_renderer and test_savenet 799 tests OK.
+test_wiring, test_renderer and test_savenet 799 tests OK (recounted at landing with `python3 -m unittest test_wiring test_renderer test_savenet`: 799; the review's 800 came from its own invocation).
 
 **The print probes (the coordinator's call, 2026-11-27: the probe premise follows section 5's declared line).** The
 first gate (195e62f) had two red probes: print_probe T7b/T7c and write_probe's "Print's half of the save" edited
@@ -1136,8 +1136,13 @@ already held its page (`_GEOMETRY_JS`, `_ANNOTS_JS`, `_FLUSH_JS`'s `found` and a
 `_PICTURES_JS`, `_COPY_JS`; the fixture builders and `scan-build-5bea892.js`, test_pictures, test_picture_scan's other
 scripts, annot_probe, listing_probe). test_renderer's p15 pins `_WALK_JS`'s new
 hash; the comments in `_cut_short`, test_timed_save and savenet_probe 265 that called the crash a matter of path
-length say it was the unheld page. W1's `|| frame 73` still reads any crash after SAVED as "not saved"; that is
-another item, not this one.
+length say it was the unheld page. W1's `|| frame 73` still reads any crash after SAVED as "not saved". **Declared (class 3, my call, 2026-11-26):** W1
+reads a mutool exit != 0 after SAVED as 'not saved' (frame 73): the mark stays pending, x.pdf untouched, and the
+bar's 'found it unwritable' is false. No reachable trigger since 40c3bbc (the w1-crash triage 2026-11-26,
+`~/.claude-scratch/pdfpane/w1-crash/README.txt`: 76 real W1 flushes on 19 fixtures, GC-forced included, rc 0;
+nothing after SAVED can throw that did not already succeed before it; stdout ENOSPC exits 0; a timeout or kill
+gives no frame). It is reopened by a console line 'did not save the annotations on the working copy ...' that
+carries a crash or a JS Error.
 
 **Rows.** `savenet_probe.py` 1506 (0c45347), six runs: one highlight saved on a page of commented highlights
 (`commented_highlights`: a mutool script that holds its page, comments of 20-400 characters, seeded), in place and
@@ -3256,6 +3261,10 @@ The design is `~/.claude-scratch/pdfpane/rerun/subplus.md` (§17 for the per-tab
   and poll reads it again. The password, the kept-tab state, the find fallback, the read-backs in flight and the
   renderer found cross only Sublime's reload of an unchanged boot.py (vouched), never an off/on or an upgrade;
   `CLOSED` crosses every unload. `HANDOFF_FORMAT` pins the shape; another number is dropped with a line.
+  **Declared (class 3, my call, 2026-11-26; triage-1126 item 2):** after a plugin reload, a declined tab (a change
+  on disk it asked about and was not let read) shows blank pages until PdfPane: Reload, as the carried build is
+  designed to; the held line is true ('X changed on disk (its date or size) since this tab read it -- PdfPane:
+  Reload reads it again') and nothing is lost.
 
 **How it is tested.** `tools/harness/boot_probe.py` runs boot.py and core/ under Sublime 4213's real loader
 (`PDFPANE_SUBLIME_PLUGIN`; without it the probe skips), every row on both unload orders, each with the revert that
@@ -3901,6 +3910,13 @@ to spare a restored PdfPane tab Sublime's "changed on disk" box (B20). Stage 1 i
 better in every one of them.
 
 ## Where 2026-09-23 left it — READ THIS FIRST
+
+**2026-11-27: marks are what the screen draws, and the file's locks refuse what they name** (branch
+`hidden-marks`): an annotation hidden by its flags (Invisible, Hidden, NoView), on a layer that paints nothing, or a
+review state is not a mark -- not read, not hoverable, not edited; a Locked / ReadOnly / LockedContents mark is read
+like any other and its refused rows are greyed with the reason. Replies are still read as marks: the **reply feature**
+is open (his word 2026-11-26), with its own section. The section: *Which annotations are marks, and the locks the
+file sets*.
 
 **2026-11-24: F15's bar lines are short, and a failed clone's lists say why** (branch `wording`): a refusal of
 another WSL distribution's PDF shows a short line on the bar (the file and both distributions, "-- see the

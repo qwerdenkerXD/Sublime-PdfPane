@@ -3648,7 +3648,7 @@ function printMark(m) {
 }
 """
 
-# The annotations a file already carries.
+# The marks a file already carries: the entries isMark keeps.
 _ANNOTS_JS = _OPEN_JS + _READ_MARK_JS + r"""
 if (locked) {
 	reportLock();
