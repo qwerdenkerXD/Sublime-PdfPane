@@ -106,6 +106,36 @@ step in `flush_pending` (fixed), and five naming calls on views that have no
 file at all — the find diagnostics, the SyncTeX status, the extracted-text
 output and the two self-check views. Nothing else to do.
 
+## Row 1527's flake: PdfPane's own /M dates tie under a clock step  *(built 2026-11-27, branch `t1527`)*
+
+**The cause (class 3, test-only; diagnosis `~/.claude-scratch/pdfpane/flake-1527/README.txt`).** savenet row 1527's
+arm "default, then an edit read back" failed in about 5% of runs. The VM's wall clock steps back ~1.2 s every ~32 s,
+and /M has one-second steps. A step inside the add->t2 window put the U1-2 edit's /M (writeNote's `pdfDate(new
+Date())`) in the add's second (`setModificationDate(new Date())`), across the row's `time.sleep(1.2)`, which is
+monotonic. On that tie the held record IS the later edit's base: `_rebase_held` confirms it, ctrl+z queues the
+removal, and the save removes PdfPane's own note. That is true and loses nothing (the "keep" arm's state). The arm's
+expectation was false on a tie, and so was the undo-edit section's "under the default and claim ... stays refused for
+the session" (now corrected there and in its Declared list).
+
+**The fix (harness only).** `stamped_at` (savenet_probe.py, beside `made_with_text`) sets every date the flush script
+stamps inside its block (the add's and writeNote's) to a fixed date, 2001-01-01 by default, as row 1541's fix did
+(dbab278). The arm's add runs inside it, and the arm now checks that the dates differ. The new arm "in the add's
+second, then an edit read back" stamps t2 with the add's own date and expects what the tie gives: the dates equal, t3
+in the file, "will be removed", the removal alone queued, the note removed, no orphan. The row prints both dates.
+
+**The sweep** (`~/.claude-scratch/pdfpane/t1527/sweep.md`, one line per site): the 39 `time.sleep(1.2)` sites
+(`sleep(1.1` none, all in savenet_probe.py). For each: does its check need two PdfPane-script dates to differ? One does
+(1527, pinned). For the other 38, the verdict rests on an author, a text, a flag, a lock or a fixture date, never on
+the date moving. An instrument confirmed it: in a scratch copy, both of the flush script's stamps were frozen at one
+date, so every pair of PdfPane-script dates ties. Under it, every row with a site or a helper that holds one (1521-1535,
+1540-1546, 1550-1553, 1556, 1562, 1581-1588, 9203-9210, 9302-9304) gave 784 PASS and 1 FAIL, exactly 1527's arm.
+Not swept (declared): reverts whose redness needs a date to move (1521's R2 "date-moving arms", 1540's identity
+revert) can go falsely green on a tie; no product comparison orders /M or mtimes on these paths.
+
+**Rows** 1527 x40 beside a clock logger (`flake-1527/bin/clocklog.py`): 40 PASS. The logger saw 47 steps of about -1.4 s;
+8 runs had one inside the old arm's add->t2 window. Reverts: the add pin off -> the tie arm still passes; the old arm
+with t2 stamped in the add's second -> FAIL as diagnosed ("will be removed", ('remove', 81), the note gone).
+
 ## A bar line goes with what it says: "ctrl+s to do it" after its op is gone, Reload's "reloading"  *(built 2026-11-27, branch `b1-lines`)*
 
 **The findings (triage 1127, `~/.claude-scratch/pdfpane/triage-1127/newest.md`, items 017 and 023; master 9bb4f30).**
@@ -748,11 +778,13 @@ script wrote (with the "Edited by" line under "keep"). Otherwise:
   refusal stays (1529);
 - nothing of the object read back (the report cut after SAVED and R-B's re-read failed, U1-2): kept, and its
   identity goes into `unconfirmed`. ctrl+z on it says "PdfPane: a save of that mark in X was never confirmed -- not
-  taken back" and claims no cause (1527). A later edit of it, read back with its text, clears it only under "keep"
-  with an author, where the unconfirmed save left the record as it was (1527 c); under the default and "claim" that
-  save moved the date, the held record is not the later edit's base, and the mark stays refused for the session --
-  the line still true, since PdfPane cannot tell whether that move was its own (1527 "default, then an edit read
-  back"; declared below);
+  taken back" and claims no cause (1527). A later edit of it, read back with its text, clears it where the
+  unconfirmed save left the record as it was: always under "keep" with an author (1527 c), and under the default and
+  "claim" when that save fell in the held record's own second (/M has one-second steps), which leaves the date as it
+  was -- ctrl+z then queues the removal, true, as under "keep" (1527 "in the add's second, then an edit read back").
+  Where that save moved the date, the held record is not the later edit's base, and the mark stays refused for the
+  session -- the line still true, since PdfPane cannot tell whether that move was its own (1527 "default, then an
+  edit read back", the add stamped long ago; declared below);
 - a held record not `same_record` to `mark.annot` was not the file's before this write (another program changed or
   renumbered it): left exactly as it is, so the next read keeps it unfit (1525).
 
@@ -849,7 +881,8 @@ Logs and the revert edits: `~/.claude-scratch/pdfpane/undo-edit/build/logs/`, `b
 the whole-record gate (pre-existing; its commit asks `same_mark` and `unchanged`, and since the note panel's item the
 rebase takes only a read-back holding PdfPane's text). A `made` entry left `unconfirmed` stays refused for
 the rest of the session -- under "keep" with an author a later edit of it, read back, clears it; under the default
-and "claim" nothing does (the review's finding 4) -- and meanwhile blocks ctrl+z from reaching older marks (Remove
+and "claim" nothing does once its save moved the date (the review's finding 4), and that edit does when the save
+fell in the record's own second (1527's tie arm) -- and meanwhile blocks ctrl+z from reaching older marks (Remove
 by right-click still works). A Split View clone taking over a closed tab (`hand_over`) gets only the pending mirror
 (its ops' `unsure` included), never `made`, `undone` or `unconfirmed`: the old restart-equivalent loss of undo, as
 before. Another program's write in the gap between our SAVED and the re-open that
