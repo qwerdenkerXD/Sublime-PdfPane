@@ -935,8 +935,10 @@ V.VIEWERS[pv.id()] = pw
 pw.layout = Layout(backend.geometry(pt_pdf), chrome=24.0)
 pw.layout.set_width(WIDTH)
 pw.width = WIDTH
+# Red, the one square drawn on screen and printed: blue (NoView|Print) is
+# not a mark (hidden-marks design section 5), so the tab never reads it.
 squares = sorted(backend.annotations(pt_pdf), key=lambda a: a.rects[0][0])
-pw.note_annotation(squares[2], "a note edited before printing")
+pw.note_annotation(squares[0], "a note edited before printing")
 pw.add_pending(PageAnnotation(0, "Highlight", [(20.0, 20.0, 280.0, 40.0)],
                               "", V.HIGHLIGHT_COLOUR))
 

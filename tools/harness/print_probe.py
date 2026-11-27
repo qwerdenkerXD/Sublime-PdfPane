@@ -1627,36 +1627,46 @@ if mupdf is not None:
     view = View(window, file_name=flags, settings={"pdf_pane_path": flags})
     viewer = FakeViewer(view, flags, mupdf, boxes=mupdf.geometry(flags))
     V.VIEWERS[view.id()] = viewer
-    squares = sorted(mupdf.annotations(flags), key=lambda a: a.rects[0][0])
-    red, _green, blue = squares
+    # The marks to remove and to edit must be drawn on screen AND printed:
+    # in annot-flags.pdf that is only red (the Print flag). Blue
+    # (NoView|Print) is printed but hidden on screen, so it is not a mark
+    # (hidden-marks design section 5: a print-only mark can be neither
+    # edited nor removed) and the tab never reads it; green is not printed.
+    # So T7b removes red, and T7b2 edits it on a fresh copy.
+    red = sorted(mupdf.annotations(flags), key=lambda a: a.rects[0][0])[0]
     viewer.pending = [
         V.PendingMark("add", R.PageAnnotation(
             0, "Highlight", [(20.0, 20.0, 280.0, 40.0)], "",
             V.HIGHLIGHT_COLOUR)),
-        V.PendingMark("remove", red),
-        V.PendingMark("note", blue, "edited for the print")]
-    kept = []
+        V.PendingMark("remove", red)]
 
-    def keeping_unlink(path, *a, **k):
-        if os.path.basename(path) == "source.pdf":
-            shutil.copyfile(path, os.path.join(TMP, "printed copy.pdf"))
-            kept.append(path)
-        return real_unlink(path, *a, **k)
+    def print_kept(view, name):
+        """Run the real job for `view`, keeping its source.pdf (the copy
+        the marks and the print rules were written into) as TMP/name.
+        Returns (the job, that copy's path or None)."""
+        kept = []
 
-    os.unlink = keeping_unlink
-    with quiet():
-        html_print(view)
-        job = PR._job
-        wait_job(job, 60)
-    os.unlink = real_unlink
+        def keeping_unlink(path, *a, **k):
+            if os.path.basename(path) == "source.pdf":
+                shutil.copyfile(path, os.path.join(TMP, name))
+                kept.append(path)
+            return real_unlink(path, *a, **k)
+
+        os.unlink = keeping_unlink
+        try:
+            with quiet():
+                html_print(view)
+                job = PR._job
+                wait_job(job, 60)
+        finally:
+            os.unlink = real_unlink
+        return job, (os.path.join(TMP, name) if kept else None)
+
+    job, printed = print_kept(view, "printed copy.pdf")
     check("T7b the real job ran to done", job.final == "done", job.final)
-    printed = os.path.join(TMP, "printed copy.pdf")
-    annots = mupdf.annotations(printed) if kept else []
+    annots = mupdf.annotations(printed) if printed else []
     kinds = sorted(a.kind for a in annots)
     check("T7b the copy has the highlight", "Highlight" in kinds, repr(kinds))
-    check("T7b and the edited note",
-          any(a.contents.startswith("edited for the print") for a in annots),
-          repr([a.contents for a in annots]))
     check("T7b and no red square",
           not [a for a in annots if a.kind == "Square"
                and a.rects[0][0] < 50], repr([a.rects for a in annots]))
@@ -1674,8 +1684,36 @@ if mupdf is not None:
     with open(flags, "rb") as f:
         check("T7b and the tab's own file is untouched", f.read() == tab_bytes)
     check("T7b and its marks are still pending, unchanged",
-          [m.op for m in viewer.pending] == ["add", "remove", "note"]
-          and blue.contents != "edited for the print")
+          [m.op for m in viewer.pending] == ["add", "remove"])
+
+    # T7b2: the same highlight and an edit of red's note, on a fresh copy:
+    # the edit is in the printed copy, the tab's file and its pending list
+    # untouched. Revert: the print's write skipping note edits (red).
+    reset()
+    shutil.copyfile(os.path.join(FIX, "print", "annot-flags.pdf"), flags)
+    with open(flags, "rb") as f:
+        tab_bytes = f.read()
+    view = View(window, file_name=flags, settings={"pdf_pane_path": flags})
+    viewer = FakeViewer(view, flags, mupdf, boxes=mupdf.geometry(flags))
+    V.VIEWERS[view.id()] = viewer
+    red = sorted(mupdf.annotations(flags), key=lambda a: a.rects[0][0])[0]
+    viewer.pending = [
+        V.PendingMark("add", R.PageAnnotation(
+            0, "Highlight", [(20.0, 20.0, 280.0, 40.0)], "",
+            V.HIGHLIGHT_COLOUR)),
+        V.PendingMark("note", red, "edited for the print")]
+    job, printed = print_kept(view, "printed copy, edited.pdf")
+    check("T7b2 the real job ran to done", job.final == "done", job.final)
+    annots = mupdf.annotations(printed) if printed else []
+    check("T7b2 the copy has the edited note",
+          any(a.contents.startswith("edited for the print") for a in annots),
+          repr([a.contents for a in annots]))
+    with open(flags, "rb") as f:
+        check("T7b2 and the tab's own file is untouched",
+              f.read() == tab_bytes)
+    check("T7b2 and its marks are still pending, unchanged",
+          [m.op for m in viewer.pending] == ["add", "note"]
+          and red.contents != "edited for the print")
 
     # T7c (review F8 4): a pending edit that no longer fits the file is
     # not on the paper, and the console says so, as master did -- the
@@ -1687,8 +1725,9 @@ if mupdf is not None:
     view = View(window, file_name=flags, settings={"pdf_pane_path": flags})
     viewer = FakeViewer(view, flags, mupdf, boxes=mupdf.geometry(flags))
     V.VIEWERS[view.id()] = viewer
-    blue = sorted(mupdf.annotations(flags), key=lambda a: a.rects[0][0])[2]
-    stale = copy.copy(blue)
+    # Red: blue (NoView|Print) is no mark (T7b's comment).
+    red = sorted(mupdf.annotations(flags), key=lambda a: a.rects[0][0])[0]
+    stale = copy.copy(red)
     stale.contents = "what the file said before another program"
     viewer.pending = [V.PendingMark("note", stale, "his print edit")]
     with quiet() as said:
@@ -1701,7 +1740,7 @@ if mupdf is not None:
           job.final == "done" and "1 of your unsaved change(s) were not "
           "added to the print" in said and "not written (changed by another "
           "program): %s on page 1, object %d -- your text: \"his print "
-          "edit\"" % (blue.kind, blue.obj) in said, said[-400:])
+          "edit\"" % (red.kind, red.obj) in said, said[-400:])
 
 
 if mupdf is not None:
