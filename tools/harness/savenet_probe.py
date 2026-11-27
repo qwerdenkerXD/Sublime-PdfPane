@@ -23611,6 +23611,77 @@ def _(arm):
                     in_file)))
 
 
+@row(1590, [("ctrl+z of the highlight",), ("ctrl+z of a later act",),
+            ("ctrl+z, a newer line",), ("Discard after the highlight",),
+            ("Discard after Remove",), ("Discard, a newer line",),
+            ("took back, then Discard",)])
+def _(arm):
+    """Triage 017's neighbours (class 1, short-lived): the line that told
+    him to save an op -- the highlight's "highlighted word -- ctrl+s to
+    keep it", Remove's "will be removed -- ctrl+s to do it" -- stood up to
+    SYNC_STATUS_MS after the act that took that op off the pending list.
+    "ctrl+z of the highlight": gone with the ctrl+z (red on master).
+    "ctrl+z of a later act": the highlight, then a note made without a
+    sync line, then ctrl+z takes the note back -- the highlight is still
+    pending and its line, still true, stays. "ctrl+z, a newer line": a
+    sync line written after the highlight's stays. "Discard after the
+    highlight", "Discard after Remove": gone with the Discard (red on
+    master). "Discard, a newer line": a newer line stays. "took back, then
+    Discard": Remove of a pending highlight says "took the highlight back
+    -- it was never saved", which stays true and stays (a second highlight
+    is what Discard drops). Reverts: undo's drop off (ctrl+z of the
+    highlight red); Discard's off (both Discard arms red); the drop without
+    the op test (a later act red); without the generation (both newer-line
+    arms red); the highlight's op not recorded (ctrl+z of the highlight,
+    Discard after the highlight red)."""
+    tag = "row 1590 (%s)" % arm
+    path = copy_of("false save line %s.pdf" % arm.replace(" ", "")
+                   .replace(",", "").replace("+", ""), SMALL)
+    saved_notes(path, ["alpha", "beta"])
+    view, viewer = open_tab(path)
+    annots_ready(viewer)
+    newer = "PdfPane: a newer line (planted)"
+    took_back = "PdfPane: took the highlight back -- it was never saved"
+    if arm == "Discard after Remove":
+        viewer.remove_annotation(record_of(viewer, "alpha"))
+        expect_before = REMOVE_LINE
+    elif arm == "took back, then Discard":
+        mark_elsewhere(viewer)
+        viewer._highlight_done(0, ("word", (72.0, 300.0, 200.0, 318.0)),
+                               None)
+        viewer.remove_annotation(viewer.pending[-1].annot)
+        expect_before = took_back
+    else:
+        viewer._highlight_done(0, ("word", ELSEWHERE), None)
+        expect_before = HIGHLIGHT_LINE
+    if arm == "ctrl+z of a later act":
+        note_mark(viewer, "later")
+    before = view.get_status("pdfpane_sync")
+    if arm in ("ctrl+z, a newer line", "Discard, a newer line"):
+        viewer._set_sync_status(newer)
+    if arm.startswith("ctrl+z"):
+        said = said_by(view, P.PdfPaneUndoMarkCommand)
+    else:
+        del STATUS[:]
+        P.PdfPaneDropPendingCommand(view).run(None)
+        said = list(STATUS)
+    after = view.get_status("pdfpane_sync")
+    left = [(m.op, m.annot.kind) for m in viewer.pending]
+    print("%s: before %r; said %r; after %r; pending %r"
+          % (tag, before, said, after, left))
+    expect_after = {"ctrl+z of a later act": HIGHLIGHT_LINE,
+                    "ctrl+z, a newer line": newer,
+                    "Discard, a newer line": newer,
+                    "took back, then Discard": took_back}.get(arm, "")
+    expect_left = ([("add", "Highlight")] if arm == "ctrl+z of a later act"
+                   else [])
+    check("%s: %s" % (tag, "the line goes with the op it named"
+                      if expect_after == "" else "the line there stays"),
+          before == expect_before and after == expect_after
+          and left == expect_left and said,
+          repr((before, said, after, left)))
+
+
 RELOADING_LINE = "PdfPane: reloading"
 
 
