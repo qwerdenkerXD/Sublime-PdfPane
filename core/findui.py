@@ -968,7 +968,9 @@ class _Window:
         # key's.
         self.ours = False
         # show_panel for find passed the pre-hook since the panel was last
-        # closed or replaced. Find > Find... from the menu reaches no hook.
+        # closed or replaced. Find > Find... from the menu is taken to reach
+        # no hook (unmeasured on 4213, where the Find menu's measured rows
+        # do reach one: PLAN, "What the Find menu reaches on 4213").
         self.hooked = False
         # _reshow's own show_panel is running: _reshow did its opening, so
         # the pre-hook, if it sees it at all, has nothing left to do.
@@ -1565,7 +1567,8 @@ def landed(view):
         #   the landing carrying y=0.0 while the view had been at 11779.
         #   `drag_select` is a click and reveals nothing, which is the
         #   default here. The strongest signal, and blind to a route that
-        #   reaches no hook: the Find menu is one.
+        #   reaches no hook: the Find menu was taken to be one (on 4213 its
+        #   Find Next reaches a pre-hook; Find Previous is unmeasured).
         #
         #   the SHAPE: a match of the query where it starts, under any
         #   options. That is a find's landing the decoder could not place,

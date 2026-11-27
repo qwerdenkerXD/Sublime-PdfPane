@@ -1549,13 +1549,14 @@ SWAPPED_FOR_FIND = ("PdfPane: that panel cannot search a PDF page; the find "
 # cut would put that line on the clipboard -- Sublime copies the whole line
 # when nothing is selected, and the park over the decoys is a selection;
 # they leave the clipboard alone and say what copies text here. Edit >
-# Copy from the menu reaches no hook and still copies the line: accepted,
-# because the caret has to stay where it is for the menu's Find Next to
-# land in the next set.
+# Copy from the menu is taken to reach no hook (unmeasured on 4213, where
+# the Find menu's measured rows do reach one) and then still copies the
+# line: accepted, because the caret has to stay where it is for the menu's
+# Find Next to land in the next set.
 # The fold commands are every one Sublime's default keymaps bind (its
 # Default package, checked 2026-09-13), so from the keys nothing folds or
-# unfolds in a PdfPane tab. Edit > Code Folding from the menu reaches no
-# hook, like every menu command.
+# unfolds in a PdfPane tab. Edit > Code Folding from the menu is taken to
+# reach no hook too (unmeasured on 4213).
 _FOLD_COMMANDS = ("fold", "unfold", "unfold_all", "fold_by_level",
                   "fold_tag_attributes")
 _COPY_COMMANDS = ("copy", "cut")
@@ -4042,8 +4043,11 @@ class PdfPaneListener(sublime_plugin.EventListener):
         # Close Selected Tabs too, which fires no on_pre_close and no
         # on_close (closesel rig, 4215 + 4213): Find All's lists still
         # parked for its heir are told the PDF closed (E10-CS). After an
-        # on_close that told them, nothing is parked: a no-op. The on_close
-        # call stays for a window close, where this hook is unmeasured.
+        # on_close that told them, nothing is parked: a no-op. A window close
+        # fires this hook too, after every view's on_close (closecmds rig,
+        # 2026-11-24, 4215 + 4213); the on_close call stays because
+        # matches.view_gone, right after it, takes the parked lists as told
+        # at that on_close (E10).
         try:
             V.lists_parked_buffer_closed(buffer.id())
         except Exception:
@@ -4434,11 +4438,13 @@ class PdfPaneFindNextCommand(PdfPaneBase):
 
     `from_key` is what the key bindings pass, and it exists because Sublime
     consults is_enabled before running a bound command: a False there
-    hands the key to the next binding, and for f3 that is Sublime's own
-    find_next, which searches the buffer behind the pages rather than the
-    PDF. So a key is always enabled and findui.act decides: it walks, it
-    re-finds the find field's query after escape dropped the search, and it
-    opens find only when the field is empty (docs/PLAN.md, item 1, step 5).
+    swallows the key -- a matched binding whose command is disabled does
+    nothing, and the next binding (for f3 Sublime's own find_next) never
+    gets it (the dev rig's RIG-2 (a), 2026-11-17, measured for ctrl+f; the
+    same dispatch). So a key is always enabled and findui.act decides: it
+    walks, it re-finds the find field's query after escape dropped the
+    search, and it opens find only when the field is empty (docs/PLAN.md,
+    item 1, step 5).
     The palette passes no `from_key` and keeps the greying. A tab on the
     fallback walks as it did before B' (findui.Prompt.walk).
     """
@@ -5644,11 +5650,11 @@ class PdfPaneNoteHereCommand(PdfPaneBase):
     note -- and the menu caption says which it will be, so the entry is
     never a surprise.
 
-    The text arrives through an input panel, which is one line: a note
-    longer than that is possible but cannot be typed with newlines here,
-    and pretending otherwise with a bigger surface would mean building an
-    editor. `show_input_panel` is what Sublime gives, so it is what this
-    uses.
+    The text arrives through an input panel, whose box stays one line high
+    (it never grows, measured 2026-09-08): shift+enter puts a line break in
+    and the note keeps it, but only one line shows while it is typed, and
+    a bigger surface would mean building an editor. `show_input_panel` is
+    what Sublime gives, so it is what this uses.
     """
 
     def want_event(self):
@@ -6685,8 +6691,8 @@ class PdfPaneExtractTextCommand(PdfPaneBase):
 
 
 class PdfPaneOpenExternalCommand(PdfPaneBase):
-    """The escape hatch. PdfPane cannot fill a form or annotate; the system
-    viewer can."""
+    """The escape hatch. PdfPane cannot fill a form, and the marks it makes
+    are highlights and notes; the system viewer does the rest."""
 
     def run(self, edit):
         viewer = self.viewer()

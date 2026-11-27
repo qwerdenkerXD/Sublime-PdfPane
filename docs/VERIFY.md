@@ -29,7 +29,7 @@ anything needing your eye, anything about your keymap or your packages — is
 written down in `docs/PLAN.md`, and what is left in this file is in one of
 those classes or waiting for a sitting.
 
-**Boxes marked [rig] are the rig's, not yours** (classed 2026-09-29): 28 are
+**Boxes marked [rig] are the rig's, not yours** (classed 2026-09-29): 27 are
 left, each answerable by a run of that rig (`../PdfPane-Rig`, frozen since
 2026-10-14) on its clean profile once its next build step (stage 1b) is in.
 Its first batch (2026-10-10) answered five, narrowed two, and found that a PDF
@@ -251,34 +251,18 @@ ctrl+f.
       question as `shift+right`'s for `move_to`. The rig needs both chords on its list
       first. **Log:** the same `pre …: … the reader is at (x, y)` line as
       `shift+right`'s, then a `stray` landing, and no `act`.
-- [ ] [rig] **Replace and Replace All from the replace panel's own two inputs**
-      (new, 2026-09-23, from your note: *"nothing prevents me from opening it
-      in a non-PdfPane Tab and switching to the pdf tab then, same for
-      replacement"*). **The recipe changed on 2026-09-23:** opening the panel
-      over a code tab and switching to the PDF tab now SWAPS it for the find
-      panel, so that route no longer reaches this state. Use Find ▸ Replace…
-      from the menu with the PDF tab already in front — a menu reaches no
-      hook and no target changes, so nothing swaps. Then press each of them
-      with the focus in the query field and again in the replace field. **Working:** *"PdfPane: Replace -- this is a
-      reader"* and *"PdfPane: Replace All -- this is a reader"*, and nothing
-      is written. Until 2026-09-23 only the tab being read-only stopped them,
-      silently. **Log:** `replace_next: answered with a replacement`.
-      *Note, 2026-10-10 (the rig):* the recipe's route is closed too. On 4213 Find ▸
-      Replace… reaches the hook and is swapped for the find panel like ctrl+h, so no route
-      to these two inputs over a PDF tab is known. Until one is, this box cannot be run.
-- [ ] [rig] **alt+f3 from the replace panel's inputs and from incremental find's**
-      (new, 2026-09-23). Same changed recipe as the box above for the replace
-      fields: the Find menu with the PDF tab already in front, or ctrl+i with
-      the focus already in the find field. **Find in Files is easier now:**
+- [ ] [rig] **alt+f3 from incremental find's inputs and from Find in Files'**
+      (new, 2026-09-23). Incremental find: ctrl+i with the focus already in
+      the find field. **Find in Files is easier now:**
       open it over a code tab and click back into the PDF tab — it stays up
       (it is not swapped), so its three inputs are reachable the old way. **Working:** nothing of PdfPane's runs there —
       Sublime's own Find All Under gets the key, because ours searches the
       FIND panel's query and in those fields that is text you are not looking
       at. **Log:** `find_all_under: in a find-family input that is not the
       query field, left alone`.
-      *Note, 2026-10-10 (the rig):* the replace fields' route through the Find menu is
-      closed: Find ▸ Replace… is swapped for the find panel on 4213. Incremental find's and
-      Find in Files' halves stand.
+      *Note, 2026-11-27:* the replace panel's half went, with the box of the replace
+      panel's own two inputs: on 4213 no route reaches those inputs over a PDF tab
+      (PLAN, X-REPLACE-INPUTS).
 - [ ] [rig] **Find in Files is never taken away** (new, 2026-09-23, your rule:
       *"find in files is not tab-only, so it should not be replaced"*). Open
       Find in Files from a PDF tab, type something into *Where*, click a code

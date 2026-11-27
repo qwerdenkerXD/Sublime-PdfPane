@@ -106,6 +106,58 @@ step in `flush_pending` (fixed), and five naming calls on views that have no
 file at all — the find diagnostics, the SyncTeX status, the extracted-text
 output and the two self-check views. Nothing else to do.
 
+## Declared 2026-11-27 (triage)  *(docs and comments only, branch `declare`)*
+
+**What this is.** The class-3 findings of the 2026-11-27 triage of the deferred items
+(`~/.claude-scratch/pdfpane/triage-1127/newest.md` and `older.md`, written against 9bb4f30), declared in one line
+each as the severity rule says: a rare UX-only coincidence gets one line and no design round. Each was re-read on
+96d4f2e before it went in. The lines whose subject has a section went there:
+- *R2-1, a save that runs out of time* (in *Where 2026-09-23 left it*): X-W1-TIMEOUT, X-W1-TMPFULL (002 S1, S3),
+  X-EDIT-GROWTH (005), X-R21-KILLABLE (093).
+- *Tool paths: a path inside WSL on Windows*: X-TP-NOWSL, X-TP-SD1, X-TP-REPORT2, X-TP-EXECVPE, X-TP-SPACE (055).
+- *Print: the pages, the way Sublime prints*: X-PRINT-FRONT (D8).
+- *Every view a full view (C6b)*: X-PROMPT-MODE (096), X-CLONE-FAR-INDEX, X-CLONE-THIRD, X-CLONE-NOANCHOR (097).
+- *Stage 1b, batch 1*: X-REPLACE-INPUTS (D10), with the two VERIFY boxes it takes out.
+
+**Declared (class 3, one line each).**
+- **X-BAR-SYNTAX** (031): Sublime's bar keeps the syntax ("PdfPane Pages") and "Tab Size: 4" on every PDF tab:
+  PdfPane's per-view `show_syntax: False` and `show_indentation: False` read back False and hide nothing (4215 and
+  4213); only the global keys hide them, and those are his. Per view is Sublime's limit, so no guard. Whether the
+  same keys in `PdfPane Pages.sublime-settings` (the syntax layer) work is unmeasured
+  (`~/.claude-scratch/pdfpane/counter/README.txt`, SIDE FINDING; VIEW_SETTINGS' comment corrected with this).
+- **X-RELABEL-HOLD** (037): with a Find All results tab of ~10 k rows open (here "e" over 336 pages), a rebuild's
+  reload holds the UI once at its landing, 577-614 ms: the tab's freeze 520-548 ms on 4215 (560 on 4213),
+  `TabList._relabel` 292-304 ms of it; the page-label underline's `_labels_from_text` (64-66 ms) and
+  `_erase_labels` (30-34 ms), new since 0413c6b, are most of its growth from ~0.4 s. Measured on 903d550 with a
+  per-call wrap on every matches and viewer function, so the absolute ms run somewhat high; `_relabel` and the freeze's
+  call of it are unchanged since (`~/.claude-scratch/pdfpane/f6/README.txt`, side finding S1). A profile of
+  `_relabel` may make it cheap; not done.
+- **X-CLOSED-LOAD** (071): closing a tab while its PDF loads hands the load to its clone, if there is one, and the
+  load runs on to `_loaded` about 15 s after both views are gone: wasted work, nothing shown (the rig on 0278fbb,
+  3 of 3 runs that closed so, `~/.claude-scratch/pdfpane/find-all/rig/README.txt` "Batch 1 build2b (0278fbb)";
+  not re-checked on master).
+- **X-FINDALL-NOTARGET** (073): Find All on a loaded tab whose window has no find target (`findui.target_of`
+  None: the tab activated before its Viewer existed) lists nothing, and the bar shows the tab's page line
+  (`_find_all`'s `say_not_ready`). Whether a real route reaches that state -- the palette's Find All right after
+  an open -- is unmeasured (the batch 1 review).
+- **X-LINK-DOUBLE** (083): a double-click on a phantom `<a>` fires `on_navigate` twice (the Find All rig's UI
+  questions, 2026-11-15, 4215: `~/.claude-scratch/pdfpane/find-all/rig/README.txt` "The UI attack's rig
+  questions"), and PdfPane has no double-click handling, so a double-click on a page link would follow it twice;
+  inferred, never reproduced on a page link, whose href is `subl:pdf_pane_page_click`. The second press is
+  Sublime's dispatch of his second click: no guard.
+- **X-HEIR-RENAME** (085): a rename that lands on disk before a Split View heir's geometry read, before PdfPane
+  hears of it, makes the heir's open fail with "could not open <old name>" (reproduced on 96d4f2e, 2 of 2:
+  `~/.claude-scratch/pdfpane/declare/probe/r7_08b.py`, review 7's r7_08 with the rename moved ahead of
+  `follow_rename`; log `r7_08b.out`). A narrow window: a rename during a hand-over's load.
+- **X-RCLICK-RECOMPILE** (090): a right click within ~150 ms of a recompile's paint resolved on another page on the
+  rig (copy-image-2 at a417901, J8: 2 of 10 on 4215, 5 of 10 on 4213; `~/.claude-scratch/pdfpane/copy-image/rig/README.txt`
+  "Copy Image jobs on a417901"). The cause, the reload rewriting the buffer, is the measurer's inference; `_reloaded`
+  rewrites it only when the page count changes or the buffer is not PdfPane's (as at a417901). Never reproduced on
+  master.
+- **X-REVERT-LOADING** (101): whether `view.is_loading()` reads True during Sublime's Revert is unmeasured;
+  `read_landed` gates on it, so if it does not, a mark made in that gap could land on a tab reading clean. One rig
+  question.
+
 ## A kept tab says no "ctrl+s"; a retired generation writes no sync line  *(built 2026-11-27, branch `kept-line`)*
 
 **The findings (the plugin-reload review, `~/.claude-scratch/pdfpane/f5-reload/review.md`, F3 and F1; master too).**
@@ -3499,9 +3551,23 @@ toolpath_probe tp14 (`carry_out(vouched=True)` with mutool_path set, native and 
   refused before any run names it, with a sentence naming the ways out.
 - **F14's neighbour, SyncTeX status (pre-existing, a false sentence; review C3-7) -- closed 2026-11-21** by *Tool
   trouble on every surface* above: the status tab says the set path's own line, never NOT FOUND or Searched.
-- **SD-1's aside (pre-existing, not the section drop's; rig README *Section part 1 (6653b4b)*):** in 2 of 4 pgfmanual
+- **SD-1's aside -- declared 2026-11-27** as X-TP-SD1 below.
+
+**Declared 2026-11-27 (class 3, one line each; the review's own class-3 list, `~/.claude-scratch/pdfpane/toolpath/review.md`,
+and the triage's item 055, `~/.claude-scratch/pdfpane/triage-1127/newest.md`):**
+- **X-TP-NOWSL:** a WSL tool path set on a Windows with no wsl.exe reads "absent", with no reason in the report:
+  `_probe_failure` takes the FileNotFoundError as "not there" (read on 96d4f2e; the review's probe on the toolpath
+  build, `toolpath/review/rv-new.txt`, "wsl.exe absent": `spec=None report=[]`).
+- **X-TP-SD1** (pre-existing, not the section drop's; rig README *Section part 1 (6653b4b)*): in 2 of 4 pgfmanual
   rebuilds per build a second `geometry()` ran on the text worker beside the read: its index chunk read came back
-  short as the file was replaced, and `_resume_short` re-ran `geometry()`. An extra read; SD-1 passed beside it.
+  short as the file was replaced, and `_resume_short` re-ran `geometry()`. An extra read, nothing shown; SD-1
+  passed beside it.
+- **X-TP-REPORT2** (C3-2): a UTF-16 stdout line goes into the probe's report twice (`_version_of`'s
+  `_probe_failure` and `_wsl_failure_why`); only `report[0]` is read, so nothing shows.
+- **X-TP-EXECVPE** (C3-5, synthetic, unmeasured): an older WSL's `execvpe /x failed 2` shape misses `_WSL_EXEC_RE`
+  (which needs `execvpe(...) failed: `) and reads "WSL could not be started: <that line>": false, but it quotes the
+  line.
+- **X-TP-SPACE** (C3-6): no rig arm runs a WSL tool path with a space (`/opt/my tools/mutool`) through `wsl.exe -e`.
 
 ## The section drop after a rebuild, Part 1  *(built 2026-11-21, branch `section`)*
 
@@ -3761,6 +3827,12 @@ bake per chunk would be one incremental save per chunk into one file the chunks 
 drawing from at once. **Still to be seen** (VERIFY §9): what the browser and the printer
 show.
 
+**Declared 2026-11-27 (class 3; the triage's D8, `~/.claude-scratch/pdfpane/triage-1127/older.md`):**
+**X-PRINT-FRONT** Print from a find-family field prints the tab `window.active_sheet()` names
+(`printing.print_subject`), while find searches its activation-tracked target (`findui.target_of`); after a
+missed activation the two could name different PDF tabs. Never observed; the find fix that would reconcile
+them (print_subject's docstring) is not built.
+
 ## The save net, stage 1  *(built 2026-10-17, branch `save-net-1`; the kept tab 2026-10-18, branch `save-net-371`)*
 
 **What it is for.** A PdfPane tab is file-backed by the PDF (his decision: `${file}`, renames,
@@ -3813,9 +3885,11 @@ replaces this section's refusal path, its timer and its Save As handling, and sa
   refusal on every route, which v3.14 keeps: there is no close scope and no `CLOSE_COMMANDS`; every
   save that cannot write the marks is refused, whatever started it.)*
 - **S4, the clone inherits.** `on_pre_close` hands a keyed tab's keys, reading place and marks to
-  the first other view of its buffer (`V.hand_over`), and the next tick gives it a Viewer through
-  `V.attach` (rebuild_views' loop body, factored out) — unless the clone went too, or the original
-  stayed. A failed load keeps the clone open, keyed and holding its mirror (`V._kept`), where
+  the first other view of its buffer (`V.hand_over`), and gives it a Viewer through `V.attach`
+  (rebuild_views' loop body, factored out) inside that same `on_pre_close` (`V.finish_hand_over`:
+  since 15f there is no next tick and no "the original stayed" branch; a close that takes both views
+  attaches the heir, whose own `on_pre_close` closes that Viewer again, declared F6). A failed load
+  keeps the clone open, keyed and holding its mirror (`V._kept`), where
   `rebuild_views` still uses `_open_failed`. `prepare_view` retargets only a tab that names another
   file, and a tab carrying marks starts modified. Declared by the design and not tested on its
   own: the heir is keyed, so it prints, where a clone used to get `NOT_A_PDFPANE_VIEW`.
@@ -4202,6 +4276,18 @@ third was closed with its marks, and the last showed the PDF's bytes as text.
   prompt keeping whatever stands there, a selection or a caret (rig on 0648453, 4215 and 4213, 3/3: "the" open, alt+r, x gives
   "x"; a typed "the", alt+r, x gives "thex"). A re-shown panel keeps its old caption, so `[regex]` and `[case]` are not seen. Export's path and Print's range stay as
   they are. A note keeps its caret at the end whatever the panel gives (the report of 2026-08-28).
+  **Declared 2026-11-27 (class 3, one line each; the triage's 096 and 097, `~/.claude-scratch/pdfpane/triage-1127/newest.md`):**
+  **X-PROMPT-MODE** on Find's fallback prompt (never seen in real use; the rig forced it with `findui.fall_back`) a
+  mode key applies its mode, but the re-shown panel keeps its old caption, so the mode is not seen while the prompt
+  stays up (the rig on master 0648453, 4215 and 4213, FINDING 1, `~/.claude-scratch/pdfpane/native-open/rig/README.txt`
+  "Master 0648453: panels"). **X-CLONE-FAR-INDEX** with a FAILED index (an interop outage: the index goes through the
+  mutool relay) the first search in a far clone jumped it to page 1 (NO-CLONE3 on f6499ec, the same README's
+  observation (3); outages only, not re-checked since). **X-CLONE-THIRD** with three views, the one that is neither
+  the tab nor the heir keeps its page but not its point at a hand-over, and loses its Back entries (the C6b review,
+  `~/.claude-scratch/pdfpane/native-open/review/clones-b.md` §5, its row 103; `taken_place` still carries the heir's
+  place alone). **X-CLONE-NOANCHOR** `self.last_anchor or anchor` (`Place.reader_anchor`): with no last anchor yet,
+  a reading taken while the rows are no pages stands for one tick; it needs a clone made in the tick before a
+  read-back (the same review §1, row 102).
 - **K3, the save line has no poll writer.** `_save_pending`, the mirror's one writer, ends with
   `refresh_save_status`; so do `_loaded`, `_kept` and `_finish_hand_over` (since 15f `finish_hand_over`, inside
   the original's `on_pre_close`). The count is the keyed
@@ -4254,9 +4340,13 @@ twins, the runs' `A-guard-later-save` and `L1`/`L3` flushing into `REFUSAL` amon
 (F-BOX: RC-K8 found it Sublime's, at 71f10e4 too; accepted, B20 looks for a native way to spare a
 PdfPane tab the question); when two locked tabs are restored, the later panel cancels the earlier,
 and a no-mark tab whose panel was the earlier closes unasked; a transient failure on an unchanged
-file waits for Reload (E-3's price); and RC-K10, open: whether a project's workspace keeps
-`pdf_pane_pending` after its window was closed with Don't Save — if it does, rule 2a and
-`_load_pending` bring back marks he declined.
+file waits for Reload (E-3's price). RC-K10 (whether a project's workspace keeps
+`pdf_pane_pending` after its window was closed with Don't Save, so that rule 2a and
+`_load_pending` would bring back marks he declined) is answered: the session and the workspace do
+keep the list, written before the box, but the tab comes back clean and `judge_restored` drops
+that list at the restart, so no declined mark comes back and none is written twice (the exit-close
+rig's E8, 2026-11-23, 4215, 12 of 12 pairs, Don't Save and Save, plain and project;
+`~/.claude-scratch/pdfpane/exitclose/rig/README.txt`).
 
 **Tests.** `tools/harness/savenet_probe.py` runs rows 1–37 of the design against the real
 `pdfpane.py`/`viewer.py`, real mutool writes and a model of 4213 built only from what was measured
@@ -5072,6 +5162,28 @@ What a save of a PDF tab does now:
       **X-R21-EOF-SAVED** a run that ends on its own just after SAVED, inside the grace, is reported as a timeout
       (the wait ends at SAVED and the kill comes before its end is seen), so its report is taken as cut: one more
       R-B read, nothing lost (the review measured it: the run ended at 2.03 s, "timeout", SAVED in).
+    - **Declared 2026-11-27 (class 3, one line each; the triage, `~/.claude-scratch/pdfpane/triage-1127/newest.md`
+      items 002, 005, 093; each re-read on 96d4f2e):**
+      - **X-W1-TIMEOUT** (002 S1): in place a save that times out after SAVED lands (R-B); through W1 the same save
+        writes nothing and says "timed out ... a save of this file may time out again", which is true. Only a save
+        whose walk passes FLUSH_TIMEOUT reaches it, so far only the synthetic 3000-edit save of X-EDIT-GROWTH; not run
+        live (`~/.claude-scratch/pdfpane/w1-crash/README.txt` S1).
+      - **X-W1-TMPFULL** (002 S3): two full-WSL-/tmp coincidences on W1, both unrun: room for the copy but not for the
+        save gives frame 73's "unwritable" where the cause is the temp folder; room that runs out just after SAVED
+        appends the tail with walk records cut, a "could not be read back"-like residue (w1-crash S3).
+      - **X-EDIT-GROWTH** (005): an edit-only save's time grows faster than its edits (one note edited on each of N
+        pages: 800 pages 10.5 s, 1500 pages 59 s, against 8.6 and 58 s before the raw write); at 3000 it passes
+        FLUSH_TIMEOUT and is cut after SAVED, which R-B handles. No real workload is known (the raw-edit attack r2,
+        `~/.claude-scratch/pdfpane/raw-edit/attack/r2-match.md`, its e3; the 1500-page run on mutool 1.23.10 in
+        `r2-m/out-e3/run.log`).
+      - **X-R21-KILLABLE** (093, the killable reviews' class-3 residues, `~/.claude-scratch/pdfpane/killable/review2.md`
+        R2-2 and R2-3, `review.md` F4 and F5): `_JobApi.adopt` ignores TerminateJobObject's result on its
+        resume-failure path, so if NtResumeProcess and TerminateJobObject both fail, a suspended wsl.exe stays alive,
+        holding no pipe anyone reads (R2-2); `run_bytes` reads `stdout_whole()` after `collect()` returned, a window
+        of microseconds after the grace and a second job kill in which a reader finishing gives an empty output, on
+        the failure side only, inferred from the code (R2-3); test_wiring's `until_eof` pin sees only a keyword use,
+        so a positional `until_eof` at a second call would pass it (F4); the stuck line says "(pid N) was stopped" for
+        a timeout too, which PdfPane did stop (F5).
     - **Rig (dev rig, 2026-11-19; the find-all rig README, *R2-1 (a2fa900)*; VERIFY's three boxes closed):**
       - **RIG-a2b**, 4/4: SAVING reached the host live through wsl.exe at 0.14-0.19 s; the deadline found it
         appending, so the grace started; the kill came within 0-12 ms of SAVED, not after the walk; the bar's
@@ -8380,7 +8492,12 @@ said a menu dispatch *"reaches no hook"*. That was measured once, for File ▸ S
 - **VERIFY:** the recipe of *"Replace and Replace All from the replace panel's own two
   inputs"* and the replace half of the *alt+f3* box go through Find ▸ Replace…, which is
   now measured to be swapped for the find panel. No route to those inputs over a PDF
-  tab is known.
+  tab is known. **Declared 2026-11-27 (the triage's D10, `~/.claude-scratch/pdfpane/triage-1127/older.md`),
+  X-REPLACE-INPUTS (class 3, test-only):** on 4213 no route reaches the replace panel's two inputs over a
+  PDF tab (Find ▸ Replace… and ctrl+h are swapped for the find panel), so the "Replace -- this is a
+  reader" refusals stay as a net that no live box checks. The box that could not be run left VERIFY the
+  same day (VERIFY is the open list only), and so did the replace half of the *alt+f3* box, which keeps
+  its incremental-find and Find in Files halves.
 - **The code's comments, not edited** (they go with whatever code change follows):
   - `pdfpane.py:545-560`;
   - `pdfpane.py:515-523`, whose *"A menu dispatch does not reach on_text_command"* is
@@ -8390,6 +8507,10 @@ said a menu dispatch *"reaches no hook"*. That was measured once, for File ▸ S
   - the stray branch's *"blind to a route that reaches no hook: the Find menu is one"*
     (`findui.py:1348`), and the SHAPE route's *"the Find menu above all"* (`findui.py:1395`,
     `:1432`).
+  - Corrected 2026-11-27, comments only (the triage's D8): the stray branch's line, findui's
+    `hooked` comment on Find… from the menu, and pdfpane.py's Edit ▸ Copy and Edit ▸ Code
+    Folding lines now say "taken to reach no hook" and "unmeasured on 4213". The SHAPE
+    route's *"the Find menu above all"* stays.
 - ~~**README:52** gives *"a command chosen from a menu reaches no package"* as the reason
   File ▸ Print prints the buffer.~~ Gone with print, 2026-10-15: File ▸ Print prints the
   pages now.

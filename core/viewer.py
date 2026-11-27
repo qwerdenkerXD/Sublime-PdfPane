@@ -814,7 +814,8 @@ def _link_label(link):
 # to give an annotation the tooltip over a link it lies on was tried and
 # changes nothing -- annot_probe emitted the identical html both ways,
 # because a link box and an annotation rect are never at exactly the same
-# top. See docs/VERIFY.md for the open bug that needs.
+# top. Whether an annotation on a link should own the tooltip is his open
+# decision: docs/PLAN.md, item 3 ("Decisions waiting for him").
 BAND_RANK_FLASH = 0
 BAND_RANK_HIT = 1
 BAND_RANK_PROBE = 2
@@ -12244,7 +12245,11 @@ VIEW_SETTINGS = {
     # replaced: reported from the editor 2026-08-28, and a direct
     # consequence of clearing the selection below to take the caret off the
     # page. The other two really are booleans; Sublime says so in the same
-    # file. Read there rather than assumed, this time.
+    # file. Read there rather than assumed, this time. But only the line and
+    # column go: set on the view, `show_syntax` and `show_indentation` read
+    # back False and hide nothing on 4213 or 4215 -- the bar still shows
+    # "PdfPane Pages" and "Tab Size: 4"; only the global keys hide them (the
+    # counter rig, 2026-11-24; docs/PLAN.md, X-BAR-SYNTAX).
     "show_line_column": "disabled",
     "show_syntax": False,
     "show_indentation": False,
