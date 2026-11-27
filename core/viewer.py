@@ -16115,7 +16115,9 @@ def shutdown():
     Escape never runs once this generation is retired, and a mark left on
     that one view would eat the next panel's Enter (round-2 F1). Then the
     generation is retired (host.retired, G-1''): from here no timer, worker
-    delivery or panel answer of it runs its code."""
+    delivery or panel answer of it runs its code -- so the lines whose
+    clears are its timers and answers go here too: the forward lines, then,
+    once the Viewers are closed, the sync lines (sync_erase_all)."""
     findui = getattr(_package, "findui", None)
     if findui is not None:
         findui.release_all()
