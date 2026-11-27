@@ -24290,11 +24290,15 @@ def _(route, order, case):
     writes it, ctrl+z and Discard take it off, and no line says "ctrl+s"
     after (all red on master). "a kept heir": ctrl+w, the clone inherits
     Remove's line and its load fails (_kept: no Viewer holds the view), then
-    the reload: gone (red on master). "a newer line": the new Viewer's own
+    the reload: gone (red on master). Since row 1594's fix the keep itself
+    takes it down (kept_lines_gone), so the arm finds it said before the
+    close, gone at the keep, and gone across the reload and past the
+    expiry. "a newer line": the new Viewer's own
     line, written 1 s after the reload, stays past the old line's expiry
     and goes at its own (green on master). Reverts: shutdown's erase off
-    (every arm but "a newer line" red); the erase on the Viewers' places
-    only ("a kept heir" red)."""
+    (every arm but "a newer line" and, since row 1594's fix, "a kept heir"
+    red); the erase on the Viewers' places only ("a kept heir" red before
+    row 1594's fix; since, no arm here tells it)."""
     tag = "row 1593 (%s, the %s order, %s)" % (route, order, case)
     path = copy_of("plugin reload %s %s %s.pdf" % (
         route.replace("/", ""), order, case.replace(" ", "").replace(
@@ -24366,6 +24370,7 @@ def _(route, order, case):
         run_for(1500)
         target[0] = other
         viewer.remove_annotation(record_of(viewer, "alpha"))
+        before = lines()
         old_class = V.Viewer
         real = old_class._read_geometry
         fail = [True]
@@ -24389,11 +24394,14 @@ def _(route, order, case):
         right_after = lines()
         run_for(t0 + V.SYNC_STATUS_MS + 500 - sublime._now[0])
         after = lines()
-        print("%s: kept %r; said %r; right after the reload %r; past the "
-              "expiry %r" % (tag, kept, said, right_after, after))
-        check("%s: the kept heir's line goes at the reload" % tag,
-              kept and said == (REMOVE_LINE,) and right_after == ("",)
-              and after == ("",), repr((kept, said, right_after, after)))
+        print("%s: said %r; kept %r, at the keep %r; right after the reload "
+              "%r; past the expiry %r"
+              % (tag, before, kept, said, right_after, after))
+        check("%s: the kept heir's line goes at the keep, and stays gone "
+              "across the reload" % tag,
+              before == (REMOVE_LINE,) and kept and said == ("",)
+              and right_after == ("",) and after == ("",),
+              repr((before, kept, said, right_after, after)))
         return
     if case.startswith("highlight"):
         viewer._highlight_done(0, ("word", ELSEWHERE), None)

@@ -137,13 +137,16 @@ output and the two self-check views. Nothing else to do.
   - "remove", "highlight": the line is gone at the keep and past the old expiry; the kept line stays; ctrl+s writes
     nothing and says no "ctrl+s".
   - "a second clone": the other clone's line goes too.
-  - "the file gone": the same with the PDF deleted before the close (red on master past the expiry: for good).
+  - "the file gone": the same with the PDF deleted before the close (red on 88554a9 past the expiry: for good).
   - "a newer line": after the keep, Reload opens the tab again and its Viewer says a line before the old expiry. It
     stays past the old expiry and goes at its own.
   - "a held read, a newer line": the same with Copy ▸ Page's held "reading page 1..." and its read held across the
     keep. The held line goes at the keep, and the dropped answer leaves the newer line.
 - 1595, the four reload routes (vouched and off/on, "314" and "33"): the link box answered Cancel with a plugin
   reload inside it. The key is empty right after and past the expiry.
+- 1593's "a kept heir" (4 arms) now expects the line said before the close, gone at the keep, and gone across the
+  reload. So it no longer tells shutdown's erase: with that erase off, 1593 is 52 red, not 56. The section below's
+  "places only" revert is told by no arm now: no row has a sync line on a view with no Viewer at the reload.
 
 **Reverts** (each alone on 3ef431a, rows 1594 and 1595, pycache purged, `PYTHONDONTWRITEBYTECODE=1`):
 - the `sublime.retired` guard off: 1595's 4 red, nothing else;
