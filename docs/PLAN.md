@@ -263,14 +263,26 @@ is measured beside them.
 rows and their neighbours (170, 180, 197, 200, 208, 1540-1542, 1545, 1553, 1556, 1580, 1581) 158 PASS 0 FAIL;
 test_wiring, test_renderer and test_savenet 799 tests OK.
 
-**The full gate on 195e62f (2026-11-27): NOT GREEN, not landed.** Suite 1991 tests OK; savenet_probe 4054 PASS 0 FAIL;
-0 NOT RUN; probes 59, failing 2 -- print_probe (T7b) and write_probe ("Print's half of the save"). Both edit the
-blue square of `print/annot-flags.pdf`, NoView+Print: hidden on screen, so no longer a mark (declared above: a
-print-only mark can be neither edited nor removed), and both crash unpacking the read (3 squares expected, 2 read).
-Both pass on a5545cf. Measured, not committed (`hidden-marks/build-work/print-write-experiment.diff`): with the
-edit moved to the green square (no flags) write_probe passes, and print_probe has one red check, T7b "and the
-edited note" -- the print bake hides green (no Print flag) in the copy, and the copy is read through the filtered
-read. Neither probe is named by the design: how they change is open, the coordinator's call.
+**The print probes (the coordinator's call, 2026-11-27: the probe premise follows section 5's declared line).** The
+first gate (195e62f) had two red probes: print_probe T7b/T7c and write_probe's "Print's half of the save" edited
+the blue square of `print/annot-flags.pdf`, NoView|Print -- printed but hidden on screen, so no longer a mark -- and
+crashed unpacking the read (both green on a5545cf). They chose blue only because it prints. A mark both drawn and
+printed is needed, and in that fixture it is only red (the Print flag); the fixture and the core are unchanged
+(f51aadc):
+- write_probe edits red (`squares[0]`); every check as it was;
+- print_probe T7b keeps the highlight's addition and red's removal with their checks; a new arm T7b2, on a fresh
+  copy, edits red's note with the same highlight: the job done, the edit in the printed copy, the tab's file
+  untouched, the pending list unchanged and red's text not the edit;
+- T7c's stale edit targets red, the same line asserted.
+
+Reverts, each alone (print_probe + write_probe): the print's write skipping note edits -> T7b2 "the copy has the
+edited note" and T7c; write_pending dropping note edits -> T7b2, T7c, and write_probe's "the copy really has the
+edit" with six more note checks; the print ignoring its flush's orphans (T7c's named revert) -> T7c only. Green
+twice: print_probe 225 PASS, write_probe 150 PASS, 0 FAIL, 0 NOT RUN (both run with `PDFPANE_MUTOOL_WIN` set; neither
+has a mutool.exe arm).
+
+**The full gate on f51aadc (2026-11-27):** suite exit 0, 1991 tests OK; probes 59, failing 0; 0 NOT RUN;
+savenet_probe 4054 PASS 0 FAIL.
 
 ## The note panel's Enter: what counts as the same note, and who changed it  *(built 2026-11-26, branch `note-panel`)*
 
