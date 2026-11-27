@@ -134,7 +134,7 @@ the line on for good. That is Remove's "ctrl+s to do it" too, if the poll or act
   emptied by `_drop_text` at a reload first, so its dropped clear no longer matches and does nothing.
 
 **Rows** (`savenet_probe.py` 1592; the held read is held at the backend's `stext`/`text`, inverse search with SyncTeX
-taken as usable and its tool's run held). 25 arms:
+taken as usable and its tool's run held). 24 arms:
 - each held line x the three hand-over routes (ctrl+w, hookless, a save's pre);
 - each held line with the answer coming to the orphan before the adoption;
 - each held line with ctrl+w's closed view still valid, as 4213's is (the `doc_gen` gate);
@@ -213,9 +213,26 @@ row: the 24 red, the 9 green):
   red;
 - taken over a line of the heir's own (no generation-0 test): "the heir's own line" red (3).
 
-**Left as it was.** A second clone beside the heir is cleared by the old Viewer's own clears, which still hold its
-place and run after the pass-on. It is not the heir, and the heir's Viewer has no place for it until it is used. Not
-measured.
+**A second clone beside the heir** is cleared by the old Viewer's own clears, which run after the pass-on -- since
+65bbe85's orphan clear (erasing on the live clone places). Before it (40da998, and master e27422c) that was false for
+ctrl+w: the review's row 9801 is red on master on all 7 arms, green on the build.
+
+**The review (2026-11-27, `~/.claude-scratch/pdfpane/f1-handover/review.md`, hostile rows 9801-9809 in
+`rv/hostile-rows.patch`): land.** Rows 1588-1592 325 PASS; 9 reverts red as named; two clones with the heir closing
+too, a Reload on the heir with the old Reload's answer in flight, Copy on the heir right after the take, all true.
+Declared (class 3, a TRUE line taken down early, nothing false said):
+- **F1:** with two clones, after ctrl+w the old Viewer's expiry takes the heir's newer line off the second clone ~2 s
+  early (9802; allowed by the orphan clear).
+- **F2:** the heir's load fails (`_kept`), a Reload makes a new Viewer, and the old expiry or the old held read's
+  dropped answer, passed on through the closed heir, erases the new Viewer's own line -- with a held read, until that
+  read answers (9807).
+- **F3:** `_set_sync_status` checks `view.is_valid()`, not `_closed`: on 4213 a line the closed old Viewer writes after
+  the hand-over takes the heir's next generation and its passed-on expiry takes the heir's line early (9808 planted; a
+  forward search's `on_stale` retry is a possible trigger, read only).
+- **F5 is its own item (class 1, master too):** after a plugin reload by the REAL route, a sync line never goes --
+  Remove's 'ctrl+s to do it' stays even after the ctrl+s that wrote its op (9804, 9809). The bar-line review's
+  plugin-reload case below used the manual `plugin_reloaded` helper, which retires no generation, so its 'true on the
+  build' does not cover the real route.
 
 ## Row 1527's flake: PdfPane's own /M dates tie under a clock step  *(built 2026-11-27, branch `t1527`)*
 
@@ -324,7 +341,8 @@ landing that read -> failed red.
 
 **The review (2026-11-27, `~/.claude-scratch/pdfpane/b1-lines/review.md`): land.** Rows 1588-1590, 1511, 1518 109 PASS;
 all 13 reverts red as named; hostile sequences (highlight + Remove + ctrl+z + ctrl+s, ctrl+z/ctrl+y, two views, a note
-edit with a Remove, a plugin reload with a line up or during a Reload, Reload of a clone then the tab, a save during a
+edit with a Remove, a plugin reload with a line up or during a Reload (through the manual `plugin_reloaded` helper only
+-- by the real route a sync line never goes, the hand-over review's F5, above), Reload of a clone then the tab, a save during a
 reload, Discard or ctrl+z inside the save's run) true on the build. Three findings, all the same on master:
 - **F1 (class 1, its own item):** after a tab with a clone closes (hookless or ctrl+w), the clone's 'ctrl+s to do it' /
   'ctrl+s to keep it' never goes, not even after a save that wrote its op: the expiry belongs to the old Viewer, whose
