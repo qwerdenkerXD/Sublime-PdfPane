@@ -23879,7 +23879,15 @@ def hand_to_clone(route, view, heir, planted=False):
 
 
 def _hand_to_clone(route, view, heir):
-    if route == "ctrl+w":
+    if route == "ctrl+w, its view still valid":
+        # R17, as 4213 measured it: the view closed by ctrl+w still answers
+        # is_valid(), with its settings, among its buffer's views.
+        L.on_pre_close(view)
+        view.win.views_.remove(view)
+        L.on_close(view)
+        sublime.drain()
+        run_queued()
+    elif route == "ctrl+w":
         L.on_pre_close(view)
         view.win.views_.remove(view)
         view.buf.views.remove(view)
@@ -24058,6 +24066,199 @@ def _(route, case):
               and (not wrote or (extra[0] == ["beta"] if case.startswith(
                   "remove") else extra[1] == 1)),
               repr(log))
+
+
+HELD_LINES = {"word": "PdfPane: looking for the word...",
+              "text": "PdfPane: reading the text...",
+              "page": "PdfPane: reading page 1...",
+              "source": "PdfPane: looking up the source..."}
+
+
+@contextlib.contextmanager
+def held_read(viewer, which, hold):
+    """The held line `which` said by its own press, its read held at
+    `hold`: Highlight ("word", highlight_at) and Copy ▸ Word ("text",
+    copy_unit_at) hold the page's stext, Copy ▸ Page ("page",
+    copy_page_text) the page's text, inverse search ("source",
+    inverse_search_at: SyncTeX taken as usable, page 1 indexed with one
+    span) the tool's run."""
+    planted, workers = [], []
+    # What came of the read's answer: the gen it was posted under, and
+    # whether its callback ran (None: never posted).
+    record = {"posted": None, "ran": False}
+    real_post = viewer._post
+
+    def post(gen, callback, *args, **kwargs):
+        if threading.current_thread() not in workers:
+            return real_post(gen, callback, *args, **kwargs)
+        record["posted"] = gen
+
+        def ran():
+            record["ran"] = True
+            callback()
+        return real_post(gen, ran, *args, **kwargs)
+    viewer._post = post
+
+    def wait():
+        workers.append(threading.current_thread())
+        hold.wait(30)
+
+    def release():
+        """The read goes on; its worker posts its answer and ends."""
+        hold.set()
+        for worker in workers:
+            worker.join(30)
+        sublime.drain()
+    if which in ("word", "text"):
+        def stext(*args, **kwargs):
+            wait()
+            return REAL.stext(*args, **kwargs)
+        BACKEND.stext = stext
+        planted.append("stext")
+        x, y = page_point(viewer, *ELSEWHERE[:2])
+        if which == "word":
+            viewer.highlight_at(x, y)
+        else:
+            viewer.copy_unit_at(x, y, "word")
+    elif which == "page":
+        def text(*args, **kwargs):
+            wait()
+            return REAL.text(*args, **kwargs)
+        BACKEND.text = text
+        planted.append("text")
+        viewer.copy_page_text(0)
+    else:
+        import array
+        viewer.sync_usable = lambda: True
+        viewer.line_boxes[0] = array.array("f", [100.0, 100.0, 300.0, 120.0])
+        viewer._lookup_source = lambda *args: (wait(), ("data",))[1]
+        viewer.inverse_search_at(0, 200.0, 110.0)
+    try:
+        yield release, record
+    finally:
+        release()
+        viewer.__dict__.pop("_post", None)
+        for name in planted:
+            BACKEND.__dict__.pop(name, None)
+
+
+HELD_ARMS = ([(route, which) for route in HANDOVER_ROUTES
+              for which in HELD_LINES]
+             + [("hookless, answered before the adoption", which)
+                for which in HELD_LINES]
+             + [("ctrl+w, its view still valid", which)
+                for which in HELD_LINES]
+             + [(route, "a newer line") for route in HANDOVER_ROUTES]
+             + [("hookless, adopted after the expiry", "Remove's line")])
+
+
+@row(1592, HELD_ARMS)
+def _(route, which):
+    """F1's held lines (the coordinator, 2026-11-27): a held line -- "looking
+    for the word..." (Highlight), "reading the text..." (Copy ▸ Word),
+    "reading page N..." (Copy ▸ Page), "looking up the source..." (inverse
+    search) -- has no expiry; its read's answer takes it down. Said on the
+    tab and its clone, the tab closes and the clone inherits while the read
+    runs: the answer goes to the Viewer that let go, whose _post drops it
+    (its doc_gen moved at close, or its view is gone), and the line stood on
+    the heir for good (red on master). Now the dropped answer takes it down,
+    gated: gone at the answer, on every route (HANDOVER_ROUTES), and when
+    the answer comes to the orphan before its heir is adopted ("hookless,
+    answered before the adoption"), and when the closed view still
+    answers is_valid() as 4213's does after ctrl+w ("ctrl+w, its view still
+    valid": dropped by the doc_gen gate, not the view's). "a newer line":
+    the heir's line written
+    after the hand-over stays at the answer ("word"; green on master).
+    "hookless, adopted after the expiry": Remove's line, its tab closed
+    without a hook and the clone adopted only after SYNC_STATUS_MS -- the
+    expiry, which came to the orphan, took the clone's line down (red on
+    master and on 40da998: the orphan's clear asked its own closed view).
+    Reverts: the dropped answer clears nothing (every held arm red); the
+    clear of whatever line is current, not the held one's generation (a
+    newer line red); no drop at the view's gate (every held arm but "its
+    view still valid" red); none at the doc_gen gate ("its view still
+    valid" red); the orphan's clear gated on its own view again (answered
+    before the adoption, adopted after the expiry red); each writer's own
+    drop off (that line's held arms red)."""
+    tag = "row 1592 (%s, %s)" % (route, which)
+    path = copy_of("held line %s %s.pdf" % (
+        route.split(",")[0].replace("'", "").replace(" ", "")[:8],
+        which.replace(" ", "").replace("'", "")), SMALL)
+    saved_notes(path, ["alpha", "beta"])
+    view, viewer = open_tab(path)
+    annots_ready(viewer)
+    heir = clone(view)
+    run_for(1500)
+    newer = "PdfPane: a newer line (planted after the hand-over)"
+    if which == "Remove's line":
+        viewer.remove_annotation(record_of(viewer, "alpha"))
+        said = heir.get_status("pdfpane_sync")
+        with no_event_adoption():
+            hookless_close(view, "nein")
+            run_for(V.SYNC_STATUS_MS + 500)
+            orphaned = heir.get_status("pdfpane_sync")
+        hook(heir, "on_activated")
+        wait_for(lambda: V.for_view(heir) is not None
+                 and V.for_view(heir).layout is not None)
+        sublime.drain()
+        after = heir.get_status("pdfpane_sync")
+        print("%s: said %r; past the expiry, orphaned %r; adopted %r; ops %r"
+              % (tag, said, orphaned, after, ops(V.for_view(heir))))
+        check("%s: the expiry that came to the orphan took the clone's line "
+              "down" % tag,
+              said == REMOVE_LINE and orphaned == "" and after == ""
+              and V.for_view(heir) is not None, repr((said, orphaned, after)))
+        return
+    line = HELD_LINES["word" if which == "a newer line" else which]
+    hold = threading.Event()
+    before = None
+    with held_read(viewer, "word" if which == "a newer line" else which,
+                   hold) as (release, record):
+        said = (view.get_status("pdfpane_sync"),
+                heir.get_status("pdfpane_sync"))
+        if route.startswith("hookless, answered"):
+            hookless_close(view, "nein")
+            with no_event_adoption():
+                release()
+                run_for(500)
+                before = heir.get_status("pdfpane_sync")
+            hook(heir, "on_activated")
+        else:
+            hand_to_clone(route, view, heir)
+        wait_for(lambda: V.for_view(heir) is not None
+                 and V.for_view(heir).layout is not None)
+        sublime.drain()
+        heir_viewer = V.for_view(heir)
+        handed = heir.get_status("pdfpane_sync")
+        if which == "a newer line":
+            heir_viewer._set_sync_status(newer)
+        release()
+    run_for(500)
+    after = heir.get_status("pdfpane_sync")
+    # Dropped by _post's gate: posted under a gen the closed Viewer's
+    # doc_gen has left (close moves it), or its view gone; never run.
+    dropped = (record["posted"] is not None and not record["ran"]
+               and (record["posted"] != viewer.doc_gen
+                    or not viewer.view.is_valid()))
+    print("%s: said %r; answered as an orphan %r; handed %r; after the "
+          "answer %r; the answer: posted under %r, doc_gen %r, view valid "
+          "%r, ran %r" % (tag, said, before, handed, after, record["posted"],
+                          viewer.doc_gen, viewer.view.is_valid(),
+                          record["ran"]))
+    if which == "a newer line":
+        check("%s: the heir's newer line stays at the dropped answer" % tag,
+              said == (line, line) and handed == line and after == newer
+              and dropped, repr((said, handed, after, record)))
+    elif before is not None:
+        check("%s: the answer dropped by the orphan took the clone's line "
+              "down; the heir says none" % tag,
+              said == (line, line) and before == "" and after == ""
+              and dropped, repr((said, before, handed, after, record)))
+    else:
+        check("%s: the held line stands while its read runs, and goes at "
+              "the dropped answer" % tag,
+              said == (line, line) and handed == line and after == ""
+              and dropped, repr((said, handed, after, record)))
 
 
 # ------------------------------------------------------------------- run

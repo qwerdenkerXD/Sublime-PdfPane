@@ -7392,6 +7392,7 @@ class Viewer:
             return
         gen, version = self.doc_gen, self.version
         self._set_sync_status("PdfPane: looking for the word...", hold=True)
+        dropped = self._held_line_dropped()
 
         def work():
             try:
@@ -7408,7 +7409,8 @@ class Viewer:
             self._post(gen, lambda: self.kept_read(
                 version, after, "highlighted",
                 lambda: self.highlight_at(x, y),
-                lambda: self._highlight_done(page, word, error)))
+                lambda: self._highlight_done(page, word, error)),
+                dropped=dropped)
 
         threading.Thread(target=work, daemon=True).start()
 
@@ -7467,6 +7469,7 @@ class Viewer:
             return
         gen, version = self.doc_gen, self.version
         self._set_sync_status("PdfPane: reading the text...", hold=True)
+        dropped = self._held_line_dropped()
 
         def work():
             try:
@@ -7492,7 +7495,8 @@ class Viewer:
             self._post(gen, lambda: self.kept_read(
                 version, after, "copied",
                 lambda: self.copy_unit_at(x, y, unit),
-                lambda: self._copy_done(unit, found, error)))
+                lambda: self._copy_done(unit, found, error)),
+                dropped=dropped)
 
         threading.Thread(target=work, daemon=True).start()
 
@@ -7725,6 +7729,7 @@ class Viewer:
         if self.read_refused():
             return
         self._set_sync_status("PdfPane: reading page %d..." % (page + 1), hold=True)
+        dropped = self._held_line_dropped()
         gen, version = self.doc_gen, self.version
 
         def work():
@@ -7740,7 +7745,8 @@ class Viewer:
             self._post(gen, lambda: self.kept_read(
                 version, after, "copied",
                 lambda: self.copy_page_text(page),
-                lambda: self._copy_done("page", found, error)))
+                lambda: self._copy_done("page", found, error)),
+                dropped=dropped)
 
         threading.Thread(target=work, daemon=True).start()
 
@@ -9115,7 +9121,8 @@ class Viewer:
               "(span %d of %d)" % (page + 1, sx, sy, index, len(boxes) // 4))
         self._set_sync_status("PdfPane: looking up the source...", hold=True)
         threading.Thread(target=self._run_inverse, daemon=True,
-                         args=(self.doc_gen, page, sx, sy)).start()
+                         args=(self.doc_gen, page, sx, sy,
+                               self._held_line_dropped())).start()
 
     def _navigate(self, href):
         """A hotspot was clicked.
@@ -9312,8 +9319,26 @@ class Viewer:
             self._sync_heir.clear_sync_status(gen)
         if gen is not None and gen != self.sync_status_gen:
             return
-        if self.view.is_valid():
-            self.unsay("pdfpane_sync")
+        # An orphan (its tab closed with no hook, its view gone) still
+        # clears its clones' places: the heir it hands on to later takes
+        # what stands there (take_sync_lines), and an expiry or a dropped
+        # answer lost here would leave the line for good.
+        for place in self.live_places():
+            if not place.tab or self.view.is_valid():
+                place.erase_status("pdfpane_sync")
+
+    def _held_line_dropped(self):
+        """For the held line just said ("looking for the word...", "reading
+        the text...", "reading page N...", "looking up the source..."):
+        what takes it down when its read's answer is dropped (_post's
+        `dropped`). It has no expiry, and only that answer ended it: after a
+        hand-over the answer comes to the closed Viewer, whose doc_gen moved
+        at close, or to an orphan whose view is gone, and the line stood on
+        the heir for good. Gated by its generation, so a newer line stays;
+        through the hand-over's pass-on (clear_sync_status) it reaches the
+        heir."""
+        held = self.sync_status_gen
+        return lambda: self.clear_sync_status(held)
 
     def take_sync_lines(self, old):
         """A hand-over (finish_hand_over): the heir's view still shows the
@@ -9542,7 +9567,8 @@ class Viewer:
             tell_source),
             on_stale=again)
 
-    def _post(self, gen, callback, on_stale=None, late_line=True):
+    def _post(self, gen, callback, on_stale=None, late_line=True,
+              dropped=None):
         """Run `callback` on the UI thread if the document has not moved on.
 
         `on_stale` is for the one case where "the document reloaded while we
@@ -9552,14 +9578,22 @@ class Viewer:
 
         `late_line` False for work that answers nothing he pressed (the
         index's re-pick): K-8's late line would be false for it.
+
+        `dropped`, for work whose held line waits for this answer
+        (_held_line_dropped): called instead when the answer is dropped --
+        its view gone, or the document moved on with no `on_stale`.
         """
         def guarded():
             if not self.view.is_valid():
+                if dropped is not None:
+                    dropped()
                 return
             if gen == self.doc_gen:
                 callback()
             elif on_stale is not None:
                 on_stale()
+            elif dropped is not None:
+                dropped()
         # The answer to something he pressed: it says so if it comes after
         # this generation stopped (round-2 F2 (b)).
         sublime.set_timeout(guarded, 0, late_line=late_line)
@@ -9951,7 +9985,7 @@ class Viewer:
             path = synctex.input_path(from_tool(spec, hit.path), self.path)
         return ("found", hit, path, error, stale, behind)
 
-    def _run_inverse(self, gen, page, x_pt, y_pt):
+    def _run_inverse(self, gen, page, x_pt, y_pt, dropped=None):
         # Guarded for the same reason as _run_forward, and more urgently:
         # from_tool() raises for a source file that lives inside WSL when the
         # distro is unknown, and a click that produces a console traceback
@@ -9962,15 +9996,17 @@ class Viewer:
             message = declined.said_text(e)
             _console_detail(message)
             return self._post(gen, lambda: self._set_sync_status(
-                "PdfPane: SyncTeX failed%s" % declined.reason(message)))
+                "PdfPane: SyncTeX failed%s" % declined.reason(message)),
+                dropped=dropped)
         if found[0] == "tool":
             # A press, as the one refused before the lookup (re-check RC1).
-            return self._post(gen, lambda: self._sync_missing_tool(loud=True))
+            return self._post(gen, lambda: self._sync_missing_tool(loud=True),
+                              dropped=dropped)
         if found[0] == "data":
-            return self._post(gen, self._sync_no_data)
+            return self._post(gen, self._sync_no_data, dropped=dropped)
         _kind, hit, path, error, stale, behind = found
         self._post(gen, lambda: self._inverse_done(hit, path, error, stale,
-                                                   behind))
+                                                   behind), dropped=dropped)
 
     def _inverse_done(self, hit, path, error, stale=False, behind=0.0):
         if error:
