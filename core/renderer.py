@@ -221,6 +221,13 @@ _MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun",
            "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
 
 
+# The annotation flags PdfPane honours (ISO 32000-1 Table 165): ReadOnly
+# (64) refuses every change, Locked (128) a removal (and an edit keeps the
+# author), LockedContents (512) an edit of the text.
+READ_ONLY, LOCKED, LOCKED_CONTENTS = 64, 128, 512
+LOCKS = READ_ONLY | LOCKED | LOCKED_CONTENTS
+
+
 class PageAnnotation:
     """One annotation already in a document.
 
@@ -263,10 +270,11 @@ class PageAnnotation:
     """
 
     __slots__ = ("page", "kind", "rects", "contents", "colour",
-                 "author", "when", "obj", "record", "serial")
+                 "author", "when", "obj", "record", "serial", "locks")
 
     def __init__(self, page, kind, rects, contents="", colour=None,
-                 author="", when="", obj=0, record=None, serial=None):
+                 author="", when="", obj=0, record=None, serial=None,
+                 locks=0):
         self.page = page            # 0-based
         self.kind = kind            # "Highlight", "Text", "Square", ...
         self.rects = list(rects)    # [(x0, y0, x1, y1), ...]
@@ -277,6 +285,7 @@ class PageAnnotation:
         self.obj = obj              # its object number, 0 for none
         self.record = record        # readMark's (colour, author, date)
         self.serial = serial        # a pending mark's identity, or None
+        self.locks = locks          # /F & LOCKS as read: 0 for none
 
     def byline(self):
         """"R. Marginal, 20 Aug 2024", or as much of it as the file says.
@@ -3583,8 +3592,45 @@ function readMark(i, j, a) {
 		var o = a.getObject();
 		if (o.isIndirect()) obj = o.asIndirect();
 	} catch (e) { obj = 0; }
+	/* ReadOnly, Locked, LockedContents (LOCKS): a mask, never an equality
+	 * -- 1.28.5 ORs NoZoom|NoRotate into a Text's flags (MEASURED). */
+	var locks = 0;
+	try { locks = a.getFlags() & LOCKS; } catch (e) { locks = 0; }
 	return {page: i, index: j, obj: obj, kind: kind, contents: contents,
-	        colour: colour, author: author, when: when, rects: rects};
+	        colour: colour, author: author, when: when, rects: rects,
+	        locks: locks};
+}
+/* Which annotations are MARKS (hidden-marks design rev 3c, section 1): an
+ * entry of a page's getAnnotations() that the screen draws, by mupdf's
+ * view rule: none of Invisible (1), Hidden (2), NoView (32) -- on every
+ * type; ToggleNoView ignored -- and, in a document with layers
+ * (/OCProperties in the catalog), the mark's own run() paints something.
+ * Without /OCProperties no optional content hides anything, so nothing is
+ * run (MEASURED, 1.23.10 and 1.28.5). Replies, groups and review states
+ * are the reply feature's (not yet): a drawn one is a mark here. */
+var NOT_SHOWN = 1 | 2 | 32;
+var READ_ONLY = 64, LOCKED = 128, LOCKED_CONTENTS = 512;
+var LOCKS = READ_ONLY | LOCKED | LOCKED_CONTENTS;
+function layered(d) {
+	try {
+		var root = d.getTrailer().get("Root");
+		var ocp = root ? root.get("OCProperties") : null;
+		return ocp !== null && ocp !== undefined && ocp.isDictionary();
+	} catch (e) { return false; }
+}
+function inked(a) {
+	var c = {n: 0};
+	var f = function () { c.n++; };
+	a.run({fillPath: f, strokePath: f, fillShade: f, fillImage: f,
+	       fillImageMask: f, fillText: f, strokeText: f}, Matrix.identity);
+	return c.n > 0;
+}
+function isMark(a, layers) {
+	try { if (a.getFlags() & NOT_SHOWN) return false; } catch (e) { }
+	if (layers) {
+		try { return inked(a); } catch (e) { return true; }
+	}
+	return true;
 }
 function printMark(m) {
 	for (var k = 0; k < m.rects.length; k++) {
@@ -3597,7 +3643,7 @@ function printMark(m) {
 		      r[0] + "\t" + r[1] + "\t" + r[2] + "\t" + r[3] + "\t" +
 		      m.kind.replace(/[\r\n\t]+/g, " ") + "\t" + m.colour +
 		      "\t" + JSON.stringify(m.author) + "\t" + m.when +
-		      "\t" + JSON.stringify(m.contents));
+		      "\t" + m.locks + "\t" + JSON.stringify(m.contents));
 	}
 }
 """
@@ -3607,13 +3653,14 @@ _ANNOTS_JS = _OPEN_JS + _READ_MARK_JS + r"""
 if (locked) {
 	reportLock();
 } else {
-	var n = doc.countPages();
+	var n = doc.countPages(), layers = layered(doc);
 	for (var i = 0; i < n; i++) {
 		var page = doc.loadPage(i);
 		var annots = [];
 		try { annots = page.getAnnotations(); } catch (e) { annots = []; }
 		for (var j = 0; j < annots.length; j++)
-			printMark(readMark(i, j, annots[j]));
+			if (isMark(annots[j], layers))
+				printMark(readMark(i, j, annots[j]));
 	}
 }
 """
@@ -3649,8 +3696,10 @@ if (locked) {
 # op was made against, every field but its contents (M3, K2: by kind and
 # rects alone a removal after a renumbering deleted a colleague's green
 # twin, and the save reported success), and its contents must still be the
-# op's base (M5): else the op is ORPHANED -- printed, nothing changed --
-# never applied elsewhere. A removal deletes every entry of the number on
+# op's base (M5), a mark the screen still draws ("hidden", "undrawn") and
+# one the file's locks do not close to the op ("locked"; hidden-marks):
+# else the op is ORPHANED -- printed, nothing changed -- never applied
+# elsewhere. A removal deletes every entry of the number on
 # that page (M8). An addition whose page the file no longer has is orphaned
 # too, not the end of the run (K3: "Page not found", nothing written).
 # Every removal and edit is matched in ONE pass before the run's first write
@@ -3690,7 +3739,7 @@ _MARKUP_KINDS = ("Highlight", "Underline", "StrikeOut", "Squiggly")
 # 139 3/3 unheld, 0 held; savenet_probe 1506).
 _WALK_JS = r"""
 function walk(d, pages, objs) {
-	var n = d.countPages();
+	var n = d.countPages(), layers = layered(d);
 	for (var i = 0; i < pages.length; i++) {
 		var p = pages[i];
 		var an = [];
@@ -3701,6 +3750,7 @@ function walk(d, pages, objs) {
 			catch (e) { an = []; }
 		}
 		for (var j = 0; j < an.length; j++) {
+			if (!isMark(an[j], layers)) continue;
 			var m = readMark(p, j, an[j]);
 			if (m.obj > 0 && objs[m.obj]) printMark(m);
 		}
@@ -3778,9 +3828,14 @@ function writeNote(a, s) {
 			dicts.push(popup);
 	}
 	var drawn = drawsText(a), when = pdfDate(new Date());
+	/* Locked forbids changing the mark's properties, not its contents
+	 * (ISO 32000-1 Table 165): its author stays under claim. */
+	var keepAuthor = false;
+	try { keepAuthor = (a.getFlags() & LOCKED) !== 0; } catch (e) { }
 	for (var k = 0; k < dicts.length; k++) {
 		var d = dicts[k], own = k === 0;
-		if (s.claim && s.author && (own || d.get("T") !== null))
+		if (s.claim && s.author && !keepAuthor &&
+		    (own || d.get("T") !== null))
 			d.put("T", doc.newString(s.author));
 		if (s.claim && (own || d.get("M") !== null))
 			d.put("M", doc.newString(when));
@@ -3794,7 +3849,12 @@ function writeNote(a, s) {
 	}
 }
 /* The entries of op s's mark on its page, or [] after printing it as an
- * orphan: gone, another mark under its number, or edited since. */
+ * orphan, by its reason: "gone" (no page or no entry of its number),
+ * "hidden" (its flags hide it now), "locked" (a lock refuses this op),
+ * "another" (another record under its number), "edited" (its text is not
+ * the op's base) or "undrawn" (its flags are clear, but in a layered
+ * document it paints nothing). An addition's own reason, "page", is
+ * printed by the add loop. */
 function found(what, i, s) {
 	if (!(s.obj > 0) || s.page < 0 || s.page >= doc.countPages()) {
 		print("ORPHAN\t" + what + "\t" + i + "\tgone");
@@ -3806,6 +3866,19 @@ function found(what, i, s) {
 		print("ORPHAN\t" + what + "\t" + i + "\tgone");
 		return [];
 	}
+	var flags = 0;
+	try { flags = hits[0].getFlags(); } catch (e) { flags = 0; }
+	if (flags & NOT_SHOWN) {
+		/* Not a mark now: its flags hide it -- another program's, PdfPane
+		 * never writes /F. */
+		print("ORPHAN\t" + what + "\t" + i + "\thidden");
+		return [];
+	}
+	if (flags & (READ_ONLY | (what === "remove" ? LOCKED : LOCKED_CONTENTS))) {
+		/* Locked since the read (the tab refuses it before). */
+		print("ORPHAN\t" + what + "\t" + i + "\tlocked");
+		return [];
+	}
 	var m = readMark(s.page, -1, hits[0]);
 	if (!fits(m, s.record)) {
 		print("ORPHAN\t" + what + "\t" + i + "\tanother");
@@ -3813,6 +3886,17 @@ function found(what, i, s) {
 	}
 	if (noteText(m.contents) !== s.base) {
 		print("ORPHAN\t" + what + "\t" + i + "\tedited");
+		return [];
+	}
+	if (!isMark(hits[0], layered(doc))) {
+		/* Not a mark now, its flags clear: in a layered document it paints
+		 * nothing -- a layer switched off, or a look emptied. Tested after
+		 * the record and the text, so it is never PdfPane's own: an op is
+		 * queued only for a text other than its base, so an own write that
+		 * left the mark undrawn changed its text (or its record) and
+		 * orphans above as "edited" or "another" (hidden-marks delta check,
+		 * finding 1). */
+		print("ORPHAN\t" + what + "\t" + i + "\tundrawn");
 		return [];
 	}
 	return [page, hits];
@@ -4959,11 +5043,11 @@ def _not_whole(lines, pages_of):
     entry or page follows it; else it was cut, or never reached."""
     events = []
     for line in lines:
-        fields = line.split("\t", 12)
+        fields = line.split("\t", 13)
         try:
             if fields[0] == "WALKED" and len(fields) == 2:
                 events.append((int(fields[1]),))
-            elif fields[0] == "N" and len(fields) == 13:
+            elif fields[0] == "N" and len(fields) == 14:
                 events.append((int(fields[1]), int(fields[2]),
                                int(fields[3])))
         except ValueError:
@@ -5051,8 +5135,8 @@ def _parse_marks(lines):
     for line in lines:
         if not line.startswith("N\t"):
             continue
-        fields = line.split("\t", 12)
-        if len(fields) < 13:
+        fields = line.split("\t", 13)
+        if len(fields) < 14:
             continue
         try:
             page = int(fields[1])
@@ -5088,9 +5172,9 @@ def _parse_marks(lines):
             when = stamp if stamp and stamp >= "1990" else ""
             try:
                 # JSON on the wire, so a note keeps its line breaks.
-                contents = json.loads(fields[12])
+                contents = json.loads(fields[13])
             except ValueError:
-                contents = fields[12]
+                contents = fields[13]
             if not isinstance(contents, str):
                 contents = str(contents)
             # \r\n and a bare \r both mean a line break in a PDF string;
@@ -5099,9 +5183,13 @@ def _parse_marks(lines):
             # The rects arrive in the order mupdf reports the quads, which
             # is reading order within the annotation. `record` is the
             # fields as readMark printed them, which a script validates.
+            try:
+                locks = int(fields[12]) & LOCKS
+            except ValueError:
+                locks = 0
             found[key] = PageAnnotation(
                 page, fields[8], [], contents, colour, author, when, obj,
-                (fields[9], author, stamp))
+                (fields[9], author, stamp), locks=locks)
             order.append(key)
         if found[key] is not None:
             found[key].rects.append(rect)
@@ -5111,9 +5199,12 @@ def _parse_marks(lines):
 class Flushed:
     """What one run of _FLUSH_JS did: `removed` {removal's index: entries
     deleted}, `changed` {edit's index}, `added` {addition's index: its
-    object number}, `orphans` [(op, index, why)] -- "gone", "another" (its
-    number names another record now) or "edited" (not its base), or
-    "page" for an addition whose page the file no longer has -- and
+    object number}, `orphans` [(op, index, why)] -- "gone" (no entry of
+    its number on its page), "another" (its number names another record
+    now), "edited" (not its base), "hidden" (its flags hide it now),
+    "undrawn" (its flags clear, it paints nothing in a layered document),
+    "locked" (a lock in the file refuses the op), or "page" for an
+    addition whose page the file no longer has -- and
     `records`, every entry of each object it edited or added, read afresh
     from the saved file (M4)."""
 

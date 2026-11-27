@@ -2909,8 +2909,19 @@ class TestTheSaveNet(unittest.TestCase):
          "keeps it", None),
         ("pdfpane.py", "PdfPane: that note was moved, recoloured or replaced "
          "by another program -- your text is in the console", None),
-        ("pdfpane.py", "PdfPane: that note is gone -- your text is in the "
-         "console", None),
+        ("pdfpane.py", "PdfPane: that note was removed or hidden -- your "
+         "text is in the console", None),
+        # The locks the file sets (hidden-marks rev 3b, his decision
+        # 2026-11-26: honour them; refused rows greyed with the reason).
+        ("viewer.py", "PdfPane: that %s is read-only in the file -- it "
+         "cannot be changed", None),
+        ("viewer.py", "PdfPane: that %s is locked in the file -- it cannot "
+         "be removed", None),
+        ("viewer.py", "PdfPane: that note's text is locked in the file -- it "
+         "cannot be edited", None),
+        ("viewer.py", "it is locked in the file", None),
+        ("viewer.py", "PdfPane: %d of your change(s) touch marks locked in %s "
+         "-- they were not written; the console lists them", None),
         ("pdfpane.py", "PdfPane: %s is no longer open -- your note text is "
          "in the console", None),
         ("pdfpane.py", "PdfPane: %s has not finished loading -- press Enter "
@@ -3530,7 +3541,7 @@ class TestTheKeptTab(unittest.TestCase):
         self.assertIn("V.unchanged(base, mark, panel.contents)", code)
         self.assertNotIn("same_record", code)
         self.assertLess(code.index("V.same_mark(base, mark)"),
-                        code.index("that note is gone"))
+                        code.index("that note was removed or hidden"))
         # The offer only after PdfPane's own unconfirmed write, and only
         # for a change that write could have made.
         self.assertIn("panel.own_unconfirmed is not None", code)

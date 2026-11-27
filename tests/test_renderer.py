@@ -5223,7 +5223,8 @@ Date.now = function () {
         """p15 (DRY): `function walkOutline` once in the source, spliced
         into both scripts and into no save script; the save walk _WALK_JS
         as it was at 3408fb7 but for its Page held in `pg` (class-1 (A),
-        2026-11-25); geometry() is geometry_outline(walk=False)'s boxes, by
+        2026-11-25) and its marks only (isMark, hidden-marks rev 3b,
+        2026-11-26); geometry() is geometry_outline(walk=False)'s boxes, by
         source and on the fixtures."""
         with open(os.path.join(CORE, "renderer.py"), encoding="utf-8") as fh:
             source = fh.read()
@@ -5235,7 +5236,7 @@ Date.now = function () {
         import hashlib
         self.assertEqual(
             hashlib.sha256(renderer._WALK_JS.encode("utf-8")).hexdigest(),
-            "2219eabf475817752860ce3f0a384c7041cee51550d012429d2d067ac05851f8")
+            "aa559ba69b441ec1f2ee4f0823c8b6990fd6aff155c3db94779ca78857d89a07")
         import ast
         tree = ast.parse(source)
         mupdf = next(n for n in tree.body if isinstance(n, ast.ClassDef)

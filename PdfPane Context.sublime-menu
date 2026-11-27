@@ -28,6 +28,13 @@
 //     only gate an entry has, and an entry must never offer what it will
 //     refuse.
 //
+//   * ONE sanctioned exception (his decision 2026-11-26, "Greyed, with the
+//     reason"): over a note the file locks (ReadOnly, Locked,
+//     LockedContents), the edit and remove rows -- and the highlight row's
+//     "Remove this highlight" -- stay, DISABLED, their caption ending in
+//     the reason ("-- it is locked"). Hidden, the note row would fall back
+//     to "Add a note here" over the locked note.
+//
 // The find entries are NOT here. They belong to the find panel's input,
 // which is a different view and still gets Sublime's own menu -- so they
 // stay in Context.sublime-menu, gated by is_visible() as before.

@@ -5238,20 +5238,30 @@ class PdfPaneHighlightHereCommand(PdfPaneBase):
         # beside the paper) and where it stayed on blank paper afterwards.
         return self.text_under(event) is not False
 
-    def is_enabled(self, event=None):
-        return self.is_visible(event)
-
-    def description(self, event=None):
+    def _held(self, event):
         viewer, annot = self._under(event)
         if annot is None:
             annot = _MENU_TARGET.get(("highlight", self.view.id()))
+        return viewer, annot
+
+    def is_enabled(self, event=None):
+        if not self.is_visible(event):
+            return False
+        # Over a saved highlight the file locks, its removal is refused:
+        # greyed, with the reason (his decision 2026-11-26).
+        viewer, annot = self._held(event)
+        return not (viewer and viewer.refusal(annot, "remove"))
+
+    def description(self, event=None):
+        viewer, annot = self._held(event)
         if annot is None:
             return "Highlight this word"
         # A word already highlighted cannot be highlighted again, so the
         # entry that would refuse offers the opposite instead.
         return ("Remove this highlight" if viewer is None
                 or not viewer.is_pending(annot) else
-                "Take this highlight back")
+                "Take this highlight back") + _lock_reason(viewer, annot,
+                                                           "remove")
 
     def run(self, edit, event=None):
         if V.reading_back(self.tab()):
@@ -5265,6 +5275,9 @@ class PdfPaneHighlightHereCommand(PdfPaneBase):
                 "to highlight")
         _v, annot = self._under(event)
         if annot is not None:
+            refused = viewer.refusal(annot, "remove")
+            if refused:
+                return sublime.status_message(refused)
             return viewer.remove_annotation(annot)
         try:
             x, y = self.layout_point(event)
@@ -5448,6 +5461,10 @@ class PdfPaneUndoMarkCommand(PdfPaneBase):
         if viewer is None:
             return
         mark = viewer.undo_mark()
+        if mark is V.LOCKED:
+            return sublime.status_message(
+                viewer.refusal(viewer.made[-1], "remove").split(" -- ")[0]
+                + " -- not taken back")
         if mark is V.STALE:
             if V.identity(viewer.made[-1]) in viewer.unconfirmed:
                 # A save of it was never read back, or could not tell
@@ -5511,6 +5528,11 @@ class PdfPaneRedoMarkCommand(PdfPaneBase):
         if viewer is None:
             return
         mark = viewer.redo_mark()
+        if mark is V.LOCKED:
+            last = viewer.undone[-1]
+            return sublime.status_message(
+                viewer.refusal(last.annot, last.op).split(" -- ")[0]
+                + " -- not put back")
         if mark is V.STALE and viewer.undone[-1].unsure:
             # An op a save sent and cannot tell whether it wrote (F4): the
             # file may hold PdfPane's own write of it, so no cause is
@@ -5600,6 +5622,19 @@ class PdfPaneDropPendingCommand(PdfPaneBase):
 _MENU_TARGET = {}
 
 
+def _lock_reason(viewer, annot, op):
+    """A refused row's reason, for its caption (greyed, his decision
+    2026-11-26): "" when nothing refuses it."""
+    if viewer is None or annot is None:
+        return ""
+    refused = viewer.refusal(annot, op)
+    if not refused:
+        return ""
+    return (" -- it is read-only" if "read-only" in refused
+            else " -- its text is locked" if op == "note"
+            else " -- it is locked")
+
+
 class PdfPaneNoteHereCommand(PdfPaneBase):
     """Right-click: write a note here, or edit the one that is here.
 
@@ -5650,21 +5685,30 @@ class PdfPaneNoteHereCommand(PdfPaneBase):
             _MENU_TARGET[("note", self.view.id())] = target
         return target[2] is not None
 
-    def is_enabled(self, event=None):
-        return self.is_visible(event)
-
-    def description(self, event=None):
+    def _held(self, event):
         target = self._target(event)
         if target[2] is None:
             target = _MENU_TARGET.get(("note", self.view.id())) or target
-        viewer, annot = target[0], target[1]
+        return target
+
+    def is_enabled(self, event=None):
+        if not self.is_visible(event):
+            return False
+        viewer, annot = self._held(event)[:2]
+        return not (viewer and viewer.refusal(annot, "note"))
+
+    def description(self, event=None):
+        viewer, annot = self._held(event)[:2]
         if annot is None:
             return "Add a note here"
         # text_of, not contents: an edit not yet saved is what the reader
         # last typed, and offering "Add a note" over one is a lie.
         has = bool(viewer.text_of(annot).strip()) if viewer else False
-        return ("Edit this note" if has
-                else "Add a note to this %s" % annot.kind.lower())
+        caption = ("Edit this note" if has
+                   else "Add a note to this %s" % annot.kind.lower())
+        # Greyed, with the reason (his decision 2026-11-26): a lock in the
+        # file refuses it, and the row says which.
+        return caption + _lock_reason(viewer, annot, "note")
 
     def run(self, edit, event=None):
         if V.reading_back(self.tab()):
@@ -5672,6 +5716,9 @@ class PdfPaneNoteHereCommand(PdfPaneBase):
         viewer, annot, page, x_pt, y_pt = self._target(event)
         if viewer is None or page is None:
             return sublime.status_message("PdfPane: that is not on a page")
+        refused = viewer.refusal(annot, "note")
+        if refused:
+            return sublime.status_message(refused)
         window = self.view.window() or sublime.active_window()
         if window is None:
             return
@@ -5772,11 +5819,13 @@ class PdfPaneNoteHereCommand(PdfPaneBase):
                     "PdfPane: that note was moved, recoloured or replaced "
                     "by another program -- your text is in the console")
             if mark is None:
-                print("PdfPane: that note is gone -- your text: %s"
-                      % json.dumps(text))
+                # Removed (by anyone, or marked for removal) or hidden --
+                # resolve cannot tell which, so the line names both.
+                print("PdfPane: that note was removed or hidden -- your "
+                      "text: %s" % json.dumps(text))
                 return sublime.status_message(
-                    "PdfPane: that note is gone -- your text is in the "
-                    "console")
+                    "PdfPane: that note was removed or hidden -- your text "
+                    "is in the console")
             if not V.unchanged(base, mark, panel.contents):
                 # The note's text, author or date is not what the panel's
                 # base says: an edit of this note, or another note given
@@ -5816,6 +5865,13 @@ class PdfPaneNoteHereCommand(PdfPaneBase):
             if not text and not now.text_of(mark).strip():
                 return              # nothing was there, nothing was typed
             did = now.note_annotation(mark, text)
+            if did == "locked":
+                # A lock another program set since the panel opened.
+                refused = now.refusal(mark, "note")
+                said = refused.split(" -- ")[0]
+                print("%s -- your text: %s" % (said, json.dumps(text)))
+                return sublime.status_message(
+                    "%s -- your text is in the console" % said)
             if did == "unchanged":
                 # Opening the prompt and pressing enter is not an edit,
                 # and saying nothing at all about it would look like the
@@ -5903,16 +5959,23 @@ class PdfPaneRemoveHereCommand(PdfPaneBase):
             return True
         return False
 
+    def _held(self, event):
+        found = self._annot_under(event)
+        if found[1] is None:
+            found = _MENU_TARGET.get(("remove", self.view.id())) or found
+        return found
+
     def is_enabled(self, event=None):
-        return self.is_visible(event)
+        if not self.is_visible(event):
+            return False
+        viewer, annot = self._held(event)
+        return not (viewer and viewer.refusal(annot, "remove"))
 
     def description(self, event=None):
-        annot = self._annot_under(event)[1]
-        if annot is None:
-            annot = (_MENU_TARGET.get(("remove", self.view.id()))
-                     or (None, None))[1]
+        viewer, annot = self._held(event)
         return ("Remove this %s"
-                % (annot.kind.lower() if annot else "annotation"))
+                % (annot.kind.lower() if annot else "annotation")
+                + _lock_reason(viewer, annot, "remove"))
 
     def run(self, edit, event=None):
         if V.reading_back(self.tab()):
@@ -5921,6 +5984,9 @@ class PdfPaneRemoveHereCommand(PdfPaneBase):
         if viewer is None or not viewer.changeable(annot):
             return sublime.status_message(
                 "PdfPane: there is no annotation there that can be removed")
+        refused = viewer.refusal(annot, "remove")
+        if refused:
+            return sublime.status_message(refused)
         viewer.remove_annotation(annot)
 
 

@@ -439,6 +439,8 @@ _ANNOTS_READS = itertools.count(1)
 
 # A stale `made` or `undone` entry: its ctrl+z or ctrl+y is refused (M3).
 STALE = object()
+# undo_mark's and redo_mark's answer for an op a lock refuses (refusal).
+LOCKED = object()
 
 
 class NotePanel:
@@ -2027,6 +2029,7 @@ def write_pending(backend, path, password, marks, author, edit_mode,
 # the op now holds (the orphan-unsure review's F1).
 ORPHAN_CAUSES = {
     "page": "its page is gone",
+    "locked": "it is locked in the file",
     "unsure": "PdfPane's own earlier save may have changed it",
     "other": "changed by another program"}
 
@@ -2035,7 +2038,12 @@ ORPHAN_CAUSES = {
 # ("edited"; "keep" with an author), and the date and author too
 # ("another": the default and "claim"), never the place PdfPane reads (the
 # raw write; a FreeText's redraw keeps its read rect, measured on 1.23.10
-# and 1.28.5); a removal leaves no object ("gone"). Not narrowed by mode:
+# and 1.28.5); a removal leaves no object ("gone"). Never "hidden"
+# (PdfPane writes no /F), "locked" (nor its locks), nor "undrawn": found()
+# tests it after the record and the text, and an own write that left a
+# mark painting nothing changed its text, so it reads "edited" or
+# "another" first (a FreeText emptied, row 9302; hidden-marks delta
+# check, finding 1). Not narrowed by mode:
 # the op does not record the annotation_edit its unsure save sent it
 # under. Any other reason -- an edited note gone, a removed note changed --
 # PdfPane's write cannot give: another program's (the review's F2).
@@ -2051,7 +2059,9 @@ def orphan_causes(done):
     found = []
     for op, index, why in done.orphans:
         mark = sent[op][index]
-        found.append((mark, "page" if why == "page"
+        # "locked" says what the file says, never whose: PdfPane never
+        # writes /F, so it is not its own and not another program's claim.
+        found.append((mark, why if why in ("page", "locked")
                       else "unsure" if mark.unsure
                       and why in OWN_WRITE_LEAVES.get(mark.op, ())
                       else "other"))
@@ -7905,6 +7915,7 @@ class Viewer:
             return "edited"
         if not annot.obj:
             return "unchanged"
+        refused = self.refusal(annot, "note")
         for i, mark in enumerate(self.pending):
             if mark.op != "note" or mark.stale or mark.annot.obj != annot.obj:
                 continue
@@ -7920,11 +7931,15 @@ class Viewer:
                 self.repaint_pages({annot.page})
                 self.update_status()
                 return "reverted"
+            if refused:
+                return "locked"
             mark.text = text
             self._save_pending()
             self.repaint_pages({annot.page})
             self.update_status()
             return "amended"
+        if refused:
+            return "locked"
         self._push(PendingMark("note", annot, text,
                                base=savenet.note_text(annot.contents)))
         return "queued"
@@ -7958,6 +7973,8 @@ class Viewer:
             return "fixed"
         if self.marked_for_removal(annot):
             return "already"
+        if self.refusal(annot, "remove"):
+            return "locked"
         self._push(PendingMark("remove", annot,
                                base=savenet.note_text(annot.contents)))
         self._set_sync_status(
@@ -8386,19 +8403,24 @@ class Viewer:
         again -- one console line each, with its cause and any typed text,
         and the tab's line once. The tab's line names a cause only when
         every op has it: "unsure" ops PdfPane's own earlier save may have
-        changed, the rest changed by another program (a page gone
-        included); a mix names none."""
+        changed, "locked" ones the file's locks refuse, the rest changed by
+        another program (a page gone included); a mix names none."""
         found = orphan_causes(done)
         if not found:
             return
         for line in orphan_lines(found):
             print(line)
-        unsure = sum(1 for _mark, cause in found if cause == "unsure")
-        if not unsure:
+        causes = {cause for _mark, cause in found}
+        if causes <= {"page", "other"}:
             line = ("PdfPane: %d of your change(s) no longer fit %s (it was "
                     "changed by another program) -- they were not written; "
                     "the console lists them")
-        elif unsure == len(found):
+        elif causes == {"locked"}:
+            # A lock the file set since the read (hidden-marks rev 3b):
+            # neither another program's change claimed nor PdfPane's own.
+            line = ("PdfPane: %d of your change(s) touch marks locked in %s "
+                    "-- they were not written; the console lists them")
+        elif causes == {"unsure"}:
             line = ("PdfPane: %d of your change(s) no longer fit %s "
                     "(PdfPane's own earlier save may have changed it) -- they "
                     "were not written; the console lists them")
@@ -8505,6 +8527,8 @@ class Viewer:
                 # confirmed what its last save left of it (`unconfirmed`).
                 # Refused, kept.
                 return STALE
+            if self.refusal(self.made[-1], "remove"):
+                return LOCKED           # locked by another program since
             annot = self.made.pop()
             self._push(PendingMark("remove", annot,
                                    base=savenet.note_text(annot.contents)))
@@ -8520,6 +8544,9 @@ class Viewer:
             return None
         if self.undone[-1].stale:
             return STALE                # it does not fit the file (M3, K6)
+        if self.undone[-1].op in ("note", "remove") and self.refusal(
+                self.undone[-1].annot, self.undone[-1].op):
+            return LOCKED
         mark = self.undone.pop()
         self.pending.append(mark)
         self._save_pending()
@@ -8681,6 +8708,32 @@ class Viewer:
     def is_pending(self, annot):
         """Is this a mark that has not been written yet?"""
         return self._pending_add(annot) is not None
+
+    def refusal(self, annot, op):
+        """The line refusing op ("note" or "remove") on `annot`, or None:
+        the file's flags as its read gives `annot`'s record now -- ReadOnly
+        refuses both, Locked a removal, LockedContents an edit (ISO 32000-1
+        Table 165). A pending addition and a direct dictionary are never
+        refused here. The save script refuses a lock set since (found())."""
+        if annot is None or not annot.obj \
+                or self._pending_add(annot) is not None:
+            return None
+        locks = next((a.locks for a in self.annots_by_page.get(annot.page)
+                      or () if a.obj == annot.obj), annot.locks)
+        # A Text is a note, never "text": "that text is locked" read as
+        # LockedContents over a note whose text may change (spec check 2).
+        noun = ("note" if op == "note" or annot.kind == "Text"
+                else annot.kind.lower())
+        if locks & R.READ_ONLY:
+            return ("PdfPane: that %s is read-only in the file -- it cannot "
+                    "be changed" % noun)
+        if op == "remove" and locks & R.LOCKED:
+            return ("PdfPane: that %s is locked in the file -- it cannot be "
+                    "removed" % noun)
+        if op == "note" and locks & R.LOCKED_CONTENTS:
+            return ("PdfPane: that note's text is locked in the file -- it "
+                    "cannot be edited")
+        return None
 
     def changeable(self, annot):
         """May the reader edit or remove `annot`: a pending mark, or one in
