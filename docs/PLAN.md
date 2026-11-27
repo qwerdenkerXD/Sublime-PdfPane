@@ -106,6 +106,53 @@ step in `flush_pending` (fixed), and five naming calls on views that have no
 file at all — the find diagnostics, the SyncTeX status, the extracted-text
 output and the two self-check views. Nothing else to do.
 
+## A held line goes when its dropped answer would have ended it: the hand-over's "reading..." lines  *(built 2026-11-27, branch `f1-handover`)*
+
+**The finding (the coordinator, 2026-11-27: F1's criterion 1 covers them). Class 1, permanent.** A held sync line --
+"looking for the word..." (Highlight), "reading the text..." (Copy ▸ Word), "reading page N..." (Copy ▸ Page),
+"looking up the source..." (inverse search) -- has no expiry. Only its read's answer ends it, by the line that
+answer says. If the tab closes while the read runs and its clone inherits, the answer comes to the Viewer that let
+go. That Viewer's `_post` drops it: its `doc_gen` moved at `close` (4213's ctrl+w, whose closed view still answers
+is_valid()), or its view is gone (a hookless close; the model's ctrl+w). The line then stood on the heir for good.
+Row 1592 reproduces all four on every route and records that the answer was posted and never ran. The copy's held
+line has its own take-down (U2) and is not one of these.
+
+**A second hole in the previous section, found by the same rows.** An orphan (a tab closed without a hook, its view
+gone, its Viewer still open until the heir is adopted) cleared nothing: `clear_sync_status` asked its own view's
+is_valid(). So an expiry or a dropped answer that reached the orphan before the adoption was lost, and the heir took
+the line on for good. That is Remove's "ctrl+s to do it" too, if the poll or activation adopts after the 6 s.
+
+**The fix.**
+- `_post(..., dropped=None)`: when it drops an answer (the view gone, or the document moved on with no `on_stale`),
+  it calls `dropped`.
+- The four writers pass `_held_line_dropped()`: a clear gated by the held line's own generation. That clear goes on to
+  the heir through the hand-over's pass-on (`clear_sync_status`), and a newer line stays. `_run_inverse` takes it as an
+  argument for its four posts.
+- `clear_sync_status` erases on the Viewer's live clone places even when its own view is invalid, and on the tab's
+  place only while that view is valid.
+- Nothing else changes. An answer that is not dropped is handled as before. A held line on a tab with no hand-over is
+  emptied by `_drop_text` at a reload first, so its dropped clear no longer matches and does nothing.
+
+**Rows** (`savenet_probe.py` 1592; the held read is held at the backend's `stext`/`text`, inverse search with SyncTeX
+taken as usable and its tool's run held). 25 arms:
+- each held line x the three hand-over routes (ctrl+w, hookless, a save's pre);
+- each held line with the answer coming to the orphan before the adoption;
+- each held line with ctrl+w's closed view still valid, as 4213's is (the `doc_gen` gate);
+- in all of these the line stands while the read runs and goes at the dropped answer: 20 arms, red on master;
+- "hookless, adopted after the expiry": Remove's line on the clone is gone when the clone is adopted after
+  `SYNC_STATUS_MS`. Red on master and on 40da998;
+- "a newer line" (the heir's line written after the hand-over) stays at the dropped answer: 3 arms, green on master.
+
+**Reverts** (each alone on 6fdbe1a, rows 1591 and 1592, pycache purged, `PYTHONDONTWRITEBYTECODE=1`; 1591 green in
+all):
+- the dropped clear does nothing: the 20 held arms red;
+- it clears whatever line is current instead of the held line's generation: "a newer line" red (3);
+- no drop at the view's gate: 16 red (all but "its view still valid");
+- no drop at the `doc_gen` gate: "its view still valid" red (4);
+- the orphan's clear gated on its own view again: "answered before the adoption" (4) and "adopted after the
+  expiry" red;
+- each writer's own drop off (Highlight, Copy ▸ Word, Copy ▸ Page, inverse search): that line's 5 arms red.
+
 ## A sync line goes on with the view that inherits it: the hand-over's "ctrl+s to do it", its expiry, "reloading"  *(built 2026-11-27, branch `f1-handover`)*
 
 **The finding (the bar-line review's F1, `~/.claude-scratch/pdfpane/b1-lines/review.md`, row 9007; master e27422c and
@@ -140,8 +187,7 @@ tab with no hand-over:
   Viewer's 6 s expiry and its Reload's answer: the read runs on after the close, `_reloaded` is posted unguarded, and
   its clear of `reload_line_gen` is the answer that takes "reloading" down. The old Viewer's own clear of its own
   places then runs as before. `reload_line_gen` itself is not carried: only the old Viewer's answer clears it.
-- Nothing else changes. The heir's Viewer writes its own lines as before. Held lines are not touched (below), and
-  neither is a second clone's line.
+- Nothing else changes. The heir's Viewer writes its own lines as before. Held lines are the next section's.
 
 **Rows** (`savenet_probe.py`). 1591, three routes ("ctrl+w", "hookless" adopted at its activation, "a save's pre") x
 eleven cases, 33 arms:
@@ -167,14 +213,9 @@ row: the 24 red, the 9 green):
   red;
 - taken over a line of the heir's own (no generation-0 test): "the heir's own line" red (3).
 
-**Left as they were (reported, not in F1's scope).**
-- A held line ("looking for the word...", "reading the text...", "reading page N...", "looking up the source...")
-  standing on the heir at the hand-over. It has no expiry by design, and its work's answer goes to the closed Viewer
-  and is dropped (`_post` gates on `doc_gen`, which `close` moves), so it stays until a line replaces it (read from the
-  code, no row). The copy's held line has its own take-down on every view of the buffer (U2).
-- A second clone beside the heir keeps the old Viewer's clears exactly as before (that Viewer still holds its place,
-  and its own clear runs unchanged after the pass-on). It is not the heir, and the heir's Viewer has no place for it
-  until it is used. Not measured.
+**Left as it was.** A second clone beside the heir is cleared by the old Viewer's own clears, which still hold its
+place and run after the pass-on. It is not the heir, and the heir's Viewer has no place for it until it is used. Not
+measured.
 
 ## Row 1527's flake: PdfPane's own /M dates tie under a clock step  *(built 2026-11-27, branch `t1527`)*
 
