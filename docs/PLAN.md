@@ -120,7 +120,9 @@ which closes the Viewer but retires nothing, so the old timers still ran there.
 **The fix: a stopping generation takes its sync lines down.** `shutdown`, after the Viewers close, calls
 `sync_erase_all`: `pdfpane_sync` is erased on every view of every window, whichever Viewer said it, or none (a kept
 heir's, whose Viewer `_kept` closed). This is what `forward_erase_all` already does for the forward lines on the .tex,
-for the same reason. No generation gate is needed. Shutdown runs before the next generation loads (boot.py's
+for the same reason. One line is left: Copy ▸ Image's held "copying the image...", whose job runs on past the reload
+and whose late call takes it down (`_copy_ui`, review 10's F5; copy_image_probe 10.11 holds it up across the reload).
+No generation gate is needed. Shutdown runs before the next generation loads (boot.py's
 `plugin_unloaded`, then the new `plugin_loaded`, in both unload orders), or at a start that raised, on that start's
 own lines. Nothing of the stopped generation writes after it, so every line it erases is its own, and a newer line is
 the next generation's, written later. Nothing else changes.
@@ -153,9 +155,11 @@ orders, x 15 cases, 60 arms):
 - The review's 9804 (x2) is green on the build. 9809's real route reads '' right after the reload, as its manual helper
   does.
 
-**Reverts** (each alone on c933ab5, pycache purged, `PYTHONDONTWRITEBYTECODE=1`, row 1593):
-- shutdown's erase off: the 56 red;
-- the erase on the Viewers' live places only (before they close): "a kept heir" red (4).
+**Reverts** (each alone, pycache purged, `PYTHONDONTWRITEBYTECODE=1`):
+- shutdown's erase off: row 1593's 56 red (on c933ab5);
+- the erase on the Viewers' live places only (before they close): "a kept heir" red (4; on c933ab5);
+- Copy ▸ Image's held line erased too: copy_image_probe's 10.11 plant red (the first gate run of c27158b found it; the
+  exemption came after).
 
 ## A held line goes when its dropped answer would have ended it: the hand-over's "reading..." lines  *(built 2026-11-27, branch `f1-handover`)*
 

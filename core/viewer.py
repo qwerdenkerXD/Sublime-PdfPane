@@ -16152,11 +16152,14 @@ def sync_erase_all():
     generation's Viewers hold none of its stamps (the hand-over review's
     F5). A line still true goes too: "ctrl+s to do it" for an op that
     crosses the reload, which the new Viewer does not say again (PLAN, "A
-    sync line goes with the generation that said it")."""
+    sync line goes with the generation that said it"). Copy ▸ Image's held
+    line stays: its job runs on, and its late call takes it down
+    (_copy_ui)."""
     for window in sublime.windows():
         for view in window.views(include_transient=True):
             try:
-                view.erase_status("pdfpane_sync")
+                if view.get_status("pdfpane_sync") != COPYING_LINE:
+                    view.erase_status("pdfpane_sync")
             except Exception:
                 traceback.print_exc()
 
