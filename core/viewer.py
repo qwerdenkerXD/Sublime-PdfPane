@@ -9567,7 +9567,7 @@ class Viewer:
             tell_source),
             on_stale=again)
 
-    def _post(self, gen, callback, on_stale=None, late_line=True,
+    def _post(self, gen, callback, on_stale=None, late_line=True, *,
               dropped=None):
         """Run `callback` on the UI thread if the document has not moved on.
 
