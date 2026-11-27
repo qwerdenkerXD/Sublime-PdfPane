@@ -20662,9 +20662,10 @@ def _(kind, mode, landed, route):
     file), or not (the queued removal is checked by the save's script).
     Routes: in place, W1 (REAL.w1_applies forced), a Save As of the edit
     (the tab then on the copy). Reverts (PLAN's undo-edit labels): R1 the
-    rebase off -- every arm red; R2 `booked` not rebased -- the six
-    date-moving arms whose read landed (in place: note and highlight under
-    default and claim; W1; Save As) red, `unfit` being keyed by identity."""
+    rebase off -- every arm red; R2 `booked` not rebased -- the 8 arms
+    whose read landed (in place: note and highlight under every mode; W1;
+    Save As) red, `unfit` being keyed by identity and checking the text, so
+    a date tie cannot turn them green (measured, the t1527 review)."""
     tag = "row 1521 (%s, %s, %s, %s)" % (
         kind, mode, "read landed" if landed else "read not landed", route)
     path = copy_of("edited made %s %s %s %s.pdf"
@@ -21055,7 +21056,8 @@ def _(mode, case):
     the removal, true, and the save removes PdfPane's own note, nothing
     else (the arm checks that the dates tied and that t3 was in the file).
     "an equal twin": two notes of equal
-    records written in one save, A edited and never read back -- B
+    records written in one save (stamped long ago, so one second holds
+    both dates), A edited and never read back -- B
     (untouched) is not unconfirmed, ctrl+z queues B's removal, the save
     removes B (revert: noobj, the gate without the object number). "report
     cut, re-read succeeds": R-B's re-read gives the record -- the rebase
@@ -21070,9 +21072,12 @@ def _(mode, case):
         subtype, rect, colour = TEXT_MARKS["note"]
         viewer.add_pending(R.PageAnnotation(0, subtype, [rect], "a1", colour))
         viewer.add_pending(R.PageAnnotation(0, subtype, [rect], "b1", colour))
-        ctrl_s(view)
-        run_for(1500)
-        annots_ready(viewer)
+        # Both in one stamped second: their two "now"s, a millisecond
+        # apart, could straddle a second boundary or a clock step.
+        with stamped_at():
+            ctrl_s(view)
+            run_for(1500)
+            annots_ready(viewer)
         key = (viewer.made[0].page, viewer.made[0].obj)
         twin = (viewer.made[1].page, viewer.made[1].obj)
         equal = V.same_record(viewer.made[0], viewer.made[1])
@@ -22415,34 +22420,43 @@ def _(how):
     says "changed or replaced by another program", prints their text and
     his, reopens nothing, and nothing is written (his decision
     2026-11-26). "date" and "date and author" move /M (and /T): the same
-    note, never "removed or hidden". Reverts: the panel's identity back to
-    same_record ("removed or hidden"); every change offered for
-    overwriting."""
+    note, never "removed or hidden"; the add is stamped long ago
+    (stamped_at), so their date always moves, and the arm checks that it
+    did. Reverts: the panel's identity back to same_record ("removed or
+    hidden"); every change offered for overwriting."""
     tag = "row 1540 (%s)" % how
     path = copy_of("panel foreign %s.pdf" % how.replace(" ", ""), SMALL)
     view, viewer = open_tab(path)
     annots_ready(viewer)
+    # The add long ago: the "date" arms' foreign /M ("now") always moves
+    # off it, whatever the clock does (a tie would leave them untested).
     if how == "date, a new note":
         viewer.note_at(0, 300.0, 400.0, "t1")
         open_note(view, viewer, viewer.pending[-1].annot)
-        ctrl_s(view)
-        run_for(1500)
-        annots_ready(viewer)
+        with stamped_at():
+            ctrl_s(view)
+            run_for(1500)
+            annots_ready(viewer)
         key = (viewer.made[-1].page, viewer.made[-1].obj)
         how = "date"
     else:
-        key = made_with_text(viewer, view, "note", "t1")
+        with stamped_at():
+            key = made_with_text(viewer, view, "note", "t1")
         open_note(view, viewer, held(viewer, key))
+    base = held(viewer, key).record
     foreign_edit(viewer, path, key, "theirs", how)
+    now = held(viewer, key).record
     said, status = panel_enter("his text")
     back = PANELS.up is not None
     queued = ops(viewer)
     after = in_file(path, key)
-    print("%s: console %r; status %r; reopened %r; ops %r; file %r"
-          % (tag, said[-300:], status[-1:], back, queued, after))
+    print("%s: the record before %r, after their edit %r; console %r; "
+          "status %r; reopened %r; ops %r; file %r"
+          % (tag, base, now, said[-300:], status[-1:], back, queued, after))
     check("%s: changed or replaced by another program: theirs and his text "
           "in the console, nothing written" % tag,
-          status == [REPLACED_LINE] and '"theirs"' in said
+          (how == "no move" or base[2] != now[2])
+          and status == [REPLACED_LINE] and '"theirs"' in said
           and '"his text"' in said and not back and not queued
           and after == "theirs", repr((said[-300:], status, queued, after)))
 
