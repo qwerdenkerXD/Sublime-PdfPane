@@ -129,7 +129,8 @@ output and the two self-check views. Nothing else to do.
   `save_line_gen`, `save_line_mark`; Remove's queued branch also keeps `mark_line_gen` for undo, as before; "took the
   <kind> back -- it was never saved" is not a save's line, stays true after one, and is left out).
   `drop_false_save_line` takes the line down with the generation-gated clear once that op is no longer pending; while
-  it is pending the line is true and stays (a ctrl+z of a later act keeps it). One rule, three callers:
+  it is pending the line is true and stays (a ctrl+z of a later act keeps the highlight's line; Remove's line, also in
+  `mark_line_gen`, is taken down by undo's older clear -- the review's F3, below). One rule, three callers:
   `flush_pending` past its bookkeeping (the op went with the flush; a newer line stays -- the orphan's, W1's in-place
   line, any written during the run), `undo_mark` after it pops an op, `drop_pending`. A save that never reaches the
   bookkeeping (refused at the press, failed, cannot tell) keeps the line, which is still true. A redo never takes an
@@ -166,6 +167,18 @@ Discard after Remove red; the clear on every save before its write -> 1588 faile
 before its checks -> refused, failed, cannot tell red. The status message back -> every 1589 arm red; no clear at the
 answer -> fast, clone, failed red; the answer's clear without the generation -> a newer line red; the clear only at a
 landing that read -> failed red.
+
+**The review (2026-11-27, `~/.claude-scratch/pdfpane/b1-lines/review.md`): land.** Rows 1588-1590, 1511, 1518 109 PASS;
+all 13 reverts red as named; hostile sequences (highlight + Remove + ctrl+z + ctrl+s, ctrl+z/ctrl+y, two views, a note
+edit with a Remove, a plugin reload with a line up or during a Reload, Reload of a clone then the tab, a save during a
+reload, Discard or ctrl+z inside the save's run) true on the build. Three findings, all the same on master:
+- **F1 (class 1, its own item):** after a tab with a clone closes (hookless or ctrl+w), the clone's 'ctrl+s to do it' /
+  'ctrl+s to keep it' never goes, not even after a save that wrote its op: the expiry belongs to the old Viewer, whose
+  closed view clears nothing, and the heir's Viewer holds no stamp. Every sync line after a hand-over is affected.
+- **F2 (class 3, declared):** the generation is the Viewer's, a line can be one view's; a clone-only newer line keeps
+  the tab's false line up to its 6 s expiry. No real route found.
+- **F3 (class 3, declared):** Remove, a later act, ctrl+z takes Remove's still-pending (true) line down, through the
+  undo command's older `mark_line_gen` clear; nothing false is said.
 
 ## Which annotations are marks, and the locks the file sets  *(built 2026-11-27, branch `hidden-marks`)*
 
