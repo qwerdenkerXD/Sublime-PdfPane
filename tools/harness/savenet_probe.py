@@ -23610,6 +23610,102 @@ def _(arm):
                     in_file)))
 
 
+RELOADING_LINE = "PdfPane: reloading"
+
+
+@row(1589, [("a fast reload",), ("from a clone",), ("a failed reload",),
+            ("a newer line during the reload",), ("a slow reload",)])
+def _(arm):
+    """Triage 1127 item 023 (class 3): PdfPane: Reload said "PdfPane:
+    reloading" as a status message, which outlived a fast reload's landing
+    by Sublime's 4-5 s. The line is keyed now (the sync key, on the view he
+    pressed in) and the landing takes it down. "a fast reload": the line on
+    the key at the press, no status message, gone at the landing. "from a
+    clone": on the clone, not the tab, gone at the landing. "a failed
+    reload": the failure's answer takes it down too ("could not read X
+    again" stands on its own key). "a newer line during the reload": a sync
+    line written while the read runs stays. "a slow reload" (REBUILD_LINE_S
+    1.0 in memory): at the threshold the page key says "loading x.pdf..."
+    as before and the reload line stands beside it; past SYNC_STATUS_MS it
+    goes as any act's line; the landing gives the page line. Reverts: the
+    status message back (every arm red); no clear at the landing (fast,
+    clone, failed red); the clear without the generation (a newer line
+    red); the clear only on a landing that read (failed red)."""
+    tag = "row 1589 (%s)" % arm
+    path = copy_of("reload line %s.pdf" % arm.replace(" ", ""))
+    name = os.path.basename(path)
+    view, viewer = open_tab(path)
+    other = clone(view)
+    run_for(1500)
+    pressed = other if arm == "from a clone" else view
+    WIN.active = pressed
+    newer = "PdfPane: a newer line (planted during the reload)"
+    del STATUS[:]
+    BACKEND.gate.clear()
+    if arm == "a failed reload":
+        BACKEND.geometry_fails = True
+    try:
+        with set_in_memory("REBUILD_LINE_S", 1.0 if arm == "a slow reload"
+                           else V.REBUILD_LINE_S):
+            reload_tab(pressed)
+            at_press = (view.get_status("pdfpane_sync"),
+                        other.get_status("pdfpane_sync"))
+            said = list(STATUS)
+            slow = None
+            if arm == "a newer line during the reload":
+                viewer._set_sync_status(newer)
+            elif arm == "a slow reload":
+                run_for(1000)
+                tick(viewer)
+                at_threshold = (view.get_status("pdfpane"),
+                                view.get_status("pdfpane_sync"))
+                run_for(V.SYNC_STATUS_MS - 1000)
+                tick(viewer)
+                past_expiry = (view.get_status("pdfpane"),
+                               view.get_status("pdfpane_sync"))
+                slow = (at_threshold, past_expiry)
+            BACKEND.gate.set()
+            wait_for(lambda: viewer._reload_hold != ("reading", viewer.doc_gen),
+                     20)
+            sublime.drain()
+    finally:
+        BACKEND.gate.set()
+        BACKEND.geometry_fails = False
+    landed = (view.get_status("pdfpane_sync"),
+              other.get_status("pdfpane_sync"))
+    page_line = view.get_status("pdfpane")
+    failed_line = view.get_status("pdfpane_err")
+    print("%s: at the press %r, said %r; slow %r; at the landing %r, page "
+          "line %r, err %r" % (tag, at_press, said, slow, landed, page_line,
+                               failed_line))
+    keyed = ((RELOADING_LINE, "") if arm != "from a clone"
+             else ("", RELOADING_LINE))
+    check("%s: \"reloading\" on the key of the view pressed in, not as a "
+          "status message" % tag,
+          at_press == keyed and RELOADING_LINE not in said,
+          repr((at_press, said)))
+    if arm == "a newer line during the reload":
+        check("%s: a sync line written during the reload stays" % tag,
+              landed == (newer, newer) and page_line.startswith("Page"),
+              repr((landed, page_line)))
+    elif arm == "a slow reload":
+        check("%s: the loading line at the threshold as before, the "
+              "reload line beside it; gone past SYNC_STATUS_MS; the page "
+              "line at the landing" % tag,
+              slow == ((V.LOADING_LINE % name, RELOADING_LINE),
+                       (V.LOADING_LINE % name, ""))
+              and landed == ("", "") and page_line.startswith("Page"),
+              repr((slow, landed, page_line)))
+    else:
+        check("%s: the line gone at the %s" % (
+            tag, "failure" if arm == "a failed reload" else "landing"),
+              landed == ("", "")
+              and (failed_line.startswith("PdfPane: could not read")
+                   if arm == "a failed reload"
+                   else page_line.startswith("Page") and not failed_line),
+              repr((landed, page_line, failed_line)))
+
+
 # ------------------------------------------------------------------- run
 
 def capture(fn):
