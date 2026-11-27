@@ -9295,8 +9295,13 @@ class Viewer:
         `places`: the views an act's line belongs to (Place._set_sync_status:
         the one it came from); by default every view of the buffer, so a
         command run in a clone says its line where he is.
+
+        A retired generation writes none (the plugin-reload review's F1):
+        its code that goes on after one of our modals returns, a plugin
+        reload nested inside that modal (V9-4), would say its line after
+        shutdown's erase (sync_erase_all), and its expiry never runs.
         """
-        if not self.view.is_valid():
+        if sublime.retired or not self.view.is_valid():
             return text
         for place in places if places is not None else self.live_places():
             if text:
@@ -13875,6 +13880,8 @@ def attach(view, password=None, unlockable=True, on_error=None):
         name_tab(view, path)            # its caption too, as a save's
     if not os.path.isfile(path):
         say_missing(view, path)
+        # Kept with no Viewer: an heir's "ctrl+s to do it" is false now.
+        kept_lines_gone(view)
         # An heir with its file gone gets no Viewer: the lists its original
         # parked for it are told the PDF is missing, not left parked with
         # their last line for good (review 4) -- nor told "closed" while
@@ -13915,6 +13922,23 @@ def own_line(message, name):
     return None
 
 
+def kept_lines_gone(view, closed=None):
+    """A tab kept with no Viewer behind it (_kept, attach's missing
+    branch): its sync line goes from every view of its buffer (the
+    plugin-reload review's F3). A heir took on the line of the Viewer that
+    let go (take_sync_lines) -- Remove's "ctrl+s to do it", the
+    highlight's "ctrl+s to keep it" -- and with no Viewer ctrl+s writes
+    nothing there; the kept line beside it says why. sync_erase_all's rule:
+    Copy ▸ Image's held line stays, its job's late call takes it down.
+    `closed`, the Viewer the keep closed: its generation steps, so a clear
+    passed on through it (the old Viewer's expiry, a dropped held answer)
+    never matches again and never takes a newer line -- the next Viewer's,
+    after a Reload."""
+    if closed is not None:
+        closed.sync_status_gen += 1
+    _erase_sync_lines(buffer_views(view))
+
+
 def _kept(view, path, message, unlockable=True):
     """A load failed on a tab PdfPane keeps -- a heir, a restored or
     project tab with marks, a Reload, a locked document asked in place:
@@ -13930,6 +13954,7 @@ def _kept(view, path, message, unlockable=True):
     name = os.path.basename(path)
     _failed_at[view.id()] = file_state(path)
     if view.is_valid():
+        kept_lines_gone(view, viewer)
         locked = viewer is not None and viewer.locked
         if locked:
             say_locked(view, path)      # before the prompt (finding 1)
@@ -16155,13 +16180,19 @@ def sync_erase_all():
     sync line goes with the generation that said it"). Copy ▸ Image's held
     line stays: its job runs on, and its late call takes it down
     (_copy_ui)."""
-    for window in sublime.windows():
-        for view in window.views(include_transient=True):
-            try:
-                if view.get_status("pdfpane_sync") != COPYING_LINE:
-                    view.erase_status("pdfpane_sync")
-            except Exception:
-                traceback.print_exc()
+    _erase_sync_lines(view for window in sublime.windows()
+                      for view in window.views(include_transient=True))
+
+
+def _erase_sync_lines(views):
+    """The sync line off each of `views`, but Copy ▸ Image's held line
+    (sync_erase_all, kept_lines_gone)."""
+    for view in views:
+        try:
+            if view.get_status("pdfpane_sync") != COPYING_LINE:
+                view.erase_status("pdfpane_sync")
+        except Exception:
+            traceback.print_exc()
 
 
 # ------------------------------------------------------ the reload's hand-over

@@ -24466,6 +24466,180 @@ def _(route, order, case):
           repr((said, right_after, crossed, dirty, after, extra, left)))
 
 
+# ---------------------------------- a kept tab says no "ctrl+s" (F5 review F3)
+
+KEPT_LINE_CASES = ("remove", "highlight", "a second clone", "a newer line",
+                   "a held read, a newer line", "the file gone")
+KEPT_NEWER = "PdfPane: the new Viewer's own line (planted after the Reload)"
+
+
+@row(1594, [(route, case) for route in ("ctrl+w", "hookless")
+            for case in KEPT_LINE_CASES])
+def _(route, case):
+    """The plugin-reload review's F3 (class 1 short-lived, a lying line;
+    master too, no reload needed): a tab closes, its clone inherits the
+    sync line of the Viewer that let go -- Remove's "ctrl+s to do it", the
+    highlight's "ctrl+s to keep it" -- and the heir's load fails, so it is
+    kept (_kept: no Viewer holds it). The kept line says "is not open in
+    this tab", and ctrl+s there writes nothing; the sync line beside it
+    stood until the old expiry. Now it goes at the keep, from every view of
+    the buffer ("a second clone": the other clone too), and the kept line
+    stays; ctrl+s writes nothing and says no "ctrl+s" line, and the key
+    stays empty past the old expiry. "the file gone": the PDF is deleted
+    before the close, so the heir gets no Viewer at all (attach's missing
+    branch) -- the same. "a newer line": after the keep, PdfPane: Reload
+    opens it again and its new Viewer says a line before the old expiry;
+    that line stays past the old expiry and goes at its own (the keep steps
+    the closed heir's generation, so the clear the old Viewer passes on
+    through it never matches again). "a held read, a newer line": the same
+    with Copy ▸ Page's held "reading page 1..." instead of Remove's line,
+    its read held across the keep: the held line goes at the keep, and the
+    read's answer, dropped by the closed Viewer and passed on, leaves the
+    newer line. The two "a newer line" cases are red on master (the
+    f1-handover review's declared F2, its row 9807). Routes: ctrl+w, and a
+    close with no hook whose heir is adopted at its activation."""
+    tag = "row 1594 (%s, %s)" % (route, case)
+    path = copy_of("kept line %s %s.pdf" % (
+        route.replace("+", ""), case.replace(" ", "")), SMALL)
+    saved_notes(path, ["alpha", "beta"])
+    view, viewer = open_tab(path)
+    annots_ready(viewer)
+    heir = clone(view)
+    second = clone(view) if case == "a second clone" else None
+    views = [heir] + ([second] if second is not None else [])
+    run_for(1500)
+
+    def lines():
+        return tuple(v.get_status("pdfpane_sync") for v in views)
+    t0 = sublime._now[0]
+    held = None
+    if case == "highlight":
+        viewer._highlight_done(0, ("word", ELSEWHERE), None)
+        expect = HIGHLIGHT_LINE
+    elif case.startswith("a held read"):
+        hold = threading.Event()
+        held = held_read(viewer, "page", hold)
+        release, _record = held.__enter__()
+        expect = HELD_LINES["page"]
+    else:
+        viewer.remove_annotation(record_of(viewer, "alpha"))
+        expect = REMOVE_LINE
+    try:
+        said = lines()
+        real = V.Viewer._read_geometry
+        fail = [case != "the file gone"]
+
+        def failing(self, counted):
+            if self.view.id() == heir.id() and fail[0]:
+                fail[0] = False
+                raise RuntimeError("planted: the heir's first read fails")
+            return real(self, counted)
+        V.Viewer._read_geometry = failing
+        try:
+            if case == "the file gone":
+                os.remove(path)
+            hand_to_clone(route, view, heir)
+            wait_for(lambda: V.for_view(heir) is None and not fail[0])
+            run_for(300)
+        finally:
+            V.Viewer._read_geometry = real
+        kept = is_kept(heir)
+        at_keep = lines()
+        kept_line = heir.get_status("pdfpane_err")
+        if case.endswith("a newer line"):
+            reload_tab(heir)
+            fresh = V.for_view(heir)
+            laid = wait_for(lambda: fresh is not None
+                            and fresh.layout is not None)
+            run_for(500)
+            written = sublime._now[0]
+            fresh._set_sync_status(KEPT_NEWER)
+            if held is not None:
+                release()
+                run_for(200)
+            else:
+                run_for(t0 + V.SYNC_STATUS_MS + 500 - sublime._now[0])
+            past_old = lines()
+            run_for(written + V.SYNC_STATUS_MS + 500 - sublime._now[0])
+            past_own = lines()
+            print("%s: said %r; kept %r, at the keep %r; laid out again %r; "
+                  "past the old expiry %r; past its own %r"
+                  % (tag, said, kept, at_keep, laid, past_old, past_own))
+            check("%s: the new Viewer's own line stays past the old expiry "
+                  "and goes at its own" % tag,
+                  said == (expect,) and kept and at_keep == ("",) and laid
+                  and past_old == (KEPT_NEWER,) and past_own == ("",),
+                  repr((said, kept, at_keep, laid, past_old, past_own)))
+            return
+        del STATUS[:]
+        console(lambda: ctrl_s(heir))
+        after_s = (lines(), [s for s in STATUS if "ctrl+s" in s],
+                   heir.get_status("pdfpane_save"))
+        notes = notes_in(path) if os.path.exists(path) else None
+        run_for(t0 + V.SYNC_STATUS_MS + 500 - sublime._now[0])
+        later = lines()
+        print("%s: said %r; kept %r, at the keep %r, the kept line %r; "
+              "after ctrl+s (lines, 'ctrl+s' said, save line) %r, notes %r; "
+              "past the old expiry %r" % (tag, said, kept, at_keep,
+                                          kept_line, after_s, notes, later))
+        blank = ("",) * len(views)
+        check("%s: the kept tab's \"ctrl+s\" line goes at the keep, the kept "
+              "line stays, ctrl+s writes nothing and says no \"ctrl+s\"" % tag,
+              said == (expect,) * len(views) and kept and at_keep == blank
+              and bool(kept_line) and after_s[0] == blank and not after_s[1]
+              and bool(after_s[2])
+              and notes == (None if case == "the file gone"
+                            else ["alpha", "beta"])
+              and later == blank,
+              repr((said, kept, at_keep, kept_line, after_s, notes, later)))
+    finally:
+        if held is not None:
+            release()
+            held.__exit__(None, None, None)
+
+
+# ------------------------- a retired generation writes no sync line (F1)
+
+@row(1595, BOTH)
+def _(route, order):
+    """The plugin-reload review's F1 (class 3; master too): a plugin reload
+    nested inside our "Open this link?" box (V9-4: a modal that outlived a
+    plugin reload), answered Cancel. The old generation's code goes on after
+    the box returns, and its Viewer said "link not opened" after shutdown's
+    erase; its expiry is a retired timer, so the line never went. Now a
+    retired generation writes no sync line (_set_sync_status): the key is
+    empty right after and past the expiry."""
+    tag = "row 1595 link box (%s, %s)" % (route, order)
+    path = copy_of("link box %s %s.pdf" % (route.replace("/", ""), order),
+                   SMALL)
+    view, viewer = open_tab(path)
+    viewer.links_by_page[0] = [type("L", (), {"target": None,
+                                              "uri": "https://example.org"})()]
+    real = sublime.ok_cancel_dialog
+    asked = []
+
+    def dialog(*_a, **_k):
+        asked.append(_a[0] if _a else None)
+        reloaded(1595, route, order)
+        return False
+    sublime.ok_cancel_dialog = dialog
+    try:
+        viewer._follow_link(0, 0)
+    finally:
+        sublime.ok_cancel_dialog = real
+    laid = wait_for(lambda: V.for_view(view) is not None
+                    and V.for_view(view).layout is not None)
+    sublime.drain()
+    right_after = view.get_status("pdfpane_sync")
+    run_for(V.SYNC_STATUS_MS + 500)
+    later = view.get_status("pdfpane_sync")
+    print("%s: asked %r; laid out again %r; right after %r; past its "
+          "expiry %r" % (tag, asked, laid, right_after, later))
+    check("%s: the old generation writes no line after the box" % tag,
+          len(asked) == 1 and laid and right_after == "" and later == "",
+          repr((asked, laid, right_after, later)))
+
+
 # ------------------------------------------------------------------- run
 
 def capture(fn):
