@@ -106,7 +106,7 @@ step in `flush_pending` (fixed), and five naming calls on views that have no
 file at all — the find diagnostics, the SyncTeX status, the extracted-text
 output and the two self-check views. Nothing else to do.
 
-## A bar line goes with what it says: a saved op's "ctrl+s to do it", Reload's "reloading"  *(built 2026-11-27, branch `b1-lines`)*
+## A bar line goes with what it says: "ctrl+s to do it" after its op is gone, Reload's "reloading"  *(built 2026-11-27, branch `b1-lines`)*
 
 **The findings (triage 1127, `~/.claude-scratch/pdfpane/triage-1127/newest.md`, items 017 and 023; master 9bb4f30).**
 - **017, class 1 short-lived (a lying line).** Remove of a saved mark says "<kind> will be removed -- ctrl+s to do it,
@@ -116,19 +116,25 @@ output and the two self-check views. Nothing else to do.
   only ctrl+z and ctrl+y took Remove's down (24fc1fa, "undo's line"). The other "ctrl+s" lines are not keyed: the
   note's "note added / note written -- ctrl+s to keep it" and undo's lines are status messages, which the save's own
   "wrote ..." replaces; the hover's "not saved yet" is rebuilt by the flush's `apply_phantoms`.
+- **017's neighbours, class 1 short-lived (the coordinator added them to the batch).** The same lines outlived the
+  other acts that take their op off the pending list: the highlight's "ctrl+s to keep it" after the ctrl+z that took
+  the highlight back, and both lines after Discard unsaved marks, which leaves nothing for ctrl+s to do.
 - **023, class 3.** PdfPane: Reload said "PdfPane: reloading" as a status message. Sublime keeps one 4-5 s whatever
   the reload does, so after a fast reload -- the common one, below `REBUILD_LINE_S` it shows no loading line -- the bar
   said "reloading" seconds after the landing. A status message cannot be taken down without wiping every other one
   (`status_message("")`), so the line had to move to a key.
 
 **The fix (only these two lines).**
-- 017: the two lines record their generation in `save_line_gen` (Remove's queued branch as well as in `mark_line_gen`;
-  "took the <kind> back -- it was never saved" is not a save's line, stays true after one, and is left out).
-  `flush_pending`, past its bookkeeping, calls `clear_sync_status(save_line_gen)`, the generation-gated clear: it
-  takes the line down only while it is the current one. The op it named went with that flush; a newer line stays --
-  the orphan's (an op not written), W1's in-place line, any written during the run. A save that never reaches the
-  bookkeeping (refused at the press, failed, cannot tell) keeps the line, which is still true. A print writes through
-  `write_pending`, not `flush_pending`, and clears nothing.
+- 017 and its neighbours: the two lines record their generation and the op they name (`_names_save`:
+  `save_line_gen`, `save_line_mark`; Remove's queued branch also keeps `mark_line_gen` for undo, as before; "took the
+  <kind> back -- it was never saved" is not a save's line, stays true after one, and is left out).
+  `drop_false_save_line` takes the line down with the generation-gated clear once that op is no longer pending; while
+  it is pending the line is true and stays (a ctrl+z of a later act keeps it). One rule, three callers:
+  `flush_pending` past its bookkeeping (the op went with the flush; a newer line stays -- the orphan's, W1's in-place
+  line, any written during the run), `undo_mark` after it pops an op, `drop_pending`. A save that never reaches the
+  bookkeeping (refused at the press, failed, cannot tell) keeps the line, which is still true. A redo never takes an
+  op off the pending list and calls nothing. A print writes through `write_pending`, not `flush_pending`, and clears
+  nothing.
 - 023: the press writes "PdfPane: reloading" on the sync key of the view he pressed in (`Place._set_sync_status`,
   after `reload()`, whose `_drop_text` empties the key) and its generation into `reload_line_gen`. `_reloaded`, first
   thing, for every answer -- a landing, a failure, a dropped one -- calls `clear_sync_status(reload_line_gen)`. A read
@@ -145,14 +151,21 @@ written in the flush's run stays (all five green on master). 1589 (023): "a fast
 reload", "a newer line during the reload", "a slow reload" (`REBUILD_LINE_S` 1.0 in memory) -- "reloading" on the
 pressed view's key and never a status message (red on master in every arm); gone at the landing or the failure, a newer
 line kept, the loading line at the threshold beside it, gone past `SYNC_STATUS_MS`, the page line at the landing.
+1590 (the neighbours): "ctrl+z of the highlight", "Discard after the highlight", "Discard after Remove" -- the line
+gone (red on master); "ctrl+z of a later act" -- the highlight still pending, its line stays; "ctrl+z, a newer line",
+"Discard, a newer line" -- the newer line stays; "took back, then Discard" -- "took the highlight back -- it was never
+saved" stays (all four green on master).
 
-**Reverts** (each alone, pycache purged, `PYTHONDONTWRITEBYTECODE=1`; rows 1588, 1589, 1511, 1518 each time; 1511 and
-1518 green in all): no clear after the flush -> 1588 remove, highlight, Save As red; the clear without the generation
--> orphaned, a newer line red; the highlight's generation not recorded -> highlight red; Remove's not recorded ->
-remove, Save As red; the clear on every save before its write -> failed, cannot tell red; at the ctrl+s press before
-its checks -> refused, failed, cannot tell red. The status message back -> every 1589 arm red; no clear at the answer
--> fast, clone, failed red; the answer's clear without the generation -> a newer line red; the clear only at a landing
-that read -> failed red.
+**Reverts** (each alone on 1f6fda8, pycache purged, `PYTHONDONTWRITEBYTECODE=1`; rows 1588, 1589, 1590, 1511, 1518
+each time; 1511 and 1518 green in all): no drop after the flush -> 1588 remove, highlight, Save As red; undo's drop off
+-> 1590 ctrl+z of the highlight red; Discard's off -> 1590 Discard after the highlight, after Remove red; the drop
+without the op test -> 1590 ctrl+z of a later act red; without the generation -> 1588 orphaned, a newer line during
+the save, 1590 both newer-line arms and took back, then Discard red; the highlight's op not recorded -> 1588 highlight,
+1590 ctrl+z of the highlight, Discard after the highlight red; Remove's not recorded -> 1588 remove, Save As, 1590
+Discard after Remove red; the clear on every save before its write -> 1588 failed, cannot tell red; at the ctrl+s press
+before its checks -> refused, failed, cannot tell red. The status message back -> every 1589 arm red; no clear at the
+answer -> fast, clone, failed red; the answer's clear without the generation -> a newer line red; the clear only at a
+landing that read -> failed red.
 
 ## Which annotations are marks, and the locks the file sets  *(built 2026-11-27, branch `hidden-marks`)*
 

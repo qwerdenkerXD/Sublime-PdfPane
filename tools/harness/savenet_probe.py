@@ -23632,8 +23632,9 @@ def _(arm):
     is what Discard drops). Reverts: undo's drop off (ctrl+z of the
     highlight red); Discard's off (both Discard arms red); the drop without
     the op test (a later act red); without the generation (both newer-line
-    arms red); the highlight's op not recorded (ctrl+z of the highlight,
-    Discard after the highlight red)."""
+    arms and "took back, then Discard" red); the highlight's op not
+    recorded (ctrl+z of the highlight, Discard after the highlight red);
+    Remove's not recorded (Discard after Remove red)."""
     tag = "row 1590 (%s)" % arm
     path = copy_of("false save line %s.pdf" % arm.replace(" ", "")
                    .replace(",", "").replace("+", ""), SMALL)
