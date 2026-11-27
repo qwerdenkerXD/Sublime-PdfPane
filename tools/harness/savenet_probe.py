@@ -23468,6 +23468,148 @@ def _(arm):
           repr((said[-250:], status, queued)))
 
 
+# The save's own lines (triage 1127 item 017): a sync line that tells him
+# to save an op ("ctrl+s to do it", "ctrl+s to keep it") goes when a save
+# writes that op, and stays when the save does not.
+
+REMOVE_LINE = ("PdfPane: text will be removed -- ctrl+s to do it, ctrl+z to "
+               "keep it")
+HIGHLIGHT_LINE = ("PdfPane: highlighted word -- ctrl+s to keep it, or "
+                  "\"Discard unsaved marks\"")
+PLANTED_LINE = "PdfPane: a newer line (planted during the save)"
+
+
+@row(1588, [("remove",), ("highlight",), ("Save As",), ("note (a pin)",),
+            ("refused",), ("failed",), ("cannot tell",), ("orphaned",),
+            ("a newer line during the save",)])
+def _(arm):
+    """Triage 1127 item 017 (class 1, short-lived): after a save that
+    wrote, Remove's "text will be removed -- ctrl+s to do it" stood up to
+    SYNC_STATUS_MS (6000 ms) beside "wrote N annotation(s)". "remove":
+    Remove of a saved note, ctrl+s -- the line is gone at once, the note
+    gone from the file. "highlight": a highlight's "highlighted word --
+    ctrl+s to keep it", ctrl+s -- gone, the highlight written. "Save As":
+    Remove, then a Save As -- gone, the copy without the note. "note (a
+    pin)": a note's "note added -- ctrl+s to keep it" is a status message,
+    which the save's own "wrote 1 annotation(s)" replaces; no sync line
+    (green on master). The save that does NOT write the op keeps Remove's
+    line, which is still true: "refused" (the PDF read-only), "failed" (the
+    flush raises), "cannot tell" (the in-place save times out after its
+    append, SAVED lost). "orphaned": another program changed the note
+    before the save, the removal no longer fits -- the orphan's line stays.
+    "a newer line during the save": a sync line written inside the flush's
+    run stays. Reverts: no clear after the flush (remove, highlight, Save
+    As red); the clear without the generation (orphaned, a newer line red);
+    the highlight's line not recorded (highlight red); Remove's not
+    recorded (remove, Save As red); the clear before the write (refused,
+    failed, cannot tell red)."""
+    tag = "row 1588 (%s)" % arm
+    path = copy_of("save line %s.pdf" % arm.replace(" ", "")
+                   .replace("(", "").replace(")", ""), SMALL)
+    saved_notes(path, ["alpha", "beta"])
+    view, viewer = open_tab(path)
+    annots_ready(viewer)
+    if arm == "highlight":
+        viewer._highlight_done(0, ("word", ELSEWHERE), None)
+        expect_before = HIGHLIGHT_LINE
+    elif arm == "note (a pin)":
+        open_note(view, viewer)
+        del STATUS[:]
+        PANELS.answer("gamma")
+        sublime.drain()
+        expect_before = ""
+    else:
+        viewer.remove_annotation(record_of(viewer, "alpha"))
+        expect_before = REMOVE_LINE
+    before = view.get_status("pdfpane_sync")
+    said_before = list(STATUS)
+    undo = None
+    if arm == "refused":
+        read_only(path)
+        undo = lambda: writable(path)
+    elif arm == "failed":
+        BACKEND.write_fails = OSError(5, "the flush failed (the probe)")
+    elif arm == "orphaned":
+        key = (0, record_of(viewer, "alpha").obj)
+        # Claimed by the poll, its annotations not read again: the tab's
+        # removal still names "alpha", the file's note says "theirs".
+        another_program_edits(viewer, path, key, "theirs", read=False)
+    elif arm == "a newer line during the save":
+        BACKEND.during_write = lambda pdf: viewer._set_sync_status(
+            PLANTED_LINE)
+    del STATUS[:]
+    target, printed = None, ""
+    try:
+        if arm == "Save As":
+            target = os.path.join(os.path.dirname(path), "save line copy.pdf")
+            save_as(view, target)
+            after = view.get_status("pdfpane_sync")
+        elif arm == "cannot tell":
+            with slow_save(timeout=1.5, grace=2.0, saved=6000,
+                           after_run=keep_original(read(path))):
+                printed = console(lambda: ctrl_s(view))
+                after = view.get_status("pdfpane_sync")
+        else:
+            printed = console(lambda: ctrl_s(view))
+            after = view.get_status("pdfpane_sync")
+        outcome = save_line(view)
+    finally:
+        BACKEND.write_fails = None
+        BACKEND.during_write = None
+        if undo is not None:
+            undo()
+    said = list(STATUS)
+    run_for(1500)
+    in_file = notes_in(target or path)
+    print("%s: before %r (said %r); right after the save %r; said %r; "
+          "the save's line %r; pending %r; file %r"
+          % (tag, before, said_before, after, said, outcome, ops(viewer),
+             in_file))
+    wrote = [m for m in said if m.startswith("PdfPane: wrote ")]
+    if arm in ("remove", "highlight", "Save As"):
+        check("%s: the save wrote the op, and the line that said to save it "
+              "is gone at once" % tag,
+              before == expect_before and after == "" and wrote
+              and not viewer.pending
+              and in_file == (["alpha", "beta"] if arm == "highlight"
+                              else ["beta"])
+              and (arm != "highlight" or highlights_in(path) == 1),
+              repr((before, after, said, in_file)))
+    elif arm == "note (a pin)":
+        check("%s: the note's \"ctrl+s to keep it\" is a status message the "
+              "save's own replaces, and no sync line says it" % tag,
+              said_before == ["PdfPane: note added -- ctrl+s to keep it"]
+              and before == "" and after == ""
+              and wrote and said[-1] == wrote[-1]
+              and in_file == ["alpha", "beta", "gamma"],
+              repr((said_before, before, after, said, in_file)))
+    elif arm == "orphaned":
+        check("%s: the removal no longer fits and is not written; the "
+              "orphan's line stays" % tag,
+              before == REMOVE_LINE
+              and after == orphan_bar(1, path, "other")
+              and in_file == ["beta", "theirs"],
+              repr((before, after, in_file)))
+    elif arm == "a newer line during the save":
+        check("%s: a sync line written during the save stays" % tag,
+              before == REMOVE_LINE and after == PLANTED_LINE
+              and in_file == ["beta"],
+              repr((before, after, in_file)))
+    else:
+        route = {"refused": "read-only" in outcome,
+                 "failed": "unwritable" in outcome,
+                 "cannot tell": "cannot tell whether this save wrote"
+                 in printed}[arm]
+        check("%s: the save did not write the removal; Remove's line, still "
+              "true, stays" % tag,
+              route and before == REMOVE_LINE and after == REMOVE_LINE
+              and ("remove", record_of(viewer, "alpha").obj)
+              in [(o, obj) for o, obj, _t, _s in ops(viewer)]
+              and "alpha" in in_file,
+              repr((route, outcome, before, after, said, ops(viewer),
+                    in_file)))
+
+
 # ------------------------------------------------------------------- run
 
 def capture(fn):
