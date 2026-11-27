@@ -24261,6 +24261,211 @@ def _(route, which):
               and dropped, repr((said, handed, after, record)))
 
 
+PLUGIN_RELOAD_CASES = ("remove, the expiry", "remove, ctrl+s",
+                       "remove, ctrl+z", "remove, Discard",
+                       "highlight, ctrl+s", "a clone",
+                       "after a hand-over, the expiry",
+                       "after a hand-over, ctrl+s", "a kept heir",
+                       "reloading", "word", "text", "page", "source",
+                       "a newer line")
+
+
+@row(1593, [(route, order, case) for route, order in BOTH
+            for case in PLUGIN_RELOAD_CASES])
+def _(route, order, case):
+    """The hand-over review's F5 (class 1, permanent; master too): a plugin
+    reload by a real route (tools/harness/reloads.py: boot.py through the
+    model of Sublime's loader, both unload orders, vouched and off/on)
+    retires the generation, so no timer, answer or clear of it runs again,
+    and the next generation's Viewer holds none of its stamps: a sync line
+    standing at the reload stood for good -- past its expiry, past the
+    ctrl+s, ctrl+z or Discard that took its op off the list, "reloading"
+    past its read, a held line ("word", "text", "page", "source": Highlight,
+    Copy ▸ Word, Copy ▸ Page, inverse search, each read held across the
+    reload) past its answer. Now the stopping generation takes its lines
+    down (shutdown): every arm but "a newer line" finds the key empty right
+    after the reload, on the tab and on a clone ("a clone"), after a
+    hand-over too ("after a hand-over": ctrl+w, the clone inherits, then the
+    reload), and the op it named still pending on the new Viewer: ctrl+s
+    writes it, ctrl+z and Discard take it off, and no line says "ctrl+s"
+    after (all red on master). "a kept heir": ctrl+w, the clone inherits
+    Remove's line and its load fails (_kept: no Viewer holds the view), then
+    the reload: gone (red on master). "a newer line": the new Viewer's own
+    line, written 1 s after the reload, stays past the old line's expiry
+    and goes at its own (green on master). Reverts: shutdown's erase off
+    (every arm but "a newer line" red); the erase on the Viewers' places
+    only ("a kept heir" red)."""
+    tag = "row 1593 (%s, the %s order, %s)" % (route, order, case)
+    path = copy_of("plugin reload %s %s %s.pdf" % (
+        route.replace("/", ""), order, case.replace(" ", "").replace(
+            ",", "").replace("+", "").replace("-", "")), SMALL)
+    saved_notes(path, ["alpha", "beta"])
+    view, viewer = open_tab(path)
+    annots_ready(viewer)
+    other = None
+    if case == "a clone" or case.startswith("after a hand-over"):
+        other = clone(view)
+        run_for(1500)
+    target = [view]
+    t0 = sublime._now[0]
+    held = case in HELD_LINES
+
+    def lines():
+        return tuple(v.get_status("pdfpane_sync") for v in
+                     ([target[0]] + ([other] if other is not None
+                                     and other is not target[0] else [])))
+
+    def new_viewer():
+        if not wait_for(lambda: V.for_view(target[0]) is not None
+                        and V.for_view(target[0]).layout is not None):
+            raise RuntimeError("plugin reload: no Viewer laid out")
+        sublime.drain()
+        return V.for_view(target[0])
+    if held:
+        hold = threading.Event()
+        with held_read(viewer, case, hold) as (release, record):
+            said = lines()
+            run_for(500)
+            reloaded(1593, route, order)
+            fresh = new_viewer()
+            right_after = lines()
+            release()
+        run_for(500)
+        after = lines()
+        print("%s: said %r; right after the reload %r; after the answer %r; "
+              "the answer %r" % (tag, said, right_after, after, record))
+        check("%s: the held line goes at the reload, and stays gone at its "
+              "answer" % tag,
+              said == (HELD_LINES[case],) and right_after == ("",)
+              and after == ("",) and fresh is not viewer,
+              repr((said, right_after, after, record)))
+        return
+    if case == "reloading":
+        WIN.active = view
+        BACKEND.gate.clear()
+        try:
+            reload_tab(view)
+            said = lines()
+            run_for(500)
+            reloaded(1593, route, order)
+        finally:
+            BACKEND.gate.set()
+        fresh = new_viewer()
+        right_after = lines()
+        run_for(V.SYNC_STATUS_MS)
+        after = lines()
+        print("%s: said %r; the new Viewer laid out %r; later %r"
+              % (tag, said, right_after, after))
+        check("%s: \"reloading\" goes with the read the reload stopped"
+              % tag, said == (RELOADING_LINE,) and right_after == ("",)
+              and after == ("",) and fresh is not viewer,
+              repr((said, right_after, after)))
+        return
+    if case == "a kept heir":
+        other = clone(view)
+        run_for(1500)
+        target[0] = other
+        viewer.remove_annotation(record_of(viewer, "alpha"))
+        old_class = V.Viewer
+        real = old_class._read_geometry
+        fail = [True]
+
+        def failing(self, counted):
+            if self.view.id() == other.id() and fail[0]:
+                fail[0] = False
+                raise RuntimeError("planted: the heir's first read fails")
+            return real(self, counted)
+        old_class._read_geometry = failing
+        try:
+            hand_to_clone("ctrl+w", view, other)
+            wait_for(lambda: V.for_view(other) is None and not fail[0])
+            run_for(300)
+        finally:
+            old_class._read_geometry = real
+        kept = is_kept(other)
+        said = lines()
+        reloaded(1593, route, order)
+        run_for(500)
+        right_after = lines()
+        run_for(t0 + V.SYNC_STATUS_MS + 500 - sublime._now[0])
+        after = lines()
+        print("%s: kept %r; said %r; right after the reload %r; past the "
+              "expiry %r" % (tag, kept, said, right_after, after))
+        check("%s: the kept heir's line goes at the reload" % tag,
+              kept and said == (REMOVE_LINE,) and right_after == ("",)
+              and after == ("",), repr((kept, said, right_after, after)))
+        return
+    if case.startswith("highlight"):
+        viewer._highlight_done(0, ("word", ELSEWHERE), None)
+        expect = HIGHLIGHT_LINE
+    else:
+        viewer.remove_annotation(record_of(viewer, "alpha"))
+        expect = REMOVE_LINE
+    if case.startswith("after a hand-over"):
+        hand_to_clone("ctrl+w", view, other)
+        target[0] = other
+        new_viewer()
+    said = lines()
+    run_for(500)
+    reloaded(1593, route, order)
+    fresh = new_viewer()
+    right_after = lines()
+    crossed = ops(fresh)
+    dirty = target[0].is_dirty()
+    newer = "PdfPane: the new Viewer's own line (planted after the reload)"
+    extra = None
+    if case.endswith("the expiry") or case == "a clone":
+        run_for(t0 + V.SYNC_STATUS_MS + 500 - sublime._now[0])
+        after = lines()
+    elif case.endswith("ctrl+s"):
+        console(lambda: ctrl_s(target[0]))
+        after = lines()
+        extra = (notes_in(path), highlights_in(path), ops(fresh))
+    elif case.endswith("ctrl+z"):
+        extra = said_by(target[0], P.PdfPaneUndoMarkCommand)
+        after = lines()
+    elif case.endswith("Discard"):
+        P.PdfPaneDropPendingCommand(target[0]).run(None)
+        after = lines()
+    else:                                           # a newer line
+        run_for(1000)
+        written = sublime._now[0]
+        fresh._set_sync_status(newer)
+        run_for(t0 + V.SYNC_STATUS_MS + 500 - sublime._now[0])
+        extra = lines()
+        run_for(written + V.SYNC_STATUS_MS + 500 - sublime._now[0])
+        after = lines()
+    left = ops(fresh)
+    print("%s: said %r; right after the reload %r (pending %r, dirty %r); "
+          "after %r; %r; pending then %r"
+          % (tag, said, right_after, crossed, dirty, after, extra, left))
+    views = len(said)
+    if case == "a newer line":
+        check("%s: the new Viewer's own line stays past the old line's "
+              "expiry and goes at its own" % tag,
+              said == (expect,) and extra == (newer,) and after == ("",),
+              repr((said, right_after, extra, after)))
+        return
+    pending_crossed = len(crossed) == 1 and dirty and (
+        crossed[0][0] == "remove" if expect == REMOVE_LINE
+        else crossed[0][0] == "add")
+    if case.endswith("the expiry") or case == "a clone":
+        ok = after == ("",) * views
+        what = "gone at the reload and past its expiry, the op still pending"
+    elif case.endswith("ctrl+s"):
+        ok = after == ("",) * views and not extra[2] and (
+            extra[0] == ["beta"] if expect == REMOVE_LINE else extra[1] == 1)
+        what = "gone at the reload; ctrl+s writes the op, no line after"
+    else:
+        ok = after == ("",) * views and not left
+        what = "gone at the reload; %s takes the op off, no line after" % (
+            "ctrl+z" if case.endswith("ctrl+z") else "Discard")
+    check("%s: the line %s" % (tag, what),
+          said == (expect,) * views and right_after == ("",) * views
+          and pending_crossed and ok,
+          repr((said, right_after, crossed, dirty, after, extra, left)))
+
+
 # ------------------------------------------------------------------- run
 
 def capture(fn):
