@@ -746,7 +746,9 @@ def discard_caption(n):
     return "Discard %d unsaved change%s" % (n, "" if n == 1 else "s")
 
 # The reasons a line can be for: the two present states ("not open",
-# "loading"), "noroom", the causes a save attempt found, "writable now": a
+# "loading"), "noroom" (no room for the divert's file in the temp folder),
+# "noroom wsl" (W1's save of its working copy found no room in WSL's temp
+# folder: X-W1-TMPFULL), the causes a save attempt found, "writable now": a
 # refusal that found the PDF read-only, whose cause re-read after its hold
 # was released finds nothing (W's Overwrite cleared the attribute, R29;
 # design 14.23.17.1), "changed": the PDF is not the file the tab read
@@ -763,8 +765,9 @@ def discard_caption(n):
 # refused to add to a file it had to repair; "no eof", the file had
 # changed and did not end with %%EOF; "unread", it had changed and could not
 # be read (each worded as the attempt's finding).
-REASONS = (("not open", "loading", "noroom", "writable now", "changed",
-            "booking", "copy kept", "repaired", "no eof", "unread")
+REASONS = (("not open", "loading", "noroom", "noroom wsl", "writable now",
+            "changed", "booking", "copy kept", "repaired", "no eof",
+            "unread")
            + tuple(sorted(SAVE_AS_SAID)) + tuple(sorted(FOUND)) + TIMED_OUT)
 
 # "copy kept" (batch 3, F-1): what the file the copy must go over holds,
@@ -884,6 +887,14 @@ def status_line(reason, n, name, here=True, opened=True, target=False,
         return ("PdfPane: %s not in %s yet -- at the last save attempt %s "
                 "did not end with %%%%EOF" % (marks, name, name))
     reload = "PdfPane: Reload" if here else "PdfPane: Reload in its other tab"
+    if reason == "noroom wsl":
+        # W1's cause, not the divert's (X-W1-TMPFULL): WSL's temp folder,
+        # never Windows' -- that one had room for the divert.
+        again = "save again when it has room"
+        return ("PdfPane: %s not in %s yet -- the last save attempt found no "
+                "room in WSL's temp folder (see the console); %s"
+                % (marks, name, again if opened else "%s, then %s"
+                   % (reload, again)))
     if reason in TIMED_OUT:
         return _after_timeout_line(reason, n, name, opened, reload)
     if reason in SAVE_AS_SAID or reason == "booking":

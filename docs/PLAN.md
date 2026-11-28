@@ -5198,36 +5198,46 @@ What a save of a PDF tab does now:
         writes nothing and says "timed out ... a save of this file may time out again", which is true. Only a save
         whose walk passes FLUSH_TIMEOUT reaches it, so far only the synthetic 3000-edit save of X-EDIT-GROWTH; not run
         live (`~/.claude-scratch/pdfpane/w1-crash/README.txt` S1).
-      - **X-W1-TMPFULL, both halves: FIXED 2026-11-28** (002 S3; class 1 by the letter; branch `w1-tmpfull`). Both
-        reproduced on mutool 1.23.10 with W1's temp folder a real size-capped tmpfs (W1's `sh` in a private mount
-        namespace, `unshare -rm`, the tmpfs named by TMPDIR, which `_W1_SH`'s mktemp honours), one save per size in
-        4 KiB steps from exactly the copy's pages up.
-        *First half, before SAVED*, in two shapes: `saveIncremental` fails, stderr "Error: cannot fwrite: No space left
-        on device", mutool exit 1; or the save fits and mutool's stdout write of SAVED fails -- exit 0, stderr empty,
-        no SAVED. Both were frame 73, nothing appended, and the bar said "the last save attempt found it unwritable
-        (see the console)" (seen). Now `_W1_SH` gives the second its own exit, 75: mutool ended 0 and its report has no
-        SAVED, so the report could not be written whole (a locked file's report has none either, and is read first).
-        `_apply_w1` raises `NoRoom` (`save_cause` "noroom") for 73 with the ENOSPC line and for 75: the bar says
-        savenet's "the last save attempt found no room in the temp folder -- nothing was written", the console names
-        WSL's temp folder. A 73 that is not ENOSPC still says "unwritable (see the console)"; a read-only x.pdf still
-        "read-only" (W1's hold fails first).
-        *Second half, just after SAVED*: exit 0, `$f.out` cut at a tmpfs page boundary, the tail appended. On master
-        an edit of a note added and saved this session, cut inside its text, booked the cut record, and ctrl+z said
-        "your last saved mark no longer fits x.pdf (it was changed by another program) -- not taken back" -- false,
-        seen. Cut before the records, an edit said "never confirmed" and an addition went unbooked (ctrl+z "nothing
-        left to undo -- marks made before this session are part of the document"). An addition cut inside its text
-        was already booked with its own text (U1-1). Now every W1 report goes through R-B after the append and the
-        hold's release, `_read_cut_records` over its lines, as in place: exit 0 cannot say a W1 report is whole, and
-        `_not_whole` trusts no page without its WALKED and never the report's last record, so a record cut inside its
-        text is read again from the file. A whole report reads nothing. A raise in that read is printed and leaves
-        the records unbooked (written, unconfirmed): nothing raises after the fsync (step 5).
-        Rows: `savenet_probe.py` 1508 (temp full; a read-only x.pdf; a planted non-ENOSPC 73) and 1509 (an addition,
-        an edit), each sweep with an [instrument] check that it saw every shape; `test_renderer.py` TestW1's
-        73/74/75 test and a report cut inside a record (a planted pipe). Reverts, each red: the ENOSPC read -- 1508's
-        six "save: no room" sizes and the unit ENOSPC case; 75 back to 73 -- 1508's "SAVED lost" and both unit "no
-        SAVED" cases; W1's `_read_cut_records` call removed -- 1509's five cut checks (both ops cut before the
-        records, the edit cut in the note) and the unit cut-record test. Evidence:
-        `~/.claude-scratch/pdfpane/w1-tmpfull/` (`master-rows.log`, `master-1509.log`, `reverts/`).
+      - **X-W1-TMPFULL, both halves: FIXED 2026-11-28** (002 S3; class 1 by the letter; branch `w1-tmpfull`, its
+        review `~/.claude-scratch/pdfpane/w1-tmpfull/review.md` F1-F5 taken). Reproduced on mutool 1.23.10 with W1's
+        temp folder a real size-capped tmpfs (W1's `sh` in a private mount namespace, `unshare -rm`, the tmpfs named
+        by TMPDIR, which `_W1_SH`'s mktemp honours), one save per size in 4 KiB steps from exactly the copy's pages up.
+        *The cause of the second half and of half the first:* mutool's report sat in WSL's temp folder (`$f.out`),
+        and mutool 1.23.10 exits 0 when its stdout write fails. With the folder full just after SAVED the report was
+        cut and the tail appended; an edit of a note added and saved this session, cut inside its text, booked the
+        cut record, and ctrl+z said "your last saved mark no longer fits x.pdf (it was changed by another program) --
+        not taken back" (false, seen); cut before the records, an edit said "never confirmed" and an addition went
+        unbooked (ctrl+z "nothing left to undo -- marks made before this session"). With the folder full before
+        SAVED but the save fitting, SAVED itself was lost (exit 0, stderr empty, frame 73, "unwritable"). And with
+        the folder filled and freed again within one save (the review's F1: another program's temp file), glibc
+        dropped the failed block and wrote the later ones: a report with a GAP, which no reading of it can tell from
+        a whole one -- a gap in the walk booked a 4 KiB piece of the note ("changed by another program" again), a gap
+        before SAVED lost the op lines ("wrote 0 annotation(s)" for 1 written, ctrl+z "nothing left to undo"). An
+        R-B read over a W1 report (52722aa) fixed the cut end only, not the gap.
+        *Now `_W1_SH` keeps the report in memory* (`out=$("$mutool" run ...; echo .)`, printed from the variable in
+        `frame`, its length counted in bytes by `wc -c`): a pipe meets no ENOSPC, so a full WSL temp folder can cost
+        the save, never lines of the report. The cut report, the lost SAVED and the gap are gone with it, and with them
+        52722aa's exit 75 and W1's R-B read (removed: neither has a shape left; the review's F4 and F5 were about
+        them). The report of 3000 commented highlights in one save is 1,533,539 bytes, the same bytes and time
+        (3.6-3.7 s) as through the file.
+        *First half, the save itself:* `saveIncremental` fails, stderr "Error: cannot fwrite: No space left on
+        device", exit 1, frame 73, nothing appended; the bar said "found it unwritable (see the console)". Now
+        `_apply_w1` raises `NoRoom` on that line (`save_cause` "noroom wsl", review F3): the bar says "your 1 mark is
+        not in x.pdf yet -- the last save attempt found no room in WSL's temp folder (see the console); save again
+        when it has room" (with no Viewer: "PdfPane: Reload, then save again when it has room") -- never the
+        divert's "noroom", whose temp folder is Windows' and had room -- and the console names WSL's temp folder. A 73
+        that is not ENOSPC still says "unwritable (see the console)"; a read-only x.pdf still "read-only".
+        Rows: `savenet_probe.py` 1508 (temp full: "save: no room" at 40-44 KiB, and no size loses SAVED; a read-only
+        x.pdf; a planted non-ENOSPC 73), 1509 (an addition, an edit: every report whose save fits comes whole, the
+        first such size right after one with no room for the save) and 1510 (the review's F1 gaps, in the walk and
+        before SAVED, an other-program watcher in the save's namespace); `test_renderer.py` TestW1's 73/74 test and
+        "the report never goes to a file" (a planted mutool that refuses a regular-file stdout; a note with U+00E9,
+        an emoji and trailing newlines). Red on 5be02d7: 1508's no-SAVED-lost check and its eight line checks, 1509's
+        two whole-report checks, both 1510 arms. Reverts, each red: the ENOSPC read -- 1508's "save: no room" sizes
+        and the unit ENOSPC case; the report back in `$f.out` -- 1508's SAVED-lost checks, 1509's whole-report and
+        cut checks, both 1510 arms and the unit file test; `save_cause` back to "noroom" -- 1508's line checks and
+        the unit ENOSPC case. Evidence: `~/.claude-scratch/pdfpane/w1-tmpfull/` (`master-rows.log`,
+        `master-1509.log`, `f1-1510-5be02d7.log`, `f1-rows-on-5be02d7.log`, `reverts/`).
       - **X-EDIT-GROWTH** (005): an edit-only save's time grows faster than its edits (one note edited on each of N
         pages: 800 pages 10.5 s, 1500 pages 59 s, against 8.6 and 58 s before the raw write); at 3000 it passes
         FLUSH_TIMEOUT and is cut after SAVED, which R-B handles. No real workload is known (the raw-edit attack r2,

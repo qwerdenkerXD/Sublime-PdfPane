@@ -4402,21 +4402,19 @@ class TestW1(unittest.TestCase):
         self.assertEqual(self.read(pdf), before)
         self.assertFalse(os.path.exists(os.path.join(self.dir, "ran")))
 
-    def test_73_74_and_75_refuse_with_nothing_written(self):
-        """73: mutool failed before SAVED -- "did not save", or with its
-        ENOSPC line (WSL's temp folder full, X-W1-TMPFULL) NoRoom, the save
-        net's "noroom"; 75: mutool ended 0 with no SAVED in its report (its
-        stdout write failed), NoRoom too; 74: a result that is not an
-        append (a byte of the copy's head changed). Reverts: the ENOSPC
-        read (ENOSPC: "did not save"); _W1_SH's 75 back to 73 (no SAVED:
-        "did not save")."""
+    def test_73_and_74_refuse_with_nothing_written(self):
+        """73: mutool did not save -- it failed ("did not save"), or with
+        its ENOSPC line (WSL's temp folder full, X-W1-TMPFULL) NoRoom, the
+        save net's "noroom wsl"; or its report has no SAVED; 74: a result
+        that is not an append (a byte of the copy's head changed). Revert:
+        the ENOSPC read (ENOSPC: "did not save")."""
         for case, body, said, cause in (
                 ("failed", 'echo "Error: planted" >&2; exit 1',
                  "did not save", None),
                 ("ENOSPC", 'echo "Error: cannot fwrite: No space left on '
-                 'device" >&2; exit 1', "had no room", "noroom"),
+                 'device" >&2; exit 1', "had no room", "noroom wsl"),
                 ("no SAVED", '"%s" "$@" | grep -v "^SAVED$"' % self.real,
-                 "ended before SAVED", "noroom"),
+                 "did not save", None),
                 ("not an append", '"%s" "$@"; rc=$?; printf X | dd '
                  'of="$3" bs=1 seek=10 conv=notrunc status=none; exit $rc'
                  % self.real, "was not an append", None)):
@@ -4431,23 +4429,18 @@ class TestW1(unittest.TestCase):
                     getattr(caught.exception, "save_cause", None), cause)
                 self.assertEqual(self.read(pdf), before)
 
-    def test_a_report_cut_inside_a_record_is_read_back(self):
-        """X-W1-TMPFULL, second half: mutool's stdout write fails after
-        SAVED (WSL's temp folder full; savenet_probe 1509 on a real tmpfs)
-        and it exits 0, so the report ends inside the note's record with
-        exit 0 -- planted here by a pipe that ends it there (W1's run has
-        four arguments; R-B's read, with six, runs the real mutool). The
-        record is read once from the file (R-B): the whole text, never the
-        cut one. Revert: W1's _read_cut_records call removed (the cut text
-        is the record)."""
-        text = "a note " + "n" * 300
+    def test_the_report_never_goes_to_a_file(self):
+        """X-W1-TMPFULL (review F1): mutool's report reaches the script
+        through a pipe, never a file of WSL's temp folder, where a full
+        folder cut it with exit 0 or left a gap in it. A planted mutool
+        refuses a stdout that is a regular file. Its trailing newlines and
+        its bytes survive the shell: a note with U+00E9 and an emoji, the
+        frame's byte count whole. Revert: the report back in "$f.out"."""
+        text = "caf\u00e9 \U0001F600\n\n"
         pdf = self.copy()
-        cut = ('started && /^N\t/ { printf "%s", substr($0, 1, 120); exit }'
-               ' /^SAVED$/ { started = 1 } { print }')
-        self.plant(self.mutool, 'if [ $# -ne 4 ]; then exec "%s" "$@"; fi\n'
-                   '"%s" "$@" | awk \'%s\'' % (self.real, self.real, cut))
+        self.plant(self.mutool, '[ -f /proc/self/fd/1 ] && { echo "stdout '
+                   'is a file" >&2; exit 1; }\nexec "%s" "$@"' % self.real)
         done = self.w1.apply_annotations(pdf, additions=[self.note(text)])
-        self.assertEqual(len(done.added), 1)
         self.assertEqual([r.contents for r in done.records], [text])
         self.assertEqual(self.notes(pdf), [text])
 
@@ -4590,13 +4583,12 @@ class TestW1(unittest.TestCase):
     def test_the_script_refuses_on_each_of_its_own_checks(self):
         """Review round 3, R3-4: the script's own checks, each alone --
         Windows' checks behind them would hide a missing one. 73 for a
-        mutool that failed, 75 for no SAVED from one that did not
-        (X-W1-TMPFULL); 71 for tee failing after every byte (its marker),
-        and for a copy one byte long (the count)."""
+        mutool that failed and for no SAVED; 71 for tee failing after every
+        byte (its marker), and for a copy one byte long (the count)."""
         for case, name, body, want in (
                 ("mutool failed", self.mutool, "exit 1", 73),
                 ("no SAVED", self.mutool,
-                 '"%s" "$@" | grep -v "^SAVED$"' % self.real, 75),
+                 '"%s" "$@" | grep -v "^SAVED$"' % self.real, 73),
                 ("tee fails after every byte", "tee",
                  '/usr/bin/tee "$@"; exit 1', 71),
                 ("a byte too many", "cat",

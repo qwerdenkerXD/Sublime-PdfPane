@@ -911,6 +911,11 @@ class TestStatusLine(unittest.TestCase):
                    "when it is back",
         "noroom": "PdfPane: the last save attempt found no room in the temp "
                   "folder -- nothing was written",
+        # X-W1-TMPFULL (F3): W1's save found no room in WSL's temp folder,
+        # named apart from Windows' (the divert's "noroom").
+        "noroom wsl": "PdfPane: your 2 marks are not in thesis.pdf yet -- the "
+                      "last save attempt found no room in WSL's temp folder "
+                      "(see the console); save again when it has room",
         "writable now": "PdfPane: thesis.pdf is writable now -- save again "
                         "to write your marks",
         # The declined-reload rule (design 2): the PDF is not the file the
@@ -1011,7 +1016,8 @@ class TestStatusLine(unittest.TestCase):
                       "the console); Save As again",
     }
     #: The reasons whose line names our PDF (never a target).
-    OURS_ONLY = ("not open", "loading", "noroom", "writable now", "changed",
+    OURS_ONLY = ("not open", "loading", "noroom", "noroom wsl",
+                 "writable now", "changed",
                  "booking", "copy kept", "timed out", "cannot tell",
                  "may be damaged", "gone", "distro", "distro unasked",
                  "repaired", "no eof", "unread")
@@ -1019,6 +1025,10 @@ class TestStatusLine(unittest.TestCase):
     # With no loaded Viewer, on the kept tab: the remedy goes through
     # Reload, and each cause keeps its own step (E-8).
     NO_VIEWER = {
+        "noroom wsl": "PdfPane: your 2 marks are not in thesis.pdf yet -- the "
+                      "last save attempt found no room in WSL's temp folder "
+                      "(see the console); PdfPane: Reload, then save again "
+                      "when it has room",
         "timed out": "PdfPane: your 2 marks are not in thesis.pdf yet -- the "
                      "last save attempt timed out (the save took longer than "
                      "120 s); a save of this file may time out again -- your "

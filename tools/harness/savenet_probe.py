@@ -19764,7 +19764,7 @@ def _(arm):
 # honours. The mount is that run's alone (no other process sees it) and goes
 # with it; the real /tmp is never touched.
 W1_TEMP_SH = ('mount -t tmpfs -o size=%dk tmpfs "$0" || exit 70; '
-              'TMPDIR=$0; export TMPDIR; exec "$@"')
+              'TMPDIR=$0; export TMPDIR; %sexec "$@"')
 
 # A note longer than a tmpfs page (4 KiB): its append's tail needs a page of
 # its own (it cannot fit the slack of the copy's last page), and its record
@@ -19783,10 +19783,12 @@ def unshare_works():
 
 
 @contextlib.contextmanager
-def w1_temp(kb, frames):
+def w1_temp(kb, frames, before_exec=""):
     """W1 forced (as in row 1506) with its temp folder a real tmpfs of `kb`
     KiB. Each W1 run's (rc, frame, stderr), as the script sent it, goes into
-    `frames`: the instrument, read apart from the product's reading."""
+    `frames`: the instrument, read apart from the product's reading.
+    `before_exec`: shell run in the namespace before W1's script (row 1510's
+    other program). Yields the mount's folder."""
     mnt = os.path.join(folder(), "w1 temp")
     os.mkdir(mnt)
     real_run_bytes = R.run_bytes
@@ -19798,10 +19800,10 @@ def w1_temp(kb, frames):
         return rc, blob, err
     REAL.w1_applies = lambda pdf: True
     REAL._wsl_prefix = lambda: ["unshare", "-rm", "sh", "-c",
-                                W1_TEMP_SH % kb, mnt]
+                                W1_TEMP_SH % (kb, before_exec), mnt]
     R.run_bytes = run_bytes
     try:
-        yield
+        yield mnt
     finally:
         R.run_bytes = real_run_bytes
         REAL.__dict__.pop("w1_applies", None)
@@ -19906,33 +19908,37 @@ def w1_full_sweep(name, op="add"):
 @row(1508, [("temp full",), ("read-only x.pdf",), ("not ENOSPC",)])
 def _(arm):
     """X-W1-TMPFULL, first half (002 S3): WSL's temp folder holds W1's copy
-    but not its save. Two real shapes (w1_full_sweep, a real tmpfs): mutool's
-    saveIncremental fails, "Error: cannot fwrite: No space left on device",
-    exit 1; or the save fits and mutool's stdout write of SAVED fails --
-    exit 0, stderr empty, no SAVED in the report. Either way nothing is
-    appended to x.pdf. The bar said "the last save attempt found it
-    unwritable"; it says savenet's "noroom" line now. Controls: a read-only
-    x.pdf still says "read-only" (W1's hold fails first), and a frame 73
-    that is not ENOSPC (a JS throw planted before the save, room enough)
-    still says "unwritable (see the console)". Reverts: the ENOSPC read of
-    frame 73 in _apply_w1 ("save: no room" red); _W1_SH's exit 75 back to
-    73 ("SAVED lost" red)."""
+    but not its save (w1_full_sweep, a real tmpfs). mutool's saveIncremental
+    fails, "Error: cannot fwrite: No space left on device", exit 1, nothing
+    appended to x.pdf: the bar said "the last save attempt found it
+    unwritable"; it says the save net's "noroom wsl" line now, which names
+    WSL's temp folder (the divert's "noroom" is Windows'). While mutool's
+    report sat in that folder, a second shape followed: the save fitted and
+    its stdout write of SAVED failed, exit 0, no SAVED ("SAVED lost"); with
+    the report kept in memory no size loses it. Controls: a read-only x.pdf
+    still says "read-only" (W1's hold fails first), and a frame 73 that is
+    not ENOSPC (a JS throw planted before the save, room enough) still says
+    "unwritable (see the console)". Reverts: the ENOSPC read of frame 73 in
+    _apply_w1 ("save: no room" red); the report back in "$f.out" ("SAVED
+    lost" red)."""
     tag = "row 1508 X-W1-TMPFULL (1) %s" % arm
     if arm == "temp full":
         runs = w1_full_sweep("temp full")
         seen = {kind for _kb, kind, _f, _o in runs}
         check("%s: [instrument] unshare -rm mounts a tmpfs here" % tag,
               unshare_works())
-        check("%s: [instrument] the sweep saw both shapes: 'save: no room' "
-              "and 'SAVED lost', and a whole report at its end" % tag,
-              {"save: no room", "SAVED lost", "whole"} <= seen,
+        check("%s: [instrument] the sweep saw 'save: no room', then a "
+              "whole report at its end" % tag,
+              {"save: no room", "whole"} <= seen, repr(sorted(seen)))
+        check("%s: no size of the sweep loses SAVED (the report is not in "
+              "WSL's temp folder)" % tag, "SAVED lost" not in seen,
               repr(sorted(seen)))
         for kb, kind, _frames, o in runs:
             if kind not in ("save: no room", "SAVED lost"):
                 continue
-            noroom = savenet.status_line("noroom", 1, o["name"])
+            noroom = savenet.status_line("noroom wsl", 1, o["name"])
             check("%s, %s (%d KiB): nothing written, the mark pending, the "
-                  "tab dirty, and the bar's line is 'noroom' -- not "
+                  "tab dirty, and the bar's line is 'noroom wsl' -- not "
                   "'unwritable'" % (tag, kind, kb),
                   o["size"] == o["length"] and o["after"] == o["before"]
                   and o["pending"] == 1 and o["made"] == 0 and o["dirty"]
@@ -19992,30 +19998,34 @@ def _(arm):
 @row(1509, [("add",), ("edit",)])
 def _(op):
     """X-W1-TMPFULL, second half (002 S3): WSL's temp folder full just
-    after SAVED. mutool's stdout write fails, it exits 0, the report is cut
-    and the tail appended. W1 read the cut report as whole (no R-B): a
-    record line cut inside the note's text was parsed, and the truncated
-    text booked, so ctrl+z said "your last saved mark no longer fits ...
-    (it was changed by another program)" -- false; a record cut off whole
-    left the mark "never confirmed". Now a W1 report that ends mid-line is
-    cut, its last line dropped, and every record that did not come whole is
-    read once from the file (_read_cut_records, as in place): the mark is
-    booked with its whole text and ctrl+z takes it back. Each size of
-    w1_full_sweep (a real tmpfs) that SAVED's report fits in, for a note
-    added (master booked an added mark's own text, so only "cut before the
-    records" was red: the mark unbooked, ctrl+z "nothing left to undo") and
-    for an edit of a note added and saved this session (master: "cut in the
-    note" said "changed by another program", "cut before the records"
-    "never confirmed"). Reverts: W1's report not taken as cut (edit's "cut
-    in the note" red); W1's _read_cut_records call removed (every cut arm
-    red)."""
+    after SAVED. While mutool's report sat in that folder ("$f.out"), its
+    stdout write failed, it exited 0, and the report was cut with the tail
+    appended; W1 read the cut report as whole. A record cut inside the
+    note's text was booked, so ctrl+z said "your last saved mark no longer
+    fits ... (it was changed by another program)" -- false; cut before the
+    records, an edit said "never confirmed" and an addition went unbooked
+    (ctrl+z "nothing left to undo -- marks made before this session"). An
+    addition cut inside its text was booked with its own text (U1-1). Now
+    _W1_SH keeps the report in memory: at every size of w1_full_sweep (a
+    real tmpfs) whose save fits, the report comes whole, the mark is booked
+    with its whole text and ctrl+z takes it back. The sweep's first such
+    size follows one whose save found no room, so the folder had less than
+    a page left after SAVED. Revert: the report back in "$f.out" (cut
+    reports again; the edit cut in the note says "changed by another
+    program")."""
     tag = "row 1509 X-W1-TMPFULL (2) %s" % op
     runs = w1_full_sweep("saved then full %s" % op, op)
-    seen = {kind for _kb, kind, _f, _o in runs}
-    check("%s: [instrument] the sweep saw a report cut inside the note's "
-          "text, one cut before the records, and a whole one" % tag,
-          {"cut in the note", "cut before the records", "whole"} <= seen,
-          repr(sorted(seen)))
+    kinds = [kind for _kb, kind, _f, _o in runs]
+    first = next((i for i, kind in enumerate(kinds)
+                  if kind != "save: no room"), None)
+    check("%s: [instrument] the sweep's first size whose save fits follows "
+          "one whose save found no room (the folder full to within a page "
+          "just after SAVED)" % tag,
+          first is not None and first > 0
+          and kinds[first - 1] == "save: no room", repr(kinds))
+    check("%s: every report whose save fitted came whole" % tag,
+          kinds[first:] == ["whole"] if first is not None else False,
+          repr(kinds))
     for kb, kind, _frames, o in runs:
         if not (kind.startswith("cut") or kind == "whole"):
             continue
@@ -20033,6 +20043,110 @@ def _(op):
               repr((o["after"] - o["before"], o["pending"], o["made"],
                     [t[-20:] for t in o["made text"]], o["line"], said,
                     o.get("queued"), o["printed"].strip()[-300:])))
+
+
+# WSL's temp folder filled and freed again within one W1 save (review F1):
+# another program's temp file, written and removed while the save runs.
+# glibc drops the block whose write failed and writes the later ones, so a
+# report kept in that folder had a gap in the middle, not a cut end. The
+# watcher runs in the save's namespace: once the copy is in (size L), or
+# once its tail is appended (size > L) and SAVED is out, it fills the tmpfs
+# to `keep` free pages, says so in "<mount>.filled" on the host, and empties
+# its filler 0.5 s later. Spins in the flush script widen the windows.
+W1_FILL_SH = (
+    '( i=0; while :; do for c in "$0"/pdfpane-w1.??????; do '
+    '[ -f "$c" ] && [ "$(stat -c %%s -- "$c")" %s %d ] && break 2; done; '
+    'i=$((i+1)); [ $i -gt 4000 ] && exit; sleep 0.005; done; sleep %s; '
+    'a=$(stat -f -c %%a "$0"); dd if=/dev/zero of="$0/filler" bs=4k '
+    'count=$((a - %d)) 2>/dev/null; echo "$a" > "$0.filled"; sleep 0.5; '
+    ': > "$0/filler" ) >/dev/null 2>&1 & ')
+GAP_NOTE = "a long note " + "n" * 12000 + " end"
+
+
+@row(1510, [("in the walk",), ("before SAVED",)])
+def _(where):
+    """Review F1 of X-W1-TMPFULL: WSL's temp folder fills and frees again
+    during one W1 save (w1_temp's real tmpfs; W1_FILL_SH, the other
+    program). "in the walk": an edit of a note added and saved this session
+    to GAP_NOTE, the folder filled to one free page 150 ms after the tail
+    is appended (300 ms spun before the walk, 900 ms after its page). On
+    5be02d7 the report kept a 4 KiB piece of the record and the lines after
+    the gap: booked as whole, and ctrl+z said "your last saved mark no
+    longer fits ... (it was changed by another program)". "before SAVED":
+    a new note, the folder filled as soon as the copy is in (300 ms spun
+    after the ops, 900 ms before the save): the op lines were lost, SAVED
+    and the record landed, and the console said "wrote 0 annotation(s)",
+    ctrl+z "nothing left to undo -- marks made before this session". Now
+    the report never touches WSL's temp folder: _W1_SH keeps it in memory.
+    Revert: the report back in "$f.out" (both arms red)."""
+    tag = "row 1510 X-W1-TMPFULL F1, a gap %s" % where
+    if not unshare_works():
+        check("%s: [instrument] unshare -rm mounts a tmpfs here" % tag, False)
+        return
+    path = copy_of("gap %s.pdf" % where, SMALL)
+    view, viewer = open_tab(path)
+    annots_ready(viewer)
+    walk = "\twalk(fresh, ops.walk || [], touched);"
+    script = R._FLUSH_JS
+    if where == "in the walk":
+        viewer.add_pending(R.PageAnnotation(
+            0, "Text", [(100.0, 100.0, 118.0, 118.0)], "a note",
+            V.HIGHLIGHT_COLOUR))
+        ctrl_s(view)
+        annots_ready(viewer)
+        run_for(300)
+        viewer.note_annotation(record_of(viewer, "a note"), GAP_NOTE)
+        text, adds = GAP_NOTE, 0
+        planted = script.replace(walk, _spin(300) + "\n" + walk, 1).replace(
+            "/*SPIN walk*/", _spin(900), 1)
+        watcher = W1_FILL_SH % ("-gt", os.path.getsize(path), "0.15", 1)
+    else:
+        text, adds = "a new note", 1
+        viewer.add_pending(R.PageAnnotation(
+            0, "Text", [(100.0, 100.0, 118.0, 118.0)], text,
+            V.HIGHLIGHT_COLOUR))
+        planted = script.replace("/*SPIN ops*/", _spin(300), 1).replace(
+            "/*SPIN saving*/", _spin(900), 1)
+        watcher = W1_FILL_SH % ("-ge", os.path.getsize(path), "0", 0)
+    if planted.count("var spun") != 2:
+        raise RuntimeError("row 1510: the spins are not both in the script")
+    before = annots(path)
+    frames = []
+    del STATUS[:]
+    R._FLUSH_JS = planted
+    try:
+        with w1_temp(16 * 1024, frames, before_exec=watcher) as mnt:
+            printed = console(lambda: ctrl_s(view))
+    finally:
+        R._FLUSH_JS = script
+    annots_ready(viewer)
+    run_for(300)
+    filled = os.path.exists(mnt + ".filled")
+    on_disk = [a.contents for a in REAL.annotations(path) if a.kind == "Text"]
+    made = [a.contents for a in viewer.made]
+    after, pending, said_line = annots(path), len(viewer.pending), line(view)
+    said = said_by(view, P.PdfPaneUndoMarkCommand)
+    queued = [m.op for m in viewer.pending]
+    frame = frames[-1][1] if frames and frames[-1][1] else None
+    print("ROW1510 %s: filled=%s frame=%s report=%d annots %d->%d on disk "
+          "lens=%r made lens=%r pending=%d line=%r ctrl+z=%r printed=%r" % (
+              tag, filled, frame[0] if frame else None,
+              len(frame[1]) if frame else -1, before, after,
+              [len(t) for t in on_disk], [len(t) for t in made],
+              pending, said_line, said, printed.strip()[-200:]))
+    check("%s: [instrument] the other program filled WSL's temp folder "
+          "during the save" % tag, filled)
+    check("%s: written once and booked with its whole text, nothing "
+          "pending, no line, 'wrote 1'; ctrl+z takes it back -- no 'changed "
+          "by another program', no 'nothing left to undo'" % tag,
+          on_disk == [text] and after == before + adds and made == [text]
+          and pending == 0 and not said_line and "wrote 1 annotation(s)"
+          in printed and queued == ["remove"]
+          and "another program" not in " ".join(said)
+          and "nothing left to undo" not in " ".join(said),
+          repr(([len(t) for t in on_disk], after - before,
+                [len(t) for t in made], pending, said_line, said, queued,
+                printed.strip()[-200:])))
 
 
 # ------------------------------- undo's line (2026-11-25; RV9905, class 1)
