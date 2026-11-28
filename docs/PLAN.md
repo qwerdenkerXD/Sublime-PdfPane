@@ -112,20 +112,21 @@ output and the two self-check views. Nothing else to do.
 (`~/.claude-scratch/pdfpane/triage-1127/newest.md` and `older.md`, written against 9bb4f30), declared in one line
 each as the severity rule says: a rare UX-only coincidence gets one line and no design round. Each was re-read on
 96d4f2e before it went in. The lines whose subject has a section went there:
-- *R2-1, a save that runs out of time* (in *Where 2026-09-23 left it*): X-W1-TIMEOUT (002 S1), X-W1-TMPFULL's
-  second half (002 S3), X-EDIT-GROWTH (005), X-R21-KILLABLE (093).
+- *R2-1, a save that runs out of time* (in *Where 2026-09-23 left it*): X-W1-TIMEOUT (002 S1), X-EDIT-GROWTH (005),
+  X-R21-KILLABLE (093).
 - *Tool paths: a path inside WSL on Windows*: X-TP-NOWSL, X-TP-SD1, X-TP-REPORT2, X-TP-EXECVPE, X-TP-SPACE (055).
 - *Print: the pages, the way Sublime prints*: X-PRINT-FRONT (D8).
 - *Every view a full view (C6b)*: X-PROMPT-MODE (096), X-CLONE-FAR-INDEX, X-CLONE-THIRD, X-CLONE-NOANCHOR (097).
 - *Stage 1b, batch 1*: X-REPLACE-INPUTS (D10), with the VERIFY box it takes out and the alt+f3 box it narrows.
 
 **Every other line of the triage's list, and where it went** (the review of this branch, 2026-11-28,
-`~/.claude-scratch/pdfpane/declare/review.md`, took three out of the declarations):
-- **Not declared -- its own item:** X-W1-TMPFULL's first half (002 S3: class 1 by the letter, a false "found it
-  unwritable" where savenet has a true "noroom" line; see R2-1), X-BAR-SYNTAX (031: class 2 by commonness, the
+`~/.claude-scratch/pdfpane/declare/review.md`, took four out of the declarations):
+- **Not declared -- its own item:** X-W1-TMPFULL, both halves (002 S3: class 1 by the letter -- the first a false
+  "found it unwritable" where savenet has a true "noroom" line, the second a cut report line read as another
+  program's write; see R2-1), X-BAR-SYNTAX (031: class 2 by commonness, the
   syntax-layer lever unmeasured) and X-FINDALL-NOTARGET (073: a code question), each below.
 - **095, Copy ▸ Image's S1-S4 leftovers** (`~/.claude-scratch/pdfpane/copy-image/review/s1-s4.md`): F6 is fixed
-  (d589e00: `pictures.Scan.release`, "a job of an earlier doc_gen releases nothing of this one's"). F5 (a cancelled
+  (d589e00: `pictures.ScanQueue.release`, "a job of an earlier doc_gen releases nothing of this one's"). F5 (a cancelled
   solo job back in the batch pool, moot under C38), the first-open race (one wasted scan start) and rows 4.9's and
   4.13's two guards each green alone: **not declared: unverified** on 96d4f2e, where the scan is d589e00's rewrite.
 - **096's other two:** the mode's ~25 ms status line -- **not declared: unverified** (no source found for the
@@ -5196,11 +5197,16 @@ What a save of a PDF tab does now:
         writes nothing and says "timed out ... a save of this file may time out again", which is true. Only a save
         whose walk passes FLUSH_TIMEOUT reaches it, so far only the synthetic 3000-edit save of X-EDIT-GROWTH; not run
         live (`~/.claude-scratch/pdfpane/w1-crash/README.txt` S1).
-      - **X-W1-TMPFULL** (002 S3, its second half): WSL's /tmp full to the byte just after SAVED, unrun: mutool's
-        stdout write fails and it exits 0 (w1-crash: stdout ENOSPC exits 0), so `$f.out` is cut after SAVED, the
-        frame says 0 and the tail is appended, and `_apply_w1` takes the cut output as whole -- W1 has no R-B read
-        -- so the walk records cut off are missing, a "could not be read back"-like residue (w1-crash S3; by code on
-        96d4f2e).
+      - **Not declared -- its own item: X-W1-TMPFULL's second half** (002 S3; class 1 by the letter, the review of
+        `declare` round 2, R2-1): WSL's /tmp full to the byte just after SAVED: mutool's stdout write fails and it
+        exits 0 (w1-crash: stdout ENOSPC exits 0), so `$f.out` is cut after SAVED, the frame says 0 and the tail is
+        appended, and `_apply_w1` takes the cut output as whole -- W1 has no R-B read. Records cut off whole end
+        'never confirmed', which is true; but a record line cut INSIDE a note's text is parsed (the review's
+        `rv-probe/rv_cutline.py`: W1 gives `[(12, '"my edited n')]` where the in-place handling gives `[]`), the
+        truncated text is taken as another program's write, and ctrl+z then says the mark 'was changed by another
+        program' -- false. Nothing is lost; a double coincidence, by code (the full W1 route unrun). The in-place
+        guard shows the native design: treat a report that ends mid-line as cut and run `_read_cut_records`, with a
+        row.
       - **Not declared -- its own item: X-W1-TMPFULL's first half** (002 S3; class 1 by the letter, the review of
         `declare`, `~/.claude-scratch/pdfpane/declare/review.md` finding 1): room in WSL's /tmp for the copy but not
         for the save makes `saveIncremental` fail before SAVED, frame 73, and the bar's "the last save attempt found
@@ -8546,7 +8552,10 @@ said a menu dispatch *"reaches no hook"*. That was measured once, for File ▸ S
     `:1432`).
   - Corrected 2026-11-27, comments only (the triage's D8): the stray branch's line, findui's
     `hooked` comment on Find… from the menu, and pdfpane.py's Edit ▸ Copy and Edit ▸ Code
-    Folding lines now say "taken to reach no hook" and "unmeasured on 4213". The SHAPE
+    Folding lines now say "taken to reach no hook" and "unmeasured on 4213"; and (the review's
+    round 1, finding 6) pdfpane.py's Find-menu comment (~1524) names the five rows measured on
+    4213, its Replace… comment (~1531) says it reaches the pre-hook and is swapped, and
+    findui.py:236 says Find… "is taken to" reach no hook, unmeasured on 4213. The SHAPE
     route's *"the Find menu above all"* stays.
 - ~~**README:52** gives *"a command chosen from a menu reaches no package"* as the reason
   File ▸ Print prints the buffer.~~ Gone with print, 2026-10-15: File ▸ Print prints the
