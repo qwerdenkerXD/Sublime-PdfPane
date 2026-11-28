@@ -1522,15 +1522,16 @@ _FIND_UNSUPPORTED = {
 # key is bound in a PDF tab; this hook is the net for the key with the focus
 # in the find field. Find All, the count, stays on the panel's button and in
 # the palette. From the Find menu these were taken to reach no hook
-# (measured only for File > Save on 4200; on 4213 the rig saw Find > Find
-# Next reach the hooks; the rest is unmeasured there): they land, and the
-# decoder reads them by position -- several regions are Find All, anything
-# else goes through rule 10.
+# (measured only for File > Save on 4200; on 4213 the rig saw Find Next,
+# Quick Find, Quick Find All, Quick Add Next and Replace... reach a
+# pre-hook, the rest of the menu is unmeasured there): where they land,
+# the decoder reads them by position -- several regions are Find All,
+# anything else goes through rule 10.
 
 # The replace panel over a PdfPane tab: the find panel instead (step 6).
-# The Find menu's Replace... was taken to reach no hook (unmeasured on 4213),
-# but the tab is read-only either way, so
-# its buttons change nothing.
+# The Find menu's Replace... reaches the pre-hook on 4213 and is swapped
+# like the key (the rig, 2026-10-10), and the tab is read-only either way,
+# so the replace panel's buttons change nothing.
 NOTHING_TO_REPLACE = "PdfPane: this is a reader; nothing to replace"
 
 # And the other door into the same swap (his call, 2026-09-23: "swap"): a
@@ -4046,8 +4047,8 @@ class PdfPaneListener(sublime_plugin.EventListener):
         # on_close that told them, nothing is parked: a no-op. A window close
         # fires this hook too, after every view's on_close (closecmds rig,
         # 2026-11-24, 4215 + 4213); the on_close call stays because
-        # matches.view_gone, right after it, takes the parked lists as told
-        # at that on_close (E10).
+        # matches.view_closed (view_gone), right after it, takes the parked
+        # lists as told at that on_close (E10).
         try:
             V.lists_parked_buffer_closed(buffer.id())
         except Exception:

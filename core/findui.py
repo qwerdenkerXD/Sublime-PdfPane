@@ -234,13 +234,13 @@ def note_active(view):
               % (view.element() if hasattr(view, "element") else "?"))
         if not _state(window).hooked and window.active_panel() == "find" \
                 and getattr(view, "element", lambda: None)() == "find:input":
-            # Find > Find... from the menu opens the panel where no hook
-            # sees it, so rule 1's origin stays at whatever caret the tab
-            # had, and a toggle's re-search starts there (review of
-            # 2026-09-13). Shown again by _reshow, it is set. Decided here,
-            # at the activation: _reshow marks the panel before it shows
-            # it, so the activation its own show_panel causes finds it
-            # marked and asks for nothing more.
+            # Find > Find... from the menu is taken to open the panel where
+            # no hook sees it (unmeasured on 4213), so rule 1's origin stays
+            # at whatever caret the tab had, and a toggle's re-search starts
+            # there (review of 2026-09-13). Shown again by _reshow, it is
+            # set. Decided here, at the activation: _reshow marks the panel
+            # before it shows it, so the activation its own show_panel
+            # causes finds it marked and asks for nothing more.
             sublime.set_timeout(lambda: _reshow(window), 0)
         return
     if view.settings().get("is_widget"):
