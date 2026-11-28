@@ -19756,6 +19756,285 @@ def _(arm):
               repr((held, on_disk, stale, sync, printed.strip()[-300:])))
 
 
+# --------------------- X-W1-TMPFULL: WSL's temp folder full under W1 (002 S3)
+
+# W1's script under a real, size-capped temp folder: its `sh` runs in a
+# private mount namespace (unshare -rm) where a tmpfs of `kb` KiB is mounted
+# on a folder of the row's and named by TMPDIR, which _W1_SH's mktemp
+# honours. The mount is that run's alone (no other process sees it) and goes
+# with it; the real /tmp is never touched.
+W1_TEMP_SH = ('mount -t tmpfs -o size=%dk tmpfs "$0" || exit 70; '
+              'TMPDIR=$0; export TMPDIR; exec "$@"')
+
+# A note longer than a tmpfs page (4 KiB): its append's tail needs a page of
+# its own (it cannot fit the slack of the copy's last page), and its record
+# line spans a page boundary of the report, so one size cuts the report
+# inside its text.
+LONG_NOTE = "a long note " + "n" * 4500 + " end"
+
+
+def unshare_works():
+    import subprocess
+    try:
+        return subprocess.run(["unshare", "-rm", "true"], capture_output=True,
+                              timeout=20).returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
+@contextlib.contextmanager
+def w1_temp(kb, frames):
+    """W1 forced (as in row 1506) with its temp folder a real tmpfs of `kb`
+    KiB. Each W1 run's (rc, frame, stderr), as the script sent it, goes into
+    `frames`: the instrument, read apart from the product's reading."""
+    mnt = os.path.join(folder(), "w1 temp")
+    os.mkdir(mnt)
+    real_run_bytes = R.run_bytes
+
+    def run_bytes(argv, *args, **kwargs):
+        rc, blob, err = real_run_bytes(argv, *args, **kwargs)
+        if argv[:1] == ["unshare"]:
+            frames.append((rc, R._w1_frame(blob or b""), err or ""))
+        return rc, blob, err
+    REAL.w1_applies = lambda pdf: True
+    REAL._wsl_prefix = lambda: ["unshare", "-rm", "sh", "-c",
+                                W1_TEMP_SH % kb, mnt]
+    R.run_bytes = run_bytes
+    try:
+        yield
+    finally:
+        R.run_bytes = real_run_bytes
+        REAL.__dict__.pop("w1_applies", None)
+        REAL.__dict__.pop("_wsl_prefix", None)
+
+
+def w1_full_class(frames):
+    """What the W1 run's temp folder did to it, from the script's frame
+    alone: "no frame", "copy failed" (71), "save: no room" (no SAVED, mutool
+    said ENOSPC), "SAVED lost" (no SAVED, mutool said nothing: its stdout
+    write failed after its save), "other failure", and for exit 0 "whole"
+    (page 1's WALKED came), "cut in the note" (the report ends inside the
+    note's record, all 14 fields begun: inside its text), "cut before the
+    records" (no record line), "cut elsewhere"."""
+    if not frames or frames[-1][1] is None:
+        return "no frame"
+    rc, frame, err = frames[-1]
+    code, out = frame[0], frame[1]
+    if code == R.W1_COPY_FAILED:
+        return "copy failed"
+    if code != 0:
+        if "No space left on device" in err:
+            return "save: no room"
+        if b"\nSAVED\n" not in out and not err.strip():
+            return "SAVED lost"
+        return "other failure"
+    if b"\nWALKED\t0\n" in out:
+        return "whole"
+    last = out.rsplit(b"\n", 1)[-1]
+    if last.startswith(b"N\t") and last.count(b"\t") >= 13:
+        return "cut in the note"
+    if b"\nN\t" not in out:
+        return "cut before the records"
+    return "cut elsewhere"
+
+
+def w1_full_sweep(name, op="add"):
+    """One W1 save of LONG_NOTE per tmpfs size, from exactly the copy's
+    pages up in 4 KiB steps until a run's report comes whole: `op` "add" --
+    a new note with it; "edit" -- a note added this session and saved (in
+    place), its text then edited to it. Each run: (kb, class, frames,
+    outcome) -- outcome read off the tab, the file and the console after
+    the save, and ctrl+z's line."""
+    runs = []
+    if not unshare_works():
+        return runs
+    kb = None
+    for _step in range(16):
+        reset()
+        path = copy_of("%s %d.pdf" % (name, _step), SMALL)
+        view, viewer = open_tab(path)
+        annots_ready(viewer)
+        viewer.add_pending(R.PageAnnotation(
+            0, "Text", [(100.0, 100.0, 118.0, 118.0)],
+            LONG_NOTE if op == "add" else "a note", V.HIGHLIGHT_COLOUR))
+        if op == "edit":
+            ctrl_s(view)
+            annots_ready(viewer)
+            run_for(300)
+            viewer.note_annotation(record_of(viewer, "a note"), LONG_NOTE)
+        length = os.path.getsize(path)
+        before = annots(path)
+        if kb is None:
+            kb = -(-length // 4096) * 4
+        frames = []
+        del STATUS[:]
+        with w1_temp(kb, frames):
+            printed = console(lambda: ctrl_s(view))
+        annots_ready(viewer)
+        run_for(300)
+        kind = w1_full_class(frames)
+        outcome = {
+            "size": os.path.getsize(path), "length": length,
+            "before": before, "after": annots(path),
+            "pending": len(viewer.pending), "made": len(viewer.made),
+            "made text": [a.contents for a in viewer.made],
+            "dirty": view.is_dirty(), "line": line(view) or "",
+            "printed": printed, "bar": list(STATUS),
+            "name": os.path.basename(path)}
+        if kind not in ("no frame", "copy failed") and not viewer.pending:
+            outcome["ctrl+z"] = said_by(view, P.PdfPaneUndoMarkCommand)
+            outcome["queued"] = [m.op for m in viewer.pending]
+        rc, frame, err = frames[-1] if frames else (None, None, "")
+        print("ROW W1-TMPFULL %s kb=%d: %s; frame=%s err=%r out_end=%r "
+              "size %d->%d annots %d->%d pending=%d made=%d dirty=%s "
+              "line=%r ctrl+z=%r" % (
+                  name, kb, kind, frame[0] if frame else None,
+                  err.strip()[:120],
+                  (frame[1].rstrip(b" \n")[-60:] if frame else b""),
+                  length, outcome["size"], before, outcome["after"],
+                  outcome["pending"], outcome["made"], outcome["dirty"],
+                  outcome["line"], outcome.get("ctrl+z")))
+        runs.append((kb, kind, frames, outcome))
+        view.valid = False
+        viewer.close()
+        if kind == "whole":
+            break
+        kb += 4
+    return runs
+
+
+@row(1508, [("temp full",), ("read-only x.pdf",), ("not ENOSPC",)])
+def _(arm):
+    """X-W1-TMPFULL, first half (002 S3): WSL's temp folder holds W1's copy
+    but not its save. Two real shapes (w1_full_sweep, a real tmpfs): mutool's
+    saveIncremental fails, "Error: cannot fwrite: No space left on device",
+    exit 1; or the save fits and mutool's stdout write of SAVED fails --
+    exit 0, stderr empty, no SAVED in the report. Either way nothing is
+    appended to x.pdf. The bar said "the last save attempt found it
+    unwritable"; it says savenet's "noroom" line now. Controls: a read-only
+    x.pdf still says "read-only" (W1's hold fails first), and a frame 73
+    that is not ENOSPC (a JS throw planted before the save, room enough)
+    still says "unwritable (see the console)". Reverts: the ENOSPC read of
+    frame 73 in _apply_w1 ("save: no room" red); _W1_SH's exit 75 back to
+    73 ("SAVED lost" red)."""
+    tag = "row 1508 X-W1-TMPFULL (1) %s" % arm
+    if arm == "temp full":
+        runs = w1_full_sweep("temp full")
+        seen = {kind for _kb, kind, _f, _o in runs}
+        check("%s: [instrument] unshare -rm mounts a tmpfs here" % tag,
+              unshare_works())
+        check("%s: [instrument] the sweep saw both shapes: 'save: no room' "
+              "and 'SAVED lost', and a whole report at its end" % tag,
+              {"save: no room", "SAVED lost", "whole"} <= seen,
+              repr(sorted(seen)))
+        for kb, kind, _frames, o in runs:
+            if kind not in ("save: no room", "SAVED lost"):
+                continue
+            noroom = savenet.status_line("noroom", 1, o["name"])
+            check("%s, %s (%d KiB): nothing written, the mark pending, the "
+                  "tab dirty, and the bar's line is 'noroom' -- not "
+                  "'unwritable'" % (tag, kind, kb),
+                  o["size"] == o["length"] and o["after"] == o["before"]
+                  and o["pending"] == 1 and o["made"] == 0 and o["dirty"]
+                  and o["line"] == noroom,
+                  repr((o["size"] - o["length"], o["pending"], o["made"],
+                        o["dirty"], o["line"])))
+            check("%s, %s (%d KiB): the console names WSL's temp folder"
+                  % (tag, kind, kb),
+                  "WSL's temp folder" in o["printed"],
+                  repr(o["printed"].strip()[-300:]))
+        return
+    path = copy_of("not room %s.pdf" % arm.replace(" x.pdf", ""), SMALL)
+    length = os.path.getsize(path)
+    view, viewer = open_tab(path)
+    annots_ready(viewer)
+    mark(viewer)
+    frames = []
+    del STATUS[:]
+    script = R._FLUSH_JS
+    if arm == "read-only x.pdf":
+        read_only(path)
+    else:
+        R._FLUSH_JS = script.replace(
+            "/*SPIN saving*/", 'throw new Error("planted before the save");',
+            1)
+    try:
+        with w1_temp(64 * 1024, frames):
+            printed = console(lambda: ctrl_s(view))
+    finally:
+        R._FLUSH_JS = script
+        writable(path)
+    name = os.path.basename(path)
+    want = savenet.status_line("read-only" if arm == "read-only x.pdf"
+                               else "other", 1, name)
+    print("ROW1508 %s: frames=%r size %d->%d line=%r" % (
+        tag, [(f[1][0] if f[1] else None, f[2].strip()[:80])
+              for f in frames], length, os.path.getsize(path), line(view)))
+    ran = (not frames if arm == "read-only x.pdf" else
+           len(frames) == 1 and frames[0][1] is not None
+           and frames[0][1][0] == R.W1_NOT_SAVED
+           and "planted before the save" in frames[0][2])
+    check("%s: [instrument] %s" % (tag, "W1's hold refused, no run"
+                                   if arm == "read-only x.pdf" else
+                                   "frame 73 with the planted throw"),
+          ran, repr([(f[1][0] if f[1] else None, f[2][:80])
+                     for f in frames]))
+    check("%s: nothing written, the mark pending, and the line is the "
+          "cause's own (%s), never 'noroom'" % (
+              tag, "read-only" if arm == "read-only x.pdf" else
+              "unwritable (see the console)"),
+          os.path.getsize(path) == length and len(viewer.pending) == 1
+          and line(view) == want and "no room" not in printed,
+          repr((os.path.getsize(path) - length, len(viewer.pending),
+                line(view), printed.strip()[-200:])))
+
+
+@row(1509, [("add",), ("edit",)])
+def _(op):
+    """X-W1-TMPFULL, second half (002 S3): WSL's temp folder full just
+    after SAVED. mutool's stdout write fails, it exits 0, the report is cut
+    and the tail appended. W1 read the cut report as whole (no R-B): a
+    record line cut inside the note's text was parsed, and the truncated
+    text booked, so ctrl+z said "your last saved mark no longer fits ...
+    (it was changed by another program)" -- false; a record cut off whole
+    left the mark "never confirmed". Now a W1 report that ends mid-line is
+    cut, its last line dropped, and every record that did not come whole is
+    read once from the file (_read_cut_records, as in place): the mark is
+    booked with its whole text and ctrl+z takes it back. Each size of
+    w1_full_sweep (a real tmpfs) that SAVED's report fits in, for a note
+    added (master booked an added mark's own text, so only "cut before the
+    records" was red: the mark unbooked, ctrl+z "nothing left to undo") and
+    for an edit of a note added and saved this session (master: "cut in the
+    note" said "changed by another program", "cut before the records"
+    "never confirmed"). Reverts: W1's report not taken as cut (edit's "cut
+    in the note" red); W1's _read_cut_records call removed (every cut arm
+    red)."""
+    tag = "row 1509 X-W1-TMPFULL (2) %s" % op
+    runs = w1_full_sweep("saved then full %s" % op, op)
+    seen = {kind for _kb, kind, _f, _o in runs}
+    check("%s: [instrument] the sweep saw a report cut inside the note's "
+          "text, one cut before the records, and a whole one" % tag,
+          {"cut in the note", "cut before the records", "whole"} <= seen,
+          repr(sorted(seen)))
+    for kb, kind, _frames, o in runs:
+        if not (kind.startswith("cut") or kind == "whole"):
+            continue
+        said = " | ".join(o.get("ctrl+z") or [])
+        check("%s, %s (%d KiB): written once, booked with its whole text, "
+              "nothing pending, no line; ctrl+z takes it back -- no 'changed "
+              "by another program', no 'never confirmed'" % (tag, kind, kb),
+              o["after"] == o["before"] + (op == "add")
+              and o["size"] > o["length"]
+              and o["pending"] == 0 and o["made"] == 1
+              and o["made text"] == [LONG_NOTE] and not o["dirty"]
+              and not o["line"] and o.get("queued") == ["remove"]
+              and "another program" not in said + o["printed"]
+              and "never confirmed" not in said,
+              repr((o["after"] - o["before"], o["pending"], o["made"],
+                    [t[-20:] for t in o["made text"]], o["line"], said,
+                    o.get("queued"), o["printed"].strip()[-300:])))
+
+
 # ------------------------------- undo's line (2026-11-25; RV9905, class 1)
 
 # ctrl+z and ctrl+y say what the next save does (docs/PLAN.md "undo's

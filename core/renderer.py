@@ -123,6 +123,16 @@ class ChangedOnDisk(RendererError):
     save net refuses with reason "changed"."""
 
 
+class NoRoom(RendererError):
+    """W1's working copy found no room in WSL's temp folder (X-W1-TMPFULL):
+    mutool's save of the copy failed with ENOSPC (exit 73), or its report
+    could not be written whole before SAVED (exit 75). Nothing was written
+    to the file. `save_cause` is the save net's "noroom", read by attribute
+    (pdfpane._failed_cause), never by `isinstance`, which a module reload
+    breaks."""
+    save_cause = "noroom"
+
+
 class TimedOut(RendererError):
     """A save's run ran out of time without SAVED (R2-1 R-E): in place,
     its grace included, or W1's. `nothing_written`: W1's, whose tail only
@@ -2972,6 +2982,12 @@ def _repaired_file(pdf, copy=False):
     return error
 
 
+# WSL's temp folder full under W1 (X-W1-TMPFULL): mutool 1.23.10's failed
+# save of the working copy says "Error: cannot fwrite: No space left on
+# device" and exits 1 (MEASURED 2026-11-28 on a real tmpfs; frame 73).
+_NO_ROOM_RE = re.compile(r"No space left on device")
+
+
 def _raise_for_stderr(err, what, password=None):
     """Turn a tool's stderr into the one failure the caller can act on."""
     if _PASSWORD_RE.search(err):
@@ -5234,8 +5250,12 @@ class Flushed:
 # rc 0. h0 is the copy-in's sha256 (`cat | tee | sha256sum`), "-" before
 # it: Windows hashes the first L bytes through the held handle and appends
 # only over that head (step 14b, R3-3). Exits: 71 the copy-in failed (no room, a short copy, a read error),
-# 73 mutool did not save (SAVED is a precondition), 74 not an append.
-W1_COPY_FAILED, W1_NOT_SAVED, W1_NOT_APPENDED = 71, 73, 74
+# 73 mutool did not save (it failed: SAVED is a precondition), 74 not an
+# append, 75 mutool ended without an error but its report has no SAVED --
+# the report could not be written whole (X-W1-TMPFULL: mutool 1.23.10 exits
+# 0 when its stdout write fails, MEASURED with WSL's temp folder full after
+# the save; a locked file's report has no SAVED either, and is read first).
+W1_COPY_FAILED, W1_NOT_SAVED, W1_NOT_APPENDED, W1_REPORT_CUT = 71, 73, 74, 75
 _W1_SH = r"""js=$1 pdf=$2 L=$3 pw=$4 mutool=$5
 frame() {
 	rc=$1 o=0 t=0
@@ -5264,7 +5284,7 @@ h0=$({ cat -- "$pdf" || : > "$f.bad"; } | { tee -- "$f" || : > "$f.bad"; } | sha
 n=$(stat -c %s -- "$f")
 if [ -e "$f.bad" ] || [ "$n" != "$L" ]; then frame 71; fi
 "$mutool" run "$js" "$f" "$pw" > "$f.out" || frame 73
-grep -qx 'SAVED' -- "$f.out" || frame 73
+grep -qx 'SAVED' -- "$f.out" || frame 75
 n=$(stat -c %s -- "$f")
 [ "$n" -ge "$L" ] || frame 74
 h1=$(head -c "$L" -- "$f" | sha256sum)
@@ -5996,7 +6016,8 @@ class MuPdfBackend(Backend):
         script = _FLUSH_JS.replace("/*SPEC*/null", literal, 1)
         fallback = False
         if w1 and full is None and self.w1_applies(pdf):
-            done = self._apply_w1(pdf, script, password, runner, expect)
+            done = self._apply_w1(pdf, script, password, runner, expect,
+                                  spec=spec, read_pages=read_pages)
             if done is not None:
                 return done
             fallback = True
@@ -6129,11 +6150,13 @@ class MuPdfBackend(Backend):
                 except OSError:
                     pass
 
-    def _apply_w1(self, pdf, script, password, runner, expect=None):
+    def _apply_w1(self, pdf, script, password, runner, expect=None, *,
+                  spec, read_pages):
         """One W1 write (design 14.23.14.1's steps): a Flushed when its tail
         is appended, None when its copy-in failed (exit 71: the caller
         falls back to the in-place write), else it raises with nothing
-        written.
+        written. `spec` and `read_pages` are the flush's (apply_annotations),
+        for R-B's read after the append.
 
         1. The file is held deny-write (savenet.hold_for_append; a failure
            raises, and the refusal finds the file "held"), and fstat of
@@ -6149,7 +6172,17 @@ class MuPdfBackend(Backend):
            held handle against the copy-in's h0 (step 14b).
         4. seek(L), write, fsync on the held handle; an exception after the
            write began truncates that handle back to L -- never the path.
-        5. Nothing raises after the fsync: the close is swallowed."""
+        5. Nothing raises after the fsync: the close is swallowed.
+        6. R-B (X-W1-TMPFULL): mutool exits 0 when its stdout write fails
+           (WSL's temp folder full after SAVED), so a report can be cut
+           with exit 0 and nothing says so. After the hold is released,
+           every record the report did not deliver whole is read once from
+           the file, as in place (_read_cut_records) -- on every W1 report,
+           for none can be known whole: a page's records came whole only
+           when its WALKED came, and the report's last record, which a cut
+           may have ended inside its text, never counts as whole
+           (_not_whole). A whole report reads nothing. Nothing raises
+           there either."""
         held = self.hold_for_append(pdf)
         released = False
         try:
@@ -6197,6 +6230,17 @@ class MuPdfBackend(Backend):
                 # W1's working copy is a byte copy: mutool refuses it as it
                 # refuses the file in place (EOF 3.1).
                 raise _repaired_file(pdf)
+            if code == W1_NOT_SAVED and _NO_ROOM_RE.search(err or ""):
+                raise NoRoom(
+                    "WSL's temp folder had no room for the save on the "
+                    "working copy of %s (%s) -- nothing written"
+                    % (name, err.strip()[:200]))
+            if code == W1_REPORT_CUT:
+                raise NoRoom(
+                    "mutool's report on the working copy of %s ended before "
+                    "SAVED although mutool ended without an error: its "
+                    "output could not be written whole, as when WSL's temp "
+                    "folder is full -- nothing written" % name)
             if code == W1_NOT_SAVED:
                 raise RendererError(
                     "mutool did not save the annotations on the working "
@@ -6256,6 +6300,22 @@ class MuPdfBackend(Backend):
                                   "but that could not be made durable (%s)"
                                   % (name, length, e))
                 raise
+            # Step 6: the hold first, then R-B's read, as in place.
+            released = True
+            try:
+                held.close()
+            except Exception as e:
+                print("PdfPane: could not release %s's hold (%s)" % (name, e))
+            try:
+                self._read_cut_records(done, _script_lines(text), spec,
+                                       read_pages, pdf, password)
+            except Exception as e:
+                # No record is trusted then: the marks are written, and
+                # unconfirmed -- never sent again.
+                print("PdfPane: the save of %s wrote, but what its report "
+                      "lost could not be read back (%s); the tab reads it "
+                      "with the file" % (name, e))
+                done.records = []
             return done
         finally:
             # After a durable append nothing raises: the close and the
