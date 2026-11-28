@@ -5238,6 +5238,12 @@ What a save of a PDF tab does now:
         cut checks, both 1510 arms and the unit file test; `save_cause` back to "noroom" -- 1508's line checks and
         the unit ENOSPC case. Evidence: `~/.claude-scratch/pdfpane/w1-tmpfull/` (`master-rows.log`,
         `master-1509.log`, `f1-1510-5be02d7.log`, `f1-rows-on-5be02d7.log`, `reverts/`).
+        **The review's round 2 (`w1-tmpfull/review.md`, land):** its gap rows 7771/7772 pass on the fix and go red
+        with the report back in `$f.out`; `$(...)` keeps 1.5 and 15 MB reports byte-identical under dash and bash, the
+        exit status passes through, the EXIT trap runs once. **Declared (class 3):** a report whose last bytes are
+        "SAVED" with no newline now refuses with 73 (5be02d7 booked it) -- unreachable (mutool prints its newline),
+        nothing written. A W1 run killed by its timeout still leaves its working copy in the temp folder, as on
+        master (the 2026-11-25 temp-copies item); one file fewer now, `.out` being gone.
       - **X-EDIT-GROWTH** (005): an edit-only save's time grows faster than its edits (one note edited on each of N
         pages: 800 pages 10.5 s, 1500 pages 59 s, against 8.6 and 58 s before the raw write); at 3000 it passes
         FLUSH_TIMEOUT and is cut after SAVED, which R-B handles. No real workload is known (the raw-edit attack r2,

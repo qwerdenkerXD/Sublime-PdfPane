@@ -4433,9 +4433,10 @@ class TestW1(unittest.TestCase):
         """X-W1-TMPFULL (review F1): mutool's report reaches the script
         through a pipe, never a file of WSL's temp folder, where a full
         folder cut it with exit 0 or left a gap in it. A planted mutool
-        refuses a stdout that is a regular file. Its trailing newlines and
-        its bytes survive the shell: a note with U+00E9 and an emoji, the
-        frame's byte count whole. Revert: the report back in "$f.out"."""
+        refuses a stdout that is a regular file. A note with U+00E9, an
+        emoji and trailing newlines comes back whole (the shell's `echo .`
+        guard is not what this pins: the bytes were exact without it, the
+        W1 review's round 2). Revert: the report back in "$f.out"."""
         text = "caf\u00e9 \U0001F600\n\n"
         pdf = self.copy()
         self.plant(self.mutool, '[ -f /proc/self/fd/1 ] && { echo "stdout '
