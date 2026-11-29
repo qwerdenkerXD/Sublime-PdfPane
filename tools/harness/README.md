@@ -862,6 +862,17 @@ job in flight — that is how the links race above was reproduced.
   `Scene(sidecar=True)` has a link column and its lookups answered on
   demand; a fake press's text point is its event's x.
 
+- `focus_sel_probe.py` — **a hidden tab brought forward keeps his
+  side-by-side sheets** (triage item 084; rows FS1-FS7; `focus_sel_probe.py
+  FS1 FS5` runs those only), on tab_probe's fakes, whose `focus_view`
+  collapses a group's selection to an unselected target and keeps it for a
+  selected one (rig UI-F). Each route brings forward a tab hidden behind
+  .tex | bib: Find All's Enter in the panel (FS1) and a results tab (FS2), a
+  find key in the panel (FS3), `keep in a tab` (FS4), open_at's hand-off to
+  an open PDF plus a forward search's refocus (FS5), PdfPane: Open on
+  Sublime's own view of the PDF (FS6, its plain_view, unlock and
+  adopt_loaded faked); FS7 pins what does not change (no select_sheets).
+
 - `find_line_probe.py` — **the stale find line** (stale-find design,
   Round 2, R2.4's headless rows H-word ... H-subplus; `find_line_probe.py
   H-word H-move` runs those only), on matches_probe's fakes, every row

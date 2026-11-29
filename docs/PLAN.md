@@ -227,6 +227,58 @@ PASS, exit 0, 160 page cases with 0 on the other side's palette; TestPngPaper 6 
 (`runs/green-4.txt`) and on its docs commit (`runs/green-5.txt`); TestPngPaper 7 OK both times, and OK (4 skipped)
 under `PDFPANE_TEST_BACKENDS=poppler`.
 
+## Focus keeps the selection: a hidden tab brought forward joins his side-by-side sheets  *(built 2026-11-29, branch `focus-sel`, triage item 084)*
+
+**What.** `window.focus_view` on a sheet that is not selected collapses its group's multi-selection to that sheet;
+on a selected one it keeps it (rig UI-F, 4215, 2026-11-15). The results tabs already followed the rule
+(`select_sheets` with every group's selection, then `focus_view`, v3.12). Every other `focus_view` /
+`set_view_index` in core/ was audited (`~/.claude-scratch/pdfpane/focus-sel/audit.md`): 16 sites (21 call lines,
+`Place.take_focus`'s 7 callers each read), 7 can reach a hidden target while its group shows two or more selected
+sheets, **none on a common route**: with his .tex | PDF pair every route targets a selected sheet (forward search
+hands off to the PDF and refocuses the .tex, both selected; Find All brings the PDF forward only when it is not in
+sight; a press lands only in a selected sheet). So all 7 are class 3.
+
+**The fix.** `viewer.focus_keeping_selection(window, view)`: where `view` is hidden behind two or more selected
+sheets of its group, it joins them (`viewer.select_in_group`, the results tabs' select_sheets, which `_place` now
+shares), then `focus_view`; where it is selected, or its group shows one sheet, it is `focus_view` alone, as before.
+One line each at the five sites it fixes:
+
+- `List.follow`: Enter / double-click on a Find All row, panel or results tab, the PDF not in front;
+- `matches.handoff`: a find key (ctrl+f, F3, ...) pressed in the panel, the PDF not in front;
+- `_new_tab`: the panel's `keep in a tab` with the list's PDF hidden;
+- `_open_pdf`'s hand-off to an open tab: open_at's route for forward search, PdfPane: Open, the side bar's Open
+  and a frozen row's reopen (R5);
+- `_open_named`'s proceed: PdfPane: Open on Sublime's own view of the PDF.
+
+The hidden tab then shows as one more pane beside his pair (the panes in tab order, as select_sheets lays them out,
+rig UI-E), the keyboard in it, and a forward search's refocus leaves all three selected.
+
+**Rows** (`tools/harness/focus_sel_probe.py`, on tab_probe's fakes; FS6 alone fakes plain_view,
+drop_preview_clones, unlock and adopt_loaded): FS1 panel Enter, FS2 results-tab Enter, FS3 F3 in the panel, FS4
+`keep in a tab`, FS5 open_at on the hidden PDF plus the forward search's refocus, FS6 Open on a hidden plain view --
+each red on 382cdc7 (the selection collapsed to the target alone) and green here; FS7 pins what does not change
+(the .tex | PDF pair through open_at and the refocus, a PDF hidden behind ONE tab shown alone, panel Enter with the
+PDF in sight; no `select_sheets` call in any). **Reverts:** each site back to its plain `focus_view` turns its rows
+red (follow: FS1 FS2; handoff: FS3; `_new_tab`: FS4; `_open_pdf`: FS5; `_open_named`: FS6); the helper's join
+removed turns FS1-FS6 red; joining behind ONE sheet turns FS7b red; joining a selected target turns FS7a and FS7b
+red. test_wiring's `_open_named` pin names the new call.
+
+**Declared** (class 3, his severity rule): `to_sublime` (Open as Text, a failed load given back) on a tab hidden
+behind a selection it is not part of collapses that group: the collapse is `open_file`'s, before any focus, so the
+helper cannot keep it; and the press fallback through `on_navigate` (an image sheet focused beside a Split View
+clone, fs-links) focuses the TAB even when the clone was pressed, collapsing a selection the hidden tab is not in --
+the target is the wrong view there anyway, and on_navigate carries no position to name the right one.
+
+**The rig's** (not run): each FS1-FS6 arrangement live on 4213 and 4215 (the third pane drawn, the keyboard where
+the row says); a target in ANOTHER group than the selection (unmeasured whether focus_view there touches it; the
+fix acts in the target's group only); the two declared routes.
+
+**Alongside:** the clone inventory classes the helper's sheet-id test (N, as `_place`'s); three probe fakes that
+reach `_open_pdf`'s hand-off without a selection model now answer one sheet selected per group, the one in front
+(disk_probe's `_Win` for Y9, savenet_probe's `Win` for rows 234-922, twin_probe's window and view): the first gate
+on d1d6d5f failed exactly there (`AttributeError`) and on test_clones_pin.
+
+**Gate:** FS1-FS7 green twice on d1d6d5f; the full gate on the docs commit below.
 
 ## The page appearance: five values, scheme and readable, the selector, a key command with no memory  *(built 2026-11-29, branch `appearance`)*
 

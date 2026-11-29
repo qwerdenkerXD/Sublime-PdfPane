@@ -297,7 +297,10 @@ mutool and looks a listed match up with the real `synctex`; a missing tool
 fails it. `reopen_probe.py` holds a results tab frozen because its PDF was
 closed (its rows reopen the PDF through the real `open_at` -> `open_pdf` ->
 `new_file` route, the load faked) and the page label's underline, on
-`tab_probe.py`'s fakes.
+`tab_probe.py`'s fakes. `focus_sel_probe.py` brings a hidden tab forward
+behind two sheets selected side by side, on the same fakes, whose
+`focus_view` collapses a group's selection to an unselected target and
+keeps it for a selected one (rig UI-F): every route must keep the pair.
 
 `parse_stall_probe.py` times the text worker's parses beside a thread that
 ticks every 10 ms, as the plugin host's UI thread would: verify.pdf's stext
