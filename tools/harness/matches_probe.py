@@ -759,6 +759,40 @@ def _():
             s.close()
 
 
+@row("L-NOTARGET")
+def _():
+    """X-FINDALL-NOTARGET: every open activates the tab before its Viewer
+    exists (sublime-phantom-facts: on_new_buffer, on_activated, on_load),
+    so the window has no find target until the tab is activated again. A
+    Find All run with no activation -- a key of his own bound to
+    pdf_pane_find_all, the console; the palette re-activates the tab
+    before it runs (measured) -- listed nothing and said the tab's page
+    line. Now it is the target, as for Find and Find Next, and the list
+    opens. Revert: _find_all without findui.note_active."""
+    s = Scene(press=False)
+    field(s.window, "needle")
+    try:
+        viewer = V.VIEWERS.pop(s.view.id())
+        F.note_active(s.view)               # the open's activation
+        V.VIEWERS[s.view.id()] = viewer
+        before = F.target_of(s.window)
+        P.PdfPaneFindAllCommand(s.view).run(None)
+        target = F.target_of(s.window)      # before the list takes focus
+        settle(s.v, lambda: not F._state(s.window).queue
+               and not F._state(s.window).drain_armed, 5)
+        settle(s.v, s.finished, 20)
+        check("L-NOTARGET the plant: no target after the open's activation",
+              before is None, repr(before))
+        check("L-NOTARGET Find All with no activation: the tab is the "
+              "target, the list opened and finished",
+              target is not None and target.id() == s.view.id()
+              and s.panel() is not None and s.finished(),
+              "target=%r panel=%r" % (target, s.panel()))
+    finally:
+        field(s.window, "needle")
+        s.close()
+
+
 @row("L2")
 def _():
     """Rows in page, line and offset order, one per match, labels padded to
