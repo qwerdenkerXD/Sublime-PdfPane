@@ -170,7 +170,10 @@ every run with `__pycache__` purged and PYTHONDONTWRITEBYTECODE=1. Severity: all
   matches_probe L-NOTARGET (the open's activation before the Viewer, then Find All with none: the tab is the
   target, the list opens and finishes). Revert: no note_active — red.
 
-The full gate on the branch head: see below.
+Every row was also red on 2de07fa's core/ with this branch's tests (one run, all rows), and green twice on the
+branch. The gate on 8466007 (`runall.sh`, MemoryMax=2000M, the Windows mutool.exe 1.28.5 set): suite 2038 tests
+OK; probes 61, failing 0, none NOT RUN; boot_probe 272 of 272 as designed; pycache left 0, tmp left 15 (logs
+`~/.claude-scratch/pdfpane/fwd-clamp/blogs/c3batch/`).
 
 ## The bar reads "PDF": the page syntax is named PDF  *(built 2026-11-29, branch `barname`, X-BAR-SYNTAX)*
 
