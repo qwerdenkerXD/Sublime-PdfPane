@@ -106,6 +106,38 @@ step in `flush_pending` (fixed), and five naming calls on views that have no
 file at all — the find diagnostics, the SyncTeX status, the extracted-text
 output and the two self-check views. Nothing else to do.
 
+## The bar reads "PDF": the page syntax is named PDF  *(built 2026-11-29, branch `barname`, X-BAR-SYNTAX)*
+
+**The measurement.** Every PDF tab's status bar showed the hidden syntax's name, "PdfPane Pages", and "Tab Size: 4".
+No per-tab lever hides them: the view's own `show_syntax`/`show_indentation` read back False and hide nothing (the
+counter rig, 2026-11-24), and neither does the syntax's own settings layer, in the package's file or in User's
+(dev rig, item 031, 2026-11-29, 4215 and 4213: `~/.claude-scratch/pdfpane/barsyntax/rig.md`). Only Preferences' own
+keys hide them, and those hide them on every tab.
+
+**His decision (2026-11-29):** rename the syntax so the bar reads "PDF"; "Tab Size: 4" stays.
+
+**The change.** Only `name: PDF` in `PdfPane Pages.sublime-syntax`. The file keeps its name and its scope
+`text.pdfpane`, so nothing that looks it up moves: `page_syntax()`'s find_resources, the path every view and every
+saved session holds as its `syntax`, the shield `PdfPane Pages.sublime-settings`, the mousemaps' selector, the
+scheme's rule, the harness checks (they match the path). Row `test_the_bar_reads_pdf_and_nothing_else_moves`
+(test_wiring) pins the name, the file and the scope; red on 657ba03 and with the name or the scope put back.
+
+**Measured on the dev rig** (pin 472161a by `--repo`, 4215 and 4213, same on both; the Windows mutool.exe as
+`mutool_path` in memory; evidence `~/.claude-scratch/pdfpane/barname/`, `bars-4215.png`, `bars-4213.png`, the runs
+under `rig/runs/`):
+- the bar reads "Tab Size: 4 · PDF" on main.pdf and on a second PDF; main.tex keeps "LaTeX", x.txt "Plain Text";
+- **Sublime keys a syntax's settings on the file's base name, not on `name`:** `User/PDF.sublime-settings`
+  (font_size 13) left the PDF tab at 11; `User/PdfPane Pages.sublime-settings` (14) took it to 14 and left x.txt at
+  11 (the control). So the README's `Packages/User/PdfPane Pages.sublime-settings` stays right, and Default's
+  Preferences ▸ Settings – Syntax Specific opens that file too (it takes the base name of the view's `syntax` path:
+  Default's `settings.py`, both builds);
+- **a colliding "PDF" syntax does no harm:** another package's unhidden `PDF.sublime-syntax` (name PDF) with its own
+  `PDF.sublime-settings` (font_size 15) lists beside ours in `find_syntax_by_name('PDF')`; the open PDF tab and one
+  opened after it still wear PdfPane's syntax at font_size 11, the collider's own file wears the collider at 15, and
+  the palette's "Set Syntax: PDF" offers one row, the collider's (ours is hidden). Only the bar's word is shared;
+- **an old hot-exit session still loads:** the path it saved, `Packages/PdfPane/PdfPane Pages.sublime-syntax`, is the
+  file's path still; assigned to a fresh view it gives the syntax named PDF, scope `text.pdfpane`, font_size 11.
+
 ## The marks' bands follow the paper each page landed on  *(built 2026-11-29, branch `bands`)*
 
 **What this is.** Hue design Q4 / paper tone Q4 ("the marks, keyed by the paper's lightness"), the batch the page
@@ -556,7 +588,8 @@ each as the severity rule says: a rare UX-only coincidence gets one line and no 
 - **Fixed (branch `w1-tmpfull`, 2026-11-28):** X-W1-TMPFULL, both halves (002 S3: class 1 by the letter -- the first
   a false "found it unwritable" where savenet has a true "noroom" line, the second a cut report line read as another
   program's write; see R2-1, *X-W1-TMPFULL ... FIXED*).
-- **Not declared -- its own item:** X-BAR-SYNTAX (031: class 2 by commonness, the syntax-layer lever unmeasured) and
+- **Not declared -- its own item:** X-BAR-SYNTAX (031: class 2 by commonness; the syntax-layer lever measured, it
+  hides nothing; the syntax renamed to "PDF" by his decision, 2026-11-29, *The bar reads "PDF"*) and
   X-FINDALL-NOTARGET (073: a code question), each below.
 - **095, Copy ▸ Image's S1-S4 leftovers** (`~/.claude-scratch/pdfpane/copy-image/review/s1-s4.md`): F6 is fixed
   (d589e00: `pictures.ScanQueue.release`, "a job of an earlier doc_gen releases nothing of this one's"). F5 (a cancelled
@@ -608,9 +641,10 @@ each as the severity rule says: a rare UX-only coincidence gets one line and no 
 - **X-BAR-SYNTAX** (031; class 2 by commonness, the triage's own rating): Sublime's bar keeps the syntax ("PdfPane
   Pages") and "Tab Size: 4" on every PDF tab: PdfPane's per-view `show_syntax: False` and `show_indentation: False`
   read back False and hide nothing (4215 and 4213); only the global keys hide them, and those are his
-  (`~/.claude-scratch/pdfpane/counter/README.txt`, SIDE FINDING; VIEW_SETTINGS' comment corrected). Open: the same
-  two keys in PdfPane's own syntax layer, `PdfPane Pages.sublime-settings` -- a Sublime lever, not a guard,
-  unmeasured (one rig job). If that layer works it is a one-file fix; if not, it is class 2, Sublime's own.
+  (`~/.claude-scratch/pdfpane/counter/README.txt`, SIDE FINDING; VIEW_SETTINGS' comment corrected). The same two
+  keys in PdfPane's own syntax layer, `PdfPane Pages.sublime-settings`, hide nothing either (measured 2026-11-29,
+  `~/.claude-scratch/pdfpane/barsyntax/rig.md`). **Done by renaming** (his decision, 2026-11-29): the syntax is
+  named "PDF", so the bar reads "Tab Size: 4 · PDF" (*The bar reads "PDF"*, branch `barname`).
 - **X-FINDALL-NOTARGET** (073): Find All on a loaded tab whose window has no find target (`findui.target_of` None:
   the tab activated before its Viewer existed) lists nothing, and the bar shows the tab's page line (`_find_all`'s
   `say_not_ready`). A code question, not a declaration: Find, Find Next and `_find_first` call
