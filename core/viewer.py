@@ -169,6 +169,11 @@ def fit_room(view):
 # subprocess spawn is amortised.
 INDEX_CHUNK = 64
 
+# The remedy of the index's two failure lines, "could not index the text"
+# and "came back short": a reload that lands reads the index again from
+# nothing, every document's (_reloaded's _begin_index; triage 094 (a)).
+INDEX_AGAIN = "PdfPane: Reload indexes again"
+
 # Pages per XML request. The measurement that sets this: one page costs
 # 0.117 s and three cost 0.119 s, so spawn dominates and asking for a run of
 # candidates together is nearly free. A query measured on the pstricks manual
@@ -7316,11 +7321,11 @@ class Viewer:
             # go on the search's key, but they describe the index, a
             # property of the document: true with or without a search,
             # also for the index built at open or after a reload.
-            # Its remedy (triage 094 (a)): a reload re-indexes, every
-            # document's (_reloaded's _begin_index).
+            # Their remedy (triage 094 (a)): a reload re-indexes, every
+            # document's (_reloaded's _begin_index), INDEX_AGAIN.
             self._set_search_status(declined.with_remedy(
                 "PdfPane: could not index the text", error or "no data",
-                "PdfPane: Reload indexes again"))
+                INDEX_AGAIN))
             self._abandon_step()
             self._lists_say()
             return
@@ -7334,8 +7339,8 @@ class Viewer:
                                  % (lo + 1, hi + 1))
             self._index_failed_at = (lo, hi)
             self._set_search_status(
-                "PdfPane: text index came back short for pages %d-%d"
-                % (lo + 1, hi + 1))
+                "PdfPane: text index came back short for pages %d-%d -- %s"
+                % (lo + 1, hi + 1, INDEX_AGAIN))
             self._abandon_step()
             self._lists_say()
             return

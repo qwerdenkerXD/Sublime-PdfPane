@@ -7,7 +7,7 @@ after FIND_STATUS_MS unless something was written since; no transient copy
 of a search's line but the prompt's for a key the reader cannot see; and a
 new Viewer starts with no find line. Rows H-word, H-unread, H-move, H-top,
 H-clone, H-esc, H-copy, H-prompt, H-toggle, H-early, H-timer, H-expire,
-H-live, H-reload, H-index-reload, H-follow-note, H-list-new,
+H-live, H-reload, H-index-reload, H-index-short, H-follow-note, H-list-new,
 H-list-pending, H-preview, H-nonlive, H-heir, H-carried, H-subplus. H-stuck
 is savenet_probe's STUCK_ERASED rows, unchanged. `find_line_probe.py H-word
 H-move` runs those rows.
@@ -626,6 +626,45 @@ def _():
               and s.v.search is None and key_of(s.view) == "",
               repr((before, key_of(s.view), s.v.index_state)))
         invariant("H-index-reload", s.v)
+    finally:
+        s.close()
+
+
+@row("H-index-short")
+def _():
+    """H-index-reload's twin for the index's other failure: a chunk that
+    comes back short (one page fewer than asked) says "text index came
+    back short for pages 1-12 -- PdfPane: Reload indexes again", and a
+    reload whose index succeeds takes the line down: the remedy is true.
+    Revert: _deliver_index's short line without INDEX_AGAIN."""
+    class ShortIndex(GeometryBackend):
+        short = True
+
+        def stext(self, path, pages, form="json", *a, **k):
+            if form == "json" and self.short:
+                pages = pages[:-1]
+            return GeometryBackend.stext(self, path, pages, form, *a, **k)
+    needles = {1: 2, 3: 1, 5: 3, 8: 1}
+    s = Scene(needles=needles, n_pages=12, press=False)
+    s.v.backend = s.backend = ShortIndex(needles, 12)
+    try:
+        s.v.index_state = "absent"
+        s.v._begin_index()
+        settle(s.v, lambda: s.v.index_state == "failed", 10)
+        pump(s.v, 0.1)
+        before = key_of(s.view)
+        s.backend.short = False
+        s.v.reload()
+        settle(s.v, lambda: s.v.disk[0] != "reloading"
+               and s.v.index_state == "complete", 20)
+        pump(s.v, 0.1)
+        check("H-index-short the short index's line names its remedy",
+              before == "PdfPane: text index came back short for pages "
+              "1-12 -- PdfPane: Reload indexes again", repr(before))
+        check("H-index-short and a good reload indexes again, the line gone",
+              s.v.index_state == "complete" and key_of(s.view) == "",
+              repr((before, key_of(s.view), s.v.index_state)))
+        invariant("H-index-short", s.v)
     finally:
         s.close()
 
