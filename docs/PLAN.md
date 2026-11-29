@@ -106,6 +106,44 @@ step in `flush_pending` (fixed), and five naming calls on views that have no
 file at all — the find diagnostics, the SyncTeX status, the extracted-text
 output and the two self-check views. Nothing else to do.
 
+## The marks' bands follow the paper each page landed on  *(designed 2026-11-29, branch `bands`)*
+
+**What this is.** Hue design Q4 / paper tone Q4 ("the marks, keyed by the paper's lightness"), the batch the page
+appearance left open. The bands are the translucent washes PdfPane paints on a page: the search hits and the
+cursor's hit, the pending marks (green new, red removing) and the flash. Two palettes: `LIGHT_PAPER_BANDS`, tuned on
+white paper, and `DARK_PAPER_BANDS`, lifted and more opaque for a dark one (`band_palette`).
+
+**The bug (master 382cdc7, `tools/harness/bands_probe.py`).** `refresh_placeholder` picks ONE palette per tab, by
+`appearance != original`. Measured through the real worker and `deliver()` on mutool 1.23.10, the paper read from each
+delivered raster: 42 of 70 page cases carry the other side's palette. Tinted on Breakers (scheme, readable) every
+light page gets the dark bands, the placeholder and the failed sheet too; readable on Mariana keeps coral and teal
+pages light under dark bands; and the plain renders are wrong too, since their paper is assumed: original puts the
+light bands on slides.pdf's dark slides and a teal page, invert puts the dark ones on those slides inverted to light.
+A stretched raster takes the NEW appearance's palette while it still shows the old render.
+
+**The rule.** A page's bands are the palette of the paper its sheet shows, page by page (`Viewer.page_paper`):
+- a raster or a stretched raster: the paper OF THAT RENDER, read from its pixels on the worker
+  (`renderer.png_paper`): the modal colour, 16 levels a channel, of a 24 x 32 grid of cell centres. MuPDF writes every
+  PNG row unfiltered (measured on 1.23.10 and 1.28.5, plain, `-I` and the tint script alike), so this is a zlib
+  stream and a lookup, bounded in memory (the stream is read in pieces and stops after the last sampled row). A PNG
+  it cannot read that way (Poppler's filtered rows, another colour type) gives None, and the render's assumed paper
+  stands: the scheme's paper for a tinted render, black for invert, `PAPER` for the original -- what the placeholder
+  shows;
+- recorded per page in `deliver()` with the raster (`Viewer.papers`), so it always describes the raster `cache` or
+  `stale` holds: `deliver` is the only writer of `cache` and drops `stale` for the page it fills, and `invalidate`
+  moves rasters into `stale` without touching it;
+- the failed sheet: its own colour (`_failed_paper` of the tab's paper); the placeholder: the tab's paper. `self.bands`
+  stays, as the tab's paper's palette.
+- light is `mean >= 128`, the one predicate `_page_edge` and `_failed_paper` already use (paper tone C1).
+
+Why the pixels rather than the tint script's verdict: the verdict exists only for scheme and readable, while the
+plain renders' paper is as much a guess; one reader covers every value and reports what was drawn.
+
+**Contrast.** Each band's CIEDE2000 against the page's landed paper, as a share of what its palette gives today on the
+paper it is tuned for (light: white; dark: the weaker of black and Mariana's paper). Asserted on near-grey papers
+only (channel spread <= 40), at 75 %: on a coloured paper a wash of a near hue is weak whichever palette is picked
+(red removing on coral, 0.3 for both), so the row there would measure the document, not the choice.
+
 ## The page appearance: five values, scheme and readable, the selector, a key command with no memory  *(built 2026-11-29, branch `appearance`)*
 
 **What this is.** W4 and what grew from it: the hue design `~/.claude-scratch/pdfpane/hue/design.md` rev5.1 (five
