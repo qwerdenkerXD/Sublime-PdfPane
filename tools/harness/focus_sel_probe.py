@@ -31,8 +31,9 @@ file joins and a selected one gets a NEW view of its buffer beside it (the
 duplicate). The keyboard goes to the file; ENCODED_POSITION's line:column is
 the view's caret. A new file's tab goes after the focused sheet (4213's L3)
 or after the first sheet (4215's T3, `insert="first"`): both were seen.
-`set_view_index` moves a tab and leaves the selection alone (UNMEASURED: the
-rig re-run reads it). Faked beyond the fakes above: Find All's row sources
+`set_view_index` moves a tab; on a tab that is not selected it also
+collapses the group's selection to it (measured by round 2's rig run, 4215
+L2/L4b: the selection read right after it returned was the moved tab alone). Faked beyond the fakes above: Find All's row sources
 set directly (OF3), the hit handed to _inverse_done (OF1, OF2, OF4, OF5).
 
 Not modelled, so the rig's: a target in another group than the selection
@@ -371,6 +372,8 @@ class OpenWindow(TabWindow):
             if target in views:
                 views.remove(target)
         self.groups[group].insert(index, target)
+        if target.id() not in self.selected.setdefault(group, set()):
+            self.selected[group] = {target.id()}        # round 2's rig
 
     def open_file(self, spec, flags=0, group=-1):
         self.open_calls.append((spec, flags))

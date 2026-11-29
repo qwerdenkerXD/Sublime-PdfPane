@@ -300,7 +300,9 @@ closed (its rows reopen the PDF through the real `open_at` -> `open_pdf` ->
 `tab_probe.py`'s fakes. `focus_sel_probe.py` brings a hidden tab forward
 behind two sheets selected side by side, on the same fakes, whose
 `focus_view` collapses a group's selection to an unselected target and
-keeps it for a selected one (rig UI-F): every route must keep the pair.
+keeps it for a selected one (rig UI-F): every route must keep the pair; its
+`OpenWindow` models open_file as the dev rig measured it, so inverse search
+and Find All's source link must end as source | PDF.
 
 `parse_stall_probe.py` times the text worker's parses beside a thread that
 ticks every 10 ms, as the plugin host's UI thread would: verify.pdf's stext

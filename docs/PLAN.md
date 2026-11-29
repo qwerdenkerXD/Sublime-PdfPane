@@ -227,59 +227,92 @@ PASS, exit 0, 160 page cases with 0 on the other side's palette; TestPngPaper 6 
 (`runs/green-4.txt`) and on its docs commit (`runs/green-5.txt`); TestPngPaper 7 OK both times, and OK (4 skipped)
 under `PDFPANE_TEST_BACKENDS=poppler`.
 
-## Focus keeps the selection: a hidden tab brought forward joins his side-by-side sheets  *(built 2026-11-29, branch `focus-sel`, triage item 084)*
+## Focus keeps the selection: a hidden tab brought forward joins his side-by-side sheets; a source takes the .tex's place beside the PDF  *(built 2026-11-29, branch `focus-sel`, triage item 084)*
 
 **What.** `window.focus_view` on a sheet that is not selected collapses its group's multi-selection to that sheet;
 on a selected one it keeps it (rig UI-F, 4215, 2026-11-15). The results tabs already followed the rule
 (`select_sheets` with every group's selection, then `focus_view`, v3.12). Every other `focus_view` /
-`set_view_index` in core/ was audited (`~/.claude-scratch/pdfpane/focus-sel/audit.md`): 16 sites (21 call lines,
-`Place.take_focus`'s 7 callers each read), 7 can reach a hidden target while its group shows two or more selected
-sheets, **none on a common route**: with his .tex | PDF pair every route targets a selected sheet (forward search
-hands off to the PDF and refocuses the .tex, both selected; Find All brings the PDF forward only when it is not in
-sight; a press lands only in a selected sheet). So all 7 are class 3.
+`set_view_index` in core/ was audited (`~/.claude-scratch/pdfpane/focus-sel/audit.md`): 16 sites, 7 can reach a
+hidden target while its group shows two or more selected sheets, all on rare routes. **The review
+(`~/.claude-scratch/pdfpane/focus-sel/review.md`) found the common one the audit's grep left out: `open_file`.**
+Measured on the dev rig (`rig-L1-L4.md`, 4215 + 4213, master and build, and with PdfPane not linked): inverse
+search and Find All's source link open the source with `open_file(path:line:col, ENCODED_POSITION)`; on the .tex
+selected beside the PDF the pair is kept, but on an `\input` chapter open behind the pair, or not open, Sublime
+collapses the group to the chapter alone and the PDF leaves the screen. Class 2: any multi-file document. With
+ADD_TO_SELECTION the chapter joins as a third pane, but on a file already selected it makes a second view of it.
 
-**The fix.** `viewer.focus_keeping_selection(window, view)`: where `view` is hidden behind two or more selected
-sheets of its group, it joins them (`viewer.select_in_group`, the results tabs' select_sheets, which `_place` now
-shares), then `focus_view`; where it is selected, or its group shows one sheet, it is `focus_view` alone, as before.
-One line each at the five sites it fixes:
+**His decision (2026-11-29): the chapter REPLACES the .tex** in the pair -- chapter | PDF, two panes, the PDF where
+it was, the .tex a tab behind them.
 
-- `List.follow`: Enter / double-click on a Find All row, panel or results tab, the PDF not in front;
-- `matches.handoff`: a find key (ctrl+f, F3, ...) pressed in the panel, the PDF not in front;
-- `_new_tab`: the panel's `keep in a tab` with the list's PDF hidden;
-- `_open_pdf`'s hand-off to an open tab: open_at's route for forward search, PdfPane: Open, the side bar's Open
-  and a frozen row's reopen (R5);
-- `_open_named`'s proceed: PdfPane: Open on Sublime's own view of the PDF.
+**The fix, two helpers in viewer.py.**
 
-The hidden tab then shows as one more pane beside his pair (the panes in tab order, as select_sheets lays them out,
-rig UI-E), the keyboard in it, and a forward search's refocus leaves all three selected.
+- `open_source(window, path, line, column, pdf_buffer)`, for `_inverse_done` and `List.open_source`. With the active
+  group showing exactly two sheets, one of them a view of the PDF: a source open but hidden there is selected in
+  the other sheet's place, then `open_file` lands on a selected sheet (kept, the caret moved); a source not open is
+  opened (Sublime's collapse) and then selected beside the PDF; either is first moved to the replaced file's side of
+  the PDF when it lies on the other one (`_take_side`, one `set_view_index`), so the PDF stays put; then
+  `focus_view` on the source. ENCODED_POSITION in every route. **Today's `open_file`, unchanged,** where the file is
+  the selected one, where it is open in another group, and where the group shows one sheet, three or more, or two
+  with no PDF among them (a bare collapse to the source, as Sublime does).
+- `focus_keeping_selection(window, view, join_one=False)`: where `view` is hidden behind two or more selected sheets
+  of its group it joins them (`select_in_group`, which `_place` shares), then `focus_view`; selected, or behind one
+  sheet, it is `focus_view` alone. A view never joins beside another view of its own buffer: it takes that one's
+  place, so a hidden tab beside its own Split View clone shows the PDF once (review F4). `join_one`: open_at's
+  `add_to_selection` reaches `_open_pdf`'s hand-off, so a frozen row's reopen joins the one results tab he pressed
+  in, as a fresh reopen does (F5). One line each at `List.follow`, `matches.handoff`, `_new_tab`, `_open_pdf`'s
+  hand-off and `_open_named`'s proceed.
 
-**Rows** (`tools/harness/focus_sel_probe.py`, on tab_probe's fakes; FS6 alone fakes plain_view,
-drop_preview_clones, unlock and adopt_loaded): FS1 panel Enter, FS2 results-tab Enter, FS3 F3 in the panel, FS4
-`keep in a tab`, FS5 open_at on the hidden PDF plus the forward search's refocus, FS6 Open on a hidden plain view --
-each red on 382cdc7 (the selection collapsed to the target alone) and green here; FS7 pins what does not change
-(the .tex | PDF pair through open_at and the refocus, a PDF hidden behind ONE tab shown alone, panel Enter with the
-PDF in sight; no `select_sheets` call in any). **Reverts:** each site back to its plain `focus_view` turns its rows
-red (follow: FS1 FS2; handoff: FS3; `_new_tab`: FS4; `_open_pdf`: FS5; `_open_named`: FS6); the helper's join
-removed turns FS1-FS6 red; joining behind ONE sheet turns FS7b red; joining a selected target turns FS7a and FS7b
-red. test_wiring's `_open_named` pin names the new call.
+**Also from the review.** `to_sublime` restores a group's selection whenever it held two sheets or more, the view
+among them or not: a failed load's give-back keeps the pair and its reopened view hidden; Open as Text joins it,
+the keyboard in it (F2). A press only on_navigate saw (an image sheet focused beside the PDF, fs-links) focuses the
+one clone in sight when the tab is hidden -- a hidden tab holds no press -- else the tab, as before (F3). The
+panel's `live_viewer` looks for a view of the buffer in sight as the results tab's does, so Enter on a hidden tab
+beside its clone follows in the clone and nothing joins (F4).
 
-**Declared** (class 3, his severity rule): `to_sublime` (Open as Text, a failed load given back) on a tab hidden
-behind a selection it is not part of collapses that group: the collapse is `open_file`'s, before any focus, so the
-helper cannot keep it; and the press fallback through `on_navigate` (an image sheet focused beside a Split View
-clone, fs-links) focuses the TAB even when the clone was pressed, collapsing a selection the hidden tab is not in --
-the target is the wrong view there anyway, and on_navigate carries no position to name the right one.
+**Measured on the build (rig round 2, dcef19b, `~/.claude-scratch/pdfpane/focus-sel/rig2/`, recorded):** the
+inverse-search press by the right-click menu row and Find All's link double-clicked, main.tex | main.pdf selected
+with chapter.tex behind them after the PDF, the same on 4215 and 4213: L2 (a hidden chapter), L3 (not open) and
+L4b (the link) end as chapter.tex | main.pdf, the keyboard in the chapter at "Line 4, Column 1", main.tex a tab behind
+(the chapter tab moved to its side); L1 and L4a (main.tex selected) keep the pair with no select_sheets. **Measured
+there too: `set_view_index` on a hidden tab collapses the group's selection to it**, so between the move and
+select_sheets the selection is the chapter alone for 1-9 ms (L3: open_file's own collapse first). The recording
+of the PDF pane shows no such frame -- only the one shift of its tint as the focus leaves it -- while the same clips
+show the C2 control's collapse and a 39 ms (4215) / 129 ms (4213) collapse the probe's own arrange made: a
+transient that short may or may not show at ~17 ms per picture (rig: no threshold). `rig2/README.txt`.
 
-**The rig's** (not run): each FS1-FS6 arrangement live on 4213 and 4215 (the third pane drawn, the keyboard where
-the row says); a target in ANOTHER group than the selection (unmeasured whether focus_view there touches it; the
-fix acts in the target's group only); the two declared routes.
+**Rows** (`tools/harness/focus_sel_probe.py`, on tab_probe's fakes; `OpenWindow`'s `open_file` follows rig-L1-L4.md's
+table and its `set_view_index` round 2's collapse; FS6 fakes plain_view, unlock and adopt_loaded; OF3 sets the
+row's source, OF1/2/4/5 hand the hit to `_inverse_done`):
+- FS1-FS6 (the five focus_view sites) and FS8 (the helper's own focus_view, the PDF after the pair in tab order):
+  red on 382cdc7, green here;
+- OF1 inverse search into a hidden chapter, OF2 into a chapter not open (its tab after the PDF, after the first
+  tab, and with select_sheets landing on the last sheet, rig UI-E), OF3 Find All's link: chapter | PDF, the PDF
+  where it was, the caret on the line -- red on 382cdc7 and 78976de;
+- TS1 / TS2 to_sublime given back / asked, NV1 the on_navigate press, CL1 / CL2 a clone in sight (panel Enter,
+  forward search's hand-off), RJ1 the reopen's join: red on 382cdc7 and 78976de;
+- what does not change: FS7 (the .tex | PDF pair through open_at and the refocus; behind ONE tab, shown alone;
+  Enter with the PDF in sight), OF4 (the hit in the selected .tex: kept, no select_sheets, no move), OF5 (three
+  selected, two without the PDF, the chapter in another group: today's open_file).
 
-**Alongside:** the clone inventory classes the helper's sheet-id test (N, as `_place`'s); three probe fakes that
-reach `_open_pdf`'s hand-off without a selection model now answer one sheet selected per group, the one in front
-(disk_probe's `_Win` for Y9, savenet_probe's `Win` for rows 234-922, twin_probe's window and view): the first gate
-on d1d6d5f failed exactly there (`AttributeError`) and on test_clones_pin.
+**Reverts** (each red, `~/.claude-scratch/pdfpane/focus-sel/evidence/reverts.log`, `reverts2.log`): each focus_view
+site back to its plain call (follow: FS1 FS2; handoff: FS3; `_new_tab`: FS4; `_open_pdf`: FS5; `_open_named`: FS6);
+the helper's join removed (FS1-FS6), joining behind ONE sheet (FS7b), joining a selected target (FS7a/b), its own
+focus_view dropped (FS8); `_inverse_done`'s plain open_file (OF1, OF2), the link's (OF3), `_take_side` dropped (OF1,
+OF3 and the after-the-PDF arms of OF2), the hidden route's pre-select dropped (OF1, OF3), open_source's focus_view
+dropped (OF2's UI-E arm); to_sublime's old gate (TS1, TS2) and a reopened view always joining (TS1);
+`_pressed_place` answering the tab (NV1); the panel's live_viewer asking `pdf_view()` only (CL1); the same-buffer
+rule dropped (CL2); `join_one` dropped (RJ1).
 
-**Gate:** FS1-FS7 green twice on d1d6d5f; the full gate on d767043 (mutool 1.23.10 native, 1.28.5 Windows): suite
-2026 tests OK, probes 60, failing 0, no NOT RUN, tmp left 15 (as every gate before it), pycache left 0.
+**Declared** (class 3, his severity rule): with the source open in ANOTHER group than the pair, `open_file`
+focuses it there as before; a forward search's hand-off still lands in the tab, never a clone (X-CLONE-FWD), so with
+the tab hidden beside its clone the tab takes the clone's place. A target in another group than the selection: the
+fix acts in the target's group only (whether focus_view there touches another group's selection is unmeasured).
+
+**Alongside:** the clone inventory classes the helpers' reads; three probe fakes that reach `_open_pdf`'s hand-off
+answer one sheet selected per group, the one in front (disk_probe Y9, savenet_probe, twin_probe); the settings' and
+README's inverse-search text names the right-click menu row (it said "click a line of the page").
+
+**Gate:** GATE2_PLACEHOLDER
 
 ## The page appearance: five values, scheme and readable, the selector, a key command with no memory  *(built 2026-11-29, branch `appearance`)*
 

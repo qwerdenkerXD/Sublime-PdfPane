@@ -863,7 +863,8 @@ job in flight — that is how the links race above was reproduced.
   demand; a fake press's text point is its event's x.
 
 - `focus_sel_probe.py` — **a hidden tab brought forward keeps his
-  side-by-side sheets** (triage item 084; rows FS1-FS7; `focus_sel_probe.py
+  side-by-side sheets** (triage item 084; rows FS1-FS8, OF1-OF5, TS1-TS2,
+  NV1, CL1-CL2, RJ1; `focus_sel_probe.py
   FS1 FS5` runs those only), on tab_probe's fakes, whose `focus_view`
   collapses a group's selection to an unselected target and keeps it for a
   selected one (rig UI-F). Each route brings forward a tab hidden behind
@@ -871,7 +872,16 @@ job in flight — that is how the links race above was reproduced.
   find key in the panel (FS3), `keep in a tab` (FS4), open_at's hand-off to
   an open PDF plus a forward search's refocus (FS5), PdfPane: Open on
   Sublime's own view of the PDF (FS6, its plain_view, unlock and
-  adopt_loaded faked); FS7 pins what does not change (no select_sheets).
+  adopt_loaded faked); FS7 pins what does not change (no select_sheets);
+  FS8 the helper's own focus_view (the PDF after the pair in tab order).
+  The review's rows on `OpenWindow`, whose open_file follows the dev rig's
+  table (rig-L1-L4.md: kept on a selected file, a collapse to a hidden or
+  new one, ADD_TO_SELECTION's join and duplicate) and whose set_view_index
+  collapses to a hidden tab (round 2's rig): OF1-OF3 inverse search and
+  Find All's source link into a hidden or unopened chapter (chapter | PDF,
+  the caret on the line), OF4-OF5 what keeps today's open_file; TS1-TS2
+  to_sublime; NV1 the on_navigate-only press; CL1-CL2 a clone in sight;
+  RJ1 a reopen's join behind one tab.
 
 - `find_line_probe.py` — **the stale find line** (stale-find design,
   Round 2, R2.4's headless rows H-word ... H-subplus; `find_line_probe.py
