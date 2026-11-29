@@ -5805,7 +5805,10 @@ class Viewer:
         return self.paper
 
     def bands_for(self, page):
-        """The palette of `page`'s bands: its sheet's paper's."""
+        """The palette of `page`'s bands: its sheet's paper's -- on the
+        placeholder the tab's own, `self.bands`."""
+        if self.sheet(page)[1] == SHEET_PLACEHOLDER:
+            return self.bands
         return bands_on(self.page_paper(page))
 
     def bands_held(self, page):
