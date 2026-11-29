@@ -757,6 +757,43 @@ empty = Scene(query="", open_panel=True)
 check("with an empty field nothing is laid and nothing calibrated",
       empty.v.host_page is None and "find_next" not in empty.window.commands)
 
+# X-FIND-NOTARGET, Find All's twin on findui's own path: Find > Find... from
+# the menu -- show_panel for find, which reaches a pre-hook as the Find
+# menu's measured rows do on 4213 (on_window_command with the panel focused,
+# on_text_command with the tab focused; PLAN, "What the Find menu reaches on
+# 4213": Find... itself unmeasured) -- over a tab activated before its
+# Viewer existed, as an open activates it. The panel had no target: no
+# suffix, no calibration, and its enter handed back to Sublime's find_next
+# over the page lines. Now the pre-hook makes the tab the target, as Find,
+# Find Next and Find All do. Revert: command_passing without note_active.
+for route in ("the window hook", "the text hook"):
+    s = Scene(open_panel=False)
+    held = V.VIEWERS.pop(s.view.id())
+    F.note_active(s.view)                       # the open's activation
+    V.VIEWERS[s.view.id()] = held
+    planted = F.target_of(s.window)
+    s.window.activate_on_show = True            # the field, focused
+    shown = {"panel": "find", "reverse": False}
+    if route == "the text hook":
+        listener.on_text_command(s.view, "show_panel", shown)
+        s.window.plugin_show_hooked = False     # seen by that hook alone
+    s.window.run_command("show_panel", shown)
+    settle()
+    target, host = F.target_of(s.window), s.v.host_page
+    # And enter in the field searches the PDF (act), not Sublime's
+    # find_next over the page lines.
+    P.PdfPaneFindStepCommand(s.widget).run(None, forward=True)
+    settle()
+    check("X-FIND-NOTARGET (%s): the plant, no target before Find..."
+          % route, planted is None, repr(planted))
+    check("X-FIND-NOTARGET (%s): Find... from the menu makes the tab the "
+          "target, lays the suffix on the reader's page and calibrates; "
+          "enter searches the PDF" % route,
+          same(target, s.view) and host == READER
+          and s.window.commands.count("find_next") == 1
+          and s.v.calls[:1] and s.v.calls[0][:2] == ("start", "lorem"),
+          repr((target, host, s.window.commands, s.v.calls)))
+
 # -- a button: the landing's frame, then act at +0 ---------------------------
 
 s = Scene()
