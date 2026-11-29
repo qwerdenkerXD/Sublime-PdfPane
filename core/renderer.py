@@ -2340,6 +2340,96 @@ def encode_png(png_bytes):
     return "data:image/png;base64," + base64.b64encode(png_bytes).decode("ascii")
 
 
+# The paper a raster shows (png_paper): the modal colour of a grid of this
+# many columns and rows of cell centres, in levels of PAPER_LEVEL a channel.
+PAPER_GRID = (24, 32)
+PAPER_LEVEL = 16
+_PNG_PIECE = 1 << 20            # png_paper inflates at most this much at once
+
+
+def png_paper(png):
+    """(r, g, b): the paper a PNG shows -- the mean colour of the modal
+    bucket (PAPER_LEVEL a channel) of a PAPER_GRID of cell centres -- or
+    None where it cannot be read cheaply.
+
+    What the marks' bands are picked by, page by page (Viewer.page_paper).
+    Cheap because MuPDF writes every row unfiltered (filter byte 0; measured
+    on 1.23.10 and 1.28.5, mutool draw with and without -I and the tint
+    script's saveAsPNG): a sampled row is its own pixels. The stream is
+    inflated a piece at a time and dropped as it is read, so memory stays at
+    a piece whatever the raster's size, and the read stops at the last
+    sampled row. A filtered row (Poppler's pdftoppm filters adaptively), an
+    interlaced PNG or one that is not 8-bit RGB or RGBA, and a damaged one
+    give None.
+    """
+    try:
+        if not png.startswith(_PNG_SIG):
+            return None
+        view = memoryview(png)
+        inflate = zlib.decompressobj()
+        stride = bpp = cols = wanted = None
+        counts, buffered, row = {}, bytearray(), 0
+        i = len(_PNG_SIG)
+        while i + 8 <= len(png):
+            length, tag = struct.unpack(">I4s", png[i:i + 8])
+            data = view[i + 8:i + 8 + length]
+            i += 12 + length
+            if tag == b"IHDR":
+                width, height, depth, ctype, _c, _f, interlace = struct.unpack(
+                    ">IIBBBBB", data[:13])
+                bpp = {2: 3, 6: 4}.get(ctype)
+                if depth != 8 or bpp is None or interlace or not width \
+                        or not height:
+                    return None
+                stride = width * bpp + 1
+                across, down = PAPER_GRID
+                cols = sorted({min(width - 1, int((k + 0.5) * width / across))
+                               for k in range(across)})
+                wanted = sorted({min(height - 1, int((k + 0.5) * height / down))
+                                 for k in range(down)})
+            elif tag == b"IDAT" and stride:
+                while True:
+                    out = inflate.decompress(data, _PNG_PIECE)
+                    data = inflate.unconsumed_tail
+                    buffered += out
+                    while len(buffered) >= stride:
+                        if row == wanted[0]:
+                            if buffered[0] != 0:
+                                return None             # a filtered row
+                            for x in cols:
+                                at = 1 + x * bpp
+                                pixel = bytes(buffered[at:at + 3])
+                                counts[pixel] = counts.get(pixel, 0) + 1
+                            wanted.pop(0)
+                            if not wanted:
+                                return _modal_colour(counts)
+                        # Every whole row before the next one sampled.
+                        skip = max(1, min(len(buffered) // stride,
+                                          wanted[0] - row))
+                        del buffered[:skip * stride]
+                        row += skip
+                    if not data and len(out) < _PNG_PIECE:
+                        break
+            elif tag == b"IEND":
+                break
+        return None                                     # the rows ran out
+    except (struct.error, zlib.error, ValueError, IndexError):
+        return None
+
+
+def _modal_colour(counts):
+    """The mean colour of the most counted bucket of `counts` (pixel bytes
+    -> count), PAPER_LEVEL a channel; the first such bucket on a tie."""
+    buckets = {}
+    for pixel, n in counts.items():
+        key = tuple(c // PAPER_LEVEL for c in pixel)
+        total, sums = buckets.get(key, (0, (0, 0, 0)))
+        buckets[key] = (total + n,
+                        tuple(s + c * n for s, c in zip(sums, pixel)))
+    total, sums = max(buckets.values(), key=lambda entry: entry[0])
+    return tuple(int(round(s / float(total))) for s in sums)
+
+
 def solid_png(rgb):
     """A 1x1 PNG of one colour, as a data: URL.
 

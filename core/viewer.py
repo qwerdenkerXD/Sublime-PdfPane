@@ -71,6 +71,7 @@ from . import synctex
 from . import viewport
 from . import renderer as R
 from .renderer import (detect_backend, encode_png, find_tool, parse_color,
+                       png_paper,
                        resolve_appearance, APPEARANCES, ORIGINAL, SCHEME,
                        READABLE, INVERT,
                        solid_png, translucent_png, wsl_to_win)
@@ -1032,9 +1033,14 @@ def _page_edge(paper, surround, near=60):
         return None
     if sum(abs(a - b) for a, b in zip(paper, surround)) > near:
         return None
-    light_paper = sum(paper) / 3.0 >= 128
-    return translucent_png((0, 0, 0, 70) if light_paper
+    return translucent_png((0, 0, 0, 70) if paper_is_light(paper)
                            else (255, 255, 255, 60))
+
+
+def paper_is_light(paper):
+    """Is `paper` on the light side? The mean of its channels, at 128: the
+    one test the edge, the failed sheet and the marks' bands all use."""
+    return sum(paper) / 3.0 >= 128
 
 
 def _failed_paper(paper, shift=28):
@@ -1057,7 +1063,7 @@ def _failed_paper(paper, shift=28):
     """
     if not paper:
         return None
-    step = -shift if sum(paper) / 3.0 >= 128 else shift
+    step = -shift if paper_is_light(paper) else shift
     return tuple(max(0, min(255, c + step)) for c in paper)
 
 
@@ -1110,6 +1116,20 @@ def _could_not_render(missing, reasons=None):
 def band_palette(dark_paper):
     """The painted bands, tuned for the paper they will lie on."""
     return DARK_PAPER_BANDS if dark_paper else LIGHT_PAPER_BANDS
+
+
+def bands_on(paper):
+    """The palette for bands that lie on `paper`, (r, g, b)."""
+    return band_palette(not paper_is_light(paper))
+
+
+def assumed_paper(tint, invert):
+    """The paper a render of this identity is taken to show where its
+    pixels were not read (renderer.png_paper gave None): the scheme's paper
+    for a tinted one, black for an inverted one, PAPER for the original."""
+    if tint is not None:
+        return ((tint[1] >> 16) & 255, (tint[1] >> 8) & 255, tint[1] & 255)
+    return (0, 0, 0) if invert else PAPER
 
 VIEWERS = {}                    # view id -> Viewer
 
@@ -3362,6 +3382,10 @@ class Viewer:
         self.style_used = {}        # the style the appearance was resolved on
         self.width = 0              # current raster width in px
         self.cache = {}             # 0-based page -> data: URL
+        # 0-based page -> the paper (r, g, b) of the raster last delivered
+        # for it, which is the one `cache` or `stale` holds (deliver is the
+        # only writer of both): what its bands are picked by (page_paper).
+        self.papers = {}
         # Rasters kept across a change of SIZE, drawn at the new size until
         # their re-render lands -- see invalidate(stretch=True). Never
         # charged to the cache budget: bounded by the viewport instead.
@@ -3490,6 +3514,7 @@ class Viewer:
         # Paper until refresh_placeholder has read the scheme, which is one
         # tick away. It was a hardcoded Mariana grey, which meant the very
         # first paint of a document was the one colour it would never be.
+        self.paper = PAPER          # the tab's paper: the placeholder's
         self.placeholder = solid_png(PAPER)
         self.failed_paper = solid_png(_failed_paper(PAPER))
         self.bands = LIGHT_PAPER_BANDS
@@ -5571,15 +5596,11 @@ class Viewer:
         baked = (self.placeholder, self.failed_paper, self.edge, self.bands)
         background = parse_color(style.get("background"))
         self.tint = self._tint_colours(style)
-        if self.tint is not None:
-            # The scheme appearances: paper becomes the editor background,
-            # so that is what a page not yet resident must show. A black
-            # placeholder here would flash a hole in the document.
-            rgb = background
-        elif self.invert:
-            rgb = (0, 0, 0)
-        else:
-            rgb = PAPER
+        # The scheme appearances: paper becomes the editor background, so
+        # that is what a page not yet resident must show -- a black
+        # placeholder there would flash a hole in the document. Inverted,
+        # black; else PAPER.
+        rgb = self.paper = assumed_paper(self.tint, self.invert)
         self.placeholder = solid_png(rgb)
         # The failed sheet moves with it, and for the same reason: `rgb` is
         # what a page will be when it lands, so it is also what a page that
@@ -5594,15 +5615,12 @@ class Viewer:
         # Where they contrast, the boundary is already obvious and a border
         # would be decoration.
         self.edge = _page_edge(rgb, background)
-        # The marks go with it: `invert` decides whether the page they lie
-        # on is dark, and a wash tuned for white paper disappears into one
-        # that is not. Rebuilt here because this is already the one place
-        # that knows, and it drops the memo the bands are baked into when
-        # they moved.
-        # Today's choice, kept for this batch: dark-paper bands on any
-        # page not drawn as the original (hue design rev2, Q3 is its own
-        # batch: key them on the paper's lightness).
-        self.bands = band_palette(self.appearance != ORIGINAL)
+        # The marks go with it, on the sheets that show this paper: the
+        # placeholder's bands are its palette (a wash tuned for white paper
+        # disappears into a dark one). A raster's bands follow the paper
+        # that raster landed on, page by page (page_paper, PLAN "The marks'
+        # bands follow the paper each page landed on").
+        self.bands = bands_on(rgb)
         # The placeholder, the failed sheet, the edge and the bands are
         # baked into the html, so a move of any drops every page's memo.
         # Only a move: restyle() runs this on every activation, and a
@@ -5768,6 +5786,25 @@ class Viewer:
         if i in self.failed:
             return self.failed_paper, SHEET_FAILED
         return self.placeholder, SHEET_PLACEHOLDER
+
+    def page_paper(self, page):
+        """(r, g, b): the paper `page`'s sheet shows, which its bands are
+        picked by (bands_for). A raster's or a stretched raster's is that
+        render's own, read from its pixels where it was drawn (_run,
+        renderer.png_paper; deliver records it): under "readable" two pages
+        of one document land on two sides, and the original's paper is the
+        document's. The failed sheet's and the placeholder's are their own
+        colours."""
+        kind = self.sheet(page)[1]
+        if kind in (SHEET_RASTER, SHEET_STRETCHED):
+            return self.papers.get(page, self.paper)
+        if kind == SHEET_FAILED:
+            return _failed_paper(self.paper)
+        return self.paper
+
+    def bands_for(self, page):
+        """The palette of `page`'s bands: its sheet's paper's."""
+        return bands_on(self.page_paper(page))
 
     def bands_held(self, page):
         """True while `page` withholds its bands: on the placeholder, the
@@ -6396,7 +6433,7 @@ class Viewer:
             if not batch:
                 continue
 
-            data, error, reasons = {}, None, {}
+            data, error, reasons, papers = {}, None, {}, {}
             try:
                 if tint is not None:
                     rendered = self.backend.render_tinted(
@@ -6411,6 +6448,9 @@ class Viewer:
                         password=self.password)
                 for page, png in rendered.items():
                     data[page - 1] = encode_png(png)
+                    # The paper it landed on, read here on the worker:
+                    # what its bands are picked by (page_paper).
+                    papers[page - 1] = png_paper(png)
                 # Why a page did not come back, where the tool said
                 # (renderer.Rendered); a plain dict has nothing to add.
                 reasons = dict(getattr(rendered, "reasons", None) or {})
@@ -6429,8 +6469,8 @@ class Viewer:
             # a render made at the old width or the old inversion as current.
             sublime.set_timeout(
                 lambda g=gen, w=width, iv=invert, t=tint, b=batch, d=data,
-                e=error, v=version, a=after, r=reasons:
-                self.deliver(g, w, iv, t, b, d, e, v, a, r), 0)
+                e=error, v=version, a=after, r=reasons, p=papers:
+                self.deliver(g, w, iv, t, b, d, e, v, a, r, p), 0)
             # Re-check immediately: the batch is out of the picture as far as
             # _next_batch is concerned (it is in `inflight`), so the worker can
             # start the next one without waiting for the delivery to land.
@@ -6438,7 +6478,7 @@ class Viewer:
                 self._wake = True
 
     def deliver(self, gen, width, invert, tint, batch, data, error,
-                version=None, after=None, reasons=None):
+                version=None, after=None, reasons=None, papers=None):
         # Under the lock so that the worker, which reads these three
         # collections while deciding what to render next, never sees a batch
         # half-retired.
@@ -6480,6 +6520,12 @@ class Viewer:
                     self.charged.pop(page, None)
                     self._html.pop(page, None)
                     self.stale.pop(page, None)
+                    # The paper this raster landed on, or, unread, the one
+                    # a render of its identity is taken to show: never the
+                    # tab's paper now, which a stretched raster of an
+                    # earlier appearance does not show (page_paper).
+                    self.papers[page] = ((papers or {}).get(page)
+                                         or assumed_paper(tint, invert))
                 # Do not retry a page that failed: the same call would fail
                 # the same way every 120 ms forever. An encrypted document or
                 # a page mutool cannot draw lands here.
@@ -11380,6 +11426,7 @@ class Viewer:
         bands, hrefs, titles = [], [], []
         pending = []
         held = self.bands_held(page)
+        palette = self.bands_for(page)
 
         def add(rect_list, width_pt, src, href, pad=0.5, rank=BAND_RANK_TEX,
                 title=None, top=None):
@@ -11396,7 +11443,7 @@ class Viewer:
 
         if self.flash is not None and self.flash[0] == page and self.layout:
             add([self.flash[1]], self.layout.boxes[page].w_pt,
-                self.bands["flash"],
+                palette["flash"],
                 None, rank=BAND_RANK_FLASH)
 
         if self.probe is not None and self.probe[0] == page and self.layout:
@@ -11426,12 +11473,12 @@ class Viewer:
                 # A list's preview hides the session's own current band
                 # (find-all 0.2): what is marked current is the row's match.
                 add(per_hit[i], width_pt,
-                    self.bands["current"]
+                    palette["current"]
                     if i == current and previewed is None
-                    else self.bands["all"], None, rank=BAND_RANK_HIT)
+                    else palette["all"], None, rank=BAND_RANK_HIT)
         if previewed is not None and previewed[1] == page:
             _token, _page, width_pt, rects = previewed
-            add(rects, width_pt, self.bands["current"], None,
+            add(rects, width_pt, palette["current"], None,
                 rank=BAND_RANK_HIT)
 
         # Annotations. NOT painted -- mutool draws them into the page
@@ -11455,8 +11502,8 @@ class Viewer:
             for mark in self.pending:
                 if mark.annot.page != page or mark.stale:
                     continue            # a hidden op is shown nowhere (M3)
-                src = (self.bands["pending"] if mark.op == "add"
-                       else self.bands["removing"])
+                src = (palette["pending"] if mark.op == "add"
+                       else palette["removing"])
                 for rect in mark.annot.rects:
                     add([rect], width_pt, src, None,
                         rank=BAND_RANK_ANNOT, title=_pending_label(mark))
