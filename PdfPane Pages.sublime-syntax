@@ -27,8 +27,16 @@
 # viewer.prepare_view() assigns it by resource path, found through
 # find_resources. `hidden: true` keeps it out of the syntax menu and the
 # command palette: nobody should ever choose this for a file.
+#
+# `name` is what Sublime's status bar shows on every PDF tab, beside
+# "Tab Size: 4", and nothing hides it per tab (docs/PLAN.md, X-BAR-SYNTAX),
+# so it says what the tab is: PDF (his decision, 2026-11-29). Only the name
+# changed: the file name is what find_resources, a saved session's `syntax`
+# path and the sibling settings file are keyed on (Sublime matches the
+# settings by the file's base name, not by this name: measured), and the
+# scope is what the mousemaps and the scheme select.
 
-name: PdfPane Pages
+name: PDF
 hidden: true
 scope: text.pdfpane
 

@@ -888,6 +888,25 @@ class TestPageSyntax(unittest.TestCase):
         unhidden syntax is offered in the syntax menu and the palette."""
         self.assertRegex(self.syntax_text(), r"(?m)^hidden:\s*true\s*$")
 
+    def test_the_bar_reads_pdf_and_nothing_else_moves(self):
+        """The status bar shows the syntax's `name:` on every PDF tab, and
+        no setting hides it per tab (docs/PLAN.md, X-BAR-SYNTAX), so the
+        name is what a reader should read there: "PDF" (his decision,
+        2026-11-29). Only the name: the file keeps its name, which is what
+        find_resources, every saved session's `syntax` path and the
+        shield's settings file are keyed on (Sublime matches a syntax's
+        settings by the file's base name, measured on the dev rig), and
+        the scope stays the one the mousemaps and the scheme select."""
+        text = self.syntax_text()
+        self.assertEqual(re.findall(r"(?m)^name:\s*(.*?)\s*$", text),
+                         ["PDF"])
+        self.assertEqual(re.findall(r"(?m)^scope:\s*(\S+)\s*$", text),
+                         ["text.pdfpane"])
+        self.assertEqual(self.SYNTAX, "PdfPane Pages.sublime-syntax")
+        with open(src("viewer.py"), encoding="utf-8") as fh:
+            self.assertIn('\nPAGE_SYNTAX = "PdfPane Pages.sublime-syntax"\n',
+                          fh.read())
+
     def rules(self):
         """(pattern, scope) for every match rule, in order."""
         rules = re.findall(r"(?m)^\s+- match:\s*'([^']+)'\s*\n\s+scope:\s*(\S+)",

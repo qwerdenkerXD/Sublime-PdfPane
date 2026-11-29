@@ -12661,8 +12661,10 @@ VIEW_SETTINGS = {
     # file. Read there rather than assumed, this time. But only the line and
     # column go: set on the view, `show_syntax` and `show_indentation` read
     # back False and hide nothing on 4213 or 4215 -- the bar still shows
-    # "PdfPane Pages" and "Tab Size: 4"; only the global keys hide them (the
-    # counter rig, 2026-11-24; docs/PLAN.md, X-BAR-SYNTAX).
+    # the syntax's name and "Tab Size: 4"; only the global keys hide them
+    # (the counter rig, 2026-11-24), and neither does the syntax's own
+    # settings layer (2026-11-29), so the syntax is named "PDF", which is
+    # what the bar should say (docs/PLAN.md, X-BAR-SYNTAX).
     "show_line_column": "disabled",
     "show_syntax": False,
     "show_indentation": False,

@@ -1,7 +1,8 @@
 {
-    // The settings of the syntax every PdfPane tab wears (PdfPane Pages);
-    // Sublime matches this file to PdfPane Pages.sublime-syntax by its name,
-    // and applies it to those views only, never to your text.
+    // The settings of the syntax every PdfPane tab wears (named PDF, in
+    // PdfPane Pages.sublime-syntax); Sublime matches this file to it by the
+    // syntax file's name, not by "PDF", and applies it to those views only,
+    // never to your text.
     //
     // A PdfPane tab's own font: Consolas at size 11, whatever your editor's.
     // This layer comes after your Preferences and a project's, so a change of
