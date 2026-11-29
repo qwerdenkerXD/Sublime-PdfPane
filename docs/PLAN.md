@@ -315,7 +315,9 @@ group -- one sheet or none selected, so today's open_file; matches_probe's windo
 657afde failed exactly there (`AttributeError`, five probes) and nowhere else; the settings' and
 README's inverse-search text names the right-click menu row (it said "click a line of the page").
 
-**Gate:** GATE2_PLACEHOLDER
+**Gate:** the probe's rows green twice on 657afde's code (23 checks); the full gate on 5ede11c (mutool 1.23.10
+native, 1.28.5 Windows): suite 2026 tests OK, probes 60, failing 0, no NOT RUN, tmp left 15, pycache left 0. (Round
+1's gate on d767043 was the same.)
 
 ## The page appearance: five values, scheme and readable, the selector, a key command with no memory  *(built 2026-11-29, branch `appearance`)*
 
