@@ -552,6 +552,10 @@ class FakeBackend:
 class PdfTab(BufferView):
     def file_name(self): return None
     def set_scratch(self, flag): pass
+    # A real View has it, and a real attach (prepare_view) calls it: a fake
+    # without it failed the attach of a hand-over silently, and a row
+    # passed through that gap (triage 032, tab_probe CS2).
+    def retarget(self, path): pass
 
     def get_regions(self, key):
         """A PDF tab holds none of Find All's regions; a real View answers
@@ -1109,10 +1113,6 @@ class _NoThread(object):
     def start(self): pass
 
 
-class _AttachTab(PdfTab):
-    def retarget(self, path): pass
-
-
 def _kept_line(view, path):
     """_kept's other failure, as it writes it."""
     view.set_status("pdfpane_err", (
@@ -1133,7 +1133,7 @@ def loading_after(window, failure, label):
     V.attach() as the password's answer, Reload and Q-ACT run it, its load
     thread not started. (tab, a clone, the Viewer, the old line)."""
     window.project_data = lambda: None
-    view = _AttachTab()
+    view = PdfTab()
     for key in ("pdf_pane", "pdf_pane_view"):
         view.settings().set(key, True)
     path = os.path.join(TMP, "%s doc.pdf" % label)

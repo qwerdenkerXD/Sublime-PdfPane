@@ -293,6 +293,13 @@ class TabWindow(MP.FakeWindow):
         self.new_files = []
         self.select_calls = []
 
+    def project_data(self):
+        """A window with no project, as boot_probe's windows answer: a real
+        Window has it, and a hand-over's attach reads it (prepare_view's
+        scheme); without it that attach raised in the scene's own window
+        and CS2's same-window arms passed through the gap (triage 032)."""
+        return None
+
     def _focus_to(self, target):
         before = self.focused
         if before is not None and before is not target:
@@ -2273,11 +2280,11 @@ def _():
             s = TabScene(needles={1: 1, 3: 1, 7: 1}, n_pages=12,
                          form="panel")
             window2 = TabWindow() if where == "another window" else None
-            if window2 is not None:
-                # A project with no scheme, as boot_probe's windows answer:
-                # the clone's activation there follows it without a
-                # traceback that could hide a real one (R6).
-                window2.project_data = lambda: None
+            # The heir's own load, through the real attach (triage 032):
+            # the fake's backend answers the document's geometry, the
+            # tab's 12 pages.
+            s.backend.geometry = lambda path, password=None, progress=None: [
+                R.PageBox(600, 800) for _ in range(12)]
             clone = None
             discovery = V._backend, V._backend_error
             try:
@@ -2305,9 +2312,14 @@ def _():
                           "retired=%s pdf_view_id=%s" % (
                               lst.retired, lst.pdf_view_id))
                     continue
+                # The hand-over's own attach made the heir (finish_hand_
+                # over), never this row (heir_of): a row that made it here
+                # passed while the attach raised (triage 032).
                 heir = V.for_view(clone)
+                check("%s: the hand-over's attach gave the clone its Viewer"
+                      % label, heir is not None, repr(heir))
                 if heir is None:
-                    heir = heir_of(s, clone)   # the attach the fake cannot run
+                    continue
                 settle(heir, lambda: bool(heir.layout), 5)
                 check("%s: the list moves to the clone" % label,
                       not lst.retired and lst.pdf_view_id == clone.id()
