@@ -156,6 +156,15 @@ The pixel bound's own stretch (a page past 40 Mpx comes back smaller, by design)
 The gate on 8d97c7d (`runall.sh`, MemoryMax=2000M, the Windows mutool.exe 1.28.5 set): suite 2040 tests OK,
 probes 61, failing 0, no NOT RUN, tmp left 15, pycache left 0 (`~/.claude-scratch/pdfpane/fwd-clamp/blogs/rowshort/`).
 
+**The review (2026-11-29, `~/.claude-scratch/pdfpane/rowshort/review.md`): land.** Re-measured: the declared size
+equals the PNG's on every page and width drawn (mutool 1.23.10 draw 711/711, tint 717/717; mutool.exe 1.28.5 150/150;
+Poppler 2 misses in 332, both X-ROW-POPPLER); bands MEASURED on 2 pt rules (plain A4, a CropBox inset, /Rotate 90):
+within 0.06 px on the target, up to ~1.0 px off at the page foot on master; 22 probes green; a 1000-page document's
+end anchor round-trips. **One visible effect beyond the sharpness:** fit height and fit page now always fit the
+viewport -- `_fit` divides by `page_size()[1]`, which round() could leave under the exact height, so the fitted page
+came out 1-3 rows taller than the room in 1,181 of 62,370 cases on master; on the target never (h >= W*aspect).
+ui_probe's two fit-height checks still allow +-1 row, so nothing pins it (optional: tighten to room-1 <= h <= room).
+
 ## Class-3 batch: the links read, the re-read lines, the closing Viewer, F3's cursor, Find All's target  *(built 2026-11-29, branch `c3batch`)*
 
 From the triage of 2026-11-27 (`~/.claude-scratch/pdfpane/triage-1127/newest.md`), each item re-found and confirmed
