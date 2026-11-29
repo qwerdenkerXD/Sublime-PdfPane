@@ -93,6 +93,9 @@ class FakeWindow:
 
     def open_file(self, spec, flags=0, group=-1): self.opened.append(spec)
     def views(self, include_transient=False): return []
+    # It lists no views, so no file is open in it (open_source asks before
+    # open_file: with the PDF alone selected the source joins beside it).
+    def find_open_file(self, name): return None
     def focus_view(self, view): self.focused.append(view)
     # One group, its view the probe's one, which is selected (as in Sublime,
     # where the active view's sheet is always among the selected).
