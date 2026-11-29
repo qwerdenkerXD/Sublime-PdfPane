@@ -853,8 +853,8 @@ def n4(branch):
     sublime.drain()
     if branch == "claim":
         said = BAR.keyed(view).get("pdfpane_err")
-        expected = "PdfPane: could not read %s again (boom)" \
-            % os.path.basename(path)
+        expected = ("PdfPane: could not read %s again (boom) -- PdfPane: "
+                    "Reload tries again" % os.path.basename(path))
     else:
         said = BAR.keyed(view).get(V.declined.DISK_STATUS)
         expected = V.declined.failed_line(path, "boom")

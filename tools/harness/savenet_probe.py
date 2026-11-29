@@ -19481,7 +19481,8 @@ def _():
     "Debian"; WSL then answers Ubuntu-F15, and another document's refusal
     refreshes the cache; a page not yet drawn -> "could not draw page(s) N
     -- see the console", S1 in the console; a Reload of the unchanged file
-    -> pdfpane_err "PdfPane: could not read a.pdf again (<S1's bar form>)";
+    -> pdfpane_err "PdfPane: could not read a.pdf again (<S1's bar form>)
+    -- PdfPane: Reload tries again" (the remedy: triage 029 (a));
     the file changed -> the declined line with S1's bar form; each with S1
     whole on the console (his "shorter line", 2026-11-24). Reverts:
     Backend.path back to win_to_wsl (the reads go on); declined.reason
@@ -19516,8 +19517,9 @@ def _():
         reloaded = "PdfPane: reload of %s failed: %s" % (path, F15_S1)
         check("row 1505 F15 M12: a Reload of the unchanged file: the bar "
               "form, S1 whole on the console",
-              err(view) == "PdfPane: could not read a.pdf again (%s)"
-              % F15_S1_BRIEF and reloaded in printed,
+              err(view) == "PdfPane: could not read a.pdf again (%s) -- "
+              "PdfPane: Reload tries again" % F15_S1_BRIEF
+              and reloaded in printed,
               repr((err(view), printed[-600:])))
         rewritten(path)
 
@@ -19535,6 +19537,12 @@ def _():
               and reloaded in printed,
               repr((view.get_status(V.declined.DISK_STATUS), viewer.disk,
                     printed[-600:])))
+        # Triage 029 (b): the failure of the changed file takes the earlier
+        # attempt's line down -- the declined line says this one's reason.
+        # Revert: no unsay("pdfpane_err") in _reloaded's changed branch.
+        check("row 1505 029(b): the file changed and could not be read: the "
+              "unchanged file's 'could not read again' line is gone",
+              not err(view), repr(err(view)))
 
 
 # ------------------------- class 1 (A) and (B): the walk's page, the tab's read

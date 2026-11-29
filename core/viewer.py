@@ -12026,9 +12026,7 @@ class Viewer:
                 # The file the tab claims did not change: master's failed
                 # reload, its line, and the state stays claimed -- "changed
                 # on disk" would be a lie about it.
-                said = ("PdfPane: could not read %s again%s"
-                        % (os.path.basename(self.path),
-                           declined.reason(error)))
+                said = declined.again_line(self.path, error)
                 self.say("pdfpane_err", said)
                 # The renderer arm ends here as at a success (M-10): kept,
                 # it read the same file again at every tick, a failure
@@ -12038,6 +12036,11 @@ class Viewer:
                 self._enter(declined.CLAIMED, stamp)
             else:
                 self.failed_at, self.failed_why = stamp, error
+                # The disk line says this failure and its reason; a line on
+                # the error key -- a draw failure, an earlier "could not
+                # read again" -- is of the version before, and would stand
+                # beside it (triage 029 (b)), as the landing's unsay ends it.
+                self.unsay("pdfpane_err")
                 self._enter(declined.CHANGED, stamp)
                 said = self._disk_line()
             self._tell_dropped(dropped, said)
@@ -16688,7 +16691,12 @@ _CARRY = (
     # The build's time (find-all 0.1, ID-1).
     ("built", lambda v: v.built_ns),
     ("password_needed", lambda v: v.password is not None),
-    ("renderer", lambda v: RENDERER_STAMP),
+    # The renderer that read the boxes: this one, unless its arm still
+    # waits -- the boxes are a renderer's before it, which a carry stamped
+    # current would hide from the next generation, and a second hand-over
+    # before the re-read dropped the arm (triage 029 (c)). None is never a
+    # stamp, so the next generation arms again.
+    ("renderer", lambda v: None if v._renderer_stale else RENDERER_STAMP),
     # The load's warning (a repaired or no-%%EOF reading, EOF 1.4) crosses
     # a plugin reload: the carried start reads no geometry to say it again.
     ("warning", lambda v: v.warning),

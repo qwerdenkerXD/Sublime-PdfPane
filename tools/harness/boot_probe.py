@@ -3820,8 +3820,11 @@ elif ROUTE == "closed-carried":
 elif ROUTE == "renderer-changed":
     # C-5': renderer.py changed (a comment) before a vouched reload: the
     # carried boxes draw the first frame, and the change mark is set, so
-    # poll reads the geometry again; the renderer is found again. An off/on
-    # with renderer.py unchanged sets no mark.
+    # poll reads the geometry again; the renderer is found again. A second
+    # hand-over before that read keeps the mark (triage 029 (c): the boxes
+    # are still the old renderer's); an off/on with renderer.py unchanged
+    # after the read sets no mark.
+    holds_its_text(TAB1)               # so poll goes past its repair
     plant("core/renderer.py", "import atexit\n", "import atexit  # edited\n")
     reload_boot()
     check("renderer.py changed: the renderer is found again",
@@ -3831,10 +3834,25 @@ elif ROUTE == "renderer-changed":
     # the next complete tick.
     check("and the carried boxes are read again (the renderer arm)",
           live().viewer.VIEWERS[TAB1.id()]._renderer_stale)
+    # Revert: the carry's "renderer" back to RENDERER_STAMP whatever the
+    # arm (the second hand-over stamped the old boxes current).
     off()
     reload_boot()
     settle(lambda: loaded_tab(TAB1))
-    check("an off/on, renderer.py unchanged: no renderer arm",
+    check("029(c): an off/on before the re-read: the renderer arm kept",
+          live().viewer.VIEWERS[TAB1.id()]._renderer_stale)
+    v = live().viewer.VIEWERS[TAB1.id()]
+    v.last_stat = 0.0
+    v.poll()
+    sublime.drain()
+    settle(lambda: v.disk[0] != live().viewer.declined.RELOADING
+           and not v._renderer_stale, 20)
+    check("the re-read at the next tick ends the arm",
+          not v._renderer_stale, (v._renderer_stale, v.disk[0]))
+    off()
+    reload_boot()
+    settle(lambda: loaded_tab(TAB1))
+    check("an off/on after it, renderer.py unchanged: no renderer arm",
           not live().viewer.VIEWERS[TAB1.id()]._renderer_stale)
 
 elif ROUTE == "renderer-fails":

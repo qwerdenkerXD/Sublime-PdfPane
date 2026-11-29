@@ -150,14 +150,32 @@ def reason(error):
     return SEE_CONSOLE
 
 
-def failed_line(path, error):
-    """A reload that failed: the declined state with its reason (0.3)."""
+#: What a failed read of the file is told to do: the remedy of
+#: failed_line and again_line.
+RELOAD_TRIES = "PdfPane: Reload tries again"
+
+
+def with_remedy(said, error, remedy):
+    """`said`, then `error`'s reason (reason()), then `remedy`: "<said>
+    (<text>) -- <remedy>", or "<said> -- see the console; <remedy>"."""
     why = reason(error)
     if why == SEE_CONSOLE:
-        return ("PdfPane: %s changed on disk and could not be read -- see "
-                "the console; PdfPane: Reload tries again" % _base(path))
-    return ("PdfPane: %s changed on disk and could not be read%s -- "
-            "PdfPane: Reload tries again" % (_base(path), why))
+        return "%s -- see the console; %s" % (said, remedy)
+    return "%s%s -- %s" % (said, why, remedy)
+
+
+def failed_line(path, error):
+    """A reload that failed: the declined state with its reason (0.3)."""
+    return with_remedy("PdfPane: %s changed on disk and could not be read"
+                       % _base(path), error, RELOAD_TRIES)
+
+
+def again_line(path, error):
+    """A re-read of the file the tab claims that failed, the file unchanged
+    (_reloaded's claim branch): master's line, with failed_line's remedy
+    (triage 029 (a))."""
+    return with_remedy("PdfPane: could not read %s again" % _base(path),
+                       error, RELOAD_TRIES)
 
 
 def gone_line(path):

@@ -720,6 +720,19 @@ class TestAToolsTextOnTheBar(unittest.TestCase):
             "PdfPane: k.pdf changed on disk and could not be read (damaged) "
             "-- PdfPane: Reload tries again")
 
+    def test_the_unchanged_file_read_again_line_has_its_remedy(self):
+        """Triage 029 (a): the claim branch's line, master's "could not
+        read k.pdf again", with failed_line's remedy in both of its forms.
+        Revert: again_line without the remedy."""
+        self.assertEqual(
+            declined.again_line("/a/k.pdf", "warning: one\nwarning: two"),
+            "PdfPane: could not read k.pdf again -- see the console; "
+            "PdfPane: Reload tries again")
+        self.assertEqual(
+            declined.again_line("/a/k.pdf", "damaged"),
+            "PdfPane: could not read k.pdf again (damaged) -- PdfPane: "
+            "Reload tries again")
+
 
 if __name__ == "__main__":
     unittest.main()
