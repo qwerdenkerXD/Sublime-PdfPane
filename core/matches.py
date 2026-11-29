@@ -589,7 +589,7 @@ class List(listing.Holder):
             candidates.append(first)
         buffer = self.identity.buffer if self.identity is not None else None
         seen = {view.id() for view in candidates}
-        for window in sublime.windows():
+        for window in self._sight_windows():
             for view in window.views():
                 if view.id() not in seen and view.id() not in V.CLOSED \
                         and view.buffer_id() == buffer:
@@ -601,6 +601,12 @@ class List(listing.Holder):
         if viewer is None or not viewer.layout:
             return chosen, None, None
         return chosen, viewer, viewer.place(chosen)
+
+    def _sight_windows(self):
+        """Where live_viewer looks for a view of the PDF in sight: the
+        panel's own window only -- Enter in one window's panel never follows
+        into another window's clone (review R4)."""
+        return [self.window] if self.window is not None else []
 
     # -- the panel
 
@@ -2399,6 +2405,10 @@ class TabList(List):
         self._tab_status(text)
 
     # -- in sight, preview, follow, Escape (4.5.3)
+
+    def _sight_windows(self):
+        """A results tab follows into a clone in any window (RT1 C1, C2)."""
+        return sublime.windows()
 
 
     def _not_in_sight(self):

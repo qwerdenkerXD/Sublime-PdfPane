@@ -809,6 +809,8 @@ core/viewer.py:9433	Viewer._navigate	field.on.other	self._pressed_place().take_f
 core/viewer.py:9464	Viewer._pressed_place	viewer.bare.self.view	arg of in_sight	T	is the tab itself in sight (084 review F3)
 core/viewer.py:9465	Viewer._pressed_place	x.view	place.view	P	each live clone's own view, in sight or not (084 review F3)
 core/viewer.py:1360	_sheet_buffer	x.view	sheet.view	N	a selected sheet's view, read for its buffer id only
+core/viewer.py:1474	_is_results_tab	x.view	sheet.view	N	a selected sheet's view, read for the results tab's mark only (084 round 3)
+core/viewer.py:1476	_is_results_tab	settings.key	pdf_pane_matches_tab	N	Find All's results tab mark, on the tab's own view: no Viewer's view (084 round 3)
 core/viewer.py:1415	open_source	x.view	others[0].view	N	the selected sheet that is not the PDF (a .tex), no Viewer's view
 core/viewer.py:1415	open_source	x.view	pdf.view	B	a selected view of the PDF's buffer, any of them: only its tab index is read
 core/matches.py:318	_shown	id.keyed	_OPENED[id]	N	a window's (or a widget's) state, not a view's

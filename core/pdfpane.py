@@ -383,8 +383,9 @@ def to_sublime(view, path, asked=False):
                                  + ([reopened.sheet()] if joins else []))
         if focus is not None and V.live(focus):
             window.focus_view(focus)
-        elif asked and was_multi:
-            # Where select_sheets leaves the keyboard varies (rig): his.
+        elif joins and was_multi:
+            # Where select_sheets leaves the keyboard varies (rig): on the
+            # view he asked for, or that had it (review R3).
             window.focus_view(reopened)
         if reader is not None and reader.id() != window.id():
             reader.bring_to_front()

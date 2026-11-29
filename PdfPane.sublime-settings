@@ -160,8 +160,8 @@
     //
     // Forward search ("PdfPane: Forward search") opens the PDF your .tex
     // builds to and flashes the line the caret is on. Inverse search is the
-    // other direction: right-click a line of the page, then "PdfPane: Open
-    // the source of this line", and the .tex that produced it opens at that
+    // other direction: right-click a line of the page, then "Open the
+    // source of this line", and the .tex that produced it opens at that
     // line (Example.sublime-mousemap has it as ctrl+right-click). With that
     // .tex and the PDF side by side, a source in another file takes the
     // .tex's place beside the PDF.

@@ -575,8 +575,8 @@ the `.tex`. Its answer, the page it found or why it found none, shows on the
 `.tex`'s status bar for a few seconds, as well as on the PDF's, and when
 it found none, the console keeps the line too.
 
-**Inverse search** is a right-click on the line you want, then *"PdfPane:
-Open the source of this line"*: the `.tex` that produced it opens at that
+**Inverse search** is a right-click on the line you want, then *"Open the
+source of this line"*: the `.tex` that produced it opens at that
 line, in the right file of a multi-file project. It resolves to the nearest
 line of text, so blank paper, margins and figures do nothing. With a `.tex`
 and the PDF side by side, a source in another file takes the `.tex`'s place
