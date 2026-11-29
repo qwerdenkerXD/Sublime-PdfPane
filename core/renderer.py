@@ -1734,10 +1734,11 @@ DID_NOT_ANSWER = "%s did not answer"
 LOOK_AGAIN = ('PdfPane looks again when "backend", "mutool_path" or '
               '"pdftoppm_path" changes, or at a restart of Sublime.')
 #: When synctex is looked for again (R3-2, Re-check R5): a change of
-#: PdfPane's settings drops its cache (forget_synctex), and it is probed at
-#: its next use.
+#: "synctex" or "synctex_path" drops its cache (forget_synctex; since hue
+#: rev3 F9 no other setting does), and it is probed at its next use.
 SYNCTEX_LOOK_AGAIN = ("PdfPane looks for synctex again at its next use after "
-                      "PdfPane's settings change.")
+                      '"synctex" or "synctex_path" changes, or after a '
+                      "restart of Sublime.")
 
 
 def override_line(name, path, why, kind="refused"):
@@ -2378,6 +2379,49 @@ def translucent_png(rgba):
            chunk(b"IDAT", zlib.compress(raw, 9)) +
            chunk(b"IEND", b""))
     return encode_png(png)
+
+
+def _luma(rgb):
+    return 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2]
+
+
+def light_paper(paper, ink):
+    """Is `paper` the light end of the pair? The one test of which side of
+    the scale a scheme's paper is on (hue design rev2): the scheme
+    appearance's tint runs from the darker colour to the lighter (_TINT_JS),
+    and "auto" takes a scheme whose paper is NOT the light end as dark.
+    Rec. 709 weights; a tie is dark paper, today's path."""
+    return _luma(paper) > _luma(ink)
+
+
+def _rgb(c):
+    """0xRRGGBB -> (r, g, b)."""
+    return ((c >> 16) & 255, (c >> 8) & 255, c & 255)
+
+
+# The page appearance (hue design rev4): the values of `page_appearance`
+# and what each draws. Pure, so the headless suite renders every value.
+ORIGINAL, SCHEME, READABLE, INVERT, AUTO = (
+    "original", "scheme", "readable", "invert", "auto")
+APPEARANCES = (ORIGINAL, SCHEME, READABLE, INVERT, AUTO)
+TINTED = (SCHEME, READABLE)             # drawn by render_tinted
+BETTER = 1.2                            # readable's "reads better": by this ratio
+
+
+def resolve_appearance(value, paper, ink, backend):
+    """(drawn, why) for the appearance `value` on a scheme of `paper` and
+    `ink` with `backend`: drawn is ORIGINAL (render), INVERT (render with
+    invert=True), SCHEME or READABLE (render_tinted(ink, paper), strict or
+    readable); why, the reason it is ORIGINAL against `value`, or None.
+    "auto" is READABLE while the scheme's paper is not the light end of its
+    pair (light_paper), ORIGINAL on a light scheme."""
+    if value == AUTO:
+        value = ORIGINAL if light_paper(paper, ink) else READABLE
+    if value in TINTED and not backend.supports_tint:
+        return ORIGINAL, "scheme colours need MuPDF"
+    if value == INVERT and not backend.supports_invert:
+        return ORIGINAL, "inverting needs MuPDF"
+    return (value if value in TINTED + (INVERT,) else ORIGINAL), None
 
 
 def parse_color(value, fallback=(48, 56, 65)):
@@ -3230,12 +3274,13 @@ class Backend:
         raise NotImplementedError
 
     def render_tinted(self, pdf, pages, width, ink, paper, page_count=None,
-                      password=None, max_pixels=MAX_RASTER_PIXELS):
+                      password=None, max_pixels=MAX_RASTER_PIXELS,
+                      readable=False):
         """Render remapped to two colours, or None where unsupported.
 
         None rather than an exception, like stext(): a backend that cannot do
         this still renders pages perfectly well, it just cannot offer the
-        scheme-matched dark mode.
+        scheme and readable appearances.
         """
         return None
 
@@ -4052,41 +4097,221 @@ if (locked) {
 """
 
 
-# Scheme-matched dark mode. mutool draw has -I (invert) and -G (gamma) but no
-# tint, so this is the only route: MuPDF's fz_tint_pixmap and
-# fz_invert_pixmap_luminance, reached through the JS binding.
+# The page appearances "scheme" and "readable" (hue design rev4). mutool draw
+# has -I (invert) and -G (gamma) but no tint, so this is the only route:
+# MuPDF's fz_tint_pixmap and fz_invert_pixmap_luminance, through the JS
+# binding.
 #
 # Two operations, because one is not enough. tint alone maps black and white
-# onto two chosen colours but complements everything in between, exactly as a
-# plain inversion does -- measured on a yellow diagram, 177 degrees of hue
-# shift, so it comes out blue. invertLuminance flips light and dark and leaves
-# hue alone (14 degrees on the same pixel), which is what keeps a red curve
-# red; it is what a reader notices on any document with figures.
+# onto two chosen colours, and run downhill (light paper to dark ink) it
+# complements everything between -- a yellow curve came out blue (177
+# degrees). So the tint always runs UPHILL, from the darker of ink and paper
+# to the lighter (light_paper, decided in Python), and a page whose dominant
+# tone is on the other side from the paper is flipped first with
+# invertLuminance, which flips light and dark and leaves hue alone (14
+# degrees on the same pixel). The hues of figures survive on a near-grey
+# pair; a strongly coloured paper (Solarized Dark) pulls dark figure colours
+# toward its own, and a scheme whose ink is brighter than its paper in one
+# channel cannot keep that channel.
 #
-# Polarity is decided per page, from the page already rendered rather than a
-# second pass. A slide deck that is already dark would otherwise be turned
-# *light* by a fixed mapping -- measured on the fixtures, a text page sits at
-# modal luminance band 15/15 and a dark slide at 1/15, so the two are not
-# close and a sparse grid settles it. An already-dark page gets the same two
-# colours the other way round, which lands its background on the editor's
-# instead of on paper white.
+# The SIDE is read on a VERDICT raster, a second render of the page at a
+# fixed VERDICT_W px wide, so a page gets one verdict at every zoom (hue
+# rev4, rule R2: MuPDF's image scaling moved a near-threshold page's share
+# with the width). On it a fixed 24 x 32 grid of the page is sampled, each
+# point jittered inside its cell by a fixed R2 sequence (rule R1: centred
+# points ran along US wide ruling, 24.75 pt = 792/32), on Rec. 709 luma
+# (rev3 F1: the green channel called coral dark and teal light).
 #
-# The sampling step is coarse on purpose: a few hundred points is plenty for a
-# landslide, and every getSample() is a muJS call. Sampling every pixel of a
-# 64px thumbnail measured 15 ms per page, five seconds for a 338-page
-# document; this way the whole tinted batch costs ~8% more than a plain one.
+# A page is only flipped when its modal band is a LANDSLIDE (>= 55 % of the
+# grid). Measured on the fixtures on this raster (hue design rev5.1, 2.1): text
+# pages 85-100 %, slides 64-92 %, a picture page with a little text 61 %,
+# photographs 20 and 37 %, a full-page picture 12 %. A document has a
+# background; a page with no dominant tone, as most photographs, is left as
+# its author made it, and one that is mostly a single dark tone (a night
+# sky, a picture on black) is flipped like a dark slide.
+#
+# "scheme" is strict: the dominant tone always lands on the scheme's paper.
+# "readable" (his, 2026-11-28) starts from that side and leaves it only when
+# the page's TEXT reads below WCAG 4.5:1 there and at least BETTER times
+# better on the other side (hue rev5, rev5.1). The text is MuPDF's structured
+# text of the page already loaded, walked for at most WALK_MAX characters
+# (a sentinel throw ends the walk; the C side's stext still grows with the
+# page, about 90 bytes a character). A run is a line's characters of one
+# colour: its ink is that colour as stext reports it, its paper the modal
+# colour of five points in each sampled character's quad on the verdict
+# raster. A run counts when its text shows on the raster (runShows); a page
+# with fewer than MIN_SHOWN characters that show is judged as having no
+# text, and keeps scheme's side. The page's contrast on each side is the
+# median over runs weighted by characters, both sides computed in
+# arithmetic: invertLuminance's flip (within 0.4 a channel of MuPDF) and the
+# tint, which is linear per channel.
+#
+# The cost (hue design rev5.1, 2.4): the page is interpreted once, into a
+# display list that the picture, the verdict raster and the text all read.
+# Scheme measured 15-110 % over a plain render (the most at small widths,
+# the least at 2000 px); readable 10-20 ms a page more on a page of text, on
+# both mutools. On a page of a million characters readable's extra is
+# MuPDF's own stext: 104 against 32 MB, +0.15 s on 1.23.10, +3.2 s on 1.28.5.
 _TINT_JS = _OPEN_JS + r"""
 var width = parseInt(scriptArgs[2]);
 var outdir = scriptArgs[3];
 var ink = parseInt(scriptArgs[4]);
 var paper = parseInt(scriptArgs[5]);
 var maxpx = parseInt(scriptArgs[6]);
-var STEP = 24;
+var lightPaper = scriptArgs[7] == "1";
+var readable = scriptArgs[8] == "readable";
+var low = lightPaper ? ink : paper, high = lightPaper ? paper : ink;
+var VERDICT_W = 400, GRID_X = 24, GRID_Y = 32, LANDSLIDE = 55, READS = 4.5;
+var BETTER = parseFloat(scriptArgs[9]) || 1.2;
+var WALK_MAX = 1500;     // readable walks at most this many characters a page
+var TEXT_SAMPLES = 200;  // ... and samples at most this many of them
+var MIN_SHOWN = 20;      // fewer characters that show than this: no text
+function jit(k, axis) {            // a fixed R2 sequence in [0.1, 0.9)
+	var a = axis ? 0.7548776662466927 : 0.5698402909980532;
+	return 0.1 + 0.8 * ((0.5 + a * (k + 1)) % 1);
+}
+var LIN = [];
+for (var q = 0; q < 256; q++) {
+	var c = q / 255;
+	LIN[q] = c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
+}
+function rel(rgb) {                // WCAG relative luminance, 0..255 input
+	function l(v) {
+		var i = Math.max(0, Math.min(255, Math.round(v)));
+		return LIN[i];
+	}
+	return 0.2126 * l(rgb[0]) + 0.7152 * l(rgb[1]) + 0.0722 * l(rgb[2]);
+}
+function ratio(a, b) {
+	var x = rel(a), y = rel(b);
+	return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05);
+}
+function tinted(rgb) {             // fz_tint_pixmap's map, in arithmetic
+	var out = [];
+	for (var k = 0; k < 3; k++) {
+		var lo = (low >> (16 - 8 * k)) & 255, hi = (high >> (16 - 8 * k)) & 255;
+		out.push(lo + rgb[k] * (hi - lo) / 255);
+	}
+	return out;
+}
+function colourKey(color) {       // stext's colour as one number, 0xRRGGBB
+	if (typeof color == "number") return color;      // 1.23: 0xRRGGBB
+	var c = rgbOf(color);
+	return (c[0] << 16) | (c[1] << 8) | c[2];
+}
+function rgbOf(color) {           // stext's colour, as 0..255 RGB
+	if (typeof color == "number")
+		return [(color >> 16) & 255, (color >> 8) & 255, color & 255];
+	var c = color || [0], v = function (x) { return Math.round(255 * x); };
+	if (c.length == 1) return [v(c[0]), v(c[0]), v(c[0])];
+	if (c.length == 4) return [v((1 - c[0]) * (1 - c[3])), v((1 - c[1]) * (1 - c[3])),
+	                           v((1 - c[2]) * (1 - c[3]))];
+	return [v(c[0]), v(c[1]), v(c[2])];
+}
+function runPaper(p, quads, bounds, sc, ink) {
+	// The paper a run of text is read against, or null when it does not
+	// show. Five points inside each character's quad (its centre and,
+	// at a sixth in from each side, its four corners) on the verdict
+	// raster; a glyph covers well under half its quad, so the modal colour
+	// (16 levels a channel) of the points is the paper. Whether the run
+	// shows is runShows'.
+	var pw = p.getWidth(), ph = p.getHeight(), counts = {}, sums = {}, best = null, seen = [];
+	var at = [[1 / 2, 1 / 2], [1 / 6, 1 / 6], [5 / 6, 1 / 6], [1 / 6, 5 / 6], [5 / 6, 5 / 6]];
+	for (var n = 0; n < quads.length; n++) {
+		var Q = quads[n];
+		for (var ai = 0; ai < at.length; ai++) {
+			var u = at[ai][0], v = at[ai][1];  // ul + u (ur - ul) + v (ll - ul)
+			var x = Math.floor((Q[0] + u * (Q[2] - Q[0]) + v * (Q[4] - Q[0]) - bounds[0]) * sc);
+			var y = Math.floor((Q[1] + u * (Q[3] - Q[1]) + v * (Q[5] - Q[1]) - bounds[1]) * sc);
+			if (x < 0 || y < 0 || x >= pw || y >= ph) continue;
+			var c = [p.getSample(x, y, 0), p.getSample(x, y, 1), p.getSample(x, y, 2)];
+			seen.push(c);
+			var key = (c[0] >> 4) + "," + (c[1] >> 4) + "," + (c[2] >> 4);
+			counts[key] = (counts[key] || 0) + 1;
+			if (!sums[key]) sums[key] = [0, 0, 0];
+			for (var k = 0; k < 3; k++) sums[key][k] += c[k];
+			if (best === null || counts[key] > counts[best]) best = key;
+		}
+	}
+	if (best === null) return null;
+	var bg = [sums[best][0] / counts[best], sums[best][1] / counts[best], sums[best][2] / counts[best]];
+	var d = [ink[0] - bg[0], ink[1] - bg[1], ink[2] - bg[2]];
+	var dd = d[0] * d[0] + d[1] * d[1] + d[2] * d[2];
+	if (dd < 1) return null;              // the text is the paper's own colour
+	var moved = function (c) {
+		return ((c[0] - bg[0]) * d[0] + (c[1] - bg[1]) * d[1] + (c[2] - bg[2]) * d[2]) >= 0.25 * dd;
+	};
+	for (var k = 0; k < seen.length; k++)
+		if (moved(seen[k])) return bg;
+	return runShows(p, quads, bounds, sc, moved) ? bg : null;
+}
+function runShows(p, quads, bounds, sc, moved) {
+	// Does a run's text show on the verdict raster? When none of the five
+	// points moved a quarter of the way from the paper to the ink, every
+	// pixel of each sampled quad's box (at most 12 x 12, a lattice beyond)
+	// is looked at, stopping at the first that moved. Invisible text (an
+	// OCR layer, Tr 3) and text under a flat fill are in stext but not on
+	// the page; a thin or bold glyph whose five points all missed a stroke
+	// is (hue rev5.1, F5: a 40 pt bold "MWMW" had counted as no text).
+	var pw = p.getWidth(), ph = p.getHeight();
+	for (var n = 0; n < quads.length; n++) {
+		var Q = quads[n], xs = [Q[0], Q[2], Q[4], Q[6]], ys = [Q[1], Q[3], Q[5], Q[7]];
+		var x0 = Math.max(0, Math.floor((Math.min.apply(null, xs) - bounds[0]) * sc));
+		var x1 = Math.min(pw - 1, Math.floor((Math.max.apply(null, xs) - bounds[0]) * sc));
+		var y0 = Math.max(0, Math.floor((Math.min.apply(null, ys) - bounds[1]) * sc));
+		var y1 = Math.min(ph - 1, Math.floor((Math.max.apply(null, ys) - bounds[1]) * sc));
+		var sx = Math.max(1, Math.ceil((x1 - x0 + 1) / 12)), sy = Math.max(1, Math.ceil((y1 - y0 + 1) / 12));
+		for (var y = y0; y <= y1; y += sy)
+			for (var x = x0; x <= x1; x += sx)
+				if (moved([p.getSample(x, y, 0), p.getSample(x, y, 1), p.getSample(x, y, 2)]))
+					return true;
+	}
+	return false;
+}
+function weightedMedian(pairs) {   // [value, weight], the weight's median
+	pairs.sort(function (u, v) { return u[0] - v[0]; });
+	var total = 0, run = 0;
+	for (var k = 0; k < pairs.length; k++) total += pairs[k][1];
+	for (var k = 0; k < pairs.length; k++) {
+		run += pairs[k][1];
+		if (run * 2 >= total) return pairs[k][0];
+	}
+	return pairs[pairs.length - 1][0];
+}
+function flipped(rgb) {            // invertLuminance's map, in arithmetic:
+	var y = (39336 * rgb[0] + 76884 * rgb[1] + 14900 * rgb[2] + 32768) / 131072;
+	var d = 258 - 2 * Math.floor(y);  // within 2 per channel of MuPDF's
+	return [Math.max(0, Math.min(255, rgb[0] + d)), Math.max(0, Math.min(255, rgb[1] + d)),
+	        Math.max(0, Math.min(255, rgb[2] + d))];
+}
+function boundedScale(px0, w, h) { // the pixel bound, solved on the width
+	var scale = px0 / w, a = h / w;
+	if (maxpx > 0 && px0 * (px0 * a + 1) > maxpx) {
+		var px = Math.floor((-1 + Math.sqrt(1 + 4 * a * maxpx)) / (2 * a));
+		scale = Math.max(1, px) / w;
+	}
+	return scale;
+}
+function sample(p, pts) {
+	var out = [];
+	for (var k = 0; k < pts.length; k++)
+		out.push([p.getSample(pts[k][0], pts[k][1], 0),
+		          p.getSample(pts[k][0], pts[k][1], 1),
+		          p.getSample(pts[k][0], pts[k][1], 2)]);
+	return out;
+}
+function mean(cols, idx) {
+	var m = [0, 0, 0];
+	for (var k = 0; k < idx.length; k++)
+		for (var j = 0; j < 3; j++) m[j] += cols[idx[k]][j] / idx.length;
+	return m;
+}
+var pix, vpix;
 if (locked) {
 	reportLock();
 } else {
 	var count = doc.countPages();
-	for (var i = 7; i < scriptArgs.length; i++) {
+	for (var i = 10; i < scriptArgs.length; i++) {
 		var n = parseInt(scriptArgs[i]);
 		if (n < 1 || n > count) continue;
 		try {
@@ -4096,55 +4321,99 @@ if (locked) {
 			if (w <= 0) continue;
 			// The one place the pixel bound can be applied exactly: the page
 			// box is right here, so there is no need for mutool draw's
-			// conservative fit-within box (see raster_height_cap). Solved as
-			// bounded_width does it, on the pixel width rather than the
-			// scale, because toPixmap rounds both dimensions up.
-			var scale = width / w;
-			var a = h / w;
-			if (maxpx > 0 && width * (width * a + 1) > maxpx) {
-				var px = Math.floor((-1 + Math.sqrt(1 + 4 * a * maxpx)) /
-				                    (2 * a));
-				scale = Math.max(1, px) / w;
-			}
-			var pix = page.toPixmap(Matrix.scale(scale, scale),
-			                        ColorSpace.DeviceRGB, false);
-			var hist = [];
+			// conservative fit-within box (see raster_height_cap).
+			var scale = boundedScale(width, w, h);
+			// The page is interpreted once, into a display list, and the
+			// picture, the verdict raster and readable's text are all read
+			// from it (rev5.1: on 1.28.5 a page of a million characters
+			// took 16 s to interpret, once per read).
+			var list = page.toDisplayList();
+			pix = list.toPixmap(Matrix.scale(scale, scale),
+			                    ColorSpace.DeviceRGB, false);
+			var vscale = boundedScale(VERDICT_W, w, h);
+			vpix = Math.abs(vscale - scale) < 1e-9 ? pix
+			       : list.toPixmap(Matrix.scale(vscale, vscale),
+			                       ColorSpace.DeviceRGB, false);
+			var pw = vpix.getWidth(), ph = vpix.getHeight(), pts = [];
+			for (var gy = 0; gy < GRID_Y; gy++)
+				for (var gx = 0; gx < GRID_X; gx++) {
+					var kk = gy * GRID_X + gx;
+					pts.push([Math.min(pw - 1, Math.floor((gx + jit(kk, 0)) * pw / GRID_X)),
+					          Math.min(ph - 1, Math.floor((gy + jit(kk, 1)) * ph / GRID_Y))]);
+				}
+			var cols = sample(vpix, pts), bands = [], hist = [];
 			for (var k = 0; k < 16; k++) hist[k] = 0;
-			for (var y = 0; y < pix.getHeight(); y += STEP)
-				for (var x = 0; x < pix.getWidth(); x += STEP)
-					hist[Math.floor(pix.getSample(x, y, 1) / 16)]++;
-			var modal = 0, samples = 0;
-			for (var k = 0; k < 16; k++) {
-				samples += hist[k];
-				if (hist[k] > hist[modal]) modal = k;
+			for (var k = 0; k < cols.length; k++) {
+				var L = 0.2126 * cols[k][0] + 0.7152 * cols[k][1] + 0.0722 * cols[k][2];
+				bands.push(Math.min(15, Math.floor(L / 16)));
+				hist[bands[k]]++;
 			}
-			// A page is only flipped when its brightest-or-darkest band is a
-			// LANDSLIDE, not merely the largest. Measured across the
-			// fixtures, the share of samples in the modal band:
-			//
-			//   a page of text            91 - 100%   (band 15, paper)
-			//   a scanned page            81 -  92%   (band 15)
-			//   a page of figures                91%  (band 15)
-			//   an already-dark slide             92%  (band 1)
-			//   a photograph               18 -  34%  (bands 5 and 10)
-			//
-			// A document has a background; a photograph does not. Deciding
-			// on a plurality turned a sunlit photograph into a negative --
-			// its sun went from (253,250,236) to (57,63,65), the whole frame
-			// inverted, with no way to turn it off. The corpus separates
-			// anywhere between 35% and 80%, so the threshold sits in the
-			// middle of that gap and a page with no dominant background is
-			// left as its author made it.
-			var dominant = samples > 0 && hist[modal] * 100 >= samples * 55;
-			// A light page is flipped first, and with invertLuminance rather
-			// than invert so that hues survive: measured on a yellow diagram,
-			// 14 degrees of hue shift against 177 for a plain tint. A page
-			// that is already dark is already the right way round and must
-			// not be flipped at all. Both then land on the same two colours.
-			if (dominant && modal >= 8) pix.invertLuminance();
-			pix.tint(paper, ink);
+			var modal = 0;
+			for (var k = 0; k < 16; k++) if (hist[k] > hist[modal]) modal = k;
+			var share = 100 * hist[modal] / cols.length;
+			var dominant = share >= LANDSLIDE;
+			// strict: the dominant tone lands on the scheme's paper
+			var flip = dominant && (modal >= 8) != lightPaper;
+			var said = "";
+			if (readable && dominant) {
+				// The contrast is judged only where the page's text is (his,
+				// 2026-11-28), from the text as MuPDF reads it for search:
+				// each character's quad and fill colour (stext's own colour;
+				// 1.23 gives 0xRRGGBB, 1.28 a component array). A run is a
+				// line's characters of one colour; its paper is read on the
+				// verdict raster inside those characters' quads (runPaper).
+				// The page's contrast is the median over runs, each weighted
+				// by its characters, so a big pale watermark of twenty
+				// letters does not outvote the body. The walk stops after
+				// WALK_MAX characters, so its time and its JS memory are
+				// bounded (rev5.1, F1-F3); a page with fewer than MIN_SHOWN
+				// characters that show has no text (F5: a page number).
+				var runs = [], byKey = null, total = 0, STOP = {};
+				try {
+					list.toStructuredText().walk({
+						beginLine: function () { byKey = {}; },
+						onChar: function (c, origin, font, size, quad, color) {
+							if (byKey === null || c == " " || c == "\u00a0") return;
+							var key = colourKey(color);
+							if (!byKey[key]) { byKey[key] = {ink: rgbOf(color), quads: []}; runs.push(byKey[key]); }
+							byKey[key].quads.push(quad);
+							if (++total >= WALK_MAX) throw STOP;    // the bound (rev5.1, F1-F3)
+						}
+					});
+				} catch (e) {
+					if (e !== STOP) { runs = []; total = 0; }   // no text read: scheme's side
+				}
+				// TEXT_SAMPLES characters at most, by one stride over the walk
+				var stride = Math.max(1, Math.ceil(total / TEXT_SAMPLES));
+				var keeps = [], turns = [], seenRuns = 0, shown = 0, index = 0, sampled = 0;
+				for (var ri = 0; ri < runs.length; ri++) {
+					var run = runs[ri], picked = [];
+					for (var q = 0; q < run.quads.length; q++, index++)
+						if (index % stride == 0) picked.push(run.quads[q]);
+					if (!picked.length) continue;
+					sampled += picked.length;
+					var bg = runPaper(vpix, picked, b, vscale, run.ink);
+					if (bg === null) continue;
+					seenRuns++;
+					shown += run.quads.length;
+					keeps.push([ratio(tinted(bg), tinted(run.ink)), run.quads.length]);
+					turns.push([ratio(tinted(flipped(bg)), tinted(flipped(run.ink))), run.quads.length]);
+				}
+				if (shown < MIN_SHOWN) keeps = [];   // a page number alone is not the page's text
+				if (keeps.length) {           // a page with no text keeps scheme's side
+					var keep = weightedMedian(keeps), turned = weightedMedian(turns);
+					var here = flip ? turned : keep, there = flip ? keep : turned;
+					if (here < READS && there >= here * BETTER) flip = !flip;
+					said = " " + keep.toFixed(2) + " " + turned.toFixed(2) + " " + seenRuns + " " + shown + " " + total + " " + sampled;
+				} else {
+					said = " - - 0 " + shown + " " + total + " " + sampled;
+				}
+			}
+			if (flip) pix.invertLuminance();
+			pix.tint(low, high);
 			pix.saveAsPNG(outdir + "/p" + n + ".png");
-			print("T " + n + " " + modal);
+			print("T " + n + " " + modal + " " + share.toFixed(1) + " " +
+			      (flip ? 1 : 0) + said);
 		} catch (e) {
 			print("E " + n + " " + e);
 		}
@@ -5669,7 +5938,8 @@ class MuPdfBackend(Backend):
         return found
 
     def render_tinted(self, pdf, pages, width, ink, paper, page_count=None,
-                      password=None, max_pixels=MAX_RASTER_PIXELS):
+                      password=None, max_pixels=MAX_RASTER_PIXELS,
+                      readable=False):
         """Pages remapped onto two colours. See _TINT_JS.
 
         This is the one call in the file that cannot use stdout: the JS
@@ -5687,7 +5957,9 @@ class MuPdfBackend(Backend):
             prefix=TINT_PREFIX, dir=folder))
         try:
             args = [int(width), self.path(outdir), int(ink), int(paper),
-                    int(max_pixels)]
+                    int(max_pixels),
+                    1 if light_paper(_rgb(paper), _rgb(ink)) else 0,
+                    READABLE if readable else SCHEME, BETTER]
             args += [str(n) for n in wanted]
             rc, out, err = self._run_js(_TINT_JS, pdf, args, password=password)
             _raise_for_stderr(err, os.path.basename(pdf), password)

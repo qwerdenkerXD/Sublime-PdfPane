@@ -58,7 +58,7 @@ def generate(background, foreground):
 
     `background` and `foreground` are the reader's, so everything that reads
     them off the tab -- the placeholder, automatic inversion, the tinted
-    dark mode, and the title's `var(--foreground)` -- still reads the
+    scheme appearance, and the title's `var(--foreground)` -- still reads the
     reader's. Nothing else is set, so nothing else is the reader's.
     """
     globals_ = {"background": background, "foreground": foreground,

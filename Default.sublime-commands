@@ -104,8 +104,8 @@
     {"caption": "PdfPane: Zoom out", "command": "pdf_pane_zoom",
      "args": {"factor": 0.8}},
 
-    {"caption": "PdfPane: Toggle inverted colours",
-     "command": "pdf_pane_toggle_invert"},
+    {"caption": "PdfPane: Select Page Appearance",
+     "command": "pdf_pane_select_appearance"},
 
     {"caption": "PdfPane: Extract text of current page",
      "command": "pdf_pane_extract_text"},

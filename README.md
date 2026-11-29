@@ -190,7 +190,7 @@ on the same side. A path that does not run is said in the console, in
 tool is reported. PdfPane does not fall back to another copy of the tool.
 PdfPane looks for mutool and Poppler again when `"mutool_path"`,
 `"pdftoppm_path"` or `"backend"` changes, and for synctex at its next use
-after PdfPane's settings change; a restart looks again for all.
+after `"synctex"` or `"synctex_path"` changes; a restart looks again for all.
 
 Run **PdfPane: Self-check** to see what was found and where.
 

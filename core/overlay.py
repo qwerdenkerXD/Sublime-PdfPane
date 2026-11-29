@@ -135,7 +135,7 @@ def edge_bands(width, height, src):
     A page had no edge of any kind: the markup is a div and an img, and
     nothing else. That is fine while the paper contrasts with what is
     behind it -- and it is exactly wrong when it does not, which is the
-    case scheme-matched dark mode creates by design. There the paper IS the
+    case the scheme appearance creates by design. There the paper IS the
     editor background, so page, gap and surround are one colour and nothing
     says where one page stops and the next starts.
 
@@ -268,7 +268,7 @@ def header(gap, title_px, text="", pad_left=0, whole=None):
     title, the gap alone (`padding-top`, measured exact for 0-200, RI-3).
 
     On the editor's background, not on the paper, so the scheme's own
-    foreground is right in dark mode and under tinting;
+    foreground is right in the invert and scheme appearances;
     `color(var(--foreground) a(0.5))` renders in a view phantom (round 18).
     `pad_left` is the page's html pad, so the title starts where the paper
     does. Its size is pinned in px, never in em.

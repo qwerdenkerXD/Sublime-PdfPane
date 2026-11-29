@@ -60,8 +60,21 @@
     //     "keys": ["r"], "command": "pdf_pane_reload",
     //     "context": [{"key": "setting.pdf_pane_view", "operand": true}]
     // },
+    // The page appearance. With no argument "i" switches original <->
+    // scheme; {"appearance": v} sets one value; {"cycle": [...]} steps
+    // through the values listed.
     // {
-    //     "keys": ["i"], "command": "pdf_pane_toggle_invert",
+    //     "keys": ["i"], "command": "pdf_pane_page_appearance",
+    //     "context": [{"key": "setting.pdf_pane_view", "operand": true}]
+    // },
+    // {
+    //     "keys": ["shift+i"], "command": "pdf_pane_page_appearance",
+    //     "args": {"appearance": "readable"},
+    //     "context": [{"key": "setting.pdf_pane_view", "operand": true}]
+    // },
+    // {
+    //     "keys": ["alt+i"], "command": "pdf_pane_page_appearance",
+    //     "args": {"cycle": ["original", "readable", "invert"]},
     //     "context": [{"key": "setting.pdf_pane_view", "operand": true}]
     // },
     // {

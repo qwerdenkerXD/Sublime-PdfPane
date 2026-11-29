@@ -71,6 +71,8 @@ from . import synctex
 from . import viewport
 from . import renderer as R
 from .renderer import (detect_backend, encode_png, find_tool, parse_color,
+                       resolve_appearance, APPEARANCES, ORIGINAL, SCHEME,
+                       READABLE, INVERT,
                        solid_png, translucent_png, wsl_to_win)
 
 # Every renderer EXCEPTION is named through the module, never imported by
@@ -253,7 +255,7 @@ BAND_REMOVING = translucent_png((200, 60, 60, 70))
 # I have inverted pages"*. The argument for leaving bands alone was that
 # they sit on PAPER rather than on the editor background, so the reader's
 # theme is none of their business -- which is true, and is exactly why this
-# is needed. With `invert` on, the paper IS derived from the scheme, so the
+# is needed. In the scheme appearance the paper IS derived from the scheme, so the
 # bands inherit the dependency the argument claimed they did not have. A
 # translucent wash tuned for white paper is a different colour over a dark
 # page: the hue survives and the contrast does not.
@@ -263,8 +265,9 @@ BAND_REMOVING = translucent_png((200, 60, 60, 70))
 # are mixed toward white instead of toward black, and carry a little more
 # alpha, because a wash that reads on white paper disappears into a dark one.
 #
-# `invert` is the whole question -- both inversion styles produce a dark
-# page, and with it off the paper is PAPER.
+# Keyed on the appearance not being "original" for now (band_palette's
+# caller): on a light scheme the scheme appearance's paper is light, and
+# these bands are wrong there -- its own batch after hue rev3 (rev1 Q3).
 DARK_PAPER_BANDS = {
     "all": translucent_png((255, 238, 130, 115)),
     "current": translucent_png((255, 176, 74, 165)),
@@ -1019,7 +1022,7 @@ def _page_edge(paper, surround, near=60):
     distance is zero.
 
     The line itself is derived from the PAPER, not from the surround -- the
-    review's proposal had that backwards, and in tinted dark mode the paper
+    review's proposal had that backwards, and in the scheme appearances the paper
     is the background, so a surround-derived line would be invisible
     against the very thing it bounds. Dark paper takes a lighter line and
     light paper a darker one, both at low alpha: an edge is a boundary, not
@@ -1278,6 +1281,198 @@ SYNCTEX_PROBE_WAIT = 90.0
 
 def settings():
     return sublime.load_settings(SETTINGS_FILE)
+
+
+# ------------------------------------------------ the page's appearance
+#
+# One setting, `page_appearance` (hue design rev4, his decisions of
+# 2026-11-28: "it is the appearance of the page"; five values). Global:
+# every PDF tab shows it, as every view shows Preferences' color_scheme.
+# The selector (pdfpane.PdfPaneSelectAppearanceCommand) previews a value by
+# `preview_appearance`, never through the settings object, and writes the
+# chosen one with save_settings_safely. The key-binding command has no
+# memory: a value, a cycle through listed values, or original <-> scheme.
+# `invert` and `invert_style`, the keys before it, are not read: one
+# console line says so where a file still has them.
+
+APPEARANCE_SETTING = "page_appearance"
+OLD_APPEARANCE_KEYS = ("invert", "invert_style")
+#: The key-binding command without an argument switches between these.
+TOGGLED = (ORIGINAL, SCHEME)
+
+_previewed = [None]                     # the selector's highlighted value
+_confirmed = [None]                     # Enter pressed on it, run() to come
+_seen_choice = [None]                   # the setting at the last callback
+_said_appearance = set()                # unknown values already said
+_said_old_keys = [False]
+
+
+def chosen_appearance():
+    """The value the reader chose: the setting, one of APPEARANCES. Anything
+    else is "original", said once on the console."""
+    value = settings().get(APPEARANCE_SETTING, ORIGINAL)
+    if value in APPEARANCES:
+        return value
+    if repr(value) not in _said_appearance:
+        _said_appearance.add(repr(value))
+        print("PdfPane: page_appearance %r is not one of %s; the pages are "
+              "shown as \"original\"" % (value, ", ".join(APPEARANCES)))
+    return ORIGINAL
+
+
+def shown_appearance():
+    """What the pages show now: the selector's preview, else the choice."""
+    return _previewed[0] or chosen_appearance()
+
+
+def in_sight(view):
+    """Is `view` a selected sheet of its group (C28, C45): on screen.
+    Side-by-side tabs and Split View are selected sheets."""
+    window = view.window() if view is not None else None
+    if window is None:
+        return False
+    try:
+        group, _index = window.get_view_index(view)
+        sheet = view.sheet()
+        if group < 0 or sheet is None:
+            return False
+        return any(other.id() == sheet.id()
+                   for other in window.selected_sheets_in_group(group))
+    except Exception:
+        traceback.print_exc()
+        return False
+
+
+def focus_left_the_list(view):
+    """A view that is not a widget took the focus while a preview is in
+    force: the list is gone or out of focus. Measured on 4215 (hue rev3,
+    L1): a click into the view, focus moving to another window and the
+    list's window closing call no cancel(); ctrl+p, hide_overlay,
+    backspace and Escape do. So the preview ends here too -- but not
+    between Enter's confirm() and its run(), where Sublime activates the
+    view (rev4, L10): that preview is about to be the choice."""
+    if _previewed[0] is None or _confirmed[0] is not None:
+        return
+    try:
+        if view.element() is not None:
+            return              # the list's own input, or another widget
+    except Exception:
+        return
+    try:
+        preview_appearance(None)
+    except Exception:
+        traceback.print_exc()
+
+
+def preview_appearance(value):
+    """The selector's preview (None: the choice again). Not a setting:
+    nothing is written, no settings callback runs, and a save_settings of
+    the file from elsewhere cannot persist a value only previewed. Only the
+    tabs in sight are redrawn, and so at its end: any other tab's activation
+    ends the preview first (on_activated -> focus_left_the_list), so a tab
+    out of sight never took it."""
+    if value is not None and value not in APPEARANCES:
+        return
+    _confirmed[0] = None
+    if _previewed[0] == value:
+        return
+    _previewed[0] = value
+    restyle_all(in_sight_only=True)
+
+
+def appearance_settings_changed():
+    """The settings callback's part: a moved `page_appearance` ends any
+    preview (a list closed without cancel() must not shadow a hand edit),
+    and an old key is said once."""
+    chosen = chosen_appearance()
+    if _seen_choice[0] is not None and chosen != _seen_choice[0]:
+        _previewed[0] = None
+    _seen_choice[0] = chosen
+    if not _said_old_keys[0]:
+        old = [key for key in OLD_APPEARANCE_KEYS if settings().has(key)]
+        if old:
+            _said_old_keys[0] = True
+            print("PdfPane: %s %s no longer read; what the pages look like "
+                  "is \"page_appearance\": original, scheme, readable, invert or auto"
+                  % (" and ".join('"%s"' % key for key in old),
+                     "is" if len(old) == 1 else "are"))
+
+
+def user_settings_broken():
+    """Why the reader's own User/PdfPane.sublime-settings must not be
+    saved over, or None (it parses, or there is none). Measured on 4215
+    (hue rev3, L2): over a file that does not parse, save_settings comments
+    out every line the reader wrote and appends the key. Read as Sublime
+    reads it (rev4, L7): UTF-8 with or without a BOM."""
+    path = os.path.join(sublime.packages_path(), "User", SETTINGS_FILE)
+    try:
+        with open(path, "rb") as f:
+            raw = f.read()
+    except OSError:
+        return None
+    try:
+        text = raw.decode("utf-8-sig")
+    except ValueError:
+        return "it is not UTF-8"
+    try:
+        sublime.decode_value(text)
+    except ValueError as e:
+        return str(e) or "it does not parse"
+    return None
+
+
+def save_settings_safely():
+    """save_settings(SETTINGS_FILE), unless the reader's file must not be
+    saved over: None when saved, else the words for the bar's LAST line
+    (the caller's own line carries them: the bar holds one message)."""
+    broken = user_settings_broken()
+    if broken is None:
+        sublime.save_settings(SETTINGS_FILE)
+        return None
+    return ("not saved: User/%s has an error (%s); this holds until "
+            "Sublime restarts" % (SETTINGS_FILE, broken))
+
+
+def choose_appearance(value):
+    """The selector's Enter and the key-binding command: the setting,
+    written (save_settings_safely), the tabs in sight redrawn (the rest at
+    their activation). (True, None) when saved, (True, words) when not
+    saved and why, (False, words) for a value that is not one of
+    APPEARANCES."""
+    if value not in APPEARANCES:
+        return False, ("page appearance %r is not one of %s"
+                       % (value, ", ".join(APPEARANCES)))
+    _seen_choice[0] = value
+    _confirmed[0] = None
+    settings().set(APPEARANCE_SETTING, value)
+    unsaved = save_settings_safely()
+    # The settings callback redraws too; this does not wait on it, and a
+    # second restyle that finds nothing moved is a comparison.
+    _previewed[0] = None
+    restyle_all(in_sight_only=True)
+    return True, unsaved
+
+
+def next_appearance(cycle=None):
+    """The key-binding command's value: the one after the setting in
+    `cycle` (its first when the setting is not in it), or with no cycle
+    original <-> scheme. None for a cycle that is not a list of values."""
+    chosen = chosen_appearance()
+    if cycle is None:
+        return TOGGLED[1] if chosen == TOGGLED[0] else TOGGLED[0]
+    if not isinstance(cycle, list) or not cycle or \
+            not all(value in APPEARANCES for value in cycle):
+        return None
+    if chosen not in cycle:
+        return cycle[0]
+    return cycle[(cycle.index(chosen) + 1) % len(cycle)]
+
+
+def resolve_for(value, style, backend):
+    """renderer.resolve_appearance on a tab's style: (drawn, why)."""
+    return resolve_appearance(
+        value, parse_color(style.get("background"), (48, 56, 65)),
+        parse_color(style.get("foreground"), (216, 222, 233)), backend)
 
 
 def backend():
@@ -3160,7 +3355,11 @@ class Viewer:
         self.locked = False
         self.layout = None
         self.zoom = 1.0
-        self.invert = False
+        # What the pages are drawn as: ORIGINAL, SCHEME or INVERT, resolved
+        # from shown_appearance() (resolve_appearance), and why it is
+        # ORIGINAL against the choice, or None.
+        self.appearance, self.appearance_why = ORIGINAL, None
+        self.style_used = {}        # the style the appearance was resolved on
         self.width = 0              # current raster width in px
         self.cache = {}             # 0-based page -> data: URL
         # Rasters kept across a change of SIZE, drawn at the new size until
@@ -3295,7 +3494,7 @@ class Viewer:
         self.failed_paper = solid_png(_failed_paper(PAPER))
         self.bands = LIGHT_PAPER_BANDS
         self.edge = None            # the page's own hairline, or None
-        self.tint = None            # (ink, paper) for scheme-matched dark mode
+        self.tint = None            # (ink, paper[, READABLE]): _tint_colours
         self.sync_status_gen = 0    # stamps a transient message's expiry
         # Remove's own line's stamp: a ctrl+z or ctrl+y after it takes that
         # line down while it is still the current one (-1: none yet).
@@ -3943,7 +4142,8 @@ class Viewer:
         # back except the fit command.
         self.zoom = max(0.1, min(
             float(self.view.settings().get("pdf_pane_zoom") or 1.0), 8.0))
-        self.invert = self._initial_invert()
+        self.appearance, self.appearance_why = resolve_for(
+            shown_appearance(), self._tab_style(), self.backend)
         # The mirror of a pending ask is the generation before's; this one
         # took it at plugin_loaded (rule 7, V9-4).
         self.view.settings().erase(ASK_PENDING)
@@ -4096,29 +4296,6 @@ class Viewer:
             return
         if (stored[3], stored[2]) != tuple(claim):
             self._warn()
-
-    def _initial_invert(self):
-        """Inversion is per-tab, but seeded from the setting.
-
-        A tab restored after a restart keeps whatever the user last chose;
-        otherwise the setting decides, and it ships as "off". Remapping a
-        page changes how someone else's document looks, which is a thing to
-        offer rather than to assume -- "auto" is there for anyone who wants
-        it to follow the colour scheme.
-        """
-        stored = self.view.settings().get("pdf_pane_invert")
-        if stored is not None:
-            return bool(stored) and self.backend.supports_invert
-        if not self.backend.supports_invert:
-            return False
-        mode = settings().get("invert", "off")
-        if mode == "on":
-            return True
-        if mode != "auto":
-            return False
-        style = self._tab_style()
-        r, g, b = parse_color(style.get("background"))
-        return (r + g + b) / 3.0 < 110
 
     def stat(self, by_save=False, text_kept=True):
         """Claim the file as it is now (0.1): our own save's post-write
@@ -5388,13 +5565,14 @@ class Viewer:
         """
         if style is None:
             style = self._tab_style()
+        self.style_used = style
         # What this bakes into every page's html, before: the memo goes only
         # when one of them moved (below).
         baked = (self.placeholder, self.failed_paper, self.edge, self.bands)
         background = parse_color(style.get("background"))
         self.tint = self._tint_colours(style)
         if self.tint is not None:
-            # Scheme-matched dark mode: paper becomes the editor background,
+            # The scheme appearances: paper becomes the editor background,
             # so that is what a page not yet resident must show. A black
             # placeholder here would flash a hole in the document.
             rgb = background
@@ -5410,7 +5588,7 @@ class Viewer:
         # And whether the page needs an edge at all, which is the same
         # question one step on: `rgb` IS the paper, and `background` is
         # what surrounds it. Where they are close the page has no visible
-        # boundary -- scheme-matched dark mode makes them IDENTICAL by
+        # boundary -- the scheme appearances make them IDENTICAL by
         # design, and a white page on a light scheme comes near it -- and
         # the hairline is the only thing that says where a page stops.
         # Where they contrast, the boundary is already obvious and a border
@@ -5421,7 +5599,10 @@ class Viewer:
         # that is not. Rebuilt here because this is already the one place
         # that knows, and it drops the memo the bands are baked into when
         # they moved.
-        self.bands = band_palette(self.invert)
+        # Today's choice, kept for this batch: dark-paper bands on any
+        # page not drawn as the original (hue design rev2, Q3 is its own
+        # batch: key them on the paper's lightness).
+        self.bands = band_palette(self.appearance != ORIGINAL)
         # The placeholder, the failed sheet, the edge and the bands are
         # baked into the html, so a move of any drops every page's memo.
         # Only a move: restyle() runs this on every activation, and a
@@ -5476,20 +5657,30 @@ class Viewer:
         if self.layout is None:
             return False
         if worn is None and not _paper_from_tab_allowed(self.view):
-            return False        # the pages keep their paper (box 25, design v3.6)
-        style = ({"background": worn[0], "foreground": worn[1]} if worn
-                 else self._tab_style())
-        before_invert = self.invert
-        self._refresh_auto_invert(style)
+            # The pages keep their paper (box 25, design v3.6); a new
+            # appearance is still drawn, on the paper they keep.
+            style = self.style_used or self._tab_style()
+        else:
+            style = ({"background": worn[0], "foreground": worn[1]} if worn
+                     else self._tab_style())
+        before_appearance = self.appearance
+        self.appearance, self.appearance_why = resolve_for(
+            shown_appearance(), style, self.backend)
         before_tint, before_paper = self.tint, self.placeholder
         self.refresh_placeholder(style)
-        # The rasters are stale when their colours moved: a new tint, or an
-        # "auto" invert that followed the scheme. The inversion is baked
-        # into the PNG (mutool draw -I), and under "invert_style": "simple"
-        # the tint is None on both sides, so the tint alone missed the
-        # flip and kept every cached page in the old polarity. No stretch:
-        # the old pixels are the wrong pixels, not the wrong size.
-        if self.tint != before_tint or self.invert != before_invert:
+        # The rasters are stale when their look moved: a new appearance
+        # (the setting, a preview, "auto" following the scheme) or a new
+        # tint. The inversion is baked into the PNG (mutool draw -I) and
+        # its tint is None on both sides, so the tint alone would miss it
+        # (the invert-auto bug, 2026-11-25).
+        if self.appearance != before_appearance:
+            # A new appearance: the pages in view keep their old look until
+            # the new one lands (invalidate's stretch), so a row rested on
+            # in the selector swaps each page once, never through a flat
+            # sheet (hue rev3, F8). The colour IS the change here.
+            self.invalidate(stretch=True)
+            return True
+        if self.tint != before_tint:
             self.invalidate()
             return True
         if self.placeholder != before_paper:
@@ -5497,41 +5688,20 @@ class Viewer:
             return True
         return False
 
-    def _refresh_auto_invert(self, style):
-        """Follow the scheme, for a tab that has not been told otherwise.
-
-        `invert: "auto"` was a load-time decision only: `_initial_invert`
-        runs once from `_loaded`, so a reader who set it and then switched
-        to a light scheme kept a document remapped for a dark one.
-
-        Only where `pdf_pane_invert` is unset. `set_invert` writes that key,
-        so a reader who has toggled inversion on this tab has CHOSEN, and a
-        scheme change must not overrule them.
-        """
-        if settings().get("invert", "off") != "auto":
-            return
-        if self.view.settings().get("pdf_pane_invert") is not None:
-            return
-        if not self.backend.supports_invert:
-            return
-        r, g, b = parse_color(style.get("background"))
-        self.invert = (r + g + b) / 3.0 < 110
-
     def _tint_colours(self, style):
-        """(ink, paper) for the scheme-matched dark mode, or None.
-
-        None means the plain per-channel inversion -- which is what
-        "invert_style": "simple" selects, and it costs nothing extra because
-        the tinted path is simply never taken.
-        """
-        if not self.invert or not self.backend.supports_tint:
-            return None
-        if settings().get("invert_style", "scheme") != "scheme":
+        """(ink, paper) for "scheme", (ink, paper, READABLE) for
+        "readable", or None: the original or the plain per-channel
+        inversion (mutool draw), which cost nothing extra because the
+        tinted path is never taken."""
+        if self.appearance not in (SCHEME, READABLE):
             return None
         ink = parse_color(style.get("foreground"), (216, 222, 233))
         paper = parse_color(style.get("background"), (48, 56, 65))
-        return ((ink[0] << 16) | (ink[1] << 8) | ink[2],
+        pair = ((ink[0] << 16) | (ink[1] << 8) | ink[2],
                 (paper[0] << 16) | (paper[1] << 8) | paper[2])
+        # "readable" draws the same pair to another rule: part of a raster's
+        # identity (deliver compares the tint), so it rides in the tuple.
+        return pair + (READABLE,) if self.appearance == READABLE else pair
 
     def html(self, i):
         """Per-page minihtml, memoised.
@@ -6232,7 +6402,8 @@ class Viewer:
                     rendered = self.backend.render_tinted(
                         self.path, [p + 1 for p in batch], width,
                         tint[0], tint[1], page_count=self.n_pages(),
-                        password=self.password)
+                        password=self.password,
+                        readable=READABLE in tint[2:])
                 else:
                     rendered = self.backend.render(
                         self.path, [p + 1 for p in batch], width,
@@ -11348,14 +11519,16 @@ class Viewer:
     def invalidate(self, keep_anchor=True, stretch=False):
         """Drop every raster and re-lay out: zoom, resize, invert.
 
-        `stretch` is for a change of SIZE and nothing else -- a zoom, a
-        refit. The pages in view keep the raster they have, drawn at the new
-        size, until their re-render lands: blurred for a moment on the way
-        up, never blank. The review of 2026-08-28 found every zoom turning
-        the page being read into a flat rectangle for a few hundred ms,
-        because this dropped everything. It still does for a change of
-        COLOUR (invert, a new tint) and of DOCUMENT (reload): there the old
-        pixels are not the wrong size, they are the wrong pixels.
+        `stretch` is for a change of SIZE -- a zoom, a refit -- and of
+        the page APPEARANCE. The pages in view keep the raster they have,
+        drawn at the new size, until their re-render lands: blurred for a
+        moment on the way up, never blank. The review of 2026-08-28 found
+        every zoom turning the page being read into a flat rectangle for a
+        few hundred ms, because this dropped everything. An appearance is
+        chosen by looking (the selector's preview), so its pages swap once,
+        old look to new (hue rev3, F8). Everything is still dropped for a
+        change of the scheme's TINT and of DOCUMENT (reload): there the old
+        pixels are the wrong pixels, met unasked.
 
         Safe for the layout by construction: a phantom declares its width
         and height, and the image is drawn to that box -- which is how the
@@ -11432,16 +11605,10 @@ class Viewer:
         zoom. poll() schedules this rather than a plain invalidate()."""
         self.invalidate(stretch=True)
 
-    def set_invert(self, invert):
-        if invert and not self.backend.supports_invert:
-            sublime.status_message(
-                "PdfPane: the %s backend cannot invert colours"
-                % self.backend.name)
-            return
-        self.invert = bool(invert)
-        self.view.settings().set("pdf_pane_invert", self.invert)
-        self.refresh_placeholder()
-        self.invalidate()
+    @property
+    def invert(self):
+        """mutool draw -I for the pages: the INVERT appearance."""
+        return self.appearance == INVERT
 
     def reload(self):
         """Re-read the file after it changed on disk, holding position.
@@ -11824,7 +11991,7 @@ class Viewer:
     # SyncTeX click to. A backend without it can draw pages and nothing
     # else.
     POPPLER_LOST = ("searching", "links", "annotations", "the outline",
-                    "dark mode", "SyncTeX")
+                    "the scheme, readable and invert appearances", "SyncTeX")
 
     @staticmethod
     def _and_list(items):
@@ -11920,8 +12087,14 @@ class Viewer:
         if section is not None and section[1].strip():
             parts.append(u"\u00a7 "
                          + overlay.shorten(section[1].strip(), SECTION_COLS))
-        if self.invert:
+        if self.appearance == INVERT:
             parts.append("inverted")
+        elif self.appearance == SCHEME:
+            parts.append("scheme colours")
+        elif self.appearance == READABLE:
+            parts.append("readable scheme colours")
+        elif self.appearance_why:
+            parts.append(self.appearance_why)
         parts.extend(self.backend_note())
         if self.warning:
             parts.append(self.warning)
@@ -12654,12 +12827,15 @@ def _await_listing(resource):
 
     sublime.set_timeout(lambda: look(SCHEME_LISTING_TRIES), SCHEME_LISTING_MS)
 
-def restyle_all(only=None):
+def restyle_all(only=None, in_sight_only=False):
     """Re-evaluate scheme-dependent render state for every open viewer.
 
-    Called when the settings file changes, because invert_style decides
+    Called when the settings file changes, because page_appearance decides
     whether a page is rendered through the tinted path at all -- and a
     raster made the other way is as stale as one made at the wrong width.
+    `in_sight_only`: the tabs on screen only, the rest re-resolve at their
+    activation -- a preview's, an Escape's, a choice's and the settings
+    callback's pass (hue rev4, UI A6).
     Also when the COLOUR SCHEME changes, which until 2026-08-28 reached no
     code path in this package at all.
 
@@ -12678,7 +12854,7 @@ def restyle_all(only=None):
         an unrelated render happened to re-push it.
 
     So: guard on the placeholder, which is what actually changed, and push.
-    `invalidate()` when the tint or an auto invert moved, because the
+    `invalidate()` when the tint or the appearance moved, because the
     RASTERS are stale then too; `apply_phantoms()` when only the
     placeholder moved, because the rasters are fine and re-rendering a
     document to recolour the gaps between its pages would be a visible
@@ -12704,6 +12880,9 @@ def restyle_all(only=None):
             if not any(window is not None and window.id() == only
                        for window in windows):
                 continue
+        if in_sight_only and not any(in_sight(view)
+                                     for view in buffer_views(viewer.view)):
+            continue            # it re-resolves at its activation
         viewer.restyle()
         if viewer.layout is not None:
             viewer.prepare_sync()
@@ -14037,7 +14216,7 @@ def overwritten_gone(view, path):
 
 # What a clone takes from the original closing on it, besides the keys and
 # the marks.
-_HANDED = ("pdf_pane_page", "pdf_pane_zoom", "pdf_pane_invert",
+_HANDED = ("pdf_pane_page", "pdf_pane_zoom",
            "pdf_pane_identity", "pdf_pane_built", "pdf_pane_saveas_copy",
            "pdf_pane_saveas_kept", "pdf_pane_warned")
 

@@ -400,8 +400,6 @@ core/viewer.py:2262	Viewer._loaded	id.keyed	_locked.discard	T	the keyed view, on
 core/viewer.py:2262	Viewer._loaded	viewer.self.view	id	T	the keyed view's id: the Viewer's key
 core/viewer.py:2263	Viewer._loaded	id.keyed	_failed_at.pop	T	the keyed view, on purpose: save net, hand-over, marks' state, loading (one key per buffer)
 core/viewer.py:2263	Viewer._loaded	viewer.self.view	id	T	the keyed view's id: the Viewer's key
-core/viewer.py:2302	Viewer._initial_invert	settings.key	pdf_pane_invert	B	document state on the keyed view
-core/viewer.py:2302	Viewer._initial_invert	viewer.self.view	settings	B	document state on the keyed view: zoom, invert, pending, identity
 core/viewer.py:2335	Viewer._claim	viewer.self.view	is_valid	T	the Viewer's life is its keyed view's
 core/viewer.py:2336	Viewer._claim	settings.key	pdf_pane_identity	B	document state on the keyed view
 core/viewer.py:2728	Viewer._claim	settings.key	pdf_pane_built	B	document state on the keyed view
@@ -456,8 +454,6 @@ core/viewer.py:3082	Viewer._tab_style	viewer.self.view	style	T	the tab's scheme 
 core/viewer.py:3157	Viewer.restyle	viewer.self.view	is_valid	T	the Viewer's life is its keyed view's
 core/viewer.py:3159	Viewer.restyle	viewer.bare.self.view	arg of sync_scheme	P	F-SCHEME: the scheme on every view of the buffer (sync_scheme over buffer_views)
 core/viewer.py:3166	Viewer.restyle	viewer.bare.self.view	arg of _paper_from_tab_allowed	T	the keyed view, on purpose: save net, hand-over, marks' state, loading (one key per buffer)
-core/viewer.py:3194	Viewer._refresh_auto_invert	settings.key	pdf_pane_invert	B	document state on the keyed view
-core/viewer.py:3194	Viewer._refresh_auto_invert	viewer.self.view	settings	B	document state on the keyed view: zoom, invert, pending, identity
 core/viewer.py:3286	Viewer.centre_pad	viewer.self.view	is_valid	T	the Viewer's life is its keyed view's
 core/viewer.py:3294	Viewer.centre_pad	viewer.self.view	viewport_extent	T	the pages' width and pad: the tab's viewport, on purpose (one set)
 core/viewer.py:4915	Viewer.centre_pad	viewer.self.view	em_width	T	the pages' width and pad: the tab's viewport and em, on purpose (one set)
@@ -556,8 +552,6 @@ core/viewer.py:6396	Viewer.repaint_pages	viewer.self.view	is_valid	T	the Viewer'
 core/viewer.py:6659	Viewer.restore_anchor	field.on.other	place.restore_anchor	P	the place of the view acted in (or each live place)
 core/viewer.py:6663	Viewer.set_zoom	settings.key	pdf_pane_zoom	B	document state on the keyed view
 core/viewer.py:6663	Viewer.set_zoom	viewer.self.view	settings	B	document state on the keyed view: zoom, invert, pending, identity
-core/viewer.py:6678	Viewer.set_invert	settings.key	pdf_pane_invert	B	document state on the keyed view
-core/viewer.py:6678	Viewer.set_invert	viewer.self.view	settings	B	document state on the keyed view: zoom, invert, pending, identity
 core/viewer.py:6694	Viewer.reload	field.on.other	place.anchor	P	the place of the view acted in (or each live place)
 core/viewer.py:10058	Viewer.reload	timer.any	lambda: self._reloaded(gen, chrome if current_header()[0] ==	N	not bound to a view (a window, the generation, a job, a search generation)
 core/viewer.py:6731	Viewer._place_left	viewer.self.view	settings	P	pdf_pane_page per view; zoom/invert/pending stay the keyed view's
@@ -853,3 +847,5 @@ core/viewer.py:4120	Viewer._disk_line	viewer.self.view	get_status	T	EOF 2: the w
 core/viewer.py:7613	Viewer.state_reply	viewer.self.view	get_status	T	EOF 2: the write-nothing warning is said on every view at once; the tab's copy is the buffer's
 core/viewer.py:11653	Viewer._tick_disk	timer.any	self._say_disk	N	not bound to a view (a window, the generation, a job, a search generation)
 core/viewer.py:11661	Viewer._tick_disk	timer.any	self._lists_say	N	not bound to a view (a window, the generation, a job, a search generation)
+core/pdfpane.py:6486	_judged_on	active_view	window.active_view	N	the window's own scheme, read off any view, when no PDF tab is in sight
+core/pdfpane.py:6482	_judged_on	x.view	viewer.view	B	every view of the buffer, for one in sight in the window

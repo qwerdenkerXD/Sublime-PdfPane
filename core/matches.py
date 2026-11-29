@@ -233,22 +233,8 @@ def _syntax():
     return next((path for path in found if ours in path), found[0])
 
 
-def _in_sight(view):
-    """Is `view` a selected sheet of its group (C28, C45): what a preview
-    may scroll. Side-by-side tabs and Split View are selected sheets."""
-    window = view.window() if view is not None else None
-    if window is None:
-        return False
-    try:
-        group, _index = window.get_view_index(view)
-        sheet = view.sheet()
-        if group < 0 or sheet is None:
-            return False
-        return any(other.id() == sheet.id()
-                   for other in window.selected_sheets_in_group(group))
-    except Exception:
-        traceback.print_exc()
-        return False
+#: Is a view a selected sheet of its group (C28, C45): viewer.in_sight.
+_in_sight = V.in_sight
 
 
 def _flag_words(flags):

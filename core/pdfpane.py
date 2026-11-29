@@ -50,9 +50,10 @@ def pdf_files(names):
 
 def disable_auto_open():
     V.settings().set("auto_open_pdfs", False)
-    sublime.save_settings(V.SETTINGS_FILE)
+    unsaved = V.save_settings_safely()
     sublime.status_message(
-        "PdfPane: auto-open is off; use 'PdfPane: Open PDF' when you want it")
+        "PdfPane: auto-open is off; use 'PdfPane: Open PDF' when you want it"
+        + (" -- %s" % unsaved if unsaved else ""))
 
 
 def offer_disable_auto_open(window):
@@ -2049,6 +2050,9 @@ class PdfPaneListener(sublime_plugin.EventListener):
         paragraph above is about: this callback is how the find panel is
         found.
         """
+        # First: a preview ends with its list's focus (hue rev4, UI A7:
+        # before anything else here can raise and leave it in force).
+        V.focus_left_the_list(view)
         # Y on a view of a keyed buffer that PdfPane has not met: a click
         # into another group makes one with no on_load and no on_clone, and
         # Split View's clone is activated before its on_clone (rigcheck-1017,
@@ -6411,12 +6415,147 @@ class PdfPanePressCommand(sublime_plugin.TextCommand):
             window.focus_view(view)
 
 
-class PdfPaneToggleInvertCommand(PdfPaneBase):
+# The page appearance (hue design rev3). Global, like Preferences'
+# color_scheme: the selector is "UI: Select Color Scheme" for the pages.
+# Measured on 4213 and 4215 (hue/selector/): a ListInputHandler gets
+# preview(v) for the pre-selected row as the list opens and for every row
+# highlighted after (by key, or by a filter that moves it), at once;
+# Escape calls cancel() and nothing else; Enter calls validate, confirm,
+# then run(v). Sublime's own selector debounces its preview by 250 ms in a
+# timer that a cancel does not stop -- Down then Escape within it leaves
+# the hovered scheme in force (measured). This one has no timer (his rule,
+# test_wiring's TestNoNewTimers): a preview is drawn at the highlight, on
+# the tabs in sight only, each keeping its pages up until the new look
+# lands, and a later highlight's render supersedes an earlier one's.
+_CURRENT_KIND = (getattr(sublime, "KIND_ID_COLOR_GREENISH", 4), "\u2713",
+                 "Current")
+APPEARANCE_ROWS = {
+    R.ORIGINAL: ("Original", "the page as its author made it"),
+    R.SCHEME: ("Scheme", "paper and ink of your colour scheme; every page "
+                         "on the scheme's paper"),
+    R.READABLE: ("Readable", "paper and ink of your colour scheme; a page "
+                             "takes the other side where it reads better"),
+    R.INVERT: ("Invert", "every colour inverted, as most PDF readers do"),
+    R.AUTO: ("Auto", "Readable while the colour scheme is dark, Original "
+                     "on a light one"),
+}
 
-    def run(self, edit):
-        viewer = self.loaded()
-        if viewer:
-            viewer.set_invert(not viewer.invert)
+
+class AppearanceInputHandler(sublime_plugin.ListInputHandler):
+
+    def name(self):
+        return "appearance"
+
+    def placeholder(self):
+        return "Page appearance"
+
+    def list_items(self):
+        current = V.chosen_appearance()
+        items = [sublime.ListInputItem(
+            APPEARANCE_ROWS[value][0], value,
+            details=APPEARANCE_ROWS[value][1],
+            kind=_CURRENT_KIND if value == current else sublime.KIND_AMBIGUOUS)
+            for value in R.APPEARANCES]
+        return items, R.APPEARANCES.index(current)
+
+    def preview(self, value):
+        if not sublime.retired:
+            V.preview_appearance(value)
+
+    def cancel(self):
+        if not sublime.retired:
+            V.preview_appearance(None)
+
+    def confirm(self, value):
+        V._confirmed[0] = value         # Sublime activates the view next
+
+
+def _judged_on(window):
+    """(style, backend) to say what "auto" draws in `window`: a PDF tab in
+    sight there (V.in_sight), else the window's own scheme with a MuPDF
+    backend, the one that draws every value; None outside a window."""
+    if window is None:
+        return None, None
+    for viewer in list(V.VIEWERS.values()):
+        if viewer.layout is None:
+            continue
+        for view in V.buffer_views(viewer.view):
+            if view.window() is not None and view.window().id() == window.id() \
+                    and V.in_sight(view):
+                return viewer.style_used or viewer._tab_style(), viewer.backend
+    view = window.active_view()
+    if view is None:
+        return None, None
+    return view.style(), _DRAWS_EVERY_VALUE
+
+
+class _DrawsEveryValue:
+    supports_tint = supports_invert = True
+
+
+_DRAWS_EVERY_VALUE = _DrawsEveryValue()
+
+
+def _say_appearance(value, window, unsaved=None):
+    """The bar's one line for a choice: the value, what auto draws here,
+    why the backend cannot draw it, and LAST why it was not saved (the bar
+    holds one message: hue rev4, UI A1)."""
+    style, backend = _judged_on(window)
+    drawn, why = (V.resolve_for(value, style, backend)
+                  if backend is not None else (value, None))
+    line = "PdfPane: page appearance: %s" % APPEARANCE_ROWS[value][0]
+    if why:
+        line += " -- %s" % why
+    elif value == R.AUTO and drawn != R.AUTO:
+        line += " (%s here)" % APPEARANCE_ROWS[drawn][0]
+    if unsaved:
+        line += " -- %s" % unsaved
+    sublime.status_message(line)
+
+
+def _choose(value, window):
+    done, words = V.choose_appearance(value)
+    if done:
+        _say_appearance(value, window, words)
+    else:
+        sublime.status_message("PdfPane: %s" % words)
+
+
+class PdfPaneSelectAppearanceCommand(sublime_plugin.WindowCommand):
+    """PdfPane: Select Page Appearance -- the palette's list, with a
+    preview. Key bindings use pdf_pane_page_appearance."""
+
+    def run(self, appearance):
+        if sublime.retired:
+            sublime.say_late()
+            return
+        _choose(appearance, self.window)
+
+    def input(self, args):
+        if "appearance" not in args:
+            return AppearanceInputHandler()
+        return None
+
+
+class PdfPanePageAppearanceCommand(sublime_plugin.WindowCommand):
+    """For key bindings (no palette row; his decision 2026-11-28, hue
+    rev4), with no memory: {"appearance": v} sets v; {"cycle": [v, ...]} steps to the
+    value after the setting in the list (its first when the setting is not
+    in it); with no argument original <-> scheme."""
+
+    def run(self, appearance=None, cycle=None):
+        if sublime.retired:
+            sublime.say_late()
+            return
+        if appearance is not None:
+            _choose(appearance, self.window)
+            return
+        value = V.next_appearance(cycle)
+        if value is None:
+            sublime.status_message(
+                "PdfPane: a cycle is a list of %s" % ", ".join(R.APPEARANCES))
+            return
+        _choose(value, self.window)
 
 
 class PdfPaneOutlineCommand(PdfPaneBase):
@@ -6747,8 +6886,8 @@ class PdfPaneExportPngCommand(PdfPaneBase):
         def work():
             try:
                 # The document's own colours, as print gives them: an export
-                # goes into someone else's document, and the tab's dark mode
-                # is the reader's, not the page's.
+                # goes into someone else's document, and the tab's page
+                # appearance is the reader's, not the page's.
                 rendered = viewer.backend.render(
                     viewer.path, [page], viewer.width,
                     invert=False, page_count=viewer.n_pages(),
@@ -6880,6 +7019,8 @@ def plugin_loaded(handoff=None):
     # Existing tabs keep the backend they opened with; close every tab of it
     # and open it again to move it (PdfPane: Reload keeps it).
     V.settings().add_on_change("pdfpane", _settings_changed)
+    V.appearance_settings_changed()
+    _synctex_seen[0] = _synctex_settings()
     # And the reader's COLOUR SCHEME, which until 2026-08-28 reached no code
     # path in this package at all: a re-theme left every page sitting on the
     # old scheme's colour until something unrelated redrew it. There is no
@@ -6896,6 +7037,16 @@ def plugin_loaded(handoff=None):
 PREFERENCES = "Preferences.sublime-settings"
 
 
+# The synctex settings the last callback saw: only their move drops the
+# synctex answer (hue rev3, F9).
+_synctex_seen = [None]
+
+
+def _synctex_settings():
+    settings = V.settings()
+    return (settings.get("synctex"), settings.get("synctex_path"))
+
+
 # restyle_all inside this callback is safe: a PdfPane setting is not a
 # scheme input, so the scheme read here is the current one.
 def _settings_changed():
@@ -6904,11 +7055,20 @@ def _settings_changed():
     V.header_from_settings()
     V.regap_all()
     V.discover_backend(force=True)
-    # Someone who has just installed synctex, or just filled in its path,
-    # would otherwise keep the "not found" answer for the rest of the
-    # session -- discovery is cached and there is no other way to drop it.
-    V.forget_synctex()
-    V.restyle_all()
+    # Someone who has just filled in synctex_path would otherwise keep the
+    # "not found" answer for the rest of the session -- discovery is cached
+    # and there is no other way to drop it. Only when a synctex setting
+    # moved: every page-appearance write lands here too (hue rev3, F9).
+    seen = _synctex_settings()
+    if seen != _synctex_seen[0]:
+        _synctex_seen[0] = seen
+        V.forget_synctex()
+    V.appearance_settings_changed()     # a hand edit counts as a choice
+    # The tabs in sight only (UI A6): Sublime runs this callback inside the
+    # set of every choice (as measured for Preferences' and a tab's own
+    # callbacks), and page_appearance is the one PdfPane setting restyle
+    # reads. Every other tab re-resolves at its activation.
+    V.restyle_all(in_sight_only=True)
 
 
 def give_back_name(name, pdf):
