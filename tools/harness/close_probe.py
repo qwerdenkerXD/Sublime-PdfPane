@@ -148,6 +148,65 @@ check("a viewer that was never closed is unaffected",
       "%d backend calls" % len(SPAWNED))
 v2.close()
 
+# The exit sweep's E2: close() stops both workers right after the
+# generation bumps, before what takes time -- Find All's lists (a results
+# tab's freeze, 0.14-0.26 s per 10k rows), the phantoms' erase and
+# save_places -- so a worker done with a job there takes no next one. Seen
+# at _lists_closing and at save_places: the flags, and an index asked
+# there (a worker still taking jobs spawns stext for it). Revert: the two
+# stop blocks back after save_places.
+del SPAWNED[:]
+v3 = make()
+v3.start_search("alpha")
+settle(v3)
+seen = {}
+real_closing = v3._lists_closing
+real_save_places = V.save_places
+
+
+def closing(*args, **kwargs):
+    seen["lists"] = (v3._stopped, v3._text_stopped)
+    del SPAWNED[:]
+    v3.index_state = "absent"
+    v3.start_index()
+    settle(v3)
+    seen["spawned"] = len(SPAWNED)
+    return real_closing(*args, **kwargs)
+
+
+def save_places(*args, **kwargs):
+    seen["places"] = (v3._stopped, v3._text_stopped)
+    return real_save_places(*args, **kwargs)
+
+
+v3._lists_closing = closing
+V.save_places = save_places
+try:
+    v3.close()
+finally:
+    V.save_places = real_save_places
+check("E2 both workers stopped at _lists_closing and at save_places",
+      seen.get("lists") == (True, True) and seen.get("places") == (True, True),
+      repr(seen))
+check("E2 an index asked inside close() spawns nothing",
+      seen.get("spawned") == 0, repr(seen))
+
+# The exit sweep's E3: an answer posted before close() and run after it --
+# a forward search's, whose doc_gen close() moved -- neither answers nor
+# asks again (on_stale re-ran the search: a second synctex run for a tab
+# that is gone); `dropped` still runs, which takes a held line down.
+# Revert: guarded() without its _closed test.
+v4 = make()
+said = []
+v4._post(v4.doc_gen, lambda: said.append("answer"),
+         on_stale=lambda: said.append("asked again"))
+v4._post(v4.doc_gen, lambda: said.append("answer"),
+         dropped=lambda: said.append("dropped"))
+v4.close()
+sublime.drain()
+check("E3 a closed Viewer's queued answers: no answer, no retry, the "
+      "held line dropped", said == ["dropped"], repr(said))
+
 print()
 print("RESULT:", "PASS" if not FAIL else "FAIL -- %s" % ", ".join(FAIL))
 sys.exit(1 if FAIL else 0)

@@ -4854,15 +4854,33 @@ class Viewer:
         # asks _closed or a generation, so none pushes onto a closed
         # Viewer once these are set. deliver and deliver_text ask both: a
         # worker that wakes between the bumps below and _stopped /
-        # _text_stopped (set at the end) takes a job under the NEW
-        # generation or doc_gen, and its delivery passed that alone -- the
-        # closed Viewer's page then went into the place store after close
-        # (nav_probe's reopen arm, 4 runs in 40), and a find walk's late
-        # hits scrolled the view.
+        # _text_stopped takes a job under the NEW generation or doc_gen,
+        # and its delivery passed that alone -- the closed Viewer's page
+        # then went into the place store after close (nav_probe's reopen
+        # arm, 4 runs in 40), and a find walk's late hits scrolled the view.
         VIEWERS.pop(self.view.id(), None)
         self._closed = True
         self.generation += 1
         self.doc_gen += 1
+        # Then the workers stop, before anything below that takes time --
+        # a results tab's freeze, the phantoms' erase, save_places: a
+        # worker that finished a job meanwhile could take the next one
+        # and start a mutool for a Viewer already closing (the exit
+        # sweep's E2). The gates above still answer for a job taken
+        # before this.
+        #
+        # Two sequential blocks, never nested. The text delivery runs on the
+        # UI thread and goes text_cond -> self.cond (it repaints, which
+        # evicts); nesting the other way round here would be the other half
+        # of an ABBA deadlock, and close() is reachable from both the UI
+        # thread and the async one.
+        with self.cond:
+            self._stopped = True
+            self.cond.notify_all()
+        with self.text_cond:
+            self._text_stopped = True
+            self._preempt_scan(any_kind=True)   # its mutool too (M6)
+            self.text_cond.notify_all()
         # Find All's lists: handed to the clone that inherits the document,
         # or told the PDF closed (find-all 4.5.4, L22) -- the lists parked
         # for this Viewer as an heir too, when it closes before its load
@@ -4897,7 +4915,7 @@ class Viewer:
         except Exception:
             # Nothing here raises today: the eraser reports its own failure
             # and the record is a list or None. Kept so that a raise could
-            # never cost the rest of close(), the workers' stop included.
+            # never cost the rest of close(), the copy job's drop included.
             pass
         # The phantoms are gone, so the record of what was pushed must go
         # with them, or apply_phantoms would compare against a list that is
@@ -4913,24 +4931,12 @@ class Viewer:
         # The buffer's record goes with its last Viewer: a clone still open
         # keeps it, host line and all.
         # A copy: close() is reachable from the async thread, and a dict
-        # changing size under an iteration would raise before the workers
-        # below are told to stop (review of the clone fix).
+        # changing size under an iteration would raise before the rest
+        # of close() (review of the clone fix).
         if not any(other._shared_key == self._shared_key
                    for other in list(VIEWERS.values())):
             _SHARED.pop(self._shared_key, None)
         save_places()
-        # Two sequential blocks, never nested. The text delivery runs on the
-        # UI thread and goes text_cond -> self.cond (it repaints, which
-        # evicts); nesting the other way round here would be the other half
-        # of an ABBA deadlock, and close() is reachable from both the UI
-        # thread and the async one.
-        with self.cond:
-            self._stopped = True
-            self.cond.notify_all()
-        with self.text_cond:
-            self._text_stopped = True
-            self._preempt_scan(any_kind=True)   # its mutool too (M6)
-            self.text_cond.notify_all()
         # And its copy job, if it holds the one slot: nothing is written for
         # a Viewer that is gone (design v4 3.7).
         _drop_copy_job(self)
@@ -10003,7 +10009,12 @@ class Viewer:
         its view gone, or the document moved on with no `on_stale`.
         """
         def guarded():
-            if not self.view.is_valid():
+            # A closed Viewer answers nothing and asks nothing again: its
+            # doc_gen moved at close, and on_stale re-ran a forward search
+            # on it, a second synctex run for a tab that is gone (the exit
+            # sweep's E3). `dropped` still takes its held line down, which
+            # after a hand-over stands on the heir (_held_line_dropped).
+            if self._closed or not self.view.is_valid():
                 if dropped is not None:
                     dropped()
                 return

@@ -792,6 +792,35 @@ def n2():
 guarded("N2", n2)
 
 
+def n2c():
+    """The exit sweep's E3, N2's route with the tab closed instead of
+    reloaded: the PDF's Viewer closes while synctex runs (close() moves
+    doc_gen, as a reload does). Its answer neither lands nor asks again:
+    one run. Revert: _post's guarded() without its _closed test (2 runs,
+    the second for a tab that is gone)."""
+    fresh()
+    path = copy_pdf("n2c.pdf")
+    view, vr = make_pdf(path, "N2C", 401 + len(PDFS))
+    ROUTE[TEX] = path
+    gate = Gate("", V.SyncProblem("exited with code 1", ""))
+    ANSWERS.append(gate)
+    DEFAULT[0] = (VIEW_EMPTY, None)
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out):
+        before = press(held=gate)
+        V.VIEWERS.pop(view.id(), None)
+        vr.close()                          # on the UI thread, as a close
+        gate.release()
+        deliver(before)
+    sys.stdout.write(out.getvalue())
+    check("N2c the tab closed under the run: one run, nothing asked again",
+          len(RUNS) == 1 and vr._closed, "runs %d" % len(RUNS))
+    advance()
+
+
+guarded("N2c", n2c)
+
+
 def n3(state, seen, ending):
     """Kept while a build writes the PDF; the build ends `state` with no
     reload: the press is dropped, never run, and its .tex says so."""

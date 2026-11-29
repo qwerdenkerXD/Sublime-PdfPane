@@ -3908,22 +3908,27 @@ class TestTheRetiredGeneration(unittest.TestCase):
                             (name, head))
 
     def test_close_sets_its_gates_first(self):
-        """F5': the delivery gates, then what Sublime calls back into (the
-        phantoms, the settings callback), each in its own try, then the
-        rest."""
+        """F5': the delivery gates, then the workers' stop (the exit
+        sweep's E2: before anything that takes time), then what Sublime
+        calls back into (the phantoms, the settings callback), each in its
+        own try, then the rest."""
         body = [ast.unparse(n) for n in
                 _statements(self.VIEWER["Viewer.close"])]
         self.assertEqual(body[:4], ["VIEWERS.pop(self.view.id(), None)",
                                     "self._closed = True",
                                     "self.generation += 1",
                                     "self.doc_gen += 1"])
+        self.assertTrue(body[4].startswith("with self.cond:")
+                        and "self._stopped = True" in body[4], body[4])
+        self.assertTrue(body[5].startswith("with self.text_cond:")
+                        and "self._text_stopped = True" in body[5], body[5])
         tries = [i for i, n in enumerate(_statements(
             self.VIEWER["Viewer.close"])) if isinstance(n, ast.Try)]
         erase = [i for i in tries
                  if "self._erase_through_the_buffer()" in body[i]]
         unwatch = [i for i in tries if "_unwatch_tab(self.view)" in body[i]]
         later = min(i for i, line in enumerate(body)
-                    if "save_places()" in line or "self.cond" in line)
+                    if "save_places()" in line)
         self.assertTrue(erase and unwatch and max(erase + unwatch) < later,
                         (erase, unwatch, later))
 

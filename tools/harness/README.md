@@ -236,7 +236,10 @@ job in flight — that is how the links race above was reproduced.
   to `pdftext._DEFER_TO`).
 - `close_probe.py` — that `close()` is final. `_ensure_text_worker()` cannot
   tell "the thread died" from "close() stopped it", and used to start
-  another one on a tab that was gone.
+  another one on a tab that was gone. Also the exit sweep's E2 (both workers
+  stopped at `_lists_closing` and at `save_places`, an index asked there
+  spawns nothing) and E3 (a closed Viewer's queued answer neither lands nor
+  asks again; `dropped` still runs).
 - `twin_probe.py` — one document open in two windows, which used to mean two
   Viewers, two render workers and two text indexes over one file.
 - `windows_probe.py` — **what PdfPane would run on Windows**: `os.path`
