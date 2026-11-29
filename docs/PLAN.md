@@ -188,8 +188,16 @@ filtered rows read as pixels: TestPngPaper's None row; P11 a writer of `papers` 
 P10 (the stream's last piece not flushed) turns nothing red and has no row: zlib keeps the stream's checksum unread
 while output is pending, so the condition is a belt.
 
+**The first gate** (on 68c4b89) found two harness defects, fixed in 3bac1f2: two `assert`s in bands_probe
+(test_wiring's `TestGatesRaiseByHand`), and trusted_probe ap12 differing at "appearance invert" and the three steps
+after it. ap12's master arm is 43c4175's `refresh_placeholder` over the build's `page_bands`, which now reads
+`Viewer.paper` for a raster with no paper of its own (the fixture's, put in `cache` by hand; every delivered raster
+has one): the arm never set it, so its stretched pages under invert kept light washes 43c4175 never painted. A
+wrapper sets it after the verbatim source.
+
 **Green twice:** the probe on 9dfdf05 (`runs/green-1.txt`) and on the docs commit (`runs/green-2.txt`): 474 checks
-PASS, exit 0, 160 page cases with 0 on the other side's palette; TestPngPaper 6 OK; the sheet pin OK.
+PASS, exit 0, 160 page cases with 0 on the other side's palette; TestPngPaper 6 OK; the sheet pin OK; and again on
+3bac1f2 (`runs/green-3.txt`), trusted_probe 73 PASS.
 
 
 ## The page appearance: five values, scheme and readable, the selector, a key command with no memory  *(built 2026-11-29, branch `appearance`)*
