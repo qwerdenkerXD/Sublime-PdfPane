@@ -258,7 +258,7 @@ it was, the .tex a tab behind them.
     more panes are allowed. **The PDF alone in its group joins too, source | PDF -- his decision (2026-11-29), also
     in a two-group layout where the source is not open yet: "the opening beside is consistent and helpful".**
 
-  **Which group** (review P1, the coordinator's call 2026-11-29; `_pdf_group`): the active group when its selection
+  **Which group** (review P1, the coordinator's call 2026-11-29, and for a source not open yet HIS decision the same day -- asked with `.tex` alone in group 0 and the PDF alone in group 1, he chose "Beside the PDF"; `_pdf_group`): the active group when its selection
   holds a view of the PDF; else the group of the source's own hidden tab when that group's selection holds one (a
   results tab or the panel in another group than the PDF, the chapter hidden behind the PDF there -- before, the
   plain open_file collapsed that group and the PDF left the screen); else, for a source not open, the first group
