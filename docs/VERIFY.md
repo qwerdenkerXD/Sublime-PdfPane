@@ -1237,7 +1237,9 @@ each line shows on the bar, alone and combined.
 Built (spec `~/.claude-scratch/pdfpane/hue/design.md` rev5.1; `docs/PLAN.md`'s *The page appearance*). One setting,
 `page_appearance`: original, scheme, readable, invert or auto, for every PDF tab; *PdfPane: Select Page Appearance*
 previews at the highlight. The headless half is test_renderer's appearance classes, test_tint_polarity and
-`appearance_probe.py`; the dev rig answered L1-L5, L7, L9-L11, R1 and R2 (2026-11-28). What is left is your eye.
+`appearance_probe.py`; the dev rig answered L1-L5, L7, L9, L10, R1 and R2 on the prototype (2026-11-28); L11, the held key, is to be
+re-run on this code (a peak of one mutool expected; the rig's job settings need `page_appearance` first). What is left
+for you is your eye.
 
 - [ ] **The swap, no blink.** *Do:* a PDF tab in sight on Mariana, the setting original. *PdfPane: Select Page
       Appearance*, Down to Scheme, rest a second, then Escape. **Working:** the page goes from white to the tinted
@@ -1254,8 +1256,7 @@ previews at the highlight. The headless half is test_renderer's appearance class
       `five-Monokai.png` and `five-Breakers.png` (the coloured pages, verify p16 and the dark slide, one column per
       value), and `whites-Mariana.png`, `whites-Monokai.png`, `whites-Breakers.png` (the white pages without text, and
       pictures p15 and p16). **Working:** readable is never harder to read than scheme, and a page it moves reads
-      better where it went. **Q5, yours:** pictures p16, a white page whose text runs over a grey picture, stays
-      white on Monokai and Mariana under readable (its text reads better there); keep, or follow scheme?
+      better where it went.
 
 ## 7. Before release (M5), and only then
 
@@ -1274,6 +1275,7 @@ in `docs/PLAN.md`; this is only an index so nothing looks unasked.
 
 | asked | answer |
 | --- | --- |
+| Q5 of the page appearance: pictures p16 (text over a grey picture) stays white on Monokai and Mariana under readable; keep, or follow scheme? | **Keep** — "it's ok, that's the readability compromise" (2026-11-28, seen on the cropped rows of `hue/compare6/`). |
 | RIG-2 (b) again (2b-1): on a 10,368-page AES PDF, does every press during the password check say "checking the password", and at the verdict only "loading"? | **Yes**, 4215 + 4213, at open and after Reload, tab and clone (0278fbb); a wrong password brings back "needs a password" and the prompt; the clone's own bar stays empty. |
 | RIG-5 again: does the wait's bar name a page only when certain (decision A)? | **Yes**, on master f953f67, 4 runs: `Page 1 … (laying out; going to 40)` at the empty top, the dash past page 1's slot within 100-264 ms, `Page 1` again on the way back, Home `(laying out)`, the dash at slots 2/3, and no other page at the turn to page lines (2715427 had 151-682 ms of false pages). |
 | RIG-4b: a page centred in a narrower Split View? | **Yes** for (a) 14 \| 14 px, the keeps (wheel, PgDn, goto, Back, find, F3, Find All landing), (c) a restart on p. 5 and p. 1, (e) the tab unchanged, `centre_pages` off 0 \| 28 (7821baf); **no** for (b): after ctrl+- a fitting page sits 88 \| 17 px (Sublime allows x only to extent − vw + 17; master 91 \| 0) -- his call, asked; (d) not reachable on the rig (a restart has no wait), its stand-in (a clone fitted in a fresh open's wait) lands centred. |
