@@ -578,10 +578,13 @@ it found none, the console keeps the line too.
 **Inverse search** is a right-click on the line you want, then *"Open the
 source of this line"*: the `.tex` that produced it opens at that
 line, in the right file of a multi-file project. It resolves to the nearest
-line of text, so blank paper, margins and figures do nothing. With a `.tex`
-and the PDF side by side, a source in another file takes the `.tex`'s place
-beside the PDF, which stays where it is; the `.tex` stays open behind them.
-A double-click on a source link in Find All's list does the same.
+line of text, so blank paper, margins and figures do nothing. The PDF never
+leaves the screen: with a `.tex` and the PDF side by side, a source in
+another file takes the `.tex`'s place beside the PDF, the `.tex` staying
+open behind them; in any other arrangement (the PDF alone, or beside
+several files) the source opens as one more pane just left of the PDF.
+Find All's results tabs beside the PDF stay. A double-click on a source
+link in Find All's list does the same.
 
 `Example.sublime-mousemap` has the same thing in one step —
 `ctrl`+right-click — ready to copy.

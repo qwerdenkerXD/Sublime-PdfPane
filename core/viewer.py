@@ -1410,39 +1410,43 @@ def focus_keeping_selection(window, view, join_one=False):
     window.focus_view(view)
 
 
+#: The view setting that marks one of Find All's results tabs; matches.py's
+#: TAB_SETTING is this one (review round 3, N2).
+RESULTS_TAB_SETTING = "pdf_pane_matches_tab"
+
+
 def open_source(window, path, line, column, pdf_buffer):
-    """Inverse search's and Find All's source link's open (review F1, his
-    decision 2026-11-29): `path` at `line`:`column`, through Sublime's
-    open_file with ENCODED_POSITION in every case, so the caret lands there.
+    """Inverse search's and Find All's source link's open: `path` at
+    `line`:`column`, through Sublime's open_file with ENCODED_POSITION in
+    every case, so the caret lands there.
 
     Measured (dev rig L1-L4, 4215 + 4213, PdfPane loaded or not): on a file
     selected beside the PDF open_file keeps the selection; on a file open
     but hidden, or not open, it collapses the group to that file alone, and
-    the PDF leaves the screen. So where the active group shows a view of the
-    PDF `pdf_buffer` beside other sheets, the source takes a place there
-    instead. PdfPane's results tabs selected there are never replaced and
-    stay selected (review R1, the coordinator's rule 2026-11-29); the source
-    replaces the ONE other selected sheet (the .tex: source | PDF, the PDF
-    where it was, the replaced file a tab behind them), or, with none (PDF |
-    results), joins as one more pane just left of the PDF. A file open but
-    hidden is selected first, so open_file lands on a selected sheet; a file
-    not open is opened (its collapse) and then selected. Anything else -- the
-    file selected already, open in another group, no PDF, the PDF alone, two
-    or more other sheets -- is the open_file it always was."""
+    the PDF leaves the screen. His decision (2026-11-29): a jump to the
+    source NEVER lets the PDF leave the screen. So where the active group's
+    selection holds a view of the PDF `pdf_buffer`, one rule:
+      - views of the PDF and Find All's results tabs are never replaced and
+        stay selected;
+      - with exactly one other selected sheet (the .tex), the source takes
+        its place: source | PDF, the PDF where it was, the replaced file a
+        tab behind them;
+      - with none, or two or more, the source joins as one more pane just
+        left of the PDF (the leftmost view of it).
+    A file open but hidden is selected first, so open_file lands on a
+    selected sheet; a file not open is opened (its collapse) and then
+    selected. Unchanged, as open_file always was: the file selected already,
+    the file open in another group, no view of the PDF in the selection."""
     spec = "%s:%d:%d" % (path, line, column)
     group = window.active_group()
     selected = list(window.selected_sheets_in_group(group)) \
         if group >= 0 else []
     pdfs = [each for each in selected if _sheet_buffer(each) == pdf_buffer]
-    results = [each for each in selected
-               if each not in pdfs and _is_results_tab(each)]
-    others = [each for each in selected
-              if each not in pdfs and each not in results]
-    if len(pdfs) != 1 or len(others) > 1 or not (others or results) \
-            or (others and others[0].view() is None):
+    if not pdfs:
         return window.open_file(spec, sublime.ENCODED_POSITION)
-    pdf = pdfs[0]
-    replaced = others[0].view() if others else None
+    others = [each for each in selected
+              if each not in pdfs and not _is_results_tab(each)]
+    replaced = others[0] if len(others) == 1 else None
     existing = window.find_open_file(path)
     if existing is not None and (
             existing.buffer_id() in {_sheet_buffer(each) for each in selected}
@@ -1451,10 +1455,11 @@ def open_source(window, path, line, column, pdf_buffer):
 
     def placed(source):
         if replaced is not None:
-            _take_side(window, group, source, replaced, pdf.view())
+            _take_side(window, group, source, replaced, pdfs[0])
         else:
-            _left_of(window, group, source, pdf.view())
-        select_in_group(window, group, [source.sheet(), pdf] + results)
+            _left_of(window, group, source, pdfs[0])
+        select_in_group(window, group, [source.sheet()] + [
+            each for each in selected if each is not replaced])
 
     if existing is not None:
         placed(existing)
@@ -1470,26 +1475,36 @@ def open_source(window, path, line, column, pdf_buffer):
 
 
 def _is_results_tab(sheet):
-    """Is `sheet` one of Find All's results tabs (matches.TAB_SETTING)?"""
+    """Is `sheet` one of Find All's results tabs?"""
     shown = sheet.view()
     return shown is not None \
-        and bool(shown.settings().get("pdf_pane_matches_tab"))
+        and bool(shown.settings().get(RESULTS_TAB_SETTING))
+
+
+def _tab_index(window, sheet):
+    """`sheet`'s index in its group: a view's by get_view_index, an image's
+    by get_sheet_index."""
+    shown = sheet.view()
+    return window.get_view_index(shown)[1] if shown is not None \
+        else window.get_sheet_index(sheet)[1]
 
 
 def _left_of(window, group, source, pdf):
-    """`source` moved in `group` to just left of `pdf`, unless it is there."""
+    """`source` moved in `group` to just left of the sheet `pdf`, unless it
+    is there."""
     at = window.get_view_index(source)[1]
-    stays = window.get_view_index(pdf)[1]
+    stays = _tab_index(window, pdf)
     if at != stays - 1:
         window.set_view_index(source, group, stays if at > stays else stays - 1)
 
 
 def _take_side(window, group, source, replaced, pdf):
-    """`source` moved in `group` to `replaced`'s side of `pdf` when it lies
-    on the other one, so the pair keeps the PDF where it was drawn."""
+    """`source` moved in `group` to the sheet `replaced`'s side of the sheet
+    `pdf` when it lies on the other one, so the pair keeps the PDF where it
+    was drawn."""
     at = window.get_view_index(source)[1]
-    gone = window.get_view_index(replaced)[1]
-    stays = window.get_view_index(pdf)[1]
+    gone = _tab_index(window, replaced)
+    stays = _tab_index(window, pdf)
     if (at < stays) != (gone < stays):
         window.set_view_index(source, group, gone)
 

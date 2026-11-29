@@ -246,18 +246,26 @@ it was, the .tex a tab behind them.
 
 **The fix, two helpers in viewer.py.**
 
-- `open_source(window, path, line, column, pdf_buffer)`, for `_inverse_done` and `List.open_source`. With the active
-  group showing one view of the PDF beside other sheets: **Find All's results tabs there are never replaced and
-  stay selected; the source replaces the ONE selected sheet that is neither the PDF nor a results tab; with no such
-  sheet (PDF | results) it joins as one more pane just left of the PDF** (review round 3's R1: PdfPane builds .tex |
-  PDF | results itself, with `find_all_results: "tab"` or `keep in a tab`, and that arrangement collapsed to the
-  chapter; **the results-tab rule is the coordinator's call, 2026-11-29**). A source open but hidden is selected
-  first, so `open_file` lands on a selected sheet (kept, the caret moved); a source not open is opened (Sublime's
-  collapse) and then selected; a replacing source is first moved to the replaced file's side of the PDF when it
-  lies on the other one (`_take_side`, one `set_view_index`), so the PDF stays put; then `focus_view` on the source.
-  ENCODED_POSITION in every route. **Today's `open_file`, unchanged,** where the file is selected already, where it
-  is open in another group, and where the group shows no PDF, the PDF alone, or two or more other sheets beside it
-  (a bare collapse to the source, as Sublime does).
+- `open_source(window, path, line, column, pdf_buffer)`, for `_inverse_done` and `List.open_source`. **His decision
+  (2026-11-29): a jump to the source never lets the PDF leave the screen.** One rule, wherever the active group's
+  selection holds a view of the PDF:
+  - views of the PDF (a Split View clone too) and Find All's results tabs are never replaced and stay selected (the
+    results tabs: the coordinator's call after round 3's R1 -- PdfPane builds .tex | PDF | results itself, with
+    `find_all_results: "tab"` or `keep in a tab`);
+  - with exactly ONE other selected sheet (the .tex), the source takes its place: source | PDF, the replaced file a
+    tab behind them;
+  - with none or two or more, the source joins as one more pane just left of the PDF (its leftmost view). Four or
+    more panes are allowed. **The PDF alone in its group joins too, source | PDF -- his decision (2026-11-29), also
+    in a two-group layout where the source is not open yet: "the opening beside is consistent and helpful".**
+
+  A source open but hidden is selected first, so `open_file` lands on a selected sheet (kept, the caret moved); a
+  source not open is opened (Sublime's collapse) and then selected; a replacing source is first moved to the
+  replaced file's side of the PDF when it lies on the other one (`_take_side`), a joining one to just left of the
+  PDF (`_left_of`), one `set_view_index` each; then `focus_view` on the source. ENCODED_POSITION in every route.
+  **Today's `open_file`, unchanged:** the source selected already; the source open in ANOTHER group (Sublime focuses
+  it where it is); no view of the PDF in the selection. The round-3 rule's other branches (two or more other sheets
+  and the PDF alone collapsed to the source; review D1) are gone, and with them the PDF beside its own clone (N1),
+  which now joins like any other arrangement.
 - **His call to confirm:** the replacing source's tab is moved in the tab strip (`_take_side`), so the panes keep
   the PDF on its side -- his tab order changes (chapter.tex, main.tex, main.pdf in the rig). Without the move the PDF
   would jump sides whenever the chapter's tab lies beyond it.
@@ -303,9 +311,13 @@ row's source, OF1/2/4/5 hand the hit to `_inverse_done`):
   same built by Find All's tab form with the link double-clicked in that tab, R1c PDF | results and a chapter not
   open (it joins just left of the PDF), R3 a given-back active PDF keeps the keyboard, R4 panel Enter stays in its
   window (the reviewer's rows R1, R3, R4 ported): red on 382cdc7 and on ac3d7f6;
+- the one rule: J1 .tex | bib | PDF and a jump into a hidden chapter (the reviewer's R5: it joins, four panes), J2
+  four selected (.tex | bib | PDF | results) and a chapter not open (five panes), J3 the PDF alone (chapter | PDF,
+  hidden and not open), J4 PDF | its clone and a hidden .tex (.tex | PDF | clone): red on a3b814c;
 - what does not change: FS7 (the .tex | PDF pair through open_at and the refocus; behind ONE tab, shown alone;
-  Enter with the PDF in sight), OF4 (the hit in the selected .tex: kept, no select_sheets, no move), OF5 (three
-  selected, two without the PDF, the chapter in another group: today's open_file).
+  Enter with the PDF in sight), OF4 (the hit in the selected .tex: kept, no select_sheets, no move), OF5 (two
+  selected without the PDF, the chapter in another group: today's open_file; its old arm "three selected -> the
+  chapter alone" is J1 now). Every round-1 to round-3 row still passes.
 - The fake's `set_view_index` collapses on a selected sheet too (the memory's fact, review round 3): nothing went
   red.
 
@@ -318,7 +330,11 @@ dropped (OF2's UI-E arm); to_sublime's old gate (TS1, TS2) and a reopened view a
 `_pressed_place` answering the tab (NV1); the panel's live_viewer asking `pdf_view()` only (CL1); the same-buffer
 rule dropped (CL2); `join_one` dropped (RJ1). Round 3 (`reverts3.log`): results tabs counted as other sheets (R1a-c),
 results tabs not kept selected (R1a-c), no join beside PDF | results (R1c), `_left_of` a no-op (R1c), to_sublime's
-focus only when asked (R3), the panel looking in every window (R4).
+focus only when asked (R3), the panel looking in every window (R4). The one rule
+(`~/.claude-scratch/pdfpane/focus-one/evidence/reverts4.log`): two or more others back to today's open_file (J1,
+J2), the PDF alone back to it (J3), the PDF's other views counted as other sheets (J4), results tabs counted as
+others or not kept selected (R1a-c), `_left_of` a no-op (R1c, J1-J3; J4's .tex is already left of the PDF). Rounds
+1-3's reverts re-run on the one rule: each still red.
 
 **Declared** (class 3, his severity rule): with the source open in ANOTHER group than the pair, `open_file`
 focuses it there as before; a forward search's hand-off still lands in the tab, never a clone (X-CLONE-FWD), so with
@@ -336,7 +352,7 @@ README's inverse-search text names the right-click menu row by its caption, "Ope
 **Not run live:** round 3's arrangements (.tex | PDF | results tab with a link or an inverse search into a hidden
 chapter; panel Enter with a clone in another window) are headless only.
 
-**Gate:** round 3's probe green twice (28 checks); the full gate on f95b08d, rebased onto master 376c518 (mutool 1.23.10 native, 1.28.5 Windows): suite 2033 tests OK, probes 61, failing 0, no NOT RUN, tmp left 15, pycache left 0. Round 2: the probe's rows green twice on 657afde's code (23 checks); the full gate on 5ede11c (mutool 1.23.10
+**Gate:** the one rule: GATE4_PLACEHOLDER. Round 3: the probe green twice (28 checks); the full gate on f95b08d, rebased onto master 376c518 (mutool 1.23.10 native, 1.28.5 Windows): suite 2033 tests OK, probes 61, failing 0, no NOT RUN, tmp left 15, pycache left 0. Round 2: the probe's rows green twice on 657afde's code (23 checks); the full gate on 5ede11c (mutool 1.23.10
 native, 1.28.5 Windows): suite 2026 tests OK, probes 60, failing 0, no NOT RUN, tmp left 15, pycache left 0. (Round
 1's gate on d767043 was the same.)
 

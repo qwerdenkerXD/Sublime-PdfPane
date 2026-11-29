@@ -1883,7 +1883,7 @@ class List(listing.Holder):
 #: Only a results tab carries these (4.5.2): its Escape binding asks the
 #: first; the other two keep its state (4.5.4) and every source found
 #: (4.5.6), which Sublime's hot exit restores with the tab (RT2).
-TAB_SETTING = "pdf_pane_matches_tab"
+TAB_SETTING = V.RESULTS_TAB_SETTING     # one name with viewer.open_source
 STATE_SETTING = "pdf_pane_matches_state"
 SOURCES_SETTING = "pdf_pane_matches_sources"
 #: The tab's own one-shot lines: the bar shows them while the tab has the

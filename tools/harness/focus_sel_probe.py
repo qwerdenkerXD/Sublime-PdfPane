@@ -4,8 +4,9 @@ F1-F5: OF1-OF5 (inverse search and Find All's source link through
 open_file), TS1-TS2 (to_sublime), NV1 (the on_navigate-only press), CL1-CL2
 (a clone in sight), RJ1 (a reopen's join); round 3's R1a-R1c (a results
 tab beside the pair), R3 (a given-back active view keeps the keyboard), R4
-(panel Enter stays in its window). `focus_sel_probe.py FS1 OF2` runs those
-rows.
+(panel Enter stays in its window); the one rule of his decision
+2026-11-29 (a jump to the source never lets the PDF leave the screen):
+J1-J4. `focus_sel_probe.py FS1 OF2` runs those rows.
 
 Measured on 4215 (rig UI-F, 2026-11-15): `window.focus_view` on a sheet
 that is NOT selected collapses its group's multi-selection to that sheet;
@@ -575,18 +576,15 @@ def _():
 
 @row("OF5")
 def _():
-    """Today's open_file where the rule does not apply: (a) three sheets
-    selected (main.tex | PDF | bib) -> chapter alone, as Sublime does; (b)
-    two selected, neither the PDF (main.tex | bib) -> chapter alone; (c)
+    """Today's open_file where the rule does not apply: (b) two selected,
+    neither the PDF (main.tex | bib) -> chapter alone, as Sublime does; (c)
     the chapter open in group 1 -> focused there, group 0 untouched. No
-    select_sheets in any."""
+    select_sheets in either. (Its arm (a), three selected -> the chapter
+    alone, is J1 since his decision of 2026-11-29: the chapter joins.)"""
     window, view, v, tex, chapter = paired()
     try:
         bib = SourceView(tex_file("bib.tex"))
         window.add(bib, 0, select=False)
-        window.selected[0] = {tex.id(), view.id(), bib.id()}
-        inverse(v, chapter.path, 4)
-        a = selection(window) == {chapter.id()}
         window.selected[0] = {tex.id(), bib.id()}
         window.focus_view(tex)
         inverse(v, chapter.path, 4)
@@ -598,10 +596,9 @@ def _():
         inverse(v, chapter.path, 4)
         c = selection(window) == {tex.id(), view.id()} \
             and window.focused is unwrap(chapter)
-        check("OF5 three selected / no PDF / another group: open_file as "
-              "today, no select_sheets",
-              a and b and c and window.select_calls == [],
-              "a=%s b=%s c=%s calls=%s" % (a, b, c, window.select_calls))
+        check("OF5 no PDF / another group: open_file as today, no "
+              "select_sheets", b and c and window.select_calls == [],
+              "b=%s c=%s calls=%s" % (b, c, window.select_calls))
     finally:
         MP.done_closing(v)
 
@@ -970,6 +967,109 @@ def _():
                   getattr(s.window.focused, "_id", None)))
     finally:
         s.close()
+
+
+def joined_left(window, source, pdf, *kept_views):
+    """(ok, detail): `source` selected beside every one of `kept_views` and
+    the PDF, just left of the PDF in tab order, with the keyboard."""
+    order = tab_order(window)
+    ok = selection(window) == ids(source, pdf, *kept_views) \
+        and window.focused is unwrap(source) \
+        and order.index(unwrap(source).id()) == order.index(
+            unwrap(pdf).id()) - 1
+    return ok, "selected=%s order=%s focused=%s" % (
+        sorted(selection(window)), order,
+        getattr(window.focused, "_id", None))
+
+
+@row("J1")
+def _():
+    """.tex | bib | PDF (two other sheets, the reviewer's R5) and an
+    inverse search into chapter.tex hidden: the chapter joins just left of
+    the PDF -- four panes, nothing replaced (his decision 2026-11-29: a
+    chapter jump never lets the PDF leave the screen). a3b814c: the chapter
+    alone. Revert: two or more others back to today's open_file."""
+    window, view, v, tex, chapter = paired()
+    try:
+        bib = SourceView(tex_file("bib.tex"))
+        window.add(bib, 0, select=False)
+        window.set_view_index(bib, 0, 1)        # main.tex, bib, PDF, chapter
+        window.selected[0] = ids(tex, bib, view)
+        window.focus_view(view)
+        inverse(v, chapter.path, 4)
+        ok, detail = joined_left(window, chapter, view, tex, bib)
+        check("J1 .tex | bib | PDF, a jump into a hidden chapter: it joins "
+              "left of the PDF, caret 4", ok and unwrap(chapter).caret == (4, 1),
+              detail)
+    finally:
+        MP.done_closing(v)
+
+
+@row("J2")
+def _():
+    """Four sheets selected -- .tex | bib | PDF | results tab -- and an
+    inverse search into chapter.tex not open: it joins just left of the
+    PDF, five panes, the results tab kept. a3b814c: the chapter alone.
+    Revert: as J1."""
+    window, view, v, tex, _none = paired(chapter="closed")
+    try:
+        bib = SourceView(tex_file("bib.tex"))
+        window.add(bib, 0, select=False)
+        window.set_view_index(bib, 0, 1)        # main.tex, bib, PDF
+        results = results_tab(window)
+        window.selected[0] = ids(tex, bib, view, results)
+        window.focus_view(view)
+        inverse(v, tex_file("chapter.tex"), 4)
+        source = window.find_open_file(tex_file("chapter.tex"))
+        ok, detail = (False, "not opened") if source is None else \
+            joined_left(window, source, view, tex, bib, results)
+        check("J2 four selected, a jump into a new chapter: it joins left "
+              "of the PDF, five panes", ok, detail)
+    finally:
+        MP.done_closing(v)
+
+
+@row("J3")
+def _():
+    """The PDF alone in its group: an inverse search into chapter.tex
+    hidden, and into one not open -- chapter | PDF both times, the PDF on
+    screen. a3b814c: the chapter alone (Sublime's open). Revert: the PDF
+    alone back to today's open_file."""
+    results = []
+    for chapter_state in ("hidden", "closed"):
+        window, view, v, tex, chapter = paired(chapter=chapter_state)
+        try:
+            window.selected[0] = ids(view)
+            window.focus_view(view)
+            inverse(v, tex_file("chapter.tex"), 4)
+            source = window.find_open_file(tex_file("chapter.tex"))
+            results.append((False, "not opened") if source is None else
+                           joined_left(window, source, view))
+        finally:
+            MP.done_closing(v)
+    check("J3 the PDF alone, a jump into a hidden and a new chapter: "
+          "chapter | PDF", all(ok for ok, _d in results),
+          " / ".join(d for _o, d in results))
+
+
+@row("J4")
+def _():
+    """The PDF beside its own Split View clone (PDF | clone, the review's
+    N1), an inverse search into main.tex hidden: main.tex joins left of
+    the PDF, both views of it kept -- the clone is a view of the PDF and
+    never replaced. a3b814c: main.tex alone. Revert: the PDF's views
+    counted as other sheets."""
+    window, view, v, tex, _none = paired(chapter="closed")
+    try:
+        clone = MP.clone_of(window, view, select=False)
+        window.selected[0] = ids(view, clone)
+        window.focus_view(view)
+        inverse(v, tex.path, 12)
+        ok, detail = joined_left(window, tex, view, clone)
+        check("J4 PDF | clone, a jump into a hidden .tex: .tex | PDF | "
+              "clone", ok and tex.caret == (12, 1), detail)
+    finally:
+        MP.done_closing(v)
 
 
 if __name__ == "__main__":
