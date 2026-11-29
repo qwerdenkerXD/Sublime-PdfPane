@@ -85,6 +85,8 @@ class FakeWindow:
     def active_group(self): return 0
     def num_groups(self): return 1
     def selected_sheets_in_group(self, group): return []
+    # It lists no views, so no file is open in it (open_source asks first).
+    def find_open_file(self, name): return None
     def focus_view(self, view): pass
 
 

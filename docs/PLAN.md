@@ -369,7 +369,9 @@ README's inverse-search text names the right-click menu row by its caption, "Ope
 **Not run live:** round 3's arrangements (.tex | PDF | results tab with a link or an inverse search into a hidden
 chapter; panel Enter with a clone in another window) are headless only.
 
-**Gate:** the PDF's group: the probe green twice (35 checks); GATE5_PLACEHOLDER. The one rule: the probe green twice (32 checks); the first full gate on a84b89b failed only click_probe
+**Gate:** the PDF's group: the probe green twice (35 checks); the first full gate on ea8e743 failed only synctex_probe (and route_default_probe, which runs it): its window
+answered no `find_open_file`, which open_source now asks before anything else; the fake lists no views and now says
+no file is open; then GATE5_PLACEHOLDER. The one rule: the probe green twice (32 checks); the first full gate on a84b89b failed only click_probe
 (its window answered no `find_open_file`: with the PDF alone selected the source now joins, so open_source asks;
 the fake lists no views and now says no file is open), then the full gate on 0f34b45 (mutool 1.23.10 native, 1.28.5 Windows): suite 2033 tests OK, probes 61, failing 0, no NOT RUN, tmp left 17 (earlier gates 15-16), pycache left 0. Round 3: the probe green twice (28 checks); the full gate on f95b08d, rebased onto master 376c518 (mutool 1.23.10 native, 1.28.5 Windows): suite 2033 tests OK, probes 61, failing 0, no NOT RUN, tmp left 15, pycache left 0. Round 2: the probe's rows green twice on 657afde's code (23 checks); the full gate on 5ede11c (mutool 1.23.10
 native, 1.28.5 Windows): suite 2026 tests OK, probes 60, failing 0, no NOT RUN, tmp left 15, pycache left 0. (Round
