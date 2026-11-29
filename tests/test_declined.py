@@ -733,6 +733,39 @@ class TestAToolsTextOnTheBar(unittest.TestCase):
             "PdfPane: could not read k.pdf again (damaged) -- PdfPane: "
             "Reload tries again")
 
+    def test_another_distribution_gives_no_reload_remedy(self):
+        """X-F15-REMEDY: a document of another WSL distribution (F15's S1
+        and S1m, distro_cause "distro") is left without "Reload tries
+        again" on both re-read lines -- its ways out all need a new open --
+        raised or through said_text, as _reloaded receives it; S2 ("distro
+        unasked") keeps it, where a Reload asks WSL again. Revert:
+        with_remedy without its distro_cause test, or said_text without
+        copying the cause."""
+        import renderer
+        brief = ("a.pdf is inside WSL's Debian, PdfPane runs mutool in "
+                 "Ubuntu-F15 -- see the console")
+        s1 = renderer.OtherDistro("a.pdf is inside WSL's Debian, and ...",
+                                  "distro", brief)
+        s2 = renderer.OtherDistro("a.pdf is inside WSL's Debian, and WSL "
+                                  "could not be asked ...", "distro unasked",
+                                  "a.pdf ... could not be asked -- see the "
+                                  "console")
+        for error in (s1, declined.said_text(s1)):
+            self.assertEqual(declined.again_line("/w/a.pdf", error),
+                             "PdfPane: could not read a.pdf again (%s)"
+                             % brief)
+            self.assertEqual(declined.failed_line("/w/a.pdf", error),
+                             "PdfPane: a.pdf changed on disk and could not "
+                             "be read (%s)" % brief)
+        multi = renderer.OtherDistro("x", "distro", "one\ntwo")
+        self.assertEqual(declined.again_line("/w/a.pdf", multi),
+                         "PdfPane: could not read a.pdf again -- see the "
+                         "console")
+        for error in (s2, declined.said_text(s2)):
+            self.assertEqual(declined.again_line("/w/a.pdf", error),
+                             "PdfPane: could not read a.pdf again (%s) -- "
+                             "PdfPane: Reload tries again" % s2.brief)
+
 
 if __name__ == "__main__":
     unittest.main()

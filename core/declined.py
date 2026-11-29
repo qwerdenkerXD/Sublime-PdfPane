@@ -105,19 +105,22 @@ SEE_CONSOLE = " -- see the console"
 class SaidText(str):
     """The text of a failure in PdfPane's own words (renderer.Said), kept
     marked when the exception becomes a string (said_text), with its
-    `brief`, the bar's form, when it has one."""
+    `brief`, the bar's form, when it has one, and its `distro_cause`
+    (renderer.OtherDistro's, F15), which with_remedy reads."""
     said = True
     brief = None
+    distro_cause = None
 
 
 def said_text(error):
     """`error`'s text, marked when it is PdfPane's own sentence (its
-    `said`, and its `brief`), else the plain string."""
+    `said`, its `brief` and its `distro_cause`), else the plain string."""
     text = str(error) or error.__class__.__name__
     if not getattr(error, "said", False):
         return text
     said = SaidText(text)
     said.brief = getattr(error, "brief", None)
+    said.distro_cause = getattr(error, "distro_cause", None)
     return said
 
 
@@ -157,8 +160,17 @@ RELOAD_TRIES = "PdfPane: Reload tries again"
 
 def with_remedy(said, error, remedy):
     """`said`, then `error`'s reason (reason()), then `remedy`: "<said>
-    (<text>) -- <remedy>", or "<said> -- see the console; <remedy>"."""
+    (<text>) -- <remedy>", or "<said> -- see the console; <remedy>".
+
+    No remedy for a document of another WSL distribution (F15's S1 and
+    S1m, `distro_cause` "distro"): every way out its sentence gives -- a
+    Windows tool, a mount, a drive path -- needs a new open, so "Reload
+    tries again" would send him the wrong way, as the kept tab's line
+    already knows (own_line, review S-2; X-F15-REMEDY). S2's ("distro
+    unasked") keeps it: there a Reload asks WSL again."""
     why = reason(error)
+    if getattr(error, "distro_cause", None) == "distro":
+        return said + why
     if why == SEE_CONSOLE:
         return "%s -- see the console; %s" % (said, remedy)
     return "%s%s -- %s" % (said, why, remedy)

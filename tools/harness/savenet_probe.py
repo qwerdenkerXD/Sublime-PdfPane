@@ -19481,12 +19481,14 @@ def _():
     "Debian"; WSL then answers Ubuntu-F15, and another document's refusal
     refreshes the cache; a page not yet drawn -> "could not draw page(s) N
     -- see the console", S1 in the console; a Reload of the unchanged file
-    -> pdfpane_err "PdfPane: could not read a.pdf again (<S1's bar form>)
-    -- PdfPane: Reload tries again" (the remedy: triage 029 (a));
+    -> pdfpane_err "PdfPane: could not read a.pdf again (<S1's bar form>)";
     the file changed -> the declined line with S1's bar form; each with S1
-    whole on the console (his "shorter line", 2026-11-24). Reverts:
-    Backend.path back to win_to_wsl (the reads go on); declined.reason
-    without the brief (both lines carry S1 whole)."""
+    whole on the console (his "shorter line", 2026-11-24), and neither
+    with "Reload tries again", whose remedy S1's ways out do not include
+    (X-F15-REMEDY; row 1520 keeps it for S2). Reverts: Backend.path back
+    to win_to_wsl (the reads go on); declined.reason without the brief
+    (both lines carry S1 whole); with_remedy without its distro_cause test
+    (both lines end in "-- PdfPane: Reload tries again")."""
     answer = ["Debian"]
     with f15_world(answer) as (asks, entered, ui):
         path = f15_copy("Debian")
@@ -19517,9 +19519,8 @@ def _():
         reloaded = "PdfPane: reload of %s failed: %s" % (path, F15_S1)
         check("row 1505 F15 M12: a Reload of the unchanged file: the bar "
               "form, S1 whole on the console",
-              err(view) == "PdfPane: could not read a.pdf again (%s) -- "
-              "PdfPane: Reload tries again" % F15_S1_BRIEF
-              and reloaded in printed,
+              err(view) == "PdfPane: could not read a.pdf again (%s)"
+              % F15_S1_BRIEF and reloaded in printed,
               repr((err(view), printed[-600:])))
         rewritten(path)
 
@@ -19532,9 +19533,8 @@ def _():
         check("row 1505 F15 M12: the file changed: the declined line with "
               "S1's bar form, S1 whole on the console",
               view.get_status(V.declined.DISK_STATUS)
-              == "PdfPane: a.pdf changed on disk and could not be read (%s) "
-              "-- PdfPane: Reload tries again" % F15_S1_BRIEF
-              and reloaded in printed,
+              == "PdfPane: a.pdf changed on disk and could not be read (%s)"
+              % F15_S1_BRIEF and reloaded in printed,
               repr((view.get_status(V.declined.DISK_STATUS), viewer.disk,
                     printed[-600:])))
         # Triage 029 (b): the failure of the changed file takes the earlier
@@ -19543,6 +19543,40 @@ def _():
         check("row 1505 029(b): the file changed and could not be read: the "
               "draw-failure line standing before it is gone (the unsay)",
               not err(view), repr(err(view)))
+
+
+@row(1520)
+def _():
+    """X-F15-REMEDY's other half: F15's S2 at a Reload -- a Debian tab
+    loaded while Debian is the default, then WSL cannot be asked (the
+    cache dropped, as a restart drops it) -> the unchanged file's re-read
+    line keeps "PdfPane: Reload tries again", which is true there: the
+    Reload asks WSL again (a refusal never rests on the cache), and once
+    WSL answers Debian it reads the file and the line goes. Revert:
+    with_remedy dropping the remedy for any distro_cause (S2's line loses
+    it)."""
+    answer = ["Debian"]
+    with f15_world(answer) as (asks, entered, ui):
+        path = f15_copy("Debian")
+        view, viewer = open_tab(path)
+        answer[0] = None
+        R.forget_default()
+        printed = console(lambda: (
+            reload_tab(view),
+            wait_for(lambda: "again" in (err(view) or "")),
+            run_for(300)))
+        check("row 1520 X-F15-REMEDY: S2 at a Reload keeps the remedy",
+              err(view) == "PdfPane: could not read a.pdf again (%s) -- "
+              "PdfPane: Reload tries again" % F15_S2_BRIEF
+              and "PdfPane: reload of %s failed: %s" % (path, F15_S2)
+              in printed, repr((err(view), printed[-600:])))
+        answer[0] = "Debian"
+        reload_tab(view)
+        wait_for(lambda: not err(view), 20)
+        run_for(300)
+        check("row 1520 X-F15-REMEDY: and a Reload once WSL answers reads "
+              "it, the line gone", not err(view)
+              and viewer.disk[0] == "claimed", repr((err(view), viewer.disk)))
 
 
 # ------------------------- class 1 (A) and (B): the walk's page, the tab's read
