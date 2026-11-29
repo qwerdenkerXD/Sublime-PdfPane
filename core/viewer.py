@@ -2014,7 +2014,9 @@ def _discover(key, preference, overrides):
     try:
         found = detect_backend(preference, overrides, trouble)
     except R.RendererError as e:
-        error = str(e)
+        # PdfPane's own sentence, as it is; one with no message is named
+        # by its class (clipboard.error_text), never an empty line.
+        error = str(e) or clipboard.error_text(e)
     except Exception as e:                  # a broken PATH, a dead wsl.exe
         error = clipboard.error_text(e)     # no dangling ": " (089)
     sublime.set_timeout(lambda: _discovered(found, error, trouble, key), 0,

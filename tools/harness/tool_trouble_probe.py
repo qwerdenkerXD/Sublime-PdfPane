@@ -1730,6 +1730,32 @@ def _():
     reset()
 
 
+@row("tt23")
+def _():
+    """tt22's RendererError twin: discovery's own error class with no
+    message is named by its class -- "RendererError", never "", an empty
+    reason; one with a message keeps it whole, no class prefixed. Revert: _discover's
+    RendererError branch back to str(e)."""
+    real = V.detect_backend
+    for raised, want in ((R.RendererError(), "RendererError"),
+                         (R.RendererError("no mutool here"),
+                          "no mutool here")):
+        reset()
+
+        def raises(*args, **kwargs):
+            raise raised
+        V.detect_backend = raises
+        try:
+            discover()
+        finally:
+            V.detect_backend = real
+        check("tt23 a RendererError(%r) in discovery: %r" % (str(raised),
+                                                            want),
+              V.backend() is None and V._backend_error == want,
+              repr(V._backend_error))
+    reset()
+
+
 @row("q3b")
 def _():
     """q3b, the probe's half (the renderer's is test_renderer's q3): with
