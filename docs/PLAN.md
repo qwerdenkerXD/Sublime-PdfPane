@@ -217,9 +217,9 @@ and noted above; F6 bands-6, a filtered PNG after a dark one records its render'
 records no assumed paper: bands-6 1; the IDAT fed whole: the memory row (peak 13.5 MB); the decorator back on `build_png`: the
 Poppler-only run `FAILED (errors=3, skipped=6)`.
 
-**Gate** on a376500 (`~/.claude-scratch/pdfpane/fwd-clamp/bin/runall.sh`, MemoryMax=2000M, `PDFPANE_MUTOOL_WIN` set; logs
-`~/.claude-scratch/pdfpane/fwd-clamp/blogs/bands/`): suite exit 0, 2032 OK; probes 60, failing 0; savenet PASS,
-0 NOT RUN in any log; pycache left 0.
+**Gate** on 50599c4, after the review (`~/.claude-scratch/pdfpane/fwd-clamp/bin/runall.sh`, MemoryMax=2000M,
+`PDFPANE_MUTOOL_WIN` set; logs `~/.claude-scratch/pdfpane/fwd-clamp/blogs/bands/`): suite exit 0, 2033 OK; probes 60,
+failing 0; savenet PASS, 0 NOT RUN in any log; pycache left 0. (Before it, on a376500: 2032 OK, 60 probes, 0 failing.)
 
 **Green twice:** the probe on 9dfdf05 (`runs/green-1.txt`) and on the docs commit (`runs/green-2.txt`): 474 checks
 PASS, exit 0, 160 page cases with 0 on the other side's palette; TestPngPaper 6 OK; the sheet pin OK; and again on
