@@ -27,7 +27,8 @@ Arms:
   O  the old keys (one console line naming the five values), an unknown
      value
   A  "auto" follows a scheme switch (the rows of the retired
-     invert_auto_probe.py)
+     invert_auto_probe.py), and an OS switch under color_scheme "auto",
+     which only an activation sees
 
     D=$(mktemp -d); ln -s "$PWD" "$D/PdfPane"; cp tools/harness/*.py "$D/"
     cd "$D" && python3 appearance_probe.py
@@ -663,6 +664,46 @@ def auto_follows(begin, end, activate):
 for activate in (False, True):
     auto_follows(MARIANA, BREAKERS, activate)
     auto_follows(BREAKERS, MARIANA, activate)
+
+
+def auto_follows_the_os_by_activation():
+    """Triage 019 (arm 8 of the invert-auto review's rev_invert_probe.py):
+    color_scheme "auto" and an OS switch, which sends no settings event --
+    only the tab's activation (on_activated_async's restyle) sees it. Every
+    arm above has the settings route; this one has the activation alone.
+    Plant: on_activated_async without its restyle (the appearance stays
+    "readable", nothing drawn again)."""
+    OS[0] = "dark"
+    tab, viewer = start_arm("auto", "auto")
+    viewer.invalidate = lambda keep_anchor=True, stretch=False: (
+        PUSHED.append(("invalidate", tab.id())),
+        STRETCHED.append(stretch),
+        V.Viewer.invalidate(viewer, keep_anchor, stretch))
+    viewer.inflight.update(PAGES)
+    viewer.deliver(viewer.generation, viewer.width, viewer.invert,
+                   viewer.tint, PAGES, {p: stamp(viewer) for p in PAGES},
+                   None)
+    before = viewer.appearance
+    del PUSHED[:], STRETCHED[:]
+    OS[0] = "light"                     # no settings event: the OS moved
+    tick(5000)
+    unseen = viewer.appearance
+    listener.on_activated_async(tab)    # he looks at the tab
+    tick(1000)
+    check("the OS switch alone changes nothing until the activation",
+          (before, unseen) == ("readable", "readable"),
+          repr((before, unseen)))
+    check("the activation alone: auto followed the OS to Breakers",
+          viewer.appearance == "original", repr(viewer.appearance))
+    check("every page is drawn again", not viewer.cache,
+          repr(sorted(viewer.cache)))
+    check("by one invalidate, keeping the pages in view up",
+          [p[0] for p in PUSHED].count("invalidate") == 1
+          and STRETCHED == [True], repr((PUSHED, STRETCHED)))
+
+
+LABEL_PREFIX[0] = "[A auto, the OS switch, the activation alone] "
+guarded("auto follows the OS", auto_follows_the_os_by_activation)
 
 
 LABEL_PREFIX[0] = ""
