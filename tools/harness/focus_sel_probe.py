@@ -6,7 +6,9 @@ open_file), TS1-TS2 (to_sublime), NV1 (the on_navigate-only press), CL1-CL2
 tab beside the pair), R3 (a given-back active view keeps the keyboard), R4
 (panel Enter stays in its window); the one rule of his decision
 2026-11-29 (a jump to the source never lets the PDF leave the screen):
-J1-J4. `focus_sel_probe.py FS1 OF2` runs those rows.
+J1-J4; P1, P1b (the rule in the PDF's group when the active one shows no
+view of it) and P3 (a lone image sheet replaced), the review of focus-one.
+`focus_sel_probe.py FS1 OF2` runs those rows.
 
 Measured on 4215 (rig UI-F, 2026-11-15): `window.focus_view` on a sheet
 that is NOT selected collapses its group's multi-selection to that sheet;
@@ -363,6 +365,14 @@ class OpenWindow(TabWindow):
         if self.land == "last" and self.selected.get(0):
             last = [v for v in self.groups[0] if v.id() in self.selected[0]]
             self._focus_to(last[-1])
+
+    def get_sheet_index(self, sheet):
+        """(group, index) of a sheet, a view's or an image's."""
+        for group, views in self.groups.items():
+            for index, each in enumerate(views):
+                if each.id() == sheet.id():
+                    return group, index
+        return -1, -1
 
     def find_open_file(self, path):
         for view in self.views():
@@ -1068,6 +1078,109 @@ def _():
         ok, detail = joined_left(window, tex, view, clone)
         check("J4 PDF | clone, a jump into a hidden .tex: .tex | PDF | "
               "clone", ok and tex.caret == (12, 1), detail)
+    finally:
+        MP.done_closing(v)
+
+
+def panes(window, group=0):
+    """Group `group`'s selected view ids in tab order."""
+    return [v.id() for v in window.groups.get(group, [])
+            if v.id() in window.selected.get(group, set())]
+
+
+@row("P1")
+def _():
+    """A results tab alone active in group 0; the PDF alone in group 1 with
+    chapter.tex hidden behind it: a source link (the reviewer's P1). The
+    rule runs in the PDF's group: chapter | PDF there, the results tab
+    kept in group 0. 2a1ea03: group 1 collapses to the chapter, the PDF
+    gone. Revert: the active group only."""
+    window, view, v, tex, chapter = paired()
+    try:
+        for each in (view, chapter):
+            window.remove(unwrap(each))
+            window.add(each, 1, select=False)
+        window.selected[1] = ids(view)
+        results = results_tab(window)
+        window.selected[0] = ids(results)
+        window.focus_view(results)
+        window.active_group = lambda: 0
+        V.open_source(window, chapter.path, 4, 1, view.buffer_id())
+        sublime.drain()
+        check("P1 results tab active in group 0, PDF in group 1 with the "
+              "chapter hidden behind it: chapter | PDF in group 1",
+              panes(window, 1) == [chapter.id(), view.id()]
+              and panes(window, 0) == [results.id()]
+              and window.focused is unwrap(chapter)
+              and unwrap(chapter).caret == (4, 1),
+              "g0=%s g1=%s pdf=%s chapter=%s" % (
+                  panes(window, 0), panes(window, 1), view.id(),
+                  chapter.id()))
+    finally:
+        MP.done_closing(v)
+
+
+@row("P1b")
+def _():
+    """The same with chapter.tex NOT open: it opens in the PDF's group 1
+    (open_file's group argument), joining just left of the PDF -- not in
+    the active group 0, where Sublime's open would put it. 2a1ea03: it
+    opens in group 0 and collapses the results tab there. Revert: the
+    first group showing the PDF dropped."""
+    window, view, v, tex, _none = paired(chapter="closed")
+    try:
+        window.remove(unwrap(view))
+        window.add(view, 1, select=False)
+        window.selected[1] = ids(view)
+        results = results_tab(window)
+        window.selected[0] = ids(results)
+        window.focus_view(results)
+        window.active_group = lambda: 0
+        V.open_source(window, tex_file("chapter.tex"), 4, 1, view.buffer_id())
+        sublime.drain()
+        source = window.find_open_file(tex_file("chapter.tex"))
+        check("P1b results tab active in group 0, PDF alone in group 1, the "
+              "chapter not open: chapter | PDF in group 1",
+              source is not None
+              and panes(window, 1) == [unwrap(source).id(), view.id()]
+              and panes(window, 0) == [results.id()],
+              "g0=%s g1=%s" % (panes(window, 0), panes(window, 1)))
+    finally:
+        MP.done_closing(v)
+
+
+class ImageTab(MP.PdfTab):
+    """An image sheet: selected like any sheet, no view behind it."""
+
+    def sheet(self):
+        import types
+        return types.SimpleNamespace(id=lambda: self._id, view=lambda: None,
+                                     is_transient=lambda: False)
+
+
+@row("P3")
+def _():
+    """image | PDF, the image sheet (no view) the one other selected sheet,
+    chapter.tex hidden after the PDF (the reviewer's P3): the image is
+    replaced -- chapter | PDF, the image a tab behind -- its index read by
+    get_sheet_index. Revert: _tab_index's image branch reading a view."""
+    window, view, v, tex, chapter = paired()
+    try:
+        image = ImageTab()
+        window.add(image, 0, select=False)
+        window.set_view_index(image, 0, 0)
+        window.selected[0] = ids(image, view)
+        window.focus_view(view)
+        error = None
+        try:
+            inverse(v, chapter.path, 4)
+        except Exception as e:
+            error = repr(e)
+        check("P3 image | PDF: chapter | PDF, the image a tab behind",
+              error is None and panes(window) == [chapter.id(), view.id()]
+              and image.id() in tab_order(window),
+              "error=%s panes=%s order=%s image=%s" % (
+                  error, panes(window), tab_order(window), image.id()))
     finally:
         MP.done_closing(v)
 

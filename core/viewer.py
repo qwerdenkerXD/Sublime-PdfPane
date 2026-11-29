@@ -1433,21 +1433,23 @@ def open_source(window, path, line, column, pdf_buffer):
         tab behind them;
       - with none, or two or more, the source joins as one more pane just
         left of the PDF (the leftmost view of it).
-    A file open but hidden is selected first, so open_file lands on a
-    selected sheet; a file not open is opened (its collapse) and then
-    selected. Unchanged, as open_file always was: the file selected already,
-    the file open in another group, no view of the PDF in the selection."""
+    The group is the active one; where its selection holds no view of the
+    PDF, the group of the source's own hidden tab when that one's does, or,
+    for a source not open, the first group showing a view of the PDF, where
+    it then opens (_pdf_group, review P1). A file open but hidden is
+    selected first, so open_file lands on a selected sheet; a file not open
+    is opened (its collapse) and then selected. Unchanged, as open_file
+    always was: the file selected already, the file open in another group
+    than that one, no view of the PDF selected in any group concerned."""
     spec = "%s:%d:%d" % (path, line, column)
-    group = window.active_group()
-    selected = list(window.selected_sheets_in_group(group)) \
-        if group >= 0 else []
-    pdfs = [each for each in selected if _sheet_buffer(each) == pdf_buffer]
+    existing = window.find_open_file(path)
+    active = window.active_group()
+    group, selected, pdfs = _pdf_group(window, active, existing, pdf_buffer)
     if not pdfs:
         return window.open_file(spec, sublime.ENCODED_POSITION)
     others = [each for each in selected
               if each not in pdfs and not _is_results_tab(each)]
     replaced = others[0] if len(others) == 1 else None
-    existing = window.find_open_file(path)
     if existing is not None and (
             existing.buffer_id() in {_sheet_buffer(each) for each in selected}
             or window.get_view_index(existing)[0] != group):
@@ -1465,13 +1467,42 @@ def open_source(window, path, line, column, pdf_buffer):
         placed(existing)
         source = window.open_file(spec, sublime.ENCODED_POSITION)
     else:
-        source = window.open_file(spec, sublime.ENCODED_POSITION)
+        source = window.open_file(spec, sublime.ENCODED_POSITION) \
+            if group == active else \
+            window.open_file(spec, sublime.ENCODED_POSITION, group)
         if source is None or source.sheet() is None \
                 or window.get_view_index(source)[0] != group:
             return source
         placed(source)
     window.focus_view(source)
     return source
+
+
+def _pdf_group(window, active, existing, pdf_buffer):
+    """(group, its selected sheets, those that are views of the PDF) for
+    open_source's rule: the active group when its selection holds a view of
+    the PDF; else the group of the source's own tab when that group's does
+    (a results tab or the panel in another group, the source hidden behind
+    the PDF: review P1); else, for a source not open, the first group whose
+    selection holds a view of the PDF, where it then opens. No PDF in sight:
+    ([], []) under the active group."""
+    def shown(group):
+        selected = list(window.selected_sheets_in_group(group)) \
+            if group >= 0 else []
+        return selected, [each for each in selected
+                          if _sheet_buffer(each) == pdf_buffer]
+    selected, pdfs = shown(active)
+    if pdfs:
+        return active, selected, pdfs
+    if existing is not None:
+        candidates = [window.get_view_index(existing)[0]]
+    else:
+        candidates = range(window.num_groups())
+    for group in candidates:
+        selected, pdfs = shown(group)
+        if pdfs:
+            return group, selected, pdfs
+    return active, [], []
 
 
 def _is_results_tab(sheet):

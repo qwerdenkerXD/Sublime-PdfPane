@@ -258,12 +258,23 @@ it was, the .tex a tab behind them.
     more panes are allowed. **The PDF alone in its group joins too, source | PDF -- his decision (2026-11-29), also
     in a two-group layout where the source is not open yet: "the opening beside is consistent and helpful".**
 
+  **Which group** (review P1, the coordinator's call 2026-11-29; `_pdf_group`): the active group when its selection
+  holds a view of the PDF; else the group of the source's own hidden tab when that group's selection holds one (a
+  results tab or the panel in another group than the PDF, the chapter hidden behind the PDF there -- before, the
+  plain open_file collapsed that group and the PDF left the screen); else, for a source not open, the first group
+  whose selection holds a view of the PDF, and the source opens THERE (`open_file`'s group argument), beside the
+  PDF, not in the active group. My choice of "the first group" for a new source: the one rule needs a group showing
+  the PDF, and a window shows the same PDF selected in two groups only by his own Split View move; group order is
+  the one tie-break that needs no state. **What "never" means, exactly:** where a view of the PDF is selected in
+  the window, one stays selected after the jump (a source open in a group with a second view of the PDF, while the
+  active group shows one too, still collapses that second group, as before: the active group's view stays).
+
   A source open but hidden is selected first, so `open_file` lands on a selected sheet (kept, the caret moved); a
   source not open is opened (Sublime's collapse) and then selected; a replacing source is first moved to the
   replaced file's side of the PDF when it lies on the other one (`_take_side`), a joining one to just left of the
   PDF (`_left_of`), one `set_view_index` each; then `focus_view` on the source. ENCODED_POSITION in every route.
-  **Today's `open_file`, unchanged:** the source selected already; the source open in ANOTHER group (Sublime focuses
-  it where it is); no view of the PDF in the selection. The round-3 rule's other branches (two or more other sheets
+  **Today's `open_file`, unchanged:** the source selected already; the source open in another group than the one
+  chosen (Sublime focuses it where it is); no view of the PDF selected in any group concerned. The round-3 rule's other branches (two or more other sheets
   and the PDF alone collapsed to the source; review D1) are gone, and with them the PDF beside its own clone (N1),
   which now joins like any other arrangement.
 - **His call to confirm:** the replacing source's tab is moved in the tab strip (`_take_side`), so the panes keep
@@ -314,6 +325,10 @@ row's source, OF1/2/4/5 hand the hit to `_inverse_done`):
 - the one rule: J1 .tex | bib | PDF and a jump into a hidden chapter (the reviewer's R5: it joins, four panes), J2
   four selected (.tex | bib | PDF | results) and a chapter not open (five panes), J3 the PDF alone (chapter | PDF,
   hidden and not open), J4 PDF | its clone and a hidden .tex (.tex | PDF | clone): red on a3b814c;
+- the PDF's group (review of focus-one): P1 a results tab active in group 0, the PDF in group 1 with the chapter
+  hidden behind it, a source link (the reviewer's row: chapter | PDF in group 1), P1b the same with the chapter not
+  open (it opens in group 1 beside the PDF): red on 2a1ea03; P3 image | PDF, the lone view-less sheet replaced (the
+  reviewer's row, pinning `_tab_index`'s `get_sheet_index` branch);
 - what does not change: FS7 (the .tex | PDF pair through open_at and the refocus; behind ONE tab, shown alone;
   Enter with the PDF in sight), OF4 (the hit in the selected .tex: kept, no select_sheets, no move), OF5 (two
   selected without the PDF, the chapter in another group: today's open_file; its old arm "three selected -> the
@@ -334,7 +349,9 @@ focus only when asked (R3), the panel looking in every window (R4). The one rule
 (`~/.claude-scratch/pdfpane/focus-one/evidence/reverts4.log`): two or more others back to today's open_file (J1,
 J2), the PDF alone back to it (J3), the PDF's other views counted as other sheets (J4), results tabs counted as
 others or not kept selected (R1a-c), `_left_of` a no-op (R1c, J1-J3; J4's .tex is already left of the PDF). Rounds
-1-3's reverts re-run on the one rule: each still red.
+1-3's reverts re-run on the one rule: each still red. The PDF's group (`reverts5.log`): the active group only (P1,
+P1b), no first group showing the PDF (P1b), a new source opened in the active group (P1b), `_tab_index` reading an
+image's view (P3); every earlier revert re-run and red.
 
 **Declared** (class 3, his severity rule): with the source open in ANOTHER group than the pair, `open_file`
 focuses it there as before; a forward search's hand-off still lands in the tab, never a clone (X-CLONE-FWD), so with
@@ -352,7 +369,7 @@ README's inverse-search text names the right-click menu row by its caption, "Ope
 **Not run live:** round 3's arrangements (.tex | PDF | results tab with a link or an inverse search into a hidden
 chapter; panel Enter with a clone in another window) are headless only.
 
-**Gate:** the one rule: the probe green twice (32 checks); the first full gate on a84b89b failed only click_probe
+**Gate:** the PDF's group: the probe green twice (35 checks); GATE5_PLACEHOLDER. The one rule: the probe green twice (32 checks); the first full gate on a84b89b failed only click_probe
 (its window answered no `find_open_file`: with the PDF alone selected the source now joins, so open_source asks;
 the fake lists no views and now says no file is open), then the full gate on 0f34b45 (mutool 1.23.10 native, 1.28.5 Windows): suite 2033 tests OK, probes 61, failing 0, no NOT RUN, tmp left 17 (earlier gates 15-16), pycache left 0. Round 3: the probe green twice (28 checks); the full gate on f95b08d, rebased onto master 376c518 (mutool 1.23.10 native, 1.28.5 Windows): suite 2033 tests OK, probes 61, failing 0, no NOT RUN, tmp left 15, pycache left 0. Round 2: the probe's rows green twice on 657afde's code (23 checks); the full gate on 5ede11c (mutool 1.23.10
 native, 1.28.5 Windows): suite 2026 tests OK, probes 60, failing 0, no NOT RUN, tmp left 15, pycache left 0. (Round
