@@ -2344,7 +2344,13 @@ def encode_png(png_bytes):
 # many columns and rows of cell centres, in levels of PAPER_LEVEL a channel.
 PAPER_GRID = (24, 32)
 PAPER_LEVEL = 16
-_PNG_PIECE = 1 << 20            # png_paper inflates at most this much at once
+# png_paper feeds zlib at most _PNG_FEED bytes of the IDAT at a time and takes
+# at most _PNG_PIECE bytes of rows out of it at a time. Both bound: MuPDF
+# writes a raster as ONE IDAT, and fed whole, every piece taken out copied
+# the rest of it into `unconsumed_tail` (the review's F2: 579 ms and 92 MB
+# on a 45.6 MB PNG).
+_PNG_FEED = 1 << 16
+_PNG_PIECE = 1 << 18
 
 
 def png_paper(png):
@@ -2355,10 +2361,11 @@ def png_paper(png):
     What the marks' bands are picked by, page by page (Viewer.page_paper).
     Cheap because MuPDF writes every row unfiltered (filter byte 0; measured
     on 1.23.10 and 1.28.5, mutool draw with and without -I and the tint
-    script's saveAsPNG): a sampled row is its own pixels. The stream is
-    inflated a piece at a time and dropped as it is read, so memory stays at
-    a piece whatever the raster's size, and the read stops at the last
-    sampled row. A filtered row (Poppler's pdftoppm filters adaptively), an
+    script's saveAsPNG): a sampled row is its own pixels. The IDAT is fed
+    in slices of _PNG_FEED and its rows taken out in pieces of _PNG_PIECE,
+    dropped as they are read, so memory stays under a megabyte whatever the
+    raster's size, and the read stops at the last sampled row. A filtered
+    row (Poppler's pdftoppm filters adaptively), an
     interlaced PNG or one that is not 8-bit RGB or RGBA, and a damaged one
     give None.
     """
@@ -2388,28 +2395,30 @@ def png_paper(png):
                 wanted = sorted({min(height - 1, int((k + 0.5) * height / down))
                                  for k in range(down)})
             elif tag == b"IDAT" and stride:
-                while True:
-                    out = inflate.decompress(data, _PNG_PIECE)
-                    data = inflate.unconsumed_tail
-                    buffered += out
-                    while len(buffered) >= stride:
-                        if row == wanted[0]:
-                            if buffered[0] != 0:
-                                return None             # a filtered row
-                            for x in cols:
-                                at = 1 + x * bpp
-                                pixel = bytes(buffered[at:at + 3])
-                                counts[pixel] = counts.get(pixel, 0) + 1
-                            wanted.pop(0)
-                            if not wanted:
-                                return _modal_colour(counts)
-                        # Every whole row before the next one sampled.
-                        skip = max(1, min(len(buffered) // stride,
-                                          wanted[0] - row))
-                        del buffered[:skip * stride]
-                        row += skip
-                    if not data and len(out) < _PNG_PIECE:
-                        break
+                for start in range(0, len(data), _PNG_FEED):
+                    feed = data[start:start + _PNG_FEED]
+                    while True:
+                        out = inflate.decompress(feed, _PNG_PIECE)
+                        feed = inflate.unconsumed_tail      # <= _PNG_FEED
+                        buffered += out
+                        while len(buffered) >= stride:
+                            if row == wanted[0]:
+                                if buffered[0] != 0:
+                                    return None             # a filtered row
+                                for x in cols:
+                                    at = 1 + x * bpp
+                                    pixel = bytes(buffered[at:at + 3])
+                                    counts[pixel] = counts.get(pixel, 0) + 1
+                                wanted.pop(0)
+                                if not wanted:
+                                    return _modal_colour(counts)
+                            # Every whole row before the next one sampled.
+                            skip = max(1, min(len(buffered) // stride,
+                                              wanted[0] - row))
+                            del buffered[:skip * stride]
+                            row += skip
+                        if not feed and len(out) < _PNG_PIECE:
+                            break
             elif tag == b"IEND":
                 break
         return None                                     # the rows ran out

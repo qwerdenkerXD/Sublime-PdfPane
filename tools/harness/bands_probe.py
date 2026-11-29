@@ -25,6 +25,10 @@ see a mismatch: under readable each scheme must land pages on both sides.
            own side
   bands-3  the placeholder and the failed sheet: their own colour's palette
   bands-4  a stretched raster keeps the palette of the render that drew it
+  bands-5  a page landed again takes its new paper's palette: after an
+           appearance change (stretched and not), a zoom and a reload
+  bands-6  a raster whose pixels cannot be read (a filtered PNG) takes its
+           render's assumed paper, not the page's earlier one
 
     D=$(mktemp -d); ln -s "$PWD" "$D/PdfPane"; cp tools/harness/*.py "$D/"
     cd "$D" && python3 bands_probe.py
@@ -104,6 +108,7 @@ class FakeView(sublime.ViewPhantoms):  # the buffer's phantoms (harness)
     def set_read_only(self, ro): pass
     def run_command(self, n, a=None): pass
     def set_status(self, k, v): self._st[k] = v
+    def get_status(self, k): return self._st.get(k, "")
     def erase_status(self, k): self._st.pop(k, None)
 
 
@@ -120,17 +125,17 @@ SIDES = [((255, 255, 255), (0, 0, 0)),              # white
 BUILT = tempfile.mkdtemp(prefix="pdfpane bands ")
 
 
-def build_sides():
+def build_sides(pages=SIDES, name="sides.pdf"):
     def col(c):
         return "%.4f %.4f %.4f" % tuple(v / 255.0 for v in c)
     text = "".join("BT /F1 18 Tf %%s rg 60 %d Td (Body text line %d of the page) Tj ET\n"
                    % (600 - 30 * k, k) for k in range(8))
-    path = os.path.join(BUILT, "sides.pdf")
+    path = os.path.join(BUILT, name)
     mkpdf.build(path, [
         {"media": "0 0 612 792",
          "res": "/Font << /F1 << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> >>",
          "content": "%s rg 0 0 612 792 re f %s rg 60 300 480 40 re f\n" % (col(bg), col(ink))
-                    + text.replace("%s", col(ink))} for bg, ink in SIDES])
+                    + text.replace("%s", col(ink))} for bg, ink in pages])
     return path
 
 
@@ -532,6 +537,171 @@ def stretched_row(scheme, before, after):
 
 stretched_row("Mariana", V.SCHEME, V.ORIGINAL)      # a dark page, light next
 stretched_row("Breakers", V.ORIGINAL, V.INVERT)     # a light page, dark next
+
+
+# ------------------------------------------------- a page landed again
+#
+# Every appearance change, zoom, refit and reload lands pages again: the new
+# raster's paper replaces the old one's (deliver), whatever it was.
+
+def restart(v):
+    """The worker again, after stop(): _ensure_worker never restarts a
+    finished thread (the review's hostile.py)."""
+    v._stopped = False
+    if v.worker is not None:
+        v.worker.join(10)
+    v.worker = None
+
+
+def shown_side(v, page):
+    """The side of the paper the page's sheet shows, from its pixels."""
+    url = v.sheet(page)[0]
+    return "light" if light(landed_paper(url)) else "dark"
+
+
+def landed_again(label, v, pages=(0, 1, 2)):
+    for page in pages:
+        got = palette_name(bands_of(v, page))
+        want = shown_side(v, page)
+        check("bands-5 %s, p%d %s: its paper's bands (%s)"
+              % (label, page + 1, v.sheet(page)[1], want),
+              got == want and v.sheet(page)[1] == V.SHEET_RASTER,
+              "%s, %r" % (got, v.papers.get(page)))
+
+
+def relanding(scheme):
+    ident[0] += 1
+    v = viewer("sides", scheme, ident[0])
+    appear(v, V.ORIGINAL)
+    run_batch(v, [0, 1, 2])
+    stop(v)
+    # An appearance chosen: the pages in view stretched, then landed again.
+    appear(v, V.INVERT)
+    v._ranges = [(0, 2)]
+    v.invalidate(stretch=True)
+    restart(v)
+    run_batch(v, [0, 1, 2])
+    stop(v)
+    landed_again("%s original -> invert, stretched" % scheme, v)
+    # A zoom: stretched and landed again, on pages landed twice before.
+    v.set_zoom(1.25)
+    restart(v)
+    run_batch(v, [0, 1, 2])
+    stop(v)
+    landed_again("%s invert, then a zoom" % scheme, v)
+    # An appearance chosen with every raster dropped (a tint or a reload's
+    # path: invalidate without stretch).
+    appear(v, V.ORIGINAL)
+    v.invalidate()
+    restart(v)
+    run_batch(v, [0, 1, 2])
+    stop(v)
+    landed_again("%s invert -> original, dropped" % scheme, v)
+    v.close()
+
+
+def reloading(scheme):
+    """The file replaced by the same pages in reverse: p1 white -> teal."""
+    ident[0] += 1
+    path = os.path.join(BUILT, "reloaded %s.pdf" % scheme)
+    shutil.copyfile(DOCS["sides"][0], path)
+    DOCS["reloaded"] = (path, len(SIDES), range(len(SIDES)))
+    v = viewer("reloaded", scheme, ident[0])
+    appear(v, V.ORIGINAL)
+    run_batch(v, [0, 1, 2])
+    stop(v)
+    before = [shown_side(v, page) for page in range(3)]
+    shutil.copyfile(build_sides(list(reversed(SIDES)), "reversed.pdf"), path)
+    v.reload()
+    deadline = time.time() + 30
+    while time.time() < deadline and v.disk[0] == V.declined.RELOADING:
+        with contextlib.redirect_stdout(io.StringIO()):
+            sublime.drain()
+        time.sleep(0.02)
+    restart(v)
+    run_batch(v, [0, 1, 2])
+    stop(v)
+    after = [shown_side(v, page) for page in range(3)]
+    check("bands-5 %s reload: the pages' sides moved (%s -> %s)"
+          % (scheme, before, after), before != after)
+    landed_again("%s reload of the pages in reverse" % scheme, v)
+    v.close()
+
+
+for scheme in SCHEMES:
+    relanding(scheme)
+    reloading(scheme)
+
+
+# ------------------------------------------------- a raster it cannot read
+
+def png_of(rows, filt):
+    """An RGB PNG of `rows`, every row's filter byte `filt` (1 is Sub, whose
+    stored bytes are each pixel less the one before)."""
+    import struct
+    import zlib
+    raw = b""
+    for row in rows:
+        line = b"".join(bytes(px) for px in row)
+        if filt == 1:
+            line = bytes((line[k] - (line[k - 3] if k >= 3 else 0)) & 255
+                         for k in range(len(line)))
+        raw += bytes([filt]) + line
+
+    def chunk(tag, data):
+        return (struct.pack(">I", len(data)) + tag + data
+                + struct.pack(">I", zlib.crc32(tag + data) & 0xFFFFFFFF))
+    return (b"\x89PNG\r\n\x1a\n"
+            + chunk(b"IHDR", struct.pack(">IIBBBBB", len(rows[0]), len(rows),
+                                         8, 2, 0, 0, 0))
+            + chunk(b"IDAT", zlib.compress(raw)) + chunk(b"IEND", b""))
+
+
+class Unreadable:
+    """Draws a black page, readable, when inverted, and a white one whose
+    rows are filtered (png_paper gives None, as on Poppler) when not."""
+    name = "mupdf"
+    supports_invert = supports_tint = supports_links = supports_stext = True
+    supports_pictures = False
+    speed_factor = 1.0
+    BLACK = png_of([[(0, 0, 0)] * 8] * 8, 0)
+    WHITE = png_of([[(255, 255, 255)] * 8] * 8, 1)
+
+    def render(self, pdf, pages, width, invert=False, page_count=None,
+               password=None, max_pixels=R.MAX_RASTER_PIXELS):
+        got = R.Rendered()
+        for n in pages:
+            got[n] = self.BLACK if invert else self.WHITE
+        return got
+
+
+def unreadable_row():
+    ident[0] += 1
+    v = V.Viewer(FakeView(ident[0], "Mariana"), DOCS["sides"][0], Unreadable())
+    v.layout = Layout([Box() for _ in range(3)], chrome=24.0)
+    v.layout.set_width(WIDTH)
+    v.width = WIDTH
+    appear(v, V.INVERT)
+    run_batch(v, [0])
+    stop(v)
+    first = v.papers.get(0)
+    appear(v, V.ORIGINAL)
+    v.invalidate()
+    restart(v)
+    run_batch(v, [0])
+    stop(v)
+    read = R.png_paper(Unreadable.WHITE)
+    got = palette_name(bands_of(v, 0))
+    check("bands-6 a filtered PNG after a dark one: png_paper None, the "
+          "original's PAPER recorded, the light bands",
+          first == (0, 0, 0) and read is None and v.papers.get(0) == V.PAPER
+          and got == "light",
+          "first %r, read %r, recorded %r, %s"
+          % (first, read, v.papers.get(0), got))
+    v.close()
+
+
+unreadable_row()
 
 shutil.rmtree(BUILT, True)
 mism = [r for r in CASES if r[7] != r[6]]

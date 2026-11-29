@@ -2298,7 +2298,6 @@ def build_dark_photo(name, iw=306, base=22, spread=15, seed=7):
     return os.path.join(BUILT, name)
 
 
-@needs_mupdf
 def build_png(rows, ctype=2, depth=8, interlace=0, filters=None):
     """A PNG of `rows` (lists of pixels, 3 or 4 channels), each row's filter
     byte from `filters` (default 0) -- written as given, not encoded: a
@@ -2367,9 +2366,43 @@ class TestPngPaper(unittest.TestCase):
         png = build_png(self.page((20, 20, 20), (200, 210, 220), share=0.6,
                                   width=97, height=131))
         whole = renderer.png_paper(png)
-        with mock.patch.object(renderer, "_PNG_PIECE", 7):
+        with mock.patch.object(renderer, "_PNG_PIECE", 7), \
+                mock.patch.object(renderer, "_PNG_FEED", 7):
             self.assertEqual(renderer.png_paper(png), whole)
         self.assertEqual(whole, (20, 20, 20))
+
+    def test_memory_is_bounded_whatever_the_size(self):
+        """MuPDF writes a raster as one IDAT. Fed whole, every piece taken
+        out copied the rest of it (the review's F2: twice the PNG at its
+        peak, 92 MB on a 45.6 MB one). A 6.6 MB one-IDAT PNG of rows that
+        barely compress (16 rows of noise repeated, 4.5 KB each) is read under
+        2 MB at its peak, the PNG itself not counted."""
+        import random
+        import tracemalloc
+        rng = random.Random(1)
+        width, height = 1500, 2000
+        noise = [bytes([0]) + bytes(rng.randrange(200, 256)
+                                    for _ in range(width * 3))
+                 for _ in range(16)]
+
+        def chunk(tag, data):
+            return (struct.pack(">I", len(data)) + tag + data
+                    + struct.pack(">I", zlib.crc32(tag + data) & 0xFFFFFFFF))
+        png = (b"\x89PNG\r\n\x1a\n"
+               + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 2,
+                                            0, 0, 0))
+               + chunk(b"IDAT", zlib.compress(
+                   b"".join(noise[y % 16] for y in range(height)), 1))
+               + chunk(b"IEND", b""))
+        self.assertGreater(len(png), 6 * 1000 * 1000)
+        tracemalloc.start()
+        try:
+            got = renderer.png_paper(png)
+            peak = tracemalloc.get_traced_memory()[1]
+        finally:
+            tracemalloc.stop()
+        self.assertIsNotNone(got)
+        self.assertLess(peak, 2 * 1000 * 1000, "peak %.1f MB" % (peak / 1e6))
 
     @needs_mupdf
     def test_mupdf_rasters(self):
@@ -2387,6 +2420,7 @@ class TestPngPaper(unittest.TestCase):
         self.assertGreaterEqual(sum(renderer.png_paper(tinted)) / 3.0, 128)
 
 
+@needs_mupdf
 class TestOneVerdictAtEveryWidth(unittest.TestCase):
     """The side is read on a fixed 400 px verdict raster (hue rev4, rule
     R2, his decision): one verdict at every zoom, by construction. And on
