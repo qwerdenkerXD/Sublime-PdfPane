@@ -261,6 +261,7 @@ class FakeView(sublime.ViewPhantoms):  # the buffer's phantoms (harness)
         self._sel = Selection()
         self._text = ""
         self.y = 0.0
+        self.shown = True       # a selected sheet of its group (in sight)
 
     def own(self, key):
         """The view's OWN value, not what it inherits."""
@@ -278,6 +279,8 @@ class FakeView(sublime.ViewPhantoms):  # the buffer's phantoms (harness)
         return self.style_now()
 
     def id(self): return self._id
+    def sheet(self): return FakeSheet(self._id)
+    def element(self): return None             # a view, not a widget
     def buffer_id(self): return self._id    # one buffer per fake view
     def is_valid(self): return True
     def window(self): return self._w
@@ -306,6 +309,11 @@ class FakeView(sublime.ViewPhantoms):  # the buffer's phantoms (harness)
             self._text = a["text"]
 
 
+class FakeSheet:
+    def __init__(self, sheet_id): self._id = sheet_id
+    def id(self): return self._id
+
+
 class FakeWindow:
     _next = [10]
 
@@ -320,6 +328,18 @@ class FakeWindow:
 
     def id(self): return self._id
     def is_valid(self): return True
+
+    def active_view(self):
+        return next((view for view in VIEWS
+                     if view.window() is self and view.tab), None)
+
+    def get_view_index(self, view):
+        return (0, 0) if view.window() is self else (-1, -1)
+
+    def selected_sheets_in_group(self, group):
+        """The views of this window `shown` (in sight), as sheets."""
+        return [view.sheet() for view in VIEWS
+                if view.window() is self and view.tab and view.shown]
 
     def project_data(self):
         # Per call (N5): None with no project, the dict once one is set.
@@ -351,6 +371,7 @@ class FakeBackend:
 
 
 PUSHED = []
+STRETCHED = []          # each recorded invalidate's stretch, in order
 # The poll heartbeat and the buffer repair are not scheme code: an
 # activation (listener.on_activated_async) queues ensure_buffer and the
 # restyle exactly as in the editor, and the fake keeps the first two out.
@@ -365,7 +386,9 @@ def open_tab(window, loaded=True):
     viewer = V.Viewer(view, "/tmp/x.pdf", FakeBackend())
     V.VIEWERS[view.id()] = viewer
     viewer.apply_phantoms = lambda: PUSHED.append(("phantoms", view.id()))
-    viewer.invalidate = lambda: PUSHED.append(("invalidate", view.id()))
+    viewer.invalidate = lambda keep_anchor=True, stretch=False: (
+        PUSHED.append(("invalidate", view.id())),
+        STRETCHED.append(stretch))
     viewer.prepare_sync = lambda: None
     viewer.ensure_buffer = lambda: False
     if loaded:
@@ -668,9 +691,7 @@ def setup(tinted=True, project=None):
     for name in (BREAKERS, SIXTEEN, MARIANA):
         prefs_set("color_scheme", name)
         tick(3000)
-    if tinted:
-        viewer.invert = True
-        viewer.refresh_placeholder()
+    appear("scheme" if tinted else None)
     tick(3000)
     del ARMS[:]
     return window, tab, viewer
@@ -768,13 +789,31 @@ def reset():
     OS[0] = "light"
     SWITCH.update(CLOSE_ACT=False, LIST_MS=0)
     del VIEWS[:]            # the views of earlier checks are gone with them
+    PDFPANE.erase("page_appearance")
+    V._previewed[0] = None
+    V._seen_choice[0] = None
     PREFS.clear()
     PREFS.put(color_scheme=MARIANA, light_color_scheme=BREAKERS,
               dark_color_scheme=MARIANA)
-    del PUSHED[:], ERRORS[:], ARMS[:], WRITES[:], READS[:]
+    del PUSHED[:], ERRORS[:], ARMS[:], WRITES[:], READS[:], STRETCHED[:]
     shutil.rmtree(FOLDER, True)         # the fixture's own scratch folder
     _born.clear()
     sublime.index_resources()
+
+
+PDFPANE = sublime.load_settings("PdfPane.sublime-settings")
+
+
+def appear(value):
+    """page_appearance through the SETTING, as the reader sets it (hue rev3,
+    F3: a Viewer attribute set by hand is undone by the next restyle); None
+    erases it. Every tab restyled, as the settings callback does."""
+    if value is None:
+        PDFPANE.erase("page_appearance")
+    else:
+        PDFPANE.set("page_appearance", value)
+    V._previewed[0] = None
+    V.restyle_all()
 
 
 def guarded(name, fn):

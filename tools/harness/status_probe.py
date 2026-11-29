@@ -28,6 +28,7 @@ from buffer_view import BAR
 import laid_out
 import PdfPane.core.viewer as V
 from PdfPane.core.layout import Layout
+from appearance_fixture import appear
 
 FAIL = []
 COUNT = {"status": 0, "setting": 0}
@@ -250,7 +251,7 @@ themed.tab_place.visible = (0, 2)
 themed._ranges = [themed.tab_place.visible]
 PUSHED = []
 themed.apply_phantoms = lambda: PUSHED.append("phantoms")
-themed.invalidate = lambda: PUSHED.append("invalidate")
+themed.invalidate = lambda **kw: PUSHED.append("invalidate")
 
 themed.refresh_placeholder()
 check("nothing to do when the scheme has not moved",
@@ -262,7 +263,7 @@ check("an unloaded page is paper, not the editor background",
       themed.placeholder == V.solid_png(V.PAPER),
       "background is #303841 here")
 
-# Now the reader switches to a light scheme, with invert OFF.
+# Now the reader switches to a light scheme, in the original appearance.
 #
 # NOTHING should happen, and that is the finding rather than a gap: once the
 # placeholder is paper, an untinted page has no scheme-dependent part left.
@@ -273,14 +274,13 @@ themed.view.style = lambda: {"background": "#ffffff"}
 check("a re-theme moves nothing when the page is not tinted",
       themed.restyle() is False and PUSHED == [], repr(PUSHED))
 
-# Tinted dark mode is the case that does move: there the paper IS the
+# The scheme appearance is the case that does move: there the paper IS the
 # editor background, so a new scheme means new rasters. This is what the
 # old `tint` guard got right and it must keep working.
-themed.invert = True
-themed.refresh_placeholder()
+appear(themed, "scheme")
 del PUSHED[:]
 themed.view.style = lambda: {"background": "#101820"}
-check("a re-theme in tinted dark mode is noticed",
+check("a re-theme in the scheme appearance is noticed",
       themed.restyle() is True, "restyle() said False")
 check("and re-rasterises, because the pages themselves are stale",
       PUSHED == ["invalidate"], repr(PUSHED))
@@ -289,14 +289,13 @@ check("once, not on every look", themed.restyle() is False and PUSHED == [],
       repr(PUSHED))
 
 # The marks follow the paper, which is the half of "bands are scheme-
-# independent" that was wrong: with invert on, the paper IS derived from the
+# independent" that was wrong: in the scheme appearance the paper IS derived from the
 # scheme, so a wash tuned for white disappears into a dark page. Every other
-# probe runs with invert off, so without this the dark palette would never
+# probe runs in the original appearance, so without this the dark palette would never
 # be exercised at all and the swap could quietly stop happening.
 check("a tinted page takes the dark-paper marks",
       themed.bands is V.DARK_PAPER_BANDS)
-themed.invert = False
-themed.refresh_placeholder()
+appear(themed, "original")
 check("and an ordinary page takes the light ones",
       themed.bands is V.LIGHT_PAPER_BANDS)
 check("which are the constants the rest of the package still names",
@@ -310,44 +309,36 @@ check("an unsaved mark is not the colour of a search hit, on either paper",
       V.LIGHT_PAPER_BANDS["pending"] != V.LIGHT_PAPER_BANDS["all"]
       and V.DARK_PAPER_BANDS["pending"] != V.DARK_PAPER_BANDS["all"])
 
-# `invert: "auto"` was a load-time decision only: a reader who set it and
-# then switched to a light scheme kept a document remapped for a dark one.
-# Under "invert_style": "simple", where the tint is None on both sides, so
-# only the invert itself says the rasters are stale: the inversion is baked
-# into the PNG (mutool draw -I), and a restyle that left the cache kept
-# every drawn page in the old polarity (invert_auto_probe.py).
+# page_appearance "auto" follows the scheme at every restyle, not only at
+# load (the bug of invert "auto" before it): a reader who switched to a
+# light scheme must not keep pages remapped for a dark one, and the rasters
+# of the old look must go.
 auto = V.Viewer(FakeView(), "/tmp/a.pdf", FakeBackend())
 auto.layout = Layout([Box() for _ in range(4)], chrome=24.0)
 auto.layout.set_width(800)
 auto.width = 800
 auto.apply_phantoms = lambda: None
 DROPPED = []
-auto.invalidate = lambda: (DROPPED.append("invalidate"),
-                           V.Viewer.invalidate(auto))
-V.settings().set("invert", "auto")
-V.settings().set("invert_style", "simple")
-auto.view.style = lambda: {"background": "#101820"}
-auto.invert = auto._initial_invert()
-auto.refresh_placeholder()
-check("auto follows a dark scheme at load", auto.invert is True)
-auto.cache[0] = "data:image/png;base64,INVERTED"   # a page drawn dark
-auto.view.style = lambda: {"background": "#fdf6e3"}
+auto.invalidate = lambda **kw: (DROPPED.append("invalidate"),
+                                V.Viewer.invalidate(auto, **kw))
+auto.view.style = lambda: {"background": "#101820",
+                           "foreground": "#d8dee9"}
+appear(auto, "auto")
+check("auto follows a dark scheme at load (readable)", auto.appearance == "readable")
+auto.cache[0] = "data:image/png;base64,TINTED"      # a page drawn dark
+auto.view.style = lambda: {"background": "#fdf6e3",
+                           "foreground": "#586e75"}
 auto.restyle()
-check("and follows the scheme when it changes", auto.invert is False)
-check("and drops the rasters drawn in the old polarity",
+check("and follows the scheme when it changes", auto.appearance == "original")
+check("and drops the rasters drawn in the old look",
       DROPPED == ["invalidate"] and not auto.cache,
       "invalidate %s, cache %s" % (DROPPED, sorted(auto.cache)))
 
-# But not over the reader. set_invert writes pdf_pane_invert, and a tab
-# whose inversion was chosen by hand must keep it.
+# The per-tab key of the old toggle is not read: the appearance is global.
 auto.view.settings().set("pdf_pane_invert", True)
-auto.invert = True
-auto.view.style = lambda: {"background": "#fdf6e3"}
 auto.restyle()
-check("a tab told what to do is not overruled by the scheme",
-      auto.invert is True)
-V.settings().set("invert", "off")
-V.settings().set("invert_style", "scheme")
+check("pdf_pane_invert on a tab is not read", auto.appearance == "original")
+appear(auto, None)
 
 # ----------------------------------------------------------------------
 # a transient message stops being permanent
@@ -396,7 +387,7 @@ check("and its own timer does",
 # ----------------------------------------------------------------------
 # the page gets an edge, where the paper does not already show
 # ----------------------------------------------------------------------
-# Scheme-matched dark mode makes the paper IDENTICAL to the editor
+# The scheme appearance makes the paper IDENTICAL to the editor
 # background by design, so page, gap and surround are one colour and
 # nothing says where one page stops. Where they contrast, the boundary is
 # already there and a border would be decoration.
@@ -418,18 +409,16 @@ edged.view.style = lambda: {"background": "#fdfdfd"}
 edged.refresh_placeholder()
 check("a white page on a light scheme gets one", edged.edge is not None)
 
-# Tinted dark mode: paper IS the background, the case this exists for.
-edged.invert = True
+# The scheme appearance: paper IS the background, the case this exists for.
 edged.view.style = lambda: {"background": "#303841"}
-edged.refresh_placeholder()
+appear(edged, "scheme")
 check("and a tinted page always does -- its paper is the background",
       edged.edge is not None)
 check("the line is drawn against the PAPER, not the surround",
       edged.edge == V.translucent_png((255, 255, 255, 60)),
       "dark paper takes a light line")
-edged.invert = False
 edged.view.style = lambda: {"background": "#fdfdfd"}
-edged.refresh_placeholder()
+appear(edged, "original")
 check("and light paper takes a dark one",
       edged.edge == V.translucent_png((0, 0, 0, 70)))
 
@@ -478,13 +467,13 @@ check("so the bar says which section the reader is in",
       "Convergence" in line, repr(line))
 check("marked as a section, so it does not read as another mode flag",
       "\u00a7 Convergence" in line, repr(line))
-toc.invert = True
+appear(toc, "invert")
 toc.tab_place._status_line = None
 toc.update_status()
 both = toc.view._st.get("pdfpane", "")
 check("and where-you-are comes before what-mode-it-is-in",
       both.index("\u00a7") < both.index("inverted"), repr(both))
-toc.invert = False
+appear(toc, "original")
 toc.tab_place._status_line = None
 toc.update_status()
 check("and cuts a long title rather than filling the bar",
@@ -603,13 +592,13 @@ check("a failed page under the reader is named in the bar",
       "could not be drawn" in said, repr(said))
 # "WHERE the reader is comes first, then what MODE the tab is in" is the
 # order update_status() states, and this belongs to the page, not the tab.
-broke.invert = True
+appear(broke, "invert")
 broke.update_status()
 ordered = broke.view._st.get("pdfpane", "")
 check("and beside the page it is about, ahead of the tab's modes",
       ordered.index("could not be drawn") < ordered.index("inverted"),
       repr(ordered))
-broke.invert = False
+appear(broke, "original")
 broke.update_status()       # let the line settle before counting writes
 
 # The guard is the reason this line is affordable at eight ticks a second

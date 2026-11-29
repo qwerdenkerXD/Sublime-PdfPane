@@ -74,7 +74,7 @@ HINT = ("\n\nTo stop PdfPane taking over .pdf tabs, run 'PdfPane: Disable "
 LINUX_HELP = R._INSTALL_HELP_DEFAULT
 WIN_HELP = R._INSTALL_HELP["win32"]
 U_STATUS = "PdfPane: no PDF renderer found -- see the console (ctrl+`)"
-LOST = "searching, links, annotations, the outline, dark mode and SyncTeX"
+LOST = "searching, links, annotations, the outline, the scheme, readable and invert appearances and SyncTeX"
 SELF_CHECK = ' -- see "PdfPane: Self-check"'
 
 

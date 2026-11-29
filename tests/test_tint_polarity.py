@@ -1,31 +1,29 @@
-"""What dark mode does to a photograph, measured rather than assumed.
+"""What the scheme appearances do to a photograph, measured rather than
+assumed.
 
 renderer.py cannot ask a page whether it is paper or a picture, so its
-tinted render decides per page from one number: the modal band of a coarse
-luminance histogram of the page it just rasterised. Band >= 8 of 15 means
-"this is a light page", and the page is luminance-inverted before both
-colours are mapped on. That rule is right for the thing it was written for
--- measured below, a text page and a dark slide sit at bands 15 and 1, with
-91% and 92% of the samples in that one band -- and it has never been asked
-about a page that is a photograph, where there is no such band.
+tinted render decides per page from one number: the modal band of a luma
+histogram of a fixed, jittered grid of the page on a 400 px verdict raster
+(hue rev4). Band >= 8 of 15 means "this is a light page", and a page whose
+band is on the other side from the scheme's paper is luminance-inverted
+before both colours are mapped on. Measured on rev4's raster, a text page
+sits at band 15 with 85-100% of the grid there, a dark slide at band 1 with
+64-92%.
 
-`photograph.pdf` is that page: one continuous-tone scene at two exposures,
-full bleed, no paper anywhere. Its modal bands hold 18% and 34% of the
-samples, so the rule is deciding on a plurality of a third rather than on a
-landslide, and the two exposures fall on opposite sides of the threshold.
+`photograph.pdf` is one continuous-tone scene at two exposures, full bleed,
+no paper anywhere. Its modal bands hold 20% and 37% of the grid, so a rule
+deciding on a plurality would decide on a third, and the two exposures
+fall on opposite sides of the band threshold.
 
 **What that cost, until the rule was fixed.** Page 2 is lifted, its modal
-band is 10, and dark mode therefore luminance-inverted it: the sun came out
-at (57,63,65) against (253,250,236) in the plain render, and the whole frame
-was a photographic negative. Page 1 of the same scene, being darker, was
-left alone -- one scene, two exposures, opposite ways up.
-
-These tests were written as characterisation tests, pinning that behaviour
-rather than endorsing it, and naming the fix: require a landslide rather
-than a plurality. The corpus separates cleanly -- 18% and 34% for the
-photographs against 81% to 100% for every document page -- so `_TINT_JS`
-now asks for 55% before it flips anything, and the two tests that pinned
-the defect assert its absence instead.
+band is 10, and the first dark mode luminance-inverted it: the sun came out
+at (57,63,65) against (253,250,236), the whole frame a photographic
+negative, while page 1 of the same scene was left alone. `_TINT_JS` asks for
+a landslide, 55%, before it flips anything: the corpus separates at 37%
+(the brighter photograph) against 61% (the lowest document page), and the
+tests that pinned the defect assert its absence. A photograph that is
+mostly ONE dark tone (a night sky) is a landslide and is flipped like a
+dark slide (hue design rev5.1, section 2.6, declared).
 
 The rule itself is duplicated in `predicted_flip` below, which is normally
 how a test stops testing anything. It does not here, because every case
@@ -55,10 +53,9 @@ COUNTS[PHOTOGRAPH] = 2
 INK = 0xd8dee9                  # Mariana foreground, as in test_renderer
 PAPER = 0x303841                # Mariana background
 
-WIDTH = 400                     # the rule reads a fixed 24 px grid of the
-                                # rasterised page, so the width it is asked
-                                # at is part of the input: 400 px is 17x24
-                                # samples on A4, mid-range for a pane
+WIDTH = 400                     # the verdict raster's own width (hue
+                                # rev4): the plain render at 400 px is the
+                                # raster the rule reads, pixel for pixel
 
 
 def luminance(pixel):
@@ -79,17 +76,26 @@ class TestPhotographicPolarity(unittest.TestCase):
         return before, after, w, h
 
     def predicted_flip(self, before, w, h):
-        """_TINT_JS's rule, on the same pixels it would see.
+        """_TINT_JS's rule, on the same pixels it would see: `before` is the
+        400 px render, which is the verdict raster itself (hue rev4).
 
-        STEP 24, sixteen bands of the green channel, first maximum wins the
-        tie -- all three details matter, and all three are asserted against
-        the real output by every test that calls this.
+        A fixed 24 x 32 grid of the page, each point jittered inside its
+        cell by the same R2 sequence, sixteen bands of Rec. 709 luma, first
+        maximum wins the tie -- every detail matters, and each is asserted
+        against the real output by every test that calls this.
         """
+        def jit(k, axis):
+            a = 0.7548776662466927 if axis else 0.5698402909980532
+            return 0.1 + 0.8 * ((0.5 + a * (k + 1)) % 1)
         hist = [0] * 16
         total = 0
-        for y in range(0, h, 24):
-            for x in range(0, w, 24):
-                hist[before[y][x][1] // 16] += 1
+        for gy in range(32):
+            for gx in range(24):
+                k = gy * 24 + gx
+                x = min(w - 1, int((gx + jit(k, 0)) * w / 24))
+                y = min(h - 1, int((gy + jit(k, 1)) * h / 32))
+                r, g, b = before[y][x]
+                hist[min(15, int((0.2126 * r + 0.7152 * g + 0.0722 * b) // 16))] += 1
                 total += 1
         modal = 0
         for k in range(1, 16):
@@ -213,6 +219,49 @@ class TestPhotographicPolarity(unittest.TestCase):
         self.assertGreater(first * second, 0.5,
                            "expected the same polarity for both exposures, "
                            "got %+.3f and %+.3f" % (first, second))
+
+
+@needs_mupdf
+class TestPhotographicPolarityLight(TestPhotographicPolarity):
+    """The same pages on a LIGHT scheme (Breakers). The rule's other half: a
+    page is flipped only when its background is on the other side from the
+    paper, and the tint runs uphill, so these photographs -- no dominant
+    tone -- are not negatives here either. Before the hue fix every page on a light
+    scheme went through a downhill tint, and both exposures came out as
+    photographic negatives (polarity -1.000)."""
+
+    INK, PAPER = 0x333333, 0xfcfdfd
+
+    def renders(self, pdf, page):
+        count = COUNTS[pdf]
+        plain = MUPDF.render(pdf, [page], WIDTH, page_count=count)[page]
+        tinted = MUPDF.render_tinted(pdf, [page], WIDTH, self.INK,
+                                     self.PAPER, page_count=count)[page]
+        w, h, before = decode_rgb_png(plain)
+        _w, _h, after = decode_rgb_png(tinted)
+        return before, after, w, h
+
+    def predicted_flip(self, before, w, h):
+        """On light paper the flip is the dark page's, not the light one's."""
+        modal, share, light_flip = super().predicted_flip(before, w, h)
+        return modal, share, modal < 8 and share >= 0.55
+
+    # The two whose expectation turns round on light paper; the photograph
+    # tests are inherited as they stand.
+    test_a_text_page_is_a_landslide_and_is_flipped = None
+    test_a_dark_slide_is_a_landslide_and_is_left_alone = None
+
+    def test_a_text_page_is_on_the_papers_side_and_is_left_alone(self):
+        for pdf, page in ((INHERITED, 1), (OUTLINE, 1), (SCANNED, 1),
+                          (ROTATED, 11)):
+            modal, _share, got = self.check(pdf, page)
+            self.assertEqual(modal, 15, os.path.basename(pdf))
+            self.assertGreater(got, 0, os.path.basename(pdf))
+
+    def test_a_dark_slide_is_off_the_papers_side_and_is_flipped(self):
+        modal, _share, got = self.check(SLIDES, 1)
+        self.assertEqual(modal, 1)
+        self.assertLess(got, 0)
 
 
 if __name__ == "__main__":

@@ -1,14 +1,14 @@
 """Export page as PNG writes the document's own colours.
 
 An export goes into someone else's document, so it gets what print gets:
-the page as the file draws it, never the tab's dark mode. Until 2026-10-17
+the page as the file draws it, never the tab's page appearance. Until 2026-10-17
 it passed the tab's `invert` on to the backend, which is `mutool draw -I`
 -- a plain inversion that is neither the document nor the tinted page the
 tab shows: verify.pdf's white corner came out black.
 
 Driven through the real command, the real Viewer and the real MuPDF
-backend, on a tab in each dark mode (the plain inversion and the
-scheme-matched tint) and on both polarities of paper: verify.pdf's white
+backend, on a tab in the invert and the scheme appearance (the plain
+inversion and the scheme's tint) and on both polarities of paper: verify.pdf's white
 page and slides.pdf's dark slide. The written file must be byte for byte
 the backend's plain render, and a known pixel of it the document's.
 
@@ -34,6 +34,7 @@ import PdfPane.core.viewer as V
 import PdfPane.core.pdfpane as P
 from PdfPane.core.layout import Layout
 from PdfPane.core.renderer import detect_backend, PasswordRequired
+from appearance_fixture import appear
 
 REPO = os.path.realpath(os.path.join(
     os.path.dirname(os.path.abspath(__file__)), "PdfPane"))
@@ -143,8 +144,13 @@ try:
             v.layout = Layout(boxes, chrome=24.0)
             v.layout.set_width(WIDTH)
             v.width = WIDTH
-            v.invert = True                 # the tab is in dark mode
-            v.tint = tint
+            # The tab in that appearance, through the setting (hue rev3);
+            # the export must ignore it.
+            appear(v, "scheme" if tint is not None else "invert")
+            gate = (v.appearance, v.tint) == (
+                "scheme" if tint is not None else "invert", tint)
+            check("%s, %s: the tab really is in that appearance"
+                  % (name, mode), gate, repr((v.appearance, v.tint)))
             V.VIEWERS[ident] = v
             target = os.path.join(OUT, "%s %s.png" % (name, mode))
             lines = export(v, target)
@@ -160,10 +166,12 @@ try:
             got = decode_rgb_png(written)[2][0][0] if written else None
             check("%s: its corner is the document's %r" % (label, corner),
                   got == corner, repr(got))
-            check("%s: and the tab is still in dark mode" % label,
-                  v.invert is True and v.tint == tint)
+            check("%s: and the tab is still in its appearance" % label,
+                  v.appearance == ("scheme" if tint is not None else "invert")
+                  and v.tint == tint)
             del V.VIEWERS[ident]
 finally:
+    V.settings().erase(V.APPEARANCE_SETTING)
     shutil.rmtree(OUT, ignore_errors=True)
 
 print()

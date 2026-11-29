@@ -570,7 +570,7 @@ def p20():
 def p21():
     PREFS.put(color_scheme="auto")
     W = FakeWindow(); t, v = open_tab(W); settle()
-    v.invert = True; v.refresh_placeholder(); settle()
+    appear("scheme"); settle()
     del PUSHED[:]
     switch(color_scheme=SIXTEEN); switch(color_scheme="auto")
     check("P21 auto, a fixed scheme hovered and escaped: no tint from it, "
@@ -713,7 +713,7 @@ def p27():
 @checking("P28")
 def p28():
     W = FakeWindow(); t, v = open_tab(W); settle()
-    v.invert = True; v.refresh_placeholder(); settle()
+    appear("scheme"); settle()
     del PUSHED[:]
     settled = dict(V._scheme_settled)
     for name in HOVERED[:5]:
@@ -1299,7 +1299,7 @@ def fuzz_one(seed, two_tabs):
     tabs = [t]
     if two_tabs:
         t2, v2 = open_tab(W)
-        v2.invert = True; v2.refresh_placeholder()
+        appear("scheme")
         quiet()
         tabs.append(t2)
     picker = None
@@ -1416,7 +1416,7 @@ checking("P30d-600")(lambda: p30d(600))
 def p30d_two():
     W, t, v = setup()
     t2, v2 = open_tab(W); quiet()
-    v2.invert = True; v2.refresh_placeholder(); quiet()
+    appear("scheme"); quiet()
     p = Picker(W, [t, t2])
     p.highlight(BREAKERS); tick(250 + 1500)
     p.highlight(SIXTEEN); tick(600)
@@ -1816,7 +1816,7 @@ def p30h_browse():
 def p30i():
     W, t, v = setup()
     t2, v2 = open_tab(W); quiet()
-    v2.invert = True; v2.refresh_placeholder(); quiet()
+    appear("scheme"); quiet()
     t2.settings().set("color_scheme", NEVER)         # a console or plugin set on tab 2
     tick(50)
     p = Picker(W, [t, t2])                           # its first preview takes NEVER as original

@@ -118,8 +118,7 @@ check("and waits for nothing", sublime._delayed == [])
 # ----------------------------------------------------------------------
 # the reader switches, and the tab's own style() does not show it
 # ----------------------------------------------------------------------
-viewer.invert = True                        # scheme-matched dark mode
-viewer.refresh_placeholder()
+appear("scheme")                            # through the setting (hue rev3)
 check("tinted from Mariana", viewer.tint == tint(MARIANA), repr(viewer.tint))
 del PUSHED[:]
 switch(color_scheme=BREAKERS)

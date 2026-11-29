@@ -394,6 +394,49 @@ class _Settings(dict):
 # to see it again on the next call, and so does the code under test.
 _settings = {}
 def load_settings(name): return _settings.setdefault(name, _Settings())
+#: Every save_settings(name), in order: what a probe checks a write by.
+SAVED = []
+def save_settings(name): SAVED.append(name)
+def decode_value(text):
+    """sublime.decode_value as far as a settings file needs, as measured on
+    4215 (hue rev4, L7): a BOM, an empty or comments-only file (None), line
+    and block comments anywhere outside strings, trailing commas; a
+    ValueError on anything else."""
+    import json as _json, re as _re
+    if text.startswith("\ufeff"):
+        text = text[1:]
+    out, i, n, in_str = [], 0, len(text), False
+    while i < n:
+        c = text[i]
+        if in_str:
+            out.append(c)
+            if c == "\\" and i + 1 < n:
+                out.append(text[i + 1]); i += 2; continue
+            if c == '"':
+                in_str = False
+            i += 1
+        elif c == '"':
+            in_str = True; out.append(c); i += 1
+        elif text.startswith("//", i):
+            j = text.find("\n", i); i = n if j < 0 else j
+        elif text.startswith("/*", i):
+            j = text.find("*/", i + 2); i = n if j < 0 else j + 2
+        else:
+            out.append(c); i += 1
+    text = "".join(out)
+    if not text.strip():
+        return None
+    text = _re.sub(r",(\s*[}\]])", r"\1", text)
+    try:
+        return _json.loads(text)
+    except ValueError as e:
+        raise ValueError(str(e))
+KIND_AMBIGUOUS = (0, "", "")
+KIND_ID_COLOR_GREENISH = 4
+class ListInputItem:
+    def __init__(self, text, value, details="", annotation="", kind=KIND_AMBIGUOUS):
+        self.text, self.value, self.details = text, value, details
+        self.annotation, self.kind = annotation, kind
 ENCODED_POSITION = 1
 TRANSIENT = 4
 def active_window(): return _windows[0] if _windows else None

@@ -18,6 +18,13 @@ class WindowCommand:
     def __init__(self, window=None): self.window = window
     def name(self): return _command_name(type(self))
 class ApplicationCommand: pass
+class CommandInputHandler:
+    """As the real one: every hook a no-op until a subclass gives one."""
+    def preview(self, value): return None
+    def confirm(self, value): pass
+    def cancel(self): pass
+class ListInputHandler(CommandInputHandler):
+    pass
 class EventListener: pass
 class ViewEventListener:
     def __init__(self, view=None): self.view = view

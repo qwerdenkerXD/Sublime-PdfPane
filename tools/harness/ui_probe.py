@@ -363,9 +363,20 @@ check("a second zoom before the first re-render keeps the picture too",
 check("and carries the page that did land", "NEW0" in zv.html(0))
 zv.refit()
 check("a resize refit stretches as well", "OLD1" in zv.html(1))
-zv.set_invert(True)
-check("a colour change does NOT -- the old pixels are the wrong ones",
-      "OLD1" not in zv.html(1) and "NEW0" not in zv.html(0))
+V.settings().set(V.APPEARANCE_SETTING, "scheme")     # through the setting
+zv.restyle()
+check("a new page appearance keeps the pictures in view until the new look "
+      "lands (hue rev3, F8)", zv.appearance == "scheme"
+      and "OLD1" in zv.html(1) and "NEW0" in zv.html(0),
+      "appearance %s" % zv.appearance)
+zv.view.style = lambda: {"background": "#fdf6e3", "foreground": "#586e75"}
+zv.restyle()
+check("a new scheme tint does NOT -- the old pixels are the wrong ones",
+      zv.tint == (0x586e75, 0xfdf6e3)
+      and "OLD1" not in zv.html(1) and "NEW0" not in zv.html(0),
+      "tint %r" % (zv.tint,))
+V.settings().erase(V.APPEARANCE_SETTING)
+del zv.view.style
 
 eview, ev = viewer_on(PDF, ident=78)
 ev.tab_place.visible = (0, 1)

@@ -410,11 +410,14 @@ v.view.style = lambda: {"background": "#303841", "foreground": "#d8dee9"}
 v.restyle()
 v.apply_phantoms()
 memo = dict(v._html)
-v.invert = True                 # the placeholder (tint) and the bands move
+V.settings().set(V.APPEARANCE_SETTING, "scheme")   # placeholder and bands move
 v.restyle()
-check("ap9 inverted: placeholder and bands move, every memo dropped",
-      not any(v._html.get(i) is h for i, h in memo.items()),
-      "memo %d" % len(v._html))
+check("ap9 the scheme appearance: placeholder and bands move, every memo "
+      "dropped", v.appearance == "scheme"
+      and not any(v._html.get(i) is h for i, h in memo.items()),
+      "appearance %s, memo %d" % (v.appearance, len(v._html)))
+V.settings().erase(V.APPEARANCE_SETTING)
+v.restyle()
 
 
 # -- ap11: the memo audit ---------------------------------------------------
@@ -477,11 +480,13 @@ def restyle_dark(v):
 
 
 def invert_on(v):
-    v.set_invert(True)
+    V.settings().set(V.APPEARANCE_SETTING, "invert")    # through the setting
+    v.restyle()
 
 
 def invert_off(v):
-    v.set_invert(False)
+    V.settings().set(V.APPEARANCE_SETTING, "original")
+    v.restyle()
 
 
 def width(v):
@@ -576,7 +581,7 @@ def preview_end(v):
     v.preview_clear("probe-list")
 
 
-# The sheet writers (evict, set_invert, a reload's _drop_rasters) run after
+# The sheet writers (evict, a page appearance, a reload's _drop_rasters) run after
 # the band writers: a page's hits, preview band, annotations and links come
 # with its sheet (C6), so a band writer aimed at a page they left on the
 # placeholder draws nothing, and its row could not see a memo left behind.
@@ -594,13 +599,13 @@ WRITERS = [("deliver", deliver), ("links", links),
            ("preview_hit", preview), ("preview_clear", preview_end),
            ("reveal_hit (the cursor moves)", cursor_move),
            ("evict", evict),
-           ("set_invert on", invert_on), ("set_invert off", invert_off),
+           ("appearance invert", invert_on), ("appearance original", invert_off),
            ("a reload's _drop_rasters", drop_rasters)]
 
 # The writers that must change what some page shows (so a row of theirs
 # could see a memo left behind): the review's F1 additions among them.
 DRAWS = {"deliver", "links", "hits", "annots", "flash", "clear_flash",
-         "restyle light", "set_invert on", "apply_width", "the outline",
+         "restyle light", "appearance invert", "apply_width", "the outline",
          "regap (title size)", "_load_pending (restored marks)",
          "a mark made (_push)", "undo_mark", "redo_mark",
          "click_test's probe band", "preview_hit",

@@ -252,9 +252,11 @@ class AbsurdTintBackend(StubBackend):
         StubBackend.__init__(self, {})
 
     def render_tinted(self, pdf, pages, width, ink, paper, page_count=None,
-                      password=None, max_pixels=R.MAX_RASTER_PIXELS):
+                      password=None, max_pixels=R.MAX_RASTER_PIXELS,
+                      readable=False):
         return real.render_tinted(SLIDES, pages, absurd_width.ABSURD_WIDTH,
-                                  ink, paper, page_count=4, max_pixels=0)
+                                  ink, paper, page_count=4, max_pixels=0,
+                                  readable=readable)
 
 
 sure, why = absurd_width.refusal_guaranteed(real.mode)

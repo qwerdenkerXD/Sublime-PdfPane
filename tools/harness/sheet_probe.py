@@ -10,7 +10,7 @@ the failed sheet (Viewer.sheet, Viewer.bands_held).
 Over the harness's one fake of the buffer's phantoms (pages_fixture.make, as
 trusted_probe). A page is put in a sheet by writing `cache`, `stale` or
 `failed` and dropping its memo, as the product's writers do, or by the
-writers themselves (deliver, evict, set_zoom, set_invert, _drop_rasters,
+writers themselves (deliver, evict, set_zoom, a page appearance, _drop_rasters,
 flush_pending). The reads gate is closed through the product only:
 `_enter(declined.WRITING, ...)` and `_pause()`, with `_next_batch()` proving
 no raster can come.
@@ -436,12 +436,20 @@ def c6_5():
         v.tab_place.visible = (2, 3)
         v.click_test()
 
+    def appearance_invert(v):
+        """The page appearance "invert", through the setting (hue rev3)."""
+        V.settings().set(V.APPEARANCE_SETTING, "invert")
+        try:
+            v.restyle()
+        finally:
+            V.settings().erase(V.APPEARANCE_SETTING)
+
     writers = [("deliver (raster)", deliver_raster),
                ("deliver (lost)", deliver_lost),
                ("evict (raster)", evict_raster),
                ("evict (stretched)", evict_stretched),
                ("set_zoom", lambda v: v.set_zoom(1.25)),
-               ("set_invert", lambda v: v.set_invert(True)),
+               ("a page appearance", appearance_invert),
                ("_drop_rasters", lambda v: v._drop_rasters()),
                ("flush_pending's pop", flush),
                ("click_test on page A", click_a),

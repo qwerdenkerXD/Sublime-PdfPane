@@ -1687,7 +1687,11 @@ class TestSchemeRoutes(unittest.TestCase):
                        "_settle", "_await_listing", "prepare_view",
                        "_settings_changed", "_scheme_settles", "_watch_tab",
                        "_read_after_own_file", "_paper_from_tab_allowed",
-                       "sync_scheme", "_note_readings"}
+                       "sync_scheme", "_note_readings",
+                       # The page appearance's own redraw (hue rev3): a
+                       # preview or a choice restyles the tabs; not a
+                       # colour-scheme route (appearance_probe drives both).
+                       "preview_appearance", "choose_appearance"}
 
     def test_nothing_wakes_the_scheme_off_the_list(self):
         """Every reference to what moves the scheme, in every module of the
@@ -1975,10 +1979,13 @@ class TestSchemeFollowsTheWindow(unittest.TestCase):
                                                   {"SAVE_AS_COPY"},
                                                   {"ASK_PENDING"},
                                                   {"declined", "SOFL"},
-                                                  {"declined", "SOFL_HELD"}):
+                                                  {"declined", "SOFL_HELD"},
+                                                  {"APPEARANCE_SETTING"}):
                     continue                # SUB+'s marks (S-1, S-6), C-7,
                     #                         the mirrored ask (V9-4), our
-                    #                         modal's hold (Call 21)
+                    #                         modal's hold (Call 21), the
+                    #                         page appearance (PdfPane's own
+                    #                         settings, not a tab's scheme)
                 if literal and not str(key.value).endswith("color_scheme"):
                     continue
                 if not literal and not (_refs(key) & keys) \
@@ -4720,7 +4727,10 @@ STATE = {
                 # Filled at a Close Selected's on_window_command and taken
                 # at its post-command, inside one sync command: no reload
                 # comes between.
-                "_CLOSE_SELECTED": "restart"},
+                "_CLOSE_SELECTED": "restart",
+                # The page appearance (hue rev3): the selector's rows; the
+                # synctex settings the last callback saw.
+                "APPEARANCE_ROWS": "constant", "_synctex_seen": "restart"},
     "pdftext": {"TYPOGRAPHIC_LIGATURES": "constant",
                 "_AMBIGUOUS_IN_OT1": "constant", "_COMBINING": "constant",
                 "_DOTLESS": "constant", "_LIGATURES": "constant",
@@ -4755,6 +4765,13 @@ STATE = {
                   "_WIDTH_SEEN": "restart", "_WIDTH_SETS": "restart",
                   "_keep": "restart"},
     "viewer": {"CLOSED": "carried", "DARK_PAPER_BANDS": "constant",
+               # The page appearance (hue rev3): a new generation starts
+               # with no preview, says an old key and an unknown value once
+               # again, and reads the choice afresh; `_confirmed` is Enter's
+               # mark between confirm() and run() (hue rev4, L10).
+               "_previewed": "restart",
+               "_seen_choice": "restart", "_said_appearance": "restart",
+               "_said_old_keys": "restart", "_confirmed": "restart",
                "ORPHAN_CAUSES": "constant", "OWN_WRITE_LEAVES": "constant",
                "LIGHT_PAPER_BANDS": "constant", "PROBE_BANDS": "constant",
                "PROBE_COLOURS": "constant", "SAVES": "restart", "_ROUTE": "restart",
@@ -6840,7 +6857,8 @@ class TestToolTrouble(unittest.TestCase):
                          '"mutool_path" or "pdftoppm_path" changes, or at a '
                          'restart of Sublime.')
         self.assertEqual(synctex_again, "PdfPane looks for synctex again at "
-                         "its next use after PdfPane's settings change.")
+                         'its next use after "synctex" or "synctex_path" '
+                         "changes, or after a restart of Sublime.")
         for name, text in (("DID_NOT_ANSWER", "%s did not answer"),
                            ("WSL_NOT_ASKED", "WSL could not be asked for %s"),
                            ("STOPPED_AFTER",
@@ -6911,8 +6929,8 @@ class TestToolTrouble(unittest.TestCase):
                 "missing tool is reported.",
                 'PdfPane looks for mutool and Poppler again when '
                 '"mutool_path", "pdftoppm_path" or "backend" changes, and for '
-                "synctex at its next use after PdfPane's settings change; a "
-                "restart looks again for all."):
+                'synctex at its next use after "synctex" or "synctex_path" '
+                "changes; a restart looks again for all."):
             self.assertIn(sentence, readme)
 
 

@@ -1779,6 +1779,563 @@ class TestRenderTinted(unittest.TestCase):
         self.assertIsNone(Backend.render_tinted(None, "x.pdf", [1], 100, 0, 0))
 
 
+def _hue_shifts(before, after):
+    """Circular hue shift, in degrees, of every pixel saturated in the plain
+    render (s > 0.5, v > 0.3) whose tinted pixel still has a hue (s >= 0.1).
+    A pixel that came out grey has no hue to compare and is left out."""
+    import colorsys
+
+    def hsv(p):
+        return colorsys.rgb_to_hsv(*[v / 255.0 for v in p])
+    shifts = []
+    for y in range(0, len(before), 2):
+        for x in range(0, len(before[0]), 2):
+            h, s, v = hsv(before[y][x])
+            if s > 0.5 and v > 0.3:
+                h2, s2, _v2 = hsv(after[y][x])
+                if s2 >= 0.1:
+                    d = abs(h - h2) * 360
+                    shifts.append(min(d, 360 - d))
+    return shifts
+
+
+@needs_mupdf
+class TestRenderTintedLight(unittest.TestCase):
+    """The scheme appearance on a LIGHT scheme (W4; before hue rev2 it was
+    invert on + invert_style "scheme").
+
+    The tint runs from the darker of ink and paper to the lighter, and a page
+    is flipped only when its background is on the other side from the
+    paper. Before, a light scheme got tint(paper, ink) -- a map that runs
+    downhill in every channel -- after a luminance flip, so every hue came
+    out complemented: verify.pdf's yellow highlight (255,229,0) as
+    (179,201,253) on Breakers, 170 degrees.
+    """
+
+    # (name, ink, paper): near three shipped light schemes' pairs --
+    # Breakers and Sixteen as scheme_fixture.py names them, Solarized
+    # (Light) with its base0 ink -- the last the most strongly tinted.
+    SCHEMES = (("Breakers", 0x333333, 0xfcfdfd),
+               ("Sixteen", 0x474b4f, 0xf5f5f5),
+               ("Solarized (Light)", 0x657b83, 0xfdf6e3))
+
+    def renders(self, pdf, page, ink, paper, count, width=400):
+        plain = MUPDF.render(pdf, [page], width, page_count=count)[page]
+        tinted = MUPDF.render_tinted(pdf, [page], width, ink, paper,
+                                     page_count=count)[page]
+        return decode_rgb_png(plain)[2], decode_rgb_png(tinted)[2]
+
+    def assert_hues_kept(self, pdf, page, count, at_least):
+        for name, ink, paper in self.SCHEMES:
+            before, after = self.renders(pdf, page, ink, paper, count)
+            shifts = _hue_shifts(before, after)
+            self.assertGreaterEqual(len(shifts), at_least,
+                                    "%s: the fixture lost its colour" % name)
+            mean = sum(shifts) / len(shifts)
+            # Measured 0-4 degrees on these pages (hue/design.md); the
+            # complement is 155-180.
+            self.assertLess(mean, 20, "%s %s p%d: mean hue shift %.0f "
+                            "degrees" % (name, os.path.basename(pdf), page,
+                                         mean))
+            self.assertEqual([d for d in shifts if d > 90], [],
+                             "%s: some hues were complemented" % name)
+
+    @staticmethod
+    def rgb(c):
+        return ((c >> 16) & 255, (c >> 8) & 255, c & 255)
+
+    def lands_on_paper(self, pdf, page, count):
+        for name, ink, paper in self.SCHEMES:
+            _before, after = self.renders(pdf, page, ink, paper, count, 120)
+            counts = {}
+            for row in after:
+                for px in row:
+                    counts[px] = counts.get(px, 0) + 1
+            got = max(counts, key=counts.get)
+            to_paper = sum(abs(a - b) for a, b in zip(got, self.rgb(paper)))
+            to_ink = sum(abs(a - b) for a, b in zip(got, self.rgb(ink)))
+            self.assertLess(to_paper, to_ink, "%s %s p%d: background %s "
+                            "is nearer the ink" % (name,
+                                                   os.path.basename(pdf),
+                                                   page, got))
+            yield name, got, to_paper
+
+    def test_a_yellow_highlight_stays_yellow(self):
+        self.assert_hues_kept(VERIFY, 16, 70, 100)
+
+    def test_a_coloured_diagram_keeps_its_hue(self):
+        self.assert_hues_kept(ROTATED, 11, PAGE_COUNTS[ROTATED], 100)
+
+    def test_a_white_page_lands_on_the_scheme_background(self):
+        """Not flipped: white goes to the paper itself, within the
+        antialiasing of the page edge."""
+        for name, got, to_paper in self.lands_on_paper(INHERITED, 1, 21):
+            self.assertLess(to_paper, 12, "%s: %s" % (name, got))
+
+    def test_a_dark_slide_lands_on_the_scheme_background(self):
+        """Flipped, as a light page is on a dark scheme: its background
+        lands on the editor's (slides.pdf's (30,30,30) is not pure black,
+        so it lands near the paper, not on it: (232,232,232) on Breakers,
+        62 from it, as (68,76,85) is 60 from Mariana's)."""
+        for name, got, to_paper in self.lands_on_paper(SLIDES, 2, 4):
+            self.assertLess(to_paper, 80, "%s: %s" % (name, got))
+
+    def test_a_dark_slide_keeps_its_green(self):
+        self.assert_hues_kept(SLIDES, 2, 4, 100)
+
+
+@needs_mupdf
+class TestAppearanceValues(unittest.TestCase):
+    """page_appearance's five values on a light and a dark scheme (hue
+    design rev4): what resolve_appearance draws and what comes out, on
+    verify.pdf p16 (its yellow highlight)."""
+
+    SCHEMES = {"Breakers": ((0xfc, 0xfd, 0xfd), (0x33, 0x33, 0x33)),
+               "Mariana": ((0x30, 0x38, 0x41), (0xd8, 0xde, 0xe9))}
+    DRAWN = {("original", "Breakers"): "original",
+             ("original", "Mariana"): "original",
+             ("scheme", "Breakers"): "scheme", ("scheme", "Mariana"): "scheme",
+             ("readable", "Breakers"): "readable",
+             ("readable", "Mariana"): "readable",
+             ("invert", "Breakers"): "invert", ("invert", "Mariana"): "invert",
+             ("auto", "Breakers"): "original", ("auto", "Mariana"): "readable"}
+
+    @classmethod
+    def setUpClass(cls):
+        cls.plain = MUPDF.render(VERIFY, [16], 400, page_count=70)[16]
+        cls.inverted = MUPDF.render(VERIFY, [16], 400, invert=True,
+                                    page_count=70)[16]
+
+    def draw(self, value, scheme):
+        paper, ink = self.SCHEMES[scheme]
+        drawn, why = renderer.resolve_appearance(value, paper, ink, MUPDF)
+        self.assertIsNone(why)
+        if drawn in ("scheme", "readable"):
+            png = MUPDF.render_tinted(
+                VERIFY, [16], 400, (ink[0] << 16) | (ink[1] << 8) | ink[2],
+                (paper[0] << 16) | (paper[1] << 8) | paper[2],
+                page_count=70, readable=drawn == "readable")[16]
+        else:
+            png = MUPDF.render(VERIFY, [16], 400, invert=drawn == "invert",
+                               page_count=70)[16]
+        return drawn, png
+
+    def modal(self, png):
+        counts = {}
+        for row in decode_rgb_png(png)[2]:
+            for px in row:
+                counts[px] = counts.get(px, 0) + 1
+        return max(counts, key=counts.get)
+
+    def test_each_value_draws_what_the_rule_says(self):
+        for (value, scheme), want in sorted(self.DRAWN.items()):
+            drawn, _png = self.draw(value, scheme)
+            self.assertEqual(drawn, want, "%s on %s" % (value, scheme))
+
+    def test_original_is_the_page_as_made(self):
+        for scheme in self.SCHEMES:
+            for value in ("original",) + (("auto",) if scheme == "Breakers"
+                                          else ()):
+                self.assertEqual(self.draw(value, scheme)[1], self.plain,
+                                 "%s on %s" % (value, scheme))
+
+    def test_invert_is_the_plain_inversion(self):
+        """Its promise: every colour inverted -- the highlight complemented,
+        the paper black -- on either scheme."""
+        for scheme in self.SCHEMES:
+            png = self.draw("invert", scheme)[1]
+            self.assertEqual(png, self.inverted)
+            self.assertEqual(self.modal(png), (0, 0, 0))
+            shifts = _hue_shifts(decode_rgb_png(self.plain)[2],
+                                 decode_rgb_png(png)[2])
+            self.assertGreater(min(shifts), 90, scheme)
+
+    def test_scheme_takes_the_paper_and_keeps_the_hues(self):
+        for scheme, (paper, ink) in self.SCHEMES.items():
+            png = self.draw("scheme", scheme)[1]
+            got = self.modal(png)
+            self.assertLess(sum(abs(a - b) for a, b in zip(got, paper)),
+                            sum(abs(a - b) for a, b in zip(got, ink)),
+                            "%s: background %s" % (scheme, got))
+            shifts = _hue_shifts(decode_rgb_png(self.plain)[2],
+                                 decode_rgb_png(png)[2])
+            self.assertLess(sum(shifts) / len(shifts), 20, scheme)
+            self.assertEqual([d for d in shifts if d > 90], [], scheme)
+
+    def test_auto_on_a_dark_scheme_is_readable(self):
+        self.assertEqual(self.draw("auto", "Mariana")[1],
+                         self.draw("readable", "Mariana")[1])
+
+    def test_readable_keeps_a_white_text_page_where_scheme_puts_it(self):
+        """verify p16's text reads above 4.5 on either scheme's own side, so
+        readable draws it as scheme does, byte for byte."""
+        for scheme in self.SCHEMES:
+            self.assertEqual(self.draw("readable", scheme)[1],
+                             self.draw("scheme", scheme)[1], scheme)
+
+    def test_a_backend_that_only_draws_draws_the_original(self):
+        for value in ("scheme", "readable", "invert", "auto"):
+            drawn, why = renderer.resolve_appearance(
+                value, (0x30, 0x38, 0x41), (0xd8, 0xde, 0xe9), PopplerBackend)
+            self.assertEqual(drawn, "original", value)
+            self.assertIsNotNone(why, value)
+        self.assertEqual(renderer.resolve_appearance(
+            "auto", (0xfc, 0xfd, 0xfd), (0x33, 0x33, 0x33), PopplerBackend),
+            ("original", None))
+
+    def test_auto_on_constructed_schemes(self):
+        """Where light_paper and master's mean < 110 disagree (rule attack):
+        a grey editor with black ink is light, a grey one with white ink
+        dark. Pinned: each was measured the better answer."""
+        self.assertEqual(renderer.resolve_appearance(
+            "auto", (100, 100, 100), (0, 0, 0), MUPDF), ("original", None))
+        self.assertEqual(renderer.resolve_appearance(
+            "auto", (120, 120, 120), (255, 255, 255), MUPDF), ("readable", None))
+
+    def test_light_paper_is_the_pair_order(self):
+        self.assertTrue(renderer.light_paper((252, 253, 253), (51, 51, 51)))
+        self.assertFalse(renderer.light_paper((48, 56, 65), (216, 222, 233)))
+        self.assertFalse(renderer.light_paper((90, 90, 90), (90, 90, 90)),
+                         "a tie is dark paper: today's path")
+
+
+def build_coloured(name, pages):
+    """Pages of one background colour each with an ink bar across them and
+    eight lines of Helvetica in the ink: [(bg, ink)], 0-255 tuples (the
+    text is what "readable" judges, hue rev5). The cases where the green channel
+    and luma disagree about the side (hue rev3, F1)."""
+    sys.path.insert(0, os.path.join(HERE, "fixtures"))
+    import mkpdf
+
+    def col(c):
+        return "%.4f %.4f %.4f" % tuple(v / 255.0 for v in c)
+    text = "".join("BT /F1 18 Tf %%s rg 60 %d Td (Body text line %d of the page) Tj ET\n"
+                   % (600 - 30 * k, k) for k in range(8))
+    mkpdf.build(os.path.join(BUILT, name), [
+        {"media": "0 0 612 792",
+         "res": "/Font << /F1 << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> >>",
+         "content": "%s rg 0 0 612 792 re f %s rg 60 300 480 40 re f\n" % (col(bg), col(ink))
+                    + text.replace("%s", col(ink))} for bg, ink in pages])
+    return os.path.join(BUILT, name)
+
+
+def _luma(p):
+    return 0.2126 * p[0] + 0.7152 * p[1] + 0.0722 * p[2]
+
+
+def build_ruled(name):
+    """A white page of US wide ruling, 32 black 1 pt lines 24.75 pt apart,
+    each at a grid cell's centre (792 / 32 = 24.75): the rule attack's
+    R1 page, which centred grid points read as all ink."""
+    sys.path.insert(0, os.path.join(HERE, "fixtures"))
+    import mkpdf
+    lines = "".join("0 0 0 RG 1 w 0 %.3f m 612 %.3f l S\n"
+                    % (792 - 12.375 - 24.75 * k, 792 - 12.375 - 24.75 * k)
+                    for k in range(32))
+    mkpdf.build(os.path.join(BUILT, name),
+                [{"media": "0 0 612 792", "content": lines}])
+    return os.path.join(BUILT, name)
+
+
+@needs_mupdf
+class TestSchemeAndReadable(unittest.TestCase):
+    """The two tinted appearances side by side (hue design rev4-rev5, his
+    decisions 2026-11-28): "scheme" puts every page's dominant tone on the
+    scheme's paper; "readable" leaves that side where the page's text
+    (stext) reads below 4.5:1 and reads at least 1.2 times better there. On the
+    rule attack's coloured pages, a white page and a dark slide, on
+    Mariana, Monokai and Breakers."""
+
+    PAGES = {"coral": ((255, 127, 80), (0, 0, 0)),
+             "magenta": ((255, 100, 255), (0, 0, 0)),
+             "teal": ((0, 128, 128), (255, 255, 255)),
+             "forest": ((34, 139, 34), (255, 255, 255))}
+    SCHEMES = {"Mariana": (0x303841, 0xd8dee9), "Monokai": (0x272822, 0xf8f8f2),
+               "Breakers": (0xfcfdfd, 0x333333)}
+    LIGHT = {"Breakers"}
+    # readable's side, measured (hue design rev5, section 2.3): True = the
+    # page lands light
+    READABLE_LIGHT = {
+        ("coral", "Mariana"): True, ("magenta", "Mariana"): True,
+        ("teal", "Mariana"): True, ("forest", "Mariana"): True,
+        ("coral", "Monokai"): True, ("magenta", "Monokai"): True,
+        ("teal", "Monokai"): True, ("forest", "Monokai"): True,
+        ("coral", "Breakers"): True, ("magenta", "Breakers"): True,
+        ("teal", "Breakers"): True, ("forest", "Breakers"): True,
+        ("white", "Mariana"): False, ("white", "Monokai"): False,
+        ("white", "Breakers"): True,
+        ("slide", "Mariana"): False, ("slide", "Monokai"): False,
+        ("slide", "Breakers"): False}
+
+    @classmethod
+    def setUpClass(cls):
+        names = sorted(cls.PAGES)
+        cls.pdf = build_coloured("sides.pdf", [cls.PAGES[n] for n in names])
+        cls.where = {n: (cls.pdf, i + 1, len(names)) for i, n in enumerate(names)}
+        cls.where["white"] = (VERIFY, 16, 70)
+        cls.where["slide"] = (SLIDES, 1, 4)
+
+    def light_side(self, scheme, bg):
+        """Did the page's background land nearer the pair's lighter end?
+        (A mid-tone background lands mid-tone on either side.)"""
+        ends = sorted(_luma(renderer._rgb(c)) for c in self.SCHEMES[scheme])
+        return abs(_luma(bg) - ends[1]) < abs(_luma(bg) - ends[0])
+
+    def landed(self, name, scheme, readable):
+        pdf, page, count = self.where[name]
+        paper, ink = self.SCHEMES[scheme]
+        got = MUPDF.render_tinted(pdf, [page], 300, ink, paper,
+                                  page_count=count, readable=readable)[page]
+        rows = decode_rgb_png(got)[2]
+        counts = {}
+        for row in rows:
+            for px in row:
+                counts[px] = counts.get(px, 0) + 1
+        return max(counts, key=counts.get)
+
+    def test_scheme_puts_every_page_on_the_paper(self):
+        for scheme in self.SCHEMES:
+            for name in self.where:
+                bg = self.landed(name, scheme, False)
+                self.assertEqual(self.light_side(scheme, bg), scheme in self.LIGHT,
+                                 "%s on %s: %s" % (name, scheme, bg))
+
+    def test_readable_takes_the_side_that_reads(self):
+        for (name, scheme), light in sorted(self.READABLE_LIGHT.items()):
+            bg = self.landed(name, scheme, True)
+            self.assertEqual(self.light_side(scheme, bg), light,
+                             "%s on %s: %s" % (name, scheme, bg))
+
+
+@needs_mupdf
+class TestReadableLeavesTextPagesAlone(unittest.TestCase):
+    """readable judges the contrast only where the page's text is (his,
+    2026-11-28; hue rev5): each run of one colour in a stext line, its ink
+    against the paper inside its characters' quads, the median weighted by
+    characters. A page with no text that shows never leaves scheme's side,
+    and the other side must read at least 1.2 times better: without that
+    margin 12 pages on Low Contrast Light and 15 on Solarized Dark changed
+    side on a per cent or two (1.85 against 1.84)."""
+
+    # rotated-and-large p1 carries a 57 pt pale grey watermark of twenty
+    # letters across its body: weighted by characters it does not outvote
+    # the body (weighted by glyph area it did, and the page turned dark).
+    CASES = [("Breakers", 0xfcfdfd, 0x333333, ROTATED, 1, PAGE_COUNTS[ROTATED]),
+             ("Solarized Light", 0xfdf6e3, 0x586e75, ROTATED, 1, PAGE_COUNTS[ROTATED]),
+             ("Breakers", 0xfcfdfd, 0x333333, os.path.join(FIXTURES, "verify.pdf"), 10, 70),
+             ("Breakers", 0xfcfdfd, 0x333333, INHERITED, 4, 21)]
+    NO_TEXT = [(os.path.join(FIXTURES, "pictures.pdf"), page, 33) for page in (2, 5, 6, 10)]
+
+    def same(self, paper, ink, pdf, page, count):
+        strict = MUPDF.render_tinted(pdf, [page], 600, ink, paper,
+                                     page_count=count)[page]
+        readable = MUPDF.render_tinted(pdf, [page], 600, ink, paper,
+                                       page_count=count, readable=True)[page]
+        return readable == strict
+
+    def test_white_text_pages_stay_where_scheme_puts_them(self):
+        for name, paper, ink, pdf, page, count in self.CASES:
+            self.assertTrue(self.same(paper, ink, pdf, page, count), "%s p%d on %s"
+                            % (os.path.basename(pdf), page, name))
+
+    def test_a_small_gain_does_not_change_side(self):
+        """The 1.2 margin: on Solarized Light the dark slides' text reads a
+        little better kept dark (p1 2.15 against 1.90, p2 3.46 against
+        3.32), not 1.2 times better, so they land light as scheme puts
+        them."""
+        for page in (1, 2):
+            self.assertTrue(self.same(0xfdf6e3, 0x586e75, SLIDES, page, 4),
+                            "slides p%d on Solarized Light" % page)
+
+    FONTS = ("/Font << /F1 << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>"
+             " /F2 << /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >> >>")
+
+    def readable_line(self, pdf, page, count, paper=0xfcfdfd, ink=0x333333):
+        """readable's bytes and its T line for one page: the verdict's
+        numbers, then the characters walked and sampled (the last two)."""
+        lines, real = [], MUPDF._run_js
+        def spy(script, *args, **kwargs):
+            rc, out, err = real(script, *args, **kwargs)
+            text = out.decode("utf-8", "replace") if isinstance(out, bytes) else out
+            lines.extend(l for l in text.splitlines() if l.startswith("T "))
+            return rc, out, err
+        with mock.patch.object(MUPDF, "_run_js", spy):
+            got = MUPDF.render_tinted(pdf, [page], 600, ink, paper, page_count=count,
+                                      readable=True)
+        return got.get(page), lines[-1].split() if lines else None
+
+    def test_a_page_number_alone_is_not_the_pages_text(self):
+        """A grey page (138) whose body is drawn as shapes, not text, and a
+        white page number "12": two characters that show, under the twenty
+        that make text, so the page keeps scheme's side (atk5 F5, p7: it
+        had turned dark on Breakers). Its twin, the same page with a white
+        footer of twenty-odd characters, does switch, so the row can fail."""
+        import mkpdf
+        bars = "".join("0 0 0 rg 60 %d 480 9 re f\n" % (700 - 24 * k) for k in range(20))
+        grey = "0.541 0.541 0.541 rg 0 0 612 792 re f\n"
+        def white(text):
+            return "BT /F1 10 Tf 1 1 1 rg 300 40 Td (%s) Tj ET\n" % text
+        pdf = os.path.join(BUILT, "page-number.pdf")
+        mkpdf.build(pdf, [{"media": "0 0 612 792", "res": self.FONTS, "content": grey + bars + white("12")},
+                          {"media": "0 0 612 792", "res": self.FONTS,
+                           "content": grey + bars + white("Page 12 of 300, a running footer")}])
+        self.assertTrue(self.same(0xfcfdfd, 0x333333, pdf, 1, 2), "shapes and a page number")
+        self.assertFalse(self.same(0xfcfdfd, 0x333333, pdf, 2, 2),
+                         "the footer twin must switch, or the first half proves nothing")
+
+    def test_bold_display_text_shows(self):
+        """40 pt Helvetica-Bold "MWMW": five fixed points in each quad all
+        missed a stroke and the page counted as no text (atk5 p33). Every
+        pixel of the quad's box is looked at now: on a mid-grey page the
+        black text is judged and readable switches."""
+        import mkpdf
+        text = "".join("BT /F2 40 Tf 0 0 0 rg 60 %d Td (MWMWMWMW) Tj ET\n" % (650 - 60 * k)
+                       for k in range(4))
+        pdf = os.path.join(BUILT, "bold-display.pdf")
+        mkpdf.build(pdf, [{"media": "0 0 612 792", "res": self.FONTS,
+                           "content": "0.45 0.45 0.45 rg 0 0 612 792 re f\n" + text}])
+        self.assertFalse(self.same(0xfcfdfd, 0x333333, pdf, 1, 1))
+
+    def test_the_walk_and_the_sample_are_bounded(self):
+        """At most 1500 characters walked and 200 sampled a page, also when
+        every line is its own colour (atk5 F3: each run's first character
+        was always picked, 4000 on such a page)."""
+        import mkpdf
+        lines = "".join("BT /F1 4 Tf %.3f 0 0 rg 20 %d Td (ab) Tj ET\n" % ((k % 97) / 97.0, 780 - (k % 190) * 4)
+                        for k in range(4000))
+        pdf = os.path.join(BUILT, "many-colours.pdf")
+        mkpdf.build(pdf, [{"media": "0 0 612 792", "res": self.FONTS,
+                           "content": "0.45 0.45 0.45 rg 0 0 612 792 re f\n" + lines}])
+        got, t = self.readable_line(pdf, 1, 1)
+        self.assertIsNotNone(got)
+        self.assertLessEqual(int(t[-2]), 1500, t)
+        self.assertLessEqual(int(t[-1]), 200, t)
+
+    def test_reading_the_text_costs_little_memory(self):
+        """A page of 200 000 invisible characters (an OCR layer gone
+        wrong): readable draws it, as scheme does, and its mutool peaks at
+        most 48 MB above scheme's. MuPDF's own stext is about 90 bytes a
+        character (18 MB here); before the bound the walk kept every
+        character's quad in JS, 622 MB for a million (atk5 F2)."""
+        if sys.platform == "win32" or MUPDF.argv("mutool")[0].lower().endswith(".exe"):
+            self.skipTest("a Windows mutool's memory is not this process's child's")
+        import mkpdf
+        row = "x" * 100
+        text = "".join("BT 3 Tr /F1 3 Tf 10 %d Td (%s) Tj ET\n" % (780 - (k % 250) * 3, row)
+                       for k in range(2000))
+        pdf = os.path.join(BUILT, "invisible-200k.pdf")
+        mkpdf.build(pdf, [{"media": "0 0 612 792", "res": self.FONTS,
+                           "content": "0.45 0.45 0.45 rg 0 0 612 792 re f\n" + text}])
+        child = ("import os, resource, sys; sys.path.insert(0, %r); import renderer as R\n"
+                 "B = R.detect_backend('mupdf')\n"
+                 "a = B.render_tinted(%r, [1], 600, 0x333333, 0xfcfdfd, page_count=1)\n"
+                 "s = resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss\n"
+                 "b = B.render_tinted(%r, [1], 600, 0x333333, 0xfcfdfd, page_count=1, readable=True)\n"
+                 "r = resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss\n"
+                 "print(s // 1024, r // 1024, a.get(1) == b.get(1), 1 in b)\n"
+                 % (os.path.join(os.path.dirname(HERE), "core"), pdf, pdf))
+        out = subprocess.run([sys.executable, "-c", child], capture_output=True, text=True,
+                             timeout=300)
+        scheme_mb, readable_mb, same, drawn = out.stdout.split()
+        self.assertEqual((same, drawn), ("True", "True"), out.stderr[-300:])
+        self.assertLessEqual(int(readable_mb), int(scheme_mb) + 48, out.stdout)
+
+    def test_text_that_does_not_show_is_not_judged(self):
+        """An OCR layer (Tr 3) is in stext but not on the page: a mid-grey
+        page whose only text is invisible keeps scheme's side, where a
+        visible copy of that text in black would read better turned."""
+        import mkpdf
+        def page(mode):
+            return {"media": "0 0 612 792",
+                    "res": "/Font << /F1 << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> >>",
+                    "content": "0.5 0.5 0.5 rg 0 0 612 792 re f\n" + "".join(
+                        "BT %d Tr /F1 18 Tf 0 0 0 rg 60 %d Td (An OCR layer, line %d) Tj ET\n"
+                        % (mode, 700 - 30 * k, k) for k in range(15))}
+        pdf = os.path.join(BUILT, "ocr-layer.pdf")
+        mkpdf.build(pdf, [page(3), page(0)])
+        hidden = MUPDF.render_tinted(pdf, [1], 600, 0x333333, 0xfcfdfd, page_count=2)[1]
+        self.assertEqual(MUPDF.render_tinted(pdf, [1], 600, 0x333333, 0xfcfdfd, page_count=2,
+                                             readable=True)[1], hidden)
+        shown = MUPDF.render_tinted(pdf, [2], 600, 0x333333, 0xfcfdfd, page_count=2)[2]
+        self.assertNotEqual(MUPDF.render_tinted(pdf, [2], 600, 0x333333, 0xfcfdfd, page_count=2,
+                                                readable=True)[2], shown,
+                            "the visible copy must switch, or the first half proves nothing")
+
+    def test_a_page_with_no_text_keeps_schemes_side(self):
+        """pictures.pdf's white pages with a mid-tone picture and no text
+        (the owner's five-whites sheet): readable left them dark in rev4."""
+        for pdf, page, count in self.NO_TEXT:
+            self.assertTrue(self.same(0xfcfdfd, 0x333333, pdf, page, count),
+                            "pictures p%d on Breakers" % page)
+
+
+def build_dark_photo(name, iw=306, base=22, spread=15, seed=7):
+    """A full-page photograph that is mostly one dark tone with spread
+    noise and a bright moon, `iw` image pixels wide: the rule attack's
+    near-threshold page (atk3 R2), whose share sat near 55 % and moved with
+    MuPDF's image scaling at every width on the reading raster."""
+    import random
+    import zlib
+    rnd = random.Random(seed)
+    ih = int(iw * 792 / 612)
+    raw = bytearray()
+    for y in range(ih):
+        for x in range(iw):
+            g = max(0, min(255, base + rnd.randint(-spread, spread) + (y * 10) // ih))
+            if (x - iw * 0.6) ** 2 + (y - ih * 0.4) ** 2 < (iw * 0.12) ** 2:
+                raw += bytes((240, 200, 60))
+            else:
+                raw += bytes((g, g, min(255, g + 8)))
+    data = zlib.compress(bytes(raw))
+    sys.path.insert(0, os.path.join(HERE, "fixtures"))
+    import mkpdf
+    image = ("<< /Type /XObject /Subtype /Image /Width %d /Height %d "
+             "/ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /FlateDecode "
+             "/Length %d >>\nstream\n" % (iw, ih, len(data))).encode() + data + b"\nendstream"
+    mkpdf.build(os.path.join(BUILT, name),
+                [{"media": "0 0 612 792", "content": "q 612 0 0 792 0 0 cm /Im1 Do Q",
+                  "res": "/XObject << /Im1 1000 0 R >>"}], extra_objs={1000: image})
+    return os.path.join(BUILT, name)
+
+
+@needs_mupdf
+class TestOneVerdictAtEveryWidth(unittest.TestCase):
+    """The side is read on a fixed 400 px verdict raster (hue rev4, rule
+    R2, his decision): one verdict at every zoom, by construction. And on
+    a jittered grid (R1): the ruled page reads white, not as ink."""
+
+    def flipped(self, pdf, page, count, width, paper=0x303841, ink=0xd8dee9):
+        plain = decode_rgb_png(MUPDF.render(pdf, [page], width,
+                                            page_count=count)[page])[2]
+        tinted = decode_rgb_png(MUPDF.render_tinted(
+            pdf, [page], width, ink, paper, page_count=count)[page])[2]
+        xs = [_luma(plain[y][x]) for y in range(0, len(plain), 4)
+              for x in range(0, len(plain[0]), 4)]
+        ys = [_luma(tinted[y][x]) for y in range(0, len(plain), 4)
+              for x in range(0, len(plain[0]), 4)]
+        mx, my = sum(xs) / len(xs), sum(ys) / len(ys)
+        return sum((a - mx) * (b - my) for a, b in zip(xs, ys)) < 0
+
+    def test_one_verdict_at_every_width(self):
+        pdf = os.path.join(FIXTURES, "pictures.pdf")
+        seen = {w: self.flipped(pdf, 27, 33, w)
+                for w in (300, 600, 800, 1000, 1400)}
+        self.assertEqual(len(set(seen.values())), 1, "flipped by width: %s"
+                         % seen)
+
+    def test_a_near_threshold_photograph_gets_one_verdict(self):
+        pdf = build_dark_photo("darkphoto.pdf")
+        seen = {w: self.flipped(pdf, 1, 1, w, 0xfcfdfd, 0x333333)
+                for w in (400, 650, 1000, 1250, 1600)}
+        self.assertEqual(len(set(seen.values())), 1, "flipped by width: %s"
+                         % seen)
+
+    def test_a_ruled_white_page_is_darkened_on_a_dark_scheme(self):
+        pdf = build_ruled("ruled.pdf")
+        for w in (600, 1000, 1500):
+            self.assertTrue(self.flipped(pdf, 1, 1, w), "kept bright at %d px" % w)
+
+
 # ------------------------------------------- nothing outlives the process
 
 # mutool spends this long inside a script that only waits, so a test can end
