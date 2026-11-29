@@ -4148,7 +4148,8 @@ if (locked) {
 #
 # The cost (hue design rev5.1, 2.4): the page is interpreted once, into a
 # display list that the picture, the verdict raster and the text all read.
-# Scheme measured 15-110 % over a plain render (the most at small widths,
+# Scheme measured 15-170 % over a plain render (the most at small widths --
+# +165 % at 300 px on 1.23.10, the build review --
 # the least at 2000 px); readable 10-20 ms a page more on a page of text, on
 # both mutools. On a page of a million characters readable's extra is
 # MuPDF's own stext: 104 against 32 MB, +0.15 s on 1.23.10, +3.2 s on 1.28.5.

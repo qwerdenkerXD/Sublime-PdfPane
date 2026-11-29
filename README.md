@@ -1027,7 +1027,7 @@ there. The ones worth knowing:
   screen, so scrolling does not wait on a render, as far as
   `cache_budget_mb` holds them.
 - `page_appearance` — `"original"` (the default), `"scheme"` (remapped onto
-  your colour scheme; needs MuPDF, and a page takes 15-110 % longer to draw, the most at small widths), `"readable"`
+  your colour scheme; needs MuPDF, and a page takes 15-170 % longer to draw, the most at small widths), `"readable"`
   (the same colours, the side chosen for the legibility of the page's text), `"invert"` (the usual
   per-channel inversion; needs MuPDF) or `"auto"` (readable on a dark colour
   scheme, original on a light one). *PdfPane: Select Page Appearance* picks

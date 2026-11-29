@@ -106,13 +106,13 @@
     //                 (Solarized Dark) pulls dark figure colours toward its
     //                 own, and on a scheme whose ink is brighter than its
     //                 paper in one colour channel that channel cannot keep
-    //                 its colours. Needs MuPDF; a page takes 15-110 % longer
+    //                 its colours. Needs MuPDF; a page takes 15-170 % longer
     //                 to draw than the original (the most at small widths).
     //   "readable" -- the scheme's paper and ink as in "scheme", but a page
     //                 whose text would read below 4.5:1 (WCAG) on the
     //                 scheme's side takes the other side where its text reads
-    //                 at least 1.2 times better: a teal slide stays dark-ish
-    //                 on a light scheme, a coral page stays light on a dark
+    //                 at least 1.2 times better: a dark slide whose text
+    //                 reads better dark stays dark on a light scheme, a coral page stays light on a dark
     //                 one. Only the page's text is judged, as MuPDF reads it
     //                 for search; a page with no text (a scan without a text
     //                 layer, a picture, a page number alone) stays where

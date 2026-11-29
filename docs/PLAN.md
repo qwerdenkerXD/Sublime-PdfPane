@@ -185,7 +185,7 @@ change, the safe save for the auto-open offer too. **This branch's own** (the bu
 - the key-binding command's docstring no longer says "PENDING his yes": the rev4 revision note records his decision
   of its shape (no memory). The design's section 5 heading and Q2 still say pending; **his to confirm**.
 
-**Declared** (design section 2.6, his severity rule; one line each): F4 widened (scheme places a mid-tone or
+**Declared** (design section 2.6, his severity rule; one line each): the build review's F3 (`~/.claude-scratch/pdfpane/appearance/review.md`) -- under readable a page kept light on a dark scheme first shows the scheme's dark placeholder, then lands white (master's invert + scheme flashed the same way; a placeholder per page from the side it last landed on would cure it); F4 widened (scheme places a mid-tone or
 saturated page by its background alone; readable keeps it on the side that reads); text that is not text (outlines,
 words inside an image) and a page whose real text is under 20 characters follow scheme; MuPDF's reported colour is
 not always the drawn one (Type3 glyphs that paint their own colour, pattern or shading fills, opacity 0.35): such
@@ -256,6 +256,16 @@ checks PASS.
 **What his eye still answers** (VERIFY section 21): the swap with no blink, the bar over a broken User file (L12),
 and the five looks with readable's picks, with his Q5 (pictures p16 stays white on a dark scheme under readable).
 **Q3 is moot:** he has no PdfPane key bindings of his own, so nothing of his named `pdf_pane_toggle_invert`.
+
+**The review (2026-11-29, `~/.claude-scratch/pdfpane/appearance/review.md`): fix first, then fixed in the landing
+docs commit.** Rows on both mutools, 16 plants of its own (rule a-i, UI U-a to U-g) each red on exactly its rows, hostile
+cases (two windows, a clone, tabs opened mid-preview or after a choice, Poppler, renders/Find All/save/plugin reload
+mid-preview, Copy ▸ Image/print/export in the page's own colours, the bands no worse than master) all hold; the
+settings callback's in-sight premise checked. Its two blockers were false texts: the settings' 'a teal slide stays
+dark-ish on a light scheme' (both teal slides lighten on Breakers, as the repo's own row pins) -> 'a dark slide whose
+text reads better dark stays dark'; and '15-110 % longer' (+165 % at 300 px on 1.23.10) -> '15-170 %' in the settings,
+README and the `_TINT_JS` header. Its F3 is declared above. Open for the dev rig: re-run L11 on this code (a peak of 1
+mutool expected, against 3 on the prototype); VERIFY §21 for his eye.
 
 ## Declared 2026-11-27 (triage)  *(docs and comments only, branch `declare`)*
 
