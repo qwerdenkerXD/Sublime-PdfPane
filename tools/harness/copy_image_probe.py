@@ -936,6 +936,19 @@ def _():
           in printed.getvalue() and "WinError" not in got,
           repr((got, printed.getvalue())))
 
+    def raises(*_args):
+        raise OSError()
+    printed = io.StringIO()
+    with contextlib.redirect_stdout(printed):
+        got = line_of(sublime.FakeRoute(raises))[0]
+    # Triage 089: the write's exception with no message is named by its
+    # class (clipboard.error_text). Revert: _copy_write's '%s: %s' back.
+    check("row 8.10 (089) a write that raises with no message: its class "
+          "on the console, no dangling ': '",
+          "PdfPane: Copy \u25b8 Image: OSError\n" in printed.getvalue()
+          and "OSError: " not in printed.getvalue(),
+          repr((got, printed.getvalue())))
+
 
 @row(811)
 def _():

@@ -2011,7 +2011,7 @@ def _discover(key, preference, overrides):
     except R.RendererError as e:
         error = str(e)
     except Exception as e:                  # a broken PATH, a dead wsl.exe
-        error = "%s: %s" % (type(e).__name__, e)
+        error = clipboard.error_text(e)     # no dangling ": " (089)
     sublime.set_timeout(lambda: _discovered(found, error, trouble, key), 0,
                         late_line=_a_command_waits)
 
@@ -8011,8 +8011,8 @@ class Viewer:
             # Past EmptyClipboard only the PNG may be there: not "nothing
             # changed" (review 5's note); the error is the console's.
             traceback.print_exc()
-            result = clipboard.Result(clipboard.Result.FAILED, detail=(
-                "%s: %s" % (type(e).__name__, e)))
+            result = clipboard.Result(clipboard.Result.FAILED,
+                                      detail=clipboard.error_text(e))
         finally:
             copied.release()
         if not self._copy_live(token) or \

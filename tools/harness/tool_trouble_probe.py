@@ -1708,6 +1708,28 @@ def _():
     check("tt16 _discovered(X, None) publishes", ok, repr(raised))
 
 
+@row("tt22")
+def _():
+    """Triage 089: a discovery that raises an exception with no message
+    (an OSError() from a dead wsl.exe) is named by its class, as
+    clipboard.error_text names one -- never "OSError: " with a dangling
+    colon. Revert: _discover's '%s: %s' back."""
+    reset()
+    real = V.detect_backend
+
+    def raises(*args, **kwargs):
+        raise OSError()
+    V.detect_backend = raises
+    try:
+        discover()
+    finally:
+        V.detect_backend = real
+    check("tt22 a message-less raise in discovery: its class, no ': '",
+          V.backend() is None and V._backend_error == "OSError",
+          repr(V._backend_error))
+    reset()
+
+
 @row("q3b")
 def _():
     """q3b, the probe's half (the renderer's is test_renderer's q3): with
