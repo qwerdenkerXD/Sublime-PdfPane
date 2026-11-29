@@ -13,7 +13,7 @@ import unittest
 sys.path.insert(0, os.path.join(
     os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "core"))
 
-from layout import (Layout, MAX_CHROME, chunk_key, dropped_for_budget,
+from layout import (Layout, MAX_CHROME, chunk_key, drawn_px, dropped_for_budget,
                     nearest_range, next_index_chunk, page_priority)
 
 
@@ -63,6 +63,20 @@ class TestSizing(unittest.TestCase):
         lay.set_width(612)
         self.assertEqual(lay.page_size(0), (612, 792))
         self.assertEqual(lay.page_size(111), (612, 473))     # 612 * 612/792
+
+    def test_heights_round_up_as_the_rasterisers_do(self):
+        """mutool and pdftoppm draw ceil(exact - 0.001) rows; the declared
+        height must be that, or minihtml squeezes the PNG by a row."""
+        lay = Layout(boxes((595.276, 841.89), (612.0, 792.0), (960.0, 540.0)))
+        lay.set_width(1809)
+        self.assertEqual(lay.page_size(0), (1809, 2559))     # 2558.44
+        lay.set_width(1000)
+        self.assertEqual(lay.page_size(1), (1000, 1295))     # 1294.12
+        self.assertEqual(lay.page_size(2), (1000, 563))      # 562.5
+        lay.set_width(800)
+        self.assertEqual(lay.page_size(2), (800, 450))       # exact: no row more
+        self.assertEqual(drawn_px(450.0009), 450)            # float noise
+        self.assertEqual(drawn_px(450.002), 451)
 
     def test_width_is_clamped_and_heights_stay_positive(self):
         lay = Layout(MIXED)

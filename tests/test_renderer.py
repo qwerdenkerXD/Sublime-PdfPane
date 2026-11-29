@@ -50,6 +50,7 @@ from renderer import (MAX_RASTER_PIXELS, Backend, DamagedDocument,
                       wsl_to_win)
 import renderer
 import pdftext
+from layout import Layout
 
 FIXTURES = os.path.join(HERE, "fixtures")
 
@@ -711,6 +712,34 @@ class TestRender(unittest.TestCase):
             # round the same way, which is itself worth pinning.
             self.assertEqual(png_size(pngs[112]), (300, 232))   # the rotated one
             self.assertEqual(png_size(pngs[111]), (300, 389))
+
+    def test_the_declared_size_is_the_pngs_size(self):
+        """Layout.page_size is the <img> box a page is declared at; a box a
+        row short of its PNG makes minihtml squeeze the page by that row
+        (verify.pdf p. 1 at 1809: 2558 declared, 2559 drawn, before
+        layout.drawn_px). Portrait, landscape and /Rotate 90 boxes at widths
+        whose exact heights fall below, at and above .5, plain and tinted."""
+        cases = ((SLIDES, [1]), (ROTATED, [1, 111, 112, 113]),
+                 (INHERITED, [1, 7]), (VERIFY, [1, 17]))
+        for backend in BACKENDS:
+            for pdf, pages in cases:
+                boxes = backend.geometry(pdf)
+                lay = Layout(boxes)
+                for width in (300, 613, 1000, 1809):
+                    lay.set_width(width)
+                    runs = [backend.render(pdf, pages, width,
+                                           page_count=len(boxes))]
+                    if backend.supports_tint:
+                        runs.append(backend.render_tinted(
+                            pdf, pages, width, 0x000000, 0xffffff,
+                            page_count=len(boxes)))
+                    for pngs in runs:
+                        for page, png in pngs.items():
+                            self.assertEqual(
+                                png_size(png), lay.page_size(page - 1),
+                                "%s %s page %d at width %d"
+                                % (backend.name, os.path.basename(pdf),
+                                   page, width))
 
     def test_out_of_range_pages_are_dropped_not_rendered(self):
         """mutool renders page 4 when asked for page 999 of a 4-page file, so

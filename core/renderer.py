@@ -49,12 +49,14 @@ import time
 import zlib
 
 try:
-    from . import pdftext           # inside the package
+    from . import layout            # inside the package
+    from . import pdftext
     from . import pictures
     from . import printout
     from . import savenet
 except ImportError:
-    import pdftext                  # the headless suite imports us bare
+    import layout                   # the headless suite imports us bare
+    import pdftext
     import pictures
     import printout
     import savenet
@@ -2812,9 +2814,9 @@ PRINT_JPEG_QUALITY = 95
 
 def _print_px(length_pt, dpi):
     """The pixels a tool draws along one side, as mutool and pdftoppm both
-    round it (measured: 595.276 pt at 300 dpi is 2481 px, at 287.37 dpi
-    2376)."""
-    return max(0, int(math.ceil(length_pt * dpi / 72.0 - 0.001)))
+    round it (layout.drawn_px; measured: 595.276 pt at 300 dpi is 2481 px,
+    at 287.37 dpi 2376)."""
+    return layout.drawn_px(length_pt * dpi / 72.0)
 
 
 def print_scale(w_pt, h_pt, dpi=PRINT_DPI, max_pixels=MAX_RASTER_PIXELS,

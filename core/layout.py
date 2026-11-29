@@ -27,11 +27,29 @@ Page indices are 0-BASED everywhere in this module; renderer.py speaks
 """
 
 import bisect
+import math
 
 # A per-page chrome outside this range means the caller measured a layout that
 # had not settled (or a buffer that is not one line per page), so calibrate()
 # refuses it rather than poisoning every offset in the document.
 MAX_CHROME = 200.0
+
+# How far below a whole pixel an exact length may fall and still be drawn as
+# that pixel: MuPDF's fz_round_rect, ceilf(x - 0.001f).
+RASTER_SLACK = 0.001
+
+
+def drawn_px(exact_px):
+    """The pixels a rasteriser draws for an exact length of `exact_px`.
+
+    Both tools round UP (measured: mutool 1.23.10 `draw -w` and its JS
+    toPixmap, and pdftoppm 24.02 `-scale-to-x W -scale-to-y -1`: an A4 page
+    1809 px wide, 2558.44 px exact, is drawn 2559 rows tall), so the size a
+    page is declared at has to be this, not round(): a declared box one row
+    short of its PNG makes minihtml squeeze every page by that row.
+    renderer's print sizes use the same rule."""
+    return max(0, int(math.ceil(exact_px - RASTER_SLACK)))
+
 
 
 def nearest_range(page, ranges):
@@ -177,7 +195,8 @@ class Layout:
 
     def page_size(self, i):
         """(w_px, h_px) of page i's image. Integers: these become the <img>
-        width/height attributes, and px map 1:1 to layout units."""
+        width/height attributes, and px map 1:1 to layout units. They are the
+        PNG's own size: the height is drawn_px(), the tools' rounding."""
         return int(self.width), self._page_heights()[i]
 
     def _page_heights(self):
@@ -189,7 +208,7 @@ class Layout:
                 # A degenerate box would otherwise divide by zero. Falling back
                 # to square keeps the document navigable instead of crashing.
                 aspect = (h_pt / w_pt) if (w_pt > 0 and h_pt > 0) else 1.0
-                heights.append(max(1, int(round(w * aspect))))
+                heights.append(max(1, drawn_px(w * aspect)))
             self._heights = heights
         return self._heights
 
