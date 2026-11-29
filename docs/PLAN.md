@@ -106,7 +106,110 @@ step in `flush_pending` (fixed), and five naming calls on views that have no
 file at all — the find diagnostics, the SyncTeX status, the extracted-text
 output and the two self-check views. Nothing else to do.
 
-## A page is declared at the rows the rasteriser draws  *(built 2026-11-29, branch `rowshort`)*
+## Leftovers: the class-3 batch's four, the triage's test-only rows  *(built 2026-11-30, branch `leftovers`)*
+
+From the class-3 batch (its section below and `~/.claude-scratch/pdfpane/c3batch/review.md`), the triage of
+2026-11-27 (`~/.claude-scratch/pdfpane/triage-1127/newest.md`, its TEST-ONLY batch) and the rowshort review. Each item
+re-found open on 342c043 first. Evidence: `~/.claude-scratch/pdfpane/leftovers/` (`logs/`, the plants under
+`plants/`). Every run with `__pycache__` purged and PYTHONDONTWRITEBYTECODE=1, under a 2000M cap. Severity: class 3,
+all. A code fix's row is red with the fix reverted and on 342c043's core/; a test-only row is red with the bug it
+guards planted, and where the old row could not see it, the old row is shown green on the same plant.
+
+**Code fixes.**
+- **(a) X-F15-REMEDY, done.** `declined.with_remedy` gives no remedy when the error's `distro_cause` is "distro"
+  (F15's S1 and S1m): both re-read lines read "PdfPane: could not read a.pdf again (<S1's bar form>)" and "... changed
+  on disk and could not be read (<S1's bar form>)", the bar form ending "-- see the console", whose ways out all need a
+  new open, as the kept tab's line already had it (`own_line`, review S-2). S2 ("distro unasked") keeps "PdfPane:
+  Reload tries again": a Reload asks WSL again. `said_text` now copies `distro_cause` onto its SaidText, since
+  `_reloaded` receives one (without it the test could never see the cause). Rows: test_declined
+  `test_another_distribution_gives_no_reload_remedy`; savenet_probe 1505 (its two lines, now without the remedy) and
+  the new 1520 (S2 at a Reload keeps it; a Reload once WSL answers reads the file, the line gone). Reverts: the
+  distro test removed (the unit row and 1505's two lines red); `said_text` without the cause (1505 red); any cause
+  dropping the remedy (1520 red).
+- **(b) The "came back short" line, done.** "PdfPane: text index came back short for pages N-M -- PdfPane: Reload
+  indexes again". The remedy is true for the same reason as 094 (a)'s: a reload that lands starts the index from
+  nothing for every document (`_drop_text`, then `_reloaded`'s `_begin_index`); the short chunk only set the index
+  "failed". One constant, `INDEX_AGAIN`, for both lines. Row: find_line_probe H-index-short (a chunk one page short,
+  then a reload that indexes: the line, then none). Revert: the old line -- red.
+- **(c) `_discover`'s RendererError, done.** `str(e) or clipboard.error_text(e)`: a message-less RendererError reads
+  "RendererError", never "" (which `_backend_error` carried, and the no-renderer console line printed as an empty
+  line). Not `error_text(e)` alone: that would put "RendererError: " before every one of PdfPane's own discovery
+  sentences (my call). Row: tool_trouble_probe tt23 (both: no message, a message kept whole). Revert: `str(e)` --
+  red.
+- **(d) X-FIND-NOTARGET, done.** Verified headless first, on 342c043: the find panel shown for find (show_panel,
+  through the window hook and through the text hook) over a tab whose activation came before its Viewer laid no
+  suffix and ran no calibration, the window's target stayed None, and its enter (`pdf_pane_find_step`) found no target
+  in `act` and handed the press to Sublime's `find_next`, over the page lines. So yes, it targeted nothing. The cure is
+  `_find_all`'s: `findui.command_passing`, at show_panel for find, makes the hook's view the target when the window has
+  none and the view has a Viewer -- the tab (the text hook, the tab focused) or the window's active view (the widget
+  when the panel has the focus, which has no Viewer and is left alone). Only with no target: a target set by a command
+  of ours on a tab not in front (the console's `pdf_pane_find`) stays the one it named. Row: findui_probe
+  X-FIND-NOTARGET, both hooks (the tab the target, the suffix on the reader's page, one calibration, enter searches the
+  PDF). Reverts: no note_active -- red; the cure without its no-target gate -- findui_probe's clones and C6b rows red
+  (their fake window's active view is the clone while the target is the tab, which pins the gate).
+  **Declared, X-FIND-NOHOOK:** whether Find > Find... reaches a command hook is unmeasured on 4213 and 4215 (PLAN, "What
+  the Find menu reaches on 4213": its five measured rows all do, Replace..., a show_panel too, among them); the cure
+  assumes it does, as they do. If it reaches none, the field's activation re-shows the panel (`_reshow`), which still
+  finds no target there.
+
+**Test-only rows.**
+- **019, done.** appearance_probe A, "auto, the OS switch, the activation alone": color_scheme "auto" and an OS switch,
+  which sends no settings event; only `on_activated_async`'s restyle sees it (Breakers, original, every page drawn again
+  by one stretched invalidate). Ported from arm 8 of the invert-auto review's `rev_invert_probe.py` into the retired
+  invert_auto_probe's rows (appearance_probe's A). Planted: `on_activated_async` without its restyle -- this arm red,
+  every "+ activation" arm green.
+- **032, done.** The fakes made faithful where the attach needs them: `TabWindow.project_data` (None, as boot_probe's
+  windows answer; window2's lambda goes) and `PdfTab.retarget` (matches_probe; `_AttachTab` goes, PdfTab has it now);
+  CS2's backend answers the 12 pages' geometry, and its same-window arms check that the hand-over's own attach gave the
+  clone its Viewer instead of making one (`heir_of`). The two tracebacks are gone. Planted: `_lists_adopt` skipped at
+  the heir's load -- CS2's two same-window "list moves" checks red; under 342c043's tab_probe and matches_probe the same
+  plant is all green.
+- **049, done.** tool_trouble_probe tt24: the load's probe timed out (not cached; the entry shown), and the press's
+  own probe answers not found -- `_run_inverse`'s "tool" answer: the bar's "synctex was not found" line and the modal.
+  Planted: that answer with `loud=False` (the review's M3) -- red.
+- **060, skipped: not the same route.** Row 172 (b) is a `save_on_focus_lost` close of a never-read, read-only tab;
+  the model's S there is `promptless`'s (the focus-lost close), from its own measurement of that route (save-net design
+  14.23.1, diag312 v311 "never read: S; escape; C once; 1 save"). The F1 rig ran File > Save of a deleted PDF, which the
+  model answers without S (a menu save's failure is U, `save_buffer`); and it did not run the focus-lost close ("(b) ...
+  was NOT run", the F1 section). So nothing measured contradicts the row. Noticed, not changed: on 4215 the rig's
+  second File > Save opened Save As, where the model gives a never-read buffer no Save As link (`save_as_next` needs a
+  file state).
+- **076, done.** click_probe's `press()` scrolls to a point outside its 900 px pane first (300 px down the pane) and
+  records what `clicked()` named; a last check asks that every press was placed by it (13 of 13). native_probe row 72's
+  control scrolls the tab to the link before its press (it pressed ~16000 px below the pane) and checks `clicked()`
+  names the tab. Planted: `clicked()` always None -- both new checks red; 342c043's click_probe all green, and row 72's
+  control link check green through the fallback.
+- **087 (c), done.** The "a KEYSTROKE with In Selection on lands in the current set" row reads each landing's area as
+  it lands (`landing_areas`), before PdfPane's handler re-parks; `landed_area` read the selection after, which is the
+  park whatever landed. Planted: the option left off -- red ('prev set'); 342c043's row green on the same plant.
+- **088, skipped:** it is in the rig repo (devrig_life), outside this repository.
+- **094 (c)/(d), M1 and V1 done, mF1 declared.** The three master class-1s of 2026-11-07, each against its settle:
+  - **M1** (attack-marks-ux M1: just-saved marks wiped by the next build, nothing said) settles as the one warning
+    (design v4/v5 0.5; his decision 2026-11-08, "just warn that annotations may move (not how many)"). New row
+    disk_probe M1: a highlight written into the file, none pending, a build without it -> "PdfPane: m1.pdf changed on
+    disk -- your marks may have moved or gone; check them" on the console and the window's bar, once; the file without
+    the mark; the next build says nothing more. Planted: `_marks_to_warn` counting pending marks only -- red.
+  - **V1** (rV1: the in-place flush wrote into whatever was on disk, then claimed it) settles as the save's one check
+    (design v4 2, D6). Its row is savenet_probe 306 (D6) already, now named for it; no second row. Planted:
+    `_check_claim` never raising -- all five of 306's checks red.
+  - **mF1** (the in-place save raced by a writer during mutool's run) settles as L1, declared by his decision (design
+    v4 2, v5 2: "another program writing or replacing the PDF during PdfPane's save" is not caught, except W1's locked
+    drive-letter save); README states it ("If another program writes or replaces the PDF while PdfPane is saving into
+    it"). A declared outcome has nothing to pin; the part a check settles, a write that lands before the save's check,
+    is V1's row.
+- **ui_probe's two fit-height checks, done.** `room - 1 <= h <= room`; both hold exactly (676 of 676). Planted: `_fit`
+  given one row more room -- red, 677 of 676; the old `abs(h - room) <= 1` green on it. (rowshort's own revert,
+  `round()` back, cannot turn them red here: the check reads the declared height, which round() leaves at 675.)
+
+**Noticed, not fixed (outside this batch):**
+- matches_probe L-NOTARGET's docstring still says "every open activates the tab before its Viewer exists"; the
+  class-3 review's R4 fixed that wording in PLAN and `_find_all`'s comment only.
+- The same no-target state reaches the Find menu's other rows over such a tab: `_replace_instead` and `_find_instead`
+  read `findui.viewer_of(window)`, so Replace... opens Sublime's replace panel and Quick Find / Quick Find All /
+  Quick Add Next go to Sublime, until the tab is activated again. The cure here covers show_panel for find only.
+
+
+
 
 From the dpi design (`~/.claude-scratch/pdfpane/dpi/design.md` §1, §7 item 7): verify.pdf p. 1 at 1809 px was
 declared 2558 rows and drawn 2559, and looked softer down than across at 100 %. Evidence:
@@ -163,7 +266,7 @@ within 0.06 px on the target, up to ~1.0 px off at the page foot on master; 22 p
 end anchor round-trips. **One visible effect beyond the sharpness:** fit height and fit page now always fit the
 viewport -- `_fit` divides by `page_size()[1]`, which round() could leave under the exact height, so the fitted page
 came out 1-3 rows taller than the room in 1,181 of 62,370 cases on master; on the target never (h >= W*aspect).
-ui_probe's two fit-height checks still allow +-1 row, so nothing pins it (optional: tighten to room-1 <= h <= room).
+ui_probe's two fit-height checks now pin it: room-1 <= h <= room (*Leftovers*, 2026-11-30).
 
 ## Class-3 batch: the links read, the re-read lines, the closing Viewer, F3's cursor, Find All's target  *(built 2026-11-29, branch `c3batch`)*
 
@@ -203,7 +306,7 @@ every run with `__pycache__` purged and PYTHONDONTWRITEBYTECODE=1. Severity: all
   again"; the same row shows a good reload indexes again. Row: find_line_probe H-index-reload. Revert: the old line.
   **Declared** (the item's draft): X-INDEX-TRANSIENT — a transient wsl.exe launch hang that fails an index chunk
   leaves the index failed for that version; the line says why, and PdfPane: Reload indexes again. The "came back
-  short" line beside it has no remedy yet (not in the item; noticed).
+  short" line beside it names the same remedy since *Leftovers* (b), 2026-11-30.
 - **035 E2**: `Viewer.close` stops both workers right after the generation bumps, before Find All's lists, the
   phantoms' erase and `save_places` (the stop's two blocks unchanged, still sequential, never nested). Rows:
   close_probe E2 (both flags set at `_lists_closing` and at `save_places`; an index asked inside close() spawns
@@ -241,8 +344,8 @@ reverts re-done by hand and red; E2's reorder and note_active's retarget clean; 
   gains. A real 120 s timeout on a huge file is the same trade.
 - **X-F15-REMEDY:** under F15's S1 (a PDF of another WSL distribution), both re-read lines say 'Reload tries again',
   which is true (a Reload reads it once WSL's default is that distribution again) but misleads, the console's two ways
-  out both need a new open; already so in `failed_line`, 029(a) extends it to `again_line`. Its one-condition fix
-  (`with_remedy` gives no remedy when `distro_cause == "distro"`) is an open item.
+  out both need a new open; already so in `failed_line`, 029(a) extends it to `again_line`. Fixed by *Leftovers*
+  (a), 2026-11-30: `with_remedy` gives no remedy when `distro_cause == "distro"`; S2 keeps it.
 Wording fixed at landing: 1505's 029(b) check is named for the line it really clears (the draw-failure line), and the
 X-FINDALL-NOTARGET text says an open that activates the tab, not every open.
 
