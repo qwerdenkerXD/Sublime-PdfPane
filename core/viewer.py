@@ -236,12 +236,14 @@ HIGHLIGHT_COLOUR = (1.0, 1.0, 0.0)
 # What a page is made of, where nothing better is known.
 #
 # ASSUMED, and stated here rather than hidden in the one place it is used.
-# Nothing tells us a document's real paper colour: geometry() does not
-# report it, and the raster is a PNG this package encodes and never decodes.
-# White is right for effectively every document, and a dark-paper PDF trades
-# one flash for another -- no worse than painting the editor background,
-# which is what it did before. If that ever bites, the cheap refinement is a
-# one-pixel render of page 1: its single averaged pixel IS the paper.
+# Nothing tells us a document's real paper colour before a page is drawn:
+# geometry() does not report it. White is right for effectively every
+# document, and a dark-paper PDF trades one flash for another -- no worse
+# than painting the editor background, which is what it did before. If that
+# ever bites, the cheap refinement is a one-pixel render of page 1: its
+# single averaged pixel IS the paper. Once a page IS drawn its raster's own
+# paper is read (renderer.png_paper) and picks its marks' bands
+# (Viewer.page_paper); the placeholder and the failed sheet still assume.
 PAPER = (255, 255, 255)
 
 # A mark on its way OUT. It has to be painted too, and differently: the
@@ -266,9 +268,9 @@ BAND_REMOVING = translucent_png((200, 60, 60, 70))
 # are mixed toward white instead of toward black, and carry a little more
 # alpha, because a wash that reads on white paper disappears into a dark one.
 #
-# Keyed on the appearance not being "original" for now (band_palette's
-# caller): on a light scheme the scheme appearance's paper is light, and
-# these bands are wrong there -- its own batch after hue rev3 (rev1 Q3).
+# Keyed on the paper each page landed on, not on the appearance (bands_on,
+# Viewer.page_paper): a tinted page on a light scheme is light paper, and
+# under "readable" two pages of one document can land on two sides.
 DARK_PAPER_BANDS = {
     "all": translucent_png((255, 238, 130, 115)),
     "current": translucent_png((255, 176, 74, 165)),
