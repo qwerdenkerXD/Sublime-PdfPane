@@ -214,7 +214,7 @@ side rows of `TestPhotographicPolarityLight`, and test_imports):
   `TestOneVerdictAtEveryWidth` (3); tests/test_tint_polarity.py's `predicted_flip` models the jittered grid, and
   `TestPhotographicPolarityLight` runs the photographs on Breakers; tests/test_imports.py imports every core module
   under the fake Sublime (a `V.AUTO` once failed only in the editor);
-- `tools/harness/appearance_probe.py`: arms V, S, K, B, P, F, O, A (106 checks); `appearance_fixture.py` and
+- `tools/harness/appearance_probe.py`: arms V, S, K, B, P, F, O, A (105 checks; the prototype's 101, plus the five values named and the in-set row's three); `appearance_fixture.py` and
   `scheme_fixture.appear` set an appearance through the setting for export, render_fail, scheme, scheme_follow,
   sheet, status, trusted and ui probes; `invert_auto_probe.py` is retired, its rows in arm A;
 - test_wiring: the new module state (`_previewed`, `_confirmed`, `_seen_choice`, `_said_appearance`,
@@ -246,8 +246,12 @@ on the render rows, the same rows red on 1.23.10 and 1.28.5 except that the memo
 - Reading the text from the page instead of the list has no row: it changes only time (design section 2.4).
 
 **Green twice:** the rows on a3d0e21 (`runs/green-1/`) and on the docs commit (`runs/green-2/`): 1.23.10 50 OK,
-1.28.5 48 run, 47 OK and the memory row skipped, test_wiring OK, every changed probe exit 0, appearance_probe 106
+1.28.5 48 run, 47 OK and the memory row skipped, test_wiring OK, every changed probe exit 0, appearance_probe 105
 checks PASS.
+
+**Gate** on 7fe3fb0 (`~/.claude-scratch/pdfpane/fwd-clamp/bin/runall.sh`, MemoryMax=2000M, `PDFPANE_MUTOOL_WIN` set; logs
+`~/.claude-scratch/pdfpane/fwd-clamp/blogs/appearance/`): suite exit 0, 2026 OK; probes 59, failing 0; savenet PASS,
+0 NOT RUN; pycache left 0.
 
 **What his eye still answers** (VERIFY section 21): the swap with no blink, the bar over a broken User file (L12),
 and the five looks with readable's picks, with his Q5 (pictures p16 stays white on a dark scheme under readable).
