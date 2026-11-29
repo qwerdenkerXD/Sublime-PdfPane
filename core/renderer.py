@@ -4075,7 +4075,8 @@ if (locked) {
 	 * object literal: it compiled to bytecode per element, and past 505
 	 * marks MuJS failed with "jump address integer overflow" (review round
 	 * 2, N1). Joining the halves in JS crashed mutool (SIGSEGV, depending
-	 * on the script's path: MEASURED). */
+	 * on the script's path: MEASURED), cause unknown (not the unheld page;
+	 * class1-ab's review). */
 	var ops = /*SPEC*/null;
 	/* R2-1 R-A: mutool's stdout to a pipe goes out in 4,096-byte blocks
 	 * (measured, natively and through wsl.exe), and a kill delivers only
@@ -6262,9 +6263,18 @@ class MuPdfBackend(Backend):
         return _read_outline(_script_lines(out))
 
     def links(self, pdf, password=None):
+        """The file's link rectangles, every page's. A run that timed out
+        or exited non-zero raises, as annotations() does: its stdout is cut
+        (whole 4,096-byte blocks only, or the pages before a throw or a
+        crash), and read as the whole answer it gave the tab the links of
+        the pages before the cut only, as complete (triage 018 (c))."""
         rc, out, err = self._run_js(_LINKS_JS, pdf, password=password)
-        _raise_for_stderr(err, os.path.basename(pdf), password)
+        name = os.path.basename(pdf)
+        _raise_for_stderr(err, name, password)
         self._raise_for_lock(out, pdf, password)
+        if timed_out(err) or rc != 0:
+            raise RendererError("%s: %s" % (name, failure_reason(
+                rc, err, self.mode == "wsl")))
         links = []
         for line in _script_lines(out):
             if not line.startswith("K\t"):

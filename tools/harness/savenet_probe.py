@@ -19651,16 +19651,17 @@ def _(route, crowd, notes, planted):
 
 
 @contextlib.contextmanager
-def annots_read_planted(arm):
-    """The tab's own annotations read (_ANNOTS_JS) made to fail: "timed
-    out" -- a spin at its start, and that one script's run given 1 s;
-    "exit" -- a throw before page 2, so mutool exits 1 after page 1's marks
-    (a partial list). "control": as shipped."""
+def annots_read_planted(arm, script="_ANNOTS_JS"):
+    """The tab's own annotations read (_ANNOTS_JS) -- or its links read,
+    `script` "_LINKS_JS" (row 1519) -- made to fail: "timed out" -- a spin
+    at its start, and that one script's run given 1 s; "exit" -- a throw
+    before page 2, so mutool exits 1 after page 1's marks or links (a
+    partial list). "control": as shipped."""
     if arm == "control":
         yield
         return
     marker = "/*PLANTED %s*/" % arm
-    real_js, real_run = R._ANNOTS_JS, R.run
+    real_js, real_run = getattr(R, script), R.run
     if arm == "timed out":
         head = "if (locked) {"
         plant = marker + _spin(3000) + "\n" + head
@@ -19670,7 +19671,7 @@ def annots_read_planted(arm):
                  "\n" + head)
     if real_js.count(head) != 1:
         raise RuntimeError("annots_read_planted: %r is not once" % head)
-    R._ANNOTS_JS = real_js.replace(head, plant)
+    setattr(R, script, real_js.replace(head, plant))
 
     def run(argv, *args, **kwargs):
         scripts = [a for a in argv if str(a).endswith(".js")]
@@ -19687,7 +19688,8 @@ def annots_read_planted(arm):
     try:
         yield
     finally:
-        R._ANNOTS_JS, R.run = real_js, real_run
+        setattr(R, script, real_js)
+        R.run = real_run
 
 
 @row(1507, [("control",), ("timed out",), ("exit",)])
@@ -19763,6 +19765,58 @@ def _(arm):
               and reason in printed and os.path.basename(path) in printed,
               repr((held, on_disk, stale, sync, printed.strip()[-300:])))
 
+
+
+@row(1519, [("control",), ("timed out",), ("exit",)])
+def _(arm):
+    """Triage 018 (c), 1507's twin for the links: the tab's links read
+    again (as after our own save, _text_kept's claim_gen branch) ends in a
+    timeout or a non-zero exit. links() never looked at either, so the cut
+    output (none on a timeout, page 1's links before an exit) was read as
+    the file's whole answer: the tab lost every hotspot past the cut until
+    a reload, and said nothing. Now it raises, and _deliver_links's error
+    branch keeps the links the tab had, sets links_state "failed" and says
+    "could not read links" and why on the console. Control: the same read
+    as shipped. Revert: links() without its rc/timeout check (both planted
+    arms red)."""
+    tag = "row 1519 018(c) %s" % arm
+    source = os.path.join(REPO, "tests", "fixtures", "inherited-box.pdf")
+    path = copy_of("links %s.pdf" % arm, source)
+    view, viewer = open_tab(path)
+    wait_for(lambda: viewer.links_state in ("ready", "failed"), 20)
+    before = {page: [(l.box, l.target, l.uri) for l in links]
+              for page, links in viewer.links_by_page.items()}
+
+    def read_again_on_the_worker():
+        viewer.links_state = "absent"
+        viewer.start_links()
+        wait_for(lambda: viewer.links_state in ("ready", "failed"), 20)
+        run_for(300)
+    with annots_read_planted(arm, "_LINKS_JS"):
+        printed = console(read_again_on_the_worker)
+    after = {page: [(l.box, l.target, l.uri) for l in links]
+             for page, links in viewer.links_by_page.items()}
+    print("ROW1519 %s: pages with links %d -> %d, links_state=%s console=%r"
+          % (tag, len(before), len(after), viewer.links_state,
+             printed.strip()[-300:]))
+    kept = len(before) > 1 and after == before
+    if arm == "control":
+        check("%s: the read as shipped: the file's links on %d pages, "
+              "nothing said" % (tag, len(before)),
+              kept and viewer.links_state == "ready"
+              and "could not read links" not in printed,
+              repr((sorted(before), sorted(after), printed.strip()[-200:])))
+    else:
+        reason = "timed out after 1s" if arm == "timed out" \
+            else "Error: planted"
+        check("%s: the failed read keeps the tab's links, 'failed', and the "
+              "console says it could not read the links of the file, and "
+              "why" % tag,
+              kept and viewer.links_state == "failed"
+              and "PdfPane: could not read links: " in printed
+              and reason in printed and os.path.basename(path) in printed,
+              repr((sorted(before), sorted(after), viewer.links_state,
+                    printed.strip()[-300:])))
 
 # --------------------- X-W1-TMPFULL: WSL's temp folder full under W1 (002 S3)
 

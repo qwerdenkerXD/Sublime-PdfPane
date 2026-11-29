@@ -1023,6 +1023,42 @@ class TestLinks(unittest.TestCase):
     def test_a_document_without_links_is_empty_not_an_error(self):
         self.assertEqual(MUPDF.links(OUTLINE), [])
 
+    #: One link line as _LINKS_JS prints it: page 0, its box, page 2.
+    K_LINE = "K\t0\t10\t20\t30\t40\t2\t#nameddest=a\n"
+
+    def _faking_run_js(self, answer):
+        """MUPDF._run_js answering `answer`, (rc, stdout, stderr), for the
+        rest of the test."""
+        if "_run_js" not in vars(MUPDF):
+            self.addCleanup(delattr, MUPDF, "_run_js")
+        MUPDF._run_js = lambda *a, **kw: answer
+
+    @needs_mupdf
+    def test_a_cut_read_raises_and_says_why(self):
+        """Triage 018 (c), as annotations() since 9c19ffe: a run cut by its
+        timeout, or by a throw or a crash after page 1's links, was read
+        as the file's whole answer -- the tab kept the pages before the
+        cut as all its links. Revert: links() without its rc/timeout
+        check."""
+        for rc, err, said in (
+                (-1, "TIMED OUT after 120s: mutool", "timed out after 120s"),
+                (1, "Error: planted\n", "Error: planted"),
+                (-11, "", "killed by signal 11")):
+            self._faking_run_js((rc, self.K_LINE, err))
+            with self.assertRaises(RendererError) as caught:
+                MUPDF.links("/some where/x.pdf")
+            self.assertEqual(str(caught.exception), "x.pdf: " + said,
+                             (rc, err))
+
+    @needs_mupdf
+    def test_a_clean_read_is_believed(self):
+        """The control: rc 0, a warning on stderr: the links as printed."""
+        self._faking_run_js((
+            0, self.K_LINE, "warning: ICC support is not available\n"))
+        self.assertEqual([(l.page, l.box, l.target, l.uri)
+                          for l in MUPDF.links("x.pdf")],
+                         [(0, (10.0, 20.0, 30.0, 40.0), 2, "#nameddest=a")])
+
     def test_the_base_backend_has_no_links(self):
         self.assertEqual(Backend.links(None, "x.pdf"), [])
 

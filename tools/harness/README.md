@@ -454,7 +454,11 @@ job in flight — that is how the links race above was reproduced.
   save, planted to time out and to exit 1 after page 1
   (`annots_read_planted`), and a control: the tab keeps its read, nothing
   hidden, no "do not fit", "could not read annotations" on the console
-  (red until annotations() raised on a timeout or a non-zero exit).
+  (red until annotations() raised on a timeout or a non-zero exit). 1519 is
+  its twin for the links read (triage 018 (c)), on inherited-box.pdf (links
+  on 8 pages), the same plant on `_LINKS_JS`: the tab keeps its links,
+  `links_state` "failed", "could not read links" and why on the console (red
+  until links() raised the same way).
 
   Rows 1511-1518 are undo's line (docs/PLAN.md "undo's line"): the real
   ctrl+z and ctrl+y commands, the line each says, then a save with one
