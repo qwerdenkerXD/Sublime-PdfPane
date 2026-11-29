@@ -208,6 +208,10 @@ guards planted, and where the old row could not see it, the old row is shown gre
   read `findui.viewer_of(window)`, so Replace... opens Sublime's replace panel and Quick Find / Quick Find All /
   Quick Add Next go to Sublime, until the tab is activated again. The cure here covers show_panel for find only.
 
+Every row named here green twice on the branch (`logs/rows-g1/`, `logs/rows-g2/`). The gate on ed8e025 (`runall.sh`,
+MemoryMax=2000M, the Windows mutool.exe 1.28.5 set): suite 2041 tests OK; probes 61, failing 0, none NOT RUN;
+boot_probe 272 of 272 as designed; tmp left 15, pycache left 0 (logs `~/.claude-scratch/pdfpane/fwd-clamp/blogs/leftovers/`).
+
 
 
 
