@@ -217,9 +217,8 @@ job in flight — that is how the links race above was reproduced.
   settings writes say anything new. 240 polls, 12. And that a
   `sublime.status_message` patched after the product's import is the one it
   calls: `core/host.py` binds late (SUB+ G-7), so every probe's patch of the
-  stub reaches the code. And that `invert: "auto"` follows a scheme change
-  and, under `invert_style: "simple"`, drops the rasters drawn in the old
-  polarity (red until 2026-11-25: its stub of `invalidate()` hid that).
+  stub reaches the code. And that `page_appearance: "auto"` follows a
+  scheme change and drops the rasters drawn in the old look.
 - `hits_probe.py` — what a highlight band costs in phantom html at real
   densities (where `MAX_HIT_BANDS` comes from), and what one unreadable page
   costs the seven batched with it. Its section 6 holds parse-stall round 2's
@@ -348,7 +347,7 @@ job in flight — that is how the links race above was reproduced.
 
 - `export_probe.py` — **Export page as PNG writes the document's own
   colours.** Through the real command, Viewer and MuPDF backend, on a tab
-  in each dark mode (the plain inversion and the scheme tint) and on both
+  in the invert and the scheme appearance, through the setting, and on both
   polarities of paper (verify.pdf's white page, slides.pdf's dark slide):
   the file written is byte for byte the plain render, and its corner the
   document's pixel. It passed the tab's inversion on until 2026-10-17,
@@ -578,17 +577,20 @@ job in flight — that is how the links race above was reproduced.
   budget could not hold was rendered, dropped and asked again at every
   delivery for the tab's life.
 
-- `invert_auto_probe.py` — **`invert: "auto"` with `invert_style:
-  "simple"` redraws every page when the scheme flips light <-> dark.**
-  The real Viewer and scheme code behind `scheme_fixture.py`: every page
-  drawn through the real `deliver()`, stamped with its polarity, then
-  Preferences' `color_scheme` switched dark->light and light->dark, by the
-  Preferences route alone and with the tab's activation after it: one
-  `invalidate()`, no page left in the old polarity, every page drawn again.
-  Controls: `invert_style: "scheme"` (the tint moves), the reader's own
-  toggle, an activation with nothing moved (no redraw). Until 2026-11-25
-  only a moved tint invalidated, and under "simple" the cached pages kept
-  the old polarity while new ones came in the new.
+- `appearance_probe.py` — **the page appearance (hue design rev5.1)**: the
+  five values on a light and a dark scheme, and a backend that only draws;
+  the selector (five rows and Current, a preview at once with no timer,
+  Escape, Enter written once, a list that loses the focus, the activation
+  between Enter's confirm and run, tabs in sight keeping their pages up and
+  the rest taking the choice at their activation, also with the settings
+  callback run inside the set); the key-binding command with no memory (a
+  value, a cycle, no argument original <-> scheme, bad arguments said on
+  the bar); the bar's one line ("auto" judged on the tab in sight); a
+  broken, a BOM and a non-UTF-8 User file; the old keys and an unknown
+  value; and "auto" following a scheme switch (the rows of the retired
+  `invert_auto_probe.py`). The real Viewer, commands and listener behind
+  `scheme_fixture.py`; `appearance_fixture.py` sets an appearance through
+  the setting for probes that drive a Viewer by hand.
 
 - `indexing_probe.py` — **the text index across a reload, and the menu row
   that says it is building** (design v4.1 10.10, his Q-R; rows M-R1, M-R2,

@@ -106,6 +106,153 @@ step in `flush_pending` (fixed), and five naming calls on views that have no
 file at all — the find diagnostics, the SyncTeX status, the extracted-text
 output and the two self-check views. Nothing else to do.
 
+## The page appearance: five values, scheme and readable, the selector, a key command with no memory  *(built 2026-11-29, branch `appearance`)*
+
+**What this is.** W4 and what grew from it: the hue design `~/.claude-scratch/pdfpane/hue/design.md` rev5.1 (five
+revisions on 2026-11-28, each attacked; the attacks are `hue/atk-rule.md`, `atk3-rule.md`, `atk3-ui.md`, `atk5.md`),
+built from its prototype (branch `hue-proto` dc6089e in `~/.claude-scratch/pdfpane/hue/clone`). The design is the spec;
+where this branch differs from the prototype it says so below.
+
+**The bug it started from (class 1 for figures: a lying page).** On master, `invert` on with `invert_style: "scheme"`
+on a LIGHT scheme ran the tint downhill after a luminance flip, so every hue came out complemented: verify.pdf p16's
+yellow highlight (255,229,0) as (179,201,253) on Breakers (155-170 degrees), links olive, photographs negative
+(polarity -1.000), on 1.23.10 and 1.28.5 alike (design rev1 section 1).
+
+**His decisions** (all 2026-11-28, from the design's revision notes):
+- a dark slide on a light scheme is lightened onto the paper (rev2, 1);
+- ONE setting for "the appearance of the page", `page_appearance`; `invert` and `invert_style` go, with no
+  migration (rev2, 2); a choice applies to every PDF tab, as Preferences' `color_scheme` does to every view;
+- the palette's toggle becomes a selector like *UI: Select Color Scheme* (rev2, 3); a key-binding command stays,
+  with no palette row (rev2, 3b);
+- the marks' bands on a tinted light page are their own batch (rev2, 4; still open, design Q4);
+- five values: original / scheme (strict) / readable (his name) / invert / auto, auto being readable on a dark scheme
+  and original on a light one (rev4);
+- the key-binding command has no memory: a value, a cycle, or with no argument original <-> scheme (rev4);
+- the side is read on a fixed 400 px raster (rev4; the grid jitter added to it was the coordinator's call);
+- "readable" judges the contrast only where the page's text is, with no white-paper exemption (rev5, his Q1);
+- and his standing rule: no timers (the preview has none; test_wiring's TestNoNewTimers).
+
+**The rule** (design section 2; `renderer._TINT_JS`, `renderer.resolve_appearance`):
+- the tint runs uphill, from the darker of ink and paper to the lighter (`light_paper`: luma(paper) > luma(ink),
+  Rec. 709, a tie is dark), decided in Python;
+- the side is read on a second render at a fixed 400 px under the same pixel bound (the same pixmap when the page
+  is drawn at 400), on a 24 x 32 grid of the page jittered by a fixed R2 sequence, in 16 bands of luma; only a
+  landslide (the modal band holds 55 % of the grid) is flipped, with `invertLuminance`;
+- **scheme**: a landslide whose tone is off the paper's side is flipped, so the dominant tone lands on the paper;
+- **readable** starts from scheme's side and takes the other only when the page's text reads below 4.5:1 there and
+  at least 1.2 times better on the other side. The text is `toStructuredText().walk()` of the page's display list,
+  inside the render: a run is one line's characters of one colour; its paper is the mode of five points in each
+  sampled character's quad on the verdict raster; a run counts when a pixel there moved a quarter of the way to its
+  ink (the five points, then the quad's box); the walk stops at 1500 characters and samples at most 200 by one
+  stride; a page needs 20 characters that show, or it keeps scheme's side; each side is the median over runs
+  weighted by characters; a throw while reading the text keeps scheme's side;
+- the page is interpreted once, into a display list that the picture, the verdict raster and the text all read;
+- invert is `mutool draw -I`; original is the plain render; on Poppler every value draws the original and the tab's
+  line says why ("scheme colours need MuPDF", "inverting needs MuPDF");
+- the tint tuple carries `"readable"` for readable, so it is part of a raster's identity.
+
+**The UI** (design sections 3-6): *PdfPane: Select Page Appearance* (`pdf_pane_select_appearance`): five rows with
+details, the current one marked; a preview at the highlight, a module variable (never the setting), drawn on the tabs
+in sight only with their pages kept up until the new look lands (`invalidate(stretch=True)`); Escape restores, in
+sight only, and writes nothing; Enter saves (`save_settings_safely`) and redraws the tabs in sight; every other tab
+takes the choice at its activation. A preview also ends at a hand edit that moves the setting and when a view that is
+not a widget takes the focus (`focus_left_the_list`, the first call of `on_activated`), but not between Enter's
+`confirm()` and its `run()` (live L10). `pdf_pane_page_appearance`: `{"appearance": v}`, `{"cycle": [...]}` (the value
+after the setting, or the list's first), no argument original <-> scheme (any other value -> original); a bad
+argument changes nothing and says why. Nothing is saved over a User file that does not parse or is not UTF-8 (read
+as utf-8-sig); the save's outcome is the LAST part of the bar's one line, the auto-open offer's too. The synctex
+answer is dropped only when `synctex` or `synctex_path` moves (every appearance write runs the settings callback).
+`Example.sublime-keymap` has `i`, `shift+i` (readable) and `alt+i` (a cycle), commented out.
+
+**Calls made on his behalf** (design section 9; overrule any): C21 the 1.2 margin; C22 the text read inside the
+render, not from the search index (which has no colour, and would flip a page late); C23 a run, its paper, the
+median weighted by characters; C28 "shows" at a quarter of the way; C29 the walk's 1500 and the sample's 200; C30
+the 20 characters; C31 the display list, for scheme too (scheme's bytes change on 8 of 1674 corpus renders, by 1
+level on 16 samples); C32 the memory row's 48 MB; C24 the flip modelled in arithmetic; C25 no preview end between
+confirm and run; C26 Escape and a choice redraw only the tabs in sight; C27 no argument: any value but original goes
+to original. From rev3: the setting global, the preview not a setting, no preview timer, stretch for an appearance
+change, the safe save for the auto-open offer too. **This branch's own** (the build's, listed for him):
+- the settings callback (`_settings_changed`) restyles the tabs in sight only. The prototype kept `restyle_all()`
+  there, so a choice -- whose `set()` runs that callback inside it in Sublime (measured for Preferences' and a tab's
+  own callbacks; for PdfPane's own settings object inferred, the same API) -- still redrew every PDF tab, against
+  the design's "the other tabs re-resolve at their activation" (UI A6). The fake's `add_on_change` is a no-op, which
+  is why the prototype's rows could not see it; appearance_probe's new P arm runs the callback inside the set;
+- the old keys' console line names all five values (the prototype's left out "readable");
+- the cost said truly: the settings and README said "20-50 % more render time" for scheme; measured
+  (`hue/runs3/cost51.txt`) it is +15 % to +112 % over a plain render, the most at small widths, so they say
+  "15-110 % longer ..., the most at small widths"; the `_TINT_JS` header gains the cost paragraph section 7 asks for;
+- the clone inventory's six rows of the removed `_initial_invert`, `_refresh_auto_invert` and `set_invert` are gone;
+- the key-binding command's docstring no longer says "PENDING his yes": the rev4 revision note records his decision
+  of its shape (no memory). The design's section 5 heading and Q2 still say pending; **his to confirm**.
+
+**Declared** (design section 2.6, his severity rule; one line each): F4 widened (scheme places a mid-tone or
+saturated page by its background alone; readable keeps it on the side that reads); text that is not text (outlines,
+words inside an image) and a page whose real text is under 20 characters follow scheme; MuPDF's reported colour is
+not always the drawn one (Type3 glyphs that paint their own colour, pattern or shading fills, opacity 0.35): such
+text is judged in the reported colour; CMYK documents land differently on the two mutools in 19 of 120 readable cells
+(RGB pages agree on 1080 of 1080); the reader's own highlights can move a page (they become a run's paper); on a
+scheme whose ink is brighter than its paper in one channel that channel cannot keep its colours; on a strongly
+coloured paper (Solarized Dark) dark figure colours are pulled toward it (T1); a mostly-dark photograph is a
+landslide and is flipped like a dark slide. From the UI: two selectors open in two windows, the last highlight wins
+(rev3 F6); a click on the side bar, ctrl+` and ctrl+f leave a preview in force until the next activation or Escape
+(L9, D1); with a broken User file "holds until Sublime restarts" also ends when he fixes and saves it (D3, [I]);
+holding the key writes the User file once per repeat (D4; L11: 200 writes, the file right).
+
+**Cost and memory** (design section 2.4, measured): readable adds 10-20 ms a page on text on both mutools; on a page
+of a million characters its extra is MuPDF's own stext (104 against 32 MB on 1.23.10, +0.15 s; +3.2 s on 1.28.5,
+where scheme itself takes 16 s); the 3 M-character page draws in neither appearance on 1.28.5 (both time out). A JS
+device that stops mid-page would bound the stext too; 1.23.10's `mutool run` has no `Device` constructor.
+
+**Rows** (red on b8e570f: every new row of test_renderer's five classes, test_tint_polarity's light class, the
+appearance probe and the probes changed to set an appearance through the setting, on the rows commit 1b98942:
+1.23.10 26 of 50 red, 1.28.5 25 of 48; test_wiring 3; all ten changed probes exit 1. Green on b8e570f's code, and
+kept as guards: the two landing rows of `TestRenderTintedLight`, the near-threshold photograph and the ruled page of
+`TestOneVerdictAtEveryWidth` (the old rule happened to read them alike; their plants are R2 and R3 below), the two
+side rows of `TestPhotographicPolarityLight`, and test_imports):
+- tests/test_renderer.py: `TestRenderTintedLight` (5), `TestAppearanceValues` (9), `TestSchemeAndReadable` (2),
+  `TestReadableLeavesTextPagesAlone` (8, each "keeps scheme's bytes" row with a twin that must switch),
+  `TestOneVerdictAtEveryWidth` (3); tests/test_tint_polarity.py's `predicted_flip` models the jittered grid, and
+  `TestPhotographicPolarityLight` runs the photographs on Breakers; tests/test_imports.py imports every core module
+  under the fake Sublime (a `V.AUTO` once failed only in the editor);
+- `tools/harness/appearance_probe.py`: arms V, S, K, B, P, F, O, A (106 checks); `appearance_fixture.py` and
+  `scheme_fixture.appear` set an appearance through the setting for export, render_fail, scheme, scheme_follow,
+  sheet, status, trusted and ui probes; `invert_auto_probe.py` is retired, its rows in arm A;
+- test_wiring: the new module state (`_previewed`, `_confirmed`, `_seen_choice`, `_said_appearance`,
+  `_said_old_keys`, `APPEARANCE_ROWS`, `_synctex_seen`), the two appearance routes, the synctex sentences.
+
+**Reverts** (each alone on a3d0e21, every file fresh per plant, pycache purged, `PYTHONDONTWRITEBYTECODE=1`; the
+tool and its output are `~/.claude-scratch/pdfpane/appearance/tools/plants.py` and `runs/plants/`). The rule's,
+on the render rows, the same rows red on 1.23.10 and 1.28.5 except that the memory row runs on 1.23.10 only:
+- R1 the band on the green channel: scheme on the paper's side; R2 the verdict on the reading raster: the
+  near-threshold photograph; R3 no jitter: the ruled page; R4 a downhill tint: 13 (every hue row, light polarity,
+  both side rows); R5 the old flip: 10; R6 never flip on light paper: 5; R7 `light_paper` always true: 11; R8 auto by
+  mean < 110: the constructed schemes; R9 readable never switches: 4 (readable's side, and the twins of the
+  invisible, page-number and bold rows); R10 no 1.2 margin: a small gain; R11a weights by glyph area: a small gain;
+  R11b invisible text judged: text that does not show, and the memory row (2 on 1.23.10, 1 on 1.28.5); R11c a
+  no-text page judged by its grid: a page with no text; R14 no 20-character minimum: a page number alone; R15 the
+  five points only: bold display text; R16 no walk bound: the walk is bounded, and the memory row (2 / 1); R17 each
+  run's first character always picked: the walk is bounded; R12 the bar at 3.0: readable's side; R13 auto = scheme:
+  2 (the values, the constructed schemes).
+- The UI's, on appearance_probe and test_imports (each turns only its own rows red): A1 a preview through the
+  setting (6), A3 Escape restores nothing (4), A4 auto always readable (11), A7 a choice writes nothing (5), A8 the
+  backend ignored (6), A9 the old keys read (1), A10 restyle ignores the appearance (7), B1 a preview redraws every
+  tab (3, the new in-set row among them), B2 no stretch (5), B3 the focus loss ignored (1), B4 a hand edit keeps the
+  preview (1), B6 a bad argument silent (1), B7 no retired gate (2), B8 a save without the parse check (4), B9 the
+  old keys silent (2), C1 a choice redraws every tab (2), C2 unsaved not on the bar (2), C3 auto judged on nothing
+  (3), C4 confirm ignored (1), C5 the focus end not first in `on_activated` (1), C6 no argument toggles invert (1),
+  C7 a cycle off by one (1), C8 a non-UTF-8 file raises (1); this branch's own: C9 the settings callback restyles
+  every tab (1: the in-set row), C10 the old keys' line without "readable" (1); `V.AUTO` in pdfpane (rev2's bug):
+  test_imports, and appearance_probe cannot import.
+- Reading the text from the page instead of the list has no row: it changes only time (design section 2.4).
+
+**Green twice:** the rows on a3d0e21 (`runs/green-1/`) and on the docs commit (`runs/green-2/`): 1.23.10 50 OK,
+1.28.5 48 run, 47 OK and the memory row skipped, test_wiring OK, every changed probe exit 0, appearance_probe 106
+checks PASS.
+
+**What his eye still answers** (VERIFY section 21): the swap with no blink, the bar over a broken User file (L12),
+and the five looks with readable's picks, with his Q5 (pictures p16 stays white on a dark scheme under readable).
+**Q3 is moot:** he has no PdfPane key bindings of his own, so nothing of his named `pdf_pane_toggle_invert`.
+
 ## Declared 2026-11-27 (triage)  *(docs and comments only, branch `declare`)*
 
 **What this is.** The class-3 findings of the 2026-11-27 triage of the deferred items

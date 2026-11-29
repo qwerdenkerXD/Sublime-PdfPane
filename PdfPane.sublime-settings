@@ -90,29 +90,42 @@
     // the render thread and blow the cache budget on a single page.
     "max_raster_width": 4000,
 
-    // Darken pages for a dark colour scheme.
-    //   "off"  -- never; the page looks as its author made it (the default)
-    //   "on"   -- always
-    //   "auto" -- follow the colour scheme's background
-    // Off by default deliberately: a remapped page is a change to someone
-    // else's document, and it should be asked for rather than assumed.
-    // Darkening happens in the renderer, not in minihtml, so the placeholder
-    // colour behind a page not yet loaded follows it too.
-    "invert": "off",
-
-    // How a darkened page is produced.
-    //   "scheme" -- remap the page onto this colour scheme: paper becomes the
-    //               editor background and ink becomes its foreground. The
-    //               polarity is decided per page, so a slide deck that is
-    //               already dark keeps its dark background instead of being
-    //               turned white. Costs about 8% more render time and needs
-    //               the MuPDF backend. Hues survive: a light page is flipped
-    //               with an luminance inversion rather than a colour one, so
-    //               a yellow diagram stays yellow (14 degrees of hue shift,
-    //               against 177 for a plain inversion).
-    //   "simple" -- an exact per-channel inversion, which is what a PDF
-    //               reader usually does. No extra cost.
-    "invert_style": "scheme",
+    // What the pages look like. "PdfPane: Select Page Appearance" picks it
+    // with a preview, as "UI: Select Color Scheme" picks a scheme.
+    //   "original" -- the page as its author made it (the default)
+    //   "scheme"   -- remapped onto this colour scheme, on any scheme: paper
+    //                 becomes the editor background and ink its foreground.
+    //                 Every page's dominant tone lands on the scheme's paper:
+    //                 a white page on a dark scheme is darkened, a dark slide
+    //                 on a light one lightened -- and a photograph that is
+    //                 mostly one dark tone (a night sky, a picture on black)
+    //                 too. A page with no dominant tone, as most photographs,
+    //                 is left as it is. Figures keep their hue on most
+    //                 schemes (a yellow curve turns darker or lighter, never
+    //                 blue); a scheme whose paper is strongly coloured
+    //                 (Solarized Dark) pulls dark figure colours toward its
+    //                 own, and on a scheme whose ink is brighter than its
+    //                 paper in one colour channel that channel cannot keep
+    //                 its colours. Needs MuPDF; a page takes 15-110 % longer
+    //                 to draw than the original (the most at small widths).
+    //   "readable" -- the scheme's paper and ink as in "scheme", but a page
+    //                 whose text would read below 4.5:1 (WCAG) on the
+    //                 scheme's side takes the other side where its text reads
+    //                 at least 1.2 times better: a teal slide stays dark-ish
+    //                 on a light scheme, a coral page stays light on a dark
+    //                 one. Only the page's text is judged, as MuPDF reads it
+    //                 for search; a page with no text (a scan without a text
+    //                 layer, a picture, a page number alone) stays where
+    //                 "scheme" puts it. Needs MuPDF; on a page of text 10-20 ms
+    //                 more than "scheme", on a page of a million characters
+    //                 MuPDF's own text read (up to seconds on mutool 1.28).
+    //   "invert"   -- every colour inverted, as most PDF readers do. Needs
+    //                 MuPDF.
+    //   "auto"     -- "readable" while the colour scheme is dark, "original"
+    //                 on a light one.
+    // "original" by default deliberately: a remapped page is a change to
+    // someone else's document, and it should be asked for, not assumed.
+    "page_appearance": "original",
 
     // Your name on the marks you make, written as the PDF's /T entry the
     // way every other reader writes it -- so a comment you send back is
@@ -122,8 +135,9 @@
     // all. Not the word "anonymous": other readers would show that as if
     // it were somebody's name. Taking your system user name automatically
     // was the alternative, and it would put a name you never typed into a
-    // file you hand to someone else -- the same reason "invert" is off by
-    // default. The date is always written; it is a fact, not an identity.
+    // file you hand to someone else -- the same reason "page_appearance" is
+    // "original" by default. The date is always written; it is a fact, not
+    // an identity.
     "annotation_author": "",
 
     // What editing somebody else's note does to their name and date.

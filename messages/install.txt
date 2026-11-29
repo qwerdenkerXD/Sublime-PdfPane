@@ -67,9 +67,15 @@ PdfPane shows the page as an image, so there is no selecting text by dragging
 across it -- Sublime's minihtml gives a phantom no drag event. Use "PdfPane:
 Extract text" for a selectable copy.
 
-Dark mode remaps the page onto your colour scheme rather than inverting it,
-and decides per page, so a dark slide deck is not turned white. Set
-"invert_style": "simple" for a plain inversion instead.
+"PdfPane: Select Page Appearance" picks how the pages look, with a
+preview: original (the default), scheme, readable, invert or auto. Scheme
+puts every page on your colour scheme's paper and ink, a dark slide
+lightened on a light scheme; readable uses the same colours and keeps a page
+on scheme's side unless its text reads poorly there and clearly better on
+the other (a page without text follows scheme). Figures keep their hue on most
+schemes; a strongly coloured paper (Solarized Dark) pulls dark colours
+toward its own. Invert is the plain inversion most readers do; auto is
+readable on a dark colour scheme and original on a light one.
 
 Searching uses Sublime's own find panel: ctrl+f in a PDF tab, then type,
 and Find, Find Prev, Find All and the regex, case and whole-word toggles

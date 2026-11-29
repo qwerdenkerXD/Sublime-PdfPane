@@ -32,11 +32,22 @@ position.
   there, and the outline panel says what it could read
 - Back and forward after a jump, and it reopens where you left off — the
   page survives closing the tab, not just restarting the editor
-- An optional dark mode that matches your colour scheme: paper becomes the
-  editor background and ink its foreground, while figures keep their colours —
-  a yellow curve stays yellow rather than turning blue. Decided per page, so a
-  slide deck that is already dark stays dark instead of being flipped. Off by
-  default: a PDF looks as its author made it unless you ask otherwise
+- A page appearance that can match your colour scheme, picked with a
+  preview by *PdfPane: Select Page Appearance* (`page_appearance`):
+  **original**, the default — a PDF looks as its author made it unless you
+  ask otherwise; **scheme** — paper becomes the editor background and ink its
+  foreground, on a dark scheme or a light one, and every page's dominant tone
+  lands on the scheme's paper (a dark slide is lightened on a light scheme);
+  **readable** — the same colours, but a page whose text would read poorly
+  on the scheme's side takes the other side when its text reads clearly
+  better there (only the text is judged; a page without text stays as
+  scheme puts it);
+  **invert** — every colour inverted, as most PDF readers do; **auto** —
+  readable on a dark colour scheme, original on a light one. Figures keep
+  their hue on most schemes (a yellow curve turns darker or lighter, never
+  blue); a strongly coloured paper such as Solarized Dark pulls dark figure
+  colours toward its own. A page with no dominant tone, as most photographs,
+  is left as it is
 - Text extraction for the current page or the whole document, into a normal
   tab you can select and copy from
 - Search the text and highlight the matches on the page itself, with
@@ -136,7 +147,8 @@ several hundred — and is what `"backend": "auto"` prefers.
 
 **Install MuPDF if you want anything beyond looking at the page.** Poppler
 renders perfectly well and can do nothing else: no searching, no links, no
-annotations, no outline, no dark mode, no SyncTeX. A tab drawn that way says
+annotations, no outline, no page appearance but the original, no SyncTeX.
+A tab drawn that way says
 `view only (poppler)` in the status bar and names what is missing in the
 console when it opens, because otherwise the right-click menu is one entry
 long with nothing to explain why.
@@ -610,7 +622,7 @@ ready to paste. Or bind a key:
 ```
 
 Everything else lives in the command palette under `PdfPane:` — outline,
-reload, invert, the other two fits, extract text, export PNG, print, open
+reload, the page appearance, the other two fits, extract text, export PNG, print, open
 externally, SyncTeX status, self-check. Nothing
 is bound outside a PdfPane tab, and no bare letters are taken. If you want
 `n`/`p`/`o`/`r`, they are in `Example.sublime-keymap`, commented out, ready to
@@ -906,8 +918,8 @@ What is on the paper is the document as a printer would have it:
 - **Your unsaved marks print as saved**: a pending highlight is there, a
   pending removal is gone, an edited note says what you changed. Nothing is
   written to your file to do it — the marks go into the print's own copy.
-- **Its own colours.** Dark mode's inversion and tint never reach the paper,
-  and neither do PdfPane's bands, page titles or search highlights.
+- **Its own colours.** The page appearance never reaches the paper, and
+  neither do PdfPane's bands, page titles or search highlights.
 - **Hairlines are solid.** A line thinner than the paper's pixel prints as
   one solid pixel rather than as a grey dotted trace.
 
@@ -1014,10 +1026,16 @@ there. The ones worth knowing:
 - `prefetch_pages` (2 by default) — pages rendered ahead on each side of the
   screen, so scrolling does not wait on a render, as far as
   `cache_budget_mb` holds them.
-- `invert` — `"off"`, `"on"` or `"auto"` (follow the colour scheme)
-- `invert_style` — `"scheme"` remaps the page onto your colour scheme (needs
-  MuPDF, ~8% more render time); `"simple"` is the usual per-channel inversion
-  and costs nothing
+- `page_appearance` — `"original"` (the default), `"scheme"` (remapped onto
+  your colour scheme; needs MuPDF, and a page takes 15-110 % longer to draw, the most at small widths), `"readable"`
+  (the same colours, the side chosen for the legibility of the page's text), `"invert"` (the usual
+  per-channel inversion; needs MuPDF) or `"auto"` (readable on a dark colour
+  scheme, original on a light one). *PdfPane: Select Page Appearance* picks
+  it with a preview. For a key, `pdf_pane_page_appearance` with
+  `{"appearance": "readable"}` sets one value, `{"cycle": ["original",
+  "readable", "invert"]}` steps through a list, and with no argument it
+  switches original <-> scheme (`Example.sublime-keymap`'s `i`). The old
+  `invert` and `invert_style` are not read.
 - `auto_open_pdfs` — turn this off if you would rather open PDFs explicitly;
   a PDF you then open the usual way is Sublime's own text view, so do not save
   it (see **Open as Text** above)
@@ -1102,11 +1120,12 @@ they are not going to be fixed:
   of 47": a total means reading the text of every page that might match,
   which for a common word is the whole document. Find All does that, and its
   list gives the total.
-- **Search, links, dark mode and SyncTeX need MuPDF.** poppler-utils ships
-  no structured-text output and no way to enumerate link annotations, so on
-  the Poppler backend pages render normally and everything built on the
-  text — search, clickable cross-references, the scheme-matched dark mode
-  and inverse search — is unavailable rather than quietly broken.
+- **Search, links, the scheme, readable and invert appearances and SyncTeX need
+  MuPDF.** poppler-utils ships no structured-text output and no way to
+  enumerate link annotations, so on the Poppler backend pages render
+  normally and everything built on the text — search, clickable
+  cross-references and inverse search — is unavailable rather than quietly
+  broken; the page is always drawn in its original colours there.
 - **Sublime's find panel over a PDF was measured on one platform**:
   Windows, build 4200. It should behave the same on macOS, Linux and other
   builds, and nobody has watched it there. A tab where it does not falls

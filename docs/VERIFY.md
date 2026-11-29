@@ -190,7 +190,7 @@ entries, *"Folie 1: Techniques"* and its three siblings).
 
 - [ ] **`"auto"` with an OS switch** (`"color_scheme": "auto"` in your
       Preferences). **Working:** the tab follows the OS like any other tab;
-      in scheme-matched dark mode the paper follows once the tab is next
+      in the scheme appearance the paper follows once the tab is next
       activated. **Log:** the tab's own settings read `"auto"`, with
       `light_color_scheme` and `dark_color_scheme` naming two files in
       `Packages/User/PdfPane/`.
@@ -376,10 +376,11 @@ The `[rig]` box that opened this section is answered (box 25, landed 2026-10-15)
 *Answered*. The lines below are for your eye.
 
 "Redraw" in the lines below means the pages visibly repaint; it shows only with
-tint or inversion on, so every line starts with the PDF tab tinted or inverted.
+the page appearance "scheme", "readable" or "invert" (a global setting since hue rev3; the dev rig
+needs `page_appearance` in its job settings to set it), so every line starts there.
 
 - [ ] **The picker over a project window.** *Do:* a window whose project names a
-      colour scheme; the PDF tab **tinted or inverted** and a code tab visible in two
+      colour scheme; the page appearance **scheme, readable or invert** and a code tab visible in two
       groups. *UI: Select Color Scheme*, Down five entries about half a second apart,
       then Esc. Again, ending with Enter. **Working:** the code tab previews each
       entry. The PDF tab keeps the project's colours throughout, with no flash of a
@@ -390,7 +391,7 @@ tint or inversion on, so every line starts with the PDF tab tinted or inverted.
       scheme above this tab's own wins" means PdfPane stopped putting the project's
       back: report it.
 - [ ] **Esc after a rest, no project.** *Do:* a window without a project, Preferences
-      on Mariana, the PDF tab tinted or inverted, and a code tab visible in a second
+      on Mariana, the page appearance scheme, readable or invert, and a code tab visible in a second
       group; a second window with a PDF tab visible. *UI: Select Color Scheme*, Down to
       Breakers, **rest at least two seconds on it**, then Esc. **Working:** about a
       quarter of a second after you reach Breakers, the colours around the pages (and
@@ -404,7 +405,7 @@ tint or inversion on, so every line starts with the PDF tab tinted or inverted.
       a moment, then takes the entry a second later. **Log:** none. Report any colour
       that is neither Mariana nor the entry.
 - [ ] **Enter, in both layouts.** *Do:* no project, Preferences on Mariana (dark), the
-      PDF tab tinted or inverted. Layout (i): the PDF tab on the left, a code tab
+      page appearance scheme, readable or invert. Layout (i): the PDF tab on the left, a code tab
       focused on the right. Layout (ii): the PDF tab alone in its group, focused. In
       each layout:
       (a) Down to Breakers, rest two seconds, Enter. **Working:** the PDF tab keeps
@@ -434,8 +435,8 @@ tint or inversion on, so every line starts with the PDF tab tinted or inverted.
       **Record:** does the code tab follow; does the PDF tab follow at once, after you
       click it, or not at all? **Log:** none expected; copy any `PdfPane:` line.
 - [ ] **The first rest on a scheme never used here.** *Do:* a fresh profile (or one
-      whose `Packages/User/PdfPane/` you emptied), no project, the PDF tab tinted or
-      inverted. *UI: Select Color Scheme*, Down to an entry you have never picked, rest
+      whose `Packages/User/PdfPane/` you emptied), no project, the page appearance scheme or
+      invert. *UI: Select Color Scheme*, Down to an entry you have never picked, rest
       three seconds, then Esc. **Working:** about a quarter of a second after you reach it
       the colours around the pages change to it (the picker's preview); the pages take
       its paper with one redraw about a quarter of a second later than for a scheme used
@@ -447,7 +448,7 @@ tint or inversion on, so every line starts with the PDF tab tinted or inverted.
 - [ ] **Esc after a rest, `"auto"` reader, the PDF tab focused.** *Do:* Preferences on
       Auto, your OS appearance DARK (Breakers is Auto's light scheme, so on a light
       appearance nothing changes), no project, the PDF tab alone in its group and
-      focused, tinted or inverted.
+      focused, in the scheme, readable or invert appearance.
       *UI: Select Color Scheme*, Down to Breakers, rest two seconds, Esc. **Working:**
       the colours around the pages are back at once; the pages keep Breakers' paper for
       about a second, then take the paper of the scheme Auto shows for your OS
@@ -600,7 +601,7 @@ your machine.
       landed?
 - [ ] **The range prompt's caption**, on the 338-page document, and *File ▸
       Cancel Printing* present only during the job.
-- [ ] **Dark mode on: white paper in the preview.** A search up plus an
+- [ ] **The scheme, readable or invert appearance: white paper in the preview.** A search up plus an
       unsaved highlight: no search colour on the paper, and the highlight
       prints YELLOW.
 - [ ] **A PDF that does not allow printing** (`tests/fixtures/print/noprint.pdf`).
@@ -1231,6 +1232,31 @@ each line shows on the bar, alone and combined.
       repaired file"), the Save As's naming "a copy of x.pdf", never a `saveas-` temp name -- its traceback included
       (no chained cause names the temp copy).
 
+## 21. The page appearance — new, 2026-11-29
+
+Built (spec `~/.claude-scratch/pdfpane/hue/design.md` rev5.1; `docs/PLAN.md`'s *The page appearance*). One setting,
+`page_appearance`: original, scheme, readable, invert or auto, for every PDF tab; *PdfPane: Select Page Appearance*
+previews at the highlight. The headless half is test_renderer's appearance classes, test_tint_polarity and
+`appearance_probe.py`; the dev rig answered L1-L5, L7, L9-L11, R1 and R2 (2026-11-28). What is left is your eye.
+
+- [ ] **The swap, no blink.** *Do:* a PDF tab in sight on Mariana, the setting original. *PdfPane: Select Page
+      Appearance*, Down to Scheme, rest a second, then Escape. **Working:** the page goes from white to the tinted
+      page directly, about half a second after the key, with no flat sheet of the editor's colour in between; Escape
+      goes back the same way. **Compare:** *UI: Select Color Scheme*, Down one entry with the tab in Scheme: there a
+      flat sheet shows for about half a second before the page (the rig measured 489 ms). **Tell me** if you see a
+      flat sheet on the selector's Down or Escape.
+- [ ] **The bar over a broken User file (L12).** *Do:* add a syntax error to `Packages/User/PdfPane.sublime-settings`
+      (a `"x": }` line; keep a copy), dismiss Sublime's parse box, then pick Scheme in the selector. **Working:** the
+      pages take Scheme; the bar's line is `PdfPane: page appearance: Scheme -- not saved:
+      User/PdfPane.sublime-settings has an error (...); this holds until Sublime restarts`, and the file is byte for
+      byte yours. **Tell me** how much of the line shows on your bar. Then put your file back.
+- [ ] **The five looks, and readable's picks.** *Look at* `~/.claude-scratch/pdfpane/hue/compare6/five-Mariana.png`,
+      `five-Monokai.png` and `five-Breakers.png` (the coloured pages, verify p16 and the dark slide, one column per
+      value), and `whites-Mariana.png`, `whites-Monokai.png`, `whites-Breakers.png` (the white pages without text, and
+      pictures p15 and p16). **Working:** readable is never harder to read than scheme, and a page it moves reads
+      better where it went. **Q5, yours:** pictures p16, a white page whose text runs over a grey picture, stays
+      white on Monokai and Mariana under readable (its text reads better there); keep, or follow scheme?
+
 ## 7. Before release (M5), and only then
 
 - [ ] `selfcheck.py` still has no automated coverage beyond its find UI
@@ -1257,13 +1283,13 @@ in `docs/PLAN.md`; this is only an index so nothing looks unasked.
 | Does the context menu of an unfocused selected pane read the pane right-clicked (RQ-CM)? | **Yes** — Sublime focuses it first and runs the menu in it, as on master. |
 | RIG-2 (a): ctrl+f on a locked tab, the prompt cancelled -- which panel opens? | **None**: PdfPane's binding's context matched, its command was disabled, and the key did nothing (the designer's dev-rig run, 2026-11-17). So the ctrl+f half was built unconditionally (`docs/PLAN.md`, L-1). |
 | A page `mutool draw` refuses (`verify.pdf` page 69): does it look different from a page still loading, and does the bar say so only while you are on it? | **Yes** — confirmed in the editor, the §8 sitting. |
-| And the failed sheet in plain and in `invert: "on"`? | **Yes**, and there is none in scheme-matched dark mode, which is right: that renderer never counts separations and simply draws the page. |
+| And the failed sheet in plain and in `invert: "on"` (now `page_appearance: "invert"`)? | **Yes**, and there is none in the scheme appearance (then "scheme-matched dark mode"), which is right: that renderer never counts separations and simply draws the page. |
 | Does search still work in a document with an unreadable page? | **Yes** — page 70's phrase is found, the *no match* line carries *"(page 69's text could not be read)"*, and Extract text shows page 70's text with page 69 empty. |
 | Does Copy ▸ Sentence on a list without full stops give ONE item now? | **Yes** — and the run found the next bug: *"`¨a` is not being handled in copy"*. Fixed 2026-09-23 at the same two exits as the ligatures (`pdftext.for_export`); `PLAN.md`, *"Standalone accents in copied text"*. |
 | And is prose with a spaced dash not broken by it? | **Yes** — one sentence. |
 | Do the pages, the gaps and the title colour look as they did before steps 1 and 4? | **Yes**, on Breakers and on Mariana, with the generated scheme named in `Packages/User/PdfPane/` and no *"Unable to find"*. |
 | Do the titles sit at the bottom of the strip and follow the editor's font size? | **Yes**, and nothing jumps. |
-| A dark scheme, and scheme-matched dark mode? | **Yes** — quieter than the page and still legible. |
+| A dark scheme, and the scheme appearance (then "scheme-matched dark mode")? | **Yes** — quieter than the page and still legible. |
 | A document with no outline: does every title read `page N of M` alone? | **Yes, on `truncated.pdf`** — and the check named the wrong fixture: *"slides.pdf has titles"*, four outline entries, verified with `mutool show`. |
 | A very long title: cut at a word with `…`, no horizontal scrollbar, and shown whole as a tooltip? | **Yes, all three** — *"works. I zoomed out until it has been shortened. Tooltip correct, ellipsis appears in bounds"*. So a `title` on a minihtml `div` does show a tooltip, and README's *"shown whole on hover"* stands. |
 | Does a cut keep the last whole word that fits? | **It fits the bounds and sometimes drops one word more than it must** — his case at 26 %: *"Symbol-font list (MarVoSym, extracts..."* where *"extracts as..."* would have fitted. His verdict: *"is fine, in my opinion. But if you expected something different, I want you to know."* `PLAN.md` has the numbers; the direction that was the bug is gone. |
@@ -1383,7 +1409,7 @@ in `docs/PLAN.md`; this is only an index so nothing looks unasked.
 | Did the find entries ever work on a find input? | **No, and the old "it works" line here was wrong** — carried forward unchecked into this index on 2026-08-28 and caught the same day from the editor, which showed only Sublime's cut/copy/paste. Sublime merges menu files by NAME, and a widget uses `Widget Context.sublime-menu`; ours were in `Context.sublime-menu`, which a widget never reads. They are in the right file now, and `Context.sublime-menu` is deleted: a PdfPane tab names its own, a widget names Sublime's, and an ordinary file should see nothing of ours. |
 | Does every menu entry appear only where it applies? | Yes, confirmed over a word, a link, a highlight, a note, blank paper and the grey margin. The gate is `is_visible()` and nothing else — a menu item has no context key — and it holds down to the Poppler case, where all that survives is `Copy ▸ All text on this page`. |
 | Do the find entries reach a find input, with ticks? | Yes, once they were moved to `Widget Context.sublime-menu`. And **`"checkbox": true` does render in a context menu** — the open unknown when they were built. The three modes carry a tick when on; the three actions carry none. |
-| What does a Poppler tab offer? | One entry, and that is correct: no searching, links, annotations, outline, dark mode or SyncTeX, so every other entry would have refused. It was indistinguishable from broken until the tab started saying `view only (poppler)` in the status bar and naming the six in the console. |
+| What does a Poppler tab offer? | One entry, and that is correct: no searching, links, annotations, outline, dark mode (now: the scheme, readable and invert appearances) or SyncTeX, so every other entry would have refused. It was indistinguishable from broken until the tab started saying `view only (poppler)` in the status bar and naming the six in the console. |
 | Can a package-local file replace the whole context menu? | Yes. Setting `context_menu` to `PdfPane Context.sublime-menu` on the view replaced Sublime's menu outright — no Cut/Copy/Paste, no Goto Definition, no Sublime Merge. It was undocumented for a package-local file. That is what lets a PDF page carry only entries that mean something over an image. |
 | Does the click event survive a submenu? | Yes — a command nested in `"children"` gets the same `{x, y, text_point}` as one at the top level, so `Copy ▸` can know what it is over. |
 | Does an empty submenu hide itself? | **No.** A parent carries a caption and no command, so nothing can gate it, and it is drawn with every child hidden. Children ARE dynamic — each is a real command with `is_visible()`; the parent is the exception. Hence `All text on this page`, keyed to the page being read rather than the one pressed, so it is right even over the grey margin. |

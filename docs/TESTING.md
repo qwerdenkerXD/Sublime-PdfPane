@@ -65,7 +65,7 @@ verified nothing against a real PDF is worse than a red one.
 | `rotated-and-large.pdf` | 338 pages; page **112** carries `/Rotate 90`. Its rendered box is the swapped one, and `pdftoppm` gets it wrong without `-scale-dimension-before-rotation` |
 | `outline.pdf` | a 4-deep bookmark tree, and a document with no links |
 | `scanned.pdf` | 67 KB, 2 pages, **no font anywhere in the file**: two pages of `inherited-box.pdf` rasterised at 60 dpi and drawn back as full-page images. Readable, 5.9% and 7.6% ink, and completely opaque to a text extractor — this is the only fixture that reaches the "this PDF has no text layer (probably scanned)" branch, which is otherwise indistinguishable from "no match for that word" |
-| `photograph.pdf` | 54 KB, 2 pages, also font-free: one continuous-tone scene at two exposures, full bleed, no paper anywhere. Its luminance histogram has no landslide band, which is the only thing dark mode's polarity rule knows how to read — see below |
+| `photograph.pdf` | 54 KB, 2 pages, also font-free: one continuous-tone scene at two exposures, full bleed, no paper anywhere. Its luma histogram has no landslide band, which is the only thing the scheme appearances' polarity rule knows how to read — see below |
 | `truncated.pdf` | a 39 KB head of `slides.pdf`. mutool *repairs* it silently and reports a plausible page count, so damage detection has to reject it rather than trust the count |
 | `synctex/main.pdf` | 3 pages built by `pdflatex -synctex=1` from `main.tex` + an `\input`-ed `chapter.tex`, so forward search has a multi-file case and inverse search has a right answer to be wrong about |
 | `synctex/cropped.pdf` | the same body with `/CropBox [30 90 520 760]` inset into an A4 MediaBox. SyncTeX coordinates are MediaBox-relative and the rasteriser draws the CropBox: skip the offset and the band is **200 px** out — still on the page, which is the failure mode that reads as a rounding error |
@@ -131,31 +131,51 @@ on the fixtures: 0–3 inked pixels there for the correct rule, 356–808 for
 the wrong one. One test asserts the wrong rule *fails* that check, so the
 check cannot quietly stop discriminating.
 
-**What the photograph is for, and the defect it pins.** Dark mode cannot
-ask a page whether it is paper or a picture, so `renderer.py` decides per
-page from the modal band of a coarse luminance histogram of the page it just
-rasterised: band ≥ 8 of 15 means "light page", and the page is
-luminance-inverted before the two scheme colours are mapped on. Measured at
-400 px across the corpus, that rule is reading a landslide on every document
-— 91% of the sampled points in one band for a text page, 92% for a dark
-slide, 100% for `outline.pdf` — and a plurality of 18% and 34% on the two
-photographs, where there is no such band.
+**What the photograph is for, and the defect it pins.** The scheme
+appearances cannot ask a page whether it is paper or a picture, so
+`renderer.py` decides per page from the modal band of a luma histogram
+(Rec. 709) of a fixed, jittered 24 x 32 grid of the page, read on a 400 px
+verdict raster (hue rev4; before rev3 it was the green channel on a 24-px
+grid of the reading raster): band >= 8 of 15 means "light page", and a page
+on the other side from the scheme's paper is luminance-inverted before the
+two scheme colours are mapped on, if its modal band is a landslide (55%).
+Measured on rev4's raster: text pages 85-100% in one band, slides 64-92%,
+a picture page with a little text 61%, and the two exposures of the
+photograph 20% and 37%, where there is no such band.
 
-The two exposures of the same scene then fall on opposite sides of the
-threshold, and `test_tint_polarity.py` measures what that does: page 1 is
-left alone, and page 2 is inverted, its sun going from (253,250,236) to
-(57,63,65). **A predominantly light photograph comes out of dark mode as a
-photographic negative, and there is no setting that turns it off.** The
-tests pin that rather than endorse it; the docstring in that file says which
-test is the one to change when the rule is fixed, and the corpus separates
-cleanly for one: 18% and 34% for the photographs against 81% to 100% for
-every document page measured.
+Before the landslide rule the two exposures fell on opposite sides of the
+band threshold: page 1 was left alone and page 2 inverted, its sun going
+from (253,250,236) to (57,63,65), a photographic negative.
+`test_tint_polarity.py` pins the fix, on a dark and on a light scheme. A
+photograph that is mostly ONE dark tone (a night sky) is a landslide and is
+flipped like a dark slide.
 
 The rule is duplicated inside that test file, which is normally how a test
 stops testing anything. It does not here: every case asserts the duplicate's
 prediction against what MuPDF actually produced, over seven pages and both
 polarities, so a duplicate that drifts from `_TINT_JS` fails on the first of
 them.
+
+**How "readable" is tested, and why each row has a twin.** Readable leaves
+scheme's side only when the page's TEXT reads below 4.5:1 there and at
+least 1.2 times better on the other side; the text is MuPDF's structured
+text, read inside the render (`_TINT_JS`). A row that says "readable keeps
+scheme's bytes" passes just as well when readable never switches at all, so
+every such row in `TestReadableLeavesTextPagesAlone` carries a twin that
+must switch: the invisible OCR layer (Tr 3) beside the same text drawn, the
+page number "12" beside a 32-character footer, and the 40 pt bold "MWMW"
+that the five fixed points missed. `TestSchemeAndReadable` builds coral,
+light magenta, teal and forest green pages with eight lines of Helvetica in
+their ink, and pins the side each lands on for scheme and for readable on
+Mariana, Monokai and Breakers, plus verify.pdf p16 and slides.pdf p1. The
+bound is pinned too: 4000 two-character lines of 4000 colours walk at most
+1500 characters and sample at most 200 (the script's `T` line), and a page
+of 200 000 invisible characters peaks at most 48 MB above scheme's mutool
+(native only: WSL cannot see a Windows process's memory). The side is read
+on a fixed 400 px raster, so `TestOneVerdictAtEveryWidth` asks one page at
+several widths for one verdict. Every revert of the rule in the hue design
+(`~/.claude-scratch/pdfpane/hue/design.md` section 8) turns its own rows red
+on 1.23.10 and on 1.28.5 (`docs/PLAN.md`, *The page appearance*).
 
 ## 2. `PdfPane: Self-check`, in the editor
 
