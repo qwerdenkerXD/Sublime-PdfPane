@@ -2777,9 +2777,18 @@ def _():
           and WIN.active_view().id() == other.id(),
           repr((other.y, image_top, view.y, WIN.active_view().id() == view.id())))
 
-    # The control: the same link in the tab, the tab in front.
+    # The control: the same link in the tab, the tab in front -- scrolled
+    # to it first, so the press lies inside the tab's pane (triage 076: at
+    # the tab's own scroll it lay ~16000 px below it, and only pressed()'s
+    # fallback to the front view placed it).
     WIN.focus_view(view)
-    phantom_click({"x": x, "y": y - view.y, "button": 1, "modifier_keys": {}})
+    view.y = y - 300.0
+    event = {"x": x, "y": y - view.y, "button": 1, "modifier_keys": {}}
+    found = P.PdfPanePageClickCommand(WIN.active_view()).clicked(event)
+    phantom_click(event)
+    check("row 72 control: the press inside the tab's pane: clicked() names "
+          "the tab, not the fallback",
+          found is not None and found.id() == view.id(), repr(found))
     check("row 72 control: the link in the tab moves the tab, which keeps "
           "the keyboard; the clone stays",
           abs(view.y - viewer.layout.page_top(target)) < 0.5

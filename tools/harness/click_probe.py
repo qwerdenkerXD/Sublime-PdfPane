@@ -110,13 +110,27 @@ class FakeSheet:
     def view(self): return view
 
 
+#: What clicked() named for each press: the probe's view every time, so
+#: no press passes through pressed()'s fallback to the command's own view
+#: (triage 076: the presses lay below the 900 px pane, which no real press
+#: can, and only that fallback placed them).
+CLICKED = []
+
+
 def press(x_layout, y_layout, modifiers=None, button=1, **kw):
-    """Run the real command over a synthetic event, in window coordinates."""
+    """Run the real command over a synthetic event, in window coordinates,
+    at a point the pane shows: a point below or above it is scrolled to
+    first, 300 px down the pane, as the reader scrolls to what he presses."""
+    height = view.viewport_extent()[1]
+    if not view.scroll <= float(y_layout) < view.scroll + height:
+        view.scroll = max(0.0, float(y_layout) - 300.0)
     event = {"button": button,
              "modifier_keys": modifiers or {},
              "x": float(x_layout),
              "y": float(y_layout) + HEADER - view.scroll}
-    P.PdfPanePageClickCommand(view).run(None, event, **kw)
+    command = P.PdfPanePageClickCommand(view)
+    CLICKED.append(command.clicked(event))
+    command.run(None, event, **kw)
 
 
 def wait_for(predicate, rounds=200):
@@ -456,6 +470,11 @@ check("but FALSE for an indexed page with no text at all -- a scan",
       v.text_near(7, 10.0, 10.0) is False)
 v.line_boxes.pop(7, None)
 v.sync_usable = was_usable
+
+check("every press lay inside the pane: clicked() named the view, never "
+      "the fallback", CLICKED and all(found is view for found in CLICKED),
+      "%d presses, %d placed" % (len(CLICKED),
+                                 sum(found is view for found in CLICKED)))
 
 print()
 if FAILURES:
