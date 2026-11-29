@@ -7310,8 +7310,11 @@ class Viewer:
             # go on the search's key, but they describe the index, a
             # property of the document: true with or without a search,
             # also for the index built at open or after a reload.
-            self._set_search_status("PdfPane: could not index the text%s"
-                                    % declined.reason(error or "no data"))
+            # Its remedy (triage 094 (a)): a reload re-indexes, every
+            # document's (_reloaded's _begin_index).
+            self._set_search_status(declined.with_remedy(
+                "PdfPane: could not index the text", error or "no data",
+                "PdfPane: Reload indexes again"))
             self._abandon_step()
             self._lists_say()
             return

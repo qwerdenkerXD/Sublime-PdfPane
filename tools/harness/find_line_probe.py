@@ -616,6 +616,11 @@ def _():
         settle(s.v, lambda: s.v.disk[0] != "reloading"
                and s.v.index_state == "complete", 20)
         pump(s.v, 0.1)
+        # Triage 094 (a): the line says what to do, and the check below
+        # that it is true. Revert: _deliver_index's line without it.
+        check("H-index-reload the failed index's line names its remedy",
+              before == "PdfPane: could not index the text (boom) -- "
+              "PdfPane: Reload indexes again", repr(before))
         check("H-index-reload the failed index's line gone after a good "
               "reload", "could not index the text" in before
               and s.v.search is None and key_of(s.view) == "",
