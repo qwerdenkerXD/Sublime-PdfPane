@@ -390,6 +390,14 @@ class FakeWindow:
     def open_file(self, name, flags=0):
         self.opened.append((name, flags))
 
+    def find_open_file(self, name):
+        """The view of the file `name` (Find All's source link asks it
+        before open_file, 084 review F1): a PDF tab names no file."""
+        for view in self.views():
+            if view.file_name() == name:
+                return view
+        return None
+
     def show_input_panel(self, caption, initial, done, change, cancel):
         self.panel = "input"
         widget = Widget(self, initial)

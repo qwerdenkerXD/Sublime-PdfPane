@@ -309,7 +309,10 @@ the tab hidden beside its clone the tab takes the clone's place. A target in ano
 fix acts in the target's group only (whether focus_view there touches another group's selection is unmeasured).
 
 **Alongside:** the clone inventory classes the helpers' reads; three probe fakes that reach `_open_pdf`'s hand-off
-answer one sheet selected per group, the one in front (disk_probe Y9, savenet_probe, twin_probe); the settings' and
+answer one sheet selected per group, the one in front (disk_probe Y9, savenet_probe, twin_probe); the fakes that
+reach `open_source` answer what it reads (click_probe's and synctex_probe's view a buffer id and their window a
+group -- one sheet or none selected, so today's open_file; matches_probe's window `find_open_file`): the gate on
+657afde failed exactly there (`AttributeError`, five probes) and nowhere else; the settings' and
 README's inverse-search text names the right-click menu row (it said "click a line of the page").
 
 **Gate:** GATE2_PLACEHOLDER

@@ -62,6 +62,9 @@ class FakeView(sublime.ViewPhantoms):  # the buffer's phantoms (harness)
         self.scroll = 0.0
 
     def id(self): return 1
+    # Its own buffer: inverse search's open_source asks which sheet shows
+    # the PDF (084 review F1).
+    def buffer_id(self): return 1
     def is_valid(self): return True
     def window(self): return self.window_
     def viewport_position(self): return (0.0, self.scroll)
@@ -94,6 +97,7 @@ class FakeWindow:
     # One group, its view the probe's one, which is selected (as in Sublime,
     # where the active view's sheet is always among the selected).
     def num_groups(self): return 1
+    def active_group(self): return 0
     def active_view_in_group(self, group): return view
     def selected_sheets_in_group(self, group): return [FakeSheet()]
 

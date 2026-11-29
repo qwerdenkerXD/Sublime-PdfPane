@@ -39,6 +39,9 @@ def check(label, ok, detail=""):
 
 
 class FakeView(sublime.ViewPhantoms):  # the buffer's phantoms (harness)
+    # Its own buffer: inverse search's open_source asks which sheet shows
+    # the PDF (084 review F1).
+    def buffer_id(self): return id(self)
     def line_height(self): return 18.0      # what round 18 measured at
     def __init__(self):
         self._status = {}
@@ -77,6 +80,11 @@ class FakeWindow:
     def __init__(self): self.opened = []
     def open_file(self, spec, flags=0, group=-1): self.opened.append(spec)
     def views(self, include_transient=False): return []
+    # One group with nothing listed, so nothing selected: inverse search's
+    # open_source asks (084 review F1) and opens as before.
+    def active_group(self): return 0
+    def num_groups(self): return 1
+    def selected_sheets_in_group(self, group): return []
     def focus_view(self, view): pass
 
 
