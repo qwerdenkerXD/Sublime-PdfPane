@@ -1440,6 +1440,17 @@ class _Win:
     def focus_view(self, view): self.focused.append(view)
     def status_message(self, text): pass
     def active_view(self): return self.focused[-1] if self.focused else None
+    # One group, its selection the view in front: what _open_pdf's
+    # focus_keeping_selection asks (084).
+    def num_groups(self): return 1
+
+    def get_view_index(self, view):
+        ids = [other.id() for other in self._views]
+        return (0, ids.index(view.id())) if view.id() in ids else (-1, -1)
+
+    def selected_sheets_in_group(self, group):
+        front = self.active_view()
+        return [front.sheet()] if front is not None and group == 0 else []
 
 
 @row("Y9")

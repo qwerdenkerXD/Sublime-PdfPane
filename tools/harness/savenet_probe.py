@@ -330,6 +330,14 @@ class Win:
             return front
         views = [view for view in self.views() if view.group == group]
         return views[-1] if views else None
+    # Where a view is, and one sheet selected per group, the one in front:
+    # what _open_pdf's focus_keeping_selection asks (084).
+    def get_view_index(self, view):
+        views = [other for other in self.views() if other.group == view.group]
+        return (view.group, views.index(view)) if view in views else (-1, -1)
+    def selected_sheets_in_group(self, group):
+        front = self.active_view_in_group(group)
+        return [front.sheet()] if front is not None else []
     def project_data(self): return None
     def find_output_panel(self, name): return None
 

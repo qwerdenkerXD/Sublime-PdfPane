@@ -17,6 +17,7 @@ see _open_pdf for why.
 """
 import os
 import sys
+import types
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -79,6 +80,8 @@ class FakeView(sublime.ViewPhantoms):  # the buffer's phantoms (harness)
     def set_scratch(self, v): pass
     def assign_syntax(self, s): pass
     def retarget(self, p): pass
+    # Its own sheet: a tab (focus_keeping_selection asks it, 084).
+    def sheet(self): return types.SimpleNamespace(id=lambda: self._id)
 
 
 class FakeWindow:
@@ -95,6 +98,16 @@ class FakeWindow:
     def id(self): return self._id
     def views(self, include_transient=False): return list(self._views)
     def focus_view(self, view): self.focused.append(view.id())
+    # One group, one sheet selected: the one focused last (focus_keeping_
+    # selection asks where a view is and what is selected, 084).
+    def num_groups(self): return 1
+    def get_view_index(self, view):
+        ids = [other.id() for other in self._views]
+        return (0, ids.index(view.id())) if view.id() in ids else (-1, -1)
+    def selected_sheets_in_group(self, group):
+        front = [v for v in self._views
+                 if self.focused and v.id() == self.focused[-1]]
+        return [front[0].sheet()] if front and group == 0 else []
     # The hidden panel prepare_view reads the reader's scheme from. Its
     # style() has no foreground, so no scheme is written here:
     # scheme_probe.py is where that is tested.
