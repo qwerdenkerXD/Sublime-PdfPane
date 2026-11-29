@@ -1,0 +1,472 @@
+"""The marks' bands on the paper each page actually landed on (PLAN "The
+marks' bands follow the page's paper"; hue design Q4).
+
+The bands -- the search hits, the cursor's hit, the pending marks (green
+new, red removing) and the flash -- are translucent washes tuned for one
+side of the scale: LIGHT_PAPER_BANDS for a light paper, DARK_PAPER_BANDS
+for a dark one. The rule: a page's bands are the palette of the paper its
+SHEET shows -- its raster's own landed paper (the tint script's verdict, or
+the plain render's assumed paper), a stretched raster's from the render that
+drew it, the failed sheet's and the placeholder's own colour. Per page: under
+"readable" two pages of one document land on different sides.
+
+Driven through the real render worker and deliver(), on the real MuPDF
+backend, for every page_appearance value on Breakers (light) and Mariana
+(dark). The paper a page landed on is read from the raster itself (its
+modal colour, decoded), never from what the code believes; each page's
+bands are what page_bands emits for it. The instrument is proved able to
+see a mismatch: under readable each scheme must land pages on both sides.
+
+  bands-0  readable lands pages on both sides on each scheme (the instrument)
+  bands-1  each page's bands are the palette of the paper it landed on
+  bands-2  every kind is painted, and on a near-grey paper each band's
+           CIEDE2000 against it is within 10 % of its palette's promise
+  bands-3  the placeholder and the failed sheet: their own colour's palette
+  bands-4  a stretched raster keeps the palette of the render that drew it
+
+    D=$(mktemp -d); ln -s "$PWD" "$D/PdfPane"; cp tools/harness/*.py "$D/"
+    cd "$D" && python3 bands_probe.py
+"""
+import base64
+import contextlib
+import io
+import math
+import os
+import shutil
+import sys
+import tempfile
+import time
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import sublime
+import PdfPane.core.viewer as V
+import PdfPane.core.renderer as R
+from PdfPane.core.layout import Layout
+from PdfPane.core.renderer import PageAnnotation
+from appearance_fixture import appear
+from pages_fixture import Session
+
+REPO = os.path.realpath(os.path.join(
+    os.path.dirname(os.path.abspath(__file__)), "PdfPane"))
+FIX = os.path.join(REPO, "tests", "fixtures")
+SLIDES = os.path.join(FIX, "slides.pdf")
+sys.path.append(os.path.join(REPO, "tests"))       # appended: no shadowing
+sys.path.append(FIX)
+from test_renderer import decode_rgb_png
+import mkpdf
+
+FAIL = []
+
+
+def check(label, ok, detail=""):
+    print("%-72s %s %s" % (label, "PASS" if ok else "FAIL", detail))
+    if not ok:
+        FAIL.append(label)
+
+
+SCHEMES = {"Breakers": ("#fcfdfd", "#333333"),
+           "Mariana": ("#303841", "#d8dee9")}
+# A mid-grey paper (mean 140, light) whose failed sheet (112) is dark: the
+# one case where the failed sheet and the placeholder are on two sides.
+MID = {"Mid": ("#8c8c8c", "#101010")}
+WIDTH = 200                                         # px; the decode is Python
+
+
+class Box:
+    def __init__(self):
+        self.w_pt, self.h_pt = 612.0, 792.0
+
+
+class FakeView(sublime.ViewPhantoms):  # the buffer's phantoms (harness)
+    def __init__(self, ident, scheme):
+        self._id = ident
+        self._s = sublime._Settings()
+        self._st = {}
+        self.y = 0.0
+        bg, fg = dict(SCHEMES, **MID)[scheme]
+        self._style = {"background": bg, "foreground": fg}
+
+    def line_height(self): return 18.0
+    def id(self): return self._id
+    def is_valid(self): return True
+    def window(self): return None
+    def viewport_position(self): return (0.0, self.y)
+    def em_width(self): return 8.25
+    def viewport_extent(self): return (900.0, 800.0)
+    def layout_extent(self): return (900.0, 300000.0)
+    def set_viewport_position(self, p, a): self.y = p[1]
+    def text_point(self, r, c): return r
+    def settings(self): return self._s
+    def style(self): return dict(self._style)
+    def size(self): return 0
+    def set_read_only(self, ro): pass
+    def run_command(self, n, a=None): pass
+    def set_status(self, k, v): self._st[k] = v
+    def erase_status(self, k): self._st.pop(k, None)
+
+
+# ------------------------------------------------------------- the pages
+#
+# One built document of a page's background and its text's colour each
+# (test_renderer.build_coloured's shape), and slides.pdf. Measured sides
+# (TestSchemeAndReadable): under readable a white page lands dark on Mariana
+# and light on Breakers, coral and teal land light on both, and slides p1
+# stays dark on Breakers.
+SIDES = [((255, 255, 255), (0, 0, 0)),              # white
+         ((255, 127, 80), (0, 0, 0)),               # coral
+         ((0, 128, 128), (255, 255, 255))]          # teal
+BUILT = tempfile.mkdtemp(prefix="pdfpane bands ")
+
+
+def build_sides():
+    def col(c):
+        return "%.4f %.4f %.4f" % tuple(v / 255.0 for v in c)
+    text = "".join("BT /F1 18 Tf %%s rg 60 %d Td (Body text line %d of the page) Tj ET\n"
+                   % (600 - 30 * k, k) for k in range(8))
+    path = os.path.join(BUILT, "sides.pdf")
+    mkpdf.build(path, [
+        {"media": "0 0 612 792",
+         "res": "/Font << /F1 << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> >>",
+         "content": "%s rg 0 0 612 792 re f %s rg 60 300 480 40 re f\n" % (col(bg), col(ink))
+                    + text.replace("%s", col(ink))} for bg, ink in SIDES])
+    return path
+
+
+DOCS = {"sides": (build_sides(), len(SIDES)), "slides": (SLIDES, 4)}
+
+
+# ------------------------------------------------------------- colour
+
+def lab(c):
+    def lin(v):
+        v /= 255.0
+        return v / 12.92 if v <= 0.04045 else ((v + 0.055) / 1.055) ** 2.4
+    r, g, b = [lin(x) for x in c]
+    x = (0.4124 * r + 0.3576 * g + 0.1805 * b) / 0.95047
+    y = 0.2126 * r + 0.7152 * g + 0.0722 * b
+    z = (0.0193 * r + 0.1192 * g + 0.9505 * b) / 1.08883
+    f = lambda t: t ** (1 / 3.0) if t > 0.008856 else 7.787 * t + 16 / 116.0
+    return (116 * f(y) - 16, 500 * (f(x) - f(y)), 200 * (f(y) - f(z)))
+
+
+def de2000(c1, c2):
+    """CIEDE2000 between two sRGB colours."""
+    (L1, a1, b1), (L2, a2, b2) = lab(c1), lab(c2)
+    C1, C2 = math.hypot(a1, b1), math.hypot(a2, b2)
+    cb = (C1 + C2) / 2
+    G = 0.5 * (1 - math.sqrt(cb ** 7 / (cb ** 7 + 25.0 ** 7)))
+    a1p, a2p = (1 + G) * a1, (1 + G) * a2
+    C1p, C2p = math.hypot(a1p, b1), math.hypot(a2p, b2)
+    h1 = math.degrees(math.atan2(b1, a1p)) % 360
+    h2 = math.degrees(math.atan2(b2, a2p)) % 360
+    dL, dC = L2 - L1, C2p - C1p
+    if C1p * C2p == 0:
+        dh = 0
+    elif abs(h2 - h1) <= 180:
+        dh = h2 - h1
+    else:
+        dh = h2 - h1 - 360 if h2 > h1 else h2 - h1 + 360
+    dH = 2 * math.sqrt(C1p * C2p) * math.sin(math.radians(dh / 2))
+    Lb, Cb = (L1 + L2) / 2, (C1p + C2p) / 2
+    if C1p * C2p == 0:
+        hb = h1 + h2
+    elif abs(h1 - h2) <= 180:
+        hb = (h1 + h2) / 2
+    else:
+        hb = (h1 + h2 + 360) / 2 if h1 + h2 < 360 else (h1 + h2 - 360) / 2
+    T = (1 - 0.17 * math.cos(math.radians(hb - 30))
+         + 0.24 * math.cos(math.radians(2 * hb))
+         + 0.32 * math.cos(math.radians(3 * hb + 6))
+         - 0.20 * math.cos(math.radians(4 * hb - 63)))
+    dth = 30 * math.exp(-((hb - 275) / 25) ** 2)
+    Rc = 2 * math.sqrt(Cb ** 7 / (Cb ** 7 + 25.0 ** 7))
+    Sl = 1 + 0.015 * (Lb - 50) ** 2 / math.sqrt(20 + (Lb - 50) ** 2)
+    Sc, Sh = 1 + 0.045 * Cb, 1 + 0.015 * Cb * T
+    Rt = -math.sin(math.radians(2 * dth)) * Rc
+    return math.sqrt((dL / Sl) ** 2 + (dC / Sc) ** 2 + (dH / Sh) ** 2
+                     + Rt * (dC / Sc) * (dH / Sh))
+
+
+def rgba_of(url):
+    """The colour a translucent band's data URL paints: its one pixel."""
+    raw = base64.b64decode(url.split(",", 1)[1])
+    i, idat, ctype = 8, b"", None
+    import struct
+    import zlib
+    while i < len(raw):
+        n, tag = struct.unpack(">I4s", raw[i:i + 8])
+        if tag == b"IHDR":
+            ctype = raw[i + 8 + 9]
+        elif tag == b"IDAT":
+            idat += raw[i + 8:i + 8 + n]
+        i += 12 + n
+    flat = zlib.decompress(idat)
+    assert ctype == 6, ctype
+    return tuple(flat[1:5])
+
+
+def over(band, paper):
+    a = band[3] / 255.0
+    return tuple(a * band[k] + (1 - a) * paper[k] for k in range(3))
+
+
+def contrast(url, paper):
+    return de2000(paper, over(rgba_of(url), paper))
+
+
+KINDS = ("all", "current", "pending", "removing", "flash")
+# What each palette promises today on the side it is tuned for, the cases
+# master already pairs right: the light washes on white paper (original), the
+# dark ones on the inverted page's black and on a dark scheme's paper
+# (Mariana, scheme) -- the weaker of the two.
+PROMISE = {
+    "light": {k: contrast(V.LIGHT_PAPER_BANDS[k], (255, 255, 255)) for k in KINDS},
+    "dark": {k: min(contrast(V.DARK_PAPER_BANDS[k], (0, 0, 0)),
+                    contrast(V.DARK_PAPER_BANDS[k], (0x30, 0x38, 0x41)))
+             for k in KINDS}}
+# A band "meets" the promise within 10 % of it: the paper a page lands on is
+# not the reference paper (a flipped slide lands on 232 grey, not white), so
+# no palette reaches 100 % on every paper. Measured on master, the other
+# side's palette sits at 0.76 (the dark hits on Breakers' paper) and 0.69
+# (the light removing band on a dark slide).
+MEETS = 0.9
+
+
+def grey(rgb):
+    """A near-grey paper, where the promise is measured: on a coloured one a
+    wash of a near hue is weak whichever palette is picked (the red
+    removing band on coral, 0.3 for both), so it would measure the page."""
+    return max(rgb) - min(rgb) <= 40
+
+
+def light(rgb):
+    return sum(rgb) / 3.0 >= 128          # _page_edge's and _failed_paper's
+
+
+def palette_name(srcs):
+    """"light", "dark", or what the srcs are when they are neither."""
+    if srcs and all(s in V.LIGHT_PAPER_BANDS.values() for s in srcs):
+        return "light"
+    if srcs and all(s in V.DARK_PAPER_BANDS.values() for s in srcs):
+        return "dark"
+    return "mixed %r" % (sorted(set(s[-12:] for s in srcs)),)
+
+
+def landed_paper(url):
+    """The raster's modal colour: the paper the page actually shows."""
+    _w, _h, rows = decode_rgb_png(base64.b64decode(url.split(",", 1)[1]))
+    counts = {}
+    for row in rows:
+        for px in row:
+            counts[px] = counts.get(px, 0) + 1
+    return max(counts, key=counts.get)
+
+
+# ------------------------------------------------------------- driving
+
+def run_batch(v, pages, timeout=60.0):
+    """The worker draws exactly `pages` (0-based) as one batch; wait for it
+    to land (render_fail_probe's)."""
+    with v.cond:
+        v.wanted = list(pages)
+        v.cap = len(pages)
+        v.tab_place.visible = (min(pages), max(pages))
+        v._ranges = [v.tab_place.visible]
+        v._wake = True
+        v.cond.notify()
+    v._ensure_worker()
+    printed = io.StringIO()
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        with contextlib.redirect_stdout(printed):
+            sublime.drain()
+        with v.cond:
+            done = (all(p in v.cache or p in v.failed for p in pages)
+                    and not v.inflight)
+        if done:
+            with contextlib.redirect_stdout(printed):
+                sublime.drain()
+            break
+        time.sleep(0.02)
+    return printed.getvalue()
+
+
+def stop(v):
+    with v.cond:
+        v._stopped = True
+        v.cond.notify()
+
+
+def carry_every_band(v, page):
+    """The flash, two hits (one the cursor's) and a pending add and remove
+    on `page`: one band of each kind."""
+    v.flash = (page, (40.0, 60.0, 300.0, 72.0))
+
+    v.search = Session()
+    v.search.cursor = (page, 1)
+    v.text_rects[page] = (612.0, [[(50.0, 100.0, 120.0, 112.0)],
+                                  [(50.0, 130.0, 120.0, 142.0)]])
+    add = PageAnnotation(page, "Highlight", [(70.0, 400.0, 240.0, 412.0)], obj=0)
+    add.serial = "bands-%d" % page
+    gone = PageAnnotation(page, "Square", [(70.0, 430.0, 240.0, 442.0)],
+                          contents="old", obj=40 + page)
+    v.pending = [V.PendingMark("add", add),
+                 V.PendingMark("remove", gone, base="old")]
+
+
+def bands_of(v, page):
+    """{kind: src} of the painted bands page_bands emits for `page`."""
+    carry_every_band(v, page)
+    w, h = v.layout.page_size(page)
+    bands, _hrefs, _titles = v.page_bands(page, w, h)
+    srcs = [b[-1] for b in bands]
+    v.flash = None
+    v.pending = []
+    v.text_rects.pop(page, None)
+    v.search = None
+    return srcs
+
+
+def kinds_of(srcs):
+    """{kind: src}, the kind named by whichever palette holds the src."""
+    got = {}
+    for s in srcs:
+        for pal in (V.LIGHT_PAPER_BANDS, V.DARK_PAPER_BANDS):
+            for k, url in pal.items():
+                if url == s:
+                    got[k] = s
+    return got
+
+
+def viewer(doc, scheme, ident):
+    pdf, n = DOCS[doc]
+    v = V.Viewer(FakeView(ident, scheme), pdf, REAL)
+    v.layout = Layout([Box() for _ in range(n)], chrome=24.0)
+    v.layout.set_width(WIDTH)
+    v.width = WIDTH
+    return v
+
+
+REAL = R.detect_backend("mupdf")
+VALUES = R.APPEARANCES
+TABLE = []
+ident = [100]
+sides_seen = {}
+
+print("value     scheme    doc     page drawn     landed paper     side  "
+      "bands  match  contrast (share of the promise, the least band)")
+for value in VALUES:
+    for scheme in SCHEMES:
+        for doc in DOCS:
+            ident[0] += 1
+            v = viewer(doc, scheme, ident[0])
+            drawn = appear(v, value)
+            n = DOCS[doc][1]
+            run_batch(v, list(range(n)))
+            for page in range(n):
+                url = v.cache.get(page)
+                if url is None:
+                    check("%s/%s/%s p%d: drawn" % (value, scheme, doc, page + 1),
+                          False, "failed" if page in v.failed else "missing")
+                    continue
+                paper = landed_paper(url)
+                side = "light" if light(paper) else "dark"
+                srcs = bands_of(v, page)
+                got = palette_name(srcs)
+                kinds = kinds_of(srcs)
+                shares = {k: contrast(src, paper) / PROMISE[side][k]
+                          for k, src in kinds.items()}
+                least = min(shares, key=shares.get) if shares else None
+                if drawn == V.READABLE:
+                    sides_seen.setdefault(scheme, set()).add(side)
+                TABLE.append((value, scheme, doc, page + 1, drawn, paper, side,
+                              got, got == side, least, shares.get(least)))
+                print("%-9s %-9s %-7s p%-3d %-9s %-16s %-5s %-6s %-6s %s %.2f"
+                      % (value, scheme, doc, page + 1, drawn, paper, side,
+                         got[:6], got == side, least,
+                         shares.get(least, float("nan"))))
+                label = "%s on %s, %s p%d" % (value, scheme, doc, page + 1)
+                check("bands-1 %s: the bands are the landed paper's (%s)"
+                      % (label, side), got == side,
+                      "%s on %s %r" % (got, side, paper))
+                check("bands-2 %s: every kind painted once" % label,
+                      sorted(kinds) == sorted(KINDS), repr(sorted(kinds)))
+                if grey(paper):
+                    check("bands-2 %s: every band meets %.0f %% of its "
+                          "side's promise" % (label, 100 * MEETS),
+                          all(s >= MEETS for s in shares.values()),
+                          "%s %.2f" % (least, shares.get(least, 0)))
+            stop(v)
+
+check("bands-0 the instrument can see a mismatch: readable lands pages on "
+      "both sides on each scheme",
+      all(sides_seen.get(s) == {"light", "dark"} for s in SCHEMES),
+      repr(sides_seen))
+
+
+# ------------------------------------------------- the sheets without a page
+
+def sheet_row(value, scheme, kind):
+    """The bands on the placeholder or the failed sheet: that sheet's own
+    colour decides, which is the scheme's paper on a tinted tab."""
+    ident[0] += 1
+    v = viewer("sides", scheme, ident[0])
+    appear(v, value)
+    if kind == V.SHEET_FAILED:
+        v.failed.add(0)
+        v._html.pop(0, None)
+    assert v.sheet(0)[1] == kind, v.sheet(0)
+    rgb = landed_paper_of_sheet(v, kind)
+    side = "light" if light(rgb) else "dark"
+    got = palette_name(bands_of(v, 0))
+    check("bands-3 %s on %s, the %s sheet %r: the bands are its (%s)"
+          % (value, scheme, kind, rgb, side), got == side, got)
+    v.close()
+
+
+def landed_paper_of_sheet(v, kind):
+    url = v.placeholder if kind == V.SHEET_PLACEHOLDER else v.failed_paper
+    raw = base64.b64decode(url.split(",", 1)[1])
+    return decode_rgb_png(raw)[2][0][0]
+
+
+for value in VALUES:
+    for scheme in list(SCHEMES) + list(MID):
+        for kind in (V.SHEET_PLACEHOLDER, V.SHEET_FAILED):
+            sheet_row(value, scheme, kind)
+
+
+# ------------------------------------------------- a stretched raster
+
+# A choice keeps the pages in view up, stretched, until the new look lands
+# (invalidate(stretch=True)): the stretched raster still shows the paper of
+# the render that drew it, and its bands are that paper's -- not the new
+# appearance's, which no page shows yet.
+def stretched_row(scheme, before, after):
+    ident[0] += 1
+    v = viewer("sides", scheme, ident[0])
+    appear(v, before)
+    run_batch(v, [0])
+    stop(v)
+    url = v.cache.get(0)
+    paper = landed_paper(url)
+    side = "light" if light(paper) else "dark"
+    appear(v, after)
+    v._ranges = [(0, 0)]
+    v.invalidate(stretch=True)
+    kind = v.sheet(0)[1]
+    got = palette_name(bands_of(v, 0))
+    check("bands-4 %s -> %s on %s, the stretched raster (%s): its own "
+          "render's bands" % (before, after, scheme, side),
+          kind == V.SHEET_STRETCHED and got == side, "%s %s" % (kind, got))
+    v.close()
+
+
+stretched_row("Mariana", V.SCHEME, V.ORIGINAL)      # a dark page, light next
+stretched_row("Breakers", V.ORIGINAL, V.INVERT)     # a light page, dark next
+
+shutil.rmtree(BUILT, True)
+mism = [r for r in TABLE if not r[8]]
+print("\n%d page cases, %d with the bands of the other side" % (len(TABLE), len(mism)))
+print("\n%d failed" % len(FAIL) if FAIL else "\nall passed")
+sys.exit(1 if FAIL else 0)
