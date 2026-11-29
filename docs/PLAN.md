@@ -106,6 +106,55 @@ step in `flush_pending` (fixed), and five naming calls on views that have no
 file at all — the find diagnostics, the SyncTeX status, the extracted-text
 output and the two self-check views. Nothing else to do.
 
+## A page is declared at the rows the rasteriser draws  *(built 2026-11-29, branch `rowshort`)*
+
+From the dpi design (`~/.claude-scratch/pdfpane/dpi/design.md` §1, §7 item 7): verify.pdf p. 1 at 1809 px was
+declared 2558 rows and drawn 2559, and looked softer down than across at 100 %. Evidence:
+`~/.claude-scratch/pdfpane/rowshort/` (design.md, tools/measure.py, logs/, runs/).
+
+**The measurement.** `Layout._page_heights` rounded a page's height to the NEAREST pixel, `round(W · h_pt/w_pt)`.
+Both tools round UP: mutool's `draw -w` and the tint script's `toPixmap` size the pixmap with `fz_round_rect`,
+ceil(x − 0.001), and pdftoppm `-scale-to-x W -scale-to-y -1` does the same. So whenever the exact height's fraction
+lies in (0.001, 0.5) the PNG is one row taller than its `<img>` box, and minihtml squeezes the page by that row.
+Measured headless (every drawn page against `Layout.page_size`), the PNG was the declared height or one row more,
+never anything else: mutool `draw` on 9 fixtures at 11 widths (640-3000) 3,395 of 5,214 page-widths a row short
+(65 %), the tint script 752 of 1,045, pdftoppm 3,116 of 4,763, synthetic boxes (offset MediaBox, inset CropBox,
+/Rotate 90 and 270, 555 widths 120-3998) 3,877 of 8,466; mutool.exe 1.28.5 the same as 1.23.10. By arithmetic about
+half of all widths, and then every page of that size. Rotation and the CropBox add nothing: both sides use the
+same rendered box, and the width always agreed. On the rig (4215, 100 %, the dpi job unchanged) verify.pdf p. 1
+kept 0.942 of its high-frequency energy (across 0.975, down 0.899), p. 2 0.950; with the fix both pages 1.000
+(1.000 / 1.000), the screen equal to the PNG pixel for pixel (mean |screen − PNG| 0.32 → 0.00).
+
+**The change (Option A, my call).** `layout.drawn_px(exact) = max(0, ceil(exact − 0.001))` is the tools' rounding;
+`_page_heights` uses it, and renderer's `_print_px` (which already had the same expression) calls it, so the rule
+has one definition. Layout follows the tool rather than the tool following Layout: every Layout-derived position
+(offsets, `page_top`, `point_at` / `point_pt`, anchors, bands, hit areas, `calibrate`) reads the same
+`_page_heights` and stays consistent by construction. A document grows by at most a pixel a page, rows the PNGs
+already had; places are (page, fraction) anchors, so a reload or a reopen lands on the same page. Rejected:
+`deliver` declaring the PNG's height (offsets would move as rasters land), and asking the tool for the exact height
+(`-f`'s non-uniform scale, our own pixel bound, three render paths, and the picture still resampled). Nothing else
+changes: not `deliver`, not the draw argv or `-h`, not the tint script, not the pixel bound, not export.
+
+Rows: test_layout `test_heights_round_up_as_the_rasterisers_do` (A4 at 1809 → 2559, Letter at 1000 → 1295, 16:9 at
+1000 → 563, at 800 still 450, the slack both sides); test_renderer `test_the_declared_size_is_the_pngs_size` (every
+backend, `render` and `render_tinted`, slides p. 1, rotated pp. 1/111-113, inherited pp. 1/7, verify pp. 1/17,
+widths 300/613/1000/1809: the PNG's size is `page_size`). Revert: `round()` back — both red ("(1809, 2558) != (1809, 2559)",
+"(1000, 563) != (1000, 562)"). `_print_px`'s change is a refactor: its revert stays green by design.
+
+**Declared** (rare, one row, either way; the severity rule):
+- X-ROW-FLOAT: mutool computes in single precision, Python in double. When the exact height lies within ~0.0003 of
+  n + 0.001 the two round to different rows: 3 of 10,511 page-widths measured (tint at 3861 px, A4 landscape;
+  `draw` at 2899 px, a 433.13 × 611.97 pt page). Emulating float32 would not settle it: the tint path passes JS
+  doubles first.
+- X-ROW-POPPLER: the Poppler backend reads its boxes from `pdfinfo -box`, two decimals (362.835 → 362.83), while
+  pdftoppm draws the full box, and its own double arithmetic can put an exact integer a row higher (600 × 600 pt at
+  642 px: 643). 51 of 2,045 synthetic page-widths miss by a row (34 on a Beamer box), 0 of 4,763 on the corpus.
+  The lever would be the box's precision, not the rounding.
+
+The pixel bound's own stretch (a page past 40 Mpx comes back smaller, by design) is untouched.
+
+The full gate on the branch head: see below.
+
 ## Class-3 batch: the links read, the re-read lines, the closing Viewer, F3's cursor, Find All's target  *(built 2026-11-29, branch `c3batch`)*
 
 From the triage of 2026-11-27 (`~/.claude-scratch/pdfpane/triage-1127/newest.md`), each item re-found and confirmed
