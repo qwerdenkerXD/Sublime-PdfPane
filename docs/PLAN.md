@@ -153,7 +153,8 @@ widths 300/613/1000/1809: the PNG's size is `page_size`). Revert: `round()` back
 
 The pixel bound's own stretch (a page past 40 Mpx comes back smaller, by design) is untouched.
 
-The full gate on the branch head: see below.
+The gate on 8d97c7d (`runall.sh`, MemoryMax=2000M, the Windows mutool.exe 1.28.5 set): suite 2040 tests OK,
+probes 61, failing 0, no NOT RUN, tmp left 15, pycache left 0 (`~/.claude-scratch/pdfpane/fwd-clamp/blogs/rowshort/`).
 
 ## Class-3 batch: the links read, the re-read lines, the closing Viewer, F3's cursor, Find All's target  *(built 2026-11-29, branch `c3batch`)*
 
