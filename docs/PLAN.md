@@ -130,8 +130,13 @@ raster, every value on Breakers and Mariana, sides.pdf (white, coral, teal; buil
 - a raster or a stretched raster: the paper OF THAT RENDER, read from its pixels on the worker
   (`renderer.png_paper`): the mean of the modal bucket, 16 levels a channel, of a 24 x 32 grid of cell centres. MuPDF
   writes every PNG row unfiltered (measured on 1.23.10 and 1.28.5, plain, `-I` and the tint script alike), so this is a
-  zlib stream and a lookup: 1 ms at 600 px, 5-7 ms at 2400 px, memory one 1 MB piece (the stream is inflated in pieces
-  and stops after the last sampled row). A PNG it cannot read that way (Poppler's filtered rows, another colour type,
+  zlib stream and a lookup. MuPDF writes the raster as ONE IDAT, fed to zlib 64 KB at a time with its rows taken out
+  256 KB at a time and stopping after the last sampled row (the review's F2: fed whole, every piece copied the rest).
+  Measured (`runs/cost-after.txt`, best of 3, peak by tracemalloc, the PNG not counted): a text page 0.8-1.4 ms at
+  600 px and 4.6-6.6 ms at 2400 px, peak under 1 MB; the review's dense photo page 19 / 69 / 81 ms at 1200 / 2400 /
+  4000 px (7-10 % of its render, which the review timed at 261 / 822 / 891 ms), peak 0.4-0.75 MB; a synthetic 45.6 MB
+  one-IDAT PNG 185 ms, peak 0.35 MB. Fed whole (b202a73, `runs/cost-before.txt`) the photo page peaked at 9-37 MB and
+  the synthetic one took 488 ms at 92 MB; the cost on a dense page is the inflate itself. A PNG it cannot read that way (Poppler's filtered rows, another colour type,
   a damaged one) gives None, and the render's assumed paper stands (`assumed_paper`): the scheme's paper for a tinted
   render, black for invert, `PAPER` for the original -- what the placeholder shows, which now uses it too;
 - recorded per page in `deliver()` with the raster (`Viewer.papers`), so it always describes the raster `cache` or
@@ -155,18 +160,25 @@ the same paper. On a coloured paper a wash of a near hue is weak whichever palet
 0.95-1.10 but one: **the flash on Mariana's ink colour** (216-222-233, pictures p16 kept light under readable/auto)
 is 0.79 of the light promise, the dark flash 0.73 there: no pick reaches it (a palette per paper would; not this
 batch). On master the other side's palette sat at 0.76 (the dark hits on Breakers' paper) and 0.82 (the light
-removing band on a dark slide).
+removing band on a dark slide) for its weakest band. Band by band it is a trade on light paper (the review's F5): the
+light palette gains on the hits, the current hit and the flash, and loses on pending (-2 %) and removing (-10 %) on
+near-white paper, up to -30 % on light coloured papers (removing on teal-tinted 114-216-216); a palette tuning
+question for a later batch.
 
 **Calls made on his behalf** (overrule any): B1 the original and invert follow the rule too: their paper is read
 like a tinted one's, so a dark slide in the original gets the dark bands (the brief named every value; the
 placeholder and the failed sheet still assume `PAPER` / black, F3's territory); B2 the paper is the raster's modal
-colour on a 24 x 32 grid (on a page with no dominant tone, a photograph, it is the commonest one); B3 the predicate is
+colour on a 24 x 32 grid (on a page with no dominant tone, a photograph, it is the commonest one; on a smooth
+gradient every bucket ties and the first, the top's, wins, so the palette can flip with the zoom as the sampled rows
+move -- declared below); B3 the predicate is
 the existing mean >= 128, not luma; B4 the promise is CIEDE2000 measured where master already matched, 90 %, with the
 "no pick does better" escape; B5 Poppler keeps the assumed paper (a full unfilter in Python costs seconds a page).
 
 **Declared** (his severity rule, one line each): on Poppler a dark-paper PDF keeps the light bands, as on master; on
 Mariana's ink colour the flash band is 0.79 of its promise with either palette; a page whose paper is near mean 128
-can take either palette as its render moves by a level.
+can take either palette as its render moves by a level; a smooth-gradient page (or one split half and half) takes
+its top colour's palette, which can flip with the zoom (the review's F4: black to white read 218 at 200 px and 88 at
+1203 px).
 
 **Rows.** `tools/harness/bands_probe.py` (bands-0 the instrument: readable lands pages on both sides on each scheme;
 bands-1 each page's bands are its landed paper's; bands-2 every kind painted and the contrast above; bands-3 the
@@ -195,13 +207,25 @@ after it. ap12's master arm is 43c4175's `refresh_placeholder` over the build's 
 has one): the arm never set it, so its stretched pages under invert kept light washes 43c4175 never painted. A
 wrapper sets it after the verbatim source.
 
+**The review** (`~/.claude-scratch/pdfpane/bands/review.md`, fix first; fixed in b666ab4): F1
+`@needs_mupdf` had been left on `build_png` instead of `TestOneVerdictAtEveryWidth` (under `PDFPANE_TEST_BACKENDS=poppler`
+3 errors and every TestPngPaper row skipped; now OK, 4 skipped); F2 the feed above, and TestPngPaper's memory row (a
+6.6 MB one-IDAT PNG read under 2 MB at its peak); F3 bands-5, pages landed again after an appearance change (stretched
+and dropped), a zoom and a reload of the file with its pages in reverse, on Breakers and Mariana; F4 and F5 declared
+and noted above; F6 bands-6, a filtered PNG after a dark one records its render's assumed `PAPER`. Reverts, each alone
+(`work/plants2.py`, `runs/plants2/`): M2 a re-delivery keeps the first paper: bands-5 16 (of 26) and bands-6 1; M8 an unread render
+records no assumed paper: bands-6 1; the IDAT fed whole: the memory row (peak 13.5 MB); the decorator back on `build_png`: the
+Poppler-only run `FAILED (errors=3, skipped=6)`.
+
 **Gate** on a376500 (`~/.claude-scratch/pdfpane/fwd-clamp/bin/runall.sh`, MemoryMax=2000M, `PDFPANE_MUTOOL_WIN` set; logs
 `~/.claude-scratch/pdfpane/fwd-clamp/blogs/bands/`): suite exit 0, 2032 OK; probes 60, failing 0; savenet PASS,
 0 NOT RUN in any log; pycache left 0.
 
 **Green twice:** the probe on 9dfdf05 (`runs/green-1.txt`) and on the docs commit (`runs/green-2.txt`): 474 checks
 PASS, exit 0, 160 page cases with 0 on the other side's palette; TestPngPaper 6 OK; the sheet pin OK; and again on
-3bac1f2 (`runs/green-3.txt`), trusted_probe 73 PASS.
+3bac1f2 (`runs/green-3.txt`), trusted_probe 73 PASS. After the review: the probe 501 checks PASS on b666ab4
+(`runs/green-4.txt`) and on its docs commit (`runs/green-5.txt`); TestPngPaper 7 OK both times, and OK (4 skipped)
+under `PDFPANE_TEST_BACKENDS=poppler`.
 
 
 ## The page appearance: five values, scheme and readable, the selector, a key command with no memory  *(built 2026-11-29, branch `appearance`)*

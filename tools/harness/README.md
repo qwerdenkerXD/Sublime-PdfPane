@@ -211,12 +211,14 @@ job in flight — that is how the links race above was reproduced.
   line's cap note; the self-check's line through the command's own
   `_collect`; the click test on a placeholder.
 - `bands_probe.py` — **the marks' bands follow the paper each page landed
-  on** (rows bands-0..bands-4): through the real render worker and
+  on** (rows bands-0..bands-6): through the real render worker and
   `deliver()` on the real MuPDF, every `page_appearance` value on Breakers
   and Mariana, the paper read from each delivered raster's pixels: each
   page's bands are that paper's palette, within 10 % of its promise
   (CIEDE2000) on a near-grey paper; the placeholder and the failed sheet
-  take their own colour's; a stretched raster keeps its render's.
+  take their own colour's; a stretched raster keeps its render's; a page
+  landed again (an appearance change, a zoom, a reload) takes its new
+  paper's; an unreadable PNG takes its render's assumed paper (bands-5, 6).
 - `pages_fixture.py` is not a probe: the page fixture trusted_probe and
   sheet_probe share (`make`, `raster`, `Calls`, the search `Session`,
   `hits_on`, `memo_stale`).
