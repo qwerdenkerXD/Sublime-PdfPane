@@ -2035,6 +2035,13 @@ class SearchSession:
         # Another hit on the page already under the cursor?
         if self.cursor is not None:
             page, i = self.cursor
+            if page in self.candidates and page not in self.failed \
+                    and self.resolved.get(page) is None:
+                # A cursor on a candidate page not read in this version --
+                # a list row previewed after a same-bytes reload: its hits
+                # first, or the walk left the rest of the page unseen
+                # (D1b attack A5, triage 042).
+                return (NEED, page)
             hits = self.resolved.get(page) or []
             nxt = i + direction
             if 0 <= nxt < len(hits):

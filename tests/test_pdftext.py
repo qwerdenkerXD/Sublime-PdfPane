@@ -2022,6 +2022,29 @@ class TestTheWalkAfterAReload(unittest.TestCase):
             self.assertEqual(self.step(s, direction, {}),
                              (pdftext.HIT,) + answer, direction)
 
+    def test_U4c_a_cursor_on_a_page_not_read_yet_reads_it_first(self):
+        """Triage 042 (D1b attack A5): a reload of the same bytes, then a
+        list row previewed -- the cursor on a candidate page whose hits
+        this version has not read. F3 asks for the page first and goes on
+        to its next match, shift+F3 to its previous one; it skipped the
+        rest of the page. A failed page is never asked for. Revert: the
+        cursor's walk without its NEED."""
+        for cursor, direction, answer in (((4, 0), 1, (4, 1)),
+                                          ((4, 2), -1, (4, 1))):
+            s = self.session()
+            self.version(s, self.V1)
+            self.reload(s, self.V1, read=False)
+            s.cursor = cursor               # the preview's
+            self.assertEqual(s.advance(direction), (pdftext.NEED, 4))
+            self.assertEqual(self.step(s, direction, self.V1),
+                             (pdftext.HIT,) + answer, (cursor, direction))
+        s = self.session()
+        self.version(s, self.V1)
+        self.reload(s, self.V1, read=False)
+        s.mark_failed(4)
+        s.cursor = (4, 0)
+        self.assertEqual(self.step(s, 1, self.V1), (pdftext.HIT, 7, 0))
+
     def test_U5_the_page_no_candidate_now(self):
         new = {2: [1], 7: [3]}
         for direction, answer in ((1, (7, 0)), (-1, (2, 0))):
