@@ -1756,6 +1756,45 @@ def _():
     reset()
 
 
+@row("tt24")
+def _():
+    """Triage 049 (the synctex-status review's M3): the load's probe FAILED
+    (a timeout: not cached, the entry shown), and the press's own probe then
+    finds synctex absent -- the lookup's "tool" answer (_run_inverse), not
+    the refusal before it. The press says "not found" loudly: the bar's
+    line and the modal, as a press refused before the lookup does (tt20).
+    Plant (M3): that answer quiet again (loud=False) -- no modal."""
+    real_run_raw = R.run_raw
+    answer = [TIMEOUT]
+
+    def synctex_answers(argv, timeout=120):
+        """synctex answers `answer[0]`; anything else as it is."""
+        if os.path.basename(argv[0]) == "synctex" or argv[:3] == [
+                "wsl.exe", "-e", "synctex"]:
+            return answer[0]
+        return real_run_raw(argv, timeout)
+    R.run_raw = synctex_answers
+    viewer = view = None
+    try:
+        _said, viewer, view, _probes = opened("")
+        V.find_tool = real_find_tool
+        loaded = (V.synctex_known()[0], V.synctex_failure(),
+                  viewer.sync_usable(), source_entry_visible(viewer, view))
+        answer[0] = FNF                 # gone by the press
+        said, modals = press_first_line(viewer)
+    finally:
+        R.run_raw = real_run_raw
+        V.find_tool = real_find_tool
+        if viewer is not None:
+            MP.done_closing(viewer)
+            V.VIEWERS.pop(view.id(), None)
+    check("tt24 the plant: the load's probe failed, the entry shown",
+          loaded == ("unknown", "timed out", True, True), repr(loaded))
+    check("tt24 the press's lookup finds synctex absent: not found, the "
+          "modal once", said[-1:] == [U_SHORT] and modals == [U_LONG],
+          repr((said, modals)))
+
+
 @row("q3b")
 def _():
     """q3b, the probe's half (the renderer's is test_renderer's q3): with
