@@ -106,43 +106,91 @@ step in `flush_pending` (fixed), and five naming calls on views that have no
 file at all — the find diagnostics, the SyncTeX status, the extracted-text
 output and the two self-check views. Nothing else to do.
 
-## The marks' bands follow the paper each page landed on  *(designed 2026-11-29, branch `bands`)*
+## The marks' bands follow the paper each page landed on  *(built 2026-11-29, branch `bands`)*
 
 **What this is.** Hue design Q4 / paper tone Q4 ("the marks, keyed by the paper's lightness"), the batch the page
 appearance left open. The bands are the translucent washes PdfPane paints on a page: the search hits and the
-cursor's hit, the pending marks (green new, red removing) and the flash. Two palettes: `LIGHT_PAPER_BANDS`, tuned on
-white paper, and `DARK_PAPER_BANDS`, lifted and more opaque for a dark one (`band_palette`).
+cursor's hit, Find All's preview, the pending marks (green new, red removing) and the flash. Two palettes:
+`LIGHT_PAPER_BANDS`, tuned on white paper, and `DARK_PAPER_BANDS`, lifted and more opaque for a dark one.
 
-**The bug (master 382cdc7, `tools/harness/bands_probe.py`).** `refresh_placeholder` picks ONE palette per tab, by
-`appearance != original`. Measured through the real worker and `deliver()` on mutool 1.23.10, the paper read from each
-delivered raster: 42 of 70 page cases carry the other side's palette. Tinted on Breakers (scheme, readable) every
-light page gets the dark bands, the placeholder and the failed sheet too; readable on Mariana keeps coral and teal
-pages light under dark bands; and the plain renders are wrong too, since their paper is assumed: original puts the
-light bands on slides.pdf's dark slides and a teal page, invert puts the dark ones on those slides inverted to light.
-A stretched raster takes the NEW appearance's palette while it still shows the old render.
+**The bug (master 382cdc7, `tools/harness/bands_probe.py`).** `refresh_placeholder` picked ONE palette per tab, by
+`appearance != original`. Measured through the real worker and `deliver()`, the paper read from each delivered
+raster, every value on Breakers and Mariana, sides.pdf (white, coral, teal; built), slides.pdf and pictures p16:
+46 of 80 page cases on 1.23.10 carry the other side's palette, the same 46 on 1.28.5.
+- original (and auto on Breakers): light bands everywhere; wrong on the four dark slides (paper 30) and the teal page;
+- scheme on Breakers: dark bands on all 8 pages, which all land light (252, a flipped slide 232); on Mariana right;
+- readable on Breakers: dark bands; 7 of 8 land light, only slides p1 (kept dark, 75) is right; on Mariana (and auto
+  there): dark bands; coral, teal and pictures p16 (kept light, 216-222-233) are wrong, the rest right;
+- invert: dark bands; the slides and the teal page invert to light (225, 255-127-127), wrong;
+- the placeholder and the failed sheet of a tinted tab on Breakers: dark; a stretched raster took the NEW
+  appearance's palette while it still showed the old render.
 
-**The rule.** A page's bands are the palette of the paper its sheet shows, page by page (`Viewer.page_paper`):
+**The rule.** A page's bands are the palette of the paper its sheet shows, page by page (`Viewer.page_paper`,
+`bands_for`):
 - a raster or a stretched raster: the paper OF THAT RENDER, read from its pixels on the worker
-  (`renderer.png_paper`): the modal colour, 16 levels a channel, of a 24 x 32 grid of cell centres. MuPDF writes every
-  PNG row unfiltered (measured on 1.23.10 and 1.28.5, plain, `-I` and the tint script alike), so this is a zlib
-  stream and a lookup, bounded in memory (the stream is read in pieces and stops after the last sampled row). A PNG
-  it cannot read that way (Poppler's filtered rows, another colour type) gives None, and the render's assumed paper
-  stands: the scheme's paper for a tinted render, black for invert, `PAPER` for the original -- what the placeholder
-  shows;
+  (`renderer.png_paper`): the mean of the modal bucket, 16 levels a channel, of a 24 x 32 grid of cell centres. MuPDF
+  writes every PNG row unfiltered (measured on 1.23.10 and 1.28.5, plain, `-I` and the tint script alike), so this is a
+  zlib stream and a lookup: 1 ms at 600 px, 5-7 ms at 2400 px, memory one 1 MB piece (the stream is inflated in pieces
+  and stops after the last sampled row). A PNG it cannot read that way (Poppler's filtered rows, another colour type,
+  a damaged one) gives None, and the render's assumed paper stands (`assumed_paper`): the scheme's paper for a tinted
+  render, black for invert, `PAPER` for the original -- what the placeholder shows, which now uses it too;
 - recorded per page in `deliver()` with the raster (`Viewer.papers`), so it always describes the raster `cache` or
   `stale` holds: `deliver` is the only writer of `cache` and drops `stale` for the page it fills, and `invalidate`
-  moves rasters into `stale` without touching it;
-- the failed sheet: its own colour (`_failed_paper` of the tab's paper); the placeholder: the tab's paper. `self.bands`
-  stays, as the tab's paper's palette.
-- light is `mean >= 128`, the one predicate `_page_edge` and `_failed_paper` already use (paper tone C1).
+  moves rasters into `stale` without touching it. `papers` joins test_wiring's sheet pin (every writer drops the memo);
+- the failed sheet: its own colour (`_failed_paper` of the tab's paper); the placeholder: the tab's palette,
+  `self.bands` (`bands_on` of the tab's paper);
+- light is `paper_is_light`, mean >= 128, the one predicate `_page_edge` and `_failed_paper` already used (paper
+  tone C1), now shared by all three.
 
 Why the pixels rather than the tint script's verdict: the verdict exists only for scheme and readable, while the
-plain renders' paper is as much a guess; one reader covers every value and reports what was drawn.
+plain renders' paper was as much a guess; one reader covers every value and reports what was drawn.
 
-**Contrast.** Each band's CIEDE2000 against the page's landed paper, as a share of what its palette gives today on the
-paper it is tuned for (light: white; dark: the weaker of black and Mariana's paper). Asserted on near-grey papers
-only (channel spread <= 40), at 75 %: on a coloured paper a wash of a near hue is weak whichever palette is picked
-(red removing on coral, 0.3 for both), so the row there would measure the document, not the choice.
+**Contrast** (bands-2). Each band's CIEDE2000 against the page's landed paper, as a share of its palette's promise:
+the weakest that palette gives today, on master, on a grey paper of its own side where master's pick already matched
+(light: white 21.4 / 26.1 / 21.2 / 17.1 / 16.2 for all / current / pending / removing / flash; dark: 33.0 / 37.0 /
+35.8 / 22.1 / 27.5, from black, Mariana's papers and slides p1 kept dark on Breakers). Asserted on near-grey papers
+(channel spread <= 40): every band at 90 % or more, or, where it is under, the palette not picked is further under on
+the same paper. On a coloured paper a wash of a near hue is weak whichever palette is picked (red removing on coral,
+0.3 for both), so the row there would measure the document, not the choice. After the fix every grey case is at
+0.95-1.10 but one: **the flash on Mariana's ink colour** (216-222-233, pictures p16 kept light under readable/auto)
+is 0.79 of the light promise, the dark flash 0.73 there: no pick reaches it (a palette per paper would; not this
+batch). On master the other side's palette sat at 0.76 (the dark hits on Breakers' paper) and 0.82 (the light
+removing band on a dark slide).
+
+**Calls made on his behalf** (overrule any): B1 the original and invert follow the rule too: their paper is read
+like a tinted one's, so a dark slide in the original gets the dark bands (the brief named every value; the
+placeholder and the failed sheet still assume `PAPER` / black, F3's territory); B2 the paper is the raster's modal
+colour on a 24 x 32 grid (on a page with no dominant tone, a photograph, it is the commonest one); B3 the predicate is
+the existing mean >= 128, not luma; B4 the promise is CIEDE2000 measured where master already matched, 90 %, with the
+"no pick does better" escape; B5 Poppler keeps the assumed paper (a full unfilter in Python costs seconds a page).
+
+**Declared** (his severity rule, one line each): on Poppler a dark-paper PDF keeps the light bands, as on master; on
+Mariana's ink colour the flash band is 0.79 of its promise with either palette; a page whose paper is near mean 128
+can take either palette as its render moves by a level.
+
+**Rows.** `tools/harness/bands_probe.py` (bands-0 the instrument: readable lands pages on both sides on each scheme;
+bands-1 each page's bands are its landed paper's; bands-2 every kind painted and the contrast above; bands-3 the
+placeholder and the failed sheet on Breakers, Mariana and a mid grey (`#8c8c8c`, whose failed sheet is dark); bands-4
+a stretched raster keeps its render's palette), every page case on 1.23.10 and on 1.28.5 (`PDFPANE_MUTOOL_WIN`; NOT
+RUN said when unset), 474 checks; `tests/test_renderer.py` `TestPngPaper` (6: the modal bucket not the first row, its
+mean, RGBA, None for a filtered row / interlaced / grey / cut / junk PNG, a 7-byte piece reads the same, MuPDF's three
+routes); test_wiring's sheet pin covers `papers`. Red on 382cdc7's code (`runs/red-on-base.txt` in
+`~/.claude-scratch/pdfpane/bands/`): bands-1 46 + 46, bands-2 33 + 33, bands-3 6, bands-4 2; TestPngPaper errors
+(no `png_paper`).
+
+**Reverts** (each alone on 9dfdf05, a fresh copy, pycache purged, `PYTHONDONTWRITEBYTECODE=1`, the probe on both
+mutools; `work/plants.py`, `runs/plants/`): P1 page_bands takes the tab's palette: bands-1 32 + 32, bands-2 23 + 23,
+bands-3 2, bands-4 2; P2 png_paper reads nothing: bands-1 32 + 32, bands-2 23 + 23 and 5 TestPngPaper rows; P3
+deliver records no paper: bands-1 32 + 32, bands-2 23 + 23, bands-4 2; P4 the tab's palette by the appearance
+(master's line): bands-3 4; P5 a stretched raster takes the tab's paper: bands-4 2; P6 the failed sheet takes the
+placeholder's paper: bands-3 2 (the mid grey); P8 the first sample, not the modal bucket: 3 TestPngPaper rows; P9
+filtered rows read as pixels: TestPngPaper's None row; P11 a writer of `papers` with no memo drop: the sheet pin.
+P10 (the stream's last piece not flushed) turns nothing red and has no row: zlib keeps the stream's checksum unread
+while output is pending, so the condition is a belt.
+
+**Green twice:** the probe on 9dfdf05 (`runs/green-1.txt`) and on the docs commit (`runs/green-2.txt`): 474 checks
+PASS, exit 0, 160 page cases with 0 on the other side's palette; TestPngPaper 6 OK; the sheet pin OK.
+
 
 ## The page appearance: five values, scheme and readable, the selector, a key command with no memory  *(built 2026-11-29, branch `appearance`)*
 
