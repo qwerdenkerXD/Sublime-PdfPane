@@ -7478,7 +7478,10 @@ class TestOtherDistro(unittest.TestCase):
 
 
 #: The sheet's collections (C6): what a page shows under its bands.
-_SHEET = ("cache", "stale", "failed")
+# What a page's sheet and its bands are read from: `papers` is the paper each
+# raster landed on, which picks its bands' palette (Viewer.page_paper), so its
+# writers drop the memo too.
+_SHEET = ("cache", "stale", "failed", "papers")
 _SHEET_WRITE_METHODS = {
     "pop", "clear", "update", "add", "discard", "setdefault", "popitem",
     "remove", "difference_update", "intersection_update",

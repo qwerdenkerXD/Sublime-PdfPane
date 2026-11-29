@@ -2299,6 +2299,94 @@ def build_dark_photo(name, iw=306, base=22, spread=15, seed=7):
 
 
 @needs_mupdf
+def build_png(rows, ctype=2, depth=8, interlace=0, filters=None):
+    """A PNG of `rows` (lists of pixels, 3 or 4 channels), each row's filter
+    byte from `filters` (default 0) -- written as given, not encoded: a
+    filter byte other than 0 is what matters to png_paper, not its maths."""
+    height, width = len(rows), len(rows[0])
+    raw = b"".join(bytes([(filters or [0] * height)[y]])
+                   + b"".join(bytes(px) for px in row)
+                   for y, row in enumerate(rows))
+
+    def chunk(tag, data):
+        return (struct.pack(">I", len(data)) + tag + data
+                + struct.pack(">I", zlib.crc32(tag + data) & 0xFFFFFFFF))
+    return (b"\x89PNG\r\n\x1a\n"
+            + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, depth,
+                                         ctype, 0, 0, interlace))
+            + chunk(b"IDAT", zlib.compress(raw, 6)) + chunk(b"IEND", b""))
+
+
+class TestPngPaper(unittest.TestCase):
+    """renderer.png_paper: the paper a raster shows, which picks its marks'
+    bands (PLAN "The marks' bands follow the paper each page landed on").
+    The mean of the modal bucket of a 24 x 32 grid, read from rows MuPDF
+    writes unfiltered; None where that cannot be read."""
+
+    def page(self, top, body, share=0.3, width=48, height=64, alpha=False):
+        """`top` over the first `share` of the rows, `body` below."""
+        def px(c):
+            return tuple(c) + ((255,) if alpha else ())
+        return [[px(top if y < share * height else body)] * width
+                for y in range(height)]
+
+    def test_the_modal_colour_not_the_first_row(self):
+        """A dark header over a white body is a white page."""
+        png = build_png(self.page((20, 20, 20), (255, 255, 255)))
+        self.assertEqual(renderer.png_paper(png), (255, 255, 255))
+        png = build_png(self.page((250, 250, 250), (30, 34, 40), share=0.2))
+        self.assertEqual(renderer.png_paper(png), (30, 34, 40))
+
+    def test_the_mean_of_the_modal_bucket(self):
+        """Two near colours in one bucket (16 levels a channel) count as
+        one, and come back as their mean."""
+        # The grid's columns on a 48 px row are 1, 3, 5, ...: every other
+        # one of them on 240.
+        rows = [[(240, 240, 240) if x % 4 == 1 else (242, 242, 242)
+                 for x in range(48)] for _y in range(64)]
+        self.assertEqual(renderer.png_paper(build_png(rows)), (241, 241, 241))
+
+    def test_rgba_reads_its_colour(self):
+        png = build_png(self.page((0, 0, 0), (10, 200, 30), alpha=True), ctype=6)
+        self.assertEqual(renderer.png_paper(png), (10, 200, 30))
+
+    def test_what_it_cannot_read_cheaply_is_none(self):
+        rows = self.page((0, 0, 0), (255, 255, 255))
+        filtered = build_png(rows, filters=[1] * len(rows))
+        self.assertIsNone(renderer.png_paper(filtered))
+        self.assertIsNone(renderer.png_paper(build_png(rows, interlace=1)))
+        grey = build_png([[(255,)] * 8] * 8, ctype=0)
+        self.assertIsNone(renderer.png_paper(grey))
+        whole = build_png(rows)
+        self.assertIsNone(renderer.png_paper(whole[:len(whole) // 2]))
+        self.assertIsNone(renderer.png_paper(b"not a png"))
+
+    def test_a_piece_at_a_time_reads_the_same(self):
+        """The stream is inflated a piece at a time: a piece of 7 bytes, so
+        rows straddle pieces, gives what one piece gives."""
+        png = build_png(self.page((20, 20, 20), (200, 210, 220), share=0.6,
+                                  width=97, height=131))
+        whole = renderer.png_paper(png)
+        with mock.patch.object(renderer, "_PNG_PIECE", 7):
+            self.assertEqual(renderer.png_paper(png), whole)
+        self.assertEqual(whole, (20, 20, 20))
+
+    @needs_mupdf
+    def test_mupdf_rasters(self):
+        """Every route MuPDF draws by -- mutool draw, -I, the tint script --
+        and the paper each page landed on."""
+        white = MUPDF.render(VERIFY, [16], 300, page_count=70)[16]
+        slide = MUPDF.render(SLIDES, [1], 300, page_count=4)[1]
+        inverted = MUPDF.render(VERIFY, [16], 300, invert=True, page_count=70)[16]
+        tinted = MUPDF.render_tinted(SLIDES, [1], 300, 0x333333, 0xfcfdfd,
+                                     page_count=4)[1]
+        self.assertEqual(renderer.png_paper(white), (255, 255, 255))
+        self.assertLess(sum(renderer.png_paper(slide)) / 3.0, 128)
+        self.assertEqual(renderer.png_paper(inverted), (0, 0, 0))
+        # A dark slide lands light on Breakers (scheme): flipped, then tinted
+        self.assertGreaterEqual(sum(renderer.png_paper(tinted)) / 3.0, 128)
+
+
 class TestOneVerdictAtEveryWidth(unittest.TestCase):
     """The side is read on a fixed 400 px verdict raster (hue rev4, rule
     R2, his decision): one verdict at every zoom, by construction. And on
