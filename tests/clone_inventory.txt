@@ -796,14 +796,21 @@ core/matches.py:2578	TabList._landed	active_view	window.active_view	P	the focus 
 core/matches.py:2579	TabList._landed	id.keyed	in (self.pressed_from, found.id()	P	the focus where the reopen lands: per view on purpose -- the view he pressed in or the reopened PDF, any view (RC-1)
 core/matches.py:633	List.leaving	field.on.other	anchor['place'].push_history	P	Find All's anchor: the place it was taken in (0.6)
 core/matches.py:1948	TabList._draw_links	timer.any	more	N	not bound to a view (a window, the generation, a job, a search generation)
-core/matches.py:1715	TabList.live_viewer	id.keyed	in V.CLOSED	P	Find All's tab: a view of the PDF's buffer in sight, never a closed one (4.5.3)
-core/matches.py:1715	TabList.live_viewer	id.keyed	in seen	N	the view ids this one call has met, no view's state
-core/matches.py:1717	TabList.live_viewer	id.keyed	seen.add	N	the view ids this one call has met, no view's state
+core/matches.py:594	List.live_viewer	id.keyed	in V.CLOSED	P	Find All's list (tab and, since review F4, panel): a view of the PDF's buffer in sight, never a closed one (4.5.3)
+core/matches.py:594	List.live_viewer	id.keyed	in seen	N	the view ids this one call has met, no view's state
+core/matches.py:596	List.live_viewer	id.keyed	seen.add	N	the view ids this one call has met, no view's state
 core/matches.py:1547	TabList.views	id.keyed	in V.CLOSED	B	Find All's tab: the open views of the results tab's buffer, never a closed one (4.5.5)
 core/matches.py:1525	_holds_pdf	x.view	sheet.view	B	Find All's tab placement: a selected sheet showing any view of the PDF's buffer (4.5.2)
 core/matches.py:1551	_place	id.keyed	in _sheet_ids(wanted)	N	sheet ids of one group's selection, no view's state
 core/matches.py:1562	_place	id.keyed	in _sheet_ids(mine)	N	sheet ids of one group's selection, no view's state
 core/viewer.py:1371	focus_keeping_selection	id.keyed	in {each.id() for each in selecte	N	sheet ids of one group's selection, no view's state
+core/viewer.py:10324	Viewer._inverse_done	viewer.self.view	buffer_id	B	the PDF's buffer: a source takes the place of the sheet that is not a view of it (084 review F1)
+core/viewer.py:9433	Viewer._navigate	field.on.other	self._pressed_place().take_focus	P	the place the press came from: a hidden tab holds none (084 review F3, rig fs-links)
+core/viewer.py:9464	Viewer._pressed_place	viewer.bare.self.view	arg of in_sight	T	is the tab itself in sight (084 review F3)
+core/viewer.py:9465	Viewer._pressed_place	x.view	place.view	P	each live clone's own view, in sight or not (084 review F3)
+core/viewer.py:1360	_sheet_buffer	x.view	sheet.view	N	a selected sheet's view, read for its buffer id only
+core/viewer.py:1415	open_source	x.view	others[0].view	N	the selected sheet that is not the PDF (a .tex), no Viewer's view
+core/viewer.py:1415	open_source	x.view	pdf.view	B	a selected view of the PDF's buffer, any of them: only its tab index is read
 core/matches.py:318	_shown	id.keyed	_OPENED[id]	N	a window's (or a widget's) state, not a view's
 core/matches.py:239	clear	id.keyed	_TRANSIENTS.get	N	a window's (or a widget's) state, not a view's
 core/matches.py:245	clear	id.keyed	_TRANSIENTS[id]	N	a window's (or a widget's) state, not a view's

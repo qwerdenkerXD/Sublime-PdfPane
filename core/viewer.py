@@ -1376,7 +1376,14 @@ def select_in_group(window, group, wanted):
                                         window.selected_sheets_in_group(each))])
 
 
-def focus_keeping_selection(window, view):
+def _sheet_buffer(sheet):
+    """The buffer id a sheet shows, or None for a sheet with no view (an
+    image, an HTML sheet)."""
+    shown = sheet.view()
+    return shown.buffer_id() if shown is not None else None
+
+
+def focus_keeping_selection(window, view, join_one=False):
     """`window.focus_view(view)` that keeps the sheets selected side by side
     in `view`'s group (item 084). focus_view on a sheet that is not selected
     collapses its group's multi-selection to that sheet; on a selected one it
@@ -1384,15 +1391,80 @@ def focus_keeping_selection(window, view):
     selected sheets it joins them first -- the results tabs' rule
     (select_sheets with every group's selection, then focus_view) -- and
     where it is selected, or its group shows one sheet, this is focus_view
-    alone, as before."""
+    alone, as before. `join_one`: it joins one selected sheet too (Find
+    All's reopen, which joins the pressing tab's selection, R5).
+
+    A view never joins beside another view of its own buffer: it takes that
+    one's place, so a hidden tab brought forward beside its own Split View
+    clone shows the PDF once (review F4)."""
     sheet = view.sheet()
     group = window.get_view_index(view)[0]
     if sheet is not None and group >= 0:
         selected = list(window.selected_sheets_in_group(group))
-        if len(selected) > 1 \
+        if len(selected) > (0 if join_one else 1) \
                 and sheet.id() not in {each.id() for each in selected}:
-            select_in_group(window, group, selected + [sheet])
+            buffer = view.buffer_id()
+            kept = [each for each in selected
+                    if _sheet_buffer(each) != buffer]
+            select_in_group(window, group, kept + [sheet])
     window.focus_view(view)
+
+
+def open_source(window, path, line, column, pdf_buffer):
+    """Inverse search's and Find All's source link's open (review F1, his
+    decision 2026-11-29): `path` at `line`:`column`, through Sublime's
+    open_file with ENCODED_POSITION in every case, so the caret lands there.
+
+    Measured (dev rig L1-L4, 4215 + 4213, PdfPane loaded or not): on a file
+    selected beside the PDF open_file keeps the pair; on a file open but
+    hidden, or not open, it collapses the group to that file alone, and the
+    PDF leaves the screen. With the active group showing exactly two
+    sheets, one of them a view of the PDF `pdf_buffer`, the source takes
+    the OTHER one's place instead: source | PDF, two panes, the PDF where it
+    was, the replaced file a tab behind them. A file open but hidden is
+    selected first, so open_file lands on a selected sheet; a file not open
+    is opened (its collapse) and then selected beside the PDF. Either way it
+    is moved to the replaced file's side of the PDF when it lies on the
+    other one. Anything else -- the file selected already, open in another
+    group, no PDF among two selected sheets, one sheet or three -- is the
+    open_file it always was."""
+    spec = "%s:%d:%d" % (path, line, column)
+    group = window.active_group()
+    selected = list(window.selected_sheets_in_group(group)) \
+        if group >= 0 else []
+    pdfs = [each for each in selected if _sheet_buffer(each) == pdf_buffer]
+    others = [each for each in selected if _sheet_buffer(each) != pdf_buffer]
+    if len(selected) != 2 or len(pdfs) != 1 or others[0].view() is None:
+        return window.open_file(spec, sublime.ENCODED_POSITION)
+    pdf, replaced = pdfs[0], others[0].view()
+    existing = window.find_open_file(path)
+    if existing is not None and (
+            existing.buffer_id() == replaced.buffer_id()
+            or window.get_view_index(existing)[0] != group):
+        return window.open_file(spec, sublime.ENCODED_POSITION)
+    if existing is not None:
+        _take_side(window, group, existing, replaced, pdf.view())
+        select_in_group(window, group, [existing.sheet(), pdf])
+        source = window.open_file(spec, sublime.ENCODED_POSITION)
+    else:
+        source = window.open_file(spec, sublime.ENCODED_POSITION)
+        if source is None or source.sheet() is None \
+                or window.get_view_index(source)[0] != group:
+            return source
+        _take_side(window, group, source, replaced, pdf.view())
+        select_in_group(window, group, [source.sheet(), pdf])
+    window.focus_view(source)
+    return source
+
+
+def _take_side(window, group, source, replaced, pdf):
+    """`source` moved in `group` to `replaced`'s side of `pdf` when it lies
+    on the other one, so the pair keeps the PDF where it was drawn."""
+    at = window.get_view_index(source)[1]
+    gone = window.get_view_index(replaced)[1]
+    stays = window.get_view_index(pdf)[1]
+    if (at < stays) != (gone < stays):
+        window.set_view_index(source, group, gone)
 
 
 def focus_left_the_list(view):
@@ -9409,7 +9481,7 @@ class Viewer:
             if self._press_focused:
                 self._press_focused = False
                 return None
-            return self.tab_place.take_focus()
+            return self._pressed_place().take_focus()
         parts = href.split("/")
         if len(parts) != 3:
             return debug("ignored, not a 3-part target")
@@ -9432,6 +9504,19 @@ class Viewer:
             print(message)
             return self._set_sync_status(message)
         debug("ignored, unknown target scheme %r" % parts[0])
+
+    def _pressed_place(self):
+        """The place a press that only on_navigate saw came from (review
+        F3): a hidden tab holds no press (rig fs-links), so with the tab not
+        in sight it came from a view of the buffer that is, and with exactly
+        one such view that one takes the focus -- inside the selection it is
+        part of. Else the tab, as before."""
+        if not in_sight(self.view):
+            shown = [place for place in self.live_places()
+                     if not place.tab and in_sight(place.view)]
+            if len(shown) == 1:
+                return shown[0]
+        return self.tab_place
 
     def _follow_link(self, page, index, place=None):
         links = self.links_by_page.get(page) or []
@@ -10285,8 +10370,8 @@ class Viewer:
         if window is None:
             return
         column = hit.column if hit.column > 0 else 1
-        window.open_file("%s:%d:%d" % (path, hit.line, column),
-                         sublime.ENCODED_POSITION)
+        # The source takes the .tex's place beside this PDF (review F1).
+        open_source(window, path, hit.line, column, self.view.buffer_id())
         # The same warning forward search gives. Without it one direction
         # hedges and the other sounds certain, about the same stale file.
         note = "" if not stale else \
@@ -13714,8 +13799,9 @@ def _open_pdf(window, path, transient, on_ready, password=None,
     # Through the window that owns the view, which is not always this one.
     home = existing.window() if existing is not None else None
     if home is not None:
-        # A tab hidden behind his selection joins it (084).
-        focus_keeping_selection(home, existing)
+        # A tab hidden behind his selection joins it (084); a reopen's
+        # joins one selected sheet too, as its new tab would (R5, F5).
+        focus_keeping_selection(home, existing, join_one=add_to_selection)
         held = for_view(existing)
         if (held is None or held.layout is None) \
                 and say_own_line(existing):

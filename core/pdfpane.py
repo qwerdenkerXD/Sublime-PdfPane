@@ -351,14 +351,19 @@ def to_sublime(view, path, asked=False):
 
     A selection is read at the callback's first line: any later, the open has
     collapsed it (P5b-sel), and every group's, since select_sheets sets them
-    all. open_file takes the focus and raises its window, so both go back."""
+    all. open_file takes the focus and raises its window, so both go back.
+    The group's selection comes back whenever it held two sheets or more,
+    the view among them or not (review F2): the reopened view joins it where
+    the view was in it, or where he asked for it (the 084 rule); a view
+    hidden behind it stays hidden."""
     if not V.may_close(view):
         return V._kept(view, path, "it holds marks not yet written")
     window = view.window()
     group, index = window.get_view_index(view)
     sheet_id = view.sheet().id()
     in_group = {sheet.id() for sheet in window.selected_sheets_in_group(group)}
-    was_multi = sheet_id in in_group and len(in_group) > 1
+    was_multi = len(in_group) > 1
+    joins = sheet_id in in_group or asked
     active = window.active_view()
     focus = None if asked or active is None or active.id() == view.id() \
         else active
@@ -374,9 +379,13 @@ def to_sublime(view, path, asked=False):
         reopened.settings().set("pdf_pane_declined", True)
         window.set_view_index(reopened, group, index)
         if was_multi:
-            window.select_sheets(selection + [reopened.sheet()])
+            window.select_sheets(selection
+                                 + ([reopened.sheet()] if joins else []))
         if focus is not None and V.live(focus):
             window.focus_view(focus)
+        elif asked and was_multi:
+            # Where select_sheets leaves the keyboard varies (rig): his.
+            window.focus_view(reopened)
         if reader is not None and reader.id() != window.id():
             reader.bring_to_front()
 

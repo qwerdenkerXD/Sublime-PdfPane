@@ -1,6 +1,9 @@
 """A multi-selection kept when PdfPane brings a hidden tab forward (item
-084, docs/PLAN.md "Focus keeps the selection"): rows FS1-FS7.
-`focus_sel_probe.py FS1 FS5` runs those rows.
+084, docs/PLAN.md "Focus keeps the selection"): rows FS1-FS8; the review's
+F1-F5: OF1-OF5 (inverse search and Find All's source link through
+open_file), TS1-TS2 (to_sublime), NV1 (the on_navigate-only press), CL1-CL2
+(a clone in sight), RJ1 (a reopen's join). `focus_sel_probe.py FS1 OF2`
+runs those rows.
 
 Measured on 4215 (rig UI-F, 2026-11-15): `window.focus_view` on a sheet
 that is NOT selected collapses its group's multi-selection to that sheet;
@@ -18,6 +21,19 @@ route. Faked beyond that, in FS6 only: plain_view (the clean Sublime view
 is given), drop_preview_clones (none), unlock (no password asked) and
 adopt_loaded (recorded, not run) -- the row is about the focus line in
 _open_named's proceed, which runs for real.
+
+OpenWindow adds `open_file` as the dev rig measured it on 4215 and 4213,
+with PdfPane loaded and without (~/.claude-scratch/pdfpane/focus-sel/
+rig-L1-L4.md, "open_file alone"): on a file whose sheet is selected the
+group's selection is kept; on a file open but hidden, or not open, the
+group collapses to that file alone; with ADD_TO_SELECTION a hidden or new
+file joins and a selected one gets a NEW view of its buffer beside it (the
+duplicate). The keyboard goes to the file; ENCODED_POSITION's line:column is
+the view's caret. A new file's tab goes after the focused sheet (4213's L3)
+or after the first sheet (4215's T3, `insert="first"`): both were seen.
+`set_view_index` moves a tab and leaves the selection alone (UNMEASURED: the
+rig re-run reads it). Faked beyond the fakes above: Find All's row sources
+set directly (OF3), the hit handed to _inverse_done (OF1, OF2, OF4, OF5).
 
 Not modelled, so the rig's: a target in another group than the selection
 (whether Sublime's focus_view there touches this group's selection is
@@ -296,6 +312,493 @@ def _():
               and s.window.focused is s.view and s.window.select_calls == [],
               "selected=%s calls=%s" % (sorted(selection(s.window)),
                                         s.window.select_calls))
+    finally:
+        s.close()
+
+
+class SourceView(MP.PdfTab):
+    """A .tex tab: a view of a file (`file_name`), its own buffer."""
+
+    def __init__(self, path):
+        MP.PdfTab.__init__(self)
+        self.path = path
+        self.caret = None
+
+    def file_name(self):
+        return self.path
+
+    def close(self, on_close=None):
+        window = self._window
+        window.remove(self)
+        self.valid = False
+        if on_close is not None:
+            on_close(True)
+
+
+class OpenWindow(TabWindow):
+    """TabWindow with open_file, find_open_file and set_view_index as the
+    docstring says."""
+
+    insert = "focused"
+
+    def __init__(self):
+        TabWindow.__init__(self)
+        self.open_calls = []
+
+    land = "first"
+
+    def bring_to_front(self):
+        self.raised = True
+
+    def select_sheets(self, sheets):
+        """TabWindow's; with `land` "last", the keyboard on the LAST
+        selected sheet of group 0 in tab order instead (rig UI-E saw that
+        landing)."""
+        TabWindow.select_sheets(self, sheets)
+        if self.land == "last" and self.selected.get(0):
+            last = [v for v in self.groups[0] if v.id() in self.selected[0]]
+            self._focus_to(last[-1])
+
+    def find_open_file(self, path):
+        for view in self.views():
+            if getattr(unwrap(view), "file_name", lambda: None)() == path:
+                return view
+        return None
+
+    def set_view_index(self, view, group, index):
+        target = unwrap(view)
+        for views in self.groups.values():
+            if target in views:
+                views.remove(target)
+        self.groups[group].insert(index, target)
+
+    def open_file(self, spec, flags=0, group=-1):
+        self.open_calls.append((spec, flags))
+        path, caret = spec, None
+        if flags & sublime.ENCODED_POSITION:
+            path, line, column = spec.rsplit(":", 2)
+            caret = (int(line), int(column))
+        found = self.find_open_file(path)
+        add = flags & sublime.ADD_TO_SELECTION
+        if found is not None:
+            view = unwrap(found)
+            group = self.get_view_index(view)[0]
+            if view.id() in self.selected[group]:
+                if add:                         # the duplicate (T1-E|A)
+                    clone = SourceView(path)
+                    clone.store = view.store
+                    self.groups[group].insert(
+                        self.groups[group].index(view) + 1, clone)
+                    clone._window = self
+                    self.selected[group].add(clone.id())
+                    view = clone
+            elif add:
+                self.selected[group].add(view.id())
+            else:
+                self.selected[group] = {view.id()}      # L2: collapsed
+        else:
+            view = SourceView(path)
+            group = 0 if group < 0 else group
+            views = self.groups[group]
+            focused = unwrap(self.focused) if self.focused is not None \
+                else None
+            if self.insert == "first" or focused not in views:
+                at = 1 if views else 0
+            else:
+                at = views.index(focused) + 1
+            view._window = self
+            views.insert(at, view)
+            if add:
+                self.selected[group].add(view.id())
+            else:
+                self.selected[group] = {view.id()}      # L3: collapsed
+        if caret is not None:
+            view.caret = caret
+        self._focus_to(view)
+        return sublime.fresh(view)
+
+
+def tex_file(name):
+    path = os.path.join(MP.TMP, name)
+    if not os.path.exists(path):
+        with open(path, "w") as f:
+            f.write("\\section{x}\n")
+    return path
+
+
+def paired(insert="focused", chapter="hidden", focus="pdf", land="first"):
+    """main.tex | the PDF selected side by side in group 0 of an
+    OpenWindow; chapter.tex open behind them after the PDF (as the rig's
+    arrangement), or not open. Returns (window, pdf view, viewer, tex,
+    chapter or None)."""
+    window = OpenWindow()
+    window.insert = insert
+    window.land = land
+    tex = SourceView(tex_file("main.tex"))
+    window.add(tex, 0, select=False)
+    backend = MP.FakeBackend({1: 1})
+    view, v = MP.fake_tab(window, 4, backend, select=False)
+    chapter_view = None
+    if chapter == "hidden":
+        chapter_view = SourceView(tex_file("chapter.tex"))
+        window.add(chapter_view, 0, select=False)
+    window.selected[0] = {tex.id(), view.id()}
+    window.focus_view(view if focus == "pdf" else tex)
+    return window, view, v, tex, chapter_view
+
+
+def tab_order(window, group=0):
+    return [v.id() for v in window.groups[group]]
+
+
+def hit(line, column=1):
+    import types
+    return types.SimpleNamespace(line=line, column=column, path="x")
+
+
+def inverse(v, path, line):
+    """The answer of an inverse-search press, as synctex hands it over."""
+    v._inverse_done(hit(line), path, None)
+    sublime.drain()
+
+
+def pair_of(window, source, pdf, tex):
+    """(ok, detail): source | PDF selected, the keyboard in the source, the
+    source left of the PDF as the .tex was, the .tex still a tab."""
+    order = tab_order(window)
+    ok = selection(window) == {source.id(), pdf.id()} \
+        and window.focused is unwrap(source) \
+        and order.index(source.id()) < order.index(pdf.id()) \
+        and tex.id() in order
+    return ok, "selected=%s order=%s focused=%s" % (
+        sorted(selection(window)), order,
+        getattr(window.focused, "_id", None))
+
+
+@row("OF1")
+def _():
+    """Inverse search from the PDF of main.tex | PDF, the hit in
+    chapter.tex open behind them after the PDF (rig L2): chapter.tex |
+    PDF, the PDF where it was, the caret on the hit's line, main.tex a tab
+    behind. Master: the group collapses to chapter.tex alone. Revert:
+    _inverse_done's open_file."""
+    window, view, v, tex, chapter = paired()
+    try:
+        inverse(v, chapter.path, 4)
+        ok, detail = pair_of(window, chapter, view, tex)
+        check("OF1 inverse search into a hidden chapter: chapter | PDF, "
+              "caret on line 4, ENCODED_POSITION",
+              ok and unwrap(chapter).caret == (4, 1)
+              and all(f & sublime.ENCODED_POSITION
+                      for _s, f in window.open_calls), detail)
+    finally:
+        MP.done_closing(v)
+
+
+@row("OF2")
+def _():
+    """Inverse search, chapter.tex not open (rig L3): opened as chapter |
+    PDF, wherever Sublime puts its tab -- after the focused PDF (4213's L3)
+    or after the first tab (4215's T3); and with select_sheets landing the
+    keyboard on the last selected sheet (rig UI-E). Master: chapter alone.
+    Revert: _inverse_done's open_file; the side move (_take_side) dropped
+    turns the 'after the PDF' arms red; open_source's own focus_view
+    dropped turns the 'last' arm red."""
+    for insert, land in (("focused", "first"), ("first", "first"),
+                         ("focused", "last")):
+        window, view, v, tex, _none = paired(insert=insert, land=land,
+                                              chapter="closed")
+        try:
+            inverse(v, tex_file("chapter.tex"), 4)
+            source = window.find_open_file(tex_file("chapter.tex"))
+            ok, detail = (False, "not opened") if source is None else \
+                pair_of(window, source, view, tex)
+            check("OF2 inverse search, chapter not open (tab after %s, "
+                  "select_sheets landing on the %s): chapter | PDF, caret "
+                  "on line 4"
+                  % ("the PDF" if insert == "focused" else "the first tab",
+                     land),
+                  ok and unwrap(source).caret == (4, 1), detail)
+        finally:
+            MP.done_closing(v)
+
+
+@row("OF3")
+def _():
+    """Find All's source link double-clicked to chapter.tex hidden behind
+    main.tex | PDF (rig L4b): chapter | PDF, the caret on the link's line.
+    Master: chapter alone. Revert: open_source's open_file."""
+    s = MP.Scene(window=OpenWindow())
+    try:
+        window, view = s.window, s.view
+        tex = SourceView(tex_file("main.tex"))
+        chapter = SourceView(tex_file("chapter.tex"))
+        window.add(tex, 0, select=False)
+        window.add(chapter, 0, select=False)
+        window.set_view_index(tex, 0, 0)        # main.tex, PDF, chapter
+        lst = s.lst()
+        lst.sources[0] = ("source", chapter.path, 7, 3, False)
+        window.selected[0] = {tex.id(), view.id()}
+        window.focus_view(s.panel())
+        lst.open_source(0)
+        sublime.drain()
+        ok, detail = pair_of(window, chapter, view, tex)
+        check("OF3 Find All's link into a hidden chapter: chapter | PDF, "
+              "caret 7:3", ok and chapter.caret == (7, 3), detail)
+    finally:
+        s.close()
+
+
+@row("OF4")
+def _():
+    """What does not change: the hit in main.tex, selected (rig L1): the
+    pair kept, the caret on the line, no select_sheets, no move."""
+    window, view, v, tex, chapter = paired()
+    try:
+        order = tab_order(window)
+        inverse(v, tex.path, 12)
+        check("OF4 inverse search into the selected .tex: pair kept, caret "
+              "12, nothing selected or moved",
+              selection(window) == {tex.id(), view.id()}
+              and window.focused is tex and tex.caret == (12, 1)
+              and window.select_calls == [] and tab_order(window) == order,
+              "selected=%s calls=%s" % (sorted(selection(window)),
+                                        window.select_calls))
+    finally:
+        MP.done_closing(v)
+
+
+@row("OF5")
+def _():
+    """Today's open_file where the rule does not apply: (a) three sheets
+    selected (main.tex | PDF | bib) -> chapter alone, as Sublime does; (b)
+    two selected, neither the PDF (main.tex | bib) -> chapter alone; (c)
+    the chapter open in group 1 -> focused there, group 0 untouched. No
+    select_sheets in any."""
+    window, view, v, tex, chapter = paired()
+    try:
+        bib = SourceView(tex_file("bib.tex"))
+        window.add(bib, 0, select=False)
+        window.selected[0] = {tex.id(), view.id(), bib.id()}
+        inverse(v, chapter.path, 4)
+        a = selection(window) == {chapter.id()}
+        window.selected[0] = {tex.id(), bib.id()}
+        window.focus_view(tex)
+        inverse(v, chapter.path, 4)
+        b = selection(window) == {chapter.id()}
+        window.remove(unwrap(chapter))
+        window.add(unwrap(chapter), 1, select=True)
+        window.selected[0] = {tex.id(), view.id()}
+        window.focus_view(view)
+        inverse(v, chapter.path, 4)
+        c = selection(window) == {tex.id(), view.id()} \
+            and window.focused is unwrap(chapter)
+        check("OF5 three selected / no PDF / another group: open_file as "
+              "today, no select_sheets",
+              a and b and c and window.select_calls == [],
+              "a=%s b=%s c=%s calls=%s" % (a, b, c, window.select_calls))
+    finally:
+        MP.done_closing(v)
+
+
+@row("TS1")
+def _():
+    """to_sublime (a failed load given back, not asked) on a PDF tab
+    hidden behind main.tex | bib: the pair comes back after open_file's
+    collapse, the reopened view stays hidden, the keyboard where it was.
+    Master: open_file's collapse to the reopened view, then the focus
+    collapses to main.tex alone. Revert: was_multi's old gate."""
+    window, view, v, tex, _none = paired(chapter="closed")
+    try:
+        bib = SourceView(tex_file("bib.tex"))
+        window.add(bib, 0, select=False)
+        window.selected[0] = {tex.id(), bib.id()}
+        window.focus_view(tex)
+        view.close = lambda on_close: (window.remove(unwrap(view)),
+                                       on_close(True))
+        front = sublime.active_window
+        sublime.active_window = lambda: window      # his window in front
+        try:
+            P.to_sublime(view, v.path)
+        finally:
+            sublime.active_window = front
+        sublime.drain()
+        reopened = window.find_open_file(v.path)
+        check("TS1 to_sublime behind .tex | bib: the pair kept, the "
+              "reopened view hidden, the keyboard on .tex",
+              reopened is not None
+              and selection(window) == {tex.id(), bib.id()}
+              and window.focused is tex,
+              "selected=%s" % sorted(selection(window)))
+    finally:
+        MP.done_closing(v)
+
+
+@row("TS2")
+def _():
+    """to_sublime asked (Open as Text) on a PDF tab hidden behind main.tex
+    | bib: the reopened view joins them with the keyboard (the 084 rule).
+    Master: the group collapses to the reopened view. Revert: as TS1."""
+    window, view, v, tex, _none = paired(chapter="closed")
+    try:
+        bib = SourceView(tex_file("bib.tex"))
+        window.add(bib, 0, select=False)
+        window.selected[0] = {tex.id(), bib.id()}
+        window.focus_view(tex)
+        view.close = lambda on_close: (window.remove(unwrap(view)),
+                                       on_close(True))
+        front = sublime.active_window
+        sublime.active_window = lambda: window      # his window in front
+        try:
+            P.to_sublime(view, v.path, asked=True)
+        finally:
+            sublime.active_window = front
+        sublime.drain()
+        reopened = window.find_open_file(v.path)
+        check("TS2 Open as Text behind .tex | bib: the three selected, the "
+              "keyboard on the text view",
+              reopened is not None
+              and selection(window) == {tex.id(), bib.id(), reopened.id()}
+              and window.focused is unwrap(reopened),
+              "selected=%s" % sorted(selection(window)))
+    finally:
+        MP.done_closing(v)
+
+
+@row("NV1")
+def _():
+    """A press only on_navigate saw (no event: an image focused beside the
+    PDF, fs-links) with the tab hidden and its Split View clone selected
+    beside main.tex: the clone takes the focus, the pair kept. Master: the
+    hidden tab is focused and the pair collapses to it. Revert:
+    _pressed_place answering the tab."""
+    window, view, v, tex, _none = paired(chapter="closed")
+    try:
+        clone = MP.clone_of(window, view, select=False)
+        window.selected[0] = {tex.id(), clone.id()}
+        window.focus_view(tex)
+        v.place(clone)
+        v._press_focused = False
+        v._navigate(V.CLICK_HREF)
+        sublime.drain()
+        check("NV1 on_navigate-only press: the clone in sight focused, "
+              ".tex | clone kept",
+              selection(window) == {tex.id(), clone.id()}
+              and window.focused is clone,
+              "selected=%s focused=%s" % (sorted(selection(window)),
+                                          getattr(window.focused, "_id",
+                                                  None)))
+    finally:
+        MP.done_closing(v)
+
+
+def shows(window, buffer_id, group=0):
+    return sum(1 for v in window.groups[group]
+               if v.id() in window.selected[group]
+               and v.buffer_id() == buffer_id)
+
+
+@row("CL1")
+def _():
+    """Panel Enter with the tab hidden and its clone selected beside
+    main.tex (review F4, H4): the list follows in the clone, the selection
+    unchanged, the PDF shown once. 78976de: the tab joins, the PDF twice;
+    master: the pair collapses to the tab. Revert: List.live_viewer asking
+    pdf_view() only."""
+    s = MP.Scene(window=TabWindow())
+    try:
+        tex = MP.PdfTab()
+        clone = MP.clone_of(s.window, s.view, select=False)
+        s.window.add(tex, 0, select=False)
+        s.window.selected[0] = {tex.id(), clone.id()}
+        s.focus(s.panel())
+        MP.at_row(s, 2)
+        P.PdfPaneMatchesFollowCommand(s.panel()).run(None)
+        sublime.drain()
+        check("CL1 panel Enter beside the clone: followed in the clone, "
+              ".tex | clone kept, the PDF once",
+              selection(s.window) == {tex.id(), clone.id()}
+              and s.window.focused is clone
+              and shows(s.window, s.view.buffer_id()) == 1,
+              "selected=%s" % sorted(selection(s.window)))
+    finally:
+        s.close()
+
+
+@row("CL2")
+def _():
+    """A forward search's hand-off (open_at) to the tab hidden behind
+    main.tex | its clone: the tab takes the clone's place, the PDF shown
+    once, the keyboard back on main.tex after the refocus (the search
+    lands in the tab, X-CLONE-FWD). 78976de: the PDF twice. Revert: the
+    helper's same-buffer rule dropped."""
+    window, view, v = opened_scene()
+    try:
+        tex = MP.PdfTab()
+        clone = MP.clone_of(window, view, select=False)
+        window.add(tex, 0, select=False)
+        window.selected[0] = {tex.id(), clone.id()}
+        window.focus_view(tex)
+        P.open_at(window, v.path)
+        sublime.drain()
+        at = (selection(window), window.focused is view)
+        window.focus_view(tex)
+        check("CL2 hand-off beside the clone: .tex | tab, the PDF once, "
+              "the tab in front then the .tex",
+              at == ({tex.id(), view.id()}, True)
+              and selection(window) == {tex.id(), view.id()},
+              "at hand-off=%s" % (at,))
+    finally:
+        MP.done_closing(v)
+        window.remove(view)
+
+
+@row("RJ1")
+def _():
+    """A frozen row's reopen with the PDF open, hidden behind the ONE
+    results tab he pressed in (review F5, HB): open_at's add_to_selection
+    reaches the hand-off and the PDF joins it. Master and 78976de: the PDF
+    replaces it. Revert: the hand-off's join_one dropped."""
+    window, view, v = opened_scene()
+    try:
+        tab = MP.PdfTab()
+        window.add(tab, 0, select=True)
+        window.focus_view(tab)
+        P.open_at(window, v.path, add_to_selection=True)
+        sublime.drain()
+        check("RJ1 reopen's hand-off behind one tab: results | PDF, the "
+              "keyboard in the PDF",
+              selection(window) == {tab.id(), view.id()}
+              and window.focused is view,
+              "selected=%s" % sorted(selection(window)))
+    finally:
+        MP.done_closing(v)
+        window.remove(view)
+
+
+@row("FS8")
+def _():
+    """FS3 (a find key in the panel) with the PDF AFTER .tex | bib in tab
+    order, so select_sheets lands the keyboard on .tex (review F6): the
+    helper's own focus_view puts it on the PDF before the key's command
+    runs. (Enter's follow focuses the PDF again after, so it cannot pin
+    this.) Revert: that focus_view dropped."""
+    s = MP.Scene(window=TabWindow())
+    try:
+        tex, bib = hide_behind_pair(s.window)
+        views = s.window.groups[0]
+        views.remove(s.view)
+        views.append(s.view)
+        panel = s.panel()
+        s.focus(panel)
+        MP.at_row(s, 1)
+        P.PdfPaneMatchesHandoffCommand(panel).run(
+            None, command="pdf_pane_find_next")
+        focused = s.window.focused is s.view
+        sublime.drain()
+        check("FS8 handoff, the PDF last in tab order: kept, the keyboard "
+              "in the PDF", kept(s.window, tex, bib, s.view) and focused,
+              "focused=%s" % getattr(s.window.focused, "_id", None))
     finally:
         s.close()
 

@@ -577,12 +577,30 @@ class List(listing.Holder):
         return V.viewer_of(view) if view is not None else None
 
     def live_viewer(self):
-        """(view, viewer, place) to preview and follow in, or Nones."""
-        view = self.pdf_view()
-        viewer = V.viewer_of(view) if view is not None else None
+        """(view, viewer, place): the first view of the PDF's buffer that
+        is in sight -- the one the list was asked from first, then its
+        clones in any window -- else the one it was asked from. A clone's
+        Viewer is its buffer's (RT1 C1, C2). The panel's too since review
+        F4: Enter on a hidden tab beside its own clone in sight follows in
+        the clone, and nothing joins the selection."""
+        candidates = []
+        first = self.pdf_view()
+        if first is not None:
+            candidates.append(first)
+        buffer = self.identity.buffer if self.identity is not None else None
+        seen = {view.id() for view in candidates}
+        for window in sublime.windows():
+            for view in window.views():
+                if view.id() not in seen and view.id() not in V.CLOSED \
+                        and view.buffer_id() == buffer:
+                    seen.add(view.id())
+                    candidates.append(view)
+        chosen = next((view for view in candidates if _in_sight(view)),
+                      candidates[0] if candidates else None)
+        viewer = V.viewer_of(chosen) if chosen is not None else None
         if viewer is None or not viewer.layout:
-            return view, None, None
-        return view, viewer, viewer.place(view)
+            return chosen, None, None
+        return chosen, viewer, viewer.place(chosen)
 
     # -- the panel
 
@@ -1655,8 +1673,10 @@ class List(listing.Holder):
         window = self.window
         if window is None:
             return
-        window.open_file("%s:%d:%d" % (path, line, column),
-                         sublime.ENCODED_POSITION)
+        # The source takes the .tex's place beside the PDF (review F1).
+        V.open_source(window, path, line, column,
+                      self.identity.buffer if self.identity is not None
+                      else None)
 
     def navigate(self, href):
         """A press on the header's `keep in a tab`."""
@@ -2380,29 +2400,6 @@ class TabList(List):
 
     # -- in sight, preview, follow, Escape (4.5.3)
 
-    def live_viewer(self):
-        """(view, viewer, place): the first view of the PDF's buffer that
-        is in sight -- the one the list was asked from first, then its
-        clones in any window -- else the one it was asked from. A clone's
-        Viewer is its buffer's (RT1 C1, C2)."""
-        candidates = []
-        first = self.pdf_view()
-        if first is not None:
-            candidates.append(first)
-        buffer = self.identity.buffer if self.identity is not None else None
-        seen = {view.id() for view in candidates}
-        for window in sublime.windows():
-            for view in window.views():
-                if view.id() not in seen and view.id() not in V.CLOSED \
-                        and view.buffer_id() == buffer:
-                    seen.add(view.id())
-                    candidates.append(view)
-        chosen = next((view for view in candidates if _in_sight(view)),
-                      candidates[0] if candidates else None)
-        viewer = V.viewer_of(chosen) if chosen is not None else None
-        if viewer is None or not viewer.layout:
-            return chosen, None, None
-        return chosen, viewer, viewer.place(chosen)
 
     def _not_in_sight(self):
         self._tab_status("PdfPane: the PDF is not in sight -- Enter goes "
