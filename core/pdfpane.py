@@ -4560,8 +4560,8 @@ def _find_all(window, view):
     layout -- says so too, before act, which would only say "nothing
     loaded" (review round 2)."""
     # This tab is what find searches from now on, as for Find, Find Next
-    # and _find_first: a tab activated before its Viewer existed -- every
-    # open activates first, then loads -- is no window's target until it
+    # and _find_first: a tab activated before its Viewer existed -- an
+    # open that activates does so first, then loads -- is no window's target until it
     # is activated again, and a Find All run with no activation (a key of
     # his own, the console) listed nothing (X-FINDALL-NOTARGET).
     if view is not None and V.viewer_of(view) is not None:

@@ -162,8 +162,8 @@ every run with `__pycache__` purged and PYTHONDONTWRITEBYTECODE=1. Severity: all
   test_pdftext `test_U4c_a_cursor_on_a_page_not_read_yet_reads_it_first` (forward and backward go on within the
   page; a failed page is passed). Revert: no NEED — red.
 - **X-FINDALL-NOTARGET, done.** `findui.note_active(view)` records the activated PdfPane tab as its window's find
-  target (`_ACTIVE`), and retargets the panel when the target changes. Every open activates the tab before its
-  Viewer exists (on_new_buffer, on_activated, on_load: measured), so a freshly opened tab is no window's target
+  target (`_ACTIVE`), and retargets the panel when the target changes. An open that activates the tab does so before its
+  Viewer exists (on_new_buffer, on_activated, on_load: measured; a shift-click open activates nothing), so a freshly opened tab is no window's target
   until it is activated again. The palette re-activates the tab before it runs a command (measured, pwfocus rig),
   so the palette's Find All never met the state; a key of his own bound to `pdf_pane_find_all`, or the console,
   does, and listed nothing. `_find_all` now calls note_active for a PdfPane view first, as `_find_first` does. Row:
@@ -174,6 +174,18 @@ Every row was also red on 2de07fa's core/ with this branch's tests (one run, all
 branch. The gate on 8466007 (`runall.sh`, MemoryMax=2000M, the Windows mutool.exe 1.28.5 set): suite 2038 tests
 OK; probes 61, failing 0, none NOT RUN; boot_probe 272 of 272 as designed; pycache left 0, tmp left 15 (logs
 `~/.claude-scratch/pdfpane/fwd-clamp/blogs/c3batch/`).
+
+**The review (2026-11-29, `~/.claude-scratch/pdfpane/c3batch/review.md`): land** -- every named row green, all 16
+reverts re-done by hand and red; E2's reorder and note_active's retarget clean; scope clean. Declared (class 3):
+- **X-LINKS-CUT:** the links fix trades a partial read for none at the open and after a reload (a read cut after
+  page 1: before, page 0's links stayed; now none until a Reload, with a console line); only our own save's re-read
+  gains. A real 120 s timeout on a huge file is the same trade.
+- **X-F15-REMEDY:** under F15's S1 (a PDF of another WSL distribution), both re-read lines say 'Reload tries again',
+  which is true (a Reload reads it once WSL's default is that distribution again) but misleads, the console's two ways
+  out both need a new open; already so in `failed_line`, 029(a) extends it to `again_line`. Its one-condition fix
+  (`with_remedy` gives no remedy when `distro_cause == "distro"`) is an open item.
+Wording fixed at landing: 1505's 029(b) check is named for the line it really clears (the draw-failure line), and the
+X-FINDALL-NOTARGET text says an open that activates the tab, not every open.
 
 ## The bar reads "PDF": the page syntax is named PDF  *(built 2026-11-29, branch `barname`, X-BAR-SYNTAX)*
 

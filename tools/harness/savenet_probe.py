@@ -19541,7 +19541,7 @@ def _():
         # attempt's line down -- the declined line says this one's reason.
         # Revert: no unsay("pdfpane_err") in _reloaded's changed branch.
         check("row 1505 029(b): the file changed and could not be read: the "
-              "unchanged file's 'could not read again' line is gone",
+              "draw-failure line standing before it is gone (the unsay)",
               not err(view), repr(err(view)))
 
 
