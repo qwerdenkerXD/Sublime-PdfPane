@@ -278,7 +278,8 @@ reach `_open_pdf`'s hand-off without a selection model now answer one sheet sele
 (disk_probe's `_Win` for Y9, savenet_probe's `Win` for rows 234-922, twin_probe's window and view): the first gate
 on d1d6d5f failed exactly there (`AttributeError`) and on test_clones_pin.
 
-**Gate:** FS1-FS7 green twice on d1d6d5f; the full gate on the docs commit below.
+**Gate:** FS1-FS7 green twice on d1d6d5f; the full gate on d767043 (mutool 1.23.10 native, 1.28.5 Windows): suite
+2026 tests OK, probes 60, failing 0, no NOT RUN, tmp left 15 (as every gate before it), pycache left 0.
 
 ## The page appearance: five values, scheme and readable, the selector, a key command with no memory  *(built 2026-11-29, branch `appearance`)*
 
