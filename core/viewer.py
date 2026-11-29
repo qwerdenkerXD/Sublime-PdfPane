@@ -1365,6 +1365,36 @@ def in_sight(view):
         return False
 
 
+def select_in_group(window, group, wanted):
+    """`window.select_sheets` with every group's selection as it is and only
+    `group`'s set to `wanted`, so it holds whether Sublime sets the groups
+    named or the whole window (find-all finding 16; rig Q-SG). It leaves the
+    keyboard wherever Sublime puts it, which varies (rig): a focus_view
+    follows."""
+    window.select_sheets([sheet for each in range(window.num_groups())
+                          for sheet in (wanted if each == group else
+                                        window.selected_sheets_in_group(each))])
+
+
+def focus_keeping_selection(window, view):
+    """`window.focus_view(view)` that keeps the sheets selected side by side
+    in `view`'s group (item 084). focus_view on a sheet that is not selected
+    collapses its group's multi-selection to that sheet; on a selected one it
+    keeps it (rig UI-F, 4215). So where `view` is hidden behind two or more
+    selected sheets it joins them first -- the results tabs' rule
+    (select_sheets with every group's selection, then focus_view) -- and
+    where it is selected, or its group shows one sheet, this is focus_view
+    alone, as before."""
+    sheet = view.sheet()
+    group = window.get_view_index(view)[0]
+    if sheet is not None and group >= 0:
+        selected = list(window.selected_sheets_in_group(group))
+        if len(selected) > 1 \
+                and sheet.id() not in {each.id() for each in selected}:
+            select_in_group(window, group, selected + [sheet])
+    window.focus_view(view)
+
+
 def focus_left_the_list(view):
     """A view that is not a widget took the focus while a preview is in
     force: the list is gone or out of focus. Measured on 4215 (hue rev3,
@@ -13684,7 +13714,8 @@ def _open_pdf(window, path, transient, on_ready, password=None,
     # Through the window that owns the view, which is not always this one.
     home = existing.window() if existing is not None else None
     if home is not None:
-        home.focus_view(existing)
+        # A tab hidden behind his selection joins it (084).
+        focus_keeping_selection(home, existing)
         held = for_view(existing)
         if (held is None or held.layout is None) \
                 and say_own_line(existing):

@@ -1313,7 +1313,7 @@ class PdfPaneOpenCommand(sublime_plugin.WindowCommand):
             if plain is None:
                 return V.open_pdf(window, name, password=password)
             plain.settings().erase("pdf_pane_declined")
-            window.focus_view(plain)
+            V.focus_keeping_selection(window, plain)    # 084
             adopt_loaded(plain, name, password)
 
         unlock(window, name, proceed)

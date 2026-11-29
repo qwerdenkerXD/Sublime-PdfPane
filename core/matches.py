@@ -1051,7 +1051,8 @@ class List(listing.Holder):
         if not _in_sight(view):
             window = view.window()
             if window is not None:
-                window.focus_view(view)         # brought forward (L13)
+                # Brought forward (L13), beside what is selected (084).
+                V.focus_keeping_selection(window, view)
         if self.anchor is None or self.anchor["viewer"] is not viewer \
                 or self.anchor["doc_gen"] != viewer.doc_gen:
             self._take_anchor(viewer, place)    # TAB-8
@@ -1926,7 +1927,9 @@ def _new_tab(view):
     the place of the results tab PdfPane put there last, if that is still
     selected (_place), and gets the keyboard."""
     window = view.window()
-    window.focus_view(view)
+    # A PDF hidden behind his selection joins it first (084): the new tab
+    # opens beside the focused sheet.
+    V.focus_keeping_selection(window, view)
     group = window.get_view_index(view)[0]
     tab = window.new_file(sublime.ADD_TO_SELECTION)
     _place(window, group, tab, view.buffer_id(), new=True)
@@ -1952,9 +1955,10 @@ def _place(window, group, tab, buffer, new=False):
     keyboard (4.5.2, v3.12): where that group's selection holds a view of
     the PDF `buffer`, the tab recorded for the group leaves the selection
     if it is still in it, and `tab` joins it -- everything else selected
-    stays, results tabs he selected himself too. select_sheets gets every
-    group's current selection with only this group's changed, so it holds
-    whether it sets one group or the whole window (finding 16). In a group
+    stays, results tabs he selected himself too. V.select_in_group gives
+    select_sheets every group's current selection with only this group's
+    changed, so it holds whether it sets one group or the whole window
+    (finding 16). In a group
     without the PDF it is an ordinary focus_view (finding 15); a reused tab
     already selected only gets the keyboard, the record left alone (review
     9, F2, F6). Then
@@ -1964,9 +1968,7 @@ def _place(window, group, tab, buffer, new=False):
     if sheet is None or group < 0:
         window.focus_view(tab)
         return
-    groups = range(window.num_groups())
-    selection = {g: list(window.selected_sheets_in_group(g)) for g in groups}
-    mine = selection.get(group, [])
+    mine = list(window.selected_sheets_in_group(group))
     if not new and sheet.id() in _sheet_ids(mine):
         # A reused tab already selected needs no placing: it takes the
         # keyboard and nothing else changes, the record included -- PdfPane
@@ -1982,9 +1984,7 @@ def _place(window, group, tab, buffer, new=False):
         if sheet.id() not in _sheet_ids(wanted):
             wanted.append(sheet)
         if _sheet_ids(wanted) != _sheet_ids(mine):
-            selection[group] = wanted
-            window.select_sheets([other for g in groups
-                                  for other in selection[g]])
+            V.select_in_group(window, group, wanted)
     window.focus_view(tab)
     _PLACED[(window.id(), group)] = sheet.id()
 
@@ -3409,7 +3409,7 @@ def handoff(view, command, args=None, window_command=False):
         return
     lst.leaving()
     window = target.window() or lst.window
-    window.focus_view(target)
+    V.focus_keeping_selection(window, target)   # beside his selection (084)
 
     def run():
         if window_command:

@@ -5359,7 +5359,8 @@ class TestAdoptInPlace(unittest.TestCase):
         self.assertNotIn("adopt_loaded", _refs(self.PANE["open_at"]))
         code = _code(self.PANE["PdfPaneOpenCommand._open_named"])
         self.assertEqual(code.count("V.plain_view(window, name, closing)"), 2)
-        self.assertLess(code.index("def proceed"), code.index("window.focus_view"))
+        self.assertLess(code.index("def proceed"),
+                        code.index("V.focus_keeping_selection(window, plain)"))
         self.assertIn("unlock(window, name, proceed)", code)
 
     def test_plain_view_lists_no_transient_view_and_reads_a_name_first(self):
