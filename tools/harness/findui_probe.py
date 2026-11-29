@@ -3310,16 +3310,32 @@ check("the diagnostics say whether Sublime's find landed",
 # and in buffer_view.StatusBar; these are the checks they buy.
 
 
-def landed_area(s):
-    """Which area of the decoy line the selection is in now."""
+def landed_area(s, span=None):
+    """Which area of the decoy line the selection is in now, or `span`, an
+    (a, b) of the buffer, is in."""
     region = s.v.suffix_region()
     tab = F._TABS.get(s.view.id())
     if region is None or tab is None or s.v.decoys is None \
-            or not s.selection():
+            or not (span or s.selection()):
         return "-"
-    a, b = s.selection()[0]
+    a, b = span or s.selection()[0]
     return D.classify(s.v.decoys,
                       (a - region.begin(), b - region.begin())).area
+
+
+def landing_areas(s):
+    """The area each of Sublime's landings falls in, read AS IT LANDS --
+    before PdfPane's handler re-parks the selection, after which the
+    selection is the park whatever landed (triage 087 (c): read after,
+    the check below could never fail)."""
+    areas = []
+    real_land = s.fake.land
+
+    def land(regions):
+        areas.append(landed_area(s, regions[0]))
+        return real_land(regions)
+    s.fake.land = land
+    return areas
 
 
 def searches_out_loud(s):
@@ -3395,11 +3411,12 @@ with contextlib.redirect_stdout(io.StringIO()):
 s.fake.in_selection = True              # ... and now the option goes on
 del FALLBACKS[:]
 BAR.clear()
+areas = landing_areas(s)
 with contextlib.redirect_stdout(io.StringIO()):
     s.fake.type("lo")                   # the second: clamped into the park
     settle()
 check("a KEYSTROKE with In Selection on lands in the current set",
-      landed_area(s) == D.CURRENT, landed_area(s))
+      areas == [D.CURRENT], repr(areas))
 check("and rule 1 does not read that as the typed fallback signal",
       not F.fell_back(s.view) and not FALLBACKS, repr(FALLBACKS))
 # Not "In selection": a keystroke's landing in the park is find-as-you-
