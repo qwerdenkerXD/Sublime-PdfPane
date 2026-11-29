@@ -253,8 +253,12 @@ LAND = [PageBox(842.0, 595.0) for _ in range(20)]
 
 v, view, w, h = fits(A4, "height")
 room = view.viewport_extent()[1] - v.layout.chrome
+# Never taller than the room, at most a row short of it: since rowshort the
+# declared height is the rasteriser's (layout.drawn_px), which _fit divides
+# by, so the fitted page always fits (rowshort's review: round() left it 1-3
+# rows taller in 1,181 of 62,370 cases).
 check("fit height puts one page in the viewport",
-      abs(h - room) <= 1, "page %d px, room %.0f" % (h, room))
+      room - 1 <= h <= room, "page %d px, room %.0f" % (h, room))
 
 v, view, w, h = fits(A4, "page")
 check("fit page fits the height of a portrait page",
@@ -270,7 +274,7 @@ check("fit width is still zoom 1.0", v.zoom == 1.0)
 
 v, view, w, h = fits(A4, "height", zoom=2.5)
 check("a height fit from any starting zoom lands in the same place",
-      abs(h - room) <= 1, "page %d px, room %.0f" % (h, room))
+      room - 1 <= h <= room, "page %d px, room %.0f" % (h, room))
 
 view, v = viewer_on(PDF, ident=9)
 before = v.zoom
