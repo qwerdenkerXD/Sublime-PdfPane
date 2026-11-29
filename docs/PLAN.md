@@ -195,6 +195,10 @@ after it. ap12's master arm is 43c4175's `refresh_placeholder` over the build's 
 has one): the arm never set it, so its stretched pages under invert kept light washes 43c4175 never painted. A
 wrapper sets it after the verbatim source.
 
+**Gate** on a376500 (`~/.claude-scratch/pdfpane/fwd-clamp/bin/runall.sh`, MemoryMax=2000M, `PDFPANE_MUTOOL_WIN` set; logs
+`~/.claude-scratch/pdfpane/fwd-clamp/blogs/bands/`): suite exit 0, 2032 OK; probes 60, failing 0; savenet PASS,
+0 NOT RUN in any log; pycache left 0.
+
 **Green twice:** the probe on 9dfdf05 (`runs/green-1.txt`) and on the docs commit (`runs/green-2.txt`): 474 checks
 PASS, exit 0, 160 page cases with 0 on the other side's palette; TestPngPaper 6 OK; the sheet pin OK; and again on
 3bac1f2 (`runs/green-3.txt`), trusted_probe 73 PASS.
