@@ -12990,7 +12990,10 @@ def _():
     """D6 (rV1 row 8): a build lands and the flush runs before poll's tick:
     the save's one check refuses, nothing is written, the marks stay
     pending; the ask's callback finds the file not the claim, decides
-    first, then asks; its Reload reads the new file."""
+    first, then asks; its Reload reads the new file. Master's class-1 V1
+    (rV1: the in-place flush wrote into whatever was on disk, then claimed
+    it), re-checked here against its settle (triage 094 (d)). Plant:
+    _check_claim never raising (all five red)."""
     world_on()
     path = copy_of("thesis.pdf")
     view, viewer = open_tab(path)

@@ -1,7 +1,7 @@
 """The declined-reload rule's readers, decider and declined state: the rows
 of changed-on-disk/design.md (v9 amended; v5 and v4 where it says "as v5")
 that do not run through a save -- D1-D5 (and F3's D1s), D9, D10, D12, D13, D15-D18, D20,
-D21, D23, D30. The save path's rows are in savenet_probe.py (rows 300 + N
+D21, D23, D30; M1 (triage 094 (c)). The save path's rows are in savenet_probe.py (rows 300 + N
 are DN there), on the save net's model.
 
 Against the real viewer.py, its real render and text workers and the real
@@ -790,6 +790,63 @@ def _():
         check("D15 (h) a hand-over in changed, pending marks: once",
               warnings_in(hand) == 1)
         close(v_h)
+
+
+@row("M1")
+def _():
+    """Triage 094 (c), the marks-ux attack's M1 (master 9b0c399, class 1):
+    marks PdfPane has just saved are wiped by the next build, and no line
+    says so. Its settle (design v4 and v5 0.5, his decision 2026-11-08:
+    "just warn that annotations may move (not how many)"): a highlight
+    written into the file, none pending, then a build that rewrites the
+    file without it -> the one warning, on the console and the window's
+    bar, once; the file without the mark; a second build says nothing
+    more. Plant: _marks_to_warn counting pending marks only (master's
+    silence)."""
+    path = copy_of("m1.pdf")
+    view, v, backend = open_tab(path)
+    bar = []
+    window = sublime.active_window
+
+    class Bar(object):
+        """The window's bar, recorded (the tab has no window here)."""
+        def status_message(self, text):
+            bar.append(text)
+
+        def __getattr__(self, name):
+            return getattr(window(), name)
+    sublime.active_window = Bar
+    try:
+        own = len(REAL.annotations(path))   # verify.pdf's own notes
+        mark(v, 3)
+        v.flush_pending()
+        settle(lambda: v.annots_state == "ready" and not v.pending)
+        pump(0.2)
+        written = len(REAL.annotations(path))
+
+        def build():
+            replaced(path, VERIFY)          # the build: no marks in it
+            tick(v)
+            if v.disk[0] == declined.CHANGED:
+                v.reload()
+            settle(lambda: v.disk[0] == declined.CLAIMED
+                   and v.claim == V.file_state(path))
+            pump(0.3)
+        first = warnings_in(build)
+        line = declined.warning_line(path)
+        check("M1 the plant: the highlight written, none pending",
+              written == own + 1 and not v.pending and len(v.made) == 1,
+              repr((own, written, len(v.pending), len(v.made))))
+        check("M1 a build wipes the saved highlight: the one warning, "
+              "console and bar, once",
+              first == 1 and bar.count(line) == 1
+              and len(REAL.annotations(path)) == own,
+              repr((first, bar, len(REAL.annotations(path)))))
+        check("M1 and the next build says nothing more",
+              warnings_in(build) == 0 and bar.count(line) == 1, repr(bar))
+    finally:
+        sublime.active_window = window
+        close(v)
 
 
 @row("D16")
