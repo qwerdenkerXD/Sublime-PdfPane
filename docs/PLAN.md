@@ -138,6 +138,15 @@ under `rig/runs/`):
 - **an old hot-exit session still loads:** the path it saved, `Packages/PdfPane/PdfPane Pages.sublime-syntax`, is the
   file's path still; assigned to a fresh view it gives the syntax named PDF, scope `text.pdfpane`, font_size 11.
 
+**Declared (class 3, the post-hoc review, `~/.claude-scratch/pdfpane/barname/review.md` F2, F3).**
+- **X-BAR-BYNAME** (F2): a plugin that picks a syntax by the name "PDF" (`find_syntax_by_name`) now gets PdfPane's
+  hidden one when no other PDF syntax is installed (the rig's `SYNTAXES` reading), and a raw .pdf it opens wears it:
+  only the shield's font settings apply, and a press there still goes to `drag_select` (no Viewer). Unmeasured; no
+  such plugin is known.
+- **X-BAR-STUB** (F3): Preferences ▸ Settings – Syntax Specific on a PDF tab opens the right file, User/PdfPane
+  Pages.sublime-settings, and when it does not exist yet Sublime's own stub text says "for the PdfPane Pages syntax"
+  (the file's base name; Default's `settings.py`) while the bar says "PDF". Sublime's text: no guard.
+
 ## The marks' bands follow the paper each page landed on  *(built 2026-11-29, branch `bands`)*
 
 **What this is.** Hue design Q4 / paper tone Q4 ("the marks, keyed by the paper's lightness"), the batch the page
@@ -638,8 +647,8 @@ each as the severity rule says: a rare UX-only coincidence gets one line and no 
   true gets the read-back, and the question, again. One rig question then.
 
 **Not declared -- its own item.**
-- **X-BAR-SYNTAX** (031; class 2 by commonness, the triage's own rating): Sublime's bar keeps the syntax ("PdfPane
-  Pages") and "Tab Size: 4" on every PDF tab: PdfPane's per-view `show_syntax: False` and `show_indentation: False`
+- **X-BAR-SYNTAX** (031; class 2 by commonness, the triage's own rating): Sublime's bar kept the syntax ("PdfPane
+  Pages", until 2de07fa) and keeps "Tab Size: 4" on every PDF tab: PdfPane's per-view `show_syntax: False` and `show_indentation: False`
   read back False and hide nothing (4215 and 4213); only the global keys hide them, and those are his
   (`~/.claude-scratch/pdfpane/counter/README.txt`, SIDE FINDING; VIEW_SETTINGS' comment corrected). The same two
   keys in PdfPane's own syntax layer, `PdfPane Pages.sublime-settings`, hide nothing either (measured 2026-11-29,

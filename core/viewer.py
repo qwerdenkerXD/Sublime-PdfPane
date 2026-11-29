@@ -12664,9 +12664,10 @@ VIEW_SETTINGS = {
     "context_menu": "PdfPane Context.sublime-menu",
     # What the status bar would otherwise say about a PDF. The buffer is
     # one line per page and the syntax is ours -- both are what makes
-    # everything else work, and both are lies when reported: a reader saw
-    # "Plain Text  Spaces: 4  Line 1, Column 1" sitting beside our own
-    # "Page 3 / 338". Three claims about a document that has no lines.
+    # everything else work, and the lines are a lie when reported: a reader
+    # saw "Plain Text  Spaces: 4  Line 1, Column 1" sitting beside our own
+    # "Page 3 / 338", claims about a document that has no lines. The
+    # syntax's name is now true: "PDF" (below).
     #
     # `show_line_column` IS NOT A BOOLEAN. Sublime documents it in its own
     # Preferences.sublime-settings as "enabled", "compact" or "disabled",
