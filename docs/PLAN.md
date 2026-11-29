@@ -106,6 +106,72 @@ step in `flush_pending` (fixed), and five naming calls on views that have no
 file at all — the find diagnostics, the SyncTeX status, the extracted-text
 output and the two self-check views. Nothing else to do.
 
+## Class-3 batch: the links read, the re-read lines, the closing Viewer, F3's cursor, Find All's target  *(built 2026-11-29, branch `c3batch`)*
+
+From the triage of 2026-11-27 (`~/.claude-scratch/pdfpane/triage-1127/newest.md`), each item re-found and confirmed
+open on 2de07fa first. Every row below is red with its fix reversed (the revert named) and green with it, twice;
+every run with `__pycache__` purged and PYTHONDONTWRITEBYTECODE=1. Severity: all class 3.
+
+- **018 (c), the links read.** `links()` believed any `K` lines whatever `rc` said: a run cut by its timeout or by a
+  throw or crash after page 1 was the file's whole answer, and the tab lost every hotspot past the cut until a
+  reload, silently. It now raises as `annotations()` does since 9c19ffe ("x.pdf: timed out after 120s", "x.pdf:
+  Error: ...", "killed by signal 11"). `_deliver_links`'s error branch, unchanged, keeps `links_by_page` as it was
+  (empty after a reload's `_drop_text`; the previous read's links after our own save's re-read, `_text_kept`),
+  sets `links_state` "failed" and prints "PdfPane: could not read links: x.pdf: ..." — true, and nothing on the
+  bar. Rows: test_renderer `TestLinks` (a cut read raises and says why, three endings; a clean read with a warning
+  is believed), savenet_probe 1519 (1507's twin on inherited-box.pdf, links on 8 pages: control, timed out, exit;
+  the planted arms keep all 8 pages). Revert: links() without its rc/timeout check — the unit row and 1519's two
+  planted arms red. **018 (a)**: the apply script's comment now says "crashed mutool (SIGSEGV, depending on the
+  script's path: MEASURED), cause unknown (not the unheld page; class1-ab's review)".
+- **029 (a)**: the unchanged file's failed re-read says "PdfPane: could not read x.pdf again (<reason>) --
+  PdfPane: Reload tries again" (" -- see the console; PdfPane: Reload tries again" for a long reason), through
+  `declined.again_line`; `failed_line`'s shape is now `declined.with_remedy`, its text unchanged. Rows:
+  forward_line_probe N4 claim, savenet_probe 1505's Reload line (F15's brief, the remedy after it), test_declined
+  `test_the_unchanged_file_read_again_line_has_its_remedy`. Revert: `_reloaded` back to the old format — N4 claim
+  and 1505 red.
+- **029 (b)**: `_reloaded`'s changed-file branch now unsays `pdfpane_err`, as the landing does: the unchanged
+  file's earlier "could not read again" (or a draw failure) stood beside the declined line, which carries the
+  current reason. Row: savenet_probe 1505 "029(b)" (a failed same-file Reload, then the file changed and fails).
+  Revert: no unsay — red.
+- **029 (c)**: a second hand-over did drop the renderer arm (the carry stamped every tab current). The carry's
+  `renderer` is now None while `_renderer_stale` holds, so the next generation arms again. Row: boot_probe
+  `renderer-changed`, both unload orders: an off/on before the re-read keeps the arm; the re-read ends it; an
+  off/on after that sets none (the route's old last check, which ran before the re-read and so pinned the drop,
+  moved after it). Revert: the carry back to RENDERER_STAMP — red on 314 and 33.
+- **089**: `_discover`'s and the copy job's write's '%s: %s' now use `clipboard.error_text(e)`: "OSError", never
+  "OSError: ". Rows: tool_trouble_probe tt22, copy_image_probe row 8.10 (089). Revert: each site's old format.
+- **094 (a)**: the failed index's line is "PdfPane: could not index the text (<reason>) -- PdfPane: Reload indexes
+  again"; the same row shows a good reload indexes again. Row: find_line_probe H-index-reload. Revert: the old line.
+  **Declared** (the item's draft): X-INDEX-TRANSIENT — a transient wsl.exe launch hang that fails an index chunk
+  leaves the index failed for that version; the line says why, and PdfPane: Reload indexes again. The "came back
+  short" line beside it has no remedy yet (not in the item; noticed).
+- **035 E2**: `Viewer.close` stops both workers right after the generation bumps, before Find All's lists, the
+  phantoms' erase and `save_places` (the stop's two blocks unchanged, still sequential, never nested). Rows:
+  close_probe E2 (both flags set at `_lists_closing` and at `save_places`; an index asked inside close() spawns
+  nothing), test_wiring `test_close_sets_its_gates_first` (now pins the stop right after the gates). Revert: the
+  blocks back after `save_places` — both red.
+- **035 E3**: `_post`'s `guarded()` returns for a closed Viewer; `dropped` still runs, since a held line on an heir
+  waits for it (`_held_line_dropped`). Rows: close_probe E3, forward_line_probe N2c (the real command, synctex held,
+  the tab closed under the run: one run, not two). Revert: guarded() without `self._closed` — both red.
+  **Declared:** X-EXIT-FREEZE (E4) — a results tab is frozen inside a hot_exit-false exit (on_pre_close cannot tell
+  an exit from a close); X-RESTORED-SCRATCH (E5) — a restored results tab may not be scratch (`TabList.restored`
+  and `carried_tab` never call `set_scratch`; unmeasured; a box at a later exit if Sublime drops the flag);
+  X-FORWARD-RELOAD (N1) — the PDF's forward line survives a plugin reload.
+- **042**: `SearchSession.advance` with the cursor on a candidate page that has no `resolved` entry (a list row
+  previewed after a same-bytes reload) returns `(NEED, page)` first; a failed page is never asked for. Row:
+  test_pdftext `test_U4c_a_cursor_on_a_page_not_read_yet_reads_it_first` (forward and backward go on within the
+  page; a failed page is passed). Revert: no NEED — red.
+- **X-FINDALL-NOTARGET, done.** `findui.note_active(view)` records the activated PdfPane tab as its window's find
+  target (`_ACTIVE`), and retargets the panel when the target changes. Every open activates the tab before its
+  Viewer exists (on_new_buffer, on_activated, on_load: measured), so a freshly opened tab is no window's target
+  until it is activated again. The palette re-activates the tab before it runs a command (measured, pwfocus rig),
+  so the palette's Find All never met the state; a key of his own bound to `pdf_pane_find_all`, or the console,
+  does, and listed nothing. `_find_all` now calls note_active for a PdfPane view first, as `_find_first` does. Row:
+  matches_probe L-NOTARGET (the open's activation before the Viewer, then Find All with none: the tab is the
+  target, the list opens and finishes). Revert: no note_active — red.
+
+The full gate on the branch head: see below.
+
 ## The bar reads "PDF": the page syntax is named PDF  *(built 2026-11-29, branch `barname`, X-BAR-SYNTAX)*
 
 **The measurement.** Every PDF tab's status bar showed the hidden syntax's name, "PdfPane Pages", and "Tab Size: 4".
@@ -658,7 +724,8 @@ each as the severity rule says: a rare UX-only coincidence gets one line and no 
   the tab activated before its Viewer existed) lists nothing, and the bar shows the tab's page line (`_find_all`'s
   `say_not_ready`). A code question, not a declaration: Find, Find Next and `_find_first` call
   `findui.note_active(view)` first and `_find_all` does not, so that one line would close the state on every route,
-  palette included. Whether a real route reaches it is unmeasured (the batch 1 review).
+  palette included. Whether a real route reaches it is unmeasured (the batch 1 review). **Done** (*Class-3 batch*:
+  the palette re-activates the tab first and never met it; a key of his own or the console did).
 
 ## A kept tab says no "ctrl+s"; a retired generation writes no sync line  *(built 2026-11-27, branch `kept-line`)*
 
@@ -2603,7 +2670,7 @@ writer twice, `brief=True` the second time; M16 pins one writer per sentence, ba
 |---|---|---|
 | open, a new tab | "PdfPane: could not open a.pdf -- \<brief\>" | `_loaded`'s and `_open_failed`'s lines with the whole sentence |
 | open, a kept tab (`pdfpane_err`) | the same | the same |
-| reload, file unchanged (`pdfpane_err`) | "PdfPane: could not read a.pdf again (\<brief\>)" | "PdfPane: reload of \<path\> failed: \<S\>" |
+| reload, file unchanged (`pdfpane_err`) | "PdfPane: could not read a.pdf again (\<brief\>)" (since the class-3 batch: "-- PdfPane: Reload tries again" after it) | "PdfPane: reload of \<path\> failed: \<S\>" |
 | reload, file changed (the declined line) | "PdfPane: a.pdf changed on disk and could not be read (\<brief\>) -- PdfPane: Reload tries again" | the same reload line |
 | forward / inverse search | "PdfPane: SyncTeX failed (\<brief\>)" | `_console_detail`'s "SyncTeX failed -- \<S\>" |
 | Find All's source-links line (header and foot) | "source links: \<brief\> -- ..." | "SyncTeX lookup failed -- \<S\>" and "Find All's source links paused -- \<S\>" (`_pause_for`'s `whole`) |
