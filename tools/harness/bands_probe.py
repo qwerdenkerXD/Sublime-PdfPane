@@ -208,7 +208,8 @@ def rgba_of(url):
             idat += raw[i + 8:i + 8 + n]
         i += 12 + n
     flat = zlib.decompress(idat)
-    assert ctype == 6, ctype
+    if ctype != 6:
+        raise ValueError("a band is RGBA, this is colour type %r" % ctype)
     return tuple(flat[1:5])
 
 
@@ -481,7 +482,8 @@ def sheet_row(value, scheme, kind):
     if kind == V.SHEET_FAILED:
         v.failed.add(0)
         v._html.pop(0, None)
-    assert v.sheet(0)[1] == kind, v.sheet(0)
+    if v.sheet(0)[1] != kind:
+        raise RuntimeError("page 1 is on %r, not %r" % (v.sheet(0), kind))
     rgb = landed_paper_of_sheet(v, kind)
     side = "light" if light(rgb) else "dark"
     got = palette_name(bands_of(v, 0))

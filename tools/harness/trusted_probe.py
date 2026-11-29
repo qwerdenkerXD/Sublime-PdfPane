@@ -925,6 +925,21 @@ exec(compile("class MasterViewer(Viewer):\n" + MASTER_SOURCE,
              "_erase_through_the_buffer, refresh_placeholder>", "exec"),
      V.__dict__, _MASTER_NS)
 MasterViewer = _MASTER_NS["MasterViewer"]
+_master_refresh = MasterViewer.refresh_placeholder
+
+
+def _refresh_with_the_paper(self, style=None):
+    """43c4175's refresh_placeholder, then the tab's paper the build's
+    page_bands reads (Viewer.paper, the bands' per-page paper): this arm
+    runs the build's page_bands, and a raster with no paper of its own --
+    the fixture's, put in `cache` by hand -- falls back to it. Without it
+    the arm's stretched pages under invert kept the light washes 43c4175
+    never painted there (band_palette(self.invert))."""
+    _master_refresh(self, style)
+    self.paper = V.assumed_paper(self.tint, self.invert)
+
+
+MasterViewer.refresh_placeholder = _refresh_with_the_paper
 
 
 def scroll(v, y):
