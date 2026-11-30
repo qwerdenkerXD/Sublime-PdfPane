@@ -3604,15 +3604,16 @@ check("alt+f3 and ctrl+d in another widget are left to Sublime "
       and listener.on_text_command(console, "find_under_expand", None)
       is None)
 s.window.focused = console
-# X-WINHOOK-WIDGET (declared 2026-11-30): through the WINDOW hook the view is
-# window.active_view(), which on 4213 answers the tab in front while a widget
-# has the focus (memory sublime-phantom-facts, 2026-09-11, 2026-10-17), so
-# the window hook cannot tell the console's keys from the tab's and answers
-# them as the tab's. Until 2026-11-30 the fake answered the focused widget
-# and this check asserted "left alone" for that reason only. What it pins
-# now is the measured world: answered, as over the tab.
+# The find fix's item 1 (~/.claude-scratch/pdfpane/find-fix/design.md, R1
+# and R3, 4213, 2026-10-17): keys pressed in ANY widget, and their Find menu
+# rows, reach on_window_command, whose view is window.active_view() -- the
+# tab in front -- and Sublime's own command acts on that tab; PdfPane
+# answering them for the PDF is the same, on purpose (not a bug; Q1 kept).
+# Until 2026-11-30 the fake answered the focused widget and this check
+# asserted "left alone" for that reason only; it now pins the measured
+# world (find fix D8, C1-C4).
 check("and through the window hook they are answered as the tab's "
-      "(X-WINHOOK-WIDGET: active_view() is the tab)",
+      "(find fix item 1: active_view() is the tab)",
       listener.on_window_command(s.window, "find_all_under", None)
       == ("pdf_pane_find_first_window", {})
       and listener.on_window_command(s.window, "find_under_expand", None)
@@ -4552,7 +4553,7 @@ for element in FAMILY:
     # panel's query, so anywhere but the query field it would search text
     # the reader cannot see -- bug 5 through the other door.
     # The text hook is handed the input itself and tells them apart; the
-    # window hook sees the tab (X-WINHOOK-WIDGET, above) and acts from
+    # window hook sees the tab (find fix item 1, above) and acts from
     # every one of them.
     answered = (listener.on_window_command(s.window, "find_all_under", None),
                 listener.on_text_command(w, "find_all_under", None))
@@ -4566,13 +4567,13 @@ check("Replace and Replace All are refused from every find-family input",
 check("while the QUERY field stays narrow: only find:input names it",
       not named, repr(named))
 check("and Find All Under is ACTED on from the query field alone (the "
-      "text hook; the window hook acts from all, X-WINHOOK-WIDGET)",
+      "text hook; the window hook acts from all: find fix item 1)",
       not acted, repr(acted))
 other = Widget(s.window, "x")
 other.element = lambda: "console:input"
 s.window.focus_view(other)
 check("and a widget outside the family is still left alone by the text "
-      "hook (the window hook refuses it as the tab's: X-WINHOOK-WIDGET)",
+      "hook (the window hook refuses it as the tab's: find fix item 1)",
       listener.on_window_command(s.window, "replace_next", None)
       == ("pdf_pane_find_unsupported_window",
           {"what": P._FIND_UNSUPPORTED["replace_next"]})
@@ -4664,7 +4665,10 @@ class FakeWindow:
     def show_input_panel(self, *a): return FakeView(self)
     def settings(self): return self._settings
     def active_view(self):
-        # The widget while a panel has focus, exactly as the real one does.
+        # The OLD model, kept for the prompt half's scenes: the widget while
+        # a panel has focus. 4213 answers the tab in front instead
+        # (measured, find fix R1, 2026-10-17; the main Window fake above
+        # follows it); hand_focus_back's views() test serves both.
         return self.focused if self.focused is not None else (
             self._views[-1] if self._views else None)
     def run_command(self, name, args=None):
@@ -4712,10 +4716,10 @@ def fake_input(caption, initial, done, change, cancel):
     the_widget.sel().clear()
     the_widget.sel().add(sublime.Region(len(initial)))
     asked.append((caption, initial, done, change, cancel, the_widget))
-    # Sublime focuses the input panel when it opens, so window.active_view()
-    # is the WIDGET while the prompt is up -- which is the state
-    # hand_focus_back() reads to tell "the panel has the focus" from "the
-    # reader has gone to another tab". Without this the stub answered with
+    # Sublime focuses the input panel when it opens. In this fake's OLD
+    # model window.active_view() is then the WIDGET (4213 answers the tab in
+    # front: find fix R1); either way hand_focus_back() tells "the panel has
+    # the focus" from "the reader has gone to another tab". Without this the stub answered with
     # the last tab in the window and the prompt looked as though the reader
     # had always moved away.
     window.focused = the_widget

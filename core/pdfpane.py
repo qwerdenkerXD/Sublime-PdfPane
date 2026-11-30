@@ -2048,9 +2048,12 @@ class PdfPaneListener(sublime_plugin.EventListener):
     def on_activated(self, view):
         """Which tab a find panel would belong to, and where the panel is.
 
-        Not window.active_view(): while the find panel has focus that is the
-        widget, and the widget is not in window.views() either -- so both
-        halves have to be caught as they come past.
+        Through the activations, not window.active_view(): on 4213 that is
+        the tab in front even while a widget has the focus (measured, find
+        fix R1, 2026-10-17), so it can tell neither when the focus moved
+        into the find field nor when the target changed -- and the widget is
+        not in window.views() either. Both halves are caught as they come
+        past.
 
         This is also where a stale find-prompt mark dies. Sublime hands the
         same input-panel view to every show_input_panel in a window, so the

@@ -1697,6 +1697,86 @@ def _():
         window.remove(view)
 
 
+@row("FT-REPLACEFIELD")
+def _():
+    """X-REPLACE-INPUTS' "until its landing" (the review of 90cf5c1, F1):
+    the replace (or incremental find) panel up over a code tab, a PDF opened
+    in front of it, and the reader clicks into that panel's input during the
+    load. At the landing the keyboard is in the very panel the half swaps,
+    so the half runs: swapped for the find panel, as ctrl+h there would.
+    Revert: _may_land without the "foreign" focus -- owed, the panel left
+    up over the laid-out tab."""
+    for panel, element in (("replace", "replace:input:find"),
+                           ("incremental_find", "incremental_find:input")):
+        window = FakeWindow()
+        make_active(window)
+        code = code_in_front(window, panel)
+        backend, gate = held_backend()
+        view, v = opened(window, "%s field.pdf" % panel, backend=backend)
+        try:
+            for _i in range(3):
+                sublime.drain()
+            find_widget(window, element)        # clicked into its input
+            gate.set()
+            landed(v)
+            for _i in range(5):
+                sublime.drain()
+            check("FT-REPLACEFIELD (%s): the keyboard in its input at the "
+                  "landing -- swapped for the find panel, nothing owed"
+                  % panel,
+                  ("pdf_pane_no_replace", {"swapped": panel})
+                  in window.commands and F._OWED.get(window.id()) is None,
+                  repr((window.commands, F._OWED.get(window.id()))))
+        finally:
+            gate.set()
+            done_closing(v)
+            window.remove(view)
+            window.remove(code)
+
+
+@row("FT-WINCLOSE")
+def _():
+    """An owed half whose window closes before it is paid: forget_closed
+    (pwfocus's _front) drops every record of the closed window -- known
+    through an activation, or only through the take, which writes _ACTIVE
+    and _OWED and no _FOCUS (the review of 90cf5c1, F5). Revert:
+    forget_closed's known windows from _FOCUS alone -- the take's arm red."""
+    for how in ("activation", "take"):
+        w1 = FakeWindow()
+        make_active(w1)
+        code1 = code_in_front(w1)
+        w2 = FakeWindow()
+        w2.panel = "find"
+        field(w2, "needle")
+        backend, gate = held_backend()
+        view, v = opened(w2, "winclose %s.pdf" % how, backend=backend)
+        if how == "take":
+            F.forget_window(w2)                 # no activation heard
+        make_active(w1)
+        try:
+            gate.set()
+            landed(v)
+            for _i in range(5):
+                sublime.drain()
+            owed = F._OWED.get(w2.id())
+            done_closing(v)
+            sublime._windows.remove(w2)         # the window closed
+            F.forget_closed([w.id() for w in sublime.windows()])
+            left = (w2.id() in F._OWED, w2.id() in F._ACTIVE,
+                    w2.id() in F._WINDOWS)
+            check("FT-WINCLOSE (%s): owed, then no record of the closed "
+                  "window left" % how,
+                  owed == view.id() and left == (False, False, False),
+                  repr((owed, left)))
+        finally:
+            gate.set()
+            done_closing(v)
+            if w2 in sublime._windows:
+                sublime._windows.remove(w2)
+            w1.remove(code1)
+            make_active(w1)
+
+
 @row("L2")
 def _():
     """Rows in page, line and offset order, one per match, labels padded to
