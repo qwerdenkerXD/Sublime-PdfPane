@@ -106,6 +106,40 @@ step in `flush_pending` (fixed), and five naming calls on views that have no
 file at all — the find diagnostics, the SyncTeX status, the extracted-text
 output and the two self-check views. Nothing else to do.
 
+## Smalls: hang()'s cleanup, two calls named, the find fix's D8 finished  *(built 2026-11-30, branch `smalls`)*
+
+Each item re-found open on 4ce3c6a first. Evidence: `~/.claude-scratch/pdfpane/smalls/ev/` (`red1.txt`, `green*.txt`,
+`base-logs/` the probes on the base harness, `smalls-c1/`, `smalls-c2/`, `smalls-plant-c7/`, `smalls-inst/`).
+
+- **(a) Test-only, the w1kill post-hoc review's F1.** TestW1's `hang()` cleanup `stop_the_tree` killed the recorded
+  pid whenever its argv[0] was `sleep`, even when its parent failed the PDF-argument check. Now nothing is killed
+  unless the parent's arguments name this test's PDF; the sleep only under it. `hang()` returns the cleanup. Row
+  test_renderer `TestW1.test_the_hang_cleanup_kills_only_this_tests_tree`: an unrelated `sleep 300` at the recorded
+  pid (a child of the runner) survives -- red before the fix, green after (twice); and a `sleep` under a shell
+  naming the PDF still dies with it. Its planted processes are killed by pid in its cleanups.
+- **(b) Docs.** The 'foreign' swap's typed-text price (*The find target is the view in front*, X-FIND-LANDTYPING,
+  and `_may_land`'s docstring) is the coordinator's call, not the designer's: the fix brief chose the "accept" route,
+  the builder found the price. Still listed for him to overrule.
+- **(c) Harness, the find fix's D8** (`~/.claude-scratch/pdfpane/find-fix/design.md` v2), the part 47d3726 left:
+  - findui_probe's prompt-half FakeWindow answers `active_view()` with the tab in front while the input panel's field
+    has the focus (4213, find fix R1; memory sublime-phantom-facts 2026-09-11); `answers_widget` keeps the OLD model,
+    and C7 runs the two escape scenes on it (new rows "C7 old model: ..."). With `hand_focus_back`'s views() test
+    removed, C7's first row is red and the 4213 rows stay green: the test serves only a build that answers the widget.
+  - `sheet_id()`: the prompt half's FakeView and `BufferView` answer nonzero only while their window lists them, 0
+    once closed (F2; RF-VK 2026-10-31); a BufferView with no window is the editor's (sublime.made). Instrumented
+    once: the 0 answers are reached (tab_probe 741, closed views; findui_probe 3, unlisted).
+  - findui_probe's `Panel.file_name()` answers None.
+  - findui_probe's `tab()` writes `pdf_pane` and `pdf_pane_path` together (F8), one file per tab (`/tmp/x<id>.pdf`).
+  - **Rows that changed** (every probe on the base harness against the new one, label by label): one, findui_probe
+    "two tabs fallen back: each shows its own evidence" went red -- the self-check names a tab by its file, which
+    the fake tab never had. The row was not passing through the fake's lie about Sublime but through its missing
+    key; fixed in the row (`evidence_of` matches "  but x<id>.pdf "). Two rows' hand-set `/tmp/x.pdf` (A5, C6b)
+    removed, since tab() writes it. No other row of the 27 probes that use these fakes changed.
+- **(d) Docs, find-fix Q6** (the coordinator's call, per his 'check R1's logic then decide'): ctrl+= / ctrl+- from a
+  widget zoom the PDF in front, declared class 3 (*The find target is the view in front*, the find fix's item 1).
+
+**The gate** on GATEHEAD: GATELINES
+
 ## Rule R: content proves the SyncTeX data is another build's; time can only suggest it  *(built 2026-11-30, branch `stale-r`)*
 
 **Why.** The old rule (`synctex.staleness`, `STALE_SLACK` 2 s) compared the build's time with the sidecar's mtime and
@@ -613,7 +647,8 @@ left 15 (`logs/gate-312b256/`); findui_probe and matches_probe green twice (`log
   the file and lands uncarried, and a restart's tabs are rebuild_views' too.
 - findui_probe's prompt-half window keeps its OLD model (the widget while a panel has focus), its comments now say
   so: nothing rests on it (the review of 90cf5c1 ran it on 4213's model, every check identical), and the find fix's
-  D8 keeps such a scene for older builds.
+  D8 keeps such a scene for older builds. Superseded by *Smalls* (2026-11-30): that window follows 4213, the OLD
+  model only for C7.
 - A replace or incremental find input holding the keyboard at the landing takes the half (the swap), as the find
   field does: same window, same panel slot, the swap ctrl+h there would make (FT-REPLACEFIELD).
 
