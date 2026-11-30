@@ -272,9 +272,32 @@ class Window:
     def focus_view(self, view):
         self.focused = view
         listener.on_activated(view)
+
+    # The view holding the keyboard, and the TAB in front: measured on 4213,
+    # window.active_view() stays the tab in front while a widget -- the
+    # find field, the console, the palette, an output panel -- has the
+    # focus (memory sublime-phantom-facts, 2026-09-11 and 2026-10-17). Until
+    # the attack on X-FIND-NOTARGET's rule (2026-11-30) this fake answered
+    # the focused widget, and a row built on that passed for the fake's
+    # reason (the restart's take).
+    _focused = None
+    _front = None
+
+    @property
+    def focused(self):
+        return self._focused
+
+    @focused.setter
+    def focused(self, view):
+        self._focused = view
+        if view is not None and view.sheet_id():
+            self._front = view
+
     def active_view(self):
-        return sublime.fresh(self.focused or (self._views[-1] if self._views
-                                              else None))
+        front = self._front
+        if front is None or all(v.id() != front.id() for v in self._views):
+            front = self._views[-1] if self._views else None
+        return sublime.fresh(front)
     # Whether it finds an unlisted panel is unmeasured (step 4); a panel
     # made here is found, as a fresh handle.
     def find_output_panel(self, name):
@@ -822,15 +845,18 @@ check("X-FIND-NOTARGET's gate: pdf_pane_find on T1 with T2 in front, then "
       repr((named, F.target_of(s.window), s.v.host_page, t2.host_page)))
 
 # X-FIND-NOTARGET's rule, the panel's half at the landing (findui.viewer_ready,
-# which Viewer._loaded calls: matches_probe FT-SWAP and FT-RESTART run the real
-# load). A fresh PDF opened in front of a code tab with the find panel up:
-# the open activates the tab before its Viewer exists, so the record names it
-# and target_of answers it from the birth; with no layout the re-show was
-# dropped. At the landing the panel is shown again over the tab: the suffix
-# on the reader's page, one calibration, the focus handed back to the tab.
-# Behind another PdfPane tab, the landing re-shows nothing and lays nothing.
-# Reverts: viewer_ready a no-op (this row); its target check removed (the
-# "behind" check).
+# which Viewer._loaded calls: matches_probe FT-SWAP, FT-RESTART and
+# E-RELOADFIELD run the real load). A fresh PDF opened in front of a code tab
+# with the find panel up: the open activates the tab before its Viewer
+# exists, so the record names it and target_of answers it from the birth;
+# with no layout the re-show was dropped. At the landing -- a tick later, and
+# only where it cannot steal (findui._may_land: the active window, its front
+# sheet, the keyboard in the tab or the field) -- the panel is shown again
+# over the tab: the suffix on the reader's page, one calibration, the focus
+# handed back to the tab. Anywhere else it is OWED, and the view's next
+# activation pays it. Behind another PdfPane tab the landing does nothing.
+# Reverts: viewer_ready a no-op; its target check removed; _may_land always
+# None (the A rows below); the owed half not paid (A2r).
 def fresh_open(window, front=True):
     """A PDF tab whose activation (if `front`) came before its Viewer: the
     Viewer held back over the activation, then put in place (the birth).
@@ -845,20 +871,59 @@ def fresh_open(window, front=True):
     return view, v
 
 
-def ready(view):
-    """The landing's call, as Viewer._loaded makes it; nothing where the
-    core has none (900fb23)."""
-    getattr(F, "viewer_ready", lambda view: None)(view)
+def ready(view, restored=False):
+    """The landing's call, as Viewer._loaded makes it (`restored` for
+    rebuild_views' tabs); nothing where the core has none (900fb23), and
+    no `restored` where it takes none (the first prototype, 712fdc0)."""
+    landing = getattr(F, "viewer_ready", None)
+    if landing is None:
+        return
+    try:
+        landing(view, restored=restored)
+    except TypeError:
+        landing(view)
 
 
-s = Scene(open_panel=False)                     # the code tab's stand-in
-code = BufferView()
-code._window = s.window
-s.window._views.append(code)
-s.window.focused = code
-listener.on_activated(code)
-s.window.run_command("show_panel", {"panel": "find", "reverse": False})
-settle()
+def make_active(window):
+    """`window` the active window (sublime.active_window(): the stub's
+    first)."""
+    sublime._windows.remove(window)
+    sublime._windows.insert(0, window)
+
+
+def code_tab(window):
+    code = BufferView()
+    code._window = window
+    window._views.append(code)
+    return code
+
+
+def spy_focus(window):
+    """Every focus_view `window` is asked for, by view id."""
+    calls = []
+    real = window.focus_view
+
+    def focus_view(view):
+        calls.append(view.id())
+        real(view)
+    window.focus_view = focus_view
+    return calls
+
+
+def panel_over_code(query="lorem"):
+    """A window in front with the find panel up over a code tab: the Scene's
+    own tab is the stand-in nobody looks at."""
+    s = Scene(query=query, open_panel=False)
+    make_active(s.window)
+    code = code_tab(s.window)
+    s.window.focused = code
+    listener.on_activated(code)
+    s.window.run_command("show_panel", {"panel": "find", "reverse": False})
+    settle()
+    return s, code
+
+
+s, code = panel_over_code()
 shown_before = s.window.commands.count("show_panel")
 fresh, fv = fresh_open(s.window)
 born = F.target_of(s.window)
@@ -879,6 +944,7 @@ check("fresh open, find panel up: at the landing the panel is shown again, "
       repr((s.window.commands, fv.host_page, s.window.focused)))
 
 s = Scene()                                     # T1 the target, panel up
+make_active(s.window)
 calibrations = s.window.commands.count("find_next")
 behind, bv = fresh_open(s.window, front=False)
 ready(behind)
@@ -890,25 +956,191 @@ check("fresh open behind the target, find panel up: the landing re-shows "
       and s.window.commands.count("find_next") == calibrations,
       repr((F.target_of(s.window), bv.host_page, s.v.host_page)))
 
-# A restart (or a plugin reload) with the find panel up: findui has no record
-# of the window, so the front tab's landing takes the window's active view as
-# the record, and the focus as the tab's -- the re-show hands the keyboard
-# back to the tab rather than leaving it in the field. Revert: no _FOCUS
-# record at that take.
+# A restart's or a plugin reload's background window, the find panel up:
+# findui has no record of it, and its front tab's landing takes the window's
+# active view as the RECORD ONLY. window.active_view() answers the tab even
+# while the field has the keyboard (4213, measured), so it says nothing about
+# the focus: no _FOCUS is written, nothing is shown or focused; the half is
+# owed, and the tab's own activation pays it. (Rev 1 took the focus as the
+# tab's and re-showed: the attacks' A4b and E-RELOADFIELD.) Reverts: the take
+# acting (A4b's red); the owed half not paid.
 s = Scene()
+make_active(s.window)
 F.forget_window(s.window)                       # this generation heard nothing
+s.window.activate_on_show = True                # the re-show focuses the field
+s.v.clear_suffix()
+calls = spy_focus(s.window)
+shows = s.window.commands.count("show_panel")
+ready(s.view)
+settle()
+check("restart, find panel up: the landing takes the tab as the target and "
+      "nothing else -- no focus record, no re-show, no focus_view",
+      same(F.target_of(s.window), s.view)
+      and F._FOCUS.get(s.window.id()) is None
+      and s.window.commands.count("show_panel") == shows and calls == [],
+      repr((F.target_of(s.window), F._FOCUS.get(s.window.id()),
+            s.window.commands.count("show_panel") - shows, calls)))
+s.window.focus_view(s.view)                     # the reader's click
+settle()
+check("restart, find panel up: the tab's activation pays the owed half -- "
+      "its suffix on the reader's page, the keyboard the tab's",
+      s.v.host_page == READER and same(s.window.focused, s.view),
+      repr((s.v.host_page, s.window.focused)))
+
+# The attack on the rule's targets (2026-11-30, attack-targets.md A1-A5):
+# what the landing may act on when the reader is not looking at the view.
+
+# A1. An IMAGE sheet clicked while a fresh PDF loads, the find panel up.
+# Measured (memory sublime-phantom-facts, pwfocus rig 2026-10-31): clicking
+# an image/HTML sheet activates nothing and active_view() is None.
+s, code = panel_over_code()
+fresh, fv = fresh_open(s.window)
+settle()
+s.window.focused = None
+s.window.active_view = lambda: None             # the image sheet in front
+calls = spy_focus(s.window)
+shows = s.window.commands.count("show_panel")
+calib = s.window.commands.count("find_next")
+ready(fresh)
+settle()
+check("A1 image sheet in front at the landing: no re-show, no calibration, "
+      "no focus_view on the PDF behind it",
+      calls == [] and s.window.commands.count("show_panel") == shows
+      and s.window.commands.count("find_next") == calib,
+      repr((calls, s.window.commands.count("show_panel") - shows,
+            s.window.commands.count("find_next") - calib, fv.host_page)))
+
+# A2. A fresh PDF loading in W1 (find panel up there); the reader switches
+# to W2 before it lands. Measured: a window switch activates the incoming
+# window's front tab; focus_view on a view in a BACKGROUND window raises it
+# (F5 rig 2026-11-23).
+s, code = panel_over_code()
+fresh, fv = fresh_open(s.window)
+settle()
+w2 = Window()
+other = code_tab(w2)
+w2.focused = other
+make_active(w2)
+listener.on_activated(other)                    # the window switch
+calls = spy_focus(s.window)
+shows = s.window.commands.count("show_panel")
+ready(fresh)
+settle()
+check("A2 landing in a BACKGROUND window: no show_panel, no focus_view "
+      "there (focus_view raises a background window, measured)",
+      calls == [] and s.window.commands.count("show_panel") == shows,
+      repr((calls, s.window.commands.count("show_panel") - shows)))
+# A2r. Back to W1 (the window switch activates its front tab): the owed
+# half runs now, in the window in front -- the suffix laid on the reader's
+# page. Revert: note_active not paying the owed half.
+make_active(s.window)
+s.window.focused = fresh
+listener.on_activated(fresh)
+settle()
+check("A2r back in W1: the owed half runs, the fresh tab's suffix is laid",
+      fv.host_page == READER, repr(fv.host_page))
+
+# A3. A plugin reload with the find panel up in a background window W1 (its
+# PDF tab in front), the reader in W2. findui restarts empty; Sublime
+# synthesizes ONE on_activated, for active_window().active_view()
+# (sublime_plugin.load_module, 4213's and 4215's Lib/python314, line 434);
+# rebuild_views then lands each tab, restored.
+s = Scene()                                     # W1: T, find panel up
+w2 = Window()
+other = code_tab(w2)
+w2.focused = other
+make_active(w2)
+F.forget_window(s.window)
+F.forget_window(w2)
+held = V.VIEWERS.pop(s.view.id())
+listener.on_activated(other)                    # the synthesized activation
+V.VIEWERS[s.view.id()] = held
 s.window.focused = s.view
-# The field unknown too (findui keeps it from its activation): the re-show's
-# own show_panel focusing it is what makes it known, so it is modelled.
-s.window.activate_on_show = True
+s.v.clear_suffix()
+calls = spy_focus(s.window)
+shows = s.window.commands.count("show_panel")
+ready(s.view, restored=True)
+settle()
+check("A3 reload, find panel up in a BACKGROUND window: its landing does "
+      "not show_panel or focus_view there",
+      calls == [] and s.window.commands.count("show_panel") == shows,
+      repr((calls, s.window.commands.count("show_panel") - shows,
+            F.target_of(s.window))))
+
+# A4. A plugin reload in the ACTIVE window while the find FIELD holds the
+# keyboard. window.active_view() answers the TAB while the field has the
+# focus (4213, measured), so the synthesized on_activated is the tab's: the
+# record says "tab" though the field has the keyboard. The reload's landing
+# is restored, so it owes. Revert: viewer_ready ignoring `restored`.
+s = Scene()                                     # ctrl+f: the field focused
+make_active(s.window)
+field_before = s.window.focused
+F.forget_window(s.window)
+held = V.VIEWERS.pop(s.view.id())
+listener.on_activated(s.window.active_view())   # synthesized: the tab
+V.VIEWERS[s.view.id()] = held
+s.v.clear_suffix()
+ready(s.view, restored=True)
+settle()
+check("A4 reload with the field focused: the keyboard stays in the field",
+      same(s.window.focused, field_before)
+      and not same(s.window.focused, s.view),
+      repr((field_before, s.window.focused, F._FOCUS.get(s.window.id()))))
+
+# A4b. The take itself (no record: a background window, or a restart's
+# unfocused window) with the field focused in that window: active_view()
+# answers the tab, so the take happens; it writes no _FOCUS.
+s = Scene()
+w2 = Window()
+other = code_tab(w2)
+w2.focused = other
+make_active(w2)
+F.forget_window(s.window)
 s.v.clear_suffix()
 ready(s.view)
 settle()
-check("restart, find panel up: the front tab's landing makes it the target, "
-      "lays its suffix and gives the keyboard back to the tab",
-      same(F.target_of(s.window), s.view) and s.v.host_page == READER
-      and same(s.window.focused, s.view),
-      repr((F.target_of(s.window), s.v.host_page, s.window.focused)))
+check("A4b take with the field focused: _FOCUS is not invented as 'tab'",
+      F._FOCUS.get(s.window.id()) != "tab",
+      repr((F._ACTIVE.get(s.window.id()), F._FOCUS.get(s.window.id()),
+            s.window.focused)))
+
+# A5 (declared, X-REPLACE-INPUTS' exception): a Split View clone in front
+# while its tab LOADS is no target -- viewer_of(clone) answers None until the
+# tab's layout exists (viewer.py viewer_of) -- so ctrl+h and Quick Find over
+# it are Sublime's until the landing (FT-CLONE). The tab itself is answered.
+# A pin of the declaration, green on 900fb23 too.
+s = Scene(open_panel=False)
+s.view.settings().set("pdf_pane_path", "/tmp/x.pdf")
+clone = s.view.clone()
+clone._window = s.window
+s.window._views.append(clone)
+real = P.PdfPaneListener()
+s.window.focused = clone
+listener.on_activated(clone)
+control = (V.viewer_of(clone) is s.v, same(F.target_of(s.window), clone),
+           real._replace_instead(s.window, clone, "show_panel",
+                                 {"panel": "replace"}))
+layout, s.v.layout = s.v.layout, None           # the tab loading
+loading = (V.viewer_of(clone), F.target_of(s.window),
+           real._replace_instead(s.window, clone, "show_panel",
+                                 {"panel": "replace"}),
+           real._find_instead(s.window, clone, "find_under",
+                              "pdf_pane_find_unsupported",
+                              "pdf_pane_find_first"))
+s.window.focused = s.view
+listener.on_activated(s.view)
+tab_loading = real._replace_instead(s.window, s.view, "show_panel",
+                                    {"panel": "replace"})
+s.v.layout = layout
+check("A5 control: a clone of a LOADED tab is the target, ctrl+h answered",
+      control[0] and control[1] and control[2] is not None, repr(control))
+check("A5 the TAB loading: ctrl+h answered by PdfPane",
+      tab_loading is not None, repr(tab_loading))
+check("A5 a CLONE in front of a LOADING tab: no target, ctrl+h and Quick "
+      "Find Sublime's (declared in X-REPLACE-INPUTS)",
+      loading[1] is None and loading[2] is None and loading[3] is None,
+      repr(loading))
+make_active(s.window)
 
 # -- a button: the landing's frame, then act at +0 ---------------------------
 
@@ -3372,11 +3604,21 @@ check("alt+f3 and ctrl+d in another widget are left to Sublime "
       and listener.on_text_command(console, "find_under_expand", None)
       is None)
 s.window.focused = console
-check("and so are they, and ctrl+h, through the window hook",
-      listener.on_window_command(s.window, "find_all_under", None) is None
+# X-WINHOOK-WIDGET (declared 2026-11-30): through the WINDOW hook the view is
+# window.active_view(), which on 4213 answers the tab in front while a widget
+# has the focus (memory sublime-phantom-facts, 2026-09-11, 2026-10-17), so
+# the window hook cannot tell the console's keys from the tab's and answers
+# them as the tab's. Until 2026-11-30 the fake answered the focused widget
+# and this check asserted "left alone" for that reason only. What it pins
+# now is the measured world: answered, as over the tab.
+check("and through the window hook they are answered as the tab's "
+      "(X-WINHOOK-WIDGET: active_view() is the tab)",
+      listener.on_window_command(s.window, "find_all_under", None)
+      == ("pdf_pane_find_first_window", {})
       and listener.on_window_command(s.window, "find_under_expand", None)
-      is None and listener.on_window_command(
-          s.window, "show_panel", {"panel": "replace"}) is None)
+      is not None and listener.on_window_command(
+          s.window, "show_panel", {"panel": "replace"})
+      == ("pdf_pane_no_replace", {}))
 s.window.focused = s.widget
 check("while in the find field they are still answered",
       listener.on_window_command(s.window, "find_all_under", None)
@@ -4309,23 +4551,31 @@ for element in FAMILY:
     # An ACTION is not a refusal: Find All Under searches the FIND
     # panel's query, so anywhere but the query field it would search text
     # the reader cannot see -- bug 5 through the other door.
+    # The text hook is handed the input itself and tells them apart; the
+    # window hook sees the tab (X-WINHOOK-WIDGET, above) and acts from
+    # every one of them.
     answered = (listener.on_window_command(s.window, "find_all_under", None),
                 listener.on_text_command(w, "find_all_under", None))
     wanted = (("pdf_pane_find_first_window", {}), ("pdf_pane_find_first", {})) \
-        if element == "find:input" else (None, None)
+        if element == "find:input" else (("pdf_pane_find_first_window", {}),
+                                         None)
     if answered != wanted:
         acted.append((element, answered))
 check("Replace and Replace All are refused from every find-family input",
       not missed, repr(missed))
 check("while the QUERY field stays narrow: only find:input names it",
       not named, repr(named))
-check("and Find All Under is ACTED on from the query field alone",
+check("and Find All Under is ACTED on from the query field alone (the "
+      "text hook; the window hook acts from all, X-WINHOOK-WIDGET)",
       not acted, repr(acted))
 other = Widget(s.window, "x")
 other.element = lambda: "console:input"
 s.window.focus_view(other)
-check("and a widget outside the family is still left alone",
-      listener.on_window_command(s.window, "replace_next", None) is None
+check("and a widget outside the family is still left alone by the text "
+      "hook (the window hook refuses it as the tab's: X-WINHOOK-WIDGET)",
+      listener.on_window_command(s.window, "replace_next", None)
+      == ("pdf_pane_find_unsupported_window",
+          {"what": P._FIND_UNSUPPORTED["replace_next"]})
       and listener.on_text_command(other, "replace_next", None) is None)
 s.window.focus_view(s.widget)
 s.window.panel = "find"

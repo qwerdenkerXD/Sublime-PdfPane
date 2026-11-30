@@ -2,8 +2,9 @@
 rows L1-L3f, L6, L7, L11, L13-L16, L19, L25-L30, S1-S3, S5-S8, S10, T8b,
 T18 and T19, the panel's halves; v3.6/v3.7's one source for identity, I1-I4,
 I6, I7, I11-I15, I18, S11; review 5's N-a and N-b; review 6's G1-G4, F5; rule 0.7's B1-B4, B6-B12; review 7's R7-A, R7-01, R7-05); RF1-RF3, Find All again after Escape
-lands no parked step (refind-step). `matches_probe.py L3 S2` runs those
-rows.
+lands no parked step (refind-step); FT-*, E-* and AL-*, the find target is
+the view in front (X-FIND-NOTARGET's rule, 2026-11-30, and its three
+attacks). `matches_probe.py L3 S2` runs those rows.
 
 The real core/matches.py, findui.py, pdfpane.py's commands and listener, and
 the Viewer's list driver; the Sublime around them is a fake built from what
@@ -48,6 +49,7 @@ import sys
 import tempfile
 import threading
 import time
+import types
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sublime
@@ -316,14 +318,33 @@ class FakeWindow:
         return [v.sheet() for v in self.groups.get(group, [])
                 if v.id() in self.selected.get(group, set())]
 
+    # The view holding the keyboard, and the TAB in front: measured on 4213,
+    # window.active_view() stays the tab in front while a widget -- the
+    # find field, the console, the palette, an output panel -- has the
+    # focus (memory sublime-phantom-facts, 2026-09-11 and 2026-10-17). Until
+    # the attack on X-FIND-NOTARGET's rule (2026-11-30) this fake answered
+    # the focused widget, and FT-RESTART passed for the fake's reason.
+    _focused = None
+    _front = None
+
+    @property
+    def focused(self):
+        return self._focused
+
+    @focused.setter
+    def focused(self, view):
+        self._focused = view
+        target = unwrap(view)
+        if target is not None and not isinstance(target, FakePanel) \
+                and target.sheet_id():
+            self._front = target
+
     def active_view(self):
-        if self.focused is not None and not isinstance(self.focused,
-                                                       FakePanel):
-            return sublime.fresh(self.focused)
-        for views in self.groups.values():
-            for v in views:
-                return sublime.fresh(v)
-        return None
+        listed = [v for g in sorted(self.groups) for v in self.groups[g]]
+        front = self._front
+        if front is not None and any(v.id() == front.id() for v in listed):
+            return sublime.fresh(front)
+        return sublime.fresh(listed[0]) if listed else None
 
     def active_panel(self): return self.panel
 
@@ -820,7 +841,7 @@ def _():
 # Viewer's birth, and its panel half runs when its layout lands -----------
 
 def opened(window, name="fresh doc.pdf", front=True, group=0, n_pages=12,
-           backend=None):
+           backend=None, on_ready=None):
     """A PDF tab opened as Sublime's own open makes one: the view activated
     first when `front` (on_new_buffer, on_activated, on_load: measured),
     then its Viewer born (attach) and its load started on the read's
@@ -832,8 +853,54 @@ def opened(window, name="fresh doc.pdf", front=True, group=0, n_pages=12,
     v = V.Viewer(view, path, backend or GeometryBackend({1: 2, 3: 1},
                                                         n_pages))
     V.VIEWERS[view.id()] = v                # attach: the birth
-    v.start()
+    v.start(on_ready=on_ready)
     return view, v
+
+
+def make_active(window):
+    """`window` the active window (sublime.active_window(): the stub's
+    first)."""
+    sublime._windows.remove(window)
+    sublime._windows.insert(0, window)
+
+
+def held_backend(n_pages=12):
+    """A backend whose geometry read waits for the gate: the load in flight
+    until the row lets it land."""
+    gate = threading.Event()
+
+    class Held(GeometryBackend):
+        def geometry(self, *a, **k):
+            gate.wait(10)
+            return GeometryBackend.geometry(self, *a, **k)
+    return Held({1: 2, 3: 1}, n_pages), gate
+
+
+def finds(window):
+    """How many times the find panel was shown in `window`."""
+    return sum(1 for name, args in window.commands
+               if name == "show_panel" and (args or {}).get("panel") == "find")
+
+
+def spy_focus(window):
+    """Every focus_view `window` is asked for, by view id."""
+    calls = []
+    real = window.focus_view
+
+    def focus_view(view):
+        calls.append(unwrap(view).id())
+        real(view)
+    window.focus_view = focus_view
+    return calls
+
+
+def code_in_front(window, panel=None):
+    """A code tab focused in `window`, and `panel` up over it."""
+    code = BufferView()
+    window.add(code)
+    window.focus_view(code)
+    window.panel = panel
+    return code
 
 
 def landed(v):
@@ -937,9 +1004,10 @@ def _():
 @row("FT-LOADING")
 def _():
     """The same routes while the fresh tab still loads -- its Viewer born,
-    no layout: answered by PdfPane, whose replace answer opens nothing
-    (open_find needs a layout) and still says NOTHING_TO_REPLACE; never
-    Sublime's replace panel over the loading tab. Revert: as FT-REPLACE."""
+    no layout: each answered by PdfPane's command (the routing; red on
+    900fb23). Its replace answer, run, opens no panel and says
+    NOTHING_TO_REPLACE (a pin of the handler, green on 900fb23 too).
+    Revert: as FT-REPLACE."""
     window = FakeWindow()
     gate = threading.Event()
 
@@ -1081,6 +1149,7 @@ def _():
     tab activated with it up -- before the landing there is no layout, so
     the swap waits. Revert: viewer_ready not called from _loaded."""
     window = FakeWindow()
+    make_active(window)
     code = BufferView()
     window.add(code)
     window.focus_view(code)
@@ -1096,6 +1165,536 @@ def _():
         done_closing(v)
         window.remove(view)
         window.remove(code)
+
+
+@row("FT-FORWARD")
+def _():
+    """A forward search into a PDF not open yet, the find panel up over the
+    .tex: the PDF opens in front, loads, and its on_ready refocuses the .tex
+    (PdfPaneForwardSearchCommand's keep_focus). Whether on_activated comes
+    inside focus_view is unmeasured, so both arms: inside, and a tick later.
+    The landing's half runs a tick after _loaded and asks then who is in
+    front: the .tex, so nothing is shown and nothing focuses the PDF.
+    Revert: the half run inside viewer_ready (no tick) -- the deferred arm
+    red."""
+    for arm in ("inside", "deferred"):
+        window = FakeWindow()
+        make_active(window)
+        tex = code_in_front(window, "find")
+        field(window, "needle")
+
+        def refocus(window=window, tex=tex, arm=arm):
+            if arm == "inside":
+                window.focus_view(tex)
+            else:
+                window.focused = tex
+                sublime.set_timeout(lambda: listener.on_activated(tex), 0)
+
+        view, v = opened(window, "forward %s.pdf" % arm, on_ready=refocus)
+        calls = spy_focus(window)
+        shows = finds(window)
+        try:
+            landed(v)
+            for _i in range(5):
+                sublime.drain()
+            check("FT-FORWARD (%s): the .tex keeps the keyboard, no find "
+                  "panel re-shown over the PDF" % arm,
+                  view.id() not in calls and finds(window) == shows
+                  and unwrap(window.focused) is tex,
+                  repr((calls, finds(window) - shows, window.focused)))
+        finally:
+            done_closing(v)
+            window.remove(view)
+            window.remove(tex)
+
+
+@row("FT-PREVIEW")
+def _():
+    """A side-bar preview of a PDF (a semi-transient sheet, which fires
+    on_activated: pwfocus 2026-10-31) landing with the find panel up: the
+    side bar may hold the keyboard (unmeasured), so the half is owed --
+    nothing shown, nothing focused -- and the preview's own activation pays
+    it. Revert: _may_land without the preview test."""
+    window = FakeWindow()
+    make_active(window)
+    code = code_in_front(window, "find")
+    field(window, "needle")
+    backend, gate = held_backend()
+    view, v = opened(window, "preview.pdf", backend=backend)
+    real_sheet = view.sheet()
+    view.sheet = lambda: types.SimpleNamespace(
+        id=real_sheet.id, view=lambda: view, is_transient=lambda: False,
+        is_semi_transient=lambda: True)
+    calls = spy_focus(window)
+    shows = finds(window)
+    try:
+        gate.set()
+        landed(v)
+        for _i in range(5):
+            sublime.drain()
+        owed = (finds(window) - shows, list(calls))
+        listener.on_activated(view)             # the preview activated again
+        for _i in range(5):
+            sublime.drain()
+        check("FT-PREVIEW a preview's landing owes the half (nothing shown or "
+              "focused); its activation pays it",
+              owed == (0, []) and finds(window) == shows + 1,
+              repr((owed, finds(window) - shows)))
+    finally:
+        gate.set()
+        done_closing(v)
+        window.remove(view)
+        window.remove(code)
+
+
+# -- the attack on the rule's effects (2026-11-30, attack-effects.md) --------
+
+@row("E-COST")
+def _():
+    """The find panel up at a fresh open: the landing makes exactly one line
+    change (the suffix), one show_panel and one calibration, as a tab switch
+    away and back does (12 and 400 pages). Revert: viewer_ready a no-op
+    (no landing at all: 0, red)."""
+    for n_pages in (12, 400):
+        window = FakeWindow()
+        make_active(window)
+        code = code_in_front(window, "find")
+        field(window, "needle")
+        view, v = opened(window, "cost %d.pdf" % n_pages, n_pages=n_pages)
+        changes = []
+        real_edit = view._edit
+
+        def counting(a, b, text, undoable=True, view=view):
+            if view.text[a:b] != text:
+                changes.append((a, b))
+            return real_edit(a, b, text, undoable)
+
+        view._edit = counting
+        at = {}
+        real_loaded = v._loaded
+
+        def loaded(*a, **k):
+            # Taken as _loaded returns: the page lines are written, the
+            # landing's half (a tick later) is not.
+            result = real_loaded(*a, **k)
+            at["mark"] = (len(changes), finds(window),
+                          window.commands.count(("find_next", None)))
+            return result
+
+        v._loaded = loaded
+        try:
+            landed(v)
+            for _i in range(5):
+                sublime.drain()
+            pushed, shows, nexts = at["mark"]
+            landing = (len(changes) - pushed, finds(window) - shows,
+                       window.commands.count(("find_next", None)) - nexts)
+            window.focus_view(code)
+            for _i in range(5):
+                sublime.drain()
+            mid, shows, nexts = (len(changes), finds(window),
+                                 window.commands.count(("find_next", None)))
+            window.focus_view(view)
+            for _i in range(5):
+                sublime.drain()
+            switch = (len(changes) - mid, finds(window) - shows,
+                      window.commands.count(("find_next", None)) - nexts)
+            check("E-COST n=%d the landing: one line change, one re-show, one "
+                  "calibration -- as a switch back" % n_pages,
+                  landing == (1, 1, 1) and switch == (1, 1, 1),
+                  repr((landing, switch)))
+        finally:
+            done_closing(v)
+            window.remove(view)
+            window.remove(code)
+
+
+def overlay_case(element, label):
+    """The panel up over a code tab, a fresh PDF opened in front of it, an
+    overlay opened while it loads (its input a widget; a Goto Anything
+    preview fires no event, pwfocus rig 2026-10-31), then the landing; then
+    the overlay closed, which activates the tab (RF-OV)."""
+    window = FakeWindow()
+    make_active(window)
+    code = code_in_front(window, "find")
+    field(window, "needle")
+    backend, gate = held_backend()
+    view, v = opened(window, "%s.pdf" % label, backend=backend)
+    try:
+        sublime.drain()
+        overlay = Widget(window, "")
+        overlay.element = lambda: element
+        window.focus_view(overlay)
+        calls = spy_focus(window)
+        shows = finds(window)
+        gate.set()
+        landed(v)
+        for _i in range(5):
+            sublime.drain()
+        at_landing = (finds(window) - shows, list(calls))
+        window.focus_view(view)                 # the overlay closed
+        for _i in range(5):
+            sublime.drain()
+        return at_landing, finds(window) - shows
+    finally:
+        gate.set()
+        done_closing(v)
+        window.remove(view)
+        window.remove(code)
+
+
+@row("E-OVERLAY")
+def _():
+    """An overlay -- the command palette, Goto Anything -- holding the
+    keyboard at the landing: no find panel shown over it (its show_panel
+    would take the keyboard into the field: hue L9c, 4215); owed, and paid
+    when the overlay's close activates the tab. Revert: _may_land without
+    the focus test."""
+    for element, label in (("command_palette:input", "palette"),
+                           ("goto_anything:input", "goto")):
+        at_landing, after = overlay_case(element, "E-OVERLAY " + label)
+        check("E-OVERLAY %s: nothing shown at the landing; the tab's "
+              "activation after the overlay pays the half" % label,
+              at_landing == (0, []) and after == 1,
+              repr((at_landing, after)))
+
+
+@row("E-FIELD")
+def _():
+    """X-FIND-LANDTYPING, declared: the find field holding the keyboard at
+    the landing (the reader clicked into it, or Find... from the menu,
+    during the load) is the one focus that still takes the half -- the
+    re-show, the keyboard left in the field. A pin of the declaration."""
+    at_landing, _after = overlay_case("find:input", "E-FIELD")
+    check("E-FIELD the field focused: the landing re-shows, focusing nothing",
+          at_landing == (1, []), repr(at_landing))
+
+
+@row("E-BGWIN")
+def _():
+    """A fresh tab in W2 landing while W1 is the active window, W2's find
+    panel up: nothing shown or focused in W2; owed, and paid when W2's
+    front tab is activated by the switch back (RF-4c). Revert: _may_land
+    without the active-window test."""
+    w1 = FakeWindow()
+    make_active(w1)
+    code1 = code_in_front(w1)
+    w2 = FakeWindow()
+    code2 = code_in_front(w2, "find")
+    field(w2, "needle")
+    backend, gate = held_backend()
+    view, v = opened(w2, "background.pdf", backend=backend)
+    make_active(w1)
+    calls = spy_focus(w2)
+    shows = finds(w2)
+    try:
+        gate.set()
+        landed(v)
+        for _i in range(5):
+            sublime.drain()
+        at_landing = (finds(w2) - shows, list(calls),
+                      w2.commands.count(("find_next", None)))
+        make_active(w2)
+        listener.on_activated(view)             # the switch back
+        for _i in range(5):
+            sublime.drain()
+        check("E-BGWIN nothing in a background window at the landing; the "
+              "switch back pays the half",
+              at_landing == (0, [], 0) and finds(w2) == shows + 1,
+              repr((at_landing, finds(w2) - shows)))
+    finally:
+        gate.set()
+        done_closing(v)
+        w2.remove(view)
+        w2.remove(code2)
+        w1.remove(code1)
+        make_active(w1)
+
+
+@row("E-RESTART")
+def _():
+    """Three windows with no record (a restart's or a plugin reload's), three
+    PDF tabs each, the find panel up in each, the tabs behind landing first:
+    each window's front tab is its target; no window is shown, calibrated or
+    focused (the take is a record only); the active window's front tab,
+    activated, pays its half once. Revert: the take acting."""
+    windows, tabs, gates = [], [], []
+    for w in range(3):
+        window = FakeWindow()
+        windows.append(window)
+        window.panel = "find"
+        field(window, "needle")
+        for t in range(3):
+            backend, gate = held_backend()
+            gates.append(gate)
+            view, v = opened(window, "restored w%d t%d.pdf" % (w, t),
+                             front=False, backend=backend)
+            tabs.append((window, view, v))
+        window.focused = tabs[-3][1]            # the first tab in front
+        F.forget_window(window)
+    make_active(windows[0])
+    calls = [spy_focus(w) for w in windows]
+    try:
+        for gate in reversed(gates):
+            gate.set()
+        for window, view, v in tabs:
+            landed(v)
+        for _i in range(8):
+            sublime.drain()
+        quiet = [(finds(w), w.commands.count(("find_next", None)), len(c))
+                 for w, c in zip(windows, calls)]
+        fronts = [F.target_of(w) for w in windows]
+        listener.on_activated(tabs[0][1])       # the reader's click, W1
+        for _i in range(5):
+            sublime.drain()
+        check("E-RESTART every window's front tab the target, nothing shown, "
+              "calibrated or focused; one paid half at the front tab's "
+              "activation",
+              quiet == [(0, 0, 0)] * 3
+              and all(f is not None and f.id() == tabs[3 * i][1].id()
+                      for i, f in enumerate(fronts))
+              and finds(windows[0]) == 1
+              and finds(windows[1]) == finds(windows[2]) == 0,
+              repr((quiet, [getattr(f, "id", lambda: None)() for f in fronts],
+                    [finds(w) for w in windows])))
+    finally:
+        for gate in gates:
+            gate.set()
+        for window, view, v in tabs:
+            done_closing(v)
+            window.remove(view)
+
+
+@row("E-ENTER")
+def _():
+    """Enter in the find field while the fresh tab loads, the panel up from
+    before: act takes it (the target is the loading tab) and the reader is
+    told the tab's loading line, never silence (attack-lines L3). On 900fb23
+    it went to Sublime's find_next over blank lines. Revert: _perform
+    without say_not_ready."""
+    window = FakeWindow()
+    make_active(window)
+    code = code_in_front(window, "find")
+    field(window, "needle")
+    backend, gate = held_backend()
+    view, v = opened(window, "enter while loading.pdf", backend=backend)
+    try:
+        widget = find_widget(window)
+        mark = len(BAR.messages)
+        P.PdfPaneFindStepCommand(widget).run(None, forward=True)
+        for _i in range(5):
+            sublime.drain()
+        said = BAR.messages[mark:]
+        check("E-ENTER enter in the field during the load says the loading "
+              "line", any("loading enter while loading.pdf" in m
+                          for m in said), repr(said))
+    finally:
+        gate.set()
+        landed(v)
+        done_closing(v)
+        window.remove(view)
+        window.remove(code)
+
+
+@row("E-RELOADFIELD")
+def _():
+    """A plugin reload while the find panel is up over a PDF tab and the
+    keyboard is in the find field: findui's records restart; Sublime's
+    synthesized activation names window.active_view(), the TAB (4213,
+    measured); rebuild_views attaches the tab (V._rebuild_one, attach
+    restored=True) and its real load lands. The keyboard stays in the
+    field: the landing owes. Revert: viewer_ready ignoring `restored`."""
+    window = FakeWindow()
+    window.project_data = lambda: None          # prepare_view's scheme asks
+    make_active(window)
+    window.panel = "find"
+    field(window, "needle")
+    view, path = pdf_view("reloaded.pdf")
+    window.add(view)
+    window.focus_view(view)
+    widget = find_widget(window)                # typing in the field
+    F.forget_window(window)                     # the reload
+    listener.on_activated(window.active_view())  # synthesized: the tab
+    held = V._backend
+    V._backend = GeometryBackend({1: 2, 3: 1})
+    calls = spy_focus(window)
+    shows = finds(window)
+    v = None
+    try:
+        V._rebuild_one(view)
+        v = V.VIEWERS.get(view.id())
+        ok = v is not None and landed(v)
+        for _i in range(5):
+            sublime.drain()
+        check("E-RELOADFIELD the reload's landing leaves the keyboard in the "
+              "field: no focus_view, no re-show",
+              ok and calls == [] and finds(window) == shows
+              and unwrap(window.focused) is widget,
+              repr((ok, calls, finds(window) - shows, window.focused)))
+    finally:
+        V._backend = held
+        if v is not None:
+            done_closing(v)
+        V.VIEWERS.pop(view.id(), None)
+        window.remove(view)
+
+
+# -- the attack on the rule's lines (2026-11-30, attack-lines.md) ------------
+
+@row("AL-PRESSES")
+def _():
+    """The field's presses over a loading target say the tab's loading line:
+    alt+f3 from the field (the window hook's find_first, no view), the
+    field menu's Find next and Find All -- the last never "nothing loaded",
+    the line the palette's Find All says there too (_find_all, review round
+    2). Reverts: _find_first without the target's line; _perform without
+    say_not_ready."""
+    window = FakeWindow()
+    make_active(window)
+    code = code_in_front(window, "find")
+    field(window, "needle")
+    backend, gate = held_backend()
+    view, v = opened(window, "presses loading.pdf", backend=backend)
+    line = "loading presses loading.pdf"
+    try:
+        widget = find_widget(window)
+        said = {}
+        mark = len(BAR.messages)
+        routed = listener.on_window_command(window, "find_all_under", {})
+        if routed is not None and routed[0] == "pdf_pane_find_first_window":
+            P.PdfPaneFindFirstWindowCommand(window).run()
+        sublime.drain()
+        said["alt+f3"] = BAR.messages[mark:]
+        menu = P.PdfPaneMenuFindCommand(widget)
+        for do in ("next", "all"):
+            mark = len(BAR.messages)
+            menu.run(None, do=do)
+            for _i in range(3):
+                sublime.drain()
+            said["menu " + do] = BAR.messages[mark:]
+        mark = len(BAR.messages)
+        P._find_all(window, view)
+        sublime.drain()
+        said["palette all"] = BAR.messages[mark:]
+        check("AL-PRESSES every press from the field says the loading line, "
+              "none 'nothing loaded'",
+              all(any(line in m for m in lines) for lines in said.values())
+              and not any("nothing loaded" in m for lines in said.values()
+                          for m in lines), repr(said))
+    finally:
+        gate.set()
+        landed(v)
+        done_closing(v)
+        window.remove(view)
+        window.remove(code)
+
+
+@row("AL-REPLACEUP")
+def _():
+    """X-REPLACE-INPUTS' second exception, declared: the replace panel up
+    over a code tab when a big PDF opens in front stays up over the loading
+    tab, which has a Viewer, until its landing swaps it; Replace All in its
+    input meanwhile is PdfPane's refusal -- the one live route to that net.
+    A pin of the declaration."""
+    window = FakeWindow()
+    make_active(window)
+    code = code_in_front(window, "replace")
+    backend, gate = held_backend()
+    view, v = opened(window, "replace over loading.pdf", backend=backend)
+    try:
+        sublime.drain()
+        up = (window.panel, V.viewer_of(view) is not None, v.layout)
+        back = unwrap(window.active_view())
+        find_widget(window, "replace:input:find")
+        routed = listener.on_window_command(window, "replace_all", {})
+        window.focus_view(back)
+        gate.set()
+        landed(v)
+        for _i in range(5):
+            sublime.drain()
+        check("AL-REPLACEUP the replace panel up over the loading tab, Replace "
+              "All refused there, swapped at the landing",
+              up == ("replace", True, None)
+              and routed == ("pdf_pane_find_unsupported_window",
+                             {"what": P._FIND_UNSUPPORTED["replace_all"]})
+              and ("pdf_pane_no_replace", {"swapped": "replace"})
+              in window.commands, repr((up, routed, window.commands)))
+    finally:
+        gate.set()
+        done_closing(v)
+        window.remove(view)
+        window.remove(code)
+
+
+@row("AL-RELOADFOCUS")
+def _():
+    """A window with no record (a restart's, a reload's background) whose
+    find field holds the keyboard, its front tab landing: active_view()
+    answers the tab (4213, measured), so the take happens -- the record
+    only: the keyboard stays in the field, no focus is invented. Revert:
+    the take acting (attack-lines L2 (b))."""
+    window = FakeWindow()
+    make_active(window)
+    backend, gate = held_backend()
+    view, v = opened(window, "reload focus.pdf", backend=backend)
+    window.panel = "find"
+    field(window, "needle")
+    widget = find_widget(window)
+    F.forget_window(window)
+    calls = spy_focus(window)
+    try:
+        gate.set()
+        landed(v)
+        for _i in range(5):
+            sublime.drain()
+        target = F.target_of(window)
+        check("AL-RELOADFOCUS the take: the tab the target, the keyboard "
+              "still in the field, no focus record",
+              target is not None and target.id() == view.id()
+              and unwrap(window.focused) is widget and calls == []
+              and F._FOCUS.get(window.id()) is None,
+              repr((target, window.focused, calls,
+                    F._FOCUS.get(window.id()))))
+    finally:
+        gate.set()
+        done_closing(v)
+        window.remove(view)
+
+
+@row("AL-NOHOOK")
+def _():
+    """X-FIND-NOHOOK's narrowing (attack-lines L2 (a)): a reload's window
+    whose front tab has not landed; Find... from the menu reaching no hook
+    (the panel up, the field activated); then the landing: the tab IS the
+    target -- the take names active_view(), the tab, whatever has the
+    focus -- so that corner does not depend on the hook. The take is the
+    record only: the field's activation wrote _FOCUS "widget", but the
+    take knows nothing of who holds the keyboard, so nothing is re-shown
+    (owed). Revert: the take acting -- the re-show runs, red."""
+    window = FakeWindow()
+    make_active(window)
+    backend, gate = held_backend()
+    view, v = opened(window, "nohook.pdf", backend=backend)
+    F.forget_window(window)
+    try:
+        window.panel = "find"                   # Find... with no hook
+        find_widget(window)                     # the field's activation
+        sublime.drain()
+        shows = finds(window)
+        gate.set()
+        landed(v)
+        for _i in range(5):
+            sublime.drain()
+        target = F.target_of(window)
+        check("AL-NOHOOK no hook, a reload's window: the landing makes the "
+              "tab the target and shows nothing (the take owes)",
+              target is not None and target.id() == view.id()
+              and finds(window) == shows,
+              repr((target, finds(window) - shows)))
+    finally:
+        gate.set()
+        done_closing(v)
+        window.remove(view)
 
 
 @row("L2")
