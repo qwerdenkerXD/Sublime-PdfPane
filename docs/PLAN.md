@@ -138,7 +138,9 @@ Each item re-found open on 4ce3c6a first. Evidence: `~/.claude-scratch/pdfpane/s
 - **(d) Docs, find-fix Q6** (the coordinator's call, per his 'check R1's logic then decide'): ctrl+= / ctrl+- from a
   widget zoom the PDF in front, declared class 3 (*The find target is the view in front*, the find fix's item 1).
 
-**The gate** on GATEHEAD: GATELINES
+**The gate** on e4fd7cd (`fwd-clamp/bin/runall.sh`, MemoryMax=2000M, the Windows mutool.exe 1.28.5 set): suite 2059
+tests OK; probes 64, failing 0; NOT RUN lines: 0; pycache left 0, tmp left 14 (as on the base harness's probe run).
+Logs `smalls/ev/gate-e4fd7cd/`. findui_probe's changed and new rows green twice (`smalls-c2/` and the gate).
 
 ## Rule R: content proves the SyncTeX data is another build's; time can only suggest it  *(built 2026-11-30, branch `stale-r`)*
 
