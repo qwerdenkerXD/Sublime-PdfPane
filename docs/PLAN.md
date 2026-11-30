@@ -106,6 +106,159 @@ step in `flush_pending` (fixed), and five naming calls on views that have no
 file at all — the find diagnostics, the SyncTeX status, the extracted-text
 output and the two self-check views. Nothing else to do.
 
+## Rule R: content proves the SyncTeX data is another build's; time can only suggest it  *(built 2026-11-30, branch `stale-r`)*
+
+**Why.** The old rule (`synctex.staleness`, `STALE_SLACK` 2 s) compared the build's time with the sidecar's mtime and
+said a sure "SyncTeX data is N older than the PDF -- rebuild it". That line lied on every large DVI-route build (the
+converter writes the PDF seconds after the sidecar: +7.8 s at 969 pages, 15.7 s the largest fresh gap measured) and
+under a backward WSL clock step (3.1 s the largest seen), and it was silent on a PDF copied in with an earlier stamp.
+Three rounds of timestamp ordering (`~/.claude-scratch/pdfpane/stale-slack/`, design rev 1-3, branch `stale-slack`)
+each produced lying lines; the judge's verdict (`stale-slack/rethink-judge.md`, its R) replaces them. Background:
+`stale-slack/findings.md`.
+
+**The rule (`synctex.verdict`).**
+1. **Pages.** The sidecar's last sheet differs from the PDF's page count: sure, "SyncTeX data is from another
+   build: 969 pages, this PDF has 961".
+2. **Writer.** An `Output:dvi`/`xdv` sidecar beside a PDF whose second line is pdfTeX's (`%\xD0\xD4\xC5\xD8`) or
+   LuaTeX's mark: sure, "SyncTeX data was made for a DVI build; pdfTeX wrote this PDF" (LuaTeX named when it is
+   LuaTeX's).
+3. **Receipt (`Output:pdf`).** TeX's log beside the PDF (`<base>.log`, its last 16 KB) says, on one whole line,
+   "Output written on <this PDF's name> (N pages, B bytes).": the PDF's first B bytes end in %%EOF -- fresh, stop;
+   they do not (or the PDF is shorter than B) -- the hedge "SyncTeX data may not belong to this PDF". A wrapped
+   line, a line naming another file, xelatex's line (no bytes) and a DVI route's (`doc.dvi`) are no receipt.
+4. **Age, only with no receipt.** A sidecar older than the build by more than 5 s (`Output:pdf`) or 60 s
+   (`dvi`/`xdv`): the hedge "SyncTeX data may be from an earlier build: N older than the PDF" (`AGE_HEDGE`).
+5. Otherwise nothing is said.
+
+How it runs:
+- Every read is a worker's, cached per file version: the sidecar's kind and last sheet by one streamed inflate per
+  (mtime_ns, size) (`sidecar_facts`, the last `{N` per chunk, whole lines only); the log's receipt per log version;
+  the PDF's 64-byte head and the 32 bytes before B.
+- The head mark and the receipt verdict are read at the build's claim and kept with `built_ns`
+  (`Viewer._build_facts`, keyed by `_build_seq`, which moves with every new build and never with our own save), so
+  our own saves change nothing. They are read only while the file on disk is the claim; otherwise those arms fall
+  through.
+- A warm-up (`Viewer.warm_sync`) reads the verdict at each load and reload. Forward search (`_run_forward`), inverse
+  search and Find All's lookups (`_lookup_source`) read it again on their own threads; the SyncTeX check reads it
+  through `viewer.sync_verdict` (the open Viewer's, else from the files with the page count unknown).
+- The UI thread reads nothing: Find All's link scope takes the worker's last verdict (`Viewer.shown_stale`), and its
+  header note is the stale answer's own sentence. A stale answer is `("source", path, line, column, stale, said)`:
+  `stale` a plain bool, `said` a plain str, so Find All's lists, the plugin reload's hand-over and `_require_plain`
+  carry them as they are.
+- One wording function, `synctex.stale_words`: the search note "  (...)", Find All's "  (... -- links may be off)",
+  the check's "STALE: / MAYBE STALE: / fresh: / not judged: ...". No line says "rebuild it". A failed or partial read
+  (no file, a cut gzip, no `Output:` or no sheet, a file that moved during the read) is no verdict: "not judged" in the
+  check, nothing on a line.
+- No external tool runs.
+
+Swept: `synctex.staleness`, `STALE_SLACK` and `viewer._duration` are gone; `newest_sidecar` stays (it picks the file
+synctex reads; the verdict reads the same one); `matches._staleness` and `_stale_note` replaced; forward and inverse
+search, Find All's dim links and header, the SyncTeX status line; the comments that stated the old rule
+(synctex.py's slack comment, matches.py's link scope, viewer.py's built_ns); the README's SyncTeX paragraph.
+
+**His decisions (2026-11-30).** Adopt R. The pages line's wording without "rebuild it", because it also shows, truly,
+while a DVI rebuild converts. The 60 s age hedge for DVI/XDV sidecars.
+
+**My calls (for him to overrule).**
+- The pages line in the judge's form with a colon ("is from another build: 969 pages, this PDF has 961"), which sits
+  inside the note's parentheses; and no "rebuild it" on the writer line either: switching a document from pdflatex to
+  `latexmk -pdfdvi`, the writer line shows during the first conversion, as the pages line does.
+- The writer line names the engine the mark names (pdfTeX or LuaTeX), and calls an `.xdv` "a DVI build" too.
+- A PDF shorter than the receipt's B bytes is a receipt mismatch (the hedge), not "no receipt".
+- The SyncTeX check says "not judged: the SyncTeX data could not be read whole" for an unreadable sidecar, and the
+  fresh reason ("TeX's log says it wrote this PDF", "nothing shows it is another build's"); without an open Viewer it
+  skips the pages arm (no tool runs to count the pages).
+- Find All's links also turn dim at a list's first stale answer while none is drawn yet (C79's "chosen once" kept:
+  nothing drawn changes scope). Without it a rebuild's re-list, which runs before the reload's warm-up, always drew
+  plain links (row FIRST).
+- The build's facts are kept in memory only: a restart or a plugin reload's heir reads them again from the file, which
+  after our incremental save gives the same answer (S3); after a full own save it hedges (X-OWN-FULL-SAVE).
+- A stale answer of the old 5-element shape gets the receipt's hedge as its note (never seen outside planted probe
+  rows; the weakest true sentence).
+
+**Not built.** The judge's option O2 ("SyncTeX data is newer than the PDF -- the build may not have finished"): a
+feature nobody asked for; X-FAILED-DVI stays declared.
+
+**Declared residues (the coordinator's calls, 2026-11-30, from the judge's table; not his).**
+- **X-STALE-QUICKPULL:** a converter's PDF of the same page count pulled in over an old DVI build within 60 s reads
+  silent; no file TeX Live 2023 writes can tell (S1 #7; master's 2 s clock flagged it, the clock that lies on F3).
+- **X-STALE-AUXSPLIT:** latexmk `-auxdir` != `-outdir`, a rebuild without synctex, the same pages: silent within 60 s
+  (-pdfdvi/-pdfxe) or 5 s (-pdf), a hedge past that (S2 #20-23).
+- **X-SAME-PAGES-AFTER-C:** after `latexmk -c` deleted the log, a same-page pdfTeX copy made within 5 s or carrying an
+  older mtime reads silent.
+- **X-CONVERTING:** during a DVI rebuild the next build's sidecar sits beside the old PDF: with the same pages a search
+  uses the next build's data silently (the PDF that arrives within seconds is the one it fits); with a changed count
+  the pages line shows, true, for the whole window (17.65 s at 961 pages, measured below).
+- **X-STALE-RECONVERT:** a converter re-run alone more than 60 s after its TeX pass hedges, truly (F5); a conversion
+  over 60 s hedges every search of that build (the largest measured 15.7 s).
+- **X-POSTPROCESS:** an in-place post-processor of a pdfTeX/LuaTeX PDF (qpdf, gs) gets the receipt's hedge on every
+  build of that workflow; for xelatex or with no log the age hedge past 5 s.
+- **Foreign saves:** another program's full save, or its incremental save of a DVI/xelatex PDF past the allowance,
+  hedges; its incremental save of a pdfTeX/LuaTeX PDF now reads fresh (F1-FOREIGN), which removes master's lie.
+- **X-OWN-FULL-SAVE:** our full save (repaired files only) keeps the build's facts in the session (fresh); reopened, the
+  receipt fails and the line hedges. Unreachable for a TeX PDF that matched its receipt (a matching one is never a
+  repaired file).
+- **X-FAILED-DVI:** a failed DVI build leaves a newer, same-page partial sidecar beside the old PDF: silent
+  (pre-existing); a changed count shows the pages line.
+- **X-RECEIPT-PREMISE:** "a run without synctex deletes the old sidecar" was measured on TeX Live 2023 only. A
+  toolchain that keeps it would let a receipt match hide a no-synctex rebuild of the same pages.
+- **Steps:** a backward clock step over 5 s (3.1 s the largest seen) gives the age hedge, never a sure line.
+- **The rename gap:** about 1 ms of "no SyncTeX data" at TeX's rename of `<job>.synctex(busy)`; Find All before the
+  worker's first verdict draws plain links until its first stale answer (FIRST).
+- **X-RECEIPT-SAMESIZE** (my addition): a copied-in pdfTeX PDF of the same page count and exactly the receipt's byte
+  count reads fresh. Rare (needs the copy-in workflow and an equal length).
+- **Other platforms:** he builds in WSL ("but that's just me"); MiKTeX is unmeasured. A row for the other-platform
+  tests: MiKTeX's log receipt line (its wording and byte count) and whether a run without synctex deletes the old
+  sidecar there.
+
+**Rows.** Each red on e63522e where the old rule lies, or a guard; green after. Fixtures: `tests/fixtures/stale`,
+real TeX Live 2023 builds of every route (pdflatex, lualatex, xelatex, latexmk -pdfdvi and -pdfxe; 2- and 3-page
+documents and an empty page; 117 KB; `tests/fixtures/build-stale-fixtures.py`), mixed and stamped in the test.
+- `tools/harness/stale_probe.py` (forward line, inverse line, Find All's note and scope, the SyncTeX check; the same
+  file run on e63522e with this branch's harness, `~/.claude-scratch/pdfpane/stale-r/logs/red-e63/`):
+  F1 (pdflatex, lualatex, empty page: guards), F1-STEP (a 3.1 s step, with and without a log: red),
+  F1-FOREIGN (a foreign incremental save 10 minutes on: red), F2 (xelatex: a guard; with a step: red), F3 (-pdfdvi
+  +7.81/+15.7/+59 s, -pdfxe +5.06 s: red), F4 (in flight, pages changed: red, silent on master; same pages: a guard),
+  F5 (the reconvert's hedge: red, master sure), S1-ATTACKS (the attacks' copies, cp and cp -p: red on wording),
+  S1-WRITER (newer, earlier, LuaTeX: red), S1-PULLED (#7 a pin of X-STALE-QUICKPULL, red on master; #8 red),
+  S1-PDFTEX (#9 and the receipt's #10/#11/#13/#14: red), S2 (age hedges and pages lines red; two pins of
+  X-STALE-AUXSPLIT), S3 (incremental and full own saves in the session: guards; a full save reopened: the declared
+  hedge), C1 (no stat or open of the PDF, sidecar or log on the UI thread while Find All opens and answers: red,
+  master stats the sidecar there), RELOAD (a stale Find All list across a plugin reload: note, scope, plain
+  (stale, said) answers: red on wording), FIRST (a stale first answer dims the links), WARM (the kept receipt through
+  a rebuild's half-written log: red, silent on master).
+- `tests/test_synctex.py` TestRuleR: the same matrix on `synctex.verdict` over the fixtures, plus partial reads, the
+  receipt's whole-line parse (wrapped, quoted, another file, xelatex, .dvi), the head marks, one inflate per sidecar
+  version (C1), the last sheet across chunk boundaries, every form's words.
+- `tests/test_wiring.py`: `test_rule_r_has_one_judge_and_one_wording` (the callers of `synctex.verdict` and
+  `sync_verdict`, no old words in code strings, one wording function), `test_rule_r_reads_no_file_on_the_ui_thread`,
+  synctex's caches classified.
+- The probes that stubbed `staleness` stub `verdict` (disk_probe, windows_probe, forward_line_probe, which now gives its
+  tab main.pdf's 3 pages for the real-synctex rows); matches_probe writes real sidecars (`fake_sidecar`) for S6, G2,
+  F5, S11, B2, B9 and the Sync rows.
+- **The in-flight 961-page rebuild, polled** (`stale-r/work/f4poll.py`, logs `stale-r/logs/f4-*`): two runs on ext4 under the 1500M cap (checked
+  from inside: memory.max 1572864000, swap.max 0), a real `latexmk -pdfdvi` build of gen.py's 160 sections (961
+  pages), then a rebuild to 969 pages polled every 20 ms with the old PDF as the shown claim (1445 and 1465 polls,
+  28.7/28.9 s). Rule R: the fresh 961-page pair fresh (master: STALE 7.64/7.73 s, the lie); during the rebuild only
+  "SyncTeX data is from another build: 969 pages, this PDF has 961", from the end of the first latex pass (9.67/9.80 s)
+  to the end (28.6/28.9 s), 18.96/19.11 s in all, true throughout (the next build's data beside the old PDF; the PDF
+  file was rewritten from 20.9/21.6 s); fresh before. Master: STALE "7 seconds older -- rebuild it" for the first
+  9.7/9.8 s, then silent through the page change. The new 969-page build: rule R fresh, master STALE 7.87/7.37 s. The
+  same rule over the kept real builds of earlier rounds (`stale-r/logs/kept-scored.txt`: the judge's s1/ shapes, the
+  attacks' copy-pdfdvi, the review's ccp/ccp-p and reconv) gives the judge's R column on every one.
+
+**Reverts** (`stale-r/work/reverts.py`, one replacement each on a copy; logs `stale-r/logs/rv-*`): every arm red somewhere:
+  pages arm off -- F4, S1, S2, RELOAD, FIRST (unit: F4, S1, S2, the words); writer arm off -- S1-WRITER (unit S1);
+  the receipt's hedge off -- S1-PDFTEX, S3 reopened, WARM (unit S1 pdfTeX); the receipt's match off -- F1-FOREIGN
+  (unit F1 x2, S3); the build's facts not kept -- S3 (the session's full save), WARM; the age arm sure -- F5, S1, S2
+  (unit five); the dvi/xdv allowance 5 s -- F3, S1, S2 (unit three); the pdf allowance 2 s -- F1-STEP, F2 (unit one);
+  the first-answer dim off -- FIRST; no warm-up -- WARM. Every row green twice on the branch (`logs/green1`,
+  `green2`); the red run on e63522e with this branch's harness and fixtures (`logs/red-e63`): every row named red
+  above is red there (121 failing checks), the pins of X-STALE-QUICKPULL and X-STALE-AUXSPLIT too (master's clock
+  warned there, the clock that lies on F3), and F1, F2's fresh half, F4's same pages and S3's session saves pass.
+
+**The gate** on 6bb406f (`fwd-clamp/bin/runall.sh`, MemoryMax=2000M, the Windows mutool.exe 1.28.5 set; rebased onto eec0d9f, the count): suite 2056 tests OK; probes 64, failing 0; NOT RUN lines 0; pycache left 0, tmp left 14 (logs `~/.claude-scratch/pdfpane/stale-r/logs/gate-6bb406f/`).
+
 ## The find line's count: "match 412 of 2,880 (page 900)"  *(built 2026-11-30, branch `count`)*
 
 **His idea (2026-11-24, in 1.0 since 2026-11-28).** PdfPane's own total on the find line, counted on the worker so

@@ -995,11 +995,16 @@ that appears on a few dozen pages, then Find All.
       underlined as before;
       a double-click on it opens the `.tex` at that line, once; a
       double-click on the row's text says why it cannot go to the PDF.
-- [ ] **Is the stale-sidecar note seen?** Build without SyncTeX after a
-      build with it, so the `.synctex.gz` is older, then Find All. **Working:**
-      the header's *SyncTeX data is … older* note is noticed, and the links
-      are underlined dim (the dim underline is chosen when a list opens; a
-      tab frozen by that build keeps its old one).
+- [ ] **Is the stale-sidecar note seen?** Build the document with
+      `-synctex=1`, then copy over its PDF one built elsewhere with another
+      page count (`pdflatex -output-directory=build`, after adding a page;
+      `cp build/doc.pdf doc.pdf`), then Find All. (A build without SyncTeX
+      no longer shows it: TeX Live deletes the old `.synctex.gz`, rule R.)
+      **Working:** the header's *SyncTeX data is from another build: N
+      pages, this PDF has M -- links may be off* note is noticed, and the
+      links are underlined dim (the dim underline is chosen when a list opens
+      or at its first stale answer; a tab frozen by that build keeps its old
+      one).
 - [ ] [dev rig] **R7, on pgfmanual:** Find All `the` while reading page 900;
       F3 lands on page 900's match, key repeat through 200 rows keeps up, and
       while the index builds the list's line counts the pages indexed and
