@@ -130,6 +130,21 @@ def find_line(v):
         else v.view._status.get("pdfpane_find")
 
 
+# The page a current-match line names, in every form of listing.count_words
+# ("match K of M (page P)", "...; page P, i of n on that page", "page P,
+# match i of n on that page; at least F in all so far"): None for another
+# line. Since the count, the line's words are listing's, so a row asks the
+# page, the cursor and the note, not the exact string.
+_LINE_PAGE = re.compile(r"^PdfPane: '.*' -- (?:match [\d,]+ of .*?"
+                        r"(?:\(page (\d+)\)|; page (\d+),)|page (\d+), "
+                        r"match )")
+
+
+def line_page(line):
+    match = _LINE_PAGE.match(line or "")
+    return int(next(g for g in match.groups() if g)) if match else None
+
+
 ROWS = []
 
 
@@ -541,7 +556,7 @@ def a_step_is_served_first():
           "14 ... 20, then 0", before == [14, 15, 16, 17, 18, 19, 20, 0],
           repr(before))
     check("I6 and it answers p. 5",
-          "page 5," in (find_line(v) or ""), repr(find_line(v)))
+          line_page(find_line(v)) == 5, repr(find_line(v)))
     v.close()
 
 
@@ -574,8 +589,9 @@ def the_note():
                and reads.entered[3].is_set())
         line = find_line(v) or ""
         check("I7 forward from p. 900: p. 1000 in walk order, no note",
-              line == "PdfPane: 'needle' -- page 1000, match 1 of 1 on "
-              "that page", repr(line))
+              line_page(line) == 1000 and v.search.cursor == (999, 0)
+              and len(v.search.resolved.get(999) or ()) == 1
+              and "skipped" not in line, repr(line))
         check("I7 with pages 1025-1300 and 1-896 not indexed",
               1023 in v.line_boxes and 1024 not in v.line_boxes
               and 895 not in v.line_boxes,
@@ -583,9 +599,9 @@ def the_note():
         v.step_search(1)
         line = find_line(v) or ""
         check("I7 Find Next: p. 898, past 276 + 896 pages not indexed",
-              line == "PdfPane: 'needle' -- page 898, match 1 of 1 on that "
-              "page  (skipped 1172 pages that were not indexed yet)",
-              repr(line))
+              line_page(line) == 898 and v.search.cursor == (897, 0)
+              and line.endswith("  (skipped 1172 pages that were not "
+                                "indexed yet)"), repr(line))
     finally:
         for event in reads.hold_nth.values():
             event.set()
@@ -603,7 +619,7 @@ def the_note():
     line = find_line(v) or ""
     check("I7 65 pages, from p. 64, p. 65 not indexed: one page, singular",
           line.endswith("(skipped 1 page that was not indexed yet)")
-          and "page 10," in line, repr(line))
+          and line_page(line) == 10, repr(line))
     v.close()
 
 
@@ -641,7 +657,8 @@ def the_window():
               repr(stale[:5]))
         line = find_line(v) or ""
         check("I8 the find answers on the new document",
-              line.startswith("PdfPane: 'the' -- page "), repr(line))
+              line_page(line) is not None
+              and line.startswith("PdfPane: 'the' -- "), repr(line))
     finally:
         v.close()
 
@@ -953,7 +970,7 @@ def parked_before_a_reload():
         settle(v, lambda: False, timeout=0.3)
         line = find_line(v) or ""
         check("I16 after _reloaded the walk answers on the new document",
-              line.startswith("PdfPane: 'Wicks' -- page 1,")
+              line_page(line) == 1 and line.startswith("PdfPane: 'Wicks'")
               and v._pending_step is None,
               "%r pending=%s" % (line, v._pending_step))
     finally:

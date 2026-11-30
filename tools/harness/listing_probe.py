@@ -103,6 +103,32 @@ def find_line(v):
         or getattr(v.view, "_status", {}).get("pdfpane_find")
 
 
+#: The walk's own progress words: a line holding one says a walk is
+#: searching, which a list's read must never put over the walk's answer.
+PROGRESS_WORDS = ("searching", "could not be read together",
+                  "searching the rest", "search stopped at page")
+
+
+def the_cursors_line(v, text):
+    """Is `text` the walk's answer as the cursor says it now -- the
+    current-match line _set_cursor writes (with the count, which goes on
+    after the answer: the line is said again as it moves) -- and no
+    progress line? The class-1 guard of R6-F3 and R7-09, kept through the
+    count's re-say."""
+    if not text or v.search is None or v.search.cursor is None:
+        return False
+    said = v._cursor_said
+    return (not any(word in text for word in PROGRESS_WORDS)
+            and text == v._cursor_line(said[1] if said else 0))
+
+
+def match_line(text):
+    """A current-match line as said at its moment (the count moves it on
+    after): the walk's answer, no progress words."""
+    return bool(text) and not any(word in text for word in PROGRESS_WORDS) \
+        and ("' -- match " in text or "' -- page " in text)
+
+
 def pump(v, seconds):
     settle(v, lambda: False, timeout=seconds)
 
@@ -1660,8 +1686,11 @@ def _():
         v._set_search_status = lambda text: said.append(text) or real(text)
         v._deliver_hits([6, 7], None, "a list's batch")
         pump(v, 0.2)
-        check("R7-09 after the answer, a list's batch failure says nothing",
-              not said and v.view._st.get("pdfpane_find") == answer,
+        check("R7-09 after the answer, a list's batch failure puts no walk "
+              "line over it: the key is the cursor's line",
+              match_line(answer)
+              and all(match_line(text) for text in said)
+              and the_cursors_line(v, v.view._st.get("pdfpane_find")),
               repr((answer, said)))
     finally:
         done_closing(v)
@@ -2107,11 +2136,18 @@ def _():
                 settle(v, lambda: sub is None or sub.final is not None, 20)
                 pump(v, 0.6)
                 after = v.view._st.get("pdfpane_find")
-                if after != walk or "searching the rest" in (after or ""):
+                # The count says the answer again as it moves (its re-say):
+                # the key must still be the cursor's line, never a walk's
+                # progress line.
+                if v.search.cursor is None:
+                    ok = after == walk          # "no match": as it was
+                else:
+                    ok = the_cursors_line(v, after)
+                if not ok or "searching the rest" in (after or ""):
                     bad.append((round_, query, walk, after))
                 v.list_close("w1")
         last = sink.last.line if sink.last is not None else ""
-        check("R6-F3 the list's reads leave the walk's answer as it was",
+        check("R6-F3 the list's reads leave the key the cursor's line",
               not bad, repr(bad[:2]))
         check("R6-F3 the list says the unreadable page in its own status",
               "could not be read" in last, repr(last))

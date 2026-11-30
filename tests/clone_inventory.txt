@@ -866,3 +866,5 @@ core/findui.py:291	viewer_ready	id.keyed	_ACTIVE[id]	N	a window's (or a widget's
 core/findui.py:291	viewer_ready	id.keyed	in _ACTIVE	N	a window's (or a widget's) state, not a view's
 core/findui.py:291	viewer_ready	timer.any	lambda window=window, each=each: _land(window, each)	P	the landing's half for that view of the buffer (a clone its own)
 core/viewer.py:4479	Viewer._loaded	viewer.bare.self.view	arg of findui.viewer_ready	B	viewer_ready walks every view of the buffer
+core/viewer.py:7168	Viewer._count_in_front	x.view	sheet.view	N	the active window's front sheet, asked whether it is a view of this buffer (the count's in-front test): not a Viewer's view
+core/viewer.py:12734	Viewer.poll	timer.any	self._count_resume	B	the count's resume: the Viewer's (the buffer's), whatever view is in front

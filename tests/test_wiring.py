@@ -4767,6 +4767,8 @@ STATE = {
                 "_DEFER_TO": "restart", "_next_check": "restart",
                 "_objects_left": "restart"},
     "clipboard": {"_OURS": "restart", "LINUX_TOOLS": "constant"},
+    # The find line's count wording (count design rev 2, section 2).
+    "listing": {"_COUNT_FORMS": "constant", "_CAP_NOTES": "constant"},
     "printing": {"READER_STATE": "constant", "_instance": "restart",
                  "_job": "restart", "_last_stamp": "restart",
                  "_running_folder": "restart"},

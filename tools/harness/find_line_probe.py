@@ -1,6 +1,8 @@
 """The stale find line (stale-find design, 'Round 2 -- build spec' with the
 spec check's amendments, R2.4's headless rows): the find key `pdfpane_find`
-says the search's current match as "page N, match i of n on that page",
+says the search's current match with the count, in listing's form ("match K
+of M (page N)", "... of at least M so far", "page N, match i of n on that page;
+at least F in all so far"), its K and M checked against the fixture's needles,
 derived from the session's cursor by Viewer._set_cursor and only there; a
 progress line stands only while a step is pending; an event line expires
 after FIND_STATUS_MS unless something was written since; no transient copy
@@ -8,14 +10,17 @@ of a search's line but the prompt's for a key the reader cannot see; and a
 new Viewer starts with no find line. Rows H-word, H-unread, H-move, H-top,
 H-clone, H-esc, H-copy, H-prompt, H-toggle, H-early, H-timer, H-expire,
 H-live, H-reload, H-index-reload, H-index-short, H-follow-note, H-list-new,
-H-list-pending, H-preview, H-nonlive, H-heir, H-carried, H-subplus. H-stuck
+H-list-pending, H-preview, H-nonlive, H-heir, H-carried, H-subplus,
+H-strict (the invariant's vacuity controls). H-stuck
 is savenet_probe's STUCK_ERASED rows, unchanged. `find_line_probe.py H-word
 H-move` runs those rows.
 
 The invariant line_is_true(viewer) is checked after every step, on every
 live place:
-  (i)   a current-match line names cursor page + 1 and ordinal + 1, and the
-        session's n for that page when the page is read;
+  (i)   a current-match line names cursor page + 1 (and ordinal + 1 and the
+        session's n for that page where its form says them), and its K, M
+        and "at least" are true against the fixture's own needles
+        (_count_wrong);
   (ii)  no find line says "this page" or "here";
   (iii) a progress line stands only while a step is pending;
   (iv)  a current-match line stands only while a search and its cursor do.
@@ -56,8 +61,70 @@ KEY = V.FIND_STATUS_KEY
 RUNS = int(os.environ.get("FIND_LINE_RUNS", "3"))
 ROWS = []
 
-CURRENT = re.compile(r"^PdfPane: (?P<q>'.*') -- page (?P<page>\d+), match "
-                     r"(?P<i>\d+)(?: of (?P<n>\d+))? on (?:that|this) page")
+# The current-match line in every form listing.count_words says (count design
+# rev 2, section 2; COUNT_FORM "short" or "long"), and the unread-page form:
+#   'q' -- match K of [at least ]M[ on the pages that could be read][ so far]
+#          (page P)                         -- short
+#          ; page P, I of N on that page    -- long
+#   'q' -- page P, match I of N on that page; [at least ]F in all[...]
+#   'q' -- page P, match I on that page     -- a page not read yet
+# CURRENT.match(text) answers one object for all of them: group("page"),
+# group("i") and group("n") where the form says them, group("k"), ("m"),
+# ("least"), ("rd") where it counts. Moved to listing's forms after the
+# count's attack (surfaces F4): the old regex matched none of the new line,
+# so (i) and (iv) were blind to it.
+_K_FORM = re.compile(
+    r"^PdfPane: (?P<q>'.*') -- match (?P<k>[\d,]+) of (?P<least>at least )?"
+    r"(?P<m>[\d,]+)(?P<rd> on the pages that could be read)?"
+    r"(?P<sofar> so far)?(?: \(page (?P<page>\d+)\)|; page (?P<lpage>\d+), "
+    r"(?P<li>\d+) of (?P<ln>\d+) on that page)")
+_NO_K_FORM = re.compile(
+    r"^PdfPane: (?P<q>'.*') -- page (?P<page>\d+), match (?P<i>\d+)"
+    r"(?: of (?P<n>\d+))? on (?:that|this) page"
+    r"(?:; (?P<least>at least )?(?P<f>[\d,]+) in all(?P<rd> on the pages "
+    r"that could be read)?(?P<sofar> so far)?)?")
+
+
+class _Current:
+    """CURRENT: one match() over every form of the current-match line."""
+
+    class Match:
+        def __init__(self, m, counted):
+            self._m, self.counted = m, counted
+
+        def group(self, name):
+            d = self._m.groupdict()
+            if name == "page":
+                return d.get("page") or d.get("lpage")
+            if name == "i":
+                return d.get("i") or d.get("li")
+            if name == "n":
+                return d.get("n") or d.get("ln")
+            return d.get(name)
+
+    def match(self, text):
+        m = _K_FORM.match(text or "")
+        if m:
+            return self.Match(m, True)
+        m = _NO_K_FORM.match(text or "")
+        return self.Match(m, False) if m else None
+
+
+CURRENT = _Current()
+
+
+def only_match(page):
+    """The line of a search whose one match is on `page` (1-based), every
+    page known: in listing's form, whichever COUNT_FORM is."""
+    from PdfPane.core import listing
+    return "PdfPane: 'needle' -- " + listing.count_words(
+        pdftext.Tally(1, 1, 1, False, False), page - 1, 0, 1)
+
+
+def names(text, page):
+    """Is `text` a current-match line naming `page` (1-based)?"""
+    match = CURRENT.match(text)
+    return match is not None and int(match.group("page")) == page
 PROGRESS = ("PdfPane: searching", "could not be read together",
             "searching the rest", "search stopped at page")
 
@@ -91,15 +158,63 @@ def line_is_true(v):
         if match:
             if cursor is None:
                 return False, "(iv) %r with cursor None" % text
-            page, i = int(match.group("page")), int(match.group("i"))
-            if (page, i) != (cursor[0] + 1, cursor[1] + 1):
-                return False, "(i) %r names %s, cursor %s" % (
-                    text, (page, i), cursor)
+            page = int(match.group("page"))
+            if page != cursor[0] + 1:
+                return False, "(i) %r names page %d, cursor %s" % (
+                    text, page, cursor)
+            if match.group("i") is not None \
+                    and int(match.group("i")) != cursor[1] + 1:
+                return False, "(i) %r names match %s, cursor %s" % (
+                    text, match.group("i"), cursor)
             hits = session.resolved.get(cursor[0])
             if hits and match.group("n") is not None \
                     and int(match.group("n")) != len(hits):
                 return False, "(i) %r: n is not %d" % (text, len(hits))
+            wrong = _count_wrong(v, match, cursor)
+            if wrong:
+                return False, wrong
     return True, repr([key_of(p.view) for p in v.live_places()])
+
+
+def _number(text):
+    return int(text.replace(",", ""))
+
+
+def _count_wrong(v, match, cursor):
+    """K and M against the fixture's own needles (FakeBackend.needles:
+    page -> how many times it says "needle"), independent of the session:
+    K = the matches on the pages before the cursor's + its ordinal + 1; a
+    total M (no "at least") = all of them on the pages that could be read;
+    an "at least" never more. None when true, or when the backend has no
+    needles or the search is not a plain "needle" (attack surfaces F4's
+    oracle)."""
+    needles = getattr(v.backend, "needles", None)
+    session = v.search
+    if needles is None or session.query != "needle" or session.flags.regex:
+        return None
+    n = v.n_pages()
+    unreadable = set(v.unreadable_pages) | set(session.failed)
+    truth = {p: c for p, c in needles.items()
+             if 0 <= p < n and p not in unreadable}
+    total = sum(truth.values())
+    if match.counted:
+        k = _number(match.group("k"))
+        want_k = sum(c for p, c in truth.items() if p < cursor[0]) \
+            + cursor[1] + 1
+        if k != want_k:
+            return "(K) %r: K is not %d (cursor %s)" % (
+                match._m.string, want_k, cursor)
+        m = _number(match.group("m"))
+        if not match.group("least") and m != total:
+            return "(M) %r: M is not %d" % (match._m.string, total)
+        if match.group("least") and m > total:
+            return "(M) %r: at least %d > %d" % (match._m.string, m, total)
+    elif match.group("f") is not None:
+        f = _number(match.group("f"))
+        if (match.group("least") and f > total) or (
+                not match.group("least") and f != total):
+            return "(F) %r: %d against %d" % (match._m.string, f, total)
+    return None
 
 
 def invariant(label, v):
@@ -137,13 +252,13 @@ def search_lines():
 
 @row("H-word")
 def _():
-    """Routes 1, 2: a hit on p.15 says "page 15, match 1 of 1 on that page".
+    """Routes 1, 2: a hit on p.15 says the count's line naming page 15
+    (listing.count_words: "match 1 of 1 (page 15)" in the short form).
     Revert: the old format string ("on this page")."""
     s = Scene(needles={14: 1}, n_pages=40, press=False)
     try:
         walked(s)
-        check("H-word the key", key_of(s.view) ==
-              "PdfPane: 'needle' -- page 15, match 1 of 1 on that page",
+        check("H-word the key", key_of(s.view) == only_match(15),
               repr(key_of(s.view)))
         invariant("H-word", s.v)
     finally:
@@ -269,8 +384,7 @@ def _():
         v.tab_place.goto(40)
         settle(v, lambda: False, 0.05)
         check("H-clone the line on both views",
-              key_of(s.view) == key_of(clone) ==
-              "PdfPane: 'needle' -- page 15, match 1 of 1 on that page",
+              key_of(s.view) == key_of(clone) == only_match(15),
               repr((key_of(s.view), key_of(clone))))
         invariant("H-clone", v)
     finally:
@@ -735,8 +849,7 @@ def _():
         check("H-list-pending the cursor's line replaces 'searching'",
               parked and s.v._pending_step is None
               and s.v.search.cursor == cursor
-              and key_of(s.view) == "PdfPane: 'needle' -- page %d, match 1 "
-              "of 1 on that page" % (cursor[0] + 1),
+              and names(key_of(s.view), cursor[0] + 1),
               repr((parked, cursor, key_of(s.view))))
         invariant("H-list-pending", s.v)
     finally:
@@ -763,9 +876,8 @@ def _():
             r = lst.rows[index]
             check("H-preview row %d: the cursor and the line follow it"
                   % index, s.v.search.cursor == (r.page, r.ordinal)
-                  and CURRENT.match(key_of(s.view))
-                  and "page %d, match %d of" % (r.page + 1, r.ordinal + 1)
-                  in key_of(s.view), repr((s.v.search.cursor,
+                  and names(key_of(s.view), r.page + 1),
+                  repr((s.v.search.cursor,
                                            key_of(s.view))))
             invariant("H-preview row %d" % index, s.v)
         lst.escape()
@@ -889,6 +1001,53 @@ def _():
     finally:
         if new is not None:
             done_closing(new)
+        s.close()
+
+
+@row("H-strict")
+def _():
+    """The invariant can fail (the count's attack, surfaces F4: the old
+    CURRENT matched none of the count's line, so line_is_true passed it
+    blind). Each planted key must make line_is_true False: a count line with
+    no cursor, one naming another page, a wrong K, a wrong total, an "at
+    least" over the needles, and the no-K form naming another match. The
+    walked line itself must pass."""
+    s = Scene(needles={3: 2, 14: 1}, n_pages=20, press=False)
+    try:
+        walked(s)
+        v = s.v
+        settle(v, lambda: v.search.cursor == (3, 0), 5)
+        ok_walked, detail = line_is_true(v)
+        check("H-strict the walked line passes", ok_walked
+              and CURRENT.match(key_of(s.view)) is not None, detail)
+        planted = [
+            ("no cursor", None, "PdfPane: 'needle' -- match 1 of 3 (page 4)"),
+            ("another page", (3, 0),
+             "PdfPane: 'needle' -- match 1 of 3 (page 15)"),
+            ("a wrong K", (3, 0), "PdfPane: 'needle' -- match 2 of 3 "
+             "(page 4)"),
+            ("a wrong total", (3, 0), "PdfPane: 'needle' -- match 1 of 4 "
+             "(page 4)"),
+            ("an 'at least' over", (3, 0), "PdfPane: 'needle' -- match 1 "
+             "of at least 5 so far (page 4)"),
+            ("the long form's ordinal", (3, 0), "PdfPane: 'needle' -- match "
+             "1 of 3; page 4, 2 of 2 on that page"),
+            ("the no-K form's ordinal", (3, 0), "PdfPane: 'needle' -- page "
+             "4, match 2 of 2 on that page; at least 2 in all so far"),
+            ("the no-K form's 'at least'", (3, 0), "PdfPane: 'needle' -- "
+             "page 4, match 1 of 2 on that page; at least 9 in all so far"),
+        ]
+        cursor = v.search.cursor
+        for label, at, text in planted:
+            v.search.cursor = at
+            for place in v.live_places():
+                place.set_status(KEY, text)
+            ok, detail = line_is_true(v)
+            check("H-strict %s: line_is_true is False" % label, not ok,
+                  "%r -> %s" % (text, detail))
+        v.search.cursor = cursor
+        v._set_cursor(cursor)
+    finally:
         s.close()
 
 

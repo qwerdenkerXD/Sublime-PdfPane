@@ -160,10 +160,21 @@ class Session:
         self.query, self.flags = query, flags or T.PLAIN
         self.candidates, self.resolved, self.failed = set(), {}, set()
         self.cursor = None
+        # The count's half (count design rev 2): pages counted, none here.
+        self.counted = {}
 
     def absorb(self, probes):
         """An index chunk delivered to the search (the prompt half's real
         document indexes on a worker thread). Nothing here searches it."""
+
+    def tally(self, unreadable=(), index_open=True):
+        """The count as far as it goes: nothing known here, nothing to come
+        that this fake would ever count (no count reads: count_batch)."""
+        return T.Tally(0, None, None, False, False)
+
+    def count_batch(self, cost, budget, max_pages, busy=()):
+        """No count read: this fake searches nothing."""
+        return []
 
 
 def posix_engine(text, pattern, start, flags):

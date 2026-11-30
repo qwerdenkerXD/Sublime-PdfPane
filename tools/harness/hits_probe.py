@@ -217,13 +217,20 @@ check("a search for 'the' has a cursor and its page's rects", found,
 page = v2.search.cursor[0] if v2.search.cursor else 0
 if not found:                           # nothing below can mean anything
     raise SystemExit(1)
+# A dense page stands in: the rects AND the hits forty times over, as one
+# read of a real dense page writes both (_deliver_hits), so the line's
+# count of the page and its bands agree (the count's attack, surfaces F5).
 v2.text_rects[page] = (v2.text_rects[page][0],
                        v2.text_rects[page][1] * 40)
+v2.search.resolved[page] = v2.search.resolved[page] * 40
 v2._html.pop(page, None)
 v2.html(page)
 line = v2._cursor_line()
+dense_hits = len(v2.search.resolved[page])
 check("the status line says when the cap bit",
-      "  (at most %d of them marked)" % V.MAX_HIT_BANDS in line, line)
+      dense_hits == len(v2.text_rects[page][1]) > V.MAX_HIT_BANDS
+      and line.endswith(listing.cap_note(V.MAX_HIT_BANDS, dense_hits)),
+      line)
 v2.close()
 
 # ------------------------------------------------- 4. one bad page of eight
@@ -297,7 +304,13 @@ v5.start_search("After the failed page")
 wait(v5, lambda: "page 70" in v5.view._st.get("pdfpane_find", ""))
 hit = v5.view._st.get("pdfpane_find", "")
 check("a phrase on the page AFTER it is found", "page 70" in hit, hit)
-check("and a hit carries no note", "could not be read" not in hit, hit)
+# The note goes only with a total of the pages that could be read (his
+# answer, 2026-11-30: the line then carries the total), never with a bare hit
+# or an "at least ... so far".
+check("and a hit carries the note only with the readable total",
+      "could not be read" not in hit
+      or ("on the pages that could be read" in hit and "so far" not in hit),
+      hit)
 
 v5.start_search("zqxjvwkp")
 wait(v5, lambda: "no match" in v5.view._st.get("pdfpane_find", ""))

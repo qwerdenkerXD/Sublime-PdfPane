@@ -1035,7 +1035,12 @@ def _rows_of(lines):
 XML_PIECE = 1 << 16
 
 
-def _xml_tree(text):
+class Stopped(Exception):
+    """A parse its caller asked to stop (parse_xml's `stop`): the count's
+    read, which every other text job comes before."""
+
+
+def _xml_tree(text, stop=None):
     """ET.fromstring(text), fed to expat in XML_PIECE pieces: the same parser,
     the same tree, the same ParseError (expat counts lines across feeds).
 
@@ -1052,10 +1057,12 @@ def _xml_tree(text):
     for at in range(0, len(text), XML_PIECE):
         parser.feed(text[at:at + XML_PIECE])
         courtesy()
+        if stop is not None and stop():
+            raise Stopped()
     return parser.close()
 
 
-def parse_xml(data):
+def parse_xml(data, stop=None):
     """mutool `-F stext` -> [Page] with a box per character and a page size.
 
     Returned in document order, same as parse_json. The `id` attribute holds
@@ -1064,9 +1071,11 @@ def parse_xml(data):
     """
     if isinstance(data, bytes):
         data = data.decode("utf-8", "replace")
-    root = _xml_tree(well_formed(data))
+    root = _xml_tree(well_formed(data), stop)
     pages = []
     for page_el in root.iter("page"):
+        if stop is not None and stop():
+            raise Stopped()
         merged = []
         blocks = []
         # PER BLOCK, and that boundary is load-bearing. mutool's <line> is a
@@ -1879,6 +1888,26 @@ NEED = "need"           # (NEED, page) -- fetch this page's XML and come back
 PENDING = "pending"     # (PENDING, indexed, total) -- index incomplete
 NONE = "none"           # (NONE,) -- searched everything, nothing there
 
+# The count (~/.claude-scratch/pdfpane/count/design.md rev 2): what the find
+# line may say about every match of the search, never more than is true. The
+# count is of the pages that could be read (his answer, 2026-11-30): a page
+# whose text could not be read -- the index's, the XML's, or a page the failed
+# index never reached -- holds nothing the walk can stop at, as for the walk.
+#   found    -- matches on the pages known so far: a lower bound, always
+#               true, because a page is counted from the same XML and the
+#               same search_page the walk stops on;
+#   total    -- found, once no page is still to come (every page known or
+#               unreadable): the walk's whole cycle -- else None;
+#   ordinal  -- the cursor's match in page order, 1-based, once no page
+#               before the cursor's is still to come -- else None;
+#   counting -- some page is still to come: the line's "so far";
+#   partial  -- some page could not be read: a total is "on the pages that
+#               could be read", with its note.
+#: count_of's answer for a page whose text could not be read in this version.
+UNREADABLE = "unreadable"
+Tally = collections.namedtuple("Tally",
+                               "found total ordinal counting partial")
+
 
 class SearchSession:
     """Where the search cursor is, and which page to look at next.
@@ -1908,6 +1937,11 @@ class SearchSession:
         self.candidates = set()     # pages the filter proposes
         self.resolved = {}          # page -> [Hit], empty meaning "looked, none"
         self.failed = set()         # pages whose text could not be read
+        # page -> how many matches, for candidates read by the count only
+        # (no rects, no Hit objects kept: a count of "e" over 1,321 pages is
+        # millions of hits). A page in `resolved` is never in here: its
+        # hits are the one source (record_page drops the count).
+        self.counted = {}
         self.cursor = None          # (page, index into resolved[page])
         # The current match as it was when the document was reloaded (D1b):
         # (page, ordinal, that page's hits as read -- None if it was never
@@ -1967,7 +2001,21 @@ class SearchSession:
         normal and must be remembered, or it is asked for again forever.
         """
         self.resolved[page] = list(hits)
+        self.counted.pop(page, None)
         self.failed.discard(page)
+
+    def record_count(self, page, n):
+        """The count's answer for a candidate page: its number of matches,
+        from the same XML read and search_page as record_page's hits. Kept
+        only while the page has no hits recorded, which win. A page with
+        none is recorded as read with none (record_page's []): the walk and
+        a list then never read it again, as for any false candidate."""
+        if page in self.resolved or page in self.failed:
+            return
+        if n:
+            self.counted[page] = int(n)
+        else:
+            self.record_page(page, [])
 
     def mark_failed(self, page):
         """A page whose text could not be read. Never asked for again.
@@ -1977,6 +2025,7 @@ class SearchSession:
         """
         self.failed.add(page)
         self.resolved.pop(page, None)
+        self.counted.pop(page, None)
 
     def forget(self):
         """Drop everything derived from the document, keeping the query and
@@ -1994,6 +2043,7 @@ class SearchSession:
         self.indexed.clear()
         self.candidates.clear()
         self.resolved.clear()
+        self.counted.clear()
         self.failed.clear()
         self.cursor = None
 
@@ -2158,4 +2208,78 @@ class SearchSession:
             if (page in self.candidates and page not in self.failed
                     and page not in self.resolved):
                 out.append(page)
+        return out
+
+    # -- the count --------------------------------------------------------
+
+    def count_of(self, page, unreadable=(), index_open=True):
+        """How many matches the walk stops at on `page`; UNREADABLE for a
+        page whose text could not be read in this version -- the index's
+        (`unreadable`), the XML's (`failed`), or not indexed while the index
+        can index no more (`index_open` False: it failed); None while it is
+        still to come -- not indexed yet, or a candidate not read yet. A page
+        the index proposes nothing for is 0 -- the filter can widen, never
+        miss (candidate_pages)."""
+        if page in self.failed or page in unreadable:
+            return UNREADABLE
+        hits = self.resolved.get(page)
+        if page not in self.indexed:
+            # A page read before its index chunk landed (a list's preview
+            # after a reload, a hand-made session) is known by its hits:
+            # the filter cannot miss it once it is indexed.
+            if hits is not None:
+                return len(hits)
+            return None if index_open else UNREADABLE
+        if page not in self.candidates:
+            return 0
+        if hits is not None:
+            return len(hits)
+        return self.counted.get(page)
+
+    def tally(self, unreadable=(), index_open=True):
+        """The count as far as it goes (Tally above). `unreadable`: the
+        pages the index could not read; `index_open`: the index may still
+        index more pages (False once it failed). O(n_pages): one pass, made
+        only when the line is said."""
+        found = 0
+        to_come_before = False          # a page before the cursor's to come
+        to_come = False
+        partial = False
+        cursor_page = self.cursor[0] if self.cursor is not None else None
+        before = 0
+        for page in range(self.n_pages):
+            if page == cursor_page:
+                to_come_before = to_come
+                before = found
+            n = self.count_of(page, unreadable, index_open)
+            if n is None:
+                to_come = True
+            elif n is UNREADABLE:
+                partial = True
+            else:
+                found += n
+        ordinal = None
+        if cursor_page is not None and not to_come_before \
+                and self.current() is not None:
+            ordinal = before + self.cursor[1] + 1
+        return Tally(found, None if to_come else found, ordinal, to_come,
+                     partial)
+
+    def count_batch(self, cost, budget, max_pages, busy=()):
+        """The count's next read: candidate pages in page order that are
+        indexed, readable as far as is known, and not counted, resolved or
+        `busy` (queued or in flight elsewhere), up to `budget` of
+        `cost(page)` (its XML's estimated size) and `max_pages` -- at least
+        one page. [] when there is nothing to count."""
+        out, spent = [], 0
+        for page in range(self.n_pages):
+            if page not in self.candidates or page in self.failed \
+                    or page in self.resolved or page in self.counted \
+                    or page in busy:
+                continue
+            price = cost(page)
+            if out and (spent + price > budget or len(out) >= max_pages):
+                break
+            out.append(page)
+            spent += price
         return out

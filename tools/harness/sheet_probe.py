@@ -30,7 +30,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sublime
 import PdfPane.core.viewer as V
 import PdfPane.core.pdfpane as P
-from PdfPane.core import declined, pdftext
+from PdfPane.core import declined, listing, pdftext
 from PdfPane.core.renderer import PageAnnotation
 from pages_fixture import raster, make, Calls, Session, hits_on, memo_stale
 
@@ -501,11 +501,13 @@ row("c6-6", c6_6)
 
 # -- c6-7 the cap note ------------------------------------------------------
 # A placeholder page with 600 hits, delivered through _deliver_hits; a find
-# step lands on it: "(at most 500 of them marked)". The same with the gate
+# step lands on it: the cap's note in listing's form (cap_note: "(at most 500
+# of that page's 600 marked)" in the short form). The same with the gate
 # closed through the product; reopened, the raster arrives: 500 bands, the
 # line unchanged. Reverts: _cursor_line reading _hits_capped; the old words.
 
-CAP = "  (at most %d of them marked)" % V.MAX_HIT_BANDS
+def CAP(hits):
+    return listing.cap_note(V.MAX_HIT_BANDS, hits)
 
 
 def deliver_hits(v, page, count):
@@ -535,7 +537,7 @@ def c6_7(how):
     shown = pushed(v, page)
     check("c6-7 %s a find step onto a placeholder with 600 hits: the line "
           "ends with the cap" % (how or "open:"),
-          line.endswith(CAP) and v.sheet(page)[1] == V.SHEET_PLACEHOLDER
+          line.endswith(CAP(600)) and v.sheet(page)[1] == V.SHEET_PLACEHOLDER
           and hit_bands(shown) == 0, "%r, %d bands up" % (line,
                                                           hit_bands(shown)))
     if how:
@@ -562,10 +564,12 @@ def c6_7_more():
     deliver_hits(v, 2, 600)
     deliver_hits(v, 5, 400)
     line = step_onto(v, 2, 0)
-    check("c6-7 the same words on a raster page", line.endswith(CAP), line)
+    check("c6-7 the same words on a raster page", line.endswith(CAP(600)),
+          line)
     line = step_onto(v, 5, 0)
     check("c6-7 a page with 400 hits gets no note",
-          "of them marked" not in line and line.endswith("on that page"),
+          "marked)" not in line
+          and ("(page 6)" in line or "page 6," in line),
           line)
     v.close()
 

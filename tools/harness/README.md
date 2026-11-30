@@ -893,11 +893,16 @@ job in flight — that is how the links race above was reproduced.
 - `find_line_probe.py` — **the stale find line** (stale-find design,
   Round 2, R2.4's headless rows H-word ... H-subplus; `find_line_probe.py
   H-word H-move` runs those only), on matches_probe's fakes, every row
-  three times (`FIND_LINE_RUNS` changes it). The find key says "page N,
-  match i of n on that page", derived from the cursor by `_set_cursor`:
-  after every step, on every live place, `line_is_true` (the line names
-  the cursor and its page's n, no "this page" or "here", a progress line
-  only while a step is pending, a match line only with a cursor). The
+  three times (`FIND_LINE_RUNS` changes it). The find key says the current
+  match with the count, in `listing.count_words`' form ("match K of M (page
+  N)", "... of at least M so far", "page N, match i of n on that page; at
+  least F in all so far"), derived from the cursor by `_set_cursor`: after
+  every step, on every live place, `line_is_true` (the line names the
+  cursor's page, and its ordinal and n where its form says them; K, M and
+  "at least" true against the fixture's needles, `_count_wrong`; no "this
+  page" or "here", a progress line only while a step is pending, a match
+  line only with a cursor). H-strict plants false lines and requires
+  `line_is_true` to refuse each (its vacuity controls). The
   moves (goto, PageDown, Back/Forward, a link, the outline, a forward
   search's reveal, a scroll), the top-third hit and a clone, Escape and
   the absent transient copy (the prompt's kept only with another view in
@@ -908,6 +913,18 @@ job in flight — that is how the links race above was reproduced.
   a new query
   or over a pending step, a preview and its put-back, a non-live follow's
   6 s, and the birth erase (the heir, a carried start, a load).
+
+- `count_probe.py` — **the find line's count** (count design rev 2, PLAN
+  "The find line's count"). The real Viewer and MuPDF backend; the active
+  window's active sheet is a fake set per row. R1-R19 of the design (totals
+  against a brute force over every page's XML, K along the walk, the
+  readable-pages total and its note, "so far", a key's kill, reloads, a
+  failed page, Find All's total, order and cap, the stall, 20,000 pages,
+  only the tab in front, a clone, a paused tab's F3, both forms, the cap
+  note) and the attacks' AT1 (a FreeText save mid-count), AT2 (Escape),
+  AP1/AP1N/AP2 (a paused tab costs a front test a tick, one queued at a
+  time). The [pgf] rows need TeX Live's pgfmanual and FAIL without it.
+  `count_probe.py R1 R6` runs those rows only.
 
 - `save_text_probe.py` — **our own save of a mark that draws text reads
   the text again** (the count's attack, truth 1b, 2026-11-30). mupdf draws a

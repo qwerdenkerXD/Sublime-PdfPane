@@ -254,7 +254,7 @@ get exercised despite importing `sublime`, and it is the only layer that has
 ever caught a threading or lifecycle bug in this package. Both bugs it found
 were invisible to a full green suite *and* to reading the diff twice.
 
-Fifty-four probes ship with it, and they are the only coverage the parts of
+Sixty-three probes ship with it, and they are the only coverage the parts of
 this package that talk to Sublime have. `example_probe.py` drives a search
 with the backend faked; `nav_probe.py` holds the back/forward stack and the
 remembered reading place, including the ratchet that walked it backwards one
@@ -267,8 +267,16 @@ from `tests/`; `print_probe.py` drives Print, the `html_print` it hands on
 to and the print job, with a recording delegate registered as Default's
 and the browser a recorder; `exit_probe.py` holds what runs at Sublime's
 exit, with the API down; `find_line_probe.py` holds the find line, on
-`matches_probe.py`'s fakes: "page N, match i of n on that page" derived
-from the search's cursor, true on every view after every move;
+`matches_probe.py`'s fakes: the current match with the count
+(`listing.count_words`: "match K of M (page N)", "... of at least N so
+far", "page N, match i of n on that page; at least N in all so far")
+derived from the search's cursor, its K and M checked against the
+fixture's own needles, true on every view after every move;
+`count_probe.py` holds the count itself on the real MuPDF backend (totals
+against a brute force, the walk's K, a key killing its read, a reload, a
+failed page, only the tab in front, the stall, Find All's total and cap);
+`save_text_probe.py` holds our own save of a FreeText reading the text
+again;
 `forward_line_probe.py` holds a forward search's answer on the `.tex` it was
 pressed in as well as on the PDF -- every answer the real command can get,
 kept and dropped presses, the newest press only, and when the line goes. Three drive Copy ▸ Image through the real

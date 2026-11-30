@@ -247,6 +247,74 @@ def _count(n, one, many):
     return "{:,} {}".format(n, one if n == 1 else many)
 
 
+#: The find line's count, in ONE place (count design rev 2, section 2): the
+#: wording is his to choose, and either form drops in here. "long" keeps the
+#: page's own "3 of 7"; "short" gives the page alone, which every view of the
+#: buffer shows (the line is said on all of them).
+COUNT_FORM = "short"
+_COUNT_FORMS = {
+    # K known: (the total's words, the page's words)
+    "long": ("match {k} of {m}", "; page {p}, {i} of {n} on that page"),
+    "short": ("match {k} of {m}", " (page {p})"),
+}
+#: The band cap's note for each form: "them" needs the page's own count
+#: before it.
+_CAP_NOTES = {
+    "long": "  (at most {cap} of them marked)",
+    "short": "  (at most {cap} of that page's {n} marked)",
+}
+
+
+def _n(value):
+    return "{:,}".format(value)
+
+
+def count_words(tally, page, ordinal, on_page, form=None):
+    """The find line's current match with the count (count design rev 2,
+    section 2): `tally` a pdftext.Tally, `page` and `ordinal` 0-based,
+    `on_page` the matches on that page. With COUNT_FORM "short":
+
+      match 412 of 2,880 (page 900)
+      match 412 of at least 1,960 so far (page 900)
+      match 90 of 91 on the pages that could be read (page 70)
+      page 900, match 3 of 7 on that page; at least 1,204 in all so far
+
+    "so far" while a page is still to come; "on the pages that could be
+    read" on a total some page's text is missing from (the caller adds the
+    note naming them). Every number is true when said and stays true for
+    the version: a lower bound only grows, a total is final."""
+    total_words, page_words = _COUNT_FORMS[form or COUNT_FORM]
+    here = page_words.format(p=page + 1, i=ordinal + 1, n=on_page)
+    if tally.ordinal is not None:
+        if tally.total is not None:
+            m = _n(tally.total) + (" on the pages that could be read"
+                                   if tally.partial else "")
+        else:
+            m = "at least %s so far" % _n(tally.found)
+        return total_words.format(k=_n(tally.ordinal), m=m) + here
+    tail = ("%s in all so far" % _n(tally.found) if tally.total is None
+            else "%s in all on the pages that could be read" % _n(tally.total)
+            if tally.partial else "%s in all" % _n(tally.total))
+    if tally.total is None:
+        tail = "at least " + tail
+    return "page %d, match %d of %d on that page; %s" % (
+        page + 1, ordinal + 1, on_page, tail)
+
+
+def unindexed_note(unindexed):
+    """A readable total's note for the pages a failed index never read
+    (pdftext.count_of's UNREADABLE for them): "" for none."""
+    if not unindexed:
+        return ""
+    return "  (%s not indexed: the text index failed)" % (
+        "1 page was" if unindexed == 1 else "%s pages were" % _n(unindexed))
+
+
+def cap_note(cap, on_page, form=None):
+    """The band cap's note after the count's words (viewer MAX_HIT_BANDS)."""
+    return _CAP_NOTES[form or COUNT_FORM].format(cap=cap, n=_n(on_page))
+
+
 def _listed(sub, n_pages):
     """`listed pages 1–339 of 1321, 2,880 matches`."""
     if sub.frontier <= 0:

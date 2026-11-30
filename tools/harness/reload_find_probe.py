@@ -85,10 +85,42 @@ def press(s, verb="next", timeout=30):
     return key_of(s.view)
 
 
+class Wanted:
+    """The current-match line wanted after a press: the cursor on 1-based
+    `page` and match `i`, the page read with `n` matches (when given), and
+    the line ending in `note` (the skipped-pages note). In listing's forms
+    (the count's line, either COUNT_FORM), checked against the line AND the
+    cursor, since the short form names only the page; its K and M are
+    line_is_true's (find_line_probe._count_wrong, against the needles)."""
+
+    def __init__(self, page, i, n=None, note=""):
+        self.page, self.i, self.n, self.note = page, i, n, note
+
+    def __add__(self, note):
+        return Wanted(self.page, self.i, self.n, self.note + note)
+
+    def holds(self, got, v):
+        match = FL.CURRENT.match(got)
+        session = v.search
+        cursor = session.cursor if session is not None else None
+        hits = session.resolved.get(cursor[0]) if cursor else None
+        return (match is not None and match.group("q") == "'needle'"
+                and int(match.group("page")) == self.page
+                and cursor == (self.page - 1, self.i - 1)
+                and (self.n is None or (hits is not None
+                                        and len(hits) == self.n))
+                and (got.endswith(self.note) if self.note
+                     else "skipped" not in got))
+
+    def __repr__(self):
+        return "<page %d, match %d%s%s>" % (
+            self.page, self.i, "" if self.n is None else " of %d" % self.n,
+            self.note)
+
+
 def at(page, i, n=None):
-    """The current-match line for 1-based page and match."""
-    return LINE + "page %d, match %d%s on that page" % (
-        page, i, "" if n is None else " of %d" % n)
+    """The current-match line for 1-based page and match (Wanted)."""
+    return Wanted(page, i, n)
 
 
 def land(s, page, i, verb="next"):
@@ -119,7 +151,8 @@ def reload_as(s, needles=None, n_pages=None, wait=True):
 
 def expect(label, s, line):
     got = key_of(s.view)
-    check(label, got == line, "got %r, wanted %r" % (got, line))
+    ok = line.holds(got, s.v) if isinstance(line, Wanted) else got == line
+    check(label, ok, "got %r, wanted %r" % (got, line))
     invariant(label, s.v)
 
 
@@ -648,7 +681,8 @@ def ahead_arm(label, needles, land_at, verb, reader_page):
                     if unread else "")
             # And nothing read with a match between was passed.
             missed = [p for p in between if counts.get(p)]
-            ok = (passed == unread and line.endswith(" on that page" + note)
+            ok = (passed == unread and FL.CURRENT.match(line) is not None
+                  and (line.endswith(note) if note else "skipped" not in line)
                   and not missed)
         check("%s: the line true (P %d unindexed at press: %s; answer %s)"
               % (label, P_ + 1, P_ not in indexed_at_press,

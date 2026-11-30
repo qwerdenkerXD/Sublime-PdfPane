@@ -6133,7 +6133,12 @@ class MuPdfBackend(Backend):
             found[page] = ""
         return found
 
-    def stext(self, pdf, pages, form="json", page_count=None, password=None):
+    #: stext takes a KillableRunner (the count's reads, which any other
+    #: text job kills: count/design.md).
+    stext_killable = True
+
+    def stext(self, pdf, pages, form="json", page_count=None, password=None,
+              runner=None):
         """Structured text for `pages`, raw. See pdftext for the parsers.
 
         `form` is "json" for the cheap line-level index (~1.5 KB/page, no
@@ -6152,10 +6157,17 @@ class MuPdfBackend(Backend):
         fmt = "stext.json" if form == "json" else "stext"
 
         def fetch(todo):
-            rc, out, err = run(self.argv("mutool", *(
+            argv = self.argv("mutool", *(
                 ["draw", "-o", "-", "-F", fmt] +
                 (["-p", password] if password else []) +
-                [self.path(pdf), page_spec(todo)])))
+                [self.path(pdf), page_spec(todo)]))
+            if runner is None:
+                rc, out, err = run(argv)
+            else:
+                # PrintCancelled on a kill: the caller's cancel, not the
+                # page's failure.
+                rc, out, err = runner.run(argv)
+                out = _decode(out)
             _raise_for_stderr(err, os.path.basename(pdf), password)
             return out, err
 

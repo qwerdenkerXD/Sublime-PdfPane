@@ -181,6 +181,22 @@ INDEX_AGAIN = "PdfPane: Reload indexes again"
 # one request each would be five seconds of silence on a single keypress.
 XML_BATCH = 8
 
+# The count's reads (count/design.md): candidate pages in page order, as many
+# as fit an estimated XML size -- the walk's 8-page batch of pgfmanual is
+# ~4.5 MB, so a count read holds the GIL in its C passes (decode, regex,
+# expat pieces) no longer than a walk's read does. Every other text job
+# kills it: its mutool at once, its parse at the next piece (parse_xml's
+# stop). Estimated from the index: bytes of XML per character of a page's
+# probes, plus a page's own overhead (measured: pgfmanual 56 B/char,
+# big20k ~860 B a page of 5 chars; count/design.md 3).
+COUNT_XML_BUDGET = 4 * 1000 * 1000
+COUNT_MAX_PAGES = 512
+COUNT_BYTES_PER_CHAR = 60
+COUNT_BYTES_PER_PAGE = 800
+#: A count job's answer when another job killed its read: nothing learned,
+#: its pages asked again.
+COUNT_CANCELLED = "count cancelled"
+
 # Every hit, and the one under the cursor. Alpha is what makes these usable:
 # an opaque band would hide the word it marks.
 BAND_ALL = translucent_png((255, 224, 0, 90))
@@ -878,7 +894,12 @@ SYNC_STATUS_MS = 6000
 # Two writers, and the newest write wins (stale find line, R2.1):
 #   * Viewer._set_search_status, the search's line, which stands until the
 #     next write: the current match, derived from the session's cursor by
-#     _set_cursor and only there; a progress line ("searching page N...",
+#     _set_cursor and only there, with the count (listing.count_words: "match
+#     412 of 2,880 (page 900)", "... of at least N so far", "... on the
+#     pages that could be read", or "page 900, match 3 of 7 on that page;
+#     at least N in all so far" while pages before it are still to come),
+#     said again as the count moves while the key still holds it
+#     (_resay_cursor_line); a progress line ("searching page N...",
 #     the retries, the declined "stopped"), which stands only while a step
 #     is pending; an answer ("no match", "no text layer", a bad pattern);
 #     and the index's own failure lines, true with or without a search.
@@ -886,8 +907,8 @@ SYNC_STATUS_MS = 6000
 #     a non-live row's follow, start_search's "nothing loaded"): erased
 #     after FIND_STATUS_MS unless something was written since, and then no
 #     find line until the next write.
-# Every match line names its page ("page 15, match 2 of 5 on that page"), and
-# no line says "this page" or "here": the line shows on every view of the
+# Every match line names its page ("(page 15)", "page 15, match 2 of 5 on
+# that page"), and no line says "this page" or "here": the line shows on every view of the
 # buffer, whatever page each shows. Erased also at a Viewer's birth (start) and for
 # a stuck tab (STUCK_ERASED).
 FIND_STATUS_KEY = "pdfpane_find"
@@ -3876,6 +3897,23 @@ class Viewer:
         # needs, below the index and the screen's XML, above the idle scan.
         self._xml_list = []
         self._xml_inflight = set()
+        # The count (count/design.md): the next read wanted, the pages in
+        # flight, its runner (killed by any other text job), and the pages
+        # of a failed batch, asked one at a time. Under text_cond.
+        self._count_want = []
+        self._count_inflight = set()
+        self._count_runner = None
+        self._count_split = set()
+        # The count waits while no view of this buffer is in front
+        # (_count_in_front, his answer 2026-11-30): poll asks again.
+        self._count_paused = False
+        # poll's _count_resume queued and not run yet: one at a time, so a
+        # UI stall cannot pile them up (as _repairing).
+        self._count_resume_queued = False
+        # (find_status_gen, unread_passed) of the last current-match line
+        # _set_cursor wrote: a count's answer says the line again only
+        # while the key still holds it.
+        self._cursor_said = None
         # Find All's lists, by token (their surface: a panel's window, a
         # tab's buffer), each a listing.Subscription fed by _drive_list
         # (0.4); the rows of pages read for them that some frontier has not
@@ -4789,6 +4827,8 @@ class Viewer:
         self._wake_workers()
         # A list that waited goes on (find-all 0.1: not a final stop).
         self._drive_list()
+        # And the count (count/design.md): its dropped read asked again.
+        self._queue_count()
 
     def _wake_workers(self):
         """Both workers, under their locks."""
@@ -6994,6 +7034,17 @@ class Viewer:
             del self._xml_list[:len(pages)]
             self._xml_inflight.update(pages)
             return ("xml", pages, "list")
+        # The count (count/design.md): below every other text job, above
+        # the idle scan; not while an index chunk is wanted or a delivery
+        # owed (as the list's), and every job queued while it reads kills
+        # its mutool (_preempt_count).
+        if self._count_want and self._index_want is None \
+                and not self._deliveries_owed:
+            pages = self._count_want
+            self._count_want = []
+            self._count_inflight.update(pages)
+            self._count_runner = R.KillableRunner()
+            return ("count", pages, self._count_runner)
         # Last, and only when the index is not building: the idle scan,
         # work most readers never use (C30). Any text job queued while it
         # runs kills it (_preempt_scan).
@@ -7033,12 +7084,179 @@ class Viewer:
         close() (design v4.1 10.1), and the edge out of reads-open
         (_reads_closed). Its pages go back (_book_scan);
         kill_all(0) waits for nothing, here on the thread that queued."""
+        self._preempt_count()
         runner, job = self._scan_runner, self._scan.running
         if runner is None or job is None:
             return
         if any_kind or job.kind == pictures.IDLE:
             runner.cancel()
             runner.kill_all(wait=0)
+
+    def _preempt_count(self):
+        """Called with text_cond held where a text job is queued: the
+        count's read in flight, if any, is killed -- every other job comes
+        first -- and its pages are asked again (COUNT_CANCELLED)."""
+        runner = self._count_runner
+        if runner is not None:
+            runner.cancel()
+            runner.kill_all(wait=0)
+
+    def _count_cost(self, page):
+        probes = self.index_probes.get(page) or ()
+        return COUNT_BYTES_PER_PAGE + COUNT_BYTES_PER_CHAR * sum(
+            len(probe) for probe in probes)
+
+    def _queue_count(self):
+        """UI thread: ask the worker for the count's next read, when none is
+        wanted or in flight. Never while reads are closed (the edge back
+        into `claimed` asks again through _resume_step), and never on a
+        backend that cannot read text."""
+        session = self.search
+        if session is None or not self.backend.supports_stext:
+            self._count_paused = False
+            return
+        if not self._count_in_front():
+            # Only the tab in front counts (his answer, 2026-11-30): a read
+            # asked for and not taken yet is withdrawn; one in flight runs to
+            # its end and is kept. Everything counted stays in the session;
+            # poll asks again (_count_resume) and the count goes on from
+            # the first page still to come. The tally that decides the pause
+            # runs on the edge into it only, not at every delivery a paused
+            # tab gets (the attack's F1).
+            with self.text_cond:
+                del self._count_want[:]
+            if not self._count_paused and session.tally(
+                    self.unreadable_pages,
+                    self.index_state != "failed").counting:
+                self._count_paused = True
+            return
+        self._count_paused = False
+        with self.text_cond:
+            if self._count_want or self._count_inflight:
+                return
+            busy = set(self._xml_urgent) | set(self._xml_want) \
+                | set(self._xml_solo) | set(self._xml_list) \
+                | self._xml_inflight
+        split = [page for page in sorted(self._count_split)
+                 if page not in session.counted
+                 and page not in session.resolved
+                 and page not in session.failed]
+        if split:
+            pages = split[:1]
+        else:
+            pages = session.count_batch(self._count_cost, COUNT_XML_BUDGET,
+                                        COUNT_MAX_PAGES, busy)
+        if not pages:
+            return
+        with self.text_cond:
+            self._count_want = pages
+            self._text_wake = True
+            self.text_cond.notify()
+        self._ensure_text_worker()
+
+    def _count_in_front(self):
+        """Is a view of this buffer -- the tab or a clone -- the front sheet
+        of the active window? findtarget's and pdfpane._front_view's notion
+        (the active window's active sheet), at the buffer, as _in_front: the
+        status bar, where the find line is, shows that view's keys. The
+        keyboard may be anywhere in that window (the find field, a panel,
+        the console): the sheet in front still owns the bar."""
+        window = sublime.active_window()
+        if window is None:
+            return False
+        sheet = window.active_sheet()
+        front = sheet.view() if sheet is not None else None
+        return front is not None and viewer_of(front) is self
+
+    def _count_resume(self):
+        """UI thread, from poll: the count goes on if a view of this buffer
+        is in front again, and a read not taken yet is withdrawn if none is
+        (_queue_count). While paused and still away, only the front test
+        runs: the tally that decided the pause is not made again each tick
+        (the attacks' F1/F2: 6.9 ms a tick at 20,000 pages, per paused
+        tab)."""
+        self._count_resume_queued = False
+        if self._closed:
+            return
+        if self._count_paused and not self._count_in_front():
+            return
+        self._queue_count()
+
+    def _read_counts(self, pages, query, flags, runner):
+        """The count's read, on the text worker: {page: matches} from the
+        same XML and search_page as _read_hits, without rects or snippets.
+        A kill by another job: COUNT_CANCELLED."""
+        kwargs = {"runner": runner} if getattr(
+            self.backend, "stext_killable", False) else {}
+        try:
+            raw = self.backend.stext(self.path, [p + 1 for p in pages], "xml",
+                                     page_count=self.n_pages(),
+                                     password=self.password, **kwargs)
+        except R.PrintCancelled:
+            return COUNT_CANCELLED
+        if runner.cancelled:
+            return COUNT_CANCELLED
+        if not raw:
+            raise R.RendererError("no structured text for pages %s"
+                                  % [p + 1 for p in pages])
+        try:
+            parsed = pdftext.parse_xml(raw, stop=lambda: runner.cancelled)
+        except pdftext.Stopped:
+            return COUNT_CANCELLED
+        numbers = pdftext.page_numbers(raw)
+        if len(numbers) != len(parsed):
+            raise R.RendererError(
+                "structured text for %d page(s) carried %d page number(s)"
+                % (len(parsed), len(numbers)))
+        out = {}
+        for number, page in zip(numbers, parsed):
+            pdftext.courtesy()
+            if runner.cancelled:
+                return COUNT_CANCELLED
+            out[number - 1] = len(pdftext.search_page(page, query,
+                                                      number - 1, flags))
+        return out
+
+    def _deliver_counts(self, pages, payload, error):
+        """UI thread: the count's answer for `pages`. Cancelled: nothing
+        learned. A batch that failed: its pages one at a time; one page
+        that failed: failed for the session, as the walk's read would make
+        it (mark_failed). Then the line, while it is the cursor's, and the
+        next read."""
+        with self.text_cond:
+            self._count_inflight.difference_update(pages)
+        session = self.search
+        if session is None:
+            return
+        if payload == COUNT_CANCELLED:
+            pass
+        elif error or payload is None:
+            if len(pages) > 1:
+                self._count_split.update(pages)
+            else:
+                for page in pages:
+                    session.mark_failed(page)
+                    self._count_split.discard(page)
+        else:
+            for page in pages:
+                got = payload.get(page)
+                if got is None:
+                    session.mark_failed(page)
+                else:
+                    session.record_count(page, got)
+                self._count_split.discard(page)
+        self._resay_cursor_line()
+        self._queue_count()
+
+    def _resay_cursor_line(self):
+        """The current-match line again, with the count as it is now --
+        only while the key holds the line _set_cursor last wrote for this
+        search (no event or progress line is overwritten)."""
+        said = self._cursor_said
+        if said is None or said[0] != self.find_status_gen \
+                or self.search is None or self.search.cursor is None:
+            return
+        self._set_cursor(self.search.cursor, said[1])
 
     def _run_text(self):
         """The text thread. Never touches self.cond, never touches the view.
@@ -7081,6 +7299,8 @@ class Viewer:
                         self.path, password=self.password)
                 elif job[0] == "pictures":
                     payload = self._read_pictures(job[1], job[2])
+                elif job[0] == "count":
+                    payload = self._read_counts(job[1], query, flags, job[2])
                 else:
                     payload = self._read_hits(job[1], query, flags,
                                               listing_now)
@@ -7088,6 +7308,10 @@ class Viewer:
                 error = str(e) or e.__class__.__name__
             after = file_state(self.path)   # one stat after the read (0.2)
 
+            if job[0] == "count":
+                with self.text_cond:
+                    if self._count_runner is job[2]:
+                        self._count_runner = None
             if job[0] == "pictures":
                 # Booked here, under text_cond, before the next take: the
                 # queue must know how this job ended before the worker
@@ -7266,6 +7490,21 @@ class Viewer:
             if job[0] == "xml":
                 with self.text_cond:
                     self._xml_inflight.difference_update(job[1])
+            elif job[0] == "count":
+                with self.text_cond:
+                    self._count_inflight.difference_update(job[1])
+            return
+
+        if job[0] == "count":
+            if self._text_kept(job, version, after):
+                self._deliver_counts(job[1], payload, error)
+            else:
+                # Read under a version that is gone: asked again now when
+                # reads are open (our own save), else at _reads_resumed.
+                with self.text_cond:
+                    self._count_inflight.difference_update(job[1])
+                if self.reads_open:
+                    self._queue_count()
             return
 
         if self._text_kept(job, version, after):
@@ -10621,6 +10860,12 @@ class Viewer:
             del self._xml_solo[:]
             del self._xml_list[:]
             self._xml_inflight.clear()
+            # The old search's count ends here: its read killed, its
+            # answer dropped by search_gen.
+            del self._count_want[:]
+            self._count_inflight.clear()
+            self._preempt_count()
+        self._count_split = set()
         self._list_store = {}
         if previous:
             self.repaint_pages(previous)
@@ -10632,7 +10877,9 @@ class Viewer:
             # on from where it was. A chunk in flight is not asked for
             # again: _queue_index_chunk declines while one is taken.
             self._queue_index_chunk()
-        return self.step_search(1, place)
+        said = self.step_search(1, place)
+        self._queue_count()
+        return said
 
     def step_search(self, direction, place=None):
         """`place`: the view that steps, and is scrolled to the hit (2.6b);
@@ -11283,6 +11530,12 @@ class Viewer:
         # Then Find All's lists (find-all 5, F8): F3 while a list reads is
         # answered first, and the list goes on.
         self._drive_list()
+        # And the count, last (count/design.md), and the line it is part
+        # of: every delivery can move the tally -- a page's hits recorded,
+        # a page failed after it was counted -- so the cursor's line follows
+        # while the key holds it.
+        self._queue_count()
+        self._resay_cursor_line()
 
     def _abandon_step(self):
         """Give up on an outstanding walk, without pretending to answer.
@@ -11376,9 +11629,11 @@ class Viewer:
         Bounded, because it shares one status line with the answer: one page
         is named, up to three are listed, and beyond that only the count --
         "imagine we have 20 erroneous pages and get a bible in the status
-        bar". Said only where the missing pages could change the answer, a
-        "no match" or a total, never on a hit, where the reader has already
-        found what they were looking for.
+        bar". Said only where the missing pages could change the answer: a
+        "no match", Find All's total, and the find line's count once it is a
+        total "on the pages that could be read" (his answer, 2026-11-30) --
+        on a hit's line too, since that line now carries the total. Never on
+        an "at least ... so far", which is true without it.
 
         Two kinds, one note: the pages the index could not read
         (unreadable_pages), and the candidates of `session` whose XML could
@@ -11403,7 +11658,10 @@ class Viewer:
         if self.search is None:
             return ""
         self.search.cursor = cursor
-        return self._set_search_status(self._cursor_line(unread_passed))
+        said = self._set_search_status(self._cursor_line(unread_passed))
+        self._cursor_said = ((self.find_status_gen, unread_passed)
+                             if said else None)
+        return said
 
     def _cursor_line(self, unread_passed=0):
         """The current-match line, derived from the search's cursor and
@@ -11420,8 +11678,17 @@ class Viewer:
         if not hits or not 0 <= ordinal < len(hits):
             return ("PdfPane: %r -- page %d, match %d on that page"
                     % (session.query, page + 1, ordinal + 1))
-        text = ("PdfPane: %r -- page %d, match %d of %d on that page"
-                % (session.query, page + 1, ordinal + 1, len(hits)))
+        tally = session.tally(self.unreadable_pages,
+                              self.index_state != "failed")
+        text = "PdfPane: %r -- %s" % (session.query, listing.count_words(
+            tally, page, ordinal, len(hits)))
+        if tally.partial and tally.total is not None:
+            # A total of the pages that could be read (his answer,
+            # 2026-11-30): which ones could not.
+            text += self._unreadable_note(session)
+            if self.index_state == "failed":
+                text += listing.unindexed_note(
+                    session.n_pages - len(session.indexed))
         rects = self.text_rects.get(page)
         if rects and len(rects[1]) > MAX_HIT_BANDS:
             # Every match is still walked; only the marks are bounded. Saying
@@ -11435,7 +11702,7 @@ class Viewer:
             # band until its raster lands, and this line is not written
             # again when it does. Never from _hits_capped, which only a
             # build of a page carrying its bands writes.
-            text += "  (at most %d of them marked)" % MAX_HIT_BANDS
+            text += listing.cap_note(MAX_HIT_BANDS, len(hits))
         if unread_passed:
             # A hit beats an incomplete index, but the reader is told it is
             # not the next match in reading order for certain: pages
@@ -11560,6 +11827,14 @@ class Viewer:
             del self._xml_solo[:]
             del self._xml_list[:]
             self._xml_inflight.clear()
+            # The count ends with its search, as at start_search: its read
+            # killed, nothing asked for left to be taken (the attacks' T2
+            # and S3: a read ran on 0.8 s, a wanted one was taken after).
+            del self._count_want[:]
+            self._count_inflight.clear()
+            self._preempt_count()
+        self._count_split = set()
+        self._count_paused = False
         self._list_store = {}
         if pages:
             self.repaint_pages(pages)
@@ -12253,6 +12528,7 @@ class Viewer:
         # search the line is erased all the same. The session keeps the old
         # match's place (D1b), which the next walk starts from. A parked
         # step's line is said again by reload()'s _resume_step, right after.
+        self._count_split = set()
         if self.search is not None:
             self.search.forget()
             self._set_cursor(None)
@@ -12273,6 +12549,11 @@ class Viewer:
             del self._xml_solo[:]
             del self._xml_list[:]
             self._xml_inflight.clear()
+            # The count's read too: its answer would land on the old
+            # version and be dropped (count design rev 2, 1.3).
+            del self._count_want[:]
+            self._count_inflight.clear()
+            self._preempt_count()
         for page in pages:
             self._html.pop(page, None)
         self._lists_say()
@@ -12288,6 +12569,11 @@ class Viewer:
         (the count's attack, truth 1b)."""
         self._forget_text()
         self._begin_index()
+        # The count's numbers went with forget() (`counted`): it starts
+        # again on the new text, and the line -- none now, the cursor gone
+        # -- follows the tally (the attack's T1).
+        self._queue_count()
+        self._resay_cursor_line()
 
     # What a reduced backend costs, in the order a reader would miss it.
     # `supports_stext` is the one everything is built on: no structured
@@ -12437,6 +12723,15 @@ class Viewer:
             return
         if not self.layout:
             return
+        if (self._count_paused or self._count_want) \
+                and not self._count_resume_queued:
+            # The front test, each tick, while the count waits or has a read
+            # asked for and not taken: no activation has to be heard (a
+            # window's return re-activates its find field, not the tab; an
+            # image sheet clicked away activates nothing). Leaving withdraws
+            # the read not taken; coming back goes on.
+            self._count_resume_queued = True
+            sublime.set_timeout(self._count_resume, 0)
 
         # The buffer's shape, before anything reads a measurement off it.
         #
