@@ -857,3 +857,12 @@ core/viewer.py:11653	Viewer._tick_disk	timer.any	self._say_disk	N	not bound to a
 core/viewer.py:11661	Viewer._tick_disk	timer.any	self._lists_say	N	not bound to a view (a window, the generation, a job, a search generation)
 core/pdfpane.py:6486	_judged_on	active_view	window.active_view	N	the window's own scheme, read off any view, when no PDF tab is in sight
 core/pdfpane.py:6482	_judged_on	x.view	viewer.view	B	every view of the buffer, for one in sight in the window
+core/findui.py:358	_may_land	id.keyed	_FOCUS.get	N	a window's (or a widget's) state, not a view's
+core/findui.py:358	_may_land	x.view	sheet.view	N	not a Viewer's view (pwfocus's ask, a sheet, a probe's own view)
+core/findui.py:336	_owe	id.keyed	_OWED[id]	N	a window's (or a widget's) state, not a view's
+core/findui.py:275	note_active	id.keyed	_OWED.pop	N	a window's (or a widget's) state, not a view's
+core/findui.py:291	viewer_ready	active_view	window.active_view	P	the take: the window's front view as its record, any view (a clone its own)
+core/findui.py:291	viewer_ready	id.keyed	_ACTIVE[id]	N	a window's (or a widget's) state, not a view's
+core/findui.py:291	viewer_ready	id.keyed	in _ACTIVE	N	a window's (or a widget's) state, not a view's
+core/findui.py:291	viewer_ready	timer.any	lambda window=window, each=each: _land(window, each)	P	the landing's half for that view of the buffer (a clone its own)
+core/viewer.py:4479	Viewer._loaded	viewer.bare.self.view	arg of findui.viewer_ready	B	viewer_ready walks every view of the buffer
