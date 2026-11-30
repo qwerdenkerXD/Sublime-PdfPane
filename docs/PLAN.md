@@ -194,6 +194,10 @@ X-FIND-NOTARGET (both); `_find_all` without note_active -- L-NOTARGET; viewer_re
 "no steal" plant) -- FT-BEHIND, FT-RESTART, E-RESTART, E-OVERLAY, E-FIELD, AL-RELOADFOCUS, A4b, "restart" and
 "fresh open behind the target" red.
 
+**The gate** on cf7026f (`fwd-clamp/bin/runall.sh`, MemoryMax=2000M, the Windows mutool.exe 1.28.5 set): suite
+2041 tests OK; probes 61, failing 0, none NOT RUN; pycache left 0, tmp left 15 (logs
+`~/.claude-scratch/pdfpane/findtarget/logs/gate-cf7026f/`). Every new row green twice (`logs/g1-*`, `g2-*`).
+
 **My calls (for him to overrule).**
 - The take owes rather than doing nothing: its record makes the routes answer, and the half waits for the reader's
   own activation (the attacks' fix said "record only"; owing adds the payment).
