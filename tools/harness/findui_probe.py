@@ -794,6 +794,28 @@ for route in ("the window hook", "the text hook"):
           and s.v.calls[:1] and s.v.calls[0][:2] == ("start", "lorem"),
           repr((target, host, s.window.commands, s.v.calls)))
 
+# The cure's gate (the leftovers review's R3): only a window with NO target
+# takes the hook's view. A target named by a command of ours run on a tab
+# not in front -- the console's view.run_command("pdf_pane_find") on T1
+# while T2 is the window's active view -- stays T1 through that command's
+# own show_panel and through Find... from the menu after it. Revert: the
+# gate removed (the hook's active view, T2, taken as the target).
+s = Scene(open_panel=False)                     # T1, activated
+view_t2, t2 = tab(s.window)
+reader_at(view_t2, t2, 3)
+s.window.focused = view_t2                      # T2 in front
+listener.on_activated(view_t2)
+P.PdfPaneFindCommand(s.view).run(None)          # the console, on T1
+settle()
+named = F.target_of(s.window)
+s.window.run_command("show_panel", {"panel": "find", "reverse": False})
+settle()
+check("X-FIND-NOTARGET's gate: pdf_pane_find on T1 with T2 in front, then "
+      "Find... from the menu: the target stays T1, T2 lays no suffix",
+      same(named, s.view) and same(F.target_of(s.window), s.view)
+      and s.v.host_page == READER and t2.host_page is None,
+      repr((named, F.target_of(s.window), s.v.host_page, t2.host_page)))
+
 # -- a button: the landing's frame, then act at +0 ---------------------------
 
 s = Scene()
