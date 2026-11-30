@@ -909,6 +909,17 @@ job in flight — that is how the links race above was reproduced.
   or over a pending step, a preview and its put-back, a non-live follow's
   6 s, and the birth erase (the heir, a carried start, a load).
 
+- `save_text_probe.py` — **our own save of a mark that draws text reads
+  the text again** (the count's attack, truth 1b, 2026-11-30). mupdf draws a
+  FreeText from its text and the structured text includes it, so the
+  flush's `stat(by_save=True, text_kept=False)` runs the reload's text half
+  (`_forget_text`) and reads the index again (`_text_changed`). Fixtures
+  made by `mutool run` from verify.pdf (FreeText "zebra" on pages 1-11 and
+  60; one removed; one edited to "quagga"). ST1 a new search finds the
+  edited word, ST2 F3 never stops on a removed one, ST3 the save itself
+  re-reads the index with no search, ST4 a text-kept save reads nothing
+  again. Every row three times (`SAVE_TEXT_RUNS`).
+
 ## Why this is not in `tests/`
 
 `tests/` is on `sys.path` when the suite runs, so a `tests/sublime.py` would

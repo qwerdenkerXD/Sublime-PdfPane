@@ -106,6 +106,33 @@ step in `flush_pending` (fixed), and five naming calls on views that have no
 file at all — the find diagnostics, the SyncTeX status, the extracted-text
 output and the two self-check views. Nothing else to do.
 
+## Our own save of a mark that draws text reads the text again  *(built 2026-11-30, branch `count`, the count's attack truth 1b)*
+
+**The bug (class 1, in master e63522e).** mupdf draws a FreeText's appearance from its text (`drawsText` in the flush
+JS), and `mutool draw -F stext` includes that text (measured, 1.23.10: a FreeText "node zebra node" gives page 1
+"node" 2 and "zebra" 1). A save that adds, removes or edits one (or a stamp: `TEXT_FREE_KINDS`) claims with
+`stat(by_save=True, text_kept=False)`, and `_claim` told only Find All's lists. The index kept the old probes and
+the search the pages it had read: after a FreeText edited "zebra" -> "quagga" and saved, a new search for "quagga"
+said "no match"; after one was removed, F3 stopped on the deleted match (save_text_probe ST1, ST2, red on e63522e:
+`~/.claude-scratch/pdfpane/count/build/logs/A-on-e63522e.log`).
+
+**The fix: the reload's text half, reused.** `_drop_text` is split: `_forget_text` is its text half (the index,
+`unreadable_pages`, `has_text`, the line boxes, the search's read pages and its line through `forget()` and
+`_set_cursor(None)` -- D1b's old match kept --, Find All's store, the text queues), and `_drop_text` = doc_gen,
+links, annotations, the flash, the sync line, forward lines, `_forget_text`, the scan. `_claim` on a text-not-kept
+own save runs `_text_changed` = `_forget_text` + `_begin_index`, after `_enter`. doc_gen is NOT moved on a save
+(picture scans, inverse and forward search answers key on it): a read in flight from before the save lands on the
+old claim and `_text_kept` asks it again, as it does for any own save.
+
+**Declared (class 3):** the find line goes at such a save (the cursor is the old version's), as at a reload; the
+next F3 goes on from the old match (D1b). The whole document is indexed again, not only the saved pages (pgfmanual:
+~20 s of the worker), as a reload does: a page's text cannot be told unchanged without reading it.
+
+**Rows** (save_text_probe, three runs each): ST1 the edited word found, ST2 F3 never on the removed FreeText's
+page, ST3 with no search the save re-reads the index (page 60's probes say "quagga"), ST4 a text-kept save reads
+nothing again. **Reverts** (`count/build/plant.py`, logs `count/build/logs/rv-A-*.log`): no `_text_changed` --
+ST1, ST2, ST3 red; `_text_changed` without `_begin_index` -- ST3 red; `_text_changed` on every own save -- ST4 red.
+
 ## The find target is the view in front  *(built 2026-11-30, branch `findtarget`, the leftovers review's F4 and F6)*
 
 **The finding.** Every open that activates a PdfPane tab does so before the tab's Viewer exists (on_new_buffer,

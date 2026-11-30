@@ -4595,6 +4595,10 @@ class Viewer:
         self.failed_at = self.failed_why = None
         self._enter(declined.CLAIMED if claim is not None
                     else declined.GONE, claim)
+        if by_save and not text_kept and claim is not None:
+            # The page's text may be another one now (a FreeText): the
+            # text read of the version before goes, and is read again.
+            self._text_changed()
         if by_save and text_kept and claim is not None:
             # The ninth identity mover (find-all 0.1; v3.17 F9; v3.18 R7,
             # R8): Find All's tabs frozen when this PDF closed hold no
@@ -12196,19 +12200,13 @@ class Viewer:
             self.text_cond.notify()
 
     def _drop_text(self):
-        """Forget everything derived from the document's text.
+        """Forget everything derived from the document's text (a reload).
 
         doc_gen is what makes the requests already in flight land on the
         floor: without it a chunk read from the previous revision would be
         absorbed as if it described the file now on disk.
         """
         self.doc_gen += 1
-        self.index_state = "absent"
-        self._index_read = set()
-        self.index_probes = {}
-        self.unreadable_pages = set()
-        self.has_text = False
-        self._sync_ready_said = False
         self.links_by_page = {}
         self.links_state = "absent"
         self.annots_by_page = {}
@@ -12217,11 +12215,33 @@ class Viewer:
         # describes, which is what is on screen through the read, and the
         # landing replaces it -- the bar's section no longer leaves for the
         # whole read and the worker's reads after it.
-        self.line_boxes = {}
         self.flash = None
         self._set_sync_status("")
         # The .tex lines this PDF's forward searches wrote go with it.
         forward_drop(self)
+        self._forget_text()
+        with self.text_cond:
+            # And the pictures, all of the scan's queue, and its job: the
+            # delivery in flight lands on the old doc_gen and is dropped,
+            # so the in-flight set is cleared here (M2).
+            self._preempt_scan(any_kind=True)
+            self._scan_reading = True       # until _reloaded has queued
+            self._scan.forget()
+
+    def _forget_text(self):
+        """The text half of _drop_text, which our own save of a mark that
+        draws text runs too (_text_changed): the index, the line boxes, the
+        search's read pages and its line, Find All's store and the text
+        queues. What a read in flight brings back is the version's to judge
+        (_text_kept): a reload's lands on the old doc_gen, a save's on the
+        old claim, and is asked again."""
+        self.index_state = "absent"
+        self._index_read = set()
+        self.index_probes = {}
+        self.unreadable_pages = set()
+        self.has_text = False
+        self._sync_ready_said = False
+        self.line_boxes = {}
         pages = set(self.text_rects)
         self.text_rects = {}
         self._hits_capped = {}
@@ -12253,15 +12273,21 @@ class Viewer:
             del self._xml_solo[:]
             del self._xml_list[:]
             self._xml_inflight.clear()
-            # And the pictures, all of the scan's queue, and its job: the
-            # delivery in flight lands on the old doc_gen and is dropped,
-            # so the in-flight set is cleared here (M2).
-            self._preempt_scan(any_kind=True)
-            self._scan_reading = True       # until _reloaded has queued
-            self._scan.forget()
         for page in pages:
             self._html.pop(page, None)
         self._lists_say()
+
+    def _text_changed(self):
+        """Our own save of a mark whose appearance may draw text -- a
+        FreeText added, removed or edited, a stamp (TEXT_FREE_KINDS): mupdf
+        draws a FreeText from its text and the structured text includes it,
+        so the index and the pages the search read describe the version
+        before the save. They are forgotten and the index is read again, as
+        a reload does (_forget_text, _begin_index): without it a new search
+        for the new word said "no match" and F3 stopped on a deleted match
+        (the count's attack, truth 1b)."""
+        self._forget_text()
+        self._begin_index()
 
     # What a reduced backend costs, in the order a reader would miss it.
     # `supports_stext` is the one everything is built on: no structured
