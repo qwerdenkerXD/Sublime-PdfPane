@@ -106,6 +106,168 @@ step in `flush_pending` (fixed), and five naming calls on views that have no
 file at all — the find diagnostics, the SyncTeX status, the extracted-text
 output and the two self-check views. Nothing else to do.
 
+## The find line's count: "match 412 of 2,880 (page 900)"  *(built 2026-11-30, branch `count`)*
+
+**His idea (2026-11-24, in 1.0 since 2026-11-28).** PdfPane's own total on the find line, counted on the worker so
+typing never blocks: Sublime's "26 matches" counts the decoys and cannot be hidden. **His answers (2026-11-30):**
+"Count the readable pages" (a total over the pages whose text could be read, K kept on every page); "Only the tab in
+front" (a background tab's count stops and goes on when it comes back). **The wording is his open question:** built
+with `listing.COUNT_FORM = "short"`, "match 412 of 2,880 (page 900)"; "long" ("match 412 of 2,880; page 900, 3 of 7
+on that page") is the one-line change. Design `~/.claude-scratch/pdfpane/count/design.md` rev 2 (rev 1
+`design-rev1.md`); attacks `attack-truth.md`, `attack-front.md`, `attack-surfaces.md` with their evidence folders.
+
+**What is counted.** M = the matches PdfPane's own walk stops at in one cycle of F3: per candidate page
+`len(search_page(parse_xml(page)))`, the walk's own call; a page the index does not propose holds 0 (the filter only
+widens: 0 misses over 27,096 query x flag runs, attack truth's sweep). K = the current stop's place in page order.
+Only the XML gives it: pgfmanual "a" whole word is 12,222 from the XML and 12,065 from the JSON index's lines
+(count_probe R1b), so no estimate is ever shown.
+
+**The rule (pdftext `count_of`, `tally`, `Tally`; headless).** A page is **to come** (not indexed while the index
+builds; a candidate not read), **known** (0 for a non-candidate; `len(resolved[page])`; `counted[page]`; a page read
+before its index chunk landed counts by its hits), or **unreadable** (the index's `unreadable_pages`, an XML read
+that failed, `session.failed`, or not indexed once the index failed). found = the known pages' sum, a lower bound;
+total = found once nothing is to come (final for the version and the search); partial = a page is unreadable: the
+total is "on the pages that could be read" with the unreadable note; K = once nothing before the cursor's page is to
+come (an unreadable page adds 0, as the walk passes it); "so far" = something is to come. Within a version a failed
+page is never asked again, so a total cannot rise; it falls only when a counted page fails at its later read for
+rects, and then the walk skips it too and the line follows at that delivery (`_resume_step` says it again). A new
+version (a reload, our own FreeText save) forgets everything (`_forget_text`) and counts again.
+
+**Where.** `Viewer._cursor_line`; all of its count wording in `core/listing.py`: `COUNT_FORM`, `_COUNT_FORMS`,
+`count_words`, `cap_note` (short: "(at most 500 of that page's 812 marked)"), `unindexed_note` ("(6 pages were not
+indexed: the text index failed)"). The line is said again by every delivery and the count's answers, only while
+`find_status_gen` is the one `_set_cursor` wrote (`_cursor_said`): no progress, event or Find All line is
+overwritten.
+
+**The count's reads.** A text worker job `("count", pages, runner)`, the lowest but the idle picture scan, not while
+an index chunk is wanted or a delivery owed (the list's gate): candidates in page order up to ~4 MB of estimated XML
+(800 B + 60 B per probe character, at most 512 pages; the walk's 8-page pgfmanual batch is ~4 MB). Every other text
+job kills it (`_preempt_count` from `_preempt_scan`, start_search, clear_search, `_forget_text`, the edge out of
+reads-open): its mutool at once (`MuPdfBackend.stext(runner=)`, a `KillableRunner`), its parse at the next 64 KB piece
+(`parse_xml(stop=)`, `pdftext.Stopped`); COUNT_CANCELLED learns nothing and the pages are asked again. A page with 0
+matches is recorded as read with none (`record_page(page, [])`); one with matches keeps only its number. Answers pass
+doc_gen, search_gen and `_text_kept`; a failed batch is read again one page at a time, a failed page is
+`mark_failed`.
+
+**Only the tab in front.** `_count_in_front`: a view of this buffer (tab or clone, `viewer_of`) is
+`sublime.active_window().active_sheet()` -- findtarget's `_front_view`, at the buffer as `_in_front`, without
+`_may_land`'s keyboard test: the find line is on the status bar, which shows that view's keys. Away, `_queue_count`
+withdraws a read not taken (one in flight finishes and is kept) and the tally runs once, on the edge into the pause.
+poll's tick queues `_count_resume` while paused or a read is wanted -- one at a time (`_count_resume_queued`, as
+`_repairing`) -- which is only the front test while paused and away, and `_queue_count` once back.
+
+**Commit A, first (class 1, already in master e63522e):** see "Our own save of a mark that draws text reads the text
+again" above. The count's half (attack truth 1): the same save forgets `counted` (forget()), then `_queue_count()` and
+`_resay_cursor_line()` (count_probe AT1).
+
+**The attacks' findings, settled by the coordinator, built:** truth 1 (class 1) the FreeText save, above; truth 1b
+commit A; front F1/F2 and surfaces F2 (class 2) a paused tab costs a front test a tick, not a tally (AP1, AP1N), and
+ticks cannot pile up (AP2); truth 2 / surfaces F1 `clear_search` tears the count down as start_search does (AT2);
+surfaces F3 every probe that pinned the old line moved to listing's forms (below); F4 find_line_probe's `CURRENT` and
+`search_lines()` in listing's forms with an independent K/M oracle (`_count_wrong`, the fixture's needles) and
+vacuity controls (H-strict); F5 hits_probe's dense fixture scales the hits with the rects; F6 the "not indexed" note
+in `listing`, the stale prose fixed (viewer.py's find key comment, `_unreadable_note`, docs/TESTING.md,
+tools/harness/README.md, find_line_probe's docstring).
+
+**Declared (class 3, one line each).**
+- X-COUNT-FLAGS: the find line names no flags while Find All's header does (`[case]`): after a toggle a DONE list
+  "node [case] 6,100" can stand beside the line's "'node' -- match 1 of 6,560"; they are two searches and only one is
+  labelled.
+- X-COUNT-CONSOLE: `view.run_command("pdf_pane_find")` from the console on a tab not in front runs that tab's search,
+  and its count waits until the tab is in front (findtarget already declares the route).
+- X-COUNT-FREETEXT-INDEX: our own FreeText save re-reads the whole index, not only the saved pages (pgfmanual ~20 s of
+  the worker), as a reload does.
+- X-COUNT-COST: a common word or any regex in a 1,300-page manual costs ~60-90 s of one core in front (pgfmanual,
+  WSL; more through wsl.exe), with a 20-60 ms gen-2 GC pause every ~2.5 s meanwhile, as Find All reading the document.
+
+**Rows** (count_probe, the real Viewer and MuPDF backend, a fake active window; [pgf] on TeX Live's pgfmanual; R1-R19
+as design rev 2 section 7, AT/AP the attacks'):
+- R1 totals = an independent brute force (every page's XML, search_page) on slides and verify.pdf, plain / case /
+  whole word / regex, `partial` iff a page is unreadable; R1b [pgf] "a" whole word 12,222.
+- R2 F3 M times from the first match returns to it, the line's K 1..M then 1, past the unreadable page 69 too.
+- R3 an unreadable page: "on the pages that could be read" + "(page 69's text could not be read)", no "so far".
+- R4 page 5's XML failing: total = brute - page 5's 8 = 83, both pages in the note.
+- R5 [pgf] while the index builds: 58 lines with "so far", every K and "at least" true against the final per-page
+  counts, none after; a failed index: "so far" before, then "on the pages that could be read (6 pages were not
+  indexed: the text index failed)".
+- R6 [pgf] typing "pgfmathparse": 144, nothing of an old query; a key (a word with no match: only start_search's own
+  teardown can end the read) ends the read in flight within 50 ms, cancelled (measured 10-48 ms).
+- R7 a reload mid-count onto a version whose page 10 says "e" ten times more: the new total (page 10 counted again).
+- R7b page 5 failing in version 1 and read in version 2: version 2's note names page 69 only, its total the brute's.
+- R8 [pgf] F3 that must read a page while a count read is in flight: median within +100 ms of the count off.
+- R9 [pgf] count answers never overwrite an event line on the key.
+- R9b a counted page whose later read fails: the line follows at that delivery (91 -> 89, both pages named).
+- R10 Find All DONE (slides, verify, verify with page 5 failing; "the", "e", a regex): its count and note = the
+  line's total and note.
+- R11 while list pages wait, no count read is taken (the list first).
+- R12 [pgf] the count's own read (Viewer._read_counts over cached XML) steps aside: per-call mean B < 2.5 ms (1.2),
+  A (courtesy off) > 3 ms (6.6).
+- R13 20,000 pages: total 20,000; one line 7.1 ms median, < 16 ms.
+- R14 Find All's cap (50 here): the list CAPPED, the line reaches the total (752).
+- R15 [pgf] a code tab / an image sheet / no active window in front: no read starts later than 150 ms after
+  leaving, paused; back in front it goes on within one tick (1 ms after the tick); the total 6,560 after three
+  pauses.
+- R16 [pgf] a clone in front counts (144); another Viewer of the same file in front: this one waits.
+- R17 [pgf] a paused tab: F3 works, its line follows ("so far"), no read starts.
+- R18 the long and short forms give the same K and M; no count wording among viewer.py's strings.
+- R19 the short form's cap note names the page's own count (MAX_HIT_BANDS 3 here).
+- AT1 our own FreeText save mid-count (page 60's removed): the new file's 11, no "of 12" said after the save.
+- AT2 [pgf] Escape with a read in flight, and with one wanted: none runs on or starts after.
+- AP1 a paused 20,000-page tab: a tick's UI callbacks 0.02 ms, no tally; AP1N three paused tabs 0.06 ms; AP2 33
+  ticks with the UI thread held queue one _count_resume (0.02 ms).
+- save_text_probe ST1-ST4 (commit A); find_line_probe H-strict (eight planted false lines, each refused) and every
+  row through the new invariant; reload_find_probe, index_order_probe I6/I7/I8/I16, sheet_probe c6-7, hits_probe
+  (dense fixture scaled), listing_probe R6-F3/R7-09 ("the key is the cursor's line, no progress words"),
+  findui_probe (its fake Session runs to the end: 593 checks).
+
+**Reverts** (`~/.claude-scratch/pdfpane/count/build/reverts.py` + `plant.py`, one replacement each, restored byte for
+byte; logs `count/build/logs/rv-*.log`), each red on its rows: the JSON lines for the XML (R1b 12,066); a non-candidate
+counted (R1, R2); an unreadable page before the cursor's as "to come" (R2: no K past page 69); `partial` ignored
+(R3); `failed` ignored (R4); `counting` always False, or the failed index's pages left "to come" (R5); no
+`_preempt_count` in start_search (R6: the read ran on 633-744 ms); `forget()` keeping `counted` (R7: 752 for 762) or
+`failed` (R7b); no `_preempt_count` in `_preempt_scan` (R8: F3 median 1,651 against 780 ms); the re-say without the
+`find_status_gen` test (R9); no re-say in `_resume_step` (R9b); a known page counted once more (R10); the count's job
+above the list's (R11: a count read taken over waiting list pages); `courtesy()` a no-op (R12: B 6.1 ms = A); a
+`needle_forms` per page in the tally (R13: 210 ms a line); a count read dropped once the matches pass the list's CAP
+(R14); `_count_in_front` always True (R15: 52 and 30 reads started while away) or no belt in poll (R15: no resume);
+the front test by view id (R16: the clone does not count); the walk gated on in-front (R17); a count phrase among
+viewer.py's strings (R18); the short cap note's "them" (R19); no `_text_changed` (AT1, and commit A's ST1-ST3); no
+teardown in `clear_search` (AT2, both arms); the tally at each paused tick (AP1, AP1N); no `_count_resume_queued`
+(AP2: 33 ran); find_line_probe's old `CURRENT` (H-strict: all 8 planted lines passed, 24 FAIL lines); listing's walk
+lines said whatever read failed (R6-F3) and the batch line (R7-09). **Green under its revert, said:** `_text_changed`
+without its `_queue_count()` / `_resay_cursor_line()` (AT1 stays green: `forget()` already empties `counted`, the
+cursor is gone so no line stands, and the next index delivery's `_resume_step` queues the count -- the coordinator's
+truth-1 calls are kept as a belt no row can see).
+
+{GATES}
+
+**R20, the dev rig (2026-11-30, 4215 and 4213, PdfPane a48298c -- its core/ is 61598b7's --, rig findall-rt f37804f then back on main 2269510;
+`~/.claude-scratch/pdfpane/count/rig/README.txt`).** pgfmanual counted "node" through five phases sampled every
+250 ms on the UI thread. Minimized (ShowWindowAsync SW_MINIMIZE, his terminal in front) and shown behind another
+program (SW_SHOWNOACTIVATE): `active_window()` still answers the last window, its `active_sheet()` the PDF tab,
+`_count_in_front()` True, and **the count goes on** (64->97 and 97->128 pages counted on 4215; 72->97, 97->138 on
+4213). Whether that is "in front" to him is his question; built as the design's rule. Measured beside it: the UI
+timer's gap with the count on is the control's (median 264 vs 261 ms, max 300 ms); a 10-page read through mutool.exe
+1.28.5 1.1-1.6 s; a delivery 2.1-2.8 ms on the UI thread. Trap for rig work: `ShowWindow` from the plugin host on
+Sublime's window deadlocks with the activation it raises (~114 s, run 2); `ShowWindowAsync` does not.
+
+**My calls (for him to overrule).**
+1. "In front" is the active window's active sheet, judged at the buffer; a side-bar preview in front counts; a PDF
+   beside a focused .tex, or a results tab in front, waits.
+2. Leaving lets the read in flight finish and keeps its answer.
+3. The poll tick is the only trigger for pausing and resuming (at most 120 ms late); no activation hook.
+4. A failed index's unindexed pages count as unreadable, with their own note ("N pages were not indexed: the text
+   index failed").
+5. A counted page whose later read fails leaves the count, and the line follows at that delivery.
+6. No remedy in the readable note (the walk's note has none; Reload tries a failed page again).
+7. The readable total carries the unreadable note on a hit's line (hits_probe's old "a hit carries no note" now
+   reads "only with the readable total").
+8. A page read before its index chunk lands counts by its hits.
+9. The count on the text worker, not a second thread; ~4 MB reads; a full recount after a reload or a FreeText save.
+10. Commit A forgets the text without moving doc_gen (picture scans, inverse and forward search answers key on it):
+    a read in flight from before the save lands on the old claim and `_text_kept` asks it again.
+11. R8's bar is +100 ms (the design's +60 with a gate's load beside: a key's kill measured 9-48 ms).
+
 ## Our own save of a mark that draws text reads the text again  *(built 2026-11-30, branch `count`, the count's attack truth 1b)*
 
 **The bug (class 1, in master e63522e).** mupdf draws a FreeText's appearance from its text (`drawsText` in the flush
