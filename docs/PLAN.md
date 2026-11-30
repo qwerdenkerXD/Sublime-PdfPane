@@ -276,7 +276,9 @@ documents and an empty page; 117 KB; `tests/fixtures/build-stale-fixtures.py`), 
   above is red there (121 failing checks), the pins of X-STALE-QUICKPULL and X-STALE-AUXSPLIT too (master's clock
   warned there, the clock that lies on F3), and F1, F2's fresh half, F4's same pages and S3's session saves pass.
 
-**The gate** on 6bb406f (`fwd-clamp/bin/runall.sh`, MemoryMax=2000M, the Windows mutool.exe 1.28.5 set; rebased onto eec0d9f, the count): suite 2056 tests OK; probes 64, failing 0; NOT RUN lines 0; pycache left 0, tmp left 14 (logs `~/.claude-scratch/pdfpane/stale-r/logs/gate-6bb406f/`).
+**The gate** on 6bb406f (`fwd-clamp/bin/runall.sh`, MemoryMax=2000M, the Windows mutool.exe 1.28.5 set; rebased onto eec0d9f, the count): suite 2056 tests OK; probes 64, failing 0; NOT RUN lines 0; pycache left 0, tmp left 14 (logs `~/.claude-scratch/pdfpane/stale-r/logs/gate-6bb406f/`). After the review's fixes, the gate `stale-r2` on d33ab99
+(MemoryMax=2000M): suite 2058 tests OK; probes 64, failing 0; NOT RUN lines 0; pycache left 0, tmp left 14
+(`logs/gate-d33ab99/`).
 
 ## The find line's count: "match 412 of 2,880 (page 900)"  *(built 2026-11-30, branch `count`)*
 
