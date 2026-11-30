@@ -124,8 +124,9 @@ PDF, and X-REPLACE-INPUTS was false. Two narrow cures existed (`_find_all`'s and
   tick later (`_land`), the panel's half that had no layout before: the find panel re-shown (suffix, one
   calibration, the focus handed back to the tab) or a replace / incremental find panel swapped. Only where it
   cannot steal (`_may_land`): `sublime.active_window()` is the view's window, the window's front sheet is the view,
-  not a side-bar preview (semi-transient; `Sheet.is_semi_transient`, 4080+), and `_FOCUS` is "tab" or "widget" (the
-  find field). Otherwise the half is OWED (`_OWED[window]`) and note_active pays it at that view's next activation,
+  not a side-bar preview (semi-transient; `Sheet.is_semi_transient`, 4080+), and `_FOCUS` is "tab", "widget" (the
+  find field) or "foreign" (a replace or incremental find panel's input: its panel is the one the half swaps, as
+  ctrl+h there would; the review of 90cf5c1, F1). Otherwise the half is OWED (`_OWED[window]`) and note_active pays it at that view's next activation,
   even when the record did not change; another view's activation drops it.
 - **Restored tabs owe.** A Viewer made by rebuild_views (a restart, a plugin reload) or by loaded_keyed (a keyed tab
   Sublime read: a restart's still reading, a project's) is `restored` (attach's new argument), and its landing always
@@ -157,16 +158,17 @@ reverts (findui_probe X-FIND-NOTARGET, matches_probe L-NOTARGET, each re-planted
 - **X-FIND-LANDTYPING:** the find field holding the keyboard at the landing -- Find... from the menu, or a click into
   the field, during the load -- is the one focus that still takes the half: the panel is re-shown, the keyboard left in
   the field; whether a re-show over an open panel selects the query (so the next key replaces it) is unmeasured
-  (matches_probe E-FIELD pins it).
+  (matches_probe E-FIELD pins it). A replace or incremental find input holding it takes the half too: its panel is
+  swapped, and what was typed there goes, the swap's accepted price (FT-REPLACEFIELD).
 - **X-FIND-OWED:** an owed half waits for that view's own activation: when the window's return re-activates the find
   field instead of the tab (widgets re-activate on return, measured), or the reader never clicks the tab after a
   restart, the panel stays without a suffix until the next activation or keystroke (typing's research lays it).
-- **X-WINHOOK-WIDGET** (on 900fb23 too, found by the corrected fakes): on_window_command's view is
-  `window.active_view()`, the tab even while a widget has the focus, so the window hook cannot tell the console's,
-  the replace panel's or Find in Files' input from the tab: a window command dispatched there (a menu's, not a key's,
-  which reaches the text hook with the widget) is answered as over the tab -- Find All Under searches the find
-  field's query, Replace refuses, ctrl+h opens the find panel. findui_probe's three checks that asserted "left alone"
-  through the window hook passed only through the fake; they now pin the measured world under this name.
+- **Not new, not a defect: the find fix's item 1** (`~/.claude-scratch/pdfpane/find-fix/design.md` §1, R1 and R3,
+  `find-fix/r1/README.txt`, 4213, 2026-10-17): keys pressed in any widget, and their Find menu rows, reach
+  `on_window_command`, whose view is the tab in front, and are answered as the tab's, on purpose -- Sublime's own
+  command acts on that tab (his Q1: kept; Q6, ctrl+= in the console, still his). 47d3726 builds the find fix's D8
+  for this branch's two fakes (findui_probe's Window and matches_probe's FakeWindow follow 4213) and its C1-C4
+  rewrites of the three window-hook checks.
 - **X-REPLACE-INPUTS**, rewritten (*Declared 2026-11-27*, below): its exceptions now name the clone of a loading tab
   and a tab still loading under a replace panel already up.
 - **X-FIND-NOHOOK**, narrowed to an activation PdfPane never heard (the Leftovers section, (d)).
@@ -176,10 +178,15 @@ reverts (findui_probe X-FIND-NOTARGET, matches_probe L-NOTARGET, each re-planted
 - matches_probe, real `Viewer.start`/`_loaded`: FT-REPLACE, FT-QUICK, FT-LOADING (routing), FT-CLONE, FT-WINDOWS,
   FT-RESTART, FT-SWAP, E-COST, AL-NOHOOK (900fb23 red); FT-FORWARD (deferred arm), FT-PREVIEW, E-OVERLAY (palette,
   goto), E-BGWIN, E-RESTART, E-ENTER, E-RELOADFIELD, AL-PRESSES, AL-RELOADFOCUS (rev 1 red); FT-BEHIND, AL-REPLACEUP,
-  E-FIELD, FT-LOADING's handler check (pins); L-NOTARGET (re-planted).
+  E-FIELD, FT-LOADING's handler check (pins); L-NOTARGET (re-planted); FT-REPLACEFIELD (replace and incremental
+  find) and FT-WINCLOSE (the take's arm), red on 90cf5c1 (the review's F1 and F5).
 - findui_probe: "fresh open, find panel up" (two), "restart, find panel up" (two, the take and its payment), A1, A2,
   A3, A4, A4b (rev 1 red), A2r and "fresh open behind the target" (pins with plant reverts), A5 (a pin of the
-  declared clone exception), X-FIND-NOTARGET both hooks (re-planted), the three X-WINHOOK-WIDGET checks.
+  declared clone exception), X-FIND-NOTARGET both hooks (re-planted), the three window-hook checks (find fix item 1).
+- **On the 4213 model only** (the fakes' `active_view()` the tab in front; with 900fb23's fakes they change: the
+  review of 90cf5c1, `findtarget/rv/logs/old-*`): E-FIELD (`_may_land`'s front-sheet test reads `active_sheet()`),
+  the take rows -- findui_probe "restart", AL-RELOADFOCUS, AL-NOHOOK -- and the three window-hook checks; A4b holds
+  on both, but only vacuously on the old one (no take there).
 
 **Reverts** (each a copy of the branch with one replacement, `findtarget/plant.py`; logs `rm-*`, `rf-*`): the record
 None for no Viewer -- FT-REPLACE, FT-QUICK, FT-LOADING, FT-CLONE, FT-WINDOWS, FT-SWAP, E-COST, E-ENTER, E-FIELD,
@@ -192,7 +199,8 @@ FT-PREVIEW; `_land` run with no tick -- FT-FORWARD (deferred); `_perform` withou
 AL-PRESSES; `_find_first` without the target's line -- AL-PRESSES; command_passing without note_active --
 X-FIND-NOTARGET (both); `_find_all` without note_active -- L-NOTARGET; viewer_ready naming every landing view (the
 "no steal" plant) -- FT-BEHIND, FT-RESTART, E-RESTART, E-OVERLAY, E-FIELD, AL-RELOADFOCUS, A4b, "restart" and
-"fresh open behind the target" red.
+"fresh open behind the target" red; `_may_land` without "foreign" -- FT-REPLACEFIELD (both); `forget_closed`'s
+windows from `_FOCUS` alone -- FT-WINCLOSE (take).
 
 **The gate** on cf7026f (`fwd-clamp/bin/runall.sh`, MemoryMax=2000M, the Windows mutool.exe 1.28.5 set): suite
 2041 tests OK; probes 61, failing 0, none NOT RUN; pycache left 0, tmp left 15 (logs
@@ -203,9 +211,11 @@ X-FIND-NOTARGET (both); `_find_all` without note_active -- L-NOTARGET; viewer_re
   own activation (the attacks' fix said "record only"; owing adds the payment).
 - `restored` covers rebuild_views and loaded_keyed, not only a carried start: a reload whose carry has no boxes reads
   the file and lands uncarried, and a restart's tabs are rebuild_views' too.
-- X-WINHOOK-WIDGET is declared, not fixed: a fix (a widget record for the window hook) is a change of its own.
-- findui_probe's prompt-half window (its `active_view()` "the widget while a panel has focus") was left as it is: it
-  is not the fixture under these rows; its comment states the refuted premise and goes with whatever touches it.
+- findui_probe's prompt-half window keeps its OLD model (the widget while a panel has focus), its comments now say
+  so: nothing rests on it (the review of 90cf5c1 ran it on 4213's model, every check identical), and the find fix's
+  D8 keeps such a scene for older builds.
+- A replace or incremental find input holding the keyboard at the landing takes the half (the swap), as the find
+  field does: same window, same panel slot, the swap ctrl+h there would make (FT-REPLACEFIELD).
 
 ## Leftovers: the class-3 batch's four, the triage's test-only rows  *(built 2026-11-30, branch `leftovers`)*
 
@@ -9412,7 +9422,9 @@ said a menu dispatch *"reaches no hook"*. That was measured once, for File ▸ S
   replace panel's two inputs over a PDF tab whose Viewer exists and is its window's target: Find ▸ Replace… and
   ctrl+h are answered with the find panel, and a replace panel already up is swapped for it when the tab becomes the
   target or when its load lands. The exceptions, each with Sublime's replace panel over a blank, read-only buffer
-  (Replace and Replace All change nothing), each swapped once a load lands with the tab in front:
+  (Replace and Replace All change nothing), each swapped once a load lands with the tab in front and the keyboard in
+  it, in the find field or in that panel's own input (with it anywhere else -- an overlay, the console -- at the
+  tab's next activation):
   - a tab with no Viewer -- kept, waiting for its password, or the one tick between an open's activation and its
     Viewer's birth (longer while renderer discovery runs at startup);
   - a Split View clone in front of a tab still loading (`viewer_of(clone)` is None until the tab's layout:
