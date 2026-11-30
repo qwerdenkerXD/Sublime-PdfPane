@@ -26,6 +26,7 @@ import ntpath
 import os
 import re
 import shutil
+import signal
 import subprocess
 import struct
 import sys
@@ -4939,6 +4940,15 @@ print("OK");
                 self.assertEqual(left, want)
 
 
+def _alive(pid):
+    """Is `pid` a process that has not exited (a zombie counts as gone)?"""
+    try:
+        with open("/proc/%d/stat" % pid) as f:
+            return f.read().rsplit(") ", 1)[1].split()[0] != "Z"
+    except (OSError, IndexError):
+        return False
+
+
 class _Held:
     """A stand-in for savenet.hold_for_append off Windows: the file opened
     r+b, the calls on it recorded, one hold per path at a time (a second
@@ -4991,6 +5001,14 @@ class TestW1(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.dir, True)
         self.bin = os.path.join(self.dir, "bin")
         os.mkdir(self.bin)
+        # WSL's temp folder, where the script's copy goes: a folder of this
+        # test's, gone with it, never the real /tmp -- a run killed past
+        # its trap (t12's SIGKILL) leaves its copy there (015, 002 S2).
+        self.wsl_tmp = os.path.join(self.dir, "wsl tmp")
+        os.mkdir(self.wsl_tmp)
+        tmpdir = mock.patch.dict(os.environ, {"TMPDIR": self.wsl_tmp})
+        tmpdir.start()
+        self.addCleanup(tmpdir.stop)
         fake = os.path.join(self.dir, "wsl.exe")
         with open(fake, "w") as f:
             f.write('#!/bin/sh\n[ "$1" = "-e" ] && shift\n'
@@ -5304,6 +5322,72 @@ class TestW1(unittest.TestCase):
         frame = renderer._w1_frame(blob)
         return frame[0] if frame else None
 
+    def hang(self, pdf, seconds):
+        """A planted mutool that sleeps `seconds`: it writes the copy's path
+        (its $3) to the file self.copy_witness, and its pid. A kill of sh
+        leaves it and the script's `$( )` subshell running; the cleanup
+        kills both by pid -- each checked first to be this test's (the
+        sleep, and a shell whose arguments name `pdf`)."""
+        witness = os.path.join(self.dir, "hung copy")
+        pidfile = os.path.join(self.dir, "hung pid")
+        self.copy_witness = witness
+        self.plant(self.mutool, 'printf %%s "$3" > "%s"; echo $$ > "%s"; '
+                   'exec sleep %s' % (witness, pidfile, seconds))
+
+        def stop_the_tree():
+            try:
+                with open(pidfile) as f:
+                    hung = int(f.read())
+            except (OSError, ValueError):
+                return
+            tree = []
+            try:
+                with open("/proc/%d/cmdline" % hung, "rb") as f:
+                    if f.read().split(b"\0")[0] == b"sleep":
+                        tree.append(hung)
+                with open("/proc/%d/stat" % hung) as f:
+                    parent = int(f.read().rsplit(") ", 1)[1].split()[1])
+                with open("/proc/%d/cmdline" % parent, "rb") as f:
+                    if os.fsencode(pdf) in f.read().split(b"\0"):
+                        tree.append(parent)
+            except (OSError, ValueError, IndexError):
+                pass
+            for pid in tree:
+                try:
+                    os.kill(pid, signal.SIGKILL)
+                except OSError:
+                    pass
+            deadline = time.monotonic() + 5
+            while time.monotonic() < deadline and any(
+                    _alive(pid) for pid in tree):
+                time.sleep(0.02)
+        self.addCleanup(stop_the_tree)
+
+    def test_a_native_kill_leaves_nothing_in_the_real_tmp(self):
+        """015, 002 S2: natively a timeout kills sh with SIGKILL, so its EXIT
+        trap never removes the copy. The test's own TMPDIR takes it: the
+        copy the killed run made (its exact name, from the planted mutool)
+        is in self.wsl_tmp and not in /tmp, and goes with the test's
+        folder. Revert: setUp's TMPDIR -- the copy lands in /tmp (removed
+        here by that exact name)."""
+        pdf = self.copy()
+        self.hang(pdf, 6)
+        with mock.patch.object(renderer.savenet, "FLUSH_TIMEOUT", 1), \
+                mock.patch.object(renderer, "STOP_GRACE", 1.0), \
+                contextlib.redirect_stdout(io.StringIO()):
+            with self.assertRaises(renderer.TimedOut):
+                self.w1.apply_annotations(pdf, additions=[self.note()])
+        with open(self.copy_witness) as f:
+            copy = f.read()
+        name = os.path.basename(copy)
+        in_real_tmp = os.path.join("/tmp", name)
+        if os.path.dirname(copy) == "/tmp":
+            self.addCleanup(lambda: os.path.exists(copy) and os.unlink(copy))
+        self.assertTrue(name.startswith("pdfpane-w1."), name)
+        self.assertTrue(os.path.exists(copy))           # the kill left it
+        self.assertEqual(os.path.dirname(copy), self.wsl_tmp)
+        self.assertFalse(os.path.exists(in_real_tmp))
+
     def test_t12_a_timeout_is_timed_out_at_flush_timeout(self):
         """R2-1 t12: W1's run is bounded by FLUSH_TIMEOUT, not a 120 of its
         own, and its timeout is TimedOut with nothing written -- only
@@ -5312,7 +5396,7 @@ class TestW1(unittest.TestCase):
         save")."""
         pdf = self.copy()
         before = self.read(pdf)
-        self.plant(self.mutool, "sleep 6")
+        self.hang(pdf, 6)
         start = time.monotonic()
         with mock.patch.object(renderer.savenet, "FLUSH_TIMEOUT", 1), \
                 mock.patch.object(renderer, "STOP_GRACE", 1.0), \

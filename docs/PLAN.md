@@ -968,7 +968,7 @@ mutool expected, against 3 on the prototype); VERIFY §21 for his eye.
 each as the severity rule says: a rare UX-only coincidence gets one line and no design round. Each was re-read on
 96d4f2e before it went in. The lines whose subject has a section went there:
 - *R2-1, a save that runs out of time* (in *Where 2026-09-23 left it*): X-W1-TIMEOUT (002 S1), X-EDIT-GROWTH (005),
-  X-R21-KILLABLE (093).
+  X-R21-KILLABLE (093); and, declared 2026-11-30, X-W1-KILLED (015, 002 S2).
 - *Tool paths: a path inside WSL on Windows*: X-TP-NOWSL, X-TP-SD1, X-TP-REPORT2, X-TP-EXECVPE, X-TP-SPACE (055).
 - *Print: the pages, the way Sublime prints*: X-PRINT-FRONT (D8).
 - *Every view a full view (C6b)*: X-PROMPT-MODE (096), X-CLONE-FAR-INDEX, X-CLONE-THIRD, X-CLONE-NOANCHOR (097).
@@ -6101,8 +6101,34 @@ What a save of a PDF tab does now:
         with the report back in `$f.out`; `$(...)` keeps 1.5 and 15 MB reports byte-identical under dash and bash, the
         exit status passes through, the EXIT trap runs once. **Declared (class 3):** a report whose last bytes are
         "SAVED" with no newline now refuses with 73 (5be02d7 booked it) -- unreachable (mutool prints its newline),
-        nothing written. A W1 run killed by its timeout still leaves its working copy in the temp folder, as on
-        master (the 2026-11-25 temp-copies item); one file fewer now, `.out` being gone.
+        nothing written. A W1 run killed by its timeout leaves its working copy in the temp folder until its mutool
+        ends (X-W1-KILLED below); one file fewer now, `.out` being gone.
+      - **X-W1-KILLED** (015, 002 S2; declared 2026-11-30; `~/.claude-scratch/pdfpane/w1kill/design.md`): what a
+        killed W1 run leaves. *Measured* (2026-11-30, from WSL: PowerShell started `wsl.exe -e sh ...` with piped
+        output in a fresh Job Object and called TerminateJobObject -- PdfPane's kill without the suspended start;
+        `w1kill/fx/run-*`): inside WSL only the top process gets a signal, SIGHUP with SIGCONT; its children get
+        none. A top with the default HUP action dies at once (real mutool 1.23.10 `run`, a 20 s spin: gone within
+        0.6 s), but `_W1_SH`'s sh runs its `exit 129` trap only once the command it waits for -- the `$(...)` around
+        mutool -- has ended. So the copy in WSL's /tmp and its mutool live on until mutool ends by itself; then the
+        HUP trap exits 129 and the EXIT trap removes the copy (two runs: removed 6.5 and 7.0 s after the kill, a
+        10 s stand-in mutool). *Nothing is written back* (read in `_W1_SH` and `_apply_w1`): the script only reads
+        the PDF (`stat`, `cat`), every write goes to its copy, the HUP path exits with no frame, and only Python
+        appends, after a whole rc-0 frame and its checks -- which a killed run never delivers (TimedOut with
+        nothing written, or "did not report back whole"). A run whose reader went away without a kill (a dead
+        plugin host; no KILL_ON_JOB_CLOSE) ran to its end and removed its copy. This corrects killable rule 2 (the
+        comment above `_Started`): a kill of wsl.exe ends its whole *Windows* tree; an sh wrapper's children in WSL
+        run on until the command sh waits for ends.
+        *No product route leaves a permanent copy:* W1 runs only on Windows (wsl mode exists only under win32),
+        where every kill is the job's. The permanent leftovers were the harness's: natively a timeout SIGKILLs sh,
+        whose EXIT trap then never runs (69 old-name copies in WSL /tmp on 2026-11-30, 40,513-byte fixtures and
+        0-byte `.out`s; t12's kill also left the `$(...)` subshell and its stand-in mutool running).
+        **Decision (the coordinator's call, 2026-11-30, not his; premise: no product trigger): no sweep.** Test
+        hygiene instead: TestW1 gives the script a TMPDIR of the test's own, removed with it, and kills t12's
+        orphaned subshell and mutool by pid (row `test_a_native_kill_leaves_nothing_in_the_real_tmp`, red with
+        setUp's TMPDIR reverted). Should a product trigger turn up (sh killed hard on Windows: a distro stopped
+        mid-run without systemd's /tmp cleanup at boot, a kill -9), the sweep is designed and prototyped: the copy
+        named by its maker's boot, pid namespace, pid and start time, swept only when that maker cannot be alive
+        (`w1kill/design.md` section 3, branch `w1-sweep` of `w1kill/clone`, 5 rows and 11 reverts).
       - **X-EDIT-GROWTH** (005): an edit-only save's time grows faster than its edits (one note edited on each of N
         pages: 800 pages 10.5 s, 1500 pages 59 s, against 8.6 and 58 s before the raw write); at 3000 it passes
         FLUSH_TIMEOUT and is cut after SAVED, which R-B handles. No real workload is known (the raw-edit attack r2,

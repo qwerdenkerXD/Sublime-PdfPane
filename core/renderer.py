@@ -852,11 +852,16 @@ class Rendered(dict):
 #      STOP_GRACE, and within STOP_GRACE of a stop(). The one exception is
 #      the in-place save (`until_eof`, rule 5), whose timeout also grows by
 #      FLUSH_GRACE at most while its append is under way (`grace`, R2-1).
-#   2. A kill of wsl.exe ends its whole tree. wsl.exe is started suspended,
-#      put in a Windows job of its own and only then let run, and its kill is
-#      TerminateJobObject: the job holds every process it starts, the ones
-#      born while it is being killed included, which a kill of wsl.exe alone
-#      left alive and holding our pipes -- a wait on them never ended (J10).
+#   2. A kill of wsl.exe ends its whole Windows tree. wsl.exe is started
+#      suspended, put in a Windows job of its own and only then let run, and
+#      its kill is TerminateJobObject: the job holds every process it starts,
+#      the ones born while it is being killed included, which a kill of
+#      wsl.exe alone left alive and holding our pipes -- a wait on them never
+#      ended (J10). Inside WSL only the top process gets a signal, SIGHUP
+#      (with SIGCONT): a tool run directly dies of it, but an `sh` wrapper
+#      (_W1_SH) runs its HUP trap only once the command it waits for has
+#      ended, and its children run on until then (MEASURED 2026-11-30,
+#      PLAN X-W1-KILLED).
 #      Every other tool is killed as it always was: the process PdfPane
 #      started, and nothing it started -- but for the two runs in a POSIX
 #      session of their own, _run_login_shell and the Linux clipboard route
