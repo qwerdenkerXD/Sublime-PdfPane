@@ -142,6 +142,10 @@ Each item re-found open on 4ce3c6a first. Evidence: `~/.claude-scratch/pdfpane/s
 tests OK; probes 64, failing 0; NOT RUN lines: 0; pycache left 0, tmp left 14 (as on the base harness's probe run).
 Logs `smalls/ev/gate-e4fd7cd/`. findui_probe's changed and new rows green twice (`smalls-c2/` and the gate).
 
+**The review (2026-12-01, `~/.claude-scratch/pdfpane/smalls/review.md`): land** -- no class 1-2; its class-3 notes fixed in
+the landing commit (this section's place, the Q6 line's wording, BufferView.sheet_id's docstring) or noted (its F-e1 evidence
+file recorded the wrong repo's git state; the reviewer reproduced the counts).
+
 ## Rule R: content proves the SyncTeX data is another build's; time can only suggest it  *(built 2026-11-30, branch `stale-r`)*
 
 **Why.** The old rule (`synctex.staleness`, `STALE_SLACK` 2 s) compared the build's time with the sidecar's mtime and
@@ -599,8 +603,8 @@ reverts (findui_probe X-FIND-NOTARGET, matches_probe L-NOTARGET, each re-planted
   `on_window_command`, whose view is the tab in front, and are answered as the tab's, on purpose -- Sublime's own
   command acts on that tab (his Q1: kept). Q6 decided 2026-11-30 (the coordinator's call, per his 'check R1's logic
   then decide'): ctrl+= / ctrl+- (and keypad) pressed in the console or another widget while a PDF tab is in front
-  zoom that PDF -- Sublime's font-size command is window-routed and acts for the tab in front, as from the tab itself
-  (R1, R2-ris); declared, class 3. 47d3726 builds the find fix's D8
+  zoom that PDF -- Sublime's font-size command is window-routed (it writes the global font_size), and PdfPane translates
+  it into a zoom of the tab in front, as from the tab itself (R1, R2-ris); declared, class 3. 47d3726 builds the find fix's D8
   for this branch's two fakes (findui_probe's Window and matches_probe's FakeWindow follow 4213) and its C1-C4
   rewrites of the three window-hook checks.
 - **X-REPLACE-INPUTS**, rewritten (*Declared 2026-11-27*, below): its exceptions now name the clone of a loading tab
@@ -658,7 +662,7 @@ left 15 (`logs/gate-312b256/`); findui_probe and matches_probe green twice (`log
 listed; untried states pass (a close between `_loaded` and `_land`, two loads at once, a Reload while owed, a panel
 closed before the owed half, an owed window closed); F1-F5 fixed in 7ac1c92 and re-checked (RV-FOREIGN: 'foreign' never
 lands where it would steal). The landing commit rewords the typed-text price of the 'foreign' swap as the designer's call;
-it was the coordinator's call, reworded so by *Smalls* below.
+it was the coordinator's call, reworded so by *Smalls* above.
 
 ## Leftovers: the class-3 batch's four, the triage's test-only rows  *(built 2026-11-30, branch `leftovers`)*
 

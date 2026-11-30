@@ -350,7 +350,9 @@ class BufferView(Phantoms):
         """A tab's id while its window lists it, as on 4213 (find fix D8,
         F2; pwfocus's view_kind); 0 once it is closed (RF-VK 2026-10-31) or
         its window no longer lists it. A view with no window of its own is
-        listed by the editor's (sublime.made)."""
+        listed by the editor's (sublime.made). Not modelled: 4213 still gives a
+        closing tab its real id at on_close (RF-VK); this fake answers 0 once
+        close_view has unlisted it -- no row reads it there (smalls review F-c1)."""
         if not self.valid:
             return 0
         window = self._window
