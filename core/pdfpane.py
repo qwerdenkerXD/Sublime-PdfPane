@@ -4563,8 +4563,9 @@ def _find_all(window, view):
     # and _find_first: every find command of ours names its own tab. A
     # Find All run on a tab not in front (a key of his own, the console's
     # view.run_command) listed nothing, or another tab's matches
-    # (X-FINDALL-NOTARGET). A fresh open is its window's target already
-    # (findui.note_active records the view in front, Viewer or not).
+    # (X-FINDALL-NOTARGET). An open that activates its tab makes it its
+    # window's target already (findui.note_active records the view in
+    # front, Viewer or not).
     if view is not None and V.viewer_of(view) is not None:
         findui.note_active(view)
     target = findui.target_of(window)
@@ -4653,11 +4654,14 @@ def _find_first(window, view=None):
     viewer = V.viewer_of(target) if target is not None else None
     if viewer is None or viewer.layout is None:
         # Pressed on a PdfPane tab or clone with no loaded document: its
-        # own line (L-1). From the find field with no target: nothing.
+        # own line (L-1). From the find field over a target still loading:
+        # the target's (attack-lines L3). With no target: nothing.
         held = V.viewer_of(view) if view is not None else None
         if view is not None and (held is None or held.layout is None) \
                 and V.tab_of(view).settings().get("pdf_pane_path"):
             V.say_not_ready(view)
+        elif viewer is not None:
+            V.say_not_ready(target)
         return
     if findui.fallback_reason(target):
         findui.bar_for(window, create=True).first(target, viewer)

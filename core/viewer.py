@@ -3544,6 +3544,10 @@ class Viewer:
         self.view = view
         self.path = path
         self.backend = back
+        # Made by rebuild_views (a restart, a plugin reload): its landing
+        # owes the find panel's half rather than running it (findui
+        # viewer_ready; attach's `restored`).
+        self.restored = False
         # The password an encrypted document was opened with, if any. Held
         # for the life of the tab and passed to every backend call: the
         # prompt happens once, before the tab exists, and each of the calls
@@ -4472,7 +4476,7 @@ class Viewer:
         findui = getattr(_package, "findui", None)
         if findui is not None:
             try:
-                findui.viewer_ready(self.view)
+                findui.viewer_ready(self.view, restored=self.restored)
             except Exception:
                 traceback.print_exc()
         if on_ready:
@@ -14103,7 +14107,11 @@ def loaded_keyed(view):
     judge_restored(view)
     keep_dirty(view)
     if view.id() not in _tried:
-        with_backend(lambda: attach(view, on_error=_open_failed)
+        # A keyed tab Sublime read -- a restart's tab still reading at
+        # rebuild_views, a project's -- is restored, never an open of his:
+        # its landing owes the find panel's half (findui.viewer_ready).
+        with_backend(lambda: attach(view, on_error=_open_failed,
+                                    restored=True)
                      if view.is_valid() else None)
 
 
@@ -14203,7 +14211,7 @@ def _rebuild_one(view):
         if not view.get_status(SAVE_STATUS):
             clear_save_status(view)
         keep_dirty(view)
-    attach(view, on_error=_open_failed)
+    attach(view, on_error=_open_failed, restored=True)
 
 
 KEPT_TEXT = "\n"
@@ -14295,7 +14303,8 @@ def say_missing(view, path):
     view.set_status("pdfpane_err", message)
 
 
-def attach(view, password=None, unlockable=True, on_error=None):
+def attach(view, password=None, unlockable=True, on_error=None,
+           restored=False):
     """Give a keyed tab with no Viewer its Viewer back. The Viewer, or None.
 
     rebuild_views' loop body, the clone's half of hand_over, Reload on a
@@ -14308,6 +14317,10 @@ def attach(view, password=None, unlockable=True, on_error=None):
     _open_failed for rebuild_views and a project's tab, which closes a tab
     only when it holds no mark and is not locked; _kept for a heir, a
     Reload and the password's answer, which never closes it.
+
+    `restored`: rebuild_views' tab or a keyed tab Sublime read
+    (loaded_keyed) -- a restart's, a plugin reload's, a project's: its
+    landing owes the find panel's half (findui.viewer_ready).
 
     SUB+: a stuck tab is left alone, and its carry dropped (S-4); a stopped
     generation makes nothing (G-1''). The carry the generation before this
@@ -14366,6 +14379,9 @@ def attach(view, password=None, unlockable=True, on_error=None):
     if password is None and carry is not None:
         password = carry.get("password")
     viewer = Viewer(view, path, _backend, password=password)
+    # rebuild_views' tab (a restart's, a plugin reload's): its landing owes
+    # the find panel's half (findui.viewer_ready).
+    viewer.restored = restored
     if carry is not None:
         viewer.take_carry(carry)
     VIEWERS[view.id()] = viewer

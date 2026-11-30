@@ -166,8 +166,11 @@ def trace(line):
 # ------------------------------------------------------------ the target
 #
 # The PdfPane tab each window's find panel is searching, found through a
-# listener rather than window.active_view(), which is the find WIDGET while
-# the panel has focus.
+# listener: the view the reader activated last in the window, or the tab a
+# command of ours named. window.active_view() answers the tab in front even
+# while the find field has the focus (4213, measured: memory
+# sublime-phantom-facts, 2026-09-11), but it cannot say which tab a command
+# named, nor when the target moved.
 _ACTIVE = {}
 
 # The find panel's input view, per window. Kept rather than looked up:
@@ -268,44 +271,111 @@ def note_active(view):
     # worse than no diagnostic. Not every view answers every accessor.
     name = getattr(view, "file_name", lambda: None)() or "an untitled view"
     trace("activated: %s -> target is %s"
-          % (name, "this tab" if is_ours else "nothing (no Viewer yet)"))
+          % (name, "this tab" if is_ours else "nothing (no Viewer)"))
+    owed = _OWED.pop(window.id(), None)
     if before != view.id():
         _target_changed(window, before, view if is_ours else None)
+    elif is_ours and owed == view.id():
+        # Its landing came while it could not take the panel's half
+        # (viewer_ready): this activation, the reader's, pays it.
+        trace("activated: %s -> the landing's panel half, owed" % name)
+        _target_changed(window, None, view)
 
 
-def viewer_ready(view):
+# window id -> the target view whose landing owes the panel's half: it came
+# while that view could not take it without stealing (viewer_ready); the
+# view's next activation pays it (note_active), any other drops it.
+_OWED = {}
+
+
+def viewer_ready(view, restored=False):
     """A Viewer's first layout landed (Viewer._loaded, the UI thread).
 
     The view in front of its window -- the tab or a clone of it, findui's
-    record (`_ACTIVE`), never window.active_view(), which is the field while
-    the panel has the focus -- has been the target since the Viewer's birth
+    record (`_ACTIVE`) -- has been the target since the Viewer's birth
     (note_active), but with no layout the panel's half was dropped
-    (_reshow and _swap_panel need one). Done now: the find panel up over it
-    is shown again, so its suffix is laid and calibrated; a replace or
-    incremental find panel up is swapped, as for a tab activated with one
-    up. A tab not in front of its window takes nothing: the record names
-    the view in front, whatever it is.
+    (_reshow and _swap_panel need one): the find panel up over it shown
+    again, so its suffix is laid and calibrated; a replace or incremental
+    find panel up swapped, as for a tab activated with one up. A tab not in
+    front of its window takes nothing: the record names the view in front,
+    whatever it is.
 
-    A window with no record -- no activation seen since this module loaded:
-    a restart, a plugin reload -- takes its active view as the record, if
-    that is a tab, as the activation would have named it."""
+    The half runs a tick later and only where it cannot steal (_may_land);
+    otherwise it is OWED and the view's next activation pays it. Always
+    owed for `restored` -- rebuild_views' tabs, a restart's and a plugin
+    reload's: the activation that recorded them is the one Sublime
+    synthesizes at a plugin's load, which names window.active_view() --
+    the tab even while the find field has the keyboard (4213, measured:
+    memory sublime-phantom-facts, 2026-09-11, 2026-10-17).
+
+    A window with no record -- no activation heard since this module
+    loaded: a restart's or a reload's background window -- takes its
+    active view as the record, if that is a tab, and only the record: no
+    focus is written and the half is owed, since active_view() says
+    nothing about what holds the keyboard."""
     for each in V.buffer_views(view):
         window = each.window()
         if window is None:
             continue
+        taken = False
         if window.id() not in _ACTIVE:
             front = window.active_view()
             if front is not None and view_kind(front) == "tab" \
                     and _view_in(window, front.id()) is not None:
                 _ACTIVE[window.id()] = front.id()
-                # And the focus is that tab's, as its activation would have
-                # recorded: a re-show hands the keyboard back to it.
-                _FOCUS.setdefault(window.id(), "tab")
-        if _same_view(target_of(window), each):
-            trace("loaded: %s -> the target, laid out"
-                  % (getattr(each, "file_name", lambda: None)()
-                     or "an untitled view"))
-            _target_changed(window, None, each)
+                taken = True
+        if not _same_view(target_of(window), each):
+            continue
+        if restored or taken:
+            _owe(window, each, "restored" if restored else "taken")
+            continue
+        sublime.set_timeout(lambda window=window, each=each:
+                            _land(window, each), 0)
+
+
+def _owe(window, view, why):
+    _OWED[window.id()] = view.id()
+    trace("loaded: %s -> the target; the panel half owed (%s)"
+          % (getattr(view, "file_name", lambda: None)() or "an untitled view",
+             why))
+
+
+def _land(window, view):
+    """The landing's panel half, one tick after _loaded: a forward search's
+    on_ready refocuses its .tex inside _loaded, and the half must see that,
+    whenever its activation comes."""
+    if not _same_view(target_of(window), view):
+        return
+    reason = _may_land(window, view)
+    if reason is not None:
+        _owe(window, view, reason)
+        return
+    trace("loaded: %s -> the target, laid out"
+          % (getattr(view, "file_name", lambda: None)() or "an untitled view"))
+    _target_changed(window, None, view)
+
+
+def _may_land(window, view):
+    """None when the landing's panel half may run over `view` now, else
+    why not. It shows the panel and may focus the view (_reshow's
+    keep_focus, _swap_panel), so only: `window` the active window (a
+    background window's focus_view raises it: measured, F5 rig), `view`
+    its front sheet (an image sheet clicked activates nothing: pwfocus
+    rig), not a side bar preview (semi-transient: the side bar may hold the
+    keyboard, unmeasured), and the keyboard in that tab or in the find field
+    (not an overlay's or another panel's input: `_FOCUS` "other")."""
+    active = sublime.active_window()
+    if active is None or active.id() != window.id():
+        return "not the active window"
+    sheet = window.active_sheet()
+    front = sheet.view() if sheet is not None else None
+    if front is None or front.id() != view.id():
+        return "not the front sheet"
+    if getattr(sheet, "is_semi_transient", lambda: False)():
+        return "a preview"
+    if _FOCUS.get(window.id()) not in ("tab", "widget"):
+        return "the keyboard elsewhere"
+    return None
 
 
 def _input_panel_over_find(window, view):
@@ -380,6 +450,7 @@ def forget_window_id(window_id):
     """forget_window by the id alone: for a window already closed (pwfocus's
     _front drops the records of windows no longer open, #11)."""
     _ACTIVE.pop(window_id, None)
+    _OWED.pop(window_id, None)
     _WIDGETS.pop(window_id, None)
     _FOCUS.pop(window_id, None)
     _FOCUS.pop(("widget", window_id), None)
@@ -1259,7 +1330,15 @@ def _perform(window, verb, query, note=None):
     state = _state(window)
     trace("act %s: viewer=%s" % (verb, viewer is not None))
     if viewer is None:
-        if verb == "all" and viewer_of(window) is not None:
+        held = viewer_of(window)
+        if held is not None and held.layout is None:
+            # A target still loading -- the fresh open's, since
+            # X-FIND-NOTARGET's rule, whose field takes enter, F3 and its
+            # menu: the tab's own line ("loading x.pdf..."), as F3 in the
+            # tab and Find All from the palette say it, never silence
+            # (attack-lines L3).
+            V.say_not_ready(target_of(window))
+        elif verb == "all" and held is not None:
             # A tab whose document is not loaded -- locked, loading: Find
             # All says what a search there says (L7).
             matches.post(window, "PdfPane: nothing loaded", matches.NOTE)
@@ -1919,15 +1998,17 @@ def command_passing(window, command_name, args, view=None):
             # fresh open no longer comes here -- the record names the tab
             # in front from its activation, Viewer or not (note_active) --
             # but a PDF tab the record does not name does: an activation
-            # PdfPane never heard, or a window with no record yet (a
-            # restart's, a reload's, before its front tab lands). Find >
-            # Find... from the menu, which runs no command of ours, opened
-            # a panel with no suffix over it (X-FIND-NOTARGET). `view` is
-            # the hook's: the tab
-            # (on_text_command, the tab focused) or the window's active
-            # view -- the widget when the panel has the focus, which has no
-            # Viewer and is left alone. Only with no target: a target set
-            # by a command of ours run on a tab not in front (the console's
+            # PdfPane never heard (a restart's or a reload's background
+            # window before its front tab lands; Sublime synthesizes one
+            # activation, for the active window). Find > Find... from the
+            # menu, which runs no command of ours, opened a panel with no
+            # suffix over it (X-FIND-NOTARGET). `view` is the hook's: the
+            # tab (on_text_command, the tab focused), the field
+            # (on_text_command for a press in it), which has no Viewer and
+            # is left alone, or window.active_view() (on_window_command),
+            # which is the tab in front even while the field has the focus
+            # (4213, measured). Only with no target: a target set by a
+            # command of ours run on a tab not in front (the console's
             # pdf_pane_find) stays the one it named.
             if target_of(window) is None and view is not None \
                     and V.viewer_of(view) is not None:
