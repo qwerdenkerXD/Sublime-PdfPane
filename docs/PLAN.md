@@ -110,8 +110,9 @@ output and the two self-check views. Nothing else to do.
 
 From the class-3 batch (its section below and `~/.claude-scratch/pdfpane/c3batch/review.md`), the triage of
 2026-11-27 (`~/.claude-scratch/pdfpane/triage-1127/newest.md`, its TEST-ONLY batch) and the rowshort review. Each item
-re-found open on 342c043 first. Evidence: `~/.claude-scratch/pdfpane/leftovers/` (`logs/`, the plants under
-`plants/`). Every run with `__pycache__` purged and PYTHONDONTWRITEBYTECODE=1, under a 2000M cap. Severity: class 3,
+re-found open on 342c043 first. Evidence: `~/.claude-scratch/pdfpane/leftovers/`: `logs/` (`reverts.log`, `base-core.log`,
+the `plant-*.log` runs, `r3-*.log`, `rows-g1/`, `rows-g2/`); each plant was a copy of `build/` made by `bin/plant.py`
+with one replacement, deleted after its run; the commits' patches are in `patches/`. Every run with `__pycache__` purged and PYTHONDONTWRITEBYTECODE=1, under a 2000M cap. Severity: class 3,
 all. A code fix's row is red with the fix reverted and on 342c043's core/; a test-only row is red with the bug it
 guards planted, and where the old row could not see it, the old row is shown green on the same plant.
 
@@ -126,6 +127,12 @@ guards planted, and where the old row could not see it, the old row is shown gre
   the new 1520 (S2 at a Reload keeps it; a Reload once WSL answers reads the file, the line gone). Reverts: the
   distro test removed (the unit row and 1505's two lines red); `said_text` without the cause (1505 red); any cause
   dropping the remedy (1520 red).
+  **Declared, X-F15-OTHER-RELOADS** (the review's F5): two older "Reload" remedies stay under S1 -- a kept S1 heir
+  whose ctrl+s came while it loaded ends "a.pdf is not open in this tab -- your 2 marks are kept in it; PdfPane: Reload
+  tries again" (`_kept`'s "loading" -> "not open" swap drops the "distro" cause; the review's row 1599, run), and a
+  forward search dropped after a changed file failed with S1 reads "... -- the forward search was not run; Reload,
+  then search again" (`press_dropped_line`; composed, the route read, not run). Each needs a coincidence: a save
+  during the heir's load, or WSL's default changing mid-session together with a build.
 - **(b) The "came back short" line, done.** "PdfPane: text index came back short for pages N-M -- PdfPane: Reload
   indexes again". The remedy is true for the same reason as 094 (a)'s: a reload that lands starts the index from
   nothing for every document (`_drop_text`, then `_reloaded`'s `_begin_index`); the short chunk only set the index
@@ -145,8 +152,11 @@ guards planted, and where the old row could not see it, the old row is shown gre
   when the panel has the focus, which has no Viewer and is left alone). Only with no target: a target set by a command
   of ours on a tab not in front (the console's `pdf_pane_find`) stays the one it named. Row: findui_probe
   X-FIND-NOTARGET, both hooks (the tab the target, the suffix on the reader's page, one calibration, enter searches the
-  PDF). Reverts: no note_active -- red; the cure without its no-target gate -- findui_probe's clones and C6b rows red
-  (their fake window's active view is the clone while the target is the tab, which pins the gate).
+  PDF). Reverts: no note_active -- red. The gate's row is findui_probe "X-FIND-NOTARGET's gate" (the leftovers
+  review's arm R3): `pdf_pane_find` run on T1 from the console while T2 is in front, then Find... from the menu -- the
+  target stays T1, T2 lays no suffix; with the gate removed it is red (T2 takes the target and lays its suffix). The
+  same revert also turns findui_probe's four clones rows, C6b's "F3 back in the tab" and M12 red, but only through the
+  fake window's `active_view()`, which answers the last view added rather than the focused one.
   **Declared, X-FIND-NOHOOK:** whether Find > Find... reaches a command hook is unmeasured on 4213 and 4215 (PLAN, "What
   the Find menu reaches on 4213": its five measured rows all do, Replace..., a show_panel too, among them); the cure
   assumes it does, as they do. If it reaches none, the field's activation re-shows the panel (`_reshow`), which still
@@ -212,8 +222,7 @@ Every row named here green twice on the branch (`logs/rows-g1/`, `logs/rows-g2/`
 MemoryMax=2000M, the Windows mutool.exe 1.28.5 set): suite 2041 tests OK; probes 61, failing 0, none NOT RUN;
 boot_probe 272 of 272 as designed; tmp left 15, pycache left 0 (logs `~/.claude-scratch/pdfpane/fwd-clamp/blogs/leftovers/`).
 
-
-
+## A page is declared at the rows the rasteriser draws  *(built 2026-11-29, branch `rowshort`)*
 
 From the dpi design (`~/.claude-scratch/pdfpane/dpi/design.md` §1, §7 item 7): verify.pdf p. 1 at 1809 px was
 declared 2558 rows and drawn 2559, and looked softer down than across at 100 %. Evidence:
@@ -6230,8 +6239,8 @@ What a save of a PDF tab does now:
       refusal pointed away from the PDF), the mark kept, 4/4; a second File > Save opened Sublime's Save As file dialog
       on 4215 (both runs; not tried on 4213), the mark kept until the rig closed it. So no box's *Yes* was reachable,
       and README's two sentences ("whatever box Sublime shows for it"; the focus-lost close's "own box ... and then at
-      most one *Save As* dialog") stay true. The model's S at that save (row 172 (b)) is not what the build showed on
-      this route: the build's first File > Save is refused by the redirect, so no S or D box comes. (b), the
+      most one *Save As* dialog") stay true. The model gives no S on this route either (a File > Save's failure is
+      U); its S in row 172 (b) is the `save_on_focus_lost` close's, a different route (*Leftovers*, 060). (b), the
       `save_on_focus_lost` close of an unmet view, was NOT run: it needs an app switch, which the rig's jobs do not do.
   - **X-RELOAD-FREEZE: any real rewrite of a big document's page lines freezes the UI** (design
     `~/.claude-scratch/pdfpane/freeze/design.md`; the find-all rig README, *Freeze arms (2911739)* and *F3a/F1a
