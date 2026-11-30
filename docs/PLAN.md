@@ -561,7 +561,10 @@ reverts (findui_probe X-FIND-NOTARGET, matches_probe L-NOTARGET, each re-planted
 - **Not new, not a defect: the find fix's item 1** (`~/.claude-scratch/pdfpane/find-fix/design.md` §1, R1 and R3,
   `find-fix/r1/README.txt`, 4213, 2026-10-17): keys pressed in any widget, and their Find menu rows, reach
   `on_window_command`, whose view is the tab in front, and are answered as the tab's, on purpose -- Sublime's own
-  command acts on that tab (his Q1: kept; Q6, ctrl+= in the console, still his). 47d3726 builds the find fix's D8
+  command acts on that tab (his Q1: kept). Q6 decided 2026-11-30 (the coordinator's call, per his 'check R1's logic
+  then decide'): ctrl+= / ctrl+- (and keypad) pressed in the console or another widget while a PDF tab is in front
+  zoom that PDF -- Sublime's font-size command is window-routed and acts for the tab in front, as from the tab itself
+  (R1, R2-ris); declared, class 3. 47d3726 builds the find fix's D8
   for this branch's two fakes (findui_probe's Window and matches_probe's FakeWindow follow 4213) and its C1-C4
   rewrites of the three window-hook checks.
 - **X-REPLACE-INPUTS**, rewritten (*Declared 2026-11-27*, below): its exceptions now name the clone of a loading tab
