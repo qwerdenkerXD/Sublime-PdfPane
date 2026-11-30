@@ -262,7 +262,8 @@ ctrl+f.
       query field, left alone`.
       *Note, 2026-11-27:* the replace panel's half went, with the box of the replace
       panel's own two inputs: on 4213 no route reaches those inputs over a PDF tab
-      (PLAN, X-REPLACE-INPUTS).
+      with a Viewer that is its window's target, save the exceptions PLAN names
+      (X-REPLACE-INPUTS, rewritten 2026-11-30).
 - [ ] [rig] **Find in Files is never taken away** (new, 2026-09-23, your rule:
       *"find in files is not tab-only, so it should not be replaced"*). Open
       Find in Files from a PDF tab, type something into *Where*, click a code

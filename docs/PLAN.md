@@ -106,6 +106,103 @@ step in `flush_pending` (fixed), and five naming calls on views that have no
 file at all — the find diagnostics, the SyncTeX status, the extracted-text
 output and the two self-check views. Nothing else to do.
 
+## The find target is the view in front  *(built 2026-11-30, branch `findtarget`, the leftovers review's F4 and F6)*
+
+**The finding.** Every open that activates a PdfPane tab does so before the tab's Viewer exists (on_new_buffer,
+on_activated, on_load: measured), and `findui.note_active` recorded None for a view with no Viewer. So until the tab
+was activated again its window had no find target, and Replace... (ctrl+h), Quick Find (ctrl+f3), Quick Add Next
+(ctrl+d), Quick Find All from the field and Replace All went to Sublime -- Sublime's replace panel stayed up over the
+PDF, and X-REPLACE-INPUTS was false. Two narrow cures existed (`_find_all`'s and show_panel's `note_active`).
+
+**The rule (rev 2, after three attacks: `~/.claude-scratch/pdfpane/findtarget/attack-targets.md`,
+`attack-effects.md`, `attack-lines.md`; design `findtarget/design.md`).**
+- **The record.** `_ACTIVE[window]` is the view activated last in the window (or named by a command of ours),
+  Viewer or not; `target_of` is unchanged and answers it only while it has a Viewer. So a fresh tab is its window's
+  target from its Viewer's birth, for every route, the load included; a code tab, a results tab or a declined PDF
+  is recorded and never a target.
+- **The landing.** At the end of `Viewer._loaded` (first layout, success, UI thread) `findui.viewer_ready` runs, a
+  tick later (`_land`), the panel's half that had no layout before: the find panel re-shown (suffix, one
+  calibration, the focus handed back to the tab) or a replace / incremental find panel swapped. Only where it
+  cannot steal (`_may_land`): `sublime.active_window()` is the view's window, the window's front sheet is the view,
+  not a side-bar preview (semi-transient; `Sheet.is_semi_transient`, 4080+), and `_FOCUS` is "tab" or "widget" (the
+  find field). Otherwise the half is OWED (`_OWED[window]`) and note_active pays it at that view's next activation,
+  even when the record did not change; another view's activation drops it.
+- **Restored tabs owe.** A Viewer made by rebuild_views (a restart, a plugin reload) or by loaded_keyed (a keyed tab
+  Sublime read: a restart's still reading, a project's) is `restored` (attach's new argument), and its landing always
+  owes: the activation that recorded it may be the one Sublime synthesizes at a plugin's load (sublime_plugin
+  load_module), which names `window.active_view()` -- the tab even while the find field has the keyboard.
+- **The take.** A window with no record at a landing (no activation heard since findui loaded: a restart's or a
+  reload's background window) takes its `active_view()` as the record, if it is a tab -- the record only: no
+  `_FOCUS` is written and the half is owed. **Measured, and the rev-1 premise refuted:** on 4213 `window.active_view()`
+  answers the tab in front while the find field, the console, the palette or an output panel has the focus (memory
+  sublime-phantom-facts 2026-09-11, 2026-10-17; the print rig 2026-10-16). Rev 1 assumed the opposite, wrote "tab" and
+  re-showed, moving the keyboard out of the field (A4b, E-RELOADFIELD). The harness fakes (findui_probe's Window,
+  matches_probe's FakeWindow) now answer the tab, as Sublime does.
+- **A press over a loading target says its line.** `_perform` says the tab's not-ready line (`say_not_ready`:
+  "loading x.pdf...") for every verb over a target with no layout, Find All from the field menu included (no longer
+  "nothing loaded"); `_find_first` from the field says the target's. Before, enter, F3 and the menu said nothing.
+
+**What stays.** `command_passing`'s gated note_active (a PDF tab the record does not name: an activation PdfPane
+never heard) and `_find_all`'s note_active (every find command of ours names its own tab). Both still red on their
+reverts (findui_probe X-FIND-NOTARGET, matches_probe L-NOTARGET, each re-planted: the old plant state is the bug).
+
+**The leads, settled.**
+- A forward search into an unopened PDF with the find panel up: its on_ready refocuses the .tex inside `_loaded`;
+  the half runs a tick later and finds the .tex in front, so it owes, whether the .tex's on_activated comes inside
+  focus_view or after it (unmeasured: both arms, FT-FORWARD). It rests on `active_sheet()` following focus_view at
+  once (unmeasured).
+- A side-bar preview of a PDF landing with the find panel up: owed (FT-PREVIEW); the preview's own activation pays it.
+
+**Declared (class 3, rare, UX only; the severity rule).**
+- **X-FIND-LANDTYPING:** the find field holding the keyboard at the landing -- Find... from the menu, or a click into
+  the field, during the load -- is the one focus that still takes the half: the panel is re-shown, the keyboard left in
+  the field; whether a re-show over an open panel selects the query (so the next key replaces it) is unmeasured
+  (matches_probe E-FIELD pins it).
+- **X-FIND-OWED:** an owed half waits for that view's own activation: when the window's return re-activates the find
+  field instead of the tab (widgets re-activate on return, measured), or the reader never clicks the tab after a
+  restart, the panel stays without a suffix until the next activation or keystroke (typing's research lays it).
+- **X-WINHOOK-WIDGET** (on 900fb23 too, found by the corrected fakes): on_window_command's view is
+  `window.active_view()`, the tab even while a widget has the focus, so the window hook cannot tell the console's,
+  the replace panel's or Find in Files' input from the tab: a window command dispatched there (a menu's, not a key's,
+  which reaches the text hook with the widget) is answered as over the tab -- Find All Under searches the find
+  field's query, Replace refuses, ctrl+h opens the find panel. findui_probe's three checks that asserted "left alone"
+  through the window hook passed only through the fake; they now pin the measured world under this name.
+- **X-REPLACE-INPUTS**, rewritten (*Declared 2026-11-27*, below): its exceptions now name the clone of a loading tab
+  and a tab still loading under a replace panel already up.
+- **X-FIND-NOHOOK**, narrowed to an activation PdfPane never heard (the Leftovers section, (d)).
+
+**Rows** (all red on the rev-1 prototype 712fdc0 or on 900fb23 as noted, green after; logs
+`~/.claude-scratch/pdfpane/findtarget/logs/`):
+- matches_probe, real `Viewer.start`/`_loaded`: FT-REPLACE, FT-QUICK, FT-LOADING (routing), FT-CLONE, FT-WINDOWS,
+  FT-RESTART, FT-SWAP, E-COST, AL-NOHOOK (900fb23 red); FT-FORWARD (deferred arm), FT-PREVIEW, E-OVERLAY (palette,
+  goto), E-BGWIN, E-RESTART, E-ENTER, E-RELOADFIELD, AL-PRESSES, AL-RELOADFOCUS (rev 1 red); FT-BEHIND, AL-REPLACEUP,
+  E-FIELD, FT-LOADING's handler check (pins); L-NOTARGET (re-planted).
+- findui_probe: "fresh open, find panel up" (two), "restart, find panel up" (two, the take and its payment), A1, A2,
+  A3, A4, A4b (rev 1 red), A2r and "fresh open behind the target" (pins with plant reverts), A5 (a pin of the
+  declared clone exception), X-FIND-NOTARGET both hooks (re-planted), the three X-WINHOOK-WIDGET checks.
+
+**Reverts** (each a copy of the branch with one replacement, `findtarget/plant.py`; logs `rm-*`, `rf-*`): the record
+None for no Viewer -- FT-REPLACE, FT-QUICK, FT-LOADING, FT-CLONE, FT-WINDOWS, FT-SWAP, E-COST, E-ENTER, E-FIELD,
+AL-PRESSES, AL-REPLACEUP, "fresh open" red; no viewer_ready from `_loaded` -- FT-RESTART, FT-SWAP, FT-PREVIEW, E-COST,
+E-OVERLAY, E-FIELD, E-BGWIN, E-RESTART, AL-NOHOOK, AL-RELOADFOCUS, AL-REPLACEUP red; the take
+acting -- AL-NOHOOK red; `restored` ignored -- A4, E-RELOADFIELD red; `_may_land` without the active-window test --
+A2, E-BGWIN; without the front-sheet test -- A1; without the preview test -- FT-PREVIEW; without the focus test --
+E-OVERLAY (both), E-RESTART; the owed half not paid -- A2r, "restart" payment, E-BGWIN, E-OVERLAY, E-RESTART,
+FT-PREVIEW; `_land` run with no tick -- FT-FORWARD (deferred); `_perform` without say_not_ready -- E-ENTER,
+AL-PRESSES; `_find_first` without the target's line -- AL-PRESSES; command_passing without note_active --
+X-FIND-NOTARGET (both); `_find_all` without note_active -- L-NOTARGET; viewer_ready naming every landing view (the
+"no steal" plant) -- FT-BEHIND, FT-RESTART, E-RESTART, E-OVERLAY, E-FIELD, AL-RELOADFOCUS, A4b, "restart" and
+"fresh open behind the target" red.
+
+**My calls (for him to overrule).**
+- The take owes rather than doing nothing: its record makes the routes answer, and the half waits for the reader's
+  own activation (the attacks' fix said "record only"; owing adds the payment).
+- `restored` covers rebuild_views and loaded_keyed, not only a carried start: a reload whose carry has no boxes reads
+  the file and lands uncarried, and a restart's tabs are rebuild_views' too.
+- X-WINHOOK-WIDGET is declared, not fixed: a fix (a widget record for the window hook) is a change of its own.
+- findui_probe's prompt-half window (its `active_view()` "the widget while a panel has focus") was left as it is: it
+  is not the fixture under these rows; its comment states the refuted premise and goes with whatever touches it.
+
 ## Leftovers: the class-3 batch's four, the triage's test-only rows  *(built 2026-11-30, branch `leftovers`)*
 
 From the class-3 batch (its section below and `~/.claude-scratch/pdfpane/c3batch/review.md`), the triage of
@@ -148,8 +245,10 @@ guards planted, and where the old row could not see it, the old row is shown gre
   suffix and ran no calibration, the window's target stayed None, and its enter (`pdf_pane_find_step`) found no target
   in `act` and handed the press to Sublime's `find_next`, over the page lines. So yes, it targeted nothing. The cure is
   `_find_all`'s: `findui.command_passing`, at show_panel for find, makes the hook's view the target when the window has
-  none and the view has a Viewer -- the tab (the text hook, the tab focused) or the window's active view (the widget
-  when the panel has the focus, which has no Viewer and is left alone). Only with no target: a target set by a command
+  none and the view has a Viewer -- the tab (the text hook, the tab focused), the field (the text hook for a press in
+  it, which has no Viewer and is left alone) or the window's active view (the window hook), which on 4213 is the tab in
+  front even while the field has the focus (measured, memory sublime-phantom-facts 2026-09-11; this text said "the
+  widget" until 2026-11-30, a premise the attack on *The find target is the view in front* refuted). Only with no target: a target set by a command
   of ours on a tab not in front (the console's `pdf_pane_find`) stays the one it named. Row: findui_probe
   X-FIND-NOTARGET, both hooks (the tab the target, the suffix on the reader's page, one calibration, enter searches the
   PDF). Reverts: no note_active -- red. The gate's row is findui_probe "X-FIND-NOTARGET's gate" (the leftovers
@@ -157,10 +256,12 @@ guards planted, and where the old row could not see it, the old row is shown gre
   target stays T1, T2 lays no suffix; with the gate removed it is red (T2 takes the target and lays its suffix). The
   same revert also turns findui_probe's four clones rows, C6b's "F3 back in the tab" and M12 red, but only through the
   fake window's `active_view()`, which answers the last view added rather than the focused one.
-  **Declared, X-FIND-NOHOOK:** whether Find > Find... reaches a command hook is unmeasured on 4213 and 4215 (PLAN, "What
-  the Find menu reaches on 4213": its five measured rows all do, Replace..., a show_panel too, among them); the cure
-  assumes it does, as they do. If it reaches none, the field's activation re-shows the panel (`_reshow`), which still
-  finds no target there.
+  **Declared, X-FIND-NOHOOK** (narrowed 2026-11-30 by *The find target is the view in front*): whether Find > Find...
+  reaches a command hook is unmeasured on 4213 and 4215 (PLAN, "What the Find menu reaches on 4213": its five measured
+  rows all do, Replace..., a show_panel too, among them). Since the rule, only a PDF tab its window's record does not
+  name because of an activation PdfPane never heard depends on it: with no hook there, the field's activation re-shows
+  the panel (`_reshow`), which finds no target, until the tab is activated again. A fresh open, a restart's and a
+  reload's windows do not (the record from the activation, or the landing's take: matches_probe AL-NOHOOK).
 
 **Test-only rows.**
 - **019, done.** appearance_probe A, "auto, the OS switch, the activation alone": color_scheme "auto" and an OS switch,
@@ -213,10 +314,12 @@ guards planted, and where the old row could not see it, the old row is shown gre
 
 **Noticed, not fixed (outside this batch):**
 - matches_probe L-NOTARGET's docstring still says "every open activates the tab before its Viewer exists"; the
-  class-3 review's R4 fixed that wording in PLAN and `_find_all`'s comment only.
+  class-3 review's R4 fixed that wording in PLAN and `_find_all`'s comment only. **Done** 2026-11-30 (the row
+  re-planted, its docstring rewritten: *The find target is the view in front*).
 - The same no-target state reaches the Find menu's other rows over such a tab: `_replace_instead` and `_find_instead`
   read `findui.viewer_of(window)`, so Replace... opens Sublime's replace panel and Quick Find / Quick Find All /
   Quick Add Next go to Sublime, until the tab is activated again. The cure here covers show_panel for find only.
+  **Done** 2026-11-30 (the leftovers review's F4: *The find target is the view in front*).
 
 Every row named here green twice on the branch (`logs/rows-g1/`, `logs/rows-g2/`). The gate on ed8e025 (`runall.sh`,
 MemoryMax=2000M, the Windows mutool.exe 1.28.5 set): suite 2041 tests OK; probes 61, failing 0, none NOT RUN;
@@ -338,8 +441,9 @@ every run with `__pycache__` purged and PYTHONDONTWRITEBYTECODE=1. Severity: all
   page; a failed page is passed). Revert: no NEED — red.
 - **X-FINDALL-NOTARGET, done.** `findui.note_active(view)` records the activated PdfPane tab as its window's find
   target (`_ACTIVE`), and retargets the panel when the target changes. An open that activates the tab does so before its
-  Viewer exists (on_new_buffer, on_activated, on_load: measured; a shift-click open activates nothing), so a freshly opened tab is no window's target
-  until it is activated again. The palette re-activates the tab before it runs a command (measured, pwfocus rig),
+  Viewer exists (on_new_buffer, on_activated, on_load: measured; a shift-click open activates nothing), so a freshly opened tab was no window's target
+  until it was activated again (until *The find target is the view in front*, 2026-11-30: the record names the view
+  an open activates, Viewer or not, and it is the target from its Viewer's birth). The palette re-activates the tab before it runs a command (measured, pwfocus rig),
   so the palette's Find All never met the state; a key of his own bound to `pdf_pane_find_all`, or the console,
   does, and listed nothing. `_find_all` now calls note_active for a PdfPane view first, as `_find_first` does. Row:
   matches_probe L-NOTARGET (the open's activation before the Viewer, then Find All with none: the tab is the
@@ -911,7 +1015,8 @@ each as the severity rule says: a rare UX-only coincidence gets one line and no 
   `~/.claude-scratch/pdfpane/barsyntax/rig.md`). **Done by renaming** (his decision, 2026-11-29): the syntax is
   named "PDF", so the bar reads "Tab Size: 4 · PDF" (*The bar reads "PDF"*, branch `barname`).
 - **X-FINDALL-NOTARGET** (073): Find All on a loaded tab whose window has no find target (`findui.target_of` None:
-  the tab activated before its Viewer existed) lists nothing, and the bar shows the tab's page line (`_find_all`'s
+  the tab activated before its Viewer existed -- a state an activating open no longer leaves since *The find target
+  is the view in front*, 2026-11-30) lists nothing, and the bar shows the tab's page line (`_find_all`'s
   `say_not_ready`). A code question, not a declaration: Find, Find Next and `_find_first` call
   `findui.note_active(view)` first and `_find_all` does not, so that one line would close the state on every route,
   palette included. Whether a real route reaches it is unmeasured (the batch 1 review). **Done** (*Class-3 batch*:
@@ -9298,11 +9403,21 @@ said a menu dispatch *"reaches no hook"*. That was measured once, for File ▸ S
   inputs"* and the replace half of the *alt+f3* box go through Find ▸ Replace…, which is
   now measured to be swapped for the find panel. No route to those inputs over a PDF
   tab is known. **Declared 2026-11-27 (the triage's D10, `~/.claude-scratch/pdfpane/triage-1127/older.md`),
-  X-REPLACE-INPUTS (class 3, test-only):** on 4213 no route reaches the replace panel's two inputs over a
-  PDF tab (Find ▸ Replace… and ctrl+h are swapped for the find panel), so the "Replace -- this is a
-  reader" refusals stay as a net that no live box checks. The box that could not be run left VERIFY the
-  same day (VERIFY is the open list only), and so did the replace half of the *alt+f3* box, which keeps
-  its incremental-find and Find in Files halves.
+  X-REPLACE-INPUTS (class 3, test-only; rewritten 2026-11-30 by *The find target is the view in front*, after the
+  leftovers review's F4 showed it false for a tab activated before its Viewer):** on 4213 no route reaches the
+  replace panel's two inputs over a PDF tab whose Viewer exists and is its window's target: Find ▸ Replace… and
+  ctrl+h are answered with the find panel, and a replace panel already up is swapped for it when the tab becomes the
+  target or when its load lands. The exceptions, each with Sublime's replace panel over a blank, read-only buffer
+  (Replace and Replace All change nothing), each swapped once a load lands with the tab in front:
+  - a tab with no Viewer -- kept, waiting for its password, or the one tick between an open's activation and its
+    Viewer's birth (longer while renderer discovery runs at startup);
+  - a Split View clone in front of a tab still loading (`viewer_of(clone)` is None until the tab's layout:
+    findui_probe A5);
+  - a tab still loading when the replace panel was already up before it opened, until its landing; its Replace and
+    Replace All are refused there, the one live route to that net (matches_probe AL-REPLACEUP).
+
+  The box that could not be run left VERIFY the same day (VERIFY is the open list only), and so did the replace
+  half of the *alt+f3* box, which keeps its incremental-find and Find in Files halves.
 - **The code's comments, not edited** (they go with whatever code change follows):
   - `pdfpane.py:545-560`;
   - `pdfpane.py:515-523`, whose *"A menu dispatch does not reach on_text_command"* is
