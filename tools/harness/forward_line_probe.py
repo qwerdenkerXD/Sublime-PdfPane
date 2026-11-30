@@ -80,8 +80,12 @@ VIEW_NO_TAG = VIEW_SILENT + "SyncTeX Warning: No tag for ./a.tex\n"
 VIEW_EMPTY = VIEW_SILENT + "SyncTeX result begin\nSyncTeX result end\n"
 
 # Master 903d550's lines on the PDF, as the investigation's probe read them
-# (fwdfail/out.txt): the PDF's own line must not change by a character.
-STALE = "  (SyncTeX data is 2 minutes older than the PDF -- rebuild it)"
+# (fwdfail/out.txt): the PDF's own line must not change by a character --
+# but for rule R's note (2026-11-30), which a stale verdict words through
+# synctex.stale_words, here the age arm's hedge.
+HEDGE = ("SyncTeX data may be from an earlier build: 2 minutes older than "
+         "the PDF")
+STALE = "  (%s)" % HEDGE
 M = {
     "A": "PdfPane: a.tex:12 is on page 2",
     "B": "PdfPane: a.tex:12 is on page 2" + STALE,
@@ -102,8 +106,7 @@ M = {
     "I1": "PdfPane: a.tex is not part of main.pdf -- is this the right PDF?",
     "R2": "PdfPane: cropped.tex is not part of main.pdf -- is this the "
           "right PDF?",
-    "I2": "PdfPane: a.tex is not in the SyncTeX data, which is 2 minutes "
-          "older than the PDF -- rebuild with -synctex=1",
+    "I2": "PdfPane: a.tex is not in the SyncTeX data" + STALE,
     "J": "PdfPane: SyncTeX has nothing for a.tex:12",
     "NR": "PdfPane: main.pdf is still loading -- try again",
     "K": "PdfPane: main.pdf is no longer on disk",
@@ -233,6 +236,11 @@ class TexView(_Keys):
     def settings(self): return self._s
 
 
+# main.pdf's page count: the real-synctex rows read its real sidecar, whose
+# last sheet rule R compares with the tab's pages (2026-11-30).
+PAGES = 3
+
+
 class Box:
     def __init__(self):
         self.w_pt, self.h_pt = 595.0, 842.0
@@ -259,7 +267,7 @@ class FakeBackend:
             gate.wait(10)
         if GEOMETRY_ERROR[0] is not None:
             raise R.RendererError(GEOMETRY_ERROR[0])
-        return [Box() for _ in range(5)]
+        return [Box() for _ in range(PAGES)]
 
 
 PDFS = {}           # path -> (view, viewer)
@@ -268,7 +276,7 @@ PDFS = {}           # path -> (view, viewer)
 def make_pdf(path, name, vid):
     view = PdfView(name, vid)
     viewer = V.Viewer(view, path, FakeBackend())
-    viewer.layout = Layout([R.PageBox(595, 842) for _ in range(5)],
+    viewer.layout = Layout([R.PageBox(595, 842) for _ in range(PAGES)],
                            chrome=24.0)
     viewer.layout.set_width(800)
     viewer.width = 800
@@ -314,7 +322,7 @@ V.for_view = _for_view
 REAL = dict(synctex_tool=V.synctex_tool, run_synctex=V.run_synctex,
             to_tool=V.to_tool, build_time=V.build_time,
             newest_sidecar=V.synctex.newest_sidecar,
-            staleness=V.synctex.staleness)
+            verdict=V.synctex.verdict)
 
 
 class Spec:
@@ -371,8 +379,7 @@ def fresh():
     V.build_time = lambda path, viewer=None: None
     V.synctex.newest_sidecar = lambda p: os.path.join(WORK,
                                                       "main.synctex.gz")
-    V.synctex.staleness = lambda pdf_path, sidecar=None, built=None: \
-        (False, 0.0)
+    V.synctex.verdict = lambda *a, **k: (False, "", False)
     with V._synctex_lock:
         V._synctex_probed = True
         V._synctex_spec = Spec()
@@ -534,8 +541,7 @@ def ok():
 
 
 def stale_success():
-    V.synctex.staleness = lambda pdf_path, sidecar=None, built=None: \
-        (True, 125.0)
+    V.synctex.verdict = lambda *a, **k: (True, HEDGE, False)
 
 
 def run_fails(problem):
@@ -550,7 +556,7 @@ def real():
     V.to_tool = REAL["to_tool"]
     V.build_time = REAL["build_time"]
     V.synctex.newest_sidecar = REAL["newest_sidecar"]
-    V.synctex.staleness = REAL["staleness"]
+    V.synctex.verdict = REAL["verdict"]
     V.forget_synctex()
 
 

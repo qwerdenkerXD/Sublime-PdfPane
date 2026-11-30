@@ -53,8 +53,10 @@ Pixels are rendered space scaled by width_px / box.w_pt, and pixels map 1:1
 to layout units, so a rectangle in pixels is a rectangle in the phantom.
 """
 
+import gzip
 import os
 import re
+import zlib
 
 # The record grammar. `view` writes 13 lines per record delimited only by the
 # next Output: line -- no blank line, no separator -- and `edit` writes 6
@@ -369,36 +371,315 @@ def _mtime(path):
         return 0.0
 
 
-# A rebuild writes the PDF and the synctex file within the same second, and
-# a copied tree can reorder them by a filesystem tick, so a small slack
-# keeps a fresh build from being called stale. Anything older than this is a
-# real rebuild that did not pass -synctex=1.
-STALE_SLACK = 2.0
+# ---------------------------------- is the SyncTeX data this PDF's? (rule R)
+#
+# Rule R, his since 2026-11-30: content can prove that the SyncTeX data is
+# another build's; time can only suggest it. synctex itself compares nothing
+# (the module's head), and three rounds of ordering timestamps -- the PDF's
+# against the sidecar's, then against the .dvi's -- each produced a lying
+# line: a WSL clock steps back by up to 3.1 s, a DVI route converts for
+# seconds AFTER its sidecar is written (15.7 s measured on a fresh build), and
+# a copy keeps or drops a stamp at will. So the files' CONTENTS decide, in
+# this order (verdict()):
+#
+#   1. Pages. The sidecar's last sheet is not the PDF's page count: it is
+#      another build's, sure. Equal on every fresh build of every route
+#      measured, empty and \includepdf pages included.
+#   2. Writer. A sidecar written for a .dvi or .xdv (its `Output:` line)
+#      beside a PDF whose second line is pdfTeX's or LuaTeX's mark: sure. A
+#      converter never writes those marks; the PDF's engine wrote it itself.
+#   3. Receipt (Output:pdf). TeX's log beside the sidecar says "Output
+#      written on <job>.pdf (N pages, B bytes)." The PDF's first B bytes end
+#      in %%EOF: the pair is that run's, fresh, and no clock is read (an
+#      incremental save after them, ours or another program's, is allowed).
+#      They do not: a hedge, because a post-processor or a full save also
+#      rewrites the bytes. The premise (a run without -synctex=1 deletes the
+#      old sidecar) was measured on TeX Live 2023 only.
+#   4. Age, only with no receipt. A sidecar older than the build by more
+#      than AGE_HEDGE: a hedge with its age, never a sure line.
+#   5. Otherwise nothing is said.
+#
+# A failed or partial read is never a verdict: it falls to the next arm, or
+# says nothing. Every read is a worker's, cached per file version; no tool
+# runs. The PDF's head mark and the receipt are read at the build's claim
+# and kept with it (viewer.Viewer._build_facts), so PdfPane's own saves
+# change nothing.
+
+#: How much older than the build a sidecar may be before the age hedge
+#: (rule 4), by its `Output:` kind. TeX writes its own PDF within
+#: milliseconds of the sidecar, so 5 s is room for the WSL clock's steps
+#: (3.1 s the largest seen). A DVI route's converter writes the PDF after
+#: the sidecar, by the conversion's length: the largest fresh gap any round
+#: measured was 15.7 s, so a minute (his yes, 2026-11-30).
+AGE_HEDGE = {"pdf": 5.0, "dvi": 60.0, "xdv": 60.0}
+
+# The PDF's second line, which no /Producer setting changes: pdfTeX's
+# "%PTEX" and LuaTeX's "%LUATEXPDF", each byte + 0x80 (measured on TeX Live
+# 2023; dvipdfmx, xdvipdfmx and Ghostscript write marks of their own).
+_MARKS = ((b"%\xd0\xd4\xc5\xd8", "pdfTeX"),
+          (b"%\xcc\xd5\xc1\xd4\xc5\xd8\xd0\xc4\xc6", "LuaTeX"))
+_HEAD = 64
+
+# The receipt, from a WHOLE line only: TeX wraps its log at 79 columns, so
+# a long -output-directory path splits the line, and then there is no
+# receipt rather than half of one. xelatex writes no byte count, and a DVI
+# route's line names the .dvi: neither is a receipt for the PDF.
+_RECEIPT = re.compile(rb"^Output written on (.+) \((\d+) pages?, (\d+) "
+                      rb"bytes\)\.\r?$", re.M)
+_LOG_TAIL = 16384
+_OUTPUT = re.compile(rb"^Output:([A-Za-z]+)\r?$", re.M)
+_CHUNK = 1 << 20
+MATCH, MISMATCH = "match", "mismatch"
+#: The receipt's hedge, and the weakest true thing any stale verdict says.
+MAY_NOT_BELONG = "SyncTeX data may not belong to this PDF"
+
+# The forms of a verdict's line (stale_words): a search's note, Find All's
+# header, the SyncTeX check's line.
+NOTE, LIST, STATUS = "note", "list", "status"
+
+# Per path, the facts of its last version read: (stamp, facts).
+_facts = {}
+_receipts = {}
+_CACHE_MAX = 64
 
 
-def staleness(pdf_path, sidecar=None, built=None):
-    """(is_stale, seconds_behind) for a PDF's synctex data.
+def _stamp(path):
+    try:
+        st = os.stat(path)
+    except (OSError, ValueError, TypeError):
+        return None
+    return st.st_mtime_ns, st.st_size
 
-    synctex compares nothing at all: pairing a rebuilt document's PDF with
-    its previous synctex file returned the wrong page for the fixture, with
-    exit 0 and no warning. So this is a correctness check, not a nicety --
-    but a warning rather than a refusal, because a reader whose build system
-    is one step behind still wants the approximate jump.
 
-    `built` is the time of the build the PDF comes from, mtime_ns, as
-    viewer.build_time answers it -- every caller passes that answer (find-
-    all 0.7, B13) -- which the sidecar is compared with when it is known:
-    PdfPane's own save of the reader's marks moves the PDF's mtime and is
-    no build, and against the mtime the build's own sidecar read as stale
-    after every such save (find-all ID-6). None: the PDF's mtime as it is
-    now.
-    """
-    sidecar = sidecar or newest_sidecar(pdf_path)
-    if not sidecar:
-        return False, 0.0
-    when = built / 1e9 if built is not None else _mtime(pdf_path)
-    behind = when - _mtime(sidecar)
-    return behind > STALE_SLACK, behind
+def _keep(cache, path, stamp, value):
+    if len(cache) >= _CACHE_MAX:
+        cache.clear()
+    cache[path] = (stamp, value)
+
+
+def sidecar_facts(sidecar):
+    """(kind, sheets, mtime_ns) of a sidecar, or None: its `Output:` kind
+    ("pdf", "dvi", "xdv"), its last sheet, and the stamp's mtime. One
+    streamed inflate per version (mtime_ns, size), on a worker: 19 ms at
+    241 pages, 77 ms at 961 (measured, ext4). Anything that cannot be read
+    whole -- no file, a truncated gzip, no kind, no sheet, a file that moved
+    during the read -- is None: nothing is said from it."""
+    stamp = _stamp(sidecar)
+    if stamp is None:
+        return None
+    held = _facts.get(sidecar)
+    if held is not None and held[0] == stamp:
+        return held[1]
+    found = _read_facts(sidecar)
+    if found is None or _stamp(sidecar) != stamp:
+        return None
+    facts = found + (stamp[0],)
+    _keep(_facts, sidecar, stamp, facts)
+    return facts
+
+
+def _read_facts(sidecar):
+    """(kind, sheets) by one pass, or None. Whole lines only: the bytes
+    after a chunk's last newline wait for the next chunk."""
+    kind, sheets, carry, content = None, None, b"", False
+    opener = gzip.open if sidecar.lower().endswith(".gz") else open
+    try:
+        with opener(sidecar, "rb") as f:
+            while True:
+                chunk = f.read(_CHUNK)
+                if not chunk:
+                    break
+                buf = carry + chunk
+                cut = buf.rfind(b"\n")
+                if cut < 0:
+                    carry = buf
+                    continue
+                body, carry = buf[:cut + 1], buf[cut + 1:]
+                if kind is None and not content:
+                    found = _OUTPUT.search(body)
+                    if found:
+                        kind = found.group(1).decode("ascii").lower()
+                    content = b"Content:" in body
+                last = _last_sheet(body)
+                if last is not None:
+                    sheets = last
+    except (OSError, EOFError, zlib.error, ValueError):
+        return None
+    last = _last_sheet(carry + b"\n") if carry else None
+    if last is not None:
+        sheets = last
+    if kind is None or sheets is None:
+        return None
+    return kind, sheets
+
+
+def _last_sheet(body):
+    """The number of the last `{N` line in whole lines `body`, or None."""
+    end = len(body)
+    while True:
+        at = body.rfind(b"\n{", 0, end)
+        start = at + 1 if at >= 0 else (0 if body[:1] == b"{" else -1)
+        if start < 0:
+            return None
+        stop = body.find(b"\n", start)
+        digits = body[start + 1:stop].rstrip(b"\r")
+        if digits.isdigit():
+            return int(digits)
+        if at < 0:
+            return None
+        end = at
+
+
+def head_mark(pdf_path):
+    """"pdfTeX" or "LuaTeX" when the PDF's second line is that engine's
+    mark, else None (another writer, or a failed read). 64 bytes."""
+    try:
+        with open(pdf_path, "rb") as f:
+            head = f.read(_HEAD)
+    except (OSError, ValueError, TypeError):
+        return None
+    lines = head.splitlines()
+    if len(lines) < 2:
+        return None
+    for mark, name in _MARKS:
+        if lines[1].startswith(mark):
+            return name
+    return None
+
+
+def log_receipt(pdf_path):
+    """B, when TeX's log beside the PDF (`<base>.log`, the job's) says
+    "Output written on <this PDF's name> (N pages, B bytes)." on a whole
+    line of its last 16 KB; else None. Cached per log version."""
+    log = os.path.splitext(pdf_path)[0] + ".log"
+    stamp = _stamp(log)
+    if stamp is None:
+        return None
+    held = _receipts.get(log)
+    if held is not None and held[0] == stamp:
+        return held[1]
+    try:
+        with open(log, "rb") as f:
+            f.seek(max(0, stamp[1] - _LOG_TAIL))
+            tail = f.read(_LOG_TAIL)
+    except (OSError, ValueError):
+        return None
+    if _stamp(log) != stamp:
+        return None
+    found = _RECEIPT.findall(tail)
+    nbytes = None
+    if found:
+        name, _pages, written = found[-1]
+        name = name.strip(b'"').decode("utf-8", "replace")
+        if os.path.normcase(_base_name(name)) == \
+                os.path.normcase(os.path.basename(pdf_path)):
+            nbytes = int(written)
+    _keep(_receipts, log, stamp, nbytes)
+    return nbytes
+
+
+def _base_name(name):
+    """The last part of a name TeX wrote, with either slash."""
+    return name.replace("\\", "/").rsplit("/", 1)[-1]
+
+
+def receipt_holds(pdf_path, nbytes, claim):
+    """Do the first `nbytes` bytes of the PDF end in %%EOF -- read only
+    while the file is `claim` ((mtime_ns, size)); None when it is not, or
+    the read fails. A PDF shorter than TeX wrote is not that PDF."""
+    stamp = _stamp(pdf_path)
+    if claim is None or stamp != tuple(claim):
+        return None
+    if stamp[1] < nbytes:
+        return False
+    try:
+        with open(pdf_path, "rb") as f:
+            f.seek(max(0, nbytes - 32))
+            tail = f.read(min(32, nbytes))
+    except (OSError, ValueError):
+        return None
+    if _stamp(pdf_path) != stamp:
+        return None
+    return tail.rstrip(b"\r\n").endswith(b"%%EOF")
+
+
+def build_facts(pdf_path, claim):
+    """(mark, receipt) of the PDF as it is at `claim`: head_mark's answer,
+    and MATCH, MISMATCH or None (no receipt, or no read). None while the
+    file on disk is not `claim` -- the next build's, or moving."""
+    if claim is None or _stamp(pdf_path) != tuple(claim):
+        return None
+    mark = head_mark(pdf_path)
+    nbytes = log_receipt(pdf_path)
+    holds = None if nbytes is None \
+        else receipt_holds(pdf_path, nbytes, claim)
+    if _stamp(pdf_path) != tuple(claim):
+        return None
+    return mark, (None if holds is None else MATCH if holds else MISMATCH)
+
+
+def verdict(sidecar, pages, built_ns, mark=None, receipt=None):
+    """Rule R's verdict on `sidecar` for the PDF on screen: `pages` its page
+    count (None: unknown, the pages arm skipped), `built_ns` its build's
+    mtime_ns (viewer.build_time's answer: PdfPane's own saves never move
+    it), `mark` and `receipt` build_facts' answer for it.
+
+    (stale, said, sure): `said` the line's sentence when stale -- one
+    sentence per arm, worded by stale_words -- else why nothing is said,
+    for the SyncTeX check. `sure`: content proved it (pages, writer);
+    False for every hedge and for fresh; None when the sidecar could not
+    be read, so nothing was judged."""
+    facts = sidecar_facts(sidecar) if sidecar else None
+    if facts is None:
+        return False, "the SyncTeX data could not be read whole", None
+    kind, sheets, mtime_ns = facts
+    if pages and sheets != pages:
+        return (True, "SyncTeX data is from another build: %s, this PDF "
+                "has %d" % (_pages(sheets), pages), True)
+    if kind in ("dvi", "xdv") and mark in ("pdfTeX", "LuaTeX"):
+        return (True, "SyncTeX data was made for a DVI build; %s wrote "
+                "this PDF" % mark, True)
+    if kind == "pdf" and receipt == MATCH:
+        return False, "TeX's log says it wrote this PDF", False
+    if kind == "pdf" and receipt == MISMATCH:
+        return True, MAY_NOT_BELONG, False
+    limit = AGE_HEDGE.get(kind)
+    if limit is not None and built_ns is not None:
+        behind = (int(built_ns) - mtime_ns) / 1e9
+        if behind > limit:
+            return (True, "SyncTeX data may be from an earlier build: %s "
+                    "older than the PDF" % _age(behind), False)
+    return False, "nothing shows it is another build's", False
+
+
+def stale_words(form, stale, said, sure=False):
+    """A verdict's words in `form`, the one place every line takes them:
+    NOTE, a search's "  (...)" ("" when not stale); LIST, Find All's
+    header note; STATUS, the SyncTeX check's line, fresh included. No line
+    says "rebuild it": the pages line also shows, truly, while a DVI route
+    converts (his wording, 2026-11-30)."""
+    if form == STATUS:
+        return ("STALE: " if stale and sure else "MAYBE STALE: " if stale
+                else "not judged: " if sure is None else "fresh: ") + said
+    if not stale:
+        return ""
+    if form == LIST:
+        return "  (%s -- links may be off)" % said
+    return "  (%s)" % said
+
+
+def _pages(n):
+    return "%d page%s" % (n, "" if n == 1 else "s")
+
+
+def _age(seconds):
+    """A rough age, for the hedge that a sidecar may be an earlier build's."""
+    seconds = max(0.0, float(seconds))
+    for size, unit in ((86400.0, "day"), (3600.0, "hour"), (60.0, "minute")):
+        if seconds >= size:
+            n = int(seconds // size)
+            return "%d %s%s" % (n, unit, "" if n == 1 else "s")
+    return "%d seconds" % int(seconds)
 
 
 # --------------------------------------------------------- the magic comment

@@ -4788,6 +4788,9 @@ STATE = {
     "savenet": {"FOUND": "constant", "REMEDIES": "constant",
                 "TARGET_REMEDIES": "constant", "SAVE_AS_SAID": "constant",
                 "KEPT_HOLDS": "constant"},
+    # Rule R's caches: a version's facts, read again after a reload.
+    "synctex": {"AGE_HEDGE": "constant", "_facts": "restart",
+                "_receipts": "restart"},
     "selfcheck": {"PdfPaneProbeMinimapCommand.SETS": "constant",
                   "_WIDTH_SEEN": "restart", "_WIDTH_SETS": "restart",
                   "_keep": "restart"},
@@ -6506,24 +6509,67 @@ class TestOneSourceForIdentity(unittest.TestCase):
         self.assertIn("sub.sink.move_identity(path=new)",
                       _code(defs["Viewer.set_path"]))
 
-    def test_staleness_is_against_the_build_everywhere(self):
-        """S11 (v3.7, ID-6) and B13 (v3.9, 0.7): every caller of
-        synctex.staleness -- forward search, inverse search and Find All's
-        lookups, the SyncTeX check, Find All's stale note -- passes
-        build_time(...)'s answer as the build's time: our own marks save is
-        no build, at any of them, with the PDF open or closed."""
-        calls = []
+    def test_rule_r_has_one_judge_and_one_wording(self):
+        """Rule R (his, 2026-11-30; PLAN "Rule R"): one judge, one wording.
+        synctex.verdict is called by the Viewer's sync_verdict and the
+        module's (the SyncTeX check with no Viewer) alone; forward search,
+        inverse search and Find All's lookups, the warm-up and the check
+        all go through those; the build's time is the Viewer's built_ns
+        (_shown_build) or build_time's answer -- our own marks save is no
+        build (S11, B13). Every line's words come from synctex.stale_words:
+        no other module says "older than", "another build", "may not
+        belong" or "rebuild it" about the data. The old rule is gone."""
+        defs = _defs(_tree("viewer.py"))
+        callers = []
         for name in ("viewer.py", "pdfpane.py", "matches.py"):
-            for node in ast.walk(_tree(name)):
-                if isinstance(node, ast.Call) and ast.unparse(
-                        node.func).endswith("synctex.staleness"):
-                    calls.append((name, node))
-        self.assertEqual(len(calls), 4, [ast.unparse(c) for _n, c in calls])
-        for name, call in calls:
-            self.assertEqual(len(call.args), 3, ast.unparse(call))
-            built = call.args[2]
-            self.assertTrue(isinstance(built, ast.Call) and ast.unparse(
-                built.func).endswith("build_time"), (name, ast.unparse(call)))
+            def walk(node, stack, name=name):
+                for child in ast.iter_child_nodes(node):
+                    if isinstance(child, (ast.FunctionDef, ast.ClassDef)):
+                        walk(child, stack + [child.name])
+                        continue
+                    if isinstance(child, ast.Call):
+                        func = ast.unparse(child.func)
+                        if func.endswith(("synctex.verdict",
+                                          "sync_verdict")):
+                            callers.append((name, ".".join(stack), func))
+                    walk(child, stack)
+            walk(_tree(name), [])
+        self.assertEqual(sorted(callers), sorted([
+            ("pdfpane.py", "PdfPaneSynctexStatusCommand._collect",
+             "V.sync_verdict"),
+            ("viewer.py", "Viewer.sync_verdict", "synctex.verdict"),
+            ("viewer.py", "Viewer._run_forward", "self.sync_verdict"),
+            ("viewer.py", "Viewer._lookup_source", "self.sync_verdict"),
+            ("viewer.py", "Viewer.warm_sync.warm", "self.sync_verdict"),
+            ("viewer.py", "sync_verdict", "viewer.sync_verdict"),
+            ("viewer.py", "sync_verdict", "synctex.verdict")]))
+        self.assertIn("built_ns", _code(defs["Viewer._shown_build"]))
+        self.assertIn("build_time(path, viewer)", _code(defs["sync_verdict"]))
+        for name in ("viewer.py", "pdfpane.py", "matches.py"):
+            text = _read(name)
+            for old in ("staleness(", "STALE_SLACK", "_duration("):
+                self.assertNotIn(old, text, (name, old))
+            words = "\n".join(value for _owner, value
+                              in _code_strings(_tree(name)))
+            for old in ("older than", "another build", "may not belong",
+                        "DVI build", "rebuild it)", "links may be off"):
+                self.assertNotIn(old, words, (name, old))
+        self.assertEqual(_read("viewer.py").count("synctex.stale_words("), 2)
+        self.assertEqual(_read("matches.py").count("synctex.stale_words("), 1)
+        self.assertEqual(_read("pdfpane.py").count("synctex.stale_words("), 1)
+
+    def test_rule_r_reads_no_file_on_the_ui_thread(self):
+        """Rule R's UI-thread readers -- Find All's link scope and its note
+        -- take the worker's last verdict and the answer's own sentence:
+        no stat, no open, no synctex read there (C1)."""
+        mdefs = _defs(_tree("matches.py"))
+        vdefs = _defs(_tree("viewer.py"))
+        for code in (_code(mdefs["_link_scope"]), _code(mdefs["_stale_note"]),
+                     _code(vdefs["Viewer.shown_stale"])):
+            for read in ("open(", "os.", "stat(", "newest_sidecar",
+                         "sidecar_facts", "build_facts", "verdict("):
+                self.assertNotIn(read, code)
+        self.assertIn("viewer.shown_stale()", _code(mdefs["_link_scope"]))
 
     def test_own_saves_are_written_by_our_save_alone(self):
         """B6, B12 (v3.9, 0.7): the own-saves record is written at one
@@ -6552,8 +6598,9 @@ class TestOneSourceForIdentity(unittest.TestCase):
         self.assertNotIn("set_timeout", _code(defs["record_own_save"]))
         self.assertIn("unique=True", _code(defs["record_own_save"]))
         resolver = _code(defs["build_time"])
-        self.assertIn("find_view(None, path)", resolver)
-        self.assertNotIn("normcase", resolver)
+        self.assertIn("_open_viewer(path)", resolver)
+        self.assertIn("find_view(None, path)", _code(defs["_open_viewer"]))
+        self.assertNotIn("normcase", resolver + _code(defs["_open_viewer"]))
 
     def test_the_own_saves_bound_is_places_bound(self):
         """Review 7's r7-16: the own-saves bound is 250 documents, the

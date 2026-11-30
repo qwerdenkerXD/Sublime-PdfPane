@@ -1734,16 +1734,6 @@ def _tool_overrides():
     return overrides
 
 
-def _duration(seconds):
-    """A rough age, for a warning that a synctex file is behind its PDF."""
-    seconds = max(0.0, float(seconds))
-    for size, unit in ((86400.0, "day"), (3600.0, "hour"), (60.0, "minute")):
-        if seconds >= size:
-            n = int(seconds // size)
-            return "%d %s%s" % (n, unit, "" if n == 1 else "s")
-    return "%d seconds" % int(seconds)
-
-
 def synctex_tool():
     """The synctex ToolSpec, or None. Worker threads only -- it spawns.
 
@@ -1976,15 +1966,19 @@ def _lookup_answer(found):
                 getattr(failure, "detail", ""), "probe")
     if kind == "data":
         return ("failed", "the SyncTeX data is gone", "", "data")
-    _kind, hit, path, error, stale, _behind = found
+    _kind, hit, path, error, stale, said = found
     if error:
         return ("failed", str(error), getattr(error, "detail", ""), None)
     if hit is None:
         return ("none", "SyncTeX could not place that line")
     if path is None:
         return ("none", "%s is not on this machine" % hit.path)
+    # `stale` a plain bool and `said` a plain str (rule R): the answer is
+    # kept in the list's sources, which a plugin reload carries as plain
+    # data, and the header's note is worded from this `said`, never from a
+    # second verdict.
     return ("source", path, hit.line, hit.column if hit.column > 0 else 1,
-            stale)
+            bool(stale), str(said))
 
 
 def _console_detail(problem):
@@ -3699,6 +3693,16 @@ class Viewer:
         # known to hold for (_keep_built).
         self.built_ns = None
         self._built_claim = None
+        # What rule R reads of the build (synctex.verdict): `_build_seq`
+        # moves with every new build -- never with our own save, as
+        # built_ns -- and `_build_facts` holds (seq, (mark, receipt)), the
+        # PDF's head mark and TeX's receipt read at the build's claim and
+        # kept with it. `shown_verdict` is the worker's last verdict,
+        # (seq, pages, verdict), which the UI thread reads and nothing
+        # else: no file is read there (sync_verdict).
+        self._build_seq = 0
+        self._build_facts = None
+        self.shown_verdict = None
         self.warning = ""
         # The warning is the no-%%EOF load line (EOF 1.4): a save that
         # leaves %%EOF at the file's end clears it (flush_pending).
@@ -4515,6 +4519,7 @@ class Viewer:
         # for the index because it is already there.
         self.start_index()
         self.find_sidecar()
+        self.warm_sync()
         # An open asks; a plugin reload's adopted tab does not (re-check
         # RC2: opens only, as decided).
         self.prepare_sync(at_load=carried is None)
@@ -4678,11 +4683,19 @@ class Viewer:
         if by_save:
             if self.built_ns is None:
                 self.built_ns = claim[0]
+                self._new_build()
         elif self.built_ns is None or claim != self._built_claim:
             found = own_save_build(st) if st is not None \
                 and _state_of(st) == claim else None
             self.built_ns = found if found is not None else claim[0]
+            self._new_build()
         self._built_claim = claim
+
+    def _new_build(self):
+        """The build on screen is another one: what rule R read of the last
+        one (its head mark, its receipt, the worker's verdict) is not its."""
+        self._build_seq += 1
+        self._build_facts = None
 
     def _claim_carried(self, claim_gen, claim, state, built=None):
         """The claim of the generation before this one, its counter and its
@@ -4692,6 +4705,7 @@ class Viewer:
         self.version = (max(claim_gen, self.version[0]), claim)
         if built is not None and claim is not None:
             self.built_ns, self._built_claim = built, claim
+            self._new_build()
         else:
             self._keep_built(claim, False, _stat(self.path))
         if self.identity is None and self._stored_identity is not None:
@@ -9967,6 +9981,77 @@ class Viewer:
         self.sync_sidecar = synctex.newest_sidecar(self.path)
         return self.sync_sidecar
 
+    # -- rule R: is the SyncTeX data this build's? (synctex.verdict) -------
+
+    def _shown_build(self):
+        """(seq, built_ns, pages, claim) of the build on screen, or None when
+        a claim landed while it was read (a torn snapshot is no verdict).
+        Plain attribute reads, so any thread may take it."""
+        seq = self._build_seq
+        layout = self.layout
+        pages = len(layout.boxes) if layout is not None else 0
+        shown = (seq, self.built_ns, pages or None, self.claim)
+        return shown if self._build_seq == seq else None
+
+    def sync_verdict(self, sidecar=None):
+        """Rule R's verdict, (stale, said, sure), on the SyncTeX data beside
+        this PDF -- `sidecar`, else the one synctex would read -- for the
+        build on screen. On a WORKER thread only: it reads the sidecar (once
+        per version) and, once per build, the PDF's head and TeX's log.
+        Kept as `shown_verdict`, the one thing the UI thread reads of it."""
+        shown = self._shown_build()
+        sidecar = sidecar or synctex.newest_sidecar(self.path)
+        if shown is None or sidecar is None:
+            return False, "", False
+        seq, built, pages, claim = shown
+        found = synctex.verdict(sidecar, pages, built,
+                                *self._build_facts_at(shown))
+        if seq == self._build_seq:
+            self.shown_verdict = (seq, pages, found)
+        return found
+
+    def _build_facts_at(self, shown):
+        """(mark, receipt) of the build `shown` names: read once, at its
+        claim, and kept with it -- our own save (an incremental append, the
+        first bytes untouched) keeps them. (None, None) while the file on
+        disk is not the claim: each arm that needs them falls through."""
+        seq, _built, _pages, claim = shown
+        held = self._build_facts
+        if held is not None and held[0] == seq:
+            return held[1]
+        facts = synctex.build_facts(self.path, claim)
+        if facts is None:
+            return None, None
+        if seq == self._build_seq:
+            self._build_facts = (seq, facts)
+        return facts
+
+    def shown_stale(self):
+        """The worker's last verdict on the build on screen, for the UI
+        thread (Find All's link scope): stale or not, nothing read. A
+        verdict of another build, or none yet, is not stale."""
+        held = self.shown_verdict
+        layout = self.layout
+        pages = len(layout.boxes) if layout is not None else 0
+        return bool(held is not None and held[0] == self._build_seq
+                    and held[1] == (pages or None) and held[2][0])
+
+    def warm_sync(self):
+        """At a load and a reload (UI thread): the worker reads the verdict
+        now -- the sidecar's facts, and the build's head mark and receipt
+        at its claim, before a later build rewrites the log -- so Find
+        All's first list has its link scope and a rebuild in flight is
+        judged against facts already cached."""
+        if not self.has_sidecar():
+            return
+
+        def warm():
+            try:
+                self.sync_verdict()
+            except Exception:
+                traceback.print_exc()
+        threading.Thread(target=warm, daemon=True).start()
+
     def _set_sync_status(self, text, hold=False, places=None):
         """Its own status key, so it composes with the page/zoom line.
 
@@ -10238,8 +10323,7 @@ class Viewer:
             if sidecar is None:
                 return self._post(gen, lambda: self._sync_no_data(
                     loud, tell_source))
-            stale, behind = synctex.staleness(
-                self.path, sidecar, build_time(self.path, self))
+            stale, said, _sure = self.sync_verdict(sidecar)
             out, error = run_synctex(
                 spec, ["view",
                        "-i", synctex.view_argument(line, column,
@@ -10262,7 +10346,7 @@ class Viewer:
         # The teller last and by position: probes that stand in for
         # _forward_done take its arguments as *args.
         self._post(gen, lambda: self._forward_done(
-            tex_path, line, records, untagged, error, stale, behind,
+            tex_path, line, records, untagged, error, stale, said,
             tell_source),
             on_stale=again)
 
@@ -10361,16 +10445,14 @@ class Viewer:
             % (os.path.basename(self.path), base, base), loud, tell_source)
 
     def _forward_done(self, tex_path, line, records, untagged, error, stale,
-                      behind, tell_source=None):
+                      said, tell_source=None):
         name = os.path.basename(tex_path)
         # Computed before the branches, not after: a stale sidecar is the
         # commonest cause of "not part of this document" and of an empty
         # result, and telling someone their PDF is the wrong one when the
-        # code already knows the synctex file predates their edit sends them
-        # looking in the wrong place.
-        note = "" if not stale else \
-            "  (SyncTeX data is %s older than the PDF -- rebuild it)" \
-            % _duration(behind)
+        # code already knows the synctex file is another build's sends them
+        # looking in the wrong place. Rule R's words (synctex.stale_words).
+        note = synctex.stale_words(synctex.NOTE, stale, said)
         if error:
             # A failed run (run_synctex's rule, v3.15): never parsed as an
             # answer.
@@ -10386,10 +10468,8 @@ class Viewer:
             # left no trace once the 6 s line was gone.
             if stale:
                 return self._forward_line(
-                    "PdfPane: %s is not in the SyncTeX data, which is %s "
-                    "older than the PDF -- rebuild with -synctex=1"
-                    % (name, _duration(behind)), tell_source,
-                    console=True)
+                    "PdfPane: %s is not in the SyncTeX data%s"
+                    % (name, note), tell_source, console=True)
             return self._forward_line(
                 "PdfPane: %s is not part of %s -- is this the right PDF?"
                 % (name, os.path.basename(self.path)), tell_source,
@@ -10669,15 +10749,16 @@ class Viewer:
     def _lookup_source(self, page, x_pt, y_pt):
         """One `synctex edit` at a point of `page` (0-based), on the
         caller's thread: ("tool",) with no synctex, ("data",) with no
-        sidecar, else ("found", hit, path, error, stale, behind). Raises
-        what the tool's plumbing raises. Inverse search's and Find All's."""
+        sidecar, else ("found", hit, path, error, stale, said): rule R's
+        verdict, a plain bool and its sentence. Raises what the tool's
+        plumbing raises. Inverse search's and Find All's."""
         spec = synctex_tool()
         if spec is None:
             return ("tool",)
-        if synctex.newest_sidecar(self.path) is None:
+        sidecar = synctex.newest_sidecar(self.path)
+        if sidecar is None:
             return ("data",)
-        stale, behind = synctex.staleness(self.path, None,
-                                          build_time(self.path, self))
+        stale, said, _sure = self.sync_verdict(sidecar)
         out, error = run_synctex(
             spec, ["edit", "-o",
                    synctex.edit_argument(page + 1, x_pt, y_pt,
@@ -10687,7 +10768,7 @@ class Viewer:
         path = None
         if hit is not None:
             path = synctex.input_path(from_tool(spec, hit.path), self.path)
-        return ("found", hit, path, error, stale, behind)
+        return ("found", hit, path, error, stale, said)
 
     def _run_inverse(self, gen, page, x_pt, y_pt, dropped=None):
         # Guarded for the same reason as _run_forward, and more urgently:
@@ -10708,11 +10789,11 @@ class Viewer:
                               dropped=dropped)
         if found[0] == "data":
             return self._post(gen, self._sync_no_data, dropped=dropped)
-        _kind, hit, path, error, stale, behind = found
+        _kind, hit, path, error, stale, said = found
         self._post(gen, lambda: self._inverse_done(hit, path, error, stale,
-                                                   behind), dropped=dropped)
+                                                   said), dropped=dropped)
 
-    def _inverse_done(self, hit, path, error, stale=False, behind=0.0):
+    def _inverse_done(self, hit, path, error, stale=False, said=""):
         if error:
             # A failed run (v3.15): never "could not place that line".
             _console_detail(error)
@@ -10735,9 +10816,7 @@ class Viewer:
         open_source(window, path, hit.line, column, self.view.buffer_id())
         # The same warning forward search gives. Without it one direction
         # hedges and the other sounds certain, about the same stale file.
-        note = "" if not stale else \
-            "  (SyncTeX data is %s older than the PDF -- rebuild it)" \
-            % _duration(behind)
+        note = synctex.stale_words(synctex.NOTE, stale, said)
         self._set_sync_status("PdfPane: %s:%d%s"
                               % (os.path.basename(path), hit.line, note))
 
@@ -11484,7 +11563,8 @@ class Viewer:
         list that gave way writes nothing). `answer` is one of (find-all
         8.2, v3.14, v3.15):
 
-          * ("source", path, line, column, stale) -- found;
+          * ("source", path, line, column, stale, said) -- found, with
+            rule R's verdict (a plain bool, its plain sentence);
           * ("none", why) -- an ANSWERED run with no record, or a record
             whose .tex is not on this machine: kept;
           * ("failed", reason, detail, cause) -- a failed run, any exception
@@ -12452,6 +12532,7 @@ class Viewer:
         # it because the build stopped passing -synctex=1, so this is looked
         # up again rather than assumed to be what it was at load.
         self.find_sidecar()
+        self.warm_sync()
         self.sync_absent = False        # a rebuild can install the tool too
         # _drop_text has just emptied line_boxes, which is what a press
         # is resolved against and what `text_near` gates the right-click
@@ -14111,21 +14192,51 @@ def own_save_build(st):
 
 def build_time(path, viewer=None):
     """When the PDF at `path` was built, mtime_ns, or None for "its mtime"
-    (find-all 0.7): the one answer every staleness check takes. The first
+    (find-all 0.7): the one answer rule R's age arm takes. The first
     of: the open Viewer's built_ns (`viewer`, else the one find_view finds
     by the one-document rule); the own-saves record the file now matches.
     A record is this machine's (Q7, his answer: a PDF marked elsewhere stays
     a gap)."""
     if viewer is None and path:
-        try:
-            view = find_view(None, path)
-            viewer = viewer_of(view) if view is not None else None
-        except Exception:
-            traceback.print_exc()
-            viewer = None
+        viewer = _open_viewer(path)
     if viewer is not None and viewer.built_ns is not None:
         return viewer.built_ns
     return own_save_build(_stat(path)) if path else None
+
+
+def _open_viewer(path):
+    """The open Viewer of the PDF at `path` by the one-document rule
+    (find_view), or None."""
+    try:
+        view = find_view(None, path)
+        return viewer_of(view) if view is not None else None
+    except Exception:
+        traceback.print_exc()
+        return None
+
+
+def sync_verdict(path, viewer=None):
+    """Rule R's verdict, (stale, said, sure), on the SyncTeX data beside the
+    PDF at `path`, on a WORKER thread (the SyncTeX check's): the open
+    Viewer's (`viewer`, else the one find_view finds) for the build on its
+    screen; with none, from the files alone -- the build's time as
+    build_time answers it (our own save's record, else the PDF's mtime),
+    the page count unknown, so the pages arm is skipped."""
+    sidecar = synctex.newest_sidecar(path) if path else None
+    if sidecar is None:
+        return False, "", False
+    if viewer is None:
+        viewer = _open_viewer(path)
+    if viewer is not None and viewer.built_ns is not None:
+        # The sidecar beside `path`, the name the check resolved: the
+        # Viewer's own spelling of the file may differ (F5).
+        return viewer.sync_verdict(sidecar)
+    st = _stat(path)
+    built = build_time(path, viewer)
+    if built is None and st is not None:
+        built = st.st_mtime_ns
+    facts = synctex.build_facts(path, _state_of(st)) or (None, None)
+    return synctex.verdict(sidecar, None, built, *facts)
 
 
 def open_pdf(window, path, transient=False, on_ready=None, password=None,

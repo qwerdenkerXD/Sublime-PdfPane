@@ -6268,15 +6268,15 @@ class PdfPaneSynctexStatusCommand(sublime_plugin.WindowCommand):
             else:
                 for name in sidecars:
                     say("  %s   %d bytes" % (name, os.path.getsize(name)))
-                # Against the build's time (find-all 0.7): the open tab's,
-                # found by the one-document rule, else our own save's
-                # record of the file -- also with the PDF closed (OS-2).
-                stale, behind = V.synctex.staleness(
-                    pdf, None, V.build_time(pdf, viewer))
-                say("  %s" % ("STALE: the PDF is %s newer than the SyncTeX "
-                              "data -- rebuild with -synctex=1"
-                              % V._duration(behind) if stale
-                              else "fresh: not older than the PDF"))
+                # Rule R's verdict (V.sync_verdict), on this thread: the
+                # open tab's, found by the one-document rule, for the build
+                # on its screen; else from the files, against our own
+                # save's record of the file -- also with the PDF closed
+                # (OS-2).
+                stale, said, sure = V.sync_verdict(pdf, viewer)
+                if said:
+                    say("  %s" % V.synctex.stale_words(
+                        V.synctex.STATUS, stale, said, sure))
 
         if pdf and spec is not None and path.lower().endswith(
                 (".tex", ".ltx", ".latex", ".rnw", ".dtx")):

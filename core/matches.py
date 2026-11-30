@@ -282,22 +282,21 @@ def _link_text(answer):
 
 def _link_scope(viewer):
     """The scope a new list's link underlines are drawn in (C79): dim when
-    the sidecar is older than the build the rows come from, decided once,
-    here; the header's note says why at the first answer (U15, S6)."""
+    rule R's last verdict on the build the rows come from is stale (the
+    worker's, Viewer.shown_stale: nothing is read here, on the UI thread);
+    a stale first answer dims them too while no link is drawn (_ask); the
+    header's note says why at the first stale answer (U15, S6)."""
     if viewer is None or not viewer.has_sidecar():
         return LINK_SCOPE
-    return LINK_DIM_SCOPE if _staleness(viewer)[0] else LINK_SCOPE
+    return LINK_DIM_SCOPE if viewer.shown_stale() else LINK_SCOPE
 
 
-def _staleness(viewer):
-    """(stale, seconds behind) of the Viewer's sidecar against the build
-    the rows come from (its built_ns: our own marks save is no build,
-    S11); (False, 0.0) when it cannot be told."""
-    try:
-        return V.synctex.staleness(viewer.path, viewer.sync_sidecar,
-                                   V.build_time(viewer.path, viewer))
-    except (OSError, TypeError):
-        return False, 0.0
+def _stale_note(answer):
+    """The header's note for a stale answer: its own sentence (rule R's
+    verdict at that lookup, never a second one), in Find All's words."""
+    said = answer[5] if len(answer) > 5 else ""
+    return V.synctex.stale_words(V.synctex.LIST, True,
+                                 said or V.synctex.MAY_NOT_BELONG)
 
 
 def _erase_numbered(view, prefix):
@@ -1477,7 +1476,13 @@ class List(listing.Holder):
                 self.sources[index] = answer
             if answer[0] == "source" and answer[4] \
                     and "stale" not in self.notes:
-                self.notes["stale"] = self._stale_note(viewer)
+                self.notes["stale"] = _stale_note(answer)
+                # The scope is the list's from its first link (C79): with
+                # none drawn yet, a stale first answer dims them -- the
+                # worker's verdict when the list opened (shown_stale) may
+                # not be in yet, as at a rebuild's re-list.
+                if not self.link_keys:
+                    self.link_scope = LINK_DIM_SCOPE
                 self._say()
             self._write_links([index])
             self._answered(index)
@@ -1489,13 +1494,6 @@ class List(listing.Holder):
     def _answered(self, index):
         """After an answer is written: a results tab keeps it and asks the
         next row (4.5.6). The panel asks at its tick."""
-
-    def _stale_note(self, viewer):
-        """How far the sidecar is behind the build the rows come from (the
-        Viewer's built_ns: our own marks save is no build, S11)."""
-        behind = _staleness(viewer)[1]
-        return ("  (SyncTeX data is %s older than the PDF -- links may be "
-                "off; rebuild it)" % V._duration(max(0.0, behind)))
 
     def _column(self, index, view=None):
         """Where row `index`'s reserved run starts in `view` (the list's
@@ -1669,7 +1667,7 @@ class List(listing.Holder):
         answer = self.sources.get(index)
         if answer is None or answer[0] != "source":
             return
-        _kind, path, line, column, _stale = answer
+        path, line, column = answer[1:4]
         if not _isfile(path):
             # Moved, deleted, another machine: no empty buffer named like
             # the source (TAB-13b, T21).

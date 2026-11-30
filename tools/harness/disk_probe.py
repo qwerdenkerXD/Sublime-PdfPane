@@ -994,9 +994,8 @@ def _():
         runs.append(1), go.wait(10), ("", None))[2]
     real_sidecar = V.synctex.newest_sidecar
     V.synctex.newest_sidecar = lambda pdf: pdf + ".synctex.gz"
-    real_stale = V.synctex.staleness
-    V.synctex.staleness = lambda pdf, sidecar=None, built=None: (
-        False, 0.0)
+    real_stale = V.synctex.verdict
+    V.synctex.verdict = lambda *a, **k: (False, "", False)
     try:
         v.forward_search(os.path.join(ROOT, "main.tex"), 3)
         settle(lambda: runs, 5)
@@ -1012,7 +1011,7 @@ def _():
     finally:
         V.synctex_tool, V.run_synctex = real_tool, real_run
         V.synctex.newest_sidecar = real_sidecar
-        V.synctex.staleness = real_stale
+        V.synctex.verdict = real_stale
     close(v)
 
 
@@ -1128,9 +1127,8 @@ def _():
                                                     ("", None))[1]
     real_sidecar = V.synctex.newest_sidecar
     V.synctex.newest_sidecar = lambda pdf: pdf + ".synctex.gz"
-    real_stale = V.synctex.staleness
-    V.synctex.staleness = lambda pdf, sidecar=None, built=None: (
-        False, 0.0)
+    real_stale = V.synctex.verdict
+    V.synctex.verdict = lambda *a, **k: (False, "", False)
     tex = os.path.join(ROOT, "main.tex")
     try:
         entered, release = backend.hold("geometry")
@@ -1150,7 +1148,7 @@ def _():
     finally:
         V.synctex_tool, V.run_synctex = real_tool, real_run
         V.synctex.newest_sidecar = real_sidecar
-        V.synctex.staleness = real_stale
+        V.synctex.verdict = real_stale
     close(v)
 
 
@@ -1191,7 +1189,7 @@ class _Fwd:
         self.runs = []
         self.dones = []
         self.real = (V.synctex_tool, V.run_synctex, V.synctex.newest_sidecar,
-                     V.synctex.staleness)
+                     V.synctex.verdict)
 
         def run(spec, args, timeout=20):
             self.runs.append(int(args[2].split(":")[0]))
@@ -1200,8 +1198,7 @@ class _Fwd:
                                                        argv=["synctex"])
         V.run_synctex = run
         V.synctex.newest_sidecar = lambda pdf: pdf + ".synctex.gz"
-        V.synctex.staleness = lambda pdf, sidecar=None, built=None: (
-            False, 0.0)
+        V.synctex.verdict = lambda *a, **k: (False, "", False)
         real_done = v._forward_done
 
         def done(tex_path, line, *rest):
@@ -1224,7 +1221,7 @@ class _Fwd:
 
     def restore(self):
         (V.synctex_tool, V.run_synctex, V.synctex.newest_sidecar,
-         V.synctex.staleness) = self.real
+         V.synctex.verdict) = self.real
 
 
 def _truncate(path, source=OUTLINE):

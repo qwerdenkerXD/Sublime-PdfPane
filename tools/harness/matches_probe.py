@@ -79,6 +79,24 @@ def check(label, ok, detail=""):
         FAIL.append(label)
 
 
+def fake_sidecar(path, pages, kind="pdf", ns=None):
+    """A SyncTeX file rule R reads whole (synctex.sidecar_facts): synctex's
+    preamble with `Output:<kind>`, one sheet per page, gzipped as TeX
+    writes it; its mtime `ns` when given."""
+    import gzip
+    lines = ["SyncTeX Version:1", "Input:1:./fake doc.tex",
+             "Output:%s" % kind, "Magnification:1000", "Unit:1",
+             "X Offset:0", "Y Offset:0", "Content:"]
+    for n in range(1, pages + 1):
+        lines += ["!100", "{%d" % n, "[1,1:0,0:100,100,0", "]", "}%d" % n]
+    lines += ["Postamble:", "Count:%d" % pages, "Post scriptum:"]
+    with gzip.open(path, "wb") as f:
+        f.write(("\n".join(lines) + "\n").encode("ascii"))
+    if ns is not None:
+        os.utime(path, ns=(ns, ns))
+    return path
+
+
 ROWS = []
 
 
@@ -2880,30 +2898,33 @@ def _():
 
 @row("S6")
 def _():
-    """A stale sidecar: the header says so once, and the links' underline
-    is drawn in a dim scope, chosen when the list opens (C79); a fresh
-    one's in the link scope. Revert: the scope fixed."""
-    real = V.synctex.staleness
+    """A stale sidecar: the header says so once, in the answer's own words,
+    and the links' underline is drawn in a dim scope, chosen when the list
+    opens from the worker's last verdict (C79, rule R); a fresh one's in
+    the link scope. Revert: the scope fixed."""
+    said = "SyncTeX data is from another build: 13 pages, this PDF has 12"
+    real = V.Viewer.shown_stale
     for stale in (True, False):
-        V.synctex.staleness = lambda *a, stale=stale: (stale, 600.0)
+        V.Viewer.shown_stale = lambda self, stale=stale: stale
         s = Scene(sidecar=True)
         try:
             look = s.look
             M.tick()
-            look.answer_all(("source", "/a/b.tex", 3, 1, stale))
+            look.answer_all(("source", "/a/b.tex", 3, 1, stale,
+                             said if stale else ""))
             M.tick()
             lst = s.lst()
             key = lst.link_keys.get(0)
             scope = s.panel().region_args.get(key, (None,))[0]
             want = M.LINK_DIM_SCOPE if stale else M.LINK_SCOPE
             check("S6 stale=%s: the header's note" % stale,
-                  ("older than the PDF -- links may be off; rebuild it"
+                  (("(%s -- links may be off)" % said)
                    in lst._head_text()) == stale, lst._head_text())
             check("S6 stale=%s: the underline's scope is %s" % (stale, want),
                   scope == want and s.panel().region_args[key][2]
                   == M.LINK_FLAGS, repr(s.panel().region_args.get(key)))
         finally:
-            V.synctex.staleness = real
+            V.Viewer.shown_stale = real
             s.close()
 
 
@@ -3782,12 +3803,10 @@ def _():
     tex = os.path.join(TMP, "fake doc.tex")
     real = (V.synctex_tool, V.run_synctex)
     try:
-        with open(sidecar, "wb") as f:
-            f.write(b"x")
+        older = s.v.built_ns - 600 * 10 ** 9
+        fake_sidecar(sidecar, s.v.n_pages(), ns=older)
         with open(tex, "w") as f:
             f.write("x\n")
-        older = s.v.built_ns - 600 * 10 ** 9
-        os.utime(sidecar, ns=(older, older))
         s.v.sync_usable = lambda: True
         s.v.has_sidecar = lambda: True
         s.v.sync_sidecar = sidecar
@@ -3805,7 +3824,8 @@ def _():
                 break
         head = lst._head_text()
         check("G2 the stale note counts from the build: 10 minutes",
-              "SyncTeX data is 10 minutes older" in head, repr(head))
+              "SyncTeX data may be from an earlier build: 10 minutes older"
+              in head, repr(head))
     finally:
         V.synctex_tool, V.run_synctex = real
         for path in (sidecar, tex):
@@ -3914,11 +3934,9 @@ def _():
         savenet.names_the_pdf = lambda name, pdf, *a, **k: (
             "exact" if name == pdf else "same file"
             if name.lower() == pdf.lower() else "not")
-        with open(sidecar, "wb") as f:
-            f.write(b"x")
+        fake_sidecar(sidecar, s.v.n_pages(), ns=s.v.built_ns)
         with open(tex, "w") as f:
             f.write("x\n")
-        os.utime(sidecar, ns=(s.v.built_ns, s.v.built_ns))
         our_save(s.v, minutes=33)
         forget_own_saves()                  # only the open Viewer can say
         spelled = os.path.join(TMP, "Fake Doc.pdf")
@@ -3941,7 +3959,8 @@ def _():
         chosen = [line.strip() for text in texts for line in text.splitlines()
                   if "chosen:" in line]
         check("F5 the check from the .tex: fresh against the open Viewer's "
-              "build", lines == ["fresh: not older than the PDF"]
+              "build", lines == ["fresh: nothing shows it is another "
+                                 "build's"]
               and chosen and chosen[0].endswith("fake doc.pdf"),
               repr((lines, chosen)))
     finally:
@@ -4678,12 +4697,10 @@ def _():
         return found[4], s.view._st.get("pdfpane_sync") or ""
 
     try:
-        with open(sidecar, "wb") as f:
-            f.write(b"x")
+        build = s.v.built_ns
+        fake_sidecar(sidecar, s.v.n_pages(), ns=build)
         with open(tex, "w") as f:
             f.write("x\n")
-        build = s.v.built_ns
-        os.utime(sidecar, ns=(build, build))
         s.v.sync_usable = lambda: True
         s.v.has_sidecar = lambda: True
         s.v.sync_sidecar = sidecar
@@ -4733,11 +4750,9 @@ class Sync:
         self.s = s
         self.sidecar = os.path.join(TMP, "fake doc.synctex.gz")
         self.tex = os.path.join(TMP, "fake doc.tex")
-        with open(self.sidecar, "wb") as f:
-            f.write(b"x")
+        fake_sidecar(self.sidecar, s.v.n_pages(), ns=sidecar_ns)
         with open(self.tex, "w") as f:
             f.write("x\n")
-        os.utime(self.sidecar, ns=(sidecar_ns, sidecar_ns))
         self.real = (V.synctex_tool, V.run_synctex)
         V.synctex_tool = lambda: types.SimpleNamespace(mode="native",
                                                        argv=["synctex"])
@@ -5104,7 +5119,8 @@ def _():
     """The SyncTeX status command from the .tex after our save and the
     tab's close (no Viewer of the PDF): it reads the build's time through
     build_time -- the record -- and says the sidecar is fresh (OS-2).
-    Revert: the resolver skipped -> "STALE: the PDF is 33 minutes newer"."""
+    Revert: the resolver skipped -> "MAYBE STALE: ... 33 minutes older
+    than the PDF" (rule R's age hedge)."""
     import contextlib
     import io
 
@@ -5142,7 +5158,8 @@ def _():
                  if "STALE" in line or line.strip().startswith("fresh")]
         check("B9 the check from the .tex, the PDF closed: fresh",
               not V.VIEWERS.get(s.view.id())
-              and lines == ["fresh: not older than the PDF"], repr(lines))
+              and lines == ["fresh: nothing shows it is another build's"],
+              repr(lines))
     finally:
         if sync is not None:
             sync.close()

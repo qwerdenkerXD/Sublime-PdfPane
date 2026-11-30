@@ -421,54 +421,289 @@ class TestSidecarsAndStaleness(unittest.TestCase):
         self.assertIsNone(synctex.newest_sidecar(
             os.path.join(FIXTURES, "no-such.pdf")))
 
-    def test_fixture_is_not_stale(self):
-        stale, _behind = synctex.staleness(MAIN)
-        self.assertFalse(stale)
 
-    def test_a_newer_pdf_is_stale(self):
+# ------------------------------------------------------------ rule R
+
+STALE = os.path.join(HERE, "fixtures", "stale")
+#: Each fixture build's page count (build-stale-fixtures.py).
+PAGES = {"pdftex2": 2, "pdftex2b": 2, "pdftex3": 3, "luatex2": 2,
+         "xetex2": 2, "dvi2": 2, "dvi2b": 2, "dvi3": 3, "xdv2": 2,
+         "xdv2b": 2, "xdv3": 3, "empty": 1}
+T = 1796053500 * 10 ** 9            # a build's time, ns
+S = 10 ** 9
+
+
+def shape(folder, pdf, sidecar=None, log=None, pdf_at=0.0, sidecar_at=0.0):
+    """A folder as a matrix row left it: doc.pdf from build `pdf`, the
+    sidecar from build `sidecar` (default the same), TeX's log from build
+    `log` (None: no log -- `latexmk -c`, or a split's out folder), the
+    PDF's and the sidecar's mtimes `pdf_at` / `sidecar_at` seconds after T.
+    The path of the new doc.pdf."""
+    import shutil
+    sidecar = sidecar or pdf
+    os.makedirs(folder, exist_ok=True)
+    target = os.path.join(folder, "doc.pdf")
+    shutil.copyfile(os.path.join(STALE, pdf, "doc.pdf"), target)
+    side = os.path.join(folder, "doc.synctex.gz")
+    shutil.copyfile(os.path.join(STALE, sidecar, "doc.synctex.gz"), side)
+    if log is not None:
+        shutil.copyfile(os.path.join(STALE, log, "doc.log"),
+                        os.path.join(folder, "doc.log"))
+    for path, at in ((target, pdf_at), (side, sidecar_at)):
+        ns = T + int(round(at * S))
+        os.utime(path, ns=(ns, ns))
+    return target
+
+
+def judged(pdf, pages):
+    """Rule R as the Viewer runs it: the build claimed as the file is now,
+    its facts read at the claim, the shown page count `pages`."""
+    st = os.stat(pdf)
+    claim = (st.st_mtime_ns, st.st_size)
+    facts = synctex.build_facts(pdf, claim) or (None, None)
+    return synctex.verdict(synctex.newest_sidecar(pdf), pages,
+                           st.st_mtime_ns, *facts)
+
+
+SURE, HEDGE, FRESH = "sure", "hedge", "fresh"
+
+
+class TestRuleR(unittest.TestCase):
+    """Rule R over real TeX Live 2023 builds (tests/fixtures/stale), mixed
+    and stamped as each matrix row measured it (the judge's matrix,
+    stale-slack/rethink-judge.md). The probe's stale_probe.py drives the
+    same shapes through the lines; these are the rule's own rows."""
+
+    def setUp(self):
         import tempfile
-        with tempfile.TemporaryDirectory() as d:
-            pdf = os.path.join(d, "a.pdf")
-            side = os.path.join(d, "a.synctex.gz")
-            for path in (side, pdf):
-                open(path, "wb").close()
-            os.utime(side, (1000.0, 1000.0))
-            os.utime(pdf, (9000.0, 9000.0))
-            stale, behind = synctex.staleness(pdf)
-            self.assertTrue(stale)
-            self.assertEqual(behind, 8000.0)
+        self.tmp = tempfile.mkdtemp(prefix="rule r ")
+        synctex._facts.clear()
+        synctex._receipts.clear()
 
-    def test_against_the_build_not_our_own_save(self):
-        """S11 (find-all ID-6): the sidecar is compared with the build's
-        time when it is known. Our own marks save, 33 minutes after the
-        build, moves the PDF's mtime and is no build: not stale (against
-        the PDF's mtime it read 1980 s behind). A real rebuild without a
-        new sidecar is a build of its own: stale."""
-        import tempfile
-        with tempfile.TemporaryDirectory() as d:
-            pdf = os.path.join(d, "main.pdf")
-            side = os.path.join(d, "main.synctex.gz")
-            for path in (side, pdf):
-                open(path, "wb").close()
-            build = 1731593520
-            os.utime(side, (build, build))
-            os.utime(pdf, (build + 1980, build + 1980))     # our save
-            self.assertEqual(synctex.staleness(pdf, side, build * 10 ** 9),
-                             (False, 0.0))
-            self.assertEqual(synctex.staleness(pdf, side), (True, 1980.0),
-                             "without the build: the PDF's mtime, as before")
-            rebuilt = (build + 3600) * 10 ** 9
-            stale, behind = synctex.staleness(pdf, side, rebuilt)
-            self.assertTrue(stale)
-            self.assertEqual(behind, 3600.0)
+    def tearDown(self):
+        import shutil
+        shutil.rmtree(self.tmp, ignore_errors=True)
 
-    def test_no_sidecar_is_not_stale(self):
-        # "No data at all" is a different message from "data is old", and
-        # conflating them would tell someone to rebuild a file they have
-        # never built.
-        stale, behind = synctex.staleness(os.path.join(FIXTURES, "nope.pdf"))
-        self.assertFalse(stale)
-        self.assertEqual(behind, 0.0)
+    def case(self, name, want, words=None, pages=None, **how):
+        pdf = shape(os.path.join(self.tmp, name), **how)
+        stale, said, sure = judged(pdf, pages or PAGES[how["pdf"]])
+        got = SURE if stale and sure else HEDGE if stale else FRESH
+        self.assertEqual(got, want, "%s: %r" % (name, said))
+        if words is not None:
+            self.assertEqual(said, words, name)
+        return said
+
+    # F1, F2: fresh direct builds; a clock step cannot matter to a receipt
+    def test_f1_fresh_direct_builds(self):
+        for build in ("pdftex2", "luatex2", "empty"):
+            self.case(build, FRESH, "TeX's log says it wrote this PDF",
+                      pdf=build, log=build, sidecar_at=0.0003)
+
+    def test_f1_a_receipt_reads_no_clock(self):
+        # A backward step of 3.1 s (the largest seen), and an hour: the
+        # receipt matches, so the gap is never read.
+        for at in (-3.1, -3600.0):
+            self.case("step %s" % at, FRESH, pdf="pdftex2", log="pdftex2",
+                      sidecar_at=at)
+
+    def test_f1_after_c_and_f2_xelatex_go_by_age(self):
+        self.case("c", FRESH, pdf="pdftex2", sidecar_at=-3.1)
+        self.case("xe", FRESH, pdf="xetex2", log="xetex2",
+                  sidecar_at=0.031)
+        self.case("xe step", FRESH, pdf="xetex2", log="xetex2",
+                  sidecar_at=-3.1)
+        self.case("c 5.5", HEDGE, "SyncTeX data may be from an earlier "
+                  "build: 5 seconds older than the PDF", pdf="pdftex2",
+                  sidecar_at=-5.5)
+
+    # F3: a DVI route converts after its sidecar
+    def test_f3_large_dvi_builds_are_fresh(self):
+        for build, gap in (("dvi2", 7.81), ("dvi2", 15.7), ("dvi2", 59.0),
+                           ("xdv2", 5.06)):
+            self.case("%s %s" % (build, gap), FRESH, pdf=build, log=build,
+                      pdf_at=gap)
+
+    # F4: a DVI rebuild in flight -- the next build's sidecar beside the
+    # old PDF (X-CONVERTING)
+    def test_f4_in_flight(self):
+        self.case("more", SURE, "SyncTeX data is from another build: 3 "
+                  "pages, this PDF has 2", pdf="dvi2", sidecar="dvi3",
+                  log="dvi3", sidecar_at=12.0)
+        self.case("same", FRESH, pdf="dvi2", sidecar="dvi2b", log="dvi2b",
+                  sidecar_at=12.0)
+
+    # F5: the converter re-run alone, a minute later
+    def test_f5_reconvert_is_a_hedge(self):
+        self.case("reconv", HEDGE, "SyncTeX data may be from an earlier "
+                  "build: 1 minute older than the PDF", pdf="dvi2",
+                  log="dvi2", pdf_at=61.88)
+
+    # S1: a PDF copied in beside another build's sidecar
+    def test_s1_pdftex_over_a_dvi_build(self):
+        # 1-4, the attacks' copies (copy-pdfdvi, s-copy, ccp, ccp-p):
+        # pages differ, after `latexmk -c`.
+        for at in (9.99, 8.0):
+            self.case("pages %s" % at, SURE, "SyncTeX data is from another "
+                      "build: 2 pages, this PDF has 3", pdf="pdftex3",
+                      sidecar="dvi2", pdf_at=at)
+        # 5, 6: the same pages, later and EARLIER than the sidecar
+        for at in (7.0, -7.3):
+            self.case("writer %s" % at, SURE, "SyncTeX data was made for a "
+                      "DVI build; pdfTeX wrote this PDF", pdf="pdftex2",
+                      sidecar="dvi2", log="dvi2", pdf_at=at)
+        self.case("lua", SURE, "SyncTeX data was made for a DVI build; "
+                  "LuaTeX wrote this PDF", pdf="luatex2", sidecar="xdv2",
+                  pdf_at=3.0)
+
+    def test_s1_a_converter_pdf_pulled_in(self):
+        # 7: within 60 s, silent (declared X-STALE-QUICKPULL); 8: later, a
+        # hedge.
+        self.case("quick", FRESH, pdf="dvi2b", sidecar="dvi2", log="dvi2",
+                  pdf_at=5.6)
+        self.case("late", HEDGE, "SyncTeX data may be from an earlier "
+                  "build: 1 minute older than the PDF", pdf="dvi2b",
+                  sidecar="dvi2", log="dvi2", pdf_at=62.5)
+
+    def test_s1_pdftex_over_pdftex(self):
+        # 9: after `-c` (no log), past 5 s: the age hedge
+        self.case("after c", HEDGE, "SyncTeX data may be from an earlier "
+                  "build: 6 seconds older than the PDF", pdf="pdftex2b",
+                  sidecar="pdftex2", pdf_at=6.8)
+        # 10-14: the log kept: the receipt, at any age, earlier too
+        for at in (0.68, 7.63, -7.63, 0.63):
+            self.case("receipt %s" % at, HEDGE, synctex.MAY_NOT_BELONG,
+                      pdf="pdftex2b", sidecar="pdftex2", log="pdftex2",
+                      pdf_at=at)
+        # and a copy SHORTER than TeX wrote
+        self.case("short", HEDGE, synctex.MAY_NOT_BELONG, pdf="pdftex2",
+                  sidecar="pdftex2b", log="pdftex2b", pdf_at=1.0)
+
+    # S2: latexmk -auxdir != -outdir: no log beside the out folder's pair
+    def test_s2_split(self):
+        for at in (7.47, 10.72):
+            self.case("pdf %s" % at, HEDGE, pdf="pdftex2b",
+                      sidecar="pdftex2", pdf_at=at)
+        for pdf, sidecar in (("pdftex3", "pdftex2"), ("dvi3", "dvi2"),
+                             ("xdv3", "xdv2")):
+            self.case("pages %s" % pdf, SURE, pdf=pdf, sidecar=sidecar,
+                      pdf_at=8.0)
+        # 20-23: the same pages within 60 s on a DVI route: silent
+        # (declared X-STALE-AUXSPLIT)
+        for pdf, sidecar, at in (("dvi2b", "dvi2", 8.0),
+                                 ("dvi2b", "dvi2", 17.3),
+                                 ("dvi2b", "dvi2", 15.15),
+                                 ("xdv2b", "xdv2", 8.86)):
+            self.case("same %s %s" % (pdf, at), FRESH, pdf=pdf,
+                      sidecar=sidecar, pdf_at=at)
+
+    # S3: an incremental save keeps the first B bytes
+    def test_s3_an_incremental_append_keeps_the_receipt(self):
+        pdf = shape(os.path.join(self.tmp, "saved"), pdf="pdftex2",
+                    log="pdftex2")
+        with open(pdf, "ab") as f:
+            f.write(b"\n1 0 obj\n<< >>\nendobj\nstartxref\n0\n%%EOF\n")
+        self.assertEqual(judged(pdf, 2)[0], False)
+        self.assertEqual(synctex.build_facts(pdf, (
+            os.stat(pdf).st_mtime_ns, os.stat(pdf).st_size))[1],
+            synctex.MATCH)
+
+    # A failed or partial read is never a verdict
+    def test_partial_reads_say_nothing(self):
+        import gzip
+        pdf = shape(os.path.join(self.tmp, "cut"), pdf="pdftex2b",
+                    sidecar="pdftex2", log="pdftex2", pdf_at=0.5)
+        side = synctex.newest_sidecar(pdf)
+        data = open(side, "rb").read()
+        with open(side, "wb") as f:
+            f.write(data[:len(data) // 2])          # a truncated gzip
+        self.assertIsNone(synctex.sidecar_facts(side))
+        self.assertEqual(judged(pdf, 3)[0], False)  # no pages line either
+        self.assertIsNone(judged(pdf, 3)[2])        # nothing was judged
+        with gzip.open(side, "wb") as f:
+            f.write(b"SyncTeX Version:1\nOutput:pdf\nContent:\n")
+        self.assertIsNone(synctex.sidecar_facts(side), "no sheet")
+        # the claim moved: no receipt, so the age arm (0.5 s: nothing)
+        self.assertIsNone(synctex.build_facts(pdf, (1, 2)))
+
+    def test_the_receipt_is_a_whole_line_naming_this_pdf(self):
+        folder = os.path.join(self.tmp, "logs")
+        pdf = shape(folder, pdf="pdftex2", log="pdftex2")
+        log = os.path.join(folder, "doc.log")
+        size = os.path.getsize(pdf)
+        for text, want in (
+                ("Output written on doc.pdf (2 pages, %d bytes).\n", size),
+                ("Output written on build/doc.pdf (2 pages, %d bytes).\n",
+                 size),
+                ('Output written on "doc.pdf" (2 pages, %d bytes).\n', size),
+                # TeX's 79-column wrap: no receipt rather than half of one
+                ("Output written on /a/long/path/doc.pdf (2 pages, %d byt\n"
+                 "es).\n", None),
+                ("Output written on other.pdf (2 pages, %d bytes).\n", None),
+                ("Output written on doc.pdf (2 pages).\n", None),
+                ("Output written on doc.dvi (2 pages, %d bytes).\n", None)):
+            with open(log, "w") as f:
+                f.write("junk\n" + (text % size if "%d" in text else text))
+            os.utime(log, ns=(T + len(text), T + len(text)))
+            self.assertEqual(synctex.log_receipt(pdf), want, text)
+
+    def test_the_head_marks(self):
+        marks = {name: synctex.head_mark(os.path.join(STALE, name,
+                                                      "doc.pdf"))
+                 for name in PAGES}
+        self.assertEqual({n for n, m in marks.items() if m == "pdfTeX"},
+                         {"pdftex2", "pdftex2b", "pdftex3", "empty"})
+        self.assertEqual({n for n, m in marks.items() if m == "LuaTeX"},
+                         {"luatex2"})
+        self.assertIsNone(synctex.head_mark(os.path.join(self.tmp, "no")))
+
+    def test_the_sidecar_is_read_once_per_version(self):
+        """C1: one inflate per sidecar version, however many lookups."""
+        pdf = shape(os.path.join(self.tmp, "c1"), pdf="pdftex2",
+                    log="pdftex2")
+        side = synctex.newest_sidecar(pdf)
+        real, reads = synctex._read_facts, []
+
+        def counted(path):
+            reads.append(path)
+            return real(path)
+        with unittest.mock.patch.object(synctex, "_read_facts", counted):
+            for _ in range(3):
+                judged(pdf, 2)
+            os.utime(side, ns=(T + S, T + S))       # a new version
+            judged(pdf, 2)
+        self.assertEqual(len(reads), 2)
+
+    def test_the_last_sheet_across_chunks(self):
+        """`{N` lines split by the inflate's chunks still give the last."""
+        import gzip
+        side = os.path.join(self.tmp, "big.synctex.gz")
+        body = ["SyncTeX Version:1", "Output:dvi", "Content:"]
+        for n in range(1, 400):
+            body += ["{%d" % n, "x" * 4000, "}%d" % n]
+        with gzip.open(side, "wb") as f:
+            f.write(("\n".join(body + ["Postamble:"]) + "\n").encode())
+        with unittest.mock.patch.object(synctex, "_CHUNK", 7001):
+            self.assertEqual(synctex.sidecar_facts(side)[:2], ("dvi", 399))
+
+    def test_the_words_of_every_form(self):
+        said = "SyncTeX data is from another build: 3 pages, this PDF has 2"
+        self.assertEqual(synctex.stale_words(synctex.NOTE, True, said),
+                         "  (%s)" % said)
+        self.assertEqual(synctex.stale_words(synctex.LIST, True, said),
+                         "  (%s -- links may be off)" % said)
+        self.assertEqual(synctex.stale_words(synctex.STATUS, True, said,
+                                             True), "STALE: " + said)
+        self.assertEqual(synctex.stale_words(synctex.STATUS, True, "x"),
+                         "MAYBE STALE: x")
+        self.assertEqual(synctex.stale_words(synctex.STATUS, False, "x"),
+                         "fresh: x")
+        self.assertEqual(synctex.stale_words(synctex.STATUS, False, "x",
+                                             None), "not judged: x")
+        self.assertEqual(synctex.stale_words(synctex.NOTE, False, said), "")
+        self.assertIn("1 page,", synctex.verdict(
+            shape(os.path.join(self.tmp, "one"), pdf="pdftex2",
+                  sidecar="empty").replace("doc.pdf", "doc.synctex.gz"),
+            2, T)[1])
 
 
 class TestInputPath(unittest.TestCase):
