@@ -4465,6 +4465,16 @@ class Viewer:
         self.prepare_sync(at_load=carried is None)
         self.update_status()
         ensure_ticking()
+        # The find panel's half for the view in front, now that there is a
+        # layout (X-FIND-NOTARGET's rule): its re-show or swap was dropped
+        # while the tab loaded. Through this generation's package, as
+        # _prompt_password: findui imports this module.
+        findui = getattr(_package, "findui", None)
+        if findui is not None:
+            try:
+                findui.viewer_ready(self.view)
+            except Exception:
+                traceback.print_exc()
         if on_ready:
             on_ready()
 

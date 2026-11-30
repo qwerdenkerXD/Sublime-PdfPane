@@ -43,7 +43,8 @@ sys.argv = sys.argv[:1]                 # matches_probe reads its own rows
 import sublime
 import matches_probe as MP
 from matches_probe import (check, settle, pump, field, at_row, unwrap,
-                           clone_of, done_closing, Scene, FakeBackend, Box)
+                           clone_of, done_closing, Scene, FakeBackend, Box,
+                           GeometryBackend)
 from buffer_view import BAR, BufferView
 import PdfPane.core.viewer as V
 import PdfPane.core.findui as F
@@ -130,18 +131,6 @@ def search_lines():
     return [m for m in BAR.messages
             if m and (CURRENT.match(m) or "no match for" in m
                       or any(mark in m for mark in PROGRESS))]
-
-
-class GeometryBackend(FakeBackend):
-    """matches_probe's backend, with the geometry a reload or a load reads
-    (Viewer._read_geometry): `n` pages of 600 x 800 pt."""
-
-    def __init__(self, needles=None, n=12, delay=0.001):
-        FakeBackend.__init__(self, needles, delay)
-        self.n = n
-
-    def geometry(self, path, password=None, progress=None):
-        return [R.PageBox(600, 800) for _ in range(self.n)]
 
 
 # ----------------------------------------------------------------------

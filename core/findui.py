@@ -258,14 +258,51 @@ def note_active(view):
     is_ours = V.viewer_of(view) is not None
     _FOCUS[window.id()] = "tab"
     before = _ACTIVE.get(window.id())
-    _ACTIVE[window.id()] = view.id() if is_ours else None
+    # The view in front, Viewer or not (X-FIND-NOTARGET's rule): an open
+    # that activates its tab does so before the Viewer exists (on_new_buffer,
+    # on_activated, on_load: measured), so the record names the tab and
+    # target_of answers it from the Viewer's birth on. A view that never
+    # gets a Viewer -- a code tab, a results tab -- is never a target.
+    _ACTIVE[window.id()] = view.id()
     # getattr, because this is a diagnostic and a diagnostic that raises is
     # worse than no diagnostic. Not every view answers every accessor.
     name = getattr(view, "file_name", lambda: None)() or "an untitled view"
     trace("activated: %s -> target is %s"
-          % (name, "this tab" if is_ours else "nothing"))
-    if before != _ACTIVE[window.id()]:
+          % (name, "this tab" if is_ours else "nothing (no Viewer yet)"))
+    if before != view.id():
         _target_changed(window, before, view if is_ours else None)
+
+
+def viewer_ready(view):
+    """A Viewer's first layout landed (Viewer._loaded, the UI thread).
+
+    The view in front of its window -- the tab or a clone of it, findui's
+    record (`_ACTIVE`), never window.active_view(), which is the field while
+    the panel has the focus -- has been the target since the Viewer's birth
+    (note_active), but with no layout the panel's half was dropped
+    (_reshow and _swap_panel need one). Done now: the find panel up over it
+    is shown again, so its suffix is laid and calibrated; a replace or
+    incremental find panel up is swapped, as for a tab activated with one
+    up. A tab not in front of its window takes nothing: the record names
+    the view in front, whatever it is.
+
+    A window with no record -- no activation seen since this module loaded:
+    a restart, a plugin reload -- takes its active view as the record, if
+    that is a tab, as the activation would have named it."""
+    for each in V.buffer_views(view):
+        window = each.window()
+        if window is None:
+            continue
+        if window.id() not in _ACTIVE:
+            front = window.active_view()
+            if front is not None and view_kind(front) == "tab" \
+                    and _view_in(window, front.id()) is not None:
+                _ACTIVE[window.id()] = front.id()
+        if _same_view(target_of(window), each):
+            trace("loaded: %s -> the target, laid out"
+                  % (getattr(each, "file_name", lambda: None)()
+                     or "an untitled view"))
+            _target_changed(window, None, each)
 
 
 def _input_panel_over_find(window, view):

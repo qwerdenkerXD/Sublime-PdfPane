@@ -757,20 +757,25 @@ empty = Scene(query="", open_panel=True)
 check("with an empty field nothing is laid and nothing calibrated",
       empty.v.host_page is None and "find_next" not in empty.window.commands)
 
-# X-FIND-NOTARGET, Find All's twin on findui's own path: Find > Find... from
-# the menu -- show_panel for find, which reaches a pre-hook as the Find
-# menu's measured rows do on 4213 (on_window_command with the panel focused,
+# X-FIND-NOTARGET's net on findui's own path: Find > Find... from the menu
+# -- show_panel for find, which reaches a pre-hook as the Find menu's
+# measured rows do on 4213 (on_window_command with the panel focused,
 # on_text_command with the tab focused; PLAN, "What the Find menu reaches on
-# 4213": Find... itself unmeasured) -- over a tab activated before its
-# Viewer existed, as an open activates it. The panel had no target: no
-# suffix, no calibration, and its enter handed back to Sublime's find_next
-# over the page lines. Now the pre-hook makes the tab the target, as Find,
-# Find Next and Find All do. Revert: command_passing without note_active.
+# 4213": Find... itself unmeasured) -- over a PDF tab the window's record
+# does not name: an activation PdfPane never heard, the record left on a
+# code tab. (A fresh open is no longer that state: the record names the tab
+# in front, Viewer or not -- the "fresh open" rows below.) The panel had no
+# target: no suffix, no calibration, and its enter handed back to
+# Sublime's find_next over the page lines. The pre-hook makes the tab the
+# target, as Find, Find Next and Find All do. Revert: command_passing
+# without note_active.
 for route in ("the window hook", "the text hook"):
     s = Scene(open_panel=False)
-    held = V.VIEWERS.pop(s.view.id())
-    F.note_active(s.view)                       # the open's activation
-    V.VIEWERS[s.view.id()] = held
+    unheard = BufferView()                      # a code tab
+    unheard._window = s.window
+    s.window._views.append(unheard)
+    F.note_active(unheard)                      # the last activation heard
+    s.window.focused = s.view                   # the PDF in front, unheard
     planted = F.target_of(s.window)
     s.window.activate_on_show = True            # the field, focused
     shown = {"panel": "find", "reverse": False}
@@ -815,6 +820,75 @@ check("X-FIND-NOTARGET's gate: pdf_pane_find on T1 with T2 in front, then "
       same(named, s.view) and same(F.target_of(s.window), s.view)
       and s.v.host_page == READER and t2.host_page is None,
       repr((named, F.target_of(s.window), s.v.host_page, t2.host_page)))
+
+# X-FIND-NOTARGET's rule, the panel's half at the landing (findui.viewer_ready,
+# which Viewer._loaded calls: matches_probe FT-SWAP and FT-RESTART run the real
+# load). A fresh PDF opened in front of a code tab with the find panel up:
+# the open activates the tab before its Viewer exists, so the record names it
+# and target_of answers it from the birth; with no layout the re-show was
+# dropped. At the landing the panel is shown again over the tab: the suffix
+# on the reader's page, one calibration, the focus handed back to the tab.
+# Behind another PdfPane tab, the landing re-shows nothing and lays nothing.
+# Reverts: viewer_ready a no-op (this row); its target check removed (the
+# "behind" check).
+def fresh_open(window, front=True):
+    """A PDF tab whose activation (if `front`) came before its Viewer: the
+    Viewer held back over the activation, then put in place (the birth).
+    Its layout is the probe's: the landing is `ready(view)`."""
+    view, v = tab(window)
+    held = V.VIEWERS.pop(view.id())
+    if front:
+        window.focused = view
+        listener.on_activated(view)             # the open's activation
+    V.VIEWERS[view.id()] = held                 # the birth
+    reader_at(view, v)
+    return view, v
+
+
+def ready(view):
+    """The landing's call, as Viewer._loaded makes it; nothing where the
+    core has none (900fb23)."""
+    getattr(F, "viewer_ready", lambda view: None)(view)
+
+
+s = Scene(open_panel=False)                     # the code tab's stand-in
+code = BufferView()
+code._window = s.window
+s.window._views.append(code)
+s.window.focused = code
+listener.on_activated(code)
+s.window.run_command("show_panel", {"panel": "find", "reverse": False})
+settle()
+shown_before = s.window.commands.count("show_panel")
+fresh, fv = fresh_open(s.window)
+born = F.target_of(s.window)
+settle()
+laid_at_birth = fv.host_page
+ready(fresh)
+settle()
+check("fresh open, find panel up: the target from the birth, nothing laid "
+      "before the landing",
+      same(born, fresh) and laid_at_birth is None,
+      repr((born, laid_at_birth)))
+check("fresh open, find panel up: at the landing the panel is shown again, "
+      "the suffix on the reader's page, one calibration, the focus the tab's",
+      s.window.commands.count("show_panel") == shown_before + 1
+      and fv.host_page == READER
+      and s.window.commands.count("find_next") == 1
+      and same(s.window.focused, fresh),
+      repr((s.window.commands, fv.host_page, s.window.focused)))
+
+s = Scene()                                     # T1 the target, panel up
+calibrations = s.window.commands.count("find_next")
+behind, bv = fresh_open(s.window, front=False)
+ready(behind)
+settle()
+check("fresh open behind the target, find panel up: the landing re-shows "
+      "nothing, lays nothing in it, and T1 keeps the target and its suffix",
+      same(F.target_of(s.window), s.view) and bv.host_page is None
+      and s.v.host_page == READER
+      and s.window.commands.count("find_next") == calibrations,
+      repr((F.target_of(s.window), bv.host_page, s.v.host_page)))
 
 # -- a button: the landing's frame, then act at +0 ---------------------------
 

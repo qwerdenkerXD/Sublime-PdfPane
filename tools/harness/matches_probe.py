@@ -549,6 +549,18 @@ class FakeBackend:
         return []
 
 
+class GeometryBackend(FakeBackend):
+    """The backend, with the geometry a reload or a load reads
+    (Viewer._read_geometry): `n` pages of 600 x 800 pt."""
+
+    def __init__(self, needles=None, n=12, delay=0.001):
+        FakeBackend.__init__(self, needles, delay)
+        self.n = n
+
+    def geometry(self, path, password=None, progress=None):
+        return [R.PageBox(600, 800) for _ in range(self.n)]
+
+
 class PdfTab(BufferView):
     def file_name(self): return None
     def set_scratch(self, flag): pass
@@ -588,8 +600,9 @@ class PdfTab(BufferView):
 RECORDED = {"pdf_pane_find", "pdf_pane_find_next", "pdf_pane_find_first"}
 
 
-def fake_tab(window, n_pages, backend, name="fake doc.pdf", group=0,
-             select=True):
+def pdf_view(name):
+    """A PDF tab's view, keyed to a file `name` in the probe's folder (made
+    once, with a fixed date), no Viewer yet: (view, path)."""
     view = PdfTab()
     view.settings().set("pdf_pane", True)
     view.settings().set("pdf_pane_view", True)
@@ -599,6 +612,12 @@ def fake_tab(window, n_pages, backend, name="fake doc.pdf", group=0,
             f.write(b"%PDF-1.4 the fake backend reads nothing here\n%%EOF\n")
         os.utime(path, (1731593520, 1731593520))    # 14 Nov 2024 14:12 UTC
     view.settings().set("pdf_pane_path", path)
+    return view, path
+
+
+def fake_tab(window, n_pages, backend, name="fake doc.pdf", group=0,
+             select=True):
+    view, path = pdf_view(name)
     v = V.Viewer(view, path, backend)
     V.VIEWERS[view.id()] = v
     v.layout = Layout([Box() for _ in range(n_pages)], chrome=24.0)
@@ -765,36 +784,318 @@ def _():
 
 @row("L-NOTARGET")
 def _():
-    """X-FINDALL-NOTARGET: every open activates the tab before its Viewer
-    exists (sublime-phantom-facts: on_new_buffer, on_activated, on_load),
-    so the window has no find target until the tab is activated again. A
-    Find All run with no activation -- a key of his own bound to
-    pdf_pane_find_all, the console; the palette re-activates the tab
-    before it runs (measured) -- listed nothing and said the tab's page
-    line. Now it is the target, as for Find and Find Next, and the list
-    opens. Revert: _find_all without findui.note_active."""
+    """X-FINDALL-NOTARGET: Find All run on a PdfPane tab that is not its
+    window's find target -- a key of his own bound to pdf_pane_find_all, or
+    the console's view.run_command, on a tab with a code tab in front --
+    listed nothing and said the tab's page line. It names its tab as Find,
+    Find Next and Find All Under do, and the list opens. (A fresh open no
+    longer leaves its tab without a target: FT-REPLACE and the rows after
+    it.) Revert: _find_all without findui.note_active."""
     s = Scene(press=False)
     field(s.window, "needle")
+    code = BufferView()
     try:
-        viewer = V.VIEWERS.pop(s.view.id())
-        F.note_active(s.view)               # the open's activation
-        V.VIEWERS[s.view.id()] = viewer
+        s.window.add(code)
+        s.focus(code)                       # a code tab in front
         before = F.target_of(s.window)
         P.PdfPaneFindAllCommand(s.view).run(None)
         target = F.target_of(s.window)      # before the list takes focus
         settle(s.v, lambda: not F._state(s.window).queue
                and not F._state(s.window).drain_armed, 5)
         settle(s.v, s.finished, 20)
-        check("L-NOTARGET the plant: no target after the open's activation",
+        check("L-NOTARGET the plant: a code tab in front, no target",
               before is None, repr(before))
-        check("L-NOTARGET Find All with no activation: the tab is the "
+        check("L-NOTARGET Find All run on the PDF tab: the tab is the "
               "target, the list opened and finished",
               target is not None and target.id() == s.view.id()
               and s.panel() is not None and s.finished(),
               "target=%r panel=%r" % (target, s.panel()))
     finally:
         field(s.window, "needle")
+        s.window.remove(code)
         s.close()
+
+
+# -- X-FIND-NOTARGET's rule: the view in front is the find target from its
+# Viewer's birth, and its panel half runs when its layout lands -----------
+
+def opened(window, name="fresh doc.pdf", front=True, group=0, n_pages=12,
+           backend=None):
+    """A PDF tab opened as Sublime's own open makes one: the view activated
+    first when `front` (on_new_buffer, on_activated, on_load: measured),
+    then its Viewer born (attach) and its load started on the read's
+    thread, as Viewer.start does. Not landed yet: `landed` waits for it."""
+    view, path = pdf_view(name)
+    window.add(view, group, select=front)
+    if front:
+        window.focus_view(view)             # the open's activation
+    v = V.Viewer(view, path, backend or GeometryBackend({1: 2, 3: 1},
+                                                        n_pages))
+    V.VIEWERS[view.id()] = v                # attach: the birth
+    v.start()
+    return view, v
+
+
+def landed(v):
+    """The load landed: Viewer._loaded ran on the UI thread."""
+    return settle(v, lambda: v.layout is not None, 10)
+
+
+def find_widget(window, element="find:input"):
+    """A find-family panel's input, focused (no on_activated changes the
+    target for a widget)."""
+    widget = Widget(window, "needle")
+    widget.element = lambda: element
+    window.focus_view(widget)
+    return widget
+
+
+def find_routes(window, view):
+    """What each find-menu route over `view` turns into: Replace... (the
+    window hook's show_panel), Quick Find and Quick Add Next (the text
+    hook, in the tab), Quick Find All from the field and Replace All from
+    the replace panel's input (the window hook, the widget focused). None:
+    left to Sublime."""
+    routes = {}
+    routes["replace"] = listener.on_window_command(
+        window, "show_panel", {"panel": "replace"})
+    routes["find_under"] = listener.on_text_command(view, "find_under", {})
+    routes["find_under_expand"] = listener.on_text_command(
+        view, "find_under_expand", {})
+    back = unwrap(window.active_view())
+    find_widget(window)
+    routes["find_all_under"] = listener.on_window_command(
+        window, "find_all_under", {})
+    find_widget(window, "replace:input:find")
+    routes["replace_all"] = listener.on_window_command(
+        window, "replace_all", {})
+    window.focus_view(back)
+    return routes
+
+
+ANSWERED = {"replace": "pdf_pane_no_replace",
+            "find_under": "pdf_pane_find_unsupported",
+            "find_under_expand": "pdf_pane_find_unsupported",
+            "find_all_under": "pdf_pane_find_first_window",
+            "replace_all": "pdf_pane_find_unsupported_window"}
+
+
+def answered(routes):
+    """Every route answered by PdfPane's own command: [] when all are."""
+    return [name for name, command in ANSWERED.items()
+            if (routes.get(name) or (None,))[0] != command]
+
+
+@row("FT-REPLACE")
+def _():
+    """F4: a tab activated before its Viewer existed, as every activating
+    open does, then loaded: Replace... (ctrl+h) goes to PdfPane's handler,
+    which opens the find panel and says NOTHING_TO_REPLACE -- not to
+    Sublime's replace panel. Revert: note_active recording None for a view
+    with no Viewer (900fb23's line)."""
+    window = FakeWindow()
+    view, v = opened(window)
+    try:
+        ok = landed(v)
+        routed = listener.on_window_command(
+            window, "show_panel", {"panel": "replace"})
+        if routed is not None:
+            P.PdfPaneNoReplaceCommand(window).run(**routed[1])
+        check("FT-REPLACE the load landed", ok)
+        check("FT-REPLACE Replace... over a fresh tab: PdfPane's handler, "
+              "the find panel, the reader told",
+              routed == ("pdf_pane_no_replace", {})
+              and ("show_panel", {"panel": "find", "reverse": False})
+              in window.commands
+              and view._st.get(V.FIND_STATUS_KEY) == P.NOTHING_TO_REPLACE,
+              "routed=%r commands=%r status=%r" % (
+                  routed, window.commands, view._st.get(V.FIND_STATUS_KEY)))
+    finally:
+        done_closing(v)
+        window.remove(view)
+
+
+@row("FT-QUICK")
+def _():
+    """F4's other rows over the same fresh, loaded tab: Quick Find
+    (find_under, ctrl+f3), Quick Add Next (find_under_expand, ctrl+d) --
+    the text hook, the tab focused -- Quick Find All from the field and
+    Replace All from the replace panel's input -- the window hook -- each
+    answered by PdfPane. Revert: as FT-REPLACE."""
+    window = FakeWindow()
+    view, v = opened(window)
+    try:
+        landed(v)
+        routes = find_routes(window, view)
+        check("FT-QUICK every find-menu route over a fresh tab is "
+              "PdfPane's", answered(routes) == [], repr(routes))
+    finally:
+        done_closing(v)
+        window.remove(view)
+
+
+@row("FT-LOADING")
+def _():
+    """The same routes while the fresh tab still loads -- its Viewer born,
+    no layout: answered by PdfPane, whose replace answer opens nothing
+    (open_find needs a layout) and still says NOTHING_TO_REPLACE; never
+    Sublime's replace panel over the loading tab. Revert: as FT-REPLACE."""
+    window = FakeWindow()
+    gate = threading.Event()
+
+    class Held(GeometryBackend):
+        def geometry(self, *a, **k):
+            gate.wait(10)               # the read in flight
+            return GeometryBackend.geometry(self, *a, **k)
+
+    view, v = opened(window, backend=Held({1: 2, 3: 1}))
+    try:
+        routes = find_routes(window, view)
+        loading = v.layout is None
+        check("FT-LOADING the plant: still loading", loading)
+        check("FT-LOADING every route over a loading fresh tab is PdfPane's",
+              answered(routes) == [], repr(routes))
+        P.PdfPaneNoReplaceCommand(window).run()
+        check("FT-LOADING its replace answer opens no panel and says "
+              "NOTHING_TO_REPLACE",
+              not any(name == "show_panel" for name, _a in window.commands)
+              and view._st.get(V.FIND_STATUS_KEY) == P.NOTHING_TO_REPLACE,
+              "commands=%r status=%r" % (window.commands,
+                                         view._st.get(V.FIND_STATUS_KEY)))
+    finally:
+        gate.set()
+        landed(v)
+        done_closing(v)
+        window.remove(view)
+
+
+@row("FT-BEHIND")
+def _():
+    """A fresh tab opened behind another PdfPane tab (no activation: a
+    shift-click open activates nothing) loads: the tab in front stays the
+    target, and the routes stay its. Behind a code tab: no target at all.
+    Plant (no revert can show it, 900fb23 holds it too): viewer_ready
+    making every loaded view its window's target -- red."""
+    s = Scene(press=False)
+    behind, v2 = opened(s.window, "behind.pdf", front=False)
+    code = BufferView()
+    behind2, v3 = None, None
+    try:
+        landed(v2)
+        target = F.target_of(s.window)
+        check("FT-BEHIND a tab loaded behind the target: the target stays "
+              "the tab in front",
+              target is not None and target.id() == s.view.id(),
+              repr(target))
+        s.window.add(code)
+        s.focus(code)
+        behind2, v3 = opened(s.window, "behind code.pdf", front=False)
+        landed(v3)
+        check("FT-BEHIND a tab loaded behind a code tab: no target",
+              F.target_of(s.window) is None, repr(F.target_of(s.window)))
+    finally:
+        done_closing(v2)
+        s.window.remove(behind)
+        if v3 is not None:
+            done_closing(v3)
+            s.window.remove(behind2)
+        s.window.remove(code)
+        s.close()
+
+
+@row("FT-CLONE")
+def _():
+    """A clone of a loading tab, activated in another group before the
+    tab's layout landed: at the landing the clone -- the view in front --
+    is the target, not the tab. Revert: as FT-REPLACE."""
+    window = FakeWindow()
+    view, v = opened(window)
+    clone = view.clone()
+    window.add(clone, 1)
+    window.focus_view(clone)
+    try:
+        landed(v)
+        target = F.target_of(window)
+        check("FT-CLONE the clone in front is the target at the landing",
+              target is not None and target.id() == clone.id(),
+              repr(target))
+    finally:
+        done_closing(v)
+        window.remove(clone)
+        window.remove(view)
+
+
+@row("FT-WINDOWS")
+def _():
+    """Two windows: W2 opens a fresh tab while W1's tab is W1's target. W2's
+    tab is W2's target; W1 keeps its own. Revert: as FT-REPLACE."""
+    s = Scene(press=False)
+    w2 = FakeWindow()
+    view, v = opened(w2, "second window.pdf")
+    try:
+        landed(v)
+        one, two = F.target_of(s.window), F.target_of(w2)
+        check("FT-WINDOWS each window's own tab is its target",
+              one is not None and one.id() == s.view.id()
+              and two is not None and two.id() == view.id(),
+              repr((one, two)))
+    finally:
+        done_closing(v)
+        w2.remove(view)
+        s.close()
+
+
+@row("FT-RESTART")
+def _():
+    """A window findui has no record of -- a restart or a plugin reload:
+    the restored tab in front saw no activation of this generation -- takes
+    its active view as the record when a Viewer lands, so a restored tab
+    is the target; a tab behind it, landing first, does not take it.
+    Revert: viewer_ready without the record from active_view()."""
+    window = FakeWindow()
+    front, v1 = opened(window, "restored front.pdf", front=False)
+    behind, v2 = opened(window, "restored behind.pdf", front=False)
+    window.focused = front                  # restored in front, unheard
+    F.forget_window(window)
+    try:
+        landed(v2)
+        early = F.target_of(window)
+        landed(v1)
+        target = F.target_of(window)
+        check("FT-RESTART the tab behind, landing first, is not the target",
+              early is None or early.id() == front.id(), repr(early))
+        check("FT-RESTART the restored tab in front is the target",
+              target is not None and target.id() == front.id(),
+              repr(target))
+    finally:
+        done_closing(v1, v2)
+        window.remove(front)
+        window.remove(behind)
+
+
+@row("FT-SWAP")
+def _():
+    """The panel's half at the landing: Sublime's replace panel up over a
+    code tab when a fresh PDF opens in front of it is swapped for the find
+    panel once the load lands (pdf_pane_no_replace, "swapped"), as for a
+    tab activated with it up -- before the landing there is no layout, so
+    the swap waits. Revert: viewer_ready not called from _loaded."""
+    window = FakeWindow()
+    code = BufferView()
+    window.add(code)
+    window.focus_view(code)
+    window.panel = "replace"
+    view, v = opened(window)
+    try:
+        landed(v)
+        sublime.drain()
+        check("FT-SWAP the replace panel up at the landing is swapped",
+              ("pdf_pane_no_replace", {"swapped": "replace"})
+              in window.commands, repr(window.commands))
+    finally:
+        done_closing(v)
+        window.remove(view)
+        window.remove(code)
 
 
 @row("L2")
