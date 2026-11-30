@@ -346,7 +346,18 @@ class BufferView(Phantoms):
     # -- what every probe's view answers
 
     def id(self): return self._id
-    def sheet_id(self): return self._id     # a tab (pwfocus's view_kind)
+    def sheet_id(self):
+        """A tab's id while its window lists it, as on 4213 (find fix D8,
+        F2; pwfocus's view_kind); 0 once it is closed (RF-VK 2026-10-31) or
+        its window no longer lists it. A view with no window of its own is
+        listed by the editor's (sublime.made)."""
+        if not self.valid:
+            return 0
+        window = self._window
+        if window is None:
+            return self._id
+        listed = any(v.id() == self._id for v in window.views())
+        return self._id if listed else 0
     def sheet(self):
         return types.SimpleNamespace(id=lambda: self._id, view=lambda: self,
                                      is_transient=lambda: False)

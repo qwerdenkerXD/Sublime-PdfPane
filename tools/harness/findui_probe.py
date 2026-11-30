@@ -208,6 +208,7 @@ class Panel:
     def sheet_id(self): return 0            # a widget (pwfocus's view_kind)
     def sheet(self): return None
     def element(self): return "output:output"
+    def file_name(self): return None        # a panel names no file
     def window(self): return self._window
     def settings(self): return self._s
     def sel(self): return []
@@ -588,8 +589,12 @@ def tab(window, clone_of=None):
     view = clone_of.clone() if clone_of is not None else BufferView()
     view._window = window
     window._views.append(view)
+    # Both keys, as prepare_view writes them together (find fix D8, F8),
+    # one file per tab.
+    path = "/tmp/x%d.pdf" % view.id()
     view.settings().set("pdf_pane", True)
-    v = V.Viewer(view, "/tmp/x.pdf", FakeBackend())
+    view.settings().set("pdf_pane_path", path)
+    v = V.Viewer(view, path, FakeBackend())
     v.ps = RealPhantomSet(view, "pdfpane")
     v.layout = Layout([Box() for _ in range(N)], chrome=24.0)
     v.layout.set_width(800)
@@ -1121,7 +1126,6 @@ check("A4b take with the field focused: _FOCUS is not invented as 'tab'",
 # it are Sublime's until the landing (FT-CLONE). The tab itself is answered.
 # A pin of the declaration, green on 900fb23 too.
 s = Scene(open_panel=False)
-s.view.settings().set("pdf_pane_path", "/tmp/x.pdf")
 clone = s.view.clone()
 clone._window = s.window
 s.window._views.append(clone)
@@ -1947,7 +1951,6 @@ for late, query2 in [(late, query2) for query2 in ("ipsum", "lorem")
 # Viewer's own view (the clone's landing unread, its step moves the tab);
 # the step revealed in the tab.
 s = Scene()                             # tab A, the panel up over it
-s.view.settings().set("pdf_pane_path", "/tmp/x.pdf")
 view_c = s.view.clone()                 # its Split View, no Viewer
 view_c._window = s.window
 s.window._views.append(view_c)
@@ -3155,8 +3158,9 @@ label2, lines2 = SC.find_ui([s2.window])
 
 
 def evidence_of(view):
+    # Named by its file, as every tab is (tab() writes pdf_pane_path).
     at = [i for i, line in enumerate(lines2)
-          if line.startswith("  but view %d " % view.id())]
+          if line.startswith("  but x%d.pdf " % view.id())]
     return lines2[at[0] + 1] if at else None
 
 
@@ -4624,7 +4628,13 @@ class FakeView(sublime.ViewPhantoms):  # the buffer's phantoms (harness)
         self._sel = FakeSel()
         self.y = 0.0
     def id(self): return self._id
-    def sheet_id(self): return self._id     # a tab (pwfocus's view_kind)
+    def sheet_id(self):
+        """A tab's id while its window lists it; 0 for the input panel's
+        field and an output panel, which no window lists (4213: find fix
+        D8, F2; pwfocus's view_kind)."""
+        listed = self._win is not None and any(
+            v.id() == self._id for v in self._win._views)
+        return self._id if listed else 0
     def is_loading(self): return False
     def sheet(self):
         return types.SimpleNamespace(id=lambda: self._id, view=lambda: self,
@@ -4661,9 +4671,31 @@ class FakeWindow:
         self._shown = None
         self.focused = None
         self._settings = sublime._Settings()
+        # The OLD model when True: active_view() the widget holding the
+        # keyboard, as a build before 4213 may answer (find fix D8; the
+        # escape scene C7 runs on it for hand_focus_back's views() test).
+        self.answers_widget = False
     def id(self): return 3
     def views(self, include_transient=False): return [sublime.fresh(v) for v in self._views]
     def focus_view(self, v): self.focused = v
+
+    # The view holding the keyboard, and the TAB in front: measured on 4213,
+    # window.active_view() stays the tab in front while a widget -- the
+    # input panel's field among them -- has the focus (memory
+    # sublime-phantom-facts, 2026-09-11 and 2026-10-17; find fix R1). Until
+    # 2026-11-30 this fake answered the focused widget.
+    _focused = None
+    _front = None
+
+    @property
+    def focused(self):
+        return self._focused
+
+    @focused.setter
+    def focused(self, view):
+        self._focused = view
+        if view is not None and view.sheet_id():
+            self._front = view
     def active_panel(self): return self._shown
     def active_sheet(self):
         view = self.active_view()
@@ -4676,12 +4708,12 @@ class FakeWindow:
     def show_input_panel(self, *a): return FakeView(self)
     def settings(self): return self._settings
     def active_view(self):
-        # The OLD model, kept for the prompt half's scenes: the widget while
-        # a panel has focus. 4213 answers the tab in front instead
-        # (measured, find fix R1, 2026-10-17; the main Window fake above
-        # follows it); hand_focus_back's views() test serves both.
-        return self.focused if self.focused is not None else (
-            self._views[-1] if self._views else None)
+        if self.answers_widget and self._focused is not None:
+            return self._focused
+        front = self._front
+        if front is None or all(v.id() != front.id() for v in self._views):
+            front = self._views[-1] if self._views else None
+        return front
     def run_command(self, name, args=None):
         if name == "show_panel":
             self._shown = args["panel"]
@@ -4727,12 +4759,13 @@ def fake_input(caption, initial, done, change, cancel):
     the_widget.sel().clear()
     the_widget.sel().add(sublime.Region(len(initial)))
     asked.append((caption, initial, done, change, cancel, the_widget))
-    # Sublime focuses the input panel when it opens. In this fake's OLD
-    # model window.active_view() is then the WIDGET (4213 answers the tab in
-    # front: find fix R1); either way hand_focus_back() tells "the panel has
-    # the focus" from "the reader has gone to another tab". Without this the stub answered with
-    # the last tab in the window and the prompt looked as though the reader
-    # had always moved away.
+    # Sublime focuses the input panel when it opens. On 4213
+    # window.active_view() then still answers the tab in front (find fix
+    # R1; answers_widget, the OLD model, the WIDGET); either way
+    # hand_focus_back() tells "the panel has the focus" from "the reader has
+    # gone to another tab". Without this the old model answered with the
+    # last tab in the window and the prompt looked as though the reader had
+    # always moved away.
     window.focused = the_widget
     return the_widget
 window.show_input_panel = fake_input
@@ -4854,6 +4887,25 @@ check("escape in another tab clears the search without stealing the focus",
       "focused=%r" % (same(window.focused, other),))
 window._views.remove(other)
 window.focused = view
+
+# C7 (find fix D8): the same two escapes on the OLD model, a build whose
+# active_view() answers the focused widget -- hand_focus_back's views() test
+# is what tells the prompt's field from another tab there. Revert: the
+# views() test -- escape in the prompt leaves the focus in the field.
+window.answers_widget = True
+prompt.open(view, v, "old model")
+asked[-1][4]()                                  # escape, in the prompt
+check("C7 old model: escape in the prompt gives the tab back the focus",
+      same(window.focused, view), "focused=%r" % (window.focused,))
+window._views.append(other)
+prompt.open(view, v, "old model, elsewhere")
+window.focused = other                          # the reader clicked away
+asked[-1][4]()                                  # escape, in the other tab
+check("C7 old model: escape in another tab does not steal the focus",
+      same(window.focused, other), "focused=%r" % (window.focused,))
+window._views.remove(other)
+window.focused = view
+window.answers_widget = False
 
 # ctrl+f inside the prompt, which otherwise opens SUBLIME's find panel:
 # our ctrl+f is gated on setting.pdf_pane, a setting of the TAB, and the
