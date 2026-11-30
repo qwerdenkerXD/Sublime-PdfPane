@@ -176,7 +176,9 @@ _ACTIVE = {}
 # The find panel's input view, per window. Kept rather than looked up:
 # window.views() does not list widgets, so there is no way to find it again
 # once it has been activated -- and it is the only place the query lives.
-_FOCUS = {}             # window id -> "widget" | "tab" | "other"; and
+_FOCUS = {}             # window id -> "widget" | "tab" | "foreign" (a
+#                         replace or incremental find panel's input) |
+#                         "other"; and
 #                         ("widget", window id) -> the focused widget's
 #                         view id (pwfocus's F: a widget holds the focus)
 _WIDGETS = {}
@@ -247,7 +249,12 @@ def note_active(view):
             sublime.set_timeout(lambda: _reshow(window), 0)
         return
     if view.settings().get("is_widget"):
-        _FOCUS[window.id()] = "other"
+        # A foreign find-family panel's input (FOREIGN_PANELS) is told apart
+        # from every other widget for one reader, the landing (_may_land):
+        # its panel is the one the landing swaps.
+        element = getattr(view, "element", lambda: None)()
+        _FOCUS[window.id()] = "foreign" \
+            if element in _FOREIGN_INPUTS else "other"
         if _input_panel_over_find(window, view):
             trace("activated: the input panel, in find's place")
             _panel_replaced(window)
@@ -363,7 +370,12 @@ def _may_land(window, view):
     its front sheet (an image sheet clicked activates nothing: pwfocus
     rig), not a side bar preview (semi-transient: the side bar may hold the
     keyboard, unmeasured), and the keyboard in that tab or in the find field
-    (not an overlay's or another panel's input: `_FOCUS` "other")."""
+    (not an overlay's or another panel's input: `_FOCUS` "other"). A
+    replace or incremental find panel's input ("foreign") may: its panel
+    is the one the half swaps for the find panel, as ctrl+h pressed there
+    would (_swap_panel; his call 2026-09-23, "swap"), in the same panel
+    slot of the same window -- no window raised, no sheet changed; only
+    what was typed in that input goes, the swap's accepted price."""
     active = sublime.active_window()
     if active is None or active.id() != window.id():
         return "not the active window"
@@ -373,7 +385,7 @@ def _may_land(window, view):
         return "not the front sheet"
     if getattr(sheet, "is_semi_transient", lambda: False)():
         return "a preview"
-    if _FOCUS.get(window.id()) not in ("tab", "widget"):
+    if _FOCUS.get(window.id()) not in ("tab", "widget", "foreign"):
         return "the keyboard elsewhere"
     return None
 
@@ -441,7 +453,10 @@ def forget_window(window):
 
 def forget_closed(open_ids):
     """Every record of a window not in `open_ids` dropped (pwfocus #11)."""
-    held = {key if type(key) is int else key[1] for key in _FOCUS}
+    # Every dict a window is known by: the take writes _ACTIVE and _OWED
+    # with no _FOCUS (viewer_ready), so _FOCUS alone missed such a window.
+    held = {key if type(key) is int else key[1] for key in _FOCUS} \
+        | set(_ACTIVE) | set(_OWED)
     for window_id in held - set(open_ids):
         forget_window_id(window_id)
 
@@ -2377,6 +2392,9 @@ def _expect(window, command_name):
 # Find in Files from the PDF tab, glance at a code tab, click back, and
 # the swap takes the panel away with the *Where* path in it.
 FOREIGN_PANELS = ("replace", "incremental_find")
+# Their inputs, as element() spells them (_FIND_FAMILY).
+_FOREIGN_INPUTS = tuple(element for element in _FIND_FAMILY
+                        if element.split(":")[0] in FOREIGN_PANELS)
 
 
 def _target_changed(window, before_id, view):
@@ -2636,12 +2654,13 @@ class Prompt:
         MEASURED, 2026-08-26, from "escape switches to the pdf tab if I do
         it in a different tab": the prompt stays open when the reader clicks
         into another tab, and escape then dragged them back to the PDF. The
-        focus call was written for the ordinary case, where the thing with
-        the focus is the WIDGET -- and a widget is not in window.views(),
-        which is exactly what tells the two apart. An active view that IS in
-        window.views() and is not our tab means the reader chose to be
-        somewhere else. Escape means put it back the way it was, not take me
-        somewhere.
+        focus call was written for the ordinary case, the panel holding the
+        focus over our tab. On 4213 window.active_view() is then the tab in
+        front, our tab (measured, find fix R1, 2026-10-17); a build that
+        answered with the widget is told apart by the views() test, a widget
+        not being listed. An active view that IS in window.views() and is
+        not our tab means the reader chose to be somewhere else. Escape
+        means put it back the way it was, not take me somewhere.
         """
         view = self.target()
         if view is None:
