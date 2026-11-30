@@ -239,7 +239,13 @@ without its `_queue_count()` / `_resay_cursor_line()` (AT1 stays green: `forget(
 cursor is gone so no line stands, and the next index delivery's `_resume_step` queues the count -- the coordinator's
 truth-1 calls are kept as a belt no row can see).
 
-{GATES}
+**The gate** (`fwd-clamp/bin/runall.sh`, MemoryMax=2000M, PDFPANE_MUTOOL_WIN = the winget mutool.exe 1.28.5; logs
+`~/.claude-scratch/pdfpane/count/build/logs/gate-<rev>/`): on c02a29c (commit A) suite 2042 tests OK; probes 62,
+failing 0, NOT RUN 0, tmp left 14, pycache left 0. On 6258e65 suite 2042 OK, probes 63, failing 1: trusted_probe's
+ap11 (pages_fixture's fake Session had no `tally`), fixed in 61f703f. **On 61f703f: suite 2042 tests OK; probes 63,
+failing 0; savenet_probe NOT RUN 0; tmp left 14; pycache left 0.** count_probe green twice (86 checks each: on the
+clone at 61598b7's code, `count/build/logs/green1-count_probe.log`, and in the gate of 61f703f; also in the gate of
+6258e65); save_text_probe in both gates (three runs each).
 
 **R20, the dev rig (2026-11-30, 4215 and 4213, PdfPane a48298c -- its core/ is 61598b7's --, rig findall-rt f37804f then back on main 2269510;
 `~/.claude-scratch/pdfpane/count/rig/README.txt`).** pgfmanual counted "node" through five phases sampled every
