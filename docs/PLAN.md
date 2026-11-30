@@ -261,6 +261,14 @@ failing 0; savenet_probe NOT RUN 0; tmp left 14; pycache left 0.** count_probe g
 clone at 61598b7's code, `count/build/logs/green1-count_probe.log`, and in the gate of 61f703f; also in the gate of
 6258e65); save_text_probe in both gates (three runs each).
 
+**After the review of 81fbbef** (`~/.claude-scratch/pdfpane/count/review.md`: fix first, the product held; F1-F5, the
+DRY note and the thin "at least" were fixed in b7b84b6). Its rows green twice -- on the clone
+(`count/build/logs/green2-*.log`: save_text_probe 21 checks, count_probe 87) and in the gate -- and its reverts red:
+A-kinds (ST5, both rows), P-least (R5, both rows), and the moved front test's R15-always-front and R16-by-view-id;
+R13-slow-tally red on the median (181 ms). **The gate on b7b84b6** (label count2, after the other session's gate
+had ended by its pid): suite 2042 tests OK; probes 63, failing 0; NOT RUN 0 in every log (pgfmanual present);
+tmp left 14; pycache left 0 (`count/build/logs/gate-b7b84b6/`).
+
 **R20, the dev rig (2026-11-30, 4215 and 4213, PdfPane a48298c -- its core/ is 61598b7's --, rig findall-rt f37804f then back on main 2269510;
 `~/.claude-scratch/pdfpane/count/rig/README.txt`).** pgfmanual counted "node" through five phases sampled every
 250 ms on the UI thread. Minimized (ShowWindowAsync SW_MINIMIZE, his terminal in front) and shown behind another
