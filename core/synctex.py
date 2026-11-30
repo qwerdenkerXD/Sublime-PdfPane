@@ -390,8 +390,9 @@ def _mtime(path):
 #      converter never writes those marks; the PDF's engine wrote it itself.
 #   3. Receipt (Output:pdf). TeX's log beside the sidecar says "Output
 #      written on <job>.pdf (N pages, B bytes)." The PDF's first B bytes end
-#      in %%EOF: the pair is that run's, fresh, and no clock is read (an
-#      incremental save after them, ours or another program's, is allowed).
+#      exactly in "%%EOF\n", as TeX ends them: the pair is that run's,
+#      fresh, and no clock is read (an incremental save after them, ours or
+#      another program's, is allowed).
 #      They do not: a hedge, because a post-processor or a full save also
 #      rewrites the bytes. The premise (a run without -synctex=1 deletes the
 #      old sidecar) was measured on TeX Live 2023 only.
@@ -430,6 +431,8 @@ _LOG_TAIL = 16384
 _OUTPUT = re.compile(rb"^Output:([A-Za-z]+)\r?$", re.M)
 _CHUNK = 1 << 20
 MATCH, MISMATCH = "match", "mismatch"
+# How pdfTeX and LuaTeX end the PDF they write (TeX Live 2023, measured).
+_EOF = b"%%EOF\n"
 #: The receipt's hedge, and the weakest true thing any stale verdict says.
 MAY_NOT_BELONG = "SyncTeX data may not belong to this PDF"
 
@@ -583,24 +586,22 @@ def _base_name(name):
     return name.replace("\\", "/").rsplit("/", 1)[-1]
 
 
-def receipt_holds(pdf_path, nbytes, claim):
-    """Do the first `nbytes` bytes of the PDF end in %%EOF -- read only
-    while the file is `claim` ((mtime_ns, size)); None when it is not, or
-    the read fails. A PDF shorter than TeX wrote is not that PDF."""
-    stamp = _stamp(pdf_path)
-    if claim is None or stamp != tuple(claim):
-        return None
-    if stamp[1] < nbytes:
+def receipt_holds(pdf_path, nbytes, size):
+    """Do the first `nbytes` bytes of the PDF (`size` bytes long) end
+    exactly as pdfTeX and LuaTeX end a PDF, in b"%%EOF\n" (measured on
+    every fixture build; a copy one byte longer, whose byte B is the final
+    newline, is not that PDF). None when the read fails. A PDF shorter
+    than TeX wrote is not that PDF. The caller holds the claim
+    (build_facts)."""
+    if size < nbytes:
         return False
     try:
         with open(pdf_path, "rb") as f:
-            f.seek(max(0, nbytes - 32))
-            tail = f.read(min(32, nbytes))
+            f.seek(max(0, nbytes - len(_EOF)))
+            tail = f.read(min(len(_EOF), nbytes))
     except (OSError, ValueError):
         return None
-    if _stamp(pdf_path) != stamp:
-        return None
-    return tail.rstrip(b"\r\n").endswith(b"%%EOF")
+    return tail == _EOF
 
 
 def build_facts(pdf_path, claim):
@@ -612,7 +613,7 @@ def build_facts(pdf_path, claim):
     mark = head_mark(pdf_path)
     nbytes = log_receipt(pdf_path)
     holds = None if nbytes is None \
-        else receipt_holds(pdf_path, nbytes, claim)
+        else receipt_holds(pdf_path, nbytes, claim[1])
     if _stamp(pdf_path) != tuple(claim):
         return None
     return mark, (None if holds is None else MATCH if holds else MISMATCH)

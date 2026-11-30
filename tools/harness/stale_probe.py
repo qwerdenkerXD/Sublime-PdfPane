@@ -464,6 +464,90 @@ def _():
 # C1, the reload, the warm-up
 # ----------------------------------------------------------------------
 
+# ----------------------------------------------------------------------
+# A new build under the open tab (the review's F1: Viewer._new_build)
+# ----------------------------------------------------------------------
+
+def rebuilt(case, pdf=None, sidecar=None, log=None, at=0.0):
+    """Files replaced under the open tab as a build or a copy leaves them
+    (from fixture builds), stamped `at` seconds after T, then the reload's
+    own steps: the claim (not our save), find_sidecar, the warm-up (the
+    review's rvw_probe.py)."""
+    for build, leaf in ((pdf, "doc.pdf"), (sidecar, "doc.synctex.gz"),
+                        (log, "doc.log")):
+        if build is not None:
+            shutil.copyfile(os.path.join(STALE, build, leaf),
+                            os.path.join(case.folder, leaf))
+    ns = T + int(round(at * S))
+    os.utime(case.path, ns=(ns, ns))
+    if sidecar is not None:
+        os.utime(case.sidecar, ns=(ns, ns))
+    v = case.v
+    v._claim(os.stat(case.path))
+    v.find_sidecar()
+    seq = getattr(v, "_build_seq", None)
+    case.warm()
+    if seq is not None:
+        settle(v, lambda: v.shown_verdict is not None
+               and v.shown_verdict[0] == seq, 3)
+
+
+NONE = "PdfPane: SyncTeX has nothing for doc.tex:1"
+
+
+@row("NB-REBUILD")
+def _():
+    """A copy-in on screen (S1 #10's receipt hedge), then a real rebuild in
+    place, the tab open: the PDF that fits the log and sidecar reads fresh.
+    Revert: _new_build's body `pass` -> the copy-in's MISMATCH kept, a false
+    hedge."""
+    case = Case("nb rebuild", "pdftex2b", sidecar="pdftex2", log="pdftex2",
+                pdf_at=0.68)
+    try:
+        first = case.forward()
+        rebuilt(case, pdf="pdftex2", sidecar="pdftex2", at=30.0)
+        line = case.forward()
+        check("NB-REBUILD a copy-in hedged, then a rebuild: fresh",
+              first == NONE + "  (%s)" % RECEIPT and line == NONE,
+              repr((first, line)))
+    finally:
+        case.close()
+
+
+@row("NB-COPYIN")
+def _():
+    """A fresh pair on screen (its MATCH read), then a pdfTeX PDF of the
+    same pages copied over it, the tab open: the receipt's hedge. Revert:
+    _new_build's body `pass` -> the fresh build's MATCH kept, silent."""
+    case = Case("nb copyin", "pdftex2", log="pdftex2")
+    try:
+        first = case.forward()
+        rebuilt(case, pdf="pdftex2b", at=0.68)
+        line = case.forward()
+        check("NB-COPYIN fresh, then a same-page copy-in: the hedge",
+              first == NONE and line == NONE + "  (%s)" % RECEIPT,
+              repr((first, line)))
+    finally:
+        case.close()
+
+
+@row("NB-WRITER")
+def _():
+    """A -pdfdvi pair on screen (a converter's mark read), then a pdfTeX PDF
+    of the same pages copied in, the tab open: the writer line. Revert:
+    _new_build's body `pass` -> the converter's mark kept, silent."""
+    case = Case("nb writer", "dvi2", log="dvi2")
+    try:
+        first = case.forward()
+        rebuilt(case, pdf="pdftex2", at=7.0)
+        line = case.forward()
+        check("NB-WRITER a DVI pair, then a pdfTeX copy: the writer line",
+              first == NONE and line == NONE + "  (%s)" % (WRITER % "pdfTeX"),
+              repr((first, line)))
+    finally:
+        case.close()
+
+
 @row("C1")
 def _():
     """No file read on the UI thread: Find All's list opens, draws its

@@ -623,11 +623,13 @@ decides, and a timestamp only ever adds a doubt:
 - *SyncTeX data was made for a DVI build; pdfTeX wrote this PDF* — the data
   is for a `.dvi`/`.xdv`, but the PDF's own header says pdfTeX or LuaTeX
   wrote it.
-- *SyncTeX data may not belong to this PDF* — TeX's log beside it names a
-  PDF of another size.
+- *SyncTeX data may not belong to this PDF* — TeX's log beside it says how
+  many bytes of the PDF it wrote, and the PDF's first bytes are not the PDF
+  TeX wrote (another program adding to the end of that PDF is fine).
 - *SyncTeX data may be from an earlier build: 7 seconds older than the PDF*
-  — only when there is no log to ask: more than 5 s for a PDF TeX wrote
-  itself, more than a minute for a DVI route's converter.
+  — only when TeX's log gives no byte count (no log, xelatex, a DVI
+  route): more than 5 s for a PDF TeX wrote itself, more than a minute for
+  a DVI route's converter.
 
 Measured on TeX Live 2023; MiKTeX's log and its sidecar handling are not
 measured yet.

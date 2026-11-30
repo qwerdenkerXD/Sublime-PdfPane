@@ -625,6 +625,45 @@ class TestRuleR(unittest.TestCase):
         # the claim moved: no receipt, so the age arm (0.5 s: nothing)
         self.assertIsNone(synctex.build_facts(pdf, (1, 2)))
 
+    def test_the_first_b_bytes_end_exactly_as_tex_ends_them(self):
+        """The review's F2: a copy one byte longer than the receipt -- its
+        first B bytes end in "%%EOF", its byte B the final newline -- is
+        not that PDF. pdfTeX and LuaTeX end their PDF in b"%%EOF\\n"
+        (every fixture build, measured)."""
+        for build in ("pdftex2", "pdftex2b", "pdftex3", "luatex2", "empty"):
+            with open(os.path.join(STALE, build, "doc.pdf"), "rb") as f:
+                self.assertTrue(f.read().endswith(b"%%EOF\n"), build)
+        pdf = shape(os.path.join(self.tmp, "longer"), pdf="pdftex2",
+                    log="pdftex2", pdf_at=0.5)
+        data = open(pdf, "rb").read()
+        with open(pdf, "wb") as f:
+            f.write(data[:200] + b" " + data[200:])     # B + 1 bytes
+        os.utime(pdf, ns=(T + S // 2, T + S // 2))
+        self.assertEqual(judged(pdf, 2)[1], synctex.MAY_NOT_BELONG)
+
+    def test_a_sidecar_replaced_during_its_read_is_no_verdict(self):
+        """A rename over the sidecar while it is read (the next build's):
+        nothing from that read, nothing cached; the next read reads the new
+        file (the re-stat after the read)."""
+        pdf = shape(os.path.join(self.tmp, "rename"), pdf="pdftex2",
+                    log="pdftex2")
+        side = synctex.newest_sidecar(pdf)
+        real = synctex._read_facts
+
+        def replaced(path):
+            facts = real(path)
+            new = side + ".new"
+            import shutil
+            shutil.copyfile(os.path.join(STALE, "pdftex3",
+                                         "doc.synctex.gz"), new)
+            os.utime(new, ns=(T + S, T + S))
+            os.replace(new, side)
+            return facts
+        with unittest.mock.patch.object(synctex, "_read_facts", replaced):
+            self.assertIsNone(synctex.sidecar_facts(side))
+        self.assertNotIn(side, synctex._facts)
+        self.assertEqual(synctex.sidecar_facts(side)[:2], ("pdf", 3))
+
     def test_the_receipt_is_a_whole_line_naming_this_pdf(self):
         folder = os.path.join(self.tmp, "logs")
         pdf = shape(folder, pdf="pdftex2", log="pdftex2")

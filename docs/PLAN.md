@@ -123,7 +123,9 @@ each produced lying lines; the judge's verdict (`stale-slack/rethink-judge.md`, 
    LuaTeX's mark: sure, "SyncTeX data was made for a DVI build; pdfTeX wrote this PDF" (LuaTeX named when it is
    LuaTeX's).
 3. **Receipt (`Output:pdf`).** TeX's log beside the PDF (`<base>.log`, its last 16 KB) says, on one whole line,
-   "Output written on <this PDF's name> (N pages, B bytes).": the PDF's first B bytes end in %%EOF -- fresh, stop;
+   "Output written on <this PDF's name> (N pages, B bytes).": the PDF's first B bytes end exactly in `%%EOF\n`, as
+   pdfTeX and LuaTeX end their PDF (every fixture build, measured; the review's F2: a copy one byte longer used to
+   pass) -- fresh, stop;
    they do not (or the PDF is shorter than B) -- the hedge "SyncTeX data may not belong to this PDF". A wrapped
    line, a line naming another file, xelatex's line (no bytes) and a DVI route's (`doc.dvi`) are no receipt.
 4. **Age, only with no receipt.** A sidecar older than the build by more than 5 s (`Output:pdf`) or 60 s
@@ -179,16 +181,21 @@ while a DVI rebuild converts. The 60 s age hedge for DVI/XDV sidecars.
 **Not built.** The judge's option O2 ("SyncTeX data is newer than the PDF -- the build may not have finished"): a
 feature nobody asked for; X-FAILED-DVI stays declared.
 
-**Declared residues (the coordinator's calls, 2026-11-30, from the judge's table; not his).**
+**Declared residues.** The four silent jumps (class 1 by the severity rule) are declared by his decision, 2026-11-30:
+"Accept, declare them" -- X-STALE-QUICKPULL, X-STALE-AUXSPLIT and X-SAME-PAGES-AFTER-C as worded below;
+X-RECEIPT-SAMESIZE is pending (below). The others are class 3, the coordinator's calls (2026-11-30, from the judge's
+table), not his.
 - **X-STALE-QUICKPULL:** a converter's PDF of the same page count pulled in over an old DVI build within 60 s reads
   silent; no file TeX Live 2023 writes can tell (S1 #7; master's 2 s clock flagged it, the clock that lies on F3).
 - **X-STALE-AUXSPLIT:** latexmk `-auxdir` != `-outdir`, a rebuild without synctex, the same pages: silent within 60 s
   (-pdfdvi/-pdfxe) or 5 s (-pdf), a hedge past that (S2 #20-23).
 - **X-SAME-PAGES-AFTER-C:** after `latexmk -c` deleted the log, a same-page pdfTeX copy made within 5 s or carrying an
   older mtime reads silent.
-- **X-CONVERTING:** during a DVI rebuild the next build's sidecar sits beside the old PDF: with the same pages a search
-  uses the next build's data silently (the PDF that arrives within seconds is the one it fits); with a changed count
-  the pages line shows, true, for the whole window (17.65 s at 961 pages, measured below).
+- **X-CONVERTING:** during any DVI or multi-pass rebuild the next build's sidecar sits beside the old PDF: with the same
+  pages a search uses the next build's data silently (the PDF that arrives within seconds is the one it fits); with a
+  changed count the pages line shows, true, for the whole window -- -pdfdvi 17.65-19.1 s at 961->969 pages (measured
+  below), and a direct `latexmk -pdf` rebuild whose second pass rewrites the PDF 9.25 s, -pdfxe 12.6 s (the review,
+  `stale-r/rvw/logs/poll-*.log`: pass 1's PDF was complete for only 0.47 s).
 - **X-STALE-RECONVERT:** a converter re-run alone more than 60 s after its TeX pass hedges, truly (F5); a conversion
   over 60 s hedges every search of that build (the largest measured 15.7 s).
 - **X-POSTPROCESS:** an in-place post-processor of a pdfTeX/LuaTeX PDF (qpdf, gs) gets the receipt's hedge on every
@@ -205,8 +212,9 @@ feature nobody asked for; X-FAILED-DVI stays declared.
 - **Steps:** a backward clock step over 5 s (3.1 s the largest seen) gives the age hedge, never a sure line.
 - **The rename gap:** about 1 ms of "no SyncTeX data" at TeX's rename of `<job>.synctex(busy)`; Find All before the
   worker's first verdict draws plain links until its first stale answer (FIRST).
-- **X-RECEIPT-SAMESIZE** (my addition): a copied-in pdfTeX PDF of the same page count and exactly the receipt's byte
-  count reads fresh. Rare (needs the copy-in workflow and an equal length).
+- **X-RECEIPT-SAMESIZE** (pending his word on its final scope): a copied-in pdfTeX PDF of the same page count and
+  exactly the receipt's byte count reads fresh. Not rare for small edits: the review measured 6 of 20 one-word edits of
+  a pdflatex document keeping the exact size; the data then differs by about a word.
 - **Other platforms:** he builds in WSL ("but that's just me"); MiKTeX is unmeasured. A row for the other-platform
   tests: MiKTeX's log receipt line (its wording and byte count) and whether a run without synctex deletes the old
   sidecar there.
@@ -226,8 +234,12 @@ documents and an empty page; 117 KB; `tests/fixtures/build-stale-fixtures.py`), 
   hedge), C1 (no stat or open of the PDF, sidecar or log on the UI thread while Find All opens and answers: red,
   master stats the sidecar there), RELOAD (a stale Find All list across a plugin reload: note, scope, plain
   (stale, said) answers: red on wording), FIRST (a stale first answer dims the links), WARM (the kept receipt through
-  a rebuild's half-written log: red, silent on master).
-- `tests/test_synctex.py` TestRuleR: the same matrix on `synctex.verdict` over the fixtures, plus partial reads, the
+  a rebuild's half-written log: red, silent on master). After the review (`stale-r/review.md`, F1): NB-REBUILD (a
+  copy-in's hedge, then a rebuild under the open tab: fresh), NB-COPYIN (a fresh pair, then a same-page copy-in: the
+  receipt's hedge), NB-WRITER (a DVI pair, then a pdfTeX copy: the writer line) -- ported from the review's
+  `rvw/tools/rvw_probe.py`.
+- `tests/test_synctex.py` TestRuleR: the same matrix on `synctex.verdict` over the fixtures, plus a copy one byte
+  longer than the receipt (F2) and a sidecar renamed over during its read (the re-stat), partial reads, the
   receipt's whole-line parse (wrapped, quoted, another file, xelatex, .dvi), the head marks, one inflate per sidecar
   version (C1), the last sheet across chunk boundaries, every form's words.
 - `tests/test_wiring.py`: `test_rule_r_has_one_judge_and_one_wording` (the callers of `synctex.verdict` and
@@ -252,7 +264,10 @@ documents and an empty page; 117 KB; `tests/fixtures/build-stale-fixtures.py`), 
   the receipt's hedge off -- S1-PDFTEX, S3 reopened, WARM (unit S1 pdfTeX); the receipt's match off -- F1-FOREIGN
   (unit F1 x2, S3); the build's facts not kept -- S3 (the session's full save), WARM; the age arm sure -- F5, S1, S2
   (unit five); the dvi/xdv allowance 5 s -- F3, S1, S2 (unit three); the pdf allowance 2 s -- F1-STEP, F2 (unit one);
-  the first-answer dim off -- FIRST; no warm-up -- WARM. Every row green twice on the branch (`logs/green1`,
+  the first-answer dim off -- FIRST; no warm-up -- WARM. After the review (`logs/reverts3.txt`): `_new_build`'s body
+  `pass` -- NB-REBUILD, NB-COPYIN, NB-WRITER; the receipt's old `rstrip` -- the unit row of F2; `sidecar_facts` without
+  its re-stat -- the rename row. `receipt_holds`' own claim test is gone (build_facts holds the claim before and after
+  its reads). Every row green twice on the branch (`logs/green1`,
   `green2`); the red run on e63522e with this branch's harness and fixtures (`logs/red-e63`): every row named red
   above is red there (121 failing checks), the pins of X-STALE-QUICKPULL and X-STALE-AUXSPLIT too (master's clock
   warned there, the clock that lies on F3), and F1, F2's fresh half, F4's same pages and S3's session saves pass.
