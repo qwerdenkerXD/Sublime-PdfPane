@@ -890,6 +890,26 @@ check("fresh open behind the target, find panel up: the landing re-shows "
       and s.window.commands.count("find_next") == calibrations,
       repr((F.target_of(s.window), bv.host_page, s.v.host_page)))
 
+# A restart (or a plugin reload) with the find panel up: findui has no record
+# of the window, so the front tab's landing takes the window's active view as
+# the record, and the focus as the tab's -- the re-show hands the keyboard
+# back to the tab rather than leaving it in the field. Revert: no _FOCUS
+# record at that take.
+s = Scene()
+F.forget_window(s.window)                       # this generation heard nothing
+s.window.focused = s.view
+# The field unknown too (findui keeps it from its activation): the re-show's
+# own show_panel focusing it is what makes it known, so it is modelled.
+s.window.activate_on_show = True
+s.v.clear_suffix()
+ready(s.view)
+settle()
+check("restart, find panel up: the front tab's landing makes it the target, "
+      "lays its suffix and gives the keyboard back to the tab",
+      same(F.target_of(s.window), s.view) and s.v.host_page == READER
+      and same(s.window.focused, s.view),
+      repr((F.target_of(s.window), s.v.host_page, s.window.focused)))
+
 # -- a button: the landing's frame, then act at +0 ---------------------------
 
 s = Scene()

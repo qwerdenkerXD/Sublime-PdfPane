@@ -298,6 +298,9 @@ def viewer_ready(view):
             if front is not None and view_kind(front) == "tab" \
                     and _view_in(window, front.id()) is not None:
                 _ACTIVE[window.id()] = front.id()
+                # And the focus is that tab's, as its activation would have
+                # recorded: a re-show hands the keyboard back to it.
+                _FOCUS.setdefault(window.id(), "tab")
         if _same_view(target_of(window), each):
             trace("loaded: %s -> the target, laid out"
                   % (getattr(each, "file_name", lambda: None)()
@@ -1912,12 +1915,15 @@ def command_passing(window, command_name, args, view=None):
     if command_name == "show_panel":
         if args.get("panel") == "find":
             # A window with no target: the tab the panel opens over is
-            # what it searches, as for Find, Find Next and Find All. A tab
-            # activated before its Viewer existed -- an open that activates
-            # does so first, then loads -- is no window's target until it
-            # is activated again, and Find > Find... from the menu, which
-            # runs no command of ours, opened a panel with no suffix over
-            # it (X-FIND-NOTARGET). `view` is the hook's: the tab
+            # what it searches, as for Find, Find Next and Find All. A
+            # fresh open no longer comes here -- the record names the tab
+            # in front from its activation, Viewer or not (note_active) --
+            # but a PDF tab the record does not name does: an activation
+            # PdfPane never heard, or a window with no record yet (a
+            # restart's, a reload's, before its front tab lands). Find >
+            # Find... from the menu, which runs no command of ours, opened
+            # a panel with no suffix over it (X-FIND-NOTARGET). `view` is
+            # the hook's: the tab
             # (on_text_command, the tab focused) or the window's active
             # view -- the widget when the panel has the focus, which has no
             # Viewer and is left alone. Only with no target: a target set
