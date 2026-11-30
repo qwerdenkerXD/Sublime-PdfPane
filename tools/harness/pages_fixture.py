@@ -84,6 +84,9 @@ class Session:
         self.cursor = None
         self.candidates, self.resolved, self.failed = set(), set(), set()
         self.recorded = {}
+        # The count's half (the find line's count): none in this fake, so
+        # a delivery's _queue_count finds nothing to count, in front or not.
+        self.counted = {}
 
     def record_page(self, page, hits):
         self.recorded[page] = hits
@@ -91,6 +94,13 @@ class Session:
 
     def mark_failed(self, page):
         self.failed.add(page)
+
+    def tally(self, unreadable=(), index_open=True):
+        from PdfPane.core import pdftext
+        return pdftext.Tally(0, None, None, False, False)
+
+    def count_batch(self, cost, budget, max_pages, busy=()):
+        return []
 
 
 def hits_on(page, count, top=40.0, step=1.4):
