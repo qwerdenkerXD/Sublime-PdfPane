@@ -5326,8 +5326,9 @@ class TestW1(unittest.TestCase):
         """A planted mutool that sleeps `seconds`: it writes the copy's path
         (its $3) to the file self.copy_witness, and its pid. A kill of sh
         leaves it and the script's `$( )` subshell running; the cleanup
-        kills both by pid -- each checked first to be this test's (the
-        sleep, and a shell whose arguments name `pdf`)."""
+        kills both by pid -- each checked first to be this test's (a shell
+        whose arguments name `pdf`, and the sleep only under such a shell).
+        Returns the cleanup, for a row to call."""
         witness = os.path.join(self.dir, "hung copy")
         pidfile = os.path.join(self.dir, "hung pid")
         self.copy_witness = witness
@@ -5342,14 +5343,15 @@ class TestW1(unittest.TestCase):
                 return
             tree = []
             try:
-                with open("/proc/%d/cmdline" % hung, "rb") as f:
-                    if f.read().split(b"\0")[0] == b"sleep":
-                        tree.append(hung)
                 with open("/proc/%d/stat" % hung) as f:
                     parent = int(f.read().rsplit(") ", 1)[1].split()[1])
                 with open("/proc/%d/cmdline" % parent, "rb") as f:
-                    if os.fsencode(pdf) in f.read().split(b"\0"):
-                        tree.append(parent)
+                    if os.fsencode(pdf) not in f.read().split(b"\0"):
+                        return              # not this test's: kill nothing
+                tree.append(parent)
+                with open("/proc/%d/cmdline" % hung, "rb") as f:
+                    if f.read().split(b"\0")[0] == b"sleep":
+                        tree.append(hung)
             except (OSError, ValueError, IndexError):
                 pass
             for pid in tree:
@@ -5362,6 +5364,7 @@ class TestW1(unittest.TestCase):
                     _alive(pid) for pid in tree):
                 time.sleep(0.02)
         self.addCleanup(stop_the_tree)
+        return stop_the_tree
 
     def test_a_native_kill_leaves_nothing_in_the_real_tmp(self):
         """015, 002 S2: natively a timeout kills sh with SIGKILL, so its EXIT
@@ -5408,6 +5411,61 @@ class TestW1(unittest.TestCase):
         self.assertEqual(str(raised.exception), "TIMED OUT after 1s: mutool")
         self.assertEqual(self.read(pdf), before)
         self.assertFalse(_Held.HELD)
+
+    def test_the_hang_cleanup_kills_only_this_tests_tree(self):
+        """hang()'s cleanup kills the recorded pid only under a parent whose
+        arguments name this test's PDF (post-hoc review F1): an unrelated
+        `sleep` at the recorded pid -- a child of the runner -- survives;
+        a `sleep` under a shell naming the PDF dies with that shell.
+        Revert: the sleep check alone -- the unrelated sleep is killed."""
+        pdf = self.copy()
+        stop_the_tree = self.hang(pdf, 6)
+        pidfile = os.path.join(self.dir, "hung pid")
+        self.addCleanup(lambda: os.path.exists(pidfile) and os.unlink(pidfile))
+        planted = []
+
+        def reap():
+            for p in planted:
+                if p.poll() is None:
+                    p.kill()
+                p.wait()
+        self.addCleanup(reap)
+
+        def record(pid):
+            with open(pidfile, "w") as f:
+                f.write("%d\n" % pid)
+
+        with self.subTest("an unrelated sleep"):
+            unrelated = subprocess.Popen(["sleep", "300"])
+            planted.append(unrelated)
+            record(unrelated.pid)
+            stop_the_tree()
+            self.assertTrue(_alive(unrelated.pid))
+        with self.subTest("a sleep under a shell naming the PDF"):
+            shell = subprocess.Popen(["sh", "-c", 'sleep 300; :', "sh", pdf])
+            planted.append(shell)
+            children = "/proc/%d/task/%d/children" % (shell.pid, shell.pid)
+            deadline = time.monotonic() + 5
+            kids = []
+            while not kids and time.monotonic() < deadline:
+                with open(children) as f:
+                    kids = [int(k) for k in f.read().split()]
+                time.sleep(0.02)
+            self.assertEqual(len(kids), 1)
+            sleep = kids[0]
+
+            def stop_the_sleep():
+                try:
+                    with open("/proc/%d/cmdline" % sleep, "rb") as f:
+                        if f.read() == b"sleep\x00300\x00" and _alive(sleep):
+                            os.kill(sleep, signal.SIGKILL)
+                except OSError:
+                    pass
+            self.addCleanup(stop_the_sleep)
+            record(sleep)
+            stop_the_tree()
+            self.assertFalse(_alive(sleep))
+            self.assertIsNotNone(shell.wait(5))
 
     def test_the_script_refuses_on_each_of_its_own_checks(self):
         """Review round 3, R3-4: the script's own checks, each alone --
