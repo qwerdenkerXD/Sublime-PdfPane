@@ -20,6 +20,14 @@ matches_probe's rows make it).
        (master: it does -- the walk's read page kept its hit)
   ST3  with no search, the save itself reads the index again (as a reload)
   ST4  a save that keeps the text (a highlight) reads nothing again
+  ST5  the REAL path (the review's F1): page 60's FreeText edited to
+       "quagga" and page 3's removed through note_annotation /
+       remove_annotation, then flush_pending -- which decides text_kept
+       from the marks' kinds and writes with mutool run, no hand-called
+       stat(). F3 for "zebra" never stops on page 3 or 60; the count's
+       total is the saved file's; a new search finds "quagga" on page 60
+  ST6  the real path for a highlight: no text read again, the session,
+       cursor and line kept
 
     D=$(mktemp -d); ln -s "$PWD" "$D/PdfPane"; cp tools/harness/*.py "$D/"
     cd "$D" && PYTHONDONTWRITEBYTECODE=1 python3 save_text_probe.py
@@ -36,9 +44,70 @@ import sublime
 from buffer_view import BufferView, RealPhantom, LAID
 import PdfPane.core.viewer as V
 from PdfPane.core import pdftext as T
+from PdfPane.core import renderer as R
 from PdfPane.core.renderer import detect_backend
 
 sublime.Phantom = RealPhantom
+
+
+class _Sheet:
+    def __init__(self, view):
+        self._view = view
+
+    def view(self):
+        return self._view
+
+
+class _Window:
+    """The active window, its front sheet FRONT[0] (the count's in-front
+    test asks only that)."""
+    def id(self):
+        return 9
+
+    def active_sheet(self):
+        return _Sheet(FRONT[0])
+
+
+FRONT = [None]
+sublime.active_window = lambda: _Window()
+
+
+class Tab(BufferView):
+    """A tab with its file, as disk_probe's and the review's e2e_save's:
+    the flush reads file_name() and the scratch flag and retargets."""
+
+    def __init__(self, path=None, buffer=None):
+        BufferView.__init__(self, buffer)
+        self.path, self.scratch, self.dirty = path, True, False
+
+    def file_name(self):
+        return self.path
+
+    def retarget(self, name):
+        self.path = name
+
+    def set_name(self, name):
+        pass
+
+    def name(self):
+        return os.path.basename(self.path or "")
+
+    def set_scratch(self, flag):
+        self.scratch = flag
+
+    def is_scratch(self):
+        return self.scratch
+
+    def is_dirty(self):
+        return self.dirty or not self.scratch
+
+    def assign_syntax(self, syntax):
+        pass
+
+    def run_command(self, name, args=None):
+        if name == "pdf_pane_touch":
+            return None
+        return BufferView.run_command(self, name, args)
 FIX = os.path.join(os.path.realpath(os.path.join(
     os.path.dirname(os.path.abspath(__file__)), "PdfPane")), "tests",
     "fixtures")
@@ -98,16 +167,18 @@ def freetexts(tmp, name, marks):
 
 
 class Reads:
-    """The backend's stext, counting the index's reads."""
+    """The backend's stext, counting the index's reads and the XML's."""
 
     def __init__(self, backend):
         self.real = backend.stext
-        self.json = 0
+        self.json = self.xml = 0
         backend.stext = self
 
     def __call__(self, path, pages, form="json", **kw):
         if form == "json":
             self.json += 1
+        else:
+            self.xml += 1
         return self.real(path, pages, form, **kw)
 
 
@@ -118,6 +189,45 @@ def open_tab(path, backend):
     V.VIEWERS[view.id()] = v
     v.start()
     return v
+
+
+def open_file_tab(path, backend):
+    """A keyed tab with its file, in front, its marks read (the real save
+    path needs them)."""
+    view = Tab(path)
+    view.extent = LAID
+    view.settings().set("pdf_pane", True)
+    view.settings().set("pdf_pane_view", True)
+    view.settings().set("pdf_pane_path", path)
+    v = V.Viewer(view, path, backend)
+    V.VIEWERS[view.id()] = v
+    FRONT[0] = view
+    v.start()
+    settle(v, lambda: v.layout is not None and v.index_state == "complete"
+           and v.annots_state == "ready", 120)
+    return v
+
+
+def tally(v):
+    return v.search.tally(v.unreadable_pages, v.index_state != "failed")
+
+
+def brute(path, query):
+    """Every page's XML, search_page: the saved file's own count."""
+    backend = detect_backend("mupdf")
+    n = len(backend.geometry(path))
+    total = 0
+    for lo in range(1, n + 1, 16):
+        pages = list(range(lo, min(n, lo + 15) + 1))
+        raw = backend.stext(path, pages, "xml", page_count=n)
+        for number, page in zip(T.page_numbers(raw), T.parse_xml(raw)):
+            total += len(T.search_page(page, query, number - 1, T.PLAIN))
+    return total
+
+
+def freetext_on(v, page):
+    return [a for a in v.annots_by_page.get(page, ())
+            if a.kind == "FreeText"]
 
 
 def own_save(v, doc, src, text_kept):
@@ -220,6 +330,71 @@ try:
               and v.search.cursor == cursor,
               "%d chunk reads, state %s, cursor %s" % (
                   reads.json - before, v.index_state, v.search.cursor))
+        v.close()
+
+        # ------------------------------------------------------- ST5, ST6
+        mupdf = detect_backend("mupdf")
+        doc = os.path.join(tmp, "the real doc.pdf")
+        shutil.copyfile(V1, doc)
+        v = open_file_tab(doc, mupdf)
+        v.start_search("zebra", T.PLAIN, page=0)
+        settle(v, lambda: v._pending_step is None
+               and not tally(v).counting, 60)
+        for _ in range(12):             # the walk reads every page it stops on
+            v.step_search(1)
+            settle(v, lambda: v._pending_step is None, 30)
+        read = 2 in v.search.resolved and 59 in v.search.resolved
+        ft60, ft3 = freetext_on(v, 59), freetext_on(v, 2)
+        ops = (len(ft60) == 1 and len(ft3) == 1
+               and v.note_annotation(ft60[0], "quagga") is not None
+               and v.remove_annotation(ft3[0]) is not None)
+        written = v.flush_pending()
+        truth = brute(doc, "zebra")
+        settle(v, lambda: v.index_state == "complete"
+               and v._pending_step is None, 60)
+        visited = []
+        for _ in range(14):
+            v.step_search(1)
+            settle(v, lambda: v._pending_step is None, 30)
+            if v.search.cursor is not None:
+                visited.append(v.search.cursor[0])
+        settle(v, lambda: not tally(v).counting, 60)
+        total = tally(v).total
+        check("ST5 %s the real save: F3 never on page 3 or 60, the total "
+              "the saved file's" % tag,
+              read and ops and written and visited and 2 not in visited
+              and 59 not in visited and total == truth,
+              "read before %s, ops %s, written %s; visited %s; total %s, "
+              "brute %d" % (read, ops, written, visited, total, truth))
+        v.start_search("quagga", T.PLAIN, page=0)
+        settle(v, lambda: v._pending_step is None
+               and not tally(v).counting, 60)
+        cursor = v.search.cursor
+        check("ST5 %s the real save: a new search finds 'quagga' on page 60"
+              % tag, cursor is not None and cursor[0] == 59
+              and tally(v).total == 1,
+              "cursor %s, %r" % (cursor, v.view.get_status(
+                  V.FIND_STATUS_KEY)))
+        # ST6: a highlight through the same path keeps everything
+        v.start_search("zebra", T.PLAIN, page=0)
+        settle(v, lambda: v._pending_step is None
+               and not tally(v).counting, 60)
+        reads = Reads(mupdf)
+        probes, session, cursor = v.index_probes, v.search, v.search.cursor
+        line = v.view.get_status(V.FIND_STATUS_KEY)
+        v.add_pending(R.PageAnnotation(
+            0, "Highlight", [(72.0, 72.0, 200.0, 90.0)], "",
+            V.HIGHLIGHT_COLOUR))
+        written = v.flush_pending()
+        settle(v, lambda: False, 1.5)
+        check("ST6 %s the real path, a highlight: no text read again, the "
+              "search kept" % tag,
+              written == 1 and reads.json == 0 and reads.xml == 0
+              and v.index_probes is probes and v.search is session
+              and session.cursor == cursor
+              and v.view.get_status(V.FIND_STATUS_KEY) == line,
+              "written %s, json %d, xml %d" % (written, reads.json,
+                                                reads.xml))
         v.close()
 finally:
     shutil.rmtree(tmp)

@@ -150,15 +150,20 @@ doc_gen, search_gen and `_text_kept`; a failed batch is read again one page at a
 `mark_failed`.
 
 **Only the tab in front.** `_count_in_front`: a view of this buffer (tab or clone, `viewer_of`) is
-`sublime.active_window().active_sheet()` -- findtarget's `_front_view`, at the buffer as `_in_front`, without
+`sublime.active_window().active_sheet()` -- `viewer.front_view`, the one function the password prompt's ask
+(`pdfpane._front`, `_in_front`) now calls too (it moved from pdfpane, which imports viewer), at the buffer as
+`_in_front`, without
 `_may_land`'s keyboard test: the find line is on the status bar, which shows that view's keys. Away, `_queue_count`
 withdraws a read not taken (one in flight finishes and is kept) and the tally runs once, on the edge into the pause.
 poll's tick queues `_count_resume` while paused or a read is wanted -- one at a time (`_count_resume_queued`, as
 `_repairing`) -- which is only the front test while paused and away, and `_queue_count` once back.
 
 **Commit A, first (class 1, already in master e63522e):** see "Our own save of a mark that draws text reads the text
-again" above. The count's half (attack truth 1): the same save forgets `counted` (forget()), then `_queue_count()` and
-`_resay_cursor_line()` (count_probe AT1).
+again" above. The count's half (attack truth 1): the same save forgets `counted` and the candidates (forget()), and
+the cursor (no line stands); the index's own deliveries ask for the count again (`_resume_step` -> `_queue_count`), so
+`_text_changed` needs no call of its own (count_probe AT1). The review of 81fbbef found the two calls the attack's fix
+named (`_queue_count()`, `_resay_cursor_line()`) did nothing there (spied: nothing to count, no cursor line), and they
+were deleted with a comment saying why.
 
 **The attacks' findings, settled by the coordinator, built:** truth 1 (class 1) the FreeText save, above; truth 1b
 commit A; front F1/F2 and surfaces F2 (class 2) a paused tab costs a front test a tick, not a tally (AP1, AP1N), and
@@ -180,13 +185,18 @@ tools/harness/README.md, find_line_probe's docstring).
 - X-COUNT-COST: a common word or any regex in a 1,300-page manual costs ~60-90 s of one core in front (pgfmanual,
   WSL; more through wsl.exe), with a 20-60 ms gen-2 GC pause every ~2.5 s meanwhile, as Find All reading the document.
 
-**Rows** (count_probe, the real Viewer and MuPDF backend, a fake active window; [pgf] on TeX Live's pgfmanual; R1-R19
+**Rows** (count_probe, the real Viewer and MuPDF backend, a fake active window; [pgf] on pgfmanual -- the file
+`PDFPANE_PGFMANUAL` names, else TeX Live's Debian doc paths; without it those rows print NOT RUN, never PASS or FAIL,
+as `PDFPANE_MUTOOL_WIN`'s arms do, so a gate on a machine without it shows its NOT RUN count; R1-R19
 as design rev 2 section 7, AT/AP the attacks'):
 - R1 totals = an independent brute force (every page's XML, search_page) on slides and verify.pdf, plain / case /
   whole word / regex, `partial` iff a page is unreadable; R1b [pgf] "a" whole word 12,222.
 - R2 F3 M times from the first match returns to it, the line's K 1..M then 1, past the unreadable page 69 too.
 - R3 an unreadable page: "on the pages that could be read" + "(page 69's text could not be read)", no "so far".
 - R4 page 5's XML failing: total = brute - page 5's 8 = 83, both pages in the note.
+- R5 the "at least" said while pages are to come is exactly the known pages' matches (a per-page brute force), so a
+  wrong "at least" is red here as well as in find_line_probe's H-list-pending (the review's thin spot: a +50 plant
+  is red on both R5 rows).
 - R5 [pgf] while the index builds: 58 lines with "so far", every K and "at least" true against the final per-page
   counts, none after; a failed index: "so far" before, then "on the pages that could be read (6 pages were not
   indexed: the text index failed)".
@@ -202,7 +212,8 @@ as design rev 2 section 7, AT/AP the attacks'):
 - R11 while list pages wait, no count read is taken (the list first).
 - R12 [pgf] the count's own read (Viewer._read_counts over cached XML) steps aside: per-call mean B < 2.5 ms (1.2),
   A (courtesy off) > 3 ms (6.6).
-- R13 20,000 pages: total 20,000; one line 7.1 ms median, < 16 ms.
+- R13 20,000 pages: total 20,000; one line < 16 ms median (7-8 ms measured; the max only bounded at 64 ms, since a
+  neighbour's load doubles the max of 20 samples: the review's F3, 16.6 ms once).
 - R14 Find All's cap (50 here): the list CAPPED, the line reaches the total (752).
 - R15 [pgf] a code tab / an image sheet / no active window in front: no read starts later than 150 ms after
   leaving, paused; back in front it goes on within one tick (1 ms after the tick); the total 6,560 after three
@@ -215,7 +226,11 @@ as design rev 2 section 7, AT/AP the attacks'):
 - AT2 [pgf] Escape with a read in flight, and with one wanted: none runs on or starts after.
 - AP1 a paused 20,000-page tab: a tick's UI callbacks 0.02 ms, no tally; AP1N three paused tabs 0.06 ms; AP2 33
   ticks with the UI thread held queue one _count_resume (0.02 ms).
-- save_text_probe ST1-ST4 (commit A); find_line_probe H-strict (eight planted false lines, each refused) and every
+- save_text_probe ST1-ST4 (commit A) and ST5/ST6 (the review's F1): the REAL save -- page 60's FreeText edited to
+  "quagga" and page 3's removed through note_annotation / remove_annotation, then flush_pending, which decides
+  text_kept from the marks' kinds (no hand-called stat()): F3 never stops on page 3 or 60, the count's total is the
+  saved file's, "quagga" is found on page 60; a highlight through the same path reads no text again and keeps the
+  search; find_line_probe H-strict (eight planted false lines, each refused) and every
   row through the new invariant; reload_find_probe, index_order_probe I6/I7/I8/I16, sheet_probe c6-7, hits_probe
   (dense fixture scaled), listing_probe R6-F3/R7-09 ("the key is the cursor's line, no progress words"),
   findui_probe (its fake Session runs to the end: 593 checks).
@@ -233,11 +248,10 @@ above the list's (R11: a count read taken over waiting list pages); `courtesy()`
 the front test by view id (R16: the clone does not count); the walk gated on in-front (R17); a count phrase among
 viewer.py's strings (R18); the short cap note's "them" (R19); no `_text_changed` (AT1, and commit A's ST1-ST3); no
 teardown in `clear_search` (AT2, both arms); the tally at each paused tick (AP1, AP1N); no `_count_resume_queued`
-(AP2: 33 ran); find_line_probe's old `CURRENT` (H-strict: all 8 planted lines passed, 24 FAIL lines); listing's walk
-lines said whatever read failed (R6-F3) and the batch line (R7-09). **Green under its revert, said:** `_text_changed`
-without its `_queue_count()` / `_resay_cursor_line()` (AT1 stays green: `forget()` already empties `counted`, the
-cursor is gone so no line stands, and the next index delivery's `_resume_step` queues the count -- the coordinator's
-truth-1 calls are kept as a belt no row can see).
+(AP2: 33 ran); `text_kept=True or not any(` at the flush, master's bug (ST5, both rows -- ST1-ST4 and AT1, which
+hand-call stat(), stay green under it: the review's F1); "at least" + 50 in `count_words` (R5, both rows);
+find_line_probe's old `CURRENT` (H-strict: all 8 planted lines passed, 24 FAIL lines); listing's walk
+lines said whatever read failed (R6-F3) and the batch line (R7-09).
 
 **The gate** (`fwd-clamp/bin/runall.sh`, MemoryMax=2000M, PDFPANE_MUTOOL_WIN = the winget mutool.exe 1.28.5; logs
 `~/.claude-scratch/pdfpane/count/build/logs/gate-<rev>/`): on c02a29c (commit A) suite 2042 tests OK; probes 62,
@@ -273,6 +287,8 @@ Sublime's window deadlocks with the activation it raises (~114 s, run 2); `ShowW
 10. Commit A forgets the text without moving doc_gen (picture scans, inverse and forward search answers key on it):
     a read in flight from before the save lands on the old claim and `_text_kept` asks it again.
 11. R8's bar is +100 ms (the design's +60 with a gate's load beside: a key's kill measured 9-48 ms).
+12. `front_view` lives in viewer.py (pdfpane imports viewer; the reverse would be a cycle) and now also returns None
+    for a None window, where pdfpane's own copy would have raised.
 
 ## Our own save of a mark that draws text reads the text again  *(built 2026-11-30, branch `count`, the count's attack truth 1b)*
 

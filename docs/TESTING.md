@@ -275,8 +275,11 @@ fixture's own needles, true on every view after every move;
 `count_probe.py` holds the count itself on the real MuPDF backend (totals
 against a brute force, the walk's K, a key killing its read, a reload, a
 failed page, only the tab in front, the stall, Find All's total and cap);
+its [pgf] rows need pgfmanual -- the file `PDFPANE_PGFMANUAL` names, else
+TeX Live's Debian doc paths -- and print NOT RUN without it, never PASS, so
+a gate's NOT RUN count shows a machine without it;
 `save_text_probe.py` holds our own save of a FreeText reading the text
-again;
+again, through the real note / remove and flush_pending as well;
 `forward_line_probe.py` holds a forward search's answer on the `.tex` it was
 pressed in as well as on the PDF -- every answer the real command can get,
 kept and dropped presses, the newest press only, and when the line goes. Three drive Copy ▸ Image through the real

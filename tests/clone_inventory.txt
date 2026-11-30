@@ -124,7 +124,7 @@ core/pdfpane.py:508	_explicit	id.keyed	_CHECKING.get	T	pwfocus's check is the lo
 core/pdfpane.py:508	_explicit	id.keyed	_SLOT.get	N	pwfocus's slot is a window's
 core/pdfpane.py:509	_explicit	x.view	ask.view.id	N	not a Viewer's view (pwfocus's ask, a sheet, a probe's own view)
 core/pdfpane.py:511	_explicit	timer.view	lambda: _front(window, explicit=view)	N	pwfocus's ask
-core/pdfpane.py:523	_front_view	x.view	sheet.view	N	not a Viewer's view (pwfocus's ask, a sheet, a probe's own view)
+core/viewer.py:2323	front_view	x.view	sheet.view	N	not a Viewer's view (pwfocus's ask, the count's in-front test, a sheet, a probe's own view)
 core/pdfpane.py:539	_our_prompt_focused	id.keyed	_SLOT.get	N	pwfocus's slot is a window's
 core/pdfpane.py:541	_our_prompt_focused	x.view	ask.view.id	N	not a Viewer's view (pwfocus's ask, a sheet, a probe's own view)
 core/pdfpane.py:551	_locked_now	id.keyed	in V._locked	R	T-wrong-1: resolve the tab, so a clone of a locked tab asks and Reload there acts
@@ -866,5 +866,4 @@ core/findui.py:291	viewer_ready	id.keyed	_ACTIVE[id]	N	a window's (or a widget's
 core/findui.py:291	viewer_ready	id.keyed	in _ACTIVE	N	a window's (or a widget's) state, not a view's
 core/findui.py:291	viewer_ready	timer.any	lambda window=window, each=each: _land(window, each)	P	the landing's half for that view of the buffer (a clone its own)
 core/viewer.py:4479	Viewer._loaded	viewer.bare.self.view	arg of findui.viewer_ready	B	viewer_ready walks every view of the buffer
-core/viewer.py:7168	Viewer._count_in_front	x.view	sheet.view	N	the active window's front sheet, asked whether it is a view of this buffer (the count's in-front test): not a Viewer's view
 core/viewer.py:12734	Viewer.poll	timer.any	self._count_resume	B	the count's resume: the Viewer's (the buffer's), whatever view is in front

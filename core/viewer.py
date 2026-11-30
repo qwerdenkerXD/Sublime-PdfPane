@@ -2310,6 +2310,19 @@ def for_view(view):
     return VIEWERS.get(view.id()) if view else None
 
 
+def front_view(window):
+    """The view in front of `window`, if that window is the active one: its
+    active sheet's view (RF-SH: a sheet in front is no tab), or None. The one
+    notion of "in front" for the password prompt's ask (pdfpane._front,
+    _in_front) and the count's (Viewer._count_in_front); here, since
+    pdfpane imports this module and not the other way round."""
+    active = sublime.active_window()
+    if window is None or active is None or active.id() != window.id():
+        return None
+    sheet = window.active_sheet()
+    return sheet.view() if sheet is not None else None
+
+
 def viewer_of(view):
     """The Viewer that draws `view` (design 2.6b): its own, or for a view of
     a keyed buffer that carries no key -- a Split View clone -- its keyed
@@ -7108,9 +7121,10 @@ class Viewer:
 
     def _queue_count(self):
         """UI thread: ask the worker for the count's next read, when none is
-        wanted or in flight. Never while reads are closed (the edge back
-        into `claimed` asks again through _resume_step), and never on a
-        backend that cannot read text."""
+        wanted or in flight, and never on a backend that cannot read text.
+        Asked for at any time: the worker takes it only while reads are
+        open (_next_text_job), and _reads_resumed asks again at the edge
+        back into `claimed`."""
         session = self.search
         if session is None or not self.backend.supports_stext:
             self._count_paused = False
@@ -7156,16 +7170,12 @@ class Viewer:
 
     def _count_in_front(self):
         """Is a view of this buffer -- the tab or a clone -- the front sheet
-        of the active window? findtarget's and pdfpane._front_view's notion
-        (the active window's active sheet), at the buffer, as _in_front: the
-        status bar, where the find line is, shows that view's keys. The
-        keyboard may be anywhere in that window (the find field, a panel,
-        the console): the sheet in front still owns the bar."""
-        window = sublime.active_window()
-        if window is None:
-            return False
-        sheet = window.active_sheet()
-        front = sheet.view() if sheet is not None else None
+        of the active window? front_view's notion (the password prompt's
+        too), at the buffer, as pdfpane._in_front: the status bar, where the
+        find line is, shows that view's keys. The keyboard may be anywhere
+        in that window (the find field, a panel, the console): the sheet in
+        front still owns the bar."""
+        front = front_view(sublime.active_window())
         return front is not None and viewer_of(front) is self
 
     def _count_resume(self):
@@ -12567,13 +12577,13 @@ class Viewer:
         a reload does (_forget_text, _begin_index): without it a new search
         for the new word said "no match" and F3 stopped on a deleted match
         (the count's attack, truth 1b)."""
+        # The count needs no call of its own here (the attack's T1): forget()
+        # empties `counted` and the candidates, so nothing is left to count
+        # until the index comes back, and each of its deliveries asks for the
+        # count (_deliver_index -> _resume_step -> _queue_count); the cursor
+        # is gone (_set_cursor(None)), so no line stands to be said again.
         self._forget_text()
         self._begin_index()
-        # The count's numbers went with forget() (`counted`): it starts
-        # again on the new text, and the line -- none now, the cursor gone
-        # -- follows the tally (the attack's T1).
-        self._queue_count()
-        self._resay_cursor_line()
 
     # What a reduced backend costs, in the order a reader would miss it.
     # `supports_stext` is the one everything is built on: no structured

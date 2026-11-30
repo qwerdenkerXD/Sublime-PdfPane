@@ -923,7 +923,8 @@ job in flight — that is how the links race above was reproduced.
   only the tab in front, a clone, a paused tab's F3, both forms, the cap
   note) and the attacks' AT1 (a FreeText save mid-count), AT2 (Escape),
   AP1/AP1N/AP2 (a paused tab costs a front test a tick, one queued at a
-  time). The [pgf] rows need TeX Live's pgfmanual and FAIL without it.
+  time). The [pgf] rows need pgfmanual (`PDFPANE_PGFMANUAL`, else TeX
+  Live's Debian doc paths) and print NOT RUN without it.
   `count_probe.py R1 R6` runs those rows only.
 
 - `save_text_probe.py` — **our own save of a mark that draws text reads
@@ -935,7 +936,10 @@ job in flight — that is how the links race above was reproduced.
   60; one removed; one edited to "quagga"). ST1 a new search finds the
   edited word, ST2 F3 never stops on a removed one, ST3 the save itself
   re-reads the index with no search, ST4 a text-kept save reads nothing
-  again. Every row three times (`SAVE_TEXT_RUNS`).
+  again; ST5/ST6 the same through the REAL path (note_annotation,
+  remove_annotation, add_pending, then flush_pending, which decides
+  text_kept from the marks' kinds). Every row three times
+  (`SAVE_TEXT_RUNS`).
 
 ## Why this is not in `tests/`
 

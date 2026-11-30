@@ -543,21 +543,11 @@ def _explicit(view):
 
 
 
-def _front_view(window):
-    """The tab in front of `window`, if that window is the active one: its
-    active sheet's view (RF-SH: a sheet in front is no tab), or None."""
-    active = sublime.active_window()
-    if active is None or active.id() != window.id():
-        return None
-    sheet = window.active_sheet()
-    return sheet.view() if sheet is not None else None
-
-
 def _in_front(view, window):
     """Is a view of `view`'s tab's buffer in front of `window`: the tab, or
     a clone of it (2.6c: the tab's prompt shows while its clone is in
     front)?"""
-    front = _front_view(window)
+    front = V.front_view(window)
     return front is not None and V.tab_of(front).id() == V.tab_of(view).id()
 
 
@@ -601,7 +591,7 @@ def _front(window, explicit=None, activation=False):
     if window is None or window.id() not in live:
         return
     ask = _SLOT.get(window.id())
-    front = _front_view(window)
+    front = V.front_view(window)
     # A clone in front is its tab's (2.6c): the tab is what is asked, in
     # this window.
     if front is not None:
