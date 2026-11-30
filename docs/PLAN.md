@@ -181,10 +181,10 @@ while a DVI rebuild converts. The 60 s age hedge for DVI/XDV sidecars.
 **Not built.** The judge's option O2 ("SyncTeX data is newer than the PDF -- the build may not have finished"): a
 feature nobody asked for; X-FAILED-DVI stays declared.
 
-**Declared residues.** The four silent jumps (class 1 by the severity rule) are declared by his decision, 2026-11-30:
-"Accept, declare them" -- X-STALE-QUICKPULL, X-STALE-AUXSPLIT and X-SAME-PAGES-AFTER-C as worded below;
-X-RECEIPT-SAMESIZE is pending (below). The others are class 3, the coordinator's calls (2026-11-30, from the judge's
-table), not his.
+**Declared residues.** The four silent jumps (class 1 by the severity rule) are declared by his decisions, 2026-11-30:
+"Accept, declare them" for X-STALE-QUICKPULL, X-STALE-AUXSPLIT and X-SAME-PAGES-AFTER-C as worded below, and "Accept,
+declare it" for X-RECEIPT-SAMESIZE in the wording below. The others are class 3, the coordinator's calls (2026-11-30,
+from the judge's table), not his.
 - **X-STALE-QUICKPULL:** a converter's PDF of the same page count pulled in over an old DVI build within 60 s reads
   silent; no file TeX Live 2023 writes can tell (S1 #7; master's 2 s clock flagged it, the clock that lies on F3).
 - **X-STALE-AUXSPLIT:** latexmk `-auxdir` != `-outdir`, a rebuild without synctex, the same pages: silent within 60 s
@@ -212,9 +212,13 @@ table), not his.
 - **Steps:** a backward clock step over 5 s (3.1 s the largest seen) gives the age hedge, never a sure line.
 - **The rename gap:** about 1 ms of "no SyncTeX data" at TeX's rename of `<job>.synctex(busy)`; Find All before the
   worker's first verdict draws plain links until its first stale answer (FIRST).
-- **X-RECEIPT-SAMESIZE** (pending his word on its final scope): a copied-in pdfTeX PDF of the same page count and
-  exactly the receipt's byte count reads fresh. Not rare for small edits: the review measured 6 of 20 one-word edits of
-  a pdflatex document keeping the exact size; the data then differs by about a word.
+- **X-RECEIPT-SAMESIZE** (declared by his decision, "Accept, declare it", 2026-11-30): a same-page pdfTeX PDF of
+  exactly the same byte size, copied in next to an older build's SyncTeX file and log, at any time, reads fresh (6 of
+  20 one-word edits of a pdflatex document kept the same size, the review measured; the data then differs by about a
+  word). A refinement was tried and dropped (the coordinator's call): a receipt match counting as fresh only with the
+  sidecar at most 5 s older than the build would put a false "may be older" on another program's incremental save of
+  a pdfTeX/LuaTeX PDF (F1-FOREIGN, the review's RV-FOREIGN), and would still miss a `cp -p` of an earlier same-size
+  build (`~/.claude-scratch/pdfpane/stale-r/refine/refine.log`). A receipt match stays fresh, with no clock read.
 - **Other platforms:** he builds in WSL ("but that's just me"); MiKTeX is unmeasured. A row for the other-platform
   tests: MiKTeX's log receipt line (its wording and byte count) and whether a run without synctex deletes the old
   sidecar there.
