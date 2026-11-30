@@ -159,7 +159,8 @@ reverts (findui_probe X-FIND-NOTARGET, matches_probe L-NOTARGET, each re-planted
   the field, during the load -- is the one focus that still takes the half: the panel is re-shown, the keyboard left in
   the field; whether a re-show over an open panel selects the query (so the next key replaces it) is unmeasured
   (matches_probe E-FIELD pins it). A replace or incremental find input holding it takes the half too: its panel is
-  swapped, and what was typed there goes, the swap's accepted price (FT-REPLACEFIELD).
+  swapped, and what was typed there goes (FT-REPLACEFIELD) -- the designer's call, for him to overrule: his 2026-09-23
+  decision ("Decided by him", item 2) accepts losing that text when he clicks a PDF tab, not at a landing with no act of his.
 - **X-FIND-OWED:** an owed half waits for that view's own activation: when the window's return re-activates the find
   field instead of the tab (widgets re-activate on return, measured), or the reader never clicks the tab after a
   restart, the panel stays without a suffix until the next activation or keystroke (typing's research lays it).
@@ -218,6 +219,11 @@ left 15 (`logs/gate-312b256/`); findui_probe and matches_probe green twice (`log
   D8 keeps such a scene for older builds.
 - A replace or incremental find input holding the keyboard at the landing takes the half (the swap), as the find
   field does: same window, same panel slot, the swap ctrl+h there would make (FT-REPLACEFIELD).
+
+**The review (2026-11-30, `~/.claude-scratch/pdfpane/findtarget/review.md` + its Re-check): land.** 12 reverts red where
+listed; untried states pass (a close between `_loaded` and `_land`, two loads at once, a Reload while owed, a panel
+closed before the owed half, an owed window closed); F1-F5 fixed in 7ac1c92 and re-checked (RV-FOREIGN: 'foreign' never
+lands where it would steal). The landing commit rewords the typed-text price of the 'foreign' swap as the designer's call.
 
 ## Leftovers: the class-3 batch's four, the triage's test-only rows  *(built 2026-11-30, branch `leftovers`)*
 

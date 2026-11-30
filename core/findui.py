@@ -375,7 +375,8 @@ def _may_land(window, view):
     is the one the half swaps for the find panel, as ctrl+h pressed there
     would (_swap_panel; his call 2026-09-23, "swap"), in the same panel
     slot of the same window -- no window raised, no sheet changed; only
-    what was typed in that input goes, the swap's accepted price."""
+    what was typed in that input goes (the designer's call: his 2026-09-23
+    decision accepts that loss when he clicks a PDF tab, not at a landing)."""
     active = sublime.active_window()
     if active is None or active.id() != window.id():
         return "not the active window"
