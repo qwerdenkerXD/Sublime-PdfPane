@@ -242,6 +242,14 @@ job in flight — that is how the links race above was reproduced.
   asks again; `dropped` still runs).
 - `twin_probe.py` — one document open in two windows, which used to mean two
   Viewers, two render workers and two text indexes over one file.
+- `stale_probe.py` — **rule R: is the SyncTeX data this build's?** The
+  judge's matrix (F1-F5, S1-S3, C1) as folders of real TeX Live 2023 builds
+  (`tests/fixtures/stale`, mixed and stamped per row), each read through
+  forward search, inverse search, Find All's note and link scope, and the
+  SyncTeX check; a Find All list across a plugin reload; the build's facts
+  kept across our own saves and a rebuild's half-written log. It uses no
+  API the rule added, so it runs on master too and shows where the old
+  clock rule lied (PLAN "Rule R").
 - `windows_probe.py` — **what PdfPane would run on Windows**: `os.path`
   becomes `ntpath`, the tool becomes a wsl-mode ToolSpec, and `run_synctex`
   records the argv instead of running it, so the exact command line is
@@ -839,7 +847,7 @@ job in flight — that is how the links race above was reproduced.
   I11-I15, I18 (one slot, moved by our save, an unchanged reload, a
   rebind, a plugin reload, resume and a path change; the build's time
   after our save; the same PDF by buffer through a rename, a case adopt,
-  a drive letter's case and Save As), S11 (SyncTeX staleness against the
+  a drive letter's case and Save As), S11 (rule R's age hedge against the
   build, on the list and in inverse search), and review 5's N-a and N-b
   (the not-in-front note's poll and stale-branch arms). Design v3.12's
   panel rows: P4/P17/P4b (the not-in-front line and the other refusals as

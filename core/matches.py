@@ -89,8 +89,9 @@ HEAD_KEY, FOOT_KEY = "pdfpane_mh", "pdfpane_mf"
 LINK_WIDTH = 24
 RESERVED = " " * LINK_WIDTH + "  "
 #: A found link is that text, underlined by a region (8.2, v3.13): only the
-#: underline drawn, in the link scope -- or, for a sidecar older than the
-#: build, in a dim one, chosen when the list opens (C79). Keys hold up to
+#: underline drawn, in the link scope -- or, when rule R says the SyncTeX
+#: data is another build's (or may be), in a dim one, chosen when the list
+#: opens or at its first stale answer (C79, _link_scope). Keys hold up to
 #: LINKS_PER_KEY links each (review 10, F1).
 LINKS_PREFIX = "pdfpane_l_"
 LINKS_PER_KEY = 256

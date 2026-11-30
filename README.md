@@ -612,9 +612,25 @@ If nothing happens, run **PdfPane: SyncTeX status**. It reports the binary,
 the `.synctex.gz`, which PDF a `.tex` resolves to, and the raw answer
 `synctex` gave — one of those is always the reason.
 
-If the `.synctex.gz` is older than the PDF, PdfPane says so and jumps
+If the `.synctex.gz` is another build's, PdfPane says so and jumps
 anyway. `synctex` itself compares nothing: paired with a stale file it
-answers with the wrong page, exit 0, no warning.
+answers with the wrong page, exit 0, no warning. What the files contain
+decides, and a timestamp only ever adds a doubt:
+
+- *SyncTeX data is from another build: 969 pages, this PDF has 961* — the
+  data describes a different number of pages. This also shows while a DVI
+  route's rebuild is still converting, and then it is true too.
+- *SyncTeX data was made for a DVI build; pdfTeX wrote this PDF* — the data
+  is for a `.dvi`/`.xdv`, but the PDF's own header says pdfTeX or LuaTeX
+  wrote it.
+- *SyncTeX data may not belong to this PDF* — TeX's log beside it names a
+  PDF of another size.
+- *SyncTeX data may be from an earlier build: 7 seconds older than the PDF*
+  — only when there is no log to ask: more than 5 s for a PDF TeX wrote
+  itself, more than a minute for a DVI route's converter.
+
+Measured on TeX Live 2023; MiKTeX's log and its sidecar handling are not
+measured yet.
 
 Nothing is bound outside a PdfPane tab, so forward search has no default key
 and no default mouse gesture — Sublime already uses `ctrl+shift+click` for

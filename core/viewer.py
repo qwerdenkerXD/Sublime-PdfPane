@@ -3688,7 +3688,8 @@ class Viewer:
         self.identity = None
         # The time of the build the document's text and its SyncTeX data
         # come from, mtime_ns (find-all 0.1, ID-1): what a Find All link's
-        # `(build of ...)` says and what a sidecar is stale against.
+        # `(build of ...)` says and what rule R's age hedge compares a
+        # sidecar with (synctex.verdict).
         # Our own saves never move it; `_built_claim` is the claim it is
         # known to hold for (_keep_built).
         self.built_ns = None
