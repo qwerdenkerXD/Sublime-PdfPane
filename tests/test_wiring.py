@@ -4721,6 +4721,101 @@ class TestNoNewTimers(unittest.TestCase):
                          {("host.py", "delay"): 2})
         self.assertEqual(self.delayed("boot.py"), {})
 
+    #: The delayed timers whose callback arms the same timer again, by
+    #: (file, the function holding the site): each bounded or tied to a
+    #: job that ends. A new one fails here until it is named.
+    REARMING = {
+        # A press waiting for the outline: `tries` counts down.
+        ("pdfpane.py", "PdfPaneOutlineCommand._wait"),
+        # A print job's progress line, once a second until its `final`.
+        ("printing.py", "Job._progress"),
+        # A forward search's reveal held: REVEAL_TRIES, then stops.
+        ("viewer.py", "Viewer._hold_reveal"),
+        # The poll (Sublime has no scroll event): one tick per poll_ms
+        # while a PDF tab is open, ended when none is (ensure_ticking).
+        ("viewer.py", "_tick"),
+    }
+
+    @staticmethod
+    def rearming(name, source=None):
+        """{(file, function)} of every delayed set_timeout whose callback
+        reaches, through calls of the file's own functions and methods
+        (`self.X` in a class, a bare name at module level), the function
+        that holds the site: a timer that re-arms itself. keep-pixels'
+        held flash re-armed so (clear_flash -> _arm_flash) and ticked for
+        ever on a closed Viewer (its review's F1, F2)."""
+        tree = ast.parse(source) if source is not None else _tree(name)
+        defs = {}
+        for node in tree.body:
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                defs[node.name] = (node, None)
+            elif isinstance(node, ast.ClassDef):
+                for item in node.body:
+                    if isinstance(item, (ast.FunctionDef,
+                                         ast.AsyncFunctionDef)):
+                        defs["%s.%s" % (node.name, item.name)] = (
+                            item, node.name)
+
+        def reached(node, cls):
+            names = set()
+            for sub in ast.walk(node):
+                if isinstance(sub, ast.Attribute) and cls \
+                        and isinstance(sub.value, ast.Name) \
+                        and sub.value.id == "self":
+                    names.add("%s.%s" % (cls, sub.attr))
+                elif isinstance(sub, ast.Name):
+                    names.add(sub.id)
+            return names & set(defs)
+        graph = {key: reached(node, cls) for key, (node, cls) in defs.items()}
+        found = set()
+        for key, (node, cls) in defs.items():
+            for sub in ast.walk(node):
+                if not isinstance(sub, ast.Call):
+                    continue
+                func = sub.func
+                called = func.attr if isinstance(func, ast.Attribute) \
+                    else getattr(func, "id", "")
+                if called not in ("set_timeout", "set_timeout_async") \
+                        or not sub.args:
+                    continue
+                delay = sub.args[1] if len(sub.args) > 1 else None
+                if delay is None or (isinstance(delay, ast.Constant)
+                                     and delay.value == 0):
+                    continue
+                seen, stack = set(), list(reached(sub.args[0], cls))
+                while stack:
+                    here = stack.pop()
+                    if here not in seen:
+                        seen.add(here)
+                        stack.extend(graph.get(here, ()))
+                if key in seen:
+                    found.add((name, key))
+        return found
+
+    def test_no_timer_rearms_itself_beyond_the_named(self):
+        found = set()
+        for name in _core_files():
+            found |= self.rearming(name)
+        self.assertEqual(found, self.REARMING)
+
+    def test_the_rearm_pin_sees_a_rearm(self):
+        """The pin's own control: keep-pixels' first held flash, which
+        re-armed through a helper, and a plain one-shot."""
+        source = textwrap.dedent('''
+            class Viewer:
+                def _arm_flash(self):
+                    sublime.set_timeout(lambda: self.clear_flash(1), 1400)
+                def clear_flash(self, gen=None):
+                    if self.bare(0):
+                        return self._arm_flash()
+                def once(self):
+                    sublime.set_timeout(self.done, 50)
+                def done(self):
+                    pass
+            ''')
+        self.assertEqual(self.rearming("x.py", source),
+                         {("x.py", "Viewer._arm_flash")})
+
     def test_no_timer_thread_and_no_poll_in_boot(self):
         for name in ["boot.py"] + _core_files():
             self.assertNotIn("Timer(", _read(name), name)

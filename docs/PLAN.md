@@ -130,8 +130,10 @@ it, and nothing acts on a point of it.
   stretched or letterboxed. Pages past a shorter end are dropped, and pages new in this build were never kept.
 - **Retired, the screen pushed,** where nothing will redraw it:
   - `changed` and `gone` (`_enter` → `_retire_previous`);
-  - a failed reload (`_reloaded`'s error path, which now pushes in every case: on master the screen kept the old
-    phantom over a placeholder sheet until some other push came);
+  - a failed reload of a changed file: its `_enter(changed)` retires them and pushes (`_reloaded`'s error path itself
+    pushes nothing; on master the screen kept the old phantom over a placeholder sheet until some other push came).
+    A failure of the very file claimed (`claimed`) retires nothing: the kept pages stay, and the reads, open again,
+    redraw them;
   - a failed render (the failed sheet replaces it);
   - a tint change, during the read or after it;
   - scrolled out of sight, the budget, a new Viewer.
@@ -140,8 +142,10 @@ it, and nothing acts on a point of it.
 - **Nothing of ours on it** (`Viewer.bare`, `page_bands` returns empty):
   - no hits, Find All's preview band, link anchors, note hit areas or click-test bands;
   - his unsaved marks are hidden (his answer);
-  - the forward flash is held, then drawn with the new raster for its whole 1.4 s. `clear_flash` re-arms while the
-    page is bare, so a render slower than 1.4 s no longer loses it.
+  - the forward flash is held, then drawn with the new raster for its whole 1.4 s. On a bare page `clear_flash`
+    leaves it held and arms nothing; `deliver` arms its one FLASH_MS when the page lands (or fails, onto the failed
+    sheet); every other way the page leaves the previous build (evict, `_retire_previous`, a tint, `close`) drops it
+    (`_drop_held_flash`). No timer repeats (the coordinator's call within his rule, after the review's F1/F2).
   
   The edge and the header stay; they are the new layout's slot. There is no marker (his answer).
 - **Nothing acts on a point of it** (`Viewer.redrawing`):
@@ -173,13 +177,11 @@ article at p. 150, 900×800 viewport, page 808 px wide):
 another PDF over the file is treated as a rebuild (nothing cheap tells them apart); the click test's bands and the
 flash are hidden on the old picture, the flash held and re-armed; the header, the edge and Copy ▸ This page stay;
 the writing row's wording "Waiting … page N: the PDF on disk is not complete" (not "being written": WRITING also
-covers a cut file and page text over the PDF); the flash's re-arm is a timer that re-arms
-every 1.4 s while its page is still the old build's (one timer site, as TestNoNewTimers counts, but it ticks while
-the build writes; the coordinator's fix).
+covers a cut file and page text over the PDF).
 
 **Declared residues (class 3 under his severity rule):**
 - X-KEEP-MOVED (his accepted moment): until its render lands a kept page shows the old content of its slot; while
-  the build writes, until the build ends. Real latexmk, measured by the attack: the page in sight was drawn in
+  the build writes, until the PDF on disk is whole again and the page is drawn. Real latexmk, measured by the attack: the page in sight was drawn in
   105–235 ms in 15 of 15 runs, and the kept neighbours stayed through the next pass in 8 of 15 (2.4–3.3 s).
 - X-KEEP-COPY: a different PDF of the same boxes copied over the file shows its predecessor's pictures near sight
   until each lands.
@@ -188,7 +190,9 @@ the build writes; the coordinator's fix).
 - X-KEEP-HEADER: the header above a kept page names the new build's section for that slot.
 - X-KEEP-THISPAGE: Copy ▸ This page over a kept page copies the new build's text.
 - X-KEEP-SLOW: on a slow page the old picture, its hidden entries and a held flash last as long as the render, and
-  while the build writes, until it ends.
+  while the build writes, until the PDF on disk is whole again and the page is drawn.
+- X-KEEP-CUT: a build that ends without a whole PDF (a cut file) leaves the tab in `writing`: the old picture and the
+  "Waiting … page N: the PDF on disk is not complete" row stay until the next good build. The row stays true.
 - X-KEEP-WRITING-AWAY: in `writing` no delivery comes, so a kept page scrolled away stays until the build's reload.
 
 **Not measured:** in Sublime, whether re-adding a phantom with the same data: URL draws without a blank frame

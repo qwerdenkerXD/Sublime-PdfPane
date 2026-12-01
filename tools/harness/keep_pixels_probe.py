@@ -293,6 +293,36 @@ def menu(v, page):
                                                                  event)}
 
 
+def flash_timers(v):
+    """Pending delayed timers that are this Viewer's clear_flash (the
+    review's helper, review/work/review_probe.py)."""
+    def holds(fn, depth=0):
+        if depth > 4:
+            return False
+        for cell in getattr(fn, "__closure__", None) or ():
+            try:
+                x = cell.cell_contents
+            except ValueError:
+                continue
+            if x is v or (callable(x) and holds(x, depth + 1)):
+                return True
+        return False
+
+    def names(fn, depth=0):
+        got = set(getattr(getattr(fn, "__code__", None), "co_names", ()))
+        if depth < 4:
+            for cell in getattr(fn, "__closure__", None) or ():
+                try:
+                    x = cell.cell_contents
+                except ValueError:
+                    continue
+                if callable(x):
+                    got |= names(x, depth + 1)
+        return got
+    return [t for t in sublime._delayed
+            if holds(t[2]) and "clear_flash" in names(t[2])]
+
+
 def anchors(html):
     return html.count('<a href="')
 
@@ -901,6 +931,116 @@ try:
           and not blank and pages and {19, 149} <= set(pages),
           "kept %s, in sight %s, blank %s" % (KEPT[0], pages,
                                               sorted(set(blank))))
+    v.close()
+    # -- 17. No flash timer repeats (the review's F1, F2) -------------------
+    v, screen, landed = open_at(A, 150)
+    page = sorted(v._on_screen())[0]
+    held = land_held(v, screen, landed, B)
+    v.flash_at(page, (100.0, 300.0, 400.0, 312.0))
+    v.close()
+    held.release()
+    time.sleep(0.5)
+    sublime.drain()
+    gens = []
+    for _ in range(10):
+        fire(V.FLASH_MS + 100)
+        gens.append(v.flash_gen)
+    pending = flash_timers(v)
+    check("R1 a closed Viewer's held flash: gone, flash_gen stays, no timer",
+          len(set(gens)) == 1 and not pending and v.flash is None,
+          "flash_gen %s, pending %d, flash %r" % (gens, len(pending),
+                                                  v.flash))
+    sublime._delayed[:] = [t for t in sublime._delayed
+                           if t not in pending]
+
+    v, screen, landed = open_at(A, 150)
+    prefetched(v)
+    page = sorted(v._on_screen())[0]
+    held = land_held(v, screen, landed, B)
+    v.flash_at(page, (100.0, 300.0, 400.0, 312.0))
+    half_write(B)
+    tick(v, 5, 0.13)
+    held.release()
+    settle(lambda: not v.inflight, 10.0)
+    tick(v, 3)
+    g0 = v.flash_gen
+    fire(60 * 1000)                         # a minute of the editor's clock
+    ticks = v.flash_gen - g0
+    check("R8 a flash held in `writing` ticks no timer and stays held",
+          v.disk[0] == "writing" and v.sheet(page)[1] == PREVIOUS
+          and ticks == 0 and v.flash is not None,
+          "%s, %s, %d ticks in 60 s, flash %r" % (
+              v.disk[0], v.sheet(page)[1], ticks, v.flash))
+    del landed[:]
+    replace(B)                              # the build ends
+    tick(v, 5, 0.13)
+    settle(lambda: landed, 30.0)
+    drawn(v)
+    w, h = v.layout.page_size(page)
+    # The reload dropped the flash with the old text (_drop_text): the
+    # forward search of the build's end would place a new one.
+    check("R8b the build's end: the page drawn, nothing held, no timer",
+          v.sheet(page)[1] == V.SHEET_RASTER and v.flash is None
+          and not flash_timers(v),
+          "sheet %s, flash %r, timers %d" % (v.sheet(page)[1], v.flash,
+                                             len(flash_timers(v))))
+    v.close()
+    # -- 18. A held flash leaves with its page, never stands for good -------
+    for way in ("scrolled away", "changed", "tint"):
+        v, screen, landed = open_at(A, 150)
+        prefetched(v)
+        page = sorted(v._on_screen())[0]
+        held = land_held(v, screen, landed, B)
+        v.flash_at(page, (100.0, 300.0, 400.0, 312.0))
+        fire(V.FLASH_MS + 100)              # its first timer: held, bare
+        if way == "scrolled away":
+            v.tab_place.goto(20)
+            v.sync_wanted()
+            held.release()
+            drawn(v)
+        elif way == "changed":
+            v.view.settings().set("always_prompt_for_file_reload", True)
+            replace(A)
+            tick(v, 5, 0.13)
+            held.release()
+            settle(lambda: not v.inflight, 10.0)
+            tick(v, 3)
+        else:
+            v.invalidate()                  # restyle's new tint
+            held.release()
+            drawn(v)
+        fire(10 * V.FLASH_MS)
+        check("R10 a held flash goes when its page leaves the previous build "
+              "(%s)" % way, v.flash is None and not flash_timers(v)
+              and v.sheet(page)[1] != PREVIOUS,
+              "flash %r, timers %d, sheet %s" % (
+                  v.flash, len(flash_timers(v)), v.sheet(page)[1]))
+        v.close()
+    # -- 19. A held flash on a page whose new render fails ------------------
+    v, screen, landed = open_at(A, 150)
+    page = sorted(v._on_screen())[0]
+    held = land_held(v, screen, landed, B)
+    v.flash_at(page, (100.0, 300.0, 400.0, 312.0))
+    fire(V.FLASH_MS + 100)
+    real = held.real
+
+    def refusing(path, pages, *args, **kwargs):
+        got = real(path, pages, *args, **kwargs)
+        return {k: png for k, png in got.items() if k != page + 1}
+    held.real = refusing
+    held.release()
+    backend.render = refusing
+    settle(lambda: page in v.failed, 20.0)
+    w, h = v.layout.page_size(page)
+    shown_flash = any(b[-1] == v.bands_for(page)["flash"]
+                      for b in v.page_bands(page, w, h)[0])
+    fire(V.FLASH_MS + 100)
+    backend.render = real
+    check("R11 a held flash on a page that fails is shown on the failed "
+          "sheet, then cleared", page in v.failed and shown_flash
+          and v.flash is None,
+          "failed %s, shown %s, flash %r" % (page in v.failed, shown_flash,
+                                             v.flash))
     v.close()
 finally:
     shutil.rmtree(tmp, ignore_errors=True)

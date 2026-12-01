@@ -23,7 +23,8 @@ position.
   print asks whether to reload first. During a reload the pages in sight
   keep the previous build's picture until each new page is drawn; nothing
   of PdfPane's is drawn on it, and its right-click menu says *Redrawing …
-  page N*
+  page N* (*Waiting … page N: the PDF on disk is not complete* while the
+  file on disk is not a whole PDF)
 - Zoom — fit the width, a whole page or the height — go to page, PDF
   outline, keyboard scrolling
 - Each page is headed by a small title — the page number and the outline

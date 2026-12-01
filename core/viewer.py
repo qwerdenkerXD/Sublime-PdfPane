@@ -5013,6 +5013,9 @@ class Viewer:
             self._text_stopped = True
             self._preempt_scan(any_kind=True)   # its mutool too (M6)
             self.text_cond.notify_all()
+        # A flash held over a previous-build raster will see no delivery:
+        # it goes (_drop_held_flash), and its pending timer finds nothing.
+        self._drop_held_flash(set(self.previous))
         # Find All's lists: handed to the clone that inherits the document,
         # or told the PDF closed (find-all 4.5.4, L22) -- the lists parked
         # for this Viewer as an heir too, when it closes before its load
@@ -6874,8 +6877,10 @@ class Viewer:
                     stale = not batch
             # The flash held over the previous build's raster (bare) is
             # drawn with the new one, for its whole time (below).
+            # A page that came back without a picture lands on the failed
+            # sheet, which shows the flash too.
             flash_held = (not stale and self.flash is not None
-                          and self.flash[0] in data
+                          and self.flash[0] in batch
                           and self.flash[0] in self.previous)
             if not stale:
                 self.cache.update(data)
@@ -6996,6 +7001,7 @@ class Viewer:
             # Every charge, the dropped pages' too: that is what K2 reads
             # to leave a page the budget cannot hold unrendered.
             self.charged.update(resident)
+            self._drop_held_flash(set(dropped) & set(self.previous))
             for page in dropped:
                 self.cache.pop(page, None)
                 self.previous.pop(page, None)
@@ -7008,9 +7014,11 @@ class Viewer:
                                     for first, last in ranges)]:
                 self.stale.pop(page, None)
                 self._html.pop(page, None)
-            for page in [p for p in self.previous
-                         if not any(first - 1 <= p <= last + 1
-                                    for first, last in ranges)]:
+            away = [p for p in self.previous
+                    if not any(first - 1 <= p <= last + 1
+                               for first, last in ranges)]
+            self._drop_held_flash(away)
+            for page in away:
                 self.previous.pop(page, None)
                 self._html.pop(page, None)
 
@@ -7050,10 +7058,20 @@ class Viewer:
     def _retire_previous(self):
         """The previous build's rasters go, each page's memo with them, so
         the next push shows the placeholder there. The caller pushes."""
+        self._drop_held_flash(set(self.previous))
         with self.cond:
             for page in list(self.previous):
                 self.previous.pop(page, None)
                 self._html.pop(page, None)
+
+    def _drop_held_flash(self, pages):
+        """A flash held over a previous-build raster (clear_flash arms
+        nothing there) goes when its page leaves the previous build by any
+        way but a delivery: nothing would ever arm its time. Its timer, if
+        one is still pending, then finds no flash. flash_gen is left: the
+        timer armed at flash_at is the one."""
+        if self.flash is not None and self.flash[0] in pages:
+            self.flash = None
 
     def _drop_rasters(self):
         """Forget every raster. Bumping the generation first is what makes the
@@ -10713,11 +10731,14 @@ class Viewer:
             return
         page = self.flash[0]
         if self.bare(page):
-            # Held over the previous build's raster and not seen yet: its
-            # time starts again, until the page is drawn (or leaves the
-            # previous build some other way) -- a render slower than
-            # FLASH_MS lost it (the attacks' F2/F3).
-            return self._arm_flash()
+            # Held over the previous build's raster and not seen yet: it
+            # stays, and nothing is armed (no timer repeats, his rule).
+            # deliver arms its FLASH_MS when the page lands; every other
+            # way the page leaves the previous build drops it
+            # (_drop_held_flash). A render slower than FLASH_MS lost it
+            # (the attacks' F2/F3); a re-arm here ticked for ever on a
+            # closed Viewer (the review's F1, F2).
+            return
         self.flash = None
         if self.view.is_valid():
             self.repaint_pages([page])
@@ -12343,6 +12364,7 @@ class Viewer:
             # sight, still the previous build's. A tint drops them.
             previous = self._on_screen_rasters(self.previous) if stretch \
                 else {}
+        self._drop_held_flash(set(self.previous) - set(previous))
         self._drop_rasters()
         self.stale = kept
         self.previous = previous
@@ -12595,8 +12617,12 @@ class Viewer:
         if error:
             # The declined state with its reason (0.3), its line on the
             # state's own key; the claim stays, and this file is not
-            # retried by step 5 (failed_at). Master's drop-before-read is
-            # kept: the pages are blank, as they were.
+            # retried by step 5 (failed_at). Every raster was dropped before
+            # the read; the pages near sight were kept as the previous
+            # build's (reload). A changed file's failure enters `changed`
+            # below, which retires them and pushes: those pages go blank.
+            # A failure of the very file claimed keeps them, and the reads
+            # open again redraw them.
             print("PdfPane: reload of %s failed: %s" % (self.path, error))
             # A forward search kept for this reload is dropped; its .tex is
             # told the line the PDF now holds (C20).
