@@ -15903,6 +15903,12 @@ def _(arm, label):
         tick(viewer)
         wait_for(lambda: viewer.disk[0] != "reloading")
         run_for(500)
+        # Keep the old pages (2026-12-01): the pressed page shows the
+        # previous build until its raster lands, and a press there is
+        # refused ("page 2 is being redrawn"); the highlight is made on it
+        # once it is drawn (getattr: the row runs on master too).
+        wait_for(lambda: not getattr(viewer, "redrawing",
+                                     lambda page: False)(1), 30)
         P.PdfPaneHighlightHereCommand(view).run(None, {"x": x, "y": y})
         wait_for(lambda: viewer.pending, 30)
         run_for(200)

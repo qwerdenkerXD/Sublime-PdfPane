@@ -6145,16 +6145,22 @@ class Viewer:
         its header stay: they are the slot's, the new layout's."""
         return self.sheet(page)[1] == SHEET_PREVIOUS
 
-    def redraw_words(self, page):
-        """What is true of `page`'s previous-build raster now: "waits for
-        the PDF being written" while the build writes (nothing redraws
-        until it ends), else "is being redrawn" -- a read or a render is
-        on its way (in `changed` and `gone` there is no such raster:
-        _enter retires them). The menu's row, a run's line and the
-        self-check say it in their own forms."""
-        if self.disk[0] == declined.WRITING:
-            return "waits for the PDF being written"
-        return "is being redrawn"
+    def kept_waits(self):
+        """Why a previous-build raster is not being replaced now, or None
+        while a read or its render is on its way (reads open, or a reload
+        reading). Each says only what PdfPane observed, as WRITING's lines
+        do (EOF 2): in `writing` the PDF on disk is not complete (no
+        %%EOF at its end; the build's end reloads), paused it is changing
+        (the poll's next tick decides). In `changed` and `gone` there is
+        no such raster: _enter retires them. The menu's row and the
+        self-check's line say it; an action's run says the state's own
+        line (disk_allows)."""
+        state = self.reading_state()
+        if state == declined.WRITING:
+            return "the PDF on disk is not complete"
+        if state == "paused":
+            return "the PDF on disk is changing"
+        return None
 
     def redrawing(self, page):
         """Is `page` showing the previous build's raster, its new one on its
@@ -6172,7 +6178,9 @@ class Viewer:
         if kind == SHEET_FAILED:
             return "  (failed)"
         if kind == SHEET_PREVIOUS:
-            return "  (the previous build's -- %s)" % self.redraw_words(page)
+            waits = self.kept_waits()
+            return "  (the previous build's -- %s)" % (
+                "waiting: " + waits if waits else "being redrawn")
         if not self.bands_held(page):
             return ""
         if self.links_by_page.get(page) or any(

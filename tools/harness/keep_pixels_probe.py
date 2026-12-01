@@ -672,19 +672,18 @@ try:
     kind = v.sheet(page)[1]
     row = menu(v, page)["row"]
     event = menu_event(v, page)
-    before = len(BAR.messages)
+    v.clear_sync_status()
     P.PdfPaneHighlightHereCommand(v.view).run(None, event=event)
-    said = BAR.messages[before:]
+    said = v.view.get_status("pdfpane_sync")
     note = v.sheet_note(page)
-    check("W1 while the build writes, a kept page's row says it waits",
-          state == "writing" and kind == PREVIOUS
-          and row == "Waiting … page 150: the PDF is being written",
+    check("W1 while the PDF on disk is not complete, a kept page's row says "
+          "so", state == "writing" and kind == PREVIOUS
+          and row == "Waiting … page 150: the PDF on disk is not complete",
           "%s, %s, %r" % (state, kind, row))
-    check("W1b and a run there says so, as does the self-check's line",
-          said and "page 150 waits for the PDF being written -- try again "
-          "once it is" in said[-1]
-          and "waits for the PDF being written" in note,
-          "%r / %r" % (said[-1:] , note))
+    check("W1b and a run there says the writing state's own line, as does "
+          "the self-check's", said and said == v.state_reply("writing")
+          and "waiting: the PDF on disk is not complete" in note,
+          "%r / %r" % (said, note))
     del landed[:]
     replace(B)                              # the build ends
     tick(v, 5, 0.13)

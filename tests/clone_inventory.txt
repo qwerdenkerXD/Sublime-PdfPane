@@ -539,7 +539,7 @@ core/viewer.py:5779	Viewer._hold_reveal	viewer.self.view	is_valid	T	the Viewer's
 core/viewer.py:5789	Viewer._hold_reveal	field.on.other	place._scroll_to	P	the place of the view acted in (or each live place)
 core/viewer.py:5789	Viewer._hold_reveal	field.on.other	place.reader_position	P	the place of the view acted in (or each live place)
 core/viewer.py:5790	Viewer._hold_reveal	timer.any	lambda: self._hold_reveal(target, attempt + 1)	P	a reveal held in the place's view (checks place.live)
-core/viewer.py:5807	Viewer.flash_at	timer.any	lambda: self.clear_flash(gen)	N	not bound to a view (a window, the generation, a job, a search generation)
+core/viewer.py:10687	Viewer._arm_flash	timer.any	lambda: self.clear_flash(gen)	N	not bound to a view (a window, the generation, a job, a search generation)
 core/viewer.py:5814	Viewer.clear_flash	viewer.self.view	is_valid	T	the Viewer's life is its keyed view's
 core/viewer.py:5838	Viewer.click_test	field.on.other	self.tab_place.current_page	T	the tab's own place, on purpose: its status, the forward search (X-CLONE-FWD), the search's start, diagnostics
 core/viewer.py:5924	Viewer.visible_slice	viewer.self.view	is_valid	T	the Viewer's life is its keyed view's
