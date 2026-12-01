@@ -3986,17 +3986,11 @@ for after_typing in (False, True):
               "%r %r showing=%r" % (areas.seen, STATUS, BAR.showing))
         s.fake.in_selection = False
 
-# (1, second half): a note whose search never ran must not sit on the
-# window. landed() returns without act() when the landing was typed or a
-# calibration, and act() hands the press back on a tab that is on the
-# prompt -- so the note could still be on the window when the reader ran
-# something else, which then said "the search stayed inside the selection"
-# instead of its own line.
-#
-# A keystroke's landing sets no note since 2026-11-13, so the note comes
-# from Find's key pressed inside the typing window, In Selection on: its
-# landing is decided by the key's name, lands in the park, and is still
-# typed, so landed() returns without act() as well.
+# (1, second half): Find's key pressed inside the typing window, In
+# Selection on, lands in the park and is still typed, so landed() returns
+# without act(); Escape drops the search it belonged to. A later Find says
+# its own line, and nothing says In selection (the line and the note that
+# carried it are gone: his "delete it", 2026-12-01; the review's F5).
 s = Scene(query="")
 listener.on_activated(s.widget)
 searches_out_loud(s)
@@ -4005,8 +3999,7 @@ with contextlib.redirect_stdout(io.StringIO()):
     settle()
     s.fake.type("lo")
     s.fake.in_selection = True
-    s.window.run_command("find_next")   # lands in the park; the note is set
-    noted = F._state(s.window).note     # no landing sets one now
+    s.window.run_command("find_next")   # lands in the park
     # Escape before the coalescing timer runs: the search it belonged to is
     # dropped and never happens.
     s.window.run_command("hide_panel", {"cancel": True})
@@ -4016,20 +4009,9 @@ BAR.clear()
 del s.v.calls[:]
 F.act(s.window, "next")                 # ... and, much later, Find
 settle()
-check("a landing in the park leaves no note, and the later Find says "
-      "its own line",
-      noted is None and GONE not in STATUS
-      and keyed_line(s) == "PdfPane: match 3 of 9",
-      "noted=%r said=%r keyed=%r" % (noted, STATUS[-2:], keyed_line(s)))
-
-s = Scene().walking()
-with contextlib.redirect_stdout(io.StringIO()):
-    F.fall_back(s.view, "a probe's own reason, to reach the handed-back act")
-    settle()
-F._state(s.window).note = "PdfPane: a planted landing note"
-check("and act() takes a note even when it hands the press back",
-      F.act(s.window, "next") is False and F._state(s.window).note is None,
-      repr(F._state(s.window).note))
+check("a landing in the park, then a later Find: its own line",
+      GONE not in STATUS and keyed_line(s) == "PdfPane: match 3 of 9",
+      "said=%r keyed=%r" % (STATUS[-2:], keyed_line(s)))
 
 
 # (2): a stray with the panel CLOSED -- which no check had ever covered.

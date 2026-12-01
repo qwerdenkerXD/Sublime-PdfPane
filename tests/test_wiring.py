@@ -6471,6 +6471,25 @@ class TestTheProbeEntry(unittest.TestCase):
         self.assertEqual(ran, [])
 
 
+class TestTheLandingNoteIsGone(unittest.TestCase):
+    """The In selection line went with its branch (his "delete it",
+    2026-12-01), and with it the only writer of findui's landing note: the
+    note plumbing that carried it -- the window state's `note`, act()'s
+    queue field, _perform's and _said_find_all's note branches -- is gone
+    too (the decisions review's F5)."""
+
+    def test_no_note_is_carried(self):
+        source = _read("findui.py")
+        self.assertNotIn("state.note", source)
+        self.assertNotIn("self.note", source)
+        defs = _defs(_tree("findui.py"))
+        for name in ("_perform", "_said_find_all"):
+            self.assertNotIn("note", [a.arg for a in defs[name].args.args],
+                             name)
+        self.assertIn("state.queue.append((verb, query))",
+                      _code(defs["act"]))
+
+
 class TestThePictureScan(unittest.TestCase):
     """Copy > Image's scan (design v4.1 on v4, rows 3.17 and 3.18): what its
     script must never hold, and the resume loop it must leave alone."""

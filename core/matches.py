@@ -317,7 +317,8 @@ _TRANSIENTS = {}
 #: window id -> the token of the list the last open() showed for it.
 _OPENED = {}
 # Kinds: the panel's not-in-front line, Find All's "the list is in ...",
-# a landing's note that won over it, and the panel's other refusals.
+# Find All's other lines (the search's own, the empty field's: `note`),
+# and the panel's other refusals.
 NOT_IN_FRONT = "not-in-front"
 FIND_ALL = "find-all"
 NOTE = "note"

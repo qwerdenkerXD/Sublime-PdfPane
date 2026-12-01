@@ -1099,10 +1099,6 @@ class _Window:
         self.drain_armed = False
         # The last toggle command seen going past, for the cross-check.
         self.toggled = None
-        # A message a landing posted that the search it starts must not
-        # paint over: the next _perform says this instead of the search's
-        # own line, once (see landed() and _perform).
-        self.note = None
         self._holds = {}
 
     def hold(self, name, value):
@@ -1287,20 +1283,11 @@ def act(window, verb, query=None):
     if window is None:
         return False
     state = _state(window)
-    # A landing's note belongs to the search THIS press starts and to no
-    # later one, so it leaves the window here -- even when the press is
-    # handed back below, which a tab on the prompt does (review,
-    # 2026-09-23: act() returning False left the note sitting on the
-    # window, and the next search the reader ran posted it instead of its
-    # own line). Carried in the queue rather than read again in _perform,
-    # because the coalesced search of a keystroke runs a whole tick later
-    # and nothing may be able to tell the two apart by then.
-    note, state.note = state.note, None
     if verb not in VERBS or viewer_of(window) is None \
             or fallback_reason(target_of(window)):
         return False
     state.calibration = None            # an event of the reader's
-    state.queue.append((verb, query, note))
+    state.queue.append((verb, query))
     if not state.drain_armed:
         state.drain_armed = True
         sublime.set_timeout(lambda: _drain(window), 0)
@@ -1311,24 +1298,18 @@ def _drain(window):
     state = _state(window)
     state.drain_armed = False
     queued, state.queue = state.queue, []
-    for verb, query, note in queued:
+    for verb, query in queued:
         # One press that raises must not take the ones queued after it
         # with it (review of 2026-09-13).
         try:
-            _perform(window, verb, query, note)
+            _perform(window, verb, query)
         except Exception as e:
             trace("act %s raised %s: %s" % (verb, type(e).__name__, e))
             traceback.print_exc()
 
 
-def _perform(window, verb, query, note=None):
-    """`note` is the landing's own message, handed over by act().
-
-    landed() says what it saw and then asks act() for the re-search; act
-    drains at +0 ms, and the message this search writes went straight over
-    it, so the reader was told nothing about what had changed what they saw
-    (2026-09-23).
-    """
+def _perform(window, verb, query):
+    """One queued press of act(), at +0 ms: its search, and what it says."""
     view, viewer = _target(window)
     state = _state(window)
     trace("act %s: viewer=%s" % (verb, viewer is not None))
@@ -1399,16 +1380,11 @@ def _perform(window, verb, query, note=None):
             messages.append(listed)
     message = next((m for m in reversed(messages) if m), "")
     if verb == "all":
-        _said_find_all(window, note, message, listed)
-        return
-    if note:
-        # The landing's note wins: it says why the search behaved oddly,
-        # which the search's own line ("no match for ...") does not. The
-        # search's line itself is on the tab's key, and only there (stale
-        # find line, item 12): a transient copy doubled it on the bar,
-        # outlived escape, and could contradict it ("searching page 15..."
-        # beside the hit).
-        sublime.status_message(note)
+        _said_find_all(window, message, listed)
+    # Any other verb says nothing here: the search's line is on the tab's
+    # key, and only there (stale find line, item 12) -- a transient copy
+    # doubled it on the bar, outlived escape, and could contradict it
+    # ("searching page 15..." beside the hit).
 
 
 #: Find All with nothing to list and nothing else said (2.1, v3.12 finding
@@ -1417,16 +1393,14 @@ def _perform(window, verb, query, note=None):
 FIND_ALL_FIRST = "PdfPane: search first, then Find All lists them"
 
 
-def _said_find_all(window, note, message, listed):
+def _said_find_all(window, message, listed):
     """Every Find All that reaches _perform posts a PdfPane line (2.1, C72),
     or Sublime's own `Found N matches`, counting the decoys, stays: through
     _perform's own window (finding 14), recorded by kind (finding 13) --
-    the landing's note, which wins as before; else the list's line, kind
-    `find-all`, cleared when that list is closed or hidden within 5 s; else
-    the search's own line, or the empty-field line."""
-    if note:
-        matches.post(window, note, matches.NOTE)
-    elif message and message is listed \
+    the list's line, kind `find-all`, cleared when that list is closed or
+    hidden within 5 s; else the search's own line, or the empty-field
+    line."""
+    if message and message is listed \
             and matches.listed_by(window) is not None:
         matches.post(window, message, matches.FIND_ALL,
                      matches.listed_by(window))
@@ -1859,7 +1833,6 @@ def landed(view):
     state.expect = None
     state.revealed = None
     state.calibration = None
-    state.note = None
     # A landing in the current set that no rule predicts (`anomaly`) is
     # acted on as decoded -- the options kept, the verb run -- and said
     # nowhere but in its trace line above. Its one known cause, In
@@ -1935,7 +1908,6 @@ def typed(widget):
         return
     state = _state(window)
     state.calibration = None            # an event of the reader's
-    state.note = None                   # ... and so is its note
     # While a restore is pending its target, not the view (step 0, item 4).
     place = viewer.place(view)
     position = place.reader_position()
@@ -2027,7 +1999,6 @@ def _panel_opening(window, reverse=False):
     state = _state(window)
     state.hooked = True
     state.calibration = None            # an event of the reader's
-    state.note = None                   # ... and so is its note
     if state.ours_show:
         return                          # _reshow has opened it already
     view, viewer = _target(window)
@@ -2160,7 +2131,6 @@ def _panel_closing(window, args):
     state = _state(window)
     state.hooked = False
     state.calibration = None            # an event of the reader's
-    state.note = None                   # ... and so is its note
     view, viewer = _target(window)
     if viewer is None:
         return
@@ -2182,7 +2152,6 @@ def _panel_replaced(window):
     state = _state(window)
     state.hooked = False
     state.calibration = None
-    state.note = None
     view, viewer = _target(window)
     if viewer is not None:
         # Incremental find, ctrl+i with the focus in the field, takes the
@@ -2326,7 +2295,6 @@ def _expect(window, command_name):
     if state.ours:
         return                          # our own find_next: the calibration
     state.calibration = None            # an event of the reader's
-    state.note = None                   # ... and so is its note
     state.hold("expect", command_name)
     trace("pre %s: the next landing takes its verb from the name"
           % command_name)
@@ -2806,7 +2774,7 @@ class Prompt:
             listed = matches.open(self.window, target, viewer)
             message = listed or message
         # The same lines as _perform's, through the same helper (2.1).
-        _said_find_all(self.window, None, message, listed)
+        _said_find_all(self.window, message, listed)
 
     def done(self, text):
         """on_done: enter, IF the binding above did not take it first.

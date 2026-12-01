@@ -423,8 +423,7 @@ def _():
 @row("H-copy")
 def _():
     """Route 23: F3 through findui (act 'next') posts no search line; the
-    key holds it; with a landing's note set, the note IS posted. Revert:
-    the copy put back."""
+    key holds it. Revert: the copy put back."""
     s = Scene(needles={1: 1, 5: 2}, n_pages=12, press=False)
     try:
         BAR.clear()
@@ -435,12 +434,6 @@ def _():
               search_lines() == [] and BAR.reads(key_of(s.view), s.view)
               and CURRENT.match(key_of(s.view)),
               repr((BAR.messages, key_of(s.view))))
-        note = "PdfPane: a planted landing note"
-        F._state(s.window).note = note
-        F.act(s.window, "next")
-        settle(s.v, lambda: s.v._pending_step is None, 5)
-        check("H-copy a landing's note is posted", note in
-              BAR.messages and search_lines() == [], repr(BAR.messages))
         invariant("H-copy", s.v)
     finally:
         s.close()

@@ -5657,15 +5657,6 @@ def _():
         check("P7 the handoff's find panel takes the slot: taken down",
               told(s, mark) == [""], repr(told(s, mark)))
         s.focus(s.view)
-        mark = len(s.window.messages)
-        F._perform(s.window, "all", None, note="PdfPane: the landing's note")
-        settle(s.v, s.finished, 20)
-        s.lst().escape()
-        M.tick()
-        check("P7 a landing's note wins and is not taken down",
-              told(s, mark) == ["PdfPane: the landing's note"],
-              repr(told(s, mark)))
-        s.focus(s.view)
         s.find_all()
         later = real() + M.TRANSIENT_S + 1
         M._clock = lambda: later
