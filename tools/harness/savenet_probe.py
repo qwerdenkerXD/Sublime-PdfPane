@@ -14278,8 +14278,20 @@ def presses(view):
             ("Find All", lambda: P.PdfPaneFindAllCommand(view).run(None))):
         del STATUS[:]
         press()
-        out[name] = STATUS[-1] if STATUS else None
+        out[name] = STATUS[-1] if STATUS else front_line()
     return out
+
+
+def front_line():
+    """What the bar's PdfPane keys read: the front view's own line (its
+    pdfpane_err, else its pdfpane), or None. A press whose answer IS that
+    line posts no copy of it (072, his "fix it", 2026-12-01), so what a
+    press says is the copy it posted, else this."""
+    front = V.front_view(sublime.active_window())
+    if front is None:
+        return None
+    return front.get_status("pdfpane_err") or front.get_status("pdfpane") \
+        or None
 
 
 @row(990)
@@ -14449,6 +14461,79 @@ def _():
           dead and not raised and err(view) == before
           and (view.id() in V._locked) == locked_before and not P._CHECKING,
           repr((dead, raised, before, err(view), view.id() in V._locked)))
+
+
+@row(991)
+def _():
+    # 072 (his "fix it", 2026-12-01): a press on a tab with no loaded
+    # document says the tab's own line -- as a transient copy only where
+    # the bar does not show its key already (the one-owner rule of
+    # findui._post_if_key_unseen). In the tab in front a copy doubled the
+    # line for 4-5 s, and after a wrong password the copy of "checking the
+    # password..." outlived the key's "needs a password" beside it.
+    def copies(view, line):
+        del STATUS[:]
+        P.PdfPaneFindNextCommand(view).run(None, forward=True,
+                                           from_key=True)
+        return [m for m in STATUS if m == line]
+
+    # (a) the locked tab in front: its key says it, no copy.
+    reset()
+    path, view = locked_front("072 locked.pdf")
+    PANELS.cancel()
+    ticks()
+    shown = front_line()
+    check("row 991 (a) a press in the locked tab in front: the key says "
+          "'needs a password', no copy of it",
+          shown == needs_of(path) and copies(view, needs_of(path)) == [],
+          repr((shown, STATUS)))
+
+    # (b) its clone in front carries no key: the copy is posted there.
+    other = clone(view)
+    WIN.active = other
+    check("row 991 (b) the same press in its clone, which carries no key: "
+          "the line is posted",
+          front_line() is None
+          and copies(other, needs_of(path)) == [needs_of(path)],
+          repr((front_line(), STATUS)))
+
+    # (c) a wrong password: a press while it is checked posts no
+    # "checking", so nothing outlives the "needs a password" that returns.
+    reset()
+    path, view = locked_front("072 wrong.pdf")
+    with held_probes() as works:
+        PANELS.answer("not the password")
+        during = copies(view, checking_of(path))
+        for work in list(works):
+            run_probe(work)
+    PANELS.cancel()
+    ticks()
+    check("row 991 (c) a wrong password: no 'checking' copy beside the "
+          "'needs a password' that comes back",
+          during == [] and not said("checking the password")
+          and front_line() == needs_of(path),
+          repr((during, STATUS, front_line())))
+
+    # (d) the right password, loading: the tab's 'loading' line is its
+    # key's, not a copy too.
+    reset()
+    path, view = locked_front("072 right.pdf")
+    with held_probes() as works:
+        PANELS.answer(PASSWORD)
+        try:
+            for work in list(works):
+                work()
+            BACKEND.gate.clear()
+            sublime.drain()
+            loading = "PdfPane: loading 072 right.pdf..."
+            check("row 991 (d) a press in the loading tab in front: the key "
+                  "says 'loading', no copy of it",
+                  V.for_view(view) is not None
+                  and front_line() == loading
+                  and copies(view, loading) == [],
+                  repr((front_line(), STATUS)))
+        finally:
+            BACKEND.gate.set()
 
 
 # The review's rows (changed-on-disk/review.md), adopted: its 901, 902,

@@ -14319,11 +14319,27 @@ def say_own_line(view):
     """L (pwfocus): a found tab without a loaded Viewer -- locked, kept for
     another reason, or still loading -- says its OWN line, its pdfpane_err
     or else its pdfpane status, rather than a composed one (#9, A3-2, A3-3).
-    True if it had one."""
-    line = view.get_status("pdfpane_err") or view.get_status("pdfpane")
+    True if it had one. On the bar as a copy only where its key is unseen
+    (post_unless_shown)."""
+    key = "pdfpane_err" if view.get_status("pdfpane_err") else "pdfpane"
+    line = view.get_status(key)
     if line:
-        sublime.status_message(line)
+        post_unless_shown(key, line)
     return bool(line)
+
+
+def post_unless_shown(key, line):
+    """`line`, a view's own line on `key`, as a transient copy -- unless the
+    bar shows it on its key already (072, his "fix it", 2026-12-01; the one
+    owner rule of findui._post_if_key_unseen). Sublime's bar shows the
+    front view's keys, so with a view carrying this line in front the key
+    says it: a copy doubled it for 4-5 s, and outlived it, as "checking the
+    password..." did beside the "needs a password" that came back. A clone
+    carries no key of a tab without a Viewer, and a .tex in front none of
+    the PDF's: there it is posted."""
+    front = front_view(sublime.active_window())
+    if front is None or front.get_status(key) != line:
+        sublime.status_message(line)
 
 
 # What a press that needs the document says on a PdfPane tab with no loaded
@@ -14361,8 +14377,11 @@ def say_not_ready(view):
     # said on the tab during the load.
     loading = for_view(tab)
     if loading is not None and loading.layout is None:
-        sublime.status_message(tab.get_status("pdfpane")
-                               or NOT_READY["loading"] % name)
+        line = tab.get_status("pdfpane")
+        if line:
+            post_unless_shown("pdfpane", line)
+        else:
+            sublime.status_message(NOT_READY["loading"] % name)
         return
     if say_own_line(tab):
         return
