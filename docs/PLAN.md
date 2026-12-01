@@ -106,6 +106,81 @@ step in `flush_pending` (fixed), and five naming calls on views that have no
 file at all — the find diagnostics, the SyncTeX status, the extracted-text
 output and the two self-check views. Nothing else to do.
 
+## His decisions of 2026-12-01: the mark looks, "PDF Matches", one Probe entry, the bar noise, In selection gone, six lines  *(built 2026-12-01, branch `decisions`)*
+
+Each item re-found open on b446810 first. Rows red on b446810 and green after (twice), each fix reverted once and its
+row red again.
+
+- **1. Pending marks look like what the save will do** (his "Fix all three"; triage 1127 item 1a, UX #5-#7;
+  core/viewer.py only). An edited note wears the pending band (green), not the red one: red is a removal's alone. A
+  pending mark's hover is wrapped and capped as a saved note's is (`_tooltip`, shared by `_annot_label` and
+  `_pending_label`), its line breaks kept; cut, it ends "..." (a pending band carries no anchor, so it promises no
+  press). A mark queued for removal emits no anchor of its own: its hover is the red band's "will be REMOVED on save,
+  ctrl+z to keep it", and no hand promises a press `annot_at` refuses. Rows: annot_probe section 6, five checks
+  (efd5449).
+- **2. Find All's results tab reads "PDF Matches"** (his decision). Only `name:` in `PdfPane Matches.sublime-syntax`,
+  as for "PDF": the file name (`matches.SYNTAX`, saved sessions) and the scope `text.pdfpane.matches` stay. No test
+  pinned the name; row `test_the_results_tab_reads_pdf_matches_and_nothing_else_moves` (test_wiring) pins the name,
+  the scope, `hidden` and `matches.SYNTAX` (bc3f7ab).
+- **3. One "PdfPane: Probe…" palette entry** (his decision). The palette had eight probe rows (three popup anchors,
+  the panel width narrow and wide, the input panel's growth, the minimap and its clear), not six. They are
+  `selfcheck.PROBES`, listed by `pdf_pane_probe` in a quick panel. A probe of the PDF tab (popup, minimap:
+  TextCommands enabled only there) runs on the active view and is listed only in a PDF tab, as the palette listed
+  its row; the window's probes are listed everywhere. The pick runs on a 0 ms timer after the panel closes, as a
+  palette pick does; a view closed meanwhile runs nothing. Rows: test_wiring `TestTheProbeEntry` (the route list: the
+  eight routes in order, each defined, its kind matching its tab flag, every probe class reached; one palette entry;
+  each pick runs its route on the right target, after the panel; outside a PDF tab only the window's probes). The
+  clone inventory has the command's four sites, class T. Not reachable from any palette or menu, before or after:
+  `pdf_pane_context_probe` and `pdf_pane_mouse_probe` (selfcheck.py), which no wiring file names (b330804).
+- **4. The bar's copy of a tab's own line** (072, his "Fix it"). `say_own_line` and `say_not_ready`'s loading branch
+  post the tab's keyed line as a transient copy only where the bar does not show it on its key already
+  (`viewer.post_unless_shown`: the active window's front view carries that line on that key), the one-owner rule of
+  `findui._post_if_key_unseen`. In the tab in front the copy doubled the line for 4-5 s, and after a wrong password
+  the copy of "checking the password…" outlived the "needs a password" beside it. A clone carries no key of a tab
+  without a Viewer, and a .tex in front none of the PDF's: there it is still posted. The loading branch is the same
+  copy of the same key (`pdfpane`, "loading x.pdf…"); its fix is my call. Rows: savenet_probe row 991 (a) the locked
+  tab in front, no copy; (b) its clone, the copy; (c) a wrong password, no "checking" copy; (d) the loading tab, no
+  copy. Row 990's `presses()` now reads what the bar shows: the posted copy, else the front view's own line
+  (`front_line`) (49e0b92).
+- **5. The In selection line and its branch deleted** (his "Delete it"). `findui.IN_SELECTION` and the
+  `if decoded.anomaly:` branch in `landed()` are gone. **What an anomalous landing does now:** it is acted on as
+  decoded -- the options kept, the verb run (a toggle's re-search, Find, Find Prev) -- and is no fallback signal
+  (`in_park` keeps it out of rule 1, as before). It is said in ONE place: its trace line, `landing …: <verb> -- <reason>
+  (anomaly=True …)`, in findui's TRACE (the last 120), which "PdfPane: Find diagnostics" prints (the last 60).
+  **The claim made to him -- "if a future build brings the case back, the find self-check would report the odd
+  landing" -- is false.** "PdfPane: Self-check"'s find part (`selfcheck.find_ui`) reports the standing reasons and the
+  tabs that fell back to the prompt, with their evidence; an anomaly is no fallback and is never in it, and no
+  fallback reports it either. Nothing reports it unless he runs Find diagnostics. The note plumbing that carried the
+  line (`state.note`, the queue's third field, `_perform`'s post) has no writer left; it stays, untouched. Rows
+  (findui_probe): "the In selection line is gone"; "a landing in the current set posts no In selection line" (both
+  modes); "In Selection's Find Prev says nothing either"; "and no In selection line: the bar is the search's own";
+  "… after the step either"; "In Selection on, …: lands in the park and says no In selection line" (five presses, with and without typing first); "a
+  landing in the park leaves no note" -- each red on b446810. find_line_probe's H-copy and findui_probe's hand-back row
+  plant a note string of their own. The README bullet, the VERIFY §8c box (moot: the line it checks is gone) and
+  TESTING's positive-control sentence follow (6cad4f1).
+- **6. Six lines** (docs only), each in its section too:
+  - **028 declared** (his "Yes, the colour is enough"): a failed page's sheet is a distinct colour; its reason is on
+    the console and on the bar until the next clean delivery.
+  - **X-BOX25-Q1 declared** (his "Yes, record it"; triage older.md D5, class 3): Enter on a scheme reached less than
+    about a second earlier, after a rest on another entry, shows the scheme from before the picker for about a second
+    (1.25-1.6 s for a scheme never used here) around the rested entry's paper, then the pick, in one redraw
+    (`SCHEME_SETTLE_MS`). A picker session only; nothing is lost or misreported.
+  - **X-RECEIPT-SAMESIZE covers a same-size LuaTeX copy** (his "Yes, covers LuaTeX").
+  - **The count** (his answers): the wording is "match 412 of 2,880 (page 900)", as built (`COUNT_FORM = "short"`);
+    minimized or behind another program the count goes on ("Yes, keep counting"), as built.
+  - **The W1 restructure** (ending mutool at once on HUP): his "No, leave it". X-W1-KILLED's D1 stays declared.
+  - **The web-link box stays** (his "Keep the box"). `_follow_link`'s comment rewritten: links carry a `title`
+    tooltip with the host, so the box is kept by his choice, not because a preview is missing.
+  - In place too: the count's wording and R20's "in front" question (*The find line's count*), X-RECEIPT-SAMESIZE
+    (*Rule R*), X-W1-KILLED's restructure, and box 25's Q1 line now say his answers.
+
+**My calls (for him to overrule).** (1) "The edit's band" read as the pending band: green, a change still to be
+saved; no fourth colour. (2) A queued removal loses its hand too, not only its tooltip: `annot_at` already refused
+its press, so the hand was a promise nothing kept. (3) A cut pending hover ends "..." with no "click to read the
+rest". (4) The Probe list filters the tab's probes outside a PDF tab, as the palette did, and runs the pick after
+the panel closes. (5) 072's fix covers `say_not_ready`'s loading copy too. (6) Item 5 keeps the note plumbing that
+lost its writer.
+
 ## Smalls: hang()'s cleanup, two calls named, the find fix's D8 finished  *(built 2026-11-30, branch `smalls`)*
 
 Each item re-found open on 4ce3c6a first. Evidence: `~/.claude-scratch/pdfpane/smalls/ev/` (`red1.txt`, `green*.txt`,
@@ -259,6 +334,7 @@ from the judge's table), not his.
   sidecar at most 5 s older than the build would put a false "may be older" on another program's incremental save of
   a pdfTeX/LuaTeX PDF (F1-FOREIGN, the review's RV-FOREIGN), and would still miss a `cp -p` of an earlier same-size
   build (`~/.claude-scratch/pdfpane/stale-r/refine/refine.log`). A receipt match stays fresh, with no clock read.
+  It covers a same-size LuaTeX copy too (his "Yes, covers LuaTeX", 2026-12-01).
 - **Other platforms:** he builds in WSL ("but that's just me"); MiKTeX is unmeasured. A row for the other-platform
   tests: MiKTeX's log receipt line (its wording and byte count) and whether a run without synctex deletes the old
   sidecar there.
@@ -325,9 +401,9 @@ documents and an empty page; 117 KB; `tests/fixtures/build-stale-fixtures.py`), 
 **His idea (2026-11-24, in 1.0 since 2026-11-28).** PdfPane's own total on the find line, counted on the worker so
 typing never blocks: Sublime's "26 matches" counts the decoys and cannot be hidden. **His answers (2026-11-30):**
 "Count the readable pages" (a total over the pages whose text could be read, K kept on every page); "Only the tab in
-front" (a background tab's count stops and goes on when it comes back). **The wording is his open question:** built
-with `listing.COUNT_FORM = "short"`, "match 412 of 2,880 (page 900)"; "long" ("match 412 of 2,880; page 900, 3 of 7
-on that page") is the one-line change. Design `~/.claude-scratch/pdfpane/count/design.md` rev 2 (rev 1
+front" (a background tab's count stops and goes on when it comes back). **The wording, his answer (2026-12-01):**
+"match 412 of 2,880 (page 900)", the built `listing.COUNT_FORM = "short"`; "long" ("match 412 of 2,880; page 900, 3
+of 7 on that page") stays the one-line change. Design `~/.claude-scratch/pdfpane/count/design.md` rev 2 (rev 1
 `design-rev1.md`); attacks `attack-truth.md`, `attack-front.md`, `attack-surfaces.md` with their evidence folders.
 
 **What is counted.** M = the matches PdfPane's own walk stops at in one cycle of F3: per candidate page
@@ -488,7 +564,7 @@ tmp left 14; pycache left 0 (`count/build/logs/gate-b7b84b6/`).
 250 ms on the UI thread. Minimized (ShowWindowAsync SW_MINIMIZE, his terminal in front) and shown behind another
 program (SW_SHOWNOACTIVATE): `active_window()` still answers the last window, its `active_sheet()` the PDF tab,
 `_count_in_front()` True, and **the count goes on** (64->97 and 97->128 pages counted on 4215; 72->97, 97->138 on
-4213). Whether that is "in front" to him is his question; built as the design's rule. Measured beside it: the UI
+4213). His answer (2026-12-01): "Yes, keep counting", as built. Measured beside it: the UI
 timer's gap with the count on is the control's (median 264 vs 261 ms, max 300 ms); a 10-page read through mutool.exe
 1.28.5 1.1-1.6 s; a delivery 2.1-2.8 ms on the UI thread. Trap for rig work: `ShowWindow` from the plugin host on
 Sublime's window deadlocks with the activation it raises (~114 s, run 2); `ShowWindowAsync` does not.
@@ -6570,6 +6646,8 @@ What a save of a PDF tab does now:
         mid-run without systemd's /tmp cleanup at boot, a kill -9), the sweep is designed and prototyped: the copy
         named by its maker's boot, pid namespace, pid and start time, swept only when that maker cannot be alive
         (`w1kill/design.md` section 3, branch `w1-sweep` of `w1kill/clone`, 5 rows and 11 reverts).
+        The restructure that would end mutool at once on HUP (`w1kill/design.md`, "his call"): his "No, leave it"
+        (2026-12-01); its D1 (the copy and its mutool live on after a job kill until mutool ends) stays declared.
       - **X-EDIT-GROWTH** (005): an edit-only save's time grows faster than its edits (one note edited on each of N
         pages: 800 pages 10.5 s, 1500 pages 59 s, against 8.6 and 58 s before the raw write); at 3000 it passes
         FLUSH_TIMEOUT and is cut after SAVED, which R-B handles. No real workload is known (the raw-edit attack r2,
@@ -8297,8 +8375,9 @@ day**: see *"A page mutool stops at no longer takes the document's text with it"
      an invert toggle while the tab wears a hovered or foreign value takes that value's
      paper until the next settled reading; a reading whose file cannot be written plus a
      raw scheme a plugin or console sets on the tab (below, RV6); a deferred fighting
-     plugin in a project window naming `color_scheme` (open question Q3 of v3.6.1, his). Still his: Q1 (Enter with no
-     rest wearing the pick at once) is deferred. The rig's side (capture fields, 25d's
+     plugin in a project window naming `color_scheme` (open question Q3 of v3.6.1, his). Q1 (Enter with no
+     rest wearing the pick at once) is declared X-BOX25-Q1 by his "Yes, record it" (2026-12-01; *His decisions of
+     2026-12-01*). The rig's side (capture fields, 25d's
      routes, the activation barrier, `writes_preferences`, jobs 25 to 25d) was never
      built: that rig is frozen (2026-10-14), and the dev rig replaced it.
    - **Costs of the settle rule** (box 25, 2026-10-14; 47589c7's measured 2.0–2.2 s are gone):

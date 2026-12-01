@@ -9928,11 +9928,11 @@ class Viewer:
                 "PdfPane: that cross-reference does not resolve (%s)"
                 % (uri[:60] or "no target"))
             return
-        # Show the address before following it. minihtml gives a phantom no
-        # hover, so there is no status-bar preview the way every browser and
-        # every other PDF reader has -- the reader would otherwise be one
-        # click from anywhere a document's author chose, with no way to look
-        # first. The dialog is the preview.
+        # Ask before following it, by his choice ("Keep the box",
+        # 2026-12-01). The link's hover already shows where it goes -- its
+        # `title` carries the host (_link_label) -- so the box is not here
+        # for want of a preview: it is the one step between a press and a
+        # browser opening at an address a document's author chose.
         window = self.view.window() or sublime.active_window()
         if window is not None and not pdfpane_modal(
                 self.view.buffer_id(), sublime.ok_cancel_dialog,
