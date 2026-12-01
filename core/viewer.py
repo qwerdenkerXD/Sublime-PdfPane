@@ -12255,6 +12255,8 @@ class Viewer:
             for mark in self.pending:
                 if mark.annot.page != page or mark.stale:
                     continue            # a hidden op is shown nowhere (M3)
+                if mark.op == "note" and self.marked_for_removal(mark.annot):
+                    continue            # removed too: the removal alone (F3)
                 # Red only for a mark on its way OUT: an edited note stays
                 # (UX #6, his "fix all three", 2026-12-01), so it wears
                 # the band of a change still to be saved.

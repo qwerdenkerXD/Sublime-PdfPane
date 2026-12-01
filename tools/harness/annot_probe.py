@@ -625,6 +625,25 @@ if kept:
 else:
     check("a mark queued for removal says so on hover, and only that",
           False, "NOT RUN: no note read")
+
+# F3 of the decisions review: a note edited, then removed, before a save.
+# Both ops stay pending; the save removes the mark, so only the removal is
+# drawn -- no green edit band beside the red one, no second tooltip.
+if kept:
+    v3.pending = [V.PendingMark("note", kept[0], text="an edit of it",
+                                base=kept[0].contents),
+                  V.PendingMark("remove", kept[0], base=kept[0].contents)]
+    drawn = [(b[-1], href, t) for b, href, t in pending_bands(v3) if t]
+    check("a note edited and then removed shows the removal alone",
+          drawn and all(src == palette3["removing"] and href is None
+                        and "will be REMOVED" in t
+                        for src, href, t in drawn),
+          str([("removing" if src == palette3["removing"] else "pending"
+                if src == palette3["pending"] else "other",
+                t.split("\n")[0]) for src, _h, t in drawn]))
+else:
+    check("a note edited and then removed shows the removal alone", False,
+          "NOT RUN: no note read")
 v3.pending = []
 shutil.rmtree(tmp2, ignore_errors=True)
 
