@@ -996,6 +996,7 @@ try:
         if way == "scrolled away":
             v.tab_place.goto(20)
             v.sync_wanted()
+            v.evict()                       # before any delivery lands
             held.release()
             drawn(v)
         elif way == "changed":

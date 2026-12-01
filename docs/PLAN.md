@@ -219,8 +219,12 @@ and 4213, recorded; the page box must never show the scheme's background.
 | RD | a push during the read shows the previous build | red | green | green |
 | E1 | after a failed reload the screen shows the placeholder | red | red | green |
 | CL | a clone at p. 20: both views' pages kept, none blank | red | green | green |
+| R1 | a closed Viewer's held flash: gone, flash_gen stays, no timer (rev 2.1, the review's F1) | — | red (flash_gen 2…11, a timer left) | green |
+| R8, R8b | a flash held in `writing` ticks no timer; the build's end leaves none (the review's F2) | — | red (42 ticks a minute) | green |
+| R10 | a held flash goes when its page leaves the previous build: scrolled away, `changed`, a tint | — | green | green |
+| R11 | a held flash on a page whose render fails: on the failed sheet, then cleared | — | green | green |
 
-Every row green twice on the head (`ev/r2-green-1.txt`, `-2.txt`, 40 checks); red runs `ev/r2-red-base.txt` and
+Every row green twice on the head (rev 2.1: `ev/r21-green-1.txt`, `-2.txt`, 47 checks; the review's R1–R9, `review/work/review_probe.py`, twice: `ev/r21-review-1.txt`, `-2.txt`); rev 2.1's rows red on cea7f4d in `ev/r21-red-cea7f4d.txt`; red runs `ev/r2-red-base.txt` and
 `ev/r2-red-r1.txt`.
 
 **Reverts** (`keep-pixels/work/reverts.py`, one replacement each on a copy, `PYTHONDONTWRITEBYTECODE=1`; logs
@@ -230,7 +234,7 @@ R8 the menu acts (H4); R9 no Redrawing row (H5, W1); R10 the flash not re-armed 
 kept (K6); R12 a delivery keeps it (K2); R13 a lost page keeps it (K15); R14 a zoom drops them (H8); R15
 `changed`/`gone` keep them (A1, G1, E1, K12); R17 no waiting row (W1); R18 no run line (W1b, B1); R23 a run in `writing` says the redraw line, not the state's (W1b); R19 the flash
 clears on old pixels (FLASH); R20 This page by `point_under` (C1); R21 a tint in the read keeps them (A2); R22
-nothing kept at reload (K1, K2, K5, H0, K3b and more). Two calls were dropped because their reverts turned no row
+nothing kept at reload (K1, K2, K5, H0, K3b and more). Rev 2.1 (`ev/r21-reverts.txt`): R19 the flash clears on old pixels (FLASH, R8); R24 rev 2's re-arm back (R8, R8b); R25 close keeps a held flash (R1); R26 evict keeps it (R10 scrolled away); R27 a retire keeps it (R10 changed); R28 a tint keeps it (R10 tint); R29 a failed page arms none (R11). Two calls were dropped because their reverts turned no row
 red: a retire of its own on the error path (R3) and an extra push at the error branch's end (R16). `_enter(changed)`
 covers both (R15).
 
