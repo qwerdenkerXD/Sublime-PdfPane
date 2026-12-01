@@ -275,7 +275,10 @@ row red again.
   `_pending_label`), its line breaks kept; cut, it ends "..." (a pending band carries no anchor, so it promises no
   press). A mark queued for removal emits no anchor of its own: its hover is the red band's "will be REMOVED on save,
   ctrl+z to keep it", and no hand promises a press `annot_at` refuses. Rows: annot_probe section 6, five checks
-  (efd5449).
+  (efd5449). **Declared, X-NOTEEDIT-STACK (class 3; the review's F2):** with a note edit pending, the saved note's anchor
+  sits over the green pending band on the same rect, emitted after it in a stable order; both tooltips show the edited
+  text ("edited note, not saved yet" on the band, the plain label on the anchor), nothing is false, and which stacked
+  title Sublime shows is unmeasured. A note edited and then removed shows the removal alone (F3, `decisions2`).
 - **2. Find All's results tab reads "PDF Matches"** (his decision). Only `name:` in `PdfPane Matches.sublime-syntax`,
   as for "PDF": the file name (`matches.SYNTAX`, saved sessions) and the scope `text.pdfpane.matches` stay. No test
   pinned the name; row `test_the_results_tab_reads_pdf_matches_and_nothing_else_moves` (test_wiring) pins the name,
@@ -320,7 +323,8 @@ row red again.
   landing in the park leaves no note" -- each red on b446810. find_line_probe's H-copy and findui_probe's hand-back row
   plant a note string of their own. The README bullet, the VERIFY §8c box (moot: the line it checks is gone) and
   TESTING's positive-control sentence follow (6cad4f1).
-- **6. Six lines** (docs only), each in its section too:
+- **6. Six lines** (docs only), each in its subject's section too (028 under *A page's bands come with its picture
+  (C6)*):
   - **028 declared** (his "Yes, the colour is enough"): a failed page's sheet is a distinct colour; its reason is on
     the console and on the bar until the next clean delivery.
   - **X-BOX25-Q1 declared** (his "Yes, record it"; triage older.md D5, class 3): Enter on a scheme reached less than
@@ -346,6 +350,25 @@ its press, so the hand was a promise nothing kept. (3) A cut pending hover ends 
 rest". (4) The Probe list filters the tab's probes outside a PDF tab, as the palette did, and runs the pick after
 the panel closes. (5) 072's fix covers `say_not_ready`'s loading copy too. (6) Item 5 keeps the note plumbing that
 lost its writer.
+
+**The review (2026-12-01, `~/.claude-scratch/pdfpane/decisions/review.md`): land** -- no class 1-2. Its follow-ups,
+branch `decisions2` off 795d310 (the coordinator's calls: his "Fix it" covers F1; F5 overrules my call (6)):
+- **F1, two more "checking" transients** beside "needs a password" (2535341). Reload or Open while his typed password
+  is checked posted "checking x.pdf's password"; on a declined locked tab, "checking x.pdf". The join now says the tab's
+  own line (`say_own_line`: say_checking's line is on the key); an explicit ask's started probe writes
+  "PdfPane: checking x.pdf..." on the tab's key (`viewer.say_probing`), the verdict's own line replaces it, and every
+  other exit ends it by compare-and-erase (`pdfpane._unprobe` from `_let_go`; `_end_line` shared with `_checked`).
+  A copy only where the key is unseen. Rows: savenet row 992 (a)-(d); 233 #4 a, 916, 921 read "checking X" on the
+  bar (`bar_says`), 234 (c) reads the locked line after Open's verdict. My call: the probe's line moved to the key
+  rather than being dropped, so a slow probe on a big PDF still says something.
+- **F3** (6c41456): a note op whose mark is queued for removal draws nothing; the removal alone shows. Row: annot_probe
+  "a note edited and then removed shows the removal alone".
+- **F5** (ff61c35): findui's landing note is gone -- the state's `note`, act()'s queue field, `_perform`'s and
+  `_said_find_all`'s note branches and the seven resets -- with the rows that planted their own note (find_line H-copy's
+  note half, findui's hand-back row, and matches_probe P7's "a landing's note wins", a third reader). Row: test_wiring
+  `TestTheLandingNoteIsGone`.
+- **F2** declared above (X-NOTEEDIT-STACK); **F6**: 028 in its section, VERIFY's Answered In selection row, README's
+  link bullet (the box he kept). **F4** (two notions of "front" for one rule) is a DRY note, not changed.
 
 ## Smalls: hang()'s cleanup, two calls named, the find fix's D8 finished  *(built 2026-11-30, branch `smalls`)*
 
@@ -3456,7 +3479,8 @@ is in.
 
 **His decisions.** "6. ok" to *draw link boxes and search highlights only on pages whose image has arrived*; and "yes to
 both" (2026-11-24): Q1, a page whose render FAILED keeps its bands, links and notes; Q2, pending (unsaved) marks are
-shown on a page still loading. Spec `~/.claude-scratch/pdfpane/c6/design.md` (round 2 + 2b; spec check
+shown on a page still loading. **Declared, 028** (his "Yes, the colour is enough", 2026-12-01): a failed page's sheet is
+a distinct colour; its reason is on the console and on the bar until the next clean delivery. Spec `~/.claude-scratch/pdfpane/c6/design.md` (round 2 + 2b; spec check
 `c6/speccheck.md` READY with edits; attacks `c6/attack-{placeholder,readers,exemptions}.md`).
 
 **The rule.** A page's phantom shows one of four sheets: a raster, a stretched raster (a zoom's old picture at the new

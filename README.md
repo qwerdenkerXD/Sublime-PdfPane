@@ -67,7 +67,8 @@ position.
 - Copy a picture off the page: right-click it and choose *Copy ▸ Image* —
   see [Copy ▸ Image](#copy--image)
 - Clickable cross-references: a link in the PDF jumps to its page, an
-  external one opens in your browser
+  external one shows its address on hover and asks before it opens in
+  your browser
 - SyncTeX both ways for LaTeX: jump from a `.tex` line to the place it was
   typeset, and click a line of the page to open the source that produced
   it — the right file of a multi-file project, at the right line
