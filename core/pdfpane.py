@@ -651,8 +651,9 @@ def _front(window, explicit=None, activation=False):
                     "PdfPane: %s's password prompt is open below" % name)
             elif checking is not None:
                 # The tab's own line says "checking the password"
-                # (say_checking): copied only where its key is unseen, so
-                # no copy outlives the verdict's "needs a password" (F1).
+                # (say_checking): copied only where its key is unseen (F1),
+                # and there the verdict's line follows the copy when the
+                # check ends (viewer.end_checking_copy, N2).
                 V.say_own_line(view)
         return
     if explicit is None and _declined == view.id():
@@ -726,14 +727,17 @@ def _let_go(ask):
         _CHECKING.pop(ask.view.id(), None)
         _checked(ask)
     _unprobe(ask)
+    V.end_checking_copy(ask.view)
 
 
 def _unprobe(ask):
-    """F1: the one end of say_probing's line, at every exit of an ask that
-    is not shown (_let_go: a withdrawn ask's late verdict, a dropped one, a
-    thread that did not start). Compare-and-erase, as _checked: a verdict's
-    own line ("needs", "could not open", the Viewer's load) is never
-    touched."""
+    """F1: the end of say_probing's line at an exit of an ask that is not
+    shown, within this generation (_let_go: a withdrawn ask's late verdict,
+    a dropped one, a thread that did not start). Compare-and-erase, as
+    _checked: a verdict's own line ("needs", "could not open", the Viewer's
+    load) is never touched. A plugin reload mid-probe is no exit here -- the
+    old generation's verdict never comes -- and the new generation's
+    rebuild_views ends that line (viewer.heal_checking, N1)."""
     _end_line(ask, V.probing_line(ask.path))
 
 
@@ -787,6 +791,9 @@ def _result(ask, back, password, verdict):
         elif _CHECKING.get(view.id()) is ask:
             _CHECKING.pop(view.id(), None)
             _checked(ask)
+        # N2: a "checking" copy posted where the key is unseen is followed
+        # by the verdict's line there (or cleared).
+        V.end_checking_copy(view)
 
 
 def _show(ask, back, again=False):

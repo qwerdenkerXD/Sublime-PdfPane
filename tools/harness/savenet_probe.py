@@ -14557,6 +14557,49 @@ def _():
             BACKEND.gate.set()
 
 
+@row(993)
+def _():
+    # N1 (review 2, class 1): a plugin reload while a check runs. The old
+    # generation's verdict never comes, so the new one must not keep the
+    # check's "checking" line on the tab: the tab is locked, and says so.
+    # (e) an explicit Reload's probe; (e2) his typed password's check.
+    for tag, name, start in (
+            ("(e)", "093 reload probe.pdf", "probe"),
+            ("(e2)", "093 reload check.pdf", "check")):
+        reset()
+        path, view = locked_front(name)
+        if start == "probe":
+            PANELS.cancel()
+            ticks()
+        with held_probes() as works:
+            if start == "probe":
+                reload_tab(view)
+            else:
+                PANELS.answer("not the password")
+            ticks()
+            was = err(view)
+            held = list(works)
+        reloaded(993, "vouched", "314")
+        ticks()
+        mid = err(view)
+        with contextlib.redirect_stdout(io.StringIO()), \
+                contextlib.redirect_stderr(io.StringIO()):
+            for work in held:
+                try:
+                    run_probe(work)
+                except BaseException:
+                    pass
+        ticks()
+        run_for(500)
+        check("row 993 %s a plugin reload mid-%s: the tab says 'needs a "
+              "password' at once, and still after the old verdict's turn"
+              % (tag, "probe" if start == "probe" else "check"),
+              "checking" in was and mid == needs_of(path)
+              and err(view) == needs_of(path),
+              repr((was, mid, err(view))))
+        PANELS.cancel()
+
+
 def probing_of(path):
     return "PdfPane: checking %s..." % os.path.basename(path)
 
@@ -14637,6 +14680,35 @@ def _():
           "the tab's 'checking' line is posted there",
           ran and key == probing_of(path) and during == [probing_of(path)],
           repr((ran, key, during)))
+    # N2 (review 2): the verdict's line follows the copy there, so the
+    # "checking" copy does not stand beside the prompt.
+    check("row 992 (c) and after the verdict the clone's bar is told the "
+          "verdict's line, not left with 'checking'",
+          STATUS[-1:] == [needs_of(path)]
+          and PANELS.shown[-1:] == ["Password for 072 from a clone.pdf:"],
+          repr((STATUS, PANELS.shown[-1:])))
+    PANELS.cancel()
+
+    # (e) N2 for his typed password's check: Reload in the clone joins it;
+    # the copy of "checking the password" is followed by the verdict's.
+    reset()
+    path, view = locked_front("072 clone check.pdf")
+    other = clone(view)
+    with held_probes() as works:
+        PANELS.answer("not the password")
+        WIN.active = other
+        del STATUS[:]
+        ran = reload_tab(other)
+        ticks()
+        during = checking_said()
+        for work in list(works):
+            run_probe(work)
+    ticks()
+    check("row 992 (e) Reload in the clone while his password is checked: "
+          "the copy, then the verdict's line after it",
+          ran and during == [checking_of(path)]
+          and STATUS[-1:] == [needs_of(path)],
+          repr((ran, during, STATUS)))
     PANELS.cancel()
 
     # (d) the probe's ask withdrawn before its verdict (another tab in

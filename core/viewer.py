@@ -14509,12 +14509,58 @@ def say_own_line(view):
     another reason, or still loading -- says its OWN line, its pdfpane_err
     or else its pdfpane status, rather than a composed one (#9, A3-2, A3-3).
     True if it had one. On the bar as a copy only where its key is unseen
-    (post_unless_shown)."""
+    (post_unless_shown); a "checking" line copied so is remembered, for the
+    check's end to follow it (end_checking_copy)."""
     key = "pdfpane_err" if view.get_status("pdfpane_err") else "pdfpane"
     line = view.get_status(key)
-    if line:
-        post_unless_shown(key, line)
+    if line and post_unless_shown(key, line) \
+            and line in checking_lines(view):
+        _CHECKING_COPIED.add(view.id())
     return bool(line)
+
+
+#: N2 (review 2 of the decisions batch): the tabs whose "checking" line was
+#: posted as a transient copy where its key is unseen (a clone, a .tex in
+#: front). Nothing else would follow it, so it stood its 4-5 s beside the
+#: verdict's prompt: end_checking_copy posts the verdict's line after it.
+_CHECKING_COPIED = set()
+
+
+def checking_lines(view):
+    """The tab's two "checking" lines: his typed password's check
+    (say_checking) and an explicit ask's probe (say_probing)."""
+    path = view.settings().get("pdf_pane_path") or ""
+    return (checking_line(path), probing_line(path))
+
+
+def end_checking_copy(view):
+    """N2: a check of `view` has ended (pdfpane._result, _let_go). Where its
+    "checking" line was posted as a copy, the tab's line now follows it --
+    copied where its key is unseen, as the copy was -- or, with the key in
+    sight or no line left, the copy is cleared ('' ends a status
+    message). Nothing when no copy was posted."""
+    if view.id() not in _CHECKING_COPIED:
+        return
+    _CHECKING_COPIED.discard(view.id())
+    line = None
+    if view.is_valid():
+        key = "pdfpane_err" if view.get_status("pdfpane_err") else "pdfpane"
+        line = view.get_status(key)
+    if not (line and post_unless_shown(key, line)):
+        sublime.status_message("")
+
+
+def heal_checking(view):
+    """N1 (review 2, class 1): a keyed tab that a new generation finds
+    saying "checking" -- an explicit ask's probe or his typed password's
+    check of the generation before. That check died with it (its verdict
+    never comes: the probe ends on SystemExit, a retired generation's timers
+    do not run), so the line would stand until his next Reload. The tab is
+    locked, and says so (say_locked). rebuild_views runs it on every view
+    before anything else, the kept tab's branch included."""
+    path = view.settings().get("pdf_pane_path")
+    if path and view.get_status("pdfpane_err") in checking_lines(view):
+        say_locked(view, path)
 
 
 def post_unless_shown(key, line):
@@ -14525,10 +14571,12 @@ def post_unless_shown(key, line):
     says it: a copy doubled it for 4-5 s, and outlived it, as "checking the
     password..." did beside the "needs a password" that came back. A clone
     carries no key of a tab without a Viewer, and a .tex in front none of
-    the PDF's: there it is posted."""
+    the PDF's: there it is posted. True if it was."""
     front = front_view(sublime.active_window())
     if front is None or front.get_status(key) != line:
         sublime.status_message(line)
+        return True
+    return False
 
 
 # What a press that needs the document says on a PdfPane tab with no loaded
@@ -14848,6 +14896,7 @@ def rebuild_views():
     """
     for window in sublime.windows():
         for view in window.views():
+            heal_checking(view)             # N1: no check survives a reload
             if view.settings().get("pdf_pane_path") and stuck(view):
                 # A save of it began under a generation that is gone: it
                 # says so (S-6), and attach, below, leaves it alone (S-4).
