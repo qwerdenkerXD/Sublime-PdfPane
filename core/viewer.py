@@ -4763,8 +4763,12 @@ class Viewer:
         # Keep the old pages only while something will redraw them: in
         # `changed` and `gone` nothing reads until Reload or the file's
         # return, so the previous build's rasters go, and the placeholder
-        # shows (keep-pixels rev 2, the attacks' F1/F4). In `writing` they
-        # stay: the build's end reloads, and their row says it waits.
+        # shows (keep-pixels rev 2, the attacks' F1/F4). A failed reload of
+        # a changed file comes here too: the screen is pushed now, where
+        # master's old phantoms stood over a placeholder sheet until some
+        # other push (the pages on screen are the kept ones, so this push
+        # is that screen's). In `writing` they stay: the build's end
+        # reloads, and their row says it waits.
         if state in (declined.CHANGED, declined.GONE) and self.previous:
             self._retire_previous()
             self.apply_phantoms()
@@ -12581,13 +12585,6 @@ class Viewer:
         self._stopped_at = None         # a landing: the tab reads the file
         boxes_then, self._previous_boxes = self._previous_boxes, {}
         if error:
-            # Nothing of the previous build stays over a file that could
-            # not be read, and the screen says so now: reload() dropped
-            # every raster, but no push came since, so the old phantoms
-            # stood over a sheet that is the placeholder until something
-            # else pushed (master's too, the paths attack).
-            self._retire_previous()
-            self.apply_phantoms()
             # The declined state with its reason (0.3), its line on the
             # state's own key; the claim stays, and this file is not
             # retried by step 5 (failed_at). Master's drop-before-read is

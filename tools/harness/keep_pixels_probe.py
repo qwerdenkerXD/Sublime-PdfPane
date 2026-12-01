@@ -337,6 +337,8 @@ try:
           all(anchors(h) == 0 and band_rows(v, h) == 0 for _p, h in olds),
           "%d old frames, anchors %s" % (
               len(olds), sorted({anchors(h) for _p, h in olds})))
+    settle(lambda: any(v.links_by_page.get(p) for p in v._on_screen()),
+           20.0)                        # the new build's links, read after
     linked = [p for p in sorted(v._on_screen()) if v.links_by_page.get(p)]
     check("K4 the new raster brings its link anchors",
           linked and all(anchors(screen.shown(p)[1]) > 0 for p in linked),
@@ -687,8 +689,10 @@ try:
     replace(B)                              # the build ends
     tick(v, 5, 0.13)
     settle(lambda: landed, 30.0)
+    ok = drawn(v)
+    settle(lambda: not getattr(v, "previous", {}), 10.0)   # the neighbours
     check("A1w the build's end draws the page (no blank, no old after)",
-          drawn(v) and screen.shown(page)[0] == "new"
+          ok and screen.shown(page)[0] == "new"
           and not getattr(v, "previous", {}),
           "%s, kept %s" % (screen.shown(page)[0],
                            sorted(getattr(v, "previous", {}))))
