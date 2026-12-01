@@ -4067,6 +4067,11 @@ class PdfPaneListener(sublime_plugin.EventListener):
 
 # --------------------------------------------------------- viewer commands
 
+class Redrawing(Exception):
+    """A menu press on a page still showing the previous build's raster
+    (PdfPaneBase.layout_point). Its argument is the page, 0-based."""
+
+
 class PdfPaneBase(sublime_plugin.TextCommand):
     """Base for commands that only make sense in a view of a PDF: a PdfPane
     tab, or a Split View clone of one, which does what the tab does, acting
@@ -4127,7 +4132,25 @@ class PdfPaneBase(sublime_plugin.TextCommand):
     def layout_point(self, event):
         """The press, (x, y) in the Viewer's layout: read in this view and,
         in a clone, mapped by the clone's own rows (Place.window_to_layout):
-        the two views' layouts differ where a page's line wraps in one."""
+        the two views' layouts differ where a page's line wraps in one.
+
+        Raises Redrawing on a page still showing the previous build's
+        raster (keep the old pages): every entry's answer there would be
+        the new build's at a point the reader sees the old one at. Every
+        caller takes an exception for "no usable position", so every point
+        entry is hidden there, and the menu's first row says why
+        (PdfPaneIndexNoteCommand)."""
+        x, y = self.raw_layout_point(event)
+        viewer = self.viewer()
+        hit = viewer.layout.point_pt(x, y, viewer.paper_left()) \
+            if viewer.layout is not None else None
+        if hit is not None and viewer.redrawing(hit[0]):
+            raise Redrawing(hit[0])
+        return x, y
+
+    def raw_layout_point(self, event):
+        """layout_point without the previous build's gate: for the row that
+        names it."""
         return self.viewer().place(self.view).window_to_layout(
             (event["x"], event["y"]))
 
@@ -5154,15 +5177,27 @@ class PdfPaneIndexNoteCommand(PdfPaneBase):
     def want_event(self):
         return True
 
+    #: The row over a page still showing the previous build (keep the old
+    #: pages): every point entry below waits for its new raster.
+    REDRAWING = "Redrawing …"
+
     def _pressed_page(self, event):
-        hit = self.point_under(event)
+        viewer = self.viewer()
+        if viewer is None or event is None or viewer.layout is None:
+            return None
+        try:
+            x, y = self.raw_layout_point(event)
+        except Exception:
+            return None
+        hit = viewer.layout.point_pt(x, y, viewer.paper_left())
         return None if hit is None else hit[0]
 
     def is_visible(self, event=None):
         viewer = self.viewer()
         page = self._pressed_page(event)
         shown = (viewer is not None and page is not None
-                 and (viewer.indexing(page) or viewer.scan_coming(page)))
+                 and (viewer.redrawing(page) or viewer.indexing(page)
+                      or viewer.scan_coming(page)))
         # For description(), which may be handed no event -- see
         # _MENU_TARGET. Only a call that HAS one says what was pressed.
         if event is not None:
@@ -5199,6 +5234,10 @@ class PdfPaneIndexNoteCommand(PdfPaneBase):
         page = self._pressed_page(event)
         if page is None:
             page = _MENU_TARGET.get(("index_note", self.view.id()))
+        viewer = self.viewer()
+        if page is not None and viewer is not None \
+                and viewer.redrawing(page):
+            return "%s page %d" % (self.REDRAWING, page + 1)
         row = (self.WORDING if page is None
                else "%s page %d" % (self.WORDING, page + 1))
         waiting = self._waiting(self.viewer(), page)

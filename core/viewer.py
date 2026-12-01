@@ -868,12 +868,16 @@ BAND_RANK_LINK = 5
 # Viewer.sheet() names them (C6): a raster rendered for the current width
 # and colours; an older raster stretched to the new size while a zoom's
 # re-render is on its way; the failed sheet, for a page the render answered
-# without; and the placeholder, a page on its way. Only the placeholder
-# withholds bands (Viewer.bands_held).
+# without; and the placeholder, a page on its way. And a fifth, the previous
+# build's raster, kept over a recompile until the new one lands (keep the
+# old pages, his decision 2026-12-01). The placeholder withholds bands
+# (Viewer.bands_held); the previous build's raster carries none at all
+# (Viewer.bare).
 SHEET_RASTER = "raster"
 SHEET_STRETCHED = "stretched"
 SHEET_FAILED = "failed"
 SHEET_PLACEHOLDER = "placeholder"
+SHEET_PREVIOUS = "previous"
 
 # One colour per probe band, so a press can be reported by what was pressed
 # rather than by where the reader thinks they pressed.
@@ -3620,6 +3624,15 @@ class Viewer:
         # their re-render lands -- see invalidate(stretch=True). Never
         # charged to the cache budget: bounded by the viewport instead.
         self.stale = {}
+        # The previous build's rasters, kept over a recompile until the new
+        # ones land (keep the old pages, his decision 2026-12-01; reload,
+        # _reloaded): only pages near sight, only where the page's box is
+        # the new build's. A picture only -- nothing of ours is drawn on it
+        # and nothing acts on it (bare, redrawing). Charged to the budget in
+        # its page's slot (evict), dropped once scrolled away.
+        self.previous = {}
+        # The boxes those rasters were drawn for, from reload to _reloaded.
+        self._previous_boxes = {}
         self._html = {}             # 0-based page -> memoised phantom html
         # And the header in each page's body, memoised the same way.
         # Everything a title is made of is document-wide, so the memo is
@@ -6073,6 +6086,9 @@ class Viewer:
         src = self.stale.get(i)
         if src is not None:
             return src, SHEET_STRETCHED
+        src = self.previous.get(i)
+        if src is not None:
+            return src, SHEET_PREVIOUS
         if i in self.failed:
             return self.failed_paper, SHEET_FAILED
         return self.placeholder, SHEET_PLACEHOLDER
@@ -6086,7 +6102,7 @@ class Viewer:
         document's. The failed sheet's and the placeholder's are their own
         colours."""
         kind = self.sheet(page)[1]
-        if kind in (SHEET_RASTER, SHEET_STRETCHED):
+        if kind in (SHEET_RASTER, SHEET_STRETCHED, SHEET_PREVIOUS):
             return self.papers.get(page, self.paper)
         if kind == SHEET_FAILED:
             return _failed_paper(self.paper)
@@ -6105,8 +6121,24 @@ class Viewer:
         preview band, its annotations' and its links' anchors come one
         render later, with the picture they point into. The failed sheet
         keeps them (his "yes", 2026-11-24): no picture will ever come
-        there. Read by page_bands and the self-check's line."""
+        there. Read by page_bands and the self-check's line. The previous
+        build's raster carries no band at all (bare)."""
         return self.sheet(page)[1] == SHEET_PLACEHOLDER
+
+    def bare(self, page):
+        """True while `page` shows the previous build's raster: it carries
+        no band at all -- not the flash, the click test's bands or the
+        pending marks the placeholder keeps, because over a picture they
+        would point at what the new build no longer has there. Its edge and
+        its header stay: they are the slot's, the new layout's."""
+        return self.sheet(page)[1] == SHEET_PREVIOUS
+
+    def redrawing(self, page):
+        """Is `page` showing the previous build's raster, its new one on its
+        way? Then nothing acts on a point of it -- a press, a menu entry
+        (pdfpane's layout_point) -- since every answer would be the new
+        build's at a point the reader sees the old one at."""
+        return self.layout is not None and self.bare(page)
 
     def sheet_note(self, page):
         """The self-check's word on `page`'s sheet, after its anchor count:
@@ -6116,6 +6148,8 @@ class Viewer:
         kind = self.sheet(page)[1]
         if kind == SHEET_FAILED:
             return "  (failed)"
+        if kind == SHEET_PREVIOUS:
+            return "  (the previous build's -- redrawing)"
         if not self.bands_held(page):
             return ""
         if self.links_by_page.get(page) or any(
@@ -6807,12 +6841,18 @@ class Viewer:
                     batch = [p for p in batch if p < n]
                     data = {p: url for p, url in data.items() if p < n}
                     stale = not batch
+            # The flash held over the previous build's raster (bare) is
+            # drawn with the new one, for its whole time (below).
+            flash_held = (not stale and self.flash is not None
+                          and self.flash[0] in data
+                          and self.flash[0] in self.previous)
             if not stale:
                 self.cache.update(data)
                 for page in data:
                     self.charged.pop(page, None)
                     self._html.pop(page, None)
                     self.stale.pop(page, None)
+                    self.previous.pop(page, None)
                     # The paper this raster landed on, or, unread, the one
                     # a render of its identity is taken to show: never the
                     # tab's paper now, which a stretched raster of an
@@ -6835,6 +6875,7 @@ class Viewer:
                 for page in lost:
                     self._html.pop(page, None)
                     self.stale.pop(page, None)
+                    self.previous.pop(page, None)
         if dropped == "moved":
             self._pause()
         elif dropped == "claim_gen":
@@ -6875,6 +6916,9 @@ class Viewer:
         else:
             self.unsay("pdfpane_err")
 
+        if flash_held:
+            # Re-armed: the flash's FLASH_MS starts when it can be seen.
+            self._arm_flash()
         self.evict()
         self.apply_phantoms()
         self.update_status()
@@ -6900,7 +6944,7 @@ class Viewer:
         # page it keeps is built -- memoised: the push right after reuses
         # it -- and the second pass decides on exact charges.
         with self.cond:
-            resident = {page: self._charge(page) for page in self.cache}
+            resident = self._resident()
         surely_dropped = set(dropped_for_budget(resident, ranges, budget))
         for page in resident:
             if page not in surely_dropped:
@@ -6915,7 +6959,7 @@ class Viewer:
             # see: sys.getsizeof (_charge) counts what each string holds.
             # The budget is a promise about memory, and it was measuring a
             # different quantity than the one that grows.
-            resident = {page: self._charge(page) for page in self.cache}
+            resident = self._resident()
         dropped = dropped_for_budget(resident, ranges, budget)
         with self.cond:
             # Every charge, the dropped pages' too: that is what K2 reads
@@ -6923,14 +6967,27 @@ class Viewer:
             self.charged.update(resident)
             for page in dropped:
                 self.cache.pop(page, None)
+                self.previous.pop(page, None)
                 self._html.pop(page, None)
             # A stretched raster is only worth its memory while its page is
-            # in a view. Scrolled away, the page comes back re-rendered.
-            for page in [p for p in self.stale
-                         if not any(first - 1 <= p <= last + 1
-                                    for first, last in ranges)]:
-                self.stale.pop(page, None)
-                self._html.pop(page, None)
+            # in a view. Scrolled away, the page comes back re-rendered. So
+            # is the previous build's.
+            for kept in (self.stale, self.previous):
+                for page in [p for p in kept
+                             if not any(first - 1 <= p <= last + 1
+                                        for first, last in ranges)]:
+                    kept.pop(page, None)
+                    self._html.pop(page, None)
+
+    def _resident(self):
+        """{page: bytes} of every raster the budget holds: the cache's, and
+        the previous build's in its page's slot (a page holds one of the
+        two: its delivery retires the previous one). Called with self.cond
+        held."""
+        resident = {page: self._charge(page) for page in self.cache}
+        for page in self.previous:
+            resident.setdefault(page, self._charge(page))
+        return resident
 
     def _drop_saved_rasters(self, pages):
         """A save drew marks into these pages: their rasters, memos and
@@ -6949,7 +7006,7 @@ class Viewer:
         the html quotes the URL, so that is a lower bound. Called with
         self.cond held; `_html.get` is one atomic read of a dict the UI
         thread writes."""
-        url = sys.getsizeof(self.cache[page])
+        url = sys.getsizeof(self.cache.get(page) or self.previous[page])
         html = self._html.get(page)
         if html is not None:
             return url + sys.getsizeof(html)
@@ -6970,6 +7027,7 @@ class Viewer:
         with self.cond:
             self.cache.clear()
             self.stale.clear()
+            self.previous.clear()
             self._html.clear()
             self.failed.clear()
             self.charged.clear()
@@ -9651,6 +9709,11 @@ class Viewer:
             return debug("click at (%.1f, %.1f) landed off the pages"
                          % (x, y))
         page, x_pt, y_pt = hit
+        if self.redrawing(page):
+            # The previous build's picture: every link and note is the new
+            # build's, at a point the reader sees the old one at.
+            return debug("click on page %d, still the previous build's"
+                         % (page + 1))
         debug("click -> page %d at (%.1f, %.1f) pt%s"
               % (page + 1, x_pt, y_pt,
                  (" " + "+".join(sorted(k for k, v in modifiers.items() if v)))
@@ -10590,10 +10653,16 @@ class Viewer:
         screen, for the rest of the session.
         """
         stale = self.flash[0] if self.flash is not None else None
-        self.flash_gen += 1
-        gen = self.flash_gen
         self.flash = (page, rect)
         self.repaint_pages({page} if stale is None else {page, stale})
+        self._arm_flash()
+
+    def _arm_flash(self):
+        """The flash goes FLASH_MS from now; a timer armed before is void
+        (its gen). Armed at flash_at, and again by the delivery that draws
+        a flash held over the previous build's raster (bare)."""
+        self.flash_gen += 1
+        gen = self.flash_gen
         sublime.set_timeout(lambda: self.clear_flash(gen), FLASH_MS)
 
     def clear_flash(self, gen=None):
@@ -12038,6 +12107,8 @@ class Viewer:
         bands, hrefs, titles = [], [], []
         pending = []
         held = self.bands_held(page)
+        if self.bare(page):
+            return bands, hrefs, titles
         palette = self.bands_for(page)
 
         def add(rect_list, width_pt, src, href, pad=0.5, rank=BAND_RANK_TEX,
@@ -12211,10 +12282,16 @@ class Viewer:
             # new size (his Q4), and keeps its colours through an invert or
             # a scheme change (R6) until the Reload or the put-back.
             kept = self._all_rasters()
+            previous = dict(self.previous)
         else:
             kept = self._on_screen_rasters() if stretch else {}
+            # The previous build's rasters as a stretch keeps any: near
+            # sight, still the previous build's. A tint drops them.
+            previous = self._on_screen_rasters(self.previous) if stretch \
+                else {}
         self._drop_rasters()
         self.stale = kept
+        self.previous = previous
         self.apply_width()
         self.apply_phantoms()
         self.restore_anchor()
@@ -12228,7 +12305,16 @@ class Viewer:
             kept.update(self.cache)
         return kept
 
-    def _on_screen_rasters(self):
+    def _all_sheets(self):
+        """Every page showing a picture now: _all_rasters and the previous
+        build's."""
+        kept = self._all_rasters()
+        with self.cond:
+            for page, url in self.previous.items():
+                kept.setdefault(page, url)
+        return kept
+
+    def _on_screen_rasters(self, sheets=None):
         """The rasters of the pages in view and one either side, for a
         stretch -- whatever those pages show NOW: a finished raster, or one
         already stretched by a zoom whose re-render has not landed, so two
@@ -12242,9 +12328,10 @@ class Viewer:
         kept = {}
         near = {near for page in self._on_screen()
                 for near in (page - 1, page, page + 1) if near >= 0}
+        sheets = (self.cache, self.stale) if sheets is None else (sheets,)
         with self.cond:
             for page in sorted(near):
-                url = self.cache.get(page) or self.stale.get(page)
+                url = next((s[page] for s in sheets if page in s), None)
                 if url:
                     kept[page] = url
         return kept
@@ -12297,7 +12384,16 @@ class Viewer:
         self._before_reload = (self.claim, self._marks_to_warn())
         for place in self.live_places():
             place.hold_anchor(place.reader_anchor())
+        # Keep the old pages (his decision 2026-12-01): what the pages near
+        # sight show now -- finished, stretched or kept from a reload before
+        # -- stays on screen as the previous build's, until each new raster
+        # lands; _reloaded keeps those whose box the new build keeps. The
+        # rest goes, as it always did.
+        previous = self._on_screen_rasters(self._all_sheets())
+        boxes = {page: self.layout.boxes[page] for page in previous}
         self._drop_rasters()
+        self.previous = previous
+        self._previous_boxes = boxes
         self._drop_text()
         # Nothing reads until the reload claims, and poll posts nothing.
         self._enter(declined.RELOADING, self.disk[1])
@@ -12441,7 +12537,14 @@ class Viewer:
         # left behind would park every later find for good (B10).
         self._reload_hold = "failed" if error else None
         self._stopped_at = None         # a landing: the tab reads the file
+        boxes_then, self._previous_boxes = self._previous_boxes, {}
         if error:
+            # Nothing of the previous build stays over a file that could
+            # not be read: the pages go blank at the next push, as master's.
+            with self.cond:
+                for page in list(self.previous):
+                    self.previous.pop(page, None)
+                    self._html.pop(page, None)
             # The declined state with its reason (0.3), its line on the
             # state's own key; the claim stays, and this file is not
             # retried by step 5 (failed_at). Master's drop-before-read is
@@ -12493,6 +12596,16 @@ class Viewer:
         # rendering, not of the document, and re-measuring it costs a frame.
         self.layout = Layout(boxes, chrome=chrome)
         self.geometry_stamp = stamp
+        # The previous build's rasters stay only on a page the new build
+        # still has, at the box they were drawn for: its size, its crop
+        # offset and its /Rotate (PageBox equality). A page turned, resized
+        # or past the new end goes to the placeholder; a page new in this
+        # build was never kept.
+        with self.cond:
+            for page in list(self.previous):
+                if page >= len(boxes) or boxes_then.get(page) != boxes[page]:
+                    self.previous.pop(page, None)
+                    self._html.pop(page, None)
         if self.search is not None:
             # A session built against the old document walks pages that no
             # longer exist, or never reaches the ones that appeared: after a

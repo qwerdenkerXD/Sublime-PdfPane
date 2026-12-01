@@ -5743,10 +5743,12 @@ class TestClones(unittest.TestCase):
             if isinstance(cls, ast.ClassDef) for fn in cls.body
             if isinstance(fn, ast.FunctionDef)
             and "window_to_layout" in _refs(fn))
-        self.assertEqual(converting, ["PdfPaneBase.layout_point",
+        self.assertEqual(converting, ["PdfPaneBase.raw_layout_point",
                                       "PdfPanePageClickCommand.clicked",
                                       "PdfPanePageClickCommand.run"])
         self.assertIn("place(self.view).window_to_layout(",
+                      _code(self.PANE["PdfPaneBase.raw_layout_point"]))
+        self.assertIn("self.raw_layout_point(event)",
                       _code(self.PANE["PdfPaneBase.layout_point"]))
         self.assertIn("from_clone", _refs(self.VIEWER["Place.window_to_layout"]))
         for name in ("Viewer.clone_range", "Viewer.from_clone"):
@@ -7698,7 +7700,7 @@ class TestOtherDistro(unittest.TestCase):
 # What a page's sheet and its bands are read from: `papers` is the paper each
 # raster landed on, which picks its bands' palette (Viewer.page_paper), so its
 # writers drop the memo too.
-_SHEET = ("cache", "stale", "failed", "papers")
+_SHEET = ("cache", "stale", "failed", "papers", "previous")
 _SHEET_WRITE_METHODS = {
     "pop", "clear", "update", "add", "discard", "setdefault", "popitem",
     "remove", "difference_update", "intersection_update",
@@ -7740,17 +7742,26 @@ def _drops_memo(function):
     return False
 
 
+def _kept_after_drop(statement):
+    """`self.stale = <x>` or `self.previous = <x>`, no call in <x>."""
+    return (isinstance(statement, ast.Assign) and len(statement.targets) == 1
+            and _self_attr(statement.targets[0],
+                           ("stale", "previous")) is not None
+            and not any(isinstance(n, ast.Call)
+                        for n in ast.walk(statement.value)))
+
+
 def _invalidate_form(block, index):
-    """invalidate's form: `self.stale = <x>` directly after a
-    `self._drop_rasters()` statement in the same block, with no call
-    between them (none in <x> either)."""
-    statement = block[index]
-    if index == 0 or not isinstance(statement, ast.Assign) \
-            or len(statement.targets) != 1 \
-            or _self_attr(statement.targets[0], ("stale",)) is None \
-            or any(isinstance(n, ast.Call) for n in ast.walk(statement.value)):
+    """invalidate's form: `self.stale = <x>` and `self.previous = <x>`
+    directly after a `self._drop_rasters()` statement in the same block,
+    with no call between them (none in <x> either): the memo was just
+    cleared whole (invalidate; reload keeps the previous build's)."""
+    if index == 0 or not _kept_after_drop(block[index]):
         return False
-    before = block[index - 1]
+    at = index - 1
+    while at > 0 and _kept_after_drop(block[at]):
+        at -= 1
+    before = block[at]
     return (isinstance(before, ast.Expr) and isinstance(before.value, ast.Call)
             and _self_attr(before.value.func, ("_drop_rasters",)) is not None
             and not before.value.args and not before.value.keywords)
@@ -7842,6 +7853,10 @@ class TestTheSheetIsAMemoInput(unittest.TestCase):
         "_drop_saved_rasters": "a save drops the saved pages' rasters",
         "invalidate": "a zoom keeps the stretched pages, after "
                       "_drop_rasters",
+        "reload": "keeps the previous build's rasters near sight, after "
+                  "_drop_rasters",
+        "_reloaded": "drops the previous build's rasters the new build "
+                     "cannot keep",
     }
 
     @classmethod
