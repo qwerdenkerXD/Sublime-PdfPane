@@ -4937,6 +4937,9 @@ STATE = {
                "_bar_trouble": "carried",
                "_discovery_waiters": "restart", "_failed_at": "carried",
                "_hidden_panels": "restart", "_locked": "carried",
+               # A posted "checking" copy to follow (N2): a reload ends
+               # every check (heal_checking), so a new one starts empty.
+               "_CHECKING_COPIED": "restart",
                "_places": "restart", "_places_dirty": "restart",
                "_CACHE_SAID": "restart",
                "_reading": "carried", "_scheme_candidate": "restart",
