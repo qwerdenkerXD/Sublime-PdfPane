@@ -178,6 +178,10 @@ row red again.
   - In place too: the count's wording and R20's "in front" question (*The find line's count*), X-RECEIPT-SAMESIZE
     (*Rule R*), X-W1-KILLED's restructure, and box 25's Q1 line now say his answers.
 
+**The gate** (`fwd-clamp/bin/runall.sh`, MemoryMax=2000M, the Windows mutool.exe 1.28.5 set): on 0470054 suite 2064
+tests OK, probes 64, failing 2 (savenet_probe, matches_probe: the four rows above, fixed in acb98ab); on a5f85c1 suite
+2064 tests OK; probes 64, failing 0; NOT RUN lines: 0; tmp left 14; pycache left 0 (`fwd-clamp/blogs/decisions2/`).
+
 **My calls (for him to overrule).** (1) "The edit's band" read as the pending band: green, a change still to be
 saved; no fourth colour. (2) A queued removal loses its hand too, not only its tooltip: `annot_at` already refused
 its press, so the hand was a promise nothing kept. (3) A cut pending hover ends "..." with no "click to read the
