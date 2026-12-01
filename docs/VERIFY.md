@@ -34,7 +34,7 @@ left, each answerable by a run of that rig (`../PdfPane-Rig`, frozen since
 2026-10-14) on its clean profile once its next build step (stage 1b) is in.
 Its first batch (2026-10-10) answered five, narrowed two, and found that a PDF
 tab never wears a project's scheme. Boxes marked [dev rig] are the dev rig's
-(`../PdfPane-DevRig`), the small rig agents drive while building: 33 are
+(`../PdfPane-DevRig`), the small rig agents drive while building: 34 are
 open, and Copy ▸ Image's jobs ran on it.
 Skip them in a sitting; a run that settles one moves it to
 *Answered* like any tick. Section 2 is gone from this list: it was a design
@@ -1244,6 +1244,21 @@ master 115adf5 (2026-12-01: one mutool at a time; PLAN). What is left for you is
       value), and `whites-Mariana.png`, `whites-Monokai.png`, `whites-Breakers.png` (the white pages without text, and
       pictures p15 and p16). **Working:** readable is never harder to read than scheme, and a page it moves reads
       better where it went.
+
+## 22. Keep the old pages across a recompile — new, 2026-12-01
+
+PLAN, *Keep the old pages across a recompile*. Measured headless only; Sublime's own
+drawing is unseen.
+
+- [ ] [dev rig] **KP-LIVE: no blank page in sight at a recompile** (4215 and 4213,
+      recorded): a 300-page build at p. 150, a rebuild copied over it. **Working:** the
+      page box never shows the scheme's background; the old page, then the new one, with
+      no frame between (master: 200–450 ms of background). `frames` over the page's box.
+- [ ] **Your eye, on a recompile of your own LaTeX** (latexmk, a change that moves
+      text). **Looks like:** the page you read stays up, then changes to the new build;
+      a right-click on it before that shows only *Redrawing … page N* (or *Waiting …
+      page N: the PDF on disk is not complete* while latexmk's next pass writes); a forward
+      search after the build flashes once the new page is there.
 
 ## 7. Before release (M5), and only then
 
