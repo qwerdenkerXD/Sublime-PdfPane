@@ -561,6 +561,71 @@ check("including the blank line between two remarks",
 check("and a long paragraph is still wrapped inside them",
       all(len(part) <= V.ANNOT_TOOLTIP_COLS + 12
           for part in label.split("\n")))
+
+# ----------------------------------------------------------------------
+# 6. a pending mark looks like what the save will do (UX #5, #6, #7)
+# ----------------------------------------------------------------------
+# His "fix all three", 2026-12-01. An edit is not a removal, so it wears
+# the band of a change still to be saved, never the red one; a new note's
+# hover is wrapped like every other note's; and a mark queued for removal
+# says so on hover -- its old anchor, whose press annot_at refuses, no
+# longer covers the red band with the note's plain label.
+v3.cache[0] = v3.placeholder
+w3, h3 = v3.layout.page_size(0)
+
+
+def pending_bands(viewer):
+    viewer._html.pop(0, None)
+    out = viewer.page_bands(0, w3, h3)
+    return list(zip(*out)) if out[0] else []
+
+
+palette3 = v3.bands_for(0)
+if kept:
+    v3.pending = [V.PendingMark("note", kept[0], text="an edit of it",
+                                base=kept[0].contents)]
+    marks = [(b, t) for b, href, t in pending_bands(v3)
+             if href is None and t and "edited note" in t]
+    check("an edited note wears the pending band, not the red one",
+          marks and all(b[-1] == palette3["pending"] for b, _t in marks),
+          "%d band(s), %s" % (len(marks), [
+              "pending" if b[-1] == palette3["pending"] else
+              "removing" if b[-1] == palette3["removing"] else "other"
+              for b, _t in marks]))
+else:
+    check("an edited note wears the pending band, not the red one", False,
+          "NOT RUN: no note read")
+
+LONG_NEW = ("a new note of mine, " * 30).strip() + "\nits second line"
+v3.pending = [V.PendingMark("add", PageAnnotation(
+    0, "Text", [(300.0, 300.0, 318.0, 318.0)], LONG_NEW))]
+new_titles = [t for _b, href, t in pending_bands(v3)
+              if href is None and t and "not saved yet" in t]
+check("a new note's hover is wrapped",
+      new_titles and len(new_titles[0].split("\n")) > 3 and all(
+          len(part) <= V.ANNOT_TOOLTIP_COLS + 12
+          for part in new_titles[0].split("\n")),
+      "longest %d cols" % max(len(p) for p in new_titles[0].split("\n"))
+      if new_titles else "no title")
+check("and keeps the note's own line break",
+      new_titles and new_titles[0].split("\n")[-1] == "its second line",
+      repr(new_titles[0].split("\n")[-1]) if new_titles else "")
+
+if kept:
+    v3.pending = [V.PendingMark("remove", kept[0],
+                                base=kept[0].contents)]
+    titled = [(href, t) for _b, href, t in pending_bands(v3) if t]
+    check("a mark queued for removal says so on hover, and only that",
+          titled and all("will be REMOVED" in t for _h, t in titled),
+          str([t.split("\n")[0] for _h, t in titled]))
+    check("and offers no hand a press would refuse",
+          not [h for h, _t in titled if h == V.CLICK_HREF]
+          and v3.annot_at(0, 129.0, 129.0) is None,
+          str([h for h, _t in titled]))
+else:
+    check("a mark queued for removal says so on hover, and only that",
+          False, "NOT RUN: no note read")
+v3.pending = []
 shutil.rmtree(tmp2, ignore_errors=True)
 
 print()

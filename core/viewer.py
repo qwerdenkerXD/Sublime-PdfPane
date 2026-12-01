@@ -620,19 +620,37 @@ def unchanged(base, now, contents):
 
 
 def _pending_label(mark):
-    """What an unsaved change says on hover. It says what will happen."""
+    """What an unsaved change says on hover. It says what will happen.
+
+    Wrapped and capped as an annotation's own tooltip is (_tooltip): a new
+    note's hover is the only place its text shows before a save, and one
+    enormous line of it was what a reader got (UX #7, his "fix all three",
+    2026-12-01). Cut, it says so and promises no press: a pending band
+    carries no anchor, and the press on a saved note is its own."""
     annot = mark.annot
-    text = " ".join((annot.contents or "").split())
     if mark.op == "remove":
         head = ("%s -- will be REMOVED on save, ctrl+z to keep it"
                 % annot.kind)
-        return head if not text else head + "\n" + text
+        return _tooltip(head, annot.contents, "...")
     if mark.op == "note":
         head = "%s -- edited note, not saved yet" % annot.kind
-        new = " ".join((mark.text or "").split())
-        return head if not new else head + "\n" + new
+        return _tooltip(head, mark.text, "...")
     head = "%s -- not saved yet, ctrl+s to keep it" % annot.kind
-    return head if not text else head + "\n" + text
+    return _tooltip(head, annot.contents, "...")
+
+
+def _tooltip(head, body, more):
+    """`head` on a line of its own, then `body` wrapped to
+    ANNOT_TOOLTIP_COLS with its own line breaks kept (_wrap), at most
+    ANNOT_TOOLTIP_LINES lines and then `more`. Just `head` for an empty
+    body. The one shape of every mark's hover, saved or pending."""
+    if not (body or "").strip():
+        return head
+    lines = [head] + _wrap(body, ANNOT_TOOLTIP_COLS)
+    if len(lines) > ANNOT_TOOLTIP_LINES:
+        lines = lines[:ANNOT_TOOLTIP_LINES]
+        lines.append(more)
+    return "\n".join(lines)
 
 
 def _annot_label(annot, text=None):
@@ -663,11 +681,7 @@ def _annot_label(annot, text=None):
     # the colon of the author info. The first line might be missed
     # otherwise."* A note's first line is the one that decides whether the
     # reader clicks, and it was arriving as the tail of a caption.
-    lines = [head + ":"] + _wrap(body, ANNOT_TOOLTIP_COLS)
-    if len(lines) > ANNOT_TOOLTIP_LINES:
-        lines = lines[:ANNOT_TOOLTIP_LINES]
-        lines.append("... click to read the rest")
-    return "\n".join(lines)
+    return _tooltip(head + ":", body, "... click to read the rest")
 
 
 _LONG_MONTHS = ("January", "February", "March", "April", "May", "June",
@@ -12100,8 +12114,11 @@ class Viewer:
             for mark in self.pending:
                 if mark.annot.page != page or mark.stale:
                     continue            # a hidden op is shown nowhere (M3)
-                src = (palette["pending"] if mark.op == "add"
-                       else palette["removing"])
+                # Red only for a mark on its way OUT: an edited note stays
+                # (UX #6, his "fix all three", 2026-12-01), so it wears
+                # the band of a change still to be saved.
+                src = (palette["removing"] if mark.op == "remove"
+                       else palette["pending"])
                 for rect in mark.annot.rects:
                     add([rect], width_pt, src, None,
                         rank=BAND_RANK_ANNOT, title=_pending_label(mark))
@@ -12112,6 +12129,12 @@ class Viewer:
             for annot in annots:
                 text = self.text_of(annot)
                 if not text.strip():
+                    continue
+                # A mark queued for removal is the red band's alone, whose
+                # hover says it goes (UX #5, his "fix all three",
+                # 2026-12-01): its own anchor carried the note's plain
+                # label over it, and a hand annot_at refuses to act on.
+                if self.marked_for_removal(annot):
                     continue
                 for rect in annot.rects:
                     add([rect], width_pt, BAND_ANNOT, CLICK_HREF,
