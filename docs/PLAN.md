@@ -106,6 +106,142 @@ step in `flush_pending` (fixed), and five naming calls on views that have no
 file at all — the find diagnostics, the SyncTeX status, the extracted-text
 output and the two self-check views. Nothing else to do.
 
+## Keep the old pages across a recompile  *(built 2026-12-01, branch `keep-pixels`)*
+
+**His decision (2026-12-01): "Keep the old pages".** A reload of a PDF rewritten on disk keeps the previous build's
+page images on screen until each new one lands, as live-reload viewers do. He accepted that a recompile can move
+content between pages, so for a moment a page may show the old layout. This answers the question the zoom fix of
+2026-09-11 left him (*A zoom no longer blanks the page*, below). **His answers to the design's questions
+(2026-12-01):** the menu row stays "Redrawing … page N"; "No marker"; his unsaved marks on a kept page are hidden
+until the new page lands ("Hide until the new page lands").
+
+Design: `~/.claude-scratch/pdfpane/keep-pixels/design.md` rev 2 (rev 1 `design-rev1.md`). It was attacked from
+two angles, `attack-truth.md` and `attack-paths.md`, and the coordinator settled their findings. Evidence:
+`keep-pixels/ev/` (rev 2's files start `r2-`).
+
+**The rule.** A fifth sheet, the previous build's raster (`SHEET_PREVIOUS`, `Viewer.previous`): the picture page *i*
+showed in the build before. It is shown in slot *i* of the new layout only while something is on its way to replace
+it: the read, the render, or the end of the build writing the PDF. It is only a picture: nothing of ours is drawn on
+it, and nothing acts on a point of it.
+- **Near sight only.** At `reload()` the page is on screen in some view, or one page either side of it (the zoom's
+  bound). What those pages show is kept: a finished raster, a stretched one, or one kept from the reload before.
+- **The same box.** The page still exists in the new build, and its `PageBox` (width, height, crop offset,
+  `/Rotate`) equals the box the raster was drawn for. Otherwise the page shows the placeholder; it is never
+  stretched or letterboxed. Pages past a shorter end are dropped, and pages new in this build were never kept.
+- **Retired, the screen pushed,** where nothing will redraw it:
+  - `changed` and `gone` (`_enter` → `_retire_previous`);
+  - a failed reload (`_reloaded`'s error path, which now pushes in every case: on master the screen kept the old
+    phantom over a placeholder sheet until some other push came);
+  - a failed render (the failed sheet replaces it);
+  - a tint change, during the read or after it;
+  - scrolled out of sight, the budget, a new Viewer.
+  
+  While the build writes (`writing`) it stays: the build's end reloads.
+- **Nothing of ours on it** (`Viewer.bare`, `page_bands` returns empty):
+  - no hits, Find All's preview band, link anchors, note hit areas or click-test bands;
+  - his unsaved marks are hidden (his answer);
+  - the forward flash is held, then drawn with the new raster for its whole 1.4 s. `clear_flash` re-arms while the
+    page is bare, so a render slower than 1.4 s no longer loses it.
+  
+  The edge and the header stay; they are the new layout's slot. There is no marker (his answer).
+- **Nothing acts on a point of it** (`Viewer.redrawing`):
+  - a press takes only the focus;
+  - `PdfPaneBase.layout_point` raises `Redrawing`, so every point entry of the menu is hidden there;
+  - the disabled first row reads "Redrawing … page N" (his), or "Waiting … page N: the PDF on disk is not
+    complete" in `writing` ("… is changing" while paused): what PdfPane observed, as WRITING's lines say it;
+  - a point entry's run that meets such a page, because its menu opened before the reload landed, says
+    "PdfPane: page N is being redrawn -- try again in a moment", or in `writing`, `reloading` and paused that state's
+    own line through the run's disk check (`said_redrawing`, first in each run);
+  - Copy ▸ This page stays, and in a clone takes the page pressed (`raw_page`).
+  
+  `Viewer.kept_waits` gives the row and the self-check's page line their reason.
+- **Within the budget:** a kept page counts in its page's slot (`_resident`), and its delivery retires it.
+
+**Measured** (headless, real mutool 1.23.10, the harness's buffer and phantoms, not Sublime's; the 296-page fixture
+article at p. 150, 900×800 viewport, page 808 px wide):
+
+| | first recompile | the next five |
+| --- | --- | --- |
+| master: page in sight blank | 439–611 ms | 58–218 ms |
+| branch: page in sight blank | 0 ms | 0 ms |
+| branch: previous build shown instead | 207–688 ms | 57–267 ms |
+
+- At the landing, 3 pages are kept (0.92 MB of data: URLs, plus their memo html).
+- The landing push re-adds 37 of 296 phantoms on both master and the branch.
+
+**My calls (for him to overrule):** near sight only, not the whole cache; a changed box drops the picture; a copy of
+another PDF over the file is treated as a rebuild (nothing cheap tells them apart); the click test's bands and the
+flash are hidden on the old picture, the flash held and re-armed; the header, the edge and Copy ▸ This page stay;
+the writing row's wording "Waiting … page N: the PDF on disk is not complete" (not "being written": WRITING also
+covers a cut file and page text over the PDF); the flash's re-arm is a timer that re-arms
+every 1.4 s while its page is still the old build's (one timer site, as TestNoNewTimers counts, but it ticks while
+the build writes; the coordinator's fix).
+
+**Declared residues (class 3 under his severity rule):**
+- X-KEEP-MOVED (his accepted moment): until its render lands a kept page shows the old content of its slot; while
+  the build writes, until the build ends. Real latexmk, measured by the attack: the page in sight was drawn in
+  105–235 ms in 15 of 15 runs, and the kept neighbours stayed through the next pass in 8 of 15 (2.4–3.3 s).
+- X-KEEP-COPY: a different PDF of the same boxes copied over the file shows its predecessor's pictures near sight
+  until each lands.
+- X-KEEP-PENDING (his answer): an unsaved mark on a kept page is hidden until the page lands. With unsaved marks the
+  tab asks before it reloads, so this follows only his own Reload.
+- X-KEEP-HEADER: the header above a kept page names the new build's section for that slot.
+- X-KEEP-THISPAGE: Copy ▸ This page over a kept page copies the new build's text.
+- X-KEEP-SLOW: on a slow page the old picture, its hidden entries and a held flash last as long as the render, and
+  while the build writes, until it ends.
+- X-KEEP-WRITING-AWAY: in `writing` no delivery comes, so a kept page scrolled away stays until the build's reload.
+
+**Not measured:** in Sublime, whether re-adding a phantom with the same data: URL draws without a blank frame
+(inferred yes: every find step does it). The row for the rig: recompile at p. 150 by copying the file over, on 4215
+and 4213, recorded; the page box must never show the scheme's background.
+
+**Rows** (`tools/harness/keep_pixels_probe.py`; the fixtures are built by
+`tests/fixtures/build-keep-pixels-fixtures.py`, or `KP_FIX` names them, NOT RUN without pdflatex):
+| row | what | b446810 | 93a790d (rev 1) | head |
+| --- | --- | --- | --- | --- |
+| K1, K5 | no blank frame in sight, first and five rebuilds | red (439 ms; 64–165 ms) | green | green |
+| K2 | old, then new, then nothing kept | red | green | green |
+| K3/K3b, H0–H4 | no band, anchor, flash, mark, press or point entry on old pixels | H0, K3b red; the rest guards | green | green |
+| H5, H6 | the "Redrawing … page 150" row; the entries back after | guard | green | green |
+| H7, H8 | a held flash re-armed at the landing; a zoom keeps the page old | red | green | green |
+| K6–K15 | near sight, scrolled away, box, count, failed reload, tint, budget, failed page | K9, K14 red; the rest guards | green | green |
+| W1, W1b | in `writing`: the "Waiting …" row, the state's own run line, the self-check | red | red | green |
+| A1, G1, G1b | `changed` / `gone`: no old picture, no row, entries offered; the file back draws | guards | red | green |
+| A1w | the build's end draws the page | guard | green | green |
+| B1 | a run over a kept page says it is being redrawn | red (it acts) | red ("no link there") | green |
+| FLASH | a flash held past FLASH_MS is drawn with the raster, then cleared | red | red | green |
+| C1 | Copy ▸ This page in a clone takes the kept page pressed | red | red | green |
+| A2 | a tint during the read drops the kept pages | guard | red | green |
+| RD | a push during the read shows the previous build | red | green | green |
+| E1 | after a failed reload the screen shows the placeholder | red | red | green |
+| CL | a clone at p. 20: both views' pages kept, none blank | red | green | green |
+
+Every row green twice on the head (`ev/r2-green-1.txt`, `-2.txt`, 40 checks); red runs `ev/r2-red-base.txt` and
+`ev/r2-red-r1.txt`.
+
+**Reverts** (`keep-pixels/work/reverts.py`, one replacement each on a copy, `PYTHONDONTWRITEBYTECODE=1`; logs
+`ev/rv-*.txt`): every one red somewhere: R1 `bare` never (K3, K3b, H1–H5); R2 no box filter (K8, K9; the probe dies at K10,
+IndexError); R4 a tint keeps them (K13); R5 kept when scrolled away (K7); R6 not charged (K14); R7 a press acts (H3);
+R8 the menu acts (H4); R9 no Redrawing row (H5, W1); R10 the flash not re-armed at the landing (H7); R11 every page
+kept (K6); R12 a delivery keeps it (K2); R13 a lost page keeps it (K15); R14 a zoom drops them (H8); R15
+`changed`/`gone` keep them (A1, G1, E1, K12); R17 no waiting row (W1); R18 no run line (W1b, B1); R23 a run in `writing` says the redraw line, not the state's (W1b); R19 the flash
+clears on old pixels (FLASH); R20 This page by `point_under` (C1); R21 a tint in the read keeps them (A2); R22
+nothing kept at reload (K1, K2, K5, H0, K3b and more). Two calls were dropped because their reverts turned no row
+red: a retire of its own on the error path (R3) and an extra push at the error branch's end (R16). `_enter(changed)`
+covers both (R15).
+
+`tests/test_wiring.py`:
+- C6 counts `previous` among the sheet collections, and `reload`, `_reloaded` and `_retire_previous` among its
+  writers;
+- the clone pin names `raw_layout_point`;
+- `test_the_previous_builds_gate_has_two_ways_round` pins the callers of `raw_layout_point` (`layout_point`,
+  `raw_page`) and of `raw_page` (the menu row, Copy ▸ This page, `said_redrawing`), and pins that the run of every
+  point entry calls `said_redrawing`.
+
+The slower runs shared the machine with another agent's gate. Every revert red twice is not claimed: one run each.
+
+**The gate:** see the next commit.
+
 ## His decisions of 2026-12-01: the mark looks, "PDF Matches", one Probe entry, the bar noise, In selection gone, six lines  *(built 2026-12-01, branch `decisions`)*
 
 Each item re-found open on b446810 first. Rows red on b446810 and green after (twice), each fix reverted once and its
@@ -7565,7 +7701,7 @@ a premise this file and the code's comments rest on in many places. All of it is
   the keys bound and the restore rule. It was designed first, as a rule should be — the
   rig measured which commands Sublime reveals for, and the answer is not guessable from
   the kind of event (`expand_selection` reveals, `select_all` does not).
-* **Nothing from the §8 round is waiting on him** (item 3 still holds older decisions of his: the recompile pixels, pyyaml, the annotation-on-a-link tooltip). He settled all five on 2026-09-23, under *"Decided by
+* **Nothing from the §8 round is waiting on him** (item 3 still holds older decisions of his: pyyaml, the annotation-on-a-link tooltip; the recompile pixels he decided 2026-12-01, *Keep the old pages across a recompile*). He settled all five on 2026-09-23, under *"Decided by
   him"* and *"Decided too"*: In Selection stays as it is (his reasoning names the real gap,
   page text selection), a foreign panel is swapped for the find panel, ctrl+i in the field
   stays Sublime's, copied text leaves the two ambiguous accents standing, and `fold`'s
@@ -8874,8 +9010,7 @@ day**: see *"A page mutool stops at no longer takes the document's text with it"
      cannot show a multi-line note although its caption promises one. Two candidates,
      neither chosen: make the `pdfpane_note` output panel editable, or a phantom preview
      beside the input (which would bring VERIFY §4's dropped presses back).
-3. **Decisions waiting for him:** whether a recompile should keep the previous build's
-   pixels until the new ones land (the zoom fix deliberately left it); pyyaml as a test
+3. **Decisions waiting for him:** pyyaml as a test
    dependency; **whether an annotation lying on a link should own the tooltip** (moved
    here from `docs/VERIFY.md` §2 on 2026-10-01, because it is a decision and not a check:
    the press is fixed — `click()` asks `annot_at` before `_link_at` — but the tooltip is
@@ -10428,6 +10563,9 @@ review listed the **recompile** with the zoom, and it stays as it was — delibe
 as a question for him rather than a default: showing the previous build's pixels until
 the new ones land is what live-reload viewers do, but a recompile can move content from
 one page to another, and a stale page that is *plausible* is worse than a blank one.
+**He decided it 2026-12-01: "Keep the old pages"** (*Keep the old pages across a recompile*,
+above): kept near sight, only at an unchanged box, only while something redraws them, and
+with nothing of ours drawn on them or acting on them.
 
 12 checks in `ui_probe.py`; every one fails under a break aimed at it. Two of the breaks
 first went unexercised — one by a wrong anchor in the revert script, one because no break
