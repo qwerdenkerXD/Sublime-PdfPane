@@ -907,6 +907,24 @@ class TestPageSyntax(unittest.TestCase):
             self.assertIn('\nPAGE_SYNTAX = "PdfPane Pages.sublime-syntax"\n',
                           fh.read())
 
+    def test_the_results_tab_reads_pdf_matches_and_nothing_else_moves(self):
+        """Find All's results tab wears the matches syntax, and the bar
+        shows its `name:` there as on a PDF tab: "PDF Matches" (his
+        decision, 2026-12-01). Only the name, as for "PDF": the file name
+        is what matches.SYNTAX finds and a saved session holds, and the
+        scope is the one its rules and the schemes colour."""
+        with open(src("PdfPane Matches.sublime-syntax"),
+                  encoding="utf-8") as fh:
+            text = fh.read()
+        self.assertEqual(re.findall(r"(?m)^name:\s*(.*?)\s*$", text),
+                         ["PDF Matches"])
+        self.assertEqual(re.findall(r"(?m)^scope:\s*(\S+)\s*$", text),
+                         ["text.pdfpane.matches"])
+        self.assertRegex(text, r"(?m)^hidden:\s*true\s*$")
+        with open(src("matches.py"), encoding="utf-8") as fh:
+            self.assertIn('\nSYNTAX = "PdfPane Matches.sublime-syntax"\n',
+                          fh.read())
+
     def rules(self):
         """(pattern, scope) for every match rule, in order."""
         rules = re.findall(r"(?m)^\s+- match:\s*'([^']+)'\s*\n\s+scope:\s*(\S+)",

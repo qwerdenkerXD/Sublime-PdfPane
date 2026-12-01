@@ -25,8 +25,14 @@
 # core/matches.py assigns it by resource path, found through
 # find_resources, as viewer.page_syntax() does for the page lines.
 # `hidden: true` keeps it out of the syntax menu and the command palette.
+#
+# `name` is what Sublime's status bar shows on the results tab, as on a PDF
+# tab, so it says what the tab is: PDF Matches (his decision, 2026-12-01).
+# Only the name changed, as for the page syntax's "PDF": the file name is
+# what core/matches.py finds and a saved session holds, and the scope is
+# what the rules below and the schemes colour.
 
-name: PdfPane Matches
+name: PDF Matches
 hidden: true
 scope: text.pdfpane.matches
 
