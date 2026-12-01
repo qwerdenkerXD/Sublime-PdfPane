@@ -377,6 +377,12 @@ branch `decisions2` off 795d310 (the coordinator's calls: his "Fix it" covers F1
   runs, before its prompt comes. True, only early.
 - **N4:** item 5 and call (6) above match F5; matches_probe P7's docstring and the harness README no longer name the
   note; README says what Reload on an escaped tab shows (*checking x.pdf...*).
+- **The gate on 8ada7f5** (label `decisions3`, `fwd-clamp/blogs/decisions3/`; started at a 1-min load of 3.96 with
+  `cmd.exe /c ver` answering; a second session's load reached 27 during savenet): suite 2065 tests OK; probes 64,
+  failing 1 -- savenet_probe, only its mutool.exe 1.28.5 rows (1560-1562, 9203, 9204, 9208, 9209, 9306), 60 lines of
+  WSL's `UtilAcceptVsock … accept4 failed 110` (9203 and 9306 a FileNotFoundError after them); NOT RUN lines: 0; tmp
+  left 14; pycache left 0. Those rows re-run alone once interop answered (2026-12-02 00:06, load 3.94): 459 PASS, 0
+  FAIL, no interop error (`decisions/gate3-rerun-sn.log`).
 - **F3** (6c41456): a note op whose mark is queued for removal draws nothing; the removal alone shows. Row: annot_probe
   "a note edited and then removed shows the removal alone".
 - **F5** (ff61c35): findui's landing note is gone -- the state's `note`, act()'s queue field, `_perform`'s and
