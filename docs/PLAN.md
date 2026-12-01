@@ -1397,8 +1397,10 @@ mid-preview, Copy ▸ Image/print/export in the page's own colours, the bands no
 settings callback's in-sight premise checked. Its two blockers were false texts: the settings' 'a teal slide stays
 dark-ish on a light scheme' (both teal slides lighten on Breakers, as the repo's own row pins) -> 'a dark slide whose
 text reads better dark stays dark'; and '15-110 % longer' (+165 % at 300 px on 1.23.10) -> '15-170 %' in the settings,
-README and the `_TINT_JS` header. Its F3 is declared above. Open for the dev rig: re-run L11 on this code (a peak of 1
-mutool expected, against 3 on the prototype); VERIFY §21 for his eye.
+README and the `_TINT_JS` header. Its F3 is declared above. L11 re-run on the dev rig 2026-12-01 on master 115adf5 (4215, Mariana; `~/.claude-scratch/pdfpane/hue/L11-rerun.md`):
+PASS -- a held `i` for 200 and for 199 presses peaked at ONE mutool (the prototype: 3), one User-file save per press (D4
+now counted), the setting, the User file and the tab in sight agree, and each tab out of sight takes the new look when
+activated; the last press is handled 2.3-2.7 s after the last key at ~32 keys/s. VERIFY §21 for his eye.
 
 ## Declared 2026-11-27 (triage)  *(docs and comments only, branch `declare`)*
 

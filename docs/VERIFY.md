@@ -1243,9 +1243,9 @@ each line shows on the bar, alone and combined.
 Built (spec `~/.claude-scratch/pdfpane/hue/design.md` rev5.1; `docs/PLAN.md`'s *The page appearance*). One setting,
 `page_appearance`: original, scheme, readable, invert or auto, for every PDF tab; *PdfPane: Select Page Appearance*
 previews at the highlight. The headless half is test_renderer's appearance classes, test_tint_polarity and
-`appearance_probe.py`; the dev rig answered L1-L5, L7, L9, L10, R1 and R2 on the prototype (2026-11-28); L11, the held key, is to be
-re-run on this code (a peak of one mutool expected; the rig's job settings need `page_appearance` first). What is left
-for you is your eye.
+`appearance_probe.py`; the dev rig answered L1-L5, L7, L9, L10, R1 and R2 on the prototype (2026-11-28); L11, the held key, passed on
+master 115adf5 (2026-12-01: one mutool at a time; PLAN). What is left for you is your eye -- including whether holding
+`i` feels acceptable: the screen keeps the first press's look until the queue drains, 2-3 s at ~32 keys/s.
 
 - [ ] **The swap, no blink.** *Do:* a PDF tab in sight on Mariana, the setting original. *PdfPane: Select Page
       Appearance*, Down to Scheme, rest a second, then Escape. **Working:** the page goes from white to the tinted
