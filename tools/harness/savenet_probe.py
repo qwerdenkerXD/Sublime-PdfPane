@@ -10006,11 +10006,11 @@ def _():
         try:
             reload_tab(e1)
             ticks()
-            early = said("checking c4 discovery.pdf")
+            early = bar_says("checking c4 discovery.pdf")
             V._discovered(saved[0], None)
             ticks()
             started = len(works)
-            late = said("checking c4 discovery.pdf")
+            late = bar_says("checking c4 discovery.pdf")
         finally:
             V._backend, V._backend_error, V._discovery_started = saved
         if works:
@@ -10318,6 +10318,10 @@ def _():
     del STATUS[:]
     P.open_at(WIN, path, page=3)
     ticks()
+    # Open's probe runs first (its "checking" on the tab's key, F1); the
+    # line read is the one its verdict leaves.
+    wait_for(lambda: err(e1).endswith("needs a password -- PdfPane: Reload "
+                                      "asks for it"), 20)
     locked_line = says_once("PdfPane: c5 page locked.pdf needs a password "
                             "-- PdfPane: Reload asks for it")
     PANELS.cancel()
@@ -10703,14 +10707,18 @@ def _():
     #                                         is Open, not the tab switch)
     del STATUS[:]
     asked = len(PANELS.shown)
-    P.open_at(WIN, path)
+    with held_probes() as works:
+        P.open_at(WIN, path)
+        ticks()
+        checking = bar_says("PdfPane: checking r16 behind.pdf")
+        for work in list(works):
+            run_probe(work)
     ticks()
     wait_for(lambda: len(PANELS.shown) > asked, 10)
     check("row 916 (review, R7 hand-off) Open on a declined locked tab "
           "behind another: focused, then his explicit ask",
-          len(PANELS.shown) == asked + 1 and said("PdfPane: checking r16 "
-                                                  "behind.pdf"),
-          repr((PANELS.shown, STATUS)))
+          len(PANELS.shown) == asked + 1 and checking,
+          repr((PANELS.shown, STATUS, checking)))
     PANELS.cancel()
 
 
@@ -10740,7 +10748,8 @@ def _():
     finally:
         P.threading = real
     check("row 921 (review, #4 a) no probe started: no \"checking X\"",
-          not said("checking r21") and not P._SLOT, repr((STATUS, P._SLOT)))
+          not bar_says("checking r21") and not P._SLOT,
+          repr((STATUS, P._SLOT, front_line())))
 
 
 @row(922)
@@ -14282,6 +14291,12 @@ def presses(view):
     return out
 
 
+def bar_says(words):
+    """`words` on the bar: in a copy a press posted, or in the front view's
+    own line (F1: an explicit ask's "checking X" is the tab's key now)."""
+    return said(words) or words in (front_line() or "")
+
+
 def says_once(line):
     """The bar reads `line` once: on the front view's own key, or as the
     copy a press posted -- never both, never neither (072)."""
@@ -14540,6 +14555,109 @@ def _():
                   repr((front_line(), STATUS)))
         finally:
             BACKEND.gate.set()
+
+
+def probing_of(path):
+    return "PdfPane: checking %s..." % os.path.basename(path)
+
+
+@row(992)
+def _():
+    # F1 of the decisions review (2026-12-01; 072's "fix it" covers it):
+    # the two other "checking" lines an explicit act posted stood for their
+    # 4-5 s beside the "needs a password" the verdict brings. Both are the
+    # tab's state now, on its key -- his typed password's check already
+    # was (say_checking), an explicit ask's probe is too (say_probing) --
+    # and the act says the tab's own line, copied only where the key is
+    # unseen (say_own_line).
+    def checking_said():
+        return [m for m in STATUS if "checking" in m]
+
+    # (a) Reload while his typed password is being checked.
+    reset()
+    path, view = locked_front("072 recheck.pdf")
+    with held_probes() as works:
+        PANELS.answer("not the password")
+        del STATUS[:]
+        ran = reload_tab(view)
+        ticks()
+        key = front_line()
+        for work in list(works):
+            run_probe(work)
+    ticks()
+    check("row 992 (a) Reload while his password is checked: the key says "
+          "checking, no 'checking' transient; after the wrong verdict only "
+          "'needs a password'",
+          ran and key == checking_of(path) and checking_said() == []
+          and front_line() == needs_of(path)
+          and PANELS.shown[-1:] == ["Wrong password. Password for "
+                                    "072 recheck.pdf:"],
+          repr((ran, key, STATUS, front_line(), PANELS.shown[-1:])))
+    PANELS.cancel()
+
+    # (b) Reload on a declined locked tab: its probe's "checking" is the
+    # key's, and the verdict's "needs a password" takes its place.
+    reset()
+    path, view = locked_front("072 declined.pdf")
+    PANELS.cancel()
+    ticks()
+    with held_probes() as works:
+        del STATUS[:]
+        ran = reload_tab(view)
+        ticks()
+        key = front_line()
+        for work in list(works):
+            run_probe(work)
+    ticks()
+    check("row 992 (b) Reload on a declined locked tab: 'checking' on the "
+          "tab's key while its probe runs, no transient; then 'needs a "
+          "password' and the prompt",
+          ran and key == probing_of(path) and checking_said() == []
+          and front_line() == needs_of(path)
+          and PANELS.shown[-1:] == ["Password for 072 declined.pdf:"],
+          repr((ran, key, STATUS, front_line(), PANELS.shown[-1:])))
+    PANELS.cancel()
+
+    # (c) the same from its clone, which carries no key: the line posted.
+    reset()
+    path, view = locked_front("072 from a clone.pdf")
+    PANELS.cancel()
+    ticks()
+    other = clone(view)
+    WIN.active = other
+    with held_probes() as works:
+        del STATUS[:]
+        ran = reload_tab(other)
+        ticks()
+        key, during = err(view), checking_said()
+        for work in list(works):
+            run_probe(work)
+    ticks()
+    check("row 992 (c) the same Reload in its clone, which carries no key: "
+          "the tab's 'checking' line is posted there",
+          ran and key == probing_of(path) and during == [probing_of(path)],
+          repr((ran, key, during)))
+    PANELS.cancel()
+
+    # (d) the probe's ask withdrawn before its verdict (another tab in
+    # front): the tab's line goes back to 'needs a password', never left
+    # saying 'checking'.
+    reset()
+    path, view = locked_front("072 withdrawn.pdf")
+    PANELS.cancel()
+    ticks()
+    with held_probes() as works:
+        ran = reload_tab(view)
+        ticks()
+        x = View(Buf(os.path.join(folder(), "x992.txt"), "text\n"), WIN)
+        activate(x)                         # the ask withdrawn
+        ticks()
+        for work in list(works):
+            run_probe(work)
+    ticks()
+    check("row 992 (d) the probe's ask withdrawn before its verdict: the "
+          "tab's line back to 'needs a password'",
+          ran and err(view) == needs_of(path), repr((ran, err(view))))
 
 
 # The review's rows (changed-on-disk/review.md), adopted: its 901, 902,

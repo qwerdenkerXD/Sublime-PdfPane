@@ -14956,6 +14956,21 @@ def checking_line(path):
             % os.path.basename(path))
 
 
+def probing_line(path):
+    """F1 (072): the tab's line while an explicit ask's probe runs."""
+    return "PdfPane: checking %s..." % os.path.basename(path)
+
+
+def say_probing(view, path):
+    """F1 (the decisions review, 2026-12-01; 072's "fix it"): his explicit
+    Reload or Open of a locked tab has started its probe -- the tab says so
+    on its own line, the key say_locked writes, as say_checking does for
+    his typed password. A transient "checking x.pdf" stood 4-5 s beside the
+    "needs a password" the verdict brought. Its one end is pdfpane._unprobe
+    (and the verdict's own line)."""
+    view.set_status("pdfpane_err", probing_line(path))
+
+
 def say_checking(view, path):
     """2b-1: his answer to the in-place prompt is being checked (a geometry
     probe with it, seconds on a big PDF): the tab says so on its own line,

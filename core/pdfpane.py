@@ -650,8 +650,10 @@ def _front(window, explicit=None, activation=False):
                 sublime.status_message(
                     "PdfPane: %s's password prompt is open below" % name)
             elif checking is not None:
-                sublime.status_message(
-                    "PdfPane: checking %s's password" % name)
+                # The tab's own line says "checking the password"
+                # (say_checking): copied only where its key is unseen, so
+                # no copy outlives the verdict's "needs a password" (F1).
+                V.say_own_line(view)
         return
     if explicit is None and _declined == view.id():
         return                                  # declined (QF2)
@@ -662,7 +664,9 @@ def _front(window, explicit=None, activation=False):
 def _ask(window, view, path, explicit=False):
     """A new ask for the tab in front: it takes the slot, and its probe runs
     once discovery has answered (V.with_backend; #4 c). An explicit one
-    says "checking X" once its probe has started (#4 a)."""
+    says "checking X" once its probe has started (#4 a): on the tab's own
+    line (say_probing, ended by _unprobe or the verdict's line), copied
+    only where its key is unseen (F1)."""
     ask = _SLOT[window.id()] = _Ask(window, view, path, explicit)
 
     def ready():
@@ -676,8 +680,8 @@ def _ask(window, view, path, explicit=False):
         _probe(ask, back, None)
         # True when said: a probe that did not start has let go of the slot.
         if ask.explicit and _SLOT.get(window.id()) is ask:
-            sublime.status_message("PdfPane: checking %s"
-                                   % os.path.basename(path))
+            V.say_probing(view, path)
+            V.say_own_line(view)
 
     V.with_backend(ready)
 
@@ -721,6 +725,16 @@ def _let_go(ask):
     if _CHECKING.get(ask.view.id()) is ask:
         _CHECKING.pop(ask.view.id(), None)
         _checked(ask)
+    _unprobe(ask)
+
+
+def _unprobe(ask):
+    """F1: the one end of say_probing's line, at every exit of an ask that
+    is not shown (_let_go: a withdrawn ask's late verdict, a dropped one, a
+    thread that did not start). Compare-and-erase, as _checked: a verdict's
+    own line ("needs", "could not open", the Viewer's load) is never
+    touched."""
+    _end_line(ask, V.probing_line(ask.path))
 
 
 def _checked(ask):
@@ -731,9 +745,15 @@ def _checked(ask):
     open", say_missing) is never touched. A Viewer now (the password
     opened it): erased, the Viewer's "loading x.pdf..." shows. None (no
     verdict, a dropped result): the tab back at its true state, locked."""
+    _end_line(ask, V.checking_line(ask.path))
+
+
+def _end_line(ask, line):
+    """`line` off `ask`'s tab, only while the tab's line is still exactly
+    it: a Viewer now -> erased (its "loading x.pdf..." shows); none -> the
+    tab back at its true state, locked."""
     view = ask.view
-    if not V.live(view) \
-            or view.get_status("pdfpane_err") != V.checking_line(ask.path):
+    if not V.live(view) or view.get_status("pdfpane_err") != line:
         return
     if V.for_view(view) is not None:
         view.erase_status("pdfpane_err")
