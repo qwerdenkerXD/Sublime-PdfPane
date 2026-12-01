@@ -141,7 +141,11 @@ row red again.
   copy of the same key (`pdfpane`, "loading x.pdf…"); its fix is my call. Rows: savenet_probe row 991 (a) the locked
   tab in front, no copy; (b) its clone, the copy; (c) a wrong password, no "checking" copy; (d) the loading tab, no
   copy. Row 990's `presses()` now reads what the bar shows: the posted copy, else the front view's own line
-  (`front_line`) (49e0b92).
+  (`front_line`) (49e0b92). The first gate found four more rows asking for the copy (acb98ab): savenet row 234 (c)
+  now asks `says_once` (on the front view's key or as a copy, exactly one), row 252 (a)'s `find_press_line` reads
+  as `presses()` does, and matches_probe E-ENTER and AL-PRESSES ask `told_by_key` (the press reached the tab's line
+  -- a spy on `post_unless_shown` --, the key in front shows it, no copy); red with the copy posted always, and
+  E-ENTER and AL-PRESSES red with `_perform` not calling `say_not_ready`.
 - **5. The In selection line and its branch deleted** (his "Delete it"). `findui.IN_SELECTION` and the
   `if decoded.anomaly:` branch in `landed()` are gone. **What an anomalous landing does now:** it is acted on as
   decoded -- the options kept, the verb run (a toggle's re-search, Find, Find Prev) -- and is no fallback signal
