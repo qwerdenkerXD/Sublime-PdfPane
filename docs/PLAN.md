@@ -238,9 +238,23 @@ covers both (R15).
   `raw_page`) and of `raw_page` (the menu row, Copy ▸ This page, `said_redrawing`), and pins that the run of every
   point entry calls `said_redrawing`.
 
-The slower runs shared the machine with another agent's gate. Every revert red twice is not claimed: one run each.
+The slower runs shared the machine with another agent's gate. Each revert ran once.
 
-**The gate:** see the next commit.
+**The gate** on bc775c4 (`fwd-clamp/bin/runall.sh`, MemoryMax=2000M, the Windows mutool.exe 1.28.5 set; logs
+`fwd-clamp/blogs/keep-pixels/`): suite 2060 tests, 1 failure; probes 65, failing 2; NOT RUN lines: 0; tmp left 14,
+pycache left 0. **Not clean, and none of the three is this branch's.** Each was re-run twice on the head and twice on
+master b446810 (`keep-pixels/ev/t2-*`, `work/triage2.sh`). On master each of the three failed in at least one of its
+two runs; on the head they failed in one of six runs between them:
+- `test_renderer` `test_a_killed_run_leaves_its_folder_to_the_next_sweep`: head 2/2 OK; master 1 of 2 failed, the
+  same shape (a `pdfpane-mutool-*` folder left);
+- `route_default_probe` row 5.14 (a child's scan count or pass): head 2/2 green; master 2/2 red (hits_probe, and once
+  scroll_probe's 0 scan jobs). The first gate on 4bbb511 had the hits_probe arm red too, and hits_probe passed on its
+  own there;
+- `savenet_probe` rows 1560-1562 (1.28.5): WSL interop, `UtilAcceptVsock ... accept4 failed 110` from the Windows
+  mutool.exe; head 1 of 2 red (4 interop lines), master 2/2 red (14 and 22).
+
+The first gate on 4bbb511 found two failures of this branch and they are fixed in 761c5d4: savenet row 249 (c) and
+(e), and the clone inventory's flash timer. Savenet 249 is green twice on the head and twice on master.
 
 ## His decisions of 2026-12-01: the mark looks, "PDF Matches", one Probe entry, the bar noise, In selection gone, six lines  *(built 2026-12-01, branch `decisions`)*
 
