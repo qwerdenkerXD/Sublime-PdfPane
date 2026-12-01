@@ -1483,6 +1483,37 @@ def _():
             window.remove(view)
 
 
+class AskedOwnLine:
+    """Every line a press handed viewer.post_unless_shown, while it is in
+    use: the press reached the tab's own line, whether or not the bar
+    needed the copy (072)."""
+
+    def __enter__(self):
+        self.asked, self.real = [], V.post_unless_shown
+
+        def spy(key, line):
+            self.asked.append(line)
+            return self.real(key, line)
+        V.post_unless_shown = spy
+        return self
+
+    def __exit__(self, *exc):
+        V.post_unless_shown = self.real
+        return False
+
+
+def told_by_key(view, words, said, asked):
+    """The press reached the tab's own line `words` (`asked`), the tab in
+    front shows it on its own key, and no copy of it was posted: a tab's
+    own line is copied to the bar only where its key is unseen (072, his
+    "fix it", 2026-12-01; viewer.post_unless_shown)."""
+    front = V.front_view(sublime.active_window())
+    return (any(words in line for line in asked)
+            and front is not None and front.id() == view.id()
+            and any(words in text for text in BAR.keyed(view).values())
+            and not any(words in m for m in said))
+
+
 @row("E-ENTER")
 def _():
     """Enter in the find field while the fresh tab loads, the panel up from
@@ -1499,13 +1530,16 @@ def _():
     try:
         widget = find_widget(window)
         mark = len(BAR.messages)
-        P.PdfPaneFindStepCommand(widget).run(None, forward=True)
-        for _i in range(5):
-            sublime.drain()
+        with AskedOwnLine() as own:
+            P.PdfPaneFindStepCommand(widget).run(None, forward=True)
+            for _i in range(5):
+                sublime.drain()
         said = BAR.messages[mark:]
-        check("E-ENTER enter in the field during the load says the loading "
-              "line", any("loading enter while loading.pdf" in m
-                          for m in said), repr(said))
+        check("E-ENTER enter in the field during the load: the loading "
+              "line on the tab's key, no copy of it",
+              told_by_key(view, "loading enter while loading.pdf", said,
+                          own.asked),
+              repr((said, own.asked, BAR.keyed(view))))
     finally:
         gate.set()
         landed(v)
@@ -1576,29 +1610,37 @@ def _():
     line = "loading presses loading.pdf"
     try:
         widget = find_widget(window)
-        said = {}
+        said, asked = {}, {}
         mark = len(BAR.messages)
-        routed = listener.on_window_command(window, "find_all_under", {})
-        if routed is not None and routed[0] == "pdf_pane_find_first_window":
-            P.PdfPaneFindFirstWindowCommand(window).run()
-        sublime.drain()
-        said["alt+f3"] = BAR.messages[mark:]
+        with AskedOwnLine() as own:
+            routed = listener.on_window_command(window, "find_all_under", {})
+            if routed is not None \
+                    and routed[0] == "pdf_pane_find_first_window":
+                P.PdfPaneFindFirstWindowCommand(window).run()
+            sublime.drain()
+        said["alt+f3"], asked["alt+f3"] = BAR.messages[mark:], own.asked
         menu = P.PdfPaneMenuFindCommand(widget)
         for do in ("next", "all"):
             mark = len(BAR.messages)
-            menu.run(None, do=do)
-            for _i in range(3):
-                sublime.drain()
+            with AskedOwnLine() as own:
+                menu.run(None, do=do)
+                for _i in range(3):
+                    sublime.drain()
             said["menu " + do] = BAR.messages[mark:]
+            asked["menu " + do] = own.asked
         mark = len(BAR.messages)
-        P._find_all(window, view)
-        sublime.drain()
+        with AskedOwnLine() as own:
+            P._find_all(window, view)
+            sublime.drain()
         said["palette all"] = BAR.messages[mark:]
-        check("AL-PRESSES every press from the field says the loading line, "
-              "none 'nothing loaded'",
-              all(any(line in m for m in lines) for lines in said.values())
+        asked["palette all"] = own.asked
+        check("AL-PRESSES every press from the field: the loading line on "
+              "the tab's key, no copy of it, none 'nothing loaded'",
+              all(told_by_key(view, line, said[press], asked[press])
+                  for press in said)
               and not any("nothing loaded" in m for lines in said.values()
-                          for m in lines), repr(said))
+                          for m in lines),
+              repr((said, asked, BAR.keyed(view))))
     finally:
         gate.set()
         landed(v)

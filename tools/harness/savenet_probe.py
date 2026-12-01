@@ -10318,8 +10318,8 @@ def _():
     del STATUS[:]
     P.open_at(WIN, path, page=3)
     ticks()
-    locked_line = said("PdfPane: c5 page locked.pdf needs a password -- "
-                       "PdfPane: Reload asks for it")
+    locked_line = says_once("PdfPane: c5 page locked.pdf needs a password "
+                            "-- PdfPane: Reload asks for it")
     PANELS.cancel()
     reset()
     path = copy_of("c5 page missing.pdf")
@@ -10330,8 +10330,8 @@ def _():
     del STATUS[:]
     P.open_at(WIN, path, page=3)
     ticks()
-    missing_line = said("PdfPane: c5 page missing.pdf is not there right "
-                        "now -- PdfPane: Reload when it is back")
+    missing_line = says_once("PdfPane: c5 page missing.pdf is not there "
+                             "right now -- PdfPane: Reload when it is back")
     reset()
     path = copy_of("c5 page loading.pdf")
     BACKEND.gate.clear()                        # its load held
@@ -10340,7 +10340,7 @@ def _():
         view = WIN.find_open_file(path)
         del STATUS[:]
         P.turn_to(WIN, path, 3)
-        loading_line = said("PdfPane: loading c5 page loading.pdf...")
+        loading_line = says_once("PdfPane: loading c5 page loading.pdf...")
     finally:
         BACKEND.gate.set()
     wait_for(lambda: loaded(view), 20)
@@ -14282,6 +14282,12 @@ def presses(view):
     return out
 
 
+def says_once(line):
+    """The bar reads `line` once: on the front view's own key, or as the
+    copy a press posted -- never both, never neither (072)."""
+    return (front_line() == line) != said(line)
+
+
 def front_line():
     """What the bar's PdfPane keys read: the front view's own line (its
     pdfpane_err, else its pdfpane), or None. A press whose answer IS that
@@ -16133,10 +16139,11 @@ def loading_line(name):
 
 def find_press_line(view):
     """What a find key says on a tab with no laid-out document (L-1's
-    say_not_ready, through PdfPaneBase.loaded)."""
+    say_not_ready, through PdfPaneBase.loaded): the copy it posted, else
+    the front view's own line, which it posts no copy of (072)."""
     del STATUS[:]
     P.PdfPaneBase(view).loaded()
-    return STATUS[-1] if STATUS else None
+    return STATUS[-1] if STATUS else front_line()
 
 
 def held_load(view, act, meanwhile=None):
