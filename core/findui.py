@@ -994,21 +994,6 @@ def try_native_again(view):
 VERBS = ("next", "prev", "all", "research", "first")
 _STEP = {"next": 1, "prev": -1}
 
-# A landing in the current set (step 6, agreed 2026-09-13). WHAT WAS SEEN,
-# and the explanation named as one (his decision, 2026-09-23): PdfPane
-# cannot read the In Selection option -- its button dispatches nothing --
-# so the old line, "In selection means nothing in a PDF", told the reader
-# their option was on even when the landing had another cause, which is a
-# confident lie on the bar. The cause is offered; the observation holds
-# only where a press of the reader's, Find, Find Prev or a toggle, was
-# kept inside the park (decoys' `anomaly`). A KEYSTROKE's landing there is
-# find-as-you-type's own, In Selection off (the dev rig, 2026-11-13), and
-# its search is PdfPane's coalesced one, which no selection constrains: on
-# every query of two letters or more this line was a lie, posted two to
-# four times, until decoys.decide stopped calling that landing an anomaly.
-IN_SELECTION = ("PdfPane: the search stayed inside the selection; if In "
-                "selection is on, that is why")
-
 # The hidden output panel Sublime's regex engine is asked in (_engine).
 REGEX_PANEL = "pdfpane_regex"
 
@@ -1859,7 +1844,7 @@ def landed(view):
             # (docs/PLAN.md, "A landing in the current set"); `decide` was
             # changed then and this branch was not, so a keystroke with In
             # Selection on sent the tab to the prompt (2026-09-23). It
-            # falls through to the current-set branch below, as a landing
+            # falls through to the landing's handling below, as a landing
             # that was not typed already does -- and rule 1 stays armed,
             # so if Sublime really is starting the typed search at the
             # park's caret the NEXT keystroke says so.
@@ -1875,29 +1860,13 @@ def landed(view):
     state.revealed = None
     state.calibration = None
     state.note = None
-    if decoded.anomaly:
-        # A landing in the current set: "In selection" makes them routinely
-        # -- his 2026-09-23 run on 4213 found Find, Find Prev and enter
-        # clamped inside the park with the option on, not only a toggle's
-        # re-search as round 21 read it (step 0, item 24). Not a signal;
-        # decoys.decide has kept the options, and the verb is still acted
-        # on (step 6). Never a keystroke's landing: find-as-you-type lands
-        # in the current set by itself after the first letter (measured
-        # 2026-11-13), and decide() gives that no anomaly, since the line
-        # would be a lie there (IN_SELECTION).
-        #
-        # Posted AND remembered: act() below, and a keystroke's coalesced
-        # search, run at +0 ms and _perform's own line would be the last
-        # thing written (2026-09-23).
-        state.note = IN_SELECTION
-        sublime.status_message(IN_SELECTION)
-        # SEAM (his call, open 2026-09-23): the message tells the reader
-        # the option means nothing, but the option is still ON, and while
-        # it is the panel's buttons are dead -- every search is clamped to
-        # the park. Turning it off from here would be one window command
-        # ("toggle_in_selection") run at this point, and nothing else in
-        # the wiring would change. Not built: it is a press of the
-        # reader's, undone behind their back.
+    # A landing in the current set that no rule predicts (`anomaly`) is
+    # acted on as decoded -- the options kept, the verb run -- and said
+    # nowhere but in its trace line above. Its one known cause, In
+    # Selection on, lands nowhere on 4213 and 4215 (fa-isel2, 2026-11-14:
+    # Sublime's own "Unable to find ... in selection"), so the line it
+    # posted, IN_SELECTION, went with its branch (his "delete it",
+    # 2026-12-01).
     _cross_check(state, decoded.flags)
     state.options = decoded.flags
     if len(selection) == 1:

@@ -410,8 +410,9 @@ behind the kinder version.
   "the search stayed inside the selection" on every query typed in the
   editor. The rows "typed … / pasted …: a keystroke landed in the current
   set" prove each typing route reached that set before the next row says
-  it posted no such line; the "In Selection on, …" rows are the positive
-  control, a press that does post it.
+  it posted no such line. Since the line was deleted (his decision,
+  2026-12-01) no press posts it; the "In Selection on, …" rows check a
+  press's landing in the park says nothing either.
 
 **Where the find panel's measurements came from.** Not from this
 repository: a throwaway package, NativeFindProbe, put the decoy line into

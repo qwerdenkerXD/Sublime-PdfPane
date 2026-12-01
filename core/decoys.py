@@ -144,8 +144,9 @@ Decoded.__doc__ = """What one landing means.
     flags      the options to search with, a pdftext.Flags
     stray      Sublime's find did not put it there: refold, re-park, no act
     anomaly    a landing no rule predicts (the current set, but for a
-               keystroke's own, see decide()): what the wiring says "In
-               selection" on
+               keystroke's own, see decide()): no fallback signal and no
+               bar line; the wiring acts on its verb and traces it
+               (findui.landed)
     reason     one line for the console
     predicted  for a typed landing, whether the typing starts (rule 1's
                origin, the previous hit) reproduce it. False on the first
@@ -831,10 +832,9 @@ def _typed_in_park(stored):
     and says nothing about rule 1 either: Sublime's start is a point it
     moved through our rewrite of the suffix (decide()), which nothing
     models, so `predicted` is None rather than a False no start could have
-    made True. And no anomaly, which the wiring says "In selection" on: the
-    search a keystroke makes is PdfPane's own coalesced re-search, which no
-    selection constrains. The options stay, as for every landing here
-    (_read).
+    made True. And no anomaly: the search a keystroke makes is PdfPane's
+    own coalesced re-search, which no selection constrains. The options
+    stay, as for every landing here (_read).
     """
     return Decoded("research", stored, False, False,
                    "right after a keystroke; the current set, where "
@@ -855,9 +855,9 @@ def _end_prev(stored, why, caret):
     From the caret a closed panel leaves there it is the Find menu's Find
     Previous, which a rule predicts: no anomaly. From the park it is In
     Selection's Find Prev searching inside the parked current set, which no
-    rule predicts: flagged, for the edge-cases step's "In selection" message
-    (review of 2026-09-13, X3). The landing is the same last copy; only
-    where the search started tells them apart.
+    rule predicts: flagged `anomaly`, acted on as decoded and traced
+    (findui.landed; review of 2026-09-13, X3). The landing is the same
+    last copy; only where the search started tells them apart.
     """
     if caret:
         return Decoded("prev", stored, False, False,

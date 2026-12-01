@@ -435,10 +435,11 @@ def _():
               search_lines() == [] and BAR.reads(key_of(s.view), s.view)
               and CURRENT.match(key_of(s.view)),
               repr((BAR.messages, key_of(s.view))))
-        F._state(s.window).note = F.IN_SELECTION
+        note = "PdfPane: a planted landing note"
+        F._state(s.window).note = note
         F.act(s.window, "next")
         settle(s.v, lambda: s.v._pending_step is None, 5)
-        check("H-copy a landing's note is posted", F.IN_SELECTION in
+        check("H-copy a landing's note is posted", note in
               BAR.messages and search_lines() == [], repr(BAR.messages))
         invariant("H-copy", s.v)
     finally:

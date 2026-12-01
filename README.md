@@ -370,12 +370,10 @@ What the panel offers that means nothing over a page of pixels says so
 rather than doing nothing:
 
 - **In selection** — PdfPane cannot see the option (its button dispatches
-  nothing) and Sublime keeps the search inside the selection while it is on,
-  so Find, Find Prev or a toggle that lands there says what it saw: *"the
-  search stayed inside the selection; if In selection is on, that is why"*.
-  Typing never says it: the search a keystroke makes is PdfPane's own. Nor
-  does a Find or Find Prev button or a toggle pressed within 0.18 s of a
-  keystroke, which reads as part of the typing (rare; nothing false is said).
+  nothing). With it on, Sublime's own Find, Find Prev and toggles find
+  nothing in a PDF tab and say so themselves (*"Unable to find … in
+  selection"*); enter and shift+enter still step PdfPane's search, which is
+  its own. Turn the option off to use the buttons again.
 - **`ctrl+h`** opens the find panel, not the replace panel: *"this is a
   reader; nothing to replace"*.
 - **A replace or incremental find panel left open** over another tab is

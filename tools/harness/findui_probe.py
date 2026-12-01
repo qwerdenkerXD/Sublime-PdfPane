@@ -1538,7 +1538,7 @@ for _ in range(3):
 check("the Find menu's Find Previous, panel closed, steps every press",
       steps == [[("step", -1)]] * 3, repr(steps))
 landed_lines = [t for t in F.TRACE if t.startswith("landing")]
-check("and none of them is an anomaly (step 6 would say In selection)",
+check("and none of them is an anomaly",
       len(landed_lines) == 3
       and all(": prev --" in t and "anomaly=False" in t
               for t in landed_lines),
@@ -2249,7 +2249,15 @@ s = Scene(open_panel=False)
 P.PdfPaneFindCommand(s.view).run(None)
 check("and with neither installed, Sublime's panel", s.window.panel == "find")
 
-# A landing in the current set: "In selection" (step 0, item 24).
+# The line findui.IN_SELECTION posted for a landing in the current set,
+# verbatim, so every row can still ask that nothing says it: the line and
+# its branch are gone (his "delete it", 2026-12-01). In Selection on lands
+# nowhere on 4213 and 4215 (fa-isel2, 2026-11-14); where a fake still lands
+# a press in the park, it is acted on as decoded and said nowhere.
+GONE = ("PdfPane: the search stayed inside the selection; if In "
+        "selection is on, that is why")
+
+# A landing in the current set (step 0, item 24): no line of its own.
 for late in (None, "all"):
     mode = how(late, 1) if late else "(in the call)"
     s = Scene(options=CASE, late=late).walking()
@@ -2262,9 +2270,10 @@ for late in (None, "all"):
     del STATUS[:]
     s.fake.land([inside])               # a toggle's re-search, In Selection on
     settle()
-    check("a landing in the current set says In selection means nothing %s"
-          % mode, F.IN_SELECTION in STATUS and inside[1]
-          <= region.begin() + lay.current.end, repr(STATUS))
+    check("a landing in the current set posts no In selection line %s"
+          % mode, GONE not in STATUS and not any(
+              "inside the selection" in str(m) for m in STATUS)
+          and inside[1] <= region.begin() + lay.current.end, repr(STATUS))
     check("leaves the options alone, and searches again %s" % mode,
           F.options(s.window) == stored == CASE
           and v.calls[:1] and v.calls[0][0] == "start"
@@ -2277,16 +2286,16 @@ del STATUS[:]
 s.fake.land([STAND_IN.search(s.view.text, "lorem", current_end, True, True,
                              False, True, wrap=False)])
 settle()
-check("In Selection's Find Prev says it too, and steps back",
-      F.IN_SELECTION in STATUS and s.v.calls == [("step", -1)],
+check("In Selection's Find Prev says nothing either, and steps back",
+      GONE not in STATUS and s.v.calls == [("step", -1)],
       "%r %r" % (STATUS, s.v.calls))
 s = Scene().walking()
 s.window.run_command("hide_panel")
 del STATUS[:]
 s.fake.button("find_prev")              # the Find menu, panel closed
 settle()
-check("but the Find menu's Find Previous from a closed panel does not",
-      F.IN_SELECTION not in STATUS and s.v.calls == [("step", -1)],
+check("nor the Find menu's Find Previous from a closed panel",
+      GONE not in STATUS and s.v.calls == [("step", -1)],
       "%r %r" % (STATUS, s.v.calls))
 
 # The replace panel, and find_under and friends.
@@ -3240,10 +3249,8 @@ check("the second letter searched from the park's end: the signal, and no "
 # query of two letters or more, and either way the search a keystroke makes
 # is PdfPane's coalesced one, which no selection constrains. A press's
 # landing there still says it (the "(1) and (3)" checks below).
-check("the line says what was seen, and does not claim the option is on",
-      F.IN_SELECTION.startswith("PdfPane: ")
-      and "stayed inside the selection" in F.IN_SELECTION
-      and "if In selection is on" in F.IN_SELECTION, F.IN_SELECTION)
+check("the In selection line is gone (his \"delete it\", 2026-12-01)",
+      not hasattr(F, "IN_SELECTION"), repr(getattr(F, "IN_SELECTION", "")))
 for cause in ("In Selection on", "the park's caret, the option OFF"):
     s = Scene(query="")
     with contextlib.redirect_stdout(io.StringIO()):
@@ -3263,8 +3270,8 @@ for cause in ("In Selection on", "the park's caret, the option OFF"):
           and not any(c[0] == "step" for c in s.v.calls),
           "%s %r" % (outcome(s), s.v.calls))
     check("and nothing says In selection: a keystroke is no press (%s)"
-          % cause, F.IN_SELECTION not in STATUS
-          and not BAR.reads(F.IN_SELECTION, s.view),
+          % cause, GONE not in STATUS
+          and not BAR.reads(GONE, s.view),
           "showing=%r messages=%r" % (BAR.showing, STATUS[-2:]))
     # And the tab's ONE rule-1 shot is not spent on a landing that says
     # nothing: with the option off for the next keystroke, a landing the
@@ -3755,8 +3762,8 @@ check("with In Selection on a toggle's re-search lands in the current set",
       landed_area(s) == D.CURRENT, landed_area(s))
 check("the options are left exactly as they were (round 21's misread)",
       F.options(s.window) == stored, repr(F.options(s.window)))
-check("and the search it starts does not paint over \"In selection\"",
-      BAR.reads(F.IN_SELECTION, s.view),
+check("and no In selection line: the bar is the search's own",
+      GONE not in STATUS and not BAR.reads(GONE, s.view),
       "showing=%r said=%r" % (BAR.showing, STATUS[-2:]))
 
 s = Scene().walking()
@@ -3770,8 +3777,8 @@ settle()
 check("Find with In Selection on lands in the current set and still steps",
       landed_area(s) == D.CURRENT and ("step", 1) in s.v.calls,
       "%s %r" % (landed_area(s), s.v.calls))
-check("and the step's own line does not paint over \"In selection\" either",
-      BAR.reads(F.IN_SELECTION, s.view),
+check("and no In selection line after the step either",
+      GONE not in STATUS and not BAR.reads(GONE, s.view),
       "showing=%r said=%r" % (BAR.showing, STATUS[-2:]))
 check("no press with the option on is a fallback signal", not FALLBACKS
       and not F.fell_back(s.view), repr(FALLBACKS))
@@ -3798,7 +3805,7 @@ check("and rule 1 does not read that as the typed fallback signal",
 # would be a guess, and the search the reader sees is the coalesced one.
 check("and it says the coalesced search's own line, not In selection",
       keyed_line(s) == "PdfPane: no match for 'lo'"
-      and F.IN_SELECTION not in STATUS,
+      and GONE not in STATUS,
       "keyed=%r said=%r" % (keyed_line(s), STATUS[-2:]))
 
 
@@ -3876,8 +3883,8 @@ for name, query, before, typing in TYPINGS:
     check("%s: a keystroke landed in the current set" % name,
           areas.typed_current() >= 1, repr(areas.seen))
     check("%s: and nothing says In selection" % name,
-          F.IN_SELECTION not in STATUS
-          and not BAR.reads(F.IN_SELECTION, s.view), repr(STATUS))
+          GONE not in STATUS
+          and not BAR.reads(GONE, s.view), repr(STATUS))
     check("%s: the query is searched from the reader's page, the "
           "options kept, and no fallback" % name,
           s.v.calls and s.v.calls[-1] == ("start", final, stored, READER)
@@ -3905,7 +3912,7 @@ check("a paste as the first change, from the park: it landed in the "
       "current set", areas.typed_current() == 1, repr(areas.seen))
 check("and nothing says In selection, the paste is searched from the "
       "reader's page, the options kept, and no fallback",
-      F.IN_SELECTION not in STATUS
+      GONE not in STATUS
       and s.v.calls == [("start", "ipsum", stored, READER)]
       and keyed_line(s) == "PdfPane: no match for 'ipsum'"
       and not FALLBACKS and not F.fell_back(s.view),
@@ -3969,12 +3976,13 @@ for after_typing in (False, True):
             press(s)
             settle()
             areas.close()
-        check("In Selection on, %s%s: lands in the park and says In "
-              "selection" % (name, ", after typing" if after_typing else ""),
+        check("In Selection on, %s%s: lands in the park and says no "
+              "In selection line" % (name, ", after typing" if after_typing
+                                     else ""),
               any(area == D.CURRENT and not typed
                   for area, typed in areas.seen)
-              and F.IN_SELECTION in STATUS
-              and BAR.reads(F.IN_SELECTION, s.view),
+              and GONE not in STATUS
+              and not BAR.reads(GONE, s.view),
               "%r %r showing=%r" % (areas.seen, STATUS, BAR.showing))
         s.fake.in_selection = False
 
@@ -3998,7 +4006,7 @@ with contextlib.redirect_stdout(io.StringIO()):
     s.fake.type("lo")
     s.fake.in_selection = True
     s.window.run_command("find_next")   # lands in the park; the note is set
-    noted = F._state(s.window).note == F.IN_SELECTION
+    noted = F._state(s.window).note     # no landing sets one now
     # Escape before the coalescing timer runs: the search it belonged to is
     # dropped and never happens.
     s.window.run_command("hide_panel", {"cancel": True})
@@ -4008,8 +4016,9 @@ BAR.clear()
 del s.v.calls[:]
 F.act(s.window, "next")                 # ... and, much later, Find
 settle()
-check("a landing's note does not outlive the search it belonged to",
-      noted and F.IN_SELECTION not in STATUS
+check("a landing in the park leaves no note, and the later Find says "
+      "its own line",
+      noted is None and GONE not in STATUS
       and keyed_line(s) == "PdfPane: match 3 of 9",
       "noted=%r said=%r keyed=%r" % (noted, STATUS[-2:], keyed_line(s)))
 
@@ -4017,8 +4026,8 @@ s = Scene().walking()
 with contextlib.redirect_stdout(io.StringIO()):
     F.fall_back(s.view, "a probe's own reason, to reach the handed-back act")
     settle()
-F._state(s.window).note = F.IN_SELECTION
-check("and act() takes it even when it hands the press back",
+F._state(s.window).note = "PdfPane: a planted landing note"
+check("and act() takes a note even when it hands the press back",
       F.act(s.window, "next") is False and F._state(s.window).note is None,
       repr(F._state(s.window).note))
 

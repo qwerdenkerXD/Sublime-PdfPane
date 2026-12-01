@@ -205,25 +205,6 @@ Worked through in the §8 sitting. What is left is what the three panel fixes of
 doors that round opened. A long document at fit-width, the panel opened with
 ctrl+f.
 
-- [ ] [panel] **In selection, on and off — with the message it says now.**
-      Your note was *"not reacting on it. Instead, The buttons don't act
-      anymore, as (I guess) Sublime is stuck in the current selection"*, and
-      the guess was right: while the option is on Sublime clamps every
-      search — Find, Find Prev, enter and a keystroke — into the parked
-      selection, and nothing in PdfPane can read the option. Turn In
-      Selection on, press a toggle, type a letter, then press Find.
-      **Working:** the bar says *"PdfPane: the search stayed inside the
-      selection; if In selection is on, that is why"*, the search that
-      follows does not paint over it, and no tab goes to the prompt. What it
-      will still NOT do is step: a button carries no command name, so its
-      verb comes from where Sublime's find landed, and with the option on
-      that is always the park — which reads as a re-search from the page you
-      are on. The keys (enter, F3, shift+F3) do step, because PdfPane sees
-      their names first. Turned off, no message and the toggles work as
-      before. **Log:** a `landing …` line whose reason says `the current
-      set`, and no `fallback to the prompt` line. Typing says nothing of
-      the kind, the option on or off (since 2026-11-14): a keystroke's
-      landing in the park is find-as-you-type's own (*Answered*).
 - [ ] [rig] **ctrl+h** in a PDF tab — your note was *"nothing in status bar"*.
       Sublime's own *"N characters selected"* took the line as soon as the
       decoys were parked, so it is on the tab's own keyed status now.

@@ -1498,8 +1498,7 @@ class TestTheDocsSayWhatTheFindPanelDoes(unittest.TestCase):
                             "findui leaves %s alone and no README bullet "
                             "promises the reader it stays" % panel)
 
-    QUOTED = (("findui.py", "IN_SELECTION"),
-              ("pdfpane.py", "NOTHING_TO_REPLACE"),
+    QUOTED = (("pdfpane.py", "NOTHING_TO_REPLACE"),
               ("pdfpane.py", "SWAPPED_FOR_FIND"),
               ("pdfpane.py", "NOTHING_SELECTED"))
 
