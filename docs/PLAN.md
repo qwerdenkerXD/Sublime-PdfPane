@@ -316,12 +316,13 @@ row red again.
   landing" -- is false.** "PdfPane: Self-check"'s find part (`selfcheck.find_ui`) reports the standing reasons and the
   tabs that fell back to the prompt, with their evidence; an anomaly is no fallback and is never in it, and no
   fallback reports it either. Nothing reports it unless he runs Find diagnostics. The note plumbing that carried the
-  line (`state.note`, the queue's third field, `_perform`'s post) has no writer left; it stays, untouched. Rows
+  line (`state.note`, the queue's third field, `_perform`'s post) had no writer left; the review's F5 deleted it
+  (`decisions2`, ff61c35, below). Rows
   (findui_probe): "the In selection line is gone"; "a landing in the current set posts no In selection line" (both
   modes); "In Selection's Find Prev says nothing either"; "and no In selection line: the bar is the search's own";
   "… after the step either"; "In Selection on, …: lands in the park and says no In selection line" (five presses, with and without typing first); "a
-  landing in the park leaves no note" -- each red on b446810. find_line_probe's H-copy and findui_probe's hand-back row
-  plant a note string of their own. The README bullet, the VERIFY §8c box (moot: the line it checks is gone) and
+  landing in the park, then a later Find: its own line" (named "… leaves no note" until F5) -- each red on b446810.
+  The rows that planted a note of their own went with the plumbing (F5). The README bullet, the VERIFY §8c box (moot: the line it checks is gone) and
   TESTING's positive-control sentence follow (6cad4f1).
 - **6. Six lines** (docs only), each in its subject's section too (028 under *A page's bands come with its picture
   (C6)*):
@@ -348,19 +349,34 @@ tests OK, probes 64, failing 2 (savenet_probe, matches_probe: the four rows abov
 saved; no fourth colour. (2) A queued removal loses its hand too, not only its tooltip: `annot_at` already refused
 its press, so the hand was a promise nothing kept. (3) A cut pending hover ends "..." with no "click to read the
 rest". (4) The Probe list filters the tab's probes outside a PDF tab, as the palette did, and runs the pick after
-the panel closes. (5) 072's fix covers `say_not_ready`'s loading copy too. (6) Item 5 keeps the note plumbing that
-lost its writer.
+the panel closes. (5) 072's fix covers `say_not_ready`'s loading copy too. (6) Item 5 kept the note plumbing that
+lost its writer -- overruled by the coordinator: F5 deleted it.
 
 **The review (2026-12-01, `~/.claude-scratch/pdfpane/decisions/review.md`): land** -- no class 1-2. Its follow-ups,
 branch `decisions2` off 795d310 (the coordinator's calls: his "Fix it" covers F1; F5 overrules my call (6)):
 - **F1, two more "checking" transients** beside "needs a password" (2535341). Reload or Open while his typed password
   is checked posted "checking x.pdf's password"; on a declined locked tab, "checking x.pdf". The join now says the tab's
   own line (`say_own_line`: say_checking's line is on the key); an explicit ask's started probe writes
-  "PdfPane: checking x.pdf..." on the tab's key (`viewer.say_probing`), the verdict's own line replaces it, and every
-  other exit ends it by compare-and-erase (`pdfpane._unprobe` from `_let_go`; `_end_line` shared with `_checked`).
-  A copy only where the key is unseen. Rows: savenet row 992 (a)-(d); 233 #4 a, 916, 921 read "checking X" on the
-  bar (`bar_says`), 234 (c) reads the locked line after Open's verdict. My call: the probe's line moved to the key
-  rather than being dropped, so a slow probe on a big PDF still says something.
+  "PdfPane: checking x.pdf..." on the tab's key (`viewer.say_probing`), the verdict's own line replaces it, and the
+  generation's other exits end it by compare-and-erase (`pdfpane._unprobe` from `_let_go`; `_end_line` shared with
+  `_checked`). A copy only where the key is unseen. Rows: savenet row 992 (a)-(d); 233 #4 a, 916, 921 read
+  "checking X" on the bar (`bar_says`), 234 (c) reads the locked line after Open's verdict. My call: the probe's line
+  moved to the key rather than being dropped, so a slow probe on a big PDF still says something.
+
+**Review 2 (2026-12-01, `~/.claude-scratch/pdfpane/decisions/review2.md`): fix first.** Fixed forward on `decisions2`:
+- **N1 (class 1)** (55383e6): a plugin reload mid-probe -- or mid his typed password's check (pre-existing since
+  2b-1) -- left the "checking" line on the tab's key until his next Reload: the old generation's verdict never comes,
+  and `rebuild_views` skips the kept locked tab. `rebuild_views` runs `viewer.heal_checking` on every view first: a
+  keyed tab still saying either "checking" line is locked and says so (`say_locked`). Rows: savenet row 993 (e), (e2)
+  (the reviewer's P-e, P-e2).
+- **N2** (55383e6): where a "checking" line was posted as a copy (the key unseen: a clone, a .tex in front), the
+  verdict's line now follows it there when the check ends, or the copy is cleared (`viewer.end_checking_copy`, from
+  `_result`'s finally and `_let_go`). Rows: 992 (c) after the verdict (P-a), 992 (e) the join's copy in a clone.
+- **N3, declared (class 3; X-SECOND-ASK):** an explicit ask withdrawn, the tab brought back (a second ask) and his
+  Reload joining it: the first ask's late verdict puts "needs a password" on the key while the second probe still
+  runs, before its prompt comes. True, only early.
+- **N4:** item 5 and call (6) above match F5; matches_probe P7's docstring and the harness README no longer name the
+  note; README says what Reload on an escaped tab shows (*checking x.pdf...*).
 - **F3** (6c41456): a note op whose mark is queued for removal draws nothing; the removal alone shows. Row: annot_probe
   "a note edited and then removed shows the removal alone".
 - **F5** (ff61c35): findui's landing note is gone -- the state's `note`, act()'s queue field, `_perform`'s and

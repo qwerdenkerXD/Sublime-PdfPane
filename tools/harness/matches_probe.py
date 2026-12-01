@@ -5628,11 +5628,11 @@ def _():
     Sublime's `Found N` left standing; the empty-field line for a
     whitespace-only field (rig Q-WS: the build left `Found 21 matches`).
     Escape, or the handoff's find panel taking the slot, within 5 s takes
-    the find-all line down; a landing's note that won is not taken down;
-    nor is the line after 5 s. Reverts: open() returning "" -> no list
-    line; no fallback -> nothing said for the whitespace field; Escape
-    clearing any kind -> the note wiped; sublime.status_message -> the
-    window is told nothing."""
+    the find-all line down; nor is the line after 5 s. Reverts: open()
+    returning "" -> no list line; no fallback -> nothing said for the
+    whitespace field; sublime.status_message -> the window is told
+    nothing. (Escape clearing any kind is P18's revert: P7 no longer
+    plants a landing's note, gone with findui's note plumbing, F5.)"""
     s = Scene(press=False)
     real = M._clock
     try:

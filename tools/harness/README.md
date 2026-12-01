@@ -854,7 +854,7 @@ job in flight — that is how the links race above was reproduced.
   the list's own window's status message, no `pdfpane_find` key, taken
   down on `_front`'s set -> None edge), P5 (the reserved column), P7 (every
   Find All says a PdfPane line, the whitespace field too; cleared when the
-  list is hidden within 5 s, a winning note kept), P8 (written rows equal
+  list is hidden within 5 s, the line after 5 s kept), P8 (written rows equal
   the subscription's count), P11 (the header keeps the note through a
   re-say), P18 (the transient helper), and the C73 checks in S5, T18 and
   the ID-1 guards I7, I18, B1, B4, B10, G1: `source links: from the build

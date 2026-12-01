@@ -316,7 +316,8 @@ whole again, both checked again when you come back to the tab.
 While the password you typed is being
 checked — seconds on a big PDF — the tab and those keys say *checking the
 password for x.pdf...*; then *loading x.pdf...*, or *Wrong password* with the
-prompt again. With a panel such as Find or the console
+prompt again. *PdfPane: Reload* on a tab whose prompt you escaped says
+*checking x.pdf...* while it looks at the file again, then asks. With a panel such as Find or the console
 open, the prompt waits until you close it; *PdfPane: Reload* then says so. The
 password is kept in memory for as long as Sublime runs and written nowhere.
 Sublime's input panel is the only text prompt a package has and it does not
