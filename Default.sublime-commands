@@ -126,41 +126,10 @@
     // machine. Ask for its output in a bug report.
     {"caption": "PdfPane: Self-check (takes about a minute)",
      "command": "pdf_pane_selfcheck"},
-		{
-		"caption": "PdfPane: Probe a popup (anchored where Sublime thinks you are)",
-		"command": "pdf_pane_probe_popup",
-		"args": {"anchor": "visible"}
-	},
-	{
-		"caption": "PdfPane: Probe a popup (anchored at the page top)",
-		"command": "pdf_pane_probe_popup",
-		"args": {"anchor": "page"}
-	},
-	{
-		"caption": "PdfPane: Probe a popup (anchored at the caret)",
-		"command": "pdf_pane_probe_popup",
-		"args": {"anchor": "caret"}
-	},
-	{
-		"caption": "PdfPane: Probe a panel phantom's column width (narrow)",
-		"command": "pdf_pane_probe_panel_width"
-	},
-	{
-		"caption": "PdfPane: Probe a panel phantom's column width (wide)",
-		"command": "pdf_pane_probe_panel_width",
-		"args": {"wide": true}
-	},
-	{
-		"caption": "PdfPane: Probe whether the input panel grows on shift+enter",
-		"command": "pdf_pane_probe_panel_growth"
-	},
-	{
-		"caption": "PdfPane: Probe the minimap",
-		"command": "pdf_pane_probe_minimap"
-	},
-	{
-		"caption": "PdfPane: Probe the minimap (clear)",
-		"command": "pdf_pane_probe_minimap",
-		"args": {"clear": true}
-	}
+
+    // The probes: one-off measurements of what Sublime does here, for a bug
+    // report or a design question. One entry lists them all in a quick
+    // panel (his decision, 2026-12-01; selfcheck.PROBES), so they do not
+    // crowd the palette; a probe of the PDF tab is listed only there.
+    {"caption": "PdfPane: Probe…", "command": "pdf_pane_probe"}
 ]

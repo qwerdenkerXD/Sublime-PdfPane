@@ -510,7 +510,8 @@ class PdfPaneProbeMinimapCommand(sublime_plugin.TextCommand):
     what is on screen is not being governed by the flag and none of the rest
     means anything.
 
-    `PdfPane: Probe the minimap (clear)` takes them off again.
+    `PdfPane: Probe…`, row "Probe the minimap (clear)", takes them off
+    again.
     """
 
     #: Sublime ships these scopes in every ST4 colour scheme, so a mark
@@ -811,6 +812,59 @@ class PdfPaneProbePanelGrowthCommand(sublime_plugin.WindowCommand):
             report("after an inserted \\n")
 
         sublime.set_timeout(insert, 400)
+
+
+#: What `PdfPane: Probe…` lists, in this order: (row, command, args, tab).
+#: Each had a palette entry of its own until his decision of 2026-12-01 put
+#: them behind one. `tab` marks a probe of the PDF tab itself (a
+#: TextCommand enabled only there), offered only there, as the palette
+#: offered its entry; the rest are the window's.
+PROBES = (
+    ("Probe a popup (anchored where Sublime thinks you are)",
+     "pdf_pane_probe_popup", {"anchor": "visible"}, True),
+    ("Probe a popup (anchored at the page top)",
+     "pdf_pane_probe_popup", {"anchor": "page"}, True),
+    ("Probe a popup (anchored at the caret)",
+     "pdf_pane_probe_popup", {"anchor": "caret"}, True),
+    ("Probe a panel phantom's column width (narrow)",
+     "pdf_pane_probe_panel_width", {}, False),
+    ("Probe a panel phantom's column width (wide)",
+     "pdf_pane_probe_panel_width", {"wide": True}, False),
+    ("Probe whether the input panel grows on shift+enter",
+     "pdf_pane_probe_panel_growth", {}, False),
+    ("Probe the minimap",
+     "pdf_pane_probe_minimap", {}, True),
+    ("Probe the minimap (clear)",
+     "pdf_pane_probe_minimap", {"clear": True}, True),
+)
+
+
+class PdfPaneProbeCommand(sublime_plugin.WindowCommand):
+    """`PdfPane: Probe…`: one palette entry for every probe above, in a
+    quick panel (his decision, 2026-12-01), so measurements nobody runs
+    day to day do not crowd the reader's palette. A probe of the tab is
+    run on the active view, after the panel has closed, as the palette ran
+    it; outside a PDF tab only the window's probes are listed."""
+
+    def run(self):
+        view = self.window.active_view()
+        in_tab = bool(view is not None and view.settings().get("pdf_pane"))
+        rows = [probe for probe in PROBES if in_tab or not probe[3]]
+
+        def chosen(index):
+            if index < 0:
+                return
+            _row, command, args, tab = rows[index]
+            if tab:
+                sublime.set_timeout(
+                    lambda: view.is_valid() and view.run_command(
+                        command, args), 0)
+            else:
+                sublime.set_timeout(
+                    lambda: self.window.run_command(command, args), 0)
+
+        sublime.show_quick_panel(self.window, [probe[0] for probe in rows],
+                                 chosen)
 
 
 class PdfPaneContextProbeCommand(sublime_plugin.TextCommand):

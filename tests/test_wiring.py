@@ -6219,6 +6219,131 @@ class TestProbeRowsAreUnique(unittest.TestCase):
                 space["row"](1)(lambda: None)
 
 
+class TestTheProbeEntry(unittest.TestCase):
+    """`PdfPane: Probe…` (his decision, 2026-12-01): the palette's eight
+    probe rows are one entry, a quick panel of selfcheck.PROBES, and every
+    route the rows had is still in it -- a probe of the PDF tab run on
+    the active view and listed only there, a window's probe everywhere."""
+
+    #: The routes the eight palette rows had on b446810, in their order.
+    ROUTES = [("pdf_pane_probe_popup", {"anchor": "visible"}),
+              ("pdf_pane_probe_popup", {"anchor": "page"}),
+              ("pdf_pane_probe_popup", {"anchor": "caret"}),
+              ("pdf_pane_probe_panel_width", {}),
+              ("pdf_pane_probe_panel_width", {"wide": True}),
+              ("pdf_pane_probe_panel_growth", {}),
+              ("pdf_pane_probe_minimap", {}),
+              ("pdf_pane_probe_minimap", {"clear": True})]
+    TAB = {"pdf_pane_probe_popup", "pdf_pane_probe_minimap"}
+
+    def setUp(self):
+        self.palette = json.loads(strip_comments(
+            _read("Default.sublime-commands")))
+        self.tree = _tree("selfcheck.py")
+
+    def probes(self):
+        for node in self.tree.body:
+            if isinstance(node, ast.Assign) and any(
+                    isinstance(t, ast.Name) and t.id == "PROBES"
+                    for t in node.targets):
+                return ast.literal_eval(node.value)
+        self.fail("selfcheck.PROBES is gone")
+
+    def test_the_palette_has_one_probe_entry(self):
+        rows = [r for r in self.palette
+                if "probe" in r.get("caption", "").lower()
+                or "probe" in r.get("command", "")]
+        self.assertEqual(rows, [{"caption": "PdfPane: Probe\u2026",
+                                 "command": "pdf_pane_probe"}])
+        self.assertIn("pdf_pane_probe", defined_commands())
+
+    def test_every_route_is_listed_once_and_exists(self):
+        probes = self.probes()
+        self.assertEqual([(command, args) for _r, command, args, _t
+                          in probes], self.ROUTES)
+        self.assertEqual(len({row for row, _c, _a, _t in probes}),
+                         len(probes))
+        defined = defined_commands()
+        for _row, command, _args, tab in probes:
+            self.assertIn(command, defined)
+            self.assertEqual(tab, command in self.TAB, command)
+        kinds = {command_name(node.name): node.bases[0].attr
+                 for node in self.tree.body
+                 if isinstance(node, ast.ClassDef)
+                 and node.name.startswith("PdfPaneProbe")
+                 and node.name != "PdfPaneProbeCommand"}
+        self.assertEqual(sorted(kinds), sorted({c for c, _a in self.ROUTES}))
+        for command, kind in kinds.items():
+            self.assertEqual(kind, "TextCommand" if command in self.TAB
+                             else "WindowCommand", command)
+
+    def run_entry(self, in_tab, pick):
+        """The command, run against stand-ins: what the panel lists, and
+        what the pick ran where (after the panel, on a timer)."""
+        node = [n for n in self.tree.body if isinstance(n, ast.ClassDef)
+                and n.name == "PdfPaneProbeCommand"][0]
+        ran, shown, timers = [], [], []
+
+        class View:
+            def settings(self):
+                return {"pdf_pane": True} if in_tab else {}
+
+            def is_valid(self):
+                return True
+
+            def run_command(self, command, args=None):
+                ran.append(("view", command, args))
+
+        class Window:
+            def active_view(self):
+                return View()
+
+            def run_command(self, command, args=None):
+                ran.append(("window", command, args))
+
+        class Host:
+            @staticmethod
+            def set_timeout(fn, delay=0):
+                timers.append(fn)
+
+            @staticmethod
+            def show_quick_panel(window, items, chosen):
+                shown.extend(items)
+                chosen(pick(items))
+
+        class WindowCommand:
+            def __init__(self, window):
+                self.window = window
+
+        space = {"PROBES": tuple(self.probes()), "sublime": Host,
+                 "sublime_plugin": type("P", (), {
+                     "WindowCommand": WindowCommand})}
+        exec(compile(ast.Module(body=[node], type_ignores=[]),
+                     "selfcheck.py", "exec"), space)
+        space["PdfPaneProbeCommand"](Window()).run()
+        self.assertEqual(ran, [], "a probe ran inside the panel's answer")
+        for fn in timers:
+            fn()
+        return shown, ran
+
+    def test_a_pick_runs_its_route(self):
+        for index, (command, args) in enumerate(self.ROUTES):
+            shown, ran = self.run_entry(True, lambda items: index)
+            self.assertEqual(len(shown), len(self.ROUTES))
+            self.assertEqual(ran, [("view" if command in self.TAB
+                                    else "window", command, args)])
+
+    def test_outside_a_pdf_tab_only_the_windows_probes(self):
+        shown, ran = self.run_entry(False, lambda items: len(items) - 1)
+        rows = [row for row, command, _a, _t in self.probes()
+                if command not in self.TAB]
+        self.assertEqual(shown, rows)
+        self.assertEqual(ran, [("window", "pdf_pane_probe_panel_growth",
+                                {})])
+        _shown, ran = self.run_entry(False, lambda items: -1)
+        self.assertEqual(ran, [])
+
+
 class TestThePictureScan(unittest.TestCase):
     """Copy > Image's scan (design v4.1 on v4, rows 3.17 and 3.18): what its
     script must never hold, and the resume loop it must leave alone."""

@@ -293,6 +293,10 @@ core/selfcheck.py:683	PdfPaneProbePanelWidthCommand.run	id.keyed	_WIDTH_SETS.get
 core/selfcheck.py:685	PdfPaneProbePanelWidthCommand.run	id.keyed	_WIDTH_SETS[id]	T	diagnostic: the tab's own Viewer and view
 core/selfcheck.py:724	PdfPaneProbePanelWidthCommand.run	timer.any	measure	T	diagnostic: the tab's own Viewer and view
 core/selfcheck.py:795	PdfPaneProbePanelGrowthCommand.run	timer.any	insert	T	diagnostic: the tab's own Viewer and view
+core/selfcheck.py:849	PdfPaneProbeCommand.run	active_view	self.window.active_view	T	diagnostic: the probe chooser runs a tab probe on the view the palette was opened in, as each probe's own palette row did
+core/selfcheck.py:850	PdfPaneProbeCommand.run	settings.key	pdf_pane	T	diagnostic: the tab's own Viewer and view
+core/selfcheck.py:859	PdfPaneProbeCommand.run	timer.view	lambda: view.is_valid() and view.run_command(command, args)	T	diagnostic: a 0 ms timer after the quick panel closes; checks view.is_valid at run
+core/selfcheck.py:863	PdfPaneProbeCommand.run	timer.any	lambda: self.window.run_command(command, args)	T	diagnostic: the tab's own Viewer and view
 core/selfcheck.py:827	PdfPaneContextProbeCommand.is_visible	settings.key	pdf_pane	T	diagnostic: the tab's own Viewer and view
 core/selfcheck.py:861	PdfPaneContextProbeCommand.run	for_view	V.for_view(self.view)	T	diagnostic: measures the tab's own Viewer and view (a clone's palette says 'run this in the tab')
 core/selfcheck.py:971	_Check.__init__	self.view(other class)	_Check	T	diagnostic: measures the tab's own Viewer and view (a clone's palette says 'run this in the tab')
