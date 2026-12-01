@@ -5757,6 +5757,37 @@ class TestClones(unittest.TestCase):
             self.assertNotIn("visible_range", refs, name)
             self.assertNotIn("point_pt", refs, name)
 
+    def test_the_previous_builds_gate_has_two_ways_round(self):
+        """keep-pixels rev 2 (paths F5): `layout_point` raises Redrawing
+        over a page still showing the previous build; the ungated point is
+        read by `layout_point` itself and by `raw_page`, and `raw_page` only
+        by what reads no point of the picture: the menu's row, Copy > This
+        page's page, and the run's line. A new caller fails here until it
+        is named."""
+        tree = _tree("pdfpane.py")
+
+        def callers(name):
+            return sorted(
+                "%s.%s" % (cls.name, fn.name) for cls in tree.body
+                if isinstance(cls, ast.ClassDef) for fn in cls.body
+                if isinstance(fn, ast.FunctionDef) and fn.name != name
+                and name in _refs(fn))
+        self.assertEqual(callers("raw_layout_point"),
+                         ["PdfPaneBase.layout_point", "PdfPaneBase.raw_page"])
+        self.assertEqual(callers("raw_page"),
+                         ["PdfPaneBase.page_read_here",
+                          "PdfPaneBase.said_redrawing",
+                          "PdfPaneIndexNoteCommand._pressed_page"])
+        # Every point entry's run says the previous build's line first
+        # (truth F1): before the helpers that read Redrawing as "no
+        # position".
+        for name in ("PdfPaneHighlightHereCommand.run",
+                     "PdfPaneNoteHereCommand.run",
+                     "PdfPaneRemoveHereCommand.run",
+                     "PdfPaneSourceHereCommand.run",
+                     "PdfPaneCopyCommand.run"):
+            self.assertIn("said_redrawing", _refs(self.PANE[name]), name)
+
     def test_a_page_press_acts_in_the_view_it_landed_in(self):
         """NO-CLONE2 on 78b53ff, F1, F2: a phantom's subl: command runs in
         the front view, so the press finds its view by its window point, in
@@ -7857,6 +7888,8 @@ class TestTheSheetIsAMemoInput(unittest.TestCase):
                   "_drop_rasters",
         "_reloaded": "drops the previous build's rasters the new build "
                      "cannot keep",
+        "_retire_previous": "the previous build's rasters go where nothing "
+                            "redraws them: changed, gone, a failed reload",
     }
 
     @classmethod

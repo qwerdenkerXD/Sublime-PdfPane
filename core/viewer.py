@@ -4760,6 +4760,14 @@ class Viewer:
         self.reads_open = state == declined.CLAIMED
         if was_open and not self.reads_open:
             self._reads_closed()
+        # Keep the old pages only while something will redraw them: in
+        # `changed` and `gone` nothing reads until Reload or the file's
+        # return, so the previous build's rasters go, and the placeholder
+        # shows (keep-pixels rev 2, the attacks' F1/F4). In `writing` they
+        # stay: the build's end reloads, and their row says it waits.
+        if state in (declined.CHANGED, declined.GONE) and self.previous:
+            self._retire_previous()
+            self.apply_phantoms()
         # A forward search kept while a build wrote the PDF (disk_allows),
         # and the build ended in no reload: in `changed` or `gone` it is
         # dropped, and the held line says so -- no dialog from a tick, and
@@ -6133,6 +6141,17 @@ class Viewer:
         its header stay: they are the slot's, the new layout's."""
         return self.sheet(page)[1] == SHEET_PREVIOUS
 
+    def redraw_words(self, page):
+        """What is true of `page`'s previous-build raster now: "waits for
+        the PDF being written" while the build writes (nothing redraws
+        until it ends), else "is being redrawn" -- a read or a render is
+        on its way (in `changed` and `gone` there is no such raster:
+        _enter retires them). The menu's row, a run's line and the
+        self-check say it in their own forms."""
+        if self.disk[0] == declined.WRITING:
+            return "waits for the PDF being written"
+        return "is being redrawn"
+
     def redrawing(self, page):
         """Is `page` showing the previous build's raster, its new one on its
         way? Then nothing acts on a point of it -- a press, a menu entry
@@ -6149,7 +6168,7 @@ class Viewer:
         if kind == SHEET_FAILED:
             return "  (failed)"
         if kind == SHEET_PREVIOUS:
-            return "  (the previous build's -- redrawing)"
+            return "  (the previous build's -- %s)" % self.redraw_words(page)
         if not self.bands_held(page):
             return ""
         if self.links_by_page.get(page) or any(
@@ -6972,12 +6991,16 @@ class Viewer:
             # A stretched raster is only worth its memory while its page is
             # in a view. Scrolled away, the page comes back re-rendered. So
             # is the previous build's.
-            for kept in (self.stale, self.previous):
-                for page in [p for p in kept
-                             if not any(first - 1 <= p <= last + 1
-                                        for first, last in ranges)]:
-                    kept.pop(page, None)
-                    self._html.pop(page, None)
+            for page in [p for p in self.stale
+                         if not any(first - 1 <= p <= last + 1
+                                    for first, last in ranges)]:
+                self.stale.pop(page, None)
+                self._html.pop(page, None)
+            for page in [p for p in self.previous
+                         if not any(first - 1 <= p <= last + 1
+                                    for first, last in ranges)]:
+                self.previous.pop(page, None)
+                self._html.pop(page, None)
 
     def _resident(self):
         """{page: bytes} of every raster the budget holds: the cache's, and
@@ -7011,6 +7034,14 @@ class Viewer:
         if html is not None:
             return url + sys.getsizeof(html)
         return max(2 * url, self.charged.get(page, 0))
+
+    def _retire_previous(self):
+        """The previous build's rasters go, each page's memo with them, so
+        the next push shows the placeholder there. The caller pushes."""
+        with self.cond:
+            for page in list(self.previous):
+                self.previous.pop(page, None)
+                self._html.pop(page, None)
 
     def _drop_rasters(self):
         """Forget every raster. Bumping the generation first is what makes the
@@ -10669,6 +10700,12 @@ class Viewer:
         if self.flash is None or (gen is not None and gen != self.flash_gen):
             return
         page = self.flash[0]
+        if self.bare(page):
+            # Held over the previous build's raster and not seen yet: its
+            # time starts again, until the page is drawn (or leaves the
+            # previous build some other way) -- a render slower than
+            # FLASH_MS lost it (the attacks' F2/F3).
+            return self._arm_flash()
         self.flash = None
         if self.view.is_valid():
             self.repaint_pages([page])
@@ -12266,8 +12303,11 @@ class Viewer:
         few hundred ms, because this dropped everything. An appearance is
         chosen by looking (the selector's preview), so its pages swap once,
         old look to new (hue rev3, F8). Everything is still dropped for a
-        change of the scheme's TINT and of DOCUMENT (reload): there the old
-        pixels are the wrong pixels, met unasked.
+        change of the scheme's TINT: there the old pixels are the wrong
+        pixels, met unasked -- the previous build's too. A reload does not
+        come here: it keeps the pages near sight as the previous build's
+        until each new one lands (reload, keep the old pages, his decision
+        2026-12-01).
 
         Safe for the layout by construction: a phantom declares its width
         and height, and the image is drawn to that box -- which is how the
@@ -12282,7 +12322,9 @@ class Viewer:
             # new size (his Q4), and keeps its colours through an invert or
             # a scheme change (R6) until the Reload or the put-back.
             kept = self._all_rasters()
-            previous = dict(self.previous)
+            # A tint drops them here too: the read of a recompile closes
+            # the reads, and its old colours stood a render (paths F2).
+            previous = dict(self.previous) if stretch else {}
         else:
             kept = self._on_screen_rasters() if stretch else {}
             # The previous build's rasters as a stretch keeps any: near
@@ -12540,11 +12582,12 @@ class Viewer:
         boxes_then, self._previous_boxes = self._previous_boxes, {}
         if error:
             # Nothing of the previous build stays over a file that could
-            # not be read: the pages go blank at the next push, as master's.
-            with self.cond:
-                for page in list(self.previous):
-                    self.previous.pop(page, None)
-                    self._html.pop(page, None)
+            # not be read, and the screen says so now: reload() dropped
+            # every raster, but no push came since, so the old phantoms
+            # stood over a sheet that is the placeholder until something
+            # else pushed (master's too, the paths attack).
+            self._retire_previous()
+            self.apply_phantoms()
             # The declined state with its reason (0.3), its line on the
             # state's own key; the claim stays, and this file is not
             # retried by step 5 (failed_at). Master's drop-before-read is

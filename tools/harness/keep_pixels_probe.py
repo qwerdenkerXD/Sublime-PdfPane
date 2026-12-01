@@ -21,21 +21,21 @@ the push is the harness's, never Sublime's.
 import os
 import re
 import shutil
+import subprocess
 import sys
+import threading
 import tempfile
 import time
 import types
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sublime
-from buffer_view import BufferView, RealPhantom, LAID
+from buffer_view import BufferView, RealPhantom, LAID, BAR
 import PdfPane.core.viewer as V
 import PdfPane.core.pdfpane as P
 from PdfPane.core.renderer import detect_backend, PageAnnotation
 
 sublime.Phantom = RealPhantom
-FIX = os.environ.get("KP_FIX") or os.path.expanduser(
-    "~/.claude-scratch/pdfpane/keep-pixels/fx")
 FAIL = []
 PREVIOUS = getattr(V, "SHEET_PREVIOUS", None)       # None on the base
 
@@ -57,9 +57,22 @@ def settle(until, timeout=30.0, step=0.002):
 
 
 backend = detect_backend("mupdf")
-A, B, C, D = (os.path.join(FIX, n + ".pdf") for n in "ABCD")
 tmp = tempfile.mkdtemp(prefix="keep pixels ")       # a space, on purpose
 doc = os.path.join(tmp, "the build.pdf")
+# The four builds: KP_FIX names a folder holding them, else they are built
+# here by tests/fixtures/build-keep-pixels-fixtures.py (pdflatex; ~30 s).
+FIX = os.environ.get("KP_FIX")
+if not FIX:
+    if shutil.which("pdflatex") is None:
+        print("NOT RUN: no pdflatex to build the fixtures, and no KP_FIX")
+        shutil.rmtree(tmp, ignore_errors=True)
+        sys.exit(0)
+    FIX = os.path.join(tmp, "fixtures")
+    builder = os.path.join(os.path.realpath(os.path.join(
+        os.path.dirname(os.path.abspath(__file__)), "PdfPane")), "tests",
+        "fixtures", "build-keep-pixels-fixtures.py")
+    subprocess.run([sys.executable, builder, FIX], check=True)
+A, B, C, D = (os.path.join(FIX, n + ".pdf") for n in "ABCD")
 CLOCK = [time.time() - 3600.0]
 
 
@@ -96,6 +109,7 @@ class Screen:
     def mark_old(self):
         with self.v.cond:
             self.old = set(self.v.cache.values()) | set(self.v.stale.values())
+            self.old |= set(getattr(self.v, "previous", {}).values())
 
     def shown(self, page):
         v = self.v
@@ -202,6 +216,81 @@ def spans(frames, kind):
         if not has and start is not None:
             return (t - start) * 1000.0
     return 0.0 if start is None else float("inf")
+
+
+class Held:
+    """backend.render held until release(): a slow page (a scan, a big
+    figure, 4x zoom) or a busy machine, as the UI sees it."""
+
+    def __init__(self):
+        self.gate = threading.Event()
+        self.real = backend.render
+
+        def held(*args, **kwargs):
+            self.gate.wait(60.0)
+            return self.real(*args, **kwargs)
+        backend.render = held
+
+    def release(self):
+        backend.render = self.real
+        self.gate.set()
+
+
+def fire(ms):
+    """The delayed timers due within `ms` of the fake clock, in due order,
+    with what they queue: the editor's loop over `ms` of wall time."""
+    target = sublime._now[0] + ms
+    while True:
+        sublime.drain()
+        due = [t for t in sublime._delayed if t[0] <= target]
+        if not due:
+            break
+        timer = min(due)
+        sublime._delayed.remove(timer)
+        sublime._now[0] = max(sublime._now[0], timer[0])
+        timer[2]()
+    sublime._now[0] = target
+
+
+def tick(v, times=1, wait=0.0):
+    for _ in range(times):
+        v.last_stat = 0.0
+        v.poll()
+        sublime.drain()
+        if wait:
+            time.sleep(wait)
+
+
+def land_held(v, screen, landed, src):
+    """`src` over the file with the render held, until the reload landed:
+    the page in sight is then the previous build's. The Held."""
+    held = Held()
+    screen.mark_old()
+    del landed[:]
+    replace(src)
+    tick(v)
+    settle(lambda: landed, 30.0)
+    sublime.drain()
+    return held
+
+
+def menu_event(v, page, view=None):
+    view = view or v.view
+    top = v.layout.offsets()[page] + v.layout.chrome + 200.0
+    view.window_to_layout = lambda p: (p[0], p[1]
+                                       + view.viewport_position()[1])
+    return {"x": v.paper_left() + 200.0,
+            "y": top - view.viewport_position()[1]}
+
+
+def menu(v, page):
+    event = menu_event(v, page)
+    row = P.PdfPaneIndexNoteCommand(v.view)
+    return {"row": row.is_visible(event) and row.description(event),
+            "Highlight": P.PdfPaneHighlightHereCommand(v.view).is_visible(
+                event),
+            "Copy Word": P.PdfPaneCopyCommand(v.view).is_visible("word",
+                                                                 event)}
 
 
 def anchors(html):
@@ -555,6 +644,260 @@ try:
     v.invalidate()                      # what a new tint does (restyle)
     check("K13 a change of colour drops the previous build's pixels",
           not getattr(v, "previous", {}), "had %d" % len(had))
+    v.close()
+    # ===== rev 2: the attacks' rows (design rev 2, §6) =====================
+
+    def half_write(src):
+        """A build mid-write: `src`'s first half, no %%EOF yet."""
+        CLOCK[0] += 10.0
+        with open(src, "rb") as f:
+            data = f.read()
+        with open(doc, "wb") as f:
+            f.write(data[:len(data) // 2])
+        os.utime(doc, (CLOCK[0], CLOCK[0]))
+
+    # -- 9. The next pass writes the PDF before the kept page is drawn ----
+    v, screen, landed = open_at(A, 150)
+    prefetched(v)
+    page = sorted(v._on_screen())[0]
+    held = land_held(v, screen, landed, B)
+    half_write(A)
+    tick(v, 5, 0.13)
+    held.release()
+    settle(lambda: not v.inflight, 10.0)
+    tick(v, 3)
+    state = v.disk[0]
+    kind = v.sheet(page)[1]
+    row = menu(v, page)["row"]
+    event = menu_event(v, page)
+    before = len(BAR.messages)
+    P.PdfPaneHighlightHereCommand(v.view).run(None, event=event)
+    said = BAR.messages[before:]
+    note = v.sheet_note(page)
+    check("W1 while the build writes, a kept page's row says it waits",
+          state == "writing" and kind == PREVIOUS
+          and row == "Waiting … page 150: the PDF is being written",
+          "%s, %s, %r" % (state, kind, row))
+    check("W1b and a run there says so, as does the self-check's line",
+          said and "page 150 waits for the PDF being written -- try again "
+          "once it is" in said[-1]
+          and "waits for the PDF being written" in note,
+          "%r / %r" % (said[-1:] , note))
+    del landed[:]
+    replace(B)                              # the build ends
+    tick(v, 5, 0.13)
+    settle(lambda: landed, 30.0)
+    check("A1w the build's end draws the page (no blank, no old after)",
+          drawn(v) and screen.shown(page)[0] == "new"
+          and not getattr(v, "previous", {}),
+          "%s, kept %s" % (screen.shown(page)[0],
+                           sorted(getattr(v, "previous", {}))))
+    v.close()
+
+    # -- 10. The reads stop for good: `changed` (his marks ask first) -----
+    for variant in ("changed", "gone"):
+        v, screen, landed = open_at(A, 150)
+        page = sorted(v._on_screen())[0]
+        held = land_held(v, screen, landed, B)
+        if variant == "changed":
+            v.view.settings().set("always_prompt_for_file_reload", True)
+            replace(A)
+        else:
+            os.remove(doc)                  # pdfTeX's fatal error
+        tick(v, 5, 0.13)
+        held.release()
+        settle(lambda: not v.inflight, 10.0)
+        tick(v, 3)
+        m = menu(v, page)
+        name = "A1" if variant == "changed" else "G1"
+        check("%s in `%s` no old picture, no Redrawing row, the entries "
+              "offered" % (name, variant),
+              v.disk[0] == variant and not getattr(v, "previous", {})
+              and screen.shown(page)[0] == "placeholder"
+              and not (m["row"] or "").startswith(("Redrawing", "Waiting"))
+              and (m["Highlight"] or variant == "gone"),
+              "%s, kept %s, shown %s, %s" % (
+                  v.disk[0], sorted(getattr(v, "previous", {})),
+                  screen.shown(page)[0], m))
+        if variant == "gone":
+            del landed[:]
+            replace(B)                      # the next good build
+            tick(v, 5, 0.13)
+            settle(lambda: landed, 30.0)
+            check("G1b the file back, the page is drawn", drawn(v)
+                  and screen.shown(page)[0] == "new",
+                  "%s %s" % (v.disk[0], screen.shown(page)[0]))
+        v.close()
+
+    # -- 11. A menu built over a drawn page, run after the landing (B1) ---
+    v, screen, landed = open_at(A, 150)
+    page = sorted(v._on_screen())[0]
+    held = land_held(v, screen, landed, B)
+    settle(lambda: v.links_by_page.get(page), 20.0)
+    sublime.drain()
+    box = v.links_by_page[page][0].box
+    scale = v.layout.page_size(page)[0] / v.layout.boxes[page].w_pt
+    v.view.window_to_layout = lambda p: (p[0], p[1]
+                                         + v.view.viewport_position()[1])
+    event = {"x": v.paper_left() + (box[0] + box[2]) / 2.0 * scale,
+             "y": v.layout.offsets()[page] + v.layout.chrome
+             + (box[1] + box[3]) / 2.0 * scale
+             - v.view.viewport_position()[1],
+             "modifier_keys": {}, "button": 2}
+    said = {}
+    for name, command, kwargs in (
+            ("copy link", P.PdfPaneCopyCommand, {"unit": "link"}),
+            ("copy word", P.PdfPaneCopyCommand, {"unit": "word"}),
+            ("note here", P.PdfPaneNoteHereCommand, {}),
+            ("highlight", P.PdfPaneHighlightHereCommand, {}),
+            ("remove", P.PdfPaneRemoveHereCommand, {}),
+            ("source", P.PdfPaneSourceHereCommand, {})):
+        before = len(BAR.messages)
+        # A run that acts (the base) makes a pending mark, and the mark
+        # marks the view dirty: the harness's view has no set_scratch.
+        v.view.set_scratch = lambda flag: None
+        try:
+            command(v.view).run(None, event=event, **kwargs)
+            sublime.drain()
+        except Exception as e:
+            said[name] = "raised %r" % e
+            continue
+        new = BAR.messages[before:]
+        said[name] = new[-1] if new else "(no message)"
+    true = "page %d is being redrawn -- try again in a moment" % (page + 1)
+    check("B1 every point entry's run there says the page is being redrawn",
+          all(true in line for line in said.values()),
+          "%s" % {k: w for k, w in said.items() if true not in w})
+    held.release()
+    drawn(v)
+    v.close()
+
+    # -- 12. The flash over a kept page whose render outlasts FLASH_MS ----
+    v, screen, landed = open_at(A, 150)
+    page = sorted(v._on_screen())[0]
+    held = land_held(v, screen, landed, B)
+    rect = (100.0, 300.0, 400.0, 312.0)
+    v.flash_at(page, rect)
+    fire(V.FLASH_MS + 100)                  # the render is slower
+    still = v.flash is not None
+    held.release()
+    drawn(v)
+    w, h = v.layout.page_size(page)
+    drawn_flash = any(b[-1] == v.bands_for(page)["flash"]
+                      for b in v.page_bands(page, w, h)[0])
+    fire(V.FLASH_MS + 100)
+    check("FLASH a flash held past FLASH_MS is drawn with the new raster, "
+          "then cleared", still and drawn_flash and v.flash is None,
+          "held %s, drawn %s, after %r" % (still, drawn_flash, v.flash))
+    v.close()
+
+    # -- 13. Copy > This page in a Split View clone, on a kept page -------
+    v, screen, landed = open_at(A, 150)
+    clone = v.view.clone()
+    clone.extent = v.view.extent
+    clone.row_tops = lambda r: v.layout.offsets()[r] \
+        if r < v.n_pages() else v.layout.total_height()
+    v.place(clone)                          # its place first: then where
+    h = v.layout.page_size(120)[1]
+    clone.set_viewport_position((0.0, v.layout.offsets()[120] + 0.6 * h))
+    clone.window_to_layout = lambda p: (p[0], p[1]
+                                        + clone.viewport_position()[1])
+    v.place(clone).read_visible()
+    v.sync_wanted()
+    drawn(v)
+    prefetched(v)
+    settle(lambda: all(v.sheet(q)[1] == V.SHEET_RASTER
+                       for q in (120, 121)), 20.0)
+    held = land_held(v, screen, landed, B)
+    v.sync_wanted()
+    top = v.layout.offsets()[121] + v.layout.chrome + 100.0
+    event = {"x": v.paper_left() + 200.0,
+             "y": top - clone.viewport_position()[1]}
+    command = P.PdfPaneCopyCommand(clone)
+    command.tab = lambda: v.view            # no window: named here
+    command.viewer = lambda: v
+    target = command.page_read_here(v, event)
+    check("C1 Copy > This page in a clone takes the kept page pressed",
+          v.sheet(121)[1] == PREVIOUS and target == 121,
+          "sheet %s, target %s" % (v.sheet(121)[1],
+                                   None if target is None else target + 1))
+    held.release()
+    v.close()
+
+    # -- 14. A tint during the geometry read; a push during it -------------
+    for name in ("A2", "RD"):
+        v, screen, landed = open_at(A, 150)
+        prefetched(v)
+        page = sorted(v._on_screen())[0]
+        gate = threading.Event()
+        real_geo = v._read_geometry
+
+        def slow_geo(*args, **kwargs):
+            gate.wait(60.0)
+            return real_geo(*args, **kwargs)
+        v._read_geometry = slow_geo
+        held = Held()
+        screen.mark_old()
+        del landed[:]
+        replace(B)
+        tick(v)
+        reading = v.disk[0]
+        if name == "A2":
+            v.invalidate()                  # restyle's new tint
+            check("A2 a tint during the read drops the kept pages",
+                  reading == "reloading"
+                  and not getattr(v, "previous", {}),
+                  "%s, kept %s" % (reading,
+                                   sorted(getattr(v, "previous", {}))))
+        else:
+            v.apply_phantoms()              # an activation's push
+            check("RD a push during the read shows the previous build",
+                  reading == "reloading"
+                  and screen.shown(page)[0] == "old",
+                  "%s, shown %s" % (reading, screen.shown(page)[0]))
+        gate.set()
+        settle(lambda: landed, 30.0)
+        held.release()
+        drawn(v)
+        v.close()
+
+    # -- 15. A failed reload: the screen, not only the dict ---------------
+    v, screen, landed = open_at(A, 150)
+    page = sorted(v._on_screen())[0]
+    screen.mark_old()
+    del landed[:]
+    CLOCK[0] += 10.0
+    with open(doc, "wb") as f:
+        f.write(b"%PDF-1.4\nnot a document at all\n%%EOF\n")
+    os.utime(doc, (CLOCK[0], CLOCK[0]))
+    tick(v)
+    settle(lambda: landed, 30.0)
+    sublime.drain()
+    check("E1 after a failed reload the screen shows no old picture",
+          screen.shown(page)[0] == "placeholder",
+          "%s, sheet %s, shown %s" % (v.disk[0], v.sheet(page)[1],
+                                      screen.shown(page)[0]))
+    v.close()
+
+    # -- 16. A Split View clone far away, the tab at p. 150 ----------------
+    v, screen, landed = open_at(A, 150)
+    clone = v.view.clone()
+    clone.row_tops = LAID
+    v.place(clone)
+    v.sync_wanted()
+    v.place(clone).goto(20)
+    drawn(v)
+    prefetched(v)
+    t_write, t_land, ok = recompile(v, screen, landed, B)
+    after = screen.since(t_land or 0)
+    pages = sorted({p for _t, f in after for p in f})
+    blank = [p for _t, f in after for p, (k, _h) in f.items()
+             if k == "placeholder"]
+    check("CL a clone's pages are kept too, and none goes blank",
+          ok and PREVIOUS is not None and {19, 149} <= set(KEPT[0])
+          and not blank and pages and {19, 149} <= set(pages),
+          "kept %s, in sight %s, blank %s" % (KEPT[0], pages,
+                                              sorted(set(blank))))
     v.close()
 finally:
     shutil.rmtree(tmp, ignore_errors=True)

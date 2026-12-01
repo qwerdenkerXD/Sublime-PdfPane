@@ -4154,14 +4154,47 @@ class PdfPaneBase(sublime_plugin.TextCommand):
         return self.viewer().place(self.view).window_to_layout(
             (event["x"], event["y"]))
 
+    def said_redrawing(self, event):
+        """True, having said why, when a point entry's run lands on a page
+        still showing the previous build's raster: a menu built over a
+        drawn page whose reload landed before the click (X-RCLICK-
+        RECOMPILE). First in each such run, before the helpers that read
+        layout_point's Redrawing as "no position" and would say "no link
+        there" or "that is not on a page" (truth F1)."""
+        viewer = self.viewer()
+        page = self.raw_page(event)
+        if page is None or not viewer.redrawing(page):
+            return False
+        sublime.status_message("PdfPane: page %d %s -- try again %s" % (
+            page + 1, viewer.redraw_words(page),
+            "once it is" if viewer.disk[0] == declined.WRITING
+            else "in a moment"))
+        return True
+
+    def raw_page(self, event):
+        """The page a press is on, kept page or not, or None: for what reads
+        no point of the picture (the menu's row, Copy > This page, the
+        run's line)."""
+        viewer = self.viewer()
+        if viewer is None or event is None or viewer.layout is None:
+            return None
+        try:
+            x, y = self.raw_layout_point(event)
+        except Exception:
+            return None
+        hit = viewer.layout.point_pt(x, y, viewer.paper_left())
+        return None if hit is None else hit[0]
+
     def page_read_here(self, viewer, event):
         """The page this view is reading: None in the tab (its own). In a
-        clone, the page pressed, else the clone's first page on screen."""
+        clone, the page pressed -- a kept page too: Copy > This page reads
+        the file, not the picture (X-KEEP-THISPAGE; truth F3) -- else the
+        clone's first page on screen."""
         if self.tab().id() == self.view.id() or viewer.layout is None:
             return None
-        hit = self.point_under(event)
-        if hit is not None:
-            return hit[0]
+        page = self.raw_page(event)
+        if page is not None:
+            return page
         return viewer.place(self.view).current_page()
 
     def text_under(self, event):
@@ -5178,19 +5211,14 @@ class PdfPaneIndexNoteCommand(PdfPaneBase):
         return True
 
     #: The row over a page still showing the previous build (keep the old
-    #: pages): every point entry below waits for its new raster.
+    #: pages; his wording, 2026-12-01): every point entry below waits for
+    #: its new raster. While the build writes, nothing redraws until it
+    #: ends, and the row says that instead (WAITING).
     REDRAWING = "Redrawing …"
+    WAITING = "Waiting …"
 
     def _pressed_page(self, event):
-        viewer = self.viewer()
-        if viewer is None or event is None or viewer.layout is None:
-            return None
-        try:
-            x, y = self.raw_layout_point(event)
-        except Exception:
-            return None
-        hit = viewer.layout.point_pt(x, y, viewer.paper_left())
-        return None if hit is None else hit[0]
+        return self.raw_page(event)
 
     def is_visible(self, event=None):
         viewer = self.viewer()
@@ -5237,6 +5265,9 @@ class PdfPaneIndexNoteCommand(PdfPaneBase):
         viewer = self.viewer()
         if page is not None and viewer is not None \
                 and viewer.redrawing(page):
+            if viewer.disk[0] == declined.WRITING:
+                return "%s page %d: the PDF is being written" % (
+                    self.WAITING, page + 1)
             return "%s page %d" % (self.REDRAWING, page + 1)
         row = (self.WORDING if page is None
                else "%s page %d" % (self.WORDING, page + 1))
@@ -5331,6 +5362,8 @@ class PdfPaneHighlightHereCommand(PdfPaneBase):
     def run(self, edit, event=None):
         if V.reading_back(self.tab()):
             return V.say_reading_back(self.tab())   # none mid-save, mid-read
+        if self.said_redrawing(event):
+            return
         viewer = self.loaded()
         if viewer is None:
             return
@@ -5477,6 +5510,8 @@ class PdfPaneCopyCommand(PdfPaneBase):
             if not viewer.disk_allows("copy text"):
                 return
             return viewer.copy_page_text(self.page_read_here(viewer, event))
+        if self.said_redrawing(event):
+            return
         if unit == "link":
             uri = self._link_under(event)
             if not uri:
@@ -5778,6 +5813,8 @@ class PdfPaneNoteHereCommand(PdfPaneBase):
     def run(self, edit, event=None):
         if V.reading_back(self.tab()):
             return V.say_reading_back(self.tab())   # none mid-save, mid-read
+        if self.said_redrawing(event):
+            return
         viewer, annot, page, x_pt, y_pt = self._target(event)
         if viewer is None or page is None:
             return sublime.status_message("PdfPane: that is not on a page")
@@ -6045,6 +6082,8 @@ class PdfPaneRemoveHereCommand(PdfPaneBase):
     def run(self, edit, event=None):
         if V.reading_back(self.tab()):
             return V.say_reading_back(self.tab())   # none mid-save, mid-read
+        if self.said_redrawing(event):
+            return
         viewer, annot = self._annot_under(event)
         if viewer is None or not viewer.changeable(annot):
             return sublime.status_message(
@@ -6099,6 +6138,8 @@ class PdfPaneSourceHereCommand(PdfPaneBase):
         return "Open the source of this line"
 
     def run(self, edit, event=None):
+        if self.said_redrawing(event):
+            return
         viewer = self.loaded()
         if viewer is None:
             return

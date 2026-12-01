@@ -20,7 +20,10 @@ position.
   unless the tab has unsaved marks, or `always_prompt_for_file_reload` is
   on, or PdfPane's `reload_on_change` is off. Then the tab keeps showing the version it read: the status bar says
   the file changed, nothing more is read from it, and a save, a copy or a
-  print asks whether to reload first
+  print asks whether to reload first. During a reload the pages in sight
+  keep the previous build's picture until each new page is drawn; nothing
+  of PdfPane's is drawn on it, and its right-click menu says *Redrawing …
+  page N*
 - Zoom — fit the width, a whole page or the height — go to page, PDF
   outline, keyboard scrolling
 - Each page is headed by a small title — the page number and the outline
