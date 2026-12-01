@@ -342,7 +342,7 @@ row red again.
 
 **The gate** (`fwd-clamp/bin/runall.sh`, MemoryMax=2000M, the Windows mutool.exe 1.28.5 set): on 0470054 suite 2064
 tests OK, probes 64, failing 2 (savenet_probe, matches_probe: the four rows above, fixed in acb98ab); on a5f85c1 suite
-2064 tests OK; probes 64, failing 0; NOT RUN lines: 0; tmp left 14; pycache left 0 (`fwd-clamp/blogs/decisions2/`).
+2064 tests OK; probes 64, failing 0; NOT RUN lines: 0; tmp left 14; pycache left 0 (`fwd-clamp/blogs/decisions-a5f85c1/`, copied from `decisions2` before that label was reused).
 
 **My calls (for him to overrule).** (1) "The edit's band" read as the pending band: green, a change still to be
 saved; no fourth colour. (2) A queued removal loses its hand too, not only its tooltip: `annot_at` already refused
