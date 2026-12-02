@@ -487,6 +487,12 @@ class TestThePlantedSpin(unittest.TestCase):
         with mock.patch.dict(os.environ, {"PDFPANE_SPIN_STEP": ""}):
             self.assertNotIn("T0 >=", spin(6000))
 
+    def test_a_spin_says_var_spun_once(self):
+        """savenet_probe's row 1510 counts the spins planted in a script by
+        "var spun"."""
+        self.assertEqual(spin(10).count("var spun"), 1)
+        self.assertEqual(spin(10, step=(1, 1)).count("var spun"), 1)
+
 
 class TestTheGraceInTheRunner(unittest.TestCase):
     """The grace in _Started.collect itself, on a plain Python tool: it

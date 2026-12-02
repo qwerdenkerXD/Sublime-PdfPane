@@ -58,7 +58,7 @@ def spin(ms, step=None):
                  "(Date.now())" % step)
     return ("(function () { var T0 = Date.now(); "
             "function now() { return %s; } "
-            "var last = now(), spun = 0; "
+            "var spun = 0, last = now(); "
             "while (spun < %d) { var at = now(); "
             "if (at > last) spun += Math.min(at - last, %d); "
             "last = at; } })();" % (clock, ms, READING_CAP_MS))
