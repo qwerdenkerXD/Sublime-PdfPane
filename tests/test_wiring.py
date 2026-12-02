@@ -3868,9 +3868,12 @@ class TestHostIsTheOnlySublime(unittest.TestCase):
                         and not n.name.startswith("_"))
         # The four wrappers, and say_late: the K-8 line, no name of
         # sublime's (its makers' belt says it too, G-1'').
-        self.assertEqual(public, ["say_late", "set_timeout",
-                                  "set_timeout_async", "show_input_panel",
-                                  "show_quick_panel"])
+        # And N5's two: posted() for a window's status_message, and
+        # last_posted(), which reads what __getattr__'s status_message and
+        # posted() recorded.
+        self.assertEqual(public, ["last_posted", "posted", "say_late",
+                                  "set_timeout", "set_timeout_async",
+                                  "show_input_panel", "show_quick_panel"])
         getter = _defs(tree)["__getattr__"]
         self.assertIn("getattr(_sublime, name)", _code(getter))
 
@@ -4836,6 +4839,9 @@ class TestNoNewTimers(unittest.TestCase):
 STATE = {
     "decoys": {"KEY_VERBS": "constant", "_REGEX_META": "constant",
                "_CATEGORY_WITNESS": "constant"},
+    # The last status message posted (N5): a new generation has posted
+    # nothing, and a copy of the old one's is no longer its to take down.
+    "host": {"_LAST_POSTED": "restart"},
     "findui": {"Prompt.NAMES": "constant", "Prompt.SETTINGS": "constant",
                "TRACE": "restart", "_ACTIVE": "restart", "_BARS": "restart",
                "_EVIDENCE": "carried", "_FALLBACK": "carried",

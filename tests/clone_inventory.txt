@@ -654,10 +654,9 @@ core/viewer.py:8400	_rebuild_one	settings.key	pdf_pane_path	T	pdf_pane_path name
 core/viewer.py:8422	keep_dirty	settings.key	pdf_pane_path	T	pdf_pane_path names the keyed view, by design
 core/viewer.py:8424	keep_dirty	for_view	for_view(view)	T	the keyed view, on purpose: save net, hand-over, marks' state, loading (one key per buffer)
 core/viewer.py:8466	say_locked	id.keyed	_locked.add	T	the keyed view, on purpose: save net, hand-over, marks' state, loading (one key per buffer)
-core/viewer.py:14331	say_own_line	id.keyed	_CHECKING_COPIED.add	T	the keyed view, on purpose: save net, hand-over, marks' state, loading (one key per buffer)
+core/viewer.py:14519	say_own_line	id.keyed	_CHECKING_COPIED[id]	T	the keyed view, on purpose: save net, hand-over, marks' state, loading (one key per buffer)
 core/viewer.py:14345	checking_lines	settings.key	pdf_pane_path	T	the keyed view, on purpose: save net, hand-over, marks' state, loading (one key per buffer)
-core/viewer.py:14355	end_checking_copy	id.keyed	in _CHECKING_COPIED	T	the keyed view, on purpose: save net, hand-over, marks' state, loading (one key per buffer)
-core/viewer.py:14357	end_checking_copy	id.keyed	_CHECKING_COPIED.discard	T	the keyed view, on purpose: save net, hand-over, marks' state, loading (one key per buffer)
+core/viewer.py:14550	end_checking_copy	id.keyed	_CHECKING_COPIED.pop	T	the keyed view, on purpose: save net, hand-over, marks' state, loading (one key per buffer)
 core/viewer.py:14374	heal_checking	settings.key	pdf_pane_path	T	the keyed view, on purpose: save net, hand-over, marks' state, loading (one key per buffer)
 core/viewer.py:8475	say_missing	id.keyed	_failed_at[id]	T	the keyed view, on purpose: save net, hand-over, marks' state, loading (one key per buffer)
 core/viewer.py:8476	say_missing	id.keyed	_locked.discard	T	the keyed view, on purpose: save net, hand-over, marks' state, loading (one key per buffer)

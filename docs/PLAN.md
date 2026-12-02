@@ -377,6 +377,13 @@ branch `decisions2` off 795d310 (the coordinator's calls: his "Fix it" covers F1
   runs, before its prompt comes. True, only early.
 - **N4:** item 5 and call (6) above match F5; matches_probe P7's docstring and the harness README no longer name the
   note; README says what Reload on an escaped tab shows (*checking x.pdf...*).
+- **N5** (review 2's re-check; the coordinator's call: fix): `end_checking_copy`'s '' could wipe a newer message (P-g2).
+  It now follows `matches.clear`'s rule: the copy is taken down only while it is still the last status message this
+  generation posted and under 5 s old. `host` records every post -- `sublime.status_message` through its
+  `__getattr__`, a window's through `host.posted()` (matches, printing, the declined warning) -- and
+  `host.last_posted()` reads it. Row: savenet 992 (f), red on bd69ce2 and with the "still the last" test reverted.
+  **Declared (class 3, X-FOREIGN-NEWER):** another plugin's message posted after the copy is not seen -- Sublime gives
+  no read-back of the bar -- so within the copy's 5 s it can still be cleared; the same limit as `matches.clear`.
 - **The gate on 8ada7f5** (label `decisions3`, `fwd-clamp/blogs/decisions3/`; started at a 1-min load of 3.96 with
   `cmd.exe /c ver` answering; a second session's load reached 27 during savenet): suite 2065 tests OK; probes 64,
   failing 1 -- savenet_probe, only its mutool.exe 1.28.5 rows (1560-1562, 9203, 9204, 9208, 9209, 9306), 60 lines of

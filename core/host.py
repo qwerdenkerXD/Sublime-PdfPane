@@ -22,6 +22,7 @@ too.
 """
 import functools
 import json
+import time
 import uuid
 
 import sublime as _sublime
@@ -40,8 +41,36 @@ LATE_NOTE = ("PdfPane was reloaded meanwhile -- your note text is in the "
              "console; add it again")
 
 
+#: The last status message this generation posted -- (text, monotonic
+#: time) -- through sublime.status_message (read through __getattr__) or a
+#: window's (posted()). N5 of the decisions review: a copy is taken down
+#: only while it is still the last one posted. Sublime gives no read-back
+#: of the bar, so another plugin's message is not seen here.
+_LAST_POSTED = [None]
+
+
 def __getattr__(name):
-    return getattr(_sublime, name)
+    found = getattr(_sublime, name)
+    if name == "status_message":
+        return functools.partial(_post, found)
+    return found
+
+
+def _post(status_message, text):
+    posted(text)
+    return status_message(text)
+
+
+def posted(text):
+    """Record `text` as the last status message this generation posted: a
+    route that posts through a window's status_message says so here."""
+    _LAST_POSTED[0] = (text, time.monotonic())
+
+
+def last_posted():
+    """(text, when) of the last status message this generation posted, or
+    None. The same tuple until the next post, so `is` tells "still it"."""
+    return _LAST_POSTED[0]
 
 
 def say_late(detail=None, line=LATE):

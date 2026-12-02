@@ -14711,6 +14711,52 @@ def _():
           repr((ran, during, STATUS)))
     PANELS.cancel()
 
+    # (f) N5 (review 2's P-g2): the copy posted in the clone, then the tab
+    # comes to the front (its key in sight), then a newer line of PdfPane's
+    # is posted, then the verdict: the copy is taken down only while it is
+    # still the last message posted (matches.clear's rule), so the newer
+    # line stands. (Another plugin's message cannot be seen: Sublime gives
+    # no read-back of the bar.)
+    reset()
+    path, view = locked_front("072 newer line.pdf")
+    PANELS.cancel()
+    ticks()
+    other = clone(view)
+    WIN.active = other
+    with held_probes() as works:
+        del STATUS[:]
+        ran = reload_tab(other)
+        ticks()
+        WIN.active = view
+        V.sublime.status_message("PdfPane: a newer line")
+        for work in list(works):
+            run_probe(work)
+    ticks()
+    check("row 992 (f) the tab in front by the verdict, a newer PdfPane "
+          "line posted meanwhile: the newer line stands, not cleared",
+          ran and STATUS[-1:] == ["PdfPane: a newer line"]
+          and probing_of(path) in STATUS,
+          repr((ran, STATUS)))
+    # and without the newer line, the copy is still taken down there
+    reset()
+    path, view = locked_front("072 copy down.pdf")
+    PANELS.cancel()
+    ticks()
+    other = clone(view)
+    WIN.active = other
+    with held_probes() as works:
+        del STATUS[:]
+        reload_tab(other)
+        ticks()
+        WIN.active = view
+        for work in list(works):
+            run_probe(work)
+    ticks()
+    check("row 992 (f) the same with no newer line: the stale copy is "
+          "cleared ('')", STATUS[-1:] == [""] and probing_of(path) in STATUS,
+          repr(STATUS))
+    PANELS.cancel()
+
     # (d) the probe's ask withdrawn before its verdict (another tab in
     # front): the tab's line goes back to 'needs a password', never left
     # saying 'checking'.

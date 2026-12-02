@@ -335,6 +335,7 @@ def post(window, text, kind, owner=None):
     if window is None:
         return
     window.status_message(text)
+    sublime.posted(text)
     _TRANSIENTS[window.id()] = (kind, _clock(), owner)
 
 
@@ -354,6 +355,7 @@ def clear(window, kind, owner=None):
         return
     del _TRANSIENTS[window.id()]
     window.status_message("")
+    sublime.posted("")
 
 
 def listed_by(window):

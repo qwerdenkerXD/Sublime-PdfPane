@@ -283,6 +283,7 @@ def decide(view):
 def _tell(window, line):
     if window is not None:
         window.status_message(line)
+        sublime.posted(line)
     else:
         sublime.status_message(line)
     print(line)
@@ -1141,6 +1142,7 @@ def _tell_quiet(window, line):
     try:
         if window is not None:
             window.status_message(line)
+            sublime.posted(line)
         else:
             sublime.status_message(line)
     except Exception:
