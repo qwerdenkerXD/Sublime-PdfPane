@@ -83,6 +83,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sublime
 import sublime_plugin
 import reloads
+import interop
 # boot.py's first load, through the harness's model of Sublime's loader
 # (SUB+): the rows run on boot's generation of core/, and a route to another
 # one rebinds these names, with every patch below (reloads.install).
@@ -26658,6 +26659,48 @@ def _(tool):
           read == want, repr(sorted(read ^ want)))
 
 
+# An arm that raised: NOT RUN when it is a mutool.exe 1.28.5 arm and the
+# error carries WSL's interop signature (tools/harness/interop.py), else a
+# FAIL. The arms the outage kept from running, for RESULT.
+INTEROP_DOWN = []
+
+
+def arm_raised(number, run, error):
+    """Row `number`'s arm `run` raised `error`: said as NOT RUN (interop
+    down) for a 1.28.5 arm whose error is interop's, else a FAIL."""
+    # Any arity: a 1- or 3-tuple arm broke the "%s, %s" here, and the whole
+    # run with it (hidden-marks rev 3, master run).
+    arm = " (%s)" % ", ".join(str(v) for v in run) if run else ""
+    if run and run[0] == "1.28.5" and interop.down(error):
+        print("row %d%s: NOT RUN (interop down) %r" % (number, arm, error))
+        INTEROP_DOWN.append("row %d%s" % (number, arm))
+        return
+    check("row %d ran to its end%s" % (number, arm), False, repr(error))
+
+
+def interop_control():
+    """The rule's positive control, through arm_raised itself and out of
+    the log's sight (its own FAIL and NOT RUN lines are not the run's): a
+    1.28.5 arm's other error FAILs, interop's is NOT RUN, and on 1.23.10
+    interop's error FAILs too."""
+    wsl = R.RendererError(interop.SEEN)
+    other = RuntimeError("dump: 1 'mutool: error: cannot open x.pdf'")
+    seen = []
+    for run, error in ((("1.28.5", "control"), other),
+                       (("1.28.5", "control"), wsl),
+                       (("1.23.10", "control"), wsl)):
+        failed, skipped = len(FAIL), len(INTEROP_DOWN)
+        with contextlib.redirect_stdout(io.StringIO()):
+            arm_raised(0, run, error)
+        seen.append(("FAIL" if len(FAIL) > failed else "")
+                    + ("NOT RUN" if len(INTEROP_DOWN) > skipped else ""))
+        del FAIL[failed:]
+        del INTEROP_DOWN[skipped:]
+    check("[instrument] interop's rule: a 1.28.5 arm's other error FAILs, "
+          "only interop's signature is NOT RUN, and never on 1.23.10",
+          seen == ["FAIL", "NOT RUN", "FAIL"], repr(seen))
+
+
 # The rows of the read-back machinery, dormant under F1: each runs under
 # THE BELT (the buffer's reload_file_on_change kept true), the one state in
 # which that machinery still acts.
@@ -26680,10 +26723,7 @@ for number in sorted(ROWS):
             fn(*run)
         except Exception as e:
             traceback.print_exc()
-            # Any arity: a 1- or 3-tuple arm broke the "%s, %s" here, and
-            # the whole run with it (hidden-marks rev 3, master run).
-            check("row %d ran to its end%s" % (number, " (%s)" % ", ".join(
-                str(v) for v in run) if run else ""), False, repr(e))
+            arm_raised(number, run, e)
         sentinel(number)
 if not only_model and (not wanted or "once" in sys.argv[1:]):
     once_only()
@@ -26696,10 +26736,15 @@ check("row 255 (b4): [model] no status value and no status message holds a "
       repr(NEWLINES[:3]))
 check("row 71: [model] the lift: no edit refused on a read-only buffer, "
       "across every row run", not REFUSED_EDITS, repr(REFUSED_EDITS[:5]))
+interop_control()
 print("model fallbacks touched (no-ops):", sorted(UNKNOWN))
 print()
 if NOT_RUN:
     print("NOT RUN (no mutool 1.28.5; PDFPANE_MUTOOL_WIN unset): %d arm(s): "
           "%s" % (len(NOT_RUN), "; ".join(NOT_RUN)))
-print("RESULT:", "PASS" if not FAIL else "FAIL -- %s" % ", ".join(FAIL))
+interop_line = ("; NOT RUN (interop down): %d arm(s): %s"
+                % (len(INTEROP_DOWN), "; ".join(INTEROP_DOWN))
+                if INTEROP_DOWN else "")
+print("RESULT:", ("PASS" if not FAIL else "FAIL -- %s" % ", ".join(FAIL))
+      + interop_line)
 sys.exit(1 if FAIL else 0)

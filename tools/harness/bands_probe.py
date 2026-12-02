@@ -42,6 +42,7 @@ import shutil
 import sys
 import tempfile
 import time
+import traceback
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sublime
@@ -51,6 +52,7 @@ from PdfPane.core.layout import Layout
 from PdfPane.core.renderer import PageAnnotation
 from appearance_fixture import appear
 from pages_fixture import Session
+import interop
 
 REPO = os.path.realpath(os.path.join(
     os.path.dirname(os.path.abspath(__file__)), "PdfPane"))
@@ -410,9 +412,16 @@ def page_cases(backend, tag):
                 v = viewer(doc, scheme, ident[0], backend)
                 drawn = appear(v, value)
                 pages = list(DOCS[doc][2])
-                run_batch(v, pages)
+                printed = run_batch(v, pages)
                 for page in pages:
                     url = v.cache.get(page)
+                    if url is None and tag == "1.28.5" \
+                            and interop.carries(printed):
+                        # The page's render failed of WSL's interop (its
+                        # console line says so): the arm did not run.
+                        stop(v)
+                        raise RuntimeError("p%d: %s" % (page + 1,
+                                                        printed.strip()))
                     if url is None:
                         check("%s %s/%s/%s p%d: drawn" % (tag, value, scheme,
                                                           doc, page + 1),
@@ -468,12 +477,50 @@ def page_cases(backend, tag):
     CASES.extend(table)
 
 
+INTEROP_DOWN = []
+
+
+def win_arm_raised(error):
+    """The 1.28.5 arm raised `error`: NOT RUN (interop down) when it carries
+    WSL's interop signature (tools/harness/interop.py), else a FAIL."""
+    if interop.down(error):
+        print("1.28.5: NOT RUN (interop down) %r" % (error,))
+        INTEROP_DOWN.append("1.28.5")
+        return
+    check("1.28.5 ran to its end", False, repr(error))
+
+
+def interop_control():
+    """The rule's positive control, through win_arm_raised and out of the
+    log's sight: another error FAILs, interop's is NOT RUN."""
+    seen = []
+    for error in (RuntimeError("p1: PdfPane: could not render page 1: "
+                               "mutool: error: cannot open document"),
+                  RuntimeError("p1: PdfPane: could not render page 1: "
+                               + interop.SEEN)):
+        failed, skipped = len(FAIL), len(INTEROP_DOWN)
+        with contextlib.redirect_stdout(io.StringIO()):
+            win_arm_raised(error)
+        seen.append(("FAIL" if len(FAIL) > failed else "")
+                    + ("NOT RUN" if len(INTEROP_DOWN) > skipped else ""))
+        del FAIL[failed:]
+        del INTEROP_DOWN[skipped:]
+    check("[instrument] interop's rule: the 1.28.5 arm's other error FAILs, "
+          "only interop's signature is NOT RUN", seen == ["FAIL", "NOT RUN"],
+          repr(seen))
+
+
 page_cases(REAL, "1.23.10")
 WIN = win_mupdf()
 if WIN is None:
     print("1.28.5: NOT RUN (no PDFPANE_MUTOOL_WIN)")
 else:
-    page_cases(WIN, "1.28.5")
+    try:
+        page_cases(WIN, "1.28.5")
+    except Exception as e:
+        traceback.print_exc()
+        win_arm_raised(e)
+interop_control()
 
 
 # ------------------------------------------------- the sheets without a page
@@ -706,5 +753,7 @@ unreadable_row()
 shutil.rmtree(BUILT, True)
 mism = [r for r in CASES if r[7] != r[6]]
 print("\n%d page cases, %d with the bands of the other side" % (len(CASES), len(mism)))
+if INTEROP_DOWN:
+    print("NOT RUN (interop down): the 1.28.5 arm")
 print("\n%d failed" % len(FAIL) if FAIL else "\nall passed")
 sys.exit(1 if FAIL else 0)

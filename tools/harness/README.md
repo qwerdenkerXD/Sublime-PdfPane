@@ -222,6 +222,11 @@ job in flight — that is how the links race above was reproduced.
 - `pages_fixture.py` is not a probe: the page fixture trusted_probe and
   sheet_probe share (`make`, `raster`, `Calls`, the search `Session`,
   `hits_on`, `memo_stale`).
+- `interop.py` is not a probe: WSL's interop outage told from a failure
+  (`down`, `carries`). A mutool.exe 1.28.5 arm of savenet_probe or
+  bands_probe whose error carries interop's signature prints NOT RUN
+  (interop down) and RESULT lists it; any other error stays a FAIL, which
+  each probe's `[instrument]` control proves.
 - `status_probe.py` — how many of `poll()`'s eight-a-second status-bar and
   settings writes say anything new. 240 polls, 12. And that a
   `sublime.status_message` patched after the product's import is the one it
@@ -512,7 +517,8 @@ job in flight — that is how the links race above was reproduced.
   mutool 1.23.10 through the tab, and mutool.exe 1.28.5 through
   `write_pending` on the exe `PDFPANE_MUTOOL_WIN` names -- unset, each
   1.28.5 arm prints NOT RUN, never a PASS, and RESULT lists them, so the
-  gate exports it and counts 0 NOT RUN lines. Another program's marks
+  gate exports it and counts 0 NOT RUN lines (or only interop-down ones:
+  `interop.py`). Another program's marks
   edited in one save write exactly rule 2's keys (an equality, by mode),
   their read rects stay, a FreeText is redrawn with its read rect kept,
   and a resend is orphaned "edited" under keep, "another" otherwise
