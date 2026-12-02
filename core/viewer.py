@@ -2807,8 +2807,8 @@ class Place:
         restart comes back at x 0 with the zoom kept, about 60 of its
         401 px in view (RIG-4 (3))."""
         x = self.fit_x(self.view.viewport_position()[0])
-        # The destination's pages drawn BEFORE a clone converts it (the drawn
-        # window): its rows are then the pages', not a spacer's.
+        # The destination's pages drawn (the drawn window): this write does
+        # not go through _scroll_to.
         self.viewer.draw_for([layout_y], self)
         position = (x, self.from_layout(layout_y))
         if self._waits():
@@ -2850,17 +2850,24 @@ class Place:
             return y
         return self.viewer.from_clone(self.view, 0.0, y)[1]
 
-    def from_layout(self, y):
-        """A y of the Viewer's Layout, in this view."""
+    def from_layout(self, y, draw=True):
+        """A y of the Viewer's Layout, in this view. In a clone the pages
+        there are drawn FIRST (the drawn window, RW-4, A-M7): the clone's
+        rows are then the pages', so the conversion is exact even where the
+        clone lays a line out taller than the tab -- every caller converting
+        a destination gets that by construction. `draw` False for a line
+        that is always drawn (the host line's). UI thread when `draw`."""
         if self.tab:
             return y
+        if draw:
+            self.viewer.draw_for([y], self)
         return self.viewer.to_clone(self.view, y)
 
     def host_line_y(self):
         """The y of the host line in this view, where the find panel's
         landings and our parks are, or None while no line holds one."""
         y = self.viewer.host_line_y()
-        return None if y is None else self.from_layout(y)
+        return None if y is None else self.from_layout(y, draw=False)
 
     def host_line_bottom(self):
         """The y of the host line's BOTTOM in this view, or None: where
@@ -2869,7 +2876,7 @@ class Place:
         so ViewportRestore reads its centring off it. The landing itself
         keeps host_line_y, the line's top."""
         y = self.viewer.host_line_bottom()
-        return None if y is None else self.from_layout(y)
+        return None if y is None else self.from_layout(y, draw=False)
 
     # -- where the reader is -----------------------------------------------
     #
@@ -2991,7 +2998,6 @@ class Place:
             position = self.last_position
             if self.last_anchor is not None:
                 y = viewer.layout.position_from_anchor(*self.last_anchor)
-                viewer.draw_for([y], self)
                 position = (position[0], max(0.0, self.from_layout(y)))
             # Its x through fit_x (F-1): a PgDn parked in the wait reaches
             # here with the stored x, through no reflow and no load.
@@ -3162,9 +3168,10 @@ class Place:
             self.owed = then or True
             self.destinations += 1
             return
-        # The destination's pages drawn first (the drawn window): a caller
-        # that converted a Layout y for a clone has drawn it already, and
-        # this finds nothing to do.
+        # The destination's pages drawn first (the drawn window): the one
+        # draw of every move of ours through here -- a clone's caller drew
+        # it already when it converted the Layout y (from_layout), and this
+        # finds nothing to do.
         self.viewer.draw_for([self.to_layout(position[1])], self)
         self._note(position)
         self.restore.follow(position)
@@ -3204,7 +3211,6 @@ class Place:
         i = max(0, min(int(page) - 1, viewer.n_pages() - 1))
         x = self.reader_position()[0]
         top = viewer.layout.page_top(i)
-        viewer.draw_for([top], self)
         self._scroll_to((x, self.from_layout(top)))
         viewer.sync_wanted()
         if keep_place:
@@ -3236,7 +3242,6 @@ class Place:
                 self.update_status()
             return
         if amount < 0:
-            viewer.draw_for([viewer.layout.page_top(current)], self)
             top = self.from_layout(viewer.layout.page_top(current))
             if self.reader_position()[1] > top + 1.0:
                 target += 1             # this page's top first
@@ -3256,7 +3261,6 @@ class Place:
         never restore_anchor, whose anchor is a reflow's alone."""
         x = self.reader_position()[0]
         y = self.viewer.layout.position_from_anchor(*anchor)
-        self.viewer.draw_for([y], self)
         self._scroll_to((x, max(0.0, self.from_layout(y))))
         self.viewer.sync_wanted()
         self.update_status()
@@ -3403,7 +3407,6 @@ class Place:
             # through fit_x, so a fit in the wait lands centred (F-1).
             if self.last_anchor is not None and self.last_position:
                 y = viewer.layout.position_from_anchor(*self.last_anchor)
-                viewer.draw_for([y], self)
                 self.last_position = (self.fit_x(self.last_position[0]),
                                       max(0.0, self.from_layout(y)))
             return
@@ -3437,7 +3440,6 @@ class Place:
             return
         page, fraction = self.anchor
         y = viewer.layout.position_from_anchor(page, fraction)
-        viewer.draw_for([y], self)
         self._scroll_to((x, max(0.0, self.from_layout(y))))
         self.anchor = None
 
@@ -11271,7 +11273,6 @@ class Viewer:
         place = self.tab_place
         height = self.view.viewport_extent()[1]
         target = max(0.0, y - height / 3.0)
-        self.draw_for([target], place)
         x = place.reader_position()[0]
         place._scroll_to((x, target), then)
         # Not while it is parked: the view is at the top on purpose, and a
@@ -12635,8 +12636,6 @@ class Viewer:
             if scaled:
                 y += self.layout.chrome + scaled[0][1]
         height = place.viewport_extent()[1]
-        # Drawn before the clone converts it (the drawn window).
-        self.draw_for([y], place)
         # Clamped at the bottom as well as the top: scroll_past_end is off,
         # so the view stops at the layout's height less the viewport's. A
         # target past that is one Sublime never reaches, and a pending
