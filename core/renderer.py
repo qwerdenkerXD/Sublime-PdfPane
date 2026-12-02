@@ -3539,15 +3539,20 @@ function saveCopy(full) {
 # Time inside a script, ONE fragment for every script that measures any
 # (the picture scan's slice, the outline walk's budget, the geometry run's
 # skip check), spliced once into each; no script reads Date.now() itself.
-# The VM's realtime clock is stepped BACK by 2-3 s about every 31.5 s (J10),
-# and mujs has no monotonic clock: Date.now() reads gettimeofday. A deadline
-# (Date.now() + budget) therefore runs long by the step, and a difference
-# (Date.now() - began) reads short by it. A stopwatch counts only the
-# forward steps between its readings: a backward step counts 0, so it costs
-# the one interval it falls in, never the step (design v4.1 10.12). So it is
-# read often (per page, per item): in an interval with no reading in it --
-# an open, a loadOutline -- a step can still hide up to that interval.
-# CLOCK is the tests' scripted clock; null: Date.now.
+# The VM's realtime clock steps (J10): BACK by 2-3 s about every 31.5 s (the
+# journal to 2026-12-01), FORWARD by +2.1 to +3.4 s every 32 s since the
+# reboots of 2026-12-02. mujs has no monotonic clock: Date.now() reads
+# gettimeofday. A deadline (Date.now() + budget) therefore runs long by a
+# backward step, and a difference (Date.now() - began) reads short by it. A
+# stopwatch counts the forward differences between its readings: a
+# backward step counts 0, so it costs the one interval it falls in, never
+# the step (design v4.1 10.12). A FORWARD step counts in full: it ends a
+# budget early by the step (a cost in time only: PLAN "Test reliability",
+# 2026-12-02). So it is read often (per page, per item): in an interval
+# with no reading in it -- an open, a loadOutline -- a backward step can
+# still hide up to that interval. CLOCK is the tests' scripted clock; null:
+# Date.now. The tests' planted spins count with a cap per reading instead
+# (tests/planted_spin.py): a run that must last is moved by neither kind.
 _FORWARD_TIME_JS = r"""
 var CLOCK = null;
 function now() { return CLOCK ? CLOCK() : Date.now(); }
@@ -4721,7 +4726,9 @@ function pictureDevice(on) {
 #     plus two pages at most. Counted time is a stopwatch
 #     (_FORWARD_TIME_JS) read at each page boundary: a backward step of the
 #     VM's clock (J10) counts 0, so it costs the one page it falls in, never
-#     the step (design v4.1 10.12). The first page is always scanned.
+#     the step (design v4.1 10.12); a forward step counts in full, so it can
+#     end the slice early -- the next scan job goes on, a cost in time only.
+#     The first page is always scanned.
 #   * the reopen: JPX is the one filter 1.23.10 decodes when an image loads,
 #     and the document's store keeps what it decoded. So each page's JPX
 #     pixels are counted from its resources -- forms, tiling patterns, soft

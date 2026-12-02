@@ -52,6 +52,7 @@ from renderer import (MAX_RASTER_PIXELS, Backend, DamagedDocument,
 import renderer
 import pdftext
 from layout import Layout
+import planted_spin
 
 FIXTURES = os.path.join(HERE, "fixtures")
 
@@ -2528,11 +2529,9 @@ class TestOneVerdictAtEveryWidth(unittest.TestCase):
 
 # mutool spends this long inside a script that only waits, so a test can end
 # the process around it while the call is in flight; mutool then ends on its
-# own (and the test kills its session anyway). Counted time, as every
-# script's (renderer._FORWARD_TIME_JS): a J10 step does not stretch it.
-_BUSY_JS = (renderer._FORWARD_TIME_JS +
-            'var spun = stopwatch(); while (spun() < 3000) {} '
-            'print("done");\n')
+# own (and the test kills its session anyway). A planted spin (planted_spin):
+# a J10 step of either direction moves it by at most a reading's cap.
+_BUSY_JS = planted_spin.spin(3000) + '\nprint("done");\n'
 
 # A child process with its own temp folder: the backend found, then `body`.
 _CHILD = r"""

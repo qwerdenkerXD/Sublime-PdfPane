@@ -17915,12 +17915,12 @@ def _(arm, label):
 
 # ------------------------------------------- R2-1: a save that runs out of time
 
-def _spin(ms):
-    """JS that holds the run `ms` ms of counted time (R._FORWARD_TIME_JS: a
-    J10 step back of the clock does not stretch it), in its own function so
-    it can stand in any block of the script."""
-    return ("(function () {%s var spun = stopwatch(); "
-            "while (spun() < %d) {} })();" % (R._FORWARD_TIME_JS, ms))
+# JS that holds the run `ms` ms, in its own function so it can stand in any
+# block of the script: tests/planted_spin.py, whose spin a J10 step of either
+# direction moves by at most one reading's cap (the own-save flake,
+# 2026-12-02: a forward step ended the old spin early).
+sys.path.append(os.path.join(REPO, "tests"))       # appended: no shadowing
+from planted_spin import spin as _spin             # noqa: E402
 
 
 @contextlib.contextmanager

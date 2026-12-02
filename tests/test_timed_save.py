@@ -34,6 +34,8 @@ import renderer as R                                    # noqa: E402
 import savenet                                          # noqa: E402
 from renderer import PageAnnotation                    # noqa: E402
 from bigpdf import big_pdf                               # noqa: E402
+import planted_spin                                      # noqa: E402
+from planted_spin import spin                           # noqa: E402
 
 FIXTURES = os.path.join(HERE, "fixtures")
 VERIFY = os.path.join(FIXTURES, "verify.pdf")
@@ -46,14 +48,9 @@ needs_mupdf = unittest.skipIf(MUPDF is None, "needs mutool")
 
 #: How late a kill or an end may come past the moment a row expects it (s).
 SLACK = 1.0
-
-
-def spin(ms):
-    """A planted spin: JS that holds the run `ms` milliseconds of counted
-    time (R._FORWARD_TIME_JS: a J10 step back of the clock does not stretch
-    it). Its own function, so it can stand in any block of the script."""
-    return ("(function () {%s var spun = stopwatch(); "
-            "while (spun() < %d) {} })();" % (R._FORWARD_TIME_JS, ms))
+#: What a J10 forward step inside a planted spin may take off it (s): one
+#: reading's cap (tests/planted_spin.py).
+STEP_COST = planted_spin.READING_CAP_MS / 1e3
 
 
 def filler(n):
@@ -306,7 +303,7 @@ class TestACutReport(_Flushes):
         with planted(timeout=1.5, grace=8, saving=3000, walk=6000):
             done, took = self.flush(path, additions=notes)
         run_took = self.runs.seen[0][3]
-        self.assertGreater(run_took, 3.0)
+        self.assertGreater(run_took, 3.0 - STEP_COST)
         self.assertLess(run_took, 3.0 + 2 * SLACK)
         self.assertEqual(sorted(done.added), [0, 1, 2])
         self.assertEqual(sorted(r.contents for r in done.records),
@@ -327,7 +324,7 @@ class TestTheGrace(_Flushes):
             done, took = self.flush(path, additions=[note(3, "graced")])
         self.assertEqual(sorted(done.added), [0])
         self.assertEqual([r.contents for r in done.records], ["graced"])
-        self.assertGreater(took, 3.0)
+        self.assertGreater(took, 3.0 - STEP_COST)
         self.assertEqual(self.notes(path), ["graced"])
 
     def test_t6_the_grace_runs_out(self):
@@ -438,6 +435,57 @@ class TestTheLiveReader(unittest.TestCase):
         self.assertFalse(R._appending(b"\nSAVING\nx\nSAVED\r\n"))
         self.assertTrue(R._appending(b"\nSAVING\nSAVEDX\n"))
         self.assertFalse(R._appending(b"\nNOT SAVING\n"))
+
+
+class TestThePlantedSpin(unittest.TestCase):
+    """The rows' spin (tests/planted_spin.py) under a J10 step of the clock:
+    a scripted step 200 ms into a 1,000 ms spin, each direction, moves the
+    run's real length by at most a reading's cap. Revert: the cap off
+    (READING_CAP_MS huge: the forward steps counted in full) -- the forward
+    row ends after ~0.2 s."""
+
+    def run_spin(self, js):
+        """How long mutool runs `js` (s, monotonic)."""
+        folder = tempfile.mkdtemp(prefix="pdfpane spin ")
+        self.addCleanup(shutil.rmtree, folder, True)
+        script = os.path.join(folder, "spin.js")
+        with open(script, "w") as f:
+            f.write(js + '\nprint("done");\n')
+        start = time.monotonic()
+        done = subprocess.run(MUPDF.argv("mutool", "run", script),
+                              capture_output=True, timeout=60)
+        took = time.monotonic() - start
+        self.assertEqual((done.returncode, done.stdout.strip()), (0, b"done"),
+                         done.stderr)
+        return took
+
+    def assertHeld(self, took):
+        """The run held its 1,000 ms: no more skipped than the cap of the
+        one reading the step falls in (50 ms) and then some, and no more
+        than SLACK past it. A fixed bound, not one read from the cap: the
+        revert's cap would excuse anything."""
+        self.assertGreater(took, 0.9)
+        self.assertLess(took, 1.0 + SLACK)
+
+    @needs_mupdf
+    def test_a_forward_step_ends_no_spin_early(self):
+        self.assertHeld(self.run_spin(spin(1000, step=(200, 2900))))
+
+    @needs_mupdf
+    def test_a_backward_step_stretches_no_spin(self):
+        self.assertHeld(self.run_spin(spin(1000, step=(200, -2900))))
+
+    @needs_mupdf
+    def test_no_step_holds_the_time_asked(self):
+        self.assertHeld(self.run_spin(spin(1000)))
+
+    def test_the_review_hook_scripts_every_spin(self):
+        """PDFPANE_SPIN_STEP is `step` for every spin made while it is set
+        (how a review injects a step into the rows' spins)."""
+        with mock.patch.dict(os.environ, {"PDFPANE_SPIN_STEP": "200:2900"}):
+            self.assertEqual(spin(6000), spin(6000, step=(200, 2900)))
+        with mock.patch.dict(os.environ, {"PDFPANE_SPIN_STEP": ""}):
+            self.assertNotIn("T0 >=", spin(6000))
 
 
 class TestTheGraceInTheRunner(unittest.TestCase):
