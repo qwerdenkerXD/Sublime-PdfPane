@@ -106,7 +106,53 @@ step in `flush_pending` (fixed), and five naming calls on views that have no
 file at all — the find diagnostics, the SyncTeX status, the extracted-text
 output and the two self-check views. Nothing else to do.
 
-## Keep the old pages across a recompile  *(built 2026-12-01, branch `keep-pixels`)*
+## Test reliability: the forward-step spins, 1534's setup, the killed-run sweep, 5.14, interop's NOT RUN, review 3's gaps  *(built 2026-12-02, branch `flakes`)*
+
+Branch `flakes` off `decisions2` (0d1a0a4). Test and harness work, with two product changes that keep behaviour
+identical (item 6). Sources: `~/.claude-scratch/pdfpane/ownsave-flake/findings.md`,
+`~/.claude-scratch/pdfpane/flakes/findings.md`, `~/.claude-scratch/pdfpane/decisions/review3.md`. Evidence:
+`~/.claude-scratch/pdfpane/flakes/w/` (`logs/`, the plants `plant3.py`, `plant4.py`, the fakes in `fake/`).
+
+1. **The forward-step flake.** J10 changed direction: since the reboots of 2026-12-02 the VM's clock steps FORWARD
+   (+2.1…+3.4 s every 32 s; up to 2026-12-01 it stepped back). The rows' spins counted through the product's stopwatch
+   (`_FORWARD_TIME_JS`), which counts a forward step in full, so a step inside a "cannot tell" spin ended it early and
+   the row lost its premise (savenet 1534, 1535, 1542, 1550; test_timed_save t4, t15). Now one spin,
+   `tests/planted_spin.py`, shared by test_timed_save, test_renderer's `_BUSY_JS` and savenet's `_spin`: each reading
+   counts at most `READING_CAP_MS` (50), so a step of either direction moves a spin by at most the cap, and starvation
+   past the cap only lengthens it. `PDFPANE_SPIN_STEP="<after_ms>:<by_ms>"` scripts every spin's clock (a review's
+   hook). A spin declares `var spun` once (savenet row 1510 counts its spins by it; pinned). t15's and t5's lower
+   bounds allow that one cap (`STEP_COST`). The product's stopwatch is unchanged; its
+   prose (renderer's fragment note, the slice note) now says what a forward step does. Rows: test_timed_save
+   `TestThePlantedSpin` (red with the cap off). With `PDFPANE_SPIN_STEP=200:2900`: savenet 1534 1535 1542 1550
+   97 PASS (cap off: 24 FAIL, the finding's shapes); test_timed_save OK (cap off: t4 ×2, t14 and the spin rows FAIL).
+   **Declared (class 3, X-FWD-STEP, inferred, not measured):** a forward step inside the product's three budgets --
+   the geometry run's walk skip (`WALK_SKIP_S`), the walk budget (`WALK_BUDGET_S`), the picture scan's slice
+   (`SLICE_MS`) -- can end one early: the worker then reads the outline, or the next scan job goes on. Time only;
+   no line, nothing written.
+2. **Row 1534's setup.** Its precondition `"may be damaged" in first` was always true (the fixture's name). Now a
+   `[setup]` check: the append was cut once and the save said its own "may be damaged" line
+   (`savenet._after_timeout_line`). The cut skipped (plant): `[setup]` FAIL, where the old row stayed PASS.
+3. **The killed-run sweep** (test_renderer `test_a_killed_run_leaves_its_folder_to_the_next_sweep`): after `p.wait()`
+   it waits, bounded (10 s), until a signal 0 to the session's group finds no process (`session_gone`), then sweeps:
+   a forked, not yet exec'd mutool child can hold the lock's descriptor past the leader's reaping. Plant (a grandchild
+   holding 400 MB in the session, whose exit frees memory before descriptors): old FAIL 3/3, new OK 3/3.
+4. **5.14** (route_default_probe). hits_probe §4 settles, bounded, until page 6 failed and every good page of the first
+   batch resolved, and says so in a check; scroll_probe ticks on at its end, bounded, until a scan job has run and been
+   booked (its first is asked once the scroll has set what is on screen). Under 28 busy loops (load 8-22): hits_probe
+   old FAIL 3/3, new PASS 3/3. Each index chunk read 1.5 s late (plant): scroll_probe old "0 job(s)", new PASS.
+5. **Interop's NOT RUN** (`tools/harness/interop.py`). A mutool.exe 1.28.5 arm whose error carries WSL's interop
+   signature (`UtilAcceptVsock`, `<3>WSL (`) prints `NOT RUN (interop down)` and RESULT lists it; any other error, and
+   any error of a 1.23.10 arm, stays FAIL. savenet: through `arm_raised` (the rows' loop); bands_probe: a 1.28.5 page
+   whose render failed with the signature on the console is raised as the arm's error. Each has a positive control
+   (`interop_control`, an `[instrument]` check, out of the log's sight; its line says "skipped", never the words the
+   gate counts): another 1.28.5 error FAILs. The gate counts
+   NOT RUN lines, so a bad-interop day reads "not run", never green. count_probe has no 1.28.5 arm.
+6. **Review 3's gaps.** Row 992 (f) pins the age arm of N5: a copy older than `STATUS_STANDS_S` is left alone (the
+   viewer's clock 6 s ahead; red with the age test dropped). painted()'s dead removal of an earlier `draw.ppm` is gone
+   (`folder()` is a fresh mkdtemp). host's docstring names its status record. One constant, `host.STATUS_STANDS_S`,
+   replaces `matches.TRANSIENT_S` and `viewer.COPY_STANDS_S`; one helper, `host.window_status_message(window, text)`,
+   replaces the five `window.status_message(x); sublime.posted(x)` pairs, and the record (`_posted`) is host's own.
+   Behaviour identical: rows 992/993, matches_probe, test_wiring, test_host green.
 
 **His decision (2026-12-01): "Keep the old pages".** A reload of a PDF rewritten on disk keeps the previous build's
 page images on screen until each new one lands, as live-reload viewers do. He accepted that a recompile can move
