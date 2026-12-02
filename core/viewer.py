@@ -7127,6 +7127,8 @@ class Viewer:
             for place in self.live_places():
                 place.hold_anchor(place.reader_anchor())
             self._regeometry_since = now
+            # A new gap: every spacer afresh, no old residual (V-9).
+            self._residual.clear()
         self.apply_phantoms()
 
     def _title_overflowed(self, layout_width):
@@ -12978,6 +12980,9 @@ class Viewer:
         self.stale = kept
         self.previous = previous
         self.apply_width()
+        # Every spacer is pushed afresh at the new size: a residual the
+        # true-up kept is the old geometry's (the review's V-9).
+        self._residual.clear()
         self.apply_phantoms(reflow=keep_anchor)
         self.restore_anchor()
         self.update_status()
@@ -13281,6 +13286,8 @@ class Viewer:
         tail = self.layout.tail
         self.layout = Layout(boxes, chrome=chrome)
         self.layout.tail = tail
+        # The true-up's residuals are per block of the old document (V-9).
+        self._residual.clear()
         self.geometry_stamp = stamp
         # The previous build's rasters stay only on a page the new build
         # still has, at the box they were drawn for: its size, its crop
