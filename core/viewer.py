@@ -6284,7 +6284,8 @@ class Viewer:
 
         Inline pages (2026-11-20): exactly the gap px tall whatever the
         editor's font (overlay.header), so it is every page's chrome, which
-        calibrate() measures. apply_phantoms settles the inputs this reads
+        _adopt_geometry reads off a drawn run of pages (the drawn window).
+        apply_phantoms settles the inputs this reads
         before it builds a body; asked before the first push (a probe's
         html()), there are none yet, and the body carries no header -- the
         first push's input check drops that memo.
@@ -6417,7 +6418,9 @@ class Viewer:
         # (2026-11-20) a title phantom beside every page doubled the list (a
         # push that redrew one page measured 0.9 ms at 338 pages, 2.6 at
         # 782 and 3.3 at 1000); the title is now the first row of the
-        # page's own phantom, and the list is one per page again.
+        # page's own phantom, and the list is one per page again. Since the
+        # drawn window (2026-12-02) it is one per SLOT: a drawn page, or a
+        # spacer for a block of pages, a few hundred whatever the length.
         #
         # Two cuts here, both of which change nothing about what is drawn
         # (the third, the trusted path, follows the html list):
@@ -8345,10 +8348,12 @@ class Viewer:
             self._scan.index_delivered(range(lo, hi + 1))
         if hotspots:
             # Every page that gained boxes has to lose its memoised html, not
-            # only the visible ones: apply_phantoms() re-pushes the memo for
-            # the whole document on the next redraw, so a page indexed while
-            # off screen would keep a hotspot-free phantom for the life of
-            # the tab and swallow every click on it in silence.
+            # only the visible ones: apply_phantoms() re-pushes the memo of
+            # every DRAWN page on the next redraw -- and a page drawn later
+            # (the drawn window) is built from its memo then -- so a page
+            # indexed while off screen would keep a hotspot-free phantom
+            # for the life of the tab and swallow every click on it in
+            # silence.
             touched = [p for p in range(lo, hi + 1) if p in self.line_boxes]
             for page in touched:
                 self._html.pop(page, None)
@@ -13605,9 +13610,10 @@ class Viewer:
         # delays and missing. Twice a line count, eight times a second, is
         # cheaper than being wrong about when.
         #
-        # And it must come BEFORE calibrate() below: a buffer holding the
-        # document's own bytes has a layout height with nothing to do with
-        # the pages, and feeding that to calibrate() poisons the per-page
+        # And it must come BEFORE the adoption below (calibrate's, until the
+        # drawn window): a buffer holding the document's own bytes has a
+        # layout height with nothing to do with the pages, and feeding that
+        # to the adoption poisons the per-page
         # chrome for the rest of the session -- which is what "scrolling
         # through it loads pages into the source" looked like.
         #
@@ -13647,9 +13653,10 @@ class Viewer:
         # PdfPane Pages.sublime-settings, edited with PDFs open, makes
         # Sublime lay every view of the syntax out again, and no event says
         # so: the line's height is the one cheap question that notices.
-        # Until calibrate() has the new chrome, a view's y in the NEW layout
-        # would be mapped with the OLD chrome -- by the readings below and
-        # by calibrate's own branch. If Sublime keeps the top line across
+        # Until the adoption (_adopt_geometry) has the new chrome and the
+        # new bare pitch, a view's y in the NEW layout would be mapped with
+        # the OLD ones -- by the readings below and by the adoption's
+        # anchors. If Sublime keeps the top line across
         # the re-layout, that lands about (the line's change x the pages
         # above) off: page 300 at 14 px is ~4,200 px. If it keeps the pixel
         # y, the mixed read happens to be right; which one it does is

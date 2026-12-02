@@ -10,17 +10,23 @@ INLINE phantom holding the page's header and image (inline pages,
 2026-11-20): the line grows to exactly its content (rig I1). Two measured
 facts drive it: image pixels map 1:1 to layout units (ST 4200), and every
 page costs the same chrome on top of its image -- its header, exactly
-page_gap px (overlay.header; 22 by default), plus 1/n of the document's one
-extra pixel. So a page occupies chrome + image_height and offsets
-accumulate:
+page_gap px (overlay.header; 22 by default). So a page occupies chrome +
+image_height and offsets accumulate:
 
     offset[i + 1] = offset[i] + chrome + height[i]
+
+and the document's one extra pixel is the `tail` after the last page's line.
 
 The prototype instead called view.text_to_layout() once per page on every
 layout change -- O(N) API calls, which does not survive the 10,000-page
 target. The chrome a Layout is built with is the header's height (24 where
-no header is known), and calibrate() corrects it from a real layout_extent()
-reading.
+no header is known). The viewer corrects it from the view's own rows: a
+drawn run of pages and the tail after the last line (adopt), or -- while
+every line of the buffer is a page's -- one whole layout_extent() reading
+over the pages (calibrate, the tail spread into the chrome). The drawn
+window (only the pages near sight carry a phantom) never divides the whole
+extent by the pages: its bare lines would carry their error into every
+page's chrome.
 
 Page indices are 0-BASED everywhere in this module; renderer.py speaks
 1-based page numbers. Convert at the boundary, never in here.

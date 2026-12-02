@@ -214,8 +214,9 @@ def page_body(src, width, height, bands=(), pad_left=0, href_of=None,
 DEFAULT_PAGE_GAP = 22
 DEFAULT_TITLE_SIZE = 11
 
-# The gap's range (px). 100 keeps calibrate's reading (the gap + 1/n) at
-# half of layout.MAX_CHROME -- at 200 it was refused (rig RI-3); 2 keeps
+# The gap's range (px). 100 keeps the chrome a reading takes (the gap, or
+# calibrate's gap + 1/n) at half of layout.MAX_CHROME -- at 200 it was
+# refused (rig RI-3); 2 keeps
 # page_top's margin, where a gap of 0 lands a Page Down or a reopen one page
 # short by Sublime's rounding (attack-inline A8).
 PAGE_GAP_MIN, PAGE_GAP_MAX = 2, 100
