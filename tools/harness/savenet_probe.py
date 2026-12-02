@@ -12423,11 +12423,26 @@ def word_point(viewer, page=1):
             layout.offsets()[page] + layout.chrome + y_pt * scale)
 
 
+def one_set(viewer):
+    """How many phantoms one set of the pages is: one per SLOT since the
+    drawn window (2026-12-02) -- a drawn page, or a spacer for its block --
+    the slots covering every page once (-1 when they do not); one per page
+    before it."""
+    slots = getattr(viewer, "_slots", None)
+    if slots is None:
+        return viewer.n_pages()
+    block = V.DRAW_BLOCK
+    covered = [page for kind, index in slots for page in (
+        [index] if kind == "page" else
+        range(index * block, min(viewer.n_pages(), (index + 1) * block)))]
+    return len(slots) if covered == list(range(viewer.n_pages())) else -1
+
+
 def as_seen(viewer, page, x, y):
     """Where the reader presses for that word in the view as Sublime lays it:
     each page's image as often as the buffer holds it (phantoms belong to the
     buffer), the first of them pressed."""
-    copies = len(shown(viewer.view.buf)) // max(1, viewer.n_pages())
+    copies = len(shown(viewer.view.buf)) // max(1, one_set(viewer))
     heights = viewer.layout._page_heights()
     return x, y + (copies - 1) * sum(heights[:page])
 
@@ -12467,7 +12482,7 @@ def heir_once(number, road, heir, orphan, path):
             if p.id in heir.buf.phantoms.at]
     check("row %d %s: the heir's pages laid once (%d phantoms, %d pages)"
           % (number, road, laid, n),
-          laid == n and not left and not orphan.ps.phantoms,
+          laid == one_set(viewer) and not left and not orphan.ps.phantoms,
           "laid=%d orphan's up=%d orphan's record=%d"
           % (laid, len(left), len(orphan.ps.phantoms)))
     want = expected_mark(1)
@@ -12564,7 +12579,7 @@ def _():
     run_for(500)
     laid = len(shown(view.buf))
     check("row 245 a Reload: its pages laid once", laid
-          == V.for_view(view).n_pages(), repr(laid))
+          == one_set(V.for_view(view)), repr(laid))
 
 
 @row(246)
@@ -12586,7 +12601,7 @@ def _():
     viewer.close()
     run_for(300)
     check("row 246 the twin's own pages still laid after the other closed",
-          len(second.ps.phantoms) == second.n_pages(),
+          len(second.ps.phantoms) == one_set(second),
           repr(len(second.ps.phantoms)))
     second.close()
 

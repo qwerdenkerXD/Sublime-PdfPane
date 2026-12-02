@@ -2305,7 +2305,7 @@ def _():
     n = viewer.n_pages()
     sets = [s for s in view.buf.phantom_sets if s.key == "pdfpane" and s.phantoms]
     check("row 61 (a) one set: the buffer's pages laid once, the tab's",
-          len(shown(view.buf)) == n and sets == [viewer.ps],
+          len(shown(view.buf)) == one_set(viewer) and sets == [viewer.ps],
           "laid=%d sets=%d" % (len(shown(view.buf)), len(sets)))
     # F-DRESS: the clone wears the tab's furniture, the whole menu among it,
     # the keys' context and its own page; nothing else: no key, no scratch
@@ -2524,7 +2524,7 @@ def _():
     check("row 67 (i) Nein on the tab: the clone keyed, its Viewer, the mark kept, "
           "its pages laid once", other.settings().get("pdf_pane_path") == path
           and unwritten(other) == 1
-          and len(shown(other.buf)) == V.for_view(other).n_pages(),
+          and len(shown(other.buf)) == one_set(V.for_view(other)),
           repr((unwritten(other), len(shown(other.buf)))))
 
     fresh()
@@ -2588,7 +2588,7 @@ def _():
     run_for(1500)
     check("row 69 attach on a second keyed view of a live tab's buffer: refused, "
           "the pages laid once", made is None
-          and len(shown(view.buf)) == viewer.n_pages(),
+          and len(shown(view.buf)) == one_set(viewer),
           repr((made, len(shown(view.buf)))))
     for key in ("pdf_pane", "pdf_pane_path"):
         other.settings().erase(key)
@@ -2659,6 +2659,9 @@ def _():
     view, viewer = open_tab(alone)
     expected = {}
     for label, page, lowest in aims:
+        # The tab on that page, as the reader sees it: since the drawn
+        # window (2026-12-02) a press on a page not drawn is refused.
+        viewer.tab_place.goto(page + 1, remember=False)
         x, y = span_point(viewer, page, lowest)
         expected[label] = marked_by(viewer, view, x, y - view.y)
         viewer.undo_mark()
@@ -2679,6 +2682,13 @@ def _():
           viewer.place(other).visible[0] == 229,
           repr(viewer.place(other).visible))
     for label, page, lowest in aims:
+        if not viewer.drawn(page):
+            # The clone scrolled to the page first (the last page is far
+            # below 230): a press on a page not drawn is refused since the
+            # drawn window, and the poll draws the clone's window.
+            other.y = other.text_to_layout(page)[1] - 100.0
+            viewer.sync_wanted()
+            sublime.drain()
         x, y = span_point(viewer, page, lowest)
         got = marked_by(viewer, other, *in_clone(viewer, other, page, x, y))
         check("row 71 a press on %s in the clone marks it" % label,
