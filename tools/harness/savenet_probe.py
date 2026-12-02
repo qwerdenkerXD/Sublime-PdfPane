@@ -25760,10 +25760,19 @@ def painted(backend, path, cells):
     """{label: any non-white pixel in its 40 x 40 cell}: mutool draw of
     page 1 at 72 dpi by `backend`'s mutool."""
     out = os.path.join(folder(), "draw.ppm")
+    if os.path.exists(out):
+        os.remove(out)                  # never read an earlier call's
     argv = list(backend.tools["mutool"].argv)
-    R.subprocess.run(argv + ["draw", "-q", "-r", "72", "-o",
-                             backend.path(out), backend.path(path), "1"],
-                     capture_output=True, timeout=120)
+    done = R.subprocess.run(argv + ["draw", "-q", "-r", "72", "-o",
+                                    backend.path(out), backend.path(path),
+                                    "1"],
+                            capture_output=True, timeout=120)
+    if done.returncode != 0 or not os.path.exists(out):
+        # Said, not a FileNotFoundError on the missing picture: an interop
+        # failure of mutool.exe reads "accept4 failed 110" here.
+        raise RuntimeError("mutool draw: rc %s, %r" % (
+            done.returncode,
+            (done.stderr or b"").decode("utf-8", "replace")[-300:]))
     with open(out, "rb") as fh:
         data = fh.read()
     head = data.split(b"\n", 3)
