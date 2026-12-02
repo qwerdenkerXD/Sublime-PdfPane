@@ -6621,17 +6621,21 @@ class Viewer:
     def _place_ys(self):
         """[(Layout y, viewport height)] of every live place's READER: the
         held anchor while one is held (a reflow's restore is about to put it
-        there), else the stored place while the view is no reading (an owed
+        there), and the stored place while the view is no reading (an owed
         landing, a clone's unlaid rows), else reader_position() -- a pending
-        restore's target included. Both threads: reads only."""
+        restore's target included. A held anchor does not replace the
+        reading: one left held by a restore that never came (a dropped
+        reload, F8) would hold the window away from the screen. Both
+        threads: reads only."""
         layout = self.layout
         ys = []
         for place in self.live_places():
             try:
                 vh = max(1.0, float(place.viewport_extent()[1]))
                 if place.anchor:
-                    y = layout.position_from_anchor(*place.anchor)
-                elif place.last_anchor is not None and not place.reads():
+                    ys.append((float(layout.position_from_anchor(
+                        *place.anchor)), vh))
+                if place.last_anchor is not None and not place.reads():
                     y = layout.position_from_anchor(*place.last_anchor)
                 else:
                     y = place.to_layout(place.reader_position()[1])
