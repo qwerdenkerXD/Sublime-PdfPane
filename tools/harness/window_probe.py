@@ -14,6 +14,7 @@ build without the window lacks is read with getattr, never assumed.
     D=$(mktemp -d); ln -s "$PWD" "$D/PdfPane"; cp tools/harness/*.py "$D/"
     cd "$D" && python3 window_probe.py
 """
+import bisect
 import os
 import sys
 import time
@@ -80,10 +81,21 @@ class FakeBackend:
 
 class WView(PhantomView):
     """A PhantomView with a press's window point (window_to_layout: the
-    viewport's offset), and `tail_px` after the last line: Sublime's one
-    extra pixel at the document's end (rig RI-3), 0 unless a row sets it."""
+    viewport's offset), `tail_px` after the last line -- Sublime's one extra
+    pixel at the document's end (rig RI-3, F2), 0 unless a row sets it --
+    and Sublime's viewport rule as the rig measured it (F4, F6,
+    2026-12-02): a view whose top line is a PAGE's line is anchored on that
+    line and the px into it, lazily -- a change of the phantoms keeps that
+    line and that offset, read at the next look at the viewport -- while a
+    view whose top is a spacer's line or a bare line keeps its pixel y (F6:
+    a spacer turned into its pages under it). A write of the viewport ends
+    the anchor."""
 
     tail_px = 0.0
+
+    def __init__(self, buffer=None):
+        PhantomView.__init__(self, buffer)
+        self._anchored = None           # (line, px into it), lazily
 
     def clone(self):
         clone = WView(self.store)
@@ -91,11 +103,49 @@ class WView(PhantomView):
         clone.tail_px = self.tail_px
         return clone
 
+    def _seen(self):
+        # Before the change: every view of the buffer keeps its top line.
+        for view in self.store._views:
+            if isinstance(view, WView) and view._anchored is None:
+                tops = view._tops()
+                line = max(0, min(len(tops) - 2,
+                                  bisect.bisect_right(tops, view.y) - 1))
+                # "pixel": decided until the next look, as an anchor is.
+                view._anchored = (line, view.y - tops[line]) \
+                    if view._page_line(line) else "pixel"
+        PhantomView._seen(self)
+
+    def _page_line(self, line):
+        """Does `line` carry a page's phantom (not a spacer's, not none)?"""
+        starts = self.line_starts()
+        store = self.store.phantoms
+        for phantom_id, point in store.at.items():
+            info = store.info.get(phantom_id)
+            if info is None or bisect.bisect_right(starts, point) - 1 != line:
+                continue
+            if 'id="pdfpane"' in info[1]:
+                return True
+        return False
+
+    def viewport_position(self):
+        if self._anchored is not None:
+            anchored, self._anchored = self._anchored, None
+            if anchored != "pixel":
+                line, into = anchored
+                tops = self._tops()
+                self.y = max(0.0, tops[min(line, len(tops) - 1)] + into)
+        return (self.x, self.y)
+
+    def set_viewport_position(self, p, animate=True):
+        self._anchored = None
+        PhantomView.set_viewport_position(self, p, animate)
+
     def layout_extent(self):
         return (900.0, PhantomView.layout_extent(self)[1] + self.tail_px)
 
     def window_to_layout(self, point):
-        return (point[0] + self.x, point[1] + self.y)
+        x, y = self.viewport_position()
+        return (point[0] + x, point[1] + y)
 
 
 PDF = os.path.join(os.environ.get("TMPDIR") or "/tmp", "window probe.pdf")
@@ -378,6 +428,29 @@ after_poll = holds(v, on_screen(v, view))
 check("W6b with an anchor left held: the jump is drawn after one poll",
       not after_poll and v.tab_place.anchor is not None,
       "undrawn %d" % len(after_poll))
+
+# ======================================================================= W9
+# A block under a view's top line is never retired, wherever its reader
+# is: Sublime keeps a view on its top LINE (F4), so a page line turned bare
+# under it would carry the view away. Here the tab's reader is a pending
+# restore's target far down (Sublime's find moved the view; the restore
+# has not run), the view itself still on p. 100: after three polls its top
+# block is drawn and the view where it was. Revert: the view's own top left
+# out of the window (_place_ys).
+
+v, view, _c, _calls = opened(N, page=100)
+tick(v, 2)
+y = view.viewport_position()[1]
+v.tab_place.restore.target = (view.x, v.layout.page_top(15000))
+tick(v, 3)
+still = view.viewport_position()[1]
+kept = not holds(v, on_screen(v, view))
+target_drawn = not holds(v, [15000])
+v.tab_place.restore.target = None
+check("W9 the block under a view's top line is never retired (F4)",
+      kept and target_drawn and still == y,
+      "top drawn %s, target drawn %s, y %.0f -> %.0f"
+      % (kept, target_drawn, y, still))
 
 # ======================================================================= W7
 # A press on an undrawn page is refused like a redrawing one: in the tick

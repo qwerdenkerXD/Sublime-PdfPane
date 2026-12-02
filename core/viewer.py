@@ -1060,9 +1060,14 @@ DRAW_BELOW_VH = 3.0
 DRAW_KEEP_VH = 6.0
 
 # What a spacer shows: nothing (False), or its block's placeholder sheets
-# with their headers, as the drawn pages would (True) -- decided by the
-# rig's cost of a composite spacer (fact F3). One switch.
-SPACER_SHEETS = False
+# with their gaps, as the drawn pages would, no title text (True): a drag
+# of the scrollbar then shows pages, not the background, until the poll
+# draws them (CM-8, A-M3). One switch. The rig's cost (F3, 2026-12-02):
+# a composite of 64 sheets WITH titles 2.11 ms a phantom against a page's
+# 0.30 (and every page's title rebuilt in Python), so the titles stay out;
+# without them its Python is ~12 ms per zoom at 20,000 pages (the empty
+# spacer's ~3), headless.
+SPACER_SHEETS = True
 
 # How much a measured row pitch or chrome must move before it is taken: a
 # reading of rows agrees with the one in use to well under this.
@@ -6609,14 +6614,23 @@ class Viewer:
         return first, end, offsets[first], \
             (offsets[end] if end < n else end_y)
 
-    def _spacer_height(self, k, offsets, end_y, pitch):
-        """H_k: the block's span from rounded boundary to rounded boundary,
-        less its bare lines, plus the true-up's residual. Every boundary
-        then sits at its rounded Layout offset, so no rounding
-        accumulates."""
+    def _spacer_height(self, k, offsets, end_y, pitch, drift=0.0):
+        """(H_k, the drift after the block): the block's span from rounded
+        boundary to rounded boundary, less its bare lines, plus the
+        true-up's residual -- a WHOLE px, since minihtml rounds a fraction
+        up (rig F2, 2026-12-02: 1000.4 lays out 1001), and less `drift`,
+        what the blocks above already lie off their rounded boundaries.
+        Every boundary then sits within half a px of its rounded Layout
+        offset, so no rounding accumulates: with whole chrome and pitch
+        (F1: a bare line is exactly line_height()) the drift is 0."""
         first, end, top, bottom = self._block_span(k, offsets, end_y)
-        return (_round_px(bottom) - _round_px(top) - (end - first - 1) * pitch
-                + self._residual.get(k, 0.0))
+        start, stop = _round_px(top), _round_px(bottom)
+        bare = (end - first - 1) * pitch
+        residual = self._residual.get(k, 0.0)
+        height = _round_px(stop - (start + drift) - bare + residual)
+        # Laid out, it takes `height - residual` (the residual cancels
+        # Sublime's own error, _read_residuals).
+        return height, start + drift + height - residual + bare - stop
 
     def _place_ys(self):
         """[(Layout y, viewport height)] of every live place's READER: the
@@ -6640,6 +6654,14 @@ class Viewer:
                 else:
                     y = place.to_layout(place.reader_position()[1])
                 ys.append((float(y), vh))
+                # And the view's own top, where Sublime's find or a restore
+                # left it: never retire the block under a view's top line
+                # (rig F4, 2026-12-02: Sublime keeps a view on the line at
+                # its top, so a page line turned bare under it moves the
+                # view with it -- a swap the other way keeps the pixel, F6).
+                here = place.viewport_position()[1]
+                if here != place.reader_position()[1]:
+                    ys.append((float(place.to_layout(here)), vh))
             except Exception:
                 traceback.print_exc()
         return ys
@@ -6683,16 +6705,24 @@ class Viewer:
         if host is not None and 0 <= host < n:
             forced.add(host // DRAW_BLOCK)
         slots, htmls, spacer_px = [], [], {}
+        drift = 0.0
         for k in range((n + DRAW_BLOCK - 1) // DRAW_BLOCK):
             first = k * DRAW_BLOCK
             end = min(n, first + DRAW_BLOCK)
             height = None
             if k not in blocks and k not in forced:
-                height = self._spacer_height(k, offsets, end_y, pitch)
+                height, after = self._spacer_height(k, offsets, end_y, pitch,
+                                                    drift)
                 if height < pitch:
                     forced.add(k)
                     height = None
+                else:
+                    drift = after
             if height is None:
+                # Drawn: its pages lie at their offsets, the drift with them.
+                _first, _end, top, bottom = self._block_span(k, offsets,
+                                                             end_y)
+                drift += (bottom - top) - (_round_px(bottom) - _round_px(top))
                 for i in range(first, end):
                     slots.append(("page", i))
                     htmls.append(self.html(i))
@@ -6710,7 +6740,7 @@ class Viewer:
         if memo is not None and memo[0] == key:
             return memo[1]
         if SPACER_SHEETS:
-            built = overlay.spacer_sheets(height, self._block_sheets(k))
+            built = self._block_sheets(k, height)
         else:
             built = overlay.spacer(height)
         self._spacer_html[k] = (key, built)
@@ -6718,23 +6748,22 @@ class Viewer:
 
     def _sheets_key(self):
         """What a composite spacer's sheets are made of besides its height:
-        the headers' inputs, the outline, the placeholder, the pad and the
-        paper's width."""
-        return (self._title_inputs, self._title_outline, self.placeholder,
-                self._pad, self.layout.width)
+        the gap, the placeholder, the pad and the paper's width (the pages'
+        sizes follow it)."""
+        return (current_header()[0], self.placeholder, self._pad,
+                self.layout.width)
 
-    def _block_sheets(self, k):
-        """Block k's pages as a composite spacer draws them: each page's
-        header and its placeholder sheet, at the page's size."""
-        n = self.n_pages()
+    def _block_sheets(self, k, height):
+        """Block k's composite spacer, `height` px: each page's gap -- the
+        bare header, no title (a title per page cost 8x a page's layout and
+        every page's Python, rig F3) -- and its placeholder sheet, at the
+        page's size."""
         gap = current_header()[0]
-        sheets = []
-        for i in range(k * DRAW_BLOCK, min(n, (k + 1) * DRAW_BLOCK)):
-            w, h = self.layout.page_size(i)
-            head = self.title(i) or overlay.header(gap, 0)
-            sheets.append((head, self.layout.chrome, self.placeholder, w, h,
-                           self._pad))
-        return sheets
+        first = k * DRAW_BLOCK
+        return overlay.spacer_sheets(
+            height, overlay.header(gap, 0), gap, self.placeholder,
+            self.layout.width, self.layout._page_heights()[
+                first:first + DRAW_BLOCK], self._pad)
 
     def draw_for(self, layout_ys, place=None):
         """A mover's destination drawn BEFORE anything converts it or writes
@@ -6901,7 +6930,11 @@ class Viewer:
             else:
                 line = pitch
             if line is not None:
-                after = float(extent) - (_line_top(self.view, last) + line)
+                # Whatever lies outside the lines' own span: the extra pixel
+                # at the end (rig F2: the extent is the sum + 1) and the
+                # line_padding_top the buffer's first line starts at (F1).
+                after = float(extent) - (_line_top(self.view, last) + line
+                                         - _line_top(self.view, 0))
                 if -SETTLED_PX <= after <= MAX_TAIL:
                     tail = max(0.0, after)
         return chrome, tail, pitch

@@ -41,11 +41,20 @@ _MARGIN = re.compile(r"margin-bottom:\s*(-?[0-9.]+)px")
 _IMG = re.compile(r"<img\b[^>]*\bheight=\"([0-9.]+)\"")
 
 
+_DECLARED = {}
+
+
 def declared_px(html):
-    """The height a phantom's html declares, as minihtml flows it."""
-    total = 0.0
-    for pattern in (_PAD, _HEIGHT, _MARGIN, _IMG):
-        total += sum(float(value) for value in pattern.findall(html))
+    """The height a phantom's html declares, as minihtml flows it (each
+    string read once)."""
+    total = _DECLARED.get(html)
+    if total is None:
+        total = 0.0
+        for pattern in (_PAD, _HEIGHT, _MARGIN, _IMG):
+            total += sum(float(value) for value in pattern.findall(html))
+        if len(_DECLARED) > 100000:
+            _DECLARED.clear()
+        _DECLARED[html] = total
     return total
 
 

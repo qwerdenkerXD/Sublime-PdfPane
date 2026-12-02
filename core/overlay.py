@@ -312,27 +312,32 @@ def spacer(px):
     return SPACER_OPEN + _SPACER % px_text(max(0.0, float(px))) + "</body>"
 
 
-def spacer_sheets(px, sheets):
-    """A spacer `px` tall that shows its block's placeholder sheets with
-    their headers, as the drawn pages would, top down. `sheets` is
-    [(head, head_px, src, width, height, pad_left)] in page order: the
-    header's html and its height, the sheet. Cut at `px`: the sheet that
-    reaches it is drawn shorter, and the rest of the block -- its bare
-    lines below, about a page -- shows the background."""
+def spacer_sheets(px, head, head_px, src, width, heights, pad_left=0):
+    """A spacer `px` tall that shows its block's placeholder sheets, as the
+    drawn pages would, top down: each page its header `head` (`head_px`
+    tall, the bare gap: no title) and the sheet `src` at `width` x its
+    height in `heights`, in page order. Cut at `px`: the sheet that reaches
+    it is drawn shorter, and the rest of the block -- its bare lines below,
+    about a page -- shows the background. One string per distinct height,
+    so a block of like pages costs a join."""
     left = max(0.0, float(px))
+    style = ' style="padding-left:%dpx;"' % pad_left if pad_left else ""
+    sheet = '<div%s><img src="%s" width="%d" height="%%d"></div>' % (
+        style, src, int(width))
+    made = {}
     parts = [SPACER_OPEN]
-    for head, head_px, src, width, height, pad_left in sheets:
+    for height in heights:
         if left <= 0 or head_px > left:
             break
-        if head:
-            parts.append(head)
         left -= head_px
         shown = int(min(float(height), left))
         if shown <= 0:
+            left += head_px
             break
-        style = ' style="padding-left:%dpx;"' % pad_left if pad_left else ""
-        parts.append('<div%s><img src="%s" width="%d" height="%d"></div>'
-                     % (style, src, int(width), shown))
+        part = made.get(shown)
+        if part is None:
+            part = made[shown] = head + sheet % shown
+        parts.append(part)
         left -= shown
     if left > 0:
         parts.append(_SPACER % px_text(left))

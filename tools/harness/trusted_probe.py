@@ -76,10 +76,17 @@ def drawn(v):
                   for slot, html in zip(slots, v._pushed))
     got = shown(v.view)
     same = all(html == (v.html(slot[1]) if slot[0] == "page" else
-                        V.overlay.spacer(v._spacer_px[slot[1]]))
+                        spacer_of(v, slot[1]))
                for slot, html in zip(slots, v._pushed))
     return got == want and same, "%d of the key for %d slots (%d pages)%s" % (
         len(got), len(slots), n, "" if same else ", pushed != html")
+
+
+def spacer_of(v, k):
+    """Block k's spacer at its pushed height, built afresh: its sheets
+    (SPACER_SHEETS) or the empty one."""
+    px = v._spacer_px[k]
+    return v._block_sheets(k, px) if V.SPACER_SHEETS else V.overlay.spacer(px)
 
 
 def page_slots(v):
