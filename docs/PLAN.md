@@ -119,15 +119,16 @@ phantom per page cannot meet 2 s past ~8,000 pages, whatever else is done.
 **The rule.** The buffer keeps one empty line per page and the Layout every offset. Pages are cut into aligned
 blocks of `DRAW_BLOCK` (64). A block is DRAWN -- each page its own phantom, as before -- or a SPACER: one inline
 phantom on the block's first line, `H = R(end) - R(start) - (len - 1) * P` px tall (R: rounded to a px, P: a bare
-line's pitch read off the rows), its other lines bare. D, the drawn set: the blocks meeting [y - 2 vh, y + 3 vh]
+line's pitch read off the rows; H a whole px, since minihtml rounds a fraction up, rig F2), its other lines bare. D, the drawn set: the blocks meeting [y - 2 vh, y + 3 vh]
 around every live place's reader (its held anchor, its stored place while it is no reading, else its viewport),
 those drawn already and within 6 vh (hysteresis), the host line's block, a mover's destination, and every block
 whose spacer would be shorter than one line. Module constants; one rule for every document.
 - The record, `_pushed` and the canary are per SLOT (a drawn page or a spacer, I1/I2 restated at `_pushed`); a
   push builds html for the drawn pages only, O(|D| x B + n / B).
-- Every mover draws its destination before it converts or writes it (`Viewer.draw_for`): `_scroll_to`,
-  `set_viewport_y`, `put_back`, `place_x`, `settle`, `restore_anchor`, `goto`, `step_page`, `_jump_to_anchor`,
-  `_match_position`, `reveal_rect`; and the host line's `_set_suffix` draws its block.
+- Every mover draws its destination before it converts or writes it (`Viewer.draw_for`), once: every move of ours
+  through `_scroll_to`; the direct writes `set_viewport_y`, `put_back`, `place_x`; and a clone's every conversion of
+  a Layout y (`Place.from_layout`), so a clone that lays a line out taller still lands exactly. The host line's
+  `_set_suffix` draws its block. A reflow's own push (invalidate) reads a place holding an anchor by it alone.
 - Sublime's own moves (wheel, scrollbar, minimap, Goto Anything): `sync_wanted` posts one `_redraw_window` (a 0 ms
   post, flag-guarded) when a place's window is not drawn or a drawn block is past every place's hysteresis. No
   new timer.
@@ -137,10 +138,16 @@ whose spacer would be shorter than one line. Module constants; one rule for ever
   document's end. While the extent still lies more than 2 px off the Layout, the true-up reads each spacer's
   span and keeps its residual. Adoption, re-push and restore in one callback; the poll drops an extent read
   across a push (the push generation). `settled()` is `|extent - Layout height| <= 2 px`.
-- A clone maps through a spacer block by its own rows alone (linear between the block's first rows).
-- A press or a menu entry on a page not drawn is refused like a redrawing one (`layout_point` raises).
-- What a spacer shows is one switch, `SPACER_SHEETS`: nothing (the default), or its block's placeholder sheets
-  with their headers.
+- A clone maps through a spacer block by its own rows alone (linear between the block's first rows), its on-screen
+  pages too (`clone_range`); a tick's clone readings are dropped when a push came between them.
+- A press or a menu entry on a page not drawn is refused like a redrawing one: `redrawing(page)` is True there; its
+  run says "page N is not drawn yet -- try again in a moment".
+- What a spacer shows is one switch, `SPACER_SHEETS`. **Shipped in the prototype: True**, the block's placeholder
+  sheets and their gaps, no title text (a scrollbar drag shows pages, not the background, until the poll draws
+  them). False is the empty spacer. **Which one ships is his question** (the design's): the rig puts Sublime's
+  per-act layout on big20k at 0.26-0.35 s with the sheets (313 spacers and ~64 drawn pages, ~0.8-1.0 ms a sheet
+  spacer), the empty spacer at ~0.27 ms a spacer (F3); the sheets cost ~12 ms of Python per zoom at 20,000 pages,
+  the empty one ~3 ms.
 
 **Declared (class 3, one line each):**
 - **X-WINDOW-TITLES** (RW-9): a section title too wide for its page tightens the titles only once its page is drawn.
@@ -148,14 +155,23 @@ whose spacer would be shorter than one line. Module constants; one rule for ever
   block on the live tab.
 - **X-WINDOW-GOTOANYTHING** (A-M8): Goto Anything ":N" and a bookmark into a spacer block land on the block's bare
   tail, the block's last pages, not page N.
-- **X-WINDOW-HUGE** (CM-9): with one spacer per block, n / 64 spacers cross 2 s of Sublime's layout near 600,000
-  pages.
+- **X-WINDOW-HUGE** (CM-9): with one spacer per block, n / 64 spacers cross 2 s of Sublime's layout near
+  130,000-160,000 pages with the sheet spacers that ship (~0.8-1.0 ms each, from the rig's 0.26-0.35 s on big20k;
+  INFERRED, linear), near 600,000 with empty spacers (0.27 ms each, F3).
 
-**Built** (rows in `tools/harness/window_probe.py`, over `phantom_layout.py`, a view laid out by its phantoms):
-P1/P2 pin the fake; W1 a 20,000-page open restored at p. 10,000 adds <= 1,000 phantoms; W2 set_zoom; W3 a tint
-restyle and the outline's arrival; W4 (pin) extent == Layout height after open, zoom, T5, a gap change, a pitch
-change; W5 (pin) every mover's window drawn at once; W6 a jump into a spacer drawn after one poll; W7 a press on
-an undrawn page refused; W8 the chrome is the gap whatever is drawn. The gate: see the build notes.
+**Built** (rows in `tools/harness/window_probe.py`, over `phantom_layout.py`, a view laid out by its phantoms,
+and Sublime's viewport rule as the rig measured it, F4/F6): P1/P2 pin the fake; W1 a 20,000-page open restored at
+p. 10,000 adds <= 1,000 phantoms; W2 set_zoom; W3 a tint restyle and the outline's arrival; W4 (pin) extent ==
+Layout height after open, zoom, T5, a gap change, a pitch change; W5a-W5i every mover's window drawn at once, each
+resting on one draw (restore, heir, a tab's goto, a goto and _match_position in a clone with taller lines,
+put_back, a zoom's and a T5's own push, a far host line); W6/W6b a jump into a spacer drawn after one poll, an
+anchor left held or not; W7 a press on an undrawn page refused, its line true; W8 the chrome is the gap whatever
+is drawn; W9 the block under a view's top line never retired; W10 the true-up; W11 a clone's y in a spacer; W12 an
+extent read across a push; W13 a clone's on-screen pages in the tick of a jump; W14 a zoom's push draws no stray
+block. The rig (lead, bac5d27, 4215): big20k open 0.39 s (was 4.1-5.3), zoom x3 0.82-0.90 s (8.8-12.6), every
+scheme and appearance switch <= 0.66 s (3.4-11.9), restore 0.48 s, a behind tab 0.37 s (4.3-4.4); pgfmanual zoom
+0.22-0.26 s (0.97), scheme 0.09-0.13 s (0.74-0.77); the extent the Layout's and the drawn rows its offsets at every
+check. The gate: see the build notes.
 
 ## Test reliability: the forward-step spins, 1534's setup, the killed-run sweep, 5.14, interop's NOT RUN, review 3's gaps  *(built 2026-12-02, branch `flakes`)*
 
