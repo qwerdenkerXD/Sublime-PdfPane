@@ -2591,6 +2591,20 @@ class TestNothingOutlivesTheProcess(unittest.TestCase):
             pass
         p.communicate()
 
+    @staticmethod
+    def session_gone(pgid, bound=10.0):
+        """Wait until no process of the session `pgid` is left (a signal 0
+        to its group finds none); False if one still is after `bound` s."""
+        deadline = time.monotonic() + bound
+        while True:
+            try:
+                os.killpg(pgid, 0)
+            except ProcessLookupError:
+                return True
+            if time.monotonic() > deadline:
+                return False
+            time.sleep(0.005)
+
     def left(self):
         """What the temp folder holds: {name: sorted entries or None}."""
         found = {}
@@ -2623,6 +2637,13 @@ time.sleep(30)
         self.assertEqual(p.stdout.readline().strip(), b"in flight")
         os.killpg(p.pid, 9)
         p.wait()
+        # p.wait() reaps only the leader. A process of the session can
+        # outlive it by a moment: the kill can land while the worker forks
+        # mutool, and a forked child not yet exec'd holds a copy of the
+        # lock's descriptor until its own exit ends (flakes finding #1,
+        # 2026-12-01). The sweep is the NEXT process's, so it comes after
+        # the whole session is gone: wait for that, bounded.
+        self.assertTrue(self.session_gone(p.pid), "the killed session lives")
         # The instrument could see a leftover: the kill landed in flight.
         left = self.left()
         self.assertEqual(len(left), 1, left)
