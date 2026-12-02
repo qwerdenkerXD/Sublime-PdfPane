@@ -492,7 +492,8 @@ def win_arm_raised(error):
 
 def interop_control():
     """The rule's positive control, through win_arm_raised and out of the
-    log's sight: another error FAILs, interop's is NOT RUN."""
+    log's sight: another error FAILs, interop's is NOT RUN. Its own line
+    says "skipped": the gate counts every line with the words NOT RUN."""
     seen = []
     for error in (RuntimeError("p1: PdfPane: could not render page 1: "
                                "mutool: error: cannot open document"),
@@ -501,12 +502,12 @@ def interop_control():
         failed, skipped = len(FAIL), len(INTEROP_DOWN)
         with contextlib.redirect_stdout(io.StringIO()):
             win_arm_raised(error)
-        seen.append(("FAIL" if len(FAIL) > failed else "")
-                    + ("NOT RUN" if len(INTEROP_DOWN) > skipped else ""))
+        seen.append(("fail" if len(FAIL) > failed else "")
+                    + ("skipped" if len(INTEROP_DOWN) > skipped else ""))
         del FAIL[failed:]
         del INTEROP_DOWN[skipped:]
     check("[instrument] interop's rule: the 1.28.5 arm's other error FAILs, "
-          "only interop's signature is NOT RUN", seen == ["FAIL", "NOT RUN"],
+          "only interop's signature is skipped", seen == ["fail", "skipped"],
           repr(seen))
 
 

@@ -26682,7 +26682,8 @@ def interop_control():
     """The rule's positive control, through arm_raised itself and out of
     the log's sight (its own FAIL and NOT RUN lines are not the run's): a
     1.28.5 arm's other error FAILs, interop's is NOT RUN, and on 1.23.10
-    interop's error FAILs too."""
+    interop's error FAILs too. Its own line says "skipped": the gate
+    counts every line with the words NOT RUN."""
     wsl = R.RendererError(interop.SEEN)
     other = RuntimeError("dump: 1 'mutool: error: cannot open x.pdf'")
     seen = []
@@ -26692,13 +26693,13 @@ def interop_control():
         failed, skipped = len(FAIL), len(INTEROP_DOWN)
         with contextlib.redirect_stdout(io.StringIO()):
             arm_raised(0, run, error)
-        seen.append(("FAIL" if len(FAIL) > failed else "")
-                    + ("NOT RUN" if len(INTEROP_DOWN) > skipped else ""))
+        seen.append(("fail" if len(FAIL) > failed else "")
+                    + ("skipped" if len(INTEROP_DOWN) > skipped else ""))
         del FAIL[failed:]
         del INTEROP_DOWN[skipped:]
     check("[instrument] interop's rule: a 1.28.5 arm's other error FAILs, "
-          "only interop's signature is NOT RUN, and never on 1.23.10",
-          seen == ["FAIL", "NOT RUN", "FAIL"], repr(seen))
+          "only interop's signature is skipped, and never on 1.23.10",
+          seen == ["fail", "skipped", "fail"], repr(seen))
 
 
 # The rows of the read-back machinery, dormant under F1: each runs under
