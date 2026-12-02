@@ -4166,18 +4166,15 @@ class PdfPaneBase(sublime_plugin.TextCommand):
         the new build's at a point the reader sees the old one at. Every
         caller takes an exception for "no usable position", so every point
         entry is hidden there, and the menu's first row says why
-        (PdfPaneIndexNoteCommand).
-
-        And on a page not drawn (the drawn window): a press in a spacer, in
-        the tick before the poll draws its block, would act on a page the
-        reader cannot see -- refused the same way, every point entry hidden
-        (CM-10, RW-7)."""
+        (PdfPaneIndexNoteCommand). And on a page not drawn (the drawn
+        window): a press in a spacer, in the tick before the poll draws its
+        block, would act on a page the reader cannot see (CM-10, RW-7) --
+        redrawing() answers True there too."""
         x, y = self.raw_layout_point(event)
         viewer = self.viewer()
         hit = viewer.layout.point_pt(x, y, viewer.paper_left()) \
             if viewer.layout is not None else None
-        if hit is not None and (viewer.redrawing(hit[0])
-                                or not viewer.drawn(hit[0])):
+        if hit is not None and viewer.redrawing(hit[0]):
             raise Redrawing(hit[0])
         return x, y
 
@@ -4196,11 +4193,17 @@ class PdfPaneBase(sublime_plugin.TextCommand):
         there" or "that is not on a page" (truth F1). While the file's
         state stops reads (writing, reloading, paused), that state's own
         line, as the run's disk check says it (`verb`, `mark` as there);
-        else "page N is being redrawn"."""
+        else "page N is being redrawn". A page not drawn yet (the drawn
+        window: its block a spacer until the poll draws it) says that, and
+        never the file's state, which is not why it waits."""
         viewer = self.viewer()
         page = self.raw_page(event)
         if page is None or not viewer.redrawing(page):
             return False
+        if not viewer.drawn(page):
+            sublime.status_message("PdfPane: page %d is not drawn yet -- "
+                                   "try again in a moment" % (page + 1))
+            return True
         if viewer.reading_state() is not None:
             viewer.disk_allows(verb, mark=mark)
             return True
@@ -5303,7 +5306,8 @@ class PdfPaneIndexNoteCommand(PdfPaneBase):
         viewer = self.viewer()
         if page is not None and viewer is not None \
                 and viewer.redrawing(page):
-            waits = viewer.kept_waits()
+            # A page not drawn yet waits for the poll, not for the file.
+            waits = viewer.kept_waits() if viewer.drawn(page) else None
             if waits:
                 return "%s page %d: %s" % (self.WAITING, page + 1, waits)
             return "%s page %d" % (self.REDRAWING, page + 1)

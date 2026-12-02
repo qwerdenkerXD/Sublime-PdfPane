@@ -6259,10 +6259,13 @@ class Viewer:
 
     def redrawing(self, page):
         """Is `page` showing the previous build's raster, its new one on its
-        way? Then nothing acts on a point of it -- a press, a menu entry
-        (pdfpane's layout_point) -- since every answer would be the new
-        build's at a point the reader sees the old one at."""
-        return self.layout is not None and self.bare(page)
+        way -- or not drawn at all, its block a spacer until the poll draws
+        it (the drawn window, CM-10)? Then nothing acts on a point of it --
+        a press, a menu entry (pdfpane's layout_point) -- since every
+        answer would be the new build's at a point the reader sees the old
+        one at, or a page's he cannot see."""
+        return self.layout is not None \
+            and (self.bare(page) or not self.drawn(page))
 
     def sheet_note(self, page):
         """The self-check's word on `page`'s sheet, after its anchor count:
@@ -10373,13 +10376,12 @@ class Viewer:
         page, x_pt, y_pt = hit
         if self.redrawing(page):
             # The previous build's picture: every link and note is the new
-            # build's, at a point the reader sees the old one at.
-            return debug("click on page %d, still the previous build's"
-                         % (page + 1))
-        if not self.drawn(page):
-            # A spacer's page (the drawn window): nothing of it is on the
+            # build's, at a point the reader sees the old one at. Or a
+            # spacer's page (the drawn window): nothing of it is on the
             # screen until the poll draws its block.
-            return debug("click on page %d, not drawn yet" % (page + 1))
+            return debug("click on page %d, %s" % (
+                page + 1, "still the previous build's" if self.bare(page)
+                else "not drawn yet"))
         debug("click -> page %d at (%.1f, %.1f) pt%s"
               % (page + 1, x_pt, y_pt,
                  (" " + "+".join(sorted(k for k, v in modifiers.items() if v)))
