@@ -461,8 +461,11 @@ made = pushes(v, lambda: v.set_zoom(0.7))
 check("W5g zoom: both windows drawn at once, by the zoom's own push alone",
       missing_in(v, (view, clone)) == 0 and made == 1,
       "%d missing, %d pushes" % (missing_in(v, (view, clone)), made))
+# T5 with every page's size changed (a recompile to another paper): the
+# old pixel y names other pages, so only the held anchor draws the window.
 made = pushes(v, lambda: v._reloaded(
-    v.doc_gen, v.layout.chrome, [Box() for _ in range(1300)], "", None))
+    v.doc_gen, v.layout.chrome, [Box(600.0) for _ in range(1300)], "",
+    None))
 check("W5h T5 reload: both windows drawn at once, by its own push alone",
       missing_in(v, (view, clone)) == 0 and made == 1,
       "%d missing, %d pushes" % (missing_in(v, (view, clone)), made))
