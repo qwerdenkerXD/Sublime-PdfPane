@@ -284,6 +284,61 @@ def header(gap, title_px, text="", pad_left=0, whole=None):
                       int(title_px) + 1, max(0, int(pad_left)), escape(text))
 
 
+# -- the spacer: a block of pages drawn as one phantom ----------------------
+#
+# The drawn window (docs/PLAN.md, "The drawn window (prototype)"): only the
+# pages near sight carry their own phantom; every other block of pages is
+# ONE inline phantom on the block's first line, `px` tall, and its other
+# lines carry nothing. The body id is its own, so nothing that looks for a
+# page's body takes a spacer for one.
+
+SPACER_OPEN = '<body id="pdfpane-spacer" style="margin:0; padding:0;">'
+_SPACER = '<div style="padding-top:%spx; font-size:0;"></div>'
+
+
+def px_text(px):
+    """A px length as minihtml reads it: an integer bare, a fraction with
+    at most three places (whether minihtml keeps one is rig fact F2)."""
+    value = float(px)
+    if value == int(value):
+        return "%d" % int(value)
+    return ("%.3f" % value).rstrip("0").rstrip(".")
+
+
+def spacer(px):
+    """An empty spacer `px` tall: the bare header's construct (padding-top
+    with no font, measured exact for the gap, RI-3), alone."""
+    return SPACER_OPEN + _SPACER % px_text(max(0.0, float(px))) + "</body>"
+
+
+def spacer_sheets(px, sheets):
+    """A spacer `px` tall that shows its block's placeholder sheets with
+    their headers, as the drawn pages would, top down. `sheets` is
+    [(head, head_px, src, width, height, pad_left)] in page order: the
+    header's html and its height, the sheet. Cut at `px`: the sheet that
+    reaches it is drawn shorter, and the rest of the block -- its bare
+    lines below, about a page -- shows the background."""
+    left = max(0.0, float(px))
+    parts = [SPACER_OPEN]
+    for head, head_px, src, width, height, pad_left in sheets:
+        if left <= 0 or head_px > left:
+            break
+        if head:
+            parts.append(head)
+        left -= head_px
+        shown = int(min(float(height), left))
+        if shown <= 0:
+            break
+        style = ' style="padding-left:%dpx;"' % pad_left if pad_left else ""
+        parts.append('<div%s><img src="%s" width="%d" height="%d"></div>'
+                     % (style, src, int(width), shown))
+        left -= shown
+    if left > 0:
+        parts.append(_SPACER % px_text(left))
+    parts.append("</body>")
+    return "".join(parts)
+
+
 def text_width(text):
     """Columns `text` takes, a wide or full-width East Asian character two."""
     return sum(2 if unicodedata.east_asian_width(ch) in ("W", "F") else 1

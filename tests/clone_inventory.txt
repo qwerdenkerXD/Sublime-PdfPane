@@ -468,7 +468,6 @@ core/viewer.py:3400	Viewer.apply_phantoms	viewer.self.field	ps	B	one PhantomSet 
 core/viewer.py:5363	Viewer.apply_phantoms	viewer.self.view	add_phantom	B	the buffer's phantoms
 core/viewer.py:5369	Viewer.apply_phantoms	viewer.self.view	erase_phantom_by_id	B	the buffer's phantoms
 core/viewer.py:5393	Viewer.page_record	viewer.self.field	ps	B	one PhantomSet per buffer, on purpose (measured: phantoms are the buffer's)
-core/viewer.py:5407	Viewer._last_page_holds	viewer.self.view	query_phantoms	B	the buffer's phantoms
 core/viewer.py:3407	Viewer.clones	viewer.bare.self.view	arg of buffer_views	B	every view of the buffer
 core/viewer.py:3408	Viewer.clones	viewer.self.view	id	T	the keyed view's id: the Viewer's key
 core/viewer.py:3409	Viewer.clones	settings.key	pdf_pane_path	B	finds the buffer's keyed view
@@ -876,3 +875,25 @@ core/findui.py:291	viewer_ready	id.keyed	in _ACTIVE	N	a window's (or a widget's)
 core/findui.py:291	viewer_ready	timer.any	lambda window=window, each=each: _land(window, each)	P	the landing's half for that view of the buffer (a clone its own)
 core/viewer.py:4479	Viewer._loaded	viewer.bare.self.view	arg of findui.viewer_ready	B	viewer_ready walks every view of the buffer
 core/viewer.py:12734	Viewer.poll	timer.any	self._count_resume	B	the count's resume: the Viewer's (the buffer's), whatever view is in front
+core/viewer.py:6576	Viewer._last_slot_holds	viewer.self.view	query_phantoms	B	the buffer's phantoms
+core/viewer.py:6595	Viewer._bare_pitch_now	viewer.self.view	line_height	T	the drawn window's first guess of a bare line's pitch: the tab's line height, the buffer's syntax's (rig RF-2)
+core/viewer.py:6629	Viewer._place_ys	field.on.other	place.anchor	P	each live place's reader, for the drawn window
+core/viewer.py:6630	Viewer._place_ys	field.on.other	place.anchor	P	each live place's reader, for the drawn window
+core/viewer.py:6631	Viewer._place_ys	field.on.other	place.last_anchor	P	each live place's reader, for the drawn window
+core/viewer.py:6632	Viewer._place_ys	field.on.other	place.last_anchor	P	each live place's reader, for the drawn window
+core/viewer.py:6634	Viewer._place_ys	field.on.other	place.reader_position	P	each live place's reader, for the drawn window
+core/viewer.py:6798	Viewer._adopt_geometry	viewer.self.view	is_valid	T	the drawn window's adoption: the tab's rows and extent are the Layout's (one set of pages)
+core/viewer.py:6802	Viewer._adopt_geometry	viewer.self.view	layout_extent	T	the drawn window's adoption: the tab's rows and extent are the Layout's (one set of pages)
+core/viewer.py:6835	Viewer._adopt_geometry	viewer.self.view	layout_extent	T	the drawn window's adoption: the tab's rows and extent are the Layout's (one set of pages)
+core/viewer.py:6859	Viewer._read_rows	viewer.bare.self.view	arg of _line_top	T	the drawn window's chrome, pitch and tail read off the tab's rows: the Layout's (one set of pages)
+core/viewer.py:6874	Viewer._read_rows	viewer.bare.self.view	arg of _line_top	T	the drawn window's chrome, pitch and tail read off the tab's rows: the Layout's (one set of pages)
+core/viewer.py:6875	Viewer._read_rows	viewer.bare.self.view	arg of _line_top	T	the drawn window's chrome, pitch and tail read off the tab's rows: the Layout's (one set of pages)
+core/viewer.py:6876	Viewer._read_rows	viewer.bare.self.view	arg of _line_top	T	the drawn window's chrome, pitch and tail read off the tab's rows: the Layout's (one set of pages)
+core/viewer.py:6877	Viewer._read_rows	viewer.bare.self.view	arg of _line_top	T	the drawn window's chrome, pitch and tail read off the tab's rows: the Layout's (one set of pages)
+core/viewer.py:6897	Viewer._read_rows	viewer.bare.self.view	arg of _line_top	T	the drawn window's chrome, pitch and tail read off the tab's rows: the Layout's (one set of pages)
+core/viewer.py:6913	Viewer._read_residuals	viewer.bare.self.view	arg of _line_top	T	the drawn window's true-up reads the tab's rows: the Layout's (one set of pages)
+core/viewer.py:6915	Viewer._read_residuals	viewer.bare.self.view	arg of _line_top	T	the drawn window's true-up reads the tab's rows: the Layout's (one set of pages)
+core/viewer.py:6917	Viewer._read_residuals	viewer.bare.self.view	arg of _line_top	T	the drawn window's true-up reads the tab's rows: the Layout's (one set of pages)
+core/viewer.py:6937	Viewer._redraw_window	viewer.self.view	is_valid	T	the poll's own deferred work
+core/viewer.py:7231	Viewer.sync_wanted	timer.any	self._redraw_window	B	the poll's own deferred work
+core/viewer.py:13757	Viewer.poll	timer.any	lambda: self._adopt_geometry(anchors)	B	the poll's own deferred work

@@ -131,9 +131,11 @@ def make(n):
     return v
 
 
-# One phantom per page (the fold, 2026-11-20): the page's body, its title
-# the first row.
-def page_of(v, page): return v.ps.phantoms[page]
+# One phantom per DRAWN page (the fold, 2026-11-20; the drawn window,
+# 2026-12-02): the page's body, its title the first row -- its slot in the
+# record, ("page", i).
+def page_of(v, page):
+    return v.ps.phantoms[v._slots.index(("page", page))]
 
 
 def title_of(v, page):
@@ -209,31 +211,50 @@ check("an unchanged redraw is skipped entirely",
 check("and leaves the phantoms exactly as they were",
       [p.content for p in v.ps.phantoms] == before)
 
+# fo12, per SLOT (the drawn window): until 2026-12-02 every page was a
+# phantom, and the row redrew page 100. Now the view is at the top, so the
+# first block is drawn and page 100 lies in a spacer: a DRAWN page whose
+# html changed is pushed and alone redrawn, and a spacer's page whose html
+# changed pushes nothing (it has no phantom to redraw).
 for k in API:
     API[k] = 0
-v.cache[100] = RASTER.replace("AAAA", "BBBB", 1)
-v._html.pop(100, None)
+v.cache[10] = RASTER.replace("AAAA", "BBBB", 1)
+v._html.pop(10, None)
 v.apply_phantoms()
 # The trusted path (the apply_phantoms CPU fix, 2026-11-23): `_pushed`
 # proves where the phantoms are, so no query of every id -- the canary's one
-# id, the last page's, and no PhantomSet diff.
-check("fo12 a page whose html changed is pushed (one phantom a page)",
+# id, the last slot's, and no PhantomSet diff.
+check("fo12 a drawn page whose html changed is pushed (one phantom a slot)",
       API["query_phantoms"] == 1 and API["update"] == 0,
       "query=%d update=%d" % (API["query_phantoms"], API["update"]))
 check("and only that page is redrawn", API["add_phantom"] == 1
       and API["erase"] == 1)
 check("its content is the new html",
-      page_of(v, 100).content == v.html(100))
+      page_of(v, 10).content == v.html(10))
+for k in API:
+    API[k] = 0
+v.cache[100] = RASTER.replace("AAAA", "CCCC", 1)
+v._html.pop(100, None)
+v.apply_phantoms()
+check("fo12 a spacer's page whose html changed pushes nothing",
+      ("page", 100) not in v._slots and API["add_phantom"] == 0
+      and API["erase"] == 0, "add=%d erase=%d" % (API["add_phantom"],
+                                                   API["erase"]))
+slots = len(v._slots)
 
 # The buffer being rewritten is the one thing the point cache must notice:
 # Sublime reloads the PDF's own bytes into the tab, rebuild_buffer() puts the
 # page lines back, and every cached text point described the other buffer.
+# Every page's point is read again, and the full path asks where every SLOT
+# is (it asked every page's while each page was one).
 v.write_buffer()
 for k in API:
     API[k] = 0
 v.apply_phantoms()
 check("fo12 a rewritten buffer forces a full push",
-      API["text_point"] == 338 and API["query_phantoms"] == 338)
+      API["text_point"] == 338 and API["query_phantoms"] == slots
+      and slots < 338, "text_point=%d query=%d slots=%d"
+      % (API["text_point"], API["query_phantoms"], slots))
 
 # A cheaper page count, to be sure the cache is keyed on the document and not
 # merely on "have I run before".

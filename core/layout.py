@@ -34,6 +34,18 @@ import math
 # refuses it rather than poisoning every offset in the document.
 MAX_CHROME = 200.0
 
+# How far a whole layout_extent()[1] reading may lie from the Layout's own
+# height and still describe the whole document (settled): the drawn window's
+# whole-document test (docs/PLAN.md, "The drawn window (prototype)"). Every
+# block boundary sits within half a px of its Layout offset, and the
+# document's one extra pixel is the Layout's `tail`.
+SETTLED_PX = 2.0
+
+# The most a document's tail -- what Sublime lays out after the last page's
+# line, its one extra pixel (rig RI-3) -- may be read as: a reading past it
+# is no tail, and is not taken.
+MAX_TAIL = 50.0
+
 # How far below a whole pixel an exact length may fall and still be drawn as
 # that pixel: MuPDF's fz_round_rect, ceilf(x - 0.001f).
 RASTER_SLACK = 0.001
@@ -176,6 +188,11 @@ class Layout:
         self._offsets = None        # cumulative y per page, computed on demand
         self._heights = None        # page image heights in px, same indexing
         self._total = 0.0           # filled in with _offsets
+        # What Sublime lays out after the last page's line: the document's
+        # one extra pixel, at its END (the drawn window: never spread over
+        # the pages, so no page's offset depends on how many are drawn).
+        # 0 until a reading of the rows says otherwise (adopt).
+        self.tail = 0.0
 
     def n_pages(self):
         return len(self.boxes)
@@ -251,9 +268,15 @@ class Layout:
             return 0.0
         return self.offsets()[min(i, self.n_pages() - 1)] + self.chrome
 
-    def total_height(self):
+    def lines_end(self):
+        """Where the last page's line ends: every page's span, no tail."""
         self.offsets()
         return self._total
+
+    def total_height(self):
+        """The whole document as Sublime lays it out: the pages' lines and
+        the tail after them."""
+        return self.lines_end() + self.tail
 
     def _chrome_of(self, measured_total_height):
         """The per-page chrome one real layout_extent()[1] reading implies,
@@ -270,26 +293,54 @@ class Layout:
 
     def settled(self, measured_total_height):
         """Does one real layout_extent()[1] reading describe the whole
-        document -- the reading calibrate() would take? Sublime lays a long
-        buffer's lines out over seconds after it is written (find-all
-        v3.18's rig R-1: pgfmanual's 1,321 pages measured 1,180 px at the
-        load's on_ready, the whole 1,557,460 px ~2 s later); a scroll before
-        then is clamped to the part laid out."""
-        return self._chrome_of(measured_total_height) is not None
+        document? Sublime lays a long buffer's lines out over seconds after
+        it is written (find-all v3.18's rig R-1: pgfmanual's 1,321 pages
+        measured 1,180 px at the load's on_ready, the whole 1,557,460 px ~2
+        s later); a scroll before then is clamped to the part laid out.
+
+        The drawn window (docs/PLAN.md): a whole-document test, the reading
+        within SETTLED_PX of this Layout's height. Not a per-page chrome
+        range any more: with blocks of pages drawn as spacers, a chrome
+        read off the whole extent would divide every bare line's error by
+        the few pages drawn (attack RW-1)."""
+        if not measured_total_height or measured_total_height <= 0:
+            return False
+        return abs(float(measured_total_height) - self.total_height()) \
+            <= SETTLED_PX
 
     def calibrate(self, measured_total_height):
-        """Correct `chrome` from one real layout_extent()[1] reading.
+        """Correct `chrome` from one real layout_extent()[1] reading of a
+        document every page of which is drawn: the reading spread over the
+        pages, the tail with it (0).
 
         Returns the chrome now in use. A reading taken before the layout has
         settled implies a nonsensical per-page chrome, so it is ignored.
+        Only exact while no line of the buffer is bare: the viewer reads the
+        chrome off its rows otherwise (adopt).
         """
         chrome = self._chrome_of(measured_total_height)
         if chrome is None:
             return self.chrome
-        if chrome != self.chrome:
+        if chrome != self.chrome or self.tail:
             self.chrome = chrome
+            self.tail = 0.0
             self._offsets = None            # heights are unaffected by chrome
         return self.chrome
+
+    def adopt(self, chrome=None, tail=None):
+        """Take a chrome and a tail read off the view's own rows (the drawn
+        window): the per-page chrome of a drawn run of pages, and what lies
+        after the last page's line. None keeps the one in use. True if
+        either moved."""
+        moved = False
+        if chrome is not None and float(chrome) != self.chrome:
+            self.chrome = float(chrome)
+            self._offsets = None
+            moved = True
+        if tail is not None and float(tail) != self.tail:
+            self.tail = float(tail)
+            moved = True
+        return moved
 
     # -- viewport ----------------------------------------------------------
 

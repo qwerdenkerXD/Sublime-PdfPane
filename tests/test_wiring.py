@@ -7376,13 +7376,15 @@ class TestInlinePages(unittest.TestCase):
 
     def test_ib6_no_x_consumer_reaches_the_pad_but_through_paper_left(self):
         """Row ib6's pin: `_pad` is read only where the html is built
-        (html, apply_phantoms) and in paper_left itself; every point_pt
-        passes paper_left()."""
+        (html, apply_phantoms, and a composite spacer's sheets and their
+        memo key, the drawn window's) and in paper_left itself; every
+        point_pt passes paper_left()."""
         for name in ("viewer.py", "pdfpane.py"):
             for fn, node in _defs(_tree(name)).items():
                 code = _code(node)
                 if fn in ("Viewer.paper_left", "Viewer.apply_phantoms",
-                          "Viewer.html", "Viewer.__init__"):
+                          "Viewer.html", "Viewer.__init__",
+                          "Viewer._block_sheets", "Viewer._sheets_key"):
                     continue
                 self.assertNotRegex(code, r"\b_pad\b", "%s %s" % (name, fn))
             source = _read(name)

@@ -116,6 +116,24 @@ class FixedPlace:
             return self.ranges[0][self.index]
         return (0, -1)
 
+    # Where its reader is, as the drawn window asks a place (2026-12-02):
+    # the top of its range's first page, no anchor held, a reading.
+    anchor = last_anchor = None
+    viewer = None
+
+    def reads(self):
+        return True
+
+    def reader_position(self):
+        first = max(0, self.read_visible()[0])
+        return (0.0, self.viewer.layout.offsets()[first])
+
+    def to_layout(self, y):
+        return y
+
+    def viewport_extent(self):
+        return self.viewer.view.viewport_extent()
+
     def __getattr__(self, name):
         return lambda *args, **kwargs: None
 
@@ -142,8 +160,12 @@ def open_viewer(n_pages, url_bytes, ranges, budget_mb):
     viewer.write_buffer()
     viewer.apply_phantoms()
     viewer.clones = lambda: []
-    viewer.live_places = lambda: [FixedPlace(holder, i)
-                                  for i in range(len(holder[0]))]
+    def places():
+        made = [FixedPlace(holder, i) for i in range(len(holder[0]))]
+        for place in made:
+            place.viewer = viewer
+        return made
+    viewer.live_places = places
     viewer._ensure_worker()
     return viewer, backend, holder
 

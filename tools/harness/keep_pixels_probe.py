@@ -97,10 +97,11 @@ class Screen:
         self.costs = []         # (t, seconds, phantoms added) per push
         real = v.apply_phantoms
 
-        def recorded():
+        def recorded(*args, **kwargs):
+            # A mover's own push passes the blocks it draws (draw_for).
             adds = sublime.API["add_phantom"]
             t = time.monotonic()
-            real()
+            real(*args, **kwargs)
             self.costs.append((t, time.monotonic() - t,
                                sublime.API["add_phantom"] - adds))
             self.record()

@@ -344,6 +344,14 @@ class ViewPhantoms:
         """id -> point of every phantom of the buffer (any key)."""
         return self.phantom_store().at
 
+    def text_to_layout(self, point):
+        """A view that models no rows answers none laid out: every point at
+        0, so nothing can be read off them. Since the drawn window
+        (2026-12-02) PdfPane reads the tab's own rows (its chrome, a bare
+        line's pitch); buffer_view.BufferView and phantom_layout.PhantomView
+        model rows, and override this."""
+        return (0.0, 0.0)
+
     @_fake_time
     def add_phantom(self, key, region, content, layout, on_navigate=None):
         API["add_phantom"] += 1

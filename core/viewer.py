@@ -64,7 +64,7 @@ from . import pdftext
 from . import clipboard
 from . import pictures
 from .layout import Layout, dropped_for_budget, next_index_chunk, \
-    page_priority
+    page_priority, MAX_CHROME, MAX_TAIL, SETTLED_PX
 from . import savenet
 from . import scheme
 from . import synctex
@@ -1043,6 +1043,41 @@ LAST_EXIT_S = 120.0
 # after a change of font_size took 4-6 s (the fold's rig, RX).
 REGEOMETRY_S = 10.0
 
+# The drawn window (docs/PLAN.md, "The drawn window (prototype)"): Sublime
+# lays out every phantom of a tab at each re-layout, ~0.2 ms each whatever
+# its html (rig 2026-12-02), so one phantom per page held big20k 3.4-9.5 s
+# per act. Only the pages near sight carry their own phantom: the pages are
+# cut into aligned blocks of DRAW_BLOCK, and a block is DRAWN (each page its
+# own phantom, as before) or a SPACER (one phantom on its first line, as
+# tall as the block less its bare lines). A block is drawn while it meets
+# [y - DRAW_ABOVE_VH * vh, y + DRAW_BELOW_VH * vh] around any live place's
+# reader y (vh its viewport's height), and goes back to a spacer only once
+# it is DRAW_KEEP_VH * vh from every place (hysteresis). Module constants,
+# so a probe can set them; one rule for every document.
+DRAW_BLOCK = 64
+DRAW_ABOVE_VH = 2.0
+DRAW_BELOW_VH = 3.0
+DRAW_KEEP_VH = 6.0
+
+# What a spacer shows: nothing (False), or its block's placeholder sheets
+# with their headers, as the drawn pages would (True) -- decided by the
+# rig's cost of a composite spacer (fact F3). One switch.
+SPACER_SHEETS = False
+
+# How much a measured row pitch or chrome must move before it is taken: a
+# reading of rows agrees with the one in use to well under this.
+PITCH_EPSILON = 0.001
+
+# How far each drawn page of a run may stray from the run's mean chrome and
+# the run still be read as laid out: a block Sublime has not laid out yet
+# answers rows of its line height, nowhere near a page's span.
+CHROME_SPREAD = 1.0
+
+# How much of a spacer's height the true-up may correct it by: a residual
+# past this is no rounding of Sublime's, but rows that are not this
+# spacer's (a view laid out otherwise), and is not taken.
+RESIDUAL_SHARE = 0.25
+
 # How much of a section title the status bar will carry. A LaTeX section can
 # be a sentence long, and the bar is shared with every other package. Cut by
 # overlay.shorten, which the page titles share.
@@ -1245,6 +1280,12 @@ _PANELS = {}                    # buffer key -> {window id: NotePanel}
 def _line_top(view, line):
     """The layout y where `line` starts in `view`, as that view lays it."""
     return view.text_to_layout(view.text_point(line, 0))[1]
+
+
+def _round_px(y):
+    """A layout y rounded to a whole px, halves up: where a block boundary
+    sits (the drawn window's spacers), the same every time."""
+    return float(math.floor(float(y) + 0.5))
 
 
 def _line_at(view, n, above):
@@ -2743,6 +2784,8 @@ class Place:
             self.owed = True
             self.destinations += 1
             return
+        # Its pages drawn first (the drawn window): the write lands on them.
+        self.viewer.draw_for([self.to_layout(position[1])], self)
         self.view.set_viewport_position(position, False)
         self._note(position)
         self.destinations += 1
@@ -2759,6 +2802,9 @@ class Place:
         restart comes back at x 0 with the zoom kept, about 60 of its
         401 px in view (RIG-4 (3))."""
         x = self.fit_x(self.view.viewport_position()[0])
+        # The destination's pages drawn BEFORE a clone converts it (the drawn
+        # window): its rows are then the pages', not a spacer's.
+        self.viewer.draw_for([layout_y], self)
         position = (x, self.from_layout(layout_y))
         if self._waits():
             self._note(position, layout_y)
@@ -2781,6 +2827,7 @@ class Place:
         if fitted == x:
             return
         position = (fitted, y)
+        self.viewer.draw_for([self.to_layout(y)], self)
         if self._waits():
             self._note(position)
             self.owed = True
@@ -2939,6 +2986,7 @@ class Place:
             position = self.last_position
             if self.last_anchor is not None:
                 y = viewer.layout.position_from_anchor(*self.last_anchor)
+                viewer.draw_for([y], self)
                 position = (position[0], max(0.0, self.from_layout(y)))
             # Its x through fit_x (F-1): a PgDn parked in the wait reaches
             # here with the stored x, through no reflow and no load.
@@ -3109,6 +3157,10 @@ class Place:
             self.owed = then or True
             self.destinations += 1
             return
+        # The destination's pages drawn first (the drawn window): a caller
+        # that converted a Layout y for a clone has drawn it already, and
+        # this finds nothing to do.
+        self.viewer.draw_for([self.to_layout(position[1])], self)
         self._note(position)
         self.restore.follow(position)
         self.last_position = position
@@ -3146,7 +3198,9 @@ class Place:
             self.push_history()
         i = max(0, min(int(page) - 1, viewer.n_pages() - 1))
         x = self.reader_position()[0]
-        self._scroll_to((x, self.from_layout(viewer.layout.page_top(i))))
+        top = viewer.layout.page_top(i)
+        viewer.draw_for([top], self)
+        self._scroll_to((x, self.from_layout(top)))
         viewer.sync_wanted()
         if keep_place:
             self.update_status()
@@ -3177,6 +3231,7 @@ class Place:
                 self.update_status()
             return
         if amount < 0:
+            viewer.draw_for([viewer.layout.page_top(current)], self)
             top = self.from_layout(viewer.layout.page_top(current))
             if self.reader_position()[1] > top + 1.0:
                 target += 1             # this page's top first
@@ -3196,6 +3251,7 @@ class Place:
         never restore_anchor, whose anchor is a reflow's alone."""
         x = self.reader_position()[0]
         y = self.viewer.layout.position_from_anchor(*anchor)
+        self.viewer.draw_for([y], self)
         self._scroll_to((x, max(0.0, self.from_layout(y))))
         self.viewer.sync_wanted()
         self.update_status()
@@ -3342,6 +3398,7 @@ class Place:
             # through fit_x, so a fit in the wait lands centred (F-1).
             if self.last_anchor is not None and self.last_position:
                 y = viewer.layout.position_from_anchor(*self.last_anchor)
+                viewer.draw_for([y], self)
                 self.last_position = (self.fit_x(self.last_position[0]),
                                       max(0.0, self.from_layout(y)))
             return
@@ -3375,6 +3432,7 @@ class Place:
             return
         page, fraction = self.anchor
         y = viewer.layout.position_from_anchor(page, fraction)
+        viewer.draw_for([y], self)
         self._scroll_to((x, max(0.0, self.from_layout(y))))
         self.anchor = None
 
@@ -3809,57 +3867,78 @@ class Viewer:
         # enter indexed the whole document, with real subprocesses, for a
         # tab that no longer exists. close_probe.py reproduces it.
         self._closed = False
-        # The page html last pushed, and the text points it was pushed at.
-        # See apply_phantoms, whose trusted path rests on two rules:
+        # The slots last pushed, the html each holds, and the text points
+        # they were pushed at. A SLOT is one phantom of the pages' key: a
+        # drawn page, ("page", i) at _points[i], or a spacer, ("spacer", k)
+        # at _points[k * DRAW_BLOCK], the first line of its block (the drawn
+        # window). `_slots` lists them in slot order (by point), `_pushed`
+        # their html in the same order. See apply_phantoms, whose trusted
+        # path rests on two rules:
         #
-        # I1 `_pushed is not None` means: the phantoms up are, page for page,
-        # page_record()[i], holding _pushed[i], at _points[i] (or where
-        # Sublime moved them with a splice that _splice mirrored into
-        # _points). Two kinds of code remove or move them:
+        # I1 `_pushed is not None` means: the phantoms up are, slot for slot,
+        # page_record()[j], holding _pushed[j], at the point of _slots[j]
+        # (or where Sublime moved them with a splice that _splice mirrored
+        # into _points). Two kinds of code remove or move them:
         #   - those that set `_pushed = None`: write_buffer, the point
-        #     refresh in apply_phantoms, close, _follow_rewrite, and the
-        #     eraser (_erase_through_the_buffer) for the OTHER Viewers of the
-        #     buffer;
+        #     refresh and a raise in apply_phantoms, close, _follow_rewrite,
+        #     and the eraser (_erase_through_the_buffer) for the OTHER
+        #     Viewers of the buffer;
         #   - the buffer-wide erasers: that eraser, and boot's
         #     _to_plain_text, which the generation's stop follows in the
         #     same unload.
         # Every Sublime action that moves or removes them also changes the
         # text, which _points_fresh (size, our generation, n) or
         # buffer_is_ours notices. A drop or a collapse that changes no text
-        # is caught by the canary (_last_page_holds); a partial drop that
-        # spares the last page is declared (no known trigger: every eraser
-        # of Sublime's replaces the text, and another plugin erasing ids of
-        # our key is a key collision). The bulk and close erase BY KEY,
-        # which rests on NO-TWIN -- one live Viewer per buffer
-        # (_drawn_already; adopt and on_pre_close close the old Viewer
-        # first) -- and on the old generation closing before the new one
-        # pushes: boot.plugin_unloaded runs shutdown() before
-        # _forget_generation, and the new core imports after that, in the
-        # same reload_plugin call (rig 2026-11-23: the old close at
-        # 06:16:40.945, the new first push at 06:16:41.016).
+        # is caught by the canary (_last_slot_holds: the LAST slot's phantom
+        # at that slot's point); a partial drop that spares the last slot is
+        # declared (no known trigger: every eraser of Sublime's replaces the
+        # text, and another plugin erasing ids of our key is a key
+        # collision). The bulk and close erase BY KEY, which rests on
+        # NO-TWIN -- one live Viewer per buffer (_drawn_already; adopt and
+        # on_pre_close close the old Viewer first) -- and on the old
+        # generation closing before the new one pushes: boot.plugin_unloaded
+        # runs shutdown() before _forget_generation, and the new core
+        # imports after that, in the same reload_plugin call (rig
+        # 2026-11-23: the old close at 06:16:40.945, the new first push at
+        # 06:16:41.016).
         #
-        # I2 after PhantomSet.update with n distinct regions, the record is
+        # I2 after PhantomSet.update with m distinct regions, the record is
         # that list in input order (Sublime's `self.phantoms = [p for p in
         # new_phantoms.values()]`, 4213/4215 py314 and py33); the length
-        # check sends any dedup to the full path. The record-id rule: a
-        # Phantom enters the record only once add_phantom has returned its
-        # id, and at once (`record[i] = p` in the same step), so no record
-        # entry ever has the id None -- py314's update queries the ids that
-        # are not None but zips the answer over the whole list, so a None
-        # would shift every region after it. An exception half-way leaves
-        # `_pushed` at the old list and the record mixed; the next push's
-        # canary reads the last page. In a bulk the last page is old, so it
-        # was erased: the full path follows, keeps the new phantoms (their
-        # tuples match) and re-adds the erased ones. In the per-page path the
-        # canary holds, and the trusted diff re-adds the pages that differ.
-        # Declared: a raise inside erase_phantom_by_id on the per-page path
-        # leaves that page's old phantom up beside the new one (record[i]
-        # already holds the new): n + 1 until the next bulk or close (master
-        # leaked 2 there).
+        # check sends any dedup to the full path. The trusted path leaves it
+        # in slot order too. The record-id rule: a Phantom enters the record
+        # only once add_phantom has returned its id, and at once (appended in
+        # the same step), so no record entry ever has the id None -- py314's
+        # update queries the ids that are not None but zips the answer over
+        # the whole list, so a None would shift every region after it. A
+        # raise half-way through the trusted path sets `_pushed = None`: the
+        # record then holds every phantom up (the new ones appended, the old
+        # ones not yet taken out), and the next push takes the full path,
+        # which keeps what matches and erases the rest. Declared: a raise
+        # inside erase_phantom_by_id leaves that slot's old phantom up only
+        # until that full push (master leaked 2 there).
         self._pushed = None
+        self._slots = None
         self._points = []
         self._points_size = -1
         self._points_generation = -1
+        # The drawn window (DRAW_BLOCK). UI thread only, except `_window`,
+        # the snapshot each push publishes at its end and the poll reads
+        # (push generation, the blocks drawn, the blocks drawn whatever the
+        # places: the host line's and those too short for a spacer). The
+        # measured bare pitch (None: line_height() until a spacer's rows are
+        # read), each spacer's height as pushed, the true-up's residual per
+        # block, and each spacer's html memo.
+        self._window = (0, frozenset(), frozenset())
+        self._push_gen = 0
+        self._bare_pitch = None
+        self._spacer_px = {}
+        self._residual = {}
+        self._spacer_html = {}
+        # A _redraw_window or an _adopt_geometry posted by the poll and not
+        # run yet: one at a time, as `_repairing`.
+        self._redraw_posted = False
+        self._adopt_posted = False
         # What this view's buffer shares with its clones: the page line
         # holding the find panel's folded suffix (_host, see set_suffix)
         # and the generation of our edits. See _SharedBuffer.
@@ -5660,6 +5739,12 @@ class Viewer:
         # every view of the buffer: see _buffer_views().
         for view in self._buffer_views():
             view.fold(region)
+        # The host line's page drawn (the drawn window): Sublime's find
+        # scrolls to this line, and a landing must land on pages, not on a
+        # spacer. A splice pushes nothing; a host moved into a spacer's
+        # block pushes that block, now, before any find can scroll there.
+        if not self.drawn(page):
+            self.apply_phantoms()
         return region
 
     def clear_suffix(self, relay=False):
@@ -6258,7 +6343,7 @@ class Viewer:
         the across clamp, the title detector)."""
         return self._pad + INLINE_LEFT
 
-    def apply_phantoms(self):
+    def apply_phantoms(self, extra=()):
         if self._closed:                # a closed Viewer writes nothing (C4)
             return
         # Never the one-point state (inline pages, R2-8): over a buffer that
@@ -6356,91 +6441,502 @@ class Viewer:
             self._points_size = self.view.size()
             self._points_generation = self._shared.generation
             self._pushed = None     # the regions moved; nothing is reusable
-        # One per page, at the page line's start: the page's body -- its
-        # header, then the page -- INLINE (inline pages, 2026-11-20): the
-        # line grows to exactly its content, so the gap is the header alone
-        # (rig I1, I2), and the line has no text height of its own to add.
-        htmls = [self.html(i) for i in range(n)]
-        if self._pushed is not None and len(self._pushed) == len(htmls) \
+        # One phantom per SLOT (the drawn window): a drawn page's body -- its
+        # header, then the page -- INLINE at its line's start (inline pages,
+        # 2026-11-20: the line grows to exactly its content, so the gap is
+        # the header alone, rig I1, I2), or one spacer for a whole block at
+        # its first line's start. The html is built only for the drawn
+        # pages and one memo per spacer: O(|D| x B + n / B), never O(n).
+        slots, htmls, spacer_px, forced = self._window_slots(extra)
+        if self._pushed is not None and self._slots == slots \
+                and len(self._pushed) == len(htmls) \
                 and all(a is b for a, b in zip(self._pushed, htmls)):
+            self._publish(slots, spacer_px, forced, pushed=False)
             return
+        points = [self._slot_point(slot) for slot in slots]
         # The trusted path. PhantomSet.update asks the view where EVERY
         # phantom is, and Sublime finds each id by a walk over all the
-        # buffer's phantoms from the front: one query of every id is O(n^2),
-        # 0.18-0.24 s of each delivery at 20,000 pages (rig 2026-11-23,
+        # buffer's phantoms from the front: one query of every id is O(m^2),
+        # 0.18-0.24 s of each delivery at 20,000 phantoms (rig 2026-11-23,
         # 60-70 % of the push). `_pushed` already answers it (I1 and I2 at
-        # `_pushed` in __init__): the phantoms up are the record's, page for
-        # page, at the cached points. So only the pages whose html changed
-        # are redrawn -- by identity, then by equality, so a memo rebuilt
-        # identical draws nothing, as PhantomSet's diff did -- each added
-        # and its old one erased by id, PhantomSet's order. One query of one
-        # id is kept, the last page's (_last_page_holds): a drop or a
-        # collapse that changed no text takes the full path below, which
-        # repairs it as master did. When EVERY page changed (a zoom, a
-        # refit, an edge or a title size) the key is erased once and every
-        # page added (the bulk): an erase by id costs its position too,
-        # 20,000 of them 1.3 s.
+        # `_pushed` in __init__): the phantoms up are the record's, slot for
+        # slot, at the cached points. So only the slots whose html changed,
+        # or that came or went, are redrawn -- by identity, then by
+        # equality, so a memo rebuilt identical draws nothing, as
+        # PhantomSet's diff did -- each added, then the old ones erased by
+        # id, PhantomSet's order. One query of one id is kept, the last
+        # slot's (_last_slot_holds): a drop or a collapse that changed no
+        # text takes the full path below, which repairs it as master did.
+        # When NO slot is kept (a zoom, a refit, an edge or a title size)
+        # the key is erased once and every slot added (the bulk): an erase
+        # by id costs its position too, 20,000 of them 1.3 s.
         record = self.page_record()
-        if (record is not None and self._pushed is not None and n
-                and len(self._pushed) == n and len(record) == n
-                and self._last_page_holds(record)):
-            changed = [i for i in range(n)
-                       if htmls[i] is not self._pushed[i]
-                       and htmls[i] != self._pushed[i]]
-            # No live view of the buffer (an orphan's): page by page.
-            bulk = len(changed) == n and self._erase_through_the_buffer()
-            for i in changed:
-                pt = self._points[i]
-                phantom = sublime.Phantom(sublime.Region(pt, pt), htmls[i],
-                                          sublime.LAYOUT_INLINE,
-                                          self._navigate)
-                phantom.id = self.view.add_phantom(
-                    self.ps.key, phantom.region, phantom.content,
-                    phantom.layout, phantom.on_navigate)
-                # Into the record as soon as its id exists (I2's rule).
-                old, record[i] = record[i], phantom
-                if not bulk and old.id is not None:
-                    self.view.erase_phantom_by_id(old.id)
-            self._pushed = htmls
+        if (record is not None and self._pushed is not None and record
+                and self._slots is not None
+                and len(self._pushed) == len(self._slots) == len(record)
+                and self._last_slot_holds(record)):
+            old = {}
+            for slot, phantom, html in zip(self._slots, record,
+                                           self._pushed):
+                old[slot] = (phantom, html)
+            kept = {}
+            for slot, html in zip(slots, htmls):
+                up = old.get(slot)
+                if up is not None and (up[1] is html or up[1] == html):
+                    kept[slot] = up[0]
+            gone = [up[0] for slot, up in old.items()
+                    if kept.get(slot) is not up[0]]
+            # No live view of the buffer (an orphan's): slot by slot.
+            bulk = not kept and bool(gone) \
+                and self._erase_through_the_buffer()
+            try:
+                by_slot = dict(kept)
+                for slot, html, pt in zip(slots, htmls, points):
+                    if slot in kept:
+                        continue
+                    phantom = sublime.Phantom(sublime.Region(pt, pt), html,
+                                              sublime.LAYOUT_INLINE,
+                                              self._navigate)
+                    phantom.id = self.view.add_phantom(
+                        self.ps.key, phantom.region, phantom.content,
+                        phantom.layout, phantom.on_navigate)
+                    # Into the record as soon as its id exists (I2's rule).
+                    record.append(phantom)
+                    by_slot[slot] = phantom
+                if not bulk:
+                    for phantom in gone:
+                        if phantom.id is not None:
+                            self.view.erase_phantom_by_id(phantom.id)
+                # Slot order again, the old ones out: edited in place.
+                record[:] = [by_slot[slot] for slot in slots]
+            except Exception:
+                # The record holds every phantom up; the next push takes
+                # the full path (I2).
+                self._pushed = None
+                raise
+            self._pushed, self._slots = htmls, slots
+            self._publish(slots, spacer_px, forced)
             return
         phantoms = []
-        for i in range(n):
-            pt = self._points[i]
+        for html, pt in zip(htmls, points):
             # on_navigate is passed on every rebuild. A bound method compares
             # and hashes equal to itself, so PhantomSet's diff still sees an
-            # unchanged phantom and does not redraw a page that has not
+            # unchanged phantom and does not redraw a slot that has not
             # changed.
-            phantoms.append(sublime.Phantom(sublime.Region(pt, pt),
-                                            htmls[i],
+            phantoms.append(sublime.Phantom(sublime.Region(pt, pt), html,
                                             sublime.LAYOUT_INLINE,
                                             self._navigate))
         self.ps.update(phantoms)
-        self._pushed = htmls
+        self._pushed, self._slots = htmls, slots
+        self._publish(slots, spacer_px, forced)
+
+    def _publish(self, slots, spacer_px, forced, pushed=True):
+        """The end of a push: the spacers' heights as up, and the window's
+        snapshot for the poll -- the push generation (a new one when
+        anything was `pushed`), the blocks drawn, the blocks drawn whatever
+        the places -- as one tuple, so the async thread never reads half of
+        one push and half of the next."""
+        self._spacer_px = spacer_px
+        drawn = frozenset(slot[1] // DRAW_BLOCK for slot in slots
+                          if slot[0] == "page")
+        if pushed:
+            self._push_gen += 1
+        self._window = (self._push_gen, drawn, forced)
 
     def page_record(self):
-        """The pages' phantoms as the PhantomSet holds them -- page for page
-        after a push (I2 at `_pushed`) -- or None when this build's set has
-        no list `phantoms` (it is not in the API docs): then every push takes
-        the full path and close leaves the set alone. The one reader of
-        `ps.phantoms` (the self-check reads it through here); edited in
-        place, never re-bound, so a set without it raises nowhere."""
+        """The slots' phantoms as the PhantomSet holds them -- slot for
+        slot after a push (I2 at `_pushed`) -- or None when this build's
+        set has no list `phantoms` (it is not in the API docs): then every
+        push takes the full path and close leaves the set alone. The one
+        reader of `ps.phantoms` (the self-check reads it through here);
+        edited in place, never re-bound, so a set without it raises
+        nowhere."""
         record = getattr(self.ps, "phantoms", None)
         return record if type(record) is list else None
 
-    def _last_page_holds(self, record):
-        """The trusted path's canary: is the last page's phantom where
-        `_points` says? One query of one id (0.05-0.2 ms at 20,000 pages,
-        0.006-0.03 at 1,321). The LAST page, because a collapse -- Sublime's
-        read with every phantom up -- puts them all at point 0, page 0's own
-        point; a dropped id reads (-1, -1). Only exactly one region equal to
-        the point holds: an empty or a short reply does not."""
+    def _slot_point(self, slot):
+        """A slot's text point: its page's line start, or its block's first
+        line's. The points are fresh (apply_phantoms)."""
+        if slot[0] == "page":
+            return self._points[slot[1]]
+        return self._points[slot[1] * DRAW_BLOCK]
+
+    def _last_slot_holds(self, record):
+        """The trusted path's canary: is the last slot's phantom where
+        `_points` says? One query of one id (0.05-0.2 ms at 20,000 phantoms,
+        0.006-0.03 at 1,321). The LAST slot, because a collapse -- Sublime's
+        read with every phantom up -- puts them all at point 0, the first
+        slot's own point; a dropped id reads (-1, -1). Only exactly one
+        region equal to the point holds: an empty or a short reply does
+        not."""
         last = record[-1]
         if last.id is None:
             return False
-        point = self._points[-1]          # page n-1's: the points are fresh
+        point = self._slot_point(self._slots[-1])   # the points are fresh
         regions = self.view.query_phantoms([last.id])
         return len(regions) == 1 \
             and (regions[0].a, regions[0].b) == (point, point)
+
+    # -- the drawn window (DRAW_BLOCK) -------------------------------------
+
+    def drawn(self, page):
+        """Does `page` carry its own phantom at the last push? A page of a
+        spacer block shows nothing of its own -- a press there acts on a
+        page nobody can see (layout_point refuses it). UI thread."""
+        return page // DRAW_BLOCK in self._window[1]
+
+    def _bare_pitch_now(self):
+        """The pitch of a bare line, as the rows were last read
+        (_adopt_geometry), else the view's line_height() as a first
+        guess."""
+        if self._bare_pitch is not None:
+            return self._bare_pitch
+        try:
+            return float(self.view.line_height())
+        except Exception:
+            return 0.0
+
+    def _block_span(self, k, offsets, end_y):
+        """(first page, end page, top, bottom) of block k in the Layout:
+        its pages first..end-1, from its first line's offset to the next
+        block's (the last block: the last page's line's end)."""
+        n = len(offsets)
+        first = k * DRAW_BLOCK
+        end = min(n, first + DRAW_BLOCK)
+        return first, end, offsets[first], \
+            (offsets[end] if end < n else end_y)
+
+    def _spacer_height(self, k, offsets, end_y, pitch):
+        """H_k: the block's span from rounded boundary to rounded boundary,
+        less its bare lines, plus the true-up's residual. Every boundary
+        then sits at its rounded Layout offset, so no rounding
+        accumulates."""
+        first, end, top, bottom = self._block_span(k, offsets, end_y)
+        return (_round_px(bottom) - _round_px(top) - (end - first - 1) * pitch
+                + self._residual.get(k, 0.0))
+
+    def _place_ys(self):
+        """[(Layout y, viewport height)] of every live place's READER: the
+        held anchor while one is held (a reflow's restore is about to put it
+        there), else the stored place while the view is no reading (an owed
+        landing, a clone's unlaid rows), else reader_position() -- a pending
+        restore's target included. Both threads: reads only."""
+        layout = self.layout
+        ys = []
+        for place in self.live_places():
+            try:
+                vh = max(1.0, float(place.viewport_extent()[1]))
+                if place.anchor:
+                    y = layout.position_from_anchor(*place.anchor)
+                elif place.last_anchor is not None and not place.reads():
+                    y = layout.position_from_anchor(*place.last_anchor)
+                else:
+                    y = place.to_layout(place.reader_position()[1])
+                ys.append((float(y), vh))
+            except Exception:
+                traceback.print_exc()
+        return ys
+
+    def _blocks_around(self, ys, above, below):
+        """The blocks meeting [y - above * vh, y + below * vh] for each (y,
+        vh) of `ys`."""
+        layout = self.layout
+        blocks = set()
+        for y, vh in ys:
+            first, last = layout.visible_range(y - above * vh,
+                                               (above + below) * vh)
+            if last >= first:
+                blocks.update(range(first // DRAW_BLOCK,
+                                    last // DRAW_BLOCK + 1))
+        return blocks
+
+    def _window_slots(self, extra=()):
+        """The drawn set D and the slot list it makes, in slot order:
+        (slots, htmls, {spacer block: H}, the blocks drawn whatever the
+        places). D is the blocks near every place's reader (_place_ys),
+        those drawn already and not past the hysteresis, the host line's
+        block, `extra` (a mover's destination, draw_for), and every block
+        whose spacer would be shorter than one bare line (an inline phantom
+        shorter than its line costs no height, RW-12). The chrome and the
+        pitch are read once, here."""
+        n = self.n_pages()
+        if not n:
+            return [], [], {}, frozenset()
+        layout = self.layout
+        offsets = layout.offsets()
+        end_y = layout.lines_end()
+        pitch = self._bare_pitch_now()
+        ys = self._place_ys()
+        blocks = self._blocks_around(ys, DRAW_ABOVE_VH, DRAW_BELOW_VH)
+        blocks |= self._window[1] & self._blocks_around(
+            ys, DRAW_KEEP_VH, DRAW_KEEP_VH)
+        blocks.update(extra)
+        forced = set()
+        host = self.host_page
+        if host is not None and 0 <= host < n:
+            forced.add(host // DRAW_BLOCK)
+        slots, htmls, spacer_px = [], [], {}
+        for k in range((n + DRAW_BLOCK - 1) // DRAW_BLOCK):
+            first = k * DRAW_BLOCK
+            end = min(n, first + DRAW_BLOCK)
+            height = None
+            if k not in blocks and k not in forced:
+                height = self._spacer_height(k, offsets, end_y, pitch)
+                if height < pitch:
+                    forced.add(k)
+                    height = None
+            if height is None:
+                for i in range(first, end):
+                    slots.append(("page", i))
+                    htmls.append(self.html(i))
+                continue
+            slots.append(("spacer", k))
+            htmls.append(self._spacer_body(k, height))
+            spacer_px[k] = height
+        return slots, htmls, spacer_px, frozenset(forced)
+
+    def _spacer_body(self, k, height):
+        """Block k's spacer html, `height` px, memoised per block: the
+        empty spacer, or its placeholder sheets (SPACER_SHEETS)."""
+        key = (height, self._sheets_key() if SPACER_SHEETS else None)
+        memo = self._spacer_html.get(k)
+        if memo is not None and memo[0] == key:
+            return memo[1]
+        if SPACER_SHEETS:
+            built = overlay.spacer_sheets(height, self._block_sheets(k))
+        else:
+            built = overlay.spacer(height)
+        self._spacer_html[k] = (key, built)
+        return built
+
+    def _sheets_key(self):
+        """What a composite spacer's sheets are made of besides its height:
+        the headers' inputs, the outline, the placeholder, the pad and the
+        paper's width."""
+        return (self._title_inputs, self._title_outline, self.placeholder,
+                self._pad, self.layout.width)
+
+    def _block_sheets(self, k):
+        """Block k's pages as a composite spacer draws them: each page's
+        header and its placeholder sheet, at the page's size."""
+        n = self.n_pages()
+        gap = current_header()[0]
+        sheets = []
+        for i in range(k * DRAW_BLOCK, min(n, (k + 1) * DRAW_BLOCK)):
+            w, h = self.layout.page_size(i)
+            head = self.title(i) or overlay.header(gap, 0)
+            sheets.append((head, self.layout.chrome, self.placeholder, w, h,
+                           self._pad))
+        return sheets
+
+    def draw_for(self, layout_ys, place=None):
+        """A mover's destination drawn BEFORE anything converts it or writes
+        it (the drawn window): the blocks around each Layout y of
+        `layout_ys` join D, and the push runs now, in this callback -- so a
+        clone's conversion reads the destination's own rows, and the write
+        lands on pages, not on a spacer. Nothing when they are drawn
+        already. UI thread."""
+        if self._closed or not self.layout or not self.n_pages():
+            return
+        try:
+            if place is None:
+                place = self.tab_place
+            vh = max(1.0, float(place.viewport_extent()[1]))
+        except Exception:
+            vh = 1.0
+        blocks = self._blocks_around([(float(y), vh) for y in layout_ys
+                                      if y is not None],
+                                     DRAW_ABOVE_VH, DRAW_BELOW_VH)
+        if blocks <= self._window[1] and self._pushed is not None:
+            return
+        self.apply_phantoms(blocks)
+
+    def window_wanted(self):
+        """Does the drawn set need a push: a block near some place's reader
+        not drawn, or a drawn one past the hysteresis of every place?
+        Asked by sync_wanted on either thread: reads only, against the last
+        push's snapshot."""
+        if not self.layout or not self.n_pages() or self._pushed is None:
+            return False
+        _gen, drawn, forced = self._window
+        ys = self._place_ys()
+        near = self._blocks_around(ys, DRAW_ABOVE_VH, DRAW_BELOW_VH)
+        host = self.host_page
+        if host is not None:
+            near.add(host // DRAW_BLOCK)
+        if not near <= drawn:
+            return True
+        kept = self._blocks_around(ys, DRAW_KEEP_VH, DRAW_KEEP_VH)
+        return bool(drawn - kept - forced)
+
+    def _adopt_geometry(self, anchors):
+        """The geometry read off the view's own rows, adopted, pushed and
+        restored in ONE UI callback, in that order (the drawn window, RW-3,
+        RW-5): posted by the poll at every new extent reading, with the
+        anchors it read then (each with its count, F5: a move of ours since
+        wins at the restore, N2). Everything is read again here, on the UI
+        thread, where the rows and the record are one push's.
+
+        Read (_read_rows): the chrome of a drawn run of pages -- the gap
+        itself, never the whole extent over the pages (RW-1, RW-2) -- the
+        pitch of a bare line in a spacer block (never line_height(): a
+        PdfPane tab follows line_padding and the display's rounding there,
+        RW-1, CM-7), and the tail after the last page's line. With no
+        drawn run to read and no spacer up -- every line a page's -- the
+        whole extent over the pages, as before the window (calibrate).
+
+        The true-up (RW-1 (c)): while the whole extent still lies more than
+        SETTLED_PX from the Layout's, each spacer's own span is read from
+        its rows (two reads each) and its residual -- the px Sublime laid it
+        out off its pushed height -- kept, so its next push corrects itself.
+        No amplification: each block answers for its own rows only.
+
+        Anything that moves a page's row (the chrome, the pitch, a
+        residual) holds the anchors, pushes, and restores. And the font
+        tick's window closes here once the Layout takes the extent."""
+        self._adopt_posted = False
+        if self._closed or not self.layout or not self.view.is_valid() \
+                or not self.buffer_is_ours():
+            return
+        layout = self.layout
+        extent = self.view.layout_extent()[1]
+        # Nothing pushed (a rewrite whose push is still to come): no rows
+        # of ours to read.
+        pushed = self._pushed is not None
+        chrome, tail, pitch = self._read_rows(extent) if pushed \
+            else (None, None, None)
+        if chrome is None and not (pushed and self._spacer_px):
+            # No spacer up, so no bare line: the extent over the pages is
+            # exact (calibrate's formula, the tail spread with it).
+            whole = layout._chrome_of(extent)
+            if whole is not None:
+                chrome, tail = whole, 0.0
+        residual = {}
+        if pushed and not layout.settled(extent):
+            residual = self._read_residuals(
+                pitch if pitch is not None else self._bare_pitch_now())
+        moved = (chrome is not None
+                 and abs(chrome - layout.chrome) > PITCH_EPSILON) \
+            or (pitch is not None
+                and abs(pitch - self._bare_pitch_now()) > PITCH_EPSILON) \
+            or bool(residual)
+        if moved:
+            for place, count, anchor in anchors:
+                place.hold_anchor(anchor, count)
+            layout.adopt(chrome, tail)
+            if pitch is not None:
+                self._bare_pitch = pitch
+            self._residual.update(residual)
+            self.apply_phantoms()
+            self.restore_anchor()
+        elif tail is not None:
+            layout.adopt(None, tail)
+        if self._regeometry_since is not None \
+                and layout.settled(self.view.layout_extent()[1]):
+            self._regeometry_since = None
+
+    def _read_rows(self, extent):
+        """(chrome, tail, pitch) read off the tab's rows now, each None
+        where nothing here can be read. UI thread: the spacers and the
+        drawn blocks are this push's.
+
+        The chrome: a drawn run of pages whose next line exists, each page's
+        row less its picture, the run's mean -- and only while every page
+        of it agrees within CHROME_SPREAD (a block Sublime has not laid out
+        answers rows of its line height). The pitch: the bare lines of a
+        spacer of three pages or more, once its first row is that spacer's
+        height. The tail: the extent less the last line's end."""
+        layout = self.layout
+        n = layout.n_pages()
+        heights = layout._page_heights()
+        drawn = sorted(self._window[1])
+        chrome = None
+        for k in drawn:
+            first = k * DRAW_BLOCK
+            stop = min(n - 1, first + DRAW_BLOCK)
+            if stop <= first:
+                continue
+            tops = [_line_top(self.view, i) for i in range(first, stop + 1)]
+            gaps = [tops[j + 1] - tops[j] - heights[first + j]
+                    for j in range(stop - first)]
+            if max(gaps) - min(gaps) > CHROME_SPREAD:
+                continue
+            mean = sum(gaps) / float(len(gaps))
+            if 0.0 <= mean <= MAX_CHROME:
+                chrome = mean
+                break
+        pitch = None
+        for k, height in sorted(self._spacer_px.items()):
+            first = k * DRAW_BLOCK
+            end = min(n, first + DRAW_BLOCK)
+            if end - first < 3:
+                continue
+            top = _line_top(self.view, first)
+            second = _line_top(self.view, first + 1)
+            third = _line_top(self.view, first + 2)
+            last = _line_top(self.view, end - 1)
+            if abs((second - top) - height) > max(SETTLED_PX,
+                                                  RESIDUAL_SHARE * height):
+                continue
+            mean = (last - second) / float(end - first - 2)
+            if mean > 0 and abs((third - second) - mean) <= CHROME_SPREAD:
+                pitch = mean
+                break
+        tail = None
+        last = n - 1
+        if last >= 0:
+            k = last // DRAW_BLOCK
+            if k in self._window[1]:
+                line = (chrome if chrome is not None else layout.chrome) \
+                    + heights[last]
+            elif k in self._spacer_px and last == k * DRAW_BLOCK:
+                line = self._spacer_px[k]
+            else:
+                line = pitch
+            if line is not None:
+                after = float(extent) - (_line_top(self.view, last) + line)
+                if -SETTLED_PX <= after <= MAX_TAIL:
+                    tail = max(0.0, after)
+        return chrome, tail, pitch
+
+    def _read_residuals(self, pitch):
+        """{spacer block: residual} where a spacer's rows lie off its
+        pushed height by half a px or more from the residual it holds: the
+        pushed height and its bare lines, less the span its rows take now.
+        A reading past RESIDUAL_SHARE of the height is not this spacer's
+        rounding (rows laid out otherwise), and is not taken."""
+        n = self.n_pages()
+        found = {}
+        for k, height in self._spacer_px.items():
+            first = k * DRAW_BLOCK
+            end = min(n, first + DRAW_BLOCK)
+            top = _line_top(self.view, first)
+            if end < n:
+                bottom = _line_top(self.view, end)
+            elif end - first >= 2:
+                bottom = _line_top(self.view, end - 1) + pitch
+            else:
+                continue
+            # Pushed `height` (its residual in it), its line took `bottom -
+            # top` less its bare lines: Sublime's error is the difference,
+            # and the residual that cancels it is its negative -- the same
+            # whatever residual this push held (a spacer laid out exactly
+            # holds 0).
+            residual = height + (end - first - 1) * pitch - (bottom - top)
+            if abs(residual) > RESIDUAL_SHARE * max(height, 1.0):
+                continue
+            if abs(residual - self._residual.get(k, 0.0)) >= 0.5:
+                found[k] = residual
+        return found
+
+    def _redraw_window(self):
+        """The poll's push of the drawn set, on the UI thread: every place
+        read again here (the poll's readings are up to a tick old during a
+        drag), D computed and pushed (apply_phantoms)."""
+        self._redraw_posted = False
+        if self._closed or not self.layout or not self.view.is_valid():
+            return
+        self.apply_phantoms()
 
     def phantoms_up(self):
         """Has a set of our phantoms been pushed since the buffer was last
@@ -6486,10 +6982,20 @@ class Viewer:
         clone's rows were measured at the tab's offsets (RI-5); the mapping
         still holds for a line laid out taller in the clone. The last page
         ends at each view's own extent. A press on a line taller than the
-        tab's stays on that line, off the paper, never on the page above."""
+        tab's stays on that line, off the paper, never on the page above.
+
+        Inside a block the clone's rows show as a spacer (the drawn window),
+        y maps linearly between the block's first row and the next block's
+        (or the extent), onto the block's span in the Layout. Decided by
+        the rows alone (_spacer_rows): the poll calls this on the async
+        thread, and never asks the push."""
         n = self.layout.n_pages()
         page = _line_at(clone, n, lambda line_top: line_top <= y)
         offsets = self.layout.offsets()
+        rows = self._spacer_rows(clone, page // DRAW_BLOCK)
+        if rows is not None:
+            (top, bottom), (start, end) = rows
+            return x, start + (y - top) * (end - start) / (bottom - top)
         if page + 1 < n:
             end_here = _line_top(clone, page + 1)
             end_tab = offsets[page + 1]
@@ -6500,9 +7006,14 @@ class Viewer:
 
     def to_clone(self, clone, y):
         """A layout y of this tab, in `clone`'s layout: from_clone's
-        mapping turned round, by the same next-line anchor."""
+        mapping turned round, by the same next-line anchor -- or, in a block
+        the clone's rows show as a spacer, by the same linear map."""
         n = self.layout.n_pages()
         page = self.layout.visible_range(y, 0)[0]
+        rows = self._spacer_rows(clone, page // DRAW_BLOCK)
+        if rows is not None:
+            (top, bottom), (start, end) = rows
+            return top + (y - start) * (bottom - top) / (end - start)
         if page + 1 < n:
             end_here = _line_top(clone, page + 1)
             end_tab = self.layout.offsets()[page + 1]
@@ -6510,6 +7021,36 @@ class Viewer:
             end_here = clone.layout_extent()[1]
             end_tab = self.layout.total_height()
         return end_here - (end_tab - y)
+
+    def _spacer_rows(self, view, k):
+        """((top, bottom) in `view`, (top, bottom) in the Layout) of block
+        k when the view's rows show it as a spacer, else None. Read off the
+        rows alone: a spacer's first row is the block's span less its bare
+        lines, a drawn first row is its first page's span, and the line
+        between the two decides (the bare lines at the view's own line
+        height). A block of one page reads the same either way, and maps
+        the same."""
+        layout = self.layout
+        n = layout.n_pages()
+        first = k * DRAW_BLOCK
+        end = min(n, first + DRAW_BLOCK)
+        if end - first < 2:
+            return None
+        offsets = layout.offsets()
+        start = offsets[first]
+        stop = offsets[end] if end < n else layout.total_height()
+        top = _line_top(view, first)
+        row = _line_top(view, first + 1) - top
+        drawn_row = layout.page_span(first)
+        spacer_row = (stop - start) - (end - first - 1) * float(
+            view.line_height())
+        if spacer_row <= drawn_row or row <= (drawn_row + spacer_row) / 2.0:
+            return None
+        bottom = _line_top(view, end) if end < n \
+            else view.layout_extent()[1]
+        if bottom <= top or stop <= start:
+            return None
+        return (top, bottom), (start, stop)
 
     def regap(self, header, now):
         """His header changed (regap_all; inline pages S2). A Viewer with
@@ -6680,6 +7221,14 @@ class Viewer:
         # None, review 2's F3, row 5.12).
         if pictures_possible(self.backend):
             self._offer_scan(order, ranges, render_failed)
+        # The drawn window follows Sublime's own moves -- the wheel, the
+        # scrollbar, the minimap, Goto Anything -- through here, the poll's
+        # every tick: a place whose window is not drawn, or a drawn block
+        # past every place's hysteresis, posts ONE push (no timer of its
+        # own: the poll's tick and a 0 ms post).
+        if not self._redraw_posted and self.window_wanted():
+            self._redraw_posted = True
+            sublime.set_timeout(self._redraw_window, 0)
 
     def _offer_scan(self, order, ranges, render_failed):
         """The scan's queue from sync_wanted's order. The worker is woken
@@ -9775,6 +10324,10 @@ class Viewer:
             # build's, at a point the reader sees the old one at.
             return debug("click on page %d, still the previous build's"
                          % (page + 1))
+        if not self.drawn(page):
+            # A spacer's page (the drawn window): nothing of it is on the
+            # screen until the poll draws its block.
+            return debug("click on page %d, not drawn yet" % (page + 1))
         debug("click -> page %d at (%.1f, %.1f) pt%s"
               % (page + 1, x_pt, y_pt,
                  (" " + "+".join(sorted(k for k, v in modifiers.items() if v)))
@@ -10676,6 +11229,7 @@ class Viewer:
         place = self.tab_place
         height = self.view.viewport_extent()[1]
         target = max(0.0, y - height / 3.0)
+        self.draw_for([target], place)
         x = place.reader_position()[0]
         place._scroll_to((x, target), then)
         # Not while it is parked: the view is at the top on purpose, and a
@@ -12039,6 +12593,8 @@ class Viewer:
             if scaled:
                 y += self.layout.chrome + scaled[0][1]
         height = place.viewport_extent()[1]
+        # Drawn before the clone converts it (the drawn window).
+        self.draw_for([y], place)
         # Clamped at the bottom as well as the top: scroll_past_end is off,
         # so the view stops at the layout's height less the viewport's. A
         # target past that is one Sublime never reaches, and a pending
@@ -12670,7 +13226,10 @@ class Viewer:
         old_pages = self.n_pages()
         # Keep the calibrated chrome: it is a property of the editor's
         # rendering, not of the document, and re-measuring it costs a frame.
+        # And the tail after the last page's line, for the same reason.
+        tail = self.layout.tail
         self.layout = Layout(boxes, chrome=chrome)
+        self.layout.tail = tail
         self.geometry_stamp = stamp
         # The previous build's rasters stay only on a page the new build
         # still has, at the box they were drawn for: its size, its crop
@@ -13163,51 +13722,54 @@ class Viewer:
             sublime.set_timeout(self.refit, 0)
             return
 
-        # Layout settled or shifted: correct the per-page chrome from the real
-        # reading rather than trusting the measured ~24. Placeholders hold the
-        # height constant, so this converges immediately and stays put.
+        # Layout settled or shifted: the geometry read off the view's own
+        # rows, on the UI thread (_adopt_geometry). The poll MEASURES and
+        # POSTS (the drawn window, RW-3): a chrome, a bare line's pitch or a
+        # spacer's residual adopted here, on the async thread, could land in
+        # the middle of a push and build half its spacers on the old one.
+        # The extent is read between two looks at the push generation: a
+        # push in between makes this reading half one layout and half the
+        # next, and it is dropped -- the next tick reads again.
+        generation = self._window[0]
         measured = self.view.layout_extent()
         # The font tick's second read (the fold review's C3-1): a re-layout
         # that landed after the height was read above and before this
         # extent was read made this tick's readings mixed, and this extent
         # is already the new layout's. So this tick is the font tick: its
-        # readings are dropped, the previous tick's anchors held, and
-        # calibrate below takes this extent with them.
+        # readings are dropped, the previous tick's anchors held, and the
+        # adoption below takes this extent with them.
         line = self.view.line_height()
+        torn = self._window[0] != generation
         if line != self._line_height:
             self._font_tick(prior, now)
             self._line_height = line
             regeometry = True
-        calibrated = False
-        if measured != self.last_layout:
+        if not torn and measured != self.last_layout:
             self.last_layout = measured
-            calibrated = True
-            before = self.layout.chrome
-            # Each count before its anchor (F5, N2). Inside the font tick's
-            # window the anchors held at its start stand: a reading now
-            # would be mixed.
+            # Each count before its anchor (F5, N2), read now in the
+            # geometry the view shows. Inside the font tick's window the
+            # anchors held at its start stand: a reading now would be mixed.
             anchors = [] if regeometry else [
                 (place, place.destinations, place.reader_anchor())
                 for place in places]
-            if self.layout.calibrate(measured[1]) != before:
-                for place, count, anchor in anchors:
-                    place.hold_anchor(anchor, count)
-                sublime.set_timeout(self.restore_anchor, 0)
+            if not self._adopt_posted:
+                self._adopt_posted = True
+                sublime.set_timeout(
+                    lambda: self._adopt_geometry(anchors), 0)
             # And across: a title cut by an estimate that proved short.
             # _tighten_titles reads the width again when it runs.
             if self._title_overflowed(measured[0]):
                 sublime.set_timeout(self._tighten_titles, 0)
-        # The window closes on the first tick, from the font tick's own on,
-        # whose extent reading is NEW (it differs from the last one taken)
-        # and is one Layout.settled takes, once calibrate has adopted it --
-        # or REGEOMETRY_S after the font tick, however the layout went. A
-        # reading that did not change is the old layout's, settled too, and
-        # would close the window before the re-layout arrives; the second
-        # read above makes the font tick's own extent the new layout's
-        # whenever the height already is. The readings resume from the next
-        # tick.
-        if regeometry and ((calibrated and self.layout.settled(measured[1]))
-                           or now - self._regeometry_since >= REGEOMETRY_S):
+        # The window closes at the adoption of the first NEW extent reading
+        # from the font tick's own on, once the Layout takes it as the
+        # whole document (_adopt_geometry) -- or REGEOMETRY_S after the font
+        # tick, however the layout went. A reading that did not change is
+        # the old layout's, and would close it before the re-layout
+        # arrives; the second read above makes the font tick's own extent
+        # the new layout's whenever the height already is. The readings
+        # resume from the next tick.
+        if regeometry and self._regeometry_since is not None \
+                and now - self._regeometry_since >= REGEOMETRY_S:
             self._regeometry_since = None
 
         # Fresh-open landings (design 3, 2.3, 2.6): a place not laid out

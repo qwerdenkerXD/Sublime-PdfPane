@@ -99,6 +99,10 @@ class LView(BufferView):
         self.on_set = None
         self.layout = None              # the Viewer's, for clone rows
         self.writes = 0
+        # Its rows too, the tab's as well as a clone's: since the drawn
+        # window (2026-12-02) PdfPane reads the chrome off the tab's own
+        # rows, never off the whole extent.
+        self.row_tops = self.rows
 
     @property
     def whole(self):
@@ -136,12 +140,17 @@ class LView(BufferView):
         self.x, self.y = float(p[0]), min(max(0.0, float(p[1])), top)
 
     def rows(self, row):
-        """A clone's row tops: the pages' once laid, rows of line_px over
-        the bytes or before its layout came."""
-        if self.bytes_in() or self.whole is None or self.layout is None:
+        """The view's row tops: the pages' once laid -- each page its
+        picture and the chrome Sublime really draws (`laid_chrome`), never
+        the Viewer's Layout (attack-f3c's lesson) -- rows of line_px over
+        the bytes, before its layout came, or while it is laid out only in
+        part (`refused`)."""
+        if self.bytes_in() or self.whole is None or self.layout is None \
+                or self.refused is not None:
             return row * self.line_px
-        offsets = self.layout.offsets()
-        return offsets[min(row, len(offsets) - 1)]
+        heights = self.layout._page_heights()
+        row = min(row, len(heights) - 1)
+        return sum(heights[:row]) + row * self.laid_chrome
 
     def complete(self, chrome=None):
         """Sublime lays the rest out: the whole extent, y to 0 (measured,
@@ -796,6 +805,10 @@ check("L10 the clone lands on its own p. 9",
 # ==================================================================== L11
 # Calibrate at the settling tick (the real chrome 25, not 24): the posted
 # restore and settle in one tick; lands on the target, the line once.
+# Since the drawn window (2026-12-02) the chrome is read off the rows on the
+# UI thread, so the tick posts the adoption -- its restore inside it, in the
+# same callback -- and settled() is the whole document's: the landing
+# follows at the next tick, once the Layout holds 25.
 v, view = scene()
 p = v.tab_place
 forward(v, 40)
@@ -808,11 +821,19 @@ view.complete(chrome=25.0)
 v.last_stat = time.time() + 1e9
 v.poll()
 queued = [getattr(f, "__name__", "lambda") for f in sublime._pending]
+adopts = [f for f in sublime._pending
+          if "_adopt_geometry" in getattr(getattr(
+              getattr(f, "__wrapped__", f), "__code__", None),
+              "co_names", ())]
 sublime.drain()
+adopted = v.layout.chrome
+landed_at = page_shown(v, view)
 for _ in range(2):
     tick(v)
-check("L11 the settling tick queues calibrate's restore, then settle",
-      queued[:2] == ["restore_anchor", "settle"], repr(queued))
+check("L11 the settling tick queues the adoption first, then the landing",
+      len(adopts) == 1 and adopted == 25.0
+      and queued[0] == "<lambda>", "%r, chrome %s after it, p. %d"
+      % (queued, adopted, landed_at))
 check("L11 lands on p. 40 at chrome 25, the line said once",
       page_shown(v, view) == 40 and v.layout.chrome == 25.0
       and len([s for s in said if "is on page" in s]) == 1,
@@ -1142,26 +1163,28 @@ check("F4 preview, calibrate capture, Escape, drain: the Escape's p. 10",
       page_shown(v, view) == 10, "p. %d" % page_shown(v, view))
 
 # ===================================================================== F5
-# A PgDn between the async anchor read and the hold (inside calibrate()).
+# A PgDn between the async anchor read and the hold (inside calibrate();
+# since the drawn window, inside the adoption that takes the new chrome
+# off the rows, Layout.adopt, after the hold).
 v, view = scene(laid=True)
 p = v.tab_place
 p.goto(50)
 tick(v)
 view.laid_chrome -= 2.0                         # the chrome moves
-real_cal = v.layout.calibrate
+real_cal = v.layout.adopt
 
 
-def cal(measured):
-    answer = real_cal(measured)
+def cal(*args, **kwargs):
+    answer = real_cal(*args, **kwargs)
     p.step_page(1)
     return answer
 
 
-v.layout.calibrate = cal
+v.layout.adopt = cal
 v.last_stat = time.time() + 1e9
 v.poll()
-del v.layout.calibrate
 sublime.drain()
+del v.layout.adopt
 check("F5 PgDn between the anchor read and the hold: p. 51",
       page_shown(v, view) == 51, "p. %d" % page_shown(v, view))
 
@@ -1599,7 +1622,8 @@ class FView(LView):
         return clone
 
     def rows(self, row):
-        if self.bytes_in() or self.whole is None or self.layout is None:
+        if self.bytes_in() or self.whole is None or self.layout is None \
+                or self.refused is not None:
             return row * self.line_px
         heights = self.layout._page_heights()
         row = min(row, len(heights) - 1)

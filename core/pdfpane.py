@@ -4166,12 +4166,18 @@ class PdfPaneBase(sublime_plugin.TextCommand):
         the new build's at a point the reader sees the old one at. Every
         caller takes an exception for "no usable position", so every point
         entry is hidden there, and the menu's first row says why
-        (PdfPaneIndexNoteCommand)."""
+        (PdfPaneIndexNoteCommand).
+
+        And on a page not drawn (the drawn window): a press in a spacer, in
+        the tick before the poll draws its block, would act on a page the
+        reader cannot see -- refused the same way, every point entry hidden
+        (CM-10, RW-7)."""
         x, y = self.raw_layout_point(event)
         viewer = self.viewer()
         hit = viewer.layout.point_pt(x, y, viewer.paper_left()) \
             if viewer.layout is not None else None
-        if hit is not None and viewer.redrawing(hit[0]):
+        if hit is not None and (viewer.redrawing(hit[0])
+                                or not viewer.drawn(hit[0])):
             raise Redrawing(hit[0])
         return x, y
 

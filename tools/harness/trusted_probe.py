@@ -9,9 +9,13 @@ push's queries are counted by id (sublime.QUERIES): the trusted path asks
 ONE id, the last page's (the canary), and never calls PhantomSet.update;
 the full path is PhantomSet.update, its one query of every id.
 
-CHECK (`drawn`): the buffer holds exactly one phantom of the key "pdfpane"
-per page, at that page line's start read from the buffer now, holding the
-pushed html, which is the page's html.
+CHECK (`drawn`), per SLOT since the drawn window (2026-12-02; it was per
+page while every page was a phantom): the slots cover every page exactly
+once, in order -- a drawn page, or a spacer for its whole block -- and the
+buffer holds exactly one phantom of the key "pdfpane" per slot, at its line
+start read from the buffer now (a spacer's: its block's first line),
+holding the pushed html, which is the page's html for a page and the
+spacer of its pushed height for a spacer.
 
 ap12 is the differential: a MASTER Viewer (43c4175's apply_phantoms, close,
 _erase_through_the_buffer and refresh_placeholder, kept below as source) and
@@ -49,18 +53,39 @@ def shown(view, key="pdfpane"):
     return view.phantoms_of(key)
 
 
+def pages_of(v, slot):
+    """The pages a slot stands for: its page, or its spacer's block."""
+    if slot[0] == "page":
+        return [slot[1]]
+    first = slot[1] * V.DRAW_BLOCK
+    return list(range(first, min(v.n_pages(), first + V.DRAW_BLOCK)))
+
+
 def drawn(v):
-    """CHECK: one phantom of the key per page, at its line start, holding
-    the pushed html (== the page's html)."""
+    """CHECK: the slots cover the pages once, in order; one phantom of the
+    key per slot, at its line start, holding the pushed html (== the page's
+    html, or the spacer of its pushed height)."""
     n = v.n_pages()
-    if v._pushed is None or len(v._pushed) != n:
+    slots = v._slots
+    if v._pushed is None or slots is None or len(v._pushed) != len(slots):
         return False, "nothing pushed"
-    points = [v.view.text_point(i, 0) for i in range(n)]
-    want = sorted((points[i], v._pushed[i]) for i in range(n))
+    covered = [page for slot in slots for page in pages_of(v, slot)]
+    if covered != list(range(n)):
+        return False, "the slots cover %d of %d pages" % (len(covered), n)
+    want = sorted((v.view.text_point(pages_of(v, slot)[0], 0), html)
+                  for slot, html in zip(slots, v._pushed))
     got = shown(v.view)
-    same = all(v._pushed[i] == v.html(i) for i in range(n))
-    return got == want and same, "%d of the key for %d pages%s" % (
-        len(got), n, "" if same else ", pushed != html")
+    same = all(html == (v.html(slot[1]) if slot[0] == "page" else
+                        V.overlay.spacer(v._spacer_px[slot[1]]))
+               for slot, html in zip(slots, v._pushed))
+    return got == want and same, "%d of the key for %d slots (%d pages)%s" % (
+        len(got), len(slots), n, "" if same else ", pushed != html")
+
+
+def page_slots(v):
+    """(record index, page) of every drawn page."""
+    return [(j, slot[1]) for j, slot in enumerate(v._slots)
+            if slot[0] == "page"]
 
 
 def ids_ok(v):
@@ -128,8 +153,11 @@ got = calls()
 check("ap2 every memo rebuilt identical: the canary alone, nothing drawn",
       got["queries"] == [1] and got["add_phantom"] == 0 and got["erase"] == 0
       and got["erase_phantoms"] == 0 and got["update"] == 0, repr(got))
+# Per drawn page (the drawn window): the first block is drawn, the rest
+# are spacers, whose memo is not the page's.
 check("ap2 and _pushed is the new list",
-      all(v._pushed[i] is v._html[i] for i in range(338)))
+      all(v._pushed[j] is v._html[i] for j, i in page_slots(v))
+      and len(page_slots(v)) == V.DRAW_BLOCK)
 
 # -- ap3: a rewrite takes the full path, the next delivery the trusted ------
 
@@ -138,8 +166,10 @@ v.write_buffer()
 calls = Calls()
 v.apply_phantoms()
 got = calls()
-check("ap3 write_buffer then a push: the full path (one query of 338 ids)",
-      got["update"] == 1 and got["queries"] == [338],
+# One query of every SLOT's id (every page's while each page was one).
+check("ap3 write_buffer then a push: the full path (one query of every slot)",
+      got["update"] == 1 and got["queries"] == [len(v._slots)]
+      and len(v._slots) < 338,
       "%r, adds %d" % (got["queries"], got["add_phantom"]))
 ok, detail = drawn(v)
 check("ap3 and every page at its point", ok, detail)
@@ -311,8 +341,10 @@ calls = Calls()
 other_width(v)
 v.apply_phantoms()
 got = calls()
-check("ap7 apply_width: 1 erase_phantoms, 338 adds, 0 erase by id, canary",
-      got["erase_phantoms"] == 1 and got["add_phantom"] == 338
+# Every slot changed: the drawn pages and the spacers, whose heights the
+# width moves (338 adds while every page was a phantom).
+check("ap7 apply_width: 1 erase_phantoms, a slot's add each, 0 by id, canary",
+      got["erase_phantoms"] == 1 and got["add_phantom"] == len(v._slots)
       and got["erase"] == 0 and got["queries"] == [1] and got["update"] == 0,
       repr(got))
 check("ap7 the eraser returned True (path bulk)", v.erased == [True],
@@ -926,6 +958,17 @@ exec(compile("class MasterViewer(Viewer):\n" + MASTER_SOURCE,
      V.__dict__, _MASTER_NS)
 MasterViewer = _MASTER_NS["MasterViewer"]
 _master_refresh = MasterViewer.refresh_placeholder
+_master_apply = MasterViewer.apply_phantoms
+
+
+def _master_apply_phantoms(self, extra=()):
+    """43c4175's apply_phantoms, which draws every page: the build's movers
+    pass it the blocks they want drawn (draw_for), and master has none to
+    want."""
+    return _master_apply(self)
+
+
+MasterViewer.apply_phantoms = _master_apply_phantoms
 
 
 def _refresh_with_the_paper(self, style=None):
