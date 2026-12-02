@@ -239,7 +239,23 @@ bad = 5
 poisoned = Poisoned(real, bad)
 v3 = make(poisoned)
 v3.start_search("the")
-settle(v3, rounds=120)
+
+
+def retried(v):
+    """The section's end state: page 6 (`bad`) failed, and every good page
+    of the first batch resolved -- its one-page retries all done. 120 fixed
+    rounds were not enough on a loaded machine (flakes finding #2: the
+    retries stopped at [1]...[5])."""
+    found = [c for c in poisoned.calls if len(c) > 1]
+    if v.search is None or not found:
+        return False
+    return bad in v.search.failed and all(
+        p - 1 in v.search.resolved or p - 1 in v.text_rects
+        for p in found[0] if p - 1 != bad)
+
+
+check("one bad page of eight: the search reached its end state",
+      settle(v3, rounds=3000, until=retried))
 
 session = v3.search
 batches = [c for c in poisoned.calls if len(c) > 1]

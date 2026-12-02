@@ -64,10 +64,14 @@ v = V.Viewer(view, PDF, backend)
 v.layout = Layout(backend.geometry(PDF), chrome=24.0)
 v.layout.set_width(800); v.width = 800
 v.find_sidecar(); v.prepare_sync()
-for _ in range(60):
+def tick():
     with v.text_cond:
         v._text_wake = True; v.text_cond.notify()
     time.sleep(0.01); sublime.drain()
+
+
+for _ in range(60):
+    tick()
 for p in range(v.n_pages()):
     v.cache[p] = v.placeholder
 
@@ -117,6 +121,15 @@ v.repaint_pages({1})
 check("and dropping it picks the new link up",
       v.html(1).count('<a href="%s"' % V.CLICK_HREF) == 2,
       "%d anchors" % v.html(1).count('<a href="%s"' % V.CLICK_HREF))
+
+# Row 5.14 (route_default_probe) counts this probe's scan jobs, and the
+# first is asked once the scroll has set what is on screen: tick on,
+# bounded, until one has run and been booked, so a loaded machine does not
+# end the probe before it (flakes finding #2).
+for _ in range(3000):
+    if v._scan.states:
+        break
+    tick()
 
 print()
 print("RESULT:", "PASS" if not FAIL else "FAIL -- %s" % ", ".join(FAIL))
