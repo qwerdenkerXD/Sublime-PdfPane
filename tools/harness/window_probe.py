@@ -463,6 +463,9 @@ check("W5g zoom: both windows drawn at once, by the zoom's own push alone",
       "%d missing, %d pushes" % (missing_in(v, (view, clone)), made))
 # T5 with every page's size changed (a recompile to another paper): the
 # old pixel y names other pages, so only the held anchor draws the window.
+# Each place's anchor held first, as reload() holds it before its read.
+for each in v.live_places():
+    each.hold_anchor(each.reader_anchor())
 made = pushes(v, lambda: v._reloaded(
     v.doc_gen, v.layout.chrome, [Box(600.0) for _ in range(1300)], "",
     None))
