@@ -404,8 +404,13 @@ def pushes(v, act):
 
 
 # At once: before what _loaded posted runs (the poll's own push among it).
+# The tab alone first: a clone's own draw would draw the tab's window too.
+v, view, _c, _calls = opened(1321, page=700, drain=False)
+check("W5a restore (the tab on p. 700): drawn at once",
+      missing_in(v, (view,)) == 0, "%d pages missing" % missing_in(v, (view,)))
+sublime.drain()
 v, view, clone, _calls = opened(1321, page=700, clone_page=300, drain=False)
-check("W5a restore (tab p. 700, clone p. 300): drawn at once",
+check("W5a restore (and a clone on p. 300): drawn at once",
       missing_in(v, (view, clone)) == 0,
       "%d pages missing" % missing_in(v, (view, clone)))
 sublime.drain()
@@ -435,17 +440,23 @@ page = 140
 undrawn = bool(holds(v, [page]))
 x, y = v._match_position(cp, page, None, None)
 height = cp.viewport_extent()[1]
-aimed = cp.to_layout(y + height / 3.0)
+# Where the page's line really is in the clone once its block is drawn:
+# what the reader will see there.
+v.draw_for([v.layout.offsets()[page]], cp)
+row = clone.text_to_layout(clone.text_point(page, 0))[1]
 check("W5e _match_position in a clone with a taller line: the page's top",
-      undrawn and abs(aimed - v.layout.offsets()[page]) < 1.0,
-      "undrawn %s, aimed %.1f, the page's top %.1f"
-      % (undrawn, aimed, v.layout.offsets()[page]))
+      undrawn and abs(y + height / 3.0 - row) < 1.0,
+      "undrawn %s, aimed %.1f, the page's row %.1f"
+      % (undrawn, y + height / 3.0, row))
 clone.taller = {}
 was = v.tab_place.reader_position()
 v.tab_place.goto(500, remember=False, keep_place=False)
+tick(v, 1)                              # the preview held: p. 1100 retired
+retired = bool(holds(v, [1099]))
 v.tab_place.put_back(was)
-check("W5f put_back to p. 1100: drawn at once", missing_in(v, (view,)) == 0,
-      "%d missing" % missing_in(v, (view,)))
+check("W5f put_back to p. 1100: drawn at once",
+      retired and missing_in(v, (view,)) == 0,
+      "retired before %s, %d missing" % (retired, missing_in(v, (view,))))
 made = pushes(v, lambda: v.set_zoom(0.7))
 check("W5g zoom: both windows drawn at once, by the zoom's own push alone",
       missing_in(v, (view, clone)) == 0 and made == 1,
