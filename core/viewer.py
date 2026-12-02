@@ -7004,16 +7004,19 @@ class Viewer:
     # read by the clone's own row tops, never by this tab's Layout.
 
     def clone_range(self, clone):
-        """(first, last) of the pages on screen in `clone`, by its own row
-        tops against its own viewport: visible_range's rule."""
+        """(first, last) of the pages on screen in `clone`: its viewport's
+        top and bottom read by its own rows (from_clone, spacer-aware: a
+        y inside a block shown as a spacer maps into the block, not onto
+        its first page -- the review's V-2), then visible_range's rule in
+        the Layout."""
         n = self.layout.n_pages()
         if n == 0:
             return 0, -1
         top = clone.viewport_position()[1]
         bottom = top + max(0.0, clone.viewport_extent()[1])
-        first = _line_at(clone, n, lambda line_top: line_top <= top)
-        last = _line_at(clone, n, lambda line_top: line_top < bottom)
-        return first, max(first, last)
+        top = self.from_clone(clone, 0.0, top)[1]
+        bottom = self.from_clone(clone, 0.0, bottom)[1]
+        return self.layout.visible_range(top, max(0.0, bottom - top))
 
     def from_clone(self, clone, x, y):
         """A layout point of `clone`, in this tab's layout. The page is the
