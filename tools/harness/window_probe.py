@@ -364,6 +364,21 @@ check("W6 a jump into a spacer: undrawn before the poll, drawn after one",
       bool(before_poll) and not after_poll,
       "undrawn before %d, after %d" % (len(before_poll), len(after_poll)))
 
+# W6b: the same jump with an anchor left held (a dropped reload's, F8: a
+# restore that never came) -- the window follows the screen, not the
+# anchor. Revert: the held anchor replaces the reading (elif).
+
+v, view, _c, _calls = opened(N, page=100)
+tick(v, 2)
+v.tab_place.hold_anchor((50, 0.0))
+y = v.layout.page_top(12000)
+view.set_viewport_position((view.x, y), False)
+tick(v, 1)
+after_poll = holds(v, on_screen(v, view))
+check("W6b with an anchor left held: the jump is drawn after one poll",
+      not after_poll and v.tab_place.anchor is not None,
+      "undrawn %d" % len(after_poll))
+
 # ======================================================================= W7
 # A press on an undrawn page is refused like a redrawing one: in the tick
 # before the poll draws it, the menu's point is None (every point entry
