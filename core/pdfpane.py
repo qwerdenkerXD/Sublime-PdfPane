@@ -4329,9 +4329,9 @@ class PdfPaneZoomCommand(PdfPaneBase):
         therefore a ratio against the page on screen -- its image is
         page_size()[1] layout units tall at this zoom, and the viewport can
         show its own height less the per-page chrome. That chrome is
-        layout.chrome, which calibrate() has corrected from a real
-        layout_extent() reading, so this uses the measured figure rather than
-        the 24-unit estimate it starts from.
+        layout.chrome, which the viewer has corrected from a real reading
+        (a drawn run's rows, _adopt_geometry), so this uses the measured
+        figure rather than the 24-unit estimate it starts from.
 
         Fit-page is the smaller of the two, so a landscape page lands inside
         the window in both directions instead of hanging off its right edge.
@@ -6707,8 +6707,9 @@ class PdfPaneOutlineCommand(PdfPaneBase):
     A quick panel rather than a pane, and that was decided rather than
     defaulted to. A pane costs a full re-rasterise of the document, because
     pages are laid out to the viewport width; a phantom inside the buffer is
-    worse, because `Layout.calibrate()` divides the chrome it cannot account
-    for across every page and would absorb a table of contents silently. The
+    worse, because it would sit in the rows the viewer reads the chrome
+    from (`_adopt_geometry`; `Layout.calibrate()` divided what it could not
+    account for across every page) and be absorbed silently. The
     quick panel is filterable by typing, which neither of those is, and the
     thing it cannot do -- say where you are while you read -- is the status
     line's job and is done there.

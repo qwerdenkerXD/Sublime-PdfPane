@@ -36,8 +36,9 @@ import bisect
 import math
 
 # A per-page chrome outside this range means the caller measured a layout that
-# had not settled (or a buffer that is not one line per page), so calibrate()
-# refuses it rather than poisoning every offset in the document.
+# had not settled (or a buffer that is not one line per page), so it is
+# refused -- by calibrate() and by the viewer's reading of the rows (adopt) --
+# rather than poisoning every offset in the document.
 MAX_CHROME = 200.0
 
 # How far a whole layout_extent()[1] reading may lie from the Layout's own
@@ -259,8 +260,9 @@ class Layout:
         Not offsets[i], which is the top of the page's LINE and therefore the
         boundary between two pages -- and landing on a boundary is landing
         one rounding error above the page you asked for. It happens: chrome
-        is an estimate until calibrate() corrects it from the first real
-        layout_extent() reading, every offset after page 0 moves when it
+        is an estimate until the viewer corrects it from the first real
+        reading (the rows of a drawn run, adopt; or the whole extent while
+        no line is bare, calibrate), every offset after page 0 moves when it
         does, and a viewport parked exactly on offsets[i] is then inside
         page i-1. Reopening a document remembered one page less each time,
         every time, because the remembered page is read back from the
