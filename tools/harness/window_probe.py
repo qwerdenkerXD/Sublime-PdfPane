@@ -442,7 +442,7 @@ x, y = v._match_position(cp, page, None, None)
 height = cp.viewport_extent()[1]
 # Where the page's line really is in the clone once its block is drawn:
 # what the reader will see there.
-v.draw_for([v.layout.offsets()[page]], cp)
+getattr(v, "draw_for", lambda *args: None)([v.layout.offsets()[page]], cp)
 row = clone.text_to_layout(clone.text_point(page, 0))[1]
 check("W5e _match_position in a clone with a taller line: the page's top",
       undrawn and abs(y + height / 3.0 - row) < 1.0,
@@ -627,7 +627,7 @@ check("W10 spacers laid out 3 px taller: the true-up converges",
 v, view, clone, _calls = opened(N, page=100, clone_page=300)
 tick(v, 2)
 k = 200                                 # a block far from both views
-first, end = k * BLOCK, (k + 1) * BLOCK
+first, end = k * (BLOCK or 64), (k + 1) * (BLOCK or 64)
 spacer = bool(holds(v, [first + 10]))
 top = clone.text_to_layout(clone.text_point(first, 0))[1]
 bottom = clone.text_to_layout(clone.text_point(end, 0))[1]
@@ -651,7 +651,8 @@ stale = real_extent()
 
 def torn_extent():
     view.layout_extent = real_extent
-    v.apply_phantoms(range(300, 302))   # a push lands mid-read
+    # A push lands mid-read (master: its push takes no blocks).
+    v.apply_phantoms(range(300, 302)) if BLOCK else v.apply_phantoms()
     return (stale[0], stale[1] + 7.0)   # half the old layout, half the new
 
 
