@@ -193,6 +193,11 @@ v.layout.set_width(WIDTH)
 v.width = WIDTH
 v.tab_place.visible = (0, 2)
 v._ranges = [v.tab_place.visible]
+# The pages drawn, as every open draws them before a press can reach one:
+# since the drawn window (2026-12-02) a press on a page not drawn is refused.
+# The buffer one line per page, as write_buffer leaves it.
+view.size = lambda: v.n_pages() - 1
+v.apply_phantoms()
 
 # ----------------------------------------------------------------------
 # 1. the pass
