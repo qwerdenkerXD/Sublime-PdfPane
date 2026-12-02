@@ -22295,9 +22295,16 @@ def _():
             said_by(view, P.PdfPaneUndoMarkCommand)]
     print("%s: cut to %r; first %r; mutool reads %r; z y z %r"
           % (tag, sizes, first[-160:], reads, said))
+    # The setup happened: the append was cut once, and the save said its
+    # own "may be damaged" line (the fixture's name holds those words too).
+    damaged = R.savenet._after_timeout_line(
+        "may be damaged", 1, os.path.basename(path), True, None)
+    check("%s: [setup] the save was cut and said 'may be damaged'" % tag,
+          len(sizes) == 1 and damaged in first.splitlines(),
+          repr((sizes, first[-200:])))
     check("%s: after 'may be damaged' and a Reload, z y z claim nothing "
           "PdfPane did not observe" % tag,
-          "may be damaged" in first and reads == "t2" and said == [
+          reads == "t2" and said == [
               took_back_unsure_line(path), unsure_redo_line(path),
               never_confirmed_line(path)], repr((reads, said)))
 
