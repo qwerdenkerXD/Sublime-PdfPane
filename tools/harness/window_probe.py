@@ -152,7 +152,8 @@ PDF = os.path.join(os.environ.get("TMPDIR") or "/tmp", "window probe.pdf")
 BLOCK = getattr(V, "DRAW_BLOCK", None)      # None on master: no window
 
 
-def opened(n, page=None, clone_page=None, tail=0.0, anchor=None):
+def opened(n, page=None, clone_page=None, tail=0.0, anchor=None,
+           drain=True):
     """A Viewer through the real _loaded on a WView: the session's
     pdf_pane_page `page`, a clone with its own `clone_page`, a reload's or
     a hand-over's exact place `anchor` (pdf_pane_anchor). Returns (v, view,
@@ -174,7 +175,8 @@ def opened(n, page=None, clone_page=None, tail=0.0, anchor=None):
     before = dict(API)
     v._loaded(v.generation, [Box() for _ in range(n)], "", None, False,
               None, None)
-    sublime.drain()
+    if drain:                           # what the landing posted, run
+        sublime.drain()
     calls = {k: API[k] - before[k] for k in API}
     v.last_stat = time.time() + 1e9
     return v, view, clone, calls
@@ -373,10 +375,13 @@ def after(name, v, views):
     results.append((name, len(missing)))
 
 
-v, view, clone, _calls = opened(1321, page=700, clone_page=300)
+# At once: before what _loaded posted runs (the poll's own push among it).
+v, view, clone, _calls = opened(1321, page=700, clone_page=300, drain=False)
 after("restore (tab p. 700, clone p. 300)", v, (view, clone))
-v2, view2, _c, _calls = opened(1321, anchor=[900, 0.25, None])
+sublime.drain()
+v2, view2, _c, _calls = opened(1321, anchor=[900, 0.25, None], drain=False)
 after("heir (pdf_pane_anchor p. 901)", v2, (view2,))
+sublime.drain()
 tick(v, 2)
 v.tab_place.goto(1100)
 after("goto p. 1100 (tab)", v, (view,))
@@ -423,11 +428,13 @@ tick(v, 2)
 v.tab_place.hold_anchor((50, 0.0))
 y = v.layout.page_top(12000)
 view.set_viewport_position((view.x, y), False)
+before_poll = holds(v, on_screen(v, view))
 tick(v, 1)
 after_poll = holds(v, on_screen(v, view))
 check("W6b with an anchor left held: the jump is drawn after one poll",
-      not after_poll and v.tab_place.anchor is not None,
-      "undrawn %d" % len(after_poll))
+      bool(before_poll) and not after_poll
+      and v.tab_place.anchor is not None,
+      "undrawn before %d, after %d" % (len(before_poll), len(after_poll)))
 
 # ======================================================================= W9
 # A block under a view's top line is never retired, wherever its reader
@@ -446,11 +453,12 @@ tick(v, 3)
 still = view.viewport_position()[1]
 kept = not holds(v, on_screen(v, view))
 target_drawn = not holds(v, [15000])
+far = bool(holds(v, [5000]))            # a window: far pages are not drawn
 v.tab_place.restore.target = None
 check("W9 the block under a view's top line is never retired (F4)",
-      kept and target_drawn and still == y,
-      "top drawn %s, target drawn %s, y %.0f -> %.0f"
-      % (kept, target_drawn, y, still))
+      kept and target_drawn and far and still == y,
+      "top drawn %s, target drawn %s, p. 5001 undrawn %s, y %.0f -> %.0f"
+      % (kept, target_drawn, far, y, still))
 
 # ======================================================================= W7
 # A press on an undrawn page is refused like a redrawing one: in the tick
