@@ -153,6 +153,9 @@ identical (item 6). Sources: `~/.claude-scratch/pdfpane/ownsave-flake/findings.m
    replaces `matches.TRANSIENT_S` and `viewer.COPY_STANDS_S`; one helper, `host.window_status_message(window, text)`,
    replaces the five `window.status_message(x); sublime.posted(x)` pairs, and the record (`_posted`) is host's own.
    Behaviour identical: rows 992/993, matches_probe, test_wiring, test_host green.
+- **The gate on 259c862** (label `flakes`, `fwd-clamp/blogs/flakes/`; started at a 1-min load of 0.23 with
+  `cmd.exe /c ver` answering): suite 2073 tests OK; probes 65, failing 0; NOT RUN lines 0 (every mutool.exe 1.28.5
+  arm ran: savenet 107 such PASS lines, bands 222); tmp left 14 (as the decisions3 gate's), pycache 0.
 
 **His decision (2026-12-01): "Keep the old pages".** A reload of a PDF rewritten on disk keeps the previous build's
 page images on screen until each new one lands, as live-reload viewers do. He accepted that a recompile can move
