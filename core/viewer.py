@@ -13739,6 +13739,13 @@ class Viewer:
         # the host line Sublime's find scrolled to (step 0, item 4). Each
         # view's own, in its own layout. Not inside the font tick's window.
         reading = [] if regeometry else places
+        # A clone's reading reads its rows, two to four of them, and a push
+        # of the drawn window on the UI thread between two of them makes the
+        # mapping straddle a spacer and its pages (the review's V-7): the
+        # clones' notes of a tick a push came into are dropped -- the next
+        # tick reads again. The tab maps by the Layout, never torn.
+        rows_generation = self._window[0]
+        notes = []
         for place in reading:
             # Only while the view is a reading of the pages (design 3, 2.1):
             # otherwise the stored place IS where the reader is, and moves
@@ -13753,10 +13760,14 @@ class Viewer:
             # has scrolled the view away, and a reading taken now is what
             # the landing's restore would put back (review of 2026-09-13).
             if not place.landing_waits():
-                anchor = place.reader_anchor()
-                if place.destinations == moved:
-                    place.last_position = position
-                    place.last_anchor = anchor
+                notes.append((place, moved, position, place.reader_anchor()))
+        rows_torn = self._window[0] != rows_generation
+        for place, moved, position, anchor in notes:
+            if rows_torn and not place.tab:
+                continue
+            if place.destinations == moved:
+                place.last_position = position
+                place.last_anchor = anchor
 
         # A width change means a refit. The threshold and the cooldown both
         # matter: an appearing scrollbar moves the width by a few pixels, and
