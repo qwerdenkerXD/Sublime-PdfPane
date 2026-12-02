@@ -96,6 +96,20 @@ class WView(PhantomView):
     def __init__(self, buffer=None):
         PhantomView.__init__(self, buffer)
         self._anchored = None           # (line, px into it), lazily
+        # {line: px} this view lays out taller than the tab, while the line
+        # carries its page (a title wrapped in a narrower clone, NO-CLONE2
+        # (a)); a bare line or a spacer's takes nothing more.
+        self.taller = {}
+
+    def _stamp(self):
+        return PhantomView._stamp(self) + (tuple(sorted(self.taller.items())),)
+
+    def line_heights(self):
+        heights = PhantomView.line_heights(self)
+        for line, px in self.taller.items():
+            if line < len(heights) and self._page_line(line):
+                heights[line] += px
+        return heights
 
     def clone(self):
         clone = WView(self.store)
@@ -362,46 +376,92 @@ check("W4 PIN extent == Layout height after open, zoom, T5, gap, pitch",
 
 # ======================================================================= W5
 # PIN: after each mover, every page in the window of every place holds its
-# own html, at once -- before any poll. Revert: drop draw_for from
-# set_viewport_y (the restore and the heir land on a spacer).
+# own html, at once -- before any poll and before what the mover posted
+# runs. Each sub-row names the one draw it rests on; its revert turns that
+# sub-row red (the review's V-1):
+#   W5a restore            set_viewport_y's draw_for
+#   W5b heir, W5c goto     _scroll_to's draw_for (every move of ours)
+#   W5d goto in a clone    from_layout's draw_for: a clone whose page lines
+#       that lays a line   are taller than the tab's lands exactly only if
+#       out taller         its rows are the pages' when it converts
+#   W5e _match_position    from_layout's draw_for, the same way
+#   W5f put_back           put_back's draw_for
+#   W5g zoom, W5h T5       the held anchor in D: the reflow's own push draws
+#                          the anchor's window, one push, the restore none
+#   W5i a far host line    _set_suffix's own push: a host on a page no place
+#                          is near (the review's S5 shape)
 
-results = []
+
+def missing_in(v, views):
+    return sum(len(holds(v, window_pages(v, each))) for each in views)
 
 
-def after(name, v, views):
-    missing = []
-    for each in views:
-        missing += holds(v, window_pages(v, each))
-    results.append((name, len(missing)))
+def pushes(v, act):
+    """How many pushes `act` makes that change the slots or their html."""
+    before = getattr(v, "_push_gen", 0)
+    act()
+    return getattr(v, "_push_gen", 0) - before
 
 
 # At once: before what _loaded posted runs (the poll's own push among it).
 v, view, clone, _calls = opened(1321, page=700, clone_page=300, drain=False)
-after("restore (tab p. 700, clone p. 300)", v, (view, clone))
+check("W5a restore (tab p. 700, clone p. 300): drawn at once",
+      missing_in(v, (view, clone)) == 0,
+      "%d pages missing" % missing_in(v, (view, clone)))
 sublime.drain()
 v2, view2, _c, _calls = opened(1321, anchor=[900, 0.25, None], drain=False)
-after("heir (pdf_pane_anchor p. 901)", v2, (view2,))
+check("W5b heir (pdf_pane_anchor p. 901): drawn at once",
+      missing_in(v2, (view2,)) == 0, "%d missing" % missing_in(v2, (view2,)))
 sublime.drain()
 tick(v, 2)
 v.tab_place.goto(1100)
-after("goto p. 1100 (tab)", v, (view,))
-v.place(clone).goto(20)
-after("goto p. 20 (clone)", v, (clone,))
+check("W5c goto p. 1100 (tab): drawn at once", missing_in(v, (view,)) == 0,
+      "%d missing" % missing_in(v, (view,)))
+# The clone lays two page lines of block 0 out taller, 2,000 px each: the
+# spacer it shows there hides them, so a conversion before the draw lands
+# 4,000 px short of p. 20.
+clone.taller = {5: 2000.0, 12: 2000.0}
+cp = v.place(clone)
+cp.goto(20)
+landed = v.layout.anchor_from(cp.to_layout(clone.viewport_position()[1]))
+check("W5d goto p. 20 in a clone with taller lines: lands on p. 20, drawn",
+      landed[0] == 19 and abs(landed[1]) < 0.05
+      and missing_in(v, (clone,)) == 0,
+      "landed %r, %d missing" % (landed, missing_in(v, (clone,))))
+# _match_position in the clone, on a page in another block it shows as a
+# spacer, with a taller line above the page in that block.
+clone.taller = {5: 2000.0, 12: 2000.0, 130: 3000.0}
+page = 140
+undrawn = bool(holds(v, [page]))
+x, y = v._match_position(cp, page, None, None)
+height = cp.viewport_extent()[1]
+aimed = cp.to_layout(y + height / 3.0)
+check("W5e _match_position in a clone with a taller line: the page's top",
+      undrawn and abs(aimed - v.layout.offsets()[page]) < 1.0,
+      "undrawn %s, aimed %.1f, the page's top %.1f"
+      % (undrawn, aimed, v.layout.offsets()[page]))
+clone.taller = {}
 was = v.tab_place.reader_position()
 v.tab_place.goto(500, remember=False, keep_place=False)
 v.tab_place.put_back(was)
-after("put_back", v, (view,))
-v.set_zoom(0.7)
-after("zoom", v, (view, clone))
-v._reloaded(v.doc_gen, v.layout.chrome, [Box() for _ in range(1300)], "",
-            None)
-after("T5 reload", v, (view, clone))
+check("W5f put_back to p. 1100: drawn at once", missing_in(v, (view,)) == 0,
+      "%d missing" % missing_in(v, (view,)))
+made = pushes(v, lambda: v.set_zoom(0.7))
+check("W5g zoom: both windows drawn at once, by the zoom's own push alone",
+      missing_in(v, (view, clone)) == 0 and made == 1,
+      "%d missing, %d pushes" % (missing_in(v, (view, clone)), made))
+made = pushes(v, lambda: v._reloaded(
+    v.doc_gen, v.layout.chrome, [Box() for _ in range(1300)], "", None))
+check("W5h T5 reload: both windows drawn at once, by its own push alone",
+      missing_in(v, (view, clone)) == 0 and made == 1,
+      "%d missing, %d pushes" % (missing_in(v, (view, clone)), made))
 tick(v, 2)
-v.set_suffix(40, "far host line")
-host = shown(v).get(view.text_point(40, 0)) == v.html(40)
-results.append(("host line on p. 41", 0 if host else 1))
-check("W5 PIN each mover's window holds its html at once",
-      all(missing == 0 for _n, missing in results), repr(results))
+far = 1250                              # no place within a hundred pages
+near = not holds(v, [far])
+v.set_suffix(far, "far host line")
+host = shown(v).get(view.text_point(far, 0)) == v.html(far)
+check("W5i a host line on p. 1251, far from every place: drawn at once",
+      not near and host, "drawn before %s, after %s" % (near, host))
 
 # ======================================================================= W6
 # A jump made by "Sublime" -- the scrollbar, the minimap, Goto Anything --
@@ -476,9 +536,17 @@ view.set_viewport_position((view.x, v.layout.page_top(15000)), False)
 undrawn_at = command.point_under({"x": paper - view.x,
                                   "y": v.layout.page_top(15000) + mid
                                   - view.y})
+said = []
+real_message = sublime.status_message
+sublime.status_message = said.append
+command.said_redrawing({"x": paper - view.x, "y": v.layout.page_top(15000)
+                        + mid - view.y})
+sublime.status_message = real_message
 check("W7 a press on an undrawn page is refused, on a drawn one it is not",
-      drawn_at is not None and drawn_at[0] == 99 and undrawn_at is None,
-      "drawn %r, undrawn %r" % (drawn_at, undrawn_at))
+      drawn_at is not None and drawn_at[0] == 99 and undrawn_at is None
+      and said == ["PdfPane: page 15001 is not drawn yet -- try again in a "
+                   "moment"], "drawn %r, undrawn %r, said %r"
+      % (drawn_at, undrawn_at, said))
 
 # ======================================================================= W8
 # The chrome is the gap itself, independent of D: a fake with Sublime's one
@@ -499,6 +567,125 @@ check("W8 scrolling across 40 blocks: the chrome is the gap, 22, always",
       "chromes %r, extent %.1f, height %.1f"
       % (sorted(seen)[:4], view.layout_extent()[1],
          v.layout.total_height()))
+
+# ====================================================================== W10
+# The true-up (RW-1 (c)): Sublime lays every spacer out 3 px taller than
+# its declared height (the review's S11 shape). After the open's ticks the
+# extent is the Layout's, every drawn row at its offset, the reader on p.
+# 10,000, a residual per spacer kept. Revert: no true-up.
+
+
+_WView = WView
+
+
+class TallerSpacers(_WView):
+    def line_heights(self):
+        heights = _WView.line_heights(self)
+        starts = self.line_starts()
+        store = self.store.phantoms
+        for phantom_id, point in store.at.items():
+            info = store.info.get(phantom_id)
+            if info is not None and "pdfpane-spacer" in info[1]:
+                heights[bisect.bisect_right(starts, point) - 1] += 3.0
+        return heights
+
+
+WView = TallerSpacers
+v, view, _c, _calls = opened(N, page=10000)
+WView = _WView
+tick(v, 6)
+bad = rows_agree(v, view)
+residuals = len(getattr(v, "_residual", {}))
+check("W10 spacers laid out 3 px taller: the true-up converges",
+      extent_is_total(v, view) and not bad and page_of(v, view) == 10000
+      and residuals > 0, "extent %.0f, height %.0f, rows off %d, p. %d, "
+      "residuals %d" % (view.layout_extent()[1], v.layout.total_height(),
+                        len(bad), page_of(v, view), residuals))
+
+# ====================================================================== W11
+# A clone's y inside a block it shows as a spacer maps, by its rows alone,
+# to the Layout y its pages would give (_spacer_rows): the middle of the
+# block's rows is the middle of its span. Revert: no spacer mapping.
+
+v, view, clone, _calls = opened(N, page=100, clone_page=300)
+tick(v, 2)
+k = 200                                 # a block far from both views
+first, end = k * BLOCK, (k + 1) * BLOCK
+spacer = bool(holds(v, [first + 10]))
+top = clone.text_to_layout(clone.text_point(first, 0))[1]
+bottom = clone.text_to_layout(clone.text_point(end, 0))[1]
+mapped = v.from_clone(clone, 0.0, top + 0.5 * (bottom - top))[1]
+want = v.layout.offsets()[first] + 0.5 * (v.layout.offsets()[end]
+                                          - v.layout.offsets()[first])
+check("W11 a clone's y in a spacer maps into its block, linearly",
+      spacer and abs(mapped - want) < 1.0,
+      "spacer %s, mapped %.0f, want %.0f" % (spacer, mapped, want))
+
+# ====================================================================== W12
+# A push between the poll's two looks at the push generation (the extent
+# read across it) is a torn reading: nothing is posted from it, and it is
+# read again at the next tick. Revert: no torn-extent guard.
+
+v, view, _c, _calls = opened(N, page=100)
+tick(v, 2)
+real_extent = view.layout_extent
+stale = real_extent()
+
+
+def torn_extent():
+    view.layout_extent = real_extent
+    v.apply_phantoms(range(300, 302))   # a push lands mid-read
+    return (stale[0], stale[1] + 7.0)   # half the old layout, half the new
+
+
+view.layout_extent = torn_extent
+CLOCK[0] += 0.12
+v.last_stat = time.time() + 1e9
+before = v.last_layout
+v.poll()
+posted = getattr(v, "_adopt_posted", True)
+kept = v.last_layout == before
+sublime.drain()
+check("W12 an extent read across a push: nothing posted, read again",
+      not posted and kept, "posted %s, last reading kept %s"
+      % (posted, kept))
+
+# ====================================================================== W13
+# A clone moved by Sublime into a block it shows as a spacer: in that very
+# tick its visible pages -- its bar's page, the render's priority -- are
+# the ones it shows, not the block's first (the review's V-2, S15).
+# Revert: the clone's viewport read as raw rows (no from_clone).
+
+v, view, clone, _calls = opened(N, page=100, clone_page=300)
+tick(v, 3)
+cp = v.place(clone)
+target = v.layout.page_top(15020) + 200.0
+clone.set_viewport_position((clone.x, cp.from_layout(target, draw=False)
+                             if BLOCK else target), False)
+undrawn = bool(holds(v, [15020]))
+CLOCK[0] += 0.12
+v.last_stat = time.time() + 1e9
+v.poll()                                # reads, posts; not drained
+named = cp.visible
+sublime.drain()
+check("W13 a clone's visible pages in the tick of a jump into a spacer",
+      undrawn and named[0] == 15020, "undrawn %s, named %r" % (undrawn,
+                                                               named))
+
+# ====================================================================== W14
+# A zoom's own push draws the held anchor's window and no other: not the
+# old viewport's y read in the new geometry (the review's V-5). Revert:
+# the reflow's push reads the pixels too.
+
+v, view, _c, _calls = opened(N, page=10000)
+tick(v, 3)
+v.set_zoom(1.5)
+drawn = sorted(getattr(v, "_window", (0, ()))[1])
+around = v._blocks_around([(v.layout.page_top(9999), 800.0)], 2.0, 3.0) \
+    if BLOCK else set()
+check("W14 a zoom's own push draws the anchor's window alone",
+      bool(drawn) and set(drawn) <= around, "drawn %r, the anchor's %r"
+      % (drawn, sorted(around)))
 
 print("\n%d failed" % len(FAIL))
 for label in FAIL:
