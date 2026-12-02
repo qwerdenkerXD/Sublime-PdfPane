@@ -6351,7 +6351,7 @@ class Viewer:
         the across clamp, the title detector)."""
         return self._pad + INLINE_LEFT
 
-    def apply_phantoms(self, extra=()):
+    def apply_phantoms(self, extra=(), reflow=False):
         if self._closed:                # a closed Viewer writes nothing (C4)
             return
         # Never the one-point state (inline pages, R2-8): over a buffer that
@@ -6457,7 +6457,7 @@ class Viewer:
         # the header alone, rig I1, I2), or one spacer for a whole block at
         # its first line's start. The html is built only for the drawn
         # pages and one memo per spacer: O(|D| x B + n / B), never O(n).
-        slots, htmls, spacer_px, forced = self._window_slots(extra)
+        slots, htmls, spacer_px, forced = self._window_slots(extra, reflow)
         if self._pushed is not None and self._slots == slots \
                 and len(self._pushed) == len(htmls) \
                 and all(a is b for a, b in zip(self._pushed, htmls)):
@@ -6634,15 +6634,18 @@ class Viewer:
         # Sublime's own error, _read_residuals).
         return height, start + drift + height - residual + bare - stop
 
-    def _place_ys(self):
+    def _place_ys(self, reflow=False):
         """[(Layout y, viewport height)] of every live place's READER: the
         held anchor while one is held (a reflow's restore is about to put it
         there), and the stored place while the view is no reading (an owed
         landing, a clone's unlaid rows), else reader_position() -- a pending
         restore's target included. A held anchor does not replace the
         reading: one left held by a restore that never came (a dropped
-        reload, F8) would hold the window away from the screen. Both
-        threads: reads only."""
+        reload, F8) would hold the window away from the screen. `reflow`:
+        the push of a reflow whose anchors it has just kept (invalidate) --
+        a place holding one is read by it alone, its pixels being the old
+        geometry's (the review's V-5: a stray block drawn and retired).
+        Both threads: reads only."""
         layout = self.layout
         ys = []
         for place in self.live_places():
@@ -6651,6 +6654,8 @@ class Viewer:
                 if place.anchor:
                     ys.append((float(layout.position_from_anchor(
                         *place.anchor)), vh))
+                    if reflow:
+                        continue
                 if place.last_anchor is not None and not place.reads():
                     y = layout.position_from_anchor(*place.last_anchor)
                 else:
@@ -6681,7 +6686,7 @@ class Viewer:
                                     last // DRAW_BLOCK + 1))
         return blocks
 
-    def _window_slots(self, extra=()):
+    def _window_slots(self, extra=(), reflow=False):
         """The drawn set D and the slot list it makes, in slot order:
         (slots, htmls, {spacer block: H}, the blocks drawn whatever the
         places). D is the blocks near every place's reader (_place_ys),
@@ -6697,7 +6702,7 @@ class Viewer:
         offsets = layout.offsets()
         end_y = layout.lines_end()
         pitch = self._bare_pitch_now()
-        ys = self._place_ys()
+        ys = self._place_ys(reflow)
         blocks = self._blocks_around(ys, DRAW_ABOVE_VH, DRAW_BELOW_VH)
         blocks |= self._window[1] & self._blocks_around(
             ys, DRAW_KEEP_VH, DRAW_KEEP_VH)
@@ -12971,7 +12976,7 @@ class Viewer:
         self.stale = kept
         self.previous = previous
         self.apply_width()
-        self.apply_phantoms()
+        self.apply_phantoms(reflow=keep_anchor)
         self.restore_anchor()
         self.update_status()
         self.sync_wanted()
