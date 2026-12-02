@@ -3295,12 +3295,12 @@ def _():
     readings = []
     real_push = viewer.apply_phantoms
 
-    def poll_before_the_push():
+    def poll_before_the_push(*blocks):
         viewer.apply_phantoms = real_push
         viewer.poll()
         readings.append((far.last_anchor[0], far.current_page(),
                          other.settings().get("pdf_pane_page")))
-        real_push()
+        real_push(*blocks)
     viewer.apply_phantoms = poll_before_the_push
     viewer.rebuild_buffer()
     run_for(300)

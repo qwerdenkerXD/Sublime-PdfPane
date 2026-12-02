@@ -385,7 +385,8 @@ def open_tab(window, loaded=True):
     V.prepare_view(view, "/tmp/x.pdf")
     viewer = V.Viewer(view, "/tmp/x.pdf", FakeBackend())
     V.VIEWERS[view.id()] = viewer
-    viewer.apply_phantoms = lambda: PUSHED.append(("phantoms", view.id()))
+    viewer.apply_phantoms = lambda *blocks: PUSHED.append(
+        ("phantoms", view.id()))
     viewer.invalidate = lambda keep_anchor=True, stretch=False: (
         PUSHED.append(("invalidate", view.id())),
         STRETCHED.append(stretch))

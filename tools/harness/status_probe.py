@@ -250,7 +250,7 @@ themed.width = 800
 themed.tab_place.visible = (0, 2)
 themed._ranges = [themed.tab_place.visible]
 PUSHED = []
-themed.apply_phantoms = lambda: PUSHED.append("phantoms")
+themed.apply_phantoms = lambda *blocks: PUSHED.append("phantoms")
 themed.invalidate = lambda **kw: PUSHED.append("invalidate")
 
 themed.refresh_placeholder()
@@ -317,7 +317,7 @@ auto = V.Viewer(FakeView(), "/tmp/a.pdf", FakeBackend())
 auto.layout = Layout([Box() for _ in range(4)], chrome=24.0)
 auto.layout.set_width(800)
 auto.width = 800
-auto.apply_phantoms = lambda: None
+auto.apply_phantoms = lambda *blocks: None
 DROPPED = []
 auto.invalidate = lambda **kw: (DROPPED.append("invalidate"),
                                 V.Viewer.invalidate(auto, **kw))

@@ -212,10 +212,10 @@ pushes = []
 real_apply = V.Viewer.apply_phantoms
 
 
-def recording_apply(self):
+def recording_apply(self, *blocks):
     pushes.append((self.outline_state, len(self.outline),
                    self.outline[0][1] if self.outline else None))
-    return real_apply(self)
+    return real_apply(self, *blocks)
 
 
 V.Viewer.apply_phantoms = recording_apply

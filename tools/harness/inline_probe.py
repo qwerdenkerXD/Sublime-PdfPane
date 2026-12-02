@@ -5,8 +5,10 @@ One LAYOUT_INLINE phantom per page, its header exactly the gap (page_gap)
 with the title (page_title_size) at its bottom; the paper INLINE_LEFT right of
 the html pad (paper_left); fit width reserving the find panel's host line;
 a press beside the paper put back. The model cannot lay out: the view here
-lays out at the probe's OWN chrome (`laid_chrome`, the gap + 1/n Sublime
-draws), its rows too -- never the Viewer's Layout (attack-f3c's lesson) --
+lays out at the probe's OWN chrome (`laid_chrome`, the gap Sublime draws,
+and its one extra pixel at the document's end: rig F2, 2026-12-02 -- read
+as the gap + 1/n before the drawn window), its rows too, the tab's as well
+as a clone's -- never the Viewer's Layout (attack-f3c's lesson) --
 and every px, face, frame and focus claim is the rig's. Reverts: each row's,
 in its check.
 
@@ -88,8 +90,9 @@ SETTINGS = sublime.load_settings(V.SETTINGS_FILE)
 
 class IView(BufferView):
     """A view laid out as Sublime lays an inline page: each line its page's
-    header + image, at the probe's own `laid_chrome` (the gap + 1/n); rows
-    answer the line's TOP (rig RI-5); `floors` rounds a y set down to a
+    header + image, at the probe's own `laid_chrome` (the gap), and the one
+    extra pixel after the last line (F2); rows -- the tab's too: the drawn
+    window reads its chrome off them -- answer the line's TOP (rig RI-5); `floors` rounds a y set down to a
     pixel, as Sublime's own scroll does; `em` is em_width()."""
 
     def __init__(self, buffer=None):
@@ -98,6 +101,7 @@ class IView(BufferView):
         self.laid_chrome = None
         self.em = 8.25
         self.floors = False
+        self.row_tops = self.rows
 
     def em_width(self):
         return self.em
@@ -119,7 +123,7 @@ class IView(BufferView):
 
     def layout_extent(self):
         n = len(self.heights())
-        return (900.0, sum(self.heights()) + n * self.laid_chrome)
+        return (900.0, sum(self.heights()) + n * self.laid_chrome + 1.0)
 
     def set_viewport_position(self, p, animate=True):
         y = max(0.0, float(p[1]))
@@ -157,7 +161,7 @@ def scene(n, clone=False):
     v.width = V.fit_room(view)
     v.layout.set_width(v.width)
     view.layout = v.layout
-    view.laid_chrome = V.current_header()[0] + 1.0 / n
+    view.laid_chrome = float(V.current_header()[0])
     v.write_buffer()
     v.apply_phantoms()                  # _loaded's first push
     v.last_stat = time.time() + 1e9
@@ -288,7 +292,7 @@ for gap in (100, 2):
     scale = v._title_scale
     settle(v, view, 2000)               # Sublime not laid out yet
     for each in (view, clone):          # ...now it is, the pixel y kept
-        each.laid_chrome = gap + 1.0 / N5
+        each.laid_chrome = float(gap)
     settle(v, view, 600)
     kept.append((gap, window, scale, anchor_in(view, N5)[0],
                  round(anchor_in(view, N5)[1], 3), anchor_in(clone, N5)[0],
