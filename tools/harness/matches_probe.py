@@ -5570,12 +5570,12 @@ def _():
         M.clear(one, M.NOT_IN_FRONT, "panel:1")
         check("P18 a newer line of another kind stands",
               one.messages[-1] == "PdfPane: y", repr(one.messages))
-        now[0] += M.TRANSIENT_S
+        now[0] += M.sublime.STATUS_STANDS_S
         M.clear(one, M.FIND_ALL, "panel:1")
         check("P18 5 s old: not cleared (another message may stand)",
               one.messages[-1] == "PdfPane: y", repr(one.messages))
         M.post(one, "PdfPane: z", M.FIND_ALL, "panel:1")
-        now[0] += M.TRANSIENT_S - 0.1
+        now[0] += M.sublime.STATUS_STANDS_S - 0.1
         M.clear(one, M.FIND_ALL, "panel:1")
         M.clear(one, M.FIND_ALL, "panel:1")
         check("P18 its own, young: cleared, once",
@@ -5658,7 +5658,7 @@ def _():
               told(s, mark) == [""], repr(told(s, mark)))
         s.focus(s.view)
         s.find_all()
-        later = real() + M.TRANSIENT_S + 1
+        later = real() + M.sublime.STATUS_STANDS_S + 1
         M._clock = lambda: later
         mark = len(s.window.messages)
         s.lst().escape()

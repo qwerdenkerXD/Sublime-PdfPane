@@ -151,9 +151,6 @@ PAUSED = {
 }
 #: A row's label, frozen or not: what a run's place is read from.
 _LABEL_AT = re.compile(r"p\. (\d+)(?: \(old\))?:")
-#: How long a status message of the list's stands (4-5 s, rig UI-G): a
-#: clear later than this would wipe whatever came after it (4.3, P18).
-TRANSIENT_S = 5.0
 _MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep",
            "Oct", "Nov", "Dec")
 
@@ -334,16 +331,15 @@ def post(window, text, kind, owner=None):
     (a list's token)."""
     if window is None:
         return
-    window.status_message(text)
-    sublime.posted(text)
+    sublime.window_status_message(window, text)
     _TRANSIENTS[window.id()] = (kind, _clock(), owner)
 
 
 def clear(window, kind, owner=None):
     """`window`'s status message taken down, only if the one standing is
     ours: the last posted there, of `kind`, for `owner` when one is named,
-    and under TRANSIENT_S old. Anything else -- another plugin's build
-    result, a note that won -- is left alone (P18)."""
+    and under host.STATUS_STANDS_S old. Anything else -- another plugin's
+    build result, a note that won -- is left alone (P18)."""
     if window is None:
         return
     standing = _TRANSIENTS.get(window.id())
@@ -351,11 +347,10 @@ def clear(window, kind, owner=None):
         return
     was, when, whose = standing
     if was != kind or (owner is not None and whose != owner) \
-            or _clock() - when >= TRANSIENT_S:
+            or _clock() - when >= sublime.STATUS_STANDS_S:
         return
     del _TRANSIENTS[window.id()]
-    window.status_message("")
-    sublime.posted("")
+    sublime.window_status_message(window, "")
 
 
 def listed_by(window):

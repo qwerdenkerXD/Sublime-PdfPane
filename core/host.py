@@ -15,10 +15,16 @@ answer says it, and a timer only when it carries a user action's result
 panel (`keep_text`) prints what was typed instead, so his text is never lost
 silently (G-3'').
 
+The status bar's record is this module's too (N5 of the decisions review):
+`status_message`, reached through __getattr__, records each text it posts;
+`window_status_message` posts on a window's bar and records it, and
+`last_posted` reads the record.
+STATUS_STANDS_S is how long a status message stands.
+
 Everything else is `sublime` itself, looked up at each access (__getattr__),
-never bound here: a probe that patches sublime.status_message after the
-import, or a host that swaps a function, reaches the code through this module
-too.
+never bound here -- `status_message` too, under its record: a probe that
+patches sublime.status_message after the import, or a host that swaps a
+function, reaches the code through this module too.
 """
 import functools
 import json
@@ -43,10 +49,14 @@ LATE_NOTE = ("PdfPane was reloaded meanwhile -- your note text is in the "
 
 #: The last status message this generation posted -- (text, monotonic
 #: time) -- through sublime.status_message (read through __getattr__) or a
-#: window's (posted()). N5 of the decisions review: a copy is taken down
-#: only while it is still the last one posted. Sublime gives no read-back
-#: of the bar, so another plugin's message is not seen here.
+#: window's (window_status_message()). N5 of the decisions review: a copy
+#: is taken down only while it is still the last one posted. Sublime gives
+#: no read-back of the bar, so another plugin's message is not seen here.
 _LAST_POSTED = [None]
+#: How long a status message stands (s; measured 4-5 s, rig UI-G): a ''
+#: posted later than this to take one down would wipe whatever came after
+#: it (matches.clear, viewer.end_checking_copy; 4.3, P18).
+STATUS_STANDS_S = 5.0
 
 
 def __getattr__(name):
@@ -57,14 +67,20 @@ def __getattr__(name):
 
 
 def _post(status_message, text):
-    posted(text)
+    _posted(text)
     return status_message(text)
 
 
-def posted(text):
-    """Record `text` as the last status message this generation posted: a
-    route that posts through a window's status_message says so here."""
+def _posted(text):
+    """Record `text` as the last status message this generation posted."""
     _LAST_POSTED[0] = (text, time.monotonic())
+
+
+def window_status_message(window, text):
+    """`text` on `window`'s status bar -- that window's, never the active
+    one -- recorded as posted."""
+    window.status_message(text)
+    _posted(text)
 
 
 def last_posted():

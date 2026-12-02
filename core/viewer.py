@@ -4587,8 +4587,7 @@ class Viewer:
         try:
             window = self.view.window() or sublime.active_window()
             if window is not None:
-                window.status_message(line)
-                sublime.posted(line)
+                sublime.window_status_message(window, line)
         except Exception:
             traceback.print_exc()
 
@@ -14527,10 +14526,6 @@ def say_own_line(view):
 #: prompt: end_checking_copy posts the verdict's line after it.
 _CHECKING_COPIED = {}
 
-#: How long a status message stands (measured 4-5 s; matches.TRANSIENT_S).
-COPY_STANDS_S = 5.0
-
-
 def checking_lines(view):
     """The tab's two "checking" lines: his typed password's check
     (say_checking) and an explicit ask's probe (say_probing)."""
@@ -14544,9 +14539,9 @@ def end_checking_copy(view):
     copied where its key is unseen, as the copy was -- or, with the key in
     sight or no line left, the copy is cleared ('' ends a status message),
     by matches.clear's rule (N5): only while the copy is still the last
-    message this generation posted, and under COPY_STANDS_S old -- a newer
-    line of PdfPane's, or a copy already gone, is left alone. Nothing when
-    no copy was posted."""
+    message this generation posted, and under host.STATUS_STANDS_S old --
+    a newer line of PdfPane's, or a copy already gone, is left alone.
+    Nothing when no copy was posted."""
     copy = _CHECKING_COPIED.pop(view.id(), None)
     if copy is None:
         return
@@ -14557,7 +14552,7 @@ def end_checking_copy(view):
     if line and post_unless_shown(key, line):
         return
     if sublime.last_posted() is copy \
-            and time.monotonic() - copy[1] < COPY_STANDS_S:
+            and time.monotonic() - copy[1] < sublime.STATUS_STANDS_S:
         sublime.status_message("")
 
 

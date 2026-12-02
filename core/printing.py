@@ -282,8 +282,7 @@ def decide(view):
 
 def _tell(window, line):
     if window is not None:
-        window.status_message(line)
-        sublime.posted(line)
+        sublime.window_status_message(window, line)
     else:
         sublime.status_message(line)
     print(line)
@@ -1141,8 +1140,7 @@ def _tell_quiet(window, line):
     """The progress line: the status bar only, never the console."""
     try:
         if window is not None:
-            window.status_message(line)
-            sublime.posted(line)
+            sublime.window_status_message(window, line)
         else:
             sublime.status_message(line)
     except Exception:

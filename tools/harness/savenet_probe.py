@@ -14757,6 +14757,30 @@ def _():
           "cleared ('')", STATUS[-1:] == [""] and probing_of(path) in STATUS,
           repr(STATUS))
     PANELS.cancel()
+    # and a copy older than a status message stands is left alone: it is
+    # gone from the bar, and a '' then would wipe whatever came after it
+    # that this generation cannot see (matches.clear's age rule; review 3).
+    reset()
+    path, view = locked_front("072 copy aged.pdf")
+    PANELS.cancel()
+    ticks()
+    other = clone(view)
+    WIN.active = other
+    with held_probes() as works:
+        del STATUS[:]
+        reload_tab(other)
+        ticks()
+        WIN.active = view
+        with viewer_clock_ahead(V.sublime.STATUS_STANDS_S + 1.0):
+            for work in list(works):
+                run_probe(work)
+            ticks()
+    copied = probing_of(path) in STATUS
+    check("row 992 (f) the same with the copy older than STATUS_STANDS_S: "
+          "nothing cleared after it",
+          copied and "" not in STATUS[STATUS.index(probing_of(path)):],
+          repr(STATUS))
+    PANELS.cancel()
 
     # (d) the probe's ask withdrawn before its verdict (another tab in
     # front): the tab's line goes back to 'needs a password', never left
@@ -19163,6 +19187,25 @@ def set_in_memory(name, value):
         yield
     finally:
         setattr(V, name, real)
+
+
+@contextlib.contextmanager
+def viewer_clock_ahead(seconds):
+    """The viewer module's time.monotonic() `seconds` ahead, for the length
+    of the block: what it posted before reads that much older."""
+    real = V.time
+
+    class Ahead(object):
+        def __getattr__(self, name):
+            return getattr(real, name)
+
+        def monotonic(self):
+            return real.monotonic() + seconds
+    V.time = Ahead()
+    try:
+        yield
+    finally:
+        V.time = real
 
 
 @contextlib.contextmanager
@@ -25768,8 +25811,6 @@ def painted(backend, path, cells):
     """{label: any non-white pixel in its 40 x 40 cell}: mutool draw of
     page 1 at 72 dpi by `backend`'s mutool."""
     out = os.path.join(folder(), "draw.ppm")
-    if os.path.exists(out):
-        os.remove(out)                  # never read an earlier call's
     argv = list(backend.tools["mutool"].argv)
     done = R.subprocess.run(argv + ["draw", "-q", "-r", "72", "-o",
                                     backend.path(out), backend.path(path),
@@ -25777,7 +25818,8 @@ def painted(backend, path, cells):
                             capture_output=True, timeout=120)
     if done.returncode != 0 or not os.path.exists(out):
         # Said, not a FileNotFoundError on the missing picture: an interop
-        # failure of mutool.exe reads "accept4 failed 110" here.
+        # failure of mutool.exe reads "accept4 failed 110" here. A picture
+        # there is this call's: folder() is a fresh mkdtemp.
         raise RuntimeError("mutool draw: rc %s, %r" % (
             done.returncode,
             (done.stderr or b"").decode("utf-8", "replace")[-300:]))

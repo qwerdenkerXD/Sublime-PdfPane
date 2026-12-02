@@ -3868,12 +3868,13 @@ class TestHostIsTheOnlySublime(unittest.TestCase):
                         and not n.name.startswith("_"))
         # The four wrappers, and say_late: the K-8 line, no name of
         # sublime's (its makers' belt says it too, G-1'').
-        # And N5's two: posted() for a window's status_message, and
-        # last_posted(), which reads what __getattr__'s status_message and
-        # posted() recorded.
-        self.assertEqual(public, ["last_posted", "posted", "say_late",
-                                  "set_timeout", "set_timeout_async",
-                                  "show_input_panel", "show_quick_panel"])
+        # And N5's two: window_status_message() for a window's
+        # status_message, and last_posted(), which reads what it and
+        # __getattr__'s status_message recorded.
+        self.assertEqual(public, ["last_posted", "say_late", "set_timeout",
+                                  "set_timeout_async", "show_input_panel",
+                                  "show_quick_panel",
+                                  "window_status_message"])
         getter = _defs(tree)["__getattr__"]
         self.assertIn("getattr(_sublime, name)", _code(getter))
 
