@@ -1021,6 +1021,11 @@ class List(listing.Holder):
             return
         view, viewer, place = self.live_viewer()
         if place is None:
+            if V.asleep_of(view) is not None:
+                # W5 (#6, AS-3): an asleep PDF is not in front, and Enter
+                # brings it -- which is then true.
+                self._not_in_sight()
+                return
             self._not_ready()
             return
         if not _in_sight(view):
@@ -1066,6 +1071,12 @@ class List(listing.Holder):
             return
         view, viewer, place = self.live_viewer()
         if place is None:
+            if V.asleep_of(view) is not None:
+                # W5 (#6, AS-3): an asleep PDF takes the open route (W3):
+                # woken, brought forward, and landed on the row -- never
+                # "not ready yet", which nothing would make true.
+                self._open_asleep(view, self.rows[index])
+                return
             # Mid-reload, no layout: said, as a preview says it (the README's
             # "where it cannot, it says why"; the coordinator's call).
             self._not_ready()
@@ -1086,6 +1097,146 @@ class List(listing.Holder):
                           self.identity.query)
         self.last_row = index
         place.take_focus()
+
+    # -- an open owed a landing on a row (4.5.4; W5 of #6)
+
+    # The landing owed by the latest open, (token, row, window), or None;
+    # each open's token. The view the latest open was pressed in (the tab
+    # or a clone): a late landing takes the keyboard only from it or from
+    # the PDF (RC-1).
+    pending = None
+    opens = 0
+    pressed_from = None
+
+    def _open_asleep(self, view, row):
+        """W5 (#6, AS-3): Enter on a row whose PDF is asleep opens it
+        through pdfpane.open_at, as a closed PDF's frozen row does -- the
+        wake, the focus, the load, then the landing on the row
+        (_reopened)."""
+        open_at = getattr(getattr(_package, "pdfpane", None), "open_at",
+                          None)
+        window = view.window() or self.window
+        if open_at is None or window is None:
+            return
+        self.pressed_from = self.panel.id() if self.panel is not None \
+            else None
+        self._open_if_read(open_at, window, self.identity.path, row)
+
+    def _open_if_read(self, open_at, window, path, row):
+        """The open (_open) only while the file is the version the list
+        read (C88); else the true line (Z15)."""
+        name = os.path.basename(path)
+        disk = V.file_state(path)
+        if listing.rows_valid(self.identity, disk):
+            self._open(open_at, window, path, row)
+        elif disk is None:
+            self._refuse(window, "PdfPane: %s is no longer at %s"
+                         % (name, path))
+        else:
+            self._refuse(window, "PdfPane: %s changed on disk since this "
+                         "list read it -- open it and Find All again"
+                         % name)
+
+    def _open(self, open_at, window, path, row):
+        """The open (4.5.4): a fresh token owed the landing, the transient
+        said, then open_at with the flag that adds the PDF to the group's
+        selection (R5)."""
+        self.opens += 1
+        token = self.opens
+        self.pending = (token, row, window)
+        self._opening(window, os.path.basename(path), row)
+        open_at(window, path, on_ready=lambda: self._reopened(token),
+                add_to_selection=True)
+
+    def _opening(self, window, name, row):
+        post(window, "PdfPane: opening %s at p. %d…" % (name, row.page + 1),
+             OPENING, self.token)
+
+    def _refuse(self, window, text):
+        """A reopen's line, on the pressing window's bar (the list's own
+        status message, as `_refused`), replacing `opening …`."""
+        post(window, text, REFUSED, self.token)
+
+    def _reopened(self, token):
+        """open_at's on_ready for the open `token` (4.5.4, in order): a
+        token no longer owed does nothing (R3); a laid-out Viewer of the
+        version read, or `opening …` cleared and the true line; then Back
+        pushed and the landing (_landed).
+
+        The landing is the Viewer's own rule (fresh-open landings, design
+        3, 3): into a view Sublime has not laid out whole yet (the rig's
+        R-1: a long PDF's view measures a fraction of its height at the
+        load's on_ready, and a scroll then is clamped there) the place
+        parks it, `opening …` stands, and the poll lands it at the first
+        reading that qualifies, however long that takes -- then _landed.
+        A press in the wait opens again and its landing replaces this one
+        (R3); a close takes the place and its landing with it (W4)."""
+        pending = self.pending
+        if self.retired or pending is None or pending[0] != token:
+            return
+        _token, row, window = pending
+        path = self.identity.path
+        name = os.path.basename(path)
+        found = V.find_view(window, path)
+        viewer = V.viewer_of(found) if found is not None else None
+        place = viewer.place(found) if viewer is not None \
+            and viewer.layout and viewer.claim is not None else None
+        if place is None or not listing.rows_valid(self.identity,
+                                                   viewer.claim):
+            self.pending = None
+            clear(window, OPENING, self.token)
+            if place is None:
+                self._refuse(window, "PdfPane: %s is not ready yet" % name)
+            else:
+                self._refuse(window, "PdfPane: %s changed on disk while it "
+                             "was opening -- the match is not marked" % name)
+            return
+        place.push_history(place.reader_anchor())
+        self.pending = None
+
+        def landed():
+            self._landed(token, window, found, place, row)
+        if place._waits():
+            place._scroll_to(viewer._match_position(
+                place, row.page, row.width_pt, row.rects), then=landed)
+        else:
+            landed()                    # laid out: master's landing, now
+
+    def _landed(self, token, window, found, place, row):
+        """The reopen's landing, once the view is a reading of the pages
+        (4.5.4): `opening …` goes; a claim changed in the wait says so and
+        marks nothing; otherwise the existing non-live follow_hit (band,
+        scroll, no cursor, no search, C90) -- with no search in the PDF its
+        half that draws (preview_hit) and this landing's own line instead
+        of follow_hit's "the search was cleared", which is never written
+        (F3, R14) -- and the keyboard in the PDF, its selection kept. The tab stays frozen (C86). Nothing
+        for a token a later press superseded (R3)."""
+        if self.retired or token != self.opens:
+            return
+        clear(window, OPENING, self.token)
+        viewer = place.viewer
+        name = os.path.basename(self.identity.path)
+        if not listing.rows_valid(self.identity, viewer.claim):
+            self._refuse(window, "PdfPane: %s changed on disk while it was "
+                         "opening -- the match is not marked" % name)
+            return
+        query = self.identity.query
+        if viewer.search is None:
+            # No search in the PDF: the row's band and scroll (follow_hit's
+            # non-live half) and this landing's own line, never follow_hit's
+            # "the search was cleared" first -- nothing was cleared (attack
+            # v316 F3; the rig saw both lines in turn on fig, 50c402a).
+            viewer.preview_hit(place, self.token, row)
+            viewer.set_find_status('PdfPane: "%s" (the list) -- page %d'
+                                   % (query, row.page + 1))
+        else:
+            viewer.follow_hit(place, self.token, row, query)
+        # The keyboard, only if it is still where he pressed or in the PDF
+        # (the rig's RC-1: a landing seconds late took it from a tab he had
+        # moved to meanwhile).
+        active = window.active_view()
+        if active is None or active.id() in (self.pressed_from, found.id()):
+            place.take_focus()
 
     def escape(self):
         """Escape in the list (4.4, U6): it always closes; it puts the PDF
@@ -2176,13 +2327,8 @@ class TabList(List):
     state = None                # pdf_pane_matches_state, as last written
     frozen = None               # {"cause", "name", "when"} once frozen
     closed = False              # its buffer's last view closed (C46)
-    # A closed-frozen tab's reopen (4.5.4, v3.16 A; v3.18): the landing owed
-    # by the latest open, (token, row, window), or None; each open's token.
-    pending = None
-    opens = 0
-    # The view the latest reopen was pressed in (the tab or a clone): a
-    # late landing takes the keyboard only from it or from the PDF (RC-1).
-    pressed_from = None
+    # A closed-frozen tab's reopen (4.5.4, v3.16 A; v3.18) is List's open
+    # (pending, opens, pressed_from; _open .. _landed).
     # The route a restore came by ("restart", "reloaded", "reopened"):
     # the one that lost a closed-frozen tab's rows (v3.17, F4).
     lost_by = None
@@ -2503,18 +2649,14 @@ class TabList(List):
         name = os.path.basename(path)
         found = V.find_view(window, path)
         if found is None:
-            disk = V.file_state(path)
-            if listing.rows_valid(self.identity, disk):
-                self._open(open_at, window, path, row)
-            elif disk is None:
-                self._refuse(window, "PdfPane: %s is no longer at %s"
-                             % (name, path))
-            else:
-                self._refuse(window, "PdfPane: %s changed on disk since this "
-                             "list read it -- open it and Find All again"
-                             % name)
+            self._open_if_read(open_at, window, path, row)
             return
         viewer = V.viewer_of(found)
+        if viewer is not None and viewer.asleep:
+            # W5 (#6, AS-3): its tab asleep, the open route (W3) -- woken,
+            # loaded, landed on the row -- never "not ready yet".
+            self._open_if_read(open_at, window, path, row)
+            return
         if viewer is not None and viewer.layout \
                 and viewer.claim is not None:
             if listing.rows_valid(self.identity, viewer.claim):
@@ -2549,107 +2691,6 @@ class TabList(List):
         # Still loading, and no open of this list's (he opened it, or
         # another list did): said, nothing owed (C94).
         self._refuse(window, "PdfPane: %s is not ready yet" % name)
-
-    def _open(self, open_at, window, path, row):
-        """The open (4.5.4): a fresh token owed the landing, the transient
-        said, then open_at with the flag that adds the PDF to the group's
-        selection (R5)."""
-        self.opens += 1
-        token = self.opens
-        self.pending = (token, row, window)
-        self._opening(window, os.path.basename(path), row)
-        open_at(window, path, on_ready=lambda: self._reopened(token),
-                add_to_selection=True)
-
-    def _opening(self, window, name, row):
-        post(window, "PdfPane: opening %s at p. %d…" % (name, row.page + 1),
-             OPENING, self.token)
-
-    def _refuse(self, window, text):
-        """A reopen's line, on the pressing window's bar (the list's own
-        status message, as `_refused`), replacing `opening …`."""
-        post(window, text, REFUSED, self.token)
-
-    def _reopened(self, token):
-        """open_at's on_ready for the open `token` (4.5.4, in order): a
-        token no longer owed does nothing (R3); a laid-out Viewer of the
-        version read, or `opening …` cleared and the true line; then Back
-        pushed and the landing (_landed).
-
-        The landing is the Viewer's own rule (fresh-open landings, design
-        3, 3): into a view Sublime has not laid out whole yet (the rig's
-        R-1: a long PDF's view measures a fraction of its height at the
-        load's on_ready, and a scroll then is clamped there) the place
-        parks it, `opening …` stands, and the poll lands it at the first
-        reading that qualifies, however long that takes -- then _landed.
-        A press in the wait opens again and its landing replaces this one
-        (R3); a close takes the place and its landing with it (W4)."""
-        pending = self.pending
-        if self.retired or pending is None or pending[0] != token:
-            return
-        _token, row, window = pending
-        path = self.identity.path
-        name = os.path.basename(path)
-        found = V.find_view(window, path)
-        viewer = V.viewer_of(found) if found is not None else None
-        place = viewer.place(found) if viewer is not None \
-            and viewer.layout and viewer.claim is not None else None
-        if place is None or not listing.rows_valid(self.identity,
-                                                   viewer.claim):
-            self.pending = None
-            clear(window, OPENING, self.token)
-            if place is None:
-                self._refuse(window, "PdfPane: %s is not ready yet" % name)
-            else:
-                self._refuse(window, "PdfPane: %s changed on disk while it "
-                             "was opening -- the match is not marked" % name)
-            return
-        place.push_history(place.reader_anchor())
-        self.pending = None
-
-        def landed():
-            self._landed(token, window, found, place, row)
-        if place._waits():
-            place._scroll_to(viewer._match_position(
-                place, row.page, row.width_pt, row.rects), then=landed)
-        else:
-            landed()                    # laid out: master's landing, now
-
-    def _landed(self, token, window, found, place, row):
-        """The reopen's landing, once the view is a reading of the pages
-        (4.5.4): `opening …` goes; a claim changed in the wait says so and
-        marks nothing; otherwise the existing non-live follow_hit (band,
-        scroll, no cursor, no search, C90) -- with no search in the PDF its
-        half that draws (preview_hit) and this landing's own line instead
-        of follow_hit's "the search was cleared", which is never written
-        (F3, R14) -- and the keyboard in the PDF, its selection kept. The tab stays frozen (C86). Nothing
-        for a token a later press superseded (R3)."""
-        if self.retired or token != self.opens:
-            return
-        clear(window, OPENING, self.token)
-        viewer = place.viewer
-        name = os.path.basename(self.identity.path)
-        if not listing.rows_valid(self.identity, viewer.claim):
-            self._refuse(window, "PdfPane: %s changed on disk while it was "
-                         "opening -- the match is not marked" % name)
-            return
-        query = self.identity.query
-        if viewer.search is None:
-            # No search in the PDF: the row's band and scroll (follow_hit's
-            # non-live half) and this landing's own line, never follow_hit's
-            # "the search was cleared" first -- nothing was cleared (attack
-            # v316 F3; the rig saw both lines in turn on fig, 50c402a).
-            viewer.preview_hit(place, self.token, row)
-            viewer.set_find_status('PdfPane: "%s" (the list) -- page %d'
-                                   % (query, row.page + 1))
-        else:
-            viewer.follow_hit(place, self.token, row, query)
-        # The keyboard, only if it is still where he pressed or in the PDF
-        # (the rig's RC-1: a landing seconds late took it from a tab he had
-        # moved to meanwhile).
-        active = window.active_view()
-        if active is None or active.id() in (self.pressed_from, found.id()):
-            place.take_focus()
 
     def deactivated(self):
         """The tab's deactivation: leaving (0.6 (a)), and its one-shot

@@ -276,8 +276,11 @@ def open_natively(view):
     window = view.window() or sublime.active_window()
     if V.find_view(window, name) is not None:
         # Another window's tab, or this one's under another spelling: it
-        # answers (R7), and this view goes once that has happened.
-        open_at(window, name, on_ready=lambda: _close_binary(view))
+        # answers (R7), and this view goes at once -- it waits for no
+        # landing (AS-12: an asleep or loading tab's would hold the PDF's
+        # bytes open for the whole load, and for good on a failure).
+        open_at(window, name)
+        _close_binary(view)
     elif V.no_renderer():
         V.report_no_backend()
         offer_disable_auto_open(window)
@@ -2083,6 +2086,10 @@ class PdfPaneListener(sublime_plugin.EventListener):
         # First: a preview ends with its list's focus (hue rev4, UI A7:
         # before anything else here can raise and leave it in force).
         V.focus_left_the_list(view)
+        # W1 (#6, the idle-lazy design 4.3): an asleep tab of this view's
+        # buffer wakes at its activation, before anything below reads it --
+        # the find panel's target, the asks a release lets go (AS-7, AS-8).
+        V.wake_buffer(view, "activated", activated=True)
         # Y on a view of a keyed buffer that PdfPane has not met: a click
         # into another group makes one with no on_load and no on_clone, and
         # Split View's clone is activated before its on_clone (rigcheck-1017,

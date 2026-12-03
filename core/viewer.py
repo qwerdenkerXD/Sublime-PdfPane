@@ -2408,6 +2408,8 @@ def reader_state(view):
     a kept tab (its load failed) or a tick before rebuild_views reaches it.
     "PdfPane: Reload" opens it; "loading" there would never become true.
     """
+    # W4 (#6): an asleep tab wakes first, so "loading" is true.
+    wake_buffer(view, "a print")
     viewer = for_view(view)
     if viewer is None:
         if _backend is None and _backend_error is not None:
@@ -4545,6 +4547,49 @@ class Viewer:
             self._renderer_stale = True
         return True
 
+    def wake(self, why, activated=False):
+        """#6 (the idle-lazy design 4.3): this asleep Viewer's tab is seen
+        -- W1 its activation, W2 S found its buffer in sight, W3 an open of
+        its document, W4 a "loading" verdict outside the save net. UI
+        thread. Returns the tab's new Viewer, or None.
+
+        Guards first (AS-10): only an asleep Viewer not closed, and
+        `asleep` cleared before anything else, so a second posted wake does
+        nothing. A tab closed with no hook while asleep is left to the
+        hand-over (the poll's liveness, _hand_on): its heir loads.
+
+        Then (AS-1, DRY): the asleep Viewer leaves VIEWERS -- a quiet close,
+        nothing was started -- its held carry goes back to _carried, and
+        attach runs again, so every world check (stuck, rename-follow,
+        missing, renderer) is judged NOW by the one existing code. The
+        woken load's failure handler is _kept: a tab he chose to look at is
+        never closed by a failure (his question 1). `activated` (W1, W3):
+        the new Viewer is not `restored` -- a real activation, so the find
+        panel's half is not owed (AS-7)."""
+        if not self.asleep or self._closed:
+            return None
+        view = self.view
+        if not live(view):
+            return None
+        _on_error, carry = self.asleep
+        self.asleep = None
+        if VIEWERS.get(view.id()) is self:
+            del VIEWERS[view.id()]
+        self._closed = True
+        self.generation += 1
+        self.doc_gen += 1
+        if carry is not None:
+            _carried[view.id()] = carry
+        print("PdfPane: %s woke (%s)" % (os.path.basename(self.path), why))
+        return attach(view, on_error=_kept,
+                      restored=self.restored and not activated, sleep=False)
+
+    def after_landing(self, fn):
+        """`fn` once this Viewer's load lands, posted (W3, AS-11): an
+        open's ending for a tab still loading. Dropped if the load fails or
+        the Viewer closes first -- its own line then says why."""
+        self._landing_waiters.append(fn)
+
     def _loaded(self, gen, boxes, warning, error, locked, on_ready, on_error,
                 stamp=None, claim_st=None, carried=None, outline=None,
                 no_eof=False):
@@ -4716,6 +4761,11 @@ class Viewer:
                 traceback.print_exc()
         if on_ready:
             on_ready()
+        # And the opens that waited for this landing (W3, AS-11), each
+        # posted: after the open's own focus, whatever ran it.
+        waiting, self._landing_waiters = self._landing_waiters, []
+        for fn in waiting:
+            sublime.set_timeout(fn, 0)
 
     # -- the one warning (design 0.5) --------------------------------------
 
@@ -11845,8 +11895,11 @@ class Viewer:
         As (flush_pending's `into`) and own_name's case adopt. Every list
         of this Viewer moves its path (find-all 0.1's path mover, ID-3):
         a label only -- the same PDF is the buffer, and its text is the
-        same."""
+        same. An asleep Viewer's held carry moves with it (#6): the next
+        load takes it for the same document."""
         self.path = new
+        if self.asleep and self.asleep[1] is not None:
+            self.asleep[1]["path"] = new
         for sub in list(self._lists.values()):
             if sub.identity.path != new:
                 sub.sink.move_identity(path=new)
@@ -15428,6 +15481,8 @@ def say_not_ready(view):
     a tick before rebuild_views). Never "still loading" on a tab that will
     not load until he acts."""
     tab = tab_of(view)
+    # W4 (#6): an asleep tab wakes first, so its "loading" line is true.
+    wake_buffer(tab, "a find press")
     name = os.path.basename(tab.settings().get("pdf_pane_path")
                             or tab.file_name() or "")
     # A load in progress first (review F1): its Viewer's "loading x.pdf..."
@@ -15458,6 +15513,10 @@ def _open_pdf(window, path, transient, on_ready, password=None,
     # Through the window that owns the view, which is not always this one.
     home = existing.window() if existing is not None else None
     if home is not None:
+        # W3 (#6, the idle-lazy design 4.3): an asleep tab of the document
+        # wakes BEFORE the focus, so its activation meets it loading, or
+        # laid out (a carried wake).
+        wake_buffer(existing, "opened", activated=True)
         # A tab hidden behind his selection joins it (084); a reopen's
         # joins one selected sheet too, as its new tab would (R5, F5).
         focus_keeping_selection(home, existing, join_one=add_to_selection)
@@ -15481,7 +15540,13 @@ def _open_pdf(window, path, transient, on_ready, password=None,
                 "tab rather than opening it twice"
                 % os.path.basename(path))
         if on_ready:
-            on_ready()
+            if held is not None and not held.layout and not held._closed:
+                # Still loading -- just woken, or a load in progress (W3,
+                # AS-11): the open's ending waits for the landing, never
+                # "still loading -- try again".
+                held.after_landing(on_ready)
+            else:
+                on_ready()
         return
 
     if _backend is None:
@@ -15865,7 +15930,7 @@ def say_missing(view, path):
 
 
 def attach(view, password=None, unlockable=True, on_error=None,
-           restored=False):
+           restored=False, sleep=True, on_ready=None):
     """Give a keyed tab with no Viewer its Viewer back. The Viewer, or None.
 
     rebuild_views' loop body, the clone's half of hand_over, Reload on a
@@ -15889,6 +15954,12 @@ def attach(view, password=None, unlockable=True, on_error=None,
     its Viewer (C-9', C-10): its undo, its search, its password across a
     vouched reload, and its boxes, which lay it out with no file read
     (C-5').
+
+    #6 (the idle-lazy design 4.1): a `restored` tab that no view of its
+    buffer shows and that holds no unwritten marks sleeps until it is seen
+    (_sleep): made and registered, nothing started, its carry held.
+    `sleep` False is the wake's own attach (Viewer.wake). `on_ready`: the
+    load's landing's, as start() takes it.
     """
     if stuck(view):
         # S-4: a stuck tab is left alone, and its carry goes (its marks are
@@ -15937,6 +16008,8 @@ def attach(view, password=None, unlockable=True, on_error=None,
     carry = _carried.pop(view.id(), None)
     if carry is not None and carry.get("path") != path:
         carry = None
+    if restored and sleep and _sleeps(view):
+        return _sleep(view, path, on_error or _open_failed, carry)
     if password is None and carry is not None:
         password = carry.get("password")
     viewer = Viewer(view, path, _backend, password=password)
@@ -15947,9 +16020,71 @@ def attach(view, password=None, unlockable=True, on_error=None,
         viewer.take_carry(carry)
     VIEWERS[view.id()] = viewer
     on_error = on_error or _open_failed
-    viewer.start(on_error=lambda message, v=view, p=path:
+    viewer.start(on_ready=on_ready,
+                 on_error=lambda message, v=view, p=path:
                  on_error(v, p, message, unlockable), carried=carry)
     return viewer
+
+
+def _sleeps(view):
+    """Does this restored tab sleep (#6, the idle-lazy design 4.1)? Only
+    when no view of its buffer is in sight, and it holds no unwritten marks
+    (AS-2: an asleep marked tab would refuse every Save All -- Sublime's
+    save-all before each build too -- with a box, so it loads at restore,
+    and the save net never meets an asleep Viewer)."""
+    if unwritten(view):
+        return False
+    return not any(in_sight(other) for other in buffer_views(view))
+
+
+def _sleep(view, path, on_error, carry):
+    """attach's sleep (#6, the idle-lazy design 4.1, 4.2): the Viewer made
+    and registered, nothing started -- no read, no worker, no subprocess,
+    no disk watch, no poll beyond S's liveness -- and `asleep` holding
+    attach's `on_error` and the carry, untaken. The record a rename is
+    followed by is read now (follow_rename, AS-1). A buffer Sublime read
+    from the file (read_from_file: the PDF's bytes, AS-6) is emptied by the
+    writer a load uses, read-only lifted around it; the tab is scratch
+    (prepare_view: no marks), so it stays clean. The tick is started (AS-5):
+    S is what wakes a tab shown without an activation (W2)."""
+    viewer = Viewer(view, path, _backend)
+    viewer.restored = True
+    viewer._stored_identity = savenet.identity_of_text(
+        view.settings().get("pdf_pane_identity"))
+    viewer.asleep = (on_error, carry)
+    VIEWERS[view.id()] = viewer
+    name = os.path.basename(path)
+    if read_from_file(view):
+        was = view.is_read_only()
+        view.set_read_only(False)
+        try:
+            view.run_command("pdf_pane_replace", {"text": ""})
+        finally:
+            view.set_read_only(was)
+        print("PdfPane: %s sleeps until seen (its file's bytes taken out)"
+              % name)
+    else:
+        print("PdfPane: %s sleeps until seen" % name)
+    ensure_ticking()
+    return viewer
+
+
+def asleep_of(view):
+    """The asleep Viewer of `view`'s buffer (#6), or None. No call to
+    Sublime while no Viewer sleeps."""
+    asleep = [viewer for viewer in list(VIEWERS.values()) if viewer.asleep]
+    if not asleep or view is None:
+        return None
+    key = _buffer_key(view)
+    return next((viewer for viewer in asleep if viewer._shared_key == key),
+                None)
+
+
+def wake_buffer(view, why, activated=False):
+    """Wake the asleep Viewer of `view`'s buffer, if one sleeps (#6:
+    W1, W3, W4). The new Viewer, or None."""
+    viewer = asleep_of(view)
+    return viewer.wake(why, activated) if viewer is not None else None
 
 
 def own_line(message, name):
@@ -17076,7 +17211,10 @@ def follow_rename(view, new):
     pending and go into the file at its new name."""
     viewer = for_view(view)
     if viewer is not None:
-        recorded, old = viewer.identity, viewer.path
+        # An asleep Viewer (#6) has read nothing: the session's record,
+        # read at its sleep (AS-1).
+        recorded = viewer.identity or viewer._stored_identity
+        old = viewer.path
     else:
         recorded = savenet.identity_of_text(
             view.settings().get("pdf_pane_identity"))
@@ -17826,6 +17964,8 @@ def ask_reload_after_save(record):
     ok_cancel_dialog(text, "Reload"), whose answer asks the guards again
     (V4)."""
     tab, viewer = _record_tab(record)
+    if viewer is not None and viewer.asleep:
+        return _keep_record(record)
     if viewer is None or record.claim_gen != viewer.claim_gen:
         return _drop_record(record)
     if viewer.disk[0] != declined.CHANGED:
@@ -17854,6 +17994,13 @@ def ask_reload_after_save(record):
                          answer=lambda ok: _answered(record, ok))
 
 
+def _keep_record(record):
+    """AS-8 (#6): a record whose Viewer is asleep stays pending, for its
+    tab's wake -- its claim_gen is not read yet."""
+    ASKS.pending.setdefault(record.buffer_id, record)
+    _mirror(record.buffer_id)
+
+
 def _drop_record(record):
     """A record its guards drop: nothing is shown, and the next pending one
     may be."""
@@ -17880,6 +18027,8 @@ def _answered(record, ok):
     if not ok:
         return
     tab, viewer = _record_tab(record)
+    if viewer is not None and viewer.asleep:
+        return _keep_record(record)
     if viewer is None or record.claim_gen != viewer.claim_gen \
             or viewer.disk[0] != declined.CHANGED:
         return
@@ -18336,6 +18485,16 @@ def carry_out(vouched=False):
             carry.pop("password", None)
         out[view_id] = carry
     for view_id, viewer in list(VIEWERS.items()):
+        if viewer.asleep:
+            # #6 (4.4): an asleep Viewer read nothing -- the carry it holds
+            # goes on unchanged, its password only when vouched.
+            held = viewer.asleep[1]
+            if held is not None:
+                held = dict(held)
+                if not vouched:
+                    held.pop("password", None)
+                out[view_id] = held
+            continue
         carry = out[view_id] = {}
         for field, read in _CARRY + (_CARRY_VOUCHED if vouched else ()):
             try:
