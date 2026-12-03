@@ -6467,6 +6467,12 @@ class Viewer:
             self._publish(slots, spacer_px, forced, pushed=False)
             return
         points = [self._slot_point(slot) for slot in slots]
+        # A push in flight: the generation moves before the first add as
+        # well as at the end (_publish), so the poll's readings taken while
+        # the rows hold old and new phantoms at once are torn on either
+        # side of it (the re-review's R2-1).
+        self._push_gen += 1
+        self._window = (self._push_gen,) + self._window[1:]
         # The trusted path. PhantomSet.update asks the view where EVERY
         # phantom is, and Sublime finds each id by a walk over all the
         # buffer's phantoms from the front: one query of every id is O(m^2),
@@ -6546,9 +6552,9 @@ class Viewer:
     def _publish(self, slots, spacer_px, forced, pushed=True):
         """The end of a push: the spacers' heights as up, and the window's
         snapshot for the poll -- the push generation (a new one when
-        anything was `pushed`), the blocks drawn, the blocks drawn whatever
-        the places -- as one tuple, so the async thread never reads half of
-        one push and half of the next."""
+        anything was `pushed`; the push's start moved it too), the blocks
+        drawn, the blocks drawn whatever the places -- as one tuple, so the
+        async thread never reads half of one push and half of the next."""
         self._spacer_px = spacer_px
         drawn = frozenset(slot[1] // DRAW_BLOCK for slot in slots
                           if slot[0] == "page")

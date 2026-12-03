@@ -397,10 +397,24 @@ def missing_in(v, views):
 
 
 def pushes(v, act):
-    """How many pushes `act` makes that change the slots or their html."""
-    before = getattr(v, "_push_gen", 0)
-    act()
-    return getattr(v, "_push_gen", 0) - before
+    """How many pushes `act` makes that change the slots or their html:
+    the publishes of a push that pushed (a push moves the generation at
+    its start and at its end, R2-1)."""
+    made = [0]
+    real = getattr(v, "_publish", None)
+    if real is None:                    # master: no window, no push counted
+        act()
+        return 0
+
+    def counted(slots, spacer_px, forced, pushed=True):
+        made[0] += 1 if pushed else 0
+        return real(slots, spacer_px, forced, pushed)
+    v._publish = counted
+    try:
+        act()
+    finally:
+        del v._publish
+    return made[0]
 
 
 # At once: before what _loaded posted runs (the poll's own push among it).
@@ -704,6 +718,76 @@ around = v._blocks_around([(v.layout.page_top(9999), 800.0)], 2.0, 3.0) \
 check("W14 a zoom's own push draws the anchor's window alone",
       bool(drawn) and set(drawn) <= around, "drawn %r, the anchor's %r"
       % (drawn, sorted(around)))
+
+# ====================================================================== W15
+# A push on the UI thread between a clone's row reads in the poll (the
+# re-review's R2-1, its v7probe): whole (full), or with its adds done and
+# its end still to run when the poll takes its closing look (deferred: the
+# UI thread still inside apply_phantoms). Either way the tick's clone note
+# is dropped -- read again next tick -- never one straddling a spacer and
+# its pages. Revert: no rows_torn guard.
+
+
+def mid_read(mode, m):
+    """One poll with a push at the m-th row read of the clone's reading;
+    (the push fired, the clone's note written that tick)."""
+    v, view, clone, _calls = opened(N, page=100, clone_page=300)
+    tick(v, 3)
+    place = v.place(clone)
+    k = 15020 // BLOCK
+    clone.set_viewport_position((clone.x, v.to_clone(
+        clone, v.layout.page_top(15020) + 200.0)), False)
+    before = place.last_anchor
+    state = {"n": 0, "armed": False, "fired": False, "held": None}
+    real_line_top = V._line_top
+
+    def line_top(view_, line):
+        if state["armed"]:
+            state["n"] += 1
+            if state["n"] == m and not state["fired"]:
+                state["fired"] = True
+                if mode == "deferred":
+                    v._publish = lambda *args, **kwargs: state.update(
+                        held=(args, kwargs))
+                    v.apply_phantoms([k])
+                    del v._publish
+                else:
+                    v.apply_phantoms([k])
+        return real_line_top(view_, line)
+    real_anchor = place.reader_anchor
+
+    def reader_anchor():
+        state["armed"] = True
+        try:
+            return real_anchor()
+        finally:
+            state["armed"] = False
+    V._line_top = line_top
+    place.reader_anchor = reader_anchor
+    CLOCK[0] += 0.12
+    v.last_stat = time.time() + 1e9
+    try:
+        v.poll()
+    finally:
+        V._line_top = real_line_top
+        del place.reader_anchor
+    if state["held"] is not None:
+        args, kwargs = state["held"]
+        V.Viewer._publish(v, *args, **kwargs)
+    sublime.drain()
+    return state["fired"], place.last_anchor is not before
+
+
+if BLOCK:
+    seen = [(mode, m) + mid_read(mode, m) for mode in ("full", "deferred")
+            for m in (1, 3, 5, 9)]
+else:
+    seen = []
+fired = [s for s in seen if s[2]]
+noted = [s[:2] for s in fired if s[3]]
+check("W15 a push mid-read, whole or still in flight: no clone note that tick",
+      len(fired) == 8 and not noted, "%d pushes mid-read, noted at %r"
+      % (len(fired), noted))
 
 print("\n%d failed" % len(FAIL))
 for label in FAIL:
