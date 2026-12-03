@@ -156,7 +156,7 @@ whose spacer would be shorter than one line. Module constants; one rule for ever
 - **X-WINDOW-GOTOANYTHING** (A-M8): Goto Anything ":N" and a bookmark into a spacer block land on the block's bare
   tail, the block's last pages, not page N.
 - **X-WINDOW-HUGE** (CM-9): with one sheet spacer per block, n / 64 spacers cross 2 s of Sublime's layout near
-  130,000-160,000 pages (INFERRED, linear, from the rig's ~0.8-1.0 ms per sheet spacer on big20k).
+  ~120,000-160,000 pages (INFERRED, linear, from the rig's ~0.8-1.0 ms per sheet spacer on big20k).
 
 **Built** (rows in `tools/harness/window_probe.py`, over `phantom_layout.py`, a view laid out by its phantoms,
 and Sublime's viewport rule as the rig measured it, F4/F6): P1/P2 pin the fake; W1 a 20,000-page open restored at
