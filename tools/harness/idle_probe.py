@@ -254,6 +254,9 @@ class Partial(CView):
         return (whole[0], 2000.0) if self.partial else whole
 
 
+MADE = []          # the files this probe wrote, removed at its end
+
+
 def tab(n, page=None, cls=CView, name="tab"):
     """A laid-out Viewer through the real _loaded, its file real (so the disk
     tick reads a claim), in WINDOW and nowhere else. Returns (v, view)."""
@@ -262,6 +265,7 @@ def tab(n, page=None, cls=CView, name="tab"):
                         "idle %s %d.pdf" % (name, len(WINDOW.tabs)))
     with open(path, "wb") as out:
         out.write(b"%PDF-1.4\n" + b"x" * 100 + b"\n%%EOF\n")
+    MADE.append(path)
     view = cls()
     sublime._made[:] = []           # only WINDOW lists it
     view._window = WINDOW
@@ -458,6 +462,7 @@ sublime._pending[:] = []
 path = os.path.join(os.environ.get("TMPDIR") or "/tmp", "idle fresh.pdf")
 with open(path, "wb") as out:
     out.write(b"%PDF-1.4\n%%EOF\n")
+MADE.append(path)
 a_view = Partial()
 a_view.partial = True
 sublime._made[:] = []
@@ -572,6 +577,12 @@ check("I11 PIN a regap with the tab hidden: carry_out's place is the "
       and anchor[1] < 0.1,
       "anchor %r, the reader on p.%d" % (anchor, truth))
 
+reset()
+for made in set(MADE):
+    try:
+        os.remove(made)
+    except OSError:
+        pass
 print()
 print("RESULT:", "PASS" if not FAIL else "FAIL -- %s" % ", ".join(FAIL))
 sys.exit(1 if FAIL else 0)

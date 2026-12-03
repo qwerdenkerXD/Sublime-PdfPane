@@ -440,6 +440,7 @@ check("L10 (AS-5) only asleep Viewers: the tick runs, and W2 wakes a "
                                                   woken))
 
 fresh_world()
+shutil.rmtree(TMP, ignore_errors=True)
 print()
 print("RESULT:", "PASS" if not FAIL else "FAIL -- %s" % ", ".join(FAIL))
 sys.exit(1 if FAIL else 0)
