@@ -578,6 +578,19 @@ check("W7 a press on an undrawn page is refused, on a drawn one it is not",
       and said == ["PdfPane: page 15001 is not drawn yet -- try again in a "
                    "moment"], "drawn %r, undrawn %r, said %r"
       % (drawn_at, undrawn_at, said))
+# W7b: the menu's first row on that undrawn press names it Redrawing, never
+# a disk wait -- here with the file's state WRITING (the PDF on disk not
+# complete), a state whose own wait the row would otherwise name (the
+# re-review's R2-4). Revert: the row's wait asked whatever the page.
+event = {"x": paper - view.x, "y": v.layout.page_top(15000) + mid - view.y}
+v.reading_state = lambda: V.declined.WRITING
+row_text = pdfpane.PdfPaneIndexNoteCommand(view).description(event=event)
+writing_reason = v.kept_waits()
+del v.reading_state
+check("W7b the menu's row on an undrawn page, the file writing: Redrawing",
+      writing_reason is not None
+      and row_text == "Redrawing \u2026 page 15001",
+      "kept_waits %r, row %r" % (writing_reason, row_text))
 
 # ======================================================================= W8
 # The chrome is the gap itself, independent of D: a fake with Sublime's one
