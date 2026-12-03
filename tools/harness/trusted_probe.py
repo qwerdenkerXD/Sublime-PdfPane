@@ -968,7 +968,7 @@ _master_refresh = MasterViewer.refresh_placeholder
 _master_apply = MasterViewer.apply_phantoms
 
 
-def _master_apply_phantoms(self, extra=()):
+def _master_apply_phantoms(self, extra=(), reflow=False):
     """43c4175's apply_phantoms, which draws every page: the build's movers
     pass it the blocks they want drawn (draw_for), and master has none to
     want."""
