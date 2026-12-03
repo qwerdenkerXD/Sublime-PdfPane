@@ -1995,8 +1995,8 @@ class _Check:
         <img> in the body; the proven overlay construct wraps it in a <div>.
         If those two differ in height by even one unit, a page gains height
         the moment it gains its first highlight, every later page's offset in
-        layout.py is wrong for exactly the pages being read, and calibrate()
-        smears the error across the document.
+        layout.py is wrong for exactly the pages being read, and the
+        viewer's adoption (_adopt_geometry) reads it into the chrome.
         """
         self.r.h("11. Horizontal placement and the <div> wrapper")
         page_w, page_h, band_h = 240, 200, 20

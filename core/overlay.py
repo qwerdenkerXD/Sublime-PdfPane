@@ -30,8 +30,9 @@ Each page is ONE inline phantom on its own line (inline pages,
 2026-11-20): its body is the header -- the whole gap above the page, the
 title at its bottom -- then the page. `header` at the end of this file is
 the one place the gap's arithmetic lives: its height is exactly the gap
-(CSS `height`, measured exact), which is the per-page chrome calibrate()
-measures, the same on every page. What a title has here is markup, a font
+(CSS `height`, measured exact), which is the per-page chrome the viewer's
+adoption reads off a drawn run of rows (_adopt_geometry), the same on every
+page. What a title has here is markup, a font
 size and a length, and all three are decided in this file.
 """
 

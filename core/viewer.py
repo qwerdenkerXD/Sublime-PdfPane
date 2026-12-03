@@ -2712,7 +2712,7 @@ class Place:
         # answer: poll() writes last_position from the async thread eight
         # times a second, so a position that changed says nothing about
         # whether a key of ours moved the view. _scroll_to bumps this, and
-        # put_back (F4: a calibrate restore must not undo an Escape).
+        # put_back (F4: the adoption's restore must not undo an Escape).
         # See findui._Revealed, its only reader.
         self.destinations = 0
         # The selection select() put there last, as (a, b) pairs: an event
@@ -2782,7 +2782,7 @@ class Place:
     def put_back(self, position):
         """The view exactly where it was: a cancelled preview. Not laid out
         yet, it is parked like any move of ours (design 3, 2.2). Laid, the
-        write, then the note -- and it counts (F4): a calibrate restore
+        write, then the note -- and it counts (F4): the adoption's restore
         captured before an Escape or an outline cancel must not undo it."""
         if self._waits():
             self._note(position)
@@ -2923,7 +2923,7 @@ class Place:
 
     def qualifies(self):
         """Is the view, now, the reading `laid` waits for: an extent
-        Layout.settled takes (calibrate's own test), the buffer ours, and a
+        Layout.settled takes (the adoption's own test), the buffer ours, and a
         clone's rows the pages' (G-3: always all three)?"""
         viewer = self.viewer
         if not viewer.layout:
@@ -3399,7 +3399,7 @@ class Place:
             return                               # nothing (C4)
         if self.owed is not None:
             # An owed place already holds this content (design 3, 2.3):
-            # calibrate's restore at the settling tick, a repair in the
+            # the adoption's restore at the settling tick, a repair in the
             # wait, a zoom or refit -- consumed, and the landing stays.
             self.anchor = self.anchor_at = self.h_anchor = None
             # And the stored position moved to the new Layout, from the
@@ -4516,7 +4516,8 @@ class Viewer:
         self._overwritten_gone()
         self.announce_backend()
         # The header's height is the chrome (inline pages): the offsets are
-        # right before calibrate's first reading, which absorbs the rest.
+        # right before the adoption's first reading (_adopt_geometry),
+        # which reads the rest off the rows.
         self.layout = Layout(boxes, chrome=current_header()[0])
         self.geometry_stamp = stamp
         # Clamped like set_zoom does: a corrupted or hand-edited session value
@@ -7117,7 +7118,8 @@ class Viewer:
         at the new header. A new GAP moves every page: each live place
         holds where its reader is, read now in the geometry still drawn,
         and the font tick's window opens (no readings, no refit) until
-        calibrate adopts the new extent -- Sublime lays the view out again
+        the adoption (_adopt_geometry) takes the new geometry off the rows
+        -- Sublime lays the view out again
         a moment later, keeping the pixel y -- and restores them. No
         chrome is preset: restoring before Sublime has laid out would land
         off (attack-inline A5). Only the title's size: the bodies change,
@@ -13734,7 +13736,7 @@ class Viewer:
                 self._font_tick(prior, now)
             self._line_height = line
         # While the window is open no reading is taken, no refit is made,
-        # and calibrate's branch keeps the held anchors.
+        # and the adoption (_adopt_geometry) keeps the held anchors.
         regeometry = self._regeometry_since is not None
 
         # And where the reader is, while the buffer still means something.
@@ -13795,7 +13797,8 @@ class Viewer:
             # other caller's ids are missing from this one's old list, so they
             # are never erased and no later update([]) can reach them. The
             # result is doubled pages and a layout height that no longer
-            # matches Layout, which then poisons calibrate().
+            # matches Layout, which then poisons the adoption
+            # (_adopt_geometry).
             sublime.set_timeout(self.refit, 0)
             return
 
