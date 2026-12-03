@@ -2637,21 +2637,61 @@ def ensure_ticking():
     sublime.set_timeout_async(_tick, 50)
 
 
+#: The buffers S found in sight at the tick before this one (P1's leaving
+#: tick): written and read by _tick alone, on the async thread. Empty after
+#: a plugin reload, whose new places are unlaid (P2) anyway.
+_seen_before = frozenset()
+
+
+def read_sight():
+    """S, the tick's one sight reading (#4, idle-lazy design 3.1): (live,
+    seen) -- every view id some window lists, its transient preview
+    included (live()'s notion), and the buffer key (_buffer_key) of every
+    view that is a selected sheet of its group (in_sight()'s notion, C28,
+    C45). Keyed by buffer, so a clone in sight in any window makes its tab's
+    Viewer poll fully. About 1 + per window (2 + per group (1 + 2 per
+    selected sheet)) API calls, however many PDFs are open. None when a
+    read raises: the tick then polls every Viewer fully."""
+    live_ids, seen = set(), set()
+    try:
+        for window in sublime.windows():
+            for view in window.views(include_transient=True):
+                live_ids.add(view.id())
+            for group in range(window.num_groups() or 0):
+                for sheet in window.selected_sheets_in_group(group) or ():
+                    view = sheet.view()
+                    if view is not None:
+                        seen.add(_buffer_key(view))
+    except Exception:
+        traceback.print_exc()
+        return None
+    return live_ids, frozenset(seen)
+
+
 def _tick():
     """Sublime exposes no scroll event, so the viewport has to be polled.
 
     Runs on Sublime's async thread, which is allowed to read view geometry;
     everything it schedules that mutates a view goes through set_timeout.
     """
-    global _ticking
+    global _ticking, _seen_before
     # A parse on a worker steps aside while this thread runs Python
     # (pdftext.courtesy). Its ident is the one stable name it has: Sublime
     # made it outside `threading`, so current_thread() is a new Dummy each
     # time (rig, Stream 5 round 2).
     pdftext.defer_to(threading.get_ident())
+    # S (#4, idle-lazy design 3.1): which views are open and which buffers
+    # are in sight, read once for every Viewer. None when the read raised:
+    # then every Viewer polls fully, as before #4.
+    sight = read_sight()
+    seen_before = _seen_before
+    _seen_before = sight[1] if sight is not None else frozenset()
     for viewer in list(VIEWERS.values()):
         try:
-            viewer.poll()
+            if sight is None:
+                viewer.poll()
+            else:
+                viewer.beat(sight[0], sight[1], seen_before)
         except Exception as e:
             print("PdfPane: poll failed:", e)
     # Find All's panel lists ride this poll (find-all 8.2, T8b): their
@@ -2737,6 +2777,9 @@ class Place:
         self.laid = False
         self.owed = None
         self.unlaid_since = None
+        # The poll's notes' reader_position() for reader_anchor, (thread
+        # ident, position), while they read this place (R, 3.4 (b)).
+        self._noted = None
         # A settle() posted and not run yet: the poll posts one at a time,
         # as it does ensure_buffer (`_repairing`), so a UI thread busy for
         # a while finds one landing to run, not one per tick.
@@ -3042,18 +3085,27 @@ class Place:
             return True
         viewer = self.viewer
         last = viewer.n_pages() - 1
-        return viewer.buffer_is_ours() and last >= 0 and _line_top(
+        return viewer.buffer_is_ours(fresh=True) and last >= 0 and _line_top(
             self.view, last) >= viewer.layout.offsets()[last] / 2.0
 
     def reader_anchor(self):
         """(page, fraction) of where the reader is, in the Layout; the last
         good one while this view's rows are no pages (rows_laid), and the
-        stored one while the view is no reading (reads())."""
+        stored one while the view is no reading (reads()). Inside the poll's
+        notes, on its own thread, the reader_position() they just read for
+        this place (`_noted`: R, the idle-lazy design 3.4 (b), shared by that
+        pair only -- every other anchor reads the view afresh, so none is
+        older than its count, F5/N2)."""
         stored = self.last_anchor
         if stored is not None and not self.reads():
             return stored
+        noted = self._noted
+        if noted is not None and noted[0] == threading.get_ident():
+            position = noted[1]
+        else:
+            position = self.reader_position()
         anchor = self.viewer.layout.anchor_from(
-            self.to_layout(self.reader_position()[1]))
+            self.to_layout(position[1]))
         return anchor if self.rows_laid() else self.last_anchor or anchor
 
     def current_page(self):
@@ -3531,7 +3583,8 @@ class Place:
         pdf_pane_page. The tab's also goes outside the session, as the
         document's last place (remember_page)."""
         viewer = self.viewer
-        if not viewer.layout or not self.view.is_valid():
+        valid = viewer.tab_valid() if self.tab else self.view.is_valid()
+        if not viewer.layout or not valid:
             return
         # Nothing is recorded from a view that is no reading of the pages
         # (design 3, 2.1): FS-2's p. 1 came from a clamped one.
@@ -4017,6 +4070,17 @@ class Viewer:
         self._outline_gen = 0
         self._repairing = False     # a buffer repair is queued on the UI thread
         self._handing = False       # its hand-over is queued (_hand_on)
+        # A restored tab not in sight, asleep until it is seen (#6, the
+        # idle-lazy design 4.1): (on_error, carry) -- attach's handler and
+        # the carry the generation before handed it, untaken -- while
+        # asleep; None once started. Nothing of the Viewer runs meanwhile.
+        self.asleep = None
+        # The full poll's memo (R, design 3.4): (thread ident, {}) while
+        # poll() runs, the tab's is_valid() and buffer_is_ours() read once.
+        self._memo = None
+        # Opens waiting for this Viewer's landing (W3, AS-11): run, posted,
+        # once its load lands.
+        self._landing_waiters = []
         self._xml_urgent = []       # interactive requests, drained first
         self._xml_want = []         # background requests for visible pages
         # Pages split out of a batch that came back unreadable as a batch,
@@ -5435,7 +5499,7 @@ class Viewer:
         if landed:
             read_back_done(self.view)
 
-    def buffer_is_ours(self):
+    def buffer_is_ours(self, fresh=False):
         """Is the buffer still one empty line per page?
 
         MEASURED, 2026-08-26: retargeting a tab back onto its PDF makes
@@ -5460,10 +5524,22 @@ class Viewer:
         Answers True when it cannot tell. A rebuild replaces the reader's
         buffer, and doing that on a guess is worse than not doing it: the
         callers are all places where a wrong shape is visible anyway.
+
+        Inside a poll, its thread asks once and reuses the answer (R,
+        design 3.4); `fresh` asks Sublime whatever the memo holds
+        (rows_laid's "asked after the rows", AP-2).
         """
-        if not self.layout or not self.view.is_valid():
-            return True
-        return self._page_lines(self.n_pages())
+        memo = None if fresh else self._memo_now()
+        if memo is not None and "ours" in memo:
+            return memo["ours"]
+        valid = self.view.is_valid() if fresh else self.tab_valid()
+        if not self.layout or not valid:
+            ours = True
+        else:
+            ours = self._page_lines(self.n_pages())
+        if memo is not None:
+            memo["ours"] = ours
+        return ours
 
     def buffer_was_written(self):
         """Is the buffer what write_buffer last WROTE -- its page count, and
@@ -6666,10 +6742,13 @@ class Viewer:
                         *place.anchor)), vh))
                     if reflow:
                         continue
+                # The reader read once, for both uses below (#4's R: one
+                # reading where one does, the idle-lazy design 3.4).
+                reader = place.reader_position()
                 if place.last_anchor is not None and not place.reads():
                     y = layout.position_from_anchor(*place.last_anchor)
                 else:
-                    y = place.to_layout(place.reader_position()[1])
+                    y = place.to_layout(reader[1])
                 ys.append((float(y), vh))
                 # And the view's own top, where Sublime's find or a restore
                 # left it: never retire the block under a view's top line
@@ -6677,7 +6756,7 @@ class Viewer:
                 # its top, so a page line turned bare under it moves the
                 # view with it -- a swap the other way keeps the pixel, F6).
                 here = place.viewport_position()[1]
-                if here != place.reader_position()[1]:
+                if here != reader[1]:
                     ys.append((float(place.to_layout(here)), vh))
             except Exception:
                 traceback.print_exc()
@@ -7229,7 +7308,7 @@ class Viewer:
         last wrote, so a jump to page 500 is honoured as soon as the batch in
         flight finishes rather than after the whole backlog drains.
         """
-        if not self.layout or not self.view.is_valid():
+        if not self.layout or not self.tab_valid():
             return
         # Every view's own range, from its own viewport and its own rows
         # (G-a, N8; Place.read_visible): the last read only. A clone's place
@@ -13634,16 +13713,96 @@ class Viewer:
         again next time, and decides nothing)."""
         return complete_on_disk(self.path)
 
-    def poll(self):
+    def beat(self, live_ids, seen, seen_before):
+        """This Viewer's turn in the tick (#4, the idle-lazy design 3.2,
+        3.3), from S's reading: `live_ids` the views open, `seen` and
+        `seen_before` the buffers in sight now and at the tick before.
+
+        Liveness (J1) for every Viewer, from S, with no call of its own. An
+        asleep Viewer whose buffer is in sight is woken (W2). A full poll
+        when the buffer is in sight now or was at the previous tick (P1:
+        the leaving tick takes the last scroll, the count's withdraw, a
+        hookless close of a selected tab), when a laid-out Viewer has a
+        place not laid yet (P2: a fresh-open landing waits; AS-9: never a
+        Viewer with no layout), or while its regeometry window is open
+        (P3: a regap of a hidden tab is settled by the poll's adoption,
+        AP-3). Any other laid-out Viewer takes the slow beat; one with no
+        layout (loading) liveness only."""
+        if self._handing:
+            return
+        if self.view.id() not in live_ids:
+            self._handing = True
+            sublime.set_timeout(self._hand_on, 0)
+            return
+        key = self._shared_key
+        if self.asleep:
+            if key in seen:
+                sublime.set_timeout(lambda: self.wake("in sight"), 0)
+            return
+        if key in seen or key in seen_before \
+                or self._regeometry_since is not None \
+                or (self.layout and self._unlaid()):
+            self.poll(live_ids)
+        elif self.layout:
+            self._slow_beat()
+
+    def _unlaid(self):
+        """Has this Viewer a place not laid out yet (P2)? No API call."""
+        return any(not place.laid for place in list(self.places.values()))
+
+    def _slow_beat(self):
+        """A hidden, laid-out Viewer's beat (#4, design 3.3), on the poll's
+        own 0.7 s clock (`last_stat`, no timer of its own): the buffer's
+        shape, its repair posted as the poll posts it (J3), then the disk
+        tick (J10), unchanged. Nothing else: its first full poll at sight
+        goes on from the state it was hidden in."""
+        now = time.time()
+        if now - self.last_stat <= 0.7:
+            return
+        self._memo = (threading.get_ident(), {})
+        try:
+            if not self.view.is_valid():
+                self.close()
+                return
+            if not self.buffer_is_ours():
+                # As the poll's (below): one repair at a time, and the disk
+                # tick waits for the buffer -- the next tick asks again.
+                if not self._repairing:
+                    self._repairing = True
+                    sublime.set_timeout(self.ensure_buffer, 0)
+                return
+            self.last_stat = now
+            self._tick_disk()
+        finally:
+            self._memo = None
+
+    def _memo_now(self):
+        """R's memo, for the poll's own thread while a poll or a beat runs;
+        None for every other caller, which asks Sublime (design 3.4)."""
+        memo = self._memo
+        if memo is not None and memo[0] == threading.get_ident():
+            return memo[1]
+        return None
+
+    def tab_valid(self):
+        """The tab's is_valid(), read once per poll (R): a poll that goes on
+        read it True at its start."""
+        if self._memo_now() is not None:
+            return True
+        return self.view.is_valid()
+
+    def poll(self, live_ids=None):
         # FIRST, before the is_valid() test below (15g, I2; the attack's F1):
         # a tab closed without a hook (Close Selected Tabs) answers
         # is_valid() False within 100 ms, and that test would close this
         # Viewer with the marks, path and password only it still holds. A
         # view not open in any window hands the document to a survivor of
-        # its buffer, on the UI thread (C-59). Its id alone is asked.
+        # its buffer, on the UI thread (C-59). Its id alone is asked: of
+        # S's reading (`live_ids`, the tick's), else of the windows.
         if self._handing:
             return
-        if not live(self.view):
+        if not (self.view.id() in live_ids if live_ids is not None
+                else live(self.view)):
             self._handing = True
             sublime.set_timeout(self._hand_on, 0)
             return
@@ -13652,6 +13811,17 @@ class Viewer:
             return
         if not self.layout:
             return
+        # One reading per poll (R, design 3.4): the tab's is_valid() and
+        # buffer_is_ours() are asked once and reused, by this thread only,
+        # for this poll only.
+        self._memo = (threading.get_ident(), {})
+        try:
+            self._poll_laid()
+        finally:
+            self._memo = None
+
+    def _poll_laid(self):
+        """poll()'s body: a live, valid, laid-out Viewer, under R's memo."""
         if (self._count_paused or self._count_want) \
                 and not self._count_resume_queued:
             # The front test, each tick, while the count waits or has a read
@@ -13768,7 +13938,12 @@ class Viewer:
             # has scrolled the view away, and a reading taken now is what
             # the landing's restore would put back (review of 2026-09-13).
             if not place.landing_waits():
-                notes.append((place, moved, position, place.reader_anchor()))
+                place._noted = (threading.get_ident(), position)
+                try:
+                    notes.append((place, moved, position,
+                                  place.reader_anchor()))
+                finally:
+                    place._noted = None
         rows_torn = self._window[0] != rows_generation
         for place, moved, position, anchor in notes:
             if rows_torn and not place.tab:
