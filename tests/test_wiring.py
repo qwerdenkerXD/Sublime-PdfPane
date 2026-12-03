@@ -5841,7 +5841,11 @@ class TestClones(unittest.TestCase):
     def test_a_clones_position_is_read_by_its_own_rows(self):
         """NO-CLONE2 (a) far: a clone's layout is its own. Every press goes
         through its view's place, which maps a clone's by its rows; its
-        range is read by its rows, never by the tab's Layout."""
+        range is read by its rows, never by the tab's Layout. Since the
+        drawn window (the review's V-2) the range reads both ends of the
+        clone's viewport through from_clone -- its rows, spacer-aware --
+        and only then asks the Layout which pages those Layout y's meet:
+        nothing of the clone's own y reaches the Layout unmapped."""
         tree = _tree("pdfpane.py")
         converting = sorted(
             "%s.%s" % (cls.name, fn.name) for cls in tree.body
@@ -5856,11 +5860,31 @@ class TestClones(unittest.TestCase):
         self.assertIn("self.raw_layout_point(event)",
                       _code(self.PANE["PdfPaneBase.layout_point"]))
         self.assertIn("from_clone", _refs(self.VIEWER["Place.window_to_layout"]))
-        for name in ("Viewer.clone_range", "Viewer.from_clone"):
-            refs = _refs(self.VIEWER[name])
-            self.assertIn("_line_at", refs, name)
-            self.assertNotIn("visible_range", refs, name)
-            self.assertNotIn("point_pt", refs, name)
+        refs = _refs(self.VIEWER["Viewer.from_clone"])
+        self.assertIn("_line_at", refs)
+        self.assertNotIn("visible_range", refs)
+        self.assertNotIn("point_pt", refs)
+        # The range: each end of the clone's viewport through from_clone
+        # (the clone's rows), then visible_range of those two alone.
+        node = self.VIEWER["Viewer.clone_range"]
+        refs = _refs(node)
+        self.assertIn("from_clone", refs)
+        self.assertNotIn("point_pt", refs)
+        code = _code(node)
+        self.assertIn("top = self.from_clone(clone, 0.0, top)[1]", code)
+        self.assertIn("bottom = self.from_clone(clone, 0.0, bottom)[1]", code)
+        calls = [ast.unparse(call) for call in ast.walk(node)
+                 if isinstance(call, ast.Call)
+                 and ast.unparse(call.func).endswith("visible_range")]
+        self.assertEqual(calls, [
+            "self.layout.visible_range(top, max(0.0, bottom - top))"])
+        # And in that order: both ends mapped before the Layout is asked.
+        lines = code.splitlines()
+        at = [i for i, line in enumerate(lines) if "visible_range" in line]
+        assert len(at) == 1
+        self.assertTrue(all(
+            any(want in line for line in lines[:at[0]]) for want in (
+                "top = self.from_clone(", "bottom = self.from_clone(")))
 
     def test_the_previous_builds_gate_has_two_ways_round(self):
         """keep-pixels rev 2 (paths F5): `layout_point` raises Redrawing
