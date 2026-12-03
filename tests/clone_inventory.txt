@@ -565,31 +565,31 @@ core/viewer.py:6742	Viewer._place_left	field.on.other	place.restore_anchor	P	the
 core/viewer.py:6769	Viewer._reloaded	viewer.self.view	is_valid	T	the Viewer's life is its keyed view's
 core/viewer.py:6774	Viewer._reloaded	viewer.self.view	is_valid	T	the Viewer's life is its keyed view's
 core/viewer.py:6923	Viewer.update_status	field.on.other	place.update_status	P	every place's own status line (F-STATUS)
-core/viewer.py:9875	Viewer.poll	viewer.self.view	size	B	the buffer: any view writes or reads the same text and flags
+core/viewer.py:13907	Viewer._poll_laid	viewer.self.view	size	B	the buffer: any view writes or reads the same text and flags
 core/viewer.py:6997	Viewer.poll	viewer.bare.self.view	arg of live	T	the Viewer's life is its keyed view's (15g)
 core/viewer.py:6999	Viewer.poll	timer.any	self._hand_on	T	the poll's own deferred work
 core/viewer.py:7001	Viewer.poll	viewer.self.view	is_valid	T	the poll's own reads: liveness, refit width, calibration and the font tick's line height are the tab's (one set of pages)
-core/viewer.py:7028	Viewer.poll	timer.any	self.ensure_buffer	B	the poll's own deferred work
-core/viewer.py:7037	Viewer.poll	field.on.other	place.last_anchor	P	the place of the view acted in (or each live place)
+core/viewer.py:13901	Viewer._poll_laid	timer.any	self.ensure_buffer	B	the poll's own deferred work
+core/viewer.py:13920	Viewer._poll_laid	field.on.other	place.last_anchor	P	the place of the view acted in (or each live place)
 core/viewer.py:7038	Viewer.poll	field.on.other	place.anchor	P	the place of the view acted in (or each live place)
 core/viewer.py:7038	Viewer.poll	field.on.other	place.last_anchor	P	the place of the view acted in (or each live place)
-core/viewer.py:7039	Viewer.poll	timer.any	self._follow_rewrite	B	the poll's own deferred work
-core/viewer.py:7050	Viewer.poll	field.on.other	place.reader_position	P	the place of the view acted in (or each live place)
-core/viewer.py:7054	Viewer.poll	field.on.other	place.landing_waits	P	the place of the view acted in (or each live place)
-core/viewer.py:7055	Viewer.poll	field.on.other	place.last_position	P	the place of the view acted in (or each live place)
+core/viewer.py:13923	Viewer._poll_laid	timer.any	self._follow_rewrite	B	the poll's own deferred work
+core/viewer.py:13980	Viewer._poll_laid	field.on.other	place.reader_position	P	the place of the view acted in (or each live place)
+core/viewer.py:13984	Viewer._poll_laid	field.on.other	place.landing_waits	P	the place of the view acted in (or each live place)
+core/viewer.py:13946	Viewer._poll_laid	field.on.other	place.last_position	P	the place of the view acted in (or each live place)
 core/viewer.py:7056	Viewer.poll	field.on.other	place.last_anchor	P	the place of the view acted in (or each live place)
-core/viewer.py:9734	Viewer.poll	field.on.other	place.destinations	P	each live place's count, read before its anchor (N2, F5, F6)
-core/viewer.py:9819	Viewer.poll	timer.any	place.settle	P	each not-laid place's landing (fresh-open landings)
-core/viewer.py:9821	Viewer.poll	timer.any	lambda place=place: place.settle(expired=True)	P	each not-laid place's last exit (fresh-open landings)
-core/viewer.py:7062	Viewer.poll	viewer.self.view	viewport_extent	T	the poll's own reads: liveness, refit width, calibration and the font tick's line height are the tab's (one set of pages)
-core/viewer.py:7067	Viewer.poll	viewer.self.field	last_refit	T	T-wrong-8 answered: refit by the tab's width (one set of pages)
+core/viewer.py:13919	Viewer._poll_laid	field.on.other	place.destinations	P	each live place's count, read before its anchor (N2, F5, F6)
+core/viewer.py:14087	Viewer._poll_laid	timer.any	place.settle	P	each not-laid place's landing (fresh-open landings)
+core/viewer.py:14090	Viewer._poll_laid	timer.any	lambda place=place: place.settle(expired=True)	P	each not-laid place's last exit (fresh-open landings)
+core/viewer.py:14005	Viewer._poll_laid	viewer.self.view	viewport_extent	T	the poll's own reads: liveness, refit width, calibration and the font tick's line height are the tab's (one set of pages)
+core/viewer.py:14011	Viewer._poll_laid	viewer.self.field	last_refit	T	T-wrong-8 answered: refit by the tab's width (one set of pages)
 core/viewer.py:7069	Viewer.poll	viewer.self.field	last_refit	T	T-wrong-8 answered: refit by the tab's width (one set of pages)
-core/viewer.py:7078	Viewer.poll	timer.any	self.refit	T	the poll's own deferred work
-core/viewer.py:7084	Viewer.poll	viewer.self.view	layout_extent	T	the poll's own reads: liveness, refit width, calibration and the font tick's line height are the tab's (one set of pages)
-core/viewer.py:10154	Viewer.poll	viewer.self.view	line_height	T	the font tick (the fold, BS-4): the tab's line height, the buffer's syntax's -- a clone's line follows it (rig RF-2); one set of pages, every live place held
+core/viewer.py:14020	Viewer._poll_laid	timer.any	self.refit	T	the poll's own deferred work
+core/viewer.py:14032	Viewer._poll_laid	viewer.self.view	layout_extent	T	the poll's own reads: liveness, refit width, calibration and the font tick's line height are the tab's (one set of pages)
+core/viewer.py:13945	Viewer._poll_laid	viewer.self.view	line_height	T	the font tick (the fold, BS-4): the tab's line height, the buffer's syntax's -- a clone's line follows it (rig RF-2); one set of pages, every live place held
 core/viewer.py:7091	Viewer.poll	field.on.other	place.anchor	P	the place of the view acted in (or each live place)
 core/viewer.py:7092	Viewer.poll	timer.any	self.restore_anchor	P	every place's anchor
-core/viewer.py:7096	Viewer.poll	timer.any	self._tighten_titles	T	the poll's own deferred work
+core/viewer.py:14060	Viewer._poll_laid	timer.any	self._tighten_titles	T	the poll's own deferred work
 core/viewer.py:7123	Viewer.poll	timer.any	self.reload	B	the poll's own deferred work
 core/viewer.py:4101	Viewer._font_tick	field.on.other	place.destinations	P	each live place's own anchor, held by the font tick (the fold, BS-4; C3-1)
 core/viewer.py:4102	Viewer._font_tick	field.on.other	place.last_anchor	P	each live place's own anchor, held by the font tick (the fold, BS-4; C3-1)
@@ -797,11 +797,11 @@ core/matches.py:1011	List.preview	field.on.other	place.reader_position	P	Find Al
 core/matches.py:1667	List._tick_moved	field.on.other	place.reader_position	P	Find All's preview: the anchor's place, the side preview_at was read on (C1)
 core/matches.py:601	List.follow	field.on.other	place.push_history	P	Find All's preview: the place of the view the list was asked from (4.4)
 core/matches.py:604	List.follow	field.on.other	place.take_focus	P	Find All's preview: the place of the view the list was asked from (4.4)
-core/matches.py:2495	TabList._reopened	field.on.other	place.push_history	P	a closed-frozen tab's reopen: the place of the PDF view it reopened or found (4.5.4)
-core/matches.py:2548	TabList._reopened	field.on.other	place._scroll_to	P	a closed-frozen tab's reopen: the place of the PDF view it reopened or found (4.5.4)
-core/matches.py:2580	TabList._landed	field.on.other	place.take_focus	P	a closed-frozen tab's reopen: the place of the PDF view it reopened or found (4.5.4)
-core/matches.py:2578	TabList._landed	active_view	window.active_view	P	the focus where the reopen lands: per view on purpose -- the view he pressed in or the reopened PDF, any view (RC-1)
-core/matches.py:2579	TabList._landed	id.keyed	in (self.pressed_from, found.id()	P	the focus where the reopen lands: per view on purpose -- the view he pressed in or the reopened PDF, any view (RC-1)
+core/matches.py:1194	List._reopened	field.on.other	place.push_history	P	a list's open (a closed-frozen tab's reopen, W5's asleep PDF): the place of the PDF view it reopened or found (4.5.4)
+core/matches.py:1200	List._reopened	field.on.other	place._scroll_to	P	a list's open (a closed-frozen tab's reopen, W5's asleep PDF): the place of the PDF view it reopened or found (4.5.4)
+core/matches.py:1239	List._landed	field.on.other	place.take_focus	P	a list's open (a closed-frozen tab's reopen, W5's asleep PDF): the place of the PDF view it reopened or found (4.5.4)
+core/matches.py:1237	List._landed	active_view	window.active_view	P	the focus where the reopen lands: per view on purpose -- the view he pressed in or the reopened PDF, any view (RC-1)
+core/matches.py:1238	List._landed	id.keyed	in (self.pressed_from, found.id()	P	the focus where the reopen lands: per view on purpose -- the view he pressed in or the reopened PDF, any view (RC-1)
 core/matches.py:633	List.leaving	field.on.other	anchor['place'].push_history	P	Find All's anchor: the place it was taken in (0.6)
 core/matches.py:1948	TabList._draw_links	timer.any	more	N	not bound to a view (a window, the generation, a job, a search generation)
 core/matches.py:594	List.live_viewer	id.keyed	in V.CLOSED	P	Find All's list (tab and, since review F4, panel): a view of the PDF's buffer in sight, never a closed one (4.5.3)
@@ -874,7 +874,7 @@ core/findui.py:291	viewer_ready	id.keyed	_ACTIVE[id]	N	a window's (or a widget's
 core/findui.py:291	viewer_ready	id.keyed	in _ACTIVE	N	a window's (or a widget's) state, not a view's
 core/findui.py:291	viewer_ready	timer.any	lambda window=window, each=each: _land(window, each)	P	the landing's half for that view of the buffer (a clone its own)
 core/viewer.py:4479	Viewer._loaded	viewer.bare.self.view	arg of findui.viewer_ready	B	viewer_ready walks every view of the buffer
-core/viewer.py:12734	Viewer.poll	timer.any	self._count_resume	B	the count's resume: the Viewer's (the buffer's), whatever view is in front
+core/viewer.py:13877	Viewer._poll_laid	timer.any	self._count_resume	B	the count's resume: the Viewer's (the buffer's), whatever view is in front
 core/viewer.py:6576	Viewer._last_slot_holds	viewer.self.view	query_phantoms	B	the buffer's phantoms
 core/viewer.py:6595	Viewer._bare_pitch_now	viewer.self.view	line_height	T	the drawn window's first guess of a bare line's pitch: the tab's line height, the buffer's syntax's (rig RF-2)
 core/viewer.py:6629	Viewer._place_ys	field.on.other	place.anchor	P	each live place's reader, for the drawn window
@@ -896,4 +896,28 @@ core/viewer.py:6915	Viewer._read_residuals	viewer.bare.self.view	arg of _line_to
 core/viewer.py:6917	Viewer._read_residuals	viewer.bare.self.view	arg of _line_top	T	the drawn window's true-up reads the tab's rows: the Layout's (one set of pages)
 core/viewer.py:6937	Viewer._redraw_window	viewer.self.view	is_valid	T	the poll's own deferred work
 core/viewer.py:7231	Viewer.sync_wanted	timer.any	self._redraw_window	B	the poll's own deferred work
-core/viewer.py:13757	Viewer.poll	timer.any	lambda: self._adopt_geometry(anchors)	B	the poll's own deferred work
+core/viewer.py:14055	Viewer._poll_laid	timer.any	lambda: self._adopt_geometry(anchors)	B	the poll's own deferred work
+core/viewer.py:4766	Viewer._loaded	timer.any	fn	B	an open's ending that waited for the load's landing (W3, AS-11): the Viewer's (the buffer's)
+core/viewer.py:13816	Viewer._slow_beat	timer.any	self.ensure_buffer	B	the slow beat's own deferred work (#4): the buffer's shape
+core/viewer.py:13808	Viewer._slow_beat	viewer.self.view	is_valid	T	the poll's own reads: liveness, refit width, calibration and the font tick's line height are the tab's (one set of pages)
+core/viewer.py:13777	Viewer.beat	id.keyed	in live_ids	T	the Viewer's life is its keyed view's (15g), read off S (#4)
+core/viewer.py:13784	Viewer.beat	timer.any	lambda: self.wake('in sight')	B	W2 (#6): the asleep Viewer's wake, its buffer seen through any view
+core/viewer.py:13779	Viewer.beat	timer.any	self._hand_on	T	the poll's own deferred work
+core/viewer.py:13777	Viewer.beat	viewer.self.view	id	T	the Viewer's life is its keyed view's (15g), read off S (#4)
+core/viewer.py:13848	Viewer.poll	id.keyed	in live_ids	T	the Viewer's life is its keyed view's (15g), read off S (#4)
+core/viewer.py:13848	Viewer.poll	viewer.self.view	id	T	the Viewer's life is its keyed view's (15g), read off S (#4)
+core/viewer.py:13836	Viewer.tab_valid	viewer.self.view	is_valid	T	the poll's own reads: liveness, refit width, calibration and the font tick's line height are the tab's (one set of pages)
+core/viewer.py:4575	Viewer.wake	VIEWERS.direct	VIEWERS.get	T	the keyed view's Viewer (attach, open, close, failure): one per buffer
+core/viewer.py:4576	Viewer.wake	VIEWERS.direct	VIEWERS[self.view.id()]	T	the keyed view's Viewer (attach, open, close, failure): one per buffer
+core/viewer.py:4575	Viewer.wake	id.keyed	VIEWERS.get	T	the keyed view, on purpose: save net, hand-over, marks' state, loading (one key per buffer)
+core/viewer.py:4576	Viewer.wake	id.keyed	VIEWERS[id]	T	the keyed view, on purpose: save net, hand-over, marks' state, loading (one key per buffer)
+core/viewer.py:4581	Viewer.wake	id.keyed	_carried[id]	T	the keyed view, on purpose: save net, hand-over, marks' state, loading (one key per buffer)
+core/viewer.py:4583	Viewer.wake	viewer.bare.self.view	arg of attach	T	the wake re-attaches the keyed view (#6, AS-1)
+core/viewer.py:4571	Viewer.wake	viewer.bare.self.view	arg of live	T	the Viewer's life is its keyed view's (15g)
+core/viewer.py:4575	Viewer.wake	viewer.self.view	id	T	the keyed view, on purpose: save net, hand-over, marks' state, loading (one key per buffer)
+core/viewer.py:16045	_sleep	VIEWERS.direct	VIEWERS[view.id()]	T	the keyed view's Viewer (attach, open, close, failure): one per buffer
+core/viewer.py:16045	_sleep	id.keyed	VIEWERS[id]	T	the keyed view, on purpose: save net, hand-over, marks' state, loading (one key per buffer)
+core/viewer.py:16043	_sleep	settings.key	pdf_pane_identity	T	the keyed view's record of its file (follow_rename's, AS-1)
+core/viewer.py:16065	asleep_of	VIEWERS.direct	VIEWERS.values	B	every Viewer, by design
+core/viewer.py:2661	read_sight	id.keyed	live_ids.add	N	S's reading of every open view (#4): the windows' state, not a Viewer's
+core/viewer.py:2664	read_sight	x.view	sheet.view	N	S's reading of the sheets in sight (#4): the windows' state, not a Viewer's

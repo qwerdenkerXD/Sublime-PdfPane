@@ -4568,20 +4568,19 @@ class Viewer:
         panel's half is not owed (AS-7)."""
         if not self.asleep or self._closed:
             return None
-        view = self.view
-        if not live(view):
+        if not live(self.view):
             return None
         _on_error, carry = self.asleep
         self.asleep = None
-        if VIEWERS.get(view.id()) is self:
-            del VIEWERS[view.id()]
+        if VIEWERS.get(self.view.id()) is self:
+            del VIEWERS[self.view.id()]
         self._closed = True
         self.generation += 1
         self.doc_gen += 1
         if carry is not None:
-            _carried[view.id()] = carry
+            _carried[self.view.id()] = carry
         print("PdfPane: %s woke (%s)" % (os.path.basename(self.path), why))
-        return attach(view, on_error=_kept,
+        return attach(self.view, on_error=_kept,
                       restored=self.restored and not activated, sleep=False)
 
     def after_landing(self, fn):
