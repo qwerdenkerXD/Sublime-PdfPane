@@ -2089,7 +2089,7 @@ class PdfPaneListener(sublime_plugin.EventListener):
         # W1 (#6, the idle-lazy design 4.3): an asleep tab of this view's
         # buffer wakes at its activation, before anything below reads it --
         # the find panel's target, the asks a release lets go (AS-7, AS-8).
-        V.wake_buffer(view, "activated", activated=True)
+        V.wake_buffer(view, "activated", by_him=True)
         # Y on a view of a keyed buffer that PdfPane has not met: a click
         # into another group makes one with no on_load and no on_clone, and
         # Split View's clone is activated before its on_clone (rigcheck-1017,

@@ -1120,15 +1120,19 @@ class List(listing.Holder):
             return
         self.pressed_from = self.panel.id() if self.panel is not None \
             else None
-        self._open_if_read(open_at, window, self.identity.path, row)
+        # Brought forward as Enter brings a loaded PDF that is not in sight
+        # (focus_keeping_selection, no join of one sheet): only the closed
+        # PDF's reopen joins the pressing tab's selection (R5).
+        self._open_if_read(open_at, window, self.identity.path, row,
+                           join=False)
 
-    def _open_if_read(self, open_at, window, path, row):
+    def _open_if_read(self, open_at, window, path, row, join=True):
         """The open (_open) only while the file is the version the list
         read (C88); else the true line (Z15)."""
         name = os.path.basename(path)
         disk = V.file_state(path)
         if listing.rows_valid(self.identity, disk):
-            self._open(open_at, window, path, row)
+            self._open(open_at, window, path, row, join)
         elif disk is None:
             self._refuse(window, "PdfPane: %s is no longer at %s"
                          % (name, path))
@@ -1137,16 +1141,17 @@ class List(listing.Holder):
                          "list read it -- open it and Find All again"
                          % name)
 
-    def _open(self, open_at, window, path, row):
+    def _open(self, open_at, window, path, row, join=True):
         """The open (4.5.4): a fresh token owed the landing, the transient
         said, then open_at with the flag that adds the PDF to the group's
-        selection (R5)."""
+        selection (R5) -- `join`, False for W5's asleep PDF, brought
+        forward as a loaded one is."""
         self.opens += 1
         token = self.opens
         self.pending = (token, row, window)
         self._opening(window, os.path.basename(path), row)
         open_at(window, path, on_ready=lambda: self._reopened(token),
-                add_to_selection=True)
+                add_to_selection=join)
 
     def _opening(self, window, name, row):
         post(window, "PdfPane: opening %s at p. %d…" % (name, row.page + 1),

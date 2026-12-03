@@ -4547,7 +4547,7 @@ class Viewer:
             self._renderer_stale = True
         return True
 
-    def wake(self, why, activated=False):
+    def wake(self, why, by_him=False):
         """#6 (the idle-lazy design 4.3): this asleep Viewer's tab is seen
         -- W1 its activation, W2 S found its buffer in sight, W3 an open of
         its document, W4 a "loading" verdict outside the save net. UI
@@ -4563,7 +4563,7 @@ class Viewer:
         attach runs again, so every world check (stuck, rename-follow,
         missing, renderer) is judged NOW by the one existing code. The
         woken load's failure handler is _kept: a tab he chose to look at is
-        never closed by a failure (his question 1). `activated` (W1, W3):
+        never closed by a failure (his question 1). `by_him` (W1, W3):
         the new Viewer is not `restored` -- a real activation, so the find
         panel's half is not owed (AS-7)."""
         if not self.asleep or self._closed:
@@ -4581,7 +4581,7 @@ class Viewer:
             _carried[self.view.id()] = carry
         print("PdfPane: %s woke (%s)" % (os.path.basename(self.path), why))
         return attach(self.view, on_error=_kept,
-                      restored=self.restored and not activated, sleep=False)
+                      restored=self.restored and not by_him, sleep=False)
 
     def after_landing(self, fn):
         """`fn` once this Viewer's load lands, posted (W3, AS-11): an
@@ -15515,7 +15515,7 @@ def _open_pdf(window, path, transient, on_ready, password=None,
         # W3 (#6, the idle-lazy design 4.3): an asleep tab of the document
         # wakes BEFORE the focus, so its activation meets it loading, or
         # laid out (a carried wake).
-        wake_buffer(existing, "opened", activated=True)
+        wake_buffer(existing, "opened", by_him=True)
         # A tab hidden behind his selection joins it (084); a reopen's
         # joins one selected sheet too, as its new tab would (R5, F5).
         focus_keeping_selection(home, existing, join_one=add_to_selection)
@@ -16079,11 +16079,11 @@ def asleep_of(view):
                 None)
 
 
-def wake_buffer(view, why, activated=False):
+def wake_buffer(view, why, by_him=False):
     """Wake the asleep Viewer of `view`'s buffer, if one sleeps (#6:
     W1, W3, W4). The new Viewer, or None."""
     viewer = asleep_of(view)
-    return viewer.wake(why, activated) if viewer is not None else None
+    return viewer.wake(why, by_him) if viewer is not None else None
 
 
 def own_line(message, name):

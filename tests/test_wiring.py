@@ -2863,9 +2863,15 @@ class TestTheSaveNet(unittest.TestCase):
         window membership, never is_valid(); every adoption re-tests on the
         UI thread (F9)."""
         poll = _code(self.VIEWER["Viewer.poll"])
-        self.assertLess(poll.index("if not live(self.view):"),
+        self.assertLess(poll.index("live(self.view)"),
                         poll.index("if not self.view.is_valid():"))
         self.assertIn("sublime.set_timeout(self._hand_on, 0)", poll)
+        # #4: the tick's turn takes liveness off S, first, for every Viewer
+        # (an asleep one, one on the slow beat), by the view's id alone.
+        beat = _code(self.VIEWER["Viewer.beat"])
+        self.assertLess(beat.index("if self.view.id() not in live_ids:"),
+                        beat.index("if self.asleep:"))
+        self.assertIn("sublime.set_timeout(self._hand_on, 0)", beat)
         hand = _code(self.VIEWER["Viewer._hand_on"])
         self.assertIn("live_views(self._shared_key)", hand)
         for asked in ("self.view.settings()", "self.view.buffer",
@@ -4964,6 +4970,9 @@ STATE = {
                "_synctex_gen": "restart",
                "_synctex_last": "restart", "_synctex_refused": "restart",
                "_ticking": "restart", "_tried": "carried",
+               # #4's S at the tick before (P1's leaving tick): a reload
+               # starts empty, and its new places are unlaid (P2).
+               "_seen_before": "restart",
                "_carried": "restart", "_tried_before": "restart",
                "_viewed_before": "restart",
                # The declined-reload rule's asks (1.5): the async thread's
@@ -6972,7 +6981,7 @@ class TestTheReopenFlag(unittest.TestCase):
                         passed.append((module, where, callee,
                                        ast.unparse(call.args[5])))
         self.assertEqual(sorted(passed), sorted([
-            ("matches.py", "TabList._open", "open_at", "True"),
+            ("matches.py", "List._open", "open_at", "join"),
             ("pdfpane.py", "open_at", "open_pdf", "add_to_selection"),
             ("pdfpane.py", "open_at", "open_pdf", "add_to_selection"),
             ("viewer.py", "_open_pdf", "_open_pdf", "add_to_selection"),
