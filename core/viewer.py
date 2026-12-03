@@ -3087,7 +3087,7 @@ class Place:
             return True
         viewer = self.viewer
         last = viewer.n_pages() - 1
-        return viewer.buffer_is_ours(fresh=True) and last >= 0 and _line_top(
+        return viewer.buffer_is_ours_now() and last >= 0 and _line_top(
             self.view, last) >= viewer.layout.offsets()[last] / 2.0
 
     def reader_anchor(self):
@@ -5548,7 +5548,7 @@ class Viewer:
         if landed:
             read_back_done(self.view)
 
-    def buffer_is_ours(self, fresh=False):
+    def buffer_is_ours(self):
         """Is the buffer still one empty line per page?
 
         MEASURED, 2026-08-26: retargeting a tab back onto its PDF makes
@@ -5575,20 +5575,27 @@ class Viewer:
         callers are all places where a wrong shape is visible anyway.
 
         Inside a poll, its thread asks once and reuses the answer (R,
-        design 3.4); `fresh` asks Sublime whatever the memo holds
-        (rows_laid's "asked after the rows", AP-2).
+        design 3.4); buffer_is_ours_now asks again whatever the memo holds.
         """
-        memo = None if fresh else self._memo_now()
+        memo = self._memo_now()
         if memo is not None and "ours" in memo:
             return memo["ours"]
-        valid = self.view.is_valid() if fresh else self.tab_valid()
-        if not self.layout or not valid:
+        if not self.layout or not self.tab_valid():
             ours = True
         else:
             ours = self._page_lines(self.n_pages())
         if memo is not None:
             memo["ours"] = ours
         return ours
+
+    def buffer_is_ours_now(self):
+        """buffer_is_ours asked of Sublime now, the poll's memo dropped
+        first and holding this newer answer after: rows_laid's "asked after
+        the rows" (NO-CLONE3 F2; AP-2)."""
+        memo = self._memo_now()
+        if memo is not None:
+            memo.pop("ours", None)
+        return self.buffer_is_ours()
 
     def buffer_was_written(self):
         """Is the buffer what write_buffer last WROTE -- its page count, and
@@ -15539,7 +15546,8 @@ def _open_pdf(window, path, transient, on_ready, password=None,
                 "tab rather than opening it twice"
                 % os.path.basename(path))
         if on_ready:
-            if held is not None and not held.layout and not held._closed:
+            if held is not None and not held.layout \
+                    and not getattr(held, "_closed", False):
                 # Still loading -- just woken, or a load in progress (W3,
                 # AS-11): the open's ending waits for the landing, never
                 # "still loading -- try again".
@@ -16068,10 +16076,15 @@ def _sleep(view, path, on_error, carry):
     return viewer
 
 
+def sleeping(viewer):
+    """Is `viewer` (a Viewer, or None) asleep (#6)?"""
+    return bool(getattr(viewer, "asleep", None))
+
+
 def asleep_of(view):
     """The asleep Viewer of `view`'s buffer (#6), or None. No call to
     Sublime while no Viewer sleeps."""
-    asleep = [viewer for viewer in list(VIEWERS.values()) if viewer.asleep]
+    asleep = [viewer for viewer in list(VIEWERS.values()) if sleeping(viewer)]
     if not asleep or view is None:
         return None
     key = _buffer_key(view)
@@ -17212,7 +17225,8 @@ def follow_rename(view, new):
     if viewer is not None:
         # An asleep Viewer (#6) has read nothing: the session's record,
         # read at its sleep (AS-1).
-        recorded = viewer.identity or viewer._stored_identity
+        recorded = viewer.identity or getattr(viewer, "_stored_identity",
+                                              None)
         old = viewer.path
     else:
         recorded = savenet.identity_of_text(
@@ -17963,7 +17977,7 @@ def ask_reload_after_save(record):
     ok_cancel_dialog(text, "Reload"), whose answer asks the guards again
     (V4)."""
     tab, viewer = _record_tab(record)
-    if viewer is not None and viewer.asleep:
+    if sleeping(viewer):
         return _keep_record(record)
     if viewer is None or record.claim_gen != viewer.claim_gen:
         return _drop_record(record)
@@ -18026,7 +18040,7 @@ def _answered(record, ok):
     if not ok:
         return
     tab, viewer = _record_tab(record)
-    if viewer is not None and viewer.asleep:
+    if sleeping(viewer):
         return _keep_record(record)
     if viewer is None or record.claim_gen != viewer.claim_gen \
             or viewer.disk[0] != declined.CHANGED:
@@ -18484,7 +18498,7 @@ def carry_out(vouched=False):
             carry.pop("password", None)
         out[view_id] = carry
     for view_id, viewer in list(VIEWERS.items()):
-        if viewer.asleep:
+        if sleeping(viewer):
             # #6 (4.4): an asleep Viewer read nothing -- the carry it holds
             # goes on unchanged, its password only when vouched.
             held = viewer.asleep[1]

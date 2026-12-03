@@ -2657,7 +2657,7 @@ class TabList(List):
             self._open_if_read(open_at, window, path, row)
             return
         viewer = V.viewer_of(found)
-        if viewer is not None and viewer.asleep:
+        if V.sleeping(viewer):
             # W5 (#6, AS-3): its tab asleep, the open route (W3) -- woken,
             # loaded, landed on the row -- never "not ready yet".
             self._open_if_read(open_at, window, path, row)

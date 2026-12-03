@@ -276,11 +276,13 @@ def open_natively(view):
     window = view.window() or sublime.active_window()
     if V.find_view(window, name) is not None:
         # Another window's tab, or this one's under another spelling: it
-        # answers (R7), and this view goes at once -- it waits for no
-        # landing (AS-12: an asleep or loading tab's would hold the PDF's
-        # bytes open for the whole load, and for good on a failure).
+        # answers (R7), and this view goes on the next turn -- it waits for
+        # no landing (AS-12: an asleep or loading tab's would hold the
+        # PDF's bytes open for the whole load, and for good on a failure).
+        # Posted, not inside this on_load: an edit typed meanwhile keeps
+        # it (N6, _close_binary's dirty test).
         open_at(window, name)
-        _close_binary(view)
+        sublime.set_timeout(lambda: _close_binary(view), 0)
     elif V.no_renderer():
         V.report_no_backend()
         offer_disable_auto_open(window)

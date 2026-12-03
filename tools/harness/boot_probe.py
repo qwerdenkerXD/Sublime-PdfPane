@@ -503,7 +503,16 @@ class Window:
     def num_groups(self): return 1
     def get_view_index(self, view): return 0, self._views.index(view)
     def set_view_index(self, view, group, index): pass
-    def selected_sheets_in_group(self, group): return []
+    def selected_sheets_in_group(self, group):
+        # Every tab in sight (one group each, as it were): this probe's
+        # restore rows load every restored tab, as they were written to
+        # before a hidden one slept until seen (#6, idle-lazy); the sleep
+        # is sleep_probe's.
+        return [view.sheet() for view in self._views if view.valid]
+    def select_sheets(self, sheets):
+        # Every tab stays in sight (selected_sheets_in_group above): a
+        # selection put back changes nothing this probe reads.
+        pass
     def bring_to_front(self): pass
     def open_file(self, path, flags=0, group=-1):
         view = View(self, None)

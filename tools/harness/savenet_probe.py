@@ -337,8 +337,18 @@ class Win:
         views = [other for other in self.views() if other.group == view.group]
         return (view.group, views.index(view)) if view in views else (-1, -1)
     def selected_sheets_in_group(self, group):
+        # And the window's active view, which Sublime always counts among
+        # its group's selected sheets (measured; the idle-lazy attack's
+        # sound list): a restored tab in front is in sight, so it does not
+        # sleep until seen (#6).
         front = self.active_view_in_group(group)
-        return [front.sheet()] if front is not None else []
+        sheets = [front.sheet()] if front is not None else []
+        active = self.active
+        if active is not None and active is not front \
+                and getattr(active, "group", None) == group \
+                and active in self.views() and active.sheet() is not None:
+            sheets.append(active.sheet())
+        return sheets
     def project_data(self): return None
     def find_output_panel(self, name): return None
 
@@ -10793,6 +10803,9 @@ def _():
     reset()
     e2 = restored(encrypted("r20 two.pdf"), 0, clean=True)
     e1 = restored(encrypted("r20 one.pdf"), 0, clean=True)
+    # Side by side (its own group): in sight, so it is read and found locked
+    # at the restart rather than sleeping until seen (#6, idle-lazy).
+    e2.group = 1
     real = P._verdict
     with held_probes() as works:
         WIN.active = e1
@@ -14243,6 +14256,10 @@ def _(route, order):
     claim = viewer.claim
     other_path = copy_of("claimed.pdf")
     other, other_viewer = open_tab(other_path)
+    # Side by side (its own group): both in sight across the reload, so
+    # neither sleeps until seen (#6, idle-lazy; sleep_probe's L6 holds an
+    # asleep tab's carry).
+    other.group = 1
     V.RENDERER_STAMP = (1, 1)           # the old generation's renderer.py
     calls, undo = geometry_reads()
     try:

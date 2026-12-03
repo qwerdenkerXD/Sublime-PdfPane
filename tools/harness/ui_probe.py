@@ -398,7 +398,8 @@ check("and every other drop takes them -- a reload's document may differ",
 
 import inspect as _inspect
 check("and poll() refits with a stretch, not a plain invalidate",
-      "set_timeout(self.refit" in _inspect.getsource(V.Viewer.poll))
+      "set_timeout(self.refit" in _inspect.getsource(
+          getattr(V.Viewer, "_poll_laid", V.Viewer.poll)))
 
 print("RESULT:", "PASS" if not FAIL else "FAIL -- %s" % ", ".join(FAIL))
 sys.exit(1 if FAIL else 0)

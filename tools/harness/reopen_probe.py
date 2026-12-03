@@ -881,14 +881,27 @@ def _():
                   "line on the PDF", band(viewer, lst, 2)
                   and s.window.bar == "" and "opening" not in find_line(view),
                   repr(s.window.messages[mark:]))
-            # The not-ready outcome replaces it too.
+            # A tab still loading (#6, idle-lazy AS-11): the open's ending
+            # waits for its landing -- `opening …` stands, no "not ready
+            # yet" -- and the landing takes it down and lands the row.
             press(tab, 3)
-            viewer.layout = None        # its open answers before a layout
+            layout, viewer.layout = viewer.layout, None     # loading
             mark = len(s.window.messages)
             sublime.drain()
-            check("Z14 not ready: `opening …` down, the line in its place",
-                  s.window.messages[mark:] == [
-                      "", "PdfPane: fake doc.pdf is not ready yet"],
+            waiting = list(getattr(viewer, "_landing_waiters", []))
+            check("Z14 a tab still loading: the open waits for its landing, "
+                  "`opening …` standing",
+                  s.window.messages[mark:] == [] and len(waiting) == 1
+                  and M._TRANSIENTS.get(s.window.id()) is not None
+                  and M._TRANSIENTS[s.window.id()][0] == M.OPENING,
+                  repr((s.window.messages[mark:], len(waiting))))
+            viewer.layout = layout      # the landing (_loaded's end)
+            viewer._landing_waiters = []
+            for posted in waiting:
+                sublime.set_timeout(posted, 0)
+            sublime.drain()
+            check("Z14 ... then landed: `opening …` taken down, the row's "
+                  "band", band(viewer, lst, 3) and s.window.bar == "",
                   repr(s.window.messages[mark:]))
     finally:
         s.close()

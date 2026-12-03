@@ -921,3 +921,4 @@ core/viewer.py:16043	_sleep	settings.key	pdf_pane_identity	T	the keyed view's re
 core/viewer.py:16065	asleep_of	VIEWERS.direct	VIEWERS.values	B	every Viewer, by design
 core/viewer.py:2661	read_sight	id.keyed	live_ids.add	N	S's reading of every open view (#4): the windows' state, not a Viewer's
 core/viewer.py:2664	read_sight	x.view	sheet.view	N	S's reading of the sheets in sight (#4): the windows' state, not a Viewer's
+core/pdfpane.py:285	open_natively	timer.view	lambda: _close_binary(view)	N	the byte view Sublime opened, closed on the next turn (AS-12): no Viewer's view; _close_binary checks is_valid and is_dirty at run
