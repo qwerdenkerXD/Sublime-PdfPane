@@ -383,12 +383,19 @@ v.layout.set_width(WIDTH)
 v.width = WIDTH
 v.tab_place.visible = (0, 2)
 v._ranges = [v.tab_place.visible]
+# The buffer one line per page, as write_buffer leaves it, so the pages are
+# pushed: since the drawn window (2026-12-02) a press on a page not drawn
+# answers "Redrawing ... page N" (redrawing(), the review's V-6).
+view.size = lambda: v.n_pages() - 1
 note = P.PdfPaneIndexNoteCommand(view)
 
 
 def event_on(page, x_pt=None, y_pt=None):
     """A menu press at a point of `page` in stext units (its middle by
-    default), in window coordinates."""
+    default), in window coordinates -- the view on that page first, its
+    window drawn, as the reader presses only what he sees."""
+    view.scroll = v.layout.offsets()[page]
+    v.apply_phantoms()
     w_pt = v.layout.boxes[page].w_pt
     scale = v.layout.page_size(page)[0] / w_pt
     x_pt = w_pt / 2.0 if x_pt is None else x_pt
@@ -550,6 +557,10 @@ v.layout.set_width(WIDTH)
 v.width = WIDTH
 v.tab_place.visible = (0, 2)
 v._ranges = [v.tab_place.visible]
+# The buffer one line per page, as write_buffer leaves it, so the pages are
+# pushed: since the drawn window (2026-12-02) a press on a page not drawn
+# answers "Redrawing ... page N" (redrawing(), the review's V-6).
+view.size = lambda: v.n_pages() - 1
 note = P.PdfPaneIndexNoteCommand(view)
 v.start_index()
 check("scan row: the plant -- pictures.pdf indexed, nothing scanned",
@@ -661,6 +672,10 @@ try:
           settle(tab, greads.entered.is_set) and tab.reads_open
           and tab.index_state == "building" and 65 not in tab.line_boxes
           and gshown(), repr((tab.index_state, tab.reads_open)))
+    # The tab on page 66, as the reader presses only what he sees: since the
+    # drawn window (2026-12-02) a page not drawn shows the "Redrawing" row
+    # whatever the index does (redrawing(), the review's V-6).
+    tab.tab_place.goto(66, remember=False)
     # Review 13's F2 (a): a page still waiting for its index chunk is
     # indexing()'s, never scan_coming()'s -- even with its chunk wanted by
     # a view, as a far jump makes it. Revert: scan_coming without its
