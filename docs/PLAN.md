@@ -142,12 +142,12 @@ whose spacer would be shorter than one line. Module constants; one rule for ever
   pages too (`clone_range`); a tick's clone readings are dropped when a push came between them.
 - A press or a menu entry on a page not drawn is refused like a redrawing one: `redrawing(page)` is True there; its
   run says "page N is not drawn yet -- try again in a moment".
-- What a spacer shows is one switch, `SPACER_SHEETS`. **Shipped in the prototype: True**, the block's placeholder
-  sheets and their gaps, no title text (a scrollbar drag shows pages, not the background, until the poll draws
-  them). False is the empty spacer. **Which one ships is his question** (the design's): the rig puts Sublime's
+- What a spacer shows is one switch, `SPACER_SHEETS`: **True, blank paper sheets -- his decision of 2026-12-03,
+  "Blank paper sheets"**: the block's placeholder sheets and their gaps, no title text, so a scrollbar drag shows
+  pages, not the background, until the poll draws them. (False would be the empty spacer.) The rig puts Sublime's
   per-act layout on big20k at 0.26-0.35 s with the sheets (313 spacers and ~64 drawn pages, ~0.8-1.0 ms a sheet
-  spacer), the empty spacer at ~0.27 ms a spacer (F3); the sheets cost ~12 ms of Python per zoom at 20,000 pages,
-  the empty one ~3 ms.
+  spacer), against ~0.27 ms an empty spacer (F3); the sheets cost ~12 ms of Python per zoom at 20,000 pages, the
+  empty one ~3 ms.
 
 **Declared (class 3, one line each):**
 - **X-WINDOW-TITLES** (RW-9): a section title too wide for its page tightens the titles only once its page is drawn.
@@ -155,9 +155,8 @@ whose spacer would be shorter than one line. Module constants; one rule for ever
   block on the live tab.
 - **X-WINDOW-GOTOANYTHING** (A-M8): Goto Anything ":N" and a bookmark into a spacer block land on the block's bare
   tail, the block's last pages, not page N.
-- **X-WINDOW-HUGE** (CM-9): with one spacer per block, n / 64 spacers cross 2 s of Sublime's layout near
-  130,000-160,000 pages with the sheet spacers that ship (~0.8-1.0 ms each, from the rig's 0.26-0.35 s on big20k;
-  INFERRED, linear), near 600,000 with empty spacers (0.27 ms each, F3).
+- **X-WINDOW-HUGE** (CM-9): with one sheet spacer per block, n / 64 spacers cross 2 s of Sublime's layout near
+  130,000-160,000 pages (INFERRED, linear, from the rig's ~0.8-1.0 ms per sheet spacer on big20k).
 
 **Built** (rows in `tools/harness/window_probe.py`, over `phantom_layout.py`, a view laid out by its phantoms,
 and Sublime's viewport rule as the rig measured it, F4/F6): P1/P2 pin the fake; W1 a 20,000-page open restored at
