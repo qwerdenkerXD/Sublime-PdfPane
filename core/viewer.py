@@ -12986,9 +12986,9 @@ class Viewer:
         self.stale = kept
         self.previous = previous
         self.apply_width()
-        # Every spacer is pushed afresh at the new size: a residual the
-        # true-up kept is the old geometry's (the review's V-9).
-        self._residual.clear()
+        # The true-up's residuals stay: they are Sublime's own error per
+        # spacer, not the old size's (the re-review's R2-2) -- cleared, every
+        # tint, scheme, zoom and refit would learn them again, a push more.
         self.apply_phantoms(reflow=keep_anchor)
         self.restore_anchor()
         self.update_status()

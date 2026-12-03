@@ -789,6 +789,27 @@ check("W15 a push mid-read, whole or still in flight: no clone note that tick",
       len(fired) == 8 and not noted, "%d pushes mid-read, noted at %r"
       % (len(fired), noted))
 
+# ====================================================================== W16
+# The true-up's residuals outlive a reflow (the re-review's R2-2, its
+# v9probe): under W10's Sublime that lays every spacer out 3 px taller, the
+# residual learned at the open stays through a zoom, so the zoom is one
+# push and the extent the Layout's at once -- not a push more and 936 px
+# off for a tick while it is learned again. Revert: the residuals cleared
+# in invalidate.
+
+WView = TallerSpacers
+v, view, _c, _calls = opened(N, page=10000)
+WView = _WView
+tick(v, 6)
+learned = len(getattr(v, "_residual", {}))
+made = pushes(v, lambda: (v.set_zoom(1.4), sublime.drain()))
+at_once = view.layout_extent()[1] - v.layout.total_height()
+made += pushes(v, lambda: tick(v, 3))
+check("W16 a zoom keeps the residuals learned: one push, the extent exact",
+      learned > 0 and made == 1 and abs(at_once) <= 0.5
+      and page_of(v, view) == 10000, "learned %d, pushes %d, off at once "
+      "%.0f px, p. %d" % (learned, made, at_once, page_of(v, view)))
+
 print("\n%d failed" % len(FAIL))
 for label in FAIL:
     print("  FAIL", label)
