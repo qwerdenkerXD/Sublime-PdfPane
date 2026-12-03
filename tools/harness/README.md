@@ -955,6 +955,37 @@ job in flight — that is how the links race above was reproduced.
   text_kept from the marks' kinds). Every row three times
   (`SAVE_TEXT_RUNS`).
 
+- `idle_probe.py` — **an idle PDF tab stops costing** (#4, the idle-lazy
+  design, sections 3 and 5; PLAN "Idle tabs stop costing"). window_probe's
+  views, every call PdfPane's code makes on a view, window, sheet, buffer
+  or settings object (and sublime.windows / active_window / load_settings)
+  counted against the Viewer whose turn of the real `_tick` made it; its
+  own windows (FakeWindow: one group, the selected sheets in sight). I1
+  nine hidden laid-out tabs make <= 1 call each a tick, I2 the in-sight
+  tab's still tick <= 19 (46 each on 6e9c01b); pins I3 a clone in sight
+  polls its hidden tab, I4 the leaving tick takes the last scroll, I5/I6
+  the slow beat's repair and disk tick within 7 ticks, I7 a hidden tab
+  closed with no hook handed over in one tick, I8 a jump into a hidden
+  fresh tab lands, I9 the leaving tick withdraws a count read, I10 a move
+  of ours inside the poll survives the adoption (AP-1), I11 a regap of a
+  hidden tab survives a plugin reload's carry (AP-3).
+  `PDFPANE_IDLE_WHERE=1` prints the in-sight tab's call sites.
+
+- `sleep_probe.py` — **a restored tab sleeps until it is seen** (#6, the
+  idle-lazy design, sections 4 and 5). matches_probe's fake world (its
+  rows left out): rebuild_views over a window whose selected sheets are in
+  sight, the real listener's on_activated, the real Find All panel; the
+  renderer counts its geometry reads. L1 a hidden clean tab is not read
+  at restore (and a buffer holding the file's bytes is emptied, AS-6), L2
+  its activation reads it and lands at its page, L3 a clone in sight wakes
+  it within a tick, L4 open_at on it runs on_ready once, after the load
+  and the focus (also carried), L5 a marked tab loads at restore, L6 a
+  plugin reload hands its held carry on unchanged, L7 its close reads
+  nothing, L8 a carried Find All list's Enter opens and lands on the row,
+  L9 a rename while asleep is followed and a deletion keeps the tab, L10
+  the tick runs with only asleep Viewers. On 6e9c01b every row whose
+  setup needs an asleep tab is red at that precondition.
+
 ## Why this is not in `tests/`
 
 `tests/` is on `sys.path` when the suite runs, so a `tests/sublime.py` would

@@ -106,6 +106,45 @@ step in `flush_pending` (fixed), and five naming calls on views that have no
 file at all — the find diagnostics, the SyncTeX status, the extracted-text
 output and the two self-check views. Nothing else to do.
 
+## Idle tabs stop costing (#4); a restored tab sleeps until it is seen (#6)  *(prototype built 2026-12-03, branch `idle-lazy`)*
+
+Branch `idle-lazy` off `window` (6e9c01b). The design: `~/.claude-scratch/pdfpane/idle-lazy/design.md` (its two
+attacks: `attack-poll.md`, `attack-sleep.md`); the build notes: `~/.claude-scratch/pdfpane/idle-lazy/impl/notes.md`.
+
+**Why.** Idle, every PDF tab cost the same whatever was in sight: each tick polled every Viewer fully, 46 API calls
+a tab (design 1's trace on 6e9c01b; 12.8 % of a core for ten tabs). And a restart read every restored PDF at once.
+
+**#4, the sighted poll.**
+- Each tick reads once which views are open and which buffers are in sight (`read_sight`, S: `in_sight`'s notion,
+  by buffer, so a clone in sight polls its hidden tab). Liveness comes from S for every Viewer.
+- A Viewer polls fully (`Viewer.beat` -> `poll`) while its buffer is in sight or was at the tick before (P1, the
+  leaving tick), while a laid-out place waits for its landing (P2) or while its regeometry window is open (P3).
+- A hidden laid-out Viewer takes the slow beat on the poll's own 0.7 s clock: the buffer's shape (its repair) and
+  the disk tick. A Viewer with no layout gets liveness only.
+- A full poll reads the tab's `is_valid()` and `buffer_is_ours()` once (R, its own thread, that poll only);
+  `rows_laid` asks fresh; the notes share a place's viewport between `reader_position` and `reader_anchor` only.
+- idle_probe: a hidden tab 0.33 calls a tick (46 before), the tab in sight 19 (46 before).
+
+**#6, sleep until seen** (his decision 2026-12-02, "Yes, load on first view").
+- `attach(view, restored=True)` (rebuild_views, loaded_keyed) sleeps a tab no view of whose buffer is in sight and
+  that holds no unwritten marks: made and registered, nothing started, `asleep = (on_error, carry)`. A buffer
+  Sublime read from the file is emptied (AS-6). Console: "x.pdf sleeps until seen" / "x.pdf woke (why)".
+- It wakes at its activation (W1, first in on_activated), when S finds it in sight (W2), at an open of its document
+  (W3, before the focus; an open's on_ready waits for the landing of any Viewer still loading), at a "loading"
+  verdict outside the save net (W4: print, find presses) and at Find All's Enter (W5). The wake re-runs attach, so
+  every check is judged then; a woken load that fails is kept, never closed (his question 1, open).
+- Marked tabs never sleep (his question 2, open): the save net never meets an asleep Viewer.
+
+**Declared (class 3, one line each):**
+- **X-IDLE-REFIT:** a hidden tab refits at its first sight after a window resize, showing old-width pages for one
+  render (INFERRED 0.3-1 s).
+- **X-IDLE-HIDDEN-MOVE:** a hidden view moved by another plugin's API is read at its next sight; its pdf_pane_page
+  waits until then.
+- **X-IDLE-TWO-IN-SIGHT:** the idle cost grows by about 0.5 % per PDF in sight (INFERRED).
+
+**Built:** rows I1-I11 (`tools/harness/idle_probe.py`) and L1-L10 (`tools/harness/sleep_probe.py`). The rig's
+measurements (design section 7: the idle share, restore) are still to run.
+
 ## The drawn window (prototype): only the pages near sight carry a phantom  *(built 2026-12-02, branch `window`)*
 
 Branch `window` off f1ea7cc. The design: `~/.claude-scratch/pdfpane/layout/design.md` (its three attacks:
