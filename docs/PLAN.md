@@ -145,7 +145,7 @@ with `sys.platform` win32). Red on 8e54069 (the mapped arms, "is not on this mac
 reverts (`from_tool` without the PDF in `_lookup_source`; F-B1's test `if False:`; F-B1 without its platform test:
 the off-Windows arm); green on the fix.
 
-## A Poppler tab's save of marks says Poppler cannot write them (R-POPSAVE)  *(built 2026-12-04, branch `popsave`)*
+## A save whose tool cannot write says so: a Poppler tab, a mutool gone (R-TOOLSAVE, with R-POPSAVE)  *(built 2026-12-04, branch `popsave`)*
 
 **The bug (class 1, a lying line; tool-map design rev 7 §5.1 R-POPSAVE, attack6 SA6-4,
 `~/.claude-scratch/pdfpane/tool-map/attack6-saveas.md`).** A tab drawn by Poppler holding marks -- a hot-exit
@@ -172,9 +172,34 @@ untouched, no Save As file; the console's clause for the setting and for a MuPDF
 carry "tool". Red on 8e54069 (the TypeError, "unwritable", "could not make its copy"); red again on the one-line
 revert (the base signature without `**_`); green on the fix.
 
+**(b) A mutool gone mid-session (tool-map design rev 10 §5, R-TOOLSAVE, which folds R-POPSAVE in).** `mutool_path`
+pinned to winget's versioned folder (`...\mupdf-1.28.5-windows\mutool.exe`) and the folder removed by an upgrade, or a
+PATH mutool uninstalled, while the tab is open: the write launched a missing exe ("could not be started"),
+`why_unwritable` found nothing, and the line was again "found it unwritable ... save again when it can be written"
+(a Save As: "could not make its copy"). **The fix:** `Viewer._check_tool`, at the save's pre -- the in-place branch of
+`flush_pending` and `write_copy`, before the claim check and the copy -- asks `gone_tool(backend)` (a `shutil.which`
+of each native tool's argv[0], never a spawn; a WSL tool is not looked at) and raises `ToolGone` (`save_cause` "tool
+gone"): no write is attempted. The bar: "your 1 mark is not in a.pdf yet -- the last save attempt found the tab's
+mutool gone (see the console); your mark is kept". The console (`tool_gone_said`) names the tool and the act that
+keeps the marks: "a.pdf's mutool (C:\...\mutool.exe, set in mutool_path) is gone -- your 1 mark stays in this tab;
+set mutool_path to the new mutool, then restart Sublime Text: hot exit brings the tab back with it"; a PATH tool "(on
+the PATH Sublime Text started with)" and "install mutool again"; with Sublime's `hot_exit` false or "disabled":
+"hot_exit is off, so a restart would not keep it". Not master's `found_now` remedy ("close every tab of a.pdf and open
+it again"), which the design named: closing the tab drops its unwritten marks. The bar keeps the short form, the tool
+and remedy on the console, as for Poppler (the design's table put them on the bar). Poppler stays refused at the write
+(`ViewOnly`, before anything is written), not at the pre, so each part has its own one-line revert.
+
+**Row (b).** `savenet_probe.py` 9402: a stand-in copy of the real mutool in the probe's own folder draws the tab, is
+deleted, a mark, then the save: pinned with hot_exit on and off, PATH with it on (ctrl+s), pinned with Save As. No
+`apply_annotations` call, no launch error on the console, the bar's line, the console's line exactly, the mark pending
+and mirrored, the tab dirty, the PDF untouched, no Save As file. Red on 8e54069 (an `apply_annotations` call,
+"unwritable", "could not make its copy"); red again on the one-line revert (`gone_tool`'s result replaced by None in
+`_check_tool`); green on the fix. Row 9401 still red on its own revert on this head.
+
 **Declared, left as they are (scope).** A print of a Poppler tab with marks still says MARKS_FAILED's "save (ctrl+s)
 and print again" (printing.py), which no save makes true: class 1 by the severity rule, its own fix. A Poppler tab's
-marks have no in-session way to mutool once it is installed (the tab keeps its backend; rev 7's R-RELOAD).
+marks, and a gone-mutool tab's, have no in-session way to a new mutool (the tab keeps its backend; rev 10's
+R-REOPEN). A WSL mutool that vanished is not caught at the pre (only its run can tell; rev 10 R-TOOLGONE (b)).
 
 ## Idle tabs stop costing (#4); a restored tab sleeps until it is seen (#6)  *(prototype built 2026-12-03, branch `idle-lazy`)*
 
