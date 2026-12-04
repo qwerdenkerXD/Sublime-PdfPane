@@ -947,6 +947,43 @@ check("R2-1 t12 a timed-out marks write: master's status line and page, the "
       and len(viewer.pending) == 1, repr((window.status[-1:],
                                           job_state(job))))
 
+# --- R-TOOLSAVE (the review's print finding): a Poppler tab's print with a
+# mark. Its base apply_annotations refuses (ViewOnly); the line says the tab
+# cannot write annotations, never "save (ctrl+s) and print again", which
+# ctrl+s refuses as "tool"; the console says what can, with no traceback.
+# The reviewer's rv_print_probe. Revert: printing's except without the
+# save_cause test (MARKS_FAILED).
+class PopplerLike(FakeBackend):
+    name = "poppler"
+    print_ext = "png"
+    supports_annotations = False
+    apply_annotations = R.Backend.apply_annotations     # the real base
+
+
+reset()
+backend = PopplerLike()
+view, viewer = pdf_tab(window, backend=backend, pages=2)
+viewer.pending = [V.PendingMark("add", R.PageAnnotation(
+    0, "Highlight", [(10.0, 10.0, 50.0, 20.0)], ""))]
+console = io.StringIO()
+with contextlib.redirect_stdout(console), \
+        contextlib.redirect_stderr(console):
+    html_print(view)
+    job = PR._job
+    wait_job(job)
+said = console.getvalue()
+check("R-TOOLSAVE a Poppler tab's print with a mark: the view-only line, no "
+      "ctrl+s", window.status[-1:] == [PR.MARKS_VIEW_ONLY % "poppler"]
+      and not any("ctrl+s" in s for s in window.status[-1:]),
+      repr(window.status[-1:]))
+check("R-TOOLSAVE ... the page says so, failed; the marks pending",
+      job_state(job)["state"] == "failed"
+      and job_state(job)["reason"] == PR.MARKS_VIEW_ONLY_WORDS % "poppler"
+      and len(viewer.pending) == 1, repr(job_state(job)))
+check("R-TOOLSAVE ... the console says what can, no traceback",
+      "is drawn by poppler (view only), which cannot write annotations; "
+      in said and "Traceback" not in said, repr(said[-300:]))
+
 # --- the file changing during the copy
 reset()
 view, viewer = pdf_tab(window, pages=2)

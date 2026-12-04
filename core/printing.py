@@ -33,6 +33,7 @@ import tempfile
 import threading
 import time
 import traceback
+import types
 import webbrowser
 
 import sublime_plugin
@@ -98,6 +99,15 @@ NOT_ALLOWED = ("PdfPane: this PDF does not allow printing -- \"PdfPane: "
 NOT_ALLOWED_WORDS = "this PDF does not allow printing"
 MARKS_WORDS = ("your unsaved marks could not be added -- save (ctrl+s) and "
                "print again")
+# A Poppler tab's print with marks (R-TOOLSAVE, the review's print
+# finding): no save can write them either, so no "save and print again";
+# what can is on the console (viewer.view_only_said).
+MARKS_VIEW_ONLY = ("PdfPane: could not add your unsaved marks to the print "
+                   "-- this tab is drawn by %s (view only), which cannot "
+                   "write annotations (see the console)")
+MARKS_VIEW_ONLY_WORDS = ("your unsaved marks could not be added -- this tab "
+                         "is drawn by %s (view only), which cannot write "
+                         "annotations")
 NO_BROWSER = "PdfPane: no browser opened the pages -- see the console"
 PROGRESS = "PdfPane: preparing pages for printing -- %d of %d"
 PREPARED = "PdfPane: prepared %s for printing in %.1f s"
@@ -772,7 +782,14 @@ class Job:
                                   full=whole)[3]
             except R.PrintCancelled:
                 raise
-            except Exception:
+            except Exception as e:
+                if getattr(e, "save_cause", None) == "tool":
+                    # ViewOnly: the tab's backend draws only (R-TOOLSAVE).
+                    print(V.view_only_said(types.SimpleNamespace(
+                        path=self.path, backend=self.backend,
+                        pending=self.marks)))
+                    raise _Refused(MARKS_VIEW_ONLY % self.backend.name,
+                                   MARKS_VIEW_ONLY_WORDS % self.backend.name)
                 print("PdfPane: the unsaved marks could not be written "
                       "into the print copy:")
                 traceback.print_exc()

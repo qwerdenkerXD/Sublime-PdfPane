@@ -2358,34 +2358,72 @@ def _hot_exit_on():
     return value not in (False, "disabled")
 
 
+def _restart_clause(n):
+    """How `n` unwritten marks reach a tool that can write them across a
+    restart: with Sublime's hot exit on, a restart brings the tab back with
+    them (the mirror is a view setting hot exit keeps, rv 19901); off, a
+    restart would not keep them, and that is said instead."""
+    them = "it" if n == 1 else "them"
+    if _hot_exit_on():
+        return "restart Sublime Text: hot exit brings the tab back with %s" % (
+            them)
+    return "hot_exit is off, so a restart would not keep %s" % them
+
+
 def tool_gone_said(viewer, tool, n):
     """The console's line for a save refused because the tab's `tool` is
     gone (R-TOOLSAVE (b); savenet's "tool gone"), for `n` marks: the tool,
-    where it came from, and the act that keeps the marks. With hot exit
-    on, a restart brings the tab back with them (pinned: after the new
-    path is set, as a restart reads the same pin); off, none is named,
-    for a restart would not keep them. Never found_now's "close every tab
+    where it came from (`tool.setting`, kept at discovery: the review's
+    F-A1), and the act that keeps the marks, worded by that and the path
+    setting as it is now.
+
+    A WSL tool is looked up at each run (`wsl.exe -e`): installing it in the
+    default distribution again lets the next save write (the review's
+    F-A2). A native one is the tab's for the session: a restart reads the
+    setting (or searches) again, and with hot exit on brings the tab back
+    with its marks (_restart_clause). Never found_now's "close every tab
     ... and open it again": closing the tab drops its unwritten marks."""
-    them = "it" if n == 1 else "them"
-    leaf = os.path.basename(viewer.path)
+    stays = "1 mark stays" if n == 1 else "%d marks stay" % n
+    name = tool.name
+    setting = getattr(tool, "setting", None)
+    key = setting or "%s_path" % name
+    now = (settings().get(key) or "").strip()
+    head = "PdfPane: %s's %s (%%s) is gone -- your %s in this tab; %%s" % (
+        os.path.basename(viewer.path), name, stays)
+    if tool.mode == "wsl":
+        exe = tool.argv[-1]
+        if exe.startswith("/"):
+            where = "%s in your default WSL distribution" % exe
+            remedy = "put a %s at that path again, then save again" % name
+        else:
+            where = "on the PATH of your default WSL distribution"
+            remedy = "install %s there, then save again" % name
+        if setting:
+            where += ", set in %s" % setting
+        return head % (where, remedy)
     exe = tool.argv[0]
-    pinned = (settings().get("%s_path" % tool.name) or "").strip()
-    if pinned and os.path.normcase(pinned) == os.path.normcase(exe):
-        where = "%s, set in %s_path" % (exe, tool.name)
-        again = "set %s_path to the new %s" % (tool.name, tool.name)
+    if setting:
+        where = "%s, set in %s" % (exe, setting)
     elif os.path.dirname(exe):
-        where, again = exe, "install %s again" % tool.name
+        where = exe
     else:
         where = "on the PATH Sublime Text started with"
-        again = "install %s again" % tool.name
-    if _hot_exit_on():
-        remedy = ("%s, then restart Sublime Text: hot exit brings the tab "
-                  "back with %s" % (again, them))
+    restart = _restart_clause(n)
+    same = now and os.path.normcase(now) == os.path.normcase(exe)
+    if now and not same:
+        # He has set another path already: a restart opens with it.
+        first = "%s now names %s" % (key, now)
+        remedy = first + ("; " if _hot_exit_on() else ", but ") + restart
+    elif not _hot_exit_on():
+        remedy = restart
+    elif setting and same:
+        remedy = "set %s to the new %s, then %s" % (key, name, restart)
+    elif setting:
+        remedy = ("%s is empty now, so the next start searches for %s; %s"
+                  % (key, name, restart))
     else:
-        remedy = "hot_exit is off, so a restart would not keep %s" % them
-    return ("PdfPane: %s's %s (%s) is gone -- your %s in this tab; %s"
-            % (leaf, tool.name, where,
-               "1 mark stays" if n == 1 else "%d marks stay" % n, remedy))
+        remedy = "install %s again, then %s" % (name, restart)
+    return head % (where, remedy)
 
 
 def cannot_write_said(viewer, cause, error):
@@ -2404,14 +2442,18 @@ def view_only_said(viewer):
     the setting or the trouble that kept mutool out, else "install mutool
     for that". Where a backend that can is found now, it says only that
     this tab keeps its own: found_now's "close every tab ... and open it
-    again" would drop these marks."""
+    again" would drop these marks. Each ends with the restart route
+    (_restart_clause; the review's F-A3)."""
     can = lambda backend: backend.supports_annotations     # noqa: E731
+    restart = _restart_clause(len(viewer.pending))
     if found_now(viewer, can):
         clause = ("the %s backend is found now, but this tab keeps the %s "
-                  "backend it opened with" % (_backend.name,
-                                               viewer.backend.name))
+                  "backend it opened with; %s" % (
+                      _backend.name, viewer.backend.name, restart))
     else:
-        clause = _mutool_why or "install mutool for that"
+        # The review's F-A3: the restart route, as tool_gone_said names it.
+        clause = "%s; %s%s" % (_mutool_why or "install mutool for that",
+                               "then " if _hot_exit_on() else "", restart)
     return ("PdfPane: %s is drawn by %s (view only), which cannot write "
             "annotations; %s" % (os.path.basename(viewer.path),
                                  viewer.backend.name, clause))

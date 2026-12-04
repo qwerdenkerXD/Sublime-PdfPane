@@ -204,11 +204,15 @@ class RepairedFile(Said):
 class ToolSpec:
     """One discovered executable and how to invoke it."""
 
-    def __init__(self, name, argv, mode, version, distro=None):
+    def __init__(self, name, argv, mode, version, distro=None, setting=None):
         self.name = name
         self.argv = argv          # e.g. ['wsl.exe', '-e', 'mutool']
         self.mode = mode          # 'native' | 'wsl'
         self.version = version
+        # The path setting it was found by ("mutool_path"), or None for a
+        # search: where the tab's tool came from, which a gone tool's line
+        # words its remedy by (R-TOOLSAVE, the review's F-A1).
+        self.setting = setting
         # The default WSL distribution, when finding the tool asked it (a
         # \\wsl.localhost override, toolpath R2-5). Since F15 nothing reads
         # it: synctex's paths go through renderer's one cache
@@ -1599,7 +1603,11 @@ def find_tool(name, override_path=None, probe_login_shell=True, report=None,
     (_override_tool).
     """
     if override_path:
-        return _override_tool(name, override_path, report, quiet, trouble)
+        spec = _override_tool(name, override_path, report, quiet, trouble)
+        if spec is not None:
+            spec.setting = str(getattr(override_path, "setting",
+                                       name + "_path"))
+        return spec
 
     version = _version_of(name, [name], report=report)
     if version:
@@ -6544,6 +6552,9 @@ class MuPdfBackend(Backend):
                 # mutool refused: the file is one it had to repair (EOF
                 # 3.1). Read on the raw output -- `message` is cut.
                 raise _repaired_file(pdf)
+            gone = self._gone_in_wsl(err)
+            if gone is not None:
+                raise gone
             raise RendererError(message)
         done = Flushed(records=_parse_marks(lines))
         for line in lines:
@@ -6665,6 +6676,10 @@ class MuPdfBackend(Backend):
                     "WSL's temp folder had no room for the save on the "
                     "working copy of %s (%s) -- nothing written"
                     % (name, err.strip()[:200]))
+            gone = self._gone_in_wsl(err, sh=True) \
+                if code == W1_NOT_SAVED else None
+            if gone is not None:
+                raise gone
             if code == W1_NOT_SAVED:
                 raise RendererError(
                     "mutool did not save the annotations on the working "
@@ -6817,6 +6832,31 @@ class MuPdfBackend(Backend):
     # go to a folder of the job's own under /tmp on WSL's side -- named as
     # the job folder is, made by the job and removed by it; the JPEGs the
     # browser loads stay in the job folder.
+
+    def _gone_in_wsl(self, err, sh=False):
+        """ToolGone when a WSL write's stderr says the tab's mutool is not
+        there (the review's F-A2: removed, or the default distribution
+        switched to one without it), else None. In place, `wsl.exe -e
+        mutool` itself: WSL's execvpe line, which wsl_exec_failure reads as
+        ("file", ...). Through W1 (`sh`), the script's shell: "<script>:
+        <n>: mutool: not found" (dash, MEASURED) or bash's "line <n>: ...:
+        command not found" / "No such file or directory"."""
+        if self.mode != "wsl":
+            return None
+        tool = self.tools["mutool"]
+        said = wsl_exec_failure(err or "")
+        if said is not None and said[0] == "file" \
+                and "No such file" in said[1]:
+            line = said[1]
+        elif sh and re.search(
+                r": (?:line )?\d+: %s: (?:not found|command not found|No "
+                r"such file or directory)\s*$" % re.escape(tool.argv[-1]),
+                err or "", re.M):
+            line = "not found"
+        else:
+            return None
+        return ToolGone("%s is not there in WSL (%s) -- nothing written"
+                        % (tool.argv[-1], line), tool)
 
     def _wsl_prefix(self):
         """`wsl.exe -e` as mutool's own argv has it: the same distro."""
@@ -7487,7 +7527,8 @@ def backend_to_plain(backend):
     module (SUB+ C-3'): its kind and its tools."""
     kind = "poppler" if isinstance(backend, PopplerBackend) else "mupdf"
     return {"kind": kind,
-            "tools": {name: [list(t.argv), t.mode, t.version]
+            "tools": {name: [list(t.argv), t.mode, t.version,
+                             getattr(t, "setting", None)]
                       for name, t in backend.tools.items()}}
 
 
@@ -7495,8 +7536,10 @@ def backend_from_plain(plain):
     """The Backend backend_to_plain describes, of this module's classes.
     No discovery and no usable() run: it was found usable."""
     cls = {"mupdf": MuPdfBackend, "poppler": PopplerBackend}[plain["kind"]]
-    tools = {name: ToolSpec(name, list(argv), mode, version)
-             for name, (argv, mode, version) in plain["tools"].items()}
+    # An older generation's carry has no setting (three fields).
+    tools = {name: ToolSpec(name, list(fields[0]), fields[1], fields[2],
+                            setting=(fields[3] if len(fields) > 3 else None))
+             for name, fields in plain["tools"].items()}
     return cls(tools)
 
 
