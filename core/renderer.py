@@ -3748,6 +3748,23 @@ if (locked) {
 # entry's own (getObject().asIndirect()), 0 for a direct dictionary: never
 # the position in /Annots, which on verify.pdf page 16 holds Links and
 # Popups getAnnotations() skips (o5, MEASURED).
+#
+# The rect is the file's own /Rect through the page's transform, for the
+# kinds in BOXED, never getRect()'s reading of it (R-RECT, 2026-12-04): the
+# record an op is booked against must be the same whichever mutool reads it
+# next, and getRect() is not. MEASURED on 1.23.10 and 1.28.5 (docs/PLAN.md,
+# "A mark's rect is its own /Rect"): 1.28.5's is the /Rect less /RD on
+# every kind that answers, inverted where /RD exceeds the rect, 1.23.10's
+# the /Rect; without /AP a Square or Circle grows by half its border on
+# 1.23.10 and shrinks on 1.28.5, and a Text, FileAttachment or Sound is an
+# 18 x 18 icon centred in the /Rect on 1.23.10 and the /Rect cut to 20 x 20
+# at its top-left on 1.28.5; 3D and RichMedia throw on 1.23.10. The /Rect
+# through page.getTransform() is equal on both, on every kind and page
+# shape (/Rotate, /UserUnit, offset boxes). BOXED is the kinds that answer
+# getRect() on either tool; every other kind without quads throws on both
+# and reads no rect, as before. The /Rect is read as mupdf reads it (an
+# indirect array or number resolved, any other entry 0); one that is not an
+# array falls back to getRect(), whose empty rect both tools give alike.
 _READ_MARK_JS = r"""
 function boxOfQuad(q) {
 	var x0 = q[0], y0 = q[1], x1 = q[0], y1 = q[1];
@@ -3759,7 +3776,46 @@ function boxOfQuad(q) {
 	}
 	return [x0, y0, x1, y1];
 }
-function readMark(i, j, a) {
+var BOXED = {"Text": 1, "FreeText": 1, "Square": 1, "Circle": 1, "Stamp": 1,
+             "Caret": 1, "FileAttachment": 1, "Sound": 1, "Redact": 1,
+             "Movie": 1, "3D": 1, "RichMedia": 1};
+/* Page pg's transform, or null where it throws (readMark then falls back
+ * to getRect). */
+function pageTransform(pg) {
+	try { return pg.getTransform(); } catch (e) { return null; }
+}
+/* Annotation a's own /Rect through transform ctm, as [x0, y0, x1, y1], or
+ * null when the /Rect is not an array. Its first four entries as mupdf
+ * reads them (pdf_to_rect): a number, an indirect one resolved, and 0 for
+ * anything else or a missing one (MEASURED, both tools). */
+function ownRect(a, ctm) {
+	if (!ctm) return null;
+	try {
+		var r = a.getObject().get("Rect");
+		if (r) r = r.resolve();
+		if (!r || !r.isArray()) return null;
+		var v = [];
+		for (var k = 0; k < 4; k++) {
+			var e = k < r.length ? r.get(k) : null;
+			if (e) e = e.resolve();
+			v.push(e && e.isNumber() ? +e.valueOf() : 0);
+		}
+		var xs = [], ys = [], corners = [[0, 1], [2, 1], [0, 3], [2, 3]];
+		for (var k = 0; k < 4; k++) {
+			var x = v[corners[k][0]], y = v[corners[k][1]];
+			xs.push(ctm[0] * x + ctm[2] * y + ctm[4]);
+			ys.push(ctm[1] * x + ctm[3] * y + ctm[5]);
+		}
+		var box = [Math.min.apply(null, xs), Math.min.apply(null, ys),
+		           Math.max.apply(null, xs), Math.max.apply(null, ys)];
+		for (var k = 0; k < 4; k++)
+			if (!isFinite(box[k])) return null;
+		return box;
+	} catch (e) { return null; }
+}
+/* Annotation a, entry j of page i, whose transform is ctm (pageTransform:
+ * the caller's, once per page). */
+function readMark(i, j, a, ctm) {
 	var kind = "Unknown";
 	try { kind = String(a.getType()); } catch (e) { }
 	var contents = "";
@@ -3788,8 +3844,10 @@ function readMark(i, j, a) {
 		for (var k = 0; k < q.length; k++)
 			rects.push(boxOfQuad(q[k]));
 	} catch (e) { }
-	if (rects.length === 0) {
-		try { rects.push(a.getRect()); } catch (e) { }
+	if (rects.length === 0 && BOXED[kind] === 1) {
+		var own = ownRect(a, ctm);
+		if (own) rects.push(own);
+		else try { rects.push(a.getRect()); } catch (e) { }
 	}
 	var obj = 0;
 	try {
@@ -3862,9 +3920,10 @@ if (locked) {
 		var page = doc.loadPage(i);
 		var annots = [];
 		try { annots = page.getAnnotations(); } catch (e) { annots = []; }
+		var ctm = annots.length ? pageTransform(page) : null;
 		for (var j = 0; j < annots.length; j++)
 			if (isMark(annots[j], layers))
-				printMark(readMark(i, j, annots[j]));
+				printMark(readMark(i, j, annots[j], ctm));
 	}
 }
 """
@@ -3890,7 +3949,9 @@ if (locked) {
 # every other key but /RC stay (its own popup's copies follow it) -- update() replaced another program's look and, on
 # mutool 1.23.10, moved its /Rect (raw-edit W1). A FreeText, whose look
 # mupdf draws from its text, is redrawn (setContents, update()), its READ
-# rect kept (measured, 1.23.10 and 1.28.5).
+# rect kept (measured, 1.23.10 and 1.28.5) -- but for one whose /Rect
+# 1.28.5's redraw rewrites (one with /RD: a callout, a cloudy box), which
+# reads at the new /Rect since R-RECT (_READ_MARK_JS).
 #
 # A removal or an edit names its mark by OBJECT NUMBER on the op's page
 # (M9), never by contents and never by index: master's key -- kind, exact
@@ -3907,10 +3968,12 @@ if (locked) {
 # that page (M8). An addition whose page the file no longer has is orphaned
 # too, not the end of the run (K3: "Page not found", nothing written).
 # Every removal and edit is matched in ONE pass before the run's first write
-# of any kind: a mark without /AP is read by the rect mupdf synthesizes when
-# its page loads, which is what the tab's record holds, and any write
+# of any kind: a mark without /AP was read by the rect mupdf synthesizes when
+# its page loads, which is what the tab's record held, and any write
 # discards those appearances -- a found() after it read the file's raw /Rect
 # and orphaned the op as another program's (raw-edit W2-W4, no-update M3).
+# Since R-RECT (_READ_MARK_JS) a boxed mark is read from its own /Rect, which
+# no synthesized appearance moves; the one pass stays as it was.
 #
 # After the save, the file is opened afresh in the same run and every entry
 # of each object edited or added is printed by readMark (M4, K7): what the
@@ -3953,9 +4016,10 @@ function walk(d, pages, objs) {
 			try { pg = d.loadPage(p); an = pg.getAnnotations(); }
 			catch (e) { an = []; }
 		}
+		var ctm = an.length ? pageTransform(pg) : null;
 		for (var j = 0; j < an.length; j++) {
 			if (!isMark(an[j], layers)) continue;
-			var m = readMark(p, j, an[j]);
+			var m = readMark(p, j, an[j], ctm);
 			if (m.obj > 0 && objs[m.obj]) printMark(m);
 		}
 		/*SPIN walk*/
@@ -4083,7 +4147,7 @@ function found(what, i, s) {
 		print("ORPHAN\t" + what + "\t" + i + "\tlocked");
 		return [];
 	}
-	var m = readMark(s.page, -1, hits[0]);
+	var m = readMark(s.page, -1, hits[0], pageTransform(page));
 	if (!fits(m, s.record)) {
 		print("ORPHAN\t" + what + "\t" + i + "\tanother");
 		return [];

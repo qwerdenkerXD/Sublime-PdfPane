@@ -20040,7 +20040,7 @@ GC_AT_FIRST_RECORD = (
 def gc_in_walk():
     """The flush script and R-B's read with GC_AT_FIRST_RECORD planted at
     the top of readMark (the walk's reader; _ANNOTS_JS left alone)."""
-    head = "function readMark(i, j, a) {"
+    head = "function readMark(i, j, a, ctm) {"
     saved = R._FLUSH_JS, R._RECORDS_JS
     for script in saved:
         if script.count(head) != 1:
@@ -22924,6 +22924,23 @@ def near_rects(a, b):
                     for x, y in zip(r, s)))
 
 
+def redrawn_where(tool, annot, before, after):
+    """`annot` as its read after an edit must place it (R-RECT: a mark's
+    rect is its /Rect): where it was, but for a FreeText whose /Rect
+    1.28.5's redraw rewrote (a callout or a cloudy box, one with /RD),
+    which reads at the new /Rect -- foreign_pdf's are on an unrotated
+    612 x 792 page, y down from its top."""
+    if not (tool == "1.28.5" and annot.kind == "FreeText"
+            and before.get("Rect") != after.get("Rect")):
+        return annot
+    if annot.page == 2:
+        raise RuntimeError("redrawn_where: page 3 is rotated")
+    x0, y0, x1, y1 = (float(v) for v in
+                      json.loads(after["Rect"]).strip("[]").split())
+    return R.PageAnnotation(annot.page, annot.kind, [
+        (min(x0, x1), 792 - max(y0, y1), max(x0, x1), 792 - min(y0, y1))])
+
+
 def promised(mode, before, after):
     """`after`'s author and date as `mode` promises against `before`."""
     if after is None:
@@ -23040,7 +23057,10 @@ def _(tool, mode):
     and date as the mode promises; (d) a FreeText redrawn, its /RC gone,
     its READ rect within NEAR_PT; (e) the same op resent is orphaned
     "edited" under keep, "another" under the default and claim
-    (OWN_WRITE_LEAVES). Red on master: (b), (c) on own /AP, /Rotate 90 and
+    (OWN_WRITE_LEAVES). Since R-RECT a mark reads at its /Rect, so on
+    1.28.5 a FreeText whose /Rect the redraw rewrote (callout, cloudy)
+    reads at the new one in (c) and (d), and its resend is "another" under
+    every mode (redrawn_where). Red on master: (b), (c) on own /AP, /Rotate 90 and
     no /AP (update() writes mupdf's /AP and /Rect), (e) under keep on own
     /AP. Reverts: R2 setters for non-FreeText -- (b), (c) on own /AP and
     /Rotate 90, (e) under keep on 1.28.5; R3 FreeText raw -- (d); R4 each
@@ -23082,16 +23102,19 @@ def _(tool, mode):
             if keys != want:
                 bad["b"].append((label, sorted(keys), sorted(want)))
             reread = after.get((a.page, a.obj))
-            if not (near_rects(a, reread) and promised(mode, a, reread)
+            where = redrawn_where(tool, a, b0, b1)
+            if not (near_rects(where, reread) and promised(mode, a, reread)
                     and reread.contents == text):
                 bad["c"].append((label, reread and (reread.rects,
                                                     reread.author,
                                                     reread.when)))
             if a.kind == "FreeText" and not (
                     "AP.N.bytes" in changed(b0, b1) and "RC" not in b1
-                    and near_rects(a, reread)):
+                    and near_rects(where, reread)):
                 bad["d"].append(label)
-            if why.get(a.obj) != want_why:
+            # A FreeText the redraw moved fits its old record nowhere: its
+            # resend is "another" under every mode (OWN_WRITE_LEAVES too).
+            if why.get(a.obj) != (want_why if where is a else "another"):
                 bad["e"].append((label, why.get(a.obj)))
         print("%s %s: %d marks; %r" % (tag, group, len(marks), bad))
         check("%s %s: (a) no orphan, each mark's file text is what was "
@@ -23102,7 +23125,8 @@ def _(tool, mode):
               "and date as the mode promises" % (tag, group), not bad["c"],
               repr(bad["c"][:3]))
         if group == "FreeTexts":
-            check("%s %s: (d) redrawn, its /RC gone, its read rect kept"
+            check("%s %s: (d) redrawn, its /RC gone, its read rect at "
+                  "its /Rect"
                   % (tag, group), not bad["d"], repr(bad["d"]))
         check("%s %s: (e) the op resent is orphaned %r" % (tag, group,
                                                            want_why),

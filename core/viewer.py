@@ -2708,7 +2708,9 @@ ORPHAN_CAUSES = {
 # ("edited"; "keep" with an author), and the date and author too
 # ("another": the default and "claim"), never the place PdfPane reads (the
 # raw write; a FreeText's redraw keeps its read rect, measured on 1.23.10
-# and 1.28.5); a removal leaves no object ("gone"). Never "hidden"
+# and 1.28.5, but for one whose /Rect 1.28.5's redraw rewrites, a callout
+# or a cloudy box: "another" under every mode, R-RECT); a removal leaves no
+# object ("gone"). Never "hidden"
 # (PdfPane writes no /F), "locked" (nor its locks), nor "undrawn": found()
 # tests it after the record and the text, and an own write that left a
 # mark painting nothing changed its text, so it reads "edited" or
