@@ -1951,10 +1951,14 @@ def from_tool(spec, path, pdf=None):
     what TeX recorded, and for `pdf` built inside WSL that is a /home/...
     path (R-SYNCMAP, attack6-cross C4): it maps by the PDF's own
     distribution, never raising, so input_path's sibling fallback still
-    runs. A printed UNC path, a Windows path, and any path of a PDF that
-    is not inside WSL stay as printed.
+    runs. On Windows a /mnt/<l>/... path is its drive, whatever the PDF
+    (the review's F-B1: a drive PDF built inside WSL); off Windows it is a
+    path of this system. A printed UNC path, a Windows path, and a /home/...
+    path of a PDF that is not inside WSL stay as printed.
     """
     if spec.mode != "wsl":
+        if sys.platform == "win32" and R._MNT_RE.match(path):
+            return wsl_to_win(path)
         unc = R._wsl_unc(pdf) if pdf and path.startswith("/") \
             and not R._wsl_unc(path) else None
         if unc is None:

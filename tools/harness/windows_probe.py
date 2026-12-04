@@ -181,6 +181,7 @@ def click(spec, pdf, recorded):
             mock.patch.object(V, "open_source",
                               lambda w, path, *a: opened.append(path)), \
             mock.patch.object(V.sublime, "active_window", lambda: object()), \
+            mock.patch.object(V.sys, "platform", "win32"), \
             mock.patch.object(synctex, "newest_sidecar",
                               lambda p: ntpath.splitext(p)[0]
                               + ".synctex.gz"), \
@@ -224,7 +225,27 @@ SYNCMAP = [
      "/home/u/proj/./main.tex",
      r"\\wsl.localhost\NoSuchDistro-F15\home\u\proj\main.tex",
      "PdfPane: main.tex:12"),
+    # The review's arms (premaster/review.md B.2, F-B1): a /mnt/<l> path
+    # from a native synctex is its drive whatever the PDF is.
+    ("a drive PDF built in WSL: a /mnt/c sibling", NATIVE,
+     r"C:\Users\x\doc\guide.pdf", "/mnt/c/Users/x/doc/./guide.tex",
+     r"C:\Users\x\doc\guide.tex", "PdfPane: guide.tex:12"),
+    ("a drive PDF built in WSL: /mnt/c elsewhere (F-B1)", NATIVE,
+     r"C:\Users\x\doc\guide.pdf", "/mnt/c/Users/x/notes/./a.tex",
+     r"C:\Users\x\notes\a.tex", "PdfPane: a.tex:12"),
+    ("a \\wsl$ PDF", NATIVE,
+     r"\\wsl$\Debian\home\u\proj\build\main.pdf",
+     "/home/u/proj/./chapters/one.tex",
+     r"\\wsl.localhost\Debian\home\u\proj\chapters\one.tex",
+     "PdfPane: one.tex:12"),
+    ("a long-prefix UNC PDF", NATIVE,
+     r"\\?\UNC\wsl.localhost\Debian\home\u\proj\build\main.pdf",
+     "/home/u/proj/./chapters/one.tex",
+     r"\\wsl.localhost\Debian\home\u\proj\chapters\one.tex",
+     "PdfPane: one.tex:12"),
 ]
+DEBIAN_FILES |= {r"\\wsl$\Debian\home\u\proj\build\main.pdf",
+                 r"C:\Users\x\doc\guide.tex"}
 real_spec = V._synctex_spec, V._synctex_probed
 try:
     for label, spec, pdf, recorded, want_open, want_line in SYNCMAP:
@@ -233,6 +254,13 @@ try:
               got == (want_open, want_line), repr(got))
 finally:
     V._synctex_spec, V._synctex_probed = real_spec
+# Off Windows (Linux, or Sublime inside WSL) /mnt/c/... is a path of this
+# system: a native synctex's stays as printed. Revert: F-B1's map with no
+# platform test.
+with mock.patch.object(V.sys, "platform", "linux"):
+    linux = V.from_tool(NATIVE, "/mnt/c/x/notes/a.tex", "/mnt/c/x/doc.pdf")
+check("R-SYNCMAP off Windows a native synctex's /mnt/c path stays",
+      linux == "/mnt/c/x/notes/a.tex", repr(linux))
 
 print("")
 print("RESULT:", "PASS" if not FAILURES else "FAIL -- %s" % ", ".join(FAILURES))
