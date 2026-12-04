@@ -962,7 +962,10 @@ job in flight — that is how the links race above was reproduced.
   counted against the Viewer whose turn of the real `_tick` made it; its
   own windows (FakeWindow: one group, the selected sheets in sight). I1
   nine hidden laid-out tabs make <= 1 call each a tick, I2 the in-sight
-  tab's still tick <= 19 (46 each on 6e9c01b); pins I3 a clone in sight
+  tab's still tick <= 14 (46 each on 6e9c01b, 19 on a6a4c87, 13 since
+  round 2), I12 the tick's settings come from a cache the change event
+  empties, I13 one viewport extent read a poll, I14 the slow beat asks no
+  is_valid; pins I3 a clone in sight
   polls its hidden tab, I4 the leaving tick takes the last scroll, I5/I6
   the slow beat's repair and disk tick within 7 ticks, I7 a hidden tab
   closed with no hook handed over in one tick, I8 a jump into a hidden
@@ -983,7 +986,10 @@ job in flight — that is how the links race above was reproduced.
   plugin reload hands its held carry on unchanged, L7 its close reads
   nothing, L8 a carried Find All list's Enter opens and lands on the row,
   L9 a rename while asleep is followed and a deletion keeps the tab, L10
-  the tick runs with only asleep Viewers. On 6e9c01b every row whose
+  the tick runs with only asleep Viewers, L11 an open queued on a load
+  that fails is told (V-1), L12 an asleep tab's carried password reaches
+  its heir (V-2), L13 a release event passes an asleep tab's ask by
+  (V-3). On 6e9c01b every row whose
   setup needs an asleep tab is red at that precondition.
 
 ## Why this is not in `tests/`

@@ -123,7 +123,10 @@ a tab (design 1's trace on 6e9c01b; 12.8 % of a core for ten tabs). And a restar
   the disk tick. A Viewer with no layout gets liveness only.
 - A full poll reads the tab's `is_valid()` and `buffer_is_ours()` once (R, its own thread, that poll only);
   `rows_laid` asks fresh; the notes share a place's viewport between `reader_position` and `reader_anchor` only.
-- idle_probe: a hidden tab 0.33 calls a tick (46 before), the tab in sight 19 (46 before).
+- Round 2 (branch `idle-lazy-053`): the tick's three settings (poll_ms, cache_budget_mb, prefetch_pages) come from
+  a cache the settings' change event empties (C1); a place's viewport extent is read once a poll (C2); the slow beat
+  takes the tab's validity from S (C3).
+- idle_probe: a hidden tab 0.17 calls a tick (46 before), the tab in sight 13 (46 before), S 6.
 
 **#6, sleep until seen** (his decision 2026-12-02, "Yes, load on first view").
 - `attach(view, restored=True)` (rebuild_views, loaded_keyed) sleeps a tab no view of whose buffer is in sight and
@@ -134,6 +137,9 @@ a tab (design 1's trace on 6e9c01b; 12.8 % of a core for ten tabs). And a restar
   verdict outside the save net (W4: print, find presses) and at Find All's Enter (W5). The wake re-runs attach, so
   every check is judged then; a woken load that fails is kept, never closed (his question 1, open).
 - Marked tabs never sleep (his question 2, open): the save net never meets an asleep Viewer.
+- Round 2 (the review's V-1 to V-3): an open queued on a landing is posted when the Viewer closes instead (its caller
+  says its own line); `held_password()` hands an asleep tab's carried password to its heir; a release event passes
+  an asleep tab's pending ask by.
 
 **Declared (class 3, one line each):**
 - **X-IDLE-REFIT:** a hidden tab refits at its first sight after a window resize, showing old-width pages for one
@@ -142,7 +148,7 @@ a tab (design 1's trace on 6e9c01b; 12.8 % of a core for ten tabs). And a restar
   waits until then.
 - **X-IDLE-TWO-IN-SIGHT:** the idle cost grows by about 0.5 % per PDF in sight (INFERRED).
 
-**Built:** rows I1-I11 (`tools/harness/idle_probe.py`) and L1-L10 (`tools/harness/sleep_probe.py`). The rig's
+**Built:** rows I1-I14 (`tools/harness/idle_probe.py`) and L1-L13 (`tools/harness/sleep_probe.py`). The rig's
 measurements (design section 7: the idle share, restore) are still to run.
 
 ## The drawn window (prototype): only the pages near sight carry a phantom  *(built 2026-12-02, branch `window`)*
