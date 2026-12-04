@@ -2720,9 +2720,9 @@ ORPHAN_CAUSES = {
 # ("edited"; "keep" with an author), and the date and author too
 # ("another": the default and "claim"), never the place PdfPane reads (the
 # raw write; a FreeText's redraw keeps its read rect, measured on 1.23.10
-# and 1.28.5, but for one whose /Rect 1.28.5's redraw rewrites, a callout
-# or a cloudy box: "another" under every mode, R-RECT); a removal leaves no
-# object ("gone"). Never "hidden"
+# and 1.28.5, but moves the place a record is matched by where 1.28.5's
+# redraw rewrites its /Rect, a callout or a cloudy box: "another" under
+# every mode, R-RECT); a removal leaves no object ("gone"). Never "hidden"
 # (PdfPane writes no /F), "locked" (nor its locks), nor "undrawn": found()
 # tests it after the record and the text, and an own write that left a
 # mark painting nothing changed its text, so it reads "edited" or
@@ -9835,7 +9835,31 @@ class Viewer:
         """
         if not annot.serial:
             annot.serial = uuid.uuid4().hex
+        # Into the PDF's own space now, through the page this tool shows
+        # him (R-RECT): the place is what the flush writes, whichever
+        # mutool writes it.
+        ctm = self._page_ctm(annot.page)
+        if annot.place is None and ctm:
+            annot.place = [R.to_place(r, ctm) for r in annot.rects]
         self._push(PendingMark("add", annot))
+
+    def _page_ctm(self, page):
+        """Page `page`'s transform as this tab's mutool gives it
+        (PageBox.ctm), or None."""
+        boxes = self.layout.boxes if self.layout is not None else ()
+        # getattr: a layout of stand-in boxes carries none.
+        return (getattr(boxes[page], "ctm", None)
+                if 0 <= page < len(boxes) else None)
+
+    def _drawn_here(self, marks):
+        """Each addition among `marks` drawn on this tool's page: its rects
+        its place through the page's transform (R-RECT). One restored after
+        a mutool change was drawn on the other tool's page."""
+        for mark in marks:
+            ctm = self._page_ctm(mark.annot.page)
+            if mark.op == "add" and mark.annot.place is not None and ctm:
+                mark.annot.rects = [R.to_page(p, ctm)
+                                    for p in mark.annot.place]
 
     def _push(self, mark):
         """Queue one change and make the tab say so."""
@@ -10492,6 +10516,7 @@ class Viewer:
                 "PdfPane: %d unsaved change(s) from an older PdfPane cannot "
                 "be applied -- the console lists them" % old)
         before = {mark.annot.page for mark in self.pending}
+        self._drawn_here(restored + self.undone)
         self.pending = restored
         # Their pages' bands are baked into the html, and _loaded runs this
         # after its first push: drop those memos and redraw, as every other
@@ -18688,7 +18713,9 @@ _CARRY = (
     # ctrl+z claims nothing about those marks after a reload either.
     ("unconfirmed", lambda v: [list(i) for i in v.unconfirmed
                                if i is not None]),
-    ("boxes", lambda v: [list(b.as_tuple()) for b in v.layout.boxes]
+    # Each box with its transform last (PageBox's sixth argument, R-RECT).
+    ("boxes", lambda v: [list(b.as_tuple()) + [list(b.ctm) if b.ctm else None]
+                         for b in v.layout.boxes]
      if v.layout is not None else None),
     ("stamp", lambda v: v.geometry_stamp),
     # The claim, its counter and the state's name (the declined-reload

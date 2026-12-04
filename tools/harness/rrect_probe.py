@@ -1,15 +1,19 @@
-"""R-RECT: a mark's rect is the file's own /Rect, the same whichever mutool
-reads it (docs/PLAN.md, "A mark's rect is its own /Rect").
+"""R-RECT: a mark's record lives in the PDF's own space, the same whichever
+mutool reads or writes it (docs/PLAN.md, "A mark's record lives in the PDF's
+own space").
 
 The tab books every pending removal and edit against the record it read the
 mark as, and the flush script orphans an op whose mark no longer fits it.
-mutool 1.23.10 and 1.28.5 read the rect of many marks differently through
-getRect() -- 1.28.5 takes /RD off every boxed kind, and the two synthesize a
-mark without /AP differently -- so when the mutool changed between the read
-and the save (an upgrade, the Windows tool against the WSL one, pending marks
+mutool 1.23.10 and 1.28.5 give a mark's rect differently -- 1.28.5's
+getRect() takes /RD off every boxed kind, the two synthesize a mark without
+/AP differently, and where a CropBox reaches past its MediaBox their page
+transforms differ -- so when the mutool changed between the read and the
+save (an upgrade, the Windows tool against the WSL one, pending marks
 restored after a restart), the flush said "changed by another program" and
-wrote none of those ops. readMark now reads the /Rect through the page's
-transform, for every kind that has a rect on either tool.
+wrote none of those ops, and an addition was written in the other tool's
+page. Now every record carries its place, the file's own /Rect or quads,
+which is what it is matched by and what an addition is written from; the
+rects are each tool's own, for drawing.
 
 Tool A reads, tool B writes: A and B the two mutools, both directions, each
 mixed save beside B's own save of the same ops made on B's own read (the
@@ -35,10 +39,20 @@ control). Every row on every fixture below.
   RT10 the rule itself, on each tool (1.23.10 without PDFPANE_MUTOOL_WIN
        too): every mark of the hand-written fixtures has the place its
        /Rect or quad has as written -- the first four entries, an indirect
-       one resolved, any other 0 -- and reads that through its page's
-       transform on this tool (PAGE_CTM: from the page's boxes, /Rotate
-       and /UserUnit; where the CropBox reaches past the MediaBox, 1.28.5's
-       cut to it); a kind outside BOXED without quads reads nothing
+       one resolved, any other 0; a kind outside BOXED without quads reads
+       nothing, and 3D and RichMedia are marks on both. The rects (each
+       tool's own page, for drawing) are not pinned.
+  RT11 additions across tools: tool A's tab makes a Highlight and a Text
+       on every page of `addx` (plain, rotated, /UserUnit, offset and the
+       crop pages) through Viewer.add_pending; tool B's tab takes them
+       back from the mirror (_load_pending) and writes them
+       (write_pending). B draws each on its own page (its place through
+       PAGE_CTM for B), and the Highlight's /QuadPoints in the file --
+       read by the probe's own raw dump, never readMark -- are where he
+       made it on A's page, through A's transform, and the Text's /Rect
+       (its icon sized by the writer) holds the centre of where he made it (PAGE_CTM: from the
+       page's boxes, /Rotate and /UserUnit; where the CropBox reaches past
+       the MediaBox, 1.28.5's cut to it)
 
 RT5 and RT6 are guards, not pins: they compare one tool's save with itself,
 so they are green on master and on every one-line revert of R-RECT.
@@ -427,13 +441,10 @@ PAGE_CTM = {
                   "1.28.5": (0, -1, -1, 0, 792, 612)},
     "a4crop": {"1.23.10": (1, 0, 0, -1, 0, 842),
                "1.28.5": (1, 0, 0, -1, 0, 792)},
-    "every p1": (0, 2, 2, 0, -60, -40)}
+}
 BOXED = ("Text", "FreeText", "Square", "Circle", "Stamp", "Caret",
          "FileAttachment", "Sound", "Redact", "Movie", "3D", "RichMedia")
 MARKUP = ("Highlight", "Underline", "Squiggly", "StrikeOut")
-ANY = "any"     # a rect RT10 does not pin: getRect()'s empty rect
-
-
 def page_ctm(pname, version):
     ctm = PAGE_CTM[pname]
     return ctm[version] if isinstance(ctm, dict) else ctm
@@ -456,45 +467,43 @@ def through(entries, ctm):
     return (min(xs), min(ys), max(xs), max(ys))
 
 
-def expected(name, version):
-    """{contents: (its place, its rect on `version`), or None for a mark
-    that reads no rect} of a hand-written fixture, or None for a fixture
-    RT10 does not cover."""
-    def at(entries, pname):
-        return (normal(entries), through(entries, page_ctm(pname, version)))
+def expected(name):
+    """{contents: its place (normal), or None for a mark that reads no
+    rect} of a hand-written fixture, or None for a fixture RT10 does not
+    cover. The place is the PDF's own space: the same on every tool."""
     if name in ("rrect", "crop"):
-        return {"%s %s" % (pname, mark): at(rect, pname)
+        return {"%s %s" % (pname, mark): normal(rect)
                 for pname, _e in (RRECT_PAGES if name == "rrect"
                                   else CROP_PAGES)
                 for mark, _s, rect, _rd, _ap, _x in RRECT_MARKS}
     if name in ("nord", "nord-oc"):
-        return {"%s %s" % (pname, mark): at(rect, pname)
+        return {"%s %s" % (pname, mark): normal(rect)
                 for pname in ("r0", "r90")
                 for mark, _s, rect, _ap, _x in NORD_MARKS}
     if name == "indirect":
-        return {"an indirect rect": at((100, 600, 200, 660), "r0"),
-                "an indirect number": at((100, 500, 200, 560), "r0"),
-                "a plain neighbour": at((300, 500, 400, 560), "r0")}
+        return {"an indirect rect": normal((100, 600, 200, 660)),
+                "an indirect number": normal((100, 500, 200, 560)),
+                "a plain neighbour": normal((300, 500, 400, 560))}
     if name == "shapes":
-        return {"five numbers": at((100, 600, 200, 660), "r90"),
-                "a name in it": at((300, 0, 400, 660), "r90"),
-                "a null in it": at((100, 0, 400, 560), "r90"),
-                "three numbers": at((100, 400, 200), "r90"),
-                "an array in it": at((), "r90"),
-                "a number for a rect": ((0, 0, 0, 0), ANY),
-                "no rect": ((0, 0, 0, 0), ANY),
-                "a plain note": at((300, 400, 320, 420), "r90")}
+        return {"five numbers": normal((100, 600, 200, 660)),
+                "a name in it": normal((300, 0, 400, 660)),
+                "a null in it": normal((100, 0, 400, 560)),
+                "three numbers": normal((100, 400, 200)),
+                "an array in it": normal(()),
+                "a number for a rect": (0, 0, 0, 0),
+                "no rect": (0, 0, 0, 0),
+                "a plain note": normal((300, 400, 320, 420))}
     if name == "icons":
         want = {"unknown subtype": None, "no subtype": None}
         for size in (10, 18, 20, 24, 40):
             for column, kind in enumerate(ICON_KINDS):
                 x, y = 20 + 100 * column, 100 + size * 3
-                want["%s no /AP %d pt" % (kind, size)] = at(
-                    (x, y, x + size, y + size), "r0")
+                want["%s no /AP %d pt" % (kind, size)] = normal(
+                    (x, y, x + size, y + size))
         return want
     if name == "every":
         want = {}
-        for pname, page in (("p0", "r0"), ("p1", "every p1")):
+        for pname in ("p0", "p1"):
             count, top = 0, 20
             for kind in EVERY_KINDS:
                 for ap in ("ap", "noap"):
@@ -504,39 +513,174 @@ def expected(name, version):
                             top += 6
                         count += 1
                         want["%s %s %s %s" % (pname, kind, ap, rd)] = (
-                            at((x, top, x + 100, top + 5), page)
+                            normal((x, top, x + 100, top + 5))
                             if kind in BOXED or kind in MARKUP else None)
         return want
     return None
 
 
 def rule_rows(name, version, marks):
-    """RT10 on one tool's read of fixture `name`."""
-    want = expected(name, version)
+    """RT10 on one tool's read of fixture `name`: the places, and which
+    marks there are -- never the rects, which are each tool's own page."""
+    want = expected(name)
     if want is None:
         return
     got = {a.contents: a for a in marks.values()}
-
-    def near(a, b):
-        return all(abs(x - y) <= 1e-3 for x, y in zip(a, b))
     bad = []
-    for contents, shape in want.items():
+    for contents, place in want.items():
         annot_ = got.get(contents)
-        if shape is None:
+        if place is None:
             if annot_ is not None:
                 bad.append((contents, "read", annot_.rects))
             continue
-        place, rect = shape
         # getattr: a code base without places fails here, not raises.
         places = getattr(annot_, "place", None) or ()
         if annot_ is None or len(annot_.rects) != 1 or len(places) != 1 \
-                or not near(places[0], place) \
-                or (rect is not ANY and not near(annot_.rects[0], rect)):
-            bad.append((contents, annot_ and (places, annot_.rects),
-                        (place, rect)))
-    check("RT10 %s on %s: every mark has its /Rect's or quad's place and "
-          "reads it through its page's transform (%d marks)"
-          % (name, version, len(want)), not bad, repr(bad[:4]))
+                or any(abs(x - y) > 1e-3 for x, y in zip(places[0], place)):
+            bad.append((contents, annot_ and places, place))
+    check("RT10 %s on %s: every mark has its /Rect's or quad's place, as "
+          "written (%d marks)" % (name, version, len(want)), not bad,
+          repr(bad[:4]))
+
+
+# ------------------------------------------- RT11: additions across tools
+
+# The file's raw annotations, by an instrument of the probe's own (never
+# readMark): page, subtype, contents, /Rect and /QuadPoints as written.
+RAW_JS = r"""
+var d = Document.openDocument(scriptArgs[0]);
+for (var i = 0; i < d.countPages(); i++) {
+	var arr = d.findPage(i).get("Annots");
+	if (!arr || !arr.isArray()) continue;
+	for (var j = 0; j < arr.length; j++) {
+		var o = arr.get(j).resolve();
+		var q = o.get("QuadPoints"), r = o.get("Rect");
+		print("RAW\t" + i + "\t" + o.get("Subtype") + "\t" +
+		      JSON.stringify(String(o.get("Contents"))) + "\t" +
+		      (r ? r.toString() : "") + "\t" + (q ? q.toString() : ""));
+	}
+}
+"""
+
+
+def raw_marks(pdf):
+    """[(page, subtype, contents, rect numbers, quad numbers)] of `pdf`."""
+    rc, out, err = REAL._run_js(RAW_JS, pdf)
+    if rc != 0:
+        raise RuntimeError("raw dump: %r %r" % (rc, err[-300:]))
+    got = []
+    for line in out.splitlines():
+        if line.startswith("RAW\t"):
+            _t, page, sub, contents, rect, quads = line.split("\t", 5)
+            numbers = [[float(v) for v in t.strip("[]").split()] if t.strip()
+                       else [] for t in (rect, quads)]
+            got.append((int(page), sub.lstrip("/"), json.loads(contents),
+                        numbers[0], numbers[1]))
+    return got
+
+
+ADD_PAGES = [p for p in RRECT_PAGES if p[0] in ("r0", "r90", "uu2", "offset")] \
+    + CROP_PAGES
+HIGHLIGHT_AT = (100.0, 100.0, 200.0, 130.0)     # on the page he sees
+NOTE_AT = (300.0, 300.0, 318.0, 318.0)
+
+
+def to_place(rect, ctm):
+    """The probe's own inverse: a page rect back through `ctm`."""
+    a, b, c, d, e, f = ctm
+    det = a * d - b * c
+    points = [(rect[0], rect[1]), (rect[2], rect[1]), (rect[0], rect[3]),
+              (rect[2], rect[3])]
+    xs = [(d * (x - e) - c * (y - f)) / det for x, y in points]
+    ys = [(-b * (x - e) + a * (y - f)) / det for x, y in points]
+    return (min(xs), min(ys), max(xs), max(ys))
+
+
+def tab(tool, pdf):
+    """A Viewer of `pdf` under `tool`, laid out by that tool's geometry."""
+    from PdfPane.core.layout import Layout
+    from buffer_view import BufferView      # the harness's tab view
+
+    class Tab(BufferView):
+        """A tab with its file and the scratch flag (save_text_probe's)."""
+
+        def __init__(self, path):
+            BufferView.__init__(self)
+            self.path, self.scratch = path, True
+
+        def file_name(self):
+            return self.path
+
+        def name(self):
+            return os.path.basename(self.path)
+
+        def set_scratch(self, flag):
+            self.scratch = flag
+
+        def is_scratch(self):
+            return self.scratch
+
+        def is_dirty(self):
+            return not self.scratch
+    viewer = V.Viewer(Tab(pdf), pdf, tool)
+    viewer.layout = Layout(tool.geometry(pdf), chrome=24.0)
+    return viewer
+
+
+def addition_rows(a_version, b_version, pdf):
+    """RT11: tool A's tab makes a Highlight and a Text on every page; tool
+    B's tab takes them back from the mirror (_load_pending) and writes
+    them (write_pending)."""
+    made = tab(TOOLS[a_version], pdf)
+    for page in range(len(ADD_PAGES)):
+        made.add_pending(R.PageAnnotation(page, "Highlight", [HIGHLIGHT_AT],
+                                          "", (1.0, 0.8, 0.0)))
+        made.add_pending(R.PageAnnotation(page, "Text", [NOTE_AT],
+                                          "note p%d" % page, (1.0, 1.0, 0.0)))
+    items = json.loads(json.dumps(made.view.settings().get("pdf_pane_pending")))
+    written = os.path.join(ROOT, "work", "added.pdf")
+    shutil.copy(pdf, written)
+    taken = tab(TOOLS[b_version], written)
+    taken.view.settings().set("pdf_pane_pending", items)
+    taken._load_pending()
+    tag = "made on %s, written by %s" % (a_version, b_version)
+    drawn = []
+    for mark in taken.pending:
+        pname = ADD_PAGES[mark.annot.page][0]
+        at = HIGHLIGHT_AT if mark.annot.kind == "Highlight" else NOTE_AT
+        want = through(to_place(at, page_ctm(pname, a_version)),
+                       page_ctm(pname, b_version))
+        if any(abs(x - y) > 1e-3 for x, y in zip(mark.annot.rects[0], want)):
+            drawn.append((pname, mark.annot.kind, mark.annot.rects[0], want))
+    check("RT11 %s: B draws each restored addition on its own page" % tag,
+          len(taken.pending) == 2 * len(ADD_PAGES) and not drawn,
+          repr((len(taken.pending), drawn[:3])))
+    V.write_pending(TOOLS[b_version], written, None, taken.pending,
+                    "RT Tester", "keep", w1=False)
+    raw = raw_marks(written)
+    bad = []
+    for page, (pname, _e) in enumerate(ADD_PAGES):
+        want = to_place(HIGHLIGHT_AT, page_ctm(pname, a_version))
+        quads = [q for p, sub, _c, _r, q in raw
+                 if p == page and sub == "Highlight"]
+        got = (min(quads[0][0::2]), min(quads[0][1::2]), max(quads[0][0::2]),
+               max(quads[0][1::2])) if len(quads) == 1 else None
+        if got is None or any(abs(x - y) > 1e-3 for x, y in zip(got, want)):
+            bad.append((pname, "Highlight", got, want))
+        # A Text's icon is sized by the tool that writes it (row 1580: by
+        # /UserUnit; 1.23.10 and 1.28.5 differently), as in any save: its
+        # /Rect holds the centre of where he made it.
+        made_at = to_place(NOTE_AT, page_ctm(pname, a_version))
+        centre = ((made_at[0] + made_at[2]) / 2, (made_at[1] + made_at[3]) / 2)
+        rects = [normal(r) for p, sub, _c, r, _q in raw
+                 if p == page and sub == "Text"]
+        if len(rects) != 1 or not (
+                rects[0][0] <= centre[0] <= rects[0][2]
+                and rects[0][1] <= centre[1] <= rects[0][3]):
+            bad.append((pname, "Text", rects, centre))
+    check("RT11 %s: each Highlight's /QuadPoints are where he made it, in "
+          "the PDF's own space, and each Text's /Rect holds its centre"
+          % tag, not bad, repr(bad[:3]))
 
 
 def blank(path):
@@ -836,6 +980,32 @@ def controls(fixture_paths, versions):
               "(kinds, nord, rrect)" % version, not mine, repr(mine[:3]))
 
 
+def additions(versions):
+    """RT11 for every pair of `versions` (A makes, B writes); a pair
+    needing the absent 1.28.5 prints NOT RUN."""
+    pdf = write_pdf(os.path.join(ROOT, "addx.pdf"),
+                    [(entries, []) for _n, entries in ADD_PAGES])
+    for a_version in ("1.23.10", "1.28.5"):
+        for b_version in ("1.23.10", "1.28.5"):
+            tag = "made on %s, written by %s" % (a_version, b_version)
+            if a_version not in versions or b_version not in versions:
+                say("RT11 %s: NOT RUN (no mutool 1.28.5; PDFPANE_MUTOOL_WIN "
+                    "unset)" % tag)
+                NOT_RUN.append("RT11 " + tag)
+                continue
+            failed = len(FAIL)
+            try:
+                addition_rows(a_version, b_version, pdf)
+            except Exception as error:
+                if interop.down(error):
+                    del FAIL[failed:]
+                    say("RT11 %s: NOT RUN (interop down) %r" % (tag, error))
+                    INTEROP_DOWN.append("RT11 " + tag)
+                else:
+                    traceback.print_exc()
+                    check("RT11 %s ran to its end" % tag, False, repr(error))
+
+
 def main():
     os.makedirs(os.path.join(ROOT, "work"))
     paths = fixtures()
@@ -850,6 +1020,7 @@ def main():
                 NOT_RUN.append(name)
                 rule_rows(name, "1.23.10", read(REAL, paths[name]))
         controls(paths, ["1.23.10"])
+        additions(["1.23.10"])
     else:
         TOOLS["1.28.5"] = win
         for name, src in paths.items():
@@ -874,10 +1045,11 @@ def main():
                 raise
             say("RT9 1.28.5: NOT RUN (interop down) %r" % (error,))
             INTEROP_DOWN.append("RT9")
+        additions(["1.23.10", "1.28.5"])
     say()
     if NOT_RUN:
         say("NOT RUN (no mutool 1.28.5; PDFPANE_MUTOOL_WIN unset): %d "
-            "fixture(s): %s" % (len(NOT_RUN), ", ".join(NOT_RUN)))
+            "row set(s): %s" % (len(NOT_RUN), ", ".join(NOT_RUN)))
     if INTEROP_DOWN:
         say("NOT RUN (interop down): %s" % ", ".join(INTEROP_DOWN))
     say("RESULT: %s" % ("PASS" if not FAIL else "FAIL -- %d: %s" % (

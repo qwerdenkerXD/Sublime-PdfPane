@@ -305,12 +305,15 @@ class PageAnnotation:
     mark's identity until it is written (uuid4().hex, given by the Viewer;
     M1), or None.
 
-    `place` is, for a mark read from a file, its rects in the PDF's own
-    space, one per rect: the /Rect or each quad as the file has them,
-    untransformed (R-RECT). `rects` are this mutool's page, which two
-    mutools give differently where a CropBox reaches past its MediaBox;
-    `place` is what a record is matched by (viewer.same_record, the
-    flush's fits()). None for a mark not read from a file.
+    `place` is its rects in the PDF's own space, one per rect, untransformed
+    (R-RECT): for a mark read from a file, the /Rect or each quad as the
+    file has them; for one the reader makes, his rects taken back through
+    the page's transform when he makes it (Viewer.add_pending). `rects`
+    are this mutool's page, for drawing only: two mutools give them
+    differently. `place` is what a record is matched by
+    (viewer.same_record, the flush's fits()) and what an addition is
+    written from. None for a mark from before places, or with no
+    transform to take it back through.
     """
 
     __slots__ = ("page", "kind", "rects", "contents", "colour",
@@ -381,14 +384,23 @@ class PageBox:
     rot is /Rotate, needed for the same reason and only for the same reason:
     the rasteriser has already applied it, but synctex has not, so a record
     has to be rotated into the rendered box's space before it means anything.
+
+    ctm is the page's transform as the mutool that read it gives it
+    (page.getTransform(): PDF space to this page, y down), or None where
+    the backend gave none. A mark the reader makes on the page goes into
+    the PDF's own space through it (R-RECT: to_place). Not part of the
+    box's equality: two mutools give one page different transforms where
+    its CropBox reaches past its MediaBox (MEASURED), and their boxes then
+    differ in size anyway.
     """
 
-    def __init__(self, w_pt, h_pt, ox_pt=0.0, oy_pt=0.0, rot=0):
+    def __init__(self, w_pt, h_pt, ox_pt=0.0, oy_pt=0.0, rot=0, ctm=None):
         self.w_pt = float(w_pt)
         self.h_pt = float(h_pt)
         self.ox_pt = float(ox_pt)
         self.oy_pt = float(oy_pt)
         self.rot = int(rot) % 360
+        self.ctm = tuple(float(v) for v in ctm) if ctm else None
 
     def __eq__(self, other):
         return (isinstance(other, PageBox) and
@@ -399,6 +411,27 @@ class PageBox:
 
     def __repr__(self):
         return "PageBox(%g, %g, %g, %g, rot=%d)" % self.as_tuple()
+
+
+def to_page(box, ctm):
+    """Box (x0, y0, x1, y1) through transform `ctm` (a, b, c, d, e, f), its
+    four corners: the page's box of it, normalized."""
+    a, b, c, d, e, f = ctm
+    corners = [(box[0], box[1]), (box[2], box[1]), (box[0], box[3]),
+               (box[2], box[3])]
+    xs = [a * x + c * y + e for x, y in corners]
+    ys = [b * x + d * y + f for x, y in corners]
+    return (min(xs), min(ys), max(xs), max(ys))
+
+
+def to_place(rect, ctm):
+    """A rect on the page back into the PDF's own space: through the inverse
+    of `ctm` (to_page's), normalized."""
+    a, b, c, d, e, f = ctm
+    det = a * d - b * c
+    inverse = (d / det, -b / det, -c / det, a / det,
+               (c * f - d * e) / det, (b * e - a * f) / det)
+    return to_page(rect, inverse)
 
 
 # ------------------------------------------------------------- subprocesses
@@ -3710,11 +3743,14 @@ if (locked) {
 			var r = o.getInheritable("Rotate");
 			if (r !== null && r !== undefined) rot = r.asNumber();
 		} catch (e) { }
+		/* The page's transform last (R-RECT: PageBox.ctm). */
+		var ctm = "";
+		try { ctm = " " + pg.getTransform().join(" "); } catch (e) { }
 		print("P " + (i + 1) +
 			" " + b[0] + " " + b[1] + " " + b[2] + " " + b[3] +
 			" " + mx0 + " " + my0 + " " + mx1 + " " + my1 +
 			" " + cx0 + " " + cy0 + " " + cx1 + " " + cy1 +
-			" " + rot);
+			" " + rot + ctm);
 	}
 	// Whether the document was repaired so far: the pages were read, the
 	// walk not begun. A repair line on stderr with REPAIRED 0 came from the
@@ -3758,31 +3794,21 @@ if (locked) {
 # the position in /Annots, which on verify.pdf page 16 holds Links and
 # Popups getAnnotations() skips (o5, MEASURED).
 #
-# The rect is the file's own /Rect through the page's transform, for the
-# kinds in BOXED, never getRect()'s reading of it (R-RECT, 2026-12-04): the
-# record an op is booked against must be the same whichever mutool reads it
-# next, and getRect() is not. MEASURED on 1.23.10 and 1.28.5 (docs/PLAN.md,
-# "A mark's rect is its own /Rect"): 1.28.5's is the /Rect less /RD on
-# every kind that answers, inverted where /RD exceeds the rect, 1.23.10's
-# the /Rect; without /AP a Square or Circle grows by half its border on
-# 1.23.10 and shrinks on 1.28.5, and a Text, FileAttachment or Sound is an
-# 18 x 18 icon centred in the /Rect on 1.23.10 and the /Rect cut to 20 x 20
-# at its top-left on 1.28.5; 3D and RichMedia throw on 1.23.10. BOXED is
-# the kinds that answer getRect() on either tool; every other kind without
-# quads throws on both and reads no rect, as before. The /Rect is read as
-# mupdf reads it (an indirect array or number resolved, any other entry 0);
-# one that is not an array falls back to getRect(), whose empty rect both
-# tools give alike.
-#
-# The page's transform is NOT the same on both tools: where the CropBox
-# reaches past the MediaBox, 1.28.5 clips it to the MediaBox and 1.23.10
-# does not (MEASURED, the R-RECT review's F1: Letter media with an A4 crop,
-# f 842 against 900), and the quads move with it. So the rects -- what the
-# bands are drawn by, in this tool's page -- are not what a record is
-# matched by. Every line also carries the mark's PLACE: the same geometry
-# in the PDF's own space, untransformed -- its /Rect, or each of its
-# /QuadPoints' quads, read as mupdf reads them -- which same_record and the
-# flush's fits() compare. A /Rect that fell back to getRect() has the place
+# A record is matched by its PLACE, never by its rects (R-RECT, 2026-12-04;
+# docs/PLAN.md "A mark's record lives in the PDF's own space"): every line
+# carries, beside the rect, the same geometry in the PDF's own space,
+# untransformed -- the /Rect, or each quad of /QuadPoints, read as mupdf
+# reads them (an indirect array or number resolved, any other entry 0) --
+# which same_record and the flush's fits() compare. The rects are this
+# mutool's page, for drawing only, and two mutools give them differently
+# (MEASURED on 1.23.10 and 1.28.5): 1.28.5's getRect() is the /Rect less /RD
+# on every kind that answers, 1.23.10's the /Rect; without /AP a Square or
+# Circle and the icon kinds are synthesized differently; and where the
+# CropBox reaches past the MediaBox, 1.28.5 cuts the page to the MediaBox
+# and 1.23.10 does not, so every rect and quad moves. BOXED is the kinds
+# that answer getRect() on either tool: 3D and RichMedia throw on 1.23.10,
+# so there their rect is the /Rect through the page's transform -- a mark
+# on one tool is a mark on both. A /Rect that is not an array has the place
 # 0,0,0,0 on both tools.
 _READ_MARK_JS = r"""
 function boxOfQuad(q) {
@@ -3874,16 +3900,23 @@ function readMark(i, j, a, ctm) {
 		for (var k = 0; k < rects.length; k++)
 			place.push(boxOfQuad(padded(quads, 8 * k, 8)));
 	} else if (BOXED[kind] === 1) {
-		/* Its first four entries, the corners normalized (pdf_to_rect):
-		 * the box of the points (x0, y0) and (x1, y1), twice. */
+		/* The place: its /Rect's first four entries, the corners
+		 * normalized (pdf_to_rect) -- the box of the points (x0, y0) and
+		 * (x1, y1), twice. The rect: getRect(), this tool's own reading;
+		 * where it throws (3D, RichMedia on 1.23.10), the place through
+		 * the page's transform. */
 		var own = pdfNumbers(a, "Rect");
-		if (own && ctm) {
+		if (own) {
 			own = padded(own, 0, 4);
 			own = boxOfQuad(own.concat(own));
-			rects.push(through(own, ctm));
-			place.push(own);
-		} else try { rects.push(a.getRect()); place.push([0, 0, 0, 0]); }
-		catch (e) { }
+		}
+		var drawn = null;
+		try { drawn = a.getRect(); } catch (e) { drawn = null; }
+		if (!drawn && own && ctm) drawn = through(own, ctm);
+		if (drawn) {
+			rects.push(drawn);
+			place.push(own || [0, 0, 0, 0]);
+		}
 	}
 	var obj = 0;
 	try {
@@ -3986,9 +4019,9 @@ if (locked) {
 # every other key but /RC stay (its own popup's copies follow it) -- update() replaced another program's look and, on
 # mutool 1.23.10, moved its /Rect (raw-edit W1). A FreeText, whose look
 # mupdf draws from its text, is redrawn (setContents, update()), its READ
-# rect kept (measured, 1.23.10 and 1.28.5) -- but for one whose /Rect
-# 1.28.5's redraw rewrites (one with /RD: a callout, a cloudy box), which
-# reads at the new /Rect since R-RECT (_READ_MARK_JS).
+# rect kept (measured, 1.23.10 and 1.28.5). Its PLACE (R-RECT,
+# _READ_MARK_JS) moves where 1.28.5's redraw rewrites its /Rect (one with
+# /RD: a callout, a cloudy box): the walk books the new one.
 #
 # A removal or an edit names its mark by OBJECT NUMBER on the op's page
 # (M9), never by contents and never by index: master's key -- kind, exact
@@ -4009,8 +4042,9 @@ if (locked) {
 # its page loads, which is what the tab's record held, and any write
 # discards those appearances -- a found() after it read the file's raw /Rect
 # and orphaned the op as another program's (raw-edit W2-W4, no-update M3).
-# Since R-RECT (_READ_MARK_JS) a boxed mark is read from its own /Rect, which
-# no synthesized appearance moves; the one pass stays as it was.
+# Since R-RECT (_READ_MARK_JS) a record is matched by its place, the file's
+# own /Rect or quads, which no synthesized appearance moves; the one pass
+# stays as it was.
 #
 # After the save, the file is opened afresh in the same run and every entry
 # of each object edited or added is printed by readMark (M4, K7): what the
@@ -4274,16 +4308,29 @@ if (locked) {
 		}
 		var page = doc.loadPage(s.page);
 		var a = page.createAnnotation(s.kind);
+		/* Its place (the PDF's own space) through THIS tool's transform,
+		 * which the setters invert: the file gets the place, whichever
+		 * mutool the reader made it under (R-RECT). An addition from
+		 * before places goes by its rects, as before. */
+		var at = s.rects;
+		if (s.place) {
+			var ctm = pageTransform(page);
+			if (ctm) {
+				at = [];
+				for (var j = 0; j < s.place.length; j++)
+					at.push(through(s.place[j], ctm));
+			}
+		}
 		if (s.quads) {
 			var quads = [];
-			for (var j = 0; j < s.rects.length; j++) {
-				var r = s.rects[j];
+			for (var j = 0; j < at.length; j++) {
+				var r = at[j];
 				quads.push([r[0], r[1], r[2], r[1],
 				            r[0], r[3], r[2], r[3]]);
 			}
 			a.setQuadPoints(quads);
 		} else {
-			a.setRect(s.rects[0]);
+			a.setRect(at[0]);
 		}
 		if (s.colour) a.setColor(s.colour);
 		if (s.contents) a.setContents(s.contents);
@@ -6082,8 +6129,12 @@ class MuPdfBackend(Backend):
                 # mutool rasterises the CropBox whole, so the offsets have to
                 # be measured from the same rectangle. See _page_box.
                 rot = normalise_rotate(n[12] if len(n) > 12 else 0, snap=True)
-                boxes.append(_page_box(n[4:8], n[8:12], bounds=n[0:4],
-                                       rot=rot, clip_crop=False))
+                box = _page_box(n[4:8], n[8:12], bounds=n[0:4], rot=rot,
+                                clip_crop=False)
+                # The page's transform, when the line carries it (R-RECT).
+                ctm = [float(x) for x in f[15:21]]
+                box.ctm = tuple(ctm) if len(ctm) == 6 else None
+                boxes.append(box)
 
         name = os.path.basename(pdf)
         if not boxes or count is None:
@@ -6544,6 +6595,8 @@ class MuPdfBackend(Backend):
                 "kind": annot.kind,
                 "quads": annot.kind in _MARKUP_KINDS,
                 "rects": [[float(v) for v in r] for r in annot.rects],
+                "place": ([[float(v) for v in r] for r in annot.place]
+                          if annot.place is not None else None),
                 "colour": ([float(c) for c in annot.colour]
                            if annot.colour else None),
                 "contents": annot.contents or "",

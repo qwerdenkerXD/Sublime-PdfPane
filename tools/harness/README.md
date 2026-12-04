@@ -992,18 +992,21 @@ job in flight — that is how the links race above was reproduced.
   (V-3). On 6e9c01b every row whose
   setup needs an asleep tab is red at that precondition.
 
-- `rrect_probe.py` — **a mark's rect is its own /Rect, the same whichever
-  mutool reads it** (R-RECT, 2026-12-04, PLAN "A mark's rect is its own
-  /Rect"). Tool A reads, tool B writes -- mutool 1.23.10 and the
-  mutool.exe 1.28.5 `PDFPANE_MUTOOL_WIN` names, both directions -- on 12
-  fixtures made at the run (every subtype, /RD cases, page shapes, a
-  CropBox reaching past the MediaBox, marks without /AP, malformed
-  /Rects): RT1 K-READ, RT2 K-OPS, RT3 K-BOOK, RT4 K-AFTER, RT5 K-KEEP and
-  RT6 K-HEAD (guards: green on master), RT7/RT8 the restore through the
-  mirror, RT9 the instrument, RT10 the rule from the fixtures' own numbers,
-  the place and each tool's page (on 1.23.10 alone without the exe). Without the exe RT1-RT8 print NOT RUN;
-  a 1.28.5 call that fails of WSL's interop makes its fixture NOT RUN
-  (interop down). `rrect_probe.py nord shapes` runs those fixtures only.
+- `rrect_probe.py` — **a mark's record lives in the PDF's own space, the
+  same whichever mutool reads or writes it** (R-RECT, 2026-12-04, PLAN "A
+  mark's record lives in the PDF's own space"). Tool A reads, tool B
+  writes -- mutool 1.23.10 and the mutool.exe 1.28.5 `PDFPANE_MUTOOL_WIN`
+  names, both directions -- on 12 fixtures made at the run (every subtype,
+  /RD cases, page shapes, a CropBox reaching past the MediaBox, marks
+  without /AP, malformed /Rects): RT1 K-READ, RT2 K-OPS, RT3 K-BOOK, RT4
+  K-AFTER, RT5 K-KEEP and RT6 K-HEAD (guards: green on master), RT7/RT8
+  the restore through the mirror, RT9 the instrument, RT10 every mark's
+  place from the fixtures' own numbers, RT11 additions made on one tool's
+  page and written by the other (Viewer.add_pending, the mirror,
+  write_pending; checked by a raw dump of the file). Without the exe the
+  cross-tool rows print NOT RUN and RT10 and RT11's 1.23.10 pair run; a
+  1.28.5 call that fails of WSL's interop makes its rows NOT RUN (interop
+  down). `rrect_probe.py nord shapes` runs those fixtures only.
 
 ## Why this is not in `tests/`
 
