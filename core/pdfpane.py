@@ -5058,15 +5058,17 @@ class PdfPaneForwardSearchCommand(sublime_plugin.TextCommand):
             window = source.window() or sublime.active_window()
             view = V.find_view(window, target) if window else None
             viewer = V.for_view(view) if view is not None else None
-            if view is not None and viewer is None:
+            if view is None:
+                # The tab is gone: he closed it while it loaded (an open's
+                # ending is told at the close, the review's V-1). Nothing
+                # failed, so nothing is said (the re-review's R-1).
+                return
+            if viewer is None:
                 # L, and pin #7: a found tab with no Viewer (locked, kept)
                 # says its own line, and KEEPS the focus -- a locked one is
                 # asked there; keep_focus is not restored. (A loading one
                 # takes the search as before.)
                 return V.say_own_line(view)
-            if viewer is None:
-                return sublime.status_message(
-                    "PdfPane: could not open %s" % os.path.basename(target))
             def show():
                 # loud: this is a command the user pressed, so "it cannot
                 # work and here is why" belongs in front of them, not in the

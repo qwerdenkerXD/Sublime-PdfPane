@@ -1,5 +1,5 @@
 """A restored tab sleeps until it is seen (#6, the idle-lazy design, sections
-4 and 5): rows L1-L13 (L11-L13: the review's V-1 to V-3, round 2).
+4 and 5): rows L1-L14 (L11-L13: the review's V-1 to V-3, round 2; L14: the re-review's R-1).
 
 attach(view, restored=True) -- rebuild_views at a restart or a plugin
 reload, loaded_keyed for a project's tab -- sleeps a tab no view of whose
@@ -603,6 +603,78 @@ check("L13 (V-3) a release event passes asleep B's record by and releases "
       "asleep before %r, released %r, pending %r" % (
           was_asleep, [r.view_id for r in released],
           [r.view_id for r in pending]))
+
+# ======================================================================= L14
+# The re-review's R-1 (class 1): a forward search into an asleep B, and B's
+# tab closed by its hook while the woken load runs. V-1's close tells the
+# queued open; the forward search's ready then finds no tab, and must say
+# nothing -- "could not open b.pdf" would be false: nothing failed, he closed
+# it. (rereview/probes/rr_close_probe.py, arm X2.)
+import threading  # noqa: E402
+
+
+class GatedGeometry(GeometryBackend):
+    def __init__(self, gated, n=12):
+        GeometryBackend.__init__(self, n=n)
+        self.gated = gated
+        self.entered = threading.Event()
+        self.release = threading.Event()
+
+    def geometry(self, path, password=None, progress=None):
+        if os.path.basename(path) == self.gated:
+            self.entered.set()
+            self.release.wait(10)
+        return GeometryBackend.geometry(self, path, password, progress)
+
+
+class Tex(BufferView):
+    """A .tex view: the forward search's source."""
+    def __init__(self, path):
+        BufferView.__init__(self)
+        self._path = path
+
+    def file_name(self):
+        return self._path
+
+    def rowcol(self, point):
+        return (2, 0)
+
+
+gated = GatedGeometry("b.pdf")
+window, views, _b = world(["a.pdf", "b.pdf"], "a.pdf", backend=gated)
+b = views["b.pdf"]
+restart(views)
+was_asleep = asleep(b)
+tex = Tex(os.path.join(TMP, "main.tex"))
+window.add(tex, select=False)
+target = V.for_view(b).path
+real_resolve = V.resolve_pdf
+V.resolve_pdf = lambda window, tex_path, head, override: target
+try:
+    window.messages[:] = []
+    BAR.messages[:] = []
+    P.PdfPaneForwardSearchCommand(tex).run(None, line=3)
+    sublime.drain()
+    entered = gated.entered.wait(5)
+    before = len(list(window.messages) + list(BAR.messages))
+    window.remove(b)
+    listener.on_pre_close(sublime.fresh(b))
+    b.close()
+    listener.on_close(sublime.fresh(b))
+    sublime.drain()
+    gated.release.set()
+    wait(lambda: False, 1.0)
+    sublime.drain()
+    after = (list(window.messages) + list(BAR.messages))[before:]
+finally:
+    V.resolve_pdf = real_resolve
+    gated.release.set()
+false_line = [m for m in after if "could not open" in str(m)]
+check("L14 (R-1) a forward search into asleep B, B closed while it loads: "
+      "no \"could not open\" said",
+      was_asleep and entered and not false_line,
+      "asleep %r, load entered %r, said after the close %r" % (
+          was_asleep, entered, after))
 
 fresh_world()
 shutil.rmtree(TMP, ignore_errors=True)
