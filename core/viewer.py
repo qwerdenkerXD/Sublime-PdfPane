@@ -1936,7 +1936,7 @@ def to_tool(spec, path):
     return R.wsl_doc_path(path, "synctex", "synctex_path")
 
 
-def from_tool(spec, path):
+def from_tool(spec, path, pdf=None):
     """The reverse: a path synctex printed, back on the host's side.
 
     Only interesting on Windows, where synctex is usually the WSL binary. A
@@ -1946,9 +1946,20 @@ def from_tool(spec, path):
     caller of this runs inside the worker's try/except. The name is
     renderer's one cache, the D the same run's to_tool checked against
     (F15 C4), asked only for a path that needs it.
+
+    A native synctex (MiKTeX or TeX Live for Windows, found first) prints
+    what TeX recorded, and for `pdf` built inside WSL that is a /home/...
+    path (R-SYNCMAP, attack6-cross C4): it maps by the PDF's own
+    distribution, never raising, so input_path's sibling fallback still
+    runs. A printed UNC path, a Windows path, and any path of a PDF that
+    is not inside WSL stay as printed.
     """
     if spec.mode != "wsl":
-        return path
+        unc = R._wsl_unc(pdf) if pdf and path.startswith("/") \
+            and not R._wsl_unc(path) else None
+        if unc is None:
+            return path
+        return wsl_to_win(path, unc.group(1))
     if not path.startswith("/") or R._MNT_RE.match(path):
         return wsl_to_win(path)
     return wsl_to_win(path, R.default_distro()[0] or None)
@@ -11728,7 +11739,8 @@ class Viewer:
         hit = records[0] if records else None
         path = None
         if hit is not None:
-            path = synctex.input_path(from_tool(spec, hit.path), self.path)
+            path = synctex.input_path(from_tool(spec, hit.path, self.path),
+                                      self.path)
         return ("found", hit, path, error, stale, said)
 
     def _run_inverse(self, gen, page, x_pt, y_pt, dropped=None):

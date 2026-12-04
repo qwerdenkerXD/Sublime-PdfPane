@@ -55,6 +55,7 @@ class FakeView(sublime.ViewPhantoms):  # the buffer's phantoms (harness)
         self._settings = sublime._Settings()
 
     def id(self): return 1
+    def buffer_id(self): return 1
     def is_valid(self): return True
     def window(self): return None
     def settings(self): return self._settings
@@ -124,6 +125,114 @@ with mock.patch.object(V.os, "path", ntpath):
     back = V.from_tool(SPEC, "/mnt/c/Users/x/doc/guide.tex")
 check("a reported path comes back as a Windows path",
       back == r"C:\Users\x\doc\guide.tex", back)
+
+
+# R-SYNCMAP (tool-map design rev 7 §5.1, attack6-cross C4; row T53): a
+# NATIVE (Windows) synctex -- MiKTeX or TeX Live for Windows on PATH, found
+# first -- serving a PDF built inside WSL's Debian and opened as
+# \\wsl.localhost\Debian\.... synctex prints the path TeX recorded,
+# /home/u/proj/./chapters/one.tex; master handed it on unchanged and the
+# click said "... is not on this machine". It maps by the PDF's own
+# distribution; a /mnt/<l> path to its drive; a printed UNC path, and any
+# path of a PDF that is not inside WSL, stay as printed; nothing raises
+# before input_path's sibling fallback. A WSL synctex as before. Each click
+# runs the real _lookup_source and _inverse_done, on Windows' os.path and a
+# fake file system; run_synctex answers what synctex prints. Revert:
+# from_tool without the PDF (the call in _lookup_source).
+NATIVE = ToolSpec("synctex", ["synctex"], "native", "synctex 1.5")
+WSL_PDF_UNC = r"\\wsl.localhost\Debian\home\u\proj\build\main.pdf"
+DEFAULT_PDF_UNC = r"\\wsl.localhost\NoSuchDistro-F15\home\u\proj\build\main.pdf"
+DEBIAN_FILES = {
+    WSL_PDF_UNC,
+    r"\\wsl.localhost\Debian\home\u\proj\main.tex",
+    r"\\wsl.localhost\Debian\home\u\proj\chapters\one.tex",
+    DEFAULT_PDF_UNC,
+    r"\\wsl.localhost\NoSuchDistro-F15\home\u\proj\main.tex",
+    r"C:\Users\x\notes\a.tex",
+    r"C:\Users\x\doc\guide.pdf",
+}
+windows_path = type(ntpath)("windows_path")
+windows_path.__dict__.update({k: v for k, v in vars(ntpath).items()
+                              if not k.startswith("__")})
+windows_path.isfile = lambda p: ntpath.normcase(ntpath.normpath(p)) in {
+    ntpath.normcase(f) for f in DEBIAN_FILES}
+
+
+def edit_output(recorded):
+    """What `synctex edit` prints for one hit in `recorded`, line 12."""
+    return ("This is SyncTeX command line utility, version 1.5\n"
+            "SyncTeX result begin\nOutput:x.pdf\nInput:%s\nLine:12\n"
+            "Column:-1\nOffset:0\nContext:\nSyncTeX result end\n" % recorded)
+
+
+def click(spec, pdf, recorded):
+    """One inverse search on `pdf` with `spec`, synctex printing
+    `recorded`: (the file it opens or None, the bar's line) -- or, when
+    the lookup raises, ("raised", its text)."""
+    opened, said = [], []
+    clicked = V.Viewer(FakeView(), pdf, mock.Mock(supports_stext=True))
+    clicked.layout = mock.Mock(boxes=[Box()])
+    clicked._set_sync_status = lambda text, *a, **k: said.append(text)
+    V._synctex_spec, V._synctex_probed = spec, True
+    with mock.patch.object(V.os, "path", windows_path), \
+            mock.patch.object(V, "run_synctex",
+                              lambda s, a, timeout=20:
+                              (edit_output(recorded), None)), \
+            mock.patch.object(V, "open_source",
+                              lambda w, path, *a: opened.append(path)), \
+            mock.patch.object(V.sublime, "active_window", lambda: object()), \
+            mock.patch.object(synctex, "newest_sidecar",
+                              lambda p: ntpath.splitext(p)[0]
+                              + ".synctex.gz"), \
+            mock.patch.object(synctex, "build_facts", lambda p, c: None), \
+            mock.patch.object(synctex, "verdict",
+                              lambda *a, **k: (False, "", False)):
+        try:
+            _kind, hit, path, error, stale, verdict_said = \
+                clicked._lookup_source(0, 106.15, 114.60)
+        except Exception as e:
+            return "raised", str(e)
+        clicked._inverse_done(hit, path, error, stale, verdict_said)
+    return (opened[0] if opened else None), (said[-1] if said else None)
+
+
+SYNCMAP = [
+    # (label, spec, pdf, what synctex printed, the file it opens, the line)
+    ("a chapter one folder over", NATIVE, WSL_PDF_UNC,
+     "/home/u/proj/./chapters/one.tex",
+     r"\\wsl.localhost\Debian\home\u\proj\chapters\one.tex",
+     "PdfPane: one.tex:12"),
+    ("main.tex one folder up", NATIVE, WSL_PDF_UNC,
+     "/home/u/proj/./main.tex",
+     r"\\wsl.localhost\Debian\home\u\proj\main.tex",
+     "PdfPane: main.tex:12"),
+    ("a /mnt/c path, to its drive", NATIVE, WSL_PDF_UNC,
+     "/mnt/c/Users/x/notes/./a.tex", r"C:\Users\x\notes\a.tex",
+     "PdfPane: a.tex:12"),
+    ("a printed UNC path, as printed", NATIVE, WSL_PDF_UNC,
+     r"\\wsl.localhost\Debian\home\u\proj\.\main.tex",
+     r"\\wsl.localhost\Debian\home\u\proj\main.tex",
+     "PdfPane: main.tex:12"),
+    ("a printed //wsl.localhost path, as printed", NATIVE, WSL_PDF_UNC,
+     "//wsl.localhost/Debian/home/u/proj/main.tex",
+     r"\\wsl.localhost\Debian\home\u\proj\main.tex",
+     "PdfPane: main.tex:12"),
+    ("a drive PDF: /home/... as printed, no raise", NATIVE,
+     r"C:\Users\x\doc\guide.pdf", "/home/u/proj/./main.tex", None,
+     "PdfPane: /home/u/proj/./main.tex is not on this machine"),
+    ("a WSL synctex, as before (the default's name)", SPEC, DEFAULT_PDF_UNC,
+     "/home/u/proj/./main.tex",
+     r"\\wsl.localhost\NoSuchDistro-F15\home\u\proj\main.tex",
+     "PdfPane: main.tex:12"),
+]
+real_spec = V._synctex_spec, V._synctex_probed
+try:
+    for label, spec, pdf, recorded, want_open, want_line in SYNCMAP:
+        got = click(spec, pdf, recorded)
+        check("R-SYNCMAP %s synctex, %s" % (spec.mode, label),
+              got == (want_open, want_line), repr(got))
+finally:
+    V._synctex_spec, V._synctex_probed = real_spec
 
 print("")
 print("RESULT:", "PASS" if not FAILURES else "FAIL -- %s" % ", ".join(FAILURES))
