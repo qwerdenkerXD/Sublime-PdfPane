@@ -182,7 +182,56 @@ redraw, at `OWN_WRITE_LEAVES`, and the raw-edit section above.
 - A mutool that someday answers `getRect()` for a kind outside BOXED is not read by it until BOXED names it.
 - A /Rect that is not an array reads as the empty rect, an absurd band, as on master.
 
-@@ROWS@@
+**Rows** (`tools/harness/rrect_probe.py`; fixtures made at the run, hand-written but for `kinds` and `rot`, which
+1.23.10's own `createAnnotation`/`update()` wrote: verify, outline+mark, kinds, rot, rrect (8 page shapes x 13 /RD
+cases and a Highlight), crop (rrect's 14 marks on 5 pages whose CropBox reaches past the MediaBox: at the left and
+top, at the right and bottom, each also rotated, and a Letter MediaBox with an A4 CropBox), nord, nord-oc
+(layered), indirect, every (28 subtypes x /AP x /RD on 2 page shapes), icons, shapes (malformed /Rects); both
+directions, 1.23.10 and the mutool.exe 1.28.5 that `PDFPANE_MUTOOL_WIN` names -- NOT RUN without it, never a PASS):
+- RT1 K-READ, RT2 K-OPS (the control must write, no orphan), RT3 K-BOOK, RT4 K-AFTER, RT7 R-FIT and RT8 R-FLUSH (the
+  restore through the mirror), RT9 the instrument (a 1 pt move fails `same_record`, a doctored record is orphaned,
+  A == B green on both tools).
+- RT5 K-KEEP (the marks a save did not touch read as before, on both tools) and RT6 K-HEAD: **guards, not pins** --
+  green on master, they compare one tool's save with itself.
+- RT10 every mark's place is its /Rect or quad as written, from the fixture's own numbers; a kind outside BOXED
+  reads nothing, 3D and RichMedia are marks on both tools. The rects (each tool's own page) are not pinned.
+- RT11 additions across tools (fixture `addx`: plain, /Rotate 90, /UserUnit 2, offset boxes and the 5 crop pages):
+  tool A's tab makes a Highlight and a Text on every page through `Viewer.add_pending`; tool B's tab takes them back
+  from the mirror (`_load_pending`), draws each on its own page, and writes them (`write_pending`); and B also
+  writes them straight from A's tab, no restore between (a save whose tool is not the tab's). The verdict comes from
+  the probe's own raw dump of the file, never `readMark`: each Highlight's /QuadPoints are where he made it on A's
+  page through A's transform (PAGE_CTM: the probe's own copy, by hand), each Text's /Rect holds the centre of where
+  he made it (its icon is sized by the tool that writes it, as in any save).
+- Row 1560 (savenet_probe) restated: the read rect is kept again; on 1.28.5 a FreeText whose /Rect the redraw
+  rewrote is resent as "another" under every mode.
+
+Red on 8e54069 (master): RT1, RT2, RT4, RT7, RT8 on every generated fixture, RT10 on the eight it covers, RT3 on crop, RT11's two
+cross-tool pairs in all three arms; verify and outline+mark green. Red on 1b8c286 (the second round, places without
+additions): RT11's two cross-tool pairs, all three arms; the rest green. (`~/.claude-scratch/pdfpane/rrect/work/rt3-*.log`,
+`rt4-*.log`; green on the fix: `rt4-build.log`, 982 PASS.)
+
+**Reverts** (one line each, on f5deebd and, for RV10-RV13, cfa04a2 -- the same code;
+`~/.claude-scratch/pdfpane/rrect/rv3/`, bytecode off; every one red):
+- RV1 a boxed mark's place from its drawn rect -- RT1, 2, 4, 7, 8 on every generated fixture, RT10 on its eight,
+  RT3 crop.
+- RV2 a quad's place from its drawn rect -- crop's RT1, 2, 3, 4, 7, 8; RT10 crop, rrect, every.
+- RV3 a non-number entry refuses the /Rect -- RT10 shapes.
+- RV4 no resolve of an entry -- indirect's RT1, 2, 4, 5, 7, 8 (an indirect number reads NaN, which never equals
+  itself: RT5 reddens here only by that).
+- RV5 no /Rect for 3D and RichMedia where `getRect()` throws -- every's RT1, 2, 4, 7, 8, 10.
+- RV6 `found()` without the page's transform -- every's RT2, 8 (3D and RichMedia on 1.23.10).
+- RV7 `placed_alike` by rects -- RT1, 3, 4, 7 on every generated fixture.
+- RV8 `fits()` by rects -- RT2, 8 on every generated fixture.
+- RV9 the mirror drops the place -- RT7, 8 everywhere, RT11's cross-tool pairs.
+- RV10 `add_pending` takes no place -- RT11's cross-tool pairs, all three arms.
+- RV11 the flush writes an addition from its rects -- RT11's straight-from-A's-tab arm, both cross-tool pairs.
+- RV12 the geometry's transform not read -- RT11's cross-tool pairs, all three arms.
+- RV13 a restored addition not drawn on this tool's page -- RT11's "B draws" arm, both cross-tool pairs.
+RT6 is red under none; RT5 only under RV4, by its NaN.
+
+**Cross-check** (the review round's own probe, `~/.claude-scratch/pdfpane/rrect/mine/myprobe.py`, on 4236b5d, the
+second round's matching by place, unchanged since: `mine/fx/a4crop.pdf`, `fields.pdf` and its `mine.pdf`, whose
+page 2 has a CropBox past the MediaBox and /Rotate 450): 33 PASS, 0 FAIL (`~/.claude-scratch/pdfpane/rrect/xcheck/xcheck.log`).
 
 ## A native synctex on a PDF inside WSL: inverse search maps by the PDF's distribution (R-SYNCMAP)  *(built 2026-12-04, branch `syncmap`)*
 
