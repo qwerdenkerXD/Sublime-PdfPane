@@ -50,7 +50,9 @@ control). Every row on every fixture below.
        PAGE_CTM for B), and the Highlight's /QuadPoints in the file --
        read by the probe's own raw dump, never readMark -- are where he
        made it on A's page, through A's transform, and the Text's /Rect
-       (its icon sized by the writer) holds the centre of where he made it (PAGE_CTM: from the
+       (its icon sized by the writer) holds the centre of where he made it;
+       the same when B writes them straight from A's tab, no restore
+       between (a save whose tool is not the tab's) (PAGE_CTM: from the
        page's boxes, /Rotate and /UserUnit; where the CropBox reaches past
        the MediaBox, 1.28.5's cut to it)
 
@@ -657,6 +659,25 @@ def addition_rows(a_version, b_version, pdf):
           repr((len(taken.pending), drawn[:3])))
     V.write_pending(TOOLS[b_version], written, None, taken.pending,
                     "RT Tester", "keep", w1=False)
+    bad = placed_as_made(written, a_version)
+    check("RT11 %s: each Highlight's /QuadPoints are where he made it, in "
+          "the PDF's own space, and each Text's /Rect holds its centre"
+          % tag, not bad, repr(bad[:3]))
+    # The same marks written by B straight from A's tab, no restore between
+    # (a save whose tool is not the tab's): only their places can say
+    # where he made them, since their rects are A's page.
+    direct = os.path.join(ROOT, "work", "direct.pdf")
+    shutil.copy(pdf, direct)
+    V.write_pending(TOOLS[b_version], direct, None, made.pending,
+                    "RT Tester", "keep", w1=False)
+    bad = placed_as_made(direct, a_version)
+    check("RT11 %s, from A's tab: each mark is where he made it" % tag,
+          not bad, repr(bad[:3]))
+
+
+def placed_as_made(written, a_version):
+    """What of the additions in `written` (one Highlight and one Text a
+    page, made on A's page) is not where he made them."""
     raw = raw_marks(written)
     bad = []
     for page, (pname, _e) in enumerate(ADD_PAGES):
@@ -678,9 +699,7 @@ def addition_rows(a_version, b_version, pdf):
                 rects[0][0] <= centre[0] <= rects[0][2]
                 and rects[0][1] <= centre[1] <= rects[0][3]):
             bad.append((pname, "Text", rects, centre))
-    check("RT11 %s: each Highlight's /QuadPoints are where he made it, in "
-          "the PDF's own space, and each Text's /Rect holds its centre"
-          % tag, not bad, repr(bad[:3]))
+    return bad
 
 
 def blank(path):
