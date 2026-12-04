@@ -106,6 +106,39 @@ step in `flush_pending` (fixed), and five naming calls on views that have no
 file at all — the find diagnostics, the SyncTeX status, the extracted-text
 output and the two self-check views. Nothing else to do.
 
+## A native synctex on a PDF inside WSL: inverse search maps by the PDF's distribution (R-SYNCMAP)  *(built 2026-12-04, branch `syncmap`)*
+
+**The bug (class 1, a lying line; tool-map design rev 7 §5.1 R-SYNCMAP, attack6-cross C4,
+`~/.claude-scratch/pdfpane/tool-map/attack6-cross.md`).** With a Windows synctex on PATH (MiKTeX, or TeX Live for
+Windows) -- `find_tool` tries the native one first -- and a PDF built inside WSL, opened as
+`\\wsl.localhost\Debian\home\u\proj\build\main.pdf`, synctex prints what TeX recorded,
+`/home/u/proj/./chapters/one.tex`. `from_tool` returned a native tool's path unchanged, `input_path` found no such
+file and no sibling, and the click said "PdfPane: /home/u/proj/./chapters/one.tex is not on this machine" -- false,
+the file is on this machine, inside WSL.
+
+**The fix.** `from_tool(spec, path, pdf)`: for a native synctex, a printed POSIX path of a PDF inside WSL maps by the
+PDF's own distribution, `\\wsl.localhost\<X>\...` (a `/mnt/<l>/...` path to its drive), through `wsl_to_win`
+with a name, so nothing raises before `input_path`'s sibling fallback. A printed UNC path (either slash), a Windows
+path, and every path of a PDF outside WSL stay as printed. A WSL synctex is unchanged (the cache's D, F15 C4).
+`_lookup_source`, inverse search's and Find All's one call, passes the PDF.
+
+**Forward search: unchanged, N2 still OPEN.** `to_tool` hands a native synctex the host paths, `-i
+...:\\wsl.localhost\Debian\...\one.tex`, against records spelled `/home/u/proj/./chapters/one.tex`. Measured
+with Linux's synctex 1.5 (the same parser; a scratch build, records `<root>/./chapters/one.tex`): `-i` of
+`/elsewhere/root/proj/chapters/one.tex`, `/x/chapters/one.tex` and `chapters/one.tex` all answer Page 1, `one.tex`
+alone answers "No tag for" -- the parser falls back to trailing path components. Whether the Windows build treats
+`\` as a separator there, so the UNC spelling finds its tail, is INFERRED, not measured: it needs the Windows synctex
+(rev 7's N2, a rig row). A Windows TeX building into `\\wsl.localhost` records UNC names, which the host spelling
+matches as is, so mapping `-i` to `/home/...` could break that case; nothing changes until N2 is measured.
+
+**Rows.** `windows_probe.py`'s R-SYNCMAP arms, each a click through the real `_lookup_source` and `_inverse_done` on
+Windows' `os.path` and a fake file system, `run_synctex` printing a record: a native synctex on a Debian PDF opens
+`\\wsl.localhost\Debian\home\u\proj\chapters\one.tex` (one folder over) and `...\proj\main.tex` (one folder
+up), `/mnt/c/Users/x/notes/./a.tex` opens `C:\Users\x\notes\a.tex`; a printed `\\wsl.localhost\...` and
+`//wsl.localhost/...` stay as printed; a drive PDF's `/home/...` is still "not on this machine", with no raise; a WSL
+synctex as before. Red on 8e54069 (the three mapped arms, "is not on this machine"); red again on the one-line revert
+(`from_tool` without the PDF in `_lookup_source`); green on the fix.
+
 ## Idle tabs stop costing (#4); a restored tab sleeps until it is seen (#6)  *(prototype built 2026-12-03, branch `idle-lazy`)*
 
 Branch `idle-lazy` off `window` (6e9c01b). The design: `~/.claude-scratch/pdfpane/idle-lazy/design.md` (its two
