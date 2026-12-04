@@ -527,11 +527,12 @@ def rule_rows(name, version, marks):
                 bad.append((contents, "read", annot_.rects))
             continue
         place, rect = shape
-        if annot_ is None or len(annot_.rects) != 1 \
-                or len(annot_.place or ()) != 1 \
-                or not near(annot_.place[0], place) \
+        # getattr: a code base without places fails here, not raises.
+        places = getattr(annot_, "place", None) or ()
+        if annot_ is None or len(annot_.rects) != 1 or len(places) != 1 \
+                or not near(places[0], place) \
                 or (rect is not ANY and not near(annot_.rects[0], rect)):
-            bad.append((contents, annot_ and (annot_.place, annot_.rects),
+            bad.append((contents, annot_ and (places, annot_.rects),
                         (place, rect)))
     check("RT10 %s on %s: every mark has its /Rect's or quad's place and "
           "reads it through its page's transform (%d marks)"
