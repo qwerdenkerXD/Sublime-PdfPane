@@ -4696,7 +4696,7 @@ class TestNoNewTimers(unittest.TestCase):
              # The second: the forward line's clear on the .tex
              # (2026-11-23), the PDF line's 6 s twin on another view.
              ("viewer.py", "SYNC_STATUS_MS"): 2,
-             ("viewer.py", "max(20, _int_setting('poll_ms', 120))"): 1,
+             ("viewer.py", "max(20, tick_setting('poll_ms', 120))"): 1,
              # The rebuild start's threshold (2026-11-20): one timer per
              # rebuild, its delay his decision ("2s is ok"), the timer his
              # word ("the timer is fine here").
@@ -4941,6 +4941,9 @@ STATE = {
                # His page_gap / page_title_size as drawn: read again at
                # every plugin_loaded (header_from_settings).
                "_HEADER": "restart", "_HEADER_SAID": "restart",
+               # The tick's settings as last read (#4's C1): emptied at
+               # every change of them, read again at the next use.
+               "_TICK_SETTINGS": "restart",
                "_backend": "carried", "_backend_error": "restart",
                "_discovery_key": "carried", "_discovery_started": "carried",
                # What discovery said beside its backend, published with it
@@ -7559,6 +7562,21 @@ class TestInlinePages(unittest.TestCase):
         self.assertLess(loaded.index("V.header_from_settings()"),
                         loaded.index("V.carry_in"))
 
+    def test_c1_a_settings_change_reaches_the_tick(self):
+        """#4's C1: the tick's three settings are read through one cache
+        (tick_setting), which every change of PdfPane's settings empties --
+        in the one on_change PdfPane has on them, no second listener."""
+        pdfpane = _defs(_tree("pdfpane.py"))
+        changed = [ast.unparse(x) for x in pdfpane["_settings_changed"].body]
+        self.assertIn("V.forget_tick_settings()", changed)
+        source = _read("pdfpane.py")
+        self.assertEqual(source.count("add_on_change(\"pdfpane\", "
+                                      "_settings_changed)"), 1)
+        viewer = _read("viewer.py")
+        for key in ("poll_ms", "cache_budget_mb", "prefetch_pages"):
+            self.assertEqual(viewer.count('_int_setting("%s"' % key), 0, key)
+            self.assertEqual(viewer.count('tick_setting("%s"' % key), 1, key)
+
 
 # ------------------------------------------------------ the stale find line
 
@@ -8193,7 +8211,7 @@ def _unlocked_cache_writes(source):
 
 #: A call that reads the settings: none may run under the render cond.
 _SETTINGS_READS = {"_int_setting", "settings", "budget_bytes",
-                   "load_settings"}
+                   "load_settings", "tick_setting"}
 
 
 def _settings_reads_under_cond(source):

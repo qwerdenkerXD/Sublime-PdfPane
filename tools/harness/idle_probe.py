@@ -1,12 +1,15 @@
 """An idle PDF tab stops costing (#4, the idle-lazy design, sections 3 and 5):
-rows I1-I11.
+rows I1-I14.
 
 Each tick reads once which views are open and which buffers are in sight
 (S); a Viewer polls fully only while its buffer is in sight or was at the
 tick before (P1), while a laid-out place waits for its landing (P2) or while
 its regeometry window is open (P3). A hidden laid-out Viewer gets the slow
 beat: the buffer's shape and the disk tick, every 0.7 s. A full poll reads
-the tab's is_valid() and buffer_is_ours() once (R).
+the tab's is_valid() and buffer_is_ours() once (R), and each place's
+viewport extent once (round 2's C2); the tick's settings come from a cache
+emptied at every change of PdfPane's settings (C1), and the slow beat takes
+the tab's validity from S (C3).
 
 The views are window_probe's (a view laid out by its phantoms), counted:
 every call PdfPane's own code makes on a view, a window, a sheet, a buffer,
@@ -21,7 +24,8 @@ the harness lists nothing here, so a view the probe drops from its window
 is closed without a hook.
 
 Every row runs on the base (6e9c01b, no #4) too: I1 and I2 are red there,
-the PINs green.
+the PINs green. I12-I14 are red on a6a4c87 (the sighted poll before round
+2's cuts) too.
 
     D=$(mktemp -d); ln -s "$PWD" "$D/PdfPane"; cp tools/harness/*.py "$D/"
     cd "$D" && python3 idle_probe.py
@@ -348,13 +352,41 @@ TICKS = 12
 run_tick(TICKS)
 hidden = [view.id() for _v, view in tabs[:-1]]
 per_hidden = [TOTAL[i] / float(TICKS) for i in hidden]
+hidden_calls = collections.Counter()
+for (turn, name), count in BY_NAME.items():
+    if turn in hidden:
+        hidden_calls[name] += count
 check("I1 9 hidden tabs: <= 1 API call each per tick (12 ticks)",
       max(per_hidden) <= 1.0,
-      "per tick %s" % ", ".join("%.2f" % x for x in per_hidden))
+      "per tick %s; the nine's calls in %d ticks: %s" % (
+          ", ".join("%.2f" % x for x in per_hidden), TICKS,
+          ", ".join("%s %d" % kv for kv in sorted(hidden_calls.items()))))
 in_sight = TOTAL[front.id()] / float(TICKS)
-check("I2 the in-sight tab's still tick: <= 19 API calls",
-      in_sight <= 19.0, "%.1f a tick; S %.1f a tick" % (
+# Round 2's cuts (C1-C3) took the still tick from 19 to 13 calls; the bound
+# leaves one for headroom (the review's V-5).
+check("I2 the in-sight tab's still tick: <= 14 API calls",
+      in_sight <= 14.0, "%.1f a tick; S %.1f a tick" % (
           in_sight, TOTAL["S"] / float(TICKS)))
+# I12 (C1): the tick's three settings come from a cache, emptied by every
+# change of PdfPane's settings: no still tick reads a PdfPane setting --
+# no load_settings by any turn, S's included.
+reads = sum(count for (turn, name), count in BY_NAME.items()
+            if name == "load_settings")
+check("I12 the still ticks read no PdfPane setting (C1)", reads == 0,
+      "load_settings %d in %d ticks (every turn, S's included)"
+      % (reads, TICKS))
+# I13 (C2): the in-sight tab's viewport extent is read once a poll, shared
+# by the refit check, read_visible and window_wanted.
+extents = BY_NAME[(front.id(), "viewport_extent")] / float(TICKS)
+check("I13 the in-sight tab's poll reads its viewport extent once (C2)",
+      extents == 1.0, "%.1f a tick" % extents)
+# I14 (C3): a hidden tab's slow beat takes its validity from S (its view
+# listed) and still reads the buffer's size.
+valids = sum(BY_NAME[(i, "is_valid")] for i in hidden)
+sizes = [BY_NAME[(i, "size")] for i in hidden]
+check("I14 a hidden tab's slow beat asks no is_valid; its size is read (C3)",
+      valids == 0 and min(sizes) >= 1,
+      "is_valid %d, sizes %r in %d ticks" % (valids, sizes, TICKS))
 print("   the in-sight tab's calls a tick: %s" % ", ".join(
     "%s %.1f" % (name, count / float(TICKS)) for (turn, name), count
     in sorted(BY_NAME.items(), key=lambda kv: -kv[1])
@@ -365,6 +397,42 @@ print("   one hidden tab's calls over %d ticks: %s" % (TICKS, ", ".join(
 for (turn, name, where), count in sorted(WHERE.items(), key=str):
     if turn == front.id():
         print("   where: %-22s %5.1f  %s" % (name, count / float(TICKS), where))
+
+
+def tick_repost():
+    """One tick of the real _tick: the delay it re-posts itself with (ms),
+    or None."""
+    CLOCK[0] += 0.12
+    before = len(sublime._delayed)
+    V._tick()
+    # By name: the tick's own re-post names the module's _tick of the
+    # generation that runs it, not this probe's binding.
+    posted = [due - sublime._now[0] for due, _order, fn in
+              sublime._delayed[before:]
+              if getattr(fn, "__name__", "") == "_tick"]
+    del sublime._delayed[:]
+    sublime.drain()
+    return posted[-1] if posted else None
+
+
+# I12's other half: an edit of poll_ms takes effect at the tick after the
+# change event (pdfpane._settings_changed runs forget_tick_settings, pinned
+# by test_wiring's test_c1), and not before it -- the cache is what is read.
+PDFPANE_SETTINGS = V.settings()
+PDFPANE_SETTINGS["poll_ms"] = 300        # the edit (dict-level: uncounted)
+try:
+    still = tick_repost()
+    forget = getattr(V, "forget_tick_settings", None)
+    if forget is not None:
+        forget()                         # the change event's call
+    after = tick_repost()
+finally:
+    PDFPANE_SETTINGS.pop("poll_ms", None)
+    if getattr(V, "forget_tick_settings", None) is not None:
+        V.forget_tick_settings()
+check("I12 poll_ms edited: the cache holds until the change event, the next "
+      "tick then waits 300 ms", still == 120 and after == 300,
+      "re-posted %r ms before the event, %r after" % (still, after))
 
 
 # ======================================================================== I3

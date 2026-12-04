@@ -899,7 +899,6 @@ core/viewer.py:7231	Viewer.sync_wanted	timer.any	self._redraw_window	B	the poll'
 core/viewer.py:14055	Viewer._poll_laid	timer.any	lambda: self._adopt_geometry(anchors)	B	the poll's own deferred work
 core/viewer.py:4766	Viewer._loaded	timer.any	fn	B	an open's ending that waited for the load's landing (W3, AS-11): the Viewer's (the buffer's)
 core/viewer.py:13816	Viewer._slow_beat	timer.any	self.ensure_buffer	B	the slow beat's own deferred work (#4): the buffer's shape
-core/viewer.py:13808	Viewer._slow_beat	viewer.self.view	is_valid	T	the poll's own reads: liveness, refit width, calibration and the font tick's line height are the tab's (one set of pages)
 core/viewer.py:13777	Viewer.beat	id.keyed	in live_ids	T	the Viewer's life is its keyed view's (15g), read off S (#4)
 core/viewer.py:13784	Viewer.beat	timer.any	lambda: self.wake('in sight')	B	W2 (#6): the asleep Viewer's wake, its buffer seen through any view
 core/viewer.py:13779	Viewer.beat	timer.any	self._hand_on	T	the poll's own deferred work

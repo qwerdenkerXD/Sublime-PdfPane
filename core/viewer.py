@@ -2125,8 +2125,34 @@ def budget_bytes():
     # `or DEFAULT_CACHE_BUDGET_MB` would be wrong here: 0 is a legitimate
     # value meaning "keep only what is on screen, render nothing ahead",
     # and falsiness cannot tell it from unset.
-    return max(0, _int_setting("cache_budget_mb",
+    return max(0, tick_setting("cache_budget_mb",
                                DEFAULT_CACHE_BUDGET_MB)) * 1024 * 1024
+
+
+#: The settings every tick reads -- poll_ms, cache_budget_mb and
+#: prefetch_pages -- as _int_setting last answered them, by key (#4's C1:
+#: six API calls a tick, the idle-lazy design 7.1). Emptied at every change
+#: of PdfPane's settings (forget_tick_settings, from pdfpane's on_change), so
+#: an edit takes effect at the next tick. Replaced, never cleared in place:
+#: a read that began before the change stores into the dict it found, which
+#: is no longer the one read.
+_TICK_SETTINGS = [{}]
+
+
+def tick_setting(key, default):
+    """_int_setting(key, default) through _TICK_SETTINGS: asked of Sublime
+    once per change of the settings, from either thread."""
+    cache = _TICK_SETTINGS[0]
+    try:
+        return cache[key]
+    except KeyError:
+        value = cache[key] = _int_setting(key, default)
+        return value
+
+
+def forget_tick_settings():
+    """PdfPane's settings changed: the next tick_setting reads them again."""
+    _TICK_SETTINGS[0] = {}
 
 
 def _int_setting(key, default):
@@ -2705,7 +2731,7 @@ def _tick():
         if not VIEWERS:
             _ticking = False
             return
-    sublime.set_timeout_async(_tick, max(20, _int_setting("poll_ms", 120)))
+    sublime.set_timeout_async(_tick, max(20, tick_setting("poll_ms", 120)))
 
 
 class Place:
@@ -2814,7 +2840,18 @@ class Place:
         return self.view.viewport_position()
 
     def viewport_extent(self):
-        return self.view.viewport_extent()
+        """The view's viewport extent. Inside a poll its thread reads it
+        once per place and shares it -- the refit check, read_visible, the
+        drawn window's window_wanted (#4's C2) -- under R's memo; every
+        other caller asks Sublime. Only the extent: a position is never
+        shared past the notes loop (design 3.4 (b), AP-1)."""
+        memo = self.viewer._memo_now()
+        if memo is None:
+            return self.view.viewport_extent()
+        key = ("extent", id(self))
+        if key not in memo:
+            memo[key] = self.view.viewport_extent()
+        return memo[key]
 
     def window_to_layout(self, point):
         """A window point of a press in this view, in the Viewer's Layout:
@@ -3158,11 +3195,11 @@ class Place:
         if stored is not None and not self.reads():
             self.visible = layout.visible_range(
                 layout.position_from_anchor(*stored),
-                self.view.viewport_extent()[1])
+                self.viewport_extent()[1])
             return self.visible
         if self.tab:
             self.visible = layout.visible_range(
-                self.reader_position()[1], self.view.viewport_extent()[1])
+                self.reader_position()[1], self.viewport_extent()[1])
         else:
             visible = self.viewer.clone_range(self.view)
             if self.rows_laid():
@@ -7345,7 +7382,7 @@ class Viewer:
         costs ~80 ms on MuPDF costs nearly half a second on Poppler, and a
         user scrolling fast would spend all of it on pages already passed.
         """
-        wanted = _int_setting("prefetch_pages", 2)
+        wanted = tick_setting("prefetch_pages", 2)
         if wanted <= 0:
             return 0
         return max(1, int(round(wanted / self.backend.speed_factor)))
@@ -13814,15 +13851,14 @@ class Viewer:
         own 0.7 s clock (`last_stat`, no timer of its own): the buffer's
         shape, its repair posted as the poll posts it (J3), then the disk
         tick (J10), unchanged. Nothing else: its first full poll at sight
-        goes on from the state it was hidden in."""
+        goes on from the state it was hidden in. Called by beat alone, whose
+        S listed the tab's view this tick: a listed view is valid, so no
+        is_valid() of its own (C3) -- R's memo answers tab_valid()."""
         now = time.time()
         if now - self.last_stat <= 0.7:
             return
         self._memo = (threading.get_ident(), {})
         try:
-            if not self.view.is_valid():
-                self.close()
-                return
             if not self.buffer_is_ours():
                 # As the poll's (below): one repair at a time, and the disk
                 # tick waits for the buffer -- the next tick asks again.
@@ -14016,8 +14052,9 @@ class Viewer:
         # re-rasterising on every such twitch can oscillate into a loop. It
         # waits out the font tick's window: a refit's keep_anchors would read
         # mixed, and a width that moved with the font is refit once the
-        # window closes, against the settled chrome.
-        extent = self.view.viewport_extent()
+        # window closes, against the settled chrome. The tab's extent, read
+        # once for the poll (C2: read_visible and window_wanted share it).
+        extent = self.tab_place.viewport_extent()
         if self.last_extent is None:
             self.last_extent = extent
         elif not regeometry and (abs(extent[0] - self.last_extent[0]) > 4

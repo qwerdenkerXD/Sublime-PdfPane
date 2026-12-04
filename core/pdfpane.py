@@ -7202,6 +7202,9 @@ def _settings_changed():
     # document drawn at them (inline pages, S2).
     V.header_from_settings()
     V.regap_all()
+    # The tick's own settings (poll_ms, cache_budget_mb, prefetch_pages):
+    # read again at their next use (#4's C1).
+    V.forget_tick_settings()
     V.discover_backend(force=True)
     # Someone who has just filled in synctex_path would otherwise keep the
     # "not found" answer for the rest of the session -- discovery is cached
