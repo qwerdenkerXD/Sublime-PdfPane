@@ -166,7 +166,8 @@ transform, from the fixture's own numbers; a kind outside BOXED reads nothing). 
 a FreeText whose /Rect the redraw rewrote reads at the new /Rect in (c) and (d), its resend "another" in (e).
 Red on 053c0f5: RT1, RT2, RT4, RT7, RT8 on all nine generated fixtures; verify and outline+mark green.
 
-**Reverts** (one line each, on f693331, `~/.claude-scratch/pdfpane/rrect/rv/`, bytecode off): RV1 `ownRect` off
+**Reverts** (one line each, on f693331 -- before the rebase onto 8e54069, which leaves renderer.py as it was --
+`~/.claude-scratch/pdfpane/rrect/rv/`, bytecode off): RV1 `ownRect` off
 (`getRect()` for every boxed kind) -- master's red set exactly, plus RT10 on all seven fixtures it covers; RV2 a
 non-number entry refuses the /Rect -- the shapes fixture's RT1, 2, 4, 7, 8, 10; RV3 no resolve of an entry -- the
 indirect fixture's RT1, 2, 4, 7, 8, 10; RV4 BOXED without 3D and RichMedia -- RT10 every; RV5 `found()` without the
