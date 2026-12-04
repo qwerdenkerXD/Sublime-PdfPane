@@ -212,8 +212,11 @@ and mirrored, the tab dirty, the PDF untouched, no Save As file. Red on 8e54069 
 - **The print (class 1, the reviewer measured it):** a Poppler tab's print with marks said "save (ctrl+s) and print
   again". printing.py's except reads ViewOnly's `save_cause`: "could not add your unsaved marks to the print -- this
   tab is drawn by poppler (view only), which cannot write annotations (see the console)", the page's words the same,
-  the console `view_only_said`, no traceback. (A gone native mutool's print still says MARKS_FAILED: the print never
-  runs `_check_tool`; not asked.)
+  the console `view_only_said`, no traceback. A gone mutool's print (class 1, round 3) runs the save's check before the
+  marks' write (`viewer.check_tool`, `Viewer._check_tool`'s body, shared): no write attempted, "could not add your
+  unsaved marks to the print -- the tab's mutool is gone (see the console)", the console `tool_gone_said`; a WSL
+  write's ToolGone (F-A2) takes the same branch. Its row in `print_probe.py` is red on ac6afe5 (MARKS_FAILED, the
+  write attempted) and on the one-line revert (printing's `V.check_tool` call dropped).
 - **F-A3 (class 3):** `view_only_said` ends with the restart route, shared with `tool_gone_said` (`_restart_clause`):
   "...; install mutool for that; then restart Sublime Text: hot exit brings the tab back with it"; with MuPDF found
   now, "...the poppler backend it opened with; restart Sublime Text: ...".
