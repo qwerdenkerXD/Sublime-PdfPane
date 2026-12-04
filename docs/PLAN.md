@@ -157,7 +157,8 @@ section above.
 
 **With places, the rects' half of the rule no longer guards an op.** Matching by place alone would end the orphans
 of the 1.23.10/1.28.5 `getRect()` differences too; reading the bands from the /Rect (and the declared band moves
-below) is the rule's own choice -- the same band on both tools -- and only RT10 pins it (RV1).
+below) is the rule's own choice -- the same band on both tools -- and RT10 pins it; the cross-tool rows see it only
+for 3D and RichMedia, which `getRect()` refuses on 1.23.10 (RV1).
 
 **Declared (class 3, one line each):**
 - The band moves to the /Rect (accepted, the designer's call): on 1.28.5 a mark with /RD shows its band out by its
@@ -187,22 +188,32 @@ top, at the right and bottom, each also rotated, and a Letter MediaBox with an A
 (malformed /Rects); both directions, 1.23.10 and the mutool.exe 1.28.5 that `PDFPANE_MUTOOL_WIN` names -- NOT RUN
 without it, never a PASS): RT1 K-READ, RT2 K-OPS (the control must write, no orphan), RT3 K-BOOK, RT4 K-AFTER, RT5
 K-KEEP (the marks a save did not touch read as before, on both tools: new), RT6 K-HEAD -- **RT5 and RT6 are
-guards, green on master and on every one-line revert: they compare one tool's save with itself** --, RT7 R-FIT and
+guards, not pins: green on master, they compare one tool's save with itself** --, RT7 R-FIT and
 RT8 R-FLUSH
 (the restore through the mirror), RT9 the instrument (a 1 pt move fails `same_record`, a doctored record is
 orphaned, A == B green on both tools), RT10 the rule itself, per tool (every mark's place is its /Rect or quad as
 written, and its rect that through its page's transform on this tool -- PAGE_CTM and BOXED are the probe's own
 copies, derived by hand, never imported; a kind outside BOXED reads nothing). Row 1560 (savenet_probe): on 1.28.5
 a FreeText whose /Rect the redraw rewrote reads at the new /Rect in (c) and (d), its resend "another" in (e).
-Red on 053c0f5: RT1, RT2, RT4, RT7, RT8 on all nine generated fixtures; verify and outline+mark green.
+Red on 8e54069 (master; the same as on 053c0f5): RT1, RT2, RT4, RT7, RT8 on every generated fixture, RT3 on crop,
+RT10 on all eight it covers; verify and outline+mark green. Red on 476a64a (R-RECT before the review's F1): crop's
+RT1, 2, 3, 4, 7, 8, and RT10's place check everywhere; the rest green. (`~/.claude-scratch/pdfpane/rrect/work/rt2-*.log`)
 
-**Reverts** (one line each, on f693331 -- before the rebase onto 8e54069, which leaves renderer.py as it was --
-`~/.claude-scratch/pdfpane/rrect/rv/`, bytecode off): RV1 `ownRect` off
-(`getRect()` for every boxed kind) -- master's red set exactly, plus RT10 on all seven fixtures it covers; RV2 a
-non-number entry refuses the /Rect -- the shapes fixture's RT1, 2, 4, 7, 8, 10; RV3 no resolve of an entry -- the
-indirect fixture's RT1, 2, 4, 7, 8, 10; RV4 BOXED without 3D and RichMedia -- RT10 every; RV5 `found()` without the
-transform -- RT2 and RT8 on the nine generated fixtures, RT9's same-tool chains; RV6 the walk without it -- RT3
-on the nine, RT9's same-tool chains.
+**Reverts** (one line each, on 4236b5d, `~/.claude-scratch/pdfpane/rrect/rv2/`, bytecode off; every one red):
+RV1 the /Rect half off (a boxed mark's rect from `getRect()`, its place 0,0,0,0) -- RT10 on all eight fixtures, and
+every's RT1, 2, 4, 7, 8 (3D and RichMedia, which 1.23.10 refuses); RV2 a non-number entry refuses the /Rect --
+RT10 shapes; RV3 no resolve of an entry -- indirect's RT1, 2, 4, 5, 7, 8, 10 (an indirect number reads NaN, and a
+NaN never equals itself); RV4 BOXED without 3D and RichMedia -- RT10 every; RV5 `found()` without the transform --
+RT2 and RT8 on every fixture, RT9; RV6 the walk without it -- RT3 on every fixture, RT9; RV7 `placed_alike` by
+rects -- crop's RT1, 3, 4, 7; RV8 `fits()` by rects -- crop's RT2, 8; RV9 a quad's place from its rect -- crop's RT1,
+2, 3, 4, 7, 8, RT10 crop, rrect and every; RV10 the mirror drops the place -- crop's RT7, 8. RT6 is red under none;
+RT5 only under RV3, by its NaN.
+
+**Cross-check** (the reviewer's own probe, `~/.claude-scratch/pdfpane/rrect/mine/myprobe.py`, on 4236b5d with
+`mine/fx/a4crop.pdf`, `fields.pdf` and its `mine.pdf`, whose page 2 has a CropBox past the MediaBox and /Rotate
+450): 33 PASS, 0 FAIL -- K-READ, cross-tool edit and remove all written, after-reads agree, bookings fit both
+tools, a second edit on the booking written; on 476a64a and master a4crop's page 0 orphaned 3 of 3
+(`~/.claude-scratch/pdfpane/rrect/xcheck/xcheck.log`, the review's `mine/fix2.json`, `mine/master2.json`).
 
 ## A native synctex on a PDF inside WSL: inverse search maps by the PDF's distribution (R-SYNCMAP)  *(built 2026-12-04, branch `syncmap`)*
 
