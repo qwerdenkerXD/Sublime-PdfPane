@@ -118,8 +118,11 @@ the file is on this machine, inside WSL.
 
 **The fix.** `from_tool(spec, path, pdf)`: for a native synctex, a printed POSIX path of a PDF inside WSL maps by the
 PDF's own distribution, `\\wsl.localhost\<X>\...` (a `/mnt/<l>/...` path to its drive), through `wsl_to_win`
-with a name, so nothing raises before `input_path`'s sibling fallback. A printed UNC path (either slash), a Windows
-path, and every path of a PDF outside WSL stay as printed. A WSL synctex is unchanged (the cache's D, F15 C4).
+with a name, so nothing raises before `input_path`'s sibling fallback. On Windows a printed `/mnt/<l>/...` path is
+its drive whatever the PDF is (the review's F-B1, pre-existing: a drive PDF built inside WSL whose source is not its
+sibling said "/mnt/c/... is not on this machine"); off Windows it is a path of this system and stays. A printed UNC
+path (either slash), a Windows path, and a `/home/...` path of a PDF outside WSL stay as printed (mapping that needs
+the default distribution, and its trigger is unmeasured). A WSL synctex is unchanged (the cache's D, F15 C4).
 `_lookup_source`, inverse search's and Find All's one call, passes the PDF.
 
 **Forward search: unchanged, N2 still OPEN.** `to_tool` hands a native synctex the host paths, `-i
@@ -136,8 +139,11 @@ Windows' `os.path` and a fake file system, `run_synctex` printing a record: a na
 `\\wsl.localhost\Debian\home\u\proj\chapters\one.tex` (one folder over) and `...\proj\main.tex` (one folder
 up), `/mnt/c/Users/x/notes/./a.tex` opens `C:\Users\x\notes\a.tex`; a printed `\\wsl.localhost\...` and
 `//wsl.localhost/...` stay as printed; a drive PDF's `/home/...` is still "not on this machine", with no raise; a WSL
-synctex as before. Red on 8e54069 (the three mapped arms, "is not on this machine"); red again on the one-line revert
-(`from_tool` without the PDF in `_lookup_source`); green on the fix.
+synctex as before. The review's arms: a `\\wsl$\...` and a `\\?\UNC\wsl.localhost\...` PDF map; a drive PDF's
+`/mnt/c` source, a sibling and elsewhere (F-B1), opens on C:; and off Windows a `/mnt/c` path stays (the clicks run
+with `sys.platform` win32). Red on 8e54069 (the mapped arms, "is not on this machine"); red again on the one-line
+reverts (`from_tool` without the PDF in `_lookup_source`; F-B1's test `if False:`; F-B1 without its platform test:
+the off-Windows arm); green on the fix.
 
 ## Idle tabs stop costing (#4); a restored tab sleeps until it is seen (#6)  *(prototype built 2026-12-03, branch `idle-lazy`)*
 
