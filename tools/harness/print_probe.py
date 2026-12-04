@@ -987,6 +987,59 @@ check("R-TOOLSAVE ... the console says what can, no traceback",
       "is drawn by poppler (view only), which cannot write annotations; "
       in said and "Traceback" not in said, repr(said[-300:]))
 
+# --- R-TOOLSAVE (b) in the print: the tab's native mutool gone mid-session
+# (mutool_path pinned to a folder an upgrade removed). The print finds it
+# before the marks' write, as a save does (viewer.check_tool): no write is
+# attempted, the line names the gone tool, never "save (ctrl+s) and print
+# again"; the console says what keeps the marks. Red on ac6afe5 (the launch
+# fails: MARKS_FAILED). Revert: printing's V.check_tool call dropped.
+class GoneMutool(FakeBackend):
+    supports_annotations = True
+
+    def __init__(self, *a, **k):
+        FakeBackend.__init__(self, *a, **k)
+        self.tools = {"mutool": R.ToolSpec(
+            "mutool", [os.path.join(TMP, "an upgraded folder", "mutool")],
+            "native", "mutool 1.28.5", setting="mutool_path")}
+
+    def apply_annotations(self, pdf, *a, **k):
+        self.calls.append("apply_annotations")
+        # What a launch of the missing exe gives (run_raw's "could not be
+        # started"), as the write would raise it.
+        raise R.RendererError("mutool could not be started: "
+                              "FileNotFoundError: %s" % self.tools[
+                                  "mutool"].argv[0])
+
+
+reset()
+backend = GoneMutool()
+view, viewer = pdf_tab(window, backend=backend, pages=2)
+viewer.pending = [V.PendingMark("add", R.PageAnnotation(
+    0, "Highlight", [(10.0, 10.0, 50.0, 20.0)], ""))]
+console = io.StringIO()
+with contextlib.redirect_stdout(console), \
+        contextlib.redirect_stderr(console):
+    html_print(view)
+    job = PR._job
+    wait_job(job)
+said = console.getvalue()
+TOOL_GONE = getattr(PR, "MARKS_TOOL_GONE", "(none) %s")
+TOOL_GONE_WORDS = getattr(PR, "MARKS_TOOL_GONE_WORDS", "(none) %s")
+check("R-TOOLSAVE (b) a print whose mutool is gone: the gone line, no ctrl+s, "
+      "no write attempted", window.status[-1:] == [TOOL_GONE % "mutool"]
+      and not any("ctrl+s" in s for s in window.status[-1:])
+      and "apply_annotations" not in backend.calls,
+      repr((window.status[-1:], backend.calls)))
+check("R-TOOLSAVE (b) ... the page says so, failed; the marks pending",
+      job_state(job)["state"] == "failed"
+      and job_state(job)["reason"] == TOOL_GONE_WORDS % "mutool"
+      and len(viewer.pending) == 1, repr(job_state(job)))
+check("R-TOOLSAVE (b) ... the console names the tool and what keeps them, "
+      "no traceback", ("thesis.pdf's mutool (%s, set in mutool_path) is "
+                       "gone -- your 1 mark stays in this tab; "
+                       % backend.tools["mutool"].argv[0]) in said
+      and "Traceback" not in said, repr(said[-300:]))
+
 # --- the file changing during the copy
 reset()
 view, viewer = pdf_tab(window, pages=2)

@@ -2350,6 +2350,21 @@ def gone_tool(backend):
     return None
 
 
+def check_tool(backend):
+    """Raise ToolGone when `backend`'s native tool is no longer there
+    (R-TOOLSAVE (b)): a `which` (gone_tool), before a write of marks is
+    attempted -- a save's pre, a print's marks -- for a launch would fail
+    as "could not be started", which the save net read as "found it
+    unwritable" and the print as "save (ctrl+s) and print again". Not for
+    a backend that cannot write marks: its own refusal (ViewOnly) says
+    it."""
+    if getattr(backend, "supports_annotations", False) is not True:
+        return
+    gone = gone_tool(backend)
+    if gone is not None:
+        raise R.ToolGone("%s is gone" % gone.argv[0], gone)
+
+
 def _hot_exit_on():
     """Does Sublime's hot exit keep a dirty tab across a restart? Its
     `hot_exit` setting, read now: false and "disabled" are off."""
@@ -10144,15 +10159,9 @@ class Viewer:
         return written
 
     def _check_tool(self):
-        """Raise ToolGone when this tab's native tool is no longer there
-        (R-TOOLSAVE (b)): at a save's pre, before any write is attempted,
-        a `which` (gone_tool) -- a launch would fail as "could not be
-        started", which the save net read as "found it unwritable"."""
-        if not self.backend.supports_annotations:
-            return          # Poppler: its own refusal (ViewOnly) says it
-        gone = gone_tool(self.backend)
-        if gone is not None:
-            raise R.ToolGone("%s is gone" % gone.argv[0], gone)
+        """check_tool on this tab's backend: at a save's pre (R-TOOLSAVE
+        (b)), before any write is attempted."""
+        check_tool(self.backend)
 
     def _check_claim(self):
         """Raise ChangedOnDisk unless the file is the claim (design 2). A

@@ -108,6 +108,14 @@ MARKS_VIEW_ONLY = ("PdfPane: could not add your unsaved marks to the print "
 MARKS_VIEW_ONLY_WORDS = ("your unsaved marks could not be added -- this tab "
                          "is drawn by %s (view only), which cannot write "
                          "annotations")
+# The tab's mutool gone mid-session (R-TOOLSAVE (b)), found before the
+# marks' write as a save finds it: the tool and what keeps the marks are on
+# the console (viewer.tool_gone_said), never "save (ctrl+s) and print
+# again", which the save refuses as "tool gone".
+MARKS_TOOL_GONE = ("PdfPane: could not add your unsaved marks to the print "
+                   "-- the tab's %s is gone (see the console)")
+MARKS_TOOL_GONE_WORDS = ("your unsaved marks could not be added -- the tab's "
+                         "%s is gone")
 NO_BROWSER = "PdfPane: no browser opened the pages -- see the console"
 PROGRESS = "PdfPane: preparing pages for printing -- %d of %d"
 PREPARED = "PdfPane: prepared %s for printing in %.1f s"
@@ -776,6 +784,7 @@ class Job:
         whole = R.beside(self.chain, printout.REWRITTEN)
         if self.marks:
             try:
+                V.check_tool(self.backend)
                 done = self._call(V.write_pending, self.backend, self.chain,
                                   self.password, self.marks, self.author,
                                   self.edit_mode, self.runner, False,
@@ -783,13 +792,20 @@ class Job:
             except R.PrintCancelled:
                 raise
             except Exception as e:
+                tab = types.SimpleNamespace(path=self.path,
+                                            backend=self.backend,
+                                            pending=self.marks)
                 if getattr(e, "save_cause", None) == "tool":
                     # ViewOnly: the tab's backend draws only (R-TOOLSAVE).
-                    print(V.view_only_said(types.SimpleNamespace(
-                        path=self.path, backend=self.backend,
-                        pending=self.marks)))
+                    print(V.view_only_said(tab))
                     raise _Refused(MARKS_VIEW_ONLY % self.backend.name,
                                    MARKS_VIEW_ONLY_WORDS % self.backend.name)
+                if getattr(e, "save_cause", None) == "tool gone":
+                    # ToolGone: the tab's mutool is gone (R-TOOLSAVE (b)),
+                    # found here or by a WSL write's run.
+                    print(V.tool_gone_said(tab, e.tool, len(self.marks)))
+                    raise _Refused(MARKS_TOOL_GONE % e.tool.name,
+                                   MARKS_TOOL_GONE_WORDS % e.tool.name)
                 print("PdfPane: the unsaved marks could not be written "
                       "into the print copy:")
                 traceback.print_exc()
