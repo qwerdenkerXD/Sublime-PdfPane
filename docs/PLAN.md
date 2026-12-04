@@ -196,10 +196,37 @@ and mirrored, the tab dirty, the PDF untouched, no Save As file. Red on 8e54069 
 "unwritable", "could not make its copy"); red again on the one-line revert (`gone_tool`'s result replaced by None in
 `_check_tool`); green on the fix. Row 9401 still red on its own revert on this head.
 
-**Declared, left as they are (scope).** A print of a Poppler tab with marks still says MARKS_FAILED's "save (ctrl+s)
-and print again" (printing.py), which no save makes true: class 1 by the severity rule, its own fix. A Poppler tab's
-marks, and a gone-mutool tab's, have no in-session way to a new mutool (the tab keeps its backend; rev 10's
-R-REOPEN). A WSL mutool that vanished is not caught at the pre (only its run can tell; rev 10 R-TOOLGONE (b)).
+**Round 2, the review's findings (`~/.claude-scratch/pdfpane/premaster/review.md`, 2026-12-04).**
+- **F-A1 (class 1):** after "set mutool_path to the new mutool, then restart", a save before the restart said "install
+  mutool again" -- the line read "pinned" from the setting now. A `ToolSpec` keeps the setting it was found by
+  (`setting`, set by `find_tool`'s override and carried across a plugin reload); `tool_gone_said` words by that and the
+  setting now: "(<old>, set in mutool_path) is gone -- ...; mutool_path now names <new>; restart Sublime Text: hot exit
+  brings the tab back with it" (with hot_exit off: "..., but hot_exit is off, so a restart would not keep it"); a pin
+  cleared: "mutool_path is empty now, so the next start searches for mutool".
+- **F-A2 (class 1):** a WSL mutool gone (apt remove, or the default distribution switched) still said "unwritable".
+  The run tells: in place, `wsl.exe -e mutool` prints WSL's execvpe line (`wsl_exec_failure`'s "file", "No such
+  file"); through W1, the script's shell "<script>: <n>: mutool: not found" (dash, MEASURED here; bash's "command not
+  found" / "No such file or directory" also read). `_gone_in_wsl` raises `ToolGone` there; the console: "a.pdf's
+  mutool (on the PATH of your default WSL distribution) is gone -- your 1 mark stays in this tab; install mutool
+  there, then save again" (`wsl -e` looks at each run; reasoned, not measured on a real wsl.exe).
+- **The print (class 1, the reviewer measured it):** a Poppler tab's print with marks said "save (ctrl+s) and print
+  again". printing.py's except reads ViewOnly's `save_cause`: "could not add your unsaved marks to the print -- this
+  tab is drawn by poppler (view only), which cannot write annotations (see the console)", the page's words the same,
+  the console `view_only_said`, no traceback. (A gone native mutool's print still says MARKS_FAILED: the print never
+  runs `_check_tool`; not asked.)
+- **F-A3 (class 3):** `view_only_said` ends with the restart route, shared with `tool_gone_said` (`_restart_clause`):
+  "...; install mutool for that; then restart Sublime Text: hot exit brings the tab back with it"; with MuPDF found
+  now, "...the poppler backend it opened with; restart Sublime Text: ...".
+- **Rows:** the review's 19901 (hot-exit restore on Poppler, then a restart writes), 19902 (Save All, Poppler and gone),
+  19904 (a WSL mutool gone, in place and, mine, through W1 with a fake `wsl.exe` that runs the real script), 19905
+  (hot_exit's values), 19906 (F-A1, the exact second line) in `savenet_probe.py`; the print row in `print_probe.py`.
+  Red on 8e54069 (all; 19905 by the function's absence); red on 044ebe6: 19901 (no restart), 19904, 19906, the print.
+  One-line reverts, each red: `setting = None` in tool_gone_said and `if False:` for find_tool's recording (19906);
+  `_gone_in_wsl` in `_flushed` and in `_apply_w1` (19904's arm); `restart = ""` in view_only_said (19901); the print's
+  `save_cause` test (the print row).
+
+**Declared, left as they are (scope).** A Poppler tab's marks, and a gone-mutool tab's, have no in-session way to a new
+mutool (the tab keeps its backend; rev 10's R-REOPEN); the console names the hot-exit restart.
 
 ## Idle tabs stop costing (#4); a restored tab sleeps until it is seen (#6)  *(prototype built 2026-12-03, branch `idle-lazy`)*
 
