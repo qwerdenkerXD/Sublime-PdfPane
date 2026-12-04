@@ -995,12 +995,13 @@ job in flight — that is how the links race above was reproduced.
 - `rrect_probe.py` — **a mark's rect is its own /Rect, the same whichever
   mutool reads it** (R-RECT, 2026-12-04, PLAN "A mark's rect is its own
   /Rect"). Tool A reads, tool B writes -- mutool 1.23.10 and the
-  mutool.exe 1.28.5 `PDFPANE_MUTOOL_WIN` names, both directions -- on 11
-  fixtures made at the run (every subtype, /RD cases, page shapes, marks
-  without /AP, malformed /Rects): RT1 K-READ, RT2 K-OPS, RT3 K-BOOK, RT4
-  K-AFTER, RT5 K-KEEP, RT6 K-HEAD, RT7/RT8 the restore through the mirror,
-  RT9 the instrument, RT10 the rule from the fixtures' own numbers (on
-  1.23.10 alone without the exe). Without the exe RT1-RT8 print NOT RUN;
+  mutool.exe 1.28.5 `PDFPANE_MUTOOL_WIN` names, both directions -- on 12
+  fixtures made at the run (every subtype, /RD cases, page shapes, a
+  CropBox reaching past the MediaBox, marks without /AP, malformed
+  /Rects): RT1 K-READ, RT2 K-OPS, RT3 K-BOOK, RT4 K-AFTER, RT5 K-KEEP and
+  RT6 K-HEAD (guards: green on master), RT7/RT8 the restore through the
+  mirror, RT9 the instrument, RT10 the rule from the fixtures' own numbers,
+  the place and each tool's page (on 1.23.10 alone without the exe). Without the exe RT1-RT8 print NOT RUN;
   a 1.28.5 call that fails of WSL's interop makes its fixture NOT RUN
   (interop down). `rrect_probe.py nord shapes` runs those fixtures only.
 

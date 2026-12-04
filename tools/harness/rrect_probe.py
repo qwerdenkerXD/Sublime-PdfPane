@@ -53,13 +53,14 @@ update() wrote on 1.23.10):
   kinds    15 marks of 13 kinds made by mutool (a Circle whose /AP was
            taken away, a Text without /AP)
   rot      a page rotated 90: a Square /RD [1 2 3 4], a Circle /RD [6 6 6 6]
-  rrect    13 page shapes (/Rotate 0-270, /UserUnit 2, offset MediaBox and
-           CropBox, mixes, and a CropBox reaching past the MediaBox at the
-           left and top or the right and bottom, plain and rotated, and a
-           Letter MediaBox with an A4 CropBox), each 14 marks: /RD
-           asymmetric, larger than the rect, negative, short, a number,
-           null, a string, indirect; a reversed /Rect, a FreeText with /RD,
-           no /AP with /RD and /BS; a Highlight
+  rrect    8 page shapes (/Rotate 0-270, /UserUnit 2, offset MediaBox and
+           CropBox, and mixes), each 14 marks: /RD asymmetric, larger than
+           the rect, negative, short, a number, null, a string, indirect;
+           a reversed /Rect, a FreeText with /RD, no /AP with /RD and /BS;
+           a Highlight
+  crop     rrect's marks on 5 pages whose CropBox reaches past the MediaBox
+           (the review's F1): at the left and top, at the right and bottom,
+           each also rotated, and a Letter MediaBox with an A4 CropBox
   nord     Square, Circle, FreeText, Stamp, Text WITHOUT /RD, with and
            without /AP, /BS and /Border, on /Rotate 0 and 90
   nord-oc  nord with /OCProperties: the layered (hidden-marks) path
@@ -233,8 +234,10 @@ RRECT_PAGES = [
     ("r90off", "/MediaBox [100 200 712 992] /CropBox [150 250 600 900] "
                "/Rotate 90"),
     ("r270uu", "/MediaBox [0 0 612 792] /Rotate 270 /UserUnit 2"),
-    # A CropBox reaching past the MediaBox (the review's F1): 1.28.5 cuts it
-    # to the MediaBox, 1.23.10 does not, so the two tools' pages differ.
+]
+# A CropBox reaching past the MediaBox (the review's F1): 1.28.5 cuts it to
+# the MediaBox, 1.23.10 does not, so the two tools' pages differ.
+CROP_PAGES = [
     ("cropLT", "/MediaBox [0 0 612 792] /CropBox [-40 0 612 842]"),
     ("cropRB", "/MediaBox [0 0 612 792] /CropBox [0 -30 660 792]"),
     ("cropLT90", "/MediaBox [0 0 612 792] /CropBox [-40 0 612 842] "
@@ -271,12 +274,12 @@ RRECT_MARKS = [
 ]
 
 
-def make_rrect(path):
+def make_rrect(path, page_shapes=RRECT_PAGES):
     pages = [(entries, [annot(sub, rect, "%s %s" % (pname, name),
                               box_form(rect) if ap else None,
                               "%s %s" % (rd, extra), who="Attacker")
                         for name, sub, rect, rd, ap, extra in RRECT_MARKS])
-             for pname, entries in RRECT_PAGES]
+             for pname, entries in page_shapes]
     return write_pdf(path, pages, extra={999: b"[1 1 1 1]"})
 
 
@@ -459,9 +462,10 @@ def expected(name, version):
     RT10 does not cover."""
     def at(entries, pname):
         return (normal(entries), through(entries, page_ctm(pname, version)))
-    if name == "rrect":
+    if name in ("rrect", "crop"):
         return {"%s %s" % (pname, mark): at(rect, pname)
-                for pname, _e in RRECT_PAGES
+                for pname, _e in (RRECT_PAGES if name == "rrect"
+                                  else CROP_PAGES)
                 for mark, _s, rect, _rd, _ap, _x in RRECT_MARKS}
     if name in ("nord", "nord-oc"):
         return {"%s %s" % (pname, mark): at(rect, pname)
@@ -604,6 +608,7 @@ def fixtures():
         "kinds": by_mutool(at("kinds"), MKKINDS_JS),
         "rot": by_mutool(at("rot"), MKROT_JS),
         "rrect": make_rrect(at("rrect")),
+        "crop": make_rrect(at("crop"), CROP_PAGES),
         "nord": make_nord(at("nord")),
         "nord-oc": make_nord(at("nord-oc"), layered=True),
         "indirect": make_indirect(at("indirect")),

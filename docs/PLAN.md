@@ -181,9 +181,9 @@ is neither booked nor matched, so places do not reach it.
 
 **Rows** (`tools/harness/rrect_probe.py`; fixtures made at the run, hand-written but for `kinds` and `rot`, which
 1.23.10's own `createAnnotation`/`update()` wrote: verify, outline+mark, kinds, rot, rrect (8 page shapes x 13 /RD
-cases, then 13 page shapes x 14 marks with the review's CropBox past the MediaBox at the left and top, at the
-right and bottom, each also rotated, and a Letter MediaBox with an A4 CropBox, and a Highlight on every page), nord,
-nord-oc (layered), indirect, every (28 subtypes x /AP x /RD on 2 page shapes), icons, shapes
+cases and a Highlight), crop (rrect's 14 marks on 5 pages whose CropBox reaches past the MediaBox: at the left and
+top, at the right and bottom, each also rotated, and a Letter MediaBox with an A4 CropBox), nord, nord-oc
+(layered), indirect, every (28 subtypes x /AP x /RD on 2 page shapes), icons, shapes
 (malformed /Rects); both directions, 1.23.10 and the mutool.exe 1.28.5 that `PDFPANE_MUTOOL_WIN` names -- NOT RUN
 without it, never a PASS): RT1 K-READ, RT2 K-OPS (the control must write, no orphan), RT3 K-BOOK, RT4 K-AFTER, RT5
 K-KEEP (the marks a save did not touch read as before, on both tools: new), RT6 K-HEAD -- **RT5 and RT6 are
