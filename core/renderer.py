@@ -304,14 +304,22 @@ class PageAnnotation:
     or None for one not read from a file (M3). `serial` is a pending
     mark's identity until it is written (uuid4().hex, given by the Viewer;
     M1), or None.
+
+    `place` is, for a mark read from a file, its rects in the PDF's own
+    space, one per rect: the /Rect or each quad as the file has them,
+    untransformed (R-RECT). `rects` are this mutool's page, which two
+    mutools give differently where a CropBox reaches past its MediaBox;
+    `place` is what a record is matched by (viewer.same_record, the
+    flush's fits()). None for a mark not read from a file.
     """
 
     __slots__ = ("page", "kind", "rects", "contents", "colour",
-                 "author", "when", "obj", "record", "serial", "locks")
+                 "author", "when", "obj", "record", "serial", "locks",
+                 "place")
 
     def __init__(self, page, kind, rects, contents="", colour=None,
                  author="", when="", obj=0, record=None, serial=None,
-                 locks=0):
+                 locks=0, place=None):
         self.page = page            # 0-based
         self.kind = kind            # "Highlight", "Text", "Square", ...
         self.rects = list(rects)    # [(x0, y0, x1, y1), ...]
@@ -323,6 +331,7 @@ class PageAnnotation:
         self.record = record        # readMark's (colour, author, date)
         self.serial = serial        # a pending mark's identity, or None
         self.locks = locks          # /F & LOCKS as read: 0 for none
+        self.place = place          # readMark's places, or None
 
     def byline(self):
         """"R. Marginal, 20 Aug 2024", or as much of it as the file says.
@@ -3758,13 +3767,23 @@ if (locked) {
 # the /Rect; without /AP a Square or Circle grows by half its border on
 # 1.23.10 and shrinks on 1.28.5, and a Text, FileAttachment or Sound is an
 # 18 x 18 icon centred in the /Rect on 1.23.10 and the /Rect cut to 20 x 20
-# at its top-left on 1.28.5; 3D and RichMedia throw on 1.23.10. The /Rect
-# through page.getTransform() is equal on both, on every kind and page
-# shape (/Rotate, /UserUnit, offset boxes). BOXED is the kinds that answer
-# getRect() on either tool; every other kind without quads throws on both
-# and reads no rect, as before. The /Rect is read as mupdf reads it (an
-# indirect array or number resolved, any other entry 0); one that is not an
-# array falls back to getRect(), whose empty rect both tools give alike.
+# at its top-left on 1.28.5; 3D and RichMedia throw on 1.23.10. BOXED is
+# the kinds that answer getRect() on either tool; every other kind without
+# quads throws on both and reads no rect, as before. The /Rect is read as
+# mupdf reads it (an indirect array or number resolved, any other entry 0);
+# one that is not an array falls back to getRect(), whose empty rect both
+# tools give alike.
+#
+# The page's transform is NOT the same on both tools: where the CropBox
+# reaches past the MediaBox, 1.28.5 clips it to the MediaBox and 1.23.10
+# does not (MEASURED, the R-RECT review's F1: Letter media with an A4 crop,
+# f 842 against 900), and the quads move with it. So the rects -- what the
+# bands are drawn by, in this tool's page -- are not what a record is
+# matched by. Every line also carries the mark's PLACE: the same geometry
+# in the PDF's own space, untransformed -- its /Rect, or each of its
+# /QuadPoints' quads, read as mupdf reads them -- which same_record and the
+# flush's fits() compare. A /Rect that fell back to getRect() has the place
+# 0,0,0,0 on both tools.
 _READ_MARK_JS = r"""
 function boxOfQuad(q) {
 	var x0 = q[0], y0 = q[1], x1 = q[0], y1 = q[1];
@@ -3784,34 +3803,40 @@ var BOXED = {"Text": 1, "FreeText": 1, "Square": 1, "Circle": 1, "Stamp": 1,
 function pageTransform(pg) {
 	try { return pg.getTransform(); } catch (e) { return null; }
 }
-/* Annotation a's own /Rect through transform ctm, as [x0, y0, x1, y1], or
- * null when the /Rect is not an array. Its first four entries as mupdf
- * reads them (pdf_to_rect): a number, an indirect one resolved, and 0 for
- * anything else or a missing one (MEASURED, both tools). */
-function ownRect(a, ctm) {
-	if (!ctm) return null;
-	try {
-		var r = a.getObject().get("Rect");
-		if (r) r = r.resolve();
-		if (!r || !r.isArray()) return null;
-		var v = [];
-		for (var k = 0; k < 4; k++) {
-			var e = k < r.length ? r.get(k) : null;
-			if (e) e = e.resolve();
-			v.push(e && e.isNumber() ? +e.valueOf() : 0);
-		}
-		var xs = [], ys = [], corners = [[0, 1], [2, 1], [0, 3], [2, 3]];
-		for (var k = 0; k < 4; k++) {
-			var x = v[corners[k][0]], y = v[corners[k][1]];
-			xs.push(ctm[0] * x + ctm[2] * y + ctm[4]);
-			ys.push(ctm[1] * x + ctm[3] * y + ctm[5]);
-		}
-		var box = [Math.min.apply(null, xs), Math.min.apply(null, ys),
-		           Math.max.apply(null, xs), Math.max.apply(null, ys)];
-		for (var k = 0; k < 4; k++)
-			if (!isFinite(box[k])) return null;
-		return box;
-	} catch (e) { return null; }
+/* The entries of annotation a's array `key` as mupdf reads them
+ * (pdf_array_get_real): a number, an indirect one resolved, and 0 for
+ * anything else; null when the value is not an array (MEASURED, both
+ * tools). */
+function pdfNumbers(a, key) {
+	var r = null;
+	try { r = a.getObject().get(key); if (r) r = r.resolve(); }
+	catch (e) { r = null; }
+	if (!r || !r.isArray()) return null;
+	var v = [];
+	for (var k = 0; k < r.length; k++) {
+		var e = null;
+		try { e = r.get(k); if (e) e = e.resolve(); } catch (x) { e = null; }
+		v.push(e && e.isNumber() ? +e.valueOf() : 0);
+	}
+	return v;
+}
+/* Numbers v from `from`, `count` of them, a missing one 0. */
+function padded(v, from, count) {
+	var out = [];
+	for (var k = 0; k < count; k++)
+		out.push(from + k < v.length ? v[from + k] : 0);
+	return out;
+}
+/* Box b's four corners through transform ctm, as [x0, y0, x1, y1]. */
+function through(b, ctm) {
+	var xs = [], ys = [], corners = [[0, 1], [2, 1], [0, 3], [2, 3]];
+	for (var k = 0; k < 4; k++) {
+		var x = b[corners[k][0]], y = b[corners[k][1]];
+		xs.push(ctm[0] * x + ctm[2] * y + ctm[4]);
+		ys.push(ctm[1] * x + ctm[3] * y + ctm[5]);
+	}
+	return [Math.min.apply(null, xs), Math.min.apply(null, ys),
+	        Math.max.apply(null, xs), Math.max.apply(null, ys)];
 }
 /* Annotation a, entry j of page i, whose transform is ctm (pageTransform:
  * the caller's, once per page). */
@@ -3838,16 +3863,27 @@ function readMark(i, j, a, ctm) {
 		if (d && typeof d.toISOString === "function")
 			when = d.toISOString();
 	} catch (e) { }
-	var rects = [];
+	var rects = [], place = [];
 	try {
 		var q = a.getQuadPoints();
 		for (var k = 0; k < q.length; k++)
 			rects.push(boxOfQuad(q[k]));
 	} catch (e) { }
-	if (rects.length === 0 && BOXED[kind] === 1) {
-		var own = ownRect(a, ctm);
-		if (own) rects.push(own);
-		else try { rects.push(a.getRect()); } catch (e) { }
+	if (rects.length) {
+		var quads = pdfNumbers(a, "QuadPoints") || [];
+		for (var k = 0; k < rects.length; k++)
+			place.push(boxOfQuad(padded(quads, 8 * k, 8)));
+	} else if (BOXED[kind] === 1) {
+		/* Its first four entries, the corners normalized (pdf_to_rect):
+		 * the box of the points (x0, y0) and (x1, y1), twice. */
+		var own = pdfNumbers(a, "Rect");
+		if (own && ctm) {
+			own = padded(own, 0, 4);
+			own = boxOfQuad(own.concat(own));
+			rects.push(through(own, ctm));
+			place.push(own);
+		} else try { rects.push(a.getRect()); place.push([0, 0, 0, 0]); }
+		catch (e) { }
 	}
 	var obj = 0;
 	try {
@@ -3860,7 +3896,7 @@ function readMark(i, j, a, ctm) {
 	try { locks = a.getFlags() & LOCKS; } catch (e) { locks = 0; }
 	return {page: i, index: j, obj: obj, kind: kind, contents: contents,
 	        colour: colour, author: author, when: when, rects: rects,
-	        locks: locks};
+	        place: place, locks: locks};
 }
 /* Which annotations are MARKS (hidden-marks design rev 3c, section 1): an
  * entry of a page's getAnnotations() that the screen draws, by mupdf's
@@ -3905,7 +3941,8 @@ function printMark(m) {
 		      r[0] + "\t" + r[1] + "\t" + r[2] + "\t" + r[3] + "\t" +
 		      m.kind.replace(/[\r\n\t]+/g, " ") + "\t" + m.colour +
 		      "\t" + JSON.stringify(m.author) + "\t" + m.when +
-		      "\t" + m.locks + "\t" + JSON.stringify(m.contents));
+		      "\t" + m.locks + "\t" + m.place[k].join(",") +
+		      "\t" + JSON.stringify(m.contents));
 	}
 }
 """
@@ -4059,13 +4096,18 @@ function byNumber(page, obj) {
 	}
 	return hits;
 }
+/* Is read mark m still record r (same_record's rule): by its place, the
+ * PDF's own space, which every mutool reads alike, where r carries one --
+ * never its rects, which are this tool's page (R-RECT) -- else by its
+ * rects (a record from before places). */
 function fits(m, r) {
 	if (m.kind !== r.kind || m.colour !== r.colour ||
 	    m.author !== r.author || m.when !== r.when) return false;
-	if (m.rects.length !== r.rects.length) return false;
-	for (var k = 0; k < m.rects.length; k++)
+	var mine = r.place ? m.place : m.rects, theirs = r.place || r.rects;
+	if (mine.length !== theirs.length) return false;
+	for (var k = 0; k < mine.length; k++)
 		for (var e = 0; e < 4; e++)
-			if (!near(m.rects[k][e], r.rects[k][e])) return false;
+			if (!near(mine[k][e], theirs[k][e])) return false;
 	return true;
 }
 /* PDF date of `d`, as mupdf's setModificationDate writes it. */
@@ -5631,15 +5673,18 @@ def _parse_marks(lines):
     for line in lines:
         if not line.startswith("N\t"):
             continue
-        fields = line.split("\t", 13)
-        if len(fields) < 14:
+        fields = line.split("\t", 14)
+        if len(fields) < 15:
             continue
         try:
             page = int(fields[1])
             index = int(fields[2])
             obj = int(fields[3])
             rect = tuple(float(v) for v in fields[4:8])
+            place = tuple(float(v) for v in fields[13].split(","))
         except ValueError:
+            continue
+        if len(place) != 4:
             continue
         key = (page, index)
         if key not in found:
@@ -5668,9 +5713,9 @@ def _parse_marks(lines):
             when = stamp if stamp and stamp >= "1990" else ""
             try:
                 # JSON on the wire, so a note keeps its line breaks.
-                contents = json.loads(fields[13])
+                contents = json.loads(fields[14])
             except ValueError:
-                contents = fields[13]
+                contents = fields[14]
             if not isinstance(contents, str):
                 contents = str(contents)
             # \r\n and a bare \r both mean a line break in a PDF string;
@@ -5685,10 +5730,11 @@ def _parse_marks(lines):
                 locks = 0
             found[key] = PageAnnotation(
                 page, fields[8], [], contents, colour, author, when, obj,
-                (fields[9], author, stamp), locks=locks)
+                (fields[9], author, stamp), locks=locks, place=[])
             order.append(key)
         if found[key] is not None:
             found[key].rects.append(rect)
+            found[key].place.append(place)
     return [found[key] for key in order]
 
 
@@ -6823,6 +6869,9 @@ class MuPdfBackend(Backend):
                 "record": {"kind": annot.kind,
                            "rects": [[float(v) for v in r]
                                      for r in annot.rects],
+                           "place": ([[float(v) for v in r]
+                                      for r in annot.place]
+                                     if annot.place is not None else None),
                            "colour": colour, "author": author,
                            "when": when},
                 "base": savenet.note_text(base)}

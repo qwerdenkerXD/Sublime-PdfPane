@@ -4375,7 +4375,20 @@ class TestTheHandOff(unittest.TestCase):
         "vouched": ["password"],
         "mark": ["page", "kind", "rects", "contents", "colour", "author",
                  "when", "obj", "record", "serial", "op", "text", "base",
-                 "stale", "unsure"]}}
+                 "stale", "unsure"]},
+        # A mark's place crosses (R-RECT, the review's F1): a record is
+        # matched by it, never by its rects, which are a mutool's page.
+        6: {
+        "parts": ["views", "closed", "matches", "kept", "fallback",
+                  "reading", "backend"],
+        "tab": ["path", "undone", "made", "unfit", "unconfirmed", "boxes",
+                "stamp", "claim", "claim_gen", "disk", "built",
+                "password_needed", "renderer", "warning", "no_eof", "query",
+                "flags"],
+        "vouched": ["password"],
+        "mark": ["page", "kind", "rects", "contents", "colour", "author",
+                 "when", "obj", "record", "place", "serial", "op", "text",
+                 "base", "stale", "unsure"]}}
 
     def fields(self, name):
         return [ast.literal_eval(entry.elts[0])

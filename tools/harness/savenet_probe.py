@@ -20350,7 +20350,7 @@ def w1_full_class(frames):
     if b"\nWALKED\t0\n" in out:
         return "whole"
     last = out.rsplit(b"\n", 1)[-1]
-    if last.startswith(b"N\t") and last.count(b"\t") >= 13:
+    if last.startswith(b"N\t") and last.count(b"\t") >= 14:
         return "cut in the note"
     if b"\nN\t" not in out:
         return "cut before the records"

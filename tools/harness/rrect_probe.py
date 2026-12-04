@@ -33,11 +33,15 @@ control). Every row on every fixture below.
        against a doctored record is orphaned by B's script; with A == B
        every row above is green on both tools
   RT10 the rule itself, on each tool (1.23.10 without PDFPANE_MUTOOL_WIN
-       too): every boxed mark of the hand-written fixtures reads its /Rect
-       as written -- its first four entries, an indirect one resolved, any
-       other 0 -- through its page's transform (PAGE_CTM: from the page's
-       boxes, /Rotate and /UserUnit, as getTransform() gives it on both
-       tools, MEASURED); a kind outside BOXED without quads reads nothing
+       too): every mark of the hand-written fixtures has the place its
+       /Rect or quad has as written -- the first four entries, an indirect
+       one resolved, any other 0 -- and reads that through its page's
+       transform on this tool (PAGE_CTM: from the page's boxes, /Rotate
+       and /UserUnit; where the CropBox reaches past the MediaBox, 1.28.5's
+       cut to it); a kind outside BOXED without quads reads nothing
+
+RT5 and RT6 are guards, not pins: they compare one tool's save with itself,
+so they are green on master and on every one-line revert of R-RECT.
 
 The ops: remove all, edit all (keep), edit all (claim), edit the first mark
 of each page (the rest untouched: RT5's arm), add a Highlight and a Text.
@@ -49,10 +53,13 @@ update() wrote on 1.23.10):
   kinds    15 marks of 13 kinds made by mutool (a Circle whose /AP was
            taken away, a Text without /AP)
   rot      a page rotated 90: a Square /RD [1 2 3 4], a Circle /RD [6 6 6 6]
-  rrect    8 page shapes (/Rotate 0-270, /UserUnit 2, offset MediaBox and
-           CropBox, and mixes), each 13 marks: /RD asymmetric, larger than
-           the rect, negative, short, a number, null, a string, indirect;
-           a reversed /Rect, a FreeText with /RD, no /AP with /RD and /BS
+  rrect    13 page shapes (/Rotate 0-270, /UserUnit 2, offset MediaBox and
+           CropBox, mixes, and a CropBox reaching past the MediaBox at the
+           left and top or the right and bottom, plain and rotated, and a
+           Letter MediaBox with an A4 CropBox), each 14 marks: /RD
+           asymmetric, larger than the rect, negative, short, a number,
+           null, a string, indirect; a reversed /Rect, a FreeText with /RD,
+           no /AP with /RD and /BS; a Highlight
   nord     Square, Circle, FreeText, Stamp, Text WITHOUT /RD, with and
            without /AP, /BS and /Border, on /Rotate 0 and 90
   nord-oc  nord with /OCProperties: the layered (hidden-marks) path
@@ -226,6 +233,15 @@ RRECT_PAGES = [
     ("r90off", "/MediaBox [100 200 712 992] /CropBox [150 250 600 900] "
                "/Rotate 90"),
     ("r270uu", "/MediaBox [0 0 612 792] /Rotate 270 /UserUnit 2"),
+    # A CropBox reaching past the MediaBox (the review's F1): 1.28.5 cuts it
+    # to the MediaBox, 1.23.10 does not, so the two tools' pages differ.
+    ("cropLT", "/MediaBox [0 0 612 792] /CropBox [-40 0 612 842]"),
+    ("cropRB", "/MediaBox [0 0 612 792] /CropBox [0 -30 660 792]"),
+    ("cropLT90", "/MediaBox [0 0 612 792] /CropBox [-40 0 612 842] "
+                 "/Rotate 90"),
+    ("cropRB270", "/MediaBox [0 0 612 792] /CropBox [0 -30 660 792] "
+                  "/Rotate 270"),
+    ("a4crop", "/MediaBox [0 0 612 792] /CropBox [0 0 595 842]"),
 ]
 RRECT_MARKS = [
     ("sq-rd-asym-ap", "Square", (300, 300, 400, 360), "/RD [1 2 3 4]", True,
@@ -250,6 +266,8 @@ RRECT_MARKS = [
     ("sq-rd-str", "Square", (300, 600, 400, 660), "/RD (abc)", True, ""),
     ("ci-rd-noap-w6", "Circle", (300, 680, 400, 740), "/RD [3 3 3 3]", False,
      "/BS << /W 6 >>"),
+    ("hl-quads", "Highlight", (100, 200, 180, 240), "", True,
+     "/QuadPoints [100 240 180 240 100 200 180 200]"),
 ]
 
 
@@ -384,68 +402,95 @@ def make_shapes(path):
     return write_pdf(path, pages, extra={801: b"[100 600 200 660]"})
 
 
-# Each hand-written page's transform, PDF space to the page's (y down, its
-# CropBox's corner at 0, 0): what page.getTransform() gives on both tools
-# (MEASURED 2026-12-04, raw-*.out of the saveas attack and SURVEY.txt).
+# Each hand-written page's transform, PDF space to the page's (y down, the
+# corner of its box at 0, 0), from its boxes, /Rotate and /UserUnit by hand
+# -- an independent copy, never read from the code or a tool: the box is the
+# CropBox, on 1.28.5 cut to the MediaBox (a CropBox reaching past it:
+# MEASURED, the review's F1); for box (x0, y0, x1, y1) and /UserUnit u,
+# /Rotate 0 is (u, 0, 0, -u, -u x0, u y1), 90 (0, u, u, 0, -u y0, -u x0),
+# 180 (-u, 0, 0, u, u x1, -u y0), 270 (0, -u, -u, 0, u y1, u x1). A value
+# that is a dict is per tool.
 PAGE_CTM = {
     "r0": (1, 0, 0, -1, 0, 792), "r90": (0, 1, 1, 0, 0, 0),
     "r180": (-1, 0, 0, 1, 612, 0), "r270": (0, -1, -1, 0, 792, 612),
     "uu2": (2, 0, 0, -2, 0, 1584), "offset": (1, 0, 0, -1, -150, 900),
     "r90off": (0, 1, 1, 0, -250, -150), "r270uu": (0, -2, -2, 0, 1584, 1224),
+    "cropLT": {"1.23.10": (1, 0, 0, -1, 40, 842),
+               "1.28.5": (1, 0, 0, -1, 0, 792)},
+    "cropRB": (1, 0, 0, -1, 0, 792),
+    "cropLT90": {"1.23.10": (0, 1, 1, 0, 0, 40),
+                 "1.28.5": (0, 1, 1, 0, 0, 0)},
+    "cropRB270": {"1.23.10": (0, -1, -1, 0, 792, 660),
+                  "1.28.5": (0, -1, -1, 0, 792, 612)},
+    "a4crop": {"1.23.10": (1, 0, 0, -1, 0, 842),
+               "1.28.5": (1, 0, 0, -1, 0, 792)},
     "every p1": (0, 2, 2, 0, -60, -40)}
 BOXED = ("Text", "FreeText", "Square", "Circle", "Stamp", "Caret",
          "FileAttachment", "Sound", "Redact", "Movie", "3D", "RichMedia")
 MARKUP = ("Highlight", "Underline", "Squiggly", "StrikeOut")
+ANY = "any"     # a rect RT10 does not pin: getRect()'s empty rect
+
+
+def page_ctm(pname, version):
+    ctm = PAGE_CTM[pname]
+    return ctm[version] if isinstance(ctm, dict) else ctm
+
+
+def normal(entries):
+    """A /Rect's entries as mupdf reads them: the first four, a missing
+    one 0, the corners normalized."""
+    v = (list(entries) + [0, 0, 0, 0])[:4]
+    return (min(v[0], v[2]), min(v[1], v[3]), max(v[0], v[2]),
+            max(v[1], v[3]))
 
 
 def through(entries, ctm):
-    """A /Rect's entries (mupdf's reading: the first four, else 0) through
-    `ctm`, as readMark gives it."""
-    v = (list(entries) + [0, 0, 0, 0])[:4]
+    """A /Rect's entries (normal) through `ctm`, as readMark gives it."""
+    v = normal(entries)
     points = [(v[0], v[1]), (v[2], v[1]), (v[0], v[3]), (v[2], v[3])]
     xs = [ctm[0] * x + ctm[2] * y + ctm[4] for x, y in points]
     ys = [ctm[1] * x + ctm[3] * y + ctm[5] for x, y in points]
     return (min(xs), min(ys), max(xs), max(ys))
 
 
-def expected(name):
-    """{contents: the rect readMark must read, or None for no rect} of a
-    hand-written fixture, or None for a fixture RT10 does not cover."""
+def expected(name, version):
+    """{contents: (its place, its rect on `version`), or None for a mark
+    that reads no rect} of a hand-written fixture, or None for a fixture
+    RT10 does not cover."""
+    def at(entries, pname):
+        return (normal(entries), through(entries, page_ctm(pname, version)))
     if name == "rrect":
-        return {"%s %s" % (pname, mark): through(rect, PAGE_CTM[pname])
+        return {"%s %s" % (pname, mark): at(rect, pname)
                 for pname, _e in RRECT_PAGES
                 for mark, _s, rect, _rd, _ap, _x in RRECT_MARKS}
     if name in ("nord", "nord-oc"):
-        return {"%s %s" % (pname, mark): through(rect, PAGE_CTM[pname])
+        return {"%s %s" % (pname, mark): at(rect, pname)
                 for pname in ("r0", "r90")
                 for mark, _s, rect, _ap, _x in NORD_MARKS}
     if name == "indirect":
-        return {"an indirect rect": through((100, 600, 200, 660),
-                                            PAGE_CTM["r0"]),
-                "an indirect number": through((100, 500, 200, 560),
-                                              PAGE_CTM["r0"]),
-                "a plain neighbour": through((300, 500, 400, 560),
-                                             PAGE_CTM["r0"])}
+        return {"an indirect rect": at((100, 600, 200, 660), "r0"),
+                "an indirect number": at((100, 500, 200, 560), "r0"),
+                "a plain neighbour": at((300, 500, 400, 560), "r0")}
     if name == "shapes":
-        ctm = PAGE_CTM["r90"]
-        return {"five numbers": through((100, 600, 200, 660), ctm),
-                "a name in it": through((300, 0, 400, 660), ctm),
-                "a null in it": through((100, 0, 400, 560), ctm),
-                "three numbers": through((100, 400, 200), ctm),
-                "an array in it": through((), ctm),
-                "a plain note": through((300, 400, 320, 420), ctm)}
+        return {"five numbers": at((100, 600, 200, 660), "r90"),
+                "a name in it": at((300, 0, 400, 660), "r90"),
+                "a null in it": at((100, 0, 400, 560), "r90"),
+                "three numbers": at((100, 400, 200), "r90"),
+                "an array in it": at((), "r90"),
+                "a number for a rect": ((0, 0, 0, 0), ANY),
+                "no rect": ((0, 0, 0, 0), ANY),
+                "a plain note": at((300, 400, 320, 420), "r90")}
     if name == "icons":
         want = {"unknown subtype": None, "no subtype": None}
         for size in (10, 18, 20, 24, 40):
             for column, kind in enumerate(ICON_KINDS):
                 x, y = 20 + 100 * column, 100 + size * 3
-                want["%s no /AP %d pt" % (kind, size)] = through(
-                    (x, y, x + size, y + size), PAGE_CTM["r0"])
+                want["%s no /AP %d pt" % (kind, size)] = at(
+                    (x, y, x + size, y + size), "r0")
         return want
     if name == "every":
         want = {}
-        for pname, ctm in (("p0", PAGE_CTM["r0"]),
-                           ("p1", PAGE_CTM["every p1"])):
+        for pname, page in (("p0", "r0"), ("p1", "every p1")):
             count, top = 0, 20
             for kind in EVERY_KINDS:
                 for ap in ("ap", "noap"):
@@ -454,33 +499,39 @@ def expected(name):
                         if count % 4 == 0 and count:
                             top += 6
                         count += 1
-                        if kind in MARKUP:
-                            continue
                         want["%s %s %s %s" % (pname, kind, ap, rd)] = (
-                            through((x, top, x + 100, top + 5), ctm)
-                            if kind in BOXED else None)
+                            at((x, top, x + 100, top + 5), page)
+                            if kind in BOXED or kind in MARKUP else None)
         return want
     return None
 
 
 def rule_rows(name, version, marks):
     """RT10 on one tool's read of fixture `name`."""
-    want = expected(name)
+    want = expected(name, version)
     if want is None:
         return
     got = {a.contents: a for a in marks.values()}
+
+    def near(a, b):
+        return all(abs(x - y) <= 1e-3 for x, y in zip(a, b))
     bad = []
-    for contents, rect in want.items():
+    for contents, shape in want.items():
         annot_ = got.get(contents)
-        if rect is None:
+        if shape is None:
             if annot_ is not None:
                 bad.append((contents, "read", annot_.rects))
-        elif annot_ is None or len(annot_.rects) != 1 or any(
-                abs(a - b) > 1e-3 for a, b in zip(annot_.rects[0], rect)):
-            bad.append((contents, annot_ and annot_.rects, rect))
-    check("RT10 %s on %s: every boxed mark reads its /Rect through its "
-          "page's transform (%d marks)" % (name, version, len(want)),
-          not bad, repr(bad[:4]))
+            continue
+        place, rect = shape
+        if annot_ is None or len(annot_.rects) != 1 \
+                or len(annot_.place or ()) != 1 \
+                or not near(annot_.place[0], place) \
+                or (rect is not ANY and not near(annot_.rects[0], rect)):
+            bad.append((contents, annot_ and (annot_.place, annot_.rects),
+                        (place, rect)))
+    check("RT10 %s on %s: every mark has its /Rect's or quad's place and "
+          "reads it through its page's transform (%d marks)"
+          % (name, version, len(want)), not bad, repr(bad[:4]))
 
 
 def blank(path):

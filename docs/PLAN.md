@@ -131,16 +131,33 @@ through `getRect()`:
   Caret, FileAttachment, Sound, Redact, Movie, 3D, RichMedia. A kind outside it without quads reads no rect (every
   one throws on both tools, so nothing changes); the markup kinds keep their quads.
 - The /Rect is read as mupdf's `pdf_to_rect` reads it: an indirect array or number resolved, its first four
-  entries, any entry that is not a number (a name, null, missing) 0, the corners normalized. Equal on both tools on
-  every page shape (/Rotate 0-270, /UserUnit, offset MediaBox and CropBox).
+  entries, any entry that is not a number (a name, null, missing) 0, the corners normalized. Through the page's
+  transform it is equal on both tools wherever the CropBox lies inside the MediaBox (/Rotate 0-270, /UserUnit,
+  offset boxes) -- but not where it reaches past (next point).
 - A /Rect that is not an array (or a page whose transform throws) falls back to `getRect()`: the empty rect, alike
   on both tools.
+- **A record is matched by its place, not its rects (the review's F1, class 1, on master too).** The page's
+  transform differs between the tools where the CropBox reaches past the MediaBox: 1.28.5 cuts it to the MediaBox,
+  1.23.10 does not (MEASURED: a Letter MediaBox with an A4 CropBox, f 842 against 792; CropBox `[-40 0 612 842]`, e
+  40 against 0), and quads move with it. Every op on such a page -- Highlights included -- was orphaned "another"
+  across a mutool change. So every line `readMark` prints also carries the mark's PLACE: the same geometry in the
+  PDF's own space, untransformed -- its /Rect, or each quad of its /QuadPoints, read as mupdf reads them (0,0,0,0
+  where the /Rect fell back to `getRect()`). `PageAnnotation.place`, the mirror (`annot_to_item`) and the flush's
+  spec carry it; `same_record` and `same_mark` (`placed_alike`) and the flush's `fits()` compare places within
+  NEAR_PT where both sides have one, else rects (a record from before places). The rects stay this tool's page:
+  the bands are drawn by them, and a pending op on a saved mark is drawn by the current read's record (found by
+  identity), so its band is this tool's too.
 - The booking, the hiding and the orphan paths share `readMark` as before: the flush's walk books what the next read
-  says, `isMark` is unchanged, and `found()` compares the same reading.
+  says, place included; `isMark` is unchanged; `found()` compares the same reading by place.
 
 **What it changes besides.** `_WALK_JS` (test_p15 pins its new sha256, deliberately); savenet_probe's GC plant names
-`readMark`'s new head; row 1560 restated (below); the comments at the flush's one-pass match and FreeText redraw, at
-`OWN_WRITE_LEAVES`, and the raw-edit section above.
+`readMark`'s new head, and its W1 sweep's "cut in the note" counts the N line's new field; row 1560 restated
+(below); the comments at the flush's one-pass match and FreeText redraw, at `OWN_WRITE_LEAVES`, and the raw-edit
+section above.
+
+**With places, the rects' half of the rule no longer guards an op.** Matching by place alone would end the orphans
+of the 1.23.10/1.28.5 `getRect()` differences too; reading the bands from the /Rect (and the declared band moves
+below) is the rule's own choice -- the same band on both tools -- and only RT10 pins it (RV1).
 
 **Declared (class 3, one line each):**
 - The band moves to the /Rect (accepted, the designer's call): on 1.28.5 a mark with /RD shows its band out by its
@@ -153,16 +170,29 @@ through `getRect()`:
 - 3D and RichMedia marks are now read on 1.23.10 too (bands and notes there as on 1.28.5).
 - A mutool that someday answers `getRect()` for a kind outside BOXED is not read by it until BOXED names it.
 - A /Rect that is not an array reads as the empty rect, an absurd band, as on master.
+- Where the CropBox reaches past the MediaBox a mark's band is each tool's own page, so it differs between them by
+  the cut, as the page picture does.
+
+**Found, not in this fix (its own item; MEASURED 2026-12-04, `~/.claude-scratch/pdfpane/rrect/work/add-across-tools.out`):**
+a pending ADDITION carried across a mutool change (restored after a restart, or a rebind) on a page whose CropBox
+reaches past its MediaBox is written in the new tool's page: the same page-frame rect (100,100,200,150) on
+CropBox `[-40 0 612 842]` lands at /Rect x 59.5 by 1.23.10 and x 99 by 1.28.5 -- 40 pt by 50 pt apart. An addition
+is neither booked nor matched, so places do not reach it.
 
 **Rows** (`tools/harness/rrect_probe.py`; fixtures made at the run, hand-written but for `kinds` and `rot`, which
 1.23.10's own `createAnnotation`/`update()` wrote: verify, outline+mark, kinds, rot, rrect (8 page shapes x 13 /RD
-cases), nord, nord-oc (layered), indirect, every (28 subtypes x /AP x /RD on 2 page shapes), icons, shapes
+cases, then 13 page shapes x 14 marks with the review's CropBox past the MediaBox at the left and top, at the
+right and bottom, each also rotated, and a Letter MediaBox with an A4 CropBox, and a Highlight on every page), nord,
+nord-oc (layered), indirect, every (28 subtypes x /AP x /RD on 2 page shapes), icons, shapes
 (malformed /Rects); both directions, 1.23.10 and the mutool.exe 1.28.5 that `PDFPANE_MUTOOL_WIN` names -- NOT RUN
 without it, never a PASS): RT1 K-READ, RT2 K-OPS (the control must write, no orphan), RT3 K-BOOK, RT4 K-AFTER, RT5
-K-KEEP (the marks a save did not touch read as before, on both tools: new), RT6 K-HEAD, RT7 R-FIT and RT8 R-FLUSH
+K-KEEP (the marks a save did not touch read as before, on both tools: new), RT6 K-HEAD -- **RT5 and RT6 are
+guards, green on master and on every one-line revert: they compare one tool's save with itself** --, RT7 R-FIT and
+RT8 R-FLUSH
 (the restore through the mirror), RT9 the instrument (a 1 pt move fails `same_record`, a doctored record is
-orphaned, A == B green on both tools), RT10 the rule itself (every boxed mark reads its /Rect through its page's
-transform, from the fixture's own numbers; a kind outside BOXED reads nothing). Row 1560 (savenet_probe): on 1.28.5
+orphaned, A == B green on both tools), RT10 the rule itself, per tool (every mark's place is its /Rect or quad as
+written, and its rect that through its page's transform on this tool -- PAGE_CTM and BOXED are the probe's own
+copies, derived by hand, never imported; a kind outside BOXED reads nothing). Row 1560 (savenet_probe): on 1.28.5
 a FreeText whose /Rect the redraw rewrote reads at the new /Rect in (c) and (d), its resend "another" in (e).
 Red on 053c0f5: RT1, RT2, RT4, RT7, RT8 on all nine generated fixtures; verify and outline+mark green.
 

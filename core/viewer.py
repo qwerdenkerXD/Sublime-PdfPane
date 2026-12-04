@@ -349,6 +349,8 @@ def annot_to_item(annot):
             "colour": list(annot.colour) if annot.colour else None,
             "author": annot.author, "when": annot.when, "obj": annot.obj,
             "record": list(annot.record) if annot.record else None,
+            "place": ([list(r) for r in annot.place]
+                      if annot.place is not None else None),
             "serial": annot.serial}
 
 
@@ -362,7 +364,9 @@ def annot_from_item(item):
         item.get("author", ""), item.get("when", ""),
         obj=int(item.get("obj") or 0),
         record=tuple(item["record"]) if item.get("record") else None,
-        serial=item.get("serial"))
+        serial=item.get("serial"),
+        place=([tuple(float(v) for v in r) for r in item["place"]]
+               if item.get("place") is not None else None))
 
 
 def mark_to_item(mark):
@@ -507,15 +511,25 @@ def identity(annot):
     return None
 
 
+def placed_alike(old, new):
+    """Do two marks lie in the same place -- as many boxes, each side
+    strictly within savenet.NEAR_PT -- by their places, the PDF's own space,
+    where both have one, else by their rects (R-RECT: rects are a mutool's
+    page, which two mutools give differently where a CropBox reaches past
+    its MediaBox; places are the file's)."""
+    both = old.place is not None and new.place is not None
+    mine, theirs = (old.place, new.place) if both else (old.rects, new.rects)
+    return len(mine) == len(theirs) and all(
+        abs(a - b) < savenet.NEAR_PT
+        for r, q in zip(mine, theirs) for a, b in zip(r, q))
+
+
 def same_record(old, new):
     """Is `new` (a read of the file) still the record `old` was read as,
-    every field but its contents (M3, K2): the kind, the rects -- as many,
-    each side strictly within savenet.NEAR_PT -- and the colour, author and
-    date as readMark printed them."""
-    return (old.kind == new.kind and len(old.rects) == len(new.rects)
-            and all(abs(a - b) < savenet.NEAR_PT
-                    for r, q in zip(old.rects, new.rects)
-                    for a, b in zip(r, q))
+    every field but its contents (M3, K2): the kind, the place
+    (placed_alike) and the colour, author and date as readMark printed
+    them."""
+    return (old.kind == new.kind and placed_alike(old, new)
             and tuple(old.record or ()) == tuple(new.record or ()))
 
 
@@ -542,22 +556,20 @@ def _centre(rect):
 
 def same_mark(old, new):
     """Is `new` the note an open panel's base `old` is: its kind, its
-    rects (as many, each side within savenet.NEAR_PT) and its colour (as
-    many components, each within NEAR_COLOUR)? Not its text, author or
+    place (placed_alike) and its colour (as many components, each within
+    NEAR_COLOUR)? Not its text, author or
     date: those are `unchanged`'s. A Text PdfPane sent and has not read
     back (no record) by its rect's centre: mupdf sizes the icon by the
     page's /UserUnit (row 1580). PdfPane's own edit never changes what
     this compares (the raw note edit)."""
     old_colour, new_colour = colour_values(old), colour_values(new)
     if not old.record and old.kind == "Text" and len(old.rects) == 1:
-        placed_alike = len(new.rects) == 1 and all(
+        placed = len(new.rects) == 1 and all(
             abs(x - y) < savenet.NEAR_PT
             for x, y in zip(_centre(old.rects[0]), _centre(new.rects[0])))
     else:
-        placed_alike = len(old.rects) == len(new.rects) and all(
-            abs(x - y) < savenet.NEAR_PT
-            for r, q in zip(old.rects, new.rects) for x, y in zip(r, q))
-    return (old.kind == new.kind and placed_alike
+        placed = placed_alike(old, new)
+    return (old.kind == new.kind and placed
             and len(old_colour) == len(new_colour)
             and all(x == y if isinstance(x, str) or isinstance(y, str)
                     else abs(x - y) < NEAR_COLOUR
@@ -18654,7 +18666,7 @@ def _require_plain(value, where):
 #: change of shape without a bump fails there. A load that finds another
 #: number drops the hand-over with one line (boot.py): the password is asked
 #: and the undo is lost, as at a restart.
-HANDOFF_FORMAT = 5
+HANDOFF_FORMAT = 6
 #: renderer.py as this generation imported it, (mtime_ns, size): what read
 #: the boxes a reload carries, and what discovered its backend (C-5', C-3').
 RENDERER_STAMP = file_state(R.__file__)
