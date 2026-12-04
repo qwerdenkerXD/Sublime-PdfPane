@@ -1190,7 +1190,15 @@ class List(listing.Holder):
                                                    viewer.claim):
             self.pending = None
             clear(window, OPENING, self.token)
-            if place is None:
+            if place is None and found is not None \
+                    and (viewer is None or found.get_status("pdfpane_err")) \
+                    and V.say_own_line(found):
+                # Its load failed, or it is locked or kept (V-1, F1): the
+                # tab's own line says why and what to do -- never "not
+                # ready yet", which waiting would not make true. As the
+                # Enter on a kept tab (C102) and the forward search say.
+                pass
+            elif place is None:
                 self._refuse(window, "PdfPane: %s is not ready yet" % name)
             else:
                 self._refuse(window, "PdfPane: %s changed on disk while it "

@@ -504,19 +504,28 @@ try:
     M.carry_in(mcarry)
     lst = s.lst()
     s.window.messages[:] = []
+    BAR.messages[:] = []
     s.focus(s.panel())
     at_row(s, 2)
     P.PdfPaneMatchesFollowCommand(s.panel()).run(None)
     wait(lambda: V.for_view(s.view) is None
          and getattr(lst, "pending", 1) is None, 3)
     sublime.drain()
-    said = " | ".join(s.window.messages)
-    check("L11 (V-1) a carried Find All list's Enter on asleep B whose load "
-          "fails: the open's ending runs, opening... replaced",
+    said = s.window.messages + BAR.messages
+    own = s.view.get_status("pdfpane_err")
+    front = V.front_view(s.window)
+    # The tab's own line read: posted, or on its key with the tab in front.
+    read = bool(own) and (own in said or (
+        front is not None and front.id() == s.view.id()))
+    check("L11 (V-1, F1) a carried Find All list's Enter on asleep B whose "
+          "load fails: the open's ending runs; the tab's own line, never "
+          "\"not ready yet\"",
           was_asleep and lst is not None and lst.pending is None
-          and "is not ready yet" in said,
-          "asleep before %r, pending %r, said %r" % (
-              was_asleep, getattr(lst, "pending", None), said))
+          and "could not open" in own and "Reload tries again" in own
+          and read and not any("not ready yet" in x for x in said),
+          "asleep before %r, pending %r, own %r, front %r, said %r" % (
+              was_asleep, getattr(lst, "pending", None), own,
+              front.id() if front is not None else None, said))
 finally:
     lst = s.lst()
     if lst is not None:
