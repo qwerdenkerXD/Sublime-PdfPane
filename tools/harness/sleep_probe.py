@@ -1,5 +1,5 @@
 """A restored tab sleeps until it is seen (#6, the idle-lazy design, sections
-4 and 5): rows L1-L10.
+4 and 5): rows L1-L13 (L11-L13: the review's V-1 to V-3, round 2).
 
 attach(view, restored=True) -- rebuild_views at a restart or a plugin
 reload, loaded_keyed for a project's tab -- sleeps a tab no view of whose
@@ -438,6 +438,162 @@ check("L10 (AS-5) only asleep Viewers: the tick runs, and W2 wakes a "
       and asleep(views["a.pdf"]),
       "all asleep %r, ticking %r, B woken %r" % (all_asleep, ticking,
                                                   woken))
+
+# ======================================================================= L11
+# The review's V-1: an open queued on a woken tab (after_landing) whose load
+# fails is posted at the Viewer's close; the caller reads the state and says
+# its own line.
+class Failing(GeometryBackend):
+    """A renderer whose read of `bad` fails as a broken file does."""
+
+    def __init__(self, bad, n=12):
+        GeometryBackend.__init__(self, n=n)
+        self.bad = bad
+        self.read = []
+
+    def geometry(self, path, password=None, progress=None):
+        self.read.append(os.path.basename(path))
+        if os.path.basename(path) == self.bad:
+            raise R.DamagedDocument("a file broken while its tab slept")
+        return GeometryBackend.geometry(self, path, password, progress)
+
+
+window, views, backend = world(["a.pdf", "b.pdf"], "a.pdf",
+                               backend=Failing("b.pdf"))
+b = views["b.pdf"]
+restart(views)
+was_asleep = asleep(b)
+log = []
+P.open_at(window, V.for_view(b).path, page=5,
+          on_ready=lambda: log.append((loaded(b), V.for_view(b))))
+wait(lambda: bool(log), timeout=3.0)
+sublime.drain()
+open_still = b.is_valid() and any(b in group
+                                  for group in window.groups.values())
+line = b.get_status("pdfpane_err")
+check("L11 (V-1) open_at(B, 5) on asleep B whose load fails: on_ready runs "
+      "once, B kept with its line",
+      was_asleep and log == [(False, None)] and open_still
+      and "could not open b.pdf" in line,
+      "asleep before %r, on_ready %r, open %r, line %r" % (
+          was_asleep, log, open_still, line))
+
+fresh_world()
+s = Scene()
+try:
+    lst = s.lst()
+    name = os.path.basename(s.v.path)
+    vcarry = {key: json.loads(json.dumps(V._require_plain(value, "carry")))
+              for key, value in V.carry_out(vouched=True).items()}
+    mcarry = json.loads(json.dumps(V._require_plain(M.carry_out(),
+                                                    "matches")))
+    M.shutdown()
+    for v in list(V.VIEWERS.values()):
+        v.close()
+    V.VIEWERS.clear()
+    other, _path = pdf_view("l11 other.pdf")
+    s.window.add(other, select=True)
+    s.window._front = other
+    V._backend, V._backend_error = Failing(name), None
+    V.carry_in(vcarry)
+    # The carry would lay it out without a read: this tab's file broke
+    # while it slept, so its wake reads it.
+    V._carried.pop(s.view.id(), None)
+    restart({"pdf": s.view, "other": other})
+    was_asleep = asleep(s.view)
+    M.carry_in(mcarry)
+    lst = s.lst()
+    s.window.messages[:] = []
+    s.focus(s.panel())
+    at_row(s, 2)
+    P.PdfPaneMatchesFollowCommand(s.panel()).run(None)
+    wait(lambda: V.for_view(s.view) is None
+         and getattr(lst, "pending", 1) is None, 3)
+    sublime.drain()
+    said = " | ".join(s.window.messages)
+    check("L11 (V-1) a carried Find All list's Enter on asleep B whose load "
+          "fails: the open's ending runs, opening... replaced",
+          was_asleep and lst is not None and lst.pending is None
+          and "is not ready yet" in said,
+          "asleep before %r, pending %r, said %r" % (
+              was_asleep, getattr(lst, "pending", None), said))
+finally:
+    lst = s.lst()
+    if lst is not None:
+        lst.retire(destroy=True)
+    M.shutdown()
+
+
+# ======================================================================= L12
+# The review's V-2: asleep B's carried password reaches its heir, a hidden
+# Split View clone, at B's close -- by the hook, and with no hook (the
+# tick's liveness, _hand_on, adopt).
+_anchor, carry = carried_for("b.pdf", page=2)
+carry["password"] = "the carried secret"
+for how in ("the hook", "no hook"):
+    window, views, backend = world(["a.pdf", "b.pdf"], "a.pdf")
+    b = views["b.pdf"]
+    clone = b.clone()
+    window.add(clone, select=False)
+    V.carry_in({b.id(): dict(carry)})
+    restart(views)
+    was_asleep = asleep(b)
+    handed = []
+    real_finish = V.finish_hand_over
+
+    def finish(heir, password, place=None):
+        handed.append(password)
+        return real_finish(heir, password, place)
+
+    V.finish_hand_over = finish
+    try:
+        window.remove(b)
+        if how == "the hook":
+            listener.on_pre_close(sublime.fresh(b))
+            b.close()
+            listener.on_close(sublime.fresh(b))
+        else:
+            V._seen_before = frozenset()
+            V._tick()                   # Close Selected: S finds it gone
+        sublime.drain()
+    finally:
+        V.finish_hand_over = real_finish
+    check("L12 (V-2) asleep B's carried password reaches its heir (%s)" % how,
+          was_asleep and handed == ["the carried secret"],
+          "asleep before %r, handed %r" % (was_asleep, handed))
+
+
+# ======================================================================= L13
+# The review's V-3: a release event passes an asleep tab's pending record by
+# (it waits where it stands) and releases the next buffer's.
+window, views, backend = world(["a.pdf", "b.pdf"], "a.pdf")
+a, b = views["a.pdf"], views["b.pdf"]
+restart(views)
+was_asleep = asleep(b)
+asleep_record = declined.Record(b.id(), b.buffer_id(), 0, "save as")
+other_record = declined.Record(a.id(), a.buffer_id(), -1, "save as")
+V.ASKS.pending.clear()
+V.ASKS.pending[b.buffer_id()] = asleep_record
+V.ASKS.pending[a.buffer_id()] = other_record
+V.ASKS.activated(a.id())
+released = []
+real_ask = V.ask_reload_after_save
+V.ask_reload_after_save = lambda record: (released.append(record),
+                                          real_ask(record))
+try:
+    V.release_asks()                    # one release event
+    sublime.drain()
+finally:
+    V.ask_reload_after_save = real_ask
+pending = list(V.ASKS.pending.values())
+V.ASKS.pending.clear()
+check("L13 (V-3) a release event passes asleep B's record by and releases "
+      "the next buffer's",
+      was_asleep and released[:1] == [other_record]
+      and pending == [asleep_record],
+      "asleep before %r, released %r, pending %r" % (
+          was_asleep, [r.view_id for r in released],
+          [r.view_id for r in pending]))
 
 fresh_world()
 shutil.rmtree(TMP, ignore_errors=True)

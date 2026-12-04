@@ -4038,7 +4038,7 @@ class PdfPaneListener(sublime_plugin.EventListener):
         # is read before the original's Viewer closes; a kept original with
         # no Viewer hands over too (F5).
         viewer = V.for_view(view)
-        password = viewer.password if viewer is not None else None
+        password = viewer.held_password() if viewer is not None else None
         heir = V.hand_over(view)
         # The heir's own place in this Viewer, before it closes (V7).
         place = viewer.taken_place(heir) \

@@ -4584,6 +4584,15 @@ class Viewer:
             self._renderer_stale = True
         return True
 
+    def held_password(self):
+        """The document's password this Viewer holds, or None: its own, or
+        -- asleep, nothing read -- its held carry's (#6; the review's V-2).
+        What a hand-over gives the heir, whichever road closed the tab."""
+        if self.password is not None:
+            return self.password
+        carry = self.asleep[1] if self.asleep else None
+        return carry.get("password") if carry else None
+
     def wake(self, why, by_him=False):
         """#6 (the idle-lazy design 4.3): this asleep Viewer's tab is seen
         -- W1 its activation, W2 S found its buffer in sight, W3 an open of
@@ -4622,9 +4631,18 @@ class Viewer:
 
     def after_landing(self, fn):
         """`fn` once this Viewer's load lands, posted (W3, AS-11): an
-        open's ending for a tab still loading. Dropped if the load fails or
-        the Viewer closes first -- its own line then says why."""
+        open's ending for a tab still loading. Posted too if the load fails
+        or the Viewer closes first (the review's V-1): `fn` reads the state
+        then and says its own line -- the forward search's say_own_line,
+        Find All's _reopened refusal."""
         self._landing_waiters.append(fn)
+
+    def _post_landing_waiters(self):
+        """The opens that waited for this landing (after_landing), each
+        posted: after the open's own focus, whatever ran it. Once."""
+        waiting, self._landing_waiters = self._landing_waiters, []
+        for fn in waiting:
+            sublime.set_timeout(fn, 0)
 
     def _loaded(self, gen, boxes, warning, error, locked, on_ready, on_error,
                 stamp=None, claim_st=None, carried=None, outline=None,
@@ -4797,11 +4815,8 @@ class Viewer:
                 traceback.print_exc()
         if on_ready:
             on_ready()
-        # And the opens that waited for this landing (W3, AS-11), each
-        # posted: after the open's own focus, whatever ran it.
-        waiting, self._landing_waiters = self._landing_waiters, []
-        for fn in waiting:
-            sublime.set_timeout(fn, 0)
+        # And the opens that waited for this landing (W3, AS-11).
+        self._post_landing_waiters()
 
     # -- the one warning (design 0.5) --------------------------------------
 
@@ -5250,6 +5265,9 @@ class Viewer:
             self._text_stopped = True
             self._preempt_scan(any_kind=True)   # its mutool too (M6)
             self.text_cond.notify_all()
+        # The opens that waited for a landing that will not come (V-1): each
+        # posted, to read the state it finds and say its own line.
+        self._post_landing_waiters()
         # A flash held over a previous-build raster will see no delivery:
         # it goes (_drop_held_flash), and its pending timer finds nothing.
         self._drop_held_flash(set(self.previous))
@@ -17929,6 +17947,12 @@ def _save_open(record):
     return record.buffer_id in SAVES
 
 
+def _record_asleep(record):
+    """Does the record's tab sleep (#6)? Then a release passes it by: it
+    waits, where it stands, for the wake (AS-8; the review's V-3)."""
+    return sleeping(_record_tab(record)[1])
+
+
 def _mirror(buffer_id):
     """The buffer's pending record on its views, or none (V9-4)."""
     record = ASKS.pending.get(buffer_id)
@@ -17964,7 +17988,7 @@ def release_asks():
     """A release event (1.5): the oldest pending record whose guards hold,
     posted to its callback, which asks the guards again. None while one of
     our modals is out: two of ours never stack."""
-    record = ASKS.release(_record_window, _save_open)
+    record = ASKS.release(_record_window, _save_open, _record_asleep)
     if record is None:
         return
     _mirror(record.buffer_id)
@@ -18046,7 +18070,8 @@ def ask_reload_after_save(record):
 
 def _keep_record(record):
     """AS-8 (#6): a record whose Viewer is asleep stays pending, for its
-    tab's wake -- its claim_gen is not read yet."""
+    tab's wake -- its claim_gen is not read yet. A release never takes one
+    (_record_asleep); this keeps the one a save's post asks about."""
     ASKS.pending.setdefault(record.buffer_id, record)
     _mirror(record.buffer_id)
 
@@ -18336,7 +18361,7 @@ def adopt(view, orphan=None, attach_now=True):
     orphan = orphan or orphan_of(view)
     place = None
     if orphan is not None:
-        path, password = orphan.path, orphan.password
+        path, password = orphan.path, orphan.held_password()
         # The survivor's own place, before the orphan closes (W4): it keeps
         # its Back.
         place = orphan.taken_place(view)

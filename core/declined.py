@@ -665,14 +665,18 @@ class Asks:
         self.pending.pop(record.buffer_id, None)
         return SHOWN
 
-    def release(self, window_of, save_open):
+    def release(self, window_of, save_open, asleep=None):
         """The oldest pending record whose guards hold, taken off the list;
         None when there is none, and always None while a PdfPane modal is
         out (two of ours never stack). `window_of(record)` and
-        `save_open(record)` answer for each."""
+        `save_open(record)` answer for each; `asleep(record)`, when given,
+        holds a record whose tab sleeps (#6): it is skipped where it
+        stands, for its wake, and the event goes to the next one."""
         if self.modal_out():
             return None
         for buffer_id, record in list(self.pending.items()):
+            if asleep is not None and asleep(record):
+                continue
             if not self.held(record, window_of(record), save_open(record)):
                 del self.pending[buffer_id]
                 return record

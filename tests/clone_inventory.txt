@@ -897,7 +897,7 @@ core/viewer.py:6917	Viewer._read_residuals	viewer.bare.self.view	arg of _line_to
 core/viewer.py:6937	Viewer._redraw_window	viewer.self.view	is_valid	T	the poll's own deferred work
 core/viewer.py:7231	Viewer.sync_wanted	timer.any	self._redraw_window	B	the poll's own deferred work
 core/viewer.py:14055	Viewer._poll_laid	timer.any	lambda: self._adopt_geometry(anchors)	B	the poll's own deferred work
-core/viewer.py:4766	Viewer._loaded	timer.any	fn	B	an open's ending that waited for the load's landing (W3, AS-11): the Viewer's (the buffer's)
+core/viewer.py:4766	Viewer._post_landing_waiters	timer.any	fn	B	an open's ending that waited for the load's landing (W3, AS-11), posted at the landing or the Viewer's close (V-1): the Viewer's (the buffer's)
 core/viewer.py:13816	Viewer._slow_beat	timer.any	self.ensure_buffer	B	the slow beat's own deferred work (#4): the buffer's shape
 core/viewer.py:13777	Viewer.beat	id.keyed	in live_ids	T	the Viewer's life is its keyed view's (15g), read off S (#4)
 core/viewer.py:13784	Viewer.beat	timer.any	lambda: self.wake('in sight')	B	W2 (#6): the asleep Viewer's wake, its buffer seen through any view
