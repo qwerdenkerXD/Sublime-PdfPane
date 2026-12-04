@@ -985,6 +985,13 @@ class TestStatusLine(unittest.TestCase):
                   "last save attempt thesis.pdf did not end with %%EOF",
         "unread": "PdfPane: your 2 marks are not in thesis.pdf yet -- at the "
                   "last save attempt thesis.pdf could not be read",
+        # R-POPSAVE (SA6-4): a Poppler tab's marks, on ctrl+s and Save As
+        # alike: no save can write them, so no "save again"; what can is on
+        # the console (viewer.view_only_said).
+        "tool": "PdfPane: your 2 marks are not in thesis.pdf yet -- the last "
+                "save attempt found it drawn by poppler (view only), which "
+                "cannot write annotations; your marks are kept (see the "
+                "console)",
     }
     COPY = "C:\\T\\pdfpane-saveas-x.pdf"
 
@@ -1020,7 +1027,7 @@ class TestStatusLine(unittest.TestCase):
                  "writable now", "changed",
                  "booking", "copy kept", "timed out", "cannot tell",
                  "may be damaged", "gone", "distro", "distro unasked",
-                 "repaired", "no eof", "unread")
+                 "repaired", "no eof", "unread", "tool")
 
     # With no loaded Viewer, on the kept tab: the remedy goes through
     # Reload, and each cause keeps its own step (E-8).
@@ -1231,7 +1238,8 @@ class TestStatusLine(unittest.TestCase):
             self.assertEqual(savenet.status_line(
                 reason, 2, "thesis.pdf", opened=False), line, reason)
         for reason in ("not open", "loading", "noroom", "writable now",
-                       "changed", "copy kept", "may be damaged", "gone"):
+                       "changed", "copy kept", "may be damaged", "gone",
+                       "tool"):
             self.assertEqual(savenet.status_line(
                 reason, 2, "thesis.pdf", opened=False, copy=self.COPY,
                 holds="page lines"), self.TABLE[reason], reason)

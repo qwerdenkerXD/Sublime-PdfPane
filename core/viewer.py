@@ -2339,6 +2339,25 @@ def found_now(viewer, can):
     return ""
 
 
+def view_only_said(viewer):
+    """The console's line for a save of marks this tab's backend cannot
+    write (R-POPSAVE, SA6-4; savenet's "tool"), with what can, R3-4's way:
+    the setting or the trouble that kept mutool out, else "install mutool
+    for that". Where a backend that can is found now, it says only that
+    this tab keeps its own: found_now's "close every tab ... and open it
+    again" would drop these marks."""
+    can = lambda backend: backend.supports_annotations     # noqa: E731
+    if found_now(viewer, can):
+        clause = ("the %s backend is found now, but this tab keeps the %s "
+                  "backend it opened with" % (_backend.name,
+                                               viewer.backend.name))
+    else:
+        clause = _mutool_why or "install mutool for that"
+    return ("PdfPane: %s is drawn by %s (view only), which cannot write "
+            "annotations; %s" % (os.path.basename(viewer.path),
+                                 viewer.backend.name, clause))
+
+
 def backend_clause(viewer, can):
     """Why this tab's backend cannot do what `can(backend)` asks (R3-4): the
     backend found now (found_now), else why the published one is not MuPDF,

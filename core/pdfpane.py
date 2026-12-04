@@ -2718,7 +2718,10 @@ class PdfPaneListener(sublime_plugin.EventListener):
                     # the reader's work away would be two losses for one
                     # fault.
                     reason = self._failed_cause(viewer, path, e)
-                    if not getattr(e, "save_reason", None):
+                    if reason == "tool":
+                        # A Poppler tab (R-POPSAVE): what can write them.
+                        print(V.view_only_said(viewer))
+                    elif not getattr(e, "save_reason", None):
                         print("PdfPane: could not write the annotations into "
                               "%s (%s) -- they are still unsaved"
                               % (os.path.basename(path), e))
@@ -2740,7 +2743,8 @@ class PdfPaneListener(sublime_plugin.EventListener):
         vF6) -- "no eof" instead when the file does not end with %%EOF,
         "unread" when it cannot be read now (EOF 3.2: neither advises a
         Reload); the error's own `save_cause` ("repaired": mutool refused
-        a file it had to repair, EOF 3.1); else what the file says
+        a file it had to repair, EOF 3.1; "tool": a backend that cannot
+        write marks, R-POPSAVE); else what the file says
         (savenet.why_unwritable), or "other"."""
         judged = getattr(error, "save_reason", None)
         if judged:
@@ -3102,7 +3106,9 @@ class PdfPaneListener(sublime_plugin.EventListener):
         try:
             result = viewer.write_copy(made, sizes)
         except Exception as e:
-            traceback.print_exc()
+            if getattr(e, "save_cause", None) != "tool":
+                # A Poppler tab's refusal (R-POPSAVE) is no fault to trace.
+                traceback.print_exc()
             try:
                 os.unlink(made)
             except OSError:
@@ -3123,10 +3129,14 @@ class PdfPaneListener(sublime_plugin.EventListener):
             # "repaired" when mutool refused to add to the copy of a file
             # it had to repair (EOF 3.1, 3.2): those are the PDF's own
             # causes, named at the PDF (no `named`), with no remedy (C26).
-            # Otherwise "copy failed": PdfPane's own copy, never the
-            # target, which was not touched (batch 2, item 1).
+            # So is "tool": a Poppler tab, which cannot write marks into any
+            # file (R-POPSAVE), with what can on the console. Otherwise
+            # "copy failed": PdfPane's own copy, never the target, which
+            # was not touched (batch 2, item 1).
             cause = self._failed_cause(viewer, ours, e)
-            if cause in ("repaired", "no eof", "unread"):
+            if cause == "tool":
+                print(V.view_only_said(viewer))
+            if cause in ("repaired", "no eof", "unread", "tool"):
                 return self._refuse(view, ours, cause, gap, own=False)
             reason = "changed" if cause == "changed" else "copy failed"
             return self._refuse(view, ours, reason, gap, named=target,

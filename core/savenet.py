@@ -764,10 +764,12 @@ def discard_caption(n):
 # on ctrl+s and Save As alike, none with a remedy: "repaired", mutool
 # refused to add to a file it had to repair; "no eof", the file had
 # changed and did not end with %%EOF; "unread", it had changed and could not
-# be read (each worded as the attempt's finding).
+# be read (each worded as the attempt's finding). "tool" (R-POPSAVE): the
+# tab is drawn by Poppler, which cannot write marks -- no save can, so the
+# line names no "save again".
 REASONS = (("not open", "loading", "noroom", "noroom wsl", "writable now",
             "changed", "booking", "copy kept", "repaired", "no eof",
-            "unread")
+            "unread", "tool")
            + tuple(sorted(SAVE_AS_SAID)) + tuple(sorted(FOUND)) + TIMED_OUT)
 
 # "copy kept" (batch 3, F-1): what the file the copy must go over holds,
@@ -886,6 +888,16 @@ def status_line(reason, n, name, here=True, opened=True, target=False,
         # writing it, or one that died) names no Reload (C21).
         return ("PdfPane: %s not in %s yet -- at the last save attempt %s "
                 "did not end with %%%%EOF" % (marks, name, name))
+    if reason == "tool":
+        # R-POPSAVE (SA6-4): the past tense of the other found causes, as
+        # nothing re-checks it; Poppler is the one backend that draws only
+        # (Viewer.POPPLER_LOST). What can write them -- install mutool, or
+        # the setting that kept it out -- is the console's line
+        # (viewer.view_only_said), which knows the tab.
+        return ("PdfPane: %s not in %s yet -- the last save attempt found it "
+                "drawn by poppler (view only), which cannot write "
+                "annotations; your %s kept (see the console)"
+                % (marks, name, "mark is" if n == 1 else "marks are"))
     reload = "PdfPane: Reload" if here else "PdfPane: Reload in its other tab"
     if reason == "noroom wsl":
         # W1's cause, not the divert's (X-W1-TMPFULL): WSL's temp folder,

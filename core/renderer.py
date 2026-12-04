@@ -125,6 +125,15 @@ class ChangedOnDisk(RendererError):
     save net refuses with reason "changed"."""
 
 
+class ViewOnly(RendererError):
+    """A write of marks asked of a backend that cannot write them (Poppler
+    draws pages only; R-POPSAVE, attack6 SA6-4). Nothing was written.
+    `save_cause` is the save net's "tool", read by attribute
+    (pdfpane._failed_cause), never by `isinstance`, which a module reload
+    breaks."""
+    save_cause = "tool"
+
+
 class NoRoom(RendererError):
     """W1's working copy found no room in WSL's temp folder (X-W1-TMPFULL):
     mutool's save of the copy failed with ENOSPC (exit 73). Nothing was
@@ -3413,11 +3422,14 @@ class Backend:
         return []
 
     def apply_annotations(self, pdf, removals=(), edits=(), additions=(),
-                          password=None, author="", claim=False):
+                          password=None, author="", claim=False, **_):
         """Change a file's annotations in one run (MuPdfBackend's). Raises
-        where unsupported, because a write that silently does nothing loses
-        the reader's work."""
-        raise RendererError(
+        ViewOnly where unsupported, because a write that silently does
+        nothing loses the reader's work. Takes every keyword write_pending
+        passes MuPdfBackend's (`runner`, `w1`, `expect`, ...): without them
+        a save of a Poppler tab's marks raised a TypeError, which the save
+        net said as "found it unwritable" (R-POPSAVE)."""
+        raise ViewOnly(
             "the %s backend cannot write annotations" % self.name)
 
     def write_annotations(self, pdf, annots, password=None, author=""):

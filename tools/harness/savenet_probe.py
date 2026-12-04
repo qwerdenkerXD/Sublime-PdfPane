@@ -26733,6 +26733,91 @@ def _(tool):
           read == want, repr(sorted(read ^ want)))
 
 
+#: R-POPSAVE's bar line for one mark of `name` (savenet.status_line "tool").
+POPSAVE_LINE = ("PdfPane: your 1 mark is not in %s yet -- the last save "
+                "attempt found it drawn by poppler (view only), which cannot "
+                "write annotations; your mark is kept (see the console)")
+
+
+@row(9401, [("ctrl+s",), ("Save As",)])
+def _(route):
+    """R-POPSAVE (tool-map design rev 7 §5.1, attack6 SA6-4): a tab drawn
+    by Poppler (a hot-exit restore while mutool was unavailable, or
+    "backend": "poppler") holding a mark. ctrl+s and a Save As each: no
+    raise reaches the console, the bar's line says Poppler cannot write
+    marks -- never "found it unwritable ... save again" -- the console
+    says what can, the PDF is untouched and no Save As file is left, and
+    the mark is kept, pending and in its mirror, the tab dirty. The real
+    Poppler tools, the real save net. Revert: the base
+    Backend.apply_annotations without `**_` (a TypeError: cause "other",
+    the "unwritable" line)."""
+    tag = "row 9401 (%s)" % route
+    poppler = R.detect_backend("poppler")
+    saved = V._backend, V._backend_error
+    V._backend, V._backend_error = poppler, None
+    try:
+        path = copy_of("view only.pdf")
+        original = read(path)
+        view, viewer = open_tab(path)
+        check("%s: [instrument] the tab is drawn by Poppler" % tag,
+              viewer.backend is poppler
+              and not viewer.backend.supports_annotations,
+              repr(viewer.backend))
+        mark(viewer)
+        console = io.StringIO()
+        target = os.path.join(os.path.dirname(path), "a copy.pdf")
+        with contextlib.redirect_stdout(console), \
+                contextlib.redirect_stderr(console):
+            if route == "ctrl+s":
+                ctrl_s(view)
+            else:
+                save_as(view, target)
+        said = console.getvalue()
+        sys.stdout.write(said)
+        check("%s: no raise on the console" % tag,
+              "unexpected keyword" not in said and "Traceback" not in said,
+              repr(said[-300:]))
+        check("%s: the line says Poppler cannot write marks" % tag,
+              line(view) == POPSAVE_LINE % "view only.pdf", repr(line(view)))
+        check("%s: the console says what can write them" % tag,
+              "PdfPane: view only.pdf is drawn by poppler (view only), "
+              "which cannot write annotations; " in said, repr(said[-300:]))
+        check("%s: the mark kept, pending and in its mirror, the tab dirty; "
+              "the PDF untouched" % tag,
+              len(viewer.pending) == 1
+              and len(view.settings().get("pdf_pane_pending") or []) == 1
+              and view.is_dirty() and read(path) == original,
+              repr((len(viewer.pending), view.is_dirty(),
+                    read(path) == original)))
+        if route == "Save As":
+            check("%s: no file at the target" % tag,
+                  not os.path.exists(target), target)
+            return
+        # The console's clause, R3-4's way: the setting that kept mutool
+        # out names itself; a MuPDF found now is said, never found_now's
+        # "close every tab ... and open it again", which drops the marks.
+        why = V._mutool_why
+        try:
+            V._mutool_why = ('"backend" was "poppler" when PdfPane looked '
+                             'for a renderer')
+            by_setting = V.view_only_said(viewer)
+            V._mutool_why = ""
+            V._backend = REAL
+            found = V.view_only_said(viewer)
+        finally:
+            V._mutool_why = why
+        head = ("PdfPane: view only.pdf is drawn by poppler (view only), "
+                "which cannot write annotations; ")
+        check("%s: the console's clause: the setting; a MuPDF found now"
+              % tag, by_setting == head + '"backend" was "poppler" when '
+              'PdfPane looked for a renderer'
+              and found == head + "the mupdf backend is found now, but this "
+              "tab keeps the poppler backend it opened with",
+              repr((by_setting, found)))
+    finally:
+        V._backend, V._backend_error = saved
+
+
 # An arm that raised: NOT RUN when it is a mutool.exe 1.28.5 arm and the
 # error carries WSL's interop signature (tools/harness/interop.py), else a
 # FAIL. The arms the outage kept from running, for RESULT.
