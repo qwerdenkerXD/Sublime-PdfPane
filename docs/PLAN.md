@@ -106,6 +106,73 @@ step in `flush_pending` (fixed), and five naming calls on views that have no
 file at all — the find diagnostics, the SyncTeX status, the extracted-text
 output and the two self-check views. Nothing else to do.
 
+## A mark's rect is its own /Rect: one record whichever mutool reads it (R-RECT)  *(built 2026-12-04, branch `rrect`)*
+
+**The bug (class 1: a lying line, the ops not written; reproduced on master 053c0f5).** A pending removal or edit is
+booked against the record its mark was read as, and the flush orphans an op whose mark no longer fits it. `readMark`
+took a boxed mark's rect from `getRect()`, which mutool 1.23.10 and 1.28.5 answer differently (MEASURED, every
+subtype, `~/.claude-scratch/pdfpane/rrect/work/SURVEY.txt`):
+- 1.28.5's is the /Rect less /RD on **every** kind that answers (Square, Circle, FreeText, Text, Stamp, Caret, ...),
+  inverted where /RD exceeds the rect; 1.23.10's is the /Rect.
+- Without /AP a Square or Circle grows by half its border on 1.23.10 and shrinks by it on 1.28.5; a Text,
+  FileAttachment or Sound is an 18 x 18 icon centred in its /Rect on 1.23.10 and the /Rect cut to 20 x 20 at its
+  top-left on 1.28.5 (a 20 pt sticky note: 1 pt a side apart).
+- 3D and RichMedia: `getRect()` throws on 1.23.10, so those marks existed for one tool only.
+
+So when the mutool changed between the read and the save -- an upgrade, the Windows tool against the WSL one,
+pending marks restored after a restart -- every such op was orphaned "changed by another program" and not written
+(the tool-map V1 harness, the restore probe: 32 failures on 053c0f5; the saveas attack's RR-1 and RR-2,
+`~/.claude-scratch/pdfpane/tool-map/attack2-saveas.md`).
+
+**The rule (R-RECT).** `readMark` reads a boxed mark's rect from the file's own /Rect, through its page's
+transform (`page.getTransform()`, taken once per page by the caller: `_ANNOTS_JS`, the walk, `found()`), never
+through `getRect()`:
+- BOXED is a fixed list, the kinds whose `getRect()` answers on either tool: Text, FreeText, Square, Circle, Stamp,
+  Caret, FileAttachment, Sound, Redact, Movie, 3D, RichMedia. A kind outside it without quads reads no rect (every
+  one throws on both tools, so nothing changes); the markup kinds keep their quads.
+- The /Rect is read as mupdf's `pdf_to_rect` reads it: an indirect array or number resolved, its first four
+  entries, any entry that is not a number (a name, null, missing) 0, the corners normalized. Equal on both tools on
+  every page shape (/Rotate 0-270, /UserUnit, offset MediaBox and CropBox).
+- A /Rect that is not an array (or a page whose transform throws) falls back to `getRect()`: the empty rect, alike
+  on both tools.
+- The booking, the hiding and the orphan paths share `readMark` as before: the flush's walk books what the next read
+  says, `isMark` is unchanged, and `found()` compares the same reading.
+
+**What it changes besides.** `_WALK_JS` (test_p15 pins its new sha256, deliberately); savenet_probe's GC plant names
+`readMark`'s new head; row 1560 restated (below); the comments at the flush's one-pass match and FreeText redraw, at
+`OWN_WRITE_LEAVES`, and the raw-edit section above.
+
+**Declared (class 3, one line each):**
+- The band moves to the /Rect (accepted, the designer's call): on 1.28.5 a mark with /RD shows its band out by its
+  /RD; a Square or Circle without /AP by half its border (1.23.10 in, 1.28.5 out).
+- A Text, FileAttachment, Sound, Stamp or Caret without /AP whose /Rect is not the icon mupdf draws: its band is
+  the whole /Rect, not the icon.
+- On 1.28.5 an edit of a FreeText with /RD (a callout, a cloudy box): the redraw rewrites its /Rect, so its band
+  moves to the new /Rect after the save, and a resend after an unsure save is orphaned "another", not "edited" --
+  both own leaves, so the same "may have changed it" line.
+- 3D and RichMedia marks are now read on 1.23.10 too (bands and notes there as on 1.28.5).
+- A mutool that someday answers `getRect()` for a kind outside BOXED is not read by it until BOXED names it.
+- A /Rect that is not an array reads as the empty rect, an absurd band, as on master.
+
+**Rows** (`tools/harness/rrect_probe.py`; fixtures made at the run, hand-written but for `kinds` and `rot`, which
+1.23.10's own `createAnnotation`/`update()` wrote: verify, outline+mark, kinds, rot, rrect (8 page shapes x 13 /RD
+cases), nord, nord-oc (layered), indirect, every (28 subtypes x /AP x /RD on 2 page shapes), icons, shapes
+(malformed /Rects); both directions, 1.23.10 and the mutool.exe 1.28.5 that `PDFPANE_MUTOOL_WIN` names -- NOT RUN
+without it, never a PASS): RT1 K-READ, RT2 K-OPS (the control must write, no orphan), RT3 K-BOOK, RT4 K-AFTER, RT5
+K-KEEP (the marks a save did not touch read as before, on both tools: new), RT6 K-HEAD, RT7 R-FIT and RT8 R-FLUSH
+(the restore through the mirror), RT9 the instrument (a 1 pt move fails `same_record`, a doctored record is
+orphaned, A == B green on both tools), RT10 the rule itself (every boxed mark reads its /Rect through its page's
+transform, from the fixture's own numbers; a kind outside BOXED reads nothing). Row 1560 (savenet_probe): on 1.28.5
+a FreeText whose /Rect the redraw rewrote reads at the new /Rect in (c) and (d), its resend "another" in (e).
+Red on 053c0f5: RT1, RT2, RT4, RT7, RT8 on all nine generated fixtures; verify and outline+mark green.
+
+**Reverts** (one line each, on f693331, `~/.claude-scratch/pdfpane/rrect/rv/`, bytecode off): RV1 `ownRect` off
+(`getRect()` for every boxed kind) -- master's red set exactly, plus RT10 on all seven fixtures it covers; RV2 a
+non-number entry refuses the /Rect -- the shapes fixture's RT1, 2, 4, 7, 8, 10; RV3 no resolve of an entry -- the
+indirect fixture's RT1, 2, 4, 7, 8, 10; RV4 BOXED without 3D and RichMedia -- RT10 every; RV5 `found()` without the
+transform -- RT2 and RT8 on the nine generated fixtures, RT9's same-tool chains; RV6 the walk without it -- RT3
+on the nine, RT9's same-tool chains.
+
 ## A native synctex on a PDF inside WSL: inverse search maps by the PDF's distribution (R-SYNCMAP)  *(built 2026-12-04, branch `syncmap`)*
 
 **The bug (class 1, a lying line; tool-map design rev 7 §5.1 R-SYNCMAP, attack6-cross C4,
@@ -2817,7 +2884,9 @@ fix -- and, for FreeText, "Redraw anyway (today)").**
    **FreeText**, whose look mupdf draws from its text, takes /T and /M by the same puts, then `setContents` and
    `update()`: mupdf draws it anew. Its READ rect stays within NEAR_PT on both tools (typewriter, bordered,
    rotated, callout, cloudy), but the file changes: 1.28.5 rewrites /Rect and /RD of a FreeText with /RD and adds
-   `/RD [0 0 0 0]` to one without; 1.23.10 keeps them and redraws the look.
+   `/RD [0 0 0 0]` to one without; 1.23.10 keeps them and redraws the look. (Since R-RECT, 2026-12-04, a mark
+   reads at its /Rect: a 1.28.5 redraw that rewrote it moves the read rect -- see "A mark's rect is its own
+   /Rect".)
 3. The mark's own Popup -- a /Popup dictionary whose /Parent is the edited mark itself -- takes each of /Contents,
    /T and /M that it carries, where the mark's moved, and its /RC is deleted on every edit, copy or not. A popup
    without those keys gets nothing; a popup shared with another mark (its /Parent that mark) is never touched by
@@ -2854,7 +2923,7 @@ same).
   earlier save may have changed it", though the keep write leaves only "edited": the op does not record its mode.
 - Pre-existing: a mark without /AP read by one mutool and saved by another (pending marks restored after a restart
   whose discovery found a different mutool) is orphaned "changed by another program" -- the two tools' drawn rects
-  differ by about 1 pt. Master the same.
+  differ by about 1 pt. Master the same. **Fixed 2026-12-04 by R-RECT** ("A mark's rect is its own /Rect").
 - Two fitting edits of one object in one flush are unreachable; if they happened, both would be written and the
   later would win.
 - Unmeasured: what Acrobat or Preview show of a popup's copy (PDF 32000-1 12.5.6.14 says a popup shows its
@@ -2870,7 +2939,8 @@ the native path, discovery and wsl code are unchanged; the tab's Python side is 
   arm (own /AP, no /AP, /Rotate 90, FreeTexts): (a) no orphan, the file's text is what was sent; (b) the mark's
   changed raw keys EQUAL rule 2's set; (c) the read records' rects within NEAR_PT, author and date as the mode
   promises; (d) a FreeText redrawn, its /RC gone, its read rect kept; (e) the op resent orphaned "edited" under keep,
-  "another" otherwise.
+  "another" otherwise. (Restated by R-RECT: on 1.28.5 a FreeText whose /Rect the redraw rewrote reads at the new
+  /Rect in (c) and (d), and its resend is "another" under every mode.)
 - 1561, `noap_pdf` page 2: remove+edit, remove+remove, edit+edit, remove+edit+edit in one save -- every removal
   gone, every edit's text written, nothing orphaned.
 - 1562, `noap_pdf` page 1 and `popup_pdf` (F1's op before F2's): an own popup's copies, its /RC, the plain popup, the
