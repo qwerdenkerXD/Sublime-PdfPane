@@ -386,6 +386,7 @@ def save_marks(v):
                                  sent={"remove": [], "edit": [], "add": []})
     V.write_pending = lambda *a, **k: (len(v.pending), [], [], done)
     v.backend.check_document = lambda target: None
+    v._check_tool = lambda: None        # the tool's half too (R-TOOLSAVE)
     v.stat = lambda **k: None
     v.start_annots = lambda: None
     v._orphan = lambda done: None

@@ -2771,9 +2771,12 @@ class TestTheSaveNet(unittest.TestCase):
                      for name, node in table.items()
                      if "normcase" in _code(node)}
         # bar_text (P-1, batch 4) compares a kept copy's folder with TEMP
-        # for the bar's wording only; it decides no save.
+        # for the bar's wording only; it decides no save. So does
+        # tool_gone_said (R-TOOLSAVE (b)): a gone tool's path with
+        # mutool_path, for "set in mutool_path" -- the save is refused
+        # already.
         self.assertEqual(normcased, {"remember_page", "remembered_page",
-                                     "bar_text"})
+                                     "bar_text", "tool_gone_said"})
 
     def test_the_line_reads_its_cause_again_after_the_release(self):
         """14.23.17.1 (C-35): after the finally that releases every hold,
