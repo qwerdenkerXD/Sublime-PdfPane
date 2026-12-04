@@ -972,13 +972,16 @@ with contextlib.redirect_stdout(console), \
     job = PR._job
     wait_job(job)
 said = console.getvalue()
+# By getattr: on a tree without the fix the row says master's line, red.
+VIEW_ONLY = getattr(PR, "MARKS_VIEW_ONLY", "(none) %s")
+VIEW_ONLY_WORDS = getattr(PR, "MARKS_VIEW_ONLY_WORDS", "(none) %s")
 check("R-TOOLSAVE a Poppler tab's print with a mark: the view-only line, no "
-      "ctrl+s", window.status[-1:] == [PR.MARKS_VIEW_ONLY % "poppler"]
+      "ctrl+s", window.status[-1:] == [VIEW_ONLY % "poppler"]
       and not any("ctrl+s" in s for s in window.status[-1:]),
       repr(window.status[-1:]))
 check("R-TOOLSAVE ... the page says so, failed; the marks pending",
       job_state(job)["state"] == "failed"
-      and job_state(job)["reason"] == PR.MARKS_VIEW_ONLY_WORDS % "poppler"
+      and job_state(job)["reason"] == VIEW_ONLY_WORDS % "poppler"
       and len(viewer.pending) == 1, repr(job_state(job)))
 check("R-TOOLSAVE ... the console says what can, no traceback",
       "is drawn by poppler (view only), which cannot write annotations; "
