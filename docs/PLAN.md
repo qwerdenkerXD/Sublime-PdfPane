@@ -145,6 +145,37 @@ with `sys.platform` win32). Red on 8e54069 (the mapped arms, "is not on this mac
 reverts (`from_tool` without the PDF in `_lookup_source`; F-B1's test `if False:`; F-B1 without its platform test:
 the off-Windows arm); green on the fix.
 
+## A Poppler tab's save of marks says Poppler cannot write them (R-POPSAVE)  *(built 2026-12-04, branch `popsave`)*
+
+**The bug (class 1, a lying line; tool-map design rev 7 §5.1 R-POPSAVE, attack6 SA6-4,
+`~/.claude-scratch/pdfpane/tool-map/attack6-saveas.md`).** A tab drawn by Poppler holding marks -- a hot-exit
+restore while mutool was unavailable at the start, or `"backend": "poppler"` -- raised
+`Backend.apply_annotations() got an unexpected keyword argument 'runner'` on ctrl+s: the base signature
+(renderer.py) lacked the keywords `write_pending` passes MuPdfBackend's (`runner`, `w1`, `expect`, ...). The save net
+read the TypeError as cause "other": "the last save attempt found it unwritable (see the console); save again when it
+can be written" -- false, the file is writable and no save helps. A Save As said "PdfPane could not make its copy for
+the Save As (see the console); Save As again", with a traceback. The marks were kept (pending 1, mirror 1): no loss.
+
+**The fix.** The base `apply_annotations` takes `**_` and raises `ViewOnly`, a RendererError whose `save_cause` is
+the save net's new "tool". `_failed_cause` reads it as the other `save_cause`s; a Save As refuses at the PDF with it,
+as "repaired", and prints no traceback for it. The bar (savenet.status_line, the found causes' past tense): "your 1
+mark is not in a.pdf yet -- the last save attempt found it drawn by poppler (view only), which cannot write
+annotations; your mark is kept (see the console)", the same with a Viewer and without, no "save again". The console
+(`viewer.view_only_said`), R3-4's way: "a.pdf is drawn by poppler (view only), which cannot write annotations;
+{`_mutool_why` -- the trouble or `"backend" was "poppler" ...` -- else "install mutool for that"}"; where a MuPDF is
+found now it says only "the mupdf backend is found now, but this tab keeps the poppler backend it opened with", never
+found_now's "close every tab of a.pdf and open it again", which would drop the marks.
+
+**Rows.** `savenet_probe.py` 9401, ctrl+s and Save As, the real Poppler tools and the real save net: no raise on the
+console, the bar's line exactly, the console's line, the mark pending and in its mirror, the tab dirty, the PDF
+untouched, no Save As file; the console's clause for the setting and for a MuPDF found now. `test_savenet`'s tables
+carry "tool". Red on 8e54069 (the TypeError, "unwritable", "could not make its copy"); red again on the one-line
+revert (the base signature without `**_`); green on the fix.
+
+**Declared, left as they are (scope).** A print of a Poppler tab with marks still says MARKS_FAILED's "save (ctrl+s)
+and print again" (printing.py), which no save makes true: class 1 by the severity rule, its own fix. A Poppler tab's
+marks have no in-session way to mutool once it is installed (the tab keeps its backend; rev 7's R-RELOAD).
+
 ## Idle tabs stop costing (#4); a restored tab sleeps until it is seen (#6)  *(prototype built 2026-12-03, branch `idle-lazy`)*
 
 Branch `idle-lazy` off `window` (6e9c01b). The design: `~/.claude-scratch/pdfpane/idle-lazy/design.md` (its two
