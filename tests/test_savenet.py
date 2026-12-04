@@ -992,6 +992,12 @@ class TestStatusLine(unittest.TestCase):
                 "save attempt found it drawn by poppler (view only), which "
                 "cannot write annotations; your marks are kept (see the "
                 "console)",
+        # R-TOOLSAVE (b): the tab's mutool gone mid-session, found at the
+        # save's pre; the tool and the act that keeps them on the console
+        # (viewer.tool_gone_said).
+        "tool gone": "PdfPane: your 2 marks are not in thesis.pdf yet -- the "
+                     "last save attempt found the tab's mutool gone (see the "
+                     "console); your marks are kept",
     }
     COPY = "C:\\T\\pdfpane-saveas-x.pdf"
 
@@ -1027,7 +1033,8 @@ class TestStatusLine(unittest.TestCase):
                  "writable now", "changed",
                  "booking", "copy kept", "timed out", "cannot tell",
                  "may be damaged", "gone", "distro", "distro unasked",
-                 "repaired", "no eof", "unread", "tool")
+                 "repaired", "no eof", "unread", "tool",
+                 "tool gone")
 
     # With no loaded Viewer, on the kept tab: the remedy goes through
     # Reload, and each cause keeps its own step (E-8).
@@ -1239,7 +1246,7 @@ class TestStatusLine(unittest.TestCase):
                 reason, 2, "thesis.pdf", opened=False), line, reason)
         for reason in ("not open", "loading", "noroom", "writable now",
                        "changed", "copy kept", "may be damaged", "gone",
-                       "tool"):
+                       "tool", "tool gone"):
             self.assertEqual(savenet.status_line(
                 reason, 2, "thesis.pdf", opened=False, copy=self.COPY,
                 holds="page lines"), self.TABLE[reason], reason)

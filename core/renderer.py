@@ -134,6 +134,19 @@ class ViewOnly(RendererError):
     save_cause = "tool"
 
 
+class ToolGone(RendererError):
+    """The tab's own tool is no longer there (R-TOOLSAVE (b)): `mutool_path`
+    pinned to a versioned folder an upgrade removed, or a PATH mutool
+    uninstalled, mid-session. Raised at a save's pre, before any write is
+    attempted (Viewer._check_tool). `tool` is the ToolSpec that is gone;
+    `save_cause` the save net's "tool gone", read by attribute."""
+    save_cause = "tool gone"
+
+    def __init__(self, message, tool=None):
+        RendererError.__init__(self, message)
+        self.tool = tool
+
+
 class NoRoom(RendererError):
     """W1's working copy found no room in WSL's temp folder (X-W1-TMPFULL):
     mutool's save of the copy failed with ENOSPC (exit 73). Nothing was

@@ -2339,6 +2339,65 @@ def found_now(viewer, can):
     return ""
 
 
+def gone_tool(backend):
+    """The backend's native tool that no longer resolves -- an absolute
+    path whose file is gone, a bare name no longer on the PATH -- or None
+    (R-TOOLSAVE (b)). A `which`, never a spawn; a WSL tool is not looked
+    at (only its run can tell)."""
+    for spec in (getattr(backend, "tools", None) or {}).values():
+        if spec.mode == "native" and shutil.which(spec.argv[0]) is None:
+            return spec
+    return None
+
+
+def _hot_exit_on():
+    """Does Sublime's hot exit keep a dirty tab across a restart? Its
+    `hot_exit` setting, read now: false and "disabled" are off."""
+    value = sublime.load_settings("Preferences.sublime-settings").get(
+        "hot_exit", True)
+    return value not in (False, "disabled")
+
+
+def tool_gone_said(viewer, tool, n):
+    """The console's line for a save refused because the tab's `tool` is
+    gone (R-TOOLSAVE (b); savenet's "tool gone"), for `n` marks: the tool,
+    where it came from, and the act that keeps the marks. With hot exit
+    on, a restart brings the tab back with them (pinned: after the new
+    path is set, as a restart reads the same pin); off, none is named,
+    for a restart would not keep them. Never found_now's "close every tab
+    ... and open it again": closing the tab drops its unwritten marks."""
+    them = "it" if n == 1 else "them"
+    leaf = os.path.basename(viewer.path)
+    exe = tool.argv[0]
+    pinned = (settings().get("%s_path" % tool.name) or "").strip()
+    if pinned and os.path.normcase(pinned) == os.path.normcase(exe):
+        where = "%s, set in %s_path" % (exe, tool.name)
+        again = "set %s_path to the new %s" % (tool.name, tool.name)
+    elif os.path.dirname(exe):
+        where, again = exe, "install %s again" % tool.name
+    else:
+        where = "on the PATH Sublime Text started with"
+        again = "install %s again" % tool.name
+    if _hot_exit_on():
+        remedy = ("%s, then restart Sublime Text: hot exit brings the tab "
+                  "back with %s" % (again, them))
+    else:
+        remedy = "hot_exit is off, so a restart would not keep %s" % them
+    return ("PdfPane: %s's %s (%s) is gone -- your %s in this tab; %s"
+            % (leaf, tool.name, where,
+               "1 mark stays" if n == 1 else "%d marks stay" % n, remedy))
+
+
+def cannot_write_said(viewer, cause, error):
+    """The console's line for a save refused by the tab's tool (savenet's
+    "tool" and "tool gone"), or None for any other cause."""
+    if cause == "tool":
+        return view_only_said(viewer)
+    if cause == "tool gone":
+        return tool_gone_said(viewer, error.tool, len(viewer.pending))
+    return None
+
+
 def view_only_said(viewer):
     """The console's line for a save of marks this tab's backend cannot
     write (R-POPSAVE, SA6-4; savenet's "tool"), with what can, R3-4's way:
@@ -9749,6 +9808,9 @@ class Viewer:
         edits, changed, the run's Flushed) and the marks it wrote: five.
         The bookkeeping is flush_pending's, once the copy is where he asked
         for it, and it books exactly those marks."""
+        # A tool gone mid-session refuses before the copy (R-TOOLSAVE (b)).
+        if self.pending:
+            self._check_tool()
         # The file must be the claim, before the copy and after it (the
         # declined-reload rule, design 2): a Save As never copies another
         # file than the one the tab shows. The caller removes `into`.
@@ -9835,6 +9897,8 @@ class Viewer:
         elif into:
             written, edits, changed, done, marks = self.write_copy(into)
         else:
+            # The tab's tool first (R-TOOLSAVE (b)): gone, nothing is tried.
+            self._check_tool()
             # The one check (design 2): the file just before the write is
             # the claim, else nothing is written and the save net refuses
             # with reason "changed"; W1 checks again inside its hold.
@@ -10036,6 +10100,17 @@ class Viewer:
         except Exception:
             self._refresh_failed(target)
         return written
+
+    def _check_tool(self):
+        """Raise ToolGone when this tab's native tool is no longer there
+        (R-TOOLSAVE (b)): at a save's pre, before any write is attempted,
+        a `which` (gone_tool) -- a launch would fail as "could not be
+        started", which the save net read as "found it unwritable"."""
+        if not self.backend.supports_annotations:
+            return          # Poppler: its own refusal (ViewOnly) says it
+        gone = gone_tool(self.backend)
+        if gone is not None:
+            raise R.ToolGone("%s is gone" % gone.argv[0], gone)
 
     def _check_claim(self):
         """Raise ChangedOnDisk unless the file is the claim (design 2). A

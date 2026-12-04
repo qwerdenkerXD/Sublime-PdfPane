@@ -766,10 +766,11 @@ def discard_caption(n):
 # changed and did not end with %%EOF; "unread", it had changed and could not
 # be read (each worded as the attempt's finding). "tool" (R-POPSAVE): the
 # tab is drawn by Poppler, which cannot write marks -- no save can, so the
-# line names no "save again".
+# line names no "save again"; "tool gone" (R-TOOLSAVE (b)): the tab's own
+# mutool is no longer there, found at the save's pre, nothing attempted.
 REASONS = (("not open", "loading", "noroom", "noroom wsl", "writable now",
             "changed", "booking", "copy kept", "repaired", "no eof",
-            "unread", "tool")
+            "unread", "tool", "tool gone")
            + tuple(sorted(SAVE_AS_SAID)) + tuple(sorted(FOUND)) + TIMED_OUT)
 
 # "copy kept" (batch 3, F-1): what the file the copy must go over holds,
@@ -897,6 +898,13 @@ def status_line(reason, n, name, here=True, opened=True, target=False,
         return ("PdfPane: %s not in %s yet -- the last save attempt found it "
                 "drawn by poppler (view only), which cannot write "
                 "annotations; your %s kept (see the console)"
+                % (marks, name, "mark is" if n == 1 else "marks are"))
+    if reason == "tool gone":
+        # R-TOOLSAVE (b): the tool, and the act that keeps the marks (by
+        # where it came from and hot_exit), are the console's line
+        # (viewer.tool_gone_said); no "save again", which cannot help.
+        return ("PdfPane: %s not in %s yet -- the last save attempt found the "
+                "tab's mutool gone (see the console); your %s kept"
                 % (marks, name, "mark is" if n == 1 else "marks are"))
     reload = "PdfPane: Reload" if here else "PdfPane: Reload in its other tab"
     if reason == "noroom wsl":

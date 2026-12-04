@@ -26818,6 +26818,124 @@ def _(route):
         V._backend, V._backend_error = saved
 
 
+#: R-TOOLSAVE (b)'s bar line for one mark of `name` (savenet "tool gone").
+GONE_LINE = ("PdfPane: your 1 mark is not in %s yet -- the last save attempt "
+             "found the tab's mutool gone (see the console); your mark is "
+             "kept")
+#: Its console line: the tool, then the act that keeps the mark, by
+#: where the tool came from and Sublime's hot_exit.
+GONE_SAID = {
+    ("pinned", True): "PdfPane: gone.pdf's mutool (%s, set in mutool_path) "
+                      "is gone -- your 1 mark stays in this tab; set "
+                      "mutool_path to the new mutool, then restart Sublime "
+                      "Text: hot exit brings the tab back with it",
+    ("pinned", False): "PdfPane: gone.pdf's mutool (%s, set in mutool_path) "
+                       "is gone -- your 1 mark stays in this tab; hot_exit "
+                       "is off, so a restart would not keep it",
+    ("PATH", True): "PdfPane: gone.pdf's mutool (on the PATH Sublime Text "
+                    "started with) is gone -- your 1 mark stays in this tab; "
+                    "install mutool again, then restart Sublime Text: hot "
+                    "exit brings the tab back with it",
+}
+
+
+@row(9402, [("pinned", True, "ctrl+s"), ("pinned", False, "ctrl+s"),
+            ("PATH", True, "ctrl+s"), ("pinned", True, "Save As")])
+def _(where, hot, route):
+    """R-TOOLSAVE (b) (tool-map design rev 10 §5, folded into R-POPSAVE):
+    the tab's mutool gone mid-session -- `mutool_path` pinned to a
+    versioned folder a winget upgrade removed, or a PATH mutool
+    uninstalled. A stand-in copy of the real mutool, in this probe's own
+    folder, draws the tab; it is deleted; a mark; then ctrl+s or a Save
+    As. At the save's pre, with no write attempted (no apply_annotations
+    call, no launch): the bar's line says the tab's mutool is gone --
+    never "found it unwritable ... save again" -- the console names the
+    tool and the act that keeps the mark (hot_exit on: restart; off:
+    none), the mark is kept, pending and in its mirror, the tab dirty, the
+    PDF untouched, no Save As file. Revert: Viewer._check_tool's call
+    dropped (the write launches a missing exe: cause "other")."""
+    tag = "row 9402 (%s, hot_exit %s, %s)" % (where, "on" if hot else "off",
+                                             route)
+    real_exe = REAL.tools["mutool"].argv[0]
+    stand_dir = folder()
+    leaf = "mutool" if where == "pinned" else "pdfpane-standin-mutool"
+    stand_in = os.path.join(stand_dir, leaf)
+    shutil.copy2(shutil.which(real_exe) or real_exe, stand_in)
+    os.chmod(stand_in, 0o755)
+    old_path = os.environ.get("PATH", "")
+    prefs = sublime.load_settings("Preferences.sublime-settings")
+    old_hot = prefs.get("hot_exit")
+    if where == "pinned":
+        spec = R.ToolSpec("mutool", [stand_in], "native",
+                          REAL.tools["mutool"].version)
+        V.settings().set("mutool_path", stand_in)
+    else:
+        os.environ["PATH"] = stand_dir + os.pathsep + old_path
+        spec = R.ToolSpec("mutool", [leaf], "native",
+                          REAL.tools["mutool"].version)
+    prefs.set("hot_exit", hot)
+    backend = R.MuPdfBackend({"mutool": spec})
+    calls = []
+    real_apply = backend.apply_annotations
+
+    def counted(*args, **kwargs):
+        calls.append(args[:1])
+        return real_apply(*args, **kwargs)
+    backend.apply_annotations = counted
+    saved = V._backend, V._backend_error
+    V._backend, V._backend_error = backend, None
+    try:
+        path = copy_of("gone.pdf")
+        original = read(path)
+        view, viewer = open_tab(path)
+        check("%s: [instrument] the tab is drawn by the stand-in" % tag,
+              viewer.backend is backend and viewer.layout is not None,
+              repr(viewer.backend.tools))
+        mark(viewer)
+        os.unlink(stand_in)                     # the upgrade, or uninstall
+        check("%s: [instrument] the stand-in is gone" % tag,
+              shutil.which(spec.argv[0]) is None, spec.argv[0])
+        console = io.StringIO()
+        target = os.path.join(os.path.dirname(path), "a copy.pdf")
+        with contextlib.redirect_stdout(console), \
+                contextlib.redirect_stderr(console):
+            if route == "ctrl+s":
+                ctrl_s(view)
+            else:
+                save_as(view, target)
+        said = console.getvalue()
+        sys.stdout.write(said)
+        check("%s: no write attempted, no raise on the console" % tag,
+              not calls and "Traceback" not in said
+              and "could not be started" not in said,
+              repr((calls, said[-300:])))
+        check("%s: the line says the tab's mutool is gone" % tag,
+              line(view) == GONE_LINE % "gone.pdf", repr(line(view)))
+        want = GONE_SAID[(where, hot)]
+        if where == "pinned":
+            want = want % stand_in
+        check("%s: the console names the tool and what keeps the mark" % tag,
+              want in said, repr(said[-400:]))
+        check("%s: the mark kept, pending and in its mirror, the tab dirty; "
+              "the PDF untouched" % tag,
+              len(viewer.pending) == 1
+              and len(view.settings().get("pdf_pane_pending") or []) == 1
+              and view.is_dirty() and read(path) == original,
+              repr((len(viewer.pending), view.is_dirty(),
+                    read(path) == original)))
+        if route == "Save As":
+            check("%s: no file at the target" % tag,
+                  not os.path.exists(target), target)
+    finally:
+        V._backend, V._backend_error = saved
+        os.environ["PATH"] = old_path
+        V.settings().erase("mutool_path")
+        if old_hot is None:
+            prefs.erase("hot_exit")
+        else:
+            prefs.set("hot_exit", old_hot)
+
+
 # An arm that raised: NOT RUN when it is a mutool.exe 1.28.5 arm and the
 # error carries WSL's interop signature (tools/harness/interop.py), else a
 # FAIL. The arms the outage kept from running, for RESULT.
