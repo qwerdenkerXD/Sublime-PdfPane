@@ -453,10 +453,12 @@ def _():
     # index for every document, master's M-R1).
     big = pages_of(PICTURES, 165, "recompiles.pdf")
     SETTINGS.set("prefetch_pages", 66)      # the window reaches chunk 1
+    V.forget_tick_settings()   # the settings' change event (C1)
     try:
         _row_9(big)
     finally:
         SETTINGS.erase("prefetch_pages")
+        V.forget_tick_settings()   # the settings' change event (C1)
 
 
 def _row_9(big):
@@ -833,6 +835,7 @@ def _():
         scroll_to(viewer, view, 125)
         first, last = viewer.tab_place.visible
         SETTINGS.set("prefetch_pages", max(1, 128 - last))
+        V.forget_tick_settings()   # the settings' change event (C1)
         try:
             poll_tick(viewer)
             settled(viewer, 60)
@@ -864,6 +867,7 @@ def _():
                   and later[0][0] > index_at[-1], repr(order))
         finally:
             SETTINGS.erase("prefetch_pages")
+            V.forget_tick_settings()   # the settings' change event (C1)
 
 
 def _scan_jobs(jobs):
@@ -961,6 +965,7 @@ def _():
     with scanning(holding(3, started)):
         path, view, viewer = opened("idle kill table.pdf", big)
         SETTINGS.set("prefetch_pages", 70)
+        V.forget_tick_settings()   # the settings' change event (C1)
         try:
             for what, fn in queue_each(viewer, view):
                 settled(viewer, 60)
@@ -978,6 +983,7 @@ def _():
                       if runner else why(viewer))
         finally:
             SETTINGS.erase("prefetch_pages")
+            V.forget_tick_settings()   # the settings' change event (C1)
     # Find All over 320 pages with the word on every page.
     many = made("many.pdf", "merge", "-o", "{out}",
                 *([header_doc("header.pdf")] * 16))

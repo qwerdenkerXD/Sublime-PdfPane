@@ -144,8 +144,10 @@ def open_viewer(n_pages, url_bytes, ranges, budget_mb):
     to `budget_mb` (None: the setting erased, the default)."""
     if budget_mb is None:
         V.settings().erase("cache_budget_mb")
+        V.forget_tick_settings()   # the settings' change event (C1)
     else:
         V.settings().set("cache_budget_mb", budget_mb)
+        V.forget_tick_settings()   # the settings' change event (C1)
     view = BufferView()
     backend = SizedBackend(url_bytes)
     viewer = V.Viewer(view, "/tmp/budget.pdf", backend)
@@ -271,6 +273,7 @@ def sweep_b19():
     budget = [0]
     V.budget_bytes = lambda: budget[0]
     V.settings().set("prefetch_pages", 4)
+    V.forget_tick_settings()   # the settings' change event (C1)
     prefetch = 4
     rng = random.Random(7)
     mixed_url = [rng.randint(60000, 1500000) for _ in range(2000)]
@@ -337,6 +340,7 @@ def sweep_b19():
                                         total - budget[0]))
                 viewer.close()
     V.settings().erase("prefetch_pages")
+    V.forget_tick_settings()   # the settings' change event (C1)
     print("B19-S1 %s configs %d, looping %d %s" % (
         "PASS" if not looping else "FAIL", tried, len(looping),
         looping[:3]))
@@ -453,6 +457,7 @@ try:
     v, be, box = open_viewer(1321, pgf, [(0, 0)], 0)
     polls(v, 80)
     V.settings().erase("cache_budget_mb")
+    V.forget_tick_settings()   # the settings' change event (C1)
     polls(v, 5)
     check("B7 0 settled, then the default: [0,1,2] within 5 polls",
           set(v.cache) == {0, 1, 2},
@@ -583,6 +588,7 @@ try:
           and max(DROPPED_BATCH_EVICT_MS) <= 1.0,
           "evict ms %s" % rounded(DROPPED_BATCH_EVICT_MS, 2))
     V.settings().erase("cache_budget_mb")
+    V.forget_tick_settings()   # the settings' change event (C1)
 
     # B19: A1's sweep, reduced, in its own process.
     sweep = subprocess.run(
@@ -599,6 +605,7 @@ try:
           or (sweep.stdout + sweep.stderr)[-400:])
 finally:
     V.settings().erase("cache_budget_mb")
+    V.forget_tick_settings()   # the settings' change event (C1)
     V.shutdown()
 
 print()

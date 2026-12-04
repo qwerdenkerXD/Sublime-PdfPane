@@ -238,10 +238,12 @@ row("c6-2", c6_2)
 
 def evict(v):
     V.settings().set("cache_budget_mb", 0)
+    V.forget_tick_settings()   # the settings' change event (C1)
     try:
         v.evict()
     finally:
         V.settings().erase("cache_budget_mb")
+        V.forget_tick_settings()   # the settings' change event (C1)
 
 
 def c6_3():

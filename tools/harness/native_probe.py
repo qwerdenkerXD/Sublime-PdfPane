@@ -2368,10 +2368,12 @@ def _():
     real = V._int_setting
     V._int_setting = lambda key, default=None: 0 if key == "cache_budget_mb" \
         else real(key, default)
+    V.forget_tick_settings()    # read through the stand-in (C1's cache)
     try:
         viewer.evict()
     finally:
         V._int_setting = real
+        V.forget_tick_settings()
     check("row 62 (b) budget 0: both views' pages kept",
           far in viewer.cache and 0 in viewer.cache, repr(sorted(viewer.cache)))
 
