@@ -135,11 +135,13 @@ a tab (design 1's trace on 6e9c01b; 12.8 % of a core for ten tabs). And a restar
 - It wakes at its activation (W1, first in on_activated), when S finds it in sight (W2), at an open of its document
   (W3, before the focus; an open's on_ready waits for the landing of any Viewer still loading), at a "loading"
   verdict outside the save net (W4: print, find presses) and at Find All's Enter (W5). The wake re-runs attach, so
-  every check is judged then; a woken load that fails is kept, never closed (his question 1, open).
-- Marked tabs never sleep (his question 2, open): the save net never meets an asleep Viewer.
+  every check is judged then; a woken load that fails is kept, never closed (his answer 2026-12-04: "Keep it open with its error line").
+- Marked tabs never sleep (his answer 2026-12-04: "Yes, load those at start"): the save net never meets an asleep
+  Viewer.
 - Round 2 (the review's V-1 to V-3): an open queued on a landing is posted when the Viewer closes instead (its caller
   says its own line); `held_password()` hands an asleep tab's carried password to its heir; a release event passes
-  an asleep tab's pending ask by.
+  an asleep tab's pending ask by. Find All's reopen onto a load that failed says the tab's own line, never "not
+  ready yet" (F1); a forward search into a tab he closed while it loaded says nothing (the re-review's R-1, row L14).
 
 **Declared (class 3, one line each):**
 - **X-IDLE-REFIT:** a hidden tab refits at its first sight after a window resize, showing old-width pages for one
@@ -147,9 +149,16 @@ a tab (design 1's trace on 6e9c01b; 12.8 % of a core for ten tabs). And a restar
 - **X-IDLE-HIDDEN-MOVE:** a hidden view moved by another plugin's API is read at its next sight; its pdf_pane_page
   waits until then.
 - **X-IDLE-TWO-IN-SIGHT:** the idle cost grows by about 0.5 % per PDF in sight (INFERRED).
+- **X-IDLE-OPEN-FAILED:** an open waiting on a load that fails through `_open_failed` is dropped; the tab's own "could
+  not open ... see the console" line replaces "opening ..." (the re-review's R-2).
 
-**Built:** rows I1-I14 (`tools/harness/idle_probe.py`) and L1-L13 (`tools/harness/sleep_probe.py`). The rig's
-measurements (design section 7: the idle share, restore) are still to run.
+**Built:** rows I1-I14 (`tools/harness/idle_probe.py`) and L1-L14 (`tools/harness/sleep_probe.py`). The rig's
+measurements (dev rig, 4215, 10 verify tabs idle, PdfPane's share of one core against
+its off control): base 6e9c01b 12.8 / 13.9 %; round 1 (b386241) 1.1 / 2.2 %; round 2 (a9d1374) 1.4 / 1.6 %, the
+tick at 21.5 API calls (463 on the base). The proposed budget of 1 % is missed by 0.4-0.6 points; what is left is
+the tab in sight's own tick. Restore: a hidden verify tab costs 13 subprocesses at start instead of 24 (big20k 323
+instead of 542), and loads at its first look (verify 0.42 s to its pages, big20k 1.3-1.4 s). Its buffer while
+asleep is its page lines (scratch), not the PDF's bytes.
 
 ## The drawn window (prototype): only the pages near sight carry a phantom  *(built 2026-12-02, branch `window`)*
 
