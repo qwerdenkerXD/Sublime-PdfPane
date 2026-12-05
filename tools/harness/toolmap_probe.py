@@ -456,6 +456,41 @@ check("T58 (RL4) a PDF on a network share gets the share's answer, a drive "
       repr((share, drive)))
 
 
+# ============================================================= T18, T13u
+deb = R.ToolSpec("synctex", R.wsl_argv("Debian", "synctex"), "wsl",
+                 "synctex 1.5")
+native = R.ToolSpec("synctex", ["synctex"], "native", "synctex 1.5")
+drive_pdf = "C:\\work\\a.pdf"
+deb_pdf = "\\\\wsl.localhost\\Debian\\home\\u\\b.pdf"
+with windows():
+    got = [V.from_tool(deb, "/home/u/a.tex", drive_pdf),
+           V.from_tool(deb, "/mnt/c/work/a.tex", drive_pdf),
+           V.from_tool(deb, "//wsl.localhost/Arch/home/u/a.tex", drive_pdf),
+           V.from_tool(native, "/home/u/a.tex", deb_pdf)]
+check("T18 (R-MAP) /home/... maps by the tool's -d (a drive PDF run in "
+      "Debian), /mnt/<l> to its drive, a printed UNC as it is; a native "
+      "synctex on a Debian PDF by the PDF (R-SYNCMAP)",
+      got == ["\\\\wsl.localhost\\Debian\\home\\u\\a.tex",
+              "C:\\work\\a.tex", "//wsl.localhost/Arch/home/u/a.tex",
+              "\\\\wsl.localhost\\Debian\\home\\u\\a.tex"], repr(got))
+tex = "\\\\wsl.localhost\\Ubuntu\\home\\u\\a.tex"
+with windows():
+    try:
+        V.to_tool(deb, tex, deb_pdf)
+        said = None
+    except Exception as e:
+        said = (str(e), getattr(e, "said", False))
+    passes = V.to_tool(deb, "\\\\wsl.localhost\\debian\\home\\u\\c.tex",
+                       deb_pdf)
+check("T13u (R-GUARD) a .tex outside the synctex's distribution: its own "
+      "true sentence, PdfPane's (said); one inside passes",
+      said == ("a.tex is inside WSL's Ubuntu, and the synctex for b.pdf runs "
+               "in Debian, which cannot read it: keep the PDF and its "
+               "sources in one place, or set wsl_synctex_paths' Debian entry "
+               "to a Windows synctex", True)
+      and passes == "/home/u/c.tex", repr((said, passes)))
+
+
 fresh_world(None)
 print("\n%d failing" % len(FAIL))
 sys.exit(1 if FAIL else 0)

@@ -19609,23 +19609,26 @@ def _(arm, label):
           repr((before, at, during, later)))
 
 
-# ------------------------------------------- F15: another distribution
+# ------------------------------------------- the tool map: a distribution's PDF
 
-# F15 (design-min, rows M6, M11-M14): a PDF inside another WSL distribution
-# than the default one mutool runs in. The world: a WSL-mode MuPDF -- a
-# stand-in wsl.exe that logs its argv and runs this machine's mutool --
-# published for the row; a path under F15_SHARE/<X>/ reads as inside WSL's
-# X (renderer._wsl_unc), its rest the real path; WSL's default distribution
-# is renderer.wsl_distro faked -- names no machine has -- since sys.platform
-# cannot be faked while real tools spawn (_hidden's STARTUPINFO).
+# The tool map (design rev 10.1, step 4) retired F15: a PDF inside WSL's X
+# is X's location's, and every run of its tool names X (`wsl.exe -d X -e`).
+# The world: a path under TM_SHARE/<X>/ reads as inside WSL's X
+# (renderer.location and _wsl_unc, its rest the real path), X's tool is a
+# WSL-mode MuPDF through a stand-in wsl.exe that logs its argv, takes `-d X
+# -e`, and runs this machine's mutool -- published as X's location's answer;
+# sys.platform cannot be faked while real tools spawn (_hidden's
+# STARTUPINFO). F15's rows 1503-1505 and 1520 went with it: the refusals
+# they pinned (S1, S1m, S2, the save net's "distro" causes, Save As as the
+# way out, X-F15-REMEDY) no longer exist.
 
-F15_SHARE = os.path.join(ROOT, "f15 share")
-F15_WSL = os.path.join(ROOT, "f15 wsl.exe")
-F15_LOG = os.path.join(ROOT, "f15 wsl runs.log")
+TM_SHARE = os.path.join(ROOT, "toolmap share")
+TM_WSL = os.path.join(ROOT, "toolmap wsl.exe")
+TM_LOG = os.path.join(ROOT, "toolmap wsl runs.log")
 
 
-class _F15Match:
-    """_wsl_unc's match for a path under F15_SHARE/<X>/: X, and the real
+class _ShareMatch:
+    """_wsl_unc's match for a path under TM_SHARE/<X>/: X, and the real
     path as the rest."""
 
     def __init__(self, path):
@@ -19633,23 +19636,23 @@ class _F15Match:
 
     def group(self, n):
         if n == 1:
-            return os.path.relpath(self.path, F15_SHARE).split(os.sep)[0]
+            return os.path.relpath(self.path, TM_SHARE).split(os.sep)[0]
         return self.path.lstrip("/")
 
 
 @contextlib.contextmanager
-def f15_world(answer):
-    """The row's world (above); WSL's default distribution is `answer[0]`,
-    a failed ask while it is None. Yields (asks, entered, ui): the answers
-    given, every path apply_annotations was entered for, and the answers
-    given on the UI thread (a save's; the workers' refusals ask too)."""
-    os.makedirs(F15_SHARE, exist_ok=True)
-    with open(F15_WSL, "w") as fh:
-        fh.write('#!/bin/sh\necho "$*" >> "%s"\n[ "$1" = "-e" ] && shift\n'
-                 'exec "$@"\n' % F15_LOG)
-    os.chmod(F15_WSL, 0o755)
-    open(F15_LOG, "w").close()
-    asks, entered, ui = [], [], []
+def toolmap_world(distro="Debian"):
+    """The row's world (above), `distro`'s tool published for its
+    location. Yields (entered, asked): every path apply_annotations was
+    entered for, and every run_raw argv that named WSL_DISTRO_NAME (an ask
+    of WSL's default distribution)."""
+    os.makedirs(TM_SHARE, exist_ok=True)
+    with open(TM_WSL, "w") as fh:
+        fh.write('#!/bin/sh\necho "$*" >> "%s"\n[ "$1" = "-d" ] && shift 2\n'
+                 '[ "$1" = "-e" ] && shift\nexec "$@"\n' % TM_LOG)
+    os.chmod(TM_WSL, 0o755)
+    open(TM_LOG, "w").close()
+    entered, asked = [], []
     mutool = REAL.tools["mutool"]
 
     class Wsl(R.MuPdfBackend):
@@ -19658,338 +19661,105 @@ def f15_world(answer):
             return R.MuPdfBackend.apply_annotations(self, pdf, *args,
                                                     **kwargs)
     backend = Wsl({"mutool": R.ToolSpec(
-        "mutool", [F15_WSL, "-e"] + list(mutool.argv), "wsl",
+        "mutool", [TM_WSL, "-d", distro, "-e"] + list(mutool.argv), "wsl",
         mutool.version)})
-
-    def wsl_distro(report=None):
-        asks.append(answer[0])
-        if threading.current_thread() is threading.main_thread():
-            ui.append(answer[0])
-        if answer[0] is None:
-            if report is not None:
-                report.append(R.Reason(R.NOT_NAMED))
-            return ""
-        return answer[0]
-    real_unc = R._wsl_unc
+    real_unc, real_location, real_run_raw = R._wsl_unc, R.location, R.run_raw
 
     def wsl_unc(path):
-        if path.startswith(F15_SHARE + os.sep):
-            return _F15Match(path)
+        if path.startswith(TM_SHARE + os.sep):
+            return _ShareMatch(path)
         return real_unc(path)
-    saved = V._backend, R.wsl_distro, R._wsl_unc
-    V._backend, R.wsl_distro, R._wsl_unc = backend, wsl_distro, wsl_unc
-    R.forget_default()
+
+    def location(path):
+        if (path or "").startswith(TM_SHARE + os.sep):
+            named = _ShareMatch(path).group(1)
+            return named.casefold(), named
+        return real_location(path)
+
+    def run_raw(argv, timeout=120):
+        if "WSL_DISTRO_NAME" in " ".join(argv):
+            asked.append(list(argv))
+        return real_run_raw(argv, timeout)
+    R._wsl_unc, R.location, R.run_raw = wsl_unc, location, run_raw
+    state = V.location_named(distro.casefold(), distro)
+    state.backend, state.error, state.started = backend, None, True
     try:
-        yield asks, entered, ui
+        yield entered, asked
     finally:
-        V._backend, R.wsl_distro, R._wsl_unc = saved
-        R.forget_default()
+        R._wsl_unc, R.location, R.run_raw = real_unc, real_location, \
+            real_run_raw
+        V._LOCATIONS.clear()
 
 
-def f15_copy(distro, name="a.pdf", source=FIXTURE):
-    """A copy of `source` inside WSL's `distro` (F15_SHARE/<distro>/)."""
-    parent = os.path.join(F15_SHARE, distro)
+def tm_copy(distro, name="a.pdf", source=FIXTURE):
+    """A copy of `source` inside WSL's `distro` (TM_SHARE/<distro>/)."""
+    parent = os.path.join(TM_SHARE, distro)
     os.makedirs(parent, exist_ok=True)
     path = os.path.join(tempfile.mkdtemp(prefix="case ", dir=parent), name)
     shutil.copy(source, path)
     return path
 
 
-def f15_runs_naming(path):
+def tm_runs_naming(path):
     """The stand-in wsl.exe's runs that named `path`."""
-    with open(F15_LOG) as fh:
+    with open(TM_LOG) as fh:
         return [line for line in fh if path in line]
-
-
-F15_S1 = ("a.pdf is inside WSL's Debian, and PdfPane runs mutool in your "
-          "default WSL distribution, Ubuntu-F15: set mutool_path to a Windows "
-          "mutool (or put one on PATH and restart Sublime), then close every "
-          "tab of a.pdf and open it again; or open it from a mount of Debian "
-          "inside Ubuntu-F15 (a \\\\wsl.localhost\\Ubuntu-F15\\... path)")
-F15_S2 = ("a.pdf is inside WSL's Debian, and WSL could not be asked for its "
-          "default distribution, where PdfPane runs mutool (WSL did not name "
-          "its default distribution); PdfPane asks again next time")
-#: The bar forms of S1 and S2 (his "shorter line", 2026-11-24): the file
-#: and both distributions; the console keeps the whole sentence.
-F15_S1_BRIEF = ("a.pdf is inside WSL's Debian, PdfPane runs mutool in "
-                "Ubuntu-F15 -- see the console")
-F15_S2_BRIEF = ("a.pdf is inside WSL's Debian, and WSL could not be asked "
-                "for its default distribution -- see the console")
-F15_S3 = ("PdfPane: your 2 marks are not in a.pdf yet -- the last save "
-          "attempt found it in a WSL distribution other than your default "
-          "(see the console); ")
-F15_S3_UNASKED = ("PdfPane: your 2 marks are not in a.pdf yet -- the last "
-                  "save attempt found it in WSL, which could not be asked for "
-                  "its default distribution (see the console); ")
 
 
 @row(1501)
 def _():
-    """F15 M6, the save: a tab of WSL's Debian loads while Debian is the
-    default -- the cache holds the load's answer, not reset -- then only
-    WSL's next answer changes (Ubuntu-F15); ctrl+s asks afresh and is
-    refused: apply_annotations never entered, the mark pending, the file
-    untouched, the tab dirty. A drive-path tab's save asks nothing and
-    writes. Revert: the check_document line removed (the flush passes on
-    the cache and writes Ubuntu-F15's file at that path -- here the same
-    file -- and the mark is booked)."""
-    answer = ["Debian"]
-    with f15_world(answer) as (asks, entered, ui):
-        path = f15_copy("Debian")
+    """The tool map's T14 (F15's M6 retired): a tab of WSL's Debian -- its
+    location's tool, `wsl.exe -d Debian -e mutool` -- loads and saves a
+    mark: the mark is written into Debian's a.pdf, booked, the tab clean,
+    and every run that named the file named Debian; a drive-path tab beside
+    it saves with this system's tool, untouched by Debian's. Red on def4218
+    (F15 refused the save: the PDF is not the default distribution's).
+    Revert: _open_pdf making the Viewer on this system's _backend (the
+    Debian tab's runs never go through Debian's tool)."""
+    with toolmap_world() as (entered, asked):
+        path = tm_copy("Debian")
         view, viewer = open_tab(path)
-        loaded_asks, cached = len(asks), R._default
         before = annots(path)
-        answer[0] = "Ubuntu-F15"
         mark(viewer)
-        del ui[:]
         ctrl_s(view)
-        check("row 1501 F15 M6: the load asked once and kept Debian",
-              loaded_asks == 1 and cached == "Debian",
-              repr((asks, cached)))
-        check("row 1501 F15 M6: ctrl+s asks afresh and is refused: "
-              "apply_annotations never entered, the mark pending, the file "
-              "untouched, the tab dirty",
-              ui == ["Ubuntu-F15"] and entered == []
-              and unwritten(view) == 1
-              and annots(path) == before and view.is_dirty(),
-              repr((ui, asks, entered, unwritten(view), view.is_dirty())))
-        other = copy_of("f15 drive.pdf")
+        runs = tm_runs_naming(path)
+        check("row 1501 T14: the Debian tab's mark is written into Debian's "
+              "a.pdf and booked, the tab clean",
+              entered == [path] and annots(path) == before + 1
+              and unwritten(view) == 0 and not view.is_dirty(),
+              repr((entered, annots(path), before, unwritten(view))))
+        check("row 1501 T14: every run naming it ran in Debian (-d Debian)",
+              runs and all(line.startswith("-d Debian -e ") for line in runs),
+              repr(runs[:3]))
+        other = copy_of("tm drive.pdf")
         drive_view, drive_viewer = open_tab(other)
         written = annots(other)
         mark(drive_viewer)
-        del ui[:]
         ctrl_s(drive_view)
-        check("row 1501 F15 M6: a drive-path tab's save asks nothing and "
-              "writes its mark",
-              ui == [] and annots(other) == written + 1
-              and entered == [other] and not drive_viewer.pending,
-              repr((ui, entered, annots(other), written)))
-
-
-def f15_refused_save(answer, at_save, marks=2):
-    """M13's staging: a Debian tab loaded while Debian is the default, a
-    clone of it, `marks` marks, then WSL answers `at_save`, and ctrl+s.
-    Returns (view, its clone, viewer, path, what the console printed)."""
-    path = f15_copy("Debian")
-    view, viewer = open_tab(path)
-    other = clone(view)
-    for _ in range(marks):
-        mark(viewer)
-    answer[0] = at_save
-    printed = console(lambda: ctrl_s(view))
-    return view, other, viewer, path, printed
+        check("row 1501 T14: a drive-path tab saves with this system's "
+              "tool, no run of Debian's naming it",
+              annots(other) == written + 1 and tm_runs_naming(other) == []
+              and drive_viewer.backend.mode == "native",
+              repr((annots(other), written, tm_runs_naming(other))))
 
 
 @row(1502)
 def _():
-    """F15 M13, the save's surfaces: M6's staging, 2 marks -> the save net's
-    reason "distro", S3's line, the console's line with S1; the ask
-    failing at the save -> "distro unasked", its line with S2; the no-Viewer
-    forms of both on the tab kept after Don't Save (its load refused the
-    same way): "they stay in this tab"; "PdfPane: Reload, then save again";
-    that kept tab's own line the refusal's bar form, the console its whole
-    sentence (his "shorter line", 2026-11-24).
-    Revert: _failed_cause without distro_cause ("unwritable ... when it can
-    be written"); own_line without the brief (the tab's line whole)."""
-    for at_save, said, want, without, brief in (
-            ("Ubuntu-F15", F15_S1, F15_S3, "they stay in this tab",
-             F15_S1_BRIEF),
-            (None, F15_S2, F15_S3_UNASKED,
-             "PdfPane: Reload, then save again", F15_S2_BRIEF)):
-        reset()
-        answer = ["Debian"]
-        with f15_world(answer) as (asks, entered, ui):
-            view, heir, viewer, path, printed = f15_refused_save(answer,
-                                                                 at_save)
-            with_viewer = {"Ubuntu-F15": "Save As writes them to a copy on "
-                           "a Windows drive", None: "save again"}[at_save]
-            check("row 1502 F15 M13 (%s): S3's line, the console's line"
-                  % at_save,
-                  line(view) == want + with_viewer
-                  and V.save_reason(view)[0] == ("distro" if at_save
-                                                 else "distro unasked")
-                  and "PdfPane: could not write the annotations into a.pdf "
-                  "(%s) -- they are still unsaved" % said in printed
-                  and entered == [],
-                  repr((line(view), V.save_reason(view), printed[-600:])))
-            printed = console(lambda: (
-                close(view, "nein"),
-                wait_for(lambda: not heir.valid or err(heir)),
-                run_for(500)))
-            check("row 1502 F15 M13 (%s): the kept tab's no-Viewer form"
-                  % at_save,
-                  is_kept(heir) and line(heir) == want + without
-                  and unwritten(heir) == 2,
-                  repr((is_kept(heir), line(heir), err(heir), unwritten(heir),
-                        V.save_reason(heir), V.save_reason(view),
-                        line(view))))
-            check("row 1502 F15 M13 (%s): the kept tab's own line is the "
-                  "bar form, the console the whole sentence" % at_save,
-                  err(heir) == "PdfPane: could not open a.pdf -- " + brief
-                  and "PdfPane: %s: %s" % (path, said) in printed,
-                  repr((err(heir), printed[-600:])))
-
-
-@row(1503)
-def _():
-    """F15 M14: Save As of M13's refused tab to a drive path writes the
-    marks into the copy and asks nothing. Revert: check_document placed
-    before flush_pending's Save As branch (the Save As refused too)."""
-    answer = ["Debian"]
-    with f15_world(answer) as (asks, entered, ui):
-        view, _clone, viewer, path, printed = f15_refused_save(
-            answer, "Ubuntu-F15")
-        before = annots(path)
-        target = os.path.join(folder(), "f15 copy.pdf")
-        del ui[:]
-        save_as(view, target)
-        check("row 1503 F15 M14: Save As to a drive writes both marks into "
-              "the copy, asking nothing; the PDF untouched",
-              os.path.isfile(target) and annots(target) == before + 2
-              and ui == [] and annots(path) == before
-              and unwritten(view) == 0,
-              repr((annots(target), before, ui, unwritten(view), STATUS)))
-
-
-@row(1504)
-def _():
-    """F15 M11, the open: a plain (unencrypted) Debian PDF opened while
-    Ubuntu-F15 is the default -> the bar's "PdfPane: could not open a.pdf
-    -- <S1's bar form>" (his "shorter line", 2026-11-24), the console's two
-    lines with S1 whole, no password-probe line, and no run names the
-    document; the same with the ask failing: S2's bar form, S2 whole on
-    the console. Reverts: OtherDistro without `said` (the bar reads "--
-    see the console"); own_line without the brief (the bar says S1
-    whole)."""
-    for default, whole, brief in (("Ubuntu-F15", F15_S1, F15_S1_BRIEF),
-                                  (None, F15_S2, F15_S2_BRIEF)):
-        reset()
-        answer = [default]
-        with f15_world(answer) as (asks, entered, ui):
-            path = f15_copy("Debian", source=SMALL)
-            del STATUS[:]
-            printed = console(lambda: (
-                V._open_pdf(WIN, path, False, None),
-                wait_for(lambda: any("could not open" in m for m in STATUS)),
-                run_for(500)))
-            check("row 1504 F15 M11 (%s): the bar says the bar form"
-                  % default,
-                  "PdfPane: could not open a.pdf -- " + brief in STATUS
-                  and not any(whole in m for m in STATUS), repr(STATUS))
-            check("row 1504 F15 M11 (%s): the console's two lines, whole, "
-                  "no probe line" % default,
-                  "PdfPane: %s: %s" % (path, whole) in printed
-                  and "PdfPane: could not open %s\n  %s" % (path, whole)
-                  in printed
-                  and "probe failed for another reason" not in printed,
-                  printed[-800:])
-            check("row 1504 F15 M11 (%s): no run names the document"
-                  % default,
-                  f15_runs_naming(path) == [], repr(f15_runs_naming(path)))
-
-
-@row(1505)
-def _():
-    """F15 M12, a loaded tab's surfaces: a Debian tab loads on the cache
-    "Debian"; WSL then answers Ubuntu-F15, and another document's refusal
-    refreshes the cache; a page not yet drawn -> "could not draw page(s) N
-    -- see the console", S1 in the console; a Reload of the unchanged file
-    -> pdfpane_err "PdfPane: could not read a.pdf again (<S1's bar form>)";
-    the file changed -> the declined line with S1's bar form; each with S1
-    whole on the console (his "shorter line", 2026-11-24), and neither
-    with "Reload tries again", whose remedy S1's ways out do not include
-    (X-F15-REMEDY; row 1520 keeps it for S2). Reverts: Backend.path back
-    to win_to_wsl (the reads go on); declined.reason without the brief
-    (both lines carry S1 whole); with_remedy without its distro_cause test
-    (both lines end in "-- PdfPane: Reload tries again")."""
-    answer = ["Debian"]
-    with f15_world(answer) as (asks, entered, ui):
-        path = f15_copy("Debian")
+    """The tool map's T2: an in-place save of a WSL PDF asks no WSL
+    distribution anything -- F15's check_document asked WSL's default
+    (`printenv WSL_DISTRO_NAME`, 146-155 ms on the UI thread at every
+    save). Red on def4218 (the ask is made). Revert: an ask of the default
+    distribution put back into flush_pending (renderer.default_distro_tool,
+    one line)."""
+    with toolmap_world() as (entered, asked):
+        path = tm_copy("Debian", "b.pdf")
         view, viewer = open_tab(path)
-        answer[0] = "Ubuntu-F15"
-        try:
-            V.backend().path(f15_copy("Other", "b.pdf"))
-            refreshed = False
-        except Exception as e:
-            refreshed = getattr(e, "distro_cause", None) == "distro"
-        check("row 1505 F15 M12: another document's refusal refreshes the "
-              "cache", refreshed and R._default == "Ubuntu-F15",
-              repr((refreshed, R._default, asks)))
-        viewer.cache.clear()
-        viewer._html.clear()
-        printed = console(lambda: (viewer._wake_workers(),
-                                   wait_for(lambda: err(view)), run_for(300)))
-        drawn = err(view) or ""
-        check("row 1505 F15 M12: a page not drawn: the bar sends to the "
-              "console, which says S1",
-              drawn.startswith("PdfPane: could not draw page(s) ")
-              and drawn.endswith(" -- see the console")
-              and F15_S1 in printed, repr((drawn, printed[-400:])))
-        printed = console(lambda: (
-            reload_tab(view),
-            wait_for(lambda: "again" in (err(view) or "")),
-            run_for(300)))
-        reloaded = "PdfPane: reload of %s failed: %s" % (path, F15_S1)
-        check("row 1505 F15 M12: a Reload of the unchanged file: the bar "
-              "form, S1 whole on the console",
-              err(view) == "PdfPane: could not read a.pdf again (%s)"
-              % F15_S1_BRIEF and reloaded in printed,
-              repr((err(view), printed[-600:])))
-        rewritten(path)
-
-        def changed():
-            tick(viewer)
-            tick(viewer)
-            wait_for(lambda: viewer.disk[0] != "reloading", 20)
-            run_for(300)
-        printed = console(changed)
-        check("row 1505 F15 M12: the file changed: the declined line with "
-              "S1's bar form, S1 whole on the console",
-              view.get_status(V.declined.DISK_STATUS)
-              == "PdfPane: a.pdf changed on disk and could not be read (%s)"
-              % F15_S1_BRIEF and reloaded in printed,
-              repr((view.get_status(V.declined.DISK_STATUS), viewer.disk,
-                    printed[-600:])))
-        # Triage 029 (b): the failure of the changed file takes the earlier
-        # attempt's line down -- the declined line says this one's reason.
-        # Revert: no unsay("pdfpane_err") in _reloaded's changed branch.
-        check("row 1505 029(b): the file changed and could not be read: the "
-              "draw-failure line standing before it is gone (the unsay)",
-              not err(view), repr(err(view)))
-
-
-@row(1520)
-def _():
-    """X-F15-REMEDY's other half: F15's S2 at a Reload -- a Debian tab
-    loaded while Debian is the default, then WSL cannot be asked (the
-    cache dropped, as a restart drops it) -> the unchanged file's re-read
-    line keeps "PdfPane: Reload tries again", which is true there: the
-    Reload asks WSL again (a refusal never rests on the cache), and once
-    WSL answers Debian it reads the file and the line goes. Revert:
-    with_remedy dropping the remedy for any distro_cause (S2's line loses
-    it)."""
-    answer = ["Debian"]
-    with f15_world(answer) as (asks, entered, ui):
-        path = f15_copy("Debian")
-        view, viewer = open_tab(path)
-        answer[0] = None
-        R.forget_default()
-        printed = console(lambda: (
-            reload_tab(view),
-            wait_for(lambda: "again" in (err(view) or "")),
-            run_for(300)))
-        check("row 1520 X-F15-REMEDY: S2 at a Reload keeps the remedy",
-              err(view) == "PdfPane: could not read a.pdf again (%s) -- "
-              "PdfPane: Reload tries again" % F15_S2_BRIEF
-              and "PdfPane: reload of %s failed: %s" % (path, F15_S2)
-              in printed, repr((err(view), printed[-600:])))
-        answer[0] = "Debian"
-        reload_tab(view)
-        wait_for(lambda: not err(view), 20)
-        run_for(300)
-        check("row 1520 X-F15-REMEDY: and a Reload once WSL answers reads "
-              "it, the line gone", not err(view)
-              and viewer.disk[0] == "claimed", repr((err(view), viewer.disk)))
+        del asked[:]
+        mark(viewer)
+        ctrl_s(view)
+        check("row 1502 T2: the save wrote, and nothing asked WSL's default "
+              "distribution", entered == [path] and asked == [],
+              repr((entered, asked)))
 
 
 # ------------------------- class 1 (A) and (B): the walk's page, the tab's read

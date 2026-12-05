@@ -2440,8 +2440,13 @@ def tex_elsewhere_said(tex, named, pdf, runs_in):
     return ("%s is inside WSL's %s, and the synctex for %s runs in %s, which "
             "cannot read it: keep the PDF and its sources in one place, or "
             "set %s to a Windows synctex"
-            % (os.path.basename(tex), named, os.path.basename(pdf), runs_in,
-               setting))
+            % (_leaf(tex), named, _leaf(pdf), runs_in, setting))
+
+
+def _leaf(path):
+    """A path's last part by either slash: a WSL UNC path's on every
+    platform."""
+    return re.split(r"[\\/]", path.rstrip("\\/"))[-1]
 
 
 def from_tool(spec, path, pdf=None):
