@@ -675,6 +675,7 @@ check("T20'' (d) (c) on Windows: the status names the PDF; off Windows "
                  "console (ctrl+`)"] and "the R-TEXT text" in said.getvalue(),
       repr(posted))
 
+shutil.rmtree(TMP, ignore_errors=True)  # its files, as toolmap_probe's
 print("\n%d failing" % len(FAIL))
 for label in FAIL:
     print("  FAIL", label)
