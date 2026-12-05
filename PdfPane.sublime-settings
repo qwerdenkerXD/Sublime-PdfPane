@@ -15,17 +15,32 @@
 
     // Explicit paths to the tools, for when they are not on PATH or when
     // discovery picks the wrong one. Empty means "search".
-    // On Windows, a path inside WSL is accepted too -- "/usr/bin/mutool", or
-    // "\\\\wsl.localhost\\<your default distro>\\usr\\bin\\mutool" (or with
-    // forward slashes) -- and runs there; PDF paths are translated for it.
-    // A PDF inside another WSL distribution than the default is refused
-    // while mutool runs in WSL; open it from a mount inside the default
-    // distribution, or use a Windows mutool.
     // On Linux and macOS give the tool's path on that system.
+    // On Windows a PDF uses the tools of the place it lies in. These two are
+    // for PDFs on Windows (C:\..., a mapped Z:\..., \\server\share\...):
+    //   "" searches the PATH Sublime started with; with no mutool there,
+    //   PdfPane uses the one in WSL's default distribution (slower saves of
+    //   large PDFs), and with none at all, Poppler (view only).
+    //   A path inside WSL must name its distribution:
+    //   "\\\\wsl.localhost\\Ubuntu-24.04\\usr\\bin\\mutool" (or with forward
+    //   slashes) runs inside Ubuntu-24.04.
     // Naming pdftoppm is enough for the Poppler backend: pdfinfo and
     // pdftotext are picked up from the same directory, on the same side.
     "mutool_path": "",
     "pdftoppm_path": "",
+
+    // Windows only: the tools for PDFs inside a WSL distribution
+    // (\\wsl.localhost\<name>\...), keyed by its name (case ignored):
+    //   "/opt/mupdf/bin/mutool"   a path inside that distribution;
+    //   "C:\\...\\mutool.exe"      a Windows tool for that distribution's PDFs
+    //                             (slower saves of large PDFs);
+    //   "" or not listed          search its PATH (as `wsl -e` sees it). With
+    //                             no mutool there, PdfPane uses the Windows
+    //                             one; with none at all, Poppler (view only).
+    // Like {"Debian": "/opt/mupdf/bin/mutool"}. A tab keeps the tool it
+    // opened with until every tab of that PDF is closed.
+    "wsl_mutool_paths": {},
+    "wsl_pdftoppm_paths": {},
 
     // Pages kept rasterised on each side of the visible range, so scrolling
     // does not wait on a render, as far as cache_budget_mb holds them.
@@ -179,8 +194,9 @@
     "debug": false,
 
     // Path to the synctex binary, when it is not on PATH. Same rules as the
-    // renderer paths above.
+    // renderer paths above, as is the map beside it (Windows only).
     "synctex_path": "",
+    "wsl_synctex_paths": {},
 
     // Forward search finds the PDF from "% !TEX root" and
     // "% !TEX output_directory", then the root's directory, then the .tex's

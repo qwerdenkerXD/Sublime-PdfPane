@@ -183,14 +183,15 @@ from the `extras` bucket is the same thing without admin rights, and carries
 a newer MuPDF. Either puts `mutool.exe` on `PATH`, where PdfPane finds it
 with no configuration.
 
-**WSL also works, and is not second-best.** PdfPane finds `wsl.exe mutool` by
-itself and translates paths across the boundary in both directions,
-including `\\wsl$` and `\\wsl.localhost` paths — so a TeX Live inside WSL
-and a PDF on the Windows side need no bridging of yours, which is the case it
-was built for. A PDF inside another WSL distribution than the default is
-refused while mutool runs in WSL; open it from a mount inside the default
-distribution, or use a Windows mutool. Subprocesses run with
-`CREATE_NO_WINDOW`, so nothing flashes on screen.
+**WSL also works, and is not second-best.** On Windows each PDF uses the
+tools of the place it lies in: a PDF inside a WSL distribution
+(`\\wsl.localhost\<name>\…`) uses that distribution's, run with
+`wsl.exe -d <name>`, and with none there the Windows ones; a PDF on Windows
+uses a Windows mutool, and with none the one in WSL's default distribution,
+which PdfPane finds by itself. Paths are translated across the boundary in
+both directions, so a TeX Live inside WSL and a PDF on the Windows side need
+no bridging of yours. Subprocesses run with `CREATE_NO_WINDOW`, so nothing
+flashes on screen.
 
 For SyncTeX you also need the `synctex` binary, which TeX Live and MiKTeX
 both ship, and a build that passes `-synctex=1` — without that flag there is
@@ -199,15 +200,20 @@ no `.synctex.gz` beside your PDF and nothing to synchronise against.
 If a tool is installed somewhere PdfPane does not look, name it with
 `"mutool_path"`, `"pdftoppm_path"` or `"synctex_path"`. On macOS this is
 worth knowing about in advance: Sublime does not inherit your login shell's
-`PATH`. On Windows the path may be one inside WSL -- `"/usr/bin/mutool"`, or a
-`\\wsl.localhost` path of your default distribution -- and the tool runs
-there; `pdftoppm_path`'s `pdfinfo` and `pdftotext` are looked for beside it,
-on the same side. A path that does not run is said in the console, in
+`PATH`. On Windows these are for PDFs on Windows, and a path inside WSL
+names its distribution -- `\\wsl.localhost\Debian\usr\bin\mutool` -- and
+the tool runs there; the tools for the PDFs inside a WSL distribution are
+`"wsl_mutool_paths"`, `"wsl_pdftoppm_paths"` and `"wsl_synctex_paths"`, each
+keyed by the distribution's name (`{"Debian": "/opt/mupdf/bin/mutool"}`).
+`pdftoppm_path`'s `pdfinfo` and `pdftotext` are looked for beside it, on the
+same side. A path that does not run is said in the console, in
 **PdfPane: Self-check** and **SyncTeX status**, and wherever the missing
-tool is reported. PdfPane does not fall back to another copy of the tool.
-PdfPane looks for mutool and Poppler again when `"mutool_path"`,
-`"pdftoppm_path"` or `"backend"` changes, and for synctex at its next use
-after `"synctex"` or `"synctex_path"` changes; a restart looks again for all.
+tool is reported. Off Windows PdfPane does not fall back to another copy of
+the tool; on Windows one that does not run counts as none there, and the
+other side's is used. PdfPane looks for mutool and Poppler again when
+`"backend"` or a tool path it reads changes, and for synctex at its next use
+after `"synctex"` or a synctex path changes; a restart looks again for all.
+A tab keeps the tool it opened with until every tab of that PDF is closed.
 
 Run **PdfPane: Self-check** to see what was found and where.
 
@@ -1069,7 +1075,7 @@ there. The ones worth knowing:
   it (see **Open as Text** above)
 - `poll_ms` — Sublime exposes no scroll event, so the viewer polls
 - `synctex` / `synctex_path` — LaTeX synchronisation, and where the binary
-  is
+  is (`wsl_synctex_paths` for the PDFs inside WSL, on Windows)
 - `find_all_results` — `"panel"` (the default) lists Find All's matches in
   the bottom panel, `"tab"` in a tab of its own beside the PDF
 - `centre_pages` — centre a page narrower than the window. minihtml's
