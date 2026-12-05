@@ -1608,7 +1608,8 @@ def _version_of(name, argv, timeout=20, report=None, seen=None):
     override)."""
     rc, raw_out, raw_err, how = run_raw(list(argv) + ["-v"], timeout=timeout)
     if seen is not None:
-        seen.update(rc=rc, out=raw_out, err=raw_err, how=how, timeout=timeout)
+        seen.update(rc=rc, out=raw_out, err=raw_err, how=how, timeout=timeout,
+                    argv=argv)
     out, err = _decode(raw_out), _decode(raw_err)
     if report is not None:
         reason = _probe_failure(rc, raw_out, raw_err, how, timeout)
@@ -1721,7 +1722,8 @@ def _wsl_search_reason(name, seen, distro):
     anything else nothing (absent, as before)."""
     if seen.get("how") is not None or seen.get("rc") == 0 or seen.get("out"):
         return None
-    err = _decode(seen.get("err") or b"")
+    err = without_wsl_notices(seen.get("argv"),
+                              _decode(seen.get("err") or b""))   # RG1
     said = wsl_exec_failure(err)
     if said is None:
         return None
@@ -2352,7 +2354,8 @@ def default_distro_tool(name, report=None):
             if rc in (0, 1) and not path:
                 return distro, ""
         reason = Reason(NOT_NAMED, "exit %s, stdout %r, stderr %r"
-                        % (rc, raw_out, raw_err))
+                        % (rc, raw_out, without_wsl_notices(
+                            ["wsl.exe"], _decode(raw_err))))      # RG1
     if report is not None:
         report.append(reason)
     return "", ""

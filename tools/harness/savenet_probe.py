@@ -19807,6 +19807,43 @@ def _():
               repr((unwritten(view), entered)))
 
 
+@row(1504)
+def _():
+    """The re-review's F1b: a Debian tab (Debian's WSL tool) saved as onto a
+    network share, which no WSL tool reaches (R-CROSS, RL4; on_share stands
+    in for \\\\server\\share here). Refused as F1, nothing written there,
+    the console naming where it can save; the mark stays, and ctrl+s writes
+    it. Revert: unreachable without its on_share test (the copy goes over,
+    the tab then on a file its tool can never write)."""
+    with toolmap_world() as (entered, asked):
+        path = tm_copy("Debian")
+        view, viewer = open_tab(path)
+        mark(viewer)
+        share = tempfile.mkdtemp(prefix="net share ", dir=ROOT)
+        target = os.path.join(share, "b.pdf")
+        real_on_share = R.on_share
+        R.on_share = lambda p: bool(p) and p.startswith(share + os.sep)
+        try:
+            printed = console(lambda: save_as(view, target))
+        finally:
+            R.on_share = real_on_share
+        check("row 1504 (F1b) a Save As onto a network share from a Debian "
+              "tab: refused, nothing written there, the mark kept",
+              not os.path.exists(target) and unwritten(view) == 1
+              and V.for_view(view).path == path and view.is_dirty(),
+              repr((os.path.exists(target), unwritten(view))))
+        check("row 1504 (F1b) the console: the share, and where it can save",
+              "this tab's mutool runs in WSL's Debian, which cannot reach "
+              "b.pdf on a network share; nothing was written there, and "
+              "a.pdf is unchanged; your mark is kept in this tab. Save As "
+              "inside WSL's Debian or onto a Windows drive, then copy the "
+              "file there" in printed, repr(printed[-500:]))
+        ctrl_s(view)
+        check("row 1504 (F1b) then ctrl+s writes the mark into a.pdf",
+              unwritten(view) == 0 and entered[-1:] == [path],
+              repr((unwritten(view), entered)))
+
+
 # ------------------------- class 1 (A) and (B): the walk's page, the tab's read
 
 # A reviewed page: highlights, each with a comment, appended through mutool

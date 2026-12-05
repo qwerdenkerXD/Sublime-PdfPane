@@ -7966,6 +7966,16 @@ class TestToolMap(unittest.TestCase):
             named = renderer.default_distro_tool("mutool")
         self.assertEqual([renderer.reason_kind(r) for r in report], ["file"])
         self.assertEqual(named, (_DEB, "/usr/bin/mutool"))
+        # The readers that decode stderr themselves (the re-review): the
+        # console detail of a WSL search's reason, the `-v` probe's version
+        # read, and the cross step's NOT_NAMED detail carry no notice.
+        self.assertNotIn("Failed to translate", report[0].detail)
+        asked = []
+        with mock.patch.object(sys, "platform", "win32"), \
+                mock.patch.object(renderer, "run_raw", _Answers([
+                    (_sh("mutool"), (2, b"??\n", notices, None))])):
+            renderer.default_distro_tool("mutool", report=asked)
+        self.assertNotIn("Failed to translate", asked[0].detail)
         folder = tempfile.mkdtemp(prefix="wsl notices ")
         self.addCleanup(shutil.rmtree, folder, True)
         stand_in = os.path.join(folder, "wsl.exe")

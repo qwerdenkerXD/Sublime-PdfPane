@@ -2530,7 +2530,8 @@ def run_synctex(spec, args, timeout=20):
     """
     argv = list(spec.argv) + [str(a) for a in args]
     rc, raw_out, raw_err, how = R.run_raw(argv, timeout=timeout)
-    out, err = R._decode(raw_out), R._decode(raw_err)
+    out = R._decode(raw_out)
+    err = R.without_wsl_notices(argv, R._decode(raw_err))   # RG1
     detail = (err.strip().splitlines() or [""])[0]
     if how == "timed out":
         return out, SyncProblem("timed out", "after %gs: %s" % (timeout,
@@ -2762,12 +2763,17 @@ def unreachable(backend, path):
     /mnt but no other distribution's files (R-GUARD). A Save As there would
     leave the tab on a tool that can never write it again, until a Save As
     into another place reopens the tab with that place's tools (R-SAVEAS,
-    not built yet; the review's F1)."""
+    not built yet; the review's F1). A network share no WSL tool reaches
+    at all (R-CROSS, RL4; the review's F1b)."""
     spec = (getattr(backend, "tools", None) or {}).get(
         getattr(backend, "doc_tool", "mutool"))
     runs_in = getattr(spec, "distro", None) if spec is not None else None
     if runs_in is None:
         return None
+    if R.on_share(path):
+        return ("this tab's %s runs in WSL's %s, which cannot reach %s on a "
+                "network share" % (spec.name, runs_in,
+                                   os.path.basename(path)))
     key, name = R.location(path)
     if key == R.NATIVE or key == runs_in.casefold():
         return None
@@ -16477,9 +16483,12 @@ def loaded_keyed(view):
         # rebuild_views, a project's -- is restored, never an open of his:
         # its landing owes the find panel's half (findui.viewer_ready).
         path = view.settings().get("pdf_pane_path")
-        if not answered_for(path) and _sleeps(view):
-            # A tab that sleeps starts no lookup (the tool map's W8): it
-            # sleeps now, and its wake meets its location.
+        if sys.platform == "win32" and not answered_for(path) \
+                and _sleeps(view):
+            # On Windows a tab that sleeps starts no lookup (the tool map's
+            # W8): it sleeps now, and its wake meets its location. Off
+            # Windows it waits for this system's answer, as it always did
+            # (the re-review's F5 note).
             attach(view, on_error=_open_failed, restored=True)
             return
         with_backend_for(path, lambda: attach(view, on_error=_open_failed,

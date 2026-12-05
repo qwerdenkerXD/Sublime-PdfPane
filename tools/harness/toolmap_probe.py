@@ -20,6 +20,7 @@ import io
 import os
 import shutil
 import sys
+import tempfile
 import threading
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -510,15 +511,60 @@ fresh_world(Tool("native"))
 window, views = window_of(["a.pdf", "deb-l.pdf"], "a.pdf")
 view = views["deb-l.pdf"]
 view.is_loading = lambda: True
+with windows():
+    V.rebuild_views()
+    sublime.drain()
+    view.is_loading = lambda: False
+    V.loaded_keyed(view)
+    wait(lambda: V.for_view(view) is not None)
+    sublime.drain()
+check("F5 (W8) a hidden restored Debian tab reaching attach by on_load "
+      "(loaded_keyed): it sleeps, and no Debian lookup starts",
+      "Debian" not in LOOKUPS.runs and asleep(view), repr(LOOKUPS.runs))
+
+# Off Windows as master: a hidden restored tab whose on_load comes before
+# this system's answer waits for it -- no Viewer on UNANSWERED meanwhile --
+# and is attached (asleep) at the answer (the re-review's F5 note).
+fresh_world(None)
+V._backend_error = None                 # not answered; its run in flight
+window, views = window_of(["a.pdf", "b.pdf"], "a.pdf")
+view = views["b.pdf"]
+view.is_loading = lambda: True
 V.rebuild_views()
 sublime.drain()
 view.is_loading = lambda: False
 V.loaded_keyed(view)
-wait(lambda: V.for_view(view) is not None)
 sublime.drain()
-check("F5 (W8) a hidden restored Debian tab reaching attach by on_load "
-      "(loaded_keyed): it sleeps, and no Debian lookup starts",
-      "Debian" not in LOOKUPS.runs and asleep(view), repr(LOOKUPS.runs))
+before_answer = V.for_view(view)
+V._publish(Tool("native"), None)
+sublime.drain()
+check("F5 off Windows: a hidden restored tab's on_load before this system's "
+      "answer waits for it (no Viewer meanwhile), then sleeps on the answer",
+      before_answer is None and asleep(view)
+      and V.for_view(view).backend is not V.UNANSWERED,
+      repr((before_answer, V.for_view(view))))
+
+
+# ------------------------------------------------------------- RG1 synctex
+# wsl.exe's "Failed to translate" notices (MEASURED, rg1) before synctex's
+# own error line: the failure's detail is synctex's line, never a notice.
+stand_in_dir = tempfile.mkdtemp(prefix="rg1 ", dir=TMP)
+stand_in = os.path.join(stand_in_dir, "wsl.exe")
+with open(os.path.join(stand_in_dir, "said"), "wb") as f:
+    f.write(b"wsl: Failed to translate '\\\\wsl.localhost\\Ubuntu-24.04"
+            b"\\home\\u'\nsynctex: cannot read /home/u/a.synctex.gz\n")
+with open(stand_in, "w") as f:
+    f.write("#!/bin/sh\ncat '%s' >&2\nexit 1\n"
+            % os.path.join(stand_in_dir, "said"))
+os.chmod(stand_in, 0o755)
+_out, problem = V.run_synctex(R.ToolSpec("synctex", [stand_in, "-d", "Debian",
+                                                     "-e", "synctex"],
+                                         "wsl", "synctex 1.5"), ["view"])
+check("RG1 run_synctex: a failure's detail is synctex's own line, never "
+      "wsl.exe's notice",
+      problem is not None
+      and problem.detail == "synctex: cannot read /home/u/a.synctex.gz",
+      repr(problem and problem.detail))
 
 
 # ------------------------------------------------------------- RV2 / F6

@@ -247,6 +247,18 @@ As switch. The real-distribution checks (RG1/RG3/RG5, NixOS) are the coordinator
   and exits 0. `without_wsl_notices` drops those lines from every wsl.exe run's stderr (run_bytes, the print runner),
   so no reason line says them; the classifiers (`wsl_said`, `wsl_exec_failure`, the whitelist, `_gone_in_wsl`) never
   read them.
+- **The last narrow commit (the re-review, 2026-12-05):**
+  - **F1b (class 1, master's too):** a Save As from a tab on a WSL tool onto a network share, which no WSL tool
+    reaches, is refused as F1 ("tool reach"): "this tab's mutool runs in WSL's Debian, which cannot reach b.pdf on a
+    network share; ... Save As inside WSL's Debian or onto a Windows drive, then copy the file there".
+  - **F5 off Windows:** `loaded_keyed`'s sleep-first branch is Windows-only; off Windows a restored tab whose on_load
+    comes before this system's answer waits for it, as on master.
+  - **RG1's own readers:** `run_synctex`'s detail, a WSL search's detail (`_wsl_failure_why`, through `seen`'s argv)
+    and the cross step's NOT_NAMED detail drop the notices too. `_version_of` reads stderr only for a version match,
+    which a notice line cannot give, so it is left as it is. **The notice's encoding:** single-byte (ASCII, so UTF-8),
+    LF line ends, in the coordinator's capture (`rg1/out-cold.txt`, taken from the WSL side; PdfPane's Windows-side
+    spawn not measured). Either way the strip runs on `_decode`'s text, which also reads a UTF-16 stream.
+  - Rows: savenet 1504 (F1b), toolmap_probe "F5 off Windows" and "RG1 run_synctex", TestToolMap RG1 widened.
 - **Rows added:** test_renderer TestToolMap M12, M13, F2, RG1, and T47(a), T58, R-LOC (F9) widened; toolmap_probe F5,
   F6, M4, F7, M32, M10/M11, M5, M6, M24, F8, M26, M27, M35, M17; savenet_probe 1503 (F1, the review's 90001);
   tool_trouble_probe tt3b (F4); boot_probe routes `rv-waiter-in-gap` (the review's, off Windows) and
