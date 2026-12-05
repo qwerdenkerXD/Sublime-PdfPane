@@ -685,6 +685,24 @@ class Job:
                 return True
         return False
 
+    def _tool_refusal(self, e):
+        """The _Refused for a marks write the tab's tool cannot make
+        (R-TOOLSAVE), with what can on the console, or None: ViewOnly
+        ("tool": Poppler draws only), ToolGone ("tool gone": found by
+        check_tool at the job's start, or by a WSL write's run)."""
+        cause = getattr(e, "save_cause", None)
+        tab = types.SimpleNamespace(path=self.path, backend=self.backend,
+                                    pending=self.marks)
+        if cause == "tool":
+            print(V.view_only_said(tab))
+            return _Refused(MARKS_VIEW_ONLY % self.backend.name,
+                            MARKS_VIEW_ONLY_WORDS % self.backend.name)
+        if cause == "tool gone":
+            print(V.tool_gone_said(tab, e.tool, len(self.marks)))
+            return _Refused(MARKS_TOOL_GONE % e.tool.name,
+                            MARKS_TOOL_GONE_WORDS % e.tool.name)
+        return None
+
     def _check(self):
         if self.runner.cancelled:
             raise R.PrintCancelled("printing was cancelled")
@@ -736,6 +754,15 @@ class Job:
         if shutil.disk_usage(self.folder).free < need:
             raise _Refused(NO_SPACE % (os.path.dirname(self.folder),
                                        pages(self.total), estimate))
+        if self.marks:
+            # The tab's mutool gone mid-session (R-TOOLSAVE (b)), found as a
+            # save finds it, before the copy and the page sizes: the sizes'
+            # run would fail first, as "could not prepare the pages" (the
+            # re-review's R2-1).
+            try:
+                V.check_tool(self.backend)
+            except R.RendererError as e:
+                raise self._tool_refusal(e) or e
         self._copy()
         source = self._at(printout.SOURCE)
         # The page, and the browser, as soon as the copy is there: the
@@ -784,7 +811,6 @@ class Job:
         whole = R.beside(self.chain, printout.REWRITTEN)
         if self.marks:
             try:
-                V.check_tool(self.backend)
                 done = self._call(V.write_pending, self.backend, self.chain,
                                   self.password, self.marks, self.author,
                                   self.edit_mode, self.runner, False,
@@ -792,20 +818,9 @@ class Job:
             except R.PrintCancelled:
                 raise
             except Exception as e:
-                tab = types.SimpleNamespace(path=self.path,
-                                            backend=self.backend,
-                                            pending=self.marks)
-                if getattr(e, "save_cause", None) == "tool":
-                    # ViewOnly: the tab's backend draws only (R-TOOLSAVE).
-                    print(V.view_only_said(tab))
-                    raise _Refused(MARKS_VIEW_ONLY % self.backend.name,
-                                   MARKS_VIEW_ONLY_WORDS % self.backend.name)
-                if getattr(e, "save_cause", None) == "tool gone":
-                    # ToolGone: the tab's mutool is gone (R-TOOLSAVE (b)),
-                    # found here or by a WSL write's run.
-                    print(V.tool_gone_said(tab, e.tool, len(self.marks)))
-                    raise _Refused(MARKS_TOOL_GONE % e.tool.name,
-                                   MARKS_TOOL_GONE_WORDS % e.tool.name)
+                refused = self._tool_refusal(e)
+                if refused is not None:
+                    raise refused
                 print("PdfPane: the unsaved marks could not be written "
                       "into the print copy:")
                 traceback.print_exc()

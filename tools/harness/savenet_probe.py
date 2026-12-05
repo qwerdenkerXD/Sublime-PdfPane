@@ -27238,6 +27238,62 @@ def _():
         V.settings().erase("mutool_path")
 
 
+@row(29903, [("pinned",), ("PATH",)])
+def _(where):
+    """The re-review's 29903: the tool comes back (reinstalled at the same
+    place): the first save says the gone line, the next ctrl+s writes the
+    mark and the line goes -- the pre's `which` is asked at every save,
+    never kept. Revert: gone_tool's `which` judged gone always."""
+    tag = "rv2 29903 (%s)" % where
+    saved = V._backend, V._backend_error
+    old_path = os.environ["PATH"]
+    try:
+        stand_in, backend = rv_standin(where)
+        V._backend, V._backend_error = backend, None
+        path = copy_of("comes back.pdf")
+        before = annots(path)
+        view, viewer = open_tab(path)
+        mark(viewer)
+        keep = read(stand_in)
+        os.unlink(stand_in)
+        rv_console(lambda: ctrl_s(view))
+        check("%s: gone: the gone line" % tag,
+              line(view) == GONE_LINE % "comes back.pdf", repr(line(view)))
+        with open(stand_in, "wb") as fh:
+            fh.write(keep)
+        os.chmod(stand_in, 0o755)
+        said = rv_console(lambda: ctrl_s(view))
+        check("%s: back: ctrl+s writes the mark, the line goes" % tag,
+              annots(path) == before + 1 and unwritten(view) == 0
+              and not line(view) and not view.is_dirty(),
+              repr((before, annots(path), unwritten(view), line(view),
+                    said[-200:])))
+    finally:
+        V._backend, V._backend_error = saved
+        os.environ["PATH"] = old_path
+        V.settings().erase("mutool_path")
+
+
+@row(29908)
+def _():
+    """The re-review's 29908: real discovery with mutool_path set records
+    the origin (ToolSpec.setting), a plugin reload's carry keeps it; an
+    older generation's carry (three fields) and a searched tool have none.
+    Revert: backend_to_plain without the setting."""
+    exe = shutil.which(REAL.tools["mutool"].argv[0])
+    found = R.detect_backend("mupdf", overrides={
+        "mutool": R.ToolPath(exe, "mutool_path")})
+    back = R.backend_from_plain(R.backend_to_plain(found))
+    old_carry = R.backend_from_plain({"kind": "mupdf", "tools": {
+        "mutool": [[exe], "native", "m 1"]}})
+    searched = R.detect_backend("mupdf")
+    got = tuple(getattr(b.tools["mutool"], "setting", "(none)")
+                for b in (found, back, old_carry, searched))
+    check("rv2 29908: discovery pins mutool_path, the carry keeps it, an old "
+          "carry and a search have none",
+          got == ("mutool_path", "mutool_path", None, None), repr(got))
+
+
 # An arm that raised: NOT RUN when it is a mutool.exe 1.28.5 arm and the
 # error carries WSL's interop signature (tools/harness/interop.py), else a
 # FAIL. The arms the outage kept from running, for RESULT.

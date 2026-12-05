@@ -988,11 +988,14 @@ check("R-TOOLSAVE ... the console says what can, no traceback",
       in said and "Traceback" not in said, repr(said[-300:]))
 
 # --- R-TOOLSAVE (b) in the print: the tab's native mutool gone mid-session
-# (mutool_path pinned to a folder an upgrade removed). The print finds it
-# before the marks' write, as a save does (viewer.check_tool): no write is
-# attempted, the line names the gone tool, never "save (ctrl+s) and print
-# again"; the console says what keeps the marks. Red on ac6afe5 (the launch
-# fails: MARKS_FAILED). Revert: printing's V.check_tool call dropped.
+# (mutool_path pinned to a folder an upgrade removed). The print finds it at
+# the job's start, as a save does (viewer.check_tool), before the copy and
+# the page sizes -- whose run fails with the tool gone, as the real one
+# does (the re-review's R2-1): no write is attempted, the line names the
+# gone tool, never "save (ctrl+s) and print again" nor "could not prepare
+# the pages"; the console says what keeps the marks. Red on ac6afe5
+# (MARKS_FAILED) and on 69ece63 (the sizes' run fails first). Revert: the
+# job start's V.check_tool call dropped.
 class GoneMutool(FakeBackend):
     supports_annotations = True
 
@@ -1001,6 +1004,13 @@ class GoneMutool(FakeBackend):
         self.tools = {"mutool": R.ToolSpec(
             "mutool", [os.path.join(TMP, "an upgraded folder", "mutool")],
             "native", "mutool 1.28.5", setting="mutool_path")}
+
+    def geometry(self, pdf, password=None):
+        self.calls.append("geometry")
+        # The real geometry's run of the missing exe (rv2_print_probe).
+        raise R.DamagedDocument("FileNotFoundError: [Errno 2] No such file "
+                                "or directory: %r" % self.tools[
+                                    "mutool"].argv[0])
 
     def apply_annotations(self, pdf, *a, **k):
         self.calls.append("apply_annotations")
@@ -1028,12 +1038,14 @@ TOOL_GONE_WORDS = getattr(PR, "MARKS_TOOL_GONE_WORDS", "(none) %s")
 check("R-TOOLSAVE (b) a print whose mutool is gone: the gone line, no ctrl+s, "
       "no write attempted", window.status[-1:] == [TOOL_GONE % "mutool"]
       and not any("ctrl+s" in s for s in window.status[-1:])
-      and "apply_annotations" not in backend.calls,
+      and "apply_annotations" not in backend.calls
+      and "geometry" not in backend.calls,
       repr((window.status[-1:], backend.calls)))
-check("R-TOOLSAVE (b) ... the page says so, failed; the marks pending",
-      job_state(job)["state"] == "failed"
-      and job_state(job)["reason"] == TOOL_GONE_WORDS % "mutool"
-      and len(viewer.pending) == 1, repr(job_state(job)))
+check("R-TOOLSAVE (b) ... refused before the copy: no browser, no folder "
+      "left; the marks pending",
+      not BROWSER.opened and listing(job.folder) is None
+      and len(viewer.pending) == 1,
+      repr((BROWSER.opened, listing(job.folder), len(viewer.pending))))
 check("R-TOOLSAVE (b) ... the console names the tool and what keeps them, "
       "no traceback", ("thesis.pdf's mutool (%s, set in mutool_path) is "
                        "gone -- your 1 mark stays in this tab; "
