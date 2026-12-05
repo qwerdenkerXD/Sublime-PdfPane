@@ -4976,6 +4976,9 @@ STATE = {
                "_share": "carried", "_verdicts": "carried",
                "_cross_distro": "carried", "_LOCATIONS": "carried",
                "_MAP_SAID": "restart", "MAP_SETTINGS": "constant",
+               # An asleep Viewer's backend before its location answered:
+               # no tools, ever.
+               "_Unanswered.tools": "constant",
                "_discovery_waiters": "restart", "_failed_at": "carried",
                "_hidden_panels": "restart", "_locked": "carried",
                # A posted "checking" copy to follow (N2): a reload ends
@@ -7911,7 +7914,7 @@ class TestToolMap(unittest.TestCase):
             code = _code(viewer[name])
             self.assertIn("backend_for(path)", code, name)
             self.assertIsNone(re.search(r"\b_backend\b", code), name)
-        self.assertIn("Viewer(view, path, backend_for(path))",
+        self.assertIn("Viewer(view, path, backend_for(path) or UNANSWERED)",
                       _code(viewer["_sleep"]))
         self.assertIn("no_renderer_for(path)", _code(viewer["reader_state"]))
         for module in _core_files():

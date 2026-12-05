@@ -16766,6 +16766,23 @@ def attach(view, password=None, unlockable=True, on_error=None,
     return viewer
 
 
+class _Unanswered:
+    """The backend of an asleep Viewer whose location has not been looked
+    up (the tool map: a restored tab that sleeps neither waits nor starts a
+    lookup, W8): it can do nothing, so nothing is offered on it, until its
+    wake attaches the location's tool."""
+    name = "none yet"
+    mode = "native"
+    tools = {}
+    supports_outline = supports_invert = supports_stext = False
+    supports_tint = supports_pictures = supports_links = False
+    supports_annotations = False
+    speed_factor = 1.0
+
+
+UNANSWERED = _Unanswered()
+
+
 def _sleeps(view):
     """Does this restored tab sleep (#6, the idle-lazy design 4.1)? Only
     when no view of its buffer is in sight, and it holds no unwritten marks
@@ -16787,9 +16804,10 @@ def _sleep(view, path, on_error, carry):
     writer a load uses, read-only lifted around it; the tab is scratch
     (prepare_view: no marks), so it stays clean. The tick is started (AS-5):
     S is what wakes a tab shown without an activation (W2)."""
-    # Its location's tool, or None while its location is not looked up:
-    # the wake attaches with the answer (R-ASLEEP).
-    viewer = Viewer(view, path, backend_for(path))
+    # Its location's tool, or none yet while its location is not looked up:
+    # the wake attaches with the answer (R-ASLEEP), and meanwhile the asleep
+    # Viewer offers nothing (a menu's test reads its backend).
+    viewer = Viewer(view, path, backend_for(path) or UNANSWERED)
     viewer.restored = True
     viewer._stored_identity = savenet.identity_of_text(
         view.settings().get("pdf_pane_identity"))

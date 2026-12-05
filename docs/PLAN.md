@@ -106,6 +106,111 @@ step in `flush_pending` (fixed), and five naming calls on views that have no
 file at all — the find diagnostics, the SyncTeX status, the extracted-text
 output and the two self-check views. Nothing else to do.
 
+## The tool map's core: each PDF uses the tools of the place it lies in (step 4)  *(built 2026-12-05, branch `toolmap-core`)*
+
+**What and why.** His H1 (2026-12-03, "Yes, for 1.0"): per-instance tools in 1.0, in place of F15's refusal. The
+design is `~/.claude-scratch/pdfpane/tool-map/design.md`, rev 10.1, with the rules it keeps from revs 4-9 (each
+named below); this is its build-order step 4, the core, with no new UI. A PDF's location is pure (R-LOC,
+`renderer.location`): WSL distribution X for `\\wsl.localhost\X\...` / `\\wsl$\X\...` (either slash, behind
+`\\?\UNC\`, any case), else this system's own side -- on Windows its drives and shares, off Windows everything. Each
+location is looked up on its own and every Viewer is made on its file's location's tool.
+
+**The rules built.**
+- **R-VALUE, paths only** (`_override_tool`). Every WSL argv is `wsl.exe -d X -e ...` (`wsl_argv`), and the argv is
+  the only record of X: `ToolSpec.distro` reads its `-d`, so no carry drops it, and `_wsl_prefix` carries it into
+  print's `sh`/`cp`/`rm`, its scratch echo and W1's `sh`. In `mutool_path`/`pdftoppm_path`/`synctex_path` (Windows
+  PDFs): a Windows path runs natively, `\\wsl.localhost\Y\R` runs in Y as `/R`, a bare `/R` names no distribution
+  and is refused. In the new maps `wsl_mutool_paths`/`wsl_pdftoppm_paths`/`wsl_synctex_paths` (X's entry): `/R` and
+  `\\wsl.localhost\X\R` run in X, a Windows path natively, another distribution's path is refused. A map entry's
+  line names it "wsl_mutool_paths' Debian entry". R-VALID (`wsl_map`): a map that is not an object, a member that is
+  not a string, the second of two keys equal but for case (X-MAP-CASE), each ignored with one line; off Windows a set
+  map is ignored with one line (R-LOC).
+- **R-CAND, R-CROSS, R-AUTO, R-VERDICT** (`renderer.resolve`). Own side first; on Windows then the other side, one
+  hop: for X's PDFs the native candidates (the Windows paths when Windows-shaped, else the native search; a WSL-shaped
+  `mutool_path` never, cand F1); for Windows PDFs WSL's default distribution D, by one spawn (`wsl.exe -e /bin/sh -c
+  'echo $WSL_DISTRO_NAME; command -v <tool>'`), D's entry when it is a WSL path, never a Windows-shaped one (C3),
+  then `-d D` and the JavaScript check. A PDF on a network share is not offered D's tool (RL4): the location keeps a
+  second answer for shares. The order is R-AUTO's: own mutool, the other side's, own Poppler, the other side's. A
+  distribution that fails stops its whole lookup (A4, W6); this system's own side goes on as `detect_backend` always
+  did (Poppler, and on Windows the cross step, rev 7). Each place's verdict is kept (found, absent, WSL unavailable,
+  entry wrong, unusable, failed, not looked); WSL unavailable is only the whitelist (`WSL_E_DEFAULT_DISTRO_NOT_FOUND`,
+  `WSL_E_DISTRO_NOT_FOUND`, `HCS_E_HYPERV_NOT_INSTALLED`, `aka.ms/wslinstall`), every other diagnostic of wsl.exe's
+  is failed, and at X's own step every diagnostic is. A JavaScript check that timed out is failed, not unusable.
+  `detect_backend` is the own side alone, as before. SyncTeX follows the same rule (H4, `resolve_synctex`),
+  silently, per location.
+- **R-LOOK and the waiters** (rev 8's R-WAIT, master's machinery keyed per location). This system's side is the
+  module's globals as before (`_Native`, their names the harness's seams and the carry's); each WSL distribution a
+  `_Location`. A location is looked up at its first need (`with_backend_for`, an open, a wake, a heir, a restore) and
+  on a settings change whose key for it changed (`discover_all`): its key is what its lookup read -- this system's
+  `backend`, `mutool_path`, `pdftoppm_path` (off Windows exactly the key it always had) and on Windows the entries of
+  the D its last answer named; X's `backend`, its entries and the Windows paths. Master's guard (no re-run under an
+  unchanged key), newest-only publish and atomic drain, per location. Synctex answers are dropped per location when
+  what their probe read moved (all of them when `synctex` moved). `Viewer.wake` and `finish_hand_over` run inline when
+  their location has answered, else wait, the deferred run re-checking `CLOSED` and `live` (W4); a pending wake keeps
+  its asleep Viewer registered, so a second wake does nothing and an open's ending queues on it, and the woken Viewer
+  takes those endings -- or, attach making none, each is posted (RL3, W9a). `rebuild_views` waits per tab; a tab that
+  sleeps neither waits nor starts a lookup (W8), its asleep Viewer offering nothing until its wake (`UNANSWERED`).
+  The carry across a vouched reload holds every location's tool, key, trouble and verdicts.
+- **R-READERS**: `_open_pdf`, `attach`, `_sleep`, `adopt_loaded`, `open_natively`, `unlock` and the in-place ask
+  (the password probe runs with the PDF's location's tool, RL7), `plain_view`, `reader_state`, `found_now`,
+  `backend_clause`, the bar's note, `report_no_backend` and `offer_disable_auto_open`, SyncTeX status, Find All's
+  pauses. `V.backend()` stays this system's side's, read by the self-check, which adds one line per distribution
+  looked up.
+- **R-MAP and R-GUARD.** `from_tool`: a printed WSL UNC as it is, `/mnt/<l>/...` its drive, any other `/...` inside
+  the tool's `-d` (R-SYNCMAP's PDF distribution for a native synctex, as before). `renderer.doc_path` is F15's
+  translator made a pure check: a PDF of another distribution than the tool's cannot reach it, and meeting one is
+  said as a PdfPane bug with nothing run. A `.tex` outside the synctex's distribution (through `pdf_pane_pdf` or a
+  magic root) gets its own sentence, its remedy the setting of the PDF's location.
+
+**F15 retired** (H1; design rev 4 §5.1), each piece with its reason: `OtherDistro` and S1/S1m/S2 (no document goes to
+another distribution's tool, so nothing is refused); `_default`, `default_distro`, `forget_default` and `wsl_distro`
+(no argv depends on WSL's default; D is named only inside the cross step's spawn); `check_document` and its call in
+`flush_pending` (146-155 ms off every WSL save, and nothing to ask); the save net's "distro" and "distro unasked"
+causes and their remedies; Find All's "distro" pause; declined's `distro_cause` and `with_remedy`'s exception for it
+(X-F15-REMEDY: every re-read line keeps "Reload tries again", true for each cause left); the settings comment's and
+README's F15 sentence (both now say the tool map's rule); F15's declared lines (the set-default race and stale pass,
+the kept tab with refused marks, the cold WSL at an ask, the S1 wordings: none can happen). Its pins went with it:
+test_renderer's TestOtherDistro (M1-M8, M15, F1: replaced by TestToolMap's T1, T13, T21), test_wiring's
+TestOtherDistro (M16-M18: replaced by TestToolMap's T21, T22 and the settings pin), matches_probe's Y15, M9, M10 and
+M10s (the default's cache, the synctex S1 and the "distro" pause no longer exist; toolmap_probe's T18 and T13u pin
+the mapping and the `.tex` sentence), savenet_probe's 1501-1505 and 1520 (1501 and 1502 are now T14 and T2), and
+test_declined's X-F15-REMEDY row (now: a said sentence keeps the remedy). The F15 section below is history.
+
+**Lines that step 5 will rewrite (R-TEXT), each the smallest true one now.** On Windows a set path that does not work
+ends "Fix or clear that setting." (R-AUTO may go on to the other side, so no "will not fall back"); LOOK_AGAIN and
+SYNCTEX_LOOK_AGAIN name the maps on Windows; a WSL distribution's no-renderer text has its own install help
+(`_INSTALL_HELP_WSL`); a share with no own renderer adds NOT_FOR_SHARES; the lookup's status "looking for a PDF
+renderer for Debian's PDFs..."; WSL's own lines name the distribution ("could not run it in Debian", "on Debian's
+PATH"), the gone tool's line too; D with no tool: "no mutool on PATH answered, and WSL's default distribution, Ubuntu,
+has none on its PATH." (D failing keeps master's search lines, still true).
+
+**Declared (class 3, one line each).**
+- **X-SHARE-SYNCTEX:** a PDF on a network share whose only synctex is WSL's keeps master's "cannot use the UNC path ...
+  from WSL" line at a press; synctex keeps one answer per location, not a second for shares.
+- **X-D-STALE:** a `wsl --set-default` mid-session reaches a Windows PDF's cross step at the next settings change of a
+  key it reads or the next start (D is read once per lookup; design rev 7).
+- **X-MAP-CASE, X-MAP-REBIND, X-MAP-SPELLING, X-XSIDE-UNREACH:** as the design declares them.
+
+**Rows** (each red on def4218 -- the APIs and the per-location behaviour do not exist there -- green here, red again
+under its one-line revert; the table and the runs: `~/.claude-scratch/pdfpane/toolmap-core/work/reverts.py` and
+`reverts.out`). test_renderer TestToolMap: R-LOC; T15 (every R-VALUE cell of the three maps; a map entry named as
+one); T1 (every document call, print's and W1's runs with `-d`); T13 (R-GUARD's bug line, nothing run); T4 (a
+distribution looked up in itself; a failing one stops); T26'' (the cross step's spawn and `-d D`); T47(a) (D's
+Windows-shaped entry not looked), its WSL entry taken; T47(d) (a failed native mutool goes on to WSL); T39 (one hop);
+T41 (a wrong entry falls back); R10 (the whitelist); T58 (a share's answer); T12 (off Windows: detect_backend's runs,
+no wsl.exe); T19'' (synctex the same rule); T21 (F15 gone). test_wiring TestToolMap: T21, T22, the settings. The
+renderer's TestToolPaths and TestToolTrouble rows that assumed `wsl.exe -e` or a bare `/...` on Windows run with
+`-d` (knowingly changed). toolmap_probe.py: R8, R9, R12, T34'', R13, T22, T3, T55, T10, T23, T12, T39, T58, T18,
+T13u. savenet_probe 1501 (T14) and 1502 (T2). The harness seams knowingly changed: the synctex stand-ins take the PDF
+(`pdf=None`); `V.resolve` stands in for a discovery (`V.detect_backend` before); tool_trouble_probe's world names a
+distribution for every WSL path and answers the cross step's spawn; windows_probe's and synctex_probe's WSL synctex
+carries `-d`; boot_probe's "no renderer at the post" is an answered location with none (W4: an unanswered one
+waits).
+
+**Not in this step** (the build order): R-AUTO's information boxes and their note file, R-TEXT's box texts, the
+README's install section, the palette command, R-FOUND, R-REOPEN, the pick box, R-TOOLGONE's new lines, the Q-B Save
+As switch. The real-distribution checks (RG1/RG3/RG5, NixOS) are the coordinator's.
+
 ## A mark's record lives in the PDF's own space: one record whichever mutool reads or writes it (R-RECT)  *(built 2026-12-04, branch `rrect`)*
 
 **The bug (class 1: a lying line, the ops not written; reproduced on master 053c0f5).** A pending removal or edit is
@@ -4502,6 +4607,9 @@ the `.tex` keeps it); a fresh open shows the blank PDF tab ~0.4 s first (N3, FS-
 for his eye (VERIFY section 17).
 
 ## A PDF of another WSL distribution is refused (F15)  *(built 2026-11-23, branch `f15-min`)*
+
+*Retired 2026-12-05 by the tool map's core (branch `toolmap-core`, the section above): every PDF uses its own
+location's tools, so nothing is refused; what follows is history.*
 
 **The bug (by code, `~/.claude-scratch/pdfpane/f15/finding.md`).** On Windows with mutool, Poppler or synctex in WSL,
 `win_to_wsl` dropped the distribution of `\\wsl.localhost\X\home\u\a.pdf` and handed `/home/u/a.pdf` to `wsl.exe -e`,

@@ -300,7 +300,7 @@ def asleep_debian_open(missing=False):
     path = view.settings().get("pdf_pane_path")
     V.rebuild_views()
     sublime.drain()
-    was_asleep = asleep(view) and V.for_view(view).backend is None
+    was_asleep = asleep(view) and V.for_view(view).backend is V.UNANSWERED
     LOOKUPS.hold("Debian")
     ready = []
     V._open_pdf(window, path, False, lambda: ready.append(loaded(view)))

@@ -2102,9 +2102,11 @@ elif ROUTE == "saving-rebuild":
         V.rebuild_views()
         sublime.drain()
         state["recorded"] = recorded(clone)
-        V._backend = None                        # no renderer at the post
+        # No renderer at the post: its location answered with none (the
+        # tool map's W4: a heir of an unanswered location waits instead).
+        V._backend, V._backend_error = None, "none here"
     save(clone, inside_f)
-    V._backend = backend
+    V._backend, V._backend_error = backend, None
     V.attach = real_attach
     say("  (f) recorded / attach calls", (state.get("recorded"), len(calls)))
     check("(f) the adopted clone, recorded too, is attached once, by "
