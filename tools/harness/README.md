@@ -1003,7 +1003,8 @@ job in flight — that is how the links race above was reproduced.
   the restore through the mirror, RT9 the instrument, RT10 every mark's
   place from the fixtures' own numbers, RT11 additions made on one tool's
   page and written by the other (Viewer.add_pending, the mirror,
-  write_pending; checked by a raw dump of the file). Without the exe the
+  write_pending; checked by a raw dump of the file), RT12 mirror items
+  from before places written on the same tool. Without the exe the
   cross-tool rows print NOT RUN and RT10 and RT11's 1.23.10 pair run; a
   1.28.5 call that fails of WSL's interop makes its rows NOT RUN (interop
   down). `rrect_probe.py nord shapes` runs those fixtures only.

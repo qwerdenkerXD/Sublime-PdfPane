@@ -204,6 +204,12 @@ directions, 1.23.10 and the mutool.exe 1.28.5 that `PDFPANE_MUTOOL_WIN` names --
   the probe's own raw dump of the file, never `readMark`: each Highlight's /QuadPoints are where he made it on A's
   page through A's transform (PAGE_CTM: the probe's own copy, by hand), each Text's /Rect holds the centre of where
   he made it (its icon is sized by the tool that writes it, as in any save).
+- RT12 mirror items from before places (no "place"), on the tool that read them: every edit and removal written,
+  none orphaned.
+- Review 3's arms: RT7 also restores on B's tab (`_load_pending`, then B's read through `_deliver_annots`, whose
+  `_validate_marks` hides what does not fit): no op hidden, each drawn where B draws its mark; RT10 pins the one band
+  R-RECT draws itself (3D and RichMedia on 1.23.10, their /Rect through PAGE_CTM); RT11 checks the hand-over's boxes
+  (`_CARRY`, JSON, `PageBox(*row)`) keep their transforms.
 - Row 1560 (savenet_probe) restated: the read rect is kept again; on 1.28.5 a FreeText whose /Rect the redraw
   rewrote is resent as "another" under every mode.
 
@@ -229,7 +235,12 @@ additions): RT11's two cross-tool pairs, all three arms; the rest green. (`~/.cl
 - RV11 the flush writes an addition from its rects -- RT11's straight-from-A's-tab arm, both cross-tool pairs.
 - RV12 the geometry's transform not read -- RT11's cross-tool pairs, all three arms.
 - RV13 a restored addition not drawn on this tool's page -- RT11's "B draws" arm, both cross-tool pairs.
-RT6 is red under none; RT5 only under RV4, by its NaN.
+RT6 is red under none; RT5 only under RV4, by its NaN. Review 3's reverts (its `r3/rv/plant.py`, on 8602bf1;
+`~/.claude-scratch/pdfpane/rrect/rv4/`), each red on its arm alone: X1 `_validate_marks` by rects -- RT7 on B's tab
+(ops hidden), every generated fixture; X2 the hand-over's boxes drop the transform -- RT11's carry arm, both tools;
+X6 the 3D/RichMedia band untransformed -- RT10 every on 1.23.10; X8 a legacy item's place `[]` -- RT12 on every
+fixture; XF1 (this round's line off) -- RT7 on B's tab (drawn on the old tool's page), every generated fixture.
+Green on 8602bf1: 1,081 PASS (`work/rt5-build.log`).
 
 **Cross-check** (the review round's own probe, `~/.claude-scratch/pdfpane/rrect/mine/myprobe.py`, on 4236b5d, the
 second round's matching by place, unchanged since: `mine/fx/a4crop.pdf`, `fields.pdf` and its `mine.pdf`, whose
