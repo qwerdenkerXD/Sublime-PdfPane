@@ -204,8 +204,10 @@ renderer's TestToolPaths and TestToolTrouble rows that assumed `wsl.exe -e` or a
 T13u. savenet_probe 1501 (T14) and 1502 (T2). The harness seams knowingly changed: the synctex stand-ins take the PDF
 (`pdf=None`); `V.resolve` stands in for a discovery (`V.detect_backend` before); tool_trouble_probe's world names a
 distribution for every WSL path and answers the cross step's spawn; windows_probe's and synctex_probe's WSL synctex
-carries `-d`; boot_probe's "no renderer at the post" is an answered location with none (W4: an unanswered one
-waits).
+carries `-d`; boot_probe's "no renderer at the post", savenet_probe's row 252 (c) and tab_probe's E10 model no
+renderer as an answered location with none (W4, W8: an unanswered one waits, silently); savenet_probe's 19904 runs its
+gone WSL tool with `-d Debian`; listing_probe's RV-distro is RV-said (the same hand-over route, a said sentence with a
+bar form, F15's S1 gone).
 
 **Not in this step** (the build order): R-AUTO's information boxes and their note file, R-TEXT's box texts, the
 README's install section, the palette command, R-FOUND, R-REOPEN, the pick box, R-TOOLGONE's new lines, the Q-B Save
