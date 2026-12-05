@@ -240,7 +240,9 @@ RT6 is red under none; RT5 only under RV4, by its NaN. Review 3's reverts (its `
 (ops hidden), every generated fixture; X2 the hand-over's boxes drop the transform -- RT11's carry arm, both tools;
 X6 the 3D/RichMedia band untransformed -- RT10 every on 1.23.10; X8 a legacy item's place `[]` -- RT12 on every
 fixture; XF1 (this round's line off) -- RT7 on B's tab (drawn on the old tool's page), every generated fixture.
-Green on 8602bf1: 1,081 PASS (`work/rt5-build.log`).
+Green on 8602bf1: 1,081 PASS (`work/rt5-build.log`). (The hashes in this section are the branch's before its
+rebase onto 92d8bbd on 2026-12-05 -- 8602bf1 is dfe5b2e after it, f5deebd 1bc5c63; the rebase changed no line of
+code, `git diff` against master's own change; review 3's five reverts ran again on dfe5b2e, `rv4/`.)
 
 **Cross-check** (the review round's own probe, `~/.claude-scratch/pdfpane/rrect/mine/myprobe.py`, on 4236b5d, the
 second round's matching by place, unchanged since: `mine/fx/a4crop.pdf`, `fields.pdf` and its `mine.pdf`, whose
