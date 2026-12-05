@@ -63,9 +63,11 @@ siblings = {name: (str(overrides.get(name)),
                    getattr(overrides.get(name), "setting", None),
                    getattr(overrides.get(name), "written", None))
             for name in ("pdfinfo", "pdftotext", "pdftocairo")}
-check("tp4 a WSL pdftoppm_path: its siblings inside WSL, each naming it",
-      siblings == {name: ("/opt/pdfpane-nowhere/" + name, "pdftoppm_path",
-                          written)
+check("tp4 a WSL pdftoppm_path: its siblings inside WSL in its spelling, "
+      "each naming it (so each names its distribution: the tool map, the "
+      "review's F2)",
+      siblings == {name: ("//wsl.localhost/Ubuntu-24.04/opt/pdfpane-nowhere/"
+                          + name, "pdftoppm_path", written)
                    for name in ("pdfinfo", "pdftotext", "pdftocairo")},
       repr(siblings))
 check("tp4 ... and nothing looked for on the UI thread", looked == [],

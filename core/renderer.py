@@ -1383,6 +1383,20 @@ class _Started:
             self.finished.set()
 
 
+#: wsl.exe's own notice when the caller's folder or a Windows PATH entry
+#: lies in another distribution (MEASURED, rg1: `wsl -d NixOS -e` run from
+#: Ubuntu, exit 0): never the tool's words, so no line of a run's stderr.
+_WSL_TRANSLATE_RE = re.compile(r"^wsl: Failed to translate '.*$\n?", re.M)
+
+
+def without_wsl_notices(argv, err):
+    """`err`, a wsl.exe run's decoded stderr, without wsl.exe's own
+    "Failed to translate" notices; any other run's as it is."""
+    if err and argv and ntpath.basename(str(argv[0])).lower() == "wsl.exe":
+        return _WSL_TRANSLATE_RE.sub("", err)
+    return err
+
+
 def run_bytes(argv, timeout=120, until_eof=False, grace=None,
               progress=None):
     """Run a command silently. Returns (rc, stdout bytes, stderr str).
@@ -1420,7 +1434,7 @@ def run_bytes(argv, timeout=120, until_eof=False, grace=None,
         # of a dead tab for a batch of six, with the reader watching blank
         # pages the whole time.
         return -1, b"", _timeout_said(timeout, argv)
-    return rc, out, _decode(err)
+    return rc, out, without_wsl_notices(argv, _decode(err))
 
 
 def run(argv, timeout=120, until_eof=False, grace=None, progress=None):
@@ -1812,6 +1826,11 @@ def sibling_paths(pdftoppm, names):
     WSL (a UNC path translated first, F3) and not looked for -- find_tool
     probes each there, and says what fails; a native path's are the files
     that exist beside it, as before."""
+    if _wsl_unc(pdftoppm):
+        # Spelled as it is, so each still names its distribution (the tool
+        # map's R-VALUE: a bare /R in pdftoppm_path names none).
+        cut = max(pdftoppm.rfind("/"), pdftoppm.rfind("\\"))
+        return {name: pdftoppm[:cut + 1] + name for name in names}
     if is_wsl_override(pdftoppm):
         directory = posixpath.dirname(win_to_wsl(pdftoppm))
         return {name: posixpath.join(directory, name) for name in names}
@@ -2175,12 +2194,13 @@ def on_share(path):
     if sys.platform != "win32" or not path:
         return False
     plain = _strip_long_prefix(path)
-    return plain.startswith("\\\\") and _wsl_unc(plain) is None
+    return plain.startswith(("\\\\", "//")) and _wsl_unc(plain) is None
 
 
 def _strip_long_prefix(path):
-    r"""Drop the \\?\ / \\?\UNC\ escape that makes a path >260 chars legal."""
-    if path.startswith("\\\\?\\UNC\\"):
+    r"""Drop the \\?\ / \\?\UNC\ escape that makes a path >260 chars legal
+    (UNC in any case, as Windows reads it)."""
+    if path[:8].upper() == "\\\\?\\UNC\\":
         return "\\\\" + path[8:]
     if path.startswith("\\\\?\\"):
         return path[4:]
@@ -3038,7 +3058,7 @@ class KillableRunner:
             return -1, b"", _timeout_said(timeout, argv)
         if how == "stopped" or self.cancelled:
             raise PrintCancelled("printing was cancelled")
-        return rc, out, _decode(err)
+        return rc, out, without_wsl_notices(argv, _decode(err))
 
     def cancel(self):
         with self.lock:
@@ -7799,12 +7819,12 @@ def _from_default_distro(cls, names, plan, trouble, memo):
         return None, verdict, words, DEFAULT_DISTRO
     memo["distro"] = distro
     entry_key, value = _map_entry(plan.get("maps"), name, distro)
+    if value and not is_wsl_override(value):
+        # D's pin of a Windows tool for D's own PDFs: not this Windows PDF's
+        # cross candidate, never run as -d D -e C:\... (C3); D's PATH is
+        # (the coordinator's call, round 2 of the build).
+        value = ""
     if value:
-        if not is_wsl_override(value):
-            # D's pin of a Windows tool for D's own PDFs: not this Windows
-            # PDF's cross candidate, never run as -d D -e C:\... (C3).
-            return None, NOT_LOOKED, "%s' %s entry is a Windows path" % (
-                "wsl_%s_paths" % name, entry_key), distro
         overrides = {name: ToolPath(value, "wsl_%s_paths" % name,
                                     entry=entry_key)}
         if cls is PopplerBackend:
@@ -7871,13 +7891,16 @@ class Resolution:
         self.distro = distro
 
 
-def _no_backend_text(preference, trouble, distro=None):
+def _no_backend_text(preference, trouble, distro=None, share=False):
     """detect_backend's error text: the trouble's lines, the requested
     preference, the install help (for a WSL distribution's PDFs, where to
-    install it)."""
+    install it; for a PDF on a network share, which WSL cannot reach, a
+    Windows tool only)."""
     help_text = _INSTALL_HELP.get(sys.platform, _INSTALL_HELP_DEFAULT)
     if distro is not None:
         help_text = _INSTALL_HELP_WSL % {"d": distro}
+    if share:
+        help_text = INSTALL_HELP_SHARE
     if preference != "auto":
         # Not "is not installed" when an entry says why it was not used:
         # mutool may well be installed (R3-9 row 4).
@@ -7925,9 +7948,9 @@ def resolve_synctex(plan, find=None):
                       if not wsl_unavailable(reason))
         return None, report, trouble, None
     entry_key, value = _map_entry(plan.get("maps"), "synctex", named)
+    if value and not is_wsl_override(value):
+        value = ""          # D's pin for its own PDFs: its PATH here (C3)
     if value:
-        if not is_wsl_override(value):
-            return None, report, trouble, named     # not looked (C3)
         spec = find("synctex", ToolPath(
             value, "wsl_synctex_paths", entry=entry_key), report=report,
             trouble=trouble, distro=named)
@@ -7938,10 +7961,12 @@ def resolve_synctex(plan, find=None):
         trouble, named
 
 
-#: What a network share's no-renderer text adds: why D's tool was not
-#: offered (R-CROSS, RL4).
-NOT_FOR_SHARES = ("WSL cannot reach a network share, so PdfPane does not "
-                  "use WSL's tools for a PDF on one.")
+#: A network share's install help: why D's tool was not offered (R-CROSS,
+#: RL4), and the one kind of tool that serves it.
+INSTALL_HELP_SHARE = (
+    "PdfPane needs MuPDF or Poppler for Windows for a PDF on a network "
+    "share: WSL cannot reach one, so PdfPane does not use WSL's tools for "
+    "it.\n  Install mutool or Poppler for Windows, with its folder on PATH.")
 
 
 def resolve(plan):
@@ -8012,8 +8037,8 @@ def resolve(plan):
     if chosen is None:
         error = _no_backend_text(preference, trouble, distro)
     if from_cross:
-        share = (share, None if share is not None else "%s\n\n%s" % (
-            _no_backend_text(preference, trouble, distro), NOT_FOR_SHARES))
+        share = (share, None if share is not None else _no_backend_text(
+            preference, trouble, distro, share=True))
     return Resolution(chosen, error, trouble, verdicts, share,
                       memo.get("distro"))
 

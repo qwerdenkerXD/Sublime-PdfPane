@@ -6343,17 +6343,22 @@ class TestToolPaths(unittest.TestCase):
         fake_os.path = mock.Mock(wraps=ntpath)
         fake_os.path.isfile = never
         names = ("pdfinfo", "pdftotext", "pdftocairo")
-        want = {n: "/opt/pdfpane-nowhere/" + n for n in names}
-        for pdftoppm in ("/opt/pdfpane-nowhere/pdftoppm",
-                         "//wsl.localhost/Ubuntu-24.04/opt/pdfpane-nowhere/"
-                         "pdftoppm"):
+        unc = "//wsl.localhost/Ubuntu-24.04/opt/pdfpane-nowhere/"
+        # The tool map (the review's F2): a WSL UNC's siblings keep its
+        # spelling, so each still names its distribution; a bare /R (a
+        # distribution's map entry) stays inside WSL as before.
+        for pdftoppm, folder in (
+                ("/opt/pdfpane-nowhere/pdftoppm", "/opt/pdfpane-nowhere/"),
+                (unc + "pdftoppm", unc),
+                (unc.replace("/", "\\") + "pdftoppm",
+                 unc.replace("/", "\\"))):
             with self.subTest(pdftoppm=pdftoppm):
                 with mock.patch.object(sys, "platform", "win32"), \
                         mock.patch.object(renderer, "os", fake_os), \
                         mock.patch.object(renderer, "run_raw", never), \
                         mock.patch.object(renderer, "run", never):
                     got = renderer.sibling_paths(pdftoppm, names)
-                self.assertEqual(got, want)
+                self.assertEqual(got, {n: folder + n for n in names})
 
     def test_tp4b_a_derived_sibling_is_said_under_pdftoppm_path(self):
         """tp4b: a failing derived pdfinfo is said as what it is -- pdfinfo,
@@ -6512,7 +6517,7 @@ class TestToolPaths(unittest.TestCase):
                         mock.patch.object(renderer.os.path, "isfile", never):
                     self.assertEqual(
                         renderer.sibling_paths(path, ("pdfinfo",)),
-                        {"pdfinfo": "/usr/bin/pdfinfo"})
+                        {"pdfinfo": path[:-len("mutool")] + "pdfinfo"})
 
     def test_tp10_native_paths_as_before(self):
         """tp10 (a pin): a native path on each platform is probed as itself
@@ -7433,6 +7438,12 @@ class TestToolMap(unittest.TestCase):
                     self.assertEqual(renderer.location(path),
                                      (renderer.NATIVE, ""))
             self.assertTrue(renderer.on_share("\\\\server\\share\\a.pdf"))
+            # The review's F9: Windows reads \\?\UNC\ in any case, and
+            # //server/share is a share too.
+            self.assertEqual(renderer.location(
+                "\\\\?\\unc\\wsl.localhost\\Debian-T\\a.pdf")[0],
+                "debian-t")
+            self.assertTrue(renderer.on_share("//server/share/a.pdf"))
             self.assertFalse(renderer.on_share(_DEB_DOC))
             self.assertFalse(renderer.on_share("C:\\x\\a.pdf"))
         with mock.patch.object(sys, "platform", "linux"):
@@ -7686,18 +7697,18 @@ class TestToolMap(unittest.TestCase):
     def test_t47a_a_windows_entry_of_the_default_is_not_crossed_to(self):
         """T47(a), C3: the default distribution Ubuntu-T's wsl_mutool_paths
         entry is a Windows path -- Ubuntu-T's pin for its own PDFs: for a
-        drive PDF it is "not looked", never run as -d Ubuntu-T -e C:\\...
-        Revert: _from_default_distro without its Windows-path test."""
+        drive PDF it is skipped, never run as -d Ubuntu-T -e C:\\..., and
+        D's PATH is the candidate (the coordinator's call, round 2; the
+        review's F8). Revert: _from_default_distro taking the entry as it
+        is (the Windows path run inside Ubuntu-T)."""
         exe = "C:\\Tools\\mutool.exe"
         found, runs, _ = self.resolve(
             {"distro": None, "own": {},
              "maps": {"ubuntu-t": (_UBU, {"mutool": exe})}},
             [(_sh("mutool"), _names(_UBU, "/usr/bin/mutool")),
              (_dd(_UBU, "/usr/bin/mutool", "-v"), _OK)])
-        self.assertIsNone(found.backend)
+        self.assertEqual(self.argv(found), _dd(_UBU, "/usr/bin/mutool"))
         self.assertFalse(any(exe in argv for argv in runs), runs)
-        self.assertIn((_UBU, "mutool", "not looked"),
-                      [v[:3] for v in found.verdicts])
 
     def test_t47a_a_wsl_entry_of_the_default_is_its_candidate(self):
         """R-CROSS: the default's WSL-path entry is its own-side
@@ -7802,7 +7813,10 @@ class TestToolMap(unittest.TestCase):
         found, _runs, _ = self.resolve(
             {"distro": None, "own": {}, "maps": {}}, answers)
         self.assertIsNone(found.share[0])
-        self.assertIn(renderer.NOT_FOR_SHARES, found.share[1])
+        # Its help names a Windows tool only (the review's F8): never
+        # "In WSL: ... apt install", which cannot serve a share.
+        self.assertIn(renderer.INSTALL_HELP_SHARE, found.share[1])
+        self.assertNotIn("apt install", found.share[1])
         found, _runs, _ = self.resolve(
             {"distro": None, "own": {}, "maps": {}},
             [(["mutool", "-v"], _OK)])
@@ -7857,6 +7871,116 @@ class TestToolMap(unittest.TestCase):
                 mock.patch.object(renderer, "run_raw", _Answers(answers)), \
                 contextlib.redirect_stdout(io.StringIO()):
             return renderer.resolve_synctex(plan)
+
+    # -- round 2: the review's findings and its green reverts
+
+    def test_m12_a_value_naming_a_gone_distribution_is_wrong(self):
+        """M12 (cand F5): mutool_path names WSL's Gone, and WSL says so
+        (WSL_E_DISTRO_NOT_FOUND, his machine's bytes): the entry is wrong,
+        never "failed"; the same bytes at a distribution's own step are
+        failed (W6). Revert: _entry_verdict without its
+        WSL_E_DISTRO_NOT_FOUND test."""
+        entry = renderer.ToolPath("\\\\wsl.localhost\\Gone\\usr\\bin\\mutool",
+                                  "mutool_path")
+        found, runs, _ = self.resolve(
+            {"preference": "mupdf", "distro": None, "own": {"mutool": entry},
+             "maps": {}}, [(_dd("Gone", "/usr/bin/mutool", "-v"),
+                            _NODISTRO)])
+        self.assertEqual(found.verdicts[0][:3], ("Windows", "mutool",
+                                                 "entry wrong"))
+        own = renderer.ToolPath("/usr/bin/mutool", "wsl_mutool_paths",
+                                entry=_DEB)
+        found, runs, _ = self.resolve(
+            {"preference": "mupdf", "distro": _DEB, "own": {"mutool": own},
+             "cross": {}}, [(_dd(_DEB, "/usr/bin/mutool", "-v"), _NODISTRO)])
+        self.assertEqual(found.verdicts[0][:3], (_DEB, "mutool", "failed"))
+
+    def test_m13_a_javascript_check_that_timed_out_is_failed(self):
+        """M13 (R-VERDICT): a mutool whose JavaScript check timed out (rc
+        -1) is failed -- unknown -- never unusable. Revert: js_ran always
+        True."""
+        runs = _Answers([(["mutool", "-v"], _OK)])
+        out = io.StringIO()
+        said = renderer._timeout_said(20, ["mutool"])
+        with mock.patch.object(sys, "platform", "linux"), \
+                mock.patch.object(renderer, "run_raw", runs), \
+                mock.patch.object(renderer.MuPdfBackend, "_run_js",
+                                  lambda *a, **k: (-1, "", said)), \
+                mock.patch.object(renderer.os.path, "isfile",
+                                  lambda path: False), \
+                contextlib.redirect_stdout(out):
+            found = renderer.resolve({"preference": "mupdf", "distro": None,
+                                      "own": {}})
+        self.assertEqual(found.verdicts[0][:3], ("", "mutool", "failed"))
+
+    def test_f2_a_unc_pdftoppm_path_and_its_siblings(self):
+        """F2 (a regression the review found): pdftoppm_path =
+        \\\\wsl.localhost\\Debian-T\\usr\\bin\\pdftoppm, "backend": "poppler",
+        on Windows: its siblings are derived beside it in the same spelling,
+        so every Poppler tool runs in Debian-T (-d) -- as master ran them
+        in the default -- and no line says it names no distribution.
+        Revert: sibling_paths without its WSL UNC branch (the bare
+        /usr/bin/pdfinfo refused)."""
+        unc = "\\\\wsl.localhost\\Debian-T\\usr\\bin\\pdftoppm"
+        own = {"pdftoppm": renderer.ToolPath(unc, "pdftoppm_path")}
+        with mock.patch.object(sys, "platform", "win32"):
+            for name, path in renderer.sibling_paths(
+                    unc, ("pdfinfo", "pdftotext", "pdftocairo")).items():
+                own[name] = renderer.ToolPath(path, "pdftoppm_path", unc)
+        answers = [(_dd("Debian-T", "/usr/bin/" + name, "-v"), answer)
+                   for name, answer in _POPPLER_OK.items()]
+        found, runs, out = self.resolve(
+            {"preference": "poppler", "distro": None, "own": own,
+             "maps": {}}, answers)
+        self.assertIsNotNone(found.backend, out)
+        self.assertEqual(sorted(t.argv[:4] == _dd(_DEB)
+                                for t in found.backend.tools.values()),
+                         [True] * len(found.backend.tools))
+        self.assertNotIn("names no distribution", out)
+
+    def test_rg1_wsl_translate_notices_are_no_tools_words(self):
+        """RG1 (MEASURED by the coordinator, rg1/README.txt): wsl.exe run
+        from a folder, or with a Windows PATH entry, inside another
+        distribution writes "wsl: Failed to translate '...'" to stderr and
+        still exits 0. No classification reads it: a tool found answers
+        found, a file WSL has not stays absent (execvpe), the cross step's
+        spawn names D, and a failing run's reason is the tool's own line,
+        never the notice. Revert: without_wsl_notices returning the stderr
+        as it is."""
+        notices = (b"wsl: Failed to translate '\\\\wsl.localhost\\Ubuntu-24.04"
+                   b"\\home\\franz\\rg1'\nwsl: Failed to translate '\\\\"
+                   b"wsl.localhost\\Ubuntu-24.04\\usr\\bins'\n")
+        found, runs, out = self.resolve(
+            {"distro": _DEB, "own": {}, "cross": {}},
+            [(_dd(_DEB, "mutool", "-v"), (0, b"", notices + _VERSION, None))])
+        self.assertEqual(self.argv(found), _dd(_DEB, "mutool"))
+        report = []
+        with mock.patch.object(sys, "platform", "win32"), \
+                mock.patch.object(renderer, "run_raw", _Answers([
+                    (_dd(_DEB, "synctex", "-v"),
+                     (1, b"", notices + _EXECVPE_MISSING, None)),
+                    (_sh("mutool"),
+                     (0, b"Debian-T\n/usr/bin/mutool\n", notices, None))])):
+            self.assertIsNone(find_tool("synctex", report=report,
+                                        distro=_DEB))
+            named = renderer.default_distro_tool("mutool")
+        self.assertEqual([renderer.reason_kind(r) for r in report], ["file"])
+        self.assertEqual(named, (_DEB, "/usr/bin/mutool"))
+        folder = tempfile.mkdtemp(prefix="wsl notices ")
+        self.addCleanup(shutil.rmtree, folder, True)
+        stand_in = os.path.join(folder, "wsl.exe")
+        said = os.path.join(folder, "notices")
+        with open(said, "wb") as f:
+            f.write(notices)
+        with open(stand_in, "w") as f:
+            f.write("#!/bin/sh\ncat '%s' >&2\necho 'error: cannot draw "
+                    "page 3' >&2\nexit 1\n" % said)
+        os.chmod(stand_in, 0o755)
+        rc, _out, err = renderer.run_bytes([stand_in, "-d", _DEB, "-e",
+                                            "mutool"], timeout=20)
+        self.assertNotIn("Failed to translate", err)
+        self.assertEqual(renderer.failure_reason(rc, err, wsl=True),
+                         "cannot draw page 3")
 
     def test_t21_f15_is_gone(self):
         """T21 (F15 retired, H1): no OtherDistro, no default-distribution
