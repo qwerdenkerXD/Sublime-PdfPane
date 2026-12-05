@@ -298,6 +298,8 @@ window, views = window_of(["deb-a.pdf", "deb-b.pdf"], "deb-a.pdf")
 with windows():
     open_tab(views["deb-a.pdf"])
     first = list(BOXES)
+    # The second tab in front at its landing: only the note keeps its box.
+    window._front = window._focused = views["deb-b.pdf"]
     open_tab(views["deb-b.pdf"])
 noted = note_file()
 check("T5''' a Debian PDF opened with the Windows mutool: one box at its "
