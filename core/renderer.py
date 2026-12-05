@@ -74,25 +74,11 @@ class Said(RendererError):
     declined.reason passes it whole, whatever its length (one line), and a
     kept tab's line carries it. `said` marks it, and survives str() through
     declined.said_text. `brief`, when set, is the bar's form of a sentence
-    too long for it (F15's, his "shorter line" 2026-11-24): the bar shows
-    it, the console the whole sentence (str); it survives said_text too."""
+    too long for it (his "shorter line" 2026-11-24; the repaired file's):
+    the bar shows it, the console the whole sentence (str); it survives
+    said_text too."""
     said = True
     brief = None
-
-
-class OtherDistro(Said):
-    """A document path WSL's default distribution cannot be trusted with
-    (F15): one inside another distribution, or one whose distribution
-    could not be compared because WSL could not be asked. Refused before
-    any run that names it. `distro_cause` is the save net's cause --
-    "distro" or "distro unasked" -- and is read by attribute: outside this
-    module never `isinstance` or `except OtherDistro`, which a module
-    reload breaks. `brief`: the sentence's bar form (Said)."""
-
-    def __init__(self, text, distro_cause, brief=None):
-        Said.__init__(self, text)
-        self.distro_cause = distro_cause
-        self.brief = brief
 
 
 class PasswordRequired(RendererError):
@@ -204,24 +190,44 @@ class RepairedFile(Said):
 class ToolSpec:
     """One discovered executable and how to invoke it."""
 
-    def __init__(self, name, argv, mode, version, distro=None, setting=None):
+    def __init__(self, name, argv, mode, version, setting=None):
         self.name = name
-        self.argv = argv          # e.g. ['wsl.exe', '-e', 'mutool']
+        self.argv = argv          # e.g. ['wsl.exe', '-d', 'Debian', '-e',
+        #                           'mutool']
         self.mode = mode          # 'native' | 'wsl'
         self.version = version
-        # The path setting it was found by ("mutool_path"), or None for a
-        # search: where the tab's tool came from, which a gone tool's line
-        # words its remedy by (R-TOOLSAVE, the review's F-A1).
+        # The path setting it was found by ("mutool_path", "wsl_mutool_paths'
+        # Debian entry"), or None for a search: where the tab's tool came
+        # from, which a gone tool's line words its remedy by (R-TOOLSAVE, the
+        # review's F-A1).
         self.setting = setting
-        # The default WSL distribution, when finding the tool asked it (a
-        # \\wsl.localhost override, toolpath R2-5). Since F15 nothing reads
-        # it: synctex's paths go through renderer's one cache
-        # (default_distro). Not carried across a plugin reload.
-        self.distro = distro
+
+    @property
+    def distro(self):
+        """The WSL distribution the tool runs in, read from its argv's `-d`
+        -- the only record of it (the tool map's R-VALUE), so no carry can
+        drop it -- or None: a native tool, or a WSL argv without `-d` (a
+        harness's stand-in)."""
+        return argv_distro(self.argv) if self.mode == "wsl" else None
 
     def __repr__(self):
         return "ToolSpec(%r, %r, %r, %r)" % (
             self.name, self.argv, self.mode, self.version)
+
+
+def wsl_argv(distro, *rest):
+    """`wsl.exe -d <distro> -e <rest...>`: every WSL argv names its
+    distribution (the tool map, R-VALUE), so nothing runs in whichever
+    distribution WSL's default happens to be."""
+    return ["wsl.exe", "-d", distro, "-e"] + list(rest)
+
+
+def argv_distro(argv):
+    """The distribution a wsl_argv names, or None."""
+    argv = list(argv or ())
+    if len(argv) > 3 and argv[1] == "-d" and argv[3] == "-e":
+        return argv[2]
+    return None
 
 
 class PageLink:
@@ -1625,13 +1631,18 @@ def _probe_failure(rc, out, err, how, timeout=None):
 
 
 def find_tool(name, override_path=None, probe_login_shell=True, report=None,
-              quiet=False, trouble=None):
-    """Locate `name`, returning a ToolSpec or None.
+              quiet=False, trouble=None, distro=None):
+    """Locate `name` on one side, returning a ToolSpec or None.
 
-    Order: an explicit override, the bare name on PATH, the platform's usual
-    install dirs, a macOS login shell, then WSL on Windows. Generalised over
-    mutool/poppler/synctex because M4 needs exactly the same discovery and
-    building it twice is how the two drift apart.
+    `distro` None: this system's own side -- an explicit override, or the
+    bare name on PATH, the platform's usual install dirs and a macOS login
+    shell. On Windows that is the native search only: a WSL tool for a
+    Windows PDF is the tool map's cross step (resolve), never a fallback
+    here. `distro` X (Windows only): WSL distribution X's own side -- its
+    entry, or `wsl.exe -d X -e <name>`, X's PATH as `wsl -e` sees it (the
+    tool map's R-CAND). Generalised over mutool/poppler/synctex because M4
+    needs exactly the same discovery and building it twice is how the two
+    drift apart.
 
     `report`, a list: each candidate whose probe FAILED (not "not this
     tool") adds its reason, so None with no failure in the report
@@ -1645,11 +1656,23 @@ def find_tool(name, override_path=None, probe_login_shell=True, report=None,
     (_override_tool).
     """
     if override_path:
-        spec = _override_tool(name, override_path, report, quiet, trouble)
+        spec = _override_tool(name, override_path, report, quiet, trouble,
+                              distro)
         if spec is not None:
-            spec.setting = str(getattr(override_path, "setting",
-                                       name + "_path"))
+            spec.setting = setting_label(override_path, name)
         return spec
+
+    if distro is not None:
+        argv = wsl_argv(distro, name)
+        seen = {}
+        version = _version_of(name, argv, report=report, seen=seen)
+        if version:
+            return ToolSpec(name, argv, "wsl", version)
+        if report is not None:
+            reason = _wsl_search_reason(name, seen, distro)
+            if reason is not None:
+                report.append(reason)
+        return None
 
     version = _version_of(name, [name], report=report)
     if version:
@@ -1671,25 +1694,14 @@ def find_tool(name, override_path=None, probe_login_shell=True, report=None,
             if version:
                 return ToolSpec(name, [path], "native", version)
 
-    if sys.platform == "win32":
-        argv = ["wsl.exe", "-e", name]
-        seen = {}
-        version = _version_of(name, argv, report=report, seen=seen)
-        if version:
-            return ToolSpec(name, argv, "wsl", version)
-        if report is not None:
-            reason = _wsl_search_reason(name, seen)
-            if reason is not None:
-                report.append(reason)
-
     return None
 
 
-def _wsl_search_reason(name, seen):
-    """What WSL's stderr says about the bare-name `wsl.exe -e <name>`
-    candidate that did not answer (Q3, R3-1), as a reason, or None: read
-    only when it ended by itself (`how` None) with rc != 0 and nothing on
-    stdout -- the tool never ran, so the line is WSL's. An execvpe line
+def _wsl_search_reason(name, seen, distro):
+    """What WSL's stderr says about the bare-name `wsl.exe -d <distro> -e
+    <name>` candidate that did not answer (Q3, R3-1), as a reason, or None:
+    read only when it ended by itself (`how` None) with rc != 0 and nothing
+    on stdout -- the tool never ran, so the line is WSL's. An execvpe line
     (any errno) is a `file` reason: WSL ran and the file is not there or
     cannot run, which is no failure; another WSL ERROR line is a failure;
     anything else nothing (absent, as before)."""
@@ -1700,41 +1712,61 @@ def _wsl_search_reason(name, seen):
     if said is None:
         return None
     if said[0] == "file":
-        return Reason("WSL could not run %s in your default WSL distribution: "
-                      "%s" % (name, said[1]), detail=err.strip(), kind="file")
+        return Reason("WSL could not run %s in %s: %s" % (name, distro,
+                                                          said[1]),
+                      detail=err.strip(), kind="file")
     return Reason(said[1], kind="failed")
 
 
 # ------------------------------------------------------- explicit tool paths
 #
-# The settings' *_path keys (toolpath design, Round 2). On Windows a path
-# inside WSL is accepted -- "/usr/bin/mutool", or a \\wsl.localhost path of
-# the default distribution -- and runs there through `wsl.exe -e`, the shape
-# discovery builds for a bare name, so the backends translate PDF paths for
-# it unchanged. Off Windows a Windows path is refused before any probe: a
-# Windows program cannot open the paths a Linux or macOS Sublime hands it.
+# The settings' tool paths (toolpath design, Round 2; the tool map's
+# R-VALUE). Values are paths only, and the shape decides where the tool
+# runs. On Windows, for a Windows PDF (`*_path`): a Windows path runs
+# natively, a \\wsl.localhost\Y\R path runs inside Y as /R, and a bare
+# /R names no distribution and is refused. For a PDF inside WSL's X (the
+# `wsl_*_paths` maps, X's entry): /R and \\wsl.localhost\X\R run inside X,
+# a Windows path natively, another distribution's path is refused. Every
+# WSL argv carries `-d` (wsl_argv), so the backends translate PDF paths
+# for the distribution the tool runs in. Off Windows a Windows path is
+# refused before any probe: a Windows program cannot open the paths a
+# Linux or macOS Sublime hands it.
 
 
 class ToolPath(str):
     """An explicit tool path, and the setting it came from: `setting` the
-    key the user wrote ("mutool_path"), `written` its value. A sibling
-    derived from pdftoppm_path is one too, naming pdftoppm_path and the
-    pdftoppm the user wrote, so its line says where it came from (F4). A
-    plain str is its own `<name>_path`."""
+    key the user wrote ("mutool_path", "wsl_mutool_paths"), `entry` the
+    map's key for a `wsl_*_paths` entry (the distribution's name as he
+    wrote it), `written` its value. A sibling derived from a pdftoppm path
+    is one too, naming that setting and the pdftoppm the user wrote, so its
+    line says where it came from (F4). A plain str is its own
+    `<name>_path`."""
 
-    def __new__(cls, path, setting, written=None):
+    def __new__(cls, path, setting, written=None, entry=None):
         self = str.__new__(cls, path)
         self.setting = setting
         self.written = path if written is None else written
+        self.entry = entry
         return self
+
+
+def setting_label(path, name):
+    """How a line names the setting `path` came from: "mutool_path", or
+    "wsl_mutool_paths' Debian entry" for a map's entry (the tool map's
+    R-TEXT example). A plain str is its own `<name>_path`."""
+    setting = str(getattr(path, "setting", name + "_path"))
+    entry = getattr(path, "entry", None)
+    if entry is not None:
+        return "%s' %s entry" % (setting, entry)
+    return setting
 
 
 class ScratchCopy(str):
     """The host path of print_copy's copy in print_scratch's folder, and
     its `tool_path` there. The file is PdfPane's own, in the distribution
-    that has just named itself (print_scratch's echo), so Backend.path
-    hands the tool `tool_path` as it is: no document check, no ask of the
-    default distribution, no refusal (F15 rig F1). Read by attribute, as
+    that has just named itself (print_scratch's echo, run with the tool's
+    own `-d`), so Backend.path hands the tool `tool_path` as it is: no
+    document check (F15 rig F1). Read by attribute, as
     a module reload of renderer leaves an in-flight print's object of the
     old class."""
 
@@ -1763,9 +1795,9 @@ def beside(path, name):
 def is_wsl_override(path):
     r"""Is an explicit tool path one PdfPane runs inside WSL? On Windows only:
     a WSL UNC path (\\wsl$ or \\wsl.localhost, either slash or behind
-    \\?\UNC\, any distro -- find_tool compares the distro), or a path
+    \\?\UNC\, any distro -- _override_tool compares the distro), or a path
     starting with "/" that is not a Windows program (ending in .exe).
-    Spawns nothing and touches no filesystem: _tool_overrides asks it on
+    Spawns nothing and touches no filesystem: the settings' plans ask it on
     the UI thread (F13)."""
     if sys.platform != "win32":
         return False
@@ -1812,12 +1844,35 @@ DID_NOT_ANSWER = "%s did not answer"
 #: hand-over of a backend that was not found.
 LOOK_AGAIN = ('PdfPane looks again when "backend", "mutool_path" or '
               '"pdftoppm_path" changes, or at a restart of Sublime.')
+#: The same on Windows, where the tool map's maps feed it too: each place
+#: looks again when a setting it reads changes (R-LOOK), at a restart, and
+#: at no other time.
+LOOK_AGAIN_WINDOWS = ('PdfPane looks again when "backend" or a tool path it '
+                      'reads ("mutool_path", "pdftoppm_path", '
+                      '"wsl_mutool_paths", "wsl_pdftoppm_paths") changes, or '
+                      'at a restart of Sublime.')
 #: When synctex is looked for again (R3-2, Re-check R5): a change of
 #: "synctex" or "synctex_path" drops its cache (forget_synctex; since hue
 #: rev3 F9 no other setting does), and it is probed at its next use.
 SYNCTEX_LOOK_AGAIN = ("PdfPane looks for synctex again at its next use after "
                       '"synctex" or "synctex_path" changes, or after a '
                       "restart of Sublime.")
+#: The same on Windows, where "wsl_synctex_paths" feeds it too.
+SYNCTEX_LOOK_AGAIN_WINDOWS = (
+    "PdfPane looks for synctex again at its next use after \"synctex\", "
+    '"synctex_path" or "wsl_synctex_paths" changes, or after a restart of '
+    "Sublime.")
+
+
+def look_again():
+    """LOOK_AGAIN as this platform has it."""
+    return LOOK_AGAIN_WINDOWS if sys.platform == "win32" else LOOK_AGAIN
+
+
+def synctex_look_again():
+    """SYNCTEX_LOOK_AGAIN as this platform has it."""
+    return SYNCTEX_LOOK_AGAIN_WINDOWS if sys.platform == "win32" \
+        else SYNCTEX_LOOK_AGAIN
 
 
 def override_line(name, path, why, kind="refused"):
@@ -1833,10 +1888,11 @@ def override_line(name, path, why, kind="refused"):
     discovery failure a user can correct."""
     setting = getattr(path, "setting", name + "_path")
     written = getattr(path, "written", path)
-    if setting == name + "_path":
-        subject = "%s is set to %r" % (setting, str(path))
+    label = setting_label(path, name)
+    if setting in (name + "_path", "wsl_%s_paths" % name):
+        subject = "%s is set to %r" % (label, str(path))
     else:
-        subject = "%s, beside %s (%r), is %r" % (name, setting, str(written),
+        subject = "%s, beside %s (%r), is %r" % (name, label, str(written),
                                                  str(path))
     if kind == "wsl_said":
         return "PdfPane: %s, and %s: %s." % (subject, WSL_NOT_ASKED % "it",
@@ -1845,8 +1901,13 @@ def override_line(name, path, why, kind="refused"):
         why = "%swhich could not be started (%s)" % (
             "a path inside WSL, " if is_wsl_override(str(path)) else "", why)
     if kind in ("refused", "unstartable"):
-        return ("PdfPane: %s, %s. Fix or clear that setting; PdfPane will "
-                "not fall back to a different %s." % (subject, why, name))
+        # On Windows "auto" may well go on to the other side's tool (the
+        # tool map's R-AUTO: a wrong entry counts as absent), so the line
+        # promises nothing about a fallback there.
+        never = "" if sys.platform == "win32" else (
+            "; PdfPane will not fall back to a different %s" % name)
+        return ("PdfPane: %s, %s. Fix or clear that setting%s."
+                % (subject, why, never))
     return "PdfPane: %s, %s." % (subject, why)
 
 
@@ -1877,15 +1938,15 @@ def wsl_exec_failure(err):
     return None
 
 
-def _wsl_failure_why(name, seen, own):
-    """Why a WSL override did not answer `-v`, each reason true (R2-1): WSL
-    itself not started (never a claim about the file), the file not run
-    (WSL's own reason), or a program that ran and is not the tool. A
-    failure of WSL's goes into `own`, the probe's report; the line's kind
-    is entry_kind's over `own`. Returns (why, otherwise): `otherwise` the
-    kind when `own` holds no failure -- "unstartable" for a file WSL could
-    not run for a reason other than its not being there (Re-check R2, the
-    twin of a native launch error), else "refused"."""
+def _wsl_failure_why(name, seen, own, distro):
+    """Why a WSL override did not answer `-v` in `distro`, each reason
+    true (R2-1): WSL itself not started (never a claim about the file), the
+    file not run (WSL's own reason), or a program that ran and is not the
+    tool. A failure of WSL's goes into `own`, the probe's report; the
+    line's kind is entry_kind's over `own`. Returns (why, otherwise):
+    `otherwise` the kind when `own` holds no failure -- "unstartable" for a
+    file WSL could not run for a reason other than its not being there
+    (Re-check R2, the twin of a native launch error), else "refused"."""
     rc, out, err, how = (seen.get(k) for k in ("rc", "out", "err", "how"))
     if how == "timed out":
         # PdfPane's own timeout stopped it; not a claim about WSL (T6).
@@ -1906,15 +1967,15 @@ def _wsl_failure_why(name, seen, own):
         if said is not None and said[0] == "file":
             if said[1] != "No such file or directory":
                 return "WSL: %s" % said[1], "unstartable"
-            return ("a path inside WSL; WSL could not run it in your default "
-                    "WSL distribution: %s" % said[1], "refused")
+            return ("a path inside WSL; WSL could not run it in %s: %s"
+                    % (distro, said[1]), "refused")
         if said is not None:
             own.append(said[1])
             return ("a path inside WSL, but WSL could not be started: %s"
                     % said[1], "refused")
     if rc == 0:
-        return ("a path inside WSL, which runs in your default WSL "
-                "distribution, but is not %s" % name, "refused")
+        return ("a path inside WSL, which runs in %s, but is not %s"
+                % (distro, name), "refused")
     killed = _probe_killed(rc, wsl=True)
     if killed:
         if rc > 0:
@@ -1922,8 +1983,8 @@ def _wsl_failure_why(name, seen, own):
             # only a native kill, rc < 0, and has reported that one.
             own.append("exited with code %d" % rc)
         return "a path inside WSL, " + killed, "refused"
-    return ("a path inside WSL, which does not run as %s in your default WSL "
-            "distribution" % name, "refused")
+    return ("a path inside WSL, which does not run as %s in %s"
+            % (name, distro), "refused")
 
 
 #: run_raw's launch error starts with this, the OSError after it.
@@ -1970,18 +2031,21 @@ def _off_windows_why(name):
             "this system (e.g. /usr/bin/%s)" % (name, name))
 
 
-def _override_tool(name, path, report, quiet, trouble=None):
-    """find_tool for an explicit path, its shapes in R2-2's order. It keeps
-    its own report (F1) -- appended to the caller's when one is given -- so
-    its line can tell WSL failing from the file failing.
+def _override_tool(name, path, report, quiet, trouble=None, distro=None):
+    """find_tool for an explicit path, its shapes in R-VALUE's order (the
+    tool map): `distro` None for this system's side (`*_path`), X for WSL
+    distribution X's entry (`wsl_*_paths[X]`). It keeps its own report
+    (F1) -- appended to the caller's when one is given -- so its line can
+    tell WSL failing from the file failing.
 
     `path` may be a ToolPath, for its line; a spec gets the plain text: a
     str subclass in an argv would stop the backend crossing a reload
     (toolpath F-A, viewer._require_plain). A path not used appends its
     trouble entry to `trouble` (R3-1): (name, setting, written, line,
-    kind), plain strs, its kind entry_kind's over `own` -- the data the
-    probe's state is read from -- and its line override_line's. `quiet`
-    (an optional tool) appends none."""
+    kind), plain strs -- the setting as setting_label names it -- its kind
+    entry_kind's over `own` -- the data the probe's state is read from --
+    and its line override_line's. `quiet` (an optional tool) appends
+    none."""
     own = []
     text = str(path)
 
@@ -1997,7 +2061,7 @@ def _override_tool(name, path, report, quiet, trouble=None):
             print(line)
             if trouble is not None:
                 trouble.append((
-                    name, str(getattr(path, "setting", name + "_path")),
+                    name, setting_label(path, name),
                     str(getattr(path, "written", path)), str(line), kind))
         return None
 
@@ -2011,34 +2075,30 @@ def _override_tool(name, path, report, quiet, trouble=None):
             return refused(_off_windows_why(name))
     else:
         unc = _wsl_unc(text)
-        distro = None
+        argv = None
         if unc:
-            asked = []
-            distro = wsl_distro(report=asked)
             named = unc.group(1)
-            if not distro:
-                # WSL's failure, not the file's: into the report, so a
-                # synctex_path reads "failed" and is asked again, never
-                # "absent" (toolpath F-B, R2-1).
-                why_not = asked[0] if asked else "no answer"
-                own.append(why_not)
+            if distro is not None and named.casefold() != distro.casefold():
                 return refused(
-                    "which names WSL's %s, and the default WSL distribution "
-                    "could not be asked (%s)" % (named, why_not))
-            if named.casefold() != distro.casefold():
+                    "which names a %s inside WSL's %s, which cannot read %s's "
+                    "files" % (name, named, distro))
+            argv = wsl_argv(named, _unc_rest(unc))
+        elif is_wsl_override(text):
+            if distro is None:
+                # A path inside WSL that names no distribution (R-VALUE):
+                # nothing here says which one it would run in.
                 return refused(
-                    "which names WSL's %s; PdfPane runs WSL tools in your "
-                    "default WSL distribution %s: give the path inside %s, "
-                    "or make %s the default (wsl --set-default %s)"
-                    % (named, distro, distro, named, named))
-        if is_wsl_override(text):
-            argv = ["wsl.exe", "-e", win_to_wsl(text)]
+                    "a path inside WSL that names no distribution: give it "
+                    "as \\\\wsl.localhost\\<distribution>%s"
+                    % text.replace("/", "\\"))
+            argv = wsl_argv(distro, text)
+        if argv is not None:
             seen = {}
             version = _version_of(name, argv, report=own, seen=seen)
             if version:
-                return found(ToolSpec(name, argv, "wsl", version,
-                                      distro=distro))
-            why, otherwise = _wsl_failure_why(name, seen, own)
+                return found(ToolSpec(name, argv, "wsl", version))
+            why, otherwise = _wsl_failure_why(name, seen, own,
+                                              argv_distro(argv))
             return refused(why, otherwise)
         if _MNT_RE.match(text):
             # A Windows program seen from WSL (F10): run through wsl.exe it
@@ -2088,6 +2148,36 @@ def _unc_rest(match):
     return "/" + (match.group(2) or "").replace("\\", "/").lstrip("/")
 
 
+#: The location of every path off WSL (R-LOC): this system's own side --
+#: on Windows its drives and shares, off Windows everything.
+NATIVE = ""
+
+
+def location(path):
+    r"""A file's location (the tool map's R-LOC), pure -- it spawns nothing
+    and touches no file: on Windows, (the casefold name, the name as
+    spelled) of WSL distribution X for \\wsl.localhost\X\... or
+    \\wsl$\X\..., either slash, behind \\?\UNC\, any case; else (NATIVE,
+    "") -- a drive letter (mapped, subst: X-MAP-SPELLING), a network
+    share, and off Windows every path. A SyncTeX's location is its
+    PDF's."""
+    if sys.platform != "win32" or not path:
+        return NATIVE, ""
+    unc = _wsl_unc(path)
+    if unc is None:
+        return NATIVE, ""
+    return unc.group(1).casefold(), unc.group(1)
+
+
+def on_share(path):
+    r"""Is `path` on a network share (\\server\share, not WSL's), on
+    Windows: a place WSL cannot reach (R-CROSS, RL4)?"""
+    if sys.platform != "win32" or not path:
+        return False
+    plain = _strip_long_prefix(path)
+    return plain.startswith("\\\\") and _wsl_unc(plain) is None
+
+
 def _strip_long_prefix(path):
     r"""Drop the \\?\ / \\?\UNC\ escape that makes a path >260 chars legal."""
     if path.startswith("\\\\?\\UNC\\"):
@@ -2111,7 +2201,7 @@ def win_to_wsl(path):
 
     The \\wsl$ forms assume the distro in the path is the one our tools run
     in; translating across distros is not something we can do from here.
-    For a document wsl_doc_path checks that assumption first (F15): this
+    For a document doc_path checks that assumption first (R-GUARD): this
     stays pure, for tool paths, sibling_paths and w1_trigger.
     """
     # A WSL UNC path first, either slash: "//wsl.localhost/..." starts
@@ -2164,13 +2254,12 @@ def wsl_to_win(path, distro=None):
         "\\\\wsl.localhost path Windows can open." % path)
 
 
-#: How long the default distribution's ask may take (F15: paid once per
-#: session, once per refusal and once per in-place save of a UNC PDF).
+#: How long the cross step's one spawn in WSL's default distribution may
+#: take (default_distro_tool).
 DISTRO_ASK_TIMEOUT = 20
-#: What every ask that did not name the default distribution says (F15,
-#: C5) -- an empty answer, anything that is not one name, an exit that is
-#: not WSL's own diagnostic: true whether printenv found the variable unset
-#: or WSL failed in a way it did not say.
+#: What an answer of that spawn that does not name the default
+#: distribution says (F15 C5's words) -- an empty answer, anything that is
+#: not one name, an exit that is not WSL's own diagnostic.
 NOT_NAMED = "WSL did not name its default distribution"
 
 
@@ -2181,193 +2270,92 @@ def _a_distro_name(text):
         c.isspace() for c in text)
 
 
-def wsl_distro(report=None):
-    """Ask WSL which distro `wsl.exe -e` lands in. '' if we cannot tell;
-    with `report`, a list, a failed ask adds its reason, so the caller
-    does not keep the '' (find-all v3.15, L10): a launch error, a timeout
-    (`after` the ask's timeout), WSL's own UTF-16 diagnostic as its
-    `wsl_said` Reason (Re-check R6), else NOT_NAMED -- for every answer
-    that is not one name (F15, C5), its bytes the detail."""
-    if sys.platform != "win32":
-        return os.environ.get("WSL_DISTRO_NAME", "")
-    rc, raw_out, _err, how = run_raw(
-        ["wsl.exe", "-e", "printenv", "WSL_DISTRO_NAME"],
+#: The language-free marks of the wsl.exe answers that say no WSL tool can
+#: run at all (the tool map's R-VERDICT whitelist, W5): no distribution
+#: installed, the one asked for not installed, virtualisation off, and the
+#: code-less "not installed" by its link. Every other diagnostic of
+#: wsl.exe's is a failure: unknown, never "none".
+WSL_UNAVAILABLE_MARKS = ("WSL_E_DEFAULT_DISTRO_NOT_FOUND",
+                         "WSL_E_DISTRO_NOT_FOUND",
+                         "HCS_E_HYPERV_NOT_INSTALLED",
+                         "aka.ms/wslinstall")
+
+
+def wsl_unavailable(reason):
+    """Is `reason` (a probe's) wsl.exe's own answer that WSL cannot run a
+    tool here at all -- one of WSL_UNAVAILABLE_MARKS in WSL's own bytes
+    (R-VERDICT's whitelist)?"""
+    if reason_kind(reason) != "wsl_said":
+        return False
+    detail = "%s\n%s" % (getattr(reason, "detail", "") or "", reason)
+    return any(mark in detail for mark in WSL_UNAVAILABLE_MARKS)
+
+
+#: The one shell line of the cross step's spawn: the default distribution's
+#: name, then where its PATH has the tool. No quotes: it crosses a Windows
+#: command line (print_scratch's rule).
+_DEFAULT_TOOL_SH = "echo $WSL_DISTRO_NAME; command -v %s"
+
+
+def default_distro_tool(name, report=None):
+    """The cross step of a Windows PDF (the tool map's R-CROSS): one spawn
+    in WSL's default distribution D, `wsl.exe -e /bin/sh -c 'echo
+    $WSL_DISTRO_NAME; command -v <name>'`, on a worker. Returns (D, path):
+    D's name and the absolute path its PATH has for `name` ('' when none),
+    or ("", "") when it could not be told -- with `report`, the reason
+    then: wsl.exe's own diagnostic (a `wsl_said` Reason, which
+    wsl_unavailable may call definite), a timeout, a launch error, or
+    NOT_NAMED. No wsl.exe at all is no reason: no WSL tool, absent."""
+    rc, raw_out, raw_err, how = run_raw(
+        ["wsl.exe", "-e", "/bin/sh", "-c", _DEFAULT_TOOL_SH % name],
         timeout=DISTRO_ASK_TIMEOUT)
-    if how is not None and how != "timed out":
-        # wsl.exe itself did not start: said as that, never "timed out"
-        # (review F2); a failure all the same, so it is asked again.
-        if report is not None:
-            launch = _strip_prefix(how, _NOT_STARTED)
-            report.append(Reason("wsl.exe could not be started: %s" % launch,
-                                 launch=launch))
-        return ""
-    if how is not None:
-        if report is not None:
-            report.append(Reason("timed out", after=DISTRO_ASK_TIMEOUT))
-        return ""
-    if rc != 0 and wsl_said(raw_out):
-        if report is not None:
-            report.append(wsl_line(raw_out))
-        return ""
-    name = _decode(raw_out).strip() if rc == 0 else ""
-    if _a_distro_name(name):
-        return name
+    reason = None
+    if how == "timed out":
+        reason = Reason("timed out", after=DISTRO_ASK_TIMEOUT)
+    elif how is not None:
+        if "FileNotFoundError" in how:
+            return "", ""
+        launch = _strip_prefix(how, _NOT_STARTED)
+        reason = Reason("wsl.exe could not be started: %s" % launch,
+                        launch=launch)
+    elif wsl_said(raw_out):
+        reason = wsl_line(raw_out)
+    else:
+        lines = [line.strip() for line in _decode(raw_out).splitlines()]
+        distro = lines[0] if lines else ""
+        if _a_distro_name(distro):
+            path = lines[1] if len(lines) > 1 else ""
+            # `command -v` with nothing there prints nothing and exits 1:
+            # D answered, and has none.
+            if rc == 0 and path.startswith("/"):
+                return distro, path
+            if rc in (0, 1) and not path:
+                return distro, ""
+        reason = Reason(NOT_NAMED, "exit %s, stdout %r, stderr %r"
+                        % (rc, raw_out, raw_err))
     if report is not None:
-        report.append(Reason(NOT_NAMED, "exit %s, stdout %r" % (rc, raw_out)))
-    return ""
+        report.append(reason)
+    return "", ""
 
 
-# The default distribution as WSL last answered, or None: never asked, or
-# the last ask failed -- a failure is never kept (F15). One cache for the
-# backends' document paths and synctex's (C4); no lock: two first asks at
-# once both spawn once, harmlessly.
-_default = None
-
-
-def _default_known(fresh=False):
-    """(name, None, from the cache) or ("", the reason, False): the cache
-    unless `fresh` or empty, else one ask, kept when it named one."""
-    global _default
-    known = _default
-    if known and not fresh:
-        return known, None, True
-    asked = []
-    name = wsl_distro(report=asked)
-    if name:
-        _default = name
-        return name, None, False
-    _default = None
-    return "", (asked[0] if asked else Reason(NOT_NAMED)), False
-
-
-def default_distro(fresh=False):
-    """WSL's default distribution: (name, None), or ("", the reason) when
-    WSL could not be asked. The cache answers unless `fresh` (F15, the
-    three rules of design-min 1); a worker's call -- an ask spawns."""
-    return _default_known(fresh)[:2]
-
-
-def forget_default():
-    """Drop the cached default distribution (a test seam)."""
-    global _default
-    _default = None
-
-
-#: The tools a refusal may tell to replace with a Windows build: only one
-#: a rig row proves opens and saves a \\wsl.localhost path (F15 RW).
-_WINDOWS_WAY = ("mutool",)
-
-
-def _share_of(distro):
-    return "\\\\wsl.localhost\\%s\\..." % distro
-
-
-#: What the bar form of a sentence shortened for the bar ends with: the
-#: rest is on the console (declined.SEE_CONSOLE's words; renderer imports
-#: no plugin module).
-SEE_CONSOLE = " -- see the console"
-
-
-def _runs_in(tool, default, brief=False):
-    """Where `tool` runs: S1's and S1m's clause; `brief`, the bar's."""
-    if brief:
-        return "PdfPane runs %s in %s" % (tool, default)
-    return "PdfPane runs %s in your default WSL distribution, %s" % (tool,
-                                                                    default)
-
-
-def other_distro_said(leaf, named, default, tool, setting, brief=False):
-    """S1 (F15): `leaf` is inside WSL's `named`, not the default
-    distribution `tool` runs in -- with the ways out a rig row proves:
-    for mutool a Windows build or a mount; else a mount (synctex's for the
-    PDF and its .tex files). `brief`: the bar's form, the file and both
-    distributions, its ways out on the console (his 2026-11-24)."""
-    if brief:
-        return "%s is inside WSL's %s, %s%s" % (
-            leaf, named, _runs_in(tool, default, brief), SEE_CONSOLE)
-    head = "%s is inside WSL's %s, and %s: " % (leaf, named,
-                                                 _runs_in(tool, default))
-    mount = "a mount of %s inside %s (a %s path)" % (named, default,
-                                                     _share_of(default))
-    if tool == "synctex":
-        return head + "open the PDF and its .tex files from " + mount
-    way = "open it from " + mount
-    if tool in _WINDOWS_WAY:
-        way = ("set %s to a Windows %s (or put one on PATH and restart "
-               "Sublime), then close every tab of %s and open it again; or %s"
-               % (setting, tool, leaf, way))
-    return head + way
-
-
-def drive_path_said(leaf, named, default, tool, drive, brief=False):
-    """S1m (F15): `leaf` is reached through another distribution's
-    /mnt/<letter>, which need not be the default's: its drive path.
-    `brief`: the bar's form, with its one way out, the drive path."""
-    return "%s is opened through WSL's %s, %s%s: open it as %s" % (
-        leaf, named, "" if brief else "and ",
-        _runs_in(tool, default, brief), drive)
-
-
-def _unasked_why(reason):
-    """Why the default distribution's ask failed, for S2."""
-    if reason_kind(reason) == "wsl_said":
-        return wsl_text(reason)
-    after = getattr(reason, "after", None)
-    if after is not None:
-        return STOPPED_AFTER % after
-    launch = getattr(reason, "launch", None)
-    if launch:
-        return "wsl.exe could not be started: %s" % launch
-    return NOT_NAMED
-
-
-def distro_unasked_said(leaf, named, tool, reason, brief=False):
-    """S2 (F15): `leaf` is inside WSL's `named`, and the default
-    distribution could not be asked to compare it. `brief`: the bar's
-    form, its why and its remedy on the console."""
-    unasked = WSL_NOT_ASKED % "its default distribution"
-    if brief:
-        return "%s is inside WSL's %s, and %s%s" % (leaf, named, unasked,
-                                                    SEE_CONSOLE)
-    return ("%s is inside WSL's %s, and %s, where PdfPane runs %s (%s); "
-            "PdfPane asks again next time"
-            % (leaf, named, unasked, tool, _unasked_why(reason)))
-
-
-def _refused(said, distro_cause, *facts):
-    """The OtherDistro of sentence `said` over `facts`: the whole sentence,
-    and its bar form from the same writer."""
-    return OtherDistro(said(*facts), distro_cause, said(*facts, brief=True))
-
-
-def wsl_doc_path(path, tool, setting, fresh=False):
-    """A document's path as `tool`, run by `wsl.exe -e` in the default
-    distribution, opens it (F15, design-min 2.1): win_to_wsl's for every
-    path but a WSL UNC; a WSL UNC only when its distribution is the default
-    (casefold), as win_to_wsl spells it. Otherwise OtherDistro, before any
-    run names it: S1, S1m for a rest under /mnt/<letter> (another
-    distribution's /mnt need not be the default's), S2 when WSL could not
-    be asked. A refusal never rests on the cache: it asks again first.
-    `setting` is the tool's path setting, for S1's Windows way out."""
+def doc_path(path, spec):
+    """A document's path as `spec`, a WSL tool, opens it (the tool map's
+    R-GUARD; F15's checked translator, now a pure check): win_to_wsl's for
+    every path but a WSL UNC; a WSL UNC of the distribution the tool runs
+    in (its argv's `-d`, casefold) as the path inside it. A WSL UNC of
+    another distribution cannot reach the tool by R-LOC and R-VALUE -- a
+    PDF goes only to its location's tools -- so meeting one is a PdfPane
+    bug, said as one and with nothing run."""
     unc = _wsl_unc(path)
     if unc is None:
         return win_to_wsl(path)
     named = unc.group(1)
-    rest = _unc_rest(unc)
-    default, why, cached = _default_known(fresh)
-    if cached and named.casefold() != default.casefold():
-        default, why, cached = _default_known(fresh=True)
-    if default and named.casefold() == default.casefold():
-        return rest
-    leaf = posixpath.basename(rest.rstrip("/")) or path
-    if not default:
-        raise _refused(distro_unasked_said, "distro unasked", leaf, named,
-                       tool, why)
-    if _MNT_RE.match(rest):
-        raise _refused(drive_path_said, "distro", leaf, named, default, tool,
-                       wsl_to_win(rest))
-    raise _refused(other_distro_said, "distro", leaf, named, default, tool,
-                   setting)
+    runs_in = getattr(spec, "distro", None)
+    if runs_in is None or named.casefold() == runs_in.casefold():
+        return _unc_rest(unc)
+    raise RendererError(
+        "PdfPane handed a file of %s to the %s in %s -- a PdfPane bug, "
+        "nothing was run" % (named, getattr(spec, "name", "tool"), runs_in))
 
 
 # ------------------------------------------------------------- PNG plumbing
@@ -3409,24 +3397,15 @@ class Backend:
 
     def path(self, p):
         """Translate a host path for whichever side the tool runs on: in
-        WSL through wsl_doc_path, so every run naming a document of another
-        distribution than the default is refused before it starts (F15) --
-        but print's own copy in WSL (a ScratchCopy) as its tool path."""
+        WSL through doc_path, for the distribution the tool runs in (its
+        argv's `-d`; R-GUARD) -- but print's own copy in WSL (a
+        ScratchCopy) as its tool path."""
         if self.mode != "wsl":
             return p
         own = getattr(p, "tool_path", None)
         if own is not None:
             return own
-        return wsl_doc_path(p, self.doc_tool, self.doc_setting)
-
-    def check_document(self, pdf):
-        """The in-place save's own ask (F15 rule 3): in WSL, raise
-        OtherDistro unless `pdf` is a document of the default distribution
-        as WSL names it NOW, not as the cache remembers -- the one write
-        that can reach another distribution's file decides on its own
-        answer. A drive path, and every path off WSL, never asks."""
-        if self.mode == "wsl":
-            wsl_doc_path(pdf, self.doc_tool, self.doc_setting, fresh=True)
+        return doc_path(p, self.tools[self.doc_tool])
 
     def argv(self, tool, *args):
         return list(self.tools[tool].argv) + [str(a) for a in args]
@@ -5954,8 +5933,8 @@ def _w1_frame(blob):
 class MuPdfBackend(Backend):
 
     name = "mupdf"
-    # The tool a refusal of a document names, and its path setting (F15).
-    doc_tool, doc_setting = "mutool", "mutool_path"
+    # The tool a document's path is translated for (Backend.path).
+    doc_tool = "mutool"
     # The exit status of a page mutool refuses on purpose ("error: too many
     # separations" and the like): its line explains it, so failure_reason
     # adds no "(exit 1)" through wsl.exe.
@@ -5984,6 +5963,10 @@ class MuPdfBackend(Backend):
         rc, out, err = self._run_js('print("ok")\n', None, timeout=20)
         if rc == 0 and "ok" in out:
             return True
+        # A check that timed out or could not start (rc -1) says nothing
+        # about the mutool: the tool map's verdict "failed", not
+        # "unusable" (R-VERDICT).
+        self.js_ran = rc != -1
         detail = (err or out or "no output").strip().splitlines()
         # "failed", not "has no JavaScript": a `run` that timed out or could
         # not start fails it too (F12, Re-check R7). Kept for discovery's
@@ -7215,7 +7198,7 @@ class CopiedPicture:
 class PopplerBackend(Backend):
 
     name = "poppler"
-    doc_tool, doc_setting = "pdftoppm", "pdftoppm_path"
+    doc_tool = "pdftoppm"
     # pdftoppm(1), EXIT CODES: 1 opening the PDF, 2 opening an output file,
     # 3 PDF permissions, 99 any other error -- every one the tool's own
     # verdict, explained by its line (see MuPdfBackend.refusal_statuses).
@@ -7567,6 +7550,14 @@ _INSTALL_HELP = {
                "  brew install mupdf-tools\n"
                "  or: brew install poppler"),
 }
+#: For the PDFs inside WSL's X (the tool map): their own tools are X's,
+#: and on Windows' side the native ones serve them when X has none.
+_INSTALL_HELP_WSL = (
+    "PdfPane needs MuPDF or Poppler for the PDFs inside WSL's %(d)s: inside "
+    "%(d)s, or on Windows.\n"
+    "  Debian/Ubuntu inside %(d)s:  wsl -d %(d)s sudo apt install "
+    "mupdf-tools\n"
+    "  Or:  a mutool or Poppler for Windows, with its folder on PATH.")
 _INSTALL_HELP_DEFAULT = ("PdfPane needs MuPDF or Poppler.\n"
                          "  Debian/Ubuntu:  sudo apt install mupdf-tools\n"
                          "  Fedora:         sudo dnf install mupdf\n"
@@ -7618,11 +7609,12 @@ def look_again_said(entries):
                                      "unusable") for entry in entries)
 
 
-def _search_entry(name, reasons):
+def _search_entry(name, reasons, distro=None):
     """The trouble entry of a search (no override) that found nothing, from
     its probes' reasons (R3-1), or None: "failed" when a probe failed (a
     launch error too: a search has no setting to fix), "wsl_said" when WSL
-    could not be asked, "file" when WSL ran and the file is not there."""
+    could not be asked, "file" when WSL ran and the file is not there.
+    `distro`: the WSL distribution whose PATH was searched (R-CAND)."""
     otherwise = "file" if any(reason_kind(r) == "file" for r in reasons) \
         else None
     kind = entry_kind(reasons, otherwise)
@@ -7648,24 +7640,28 @@ def _search_entry(name, reasons):
             why = "%s: %s" % (WSL_NOT_ASKED % "it", wsl_text(said))
         else:
             why = next(r for r in reasons if reason_kind(r) == "file")
-        line = "PdfPane: no %s on PATH answered, and %s." % (name, why)
+        line = "PdfPane: no %s on %sPATH answered, and %s." % (
+            name, "%s's " % distro if distro else "", why)
     return (name, None, None, str(line), kind)
 
 
-def _gather(names, overrides, trouble=None):
-    """Find every tool in `names`, or None if any is missing. With
-    `trouble`, a list, the first tool not found appends its entry: an
-    override's own (_override_tool), or a search's (_search_entry) -- only
-    for a tool with no override (F13)."""
+def _gather(names, overrides, trouble=None, distro=None, report=None):
+    """Find every tool in `names` on one side (find_tool's `distro`), or
+    None if any is missing. With `trouble`, a list, the first tool not
+    found appends its entry: an override's own (_override_tool), or a
+    search's (_search_entry) -- only for a tool with no override (F13).
+    With `report`, a list, every probe's reasons (find_tool's)."""
     found = {}
     for name in names:
         override = (overrides or {}).get(name)
         reasons = []
         spec = find_tool(name, override_path=override, report=reasons,
-                         trouble=trouble)
+                         trouble=trouble, distro=distro)
+        if report is not None:
+            report.extend(reasons)
         if spec is None:
             if trouble is not None and not override:
-                entry = _search_entry(name, reasons)
+                entry = _search_entry(name, reasons, distro)
                 if entry is not None:
                     trouble.append(entry)
             return None
@@ -7677,15 +7673,342 @@ def _gather(names, overrides, trouble=None):
     return found
 
 
-def _add_optional(backend, names, overrides):
+def _add_optional(backend, names, overrides, distro=None):
     """Add the optional tools that are there, on the backend's own side."""
     for name in names:
         # Quiet: an optional tool missing beside pdftoppm_path is said by
         # printing when it is used, as a missing native one always was.
         spec = find_tool(name, override_path=(overrides or {}).get(name),
-                         quiet=True)
+                         quiet=True, distro=distro)
         if spec is not None and spec.mode == backend.mode:
             backend.tools[name] = spec
+
+
+# ------------------------------------------------- the tool map's resolution
+#
+# Design rev 10.1 (and the revs it keeps): each PDF's tools are its
+# location's (R-LOC: WSL distribution X for \\wsl.localhost\X\..., else
+# this system's own side). One lookup resolves a location: its own side
+# first (R-CAND), then -- on Windows only -- the other side (R-CROSS, one
+# hop): for X's PDFs the native candidates, for Windows PDFs WSL's default
+# distribution D's own side; in R-AUTO's order (own mutool, the other
+# side's mutool, own Poppler, the other side's Poppler). Each place's
+# answer is a verdict (R-VERDICT). Off Windows there is no other side,
+# and this is detect_backend as it always was.
+
+#: R-VERDICT's verdicts, as a place's lookup gives them.
+FOUND, ABSENT, UNAVAILABLE, ENTRY_WRONG, UNUSABLE, FAILED, NOT_LOOKED = (
+    "found", "absent", "WSL unavailable", "entry wrong", "unusable",
+    "failed", "not looked")
+#: The place name of Windows' own side, and of the default distribution
+#: before it has named itself.
+WINDOWS, DEFAULT_DISTRO = "Windows", "WSL's default distribution"
+
+
+def _backends(preference):
+    """R-AUTO's backends for `preference`, in order: (kind, tools, class)."""
+    both = [("mupdf", _MUPDF_TOOLS, MuPdfBackend),
+            ("poppler", _POPPLER_TOOLS, PopplerBackend)]
+    return {"mupdf": both[:1], "poppler": both[1:]}.get(preference, both)
+
+
+def _entry_verdict(entry, reasons, own_wsl):
+    """The verdict of a set path not used, from its trouble entry's kind
+    and its probe's reasons (R-VERDICT): refused or unstartable -- the
+    entry is wrong; failed -- failed; WSL's own words: at a WSL place's own
+    step always failed (every wsl.exe diagnostic there is, W6), else the
+    entry is wrong when WSL says the distribution the value names is not
+    there (cand F5), and failed for any other diagnostic."""
+    kind = entry[ENTRY_KIND]
+    if kind in ("refused", "unstartable"):
+        return ENTRY_WRONG
+    if kind == "wsl_said" and not own_wsl:
+        said = [r for r in reasons if reason_kind(r) == "wsl_said"]
+        if said and "WSL_E_DISTRO_NOT_FOUND" in (
+                getattr(said[0], "detail", "") or str(said[0])):
+            return ENTRY_WRONG
+    return FAILED
+
+
+def _attempt(cls, names, overrides, trouble, distro=None):
+    """One backend's lookup on one side (find_tool's `distro`): (backend
+    or None, verdict, words). Its trouble entries go to `trouble`, as
+    detect_backend's always did."""
+    report, entries = [], []
+    tools = _gather(names, overrides, entries, distro, report)
+    trouble.extend(entries)
+    if tools:
+        backend = cls(tools)
+        if backend.usable():
+            if cls is PopplerBackend:
+                _add_optional(backend, _POPPLER_PRINT_TOOLS, overrides,
+                              distro)
+            return backend, FOUND, ""
+        override = (overrides or {}).get(names[0])
+        line = str(getattr(backend, "unusable_line", ""))
+        trouble.append((
+            names[0], setting_label(override, names[0]) if override else None,
+            str(getattr(override, "written", override)) if override
+            else None, line, "unusable"))
+        if not getattr(backend, "js_ran", True):
+            return None, FAILED, _without_prefix(line)
+        return None, ENTRY_WRONG if override else UNUSABLE, \
+            _without_prefix(line)
+    own_wsl = distro is not None
+    for entry in entries:
+        if entry[ENTRY_SETTING] is not None:
+            return None, _entry_verdict(entry, report, own_wsl), \
+                _without_prefix(entry[ENTRY_LINE])
+    failures = [r for r in report if is_failure(r)]
+    if failures:
+        return None, FAILED, str(failures[0])
+    return None, ABSENT, ""
+
+
+def _probe_at(name, argv, report):
+    """A tool found by the cross step's `command -v` (no setting): its
+    `-v` probe at `argv`, a ToolSpec or None."""
+    version = _version_of(name, argv, report=report)
+    return ToolSpec(name, argv, "wsl", version) if version else None
+
+
+def _from_default_distro(cls, names, plan, trouble, memo):
+    """The cross step of a Windows PDF (R-CROSS): D's own-side candidates
+    -- its `wsl_*_paths` entry when that is a WSL path, else what its PATH
+    has -- WSL-shaped results only (C3), with `-d D`. (backend or None,
+    verdict, words, place). `memo` keeps D's name for the resolution."""
+    name = names[0]
+    report = []
+    distro, path = default_distro_tool(name, report)
+    if not distro:
+        if not report:
+            return None, ABSENT, "", DEFAULT_DISTRO      # no WSL at all
+        reason = report[0]
+        verdict = UNAVAILABLE if wsl_unavailable(reason) else FAILED
+        if reason_kind(reason) == "wsl_said":
+            words = wsl_text(reason)
+        elif getattr(reason, "after", None) is not None:
+            words = STOPPED_AFTER % reason.after
+        else:
+            words = str(reason)
+        trouble.append((name, None, None, "PdfPane: %s could not be asked "
+                        "for %s (%s)." % (DEFAULT_DISTRO, name, words),
+                        "wsl_said" if reason_kind(reason) == "wsl_said"
+                        else "failed"))
+        return None, verdict, words, DEFAULT_DISTRO
+    memo["distro"] = distro
+    entry_key, value = _map_entry(plan.get("maps"), name, distro)
+    if value:
+        if not is_wsl_override(value):
+            # D's pin of a Windows tool for D's own PDFs: not this Windows
+            # PDF's cross candidate, never run as -d D -e C:\... (C3).
+            return None, NOT_LOOKED, "%s' %s entry is a Windows path" % (
+                "wsl_%s_paths" % name, entry_key), distro
+        overrides = {name: ToolPath(value, "wsl_%s_paths" % name,
+                                    entry=entry_key)}
+        if cls is PopplerBackend:
+            for sibling, at in sibling_paths(value, names[1:]).items():
+                overrides[sibling] = ToolPath(
+                    at, "wsl_%s_paths" % name, value, entry=entry_key)
+        backend, verdict, words = _attempt(cls, names, overrides, trouble,
+                                           distro)
+        return backend, verdict, words, distro
+    if not path:
+        trouble.append(_search_entry(name, [Reason(
+            "%s, %s, has none on its PATH" % (DEFAULT_DISTRO, distro),
+            kind="file")]))
+        return None, ABSENT, "", distro
+    report = []
+    tools = {}
+    folder = posixpath.dirname(path)
+    for each in names:
+        at = path if each == name else posixpath.join(folder, each)
+        spec = _probe_at(each, wsl_argv(distro, at), report)
+        if spec is None:
+            failures = [r for r in report if is_failure(r)]
+            return None, FAILED if failures else ABSENT, \
+                str(failures[0]) if failures else "", distro
+        tools[each] = spec
+    backend = cls(tools)
+    if not backend.usable():
+        line = str(getattr(backend, "unusable_line", ""))
+        trouble.append((name, None, None, line, "unusable"))
+        return None, UNUSABLE if getattr(backend, "js_ran", True) \
+            else FAILED, _without_prefix(line), distro
+    if cls is PopplerBackend:
+        for each in _POPPLER_PRINT_TOOLS:
+            spec = _probe_at(each, wsl_argv(distro, posixpath.join(
+                folder, each)), None)
+            if spec is not None:
+                backend.tools[each] = spec
+    return backend, FOUND, "", distro
+
+
+def _map_entry(maps, name, distro):
+    """(the key as written, the value) of `distro`'s entry for `name` in
+    the plan's maps -- {casefold: (key, {name: value})} -- or (None, '')."""
+    key, values = (maps or {}).get(distro.casefold(), (None, {}))
+    return key, (values or {}).get(name) or ""
+
+
+class Resolution:
+    """One location's answer (R-LOOK's publish): `backend` or `error`, the
+    trouble entries, R-VERDICT's list of (place, kind, verdict, words),
+    `share` -- on Windows, the answer for a PDF on a network share, which
+    WSL cannot reach (R-CROSS, RL4), as (backend, error), or None when it
+    is the same -- and `distro`, the default distribution the cross step
+    named (None when it named none: the location's key reads that one's
+    entries, R-LOOK)."""
+
+    def __init__(self, backend, error, trouble, verdicts, share=None,
+                 distro=None):
+        self.backend = backend
+        self.error = error
+        self.trouble = trouble
+        self.verdicts = verdicts
+        self.share = share
+        self.distro = distro
+
+
+def _no_backend_text(preference, trouble, distro=None):
+    """detect_backend's error text: the trouble's lines, the requested
+    preference, the install help (for a WSL distribution's PDFs, where to
+    install it)."""
+    help_text = _INSTALL_HELP.get(sys.platform, _INSTALL_HELP_DEFAULT)
+    if distro is not None:
+        help_text = _INSTALL_HELP_WSL % {"d": distro}
+    if preference != "auto":
+        # Not "is not installed" when an entry says why it was not used:
+        # mutool may well be installed (R3-9 row 4).
+        requested = "The %s backend was requested" % preference
+        if any(kind != "file" and (kind != "wsl_said" or setting)
+               for _n, setting, _w, _l, kind in trouble or ()):
+            requested += ' ("backend": "%s").' % preference
+        else:
+            requested += " but is not installed."
+        help_text = "%s\n\n%s" % (requested, help_text)
+    if trouble:
+        help_text = "%s\n\n%s" % (trouble_lines(trouble), help_text)
+    return help_text
+
+
+def resolve_synctex(plan):
+    """A location's synctex lookup (the tool map, H4: synctex follows the
+    same rule), on a worker: (spec or None, report, trouble, the default
+    distribution the cross step named or None). `plan`: "distro" (None for
+    this system's side), "own" its set path or None, and on Windows "cross"
+    -- for X, synctex_path when it is a Windows path -- or "maps" -- for
+    this system's side, every wsl_synctex_paths entry, read for D once D
+    has named itself. Own side first (R-CAND), then the other (R-CROSS,
+    silently, as master's drive-PDF fallback to WSL always was; with `-d`):
+    a failure in X stops it (A4), one on Windows does not (rev 7)."""
+    distro = plan.get("distro")
+    report, trouble = [], []
+    spec = find_tool("synctex", plan.get("own") or None, report=report,
+                     trouble=trouble, distro=distro)
+    if spec is not None or sys.platform != "win32":
+        return spec, report, trouble, None
+    if distro is not None:
+        if any(is_failure(reason) for reason in report):
+            return None, report, trouble, None
+        spec = find_tool("synctex", plan.get("cross") or None, report=report,
+                         trouble=trouble)
+        return spec, report, trouble, None
+    asked = []
+    named, path = default_distro_tool("synctex", asked)
+    if not named:
+        # WSL's definite "none here" is no failure (R-VERDICT): absent.
+        report.extend(reason for reason in asked
+                      if not wsl_unavailable(reason))
+        return None, report, trouble, None
+    entry_key, value = _map_entry(plan.get("maps"), "synctex", named)
+    if value:
+        if not is_wsl_override(value):
+            return None, report, trouble, named     # not looked (C3)
+        spec = find_tool("synctex", ToolPath(
+            value, "wsl_synctex_paths", entry=entry_key), report=report,
+            trouble=trouble, distro=named)
+        return spec, report, trouble, named
+    if not path:
+        return None, report, trouble, named
+    return _probe_at("synctex", wsl_argv(named, path), report), report, \
+        trouble, named
+
+
+#: What a network share's no-renderer text adds: why D's tool was not
+#: offered (R-CROSS, RL4).
+NOT_FOR_SHARES = ("WSL cannot reach a network share, so PdfPane does not "
+                  "use WSL's tools for a PDF on one.")
+
+
+def resolve(plan):
+    """One location's lookup (the tool map), on a worker: a Resolution.
+
+    `plan`, read on the UI thread when its key was taken (the settings are
+    never read here, F14): "preference"; "distro", None for this system's
+    side or WSL's X (as its PDF's path spells it); "own", its entries
+    ({name: ToolPath}, siblings included); "cross", for X the Windows
+    `*_path` entries that are Windows paths (its native candidates); and
+    "maps", for this system's side on Windows, every `wsl_*_paths` map
+    ({casefold: (key, {name: value})}), read for D once D has named
+    itself.
+
+    R-AUTO: for each backend of the preference, the own side, then the
+    other one. A `failed` own side stops its own later lookups (R-CAND,
+    C3); in X it stops everything, for the other side cannot read X's
+    files while X fails (A4, W6); on Windows the cross step goes on (rev
+    7). A failed or unavailable cross step goes on to Poppler (his Q1).
+    Off Windows there is no other side."""
+    preference = plan.get("preference", "auto")
+    distro = plan.get("distro")
+    windows = sys.platform == "win32"
+    trouble, verdicts, memo = [], [], {}
+    own_place = distro or (WINDOWS if windows else "")
+    own_failed = cross_failed = False
+    chosen = share = None
+    from_cross = False
+    for _kind, names, cls in _backends(preference):
+        if not own_failed:
+            backend, verdict, words = _attempt(cls, names, plan.get("own"),
+                                               trouble, distro)
+            verdicts.append((own_place, names[0], verdict, words))
+            if backend is not None:
+                if from_cross:
+                    share = backend         # the first own one after D's
+                else:
+                    chosen = backend
+                break
+            if verdict == FAILED:
+                own_failed = True
+                if distro is not None:
+                    break                   # A4, W6: kept with its words
+        if not windows or cross_failed or from_cross:
+            continue
+        if distro is not None:
+            backend, verdict, words = _attempt(cls, names, plan.get("cross"),
+                                               trouble)
+            place = WINDOWS
+        else:
+            backend, verdict, words, place = _from_default_distro(
+                cls, names, plan, trouble, memo)
+        verdicts.append((place, names[0], verdict, words))
+        if verdict == FAILED:
+            cross_failed = True
+        if backend is not None:
+            chosen = backend
+            if distro is not None:
+                break
+            # A Windows PDF on a network share is not WSL's to reach
+            # (R-CROSS, RL4): its answer is the first own one after this.
+            from_cross = True
+    error = None
+    if chosen is None:
+        error = _no_backend_text(preference, trouble, distro)
+    if from_cross:
+        share = (share, None if share is not None else "%s\n\n%s" % (
+            _no_backend_text(preference, trouble, distro), NOT_FOR_SHARES))
+    return Resolution(chosen, error, trouble, verdicts, share,
+                      memo.get("distro"))
 
 
 def backend_to_plain(backend):
@@ -7710,7 +8033,9 @@ def backend_from_plain(plain):
 
 
 def detect_backend(preference="auto", overrides=None, trouble=None):
-    """Return a ready Backend, or raise RendererError with install advice.
+    """Return a ready Backend for this system's own side, or raise
+    RendererError with install advice -- resolve's own step alone, as it
+    always was (on Windows the cross step is resolve's).
 
     `preference` is 'auto' | 'mupdf' | 'poppler'. Discovery costs several
     subprocesses (and a login shell on macOS), so callers should run this off
@@ -7723,42 +8048,13 @@ def detect_backend(preference="auto", overrides=None, trouble=None):
     text starts with their lines (R3-1, R3-6). The result is the same with
     or without it.
     """
-    order = {"mupdf": [("mupdf", _MUPDF_TOOLS, MuPdfBackend)],
-             "poppler": [("poppler", _POPPLER_TOOLS, PopplerBackend)]}.get(
-        preference,
-        [("mupdf", _MUPDF_TOOLS, MuPdfBackend),
-         ("poppler", _POPPLER_TOOLS, PopplerBackend)])
-
-    for _, names, cls in order:
-        tools = _gather(names, overrides, trouble)
-        if not tools:
-            continue
-        backend = cls(tools)
-        if backend.usable():
-            if cls is PopplerBackend:
-                _add_optional(backend, _POPPLER_PRINT_TOOLS, overrides)
+    entries = []
+    for _kind, names, cls in _backends(preference):
+        backend, _verdict, _words = _attempt(cls, names, overrides, entries)
+        if backend is not None:
+            if trouble is not None:
+                trouble.extend(entries)
             return backend
-        if trouble is not None:
-            override = (overrides or {}).get(names[0])
-            trouble.append((
-                names[0],
-                str(getattr(override, "setting", names[0] + "_path"))
-                if override else None,
-                str(getattr(override, "written", override))
-                if override else None,
-                str(getattr(backend, "unusable_line", "")), "unusable"))
-
-    help_text = _INSTALL_HELP.get(sys.platform, _INSTALL_HELP_DEFAULT)
-    if preference != "auto":
-        # Not "is not installed" when an entry says why it was not used:
-        # mutool may well be installed (R3-9 row 4).
-        requested = "The %s backend was requested" % preference
-        if any(kind != "file" and (kind != "wsl_said" or setting)
-               for _n, setting, _w, _l, kind in trouble or ()):
-            requested += ' ("backend": "%s").' % preference
-        else:
-            requested += " but is not installed."
-        help_text = "%s\n\n%s" % (requested, help_text)
-    if trouble:
-        help_text = "%s\n\n%s" % (trouble_lines(trouble), help_text)
-    raise RendererError(help_text)
+    if trouble is not None:
+        trouble.extend(entries)
+    raise RendererError(_no_backend_text(preference, entries))
