@@ -128,8 +128,9 @@ location is looked up on its own and every Viewer is made on its file's location
 - **R-CAND, R-CROSS, R-AUTO, R-VERDICT** (`renderer.resolve`). Own side first; on Windows then the other side, one
   hop: for X's PDFs the native candidates (the Windows paths when Windows-shaped, else the native search; a WSL-shaped
   `mutool_path` never, cand F1); for Windows PDFs WSL's default distribution D, by one spawn (`wsl.exe -e /bin/sh -c
-  'echo $WSL_DISTRO_NAME; command -v <tool>'`), D's entry when it is a WSL path, never a Windows-shaped one (C3),
-  then `-d D` and the JavaScript check. A PDF on a network share is not offered D's tool (RL4): the location keeps a
+  'echo $WSL_DISTRO_NAME; command -v <tool>'`), D's entry when it is a WSL path; a Windows-shaped one (D's pin for its
+  own PDFs) is skipped and D's PATH taken (C3; **the coordinator's call**, round 2), then `-d D` and the JavaScript
+  check. A PDF on a network share is not offered D's tool (RL4): the location keeps a
   second answer for shares. The order is R-AUTO's: own mutool, the other side's, own Poppler, the other side's. A
   distribution that fails stops its whole lookup (A4, W6); this system's own side goes on as `detect_backend` always
   did (Poppler, and on Windows the cross step, rev 7). Each place's verdict is kept (found, absent, WSL unavailable,
@@ -179,7 +180,8 @@ test_declined's X-F15-REMEDY row (now: a said sentence keeps the remedy). The F1
 **Lines that step 5 will rewrite (R-TEXT), each the smallest true one now.** On Windows a set path that does not work
 ends "Fix or clear that setting." (R-AUTO may go on to the other side, so no "will not fall back"); LOOK_AGAIN and
 SYNCTEX_LOOK_AGAIN name the maps on Windows; a WSL distribution's no-renderer text has its own install help
-(`_INSTALL_HELP_WSL`); a share with no own renderer adds NOT_FOR_SHARES; the lookup's status "looking for a PDF
+(`_INSTALL_HELP_WSL`); a share with no own renderer has its own (`INSTALL_HELP_SHARE`: a Windows tool only); the
+lookup's status "looking for a PDF
 renderer for Debian's PDFs..."; WSL's own lines name the distribution ("could not run it in Debian", "on Debian's
 PATH"), the gone tool's line too; D with no tool: "no mutool on PATH answered, and WSL's default distribution, Ubuntu,
 has none on its PATH." (D failing keeps master's search lines, still true).
@@ -212,6 +214,44 @@ bar form, F15's S1 gone).
 **Not in this step** (the build order): R-AUTO's information boxes and their note file, R-TEXT's box texts, the
 README's install section, the palette command, R-FOUND, R-REOPEN, the pick box, R-TOOLGONE's new lines, the Q-B Save
 As switch. The real-distribution checks (RG1/RG3/RG5, NixOS) are the coordinator's.
+
+### Round 2: the review's findings  *(2026-12-05; the review: `~/.claude-scratch/pdfpane/toolmap-core/review.md`)*
+
+- **F1 (class 1):** a Save As into a WSL distribution the tab's tool does not run in (a Debian tab saved as into
+  Ubuntu) left the tab on a tool that can never write the target: every later save said "found it unwritable ... save
+  again when it can be written", every read "a PdfPane bug". R-SAVEAS's reopen is not this step's, so such a Save As
+  is refused at its pre, nothing written (`viewer.unreachable`), the console naming the tool, the place and what works
+  now ("Save As inside WSL's Debian or onto a Windows drive, then copy the file there"), the marks kept. Its save-net
+  reason is **"tool reach"**, a sibling of "tool" -- my call: "tool"'s bar line names Poppler ("drawn by poppler (view
+  only)") and is R-POPSAVE's landed text; "tool reach" says "this tab's tool cannot write a file there (see the
+  console); Save As again" (said at the target, so 1c-2's rule holds: a target's line ends with a Save As).
+- **F2 (class 1, a regression):** a `\\wsl.localhost\Y\...\pdftoppm` `pdftoppm_path` gave bare `/usr/bin/pdfinfo`
+  siblings, which R-VALUE refuses: `sibling_paths` keeps a WSL UNC's spelling, so each sibling names Y.
+- **F3 (class 2):** off Windows the start is master's again (`pdfpane.rebuild_at_start`: `with_backend(rebuild_views)`),
+  discovery and attach in master's order. On Windows the per-tab wait's deferred attach (`V._rebuild_waited`) re-runs
+  rebuild_views' checks at the answer: a save opened meanwhile records the tab for its last post (D-4'') instead of a
+  Viewer made inside the gap.
+- **F4 (class 1):** on Windows the self-check's renderer verdict names its scope ("no PDF renderer for PDFs on
+  Windows"), never "on this machine" while a distribution's PDFs open with its own tools.
+- **F5:** `loaded_keyed` lets a tab that sleeps sleep before its location answers: no lookup for it.
+- **F6:** on Windows a settings change starts this system's lookup only if it was looked up before (off Windows as
+  master).
+- **F7:** a change of D's entries while this system's first lookup ran (its key's D part unknown then) re-runs it at
+  the answer.
+- **F8:** a share's no-renderer text names a Windows tool only (`INSTALL_HELP_SHARE`); attach's "no renderer yet" for
+  a location that answered with none prints that location's text on the console; D's Windows-shaped entry -- the
+  coordinator's call above.
+- **F9:** `\\?\unc\` in any case is stripped, and `//server/share` counts as a share.
+- **RG1 (the coordinator's measurement, `~/.claude-scratch/pdfpane/tool-map/rg1/README.txt`):** wsl.exe writes "wsl:
+  Failed to translate '...'" to stderr when the caller's folder or a Windows PATH entry lies in another distribution,
+  and exits 0. `without_wsl_notices` drops those lines from every wsl.exe run's stderr (run_bytes, the print runner),
+  so no reason line says them; the classifiers (`wsl_said`, `wsl_exec_failure`, the whitelist, `_gone_in_wsl`) never
+  read them.
+- **Rows added:** test_renderer TestToolMap M12, M13, F2, RG1, and T47(a), T58, R-LOC (F9) widened; toolmap_probe F5,
+  F6, M4, F7, M32, M10/M11, M5, M6, M24, F8, M26, M27, M35, M17; savenet_probe 1503 (F1, the review's 90001);
+  tool_trouble_probe tt3b (F4); boot_probe routes `rv-waiter-in-gap` (the review's, off Windows) and
+  `rv-waiter-in-gap-windows` (F3); toolpath_probe tp4 and the renderer's tp4/tp13 now expect the UNC spelling (F2).
+  Each red under its one-line revert: `~/.claude-scratch/pdfpane/toolmap-core/work/r2/reverts.out`.
 
 ## A mark's record lives in the PDF's own space: one record whichever mutool reads or writes it (R-RECT)  *(built 2026-12-04, branch `rrect`)*
 
