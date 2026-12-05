@@ -18,6 +18,7 @@ answers per distribution with a fake backend, or holds until released.
 import contextlib
 import io
 import os
+import shutil
 import sys
 import threading
 
@@ -491,5 +492,6 @@ check("T13u (R-GUARD) a .tex outside the synctex's distribution: its own "
 
 
 fresh_world(None)
+shutil.rmtree(TMP, ignore_errors=True)  # its files, as sleep_probe's
 print("\n%d failing" % len(FAIL))
 sys.exit(1 if FAIL else 0)
