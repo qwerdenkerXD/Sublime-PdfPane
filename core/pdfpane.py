@@ -56,8 +56,9 @@ def disable_auto_open():
         + (" -- %s" % unsaved if unsaved else ""))
 
 
-def offer_disable_auto_open(window):
-    """The one-click way out when there is no renderer.
+def offer_disable_auto_open(window, path=None):
+    """The one-click way out when there is no renderer (for `path`'s
+    location: the tool map's R-READERS).
 
     A modal is what the prototype did, and it fired on every PDF opened; this
     is a quick panel, dismissible with escape, shown once.
@@ -68,7 +69,7 @@ def offer_disable_auto_open(window):
     _offered_disable = True
     # A setting or a probe that kept a tool out is what to fix, not an
     # install (R3-9 row 5).
-    short = R.tool_trouble(V.discovery_trouble())
+    short = R.tool_trouble(V.discovery_trouble(path))
     items = [
         ["Keep opening PDFs in PdfPane",
          "%s -- see the console" % short if short
@@ -145,15 +146,17 @@ def unlock(window, path, proceed):
     # other threads, and "it did not ask" arrived once with nothing in the
     # console to say which hop dropped it.
     print("PdfPane: %s looks encrypted -- probing the renderer" % name)
-    # Discovery is lazy and asynchronous, so V.backend() is None for the
+    # Discovery is lazy and asynchronous, so the backend is None for the
     # first second of a session -- and the first PDF of a session is exactly
     # when someone opens one. Reading the backend straight out of the module
     # skipped the probe on that path, the tab opened without a password, and
     # the only report was a console line that scrolled away: "is encrypted
     # and needs a password", from the Viewer, with no prompt behind it.
-    # with_backend() waits for the answer instead.
+    # with_backend_for() waits for the answer instead -- the PDF's
+    # location's: the probe runs with the tool the tab will open with (the
+    # tool map's R-READERS, RL7).
     def ready():
-        back = V.backend()
+        back = V.backend_for(path)
         # No backend is a different failure with its own message; opening
         # says it.
         if back is None:
@@ -164,7 +167,7 @@ def unlock(window, path, proceed):
         # of his that did nothing, so it says K-8 (review F6).
         _check_password(window, path, back, None, proceed, acted=True)
 
-    V.with_backend(ready)
+    V.with_backend_for(path, ready)
 
 
 def _verdict(back, path, password):
@@ -283,9 +286,9 @@ def open_natively(view):
         # it (N6, _close_binary's dirty test).
         open_at(window, name)
         sublime.set_timeout(lambda: _close_binary(view), 0)
-    elif V.no_renderer():
-        V.report_no_backend()
-        offer_disable_auto_open(window)
+    elif V.no_renderer_for(name):
+        V.report_no_backend(name)
+        offer_disable_auto_open(window, name)
     else:
         adopt_loaded(view, name)
 
@@ -319,14 +322,15 @@ def adopt_loaded(view, path, password=None):
     def go():
         if not V.live(view):
             return
-        if V.backend() is None:
+        # Its location's answer (the tool map's R-READERS).
+        if V.backend_for(path) is None:
             _give_back(view, path, "no PDF renderer found")
-            V.report_no_backend()
-            offer_disable_auto_open(window)
+            V.report_no_backend(path)
+            offer_disable_auto_open(window, path)
             return
         V.attach(view, password, on_error=_adoption_failed)
 
-    V.with_backend(go)
+    V.with_backend_for(path, go)
 
 
 def _adoption_failed(view, path, message, unlockable=True):
@@ -669,14 +673,15 @@ def _front(window, explicit=None, activation=False):
 
 def _ask(window, view, path, explicit=False):
     """A new ask for the tab in front: it takes the slot, and its probe runs
-    once discovery has answered (V.with_backend; #4 c). An explicit one
+    once its PDF's location has answered, with that location's tool
+    (V.with_backend_for; #4 c; the tool map's R-READERS). An explicit one
     says "checking X" once its probe has started (#4 a): on the tab's own
     line (say_probing, ended by _unprobe or the verdict's line), copied
     only where its key is unseen (F1)."""
     ask = _SLOT[window.id()] = _Ask(window, view, path, explicit)
 
     def ready():
-        back = V.backend()
+        back = V.backend_for(path)
         if back is None:
             if _SLOT.get(window.id()) is ask:
                 _SLOT.pop(window.id(), None)
@@ -689,7 +694,7 @@ def _ask(window, view, path, explicit=False):
             V.say_probing(view, path)
             V.say_own_line(view)
 
-    V.with_backend(ready)
+    V.with_backend_for(path, ready)
 
 
 def _probe(ask, back, password):
@@ -2737,9 +2742,7 @@ class PdfPaneListener(sublime_plugin.EventListener):
         """The cause of a write that failed: a timed-out in-place save's
         own (`save_reason`, flush_pending's judgement of what it left:
         R2-1 R-C), never "changed" -- the file may be off the claim by
-        our own append; a refusal of a document of another WSL
-        distribution, its `distro_cause` (F15: "distro", "distro
-        unasked"); "changed" when the save's check found the file
+        our own append; "changed" when the save's check found the file
         changed, or when a stat once more finds it is no longer the claim
         (the declined-reload rule, design 2: a writer made mutool fail,
         vF6) -- "no eof" instead when the file does not end with %%EOF,
@@ -2752,9 +2755,6 @@ class PdfPaneListener(sublime_plugin.EventListener):
         judged = getattr(error, "save_reason", None)
         if judged:
             return judged
-        distro = getattr(error, "distro_cause", None)
-        if distro:
-            return distro
         if isinstance(error, R.ChangedOnDisk) or (
                 viewer is not None and viewer.claim is not None
                 and V.file_state(path) != viewer.claim):
@@ -6273,12 +6273,18 @@ class PdfPaneSynctexStatusCommand(sublime_plugin.WindowCommand):
         say("")
         settings = V.settings()
         say("Settings")
-        for key in ("synctex", "synctex_path"):
+        keys = ("synctex", "synctex_path")
+        if sys.platform == "win32":
+            keys += ("wsl_synctex_paths",)
+        for key in keys:
             say("  %-18s %r" % (key, settings.get(key)))
         say("")
 
-        state, spec, reason = V.synctex_probe()
-        refusal = V.synctex_refusal() if state != "present" else None
+        # The PDF this is about, whose location's synctex runs (the tool
+        # map: a SyncTeX's location is its PDF's).
+        subject = self._subject(view)
+        state, spec, reason = V.synctex_probe(subject)
+        refusal = V.synctex_refusal(subject) if state != "present" else None
         say("The binary")
         if refusal is not None:
             # A set synctex_path that is not used: its own line, never "NOT
@@ -6286,7 +6292,7 @@ class PdfPaneSynctexStatusCommand(sublime_plugin.WindowCommand):
             # PdfPane looks again.
             say("  " + R.trouble_lines([refusal]))
             if refusal[R.ENTRY_KIND] in ("refused", "unstartable"):
-                say("  " + R.SYNCTEX_LOOK_AGAIN)
+                say("  " + R.synctex_look_again())
         if state == "failed":
             # A probe that failed is not "not found" (find-all v3.15, L3).
             say("  FAILED: %s -- not kept; it is asked again next time."
@@ -6436,7 +6442,7 @@ class PdfPaneSynctexStatusCommand(sublime_plugin.WindowCommand):
             try:
                 argument = V.synctex.view_argument(
                     line, 1, V.to_tool(spec, os.path.normpath(
-                        os.path.abspath(path))))
+                        os.path.abspath(path)), pdf))
                 target = V.to_tool(spec, pdf)
                 say("  $ synctex view -i %s -o %s" % (argument, target))
                 raw, error = V.run_synctex(spec, ["view", "-i", argument,
@@ -6472,6 +6478,21 @@ class PdfPaneSynctexStatusCommand(sublime_plugin.WindowCommand):
         print(text)
         sublime.set_timeout(lambda: self._show(text), 0)
 
+    @staticmethod
+    def _subject(view):
+        """The PDF SyncTeX status is about: the tab's own, or the one a
+        .tex builds to (as its section below finds it), or None."""
+        viewer = V.for_view(view)
+        if viewer is not None:
+            return viewer.path
+        path = view.file_name() or ""
+        if not path.lower().endswith((".tex", ".ltx", ".latex", ".rnw",
+                                      ".dtx")):
+            return None
+        head = view.substr(sublime.Region(0, min(view.size(), 4096)))
+        return V.resolve_pdf(None, path, head,
+                             view.settings().get("pdf_pane_pdf"))
+
     def _why_not(self, viewer, settings, state="present"):
         """Why inverse search is not usable here; `state` is the synctex
         probe's, as "The binary" above says it."""
@@ -6484,7 +6505,7 @@ class PdfPaneSynctexStatusCommand(sublime_plugin.WindowCommand):
                     "needs MuPDF%s" % (viewer.backend.name,
                                        "; " + clause if clause else ""))
         if viewer.sync_absent or state != "present":
-            refusal = V.synctex_refusal()
+            refusal = V.synctex_refusal(viewer.path)
             if refusal is not None:
                 return ('%s (see "The binary" above)'
                         % R.tool_trouble([refusal]))
@@ -7176,9 +7197,12 @@ def plugin_loaded(handoff=None):
     V.judge_all()
     # Y on every view of every keyed buffer, before anything can save one.
     V.y_sweep()
+    # Each tab waits on its own PDF's location, which is looked up at this
+    # first need; a tab that sleeps neither waits nor starts one (the tool
+    # map's R-LOOK (a), W8: V._rebuild_one).
     if any(view.settings().get("pdf_pane_path")
            for window in sublime.windows() for view in window.views()):
-        V.with_backend(V.rebuild_views)
+        V.rebuild_views()
 
     # A changed backend preference or tool path should not need a restart.
     # Existing tabs keep the backend they opened with; close every tab of it
@@ -7209,7 +7233,8 @@ _synctex_seen = [None]
 
 def _synctex_settings():
     settings = V.settings()
-    return (settings.get("synctex"), settings.get("synctex_path"))
+    return (settings.get("synctex"), settings.get("synctex_path"),
+            settings.get("wsl_synctex_paths"))
 
 
 # restyle_all inside this callback is safe: a PdfPane setting is not a
@@ -7222,15 +7247,20 @@ def _settings_changed():
     # The tick's own settings (poll_ms, cache_budget_mb, prefetch_pages):
     # read again at their next use (#4's C1).
     V.forget_tick_settings()
-    V.discover_backend(force=True)
+    # Every location looked up so far looks again when a setting it reads
+    # changed (the tool map's R-LOOK (b)); no other ever does.
+    V.discover_all(force=True)
     # Someone who has just filled in synctex_path would otherwise keep the
     # "not found" answer for the rest of the session -- discovery is cached
     # and there is no other way to drop it. Only when a synctex setting
-    # moved: every page-appearance write lands here too (hue rev3, F9).
+    # moved: every page-appearance write lands here too (hue rev3, F9); and
+    # for a path, only the locations whose probe read what moved.
     seen = _synctex_settings()
     if seen != _synctex_seen[0]:
+        flag_moved = _synctex_seen[0] is None \
+            or seen[0] != _synctex_seen[0][0]
         _synctex_seen[0] = seen
-        V.forget_synctex()
+        V.forget_synctex(moved=not flag_moved)
     V.appearance_settings_changed()     # a hand edit counts as a choice
     # The tabs in sight only (UI A6): Sublime runs this callback inside the
     # set of every choice (as measured for Preferences' and a tab's own

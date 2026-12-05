@@ -70,8 +70,7 @@ from . import scheme
 from . import synctex
 from . import viewport
 from . import renderer as R
-from .renderer import (detect_backend, encode_png, find_tool, parse_color,
-                       png_paper,
+from .renderer import (encode_png, parse_color, png_paper,
                        resolve_appearance, APPEARANCES, ORIGINAL, SCHEME,
                        READABLE, INVERT,
                        solid_png, translucent_png, wsl_to_win)
@@ -1774,16 +1773,6 @@ def resolve_for(value, style, backend):
         parse_color(style.get("foreground"), (216, 222, 233)), backend)
 
 
-def backend():
-    """The discovered Backend, or None if discovery has not finished (or
-    found nothing -- backend_error() says which)."""
-    return _backend
-
-
-def backend_error():
-    return _backend_error
-
-
 def _tool_overrides():
     """Explicit tool paths from the settings file.
 
@@ -1810,21 +1799,466 @@ def _tool_overrides():
     return overrides
 
 
-def synctex_tool():
-    """The synctex ToolSpec, or None. Worker threads only -- it spawns.
+
+def backend():
+    """This system's own side's Backend (on Windows: the drive PDFs'), or
+    None if its discovery has not finished (or found nothing --
+    backend_error() says which). A PDF's own is backend_for(path)."""
+    return _backend
+
+
+def backend_error():
+    return _backend_error
+
+
+# ------------------------------------------------------------ the tool map
+#
+# Design rev 10.1 (~/.claude-scratch/pdfpane/tool-map/design.md and the
+# revs it keeps), step 4, the core: each PDF's tools are its location's
+# (R-LOC, renderer.location). Each location has its own discovery -- its
+# key, its run, its published answer and its waiters (R-LOOK, the rev-8
+# R-WAIT: master's machinery, keyed per location) -- looked up only when
+# this generation first needs it (an open, a wake, a heir, a restore) and
+# on a settings change whose key for it changed. THIS system's own side is
+# the location the module's globals above hold, as they always did (the
+# harness's seams and the reload's carry name them); each WSL distribution
+# on Windows is one _Location in _LOCATIONS. Off Windows there is only the
+# first, and nothing here changes what it does.
+
+
+class _Location:
+    """One WSL distribution's discovery, as the globals above are this
+    system's: `key` its casefold name (renderer.location), `name` as a
+    path spelled it (wsl.exe's `-d` ignores case), the run's state and the
+    published answer."""
+
+    def __init__(self, key, name):
+        self.key = key
+        self.name = name
+        self.backend = None
+        self.error = None
+        self.started = False
+        self.run_key = None
+        self.waiters = []
+        self.trouble = ()
+        self.published_key = None
+        self.looked_at = None
+        self.mutool_why = ""
+        self.bar_trouble = ""
+        self.share = None
+        self.verdicts = ()
+        self.cross_distro = None
+        # Its synctex probe's state, as the synctex globals are this
+        # system's (synctex_probe).
+        self.sync_spec = None
+        self.sync_probed = False
+        self.sync_failed = None
+        self.sync_refused = None
+        self.sync_gen = 0
+        self.sync_probing = None
+        self.sync_last = None
+        self.sync_key = None
+
+
+def _module_slot(name):
+    """A property over this module's global `name`: the native location's
+    state is the globals (_Native), so one code reads either kind."""
+    return property(lambda self: globals()[name],
+                    lambda self, value: globals().__setitem__(name, value))
+
+
+class _Native(_Location):
+    """This system's own side: the module's globals, as _Location's fields.
+    On Windows, the drive PDFs' and the network shares' location."""
+
+    key = R.NATIVE
+    name = ""
+    backend = _module_slot("_backend")
+    error = _module_slot("_backend_error")
+    started = _module_slot("_discovery_started")
+    run_key = _module_slot("_discovery_key")
+    waiters = _module_slot("_discovery_waiters")
+    trouble = _module_slot("_tool_trouble")
+    published_key = _module_slot("_published_key")
+    looked_at = _module_slot("_looked_at")
+    mutool_why = _module_slot("_mutool_why")
+    bar_trouble = _module_slot("_bar_trouble")
+    share = _module_slot("_share")
+    verdicts = _module_slot("_verdicts")
+    cross_distro = _module_slot("_cross_distro")
+    sync_spec = _module_slot("_synctex_spec")
+    sync_probed = _module_slot("_synctex_probed")
+    sync_failed = _module_slot("_synctex_failed")
+    sync_refused = _module_slot("_synctex_refused")
+    sync_gen = _module_slot("_synctex_gen")
+    sync_probing = _module_slot("_synctex_probing")
+    sync_last = _module_slot("_synctex_last")
+    sync_key = _module_slot("_synctex_key")
+
+    def __init__(self):
+        pass
+
+
+#: The native location's answer for a PDF on a network share (Windows
+#: only: WSL cannot reach one, R-CROSS RL4), as (backend, error), or None
+#: when it is the same as the drive PDFs'; its verdicts (R-VERDICT); the
+#: default distribution its cross step named, whose entries its key reads.
+_share = None
+_verdicts = ()
+_cross_distro = None
+#: The key the native synctex answer was probed under (synctex_probe).
+_synctex_key = None
+
+_NATIVE = _Native()
+#: Each WSL distribution's _Location by its casefold name; made at its
+#: first need, on the UI thread.
+_LOCATIONS = {}
+
+
+def location_of(path):
+    """The _Location of `path`'s PDF (R-LOC): a WSL distribution's on
+    Windows, else this system's own side. renderer.location is read through
+    the module, so a harness may give a path a distribution."""
+    key, name = R.location(path or "")
+    return location_named(key, name)
+
+
+def location_named(key, name=None):
+    """The _Location of casefold `key` (R.NATIVE: this system's), made at
+    its first need with `name`, as a path spells it."""
+    if key == R.NATIVE:
+        return _NATIVE
+    state = _LOCATIONS.get(key)
+    if state is None:
+        state = _LOCATIONS[key] = _Location(key, name or key)
+    return state
+
+
+def all_locations():
+    """This system's location, then every WSL distribution's made so far."""
+    return [_NATIVE] + list(_LOCATIONS.values())
+
+
+def answered(state):
+    """Has `state`'s discovery published an answer (a backend or none)?"""
+    return state.backend is not None or state.error is not None
+
+
+def backend_for(path):
+    """The Backend `path`'s PDF opens with: its location's published one
+    (every Viewer is made on it, the tool map's §3), the network share's
+    on Windows (R-CROSS); None when that location has not answered or
+    found none."""
+    state = location_of(path)
+    if state.share is not None and R.on_share(path):
+        return state.share[0]
+    return state.backend
+
+
+def error_for(path):
+    """Why `path`'s location found no backend, or None."""
+    state = location_of(path)
+    if state.share is not None and R.on_share(path):
+        return state.share[1]
+    return state.error
+
+
+def answered_for(path):
+    """Has `path`'s location answered?"""
+    return answered(location_of(path))
+
+
+def no_renderer_for(path):
+    """Has `path`'s location answered, with none? reader_state's read for
+    one PDF: not "not discovered yet", which waits (RT2-1)."""
+    return answered_for(path) and backend_for(path) is None
+
+
+def _map_said(setting, why):
+    """One console line for a map that is not used as written (R-VALID),
+    once per value: a settings callback re-reads it at every save of the
+    file."""
+    if (setting, why) not in _MAP_SAID:
+        _MAP_SAID.add((setting, why))
+        print("PdfPane: %s %s" % (setting, why))
+
+
+_MAP_SAID = set()
+#: The tool map's three maps, by the tool each names (R-VALID).
+MAP_SETTINGS = {"mutool": "wsl_mutool_paths",
+                "pdftoppm": "wsl_pdftoppm_paths",
+                "synctex": "wsl_synctex_paths"}
+
+
+def wsl_map(setting):
+    """One `wsl_*_paths` map as R-VALID reads it: {casefold name: (the key
+    as written, its value stripped)}. Off Windows every one is ignored
+    (R-LOC), with one line when it is set; a value that is not an object,
+    a member that is not a string, and the second of two keys that differ
+    only in case (X-MAP-CASE: the first wins) are ignored with one line
+    each. On the UI thread or a worker: it reads the settings only."""
+    value = settings().get(setting)
+    if not value:
+        return {}
+    if sys.platform != "win32":
+        _map_said(setting, "is read on Windows only, for PDFs inside WSL; "
+                  "it is ignored here")
+        return {}
+    if not isinstance(value, dict):
+        _map_said(setting, 'must be an object, like {"Debian": '
+                  '"/usr/bin/%s"}; it is ignored' % setting[4:-6])
+        return {}
+    out = {}
+    for key, member in value.items():
+        if not isinstance(member, str):
+            _map_said(setting, "'s %s entry is not a string (%r); it is "
+                      "ignored" % (key, member))
+            continue
+        fold = key.casefold()
+        if fold in out:
+            _map_said(setting, "names %s twice (%s and %s); the first is used"
+                      % (fold, out[fold][0], key))
+            continue
+        out[fold] = (key, member.strip())
+    return out
+
+
+def _entry_overrides(name, distro):
+    """`distro`'s entries for mutool and pdftoppm, with the Poppler
+    siblings on their side, as ToolPaths naming the map and the entry
+    (R-CAND for X)."""
+    overrides = {}
+    for tool in ("mutool", "pdftoppm"):
+        setting = MAP_SETTINGS[tool]
+        key, value = wsl_map(setting).get(distro.casefold(), (None, ""))
+        if not value:
+            continue
+        overrides[tool] = R.ToolPath(value, setting, entry=key)
+        if tool == "pdftoppm":
+            for sibling, path in R.sibling_paths(
+                    value, ("pdfinfo", "pdftotext", "pdftocairo")).items():
+                overrides[sibling] = R.ToolPath(path, setting, value,
+                                                entry=key)
+    return overrides
+
+
+def _plain(overrides):
+    """Overrides as a key's plain pairs."""
+    return tuple(sorted((name, str(path)) for name, path in overrides.items()))
+
+
+def _plan(state):
+    """(plan, key) of `state`'s lookup (renderer.resolve's plan), its
+    settings read once, here (F14). The key holds every setting the lookup
+    reads (R-LOOK, W2): this system's side reads "backend", mutool_path and
+    pdftoppm_path -- off Windows exactly the key it always had -- and on
+    Windows the entries of the default distribution its last answer named
+    (the cross step's); X reads "backend", its own entries and the Windows
+    paths (its native cross candidates)."""
+    preference = settings().get("backend", "auto")
+    if state.key == R.NATIVE:
+        own = _tool_overrides()
+        plan = {"preference": preference, "distro": None, "own": own}
+        key = (preference, _plain(own))
+        if sys.platform == "win32":
+            maps = {}
+            for tool in ("mutool", "pdftoppm"):
+                for fold, (written, value) in wsl_map(
+                        MAP_SETTINGS[tool]).items():
+                    maps.setdefault(fold, (written, {}))[1][tool] = value
+            plan["maps"] = maps
+            key = key + (_cross_part(maps, state.cross_distro),)
+        return plan, key
+    own = _entry_overrides(state.key, state.name)
+    cross = {name: path for name, path in _tool_overrides().items()
+             if not R.is_wsl_override(str(path))}
+    plan = {"preference": preference, "distro": state.name, "own": own,
+            "cross": cross}
+    return plan, (preference, _plain(own), _plain(cross))
+
+
+def _cross_part(maps, distro):
+    """The part of this system's key the cross step read: the named
+    default distribution's entries, or None when none was named."""
+    if not distro:
+        return None
+    _written, values = maps.get(distro.casefold(), (None, {}))
+    return tuple(sorted(values.items()))
+
+
+def discover_backend(force=False):
+    """Start this system's own discovery (discover_for)."""
+    discover_for(_NATIVE, force)
+
+
+def discover_all(force=False):
+    """A settings change: every location this generation has looked up
+    looks again when its key changed (R-LOOK b); a location never needed
+    is not looked up."""
+    for state in all_locations():
+        if state.started or state.key == R.NATIVE:
+            discover_for(state, force)
+
+
+def discover_for(state, force=False):
+    """Start `state`'s discovery on a worker thread. Idempotent.
+
+    `force` re-runs it, but only if the settings that feed it actually
+    changed: Sublime fires the settings callback on every save of the file,
+    and discovery is several subprocesses (master's guard, per location).
+    """
+    plan, key = _plan(state)
+    with _discovery_lock:
+        if state.started and (not force or key == state.run_key):
+            return
+        state.started = True
+        state.run_key = key
+    threading.Thread(target=_discover, args=(key, plan, state),
+                     daemon=True).start()
+
+
+def _discover(key, plan, state=_NATIVE):
+    resolution = None
+    error = None
+    try:
+        resolution = R.resolve(plan)
+    except Exception as e:                  # a broken PATH, a dead wsl.exe
+        error = clipboard.error_text(e)     # no dangling ": " (089)
+    if resolution is None:
+        resolution = R.Resolution(None, error, [], [])
+    sublime.set_timeout(
+        lambda: _discovered_at(state, resolution, key, plan), 0,
+        late_line=lambda: _a_command_waits(state))
+
+
+def _discovered_at(state, resolution, key, plan):
+    """A location's discovery's answer, on the UI thread: published unless
+    a newer run took the key since this one started (R3-3, S3)."""
+    _publish_for(state, resolution.backend, resolution.error,
+                 resolution.trouble, key, newest_only=True,
+                 resolution=resolution, plan=plan)
+
+
+def _discovered(found, error, trouble=(), key=None, looked_at=None):
+    """This system's discovery's answer, on the UI thread: published,
+    unless a newer discovery took the key since this one was started (R3-3,
+    S3): that one publishes and drains the waiters, so this one does
+    neither. `key` None (a harness's own answer) publishes as it is."""
+    _publish(found, error, trouble, key, looked_at, newest_only=True)
+
+
+def _publish(found, error, trouble=(), key=None, looked_at=None,
+             newest_only=False):
+    """Publish this system's backend (_publish_for): _discovered's, and
+    take_backend's with no stale check (F15, C21)."""
+    _publish_for(_NATIVE, found, error, trouble, key, looked_at, newest_only)
+
+
+def _publish_for(state, found, error, trouble=(), key=None, looked_at=None,
+                 newest_only=False, resolution=None, plan=None):
+    """Publish a location's backend and what discovery said beside it, and
+    drain its waiters. `newest_only` drops it when `key` is not the latest
+    one. With the run's `resolution`: its share answer and its verdicts,
+    and -- this system's side on Windows -- the default distribution its
+    cross step named, whose entries its key reads from now on (R-LOOK)."""
+    trouble = tuple(tuple(entry) for entry in trouble or ())
+    # Publishing the answer and draining the waiters has to be one atomic
+    # step. Assigning outside the lock leaves a window where with_backend()
+    # has already read "no answer yet" but has not yet appended itself: its
+    # callback then lands in a list nobody drains again, and because
+    # discovery is flagged as started nothing re-runs it. The tab just never
+    # opens, with no status line and no console output. The window is widest
+    # during startup, i.e. exactly when the first PDF of a session is opened.
+    with _discovery_lock:
+        if newest_only and key is not None and key != state.run_key:
+            return
+        state.backend, state.error = found, error
+        state.trouble = trouble
+        state.share = getattr(resolution, "share", None)
+        state.verdicts = tuple(tuple(verdict) for verdict in
+                               getattr(resolution, "verdicts", None) or ())
+        if resolution is not None and plan is not None and key is not None \
+                and "maps" in plan:
+            state.cross_distro = resolution.distro
+            key = key[:2] + (_cross_part(plan["maps"], resolution.distro),)
+            if newest_only:
+                state.run_key = key
+        state.published_key = key
+        state.looked_at = looked_at or time.time()
+        mutool = [entry for entry in trouble
+                  if entry[R.ENTRY_NAME] == "mutool"]
+        state.mutool_why = _mutool_why_of(mutool, key)
+        state.bar_trouble = R.tool_trouble(
+            [entry for entry in mutool if entry[R.ENTRY_SETTING] is not None])
+        waiters = list(state.waiters)
+        del state.waiters[:]
+    for callback, _late_line in waiters:
+        try:
+            callback()
+        except Exception as e:
+            print("PdfPane: deferred command failed:", e)
+
+
+def _mutool_why_of(mutool, key):
+    """Why the backend discovery published is not MuPDF, as one clause, or
+    '' (R3-4): the mutool entry's short form, or the preference the run was
+    given -- in the past tense, true while a newer discovery runs and after
+    a carry."""
+    short = R.tool_trouble(mutool)
+    if short:
+        return short + ' -- see "PdfPane: Self-check"'
+    if key is not None and key[0] == "poppler":
+        return '"backend" was "poppler" when PdfPane looked for a renderer'
+    return ""
+
+
+def discovery_trouble(path=None):
+    """The published discovery's trouble entries (renderer's shape): this
+    system's, or `path`'s location's."""
+    return (location_of(path) if path else _NATIVE).trouble
+
+
+def looked_at(path=None):
+    """When the published discovery looked (time.time()), or None."""
+    return (location_of(path) if path else _NATIVE).looked_at
+
+
+def found_now(viewer, can):
+    """The backend `viewer`'s location has found now, when it can do what
+    `can(backend)` asks and this tab's cannot, as a clause -- a tab keeps
+    the backend it opened with, and the Viewer belongs to the buffer, so
+    only closing every view of it drops it; PdfPane: Reload keeps it --
+    else ''."""
+    published = backend_for(viewer.path)
+    if published is not None and can(published) and not can(viewer.backend):
+        return ("the %s backend is found now -- close every tab of %s "
+                "and open it again to use it"
+                % (published.name, os.path.basename(viewer.path)))
+    return ""
+
+
+def synctex_tool(pdf=None):
+    """The synctex ToolSpec for `pdf` (its location's, the tool map: own
+    side, then the other one, silently as before, H4), or None. Worker
+    threads only -- it spawns. `pdf` None: this system's own side.
 
     Cached because find_tool() costs several subprocesses and, on macOS, a
-    login shell. forget_synctex() drops the cache when the settings change,
-    which is the only way a user can turn a "not found" into a "found". A
-    probe that FAILED (synctex_probe) is not cached: None now, asked again
-    by the next caller.
+    login shell. A settings change that moves what a location's probe reads
+    drops its cache (forget_synctex), which is the only way a user can turn
+    a "not found" into a "found". A probe that FAILED (synctex_probe) is
+    not cached: None now, asked again by the next caller.
     """
-    return synctex_probe()[1]
+    return synctex_probe(pdf)[1]
 
 
-def synctex_probe():
-    """(state, spec, reason) of the synctex probe, running it if nothing is
-    cached (find-all 8.2, v3.15). Worker threads only -- it spawns.
+def _sync_state(pdf):
+    return location_of(pdf) if pdf else _NATIVE
+
+
+def synctex_probe(pdf=None):
+    """(state, spec, reason) of `pdf`'s location's synctex probe, running
+    it if nothing is cached (find-all 8.2, v3.15). Worker threads only --
+    it spawns.
 
       * "present", the ToolSpec, None -- cached;
       * "absent", None, None -- no candidate answered, and none failed (a
@@ -1833,19 +2267,18 @@ def synctex_probe():
         was killed or could not start, or WSL reported an error: NOT
         cached, the next caller probes again (L3).
 
-    One probe at a time (L9): a caller that finds one running waits for
-    its result instead of starting a second. A WSL synctex's distro is not
-    asked here: to_tool and from_tool read renderer's one cache (F15)."""
-    global _synctex_probing, _synctex_last
+    One probe at a time per location (L9): a caller that finds one running
+    waits for its result instead of starting a second."""
+    state = _sync_state(pdf)
     while True:
         with _synctex_lock:
-            if _synctex_probed:
-                spec = _synctex_spec
+            if state.sync_probed:
+                spec = state.sync_spec
                 return ("present", spec, None) if spec is not None \
                     else ("absent", None, None)
-            running = _synctex_probing
+            running = state.sync_probing
             if running is None:
-                running = _synctex_probing = threading.Event()
+                running = state.sync_probing = threading.Event()
                 mine = True
             else:
                 mine = False
@@ -1853,120 +2286,178 @@ def synctex_probe():
             # The runner's own result (review 11, F5), not a guess.
             if running.wait(SYNCTEX_PROBE_WAIT):
                 with _synctex_lock:
-                    if _synctex_last is not None:
-                        return _synctex_last
+                    if state.sync_last is not None:
+                        return state.sync_last
             return "failed", None, "timed out"
         result = ("failed", None, "the probe raised")
         try:
-            result = _probe_synctex()
+            result = _probe_synctex(state)
             return result
         finally:
             with _synctex_lock:
-                _synctex_probing = None
-                _synctex_last = result
+                state.sync_probing = None
+                state.sync_last = result
             running.set()
 
 
-def _probe_synctex():
+def _synctex_plan(state):
+    """(plan, key) of a location's synctex probe (renderer.resolve_synctex
+    reads the plan): its own path setting -- synctex_path, or the
+    distribution's wsl_synctex_paths entry -- and on Windows the other
+    side's: for X, synctex_path when it is a Windows path; for this
+    system's side, every wsl_synctex_paths entry, read for the default
+    distribution once it named itself. The key is what it read."""
+    path = (settings().get("synctex_path") or "").strip()
+    if state.key == R.NATIVE:
+        plan = {"distro": None,
+                "own": R.ToolPath(path, "synctex_path") if path else None}
+        if sys.platform == "win32":
+            plan["maps"] = {fold: (written, {"synctex": value})
+                            for fold, (written, value) in
+                            wsl_map(MAP_SETTINGS["synctex"]).items()}
+            return plan, (path, _cross_part(plan["maps"], state.cross_distro))
+        return plan, (path,)
+    written, entry = wsl_map(MAP_SETTINGS["synctex"]).get(state.key,
+                                                          (None, ""))
+    plan = {"distro": state.name,
+            "own": R.ToolPath(entry, MAP_SETTINGS["synctex"], entry=written)
+            if entry else None,
+            "cross": R.ToolPath(path, "synctex_path")
+            if path and not R.is_wsl_override(path) else None}
+    return plan, (entry, path)
+
+
+def _probe_synctex(state):
     """The probe itself, by the one caller that runs it (synctex_probe).
-    It publishes only into the generation it read synctex_path in: a
+    It publishes only into the generation it read its settings in: a
     settings change while it ran (forget_synctex) leaves its result
     uncached, for its own caller only (R3-3, S2)."""
-    global _synctex_spec, _synctex_probed, _synctex_failed, _synctex_refused
     with _synctex_lock:
-        generation = _synctex_gen
-        override = (settings().get("synctex_path") or "").strip()
-    trouble = []
-    report = []
-    found = find_tool("synctex", override or None, report=report,
-                      trouble=trouble)
+        generation = state.sync_gen
+        plan, key = _synctex_plan(state)
+    found, report, trouble, distro = R.resolve_synctex(plan)
     refusal = trouble[0] if trouble else None
     failures = [reason for reason in report if R.is_failure(reason)]
     if found is None and failures:
         with _synctex_lock:
-            if generation == _synctex_gen:
-                _synctex_failed = failures[0]
-                _synctex_refused = refusal
+            if generation == state.sync_gen:
+                state.sync_failed = failures[0]
+                state.sync_refused = refusal
         return "failed", None, failures[0]
     with _synctex_lock:
-        if generation == _synctex_gen:
-            _synctex_spec, _synctex_probed = found, True
-            _synctex_failed = None
-            _synctex_refused = refusal if found is None else None
+        if generation == state.sync_gen:
+            state.sync_spec, state.sync_probed = found, True
+            state.sync_failed = None
+            state.sync_refused = refusal if found is None else None
+            if distro and state.key == R.NATIVE:
+                key = (key[0], _cross_part(plan["maps"], distro))
+            state.sync_key = key
     return ("present", found, None) if found is not None \
         else ("absent", None, None)
 
 
-def synctex_known():
-    """("present", spec) / ("absent", None) / ("unknown", None): what the
-    probe's cache says, without probing -- every UI-thread caller asks
-    this, never synctex_tool(), which spawns (find-all 8.2, v3.15, L8). A
-    failed probe reads as unknown."""
+def synctex_known(pdf=None):
+    """("present", spec) / ("absent", None) / ("unknown", None): what
+    `pdf`'s location's probe cache says, without probing -- every
+    UI-thread caller asks this, never synctex_tool(), which spawns
+    (find-all 8.2, v3.15, L8). A failed probe reads as unknown."""
+    state = _sync_state(pdf)
     with _synctex_lock:
-        if not _synctex_probed:
+        if not state.sync_probed:
             return "unknown", None
-        return ("present", _synctex_spec) if _synctex_spec is not None \
+        return ("present", state.sync_spec) if state.sync_spec is not None \
             else ("absent", None)
 
 
-def synctex_failure():
+def synctex_failure(pdf=None):
     """The last failed probe's short reason, or None."""
+    state = _sync_state(pdf)
     with _synctex_lock:
-        return _synctex_failed
+        return state.sync_failed
 
 
-def synctex_refusal():
-    """The set synctex_path's trouble entry beside the probe's "failed" or
-    "absent" (renderer's shape: name, setting, written, line, kind), or
-    None: what the SyncTeX surfaces say in place of "not found"."""
+def synctex_refusal(pdf=None):
+    """The set path's trouble entry beside the probe's "failed" or "absent"
+    (renderer's shape: name, setting, written, line, kind), or None: what
+    the SyncTeX surfaces say in place of "not found"."""
+    state = _sync_state(pdf)
     with _synctex_lock:
-        return _synctex_refused
+        return state.sync_refused
 
 
-def synctex_generation():
+def synctex_generation(pdf=None):
     """The probe cache's generation (forget_synctex bumps it)."""
+    state = _sync_state(pdf)
     with _synctex_lock:
-        return _synctex_gen
+        return state.sync_gen
 
 
-def forget_synctex():
-    global _synctex_spec, _synctex_probed, _synctex_failed, _synctex_gen
-    global _synctex_refused
-    with _synctex_lock:
-        _synctex_gen += 1
-        _synctex_spec, _synctex_probed = None, False
-        _synctex_failed = None
-        _synctex_refused = None
+def forget_synctex(moved=None):
+    """Drop the synctex answers: every location's, or -- a settings change
+    (`moved` True) -- only those whose probe's settings moved since they
+    were probed (R-LOOK's rule, for synctex: each looks again when what it
+    read changed)."""
+    for state in all_locations():
+        with _synctex_lock:
+            if moved and state.sync_probed and state.sync_key is not None:
+                if _synctex_plan(state)[1] == state.sync_key:
+                    continue
+            state.sync_gen += 1
+            state.sync_spec, state.sync_probed = None, False
+            state.sync_failed = None
+            state.sync_refused = None
+            state.sync_key = None
 
 
-def to_tool(spec, path):
+def to_tool(spec, path, pdf=None):
     """A host path, as the side synctex runs on spells it: for a WSL
-    synctex through renderer's checked translator, which refuses a PDF or
-    a .tex of another distribution than the default (F15)."""
+    synctex its distribution's (R-GUARD). A .tex outside it -- reachable
+    through pdf_pane_pdf or a magic root naming another place -- is said
+    in its own true sentence (R3, P-8); a PDF outside it cannot reach it
+    (R-LOC), and is renderer.doc_path's bug line."""
     if spec.mode != "wsl":
         return path
-    return R.wsl_doc_path(path, "synctex", "synctex_path")
+    unc = R._wsl_unc(path)
+    runs_in = spec.distro
+    if unc is not None and runs_in is not None and pdf is not None \
+            and path != pdf \
+            and unc.group(1).casefold() != runs_in.casefold():
+        raise R.Said(tex_elsewhere_said(path, unc.group(1), pdf, runs_in))
+    return R.doc_path(path, spec)
+
+
+def tex_elsewhere_said(tex, named, pdf, runs_in):
+    """R-GUARD's sentence for a .tex inside WSL's `named` and the synctex
+    of `pdf` running in `runs_in`, which cannot read it: keep them in one
+    place, or give the PDF's location a synctex that can -- a Windows one,
+    which matches a source by its last path component (MEASURED, the paths
+    attack) -- set where the PDF's location reads it."""
+    unc = R._wsl_unc(pdf)
+    if unc is not None:
+        setting = "%s' %s entry" % (MAP_SETTINGS["synctex"], unc.group(1))
+    else:
+        setting = "synctex_path"
+    return ("%s is inside WSL's %s, and the synctex for %s runs in %s, which "
+            "cannot read it: keep the PDF and its sources in one place, or "
+            "set %s to a Windows synctex"
+            % (os.path.basename(tex), named, os.path.basename(pdf), runs_in,
+               setting))
 
 
 def from_tool(spec, path, pdf=None):
-    """The reverse: a path synctex printed, back on the host's side.
+    """The reverse: a path synctex printed, back on the host's side (the
+    tool map's R-MAP, first match wins).
 
-    Only interesting on Windows, where synctex is usually the WSL binary. A
-    path under /mnt/c comes back as a drive letter; one inside WSL itself
-    needs the distro name to become a \\wsl.localhost UNC, and wsl_to_win
-    raises rather than guess if it does not have one -- which is why every
-    caller of this runs inside the worker's try/except. The name is
-    renderer's one cache, the D the same run's to_tool checked against
-    (F15 C4), asked only for a path that needs it.
-
-    A native synctex (MiKTeX or TeX Live for Windows, found first) prints
-    what TeX recorded, and for `pdf` built inside WSL that is a /home/...
-    path (R-SYNCMAP, attack6-cross C4): it maps by the PDF's own
-    distribution, never raising, so input_path's sibling fallback still
-    runs. On Windows a /mnt/<l>/... path is its drive, whatever the PDF
-    (the review's F-B1: a drive PDF built inside WSL); off Windows it is a
-    path of this system. A printed UNC path, a Windows path, and a /home/...
-    path of a PDF that is not inside WSL stay as printed.
+    A printed WSL UNC path comes back as it is; a path under /mnt/<l> as
+    its drive letter (a native synctex's: on Windows only -- off Windows it
+    is a path of this system, the review's F-B1); any other /... inside
+    the distribution the tool ran in -- its argv's `-d` -- else, for a
+    native synctex (MiKTeX or TeX Live for Windows) and a `pdf` inside
+    WSL, the PDF's own distribution (R-SYNCMAP, attack6-cross C4). A WSL
+    tool with no distribution to name (a stand-in without `-d`) has
+    wsl_to_win raise rather than guess -- every caller of this runs inside
+    the worker's try/except -- and a native one leaves the path as
+    printed, so input_path's sibling fallback still runs.
     """
     if spec.mode != "wsl":
         if sys.platform == "win32" and R._MNT_RE.match(path):
@@ -1976,9 +2467,15 @@ def from_tool(spec, path, pdf=None):
         if unc is None:
             return path
         return wsl_to_win(path, unc.group(1))
+    if R._wsl_unc(path):
+        return path
     if not path.startswith("/") or R._MNT_RE.match(path):
         return wsl_to_win(path)
-    return wsl_to_win(path, R.default_distro()[0] or None)
+    distro = spec.distro
+    if distro is None and pdf:
+        unc = R._wsl_unc(pdf)
+        distro = unc.group(1) if unc is not None else None
+    return wsl_to_win(path, distro)
 
 
 class SyncProblem(str):
@@ -2032,24 +2529,19 @@ def run_synctex(spec, args, timeout=20):
     return out, None
 
 
-def _lookup_answer(found):
+def _lookup_answer(found, pdf=None):
     """What one lookup of Find All says (find-all 8.2, v3.15), from
     _lookup_source's result -- or ("raised", the exception) -- on the
-    lookup's worker thread."""
+    lookup's worker thread. `pdf`: the list's PDF, whose location's
+    synctex it was."""
     kind = found[0]
     if kind == "raised":
         error = found[1]
-        if getattr(error, "distro_cause", None):
-            # A path of another WSL distribution (F15): PdfPane's own
-            # sentence, which the list pauses on at once -- a retry cannot
-            # change it -- and its bar form, the list's line.
-            return ("failed", str(error), "", "distro",
-                    declined.bar_said(error))
         return ("failed", sync_reason(error), str(error), None)
     if kind == "tool":
-        if synctex_known()[0] == "absent":
+        if synctex_known(pdf)[0] == "absent":
             return ("absent",)
-        failure = synctex_failure()
+        failure = synctex_failure(pdf)
         # A plain str: the answer is kept in the list's sources, which a
         # plugin reload carries as plain data (review F1). The reason's kind
         # is read from synctex_failure() where it matters (_pause_probe).
@@ -2085,48 +2577,6 @@ def sync_reason(error):
     if isinstance(error, R.RendererError):
         return "a path could not be converted for WSL"
     return "failed unexpectedly (%s)" % type(error).__name__
-
-
-def discover_backend(force=False):
-    """Start backend discovery on a worker thread. Idempotent.
-
-    `force` re-runs it, but only if the settings that feed it actually
-    changed: Sublime fires the settings callback on every save of the file,
-    and discovery is several subprocesses.
-    """
-    global _discovery_started, _discovery_key
-    # The settings are read once, here: the run is given what its key was
-    # taken from, and reads none itself (F14).
-    preference = settings().get("backend", "auto")
-    overrides = _tool_overrides()
-    # Plain text, not the ToolPaths: the key is carried across a vouched
-    # reload (carry_backend), and _require_plain takes no str subclass
-    # (toolpath F-A).
-    key = (preference,
-           tuple(sorted((name, str(path))
-                        for name, path in overrides.items())))
-    with _discovery_lock:
-        if _discovery_started and (not force or key == _discovery_key):
-            return
-        _discovery_started = True
-        _discovery_key = key
-    threading.Thread(target=_discover, args=(key, preference, overrides),
-                     daemon=True).start()
-
-
-def _discover(key, preference, overrides):
-    found, error = None, None
-    trouble = []
-    try:
-        found = detect_backend(preference, overrides, trouble)
-    except R.RendererError as e:
-        # PdfPane's own sentence, as it is; one with no message is named
-        # by its class (clipboard.error_text), never an empty line.
-        error = str(e) or clipboard.error_text(e)
-    except Exception as e:                  # a broken PATH, a dead wsl.exe
-        error = clipboard.error_text(e)     # no dangling ": " (089)
-    sublime.set_timeout(lambda: _discovered(found, error, trouble, key), 0,
-                        late_line=_a_command_waits)
 
 
 def debug(message):
@@ -2272,85 +2722,6 @@ def regap_all():
             traceback.print_exc()
 
 
-def _discovered(found, error, trouble=(), key=None, looked_at=None):
-    """A discovery's answer, on the UI thread: published, unless a newer
-    discovery took the key since this one was started (R3-3, S3): that one
-    publishes and drains the waiters, so this one does neither. `key` None
-    (a harness's own answer) publishes as it is."""
-    _publish(found, error, trouble, key, looked_at, newest_only=True)
-
-
-def _publish(found, error, trouble=(), key=None, looked_at=None,
-             newest_only=False):
-    """Publish a backend and what discovery said beside it, and drain the
-    waiters: _discovered's, and take_backend's with no stale check (F15,
-    C21). `newest_only` drops it when `key` is not the latest one."""
-    global _backend, _backend_error, _tool_trouble, _published_key
-    global _looked_at, _mutool_why, _bar_trouble
-    trouble = tuple(tuple(entry) for entry in trouble or ())
-    # Publishing the answer and draining the waiters has to be one atomic
-    # step. Assigning outside the lock leaves a window where with_backend()
-    # has already read "no answer yet" but has not yet appended itself: its
-    # callback then lands in a list nobody drains again, and because
-    # discovery is flagged as started nothing re-runs it. The tab just never
-    # opens, with no status line and no console output. The window is widest
-    # during startup, i.e. exactly when the first PDF of a session is opened.
-    with _discovery_lock:
-        if newest_only and key is not None and key != _discovery_key:
-            return
-        _backend, _backend_error = found, error
-        _tool_trouble = trouble
-        _published_key = key
-        _looked_at = looked_at or time.time()
-        mutool = [entry for entry in trouble
-                  if entry[R.ENTRY_NAME] == "mutool"]
-        _mutool_why = _mutool_why_of(mutool, _published_key)
-        _bar_trouble = R.tool_trouble(
-            [entry for entry in mutool if entry[R.ENTRY_SETTING] is not None])
-        waiters = list(_discovery_waiters)
-        del _discovery_waiters[:]
-    for callback, _late_line in waiters:
-        try:
-            callback()
-        except Exception as e:
-            print("PdfPane: deferred command failed:", e)
-
-
-def _mutool_why_of(mutool, key):
-    """Why the backend discovery published is not MuPDF, as one clause, or
-    '' (R3-4): the mutool entry's short form, or the preference the run was
-    given -- in the past tense, true while a newer discovery runs and after
-    a carry."""
-    short = R.tool_trouble(mutool)
-    if short:
-        return short + ' -- see "PdfPane: Self-check"'
-    if key is not None and key[0] == "poppler":
-        return '"backend" was "poppler" when PdfPane looked for a renderer'
-    return ""
-
-
-def discovery_trouble():
-    """The published discovery's trouble entries (renderer's shape)."""
-    return _tool_trouble
-
-
-def looked_at():
-    """When the published discovery looked (time.time()), or None."""
-    return _looked_at
-
-
-def found_now(viewer, can):
-    """The backend found now, when it can do what `can(backend)` asks and
-    this tab's cannot, as a clause -- a tab keeps the backend it opened
-    with, and the Viewer belongs to the buffer, so only closing every view
-    of it drops it; PdfPane: Reload keeps it -- else ''."""
-    if _backend is not None and can(_backend) and not can(viewer.backend):
-        return ("the %s backend is found now -- close every tab of %s "
-                "and open it again to use it"
-                % (_backend.name, os.path.basename(viewer.path)))
-    return ""
-
-
 def gone_tool(backend):
     """The backend's native tool that no longer resolves -- an absolute
     path whose file is gone, a bare name no longer on the PATH -- or None
@@ -2404,8 +2775,8 @@ def tool_gone_said(viewer, tool, n):
     F-A1), and the act that keeps the marks, worded by that and the path
     setting as it is now.
 
-    A WSL tool is looked up at each run (`wsl.exe -e`): installing it in the
-    default distribution again lets the next save write (the review's
+    A WSL tool is looked up at each run (`wsl.exe -d X -e`): installing it
+    in its distribution again lets the next save write (the review's
     F-A2). A native one is the tab's for the session: a restart reads the
     setting (or searches) again, and with hot exit on brings the tab back
     with its marks (_restart_clause). Never found_now's "close every tab
@@ -2419,11 +2790,13 @@ def tool_gone_said(viewer, tool, n):
         os.path.basename(viewer.path), name, stays)
     if tool.mode == "wsl":
         exe = tool.argv[-1]
+        # The distribution it runs in, from its argv's -d (the tool map).
+        distro = getattr(tool, "distro", None) or "WSL"
         if exe.startswith("/"):
-            where = "%s in your default WSL distribution" % exe
+            where = "%s in %s" % (exe, distro)
             remedy = "put a %s at that path again, then save again" % name
         else:
-            where = "on the PATH of your default WSL distribution"
+            where = "on %s's PATH" % distro
             remedy = "install %s there, then save again" % name
         if setting:
             where += ", set in %s" % setting
@@ -2467,19 +2840,21 @@ def view_only_said(viewer):
     """The console's line for a save of marks this tab's backend cannot
     write (R-POPSAVE, SA6-4; savenet's "tool"), with what can, R3-4's way:
     the setting or the trouble that kept mutool out, else "install mutool
-    for that". Where a backend that can is found now, it says only that
-    this tab keeps its own: found_now's "close every tab ... and open it
-    again" would drop these marks. Each ends with the restart route
-    (_restart_clause; the review's F-A3)."""
+    for that". Where a backend that can is found now (for this PDF's
+    location), it says only that this tab keeps its own: found_now's
+    "close every tab ... and open it again" would drop these marks. Each
+    ends with the restart route (_restart_clause; the review's F-A3)."""
     can = lambda backend: backend.supports_annotations     # noqa: E731
     restart = _restart_clause(len(viewer.pending))
     if found_now(viewer, can):
         clause = ("the %s backend is found now, but this tab keeps the %s "
                   "backend it opened with; %s" % (
-                      _backend.name, viewer.backend.name, restart))
+                      backend_for(viewer.path).name, viewer.backend.name,
+                      restart))
     else:
         # The review's F-A3: the restart route, as tool_gone_said names it.
-        clause = "%s; %s%s" % (_mutool_why or "install mutool for that",
+        clause = "%s; %s%s" % (location_of(viewer.path).mutool_why
+                               or "install mutool for that",
                                "then " if _hot_exit_on() else "", restart)
     return ("PdfPane: %s is drawn by %s (view only), which cannot write "
             "annotations; %s" % (os.path.basename(viewer.path),
@@ -2488,56 +2863,92 @@ def view_only_said(viewer):
 
 def backend_clause(viewer, can):
     """Why this tab's backend cannot do what `can(backend)` asks (R3-4): the
-    backend found now (found_now), else why the published one is not MuPDF,
-    or ''."""
-    return found_now(viewer, can) or _mutool_why
+    backend found now (found_now), else why the one its location published
+    is not MuPDF, or ''."""
+    return found_now(viewer, can) or location_of(viewer.path).mutool_why
 
 
-def _a_command_waits():
-    """Does a command's callback wait for discovery's answer?"""
+def _a_command_waits(state=None):
+    """Does a command's callback wait for a location's answer (this
+    system's when `state` is None)?"""
+    state = state or _NATIVE
     with _discovery_lock:
-        return any(late_line for _callback, late_line in _discovery_waiters)
+        return any(late_line for _callback, late_line in state.waiters)
 
 
 def with_backend(callback, late_line=False):
-    """Run `callback()` on the UI thread once discovery has an answer.
+    """with_backend_for this system's own side (its drive PDFs on
+    Windows)."""
+    _with_state(_NATIVE, callback, late_line)
 
-    Commands use this instead of touching detect_backend themselves, so a
+
+def with_backend_for(path, callback, late_line=False):
+    """Run `callback()` on the UI thread once `path`'s location has an
+    answer (R-LOOK (a): looked up at this first need).
+
+    Commands use this instead of touching discovery themselves, so a
     command invoked in the first second after startup waits rather than
     freezing the UI or reporting a renderer that is merely not found *yet*.
     A command's own callback passes `late_line`: if this generation stops
-    before it runs, that says so (round-2 F2 (b)).
-    """
+    before it runs, that says so (round-2 F2 (b)). Posted even when the
+    location has answered (master's own waiters keep that)."""
+    _with_state(location_of(path), callback, late_line)
+
+
+def _with_state(state, callback, late_line):
     with _discovery_lock:
-        answered = _backend is not None or _backend_error is not None
-        if not answered:
-            _discovery_waiters.append((callback, late_line))
-    if answered:
+        done = answered(state)
+        if not done:
+            state.waiters.append((callback, late_line))
+    if done:
         sublime.set_timeout(callback, 0, late_line=late_line)
         return
-    sublime.status_message("PdfPane: looking for a PDF renderer...")
-    discover_backend()
+    sublime.status_message(_looking_line(state))
+    discover_for(state)
+
+
+def _looking_line(state):
+    """The status line while a location is looked up."""
+    if state.key == R.NATIVE:
+        return "PdfPane: looking for a PDF renderer..."
+    return "PdfPane: looking for a PDF renderer for %s's PDFs..." % state.name
+
+
+def when_answered(path, callback):
+    """`callback()` now, inline, when `path`'s location has answered -- the
+    common case -- else once it has, through with_backend_for (the tool
+    map's W4: a wake, a heir and a restored tab attach inline as before,
+    and wait only for a location not looked up yet). True when it ran."""
+    if answered_for(path):
+        callback()
+        return True
+    with_backend_for(path, callback)
+    return False
 
 
 def no_renderer():
-    """Has discovery answered, with none? reader_state's read: not "not
-    discovered yet", which waits (RT2-1)."""
+    """Has this system's discovery answered, with none? reader_state's read
+    for one PDF is no_renderer_for."""
     return _backend is None and _backend_error is not None
 
 
-def report_no_backend():
+def report_no_backend(path=None):
     """Non-destructive failure: status bar, console, and a way out. What
     kept a tool from being used is said first (R3-9 rows 2-3), and when to
-    expect a new look (R3-6)."""
-    short = R.tool_trouble(_tool_trouble)
+    expect a new look (R3-6). `path`: the PDF whose location found none
+    (this system's side when None)."""
+    state = location_of(path) if path else _NATIVE
+    trouble = state.trouble
+    error = error_for(path) if path else state.error
+    short = R.tool_trouble(trouble)
     if short:
         sublime.status_message(
             "PdfPane: no PDF renderer -- %s; see the console (ctrl+`)" % short)
     else:
         sublime.status_message(
             "PdfPane: no PDF renderer found -- see the console (ctrl+`)")
-    again = ("\n" + R.LOOK_AGAIN) if R.look_again_said(_tool_trouble) else ""
-    print("PdfPane: no PDF renderer found.\n" + (_backend_error or "") +
+    again = ("\n" + R.look_again()) if R.look_again_said(trouble) else ""
+    print("PdfPane: no PDF renderer found.\n" + (error or "") +
           again + "\n\nTo stop PdfPane taking over .pdf tabs, run "
           "'PdfPane: Disable auto-open' from the command palette.")
 
@@ -2600,12 +3011,13 @@ def reader_state(view):
     wake_buffer(view, "a print")
     viewer = for_view(view)
     if viewer is None:
-        if _backend is None and _backend_error is not None:
-            return "no renderer"
         path = view.settings().get("pdf_pane_path") if view else None
+        # Its PDF's location's answer (R-READERS).
+        if no_renderer_for(path):
+            return "no renderer"
         if path and not os.path.isfile(path):
             return "missing"
-        if _backend is None:
+        if backend_for(path) is None:
             return "loading"
         return "not open"
     if viewer.layout is None:
@@ -4284,6 +4696,8 @@ class Viewer:
         # Opens waiting for this Viewer's landing (W3, AS-11): run, posted,
         # once its load lands.
         self._landing_waiters = []
+        # A wake waiting for its location's lookup (wake): one at a time.
+        self._waking = False
         self._xml_urgent = []       # interactive requests, drained first
         self._xml_want = []         # background requests for visible pages
         # Pages split out of a batch that came back unreadable as a batch,
@@ -4775,10 +5189,33 @@ class Viewer:
         woken load's failure handler is _kept: a tab he chose to look at is
         never closed by a failure (his question 1). `by_him` (W1, W3):
         the new Viewer is not `restored` -- a real activation, so the find
-        panel's half is not owed (AS-7)."""
-        if not self.asleep or self._closed:
+        panel's half is not owed (AS-7).
+
+        The tool map (R-LOOK (a), W4): a tab that slept before its
+        location was looked up wakes once it is. Till then the asleep
+        Viewer stays registered, asleep -- one wake pending (RL3) -- so an
+        open meanwhile queues its ending on it (after_landing), which the
+        woken Viewer takes over (_woken)."""
+        if not self.asleep or self._closed or self._waking:
             return None
         if not live(self.view):
+            return None
+        if not answered_for(self.path):
+            self._waking = True
+            with_backend_for(self.path, lambda: self._woken(why, by_him))
+            return None
+        return self._woken(why, by_him)
+
+    def _woken(self, why, by_him):
+        """wake's steps, its location answered (inline, or once it has).
+        The opens that waited on this asleep Viewer go to the woken one's
+        landing; with none -- missing, stuck, made late, or closed meanwhile
+        (the deferred re-check: CLOSED, live) -- each is posted, as close()
+        posts them, and says its own line then (W9a)."""
+        self._waking = False
+        if not self.asleep or self._closed or not live(self.view) \
+                or self.view.id() in CLOSED:
+            self._post_landing_waiters()
             return None
         _on_error, carry = self.asleep
         self.asleep = None
@@ -4790,8 +5227,16 @@ class Viewer:
         if carry is not None:
             _carried[self.view.id()] = carry
         print("PdfPane: %s woke (%s)" % (os.path.basename(self.path), why))
-        return attach(self.view, on_error=_kept,
-                      restored=self.restored and not by_him, sleep=False)
+        woken = attach(self.view, on_error=_kept,
+                       restored=self.restored and not by_him, sleep=False)
+        waiting, self._landing_waiters = self._landing_waiters, []
+        for fn in waiting:
+            if woken is not None and not woken.layout \
+                    and not woken._closed:
+                woken.after_landing(fn)
+            else:
+                sublime.set_timeout(fn, 0)
+        return woken
 
     def after_landing(self, fn):
         """`fn` once this Viewer's load lands, posted (W3, AS-11): an
@@ -10004,12 +10449,6 @@ class Viewer:
             # the claim, else nothing is written and the save net refuses
             # with reason "changed"; W1 checks again inside its hold.
             self._check_claim()
-            # F15 rule 3: in WSL the one write that can reach another
-            # distribution's file asks which distribution is the default
-            # now, and a document of another is refused before the run
-            # (OtherDistro, the save net's "distro" or "distro unasked").
-            # A drive path never asks; a Save As writes a drive copy.
-            self.backend.check_document(target)
             # R2-1 R-C: the file just before the run, PdfPane's own, never
             # the claim (`expect` is None while claim_gen is 0): what a
             # run that ran out of time without SAVED left is judged
@@ -11094,12 +11533,12 @@ class Viewer:
         unknown again, and the next worker lookup probes (v3.15)."""
         return (self.__dict__.get("_sync_absent", False)
                 and self.__dict__.get("_sync_absent_gen")
-                == synctex_generation())
+                == synctex_generation(self.path))
 
     @sync_absent.setter
     def sync_absent(self, value):
         self._sync_absent = bool(value)
-        self._sync_absent_gen = synctex_generation()
+        self._sync_absent_gen = synctex_generation(self.path)
 
     def has_sidecar(self):
         """Does this document have SyncTeX data beside it that PdfPane may
@@ -11112,7 +11551,7 @@ class Viewer:
     def tool_absent(self):
         """Is synctex known to be absent: the probe's cache says so, or the
         load's own probe found none (v3.15, L7). Reads the cache only."""
-        return self.sync_absent or synctex_known()[0] == "absent"
+        return self.sync_absent or synctex_known(self.path)[0] == "absent"
 
     def sync_usable(self):
         """Could inverse search work here at all?
@@ -11357,15 +11796,15 @@ class Viewer:
         if not self.sync_usable():
             return
         if at_load:
-            if synctex_known()[0] != "unknown":
+            if synctex_known(self.path)[0] != "unknown":
                 return
         elif self.index_state != "absent":
             return
         gen = self.doc_gen
 
         def probe():
-            generation = synctex_generation()
-            state = synctex_probe()[0]
+            generation = synctex_generation(self.path)
+            state = synctex_probe(self.path)[0]
             self._post(gen, lambda: self._sync_ready(state, generation))
 
         threading.Thread(target=probe, daemon=True).start()
@@ -11395,7 +11834,7 @@ class Viewer:
         says it."""
         if self._sync_ready_said or self.index_state != "complete" \
                 or not self.has_text or not self.sync_usable() \
-                or synctex_known()[0] != "present":
+                or synctex_known(self.path)[0] != "present":
             return
         self._sync_ready_said = True
         self._set_sync_status(
@@ -11466,7 +11905,7 @@ class Viewer:
         # unguarded exception on a worker thread is a console traceback and a
         # keypress that did nothing, which is the worst of both.
         try:
-            spec = synctex_tool()
+            spec = synctex_tool(self.path)
             if spec is None:
                 return self._post(gen, lambda: self._sync_missing_tool(
                     loud, tell_source))
@@ -11478,7 +11917,7 @@ class Viewer:
             out, error = run_synctex(
                 spec, ["view",
                        "-i", synctex.view_argument(line, column,
-                                                   to_tool(spec, tex_path)),
+                                                   to_tool(spec, tex_path, self.path)),
                        "-o", to_tool(spec, self.path)])
             records = synctex.parse_view(out)
             untagged = synctex.no_tag(out)
@@ -11557,13 +11996,13 @@ class Viewer:
         probe that FAILED says so, and is asked again next time (L3); a set
         synctex_path that does not work says that, never "not found" or
         "set synctex_path" (R3-7)."""
-        failure = synctex_failure()
-        if failure is not None and synctex_known()[0] != "absent":
+        failure = synctex_failure(self.path)
+        if failure is not None and synctex_known(self.path)[0] != "absent":
             _console_detail(failure)
             return self._forward_line(
                 "PdfPane: SyncTeX failed%s" % declined.reason(failure),
                 tell_source)
-        refusal = synctex_refusal()
+        refusal = synctex_refusal(self.path)
         if refusal is not None:
             return self._sync_cannot(
                 "tool",
@@ -11918,7 +12357,7 @@ class Viewer:
         sidecar, else ("found", hit, path, error, stale, said): rule R's
         verdict, a plain bool and its sentence. Raises what the tool's
         plumbing raises. Inverse search's and Find All's."""
-        spec = synctex_tool()
+        spec = synctex_tool(self.path)
         if spec is None:
             return ("tool",)
         sidecar = synctex.newest_sidecar(self.path)
@@ -12770,7 +13209,7 @@ class Viewer:
                 found = self._lookup_source(row.page, sx, sy)
             except Exception as e:
                 found = ("raised", e)
-            result = _lookup_answer(found)
+            result = _lookup_answer(found, self.path)
             sublime.set_timeout(lambda: answer(result), 0)
 
         threading.Thread(target=run, daemon=True).start()
@@ -13936,11 +14375,13 @@ class Viewer:
         """
         if self.backend.supports_stext:
             return ()
-        # The setting that kept mutool out, stored when discovery published
-        # (R3-5): the poll reads one string, which changes only then.
+        # The setting that kept mutool out, stored when its location's
+        # discovery published (R3-5): the poll reads one string, which
+        # changes only then.
         note = self.backend.name
-        if _bar_trouble:
-            note += "; " + _bar_trouble
+        bar_trouble = location_of(self.path).bar_trouble
+        if bar_trouble:
+            note += "; " + bar_trouble
         return ("view only (%s)" % note,)
 
     def announce_backend(self):
@@ -15817,12 +16258,14 @@ def _open_pdf(window, path, transient, on_ready, password=None,
                 on_ready()
         return
 
-    if _backend is None:
-        if _backend_error is not None:
-            report_no_backend()
+    # Its location's tool (R-READERS): looked up at this first need.
+    back = backend_for(path)
+    if back is None:
+        if answered_for(path):
+            report_no_backend(path)
             return
-        with_backend(lambda: _open_pdf(window, path, transient, on_ready,
-                                       password, add_to_selection))
+        with_backend_for(path, lambda: _open_pdf(
+            window, path, transient, on_ready, password, add_to_selection))
         return
 
     if not os.path.isfile(path):
@@ -15834,7 +16277,7 @@ def _open_pdf(window, path, transient, on_ready, password=None,
         | (sublime.ADD_TO_SELECTION if add_to_selection else 0))
     view.set_name(os.path.basename(path))
     prepare_view(view, path)
-    viewer = Viewer(view, path, _backend, password=password)
+    viewer = Viewer(view, path, back, password=password)
     VIEWERS[view.id()] = viewer
     # Sublime never read this buffer from the PDF (new_file + retarget), so
     # it records no state that matches it. Before F1 that state would box
@@ -15988,9 +16431,10 @@ def loaded_keyed(view):
         # A keyed tab Sublime read -- a restart's tab still reading at
         # rebuild_views, a project's -- is restored, never an open of his:
         # its landing owes the find panel's half (findui.viewer_ready).
-        with_backend(lambda: attach(view, on_error=_open_failed,
-                                    restored=True)
-                     if view.is_valid() else None)
+        with_backend_for(view.settings().get("pdf_pane_path"),
+                         lambda: attach(view, on_error=_open_failed,
+                                        restored=True)
+                         if view.is_valid() else None)
 
 
 def _open_failed(view, path, message, unlockable=True, closer=None):
@@ -16085,11 +16529,21 @@ def rebuild_views():
 
 def _rebuild_one(view):
     """rebuild_views' work for one view, and the post's for a view it
-    passed by while its buffer was saving (D-4''')."""
-    if view.settings().get("pdf_pane_path") and view.id() not in VIEWERS:
+    passed by while its buffer was saving (D-4''').
+
+    The tool map (W8): each tab waits on its own location -- inline when
+    that has answered, as always -- and one that will sleep neither waits
+    nor starts a lookup (attach tests the sleep first)."""
+    path = view.settings().get("pdf_pane_path")
+    if path and view.id() not in VIEWERS:
         if not view.get_status(SAVE_STATUS):
             clear_save_status(view)
         keep_dirty(view)
+    if path and not answered_for(path) and not _sleeps(view):
+        with_backend_for(path, lambda: attach(
+            view, on_error=_open_failed, restored=True)
+            if view.id() not in CLOSED and live(view) else None)
+        return
     attach(view, on_error=_open_failed, restored=True)
 
 
@@ -16138,8 +16592,9 @@ def keep_dirty(view):
 def reopen(view):
     """PdfPane: Reload on a keyed tab with no Viewer: attach it again,
     keeping the tab whatever the load says."""
-    with_backend(lambda: attach(view, on_error=_kept)
-                 if view.is_valid() else None)
+    with_backend_for(view.settings().get("pdf_pane_path"),
+                     lambda: attach(view, on_error=_kept)
+                     if view.is_valid() else None)
 
 
 def may_close(view):
@@ -16264,7 +16719,12 @@ def attach(view, password=None, unlockable=True, on_error=None,
         # its tab is open (E10K).
         _lists_parked_gone(_buffer_key(view), listing.MISSING)
         return None
-    if _backend is None:
+    # Its location's tool (R-READERS). A restored tab that will sleep is
+    # tested before its location's answer: it neither waits nor starts a
+    # lookup (the tool map's W8, R12); its wake meets the location.
+    back = backend_for(path)
+    if back is None and not (restored and sleep and not answered_for(path)
+                             and _sleeps(view)):
         message = ("PdfPane: no renderer yet for %s -- see the "
                    "console" % os.path.basename(path))
         print("%s (%s)" % (message, path))
@@ -16280,7 +16740,7 @@ def attach(view, password=None, unlockable=True, on_error=None,
         return _sleep(view, path, on_error or _open_failed, carry)
     if password is None and carry is not None:
         password = carry.get("password")
-    viewer = Viewer(view, path, _backend, password=password)
+    viewer = Viewer(view, path, back, password=password)
     # rebuild_views' tab (a restart's, a plugin reload's): its landing owes
     # the find panel's half (findui.viewer_ready).
     viewer.restored = restored
@@ -16315,7 +16775,9 @@ def _sleep(view, path, on_error, carry):
     writer a load uses, read-only lifted around it; the tab is scratch
     (prepare_view: no marks), so it stays clean. The tick is started (AS-5):
     S is what wakes a tab shown without an activation (W2)."""
-    viewer = Viewer(view, path, _backend)
+    # Its location's tool, or None while its location is not looked up:
+    # the wake attaches with the answer (R-ASLEEP).
+    viewer = Viewer(view, path, backend_for(path))
     viewer.restored = True
     viewer._stored_identity = savenet.identity_of_text(
         view.settings().get("pdf_pane_identity"))
@@ -17665,16 +18127,27 @@ def finish_hand_over(heir, password, place=None):
     attaches the heir, and the heir's own on_pre_close in the same close
     closes that Viewer again (declared: F6). `place`: the heir's own place
     in the Viewer that let go (taken_place), so the view he keeps keeps its
-    history (V7)."""
-    viewer = attach(heir, password, on_error=_kept)
-    if viewer is not None and place is not None:
-        viewer.tab_place.take(place)
-        # And the sync line the Viewer that let go said on it (F1 of the
-        # bar-line review): its expiry and its stamps go on here.
-        viewer.take_sync_lines(place.viewer)
-    # The heir's line was written while it was a clone ("its other tab");
-    # it is the tab now (kept-attack-v36 4).
-    refresh_save_status(heir)
+    history (V7).
+
+    The tool map (W4, RL8): inline when the heir's location has answered,
+    as always -- the original was loaded, so it has -- else whole, with its
+    place and sync lines, once it has; that deferred run first re-checks
+    the heir is still open (CLOSED, live: 4213's is_valid() answers True
+    for a closed view, R17)."""
+
+    def finish():
+        if heir.id() in CLOSED or not live(heir):
+            return
+        viewer = attach(heir, password, on_error=_kept)
+        if viewer is not None and place is not None:
+            viewer.tab_place.take(place)
+            # And the sync line the Viewer that let go said on it (F1 of
+            # the bar-line review): its expiry and its stamps go on here.
+            viewer.take_sync_lines(place.viewer)
+        # The heir's line was written while it was a clone ("its other
+        # tab"); it is the tab now (kept-attack-v36 4).
+        refresh_save_status(heir)
+    when_answered(heir.settings().get("pdf_pane_path"), finish)
 
 
 # The ids of views whose on_close has come: 4213 answers is_valid() True for
@@ -18482,7 +18955,8 @@ def plain_view(window, name, closing=()):
                 and not view.settings().get("pdf_pane_path") \
                 and for_view(view) is None and adoptable(view, closing) \
                 and not view.is_loading() and os.path.isfile(name) \
-                and not no_renderer() and find_view(window, name) is None:
+                and not no_renderer_for(name) \
+                and find_view(window, name) is None:
             return view
     return None
 
@@ -18874,58 +19348,86 @@ def take_closed(carry):
 
 
 def carry_backend():
-    """C-3': the renderer discovery found, for a vouched reload; the next
-    generation keeps it only if its renderer.py is the one that found it
-    (take_backend)."""
-    if _backend is None or _discovery_key is None:
+    """C-3': the renderer each location's discovery found, for a vouched
+    reload; the next generation keeps them only if its renderer.py is the
+    one that found them (take_backend). A location that found none is not
+    carried: the next generation looks again."""
+    places = []
+    for state in all_locations():
+        if state.backend is None or state.run_key is None:
+            continue
+        share = None
+        if state.share is not None:
+            share = [R.backend_to_plain(state.share[0])
+                     if state.share[0] is not None else None, state.share[1]]
+        # "run_key" is the latest discovery's, as before, so the next
+        # generation re-discovers on exactly today's triggers (F15); the
+        # published run's own key, its trouble, its verdicts and its time
+        # go beside it (R3-3, the tool map's "the carry").
+        places.append({"key": state.key, "name": state.name,
+                       "backend": R.backend_to_plain(state.backend),
+                       "run_key": _plain_key(state.run_key),
+                       "published_key": _plain_key(state.published_key),
+                       "trouble": [list(entry) for entry in state.trouble],
+                       "verdicts": [list(v) for v in state.verdicts],
+                       "share": share,
+                       "cross_distro": state.cross_distro,
+                       "looked_at": state.looked_at})
+    if not places:
         return None
-    # "key" is the latest discovery's, as before, so the next generation
-    # re-discovers on exactly today's triggers (F15); the published run's
-    # own key, its trouble and its time go beside it (R3-3).
-    return {"backend": R.backend_to_plain(_backend),
-            "key": _plain_key(_discovery_key),
-            "published_key": _plain_key(_published_key),
-            "trouble": [list(entry) for entry in _tool_trouble],
-            "looked_at": _looked_at,
-            "renderer": RENDERER_STAMP}
+    return {"locations": places, "renderer": RENDERER_STAMP}
 
 
 def _plain_key(key):
-    """A discovery key as the carry's plain lists, or None."""
+    """A discovery key as the carry's plain lists, or None: the preference,
+    then each part's pairs (or None)."""
     if key is None:
         return None
-    preference, overrides = key
-    return [preference, [list(pair) for pair in overrides]]
+    return [key[0]] + [None if part is None else [list(pair) for pair in part]
+                       for part in key[1:]]
 
 
 def _key_of(plain):
     """The discovery key a carry's plain lists name, or None."""
     if plain is None:
         return None
-    preference, overrides = plain
-    return (preference, tuple(tuple(pair) for pair in overrides))
+    return (plain[0],) + tuple(
+        None if part is None else tuple(tuple(pair) for pair in part)
+        for part in plain[1:])
 
 
 def take_backend(carry):
-    """Publish a carried backend as discovery would, made of this
-    generation's renderer classes; no discovery, no usable() (it was found
-    usable). Not when renderer.py changed since: then discovery runs."""
-    global _discovery_started, _discovery_key
+    """Publish each carried location's backend as discovery would, made of
+    this generation's renderer classes; no discovery, no usable() (it was
+    found usable). Not when renderer.py changed since: then discovery
+    runs."""
     if not carry or RENDERER_STAMP is None \
             or carry.get("renderer") != RENDERER_STAMP:
         return
-    try:
-        found = R.backend_from_plain(carry["backend"])
-        key = _key_of(carry["key"])
-        published = _key_of(carry.get("published_key"))
-        trouble = [tuple(entry) for entry in carry.get("trouble") or ()]
-    except Exception as e:
-        print("PdfPane: the reload's renderer was dropped (%s)" % e)
-        return
-    with _discovery_lock:
-        _discovery_started = True
-        _discovery_key = key
-    # As discovery would publish it, with no stale check: a carry inside a
-    # discovery's window is published as before (F15, C21).
-    _publish(found, None, trouble, published, carry.get("looked_at"))
+    for place in carry.get("locations") or ():
+        try:
+            found = R.backend_from_plain(place["backend"])
+            key = _key_of(place["run_key"])
+            published = _key_of(place.get("published_key"))
+            trouble = [tuple(entry) for entry in place.get("trouble") or ()]
+            share = place.get("share")
+            if share is not None:
+                share = (R.backend_from_plain(share[0])
+                         if share[0] is not None else None, share[1])
+            resolution = R.Resolution(
+                found, None, trouble,
+                [tuple(v) for v in place.get("verdicts") or ()], share,
+                place.get("cross_distro"))
+        except Exception as e:
+            print("PdfPane: the reload's renderer was dropped (%s)" % e)
+            continue
+        state = location_named(place["key"], place.get("name"))
+        with _discovery_lock:
+            state.started = True
+            state.run_key = key
+            state.cross_distro = place.get("cross_distro")
+        # As discovery would publish it, with no stale check: a carry inside
+        # a discovery's window is published as before (F15, C21).
+        _publish_for(state, found, None, trouble, published,
+                     place.get("looked_at"), resolution=resolution)
 

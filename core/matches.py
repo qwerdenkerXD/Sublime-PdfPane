@@ -144,10 +144,6 @@ PAUSED = {
     "setting_probe": ("%s (%%s)" + R.SEE_SYNCTEX_STATUS
                       + ", then Find All again"),
     "failures": "lookups failed (%s) -- Find All again to retry",
-    # A PDF or .tex of another WSL distribution than synctex's (F15): the
-    # refusal's own sentence in its bar form, its ways out on the console;
-    # no retry, which cannot help.
-    "distro": "%s",
 }
 #: A row's label, frozen or not: what a run's place is read from.
 _LABEL_AT = re.compile(r"p\. (\d+)(?: \(old\))?:")
@@ -1532,24 +1528,33 @@ class List(listing.Holder):
         return (self.attempts.get(index, 0) < ROW_ATTEMPTS
                 and now - self.failed_at.get(index, now) >= RETRY_GAP_S)
 
-    def _pause_for(self, cause, reason=None, said=None, whole=None):
+    def _pause_for(self, cause, reason=None, said=None):
         """The list's lookups paused, its source-links line saying why, and
         one console line (v3.15). `said`: its text, when composed now (a
-        set synctex_path's), else PAUSED's. `whole`: the console's text,
-        where the line has a sentence's bar form (F15's)."""
+        set synctex_path's), else PAUSED's."""
         if self.pause == (cause, reason):
             return
         self.pause = (cause, reason)
         self.pause_said = said if said is not None else PAUSED[cause]
         print("PdfPane: Find All's source links paused -- %s"
-              % (whole if whole is not None else self._pause_text()))
+              % self._pause_text())
         self._say()
+
+    def _pdf(self):
+        """The list's PDF -- its PDF view's key -- whose location's synctex
+        its lookups run (the tool map: a SyncTeX's location is its PDF's),
+        or None."""
+        for window in sublime.windows():
+            for view in window.views():
+                if view.id() == self.pdf_view_id:
+                    return view.settings().get("pdf_pane_path")
+        return None
 
     def _pause_absent(self):
         """The probe found no synctex to run: paused on the set synctex_path
         that does not work, when there is one, else on "tool" -- the one
         place this choice is made (R3-7, F3)."""
-        refusal = V.synctex_refusal()
+        refusal = V.synctex_refusal(self._pdf())
         if refusal is None:
             return self._pause_for("tool")
         self._pause_for("setting",
@@ -1560,7 +1565,8 @@ class List(listing.Holder):
         (its short form, and the reason unless that already says it, C23),
         else on what failed -- WSL's own diagnostic keeps "probe", anything
         else did not answer (R3-7)."""
-        refusal = V.synctex_refusal()
+        pdf = self._pdf()
+        refusal = V.synctex_refusal(pdf)
         if refusal is not None:
             short = R.tool_trouble([refusal])
             if refusal[R.ENTRY_KIND] == "unstartable":
@@ -1568,7 +1574,7 @@ class List(listing.Holder):
             else:
                 said = PAUSED["setting_probe"] % short
             return self._pause_for("setting_probe", reason, said)
-        if R.reason_kind(V.synctex_failure()) == "wsl_said":
+        if R.reason_kind(V.synctex_failure(pdf)) == "wsl_said":
             return self._pause_for("probe", reason)
         self._pause_for("probe_failed", reason)
 
@@ -1590,10 +1596,8 @@ class List(listing.Holder):
     def _failed(self, index, answer):
         """A failed lookup of row `index`: kept as failed, counted, said on
         the console once per reason per list, and the list paused at the
-        bound, or at once for the sidecar gone or a path of another WSL
-        distribution (F15)."""
-        _kind, reason, detail, cause, brief = (tuple(answer)
-                                               + (None,) * 3)[:5]
+        bound, or at once for the sidecar gone."""
+        _kind, reason, detail, cause = (tuple(answer) + (None,) * 2)[:4]
         self.sources[index] = ("failed", reason)
         self.attempts[index] = self.attempts.get(index, 0) + 1
         self.failed_at[index] = _clock()
@@ -1605,10 +1609,6 @@ class List(listing.Holder):
                   % (reason, " (%s)" % detail if detail else ""))
         if cause == "data":
             self._pause_for("data")
-        elif cause == "distro":
-            # The line says the sentence's bar form, the console the whole
-            # (his "shorter line", 2026-11-24).
-            self._pause_for("distro", brief or reason, whole=reason)
         elif cause == "probe":
             self._pause_probe(reason)
         elif self.fail_run >= FAIL_RUN or self.fail_total >= FAIL_CAP:

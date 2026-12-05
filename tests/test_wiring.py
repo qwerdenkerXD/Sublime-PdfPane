@@ -3090,7 +3090,7 @@ class TestTheSaveNet(unittest.TestCase):
         self.assertLess(y.index("on_windows()"), y.index("set('atomic_save'"))
         loaded = _code(self.PDFPANE["plugin_loaded"])
         self.assertLess(loaded.index("V.y_sweep()"),
-                        loaded.index("V.with_backend(V.rebuild_views)"))
+                        loaded.index("V.rebuild_views()"))
         # (C) C-1/C-3: D-12's refusal is gone -- nothing in pdfpane asks
         # same_identity, and the identity answers are C-2's, at the post,
         # and C-7's at the unload, for the wording only -- and Option S's
@@ -3470,7 +3470,7 @@ class TestTheKeptTab(unittest.TestCase):
     def test_plugin_loaded_judges_before_discovery(self):
         body = _code(self.PDFPANE["plugin_loaded"])
         self.assertLess(body.index("V.judge_all()"),
-                        body.index("V.with_backend(V.rebuild_views)"))
+                        body.index("V.rebuild_views()"))
 
     def test_loaded_keyed_judges_before_k0(self):
         body = _code(self.VIEWER["loaded_keyed"])
@@ -3979,9 +3979,11 @@ class TestTheRetiredGeneration(unittest.TestCase):
         self.assertEqual([ast.unparse(node) for node in quiet], [
             "self._post(self.doc_gen, self._queue_index_chunk, "
             "late_line=False)"])
+        # The tool map: every location's wait (with_backend_for and this
+        # system's with_backend go through _with_state).
         self.assertIn("late_line=late_line",
-                      _code(self.VIEWER["with_backend"]))
-        self.assertIn("late_line=_a_command_waits",
+                      _code(self.VIEWER["_with_state"]))
+        self.assertIn("late_line=lambda: _a_command_waits(state)",
                       _code(self.VIEWER["_discover"]))
         self.assertIn("V.with_backend(self._go, late_line=True)",
                       _read("selfcheck.py"))
@@ -4925,7 +4927,7 @@ STATE = {
                  "_unresumed": "restart", "_gate_closed": "restart",
                  # WSL's default distribution as last asked (F15): a
                  # cache, asked again after a reload.
-                 "_default": "restart"},
+                 },
     "savenet": {"FOUND": "constant", "REMEDIES": "constant",
                 "TARGET_REMEDIES": "constant", "SAVE_AS_SAID": "constant",
                 "KEPT_HOLDS": "constant"},
@@ -4967,6 +4969,13 @@ STATE = {
                "_tool_trouble": "carried", "_published_key": "carried",
                "_looked_at": "carried", "_mutool_why": "carried",
                "_bar_trouble": "carried",
+               # The tool map: this system's share answer, its verdicts and
+               # the default distribution its cross step named, carried
+               # with its backend; each WSL distribution's location, carried
+               # (carry_backend); the map lines said once; the maps' names.
+               "_share": "carried", "_verdicts": "carried",
+               "_cross_distro": "carried", "_LOCATIONS": "carried",
+               "_MAP_SAID": "restart", "MAP_SETTINGS": "constant",
                "_discovery_waiters": "restart", "_failed_at": "carried",
                "_hidden_panels": "restart", "_locked": "carried",
                # A posted "checking" copy to follow (N2): a reload ends
@@ -4988,6 +4997,7 @@ STATE = {
                "_synctex_failed": "restart", "_synctex_probing": "restart",
                "_synctex_gen": "restart",
                "_synctex_last": "restart", "_synctex_refused": "restart",
+               "_synctex_key": "restart",
                "_ticking": "restart", "_tried": "carried",
                # #4's S at the tick before (P1's leaving tick): a reload
                # starts empty, and its new places are unlaid (P2).
@@ -5051,6 +5061,13 @@ class TestEveryStateIsClassified(unittest.TestCase):
         for node in ast.walk(tree):
             if isinstance(node, ast.Global):
                 names.update(node.names)
+            # The tool map: a module global written through a property
+            # (viewer._module_slot, the native location's state) is module
+            # state as a `global` statement's is.
+            if isinstance(node, ast.Call) \
+                    and getattr(node.func, "id", "") == "_module_slot" \
+                    and node.args and isinstance(node.args[0], ast.Constant):
+                names.add(node.args[0].value)
         return names
 
     def test_every_module_state_is_classified(self):
@@ -5455,7 +5472,7 @@ class TestAdoptInPlace(unittest.TestCase):
         at = [code.index(step) for step in (
             "view.set_scratch(True)", "V.blank(view)",
             "view.clear_undo_stack()", "V.prepare_view(view, path)",
-            "V.with_backend(go)")]
+            "V.with_backend_for(path, go)")]
         self.assertEqual(at, sorted(at))
 
     def test_one_clear_undo_stack_in_the_package(self):
@@ -5479,7 +5496,7 @@ class TestAdoptInPlace(unittest.TestCase):
         at = [code.index(step) for step in (
             "name.lower().endswith('.pdf')", "pdf_pane_declined",
             "auto_open_pdfs", "V.adoptable(view)", "V.find_view(window, name)",
-            "V.no_renderer()", "adopt_loaded(view, name)")]
+            "V.no_renderer_for(name)", "adopt_loaded(view, name)")]
         self.assertEqual(at, sorted(at))
 
     def test_a_keyed_view_never_reaches_it(self):
@@ -5549,7 +5566,7 @@ class TestAdoptInPlace(unittest.TestCase):
         self.assertNotIn("include_transient", code)
         self.assertLess(code.index("shown"), code.index("names_the_pdf"))
         for test in ("adoptable(view, closing)", "not view.is_loading()",
-                     "os.path.isfile(name)", "not no_renderer()",
+                     "os.path.isfile(name)", "not no_renderer_for(name)",
                      "find_view(window, name) is None"):
             self.assertIn(test, code)
 
@@ -7193,7 +7210,7 @@ class TestToolPaths(unittest.TestCase):
         example = re.search(r'"(\\\\\\\\wsl\.localhost[^"]*)"', text)
         self.assertIsNotNone(example)
         self.assertEqual(json.loads('"%s"' % example.group(1)),
-                         "\\\\wsl.localhost\\<your default distro>"
+                         "\\\\wsl.localhost\\Ubuntu-24.04"
                          "\\usr\\bin\\mutool")
 
 
@@ -7261,8 +7278,8 @@ class TestToolTrouble(unittest.TestCase):
                 # review F7: each repeated phrase once, a constant and tails
                 ("failed its JavaScript check", "JS_CHECK"),
                 (' -- see "PdfPane: SyncTeX status"', "SEE_SYNCTEX_STATUS"),
-                ("on PATH answered, and", "_search_entry"),
-                ("backend was requested", "detect_backend"),
+                ("PATH answered, and", "_search_entry"),
+                ("backend was requested", "_no_backend_text"),
                 ("printing with Poppler needs pdftocairo",
                  ("printing.py", "_NEEDS_PDFTOCAIRO")),
                 ("which can only render pages",
@@ -7353,10 +7370,11 @@ class TestToolTrouble(unittest.TestCase):
                 "A path that does not run is said in the console, in "
                 "PdfPane: Self-check and SyncTeX status, and wherever the "
                 "missing tool is reported.",
-                'PdfPane looks for mutool and Poppler again when '
-                '"mutool_path", "pdftoppm_path" or "backend" changes, and for '
-                'synctex at its next use after "synctex" or "synctex_path" '
-                "changes; a restart looks again for all."):
+                # The tool map: its maps feed the look too (R-LOOK).
+                'PdfPane looks for mutool and Poppler again when "backend" '
+                'or a tool path it reads changes, and for synctex at its '
+                'next use after "synctex" or a synctex path changes; a '
+                "restart looks again for all."):
             self.assertIn(sentence, readme)
 
 
@@ -7841,83 +7859,76 @@ class TestTheFindLineHasOneOwner(unittest.TestCase):
             self.assertNotIn("status_sink", _read(name), name)
 
 
-class TestOtherDistro(unittest.TestCase):
-    """F15 (design-min, rows M16-M18): a PDF of another WSL distribution
-    than the default -- the sentences' one writer each, no reload-fragile
-    class test of OtherDistro outside renderer, and the README and the
-    settings comment saying it."""
+class TestToolMap(unittest.TestCase):
+    """The tool map, step 4 (design rev 10.1): F15 retired (T21), every
+    reader of "the" backend reading its PDF's location's (R-READERS, T22),
+    and the settings saying the rule."""
 
-    #: A fragment only its sentence has, and the one owner that writes it.
-    WRITERS = {
-        "PdfPane runs %s in your default WSL distribution, %s": "_runs_in",
-        "%s is inside WSL's %s, and %s: ": "other_distro_said",
-        "%s is opened through WSL's %s": "drive_path_said",
-        "PdfPane asks again next time": "distro_unasked_said",
-        "WSL did not name its default distribution": "NOT_NAMED",
-        "in a WSL distribution other than your default": "FOUND",
-        "which could not be asked for its default distribution": "FOUND",
-        "Save As writes them to a copy on a Windows drive": "",
-        "a mount of %s inside %s": "other_distro_said",
-        # The bar forms (his "shorter line", 2026-11-24): each sentence's
-        # own writer writes its bar form too.
-        "PdfPane runs %s in %s": "_runs_in",
-        "%s is inside WSL's %s, %s%s": "other_distro_said",
-        "%s is inside WSL's %s, and %s%s": "distro_unasked_said",
-    }
+    #: F15's sentences and causes, each gone with it (H1: per-instance
+    #: tools in 1.0 replace F15's refusal).
+    GONE = ("%s is inside WSL's %s, and %s: ",
+            "PdfPane runs %s in your default WSL distribution",
+            "is opened through WSL's %s",
+            "PdfPane asks again next time", "in a WSL distribution other "
+            "than your default", "which could not be asked for its default "
+            "distribution", "Save As writes them to a copy on a Windows "
+            "drive", "a mount of %s inside %s", "PdfPane runs %s in")
 
-    def test_m16_each_sentence_has_one_writer(self):
-        """M16: every sentence of F15 is written in one place in core/, and
-        no document sentence tells `wsl --set-default` (only the tool
-        path's refusal does, as before). Revert: a second writer of S1 (a
-        copied string in viewer)."""
+    def test_t21_f15_is_gone(self):
+        """T21: no writer of S1/S1m/S2, no "distro" cause, no caller of a
+        default-distribution cache, no `distro_cause`, no check_document,
+        no keyword parser. Revert: any of them back."""
         owned = [(module, owner, text) for module in _core_files()
                  for owner, text in _owned_strings(module)]
-        for fragment, writer in self.WRITERS.items():
+        for fragment in self.GONE:
             with self.subTest(fragment):
-                owners = [(module, owner) for module, owner, text in owned
-                          if fragment in text]
-                self.assertEqual(owners, [("renderer.py", writer)]
-                                 if writer not in ("FOUND", "")
-                                 else [("savenet.py", writer)])
-        for module, owner, text in owned:
-            if owner in ("other_distro_said", "drive_path_said", "_runs_in",
-                         "distro_unasked_said", "_unasked_why", "FOUND", "",
-                         "NOT_NAMED"):
-                self.assertNotIn("set-default", text, (module, owner))
+                self.assertEqual([(m, o) for m, o, text in owned
+                                  if fragment in text], [])
+        for module in _core_files():
+            source = _read(module)
+            for name in ("distro_cause", "default_distro()", "wsl_distro(",
+                         "check_document", "forget_default", "OtherDistro",
+                         "wsl_doc_path", '"distro unasked"', '"wsl:'):
+                self.assertNotIn(name, source, (module, name))
+        self.assertNotIn('"distro":', _read("matches.py"))
 
-    def test_m17_no_class_test_of_other_distro(self):
-        """M17: viewer, pdfpane and matches read `distro_cause`; none
-        tests the class -- no isinstance(..., OtherDistro), no except
-        OtherDistro -- which a reload of renderer alone would break.
-        Revert: such a use."""
-        for name in ("viewer.py", "pdfpane.py", "matches.py"):
-            for node in ast.walk(_tree(name)):
-                if isinstance(node, ast.Call) and getattr(
-                        node.func, "id", "") == "isinstance":
-                    self.assertNotIn("OtherDistro", ast.unparse(node), name)
-                if isinstance(node, ast.ExceptHandler) and node.type:
-                    self.assertNotIn("OtherDistro", ast.unparse(node.type),
-                                     name)
+    def test_t22_every_reader_reads_its_pdfs_location(self):
+        """T22 (R-READERS, RL7): the open, the adoption, the password
+        probes, plain_view, reader_state and attach read their PDF's
+        location's answer; "the" backend (V.backend(), _backend) is read
+        only by the self-check and the native location's own state.
+        Revert: a reader back on V.backend()."""
+        pane = _defs(_tree("pdfpane.py"))
+        viewer = _defs(_tree("viewer.py"))
+        for name in ("unlock", "_ask", "adopt_loaded"):
+            code = _code(pane[name])
+            self.assertIn("V.backend_for(path)", code, name)
+            self.assertIn("V.with_backend_for(path,", code, name)
+            self.assertNotIn("V.backend()", code, name)
+        self.assertIn("V.no_renderer_for(name)",
+                      _code(pane["open_natively"]))
+        for name in ("_open_pdf", "attach"):
+            code = _code(viewer[name])
+            self.assertIn("backend_for(path)", code, name)
+            self.assertIsNone(re.search(r"\b_backend\b", code), name)
+        self.assertIn("Viewer(view, path, backend_for(path))",
+                      _code(viewer["_sleep"]))
+        self.assertIn("no_renderer_for(path)", _code(viewer["reader_state"]))
+        for module in _core_files():
+            if module in ("selfcheck.py",):
+                continue
+            self.assertNotIn("V.backend()", _read(module), module)
 
-    SENTENCE = ("a PDF inside another WSL distribution than the default is "
-                "refused while mutool runs in WSL; open it from a mount "
-                "inside the default distribution, or use a Windows mutool")
-
-    def test_m18_the_readme_and_the_settings_say_it(self):
-        """M18: README and the tool paths' settings comment carry the
-        sentence. Revert: the sentence removed."""
-        readme = " ".join(_read("README.md").replace("`", "")
-                          .replace("**", "").split())
-        comment = " ".join(
-            line.strip()[2:].strip()
-            for line in _read("PdfPane.sublime-settings").splitlines()
-            if line.strip().startswith("//"))
-        for name, text in (("README.md", readme),
-                           ("PdfPane.sublime-settings", comment)):
-            with self.subTest(name):
-                self.assertIn(self.SENTENCE[1:], text)
-                at = text.index(self.SENTENCE[1:]) - 1
-                self.assertEqual(text[at].lower(), "a")
+    def test_the_settings_name_the_maps(self):
+        """The settings file carries the three maps, empty, and no F15
+        sentence (M18 gone with F15)."""
+        text = _read("PdfPane.sublime-settings")
+        for key in ("wsl_mutool_paths", "wsl_pdftoppm_paths",
+                    "wsl_synctex_paths"):
+            self.assertIn('"%s": {}' % key, text)
+        for name in ("PdfPane.sublime-settings", "README.md"):
+            self.assertNotIn("another WSL distribution than the default",
+                             _read(name), name)
 
 
 #: The sheet's collections (C6): what a page shows under its bands.

@@ -660,19 +660,12 @@ def _are(n):
 # What the last save attempt found it to be, for the past-tense line (v3.6,
 # F6): a cause is reported as found, never as still so, because nothing
 # re-checks it. "other" is a write that failed with none of the others.
-# "distro" and "distro unasked" (F15): a PDF inside another WSL
-# distribution than the one mutool runs in, refused before the run; or
-# one whose distribution could not be compared, WSL not answering.
 FOUND = {
     "held": "open in another program",
     "read-only": "read-only",
     "denied": "locked by Windows (access denied)",
     "missing": "deleted or moved",
     "other": "unwritable (see the console)",
-    "distro": "in a WSL distribution other than your default (see the "
-              "console)",
-    "distro unasked": "in WSL, which could not be asked for its default "
-                      "distribution (see the console)",
 }
 
 # What to do about each cause: the step for a buffer with a loaded Viewer,
@@ -691,12 +684,6 @@ REMEDIES = {
                 "{reload} when it is back, then save again"),
 }
 REMEDIES["other"] = REMEDIES["denied"]
-# F15: the one proven way to keep the marks of another distribution's PDF
-# is a Save As to a drive (rows M14, R3); without a Viewer there is no Save
-# As, so that form promises nothing. A save asks WSL again; so does Reload.
-REMEDIES["distro"] = ("Save As writes them to a copy on a Windows drive",
-                      "they stay in this tab")
-REMEDIES["distro unasked"] = ("save again", "{reload}, then save again")
 
 # The same causes found at a Save As's TARGET (batch 2 1c-2): a save writes
 # our PDF, never the target, so every remedy for a target is a Save As.
@@ -712,10 +699,6 @@ TARGET_REMEDIES = {
     "missing": ("Save As again", "{reload}, then Save As again"),
 }
 TARGET_REMEDIES["other"] = TARGET_REMEDIES["denied"]
-# Never a Save As target's (the copy is on a drive): only so that every
-# FOUND cause has a target remedy (last_save_as_line).
-TARGET_REMEDIES["distro"] = TARGET_REMEDIES["other"]
-TARGET_REMEDIES["distro unasked"] = TARGET_REMEDIES["other"]
 
 # A Save As's own outcomes, each said by the branch that knows it (batch 2
 # item 1 and 1c-1), of the target: what PdfPane did, never what it "found".

@@ -1144,6 +1144,20 @@ class _Check:
             r.verdict("renderer", FAIL,
                       "no usable PDF renderer: %s" % short if short
                       else "no PDF renderer on this machine")
+        # Every WSL distribution's PDFs have their own tools (the tool map):
+        # each one this session has looked up, as its lookup answered.
+        for state in V.all_locations()[1:]:
+            if state.backend is not None:
+                said = "%s/%s %s" % (
+                    state.backend.name, state.backend.mode,
+                    ",".join(sorted(" ".join(t.argv) for t in
+                                    state.backend.tools.values())))
+            elif state.error is not None:
+                said = "NONE FOUND (%s)" % (
+                    R.tool_trouble(state.trouble) or "see the console")
+            else:
+                said = "being looked up"
+            r("in WSL's %-8s %s" % (state.name, said))
         for line in print_lines(back):
             r(line)
         for line in clipboard_lines():
@@ -1159,7 +1173,7 @@ class _Check:
         if R.look_again_said(trouble):
             self.r("looked for at %s; %s" % (
                 time.strftime("%H:%M", time.localtime(V.looked_at())),
-                R.LOOK_AGAIN))
+                R.look_again()))
 
     # -- 2 ----------------------------------------------------------------
 
