@@ -4523,6 +4523,10 @@ class TestTheDeclinedReloadRule(unittest.TestCase):
     MODALS = {"error_message", "ok_cancel_dialog", "yes_no_cancel_dialog",
               "message_dialog", "yes_no_dialog"}
     ASK = "ask_reload_after_save"
+    #: The tool map's information box (R-BOX): a landing on the save path
+    #: (a reload) may want one, and it is posted, never shown in a hook --
+    #: the second posted name, pinned as the first is.
+    BOX = "consider_boxes"
 
     def reachable(self, starts, barrier=()):
         """Every def of pdfpane.py and viewer.py the defs `starts`
@@ -4556,7 +4560,8 @@ class TestTheDeclinedReloadRule(unittest.TestCase):
     def test_no_modal_on_the_save_path_but_the_one_posted_name(self):
         """D25 (1), widened to every modal and to the close hooks (W12):
         the walk reaches none, except through ask_reload_after_save."""
-        seen, defs = self.reachable(self.ROOTS, barrier={self.ASK})
+        seen, defs = self.reachable(self.ROOTS,
+                                    barrier={self.ASK, self.BOX})
         self.assertIn("post_refused", seen)
         self.assertNotIn("pdfpane_modal", seen)
         for name in seen:
@@ -4596,9 +4601,38 @@ class TestTheDeclinedReloadRule(unittest.TestCase):
         seen, _d = self.reachable(("PdfPaneListener.on_pre_save",
                                    "PdfPaneListener.on_text_command",
                                    "PdfPaneListener.on_window_command",
-                                   "PdfPaneListener._refuse_save"))
+                                   "PdfPaneListener._refuse_save"),
+                                  barrier={self.BOX})
         self.assertNotIn("post_refused", seen)
         self.assertNotIn("release_asks", seen)
+
+    def test_the_box_is_referenced_only_as_a_posted_callback(self):
+        """R-BOX: consider_boxes, the information box's only way to a modal,
+        is named only as the first argument of sublime.set_timeout -- never
+        called inside a hook (a pre, on_activated) -- and it reaches a
+        modal only through pdfpane_modal."""
+        posted, total = [], 0
+        for name in ("viewer.py", "pdfpane.py"):
+            tree = _tree(name)
+            for func in _functions(tree):
+                for call in ast.walk(func):
+                    if (isinstance(call, ast.Call)
+                            and ast.unparse(call.func).endswith(
+                                "set_timeout") and call.args
+                            and isinstance(call.args[0], ast.Name)
+                            and call.args[0].id == self.BOX):
+                        posted.append((name, func.name))
+            total += sum(1 for node in ast.walk(tree)
+                         if isinstance(node, ast.Name)
+                         and node.id == self.BOX)
+        self.assertEqual(total, len(posted))
+        self.assertEqual(sorted(posted), [("viewer.py", "retry_boxes"),
+                                          ("viewer.py", "want_box")])
+        box = _code(self.VIEWER[self.BOX])
+        self.assertIn("pdfpane_modal(viewer.view.buffer_id(), "
+                      "sublime.message_dialog", box)
+        self.assertFalse(_refs(self.VIEWER[self.BOX]) & (self.MODALS - {
+            "message_dialog"}))
         self.assertIn("V.post_refused(keyed, gap.ours, gap.saving_as, "
                       "gap.lost or gap.deactivated)",
                       _code(self.PDFPANE["PdfPaneListener.on_post_save"]))
@@ -4981,6 +5015,16 @@ STATE = {
                "_share": "carried", "_verdicts": "carried",
                "_cross_distro": "carried", "_LOCATIONS": "carried",
                "_MAP_SAID": "restart", "MAP_SETTINGS": "constant",
+               # R-BOX (the tool map's step 5): the boxes waiting for their
+               # moment (a reload's new Viewers want theirs again at their
+               # landings, unless noted); the noted keys, read again from
+               # the note file; this session's never-noted boxes (a plugin
+               # reload forgets them: X-BOX-RELOAD); the foreground test's
+               # user32 and Sublime's pid, loaded again; lines said once.
+               "_BOX_PENDING": "restart", "_NOTED": "restart",
+               "_SAID_THIS_SESSION": "restart", "_NOTE_SAID": "restart",
+               "_USER32": "restart", "_SUBLIME_PID": "restart",
+               "_FOREGROUND_SAID": "restart",
                # An asleep Viewer's backend before its location answered:
                # no tools, ever.
                "_Unanswered.tools": "constant",
@@ -7275,7 +7319,7 @@ class TestToolTrouble(unittest.TestCase):
         look_again = _constant("renderer.py", "LOOK_AGAIN")
         synctex_again = _constant("renderer.py", "SYNCTEX_LOOK_AGAIN")
         for phrase, owner in (
-                ("does not work", "tool_trouble"),
+                ("does not work", "DOES_NOT_WORK"),
                 ("did not answer", "DID_NOT_ANSWER"),
                 ("Fix or clear that setting", "override_line"),
                 (look_again, "LOOK_AGAIN"),
@@ -7292,7 +7336,7 @@ class TestToolTrouble(unittest.TestCase):
                  ("printing.py", "_NEEDS_PDFTOCAIRO")),
                 ("which can only render pages",
                  ("viewer.py", "Viewer.announce_backend")),
-                ("view only (", ("viewer.py", "Viewer.backend_note")),
+                ("view only (", "VIEW_ONLY"),
                 ("cannot read outlines", ("pdfpane.py", "outline_sentence"))):
             with self.subTest(phrase=phrase):
                 writers = [(m, o) for m, o, text in owned if phrase in text]
@@ -8432,3 +8476,38 @@ class TestTheBudgetHoldsThePrefetch(unittest.TestCase):
         self.assertEqual([(name, call) for name, _line, call
                           in _settings_reads_under_cond(source)],
                          [("sync_wanted", "budget_bytes()")])
+
+
+class TestToolTextsWiring(unittest.TestCase):
+    """The tool map's texts (step 5), the pins on the code beside
+    test_renderer's TestToolTexts."""
+
+    PDFPANE = _defs(_tree("pdfpane.py"))
+    VIEWER = _defs(_tree("viewer.py"))
+
+    def test_t42_sublime_waits_is_true_of_the_save_route(self):
+        """T42' (F14): boxes a1 and a2 say "Sublime waits" for a save. That
+        is true while the write runs inside the pre: on_pre_save calls
+        _pre_save, which calls flush_pending, synchronously (perf P6: the
+        hold is the whole save). A save made asynchronous (save-async)
+        turns this red, and the words must change with it."""
+        self.assertIn("self._pre_save(keyed, gap)",
+                      _code(self.PDFPANE["PdfPaneListener.on_pre_save"]))
+        self.assertIn("written = viewer.flush_pending()",
+                      _code(self.PDFPANE["PdfPaneListener._pre_save"]))
+        texts = [text for owner, text in _owned_strings("renderer.py")
+                 if "Sublime waits" in text]
+        self.assertEqual(len(texts), 2, texts)
+
+    def test_the_box_hook_is_in_the_landing(self):
+        """R-BOX F5: the hook is in Viewer._loaded's success path, beside
+        announce_backend, so every route that loads a Viewer reaches it;
+        the bar line is backend_note's, before master's note."""
+        loaded = _code(self.VIEWER["Viewer._loaded"])
+        self.assertLess(loaded.index("self.announce_backend()"),
+                        loaded.index("want_box(self)"))
+        self.assertLess(loaded.index("if error:"),
+                        loaded.index("want_box(self)"))
+        note = _code(self.VIEWER["Viewer.backend_note"])
+        self.assertLess(note.index("self.tool_notice"),
+                        note.index("supports_stext"))

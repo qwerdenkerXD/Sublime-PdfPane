@@ -106,6 +106,103 @@ step in `flush_pending` (fixed), and five naming calls on views that have no
 file at all — the find diagnostics, the SyncTeX status, the extracted-text
 output and the two self-check views. Nothing else to do.
 
+## The tool map's texts: the information boxes, the bar line per tab, the README's install section (step 5)  *(built 2026-12-05, branch `toolmap-texts`)*
+
+**What and why.** The design's build-order step 5 (`~/.claude-scratch/pdfpane/tool-map/design.md`, rev 10.1, with
+the rules it keeps: R-AUTO's boxes, R-TEXT and R-BOX of rev 7, the texts of rev 8 §4 with rev 9's remedies, rev 9's
+README paragraph). His decisions: OK-only boxes naming the palette command ("the small window on error"), once per
+(location, tool) ever, the box at startup once Sublime is in front, "Generic + README", Q1 "Poppler for now", Q3
+"Texts say 'restart Sublime'". On Windows only; off Windows nothing here runs and every text is master's.
+
+**The rules built.**
+- **R-TEXT** (renderer's "the tool map's texts" section). One phrase per verdict, naming only the places looked in:
+  absent "no mutool on the PATH Sublime started with" / "on Debian's PATH (as `wsl -e` sees it)" / "on the PATH of
+  Ubuntu, WSL's default distribution (...)"; WSL unavailable "WSL could not run it: <WSL's words>"; failed "<place>
+  could not be asked: <words>" (a timeout as "PdfPane stopped its probe after N s"); entry wrong the entry's own line
+  without its remedy; unusable "<place> has a mutool (<path>) that failed its JavaScript check: <why>"; a network
+  share's default distribution "WSL cannot reach a PDF on a network share"; no wsl.exe at all names nothing. Rev 9's
+  remedy per verdict: install inside X / for Windows "(see PdfPane's README), then restart Sublime"; "Fix or clear
+  <setting> (PdfPane: Choose the tools…)."; "Replace <path>, or choose another mutool (PdfPane: Choose the
+  tools…)."; failed "Restart Sublime to ask again.". The verdicts carry a fifth field, `about` (the wrong entry's
+  setting, the unusable tool's path), for that.
+- **R-AUTO's boxes** (`renderer.tool_notice`, `ToolNotice`): a1 (a PDF inside WSL with the Windows mutool), a2 (a
+  Windows PDF with WSL's default distribution's), b (Poppler, every mutool lookup definite), b′ (Poppler, a place
+  failed). The texts are rev 8 §4's words with rev 9's remedies, built from the tab's verdicts. None for a tool of the
+  PDF's own side, for `"backend": "poppler"` (no mutool looked for), and for a tab whose tool its location's
+  verdicts do not describe. b′, and a2 after a Windows mutool that did not answer, are never noted: once per session.
+- **The figures** (T42′), each traced in renderer's comment: a1's saves perf P6 rig 4215 (verify 0.18-0.19 s,
+  pgfmanual 1,321 pp 9.7 MB 2.34-2.39 s, pad50 5.42-5.45 s, big20k 9.6-9.9 s), a1's reading xside §A (123 ms,
+  4.14 s), a2's reading xside §B (214 ms, 5.18 s). **a2's save figures are W1's of 2026-10-20 (perf plan P6: 50 MB
+  1.98-2.08 s, 200 MB 7.02-7.38 s), STALE until OPEN-W1T re-measures them on the shipping build:** the text carries
+  their date, and the row pins only that it does. "Sublime waits" is pinned to the synchronous save route (the write
+  inside on_pre_save; save-async is not on master): a save made asynchronous turns that pin red.
+- **R-BOX** (viewer's "R-BOX" section). The hook is in `Viewer._loaded`'s success path beside `announce_backend`, so
+  every load route reaches it. A tab's notice is taken once, at its first landing (the state when it opened). The box
+  shows, one tick later, through `pdfpane_modal` about the tab's buffer, as `message_dialog`, when: not shown before
+  (noted, or this session for b′), the tab still on the tool its location publishes (a location that answered anew
+  -- a settings edit -- drops it, F8), no PdfPane modal out, a view of its buffer the active sheet of the active
+  window (a clone counts, F11), and Sublime the foreground program (`GetWindowThreadProcessId`'s out-parameter
+  against the plugin host's parent, private WinDLLs as clipboard's). Retries: any activation, a PdfPane modal's
+  release (F10), and the tick while a box is pending (one foreground call a tick: the startup case, F11). One box at
+  a time; never inside a hook (pinned as the second posted name beside `ask_reload_after_save`, D25).
+- **The note** (`notices.json` in the cache folder's PdfPane folder, never his settings): a key per box shown --
+  the location, the kind, the tool's executable (a WSL tool's distribution and path; a bare PATH name as
+  `shutil.which` resolves it on the PATH Sublime started with), its version, and every mutool verdict with its
+  words. Written before the box shows (B7″), merged with the file (another process's notes), `unique=True`; a failed
+  write says one console line and never raises; the session's set is the authority.
+- **The bar line per tab** (`Viewer.backend_note`, the state when it opened): "a.pdf: Windows mutool (no mutool in
+  Debian; slower saves of large PDFs)", "a.pdf: Ubuntu-24.04's mutool (...)", "a.pdf: view only (Poppler) -- <short
+  verdicts>", "a.pdf: view only (Poppler) for now -- <...> -- restart Sublime to ask again". `DOES_NOT_WORK` and
+  `VIEW_ONLY` are one writer each (tp20).
+- **(c)** on Windows: the status "PdfPane: no PDF renderer for a.pdf -- see the console (ctrl+`)", the console the
+  verdict list and the remedies (`no_renderer_help`); under "mupdf"/"poppler" '"backend" is "mupdf", so PdfPane
+  looked for mutool only.' first. Off Windows master's.
+- **The interim lines step 4 added, replaced:** `_INSTALL_HELP_WSL` and `INSTALL_HELP_SHARE` are gone (R-TEXT says
+  both); a set path's line on Windows ends "Fix or clear that setting (PdfPane: Choose the tools…)."; the settings
+  comment says "and tells you once" and "After installing a mutool, restart Sublime.". Kept, still true:
+  LOOK_AGAIN_WINDOWS, the lookup's status per distribution, WSL's lines naming the distribution, D's "has none on its
+  PATH" (a trouble line the self-check shows).
+- **README:** "Installing mutool", a row per system, each "to be checked against" its docs (OPEN-RD), rev 9's last
+  paragraph; the box and the bar line in Requirements; `notices.json` among the cache files. NixOS's row follows RG1
+  (`wsl -e` does see `/run/current-system/sw/bin`), not rev 8's draft.
+
+**The command arrives in step 6.** Every text names "PdfPane: Choose the tools…" as the design words it, and the
+README "PdfPane: Reopen with the tool now set"; neither exists until step 6 (no users before 1.0).
+
+**My calls (his to overrule).**
+- The bar line keeps the design's "a.pdf:" prefix, in the status bar's tab part, and uses short verdict forms ("no
+  mutool in Debian"), since rev 7's examples predate rev 8's phrases.
+- a-boxes' first sentence: "PdfPane found " + an absent phrase (the design's words); for an entry wrong or unusable
+  verdict, the phrase itself and "so PdfPane opened". The "To choose another mutool" sentence is left out where the
+  remedy already names the palette command.
+- b′ ends with "To choose a mutool PdfPane did not find: PdfPane: Choose the tools…." (his "OK-only boxes naming the
+  palette command"); the design's b′ draft named only the restart.
+- (c)'s status keeps master's " (ctrl+`)"; (c)'s "mupdf" line says what was looked for, since "the Poppler it found"
+  would need a lookup "mupdf" does not make. Trouble lines are not repeated before the verdicts on Windows.
+- The foreground test answers True when it cannot be read (one console line): a box behind another program is the
+  declared X-BOX-BEHIND; a box never shown would leave the note unsaid.
+
+**Declared (class 3, one line each).**
+- **X-BOX-RELOAD:** a plugin reload forgets which never-noted boxes (b′) were shown this session; one may show once
+  more.
+- **X-NOTE-RACE** (the design's): two Sublime processes may each show a box once.
+- **X-BOX-BEHIND** (the design's): a box whose foreground test could not be read may show while another program is
+  in front.
+
+**Rows** (each red on e958f32 -- the texts, the boxes and the note do not exist there -- green here, red again under
+its one-line revert: `~/.claude-scratch/pdfpane/toolmap-texts/work/reverts.py` and `reverts.out`). test_renderer
+TestToolTexts: T42′ (figures), T44 (places), T57 (remedies), the b and b′ words, which tabs, (c), the entry line's
+palette command. test_wiring: TestToolTextsWiring (Sublime waits; the hook in the landing), D25's posted box.
+notice_probe.py: T5‴ (the box at an attach, a restart, a wake, a hand-over's heir), T37, T51, T38, T50 (F7, F8,
+F10, F11), B7″, B4″ (through pdfpane_modal about the buffer), T7″, T26″ (a2, nothing written to the settings), T41,
+T48, T56, T49 (off Windows), T20″ (d) and (f). Knowingly changed: test_renderer's `_FIX_WIN`, tp17, tp21, T58 and
+T4's five-field verdicts; tool_trouble_probe's Windows tt1/tt3/tt6/tt7 (R-TEXT on Windows; its old-remedy check
+skips R-TEXT's remedies); tp20's two owners.
+
+**What only he can check (VERIFY §23):** the box's look (B4/H12: title, the OK label, the text's width), the
+foreground test on his machine (OPEN-B2r: the plugin host's parent is sublime_text.exe), and the README's commands
+per system (OPEN-RD), the winget id `ArtifexSoftware.mutool` (OPEN-W1).
+
 ## The tool map's core: each PDF uses the tools of the place it lies in (step 4)  *(built 2026-12-05, branch `toolmap-core`)*
 
 **What and why.** His H1 (2026-12-03, "Yes, for 1.0"): per-instance tools in 1.0, in place of F15's refusal. The
@@ -177,7 +274,8 @@ M10s (the default's cache, the synctex S1 and the "distro" pause no longer exist
 the mapping and the `.tex` sentence), savenet_probe's 1501-1505 and 1520 (1501 and 1502 are now T14 and T2), and
 test_declined's X-F15-REMEDY row (now: a said sentence keeps the remedy). The F15 section below is history.
 
-**Lines that step 5 will rewrite (R-TEXT), each the smallest true one now.** On Windows a set path that does not work
+**Lines that step 5 will rewrite (R-TEXT), each the smallest true one now** (step 5, the section above, replaced
+the install helps and the set path's remedy; the rest stayed, true). On Windows a set path that does not work
 ends "Fix or clear that setting." (R-AUTO may go on to the other side, so no "will not fall back"); LOOK_AGAIN and
 SYNCTEX_LOOK_AGAIN name the maps on Windows; a WSL distribution's no-renderer text has its own install help
 (`_INSTALL_HELP_WSL`); a share with no own renderer has its own (`INSTALL_HELP_SHARE`: a Windows tool only); the

@@ -25,6 +25,7 @@ hangs, and kills it by a verified pid if the probe's own kill did not.
 """
 import contextlib
 import io
+import re
 import os
 import signal
 import sys
@@ -76,11 +77,18 @@ DENIED = (1, b"", b"<3>WSL (3961545 - Relay) ERROR: CreateProcessCommon:881: "
 FIX = (" Fix or clear that setting; PdfPane will not fall back to a "
        "different %s.")
 #: On Windows the remedy promises no fallback (the tool map's R-AUTO).
-FIX_WIN = " Fix or clear that setting."
+FIX_WIN = " Fix or clear that setting (%s)." % R.CHOOSE_TOOLS
 HINT = ("\n\nTo stop PdfPane taking over .pdf tabs, run 'PdfPane: Disable "
         "auto-open' from the command palette.\n")
 LINUX_HELP = R._INSTALL_HELP_DEFAULT
 WIN_HELP = R._INSTALL_HELP["win32"]
+#: The tool map's R-TEXT on Windows (step 5, knowingly changed from the
+#: install help): the places looked in, then each verdict's remedy.
+WIN_SAID_SEARCH = (
+    "No mutool on the PATH Sublime started with; WSL could not run it: %s; "
+    "no pdftoppm on the PATH Sublime started with.\nInstall mutool for "
+    "Windows (see PdfPane's README), then restart Sublime. To choose a "
+    "mutool PdfPane did not find: %s." % (SAID, R.CHOOSE_TOOLS))
 U_STATUS = "PdfPane: no PDF renderer found -- see the console (ctrl+`)"
 LOST = "searching, links, annotations, the outline, the scheme, readable and invert appearances and SyncTeX"
 SELF_CHECK = ' -- see "PdfPane: Self-check"'
@@ -324,8 +332,17 @@ def poppler_lines():
             "cost per page     5.4x MuPDF"]
 
 
+#: R-TEXT's remedies on Windows (step 5): "then restart Sublime" after an
+#: install, and an entry's own fix -- true beside WSL's diagnostic, which
+#: R3-10's old-remedy check is not about.
+R_TEXT_REMEDY = re.compile(
+    r"Install mutool [^.]*\(see PdfPane's README\), then restart Sublime\."
+    r"|Fix or clear \S+ \(%s\)\." % re.escape(R.CHOOSE_TOOLS))
+
+
 def no_old_remedy(text, kind):
     """The old remedies are absent for `kind` (R3-10's bound fixtures)."""
+    text = R_TEXT_REMEDY.sub("", text)
     bad = ["NOT FOUND", "Searched", "killed by signal",
            "could not be started: timed out"]
     if kind not in ("refused", "unstartable"):
@@ -433,10 +450,13 @@ def _():
              [UNSTARTABLE_LINE], LINUX_HELP, True, "unstartable"),
             ("wsl_said search", WSL_SAID_SEARCH, U_STATUS,
              [SEARCH_SAID % ("mutool", SAID), SEARCH_SAID % ("pdftoppm", SAID)],
-             WIN_HELP, False, "wsl_said"),
+             WIN_SAID_SEARCH, False, "wsl_said"),
             ("wsl_said setting", WSL_SAID_SETTING, "PdfPane: no PDF renderer "
              "-- WSL could not be asked for mutool_path; see the console "
-             "(ctrl+`)", [WSL_SAID_LINE], WIN_HELP, False, "wsl_said"),
+             "(ctrl+`)", [WSL_SAID_LINE], WSL_SAID_LINE[:-1] + "; no pdftoppm "
+             "on the PATH "
+             "Sublime started with.\nFix or clear mutool_path (%s)."
+             % R.CHOOSE_TOOLS, False, "wsl_said"),
             ("both settings", BOTH, "PdfPane: no PDF renderer -- mutool_path "
              "does not work; pdftoppm_path does not work; see the console "
              "(ctrl+`)", [REFUSED_LINE, PDFTOPPM_LINE], LINUX_HELP, True,
@@ -448,7 +468,9 @@ def _():
              [UNUSABLE_LINE], LINUX_HELP, True, "unusable")):
         said = look(**case)
         got_status, got_console = no_backend_report()
-        want = console(lines, helptext, again)
+        # On Windows (R-TEXT, step 5) the console's text is the verdicts
+        # and their remedies: the entries' lines are not repeated there.
+        want = console([] if kind == "wsl_said" else lines, helptext, again)
         check("tt1 %s: the status bar" % label, got_status == [status],
               repr(got_status))
         check("tt1 %s: the console, whole" % label,
@@ -489,7 +511,7 @@ def _():
     does not have. "looked for at", LOOK_AGAIN and "restart" only beside a
     refused path or a failed search."""
     help_lines = ["  " + line for line in LINUX_HELP.splitlines()]
-    win_lines = ["  " + line for line in WIN_HELP.splitlines()]
+    win_lines = ["  " + line for line in WIN_SAID_SEARCH.splitlines()]
     poppler_win = dict(POPPLER)
     cases = (
         ("no backend + refused", REFUSED, lambda: (
@@ -498,9 +520,7 @@ def _():
                             verdict(SC.FAIL, "no usable PDF renderer: "
                                     "mutool_path does not work")])),
         ("no backend + wsl_said", WSL_SAID_SEARCH, lambda: (
-            ["backend           NONE FOUND",
-             "  " + SEARCH_SAID % ("mutool", SAID),
-             "  " + SEARCH_SAID % ("pdftoppm", SAID), "  "] + win_lines
+            ["backend           NONE FOUND"] + win_lines
             + [verdict(SC.FAIL, "no PDF renderer on this machine")])),
         ("found + refused", dict(REFUSED, answers=POPPLER), lambda: (
             poppler_lines() + ["not used          " + REFUSED_LINE,
@@ -533,7 +553,7 @@ def _():
         text = "\n".join(got)
         extra = [] if "refused" in label or "failed" in label else [
             b for b in ("looked for at", "looks again", "estart")
-            if b in text]
+            if b in R_TEXT_REMEDY.sub("", text)]
         check("tt3 %s" % label, got == want() and not extra,
               repr((got, want(), extra)))
 

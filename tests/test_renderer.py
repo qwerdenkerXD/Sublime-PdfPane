@@ -6257,7 +6257,9 @@ _WSL_MUTOOL = (["wsl.exe", "-d", _UBUNTU, "-e", "/usr/bin/mutool", "-v"],
                (0, b"", _VERSION, None))
 #: The remedy of a set path that does not work, by platform: on Windows the
 #: tool map's R-AUTO may go on to the other side's tool, so no promise.
-_FIX_WIN = " Fix or clear that setting."
+#: On Windows the remedy names the palette command (the tool map's R-TEXT,
+#: "entry wrong"; the command arrives in step 6).
+_FIX_WIN = " Fix or clear that setting (PdfPane: Choose the tools\u2026)."
 
 
 class TestToolPaths(unittest.TestCase):
@@ -6787,8 +6789,11 @@ class TestToolTrouble(unittest.TestCase):
         the requested line, then the help (R3-6), whole-text. The win32 U
         row names its world: wsl.exe absent, so every argv answers
         FileNotFound -- byte-identical to today's. With the captured
-        execvpe in a Debian PDF's own search, the `file` lines come
-        first, and the help is where to install it for Debian's PDFs."""
+        execvpe in a Debian PDF's own search, the tool map's R-TEXT on
+        Windows (step 5): the places looked in, each with its verdict,
+        then each verdict's remedy -- the entries' lines are the same
+        verdicts, not repeated (knowingly changed from step 4's
+        _INSTALL_HELP_WSL)."""
         win_help = renderer._INSTALL_HELP["win32"]
         text, trouble = self._error("win32")
         self.assertEqual((text, trouble), (win_help, []))
@@ -6797,11 +6802,13 @@ class TestToolTrouble(unittest.TestCase):
             [(_wsl(name), wsl_absent(name))
              for name in ("mutool", "pdftoppm", "pdfinfo", "pdftotext")])
         self.assertEqual(text, (
-            "no mutool on Debian's PATH answered, and WSL could not run "
-            "mutool in Debian: No such file or directory.\n"
-            "no pdftoppm on Debian's PATH answered, and WSL could not run "
-            "pdftoppm in Debian: No such file or directory.\n"
-            "\n" + renderer._INSTALL_HELP_WSL % {"d": "Debian"}))
+            "No mutool on Debian's PATH (as `wsl -e` sees it); no mutool on "
+            "the PATH Sublime started with; no pdftoppm on Debian's PATH (as "
+            "`wsl -e` sees it); no pdftoppm on the PATH Sublime started "
+            "with.\nInstall mutool inside Debian (see PdfPane's README), "
+            "then restart Sublime. Install mutool for Windows (see PdfPane's "
+            "README), then restart Sublime. To choose a mutool PdfPane did "
+            "not find: PdfPane: Choose the tools\u2026."))
         self.assertEqual([entry[4] for entry in trouble], ["file", "file"])
         help_text = renderer._INSTALL_HELP_DEFAULT
         nope = {"mutool": "/usr/bin/nope"}
@@ -6820,23 +6827,29 @@ class TestToolTrouble(unittest.TestCase):
                                  'requested ("backend": "mupdf").\n\n'
                                  + help_text)
                 self.assertNotIn("is not installed", text)
-        # A `wsl_said` or `file` search: today's requested line, true.
+        # On Windows the requested preference is said as what was looked
+        # for, true whatever was found (R-TEXT, step 5).
         text, trouble = self._resolve(
             {"preference": "mupdf", "distro": "Debian", "own": {},
              "cross": {}}, [(_wsl("mutool"), wsl_absent("mutool"))])
         self.assertEqual(text, (
-            "no mutool on Debian's PATH answered, and WSL could not run "
-            "mutool in Debian: No such file or directory.\n\n"
-            "The mupdf backend was requested but is not installed.\n\n"
-            + renderer._INSTALL_HELP_WSL % {"d": "Debian"}))
+            '"backend" is "mupdf", so PdfPane looked for mutool only.\n'
+            "No mutool on Debian's PATH (as `wsl -e` sees it); no mutool on "
+            "the PATH Sublime started with.\nInstall mutool inside Debian "
+            "(see PdfPane's README), then restart Sublime. Install mutool "
+            "for Windows (see PdfPane's README), then restart Sublime. To "
+            "choose a mutool PdfPane did not find: PdfPane: Choose the "
+            "tools\u2026."))
         text, trouble = self._resolve(
             {"preference": "mupdf", "distro": None, "own": {}, "maps": {}},
             [(["wsl.exe", "-e", "/bin/sh", "-c",
                "echo $WSL_DISTRO_NAME; command -v mutool"], _NODISTRO)])
         self.assertEqual(text, (
-            "no mutool on PATH answered, and WSL could not be asked for it: "
-            "%s.\n\nThe mupdf backend was requested but is not installed."
-            "\n\n%s" % (_NODISTRO_SAID, win_help)))
+            '"backend" is "mupdf", so PdfPane looked for mutool only.\n'
+            "No mutool on the PATH Sublime started with; WSL could not run "
+            "it: %s.\nInstall mutool for Windows (see PdfPane's README), "
+            "then restart Sublime. To choose a mutool PdfPane did not find: "
+            "PdfPane: Choose the tools\u2026." % _NODISTRO_SAID))
 
     def test_tp19_timeouts(self):
         """tp19: a probe PdfPane's own timeout stopped (rc -1, natively and
@@ -6870,7 +6883,11 @@ class TestToolTrouble(unittest.TestCase):
                 "(PdfPane stopped its probe after 20 s); it may be installed.")
         self.assertEqual(trouble, [("mutool", None, None, line, "failed")])
         self.assertTrue(_plain(trouble))
-        self.assertTrue(text.startswith(line[len("PdfPane: "):] + "\n\n"))
+        # The text on Windows is R-TEXT's (step 5): the failed place, its
+        # words and its remedy.
+        self.assertTrue(text.startswith(
+            "Debian could not be asked: PdfPane stopped its probe after "
+            "20 s.\nRestart Sublime to ask again."), text)
         text, trouble = self._resolve(
             {"distro": "Debian", "own": {}, "cross": {}},
             [(_wsl(name), _NODISTRO) for name in ("mutool", "pdftoppm")])
@@ -7524,7 +7541,7 @@ class TestToolMap(unittest.TestCase):
             out.getvalue(),
             "PdfPane: wsl_mutool_paths' Debian entry is set to '/opt/x', a "
             "path inside WSL; WSL could not run it in Debian: No such file "
-            "or directory. Fix or clear that setting.\n")
+            "or directory." + _FIX_WIN + "\n")
         self.assertEqual(trouble[0][renderer.ENTRY_SETTING],
                          "wsl_mutool_paths' Debian entry")
         self.assertEqual(renderer.tool_trouble(trouble),
@@ -7652,7 +7669,7 @@ class TestToolMap(unittest.TestCase):
             [(_dd(_DEB, "mutool", "-v"), _OK)])
         self.assertEqual(self.argv(found), _dd(_DEB, "mutool"))
         self.assertEqual(runs, [_dd(_DEB, "mutool", "-v")])
-        self.assertEqual(found.verdicts, [(_DEB, "mutool", "found", "")])
+        self.assertEqual(found.verdicts, [(_DEB, "mutool", "found", "", "")])
         _windows, runs, _ = self.resolve(
             {"distro": None, "own": {}, "maps": {}},
             [(["mutool", "-v"], _OK)])
@@ -7813,10 +7830,12 @@ class TestToolMap(unittest.TestCase):
         found, _runs, _ = self.resolve(
             {"distro": None, "own": {}, "maps": {}}, answers)
         self.assertIsNone(found.share[0])
-        # Its help names a Windows tool only (the review's F8): never
-        # "In WSL: ... apt install", which cannot serve a share.
-        self.assertIn(renderer.INSTALL_HELP_SHARE, found.share[1])
-        self.assertNotIn("apt install", found.share[1])
+        # Its text names a Windows tool only (the review's F8; R-TEXT's
+        # "not looked: WSL cannot reach" since step 5): never WSL's
+        # install, which cannot serve a share.
+        self.assertIn(renderer.WSL_CANNOT_REACH, found.share[1])
+        self.assertIn("Install mutool for Windows", found.share[1])
+        self.assertNotIn("inside Ubuntu", found.share[1])
         found, _runs, _ = self.resolve(
             {"distro": None, "own": {}, "maps": {}},
             [(["mutool", "-v"], _OK)])
@@ -8002,6 +8021,271 @@ class TestToolMap(unittest.TestCase):
                      "distro_unasked_said"):
             self.assertFalse(hasattr(renderer, name), name)
         self.assertFalse(hasattr(renderer.Backend, "check_document"))
+
+
+
+class _Spec:
+    """A backend as tool_notice reads it: its name, mode and tools."""
+
+    def __init__(self, name, mode, tools):
+        self.name, self.mode, self.tools = name, mode, tools
+
+
+_WIN_MUTOOL = _Spec("mupdf", "native", {"mutool": renderer.ToolSpec(
+    "mutool", ["mutool"], "native", "mutool 1.28.5")})
+_UBU_MUTOOL = _Spec("mupdf", "wsl", {"mutool": renderer.ToolSpec(
+    "mutool", renderer.wsl_argv("Ubuntu-24.04", "/usr/bin/mutool"), "wsl",
+    "mutool 1.23.10")})
+_POPPLER_WIN = _Spec("poppler", "native", {"pdftoppm": renderer.ToolSpec(
+    "pdftoppm", ["pdftoppm"], "native", "pdftoppm 24.02.0")})
+
+
+class TestToolTexts(unittest.TestCase):
+    """The tool map's texts (design rev 10.1, build-order step 5: rev 8 §4
+    with rev 9's remedies; R-TEXT). Each box text pinned word for word
+    against the design; every figure traced to its measurement (T42');
+    R-TEXT's phrases per verdict list (T44); the remedies by verdict
+    (T57); (c)'s console text on Windows; off Windows nothing new. The
+    boxes' showing is notice_probe's."""
+
+    def notice(self, home, backend, verdicts):
+        with mock.patch.object(sys, "platform", "win32"):
+            return renderer.tool_notice(home, backend, verdicts)
+
+    def test_t42_the_figures_and_their_sources(self):
+        """T42': the a1 and a2 middle paragraphs, word for word as the
+        design gives them (rev 8 §4); each figure is its measurement's
+        (renderer's comment names each: perf P6 rig 4215 -- verify
+        0.18-0.19 s, pgfmanual 1,321 pages 9.7 MB 2.34-2.39 s, pad50
+        5.42-5.45 s, big20k 9.6-9.9 s; xside §A 123 ms and 4.14 s, §B
+        214 ms and 5.18 s); a reading clause names no MB figure (reading
+        follows the page tree, not the size). W1's figures (rig 2026-10-20,
+        50 MB 1.98-2.08 s, 200 MB 7.02-7.38 s) are STALE until OPEN-W1T:
+        they carry their date in the text, and this row pins only that
+        they do -- not that they are current. B's paragraph is POPPLER_LOST
+        itself (DRY). Revert: an MB figure in a reading clause, or the W1
+        clause without its date."""
+        self.assertEqual(renderer.A1_COST, (
+            "Small PDFs save as fast with it (0.2 s for a 70-page PDF). "
+            "Large ones save slower, because their saves cross the WSL "
+            "bridge and Sublime waits for them: 2.3 s for a 1,300-page, "
+            "10 MB PDF, 5.4 s for a 50 MB one, 10 s for a 20,000-page one. "
+            "Reading is about as fast (0.1 s per new page of a 70-page PDF), "
+            "except for very long PDFs (thousands of pages): about 4 s per "
+            "new page of a 20,000-page one."))
+        self.assertEqual(renderer.A2_COST, (
+            "Each save copies the PDF into WSL and back, and Sublime waits "
+            "for it: about 2 s for a 50 MB PDF and 7 s for 200 MB (measured "
+            "2026-10-20). Most PDFs read quickly (0.2 s per new page of a "
+            "70-page PDF); very long ones (thousands of pages) read slowly: "
+            "about 5 s per new page of a 20,000-page one."))
+        self.assertTrue(renderer.A2_W1_SAVES.endswith(
+            "(measured 2026-10-20)"))
+        self.assertIn(renderer.A2_W1_SAVES, renderer.A2_COST)
+        for text in (renderer.A1_COST, renderer.A2_COST):
+            for sentence in re.split(r"(?<=\.) (?=[A-Z])", text):
+                if "read" in sentence.lower():
+                    self.assertNotIn("MB", sentence)
+        self.assertEqual(renderer.B_COST, (
+            "Without mutool PdfPane cannot do searching, links, annotations, "
+            "the outline, the scheme, readable and invert appearances, "
+            "SyncTeX, and cannot make or save marks."))
+        self.assertEqual(renderer.POPPLER_LOST, (
+            "searching", "links", "annotations", "the outline",
+            "the scheme, readable and invert appearances", "SyncTeX"))
+
+    def test_t44_texts_name_only_the_places_looked_in(self):
+        """T44 (R-TEXT): for each verdict list the box and the bar name
+        exactly the places in the list with their verdicts -- never
+        "anywhere", never "in WSL" for a place not named -- a failed place
+        as "could not be asked", never "no mutool"; a found place says
+        nothing; no wsl.exe at all names no place. Revert: write `failed`
+        as absent."""
+        absent_deb = ("Debian", "mutool", renderer.ABSENT, "", "")
+        cases = (
+            ("Debian", _WIN_MUTOOL, [absent_deb, ("Windows", "mutool",
+                                                  renderer.FOUND, "", "")],
+             "a1", ["Debian's PATH"], ["Windows' PATH", "anywhere"]),
+            ("Windows", _POPPLER_WIN, [
+                ("Windows", "mutool", renderer.ABSENT, "", ""),
+                ("Ubuntu", "mutool", renderer.ABSENT, "", ""),
+                ("Windows", "pdftoppm", renderer.FOUND, "", "")],
+             "b", ["the PATH Sublime started with", "the PATH of Ubuntu"],
+             ["anywhere", "in WSL"]),
+            ("Windows", _POPPLER_WIN, [
+                ("Windows", "mutool", renderer.ABSENT, "", ""),
+                (renderer.DEFAULT_DISTRO, "mutool", renderer.FAILED,
+                 "PdfPane stopped its probe after 10 s", "")],
+             "b\u2032", ["WSL's default distribution could not be asked: "
+                         "PdfPane stopped its probe after 10 s"],
+             ["no mutool in WSL", "anywhere"]),
+            ("Windows", _POPPLER_WIN, [
+                ("Windows", "mutool", renderer.ABSENT, "", ""),
+                (renderer.DEFAULT_DISTRO, "mutool", renderer.ABSENT, "", "")],
+             "b", ["the PATH Sublime started with"],
+             ["WSL", "anywhere"]),
+            ("Debian", _WIN_MUTOOL, [
+                ("Debian", "mutool", renderer.UNUSABLE,
+                 "ignoring a mutool that failed its JavaScript check: no "
+                 "output", "/usr/bin/mutool"),
+                ("Windows", "mutool", renderer.FOUND, "", "")],
+             "a1", ["Debian has a mutool (/usr/bin/mutool) that failed its "
+                    "JavaScript check: no output"], ["no mutool"]))
+        for home, backend, verdicts, kind, said, never in cases:
+            with self.subTest(kind=kind, said=said[0]):
+                notice = self.notice(home, backend, verdicts)
+                self.assertEqual(notice.kind, kind)
+                text = notice.box("a.pdf") + "\n" + notice.bar("a.pdf")
+                for part in said:
+                    self.assertIn(part, text)
+                for part in never:
+                    self.assertNotIn(part, text)
+
+    def test_t57_remedies_by_verdict(self):
+        """T57: rev 9's remedy per verdict, never per place alone: absent
+        in X -- install inside X, then restart Sublime; absent on Windows
+        and WSL unavailable -- install for Windows, then restart Sublime
+        (no WSL advice); entry wrong -- fix or clear it with the palette
+        command; unusable -- replace it or choose another; failed --
+        restart Sublime to ask again. Every install remedy points to the
+        README (his "Generic + README"). Revert: the remedy by place."""
+        remedy = renderer.verdict_remedy
+        for entry, home, want in (
+                (("Debian", "mutool", renderer.ABSENT, "", ""), "Debian",
+                 "Install mutool inside Debian (see PdfPane's README), then "
+                 "restart Sublime."),
+                (("Windows", "mutool", renderer.ABSENT, "", ""), "Windows",
+                 "Install mutool for Windows (see PdfPane's README), then "
+                 "restart Sublime."),
+                ((renderer.DEFAULT_DISTRO, "mutool", renderer.UNAVAILABLE,
+                  "no distributions", ""), "Windows",
+                 "Install mutool for Windows (see PdfPane's README), then "
+                 "restart Sublime."),
+                (("Debian", "mutool", renderer.ENTRY_WRONG, "x",
+                  "wsl_mutool_paths' Debian entry"), "Debian",
+                 "Fix or clear wsl_mutool_paths' Debian entry (PdfPane: "
+                 "Choose the tools\u2026)."),
+                (("Windows", "mutool", renderer.UNUSABLE, "x",
+                  "C:\\Tools\\mutool.exe"), "Windows",
+                 "Replace C:\\Tools\\mutool.exe, or choose another mutool "
+                 "(PdfPane: Choose the tools\u2026)."),
+                (("Ubuntu", "mutool", renderer.FAILED, "x", ""), "Windows",
+                 "Restart Sublime to ask again."),
+                (("Ubuntu", "mutool", renderer.ABSENT, "", ""), "Windows",
+                 "Install mutool inside Ubuntu (see PdfPane's README), then "
+                 "restart Sublime."),
+                (("Windows", "pdftoppm", renderer.ABSENT, "", ""), "Windows",
+                 None)):
+            with self.subTest(entry=entry[:3]):
+                self.assertEqual(remedy(entry, home), want)
+
+    def test_the_boxes_words(self):
+        """The b box (WSL unavailable on a Windows PDF, rev 8 §4 with rev
+        9's remedy) and b' (his Q1: Poppler for now; rev 9: "restart
+        Sublime to ask again"), whole; b' is never noted, b is; a2 after a
+        Windows mutool that did not answer is not noted either (R-AUTO's
+        row)."""
+        said = ("Windows Subsystem for Linux has no installed distributions "
+                "(WSL_E_DEFAULT_DISTRO_NOT_FOUND)")
+        b = self.notice("Windows", _POPPLER_WIN, [
+            ("Windows", "mutool", renderer.ABSENT, "", ""),
+            (renderer.DEFAULT_DISTRO, "mutool", renderer.UNAVAILABLE, said,
+             "")])
+        self.assertEqual(b.box("a.pdf"), (
+            "a.pdf opened view only, with Poppler. No mutool on the PATH "
+            "Sublime started with; WSL could not run it: %s.\n\nWithout "
+            "mutool PdfPane cannot do searching, links, annotations, the "
+            "outline, the scheme, readable and invert appearances, SyncTeX, "
+            "and cannot make or save marks.\n\nInstall mutool for Windows "
+            "(see PdfPane's README), then restart Sublime. To choose a mutool "
+            "PdfPane did not find: PdfPane: Choose the tools\u2026." % said))
+        self.assertEqual(b.bar("a.pdf"), (
+            "a.pdf: view only (Poppler) -- no mutool on the PATH Sublime "
+            "started with; WSL could not run it"))
+        self.assertTrue(b.noted)
+        failed = self.notice("Windows", _POPPLER_WIN, [
+            ("Windows", "mutool", renderer.ABSENT, "", ""),
+            ("Ubuntu", "mutool", renderer.FAILED,
+             "PdfPane stopped its probe after 10 s", "")])
+        self.assertEqual(failed.box("a.pdf"), (
+            "a.pdf opened view only, with Poppler, for now. No mutool on the "
+            "PATH Sublime started with; Ubuntu (WSL's default distribution) "
+            "could not be asked: PdfPane stopped its probe after 10 s. "
+            "Restart Sublime to ask again.\n\nTo choose a mutool PdfPane did "
+            "not find: PdfPane: Choose the tools\u2026."))
+        self.assertFalse(failed.noted)
+        a2 = self.notice("Windows", _UBU_MUTOOL, [
+            ("Windows", "mutool", renderer.FAILED,
+             "PdfPane stopped its probe after 20 s", ""),
+            ("Ubuntu-24.04", "mutool", renderer.FOUND, "", "")])
+        self.assertEqual(a2.kind, "a2")
+        self.assertFalse(a2.noted)
+        self.assertTrue(a2.box("a.pdf").endswith(
+            "\n\nRestart Sublime to ask again. To choose another mutool: "
+            "PdfPane: Choose the tools\u2026."))
+
+    def test_which_tabs_have_a_notice(self):
+        """R-AUTO's rows: a tool of the PDF's own side, a "poppler" setting
+        (no mutool looked for), a tab whose tool the verdicts do not
+        describe, and off Windows: no notice."""
+        own = [("Debian", "mutool", renderer.FOUND, "", "")]
+        self.assertIsNone(self.notice("Debian", _WIN_MUTOOL, own))
+        self.assertIsNone(self.notice("Windows", _POPPLER_WIN, [
+            ("Windows", "pdftoppm", renderer.FOUND, "", "")]))
+        self.assertIsNone(self.notice("Windows", _WIN_MUTOOL, [
+            ("Windows", "mutool", renderer.ABSENT, "", "")]))
+        with mock.patch.object(sys, "platform", "linux"):
+            self.assertIsNone(renderer.tool_notice(
+                "Debian", _WIN_MUTOOL, [("Debian", "mutool",
+                                         renderer.ABSENT, "", "")]))
+
+    def test_c_the_no_renderer_text_on_windows(self):
+        """(c) on Windows (R-TEXT): the places looked in with their
+        verdicts, then the remedies and the palette command; a network
+        share's text says WSL cannot reach it and gives no WSL remedy (RL4,
+        F8); off Windows master's text, byte for byte. Revert: the install
+        help by platform on Windows."""
+        verdicts = [("Windows", "mutool", renderer.ABSENT, "", ""),
+                    ("Ubuntu", "mutool", renderer.ABSENT, "", ""),
+                    ("Windows", "pdftoppm", renderer.ABSENT, "", ""),
+                    ("Ubuntu", "pdftoppm", renderer.ABSENT, "", "")]
+        with mock.patch.object(sys, "platform", "win32"):
+            text = renderer._no_backend_text("auto", [], None,
+                                             verdicts=verdicts)
+            share = renderer._no_backend_text("auto", [], None, share=True,
+                                              verdicts=verdicts)
+        self.assertEqual(text, (
+            "No mutool on the PATH Sublime started with; no mutool on the "
+            "PATH of Ubuntu, WSL's default distribution (as `wsl -e` sees "
+            "it); no pdftoppm on the PATH Sublime started with; no pdftoppm "
+            "on the PATH of Ubuntu, WSL's default distribution (as `wsl -e` "
+            "sees it).\nInstall mutool for Windows (see PdfPane's README), "
+            "then restart Sublime. Install mutool inside Ubuntu (see "
+            "PdfPane's README), then restart Sublime. To choose a mutool "
+            "PdfPane did not find: PdfPane: Choose the tools\u2026."))
+        self.assertEqual(share, (
+            "No mutool on the PATH Sublime started with; WSL cannot reach a "
+            "PDF on a network share; no pdftoppm on the PATH Sublime started "
+            "with.\nInstall mutool for Windows (see PdfPane's README), then "
+            "restart Sublime. To choose a mutool PdfPane did not find: "
+            "PdfPane: Choose the tools\u2026."))
+        with mock.patch.object(sys, "platform", "linux"):
+            self.assertEqual(
+                renderer._no_backend_text("auto", [], verdicts=verdicts),
+                renderer._INSTALL_HELP_DEFAULT)
+
+    def test_an_entry_line_names_the_palette_command_on_windows(self):
+        """R-TEXT's "entry wrong" remedy on the entry's own console line:
+        on Windows it names the palette command; elsewhere master's."""
+        with mock.patch.object(sys, "platform", "win32"):
+            line = renderer.override_line("mutool", "C:\\x\\mutool.exe",
+                                          "which does not run as mutool")
+        self.assertTrue(line.endswith(
+            ". Fix or clear that setting (PdfPane: Choose the tools\u2026)."))
+        with mock.patch.object(sys, "platform", "linux"):
+            line = renderer.override_line("mutool", "/x/mutool",
+                                          "which does not run as mutool")
+        self.assertNotIn("Choose the tools", line)
 
 
 if __name__ == "__main__":

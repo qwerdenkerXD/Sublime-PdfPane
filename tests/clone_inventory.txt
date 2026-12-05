@@ -936,3 +936,10 @@ core/viewer.py:16065	asleep_of	VIEWERS.direct	VIEWERS.values	B	every Viewer, by 
 core/viewer.py:2661	read_sight	id.keyed	live_ids.add	N	S's reading of every open view (#4): the windows' state, not a Viewer's
 core/viewer.py:2664	read_sight	x.view	sheet.view	N	S's reading of the sheets in sight (#4): the windows' state, not a Viewer's
 core/pdfpane.py:285	open_natively	timer.view	lambda: _close_binary(view)	N	the byte view Sublime opened, closed on the next turn (AS-12): no Viewer's view; _close_binary checks is_valid and is_dirty at run
+core/viewer.py:18509	consider_boxes	VIEWERS.direct	VIEWERS.get	T	R-BOX: the pending Viewer still the one registered for its tab
+core/viewer.py:18509	consider_boxes	id.keyed	VIEWERS.get	T	R-BOX: the pending Viewer still the one registered for its tab
+core/viewer.py:18516	consider_boxes	x.view	viewer.view.buffer_id	B	R-BOX: any view of the buffer in front counts (a clone too, F11); the modal is about the buffer
+core/viewer.py:18509	consider_boxes	x.view	viewer.view.id	T	R-BOX: the pending Viewer still the one registered for its tab
+core/viewer.py:18510	consider_boxes	x.view	viewer.view.is_valid	T	R-BOX: the tab whose landing wanted the box is still open
+core/viewer.py:18492	retry_boxes	timer.any	consider_boxes	N	R-BOX's look, not bound to a view (every pending box)
+core/viewer.py:18485	want_box	timer.any	consider_boxes	N	R-BOX's look, not bound to a view (every pending box)

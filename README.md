@@ -156,7 +156,9 @@ annotations, no outline, no page appearance but the original, no SyncTeX.
 A tab drawn that way says
 `view only (poppler)` in the status bar and names what is missing in the
 console when it opens, because otherwise the right-click menu is one entry
-long with nothing to explain why.
+long with nothing to explain why. On Windows its status bar names why it has
+no mutool (`a.pdf: view only (Poppler) -- no mutool on the PATH Sublime
+started with; ...`), and a small box says so once.
 
 | Platform | MuPDF | Poppler |
 | --- | --- | --- |
@@ -188,7 +190,12 @@ tools of the place it lies in: a PDF inside a WSL distribution
 (`\\wsl.localhost\<name>\…`) uses that distribution's, run with
 `wsl.exe -d <name>`, and with none there the Windows ones; a PDF on Windows
 uses a Windows mutool, and with none the one in WSL's default distribution,
-which PdfPane finds by itself. Paths are translated across the boundary in
+which PdfPane finds by itself. When a PDF opens with the other side's mutool
+or with Poppler, a small box with an OK says so once -- with what it costs and
+what to install -- and the tab's status bar says it from then on
+(`a.pdf: Windows mutool (no mutool in Debian; slower saves of large PDFs)`).
+PdfPane notes which boxes it has shown in Sublime's cache folder, never in
+your settings, and shows one again only when that PDF's tool changes. Paths are translated across the boundary in
 both directions, so a TeX Live inside WSL and a PDF on the Windows side need
 no bridging of yours. Subprocesses run with `CREATE_NO_WINDOW`, so nothing
 flashes on screen.
@@ -216,6 +223,32 @@ after `"synctex"` or a synctex path changes; a restart looks again for all.
 A tab keeps the tool it opened with until every tab of that PDF is closed.
 
 Run **PdfPane: Self-check** to see what was found and where.
+
+### Installing mutool
+
+PdfPane uses MuPDF's `mutool` for everything; Poppler alone gives view-only
+pages. A PDF uses the mutool on its own side: a PDF on Windows uses a Windows
+mutool, a PDF inside a WSL distribution uses that distribution's. Without one,
+PdfPane uses the other side's and tells you once (slower saves of large PDFs).
+
+Each command below is to be checked against that system's own documentation
+(the last column) before it is relied on.
+
+| System | Command | To be checked against |
+| --- | --- | --- |
+| Windows | `winget install ArtifexSoftware.mutool`, then restart Sublime | winget's package list (`winget show ArtifexSoftware.mutool`) |
+| Debian, Ubuntu (and their WSL distributions) | `sudo apt install mupdf-tools` | packages.debian.org, packages.ubuntu.com |
+| Fedora | `sudo dnf install mupdf` | packages.fedoraproject.org |
+| RHEL, AlmaLinux, Rocky, Oracle Linux | from EPEL: `sudo dnf install epel-release`, then `sudo dnf install mupdf` | EPEL's package list |
+| Arch | `pacman -S mupdf-tools` (as root, or with sudo) | archlinux.org/packages |
+| openSUSE | `sudo zypper install mupdf` | software.opensuse.org |
+| Alpine | `apk add mupdf-tools` (as root) | pkgs.alpinelinux.org |
+| NixOS | add `pkgs.mupdf` to `environment.systemPackages`, then `sudo nixos-rebuild switch` | search.nixos.org, the NixOS manual |
+| macOS | `brew install mupdf-tools` | formulae.brew.sh |
+
+After installing: restart Sublime. A mutool PdfPane does not find on its own:
+**PdfPane: Choose the tools…**; then **PdfPane: Reopen with the tool now set**
+switches an open tab.
 
 ## Usage
 
@@ -1093,12 +1126,13 @@ there. The ones worth knowing:
   answer `synctex` gave. If a press on the page seems to reach nothing at
   all, *PdfPane: Click test* draws four named bands and prints which one
   answered.
-- **What PdfPane keeps between sessions.** Two files in Sublime's cache
-  folder, under `PdfPane/`: `places.json`, the page each PDF was left at,
-  and `own-saves.json`, which file states are PdfPane's own saves of your
+- **What PdfPane keeps between sessions.** Files in Sublime's cache
+  folder, under `PdfPane/`: `places.json`, the page each PDF was left at;
+  `own-saves.json`, which file states are PdfPane's own saves of your
   marks and the build each was saved over, so a reopened PDF's SyncTeX
-  data is not called stale because of a save. Deleting either costs only
-  that. That record is this machine's: a PDF marked on another machine and
+  data is not called stale because of a save; and on Windows
+  `notices.json`, the boxes about a PDF's tool already shown. Deleting any
+  costs only that (a box may show once more). That record is this machine's: a PDF marked on another machine and
   synced here may show the SyncTeX warning until it is rebuilt.
 - **One of PdfPane's keys does nothing, but the same command works from the
   palette.** Your own key bindings win: Sublime loads `Packages/User` last,

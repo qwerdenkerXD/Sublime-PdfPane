@@ -2992,7 +2992,13 @@ def report_no_backend(path=None):
     trouble = state.trouble
     error = error_for(path) if path else state.error
     short = R.tool_trouble(trouble)
-    if short:
+    if path and sys.platform == "win32" and state.verdicts:
+        # (c) on Windows (R-TEXT): the PDF is named, the console says the
+        # places looked in and what to do.
+        sublime.status_message(
+            "PdfPane: no PDF renderer for %s -- see the console (ctrl+`)"
+            % os.path.basename(path))
+    elif short:
         sublime.status_message(
             "PdfPane: no PDF renderer -- %s; see the console (ctrl+`)" % short)
     else:
@@ -3354,6 +3360,9 @@ def _tick():
     matches = getattr(_package, "matches", None)
     if matches is not None and matches.listing_now():
         sublime.set_timeout(matches.tick, 0)
+    # R-BOX: a pending box looks for its moment once a tick -- "at startup,
+    # once Sublime is in front" without an activation (F11).
+    retry_boxes()
     with _tick_lock:
         if not VIEWERS:
             _ticking = False
@@ -5338,6 +5347,8 @@ class Viewer:
             print("PdfPane: %s" % warning)
         self._overwritten_gone()
         self.announce_backend()
+        # R-BOX's hook (F5): every route that loads a Viewer lands here.
+        want_box(self)
         # The header's height is the chrome (inline pages): the offsets are
         # right before the adoption's first reading (_adopt_geometry),
         # which reads the rest off the rows.
@@ -14398,8 +14409,12 @@ class Viewer:
     # text means no search index, no word to highlight, no line to snap a
     # SyncTeX click to. A backend without it can draw pages and nothing
     # else.
-    POPPLER_LOST = ("searching", "links", "annotations", "the outline",
-                    "the scheme, readable and invert appearances", "SyncTeX")
+    POPPLER_LOST = R.POPPLER_LOST
+    #: What this tab says of the tool R-AUTO opened it with (R-BOX, R-TEXT;
+    #: Windows only), the state when it opened: taken once, at its first
+    #: landing (take_notice).
+    tool_notice = None
+    _notice_taken = False
 
     @staticmethod
     def _and_list(items):
@@ -14424,6 +14439,10 @@ class Viewer:
         right?"* -- so the bar says what it MEANS, and the name second, for
         the reader who does know and wants to fix it.
         """
+        if self.tool_notice is not None:
+            # The tool R-AUTO opened it with, per tab, between boxes (R-BOX
+            # F8): its own line, master's note included.
+            return (self.tool_notice.bar(os.path.basename(self.path)),)
         if self.backend.supports_stext:
             return ()
         # The setting that kept mutool out, stored when its location's
@@ -14433,7 +14452,7 @@ class Viewer:
         bar_trouble = location_of(self.path).bar_trouble
         if bar_trouble:
             note += "; " + bar_trouble
-        return ("view only (%s)" % note,)
+        return (R.VIEW_ONLY % note,)
 
     def announce_backend(self):
         """Say once, per document, what this backend cannot do."""
@@ -18318,8 +18337,233 @@ def pdfpane_modal(about_buffer, fn, *args, **kwargs):
             release_asks()
         except Exception:
             traceback.print_exc()
+        # A box held back by this modal (R-BOX F10).
+        retry_boxes()
         if _UNLOADED[0] and not ASKS.modal_out():
             _restore_after_unload()
+
+
+# ---------------------------------------------- R-BOX: the information boxes
+#
+# The tool map's design rev 10.1, build-order step 5 (R-BOX as rev 7, the
+# boxes' texts rev 8 §4 with rev 9's remedies; renderer's R-TEXT section): a
+# tab R-AUTO opened with the other side's mutool (a1, a2) or with Poppler
+# (b, b') says so once, in an OK-only box (his "the small window on error";
+# no Cancel, nothing waits on it), on Windows only. Once per (location,
+# tool) ever, kept in the cache folder (never his settings); a box whose
+# verdicts hold a failed place once per session, never noted. Between
+# boxes the tab's bar says it (Viewer.backend_note).
+
+#: The note file in sublime.cache_path()'s PdfPane folder: the keys of the
+#: boxes shown (R-BOX's note).
+NOTICES_FILE = "notices.json"
+#: The noted keys (json text of each), loaded at the first need; this
+#: session's authority -- a failed write never loses one here (F9).
+_NOTED = []
+#: The keys of this session's never-noted boxes (b', R-AUTO's failed row).
+_SAID_THIS_SESSION = set()
+#: The Viewers whose box waits for its moment, in landing order.
+_BOX_PENDING = []
+#: The note's write failures said, one console line each (F9).
+_NOTE_SAID = set()
+
+
+def take_notice(viewer):
+    """`viewer`'s ToolNotice (renderer's R-TEXT), taken once, at its first
+    landing: from its location's published verdicts, when that answer is
+    the tool it opened with (a tab keeps its tool; a location that answered
+    anew since says nothing about it). None off Windows (renderer's
+    tool_notice) and for a tool of the PDF's own side."""
+    if viewer._notice_taken:
+        return viewer.tool_notice
+    viewer._notice_taken = True
+    if not _same_tool(backend_for(viewer.path), viewer.backend):
+        return None
+    state = location_of(viewer.path)
+    verdicts = state.verdicts
+    home = R.WINDOWS if state.key == R.NATIVE else state.name
+    if state.key == R.NATIVE and R.on_share(viewer.path):
+        verdicts = R.share_verdicts(verdicts)
+    notice = R.tool_notice(home, viewer.backend, verdicts)
+    if notice is not None:
+        notice.tool_path = _note_path(notice.tool)
+    viewer.tool_notice = notice
+    return notice
+
+
+def _main_tool(backend):
+    tools = getattr(backend, "tools", None) or {}
+    return tools.get("mutool") or tools.get("pdftoppm")
+
+
+def _same_tool(published, mine):
+    """Is the location's published backend the one this tab opened with --
+    the same binary (R-FOUND's compare: its argv, as the lookup gave it,
+    and its version)? Never two argvs of different runs compared by
+    shape alone."""
+    if published is None or mine is None:
+        return False
+    if published is mine:
+        return True
+    a, b = _main_tool(published), _main_tool(mine)
+    return (getattr(published, "name", None) == getattr(mine, "name", None)
+            and a is not None and b is not None
+            and list(a.argv) == list(b.argv) and a.version == b.version)
+
+
+def _note_path(spec):
+    """The executable a note keys a box by (R-BOX's SA6-6): a WSL tool's
+    distribution and path (its `-d` included), a native absolute path as
+    it is, a bare name as the PATH Sublime started with resolves it --
+    so a moved exe or a PATH tool that changed shows one box again."""
+    argv = list(getattr(spec, "argv", None) or [""])
+    if getattr(spec, "mode", None) == "wsl":
+        return "%s:%s" % (getattr(spec, "distro", None) or "", argv[-1])
+    if os.path.isabs(argv[0]):
+        return argv[0]
+    try:
+        return shutil.which(argv[0]) or argv[0]
+    except Exception:
+        return argv[0]
+
+
+def _noted():
+    """The noted keys, read from the note file at the first need."""
+    if not _NOTED:
+        keys = set()
+        loaded = _cache_load(NOTICES_FILE)
+        if isinstance(loaded, list):
+            keys.update(json.dumps(key) for key in loaded
+                        if isinstance(key, list))
+        _NOTED.append(keys)
+    return _NOTED[0]
+
+
+def box_said(notice):
+    """Has this box been shown: noted ever, or this session for one never
+    noted?"""
+    key = json.dumps(notice.key)
+    return key in (_noted() if notice.noted else _SAID_THIS_SESSION)
+
+
+def _note(notice):
+    """Note a box as shown, before it shows (B7'': a plugin reload with it
+    up does not show it again): this session's set, and for a noted kind
+    the note file, merged with what another process wrote since. A failed
+    write says one console line and never raises (F9)."""
+    key = json.dumps(notice.key)
+    if not notice.noted:
+        _SAID_THIS_SESSION.add(key)
+        return
+    keys = _noted()
+    keys.add(key)
+    try:
+        on_disk = _cache_load(NOTICES_FILE)
+        if isinstance(on_disk, list):
+            keys.update(json.dumps(each) for each in on_disk
+                        if isinstance(each, list))
+        _cache_write(NOTICES_FILE, [json.loads(each) for each in
+                                    sorted(keys)], unique=True)
+    except Exception as e:
+        said = clipboard.error_text(e)
+        if said not in _NOTE_SAID:
+            _NOTE_SAID.add(said)
+            print("PdfPane: %s could not be written (%s) -- a box PdfPane "
+                  "showed may show once more after a restart"
+                  % (_cache_file(NOTICES_FILE), said))
+
+
+def want_box(viewer):
+    """R-BOX's hook, at every landing (Viewer._loaded, F5): a tab whose
+    notice has not been shown waits for its moment, one tick later."""
+    notice = take_notice(viewer)
+    if notice is None or box_said(notice):
+        return
+    if viewer not in _BOX_PENDING:
+        _BOX_PENDING.append(viewer)
+    sublime.set_timeout(consider_boxes, 0)
+
+
+def retry_boxes():
+    """A retry while a box is pending (R-BOX): an activation, a modal's
+    release (F10) and the tick (F11) post one look, on the UI thread."""
+    if _BOX_PENDING:
+        sublime.set_timeout(consider_boxes, 0)
+
+
+def consider_boxes():
+    """Show a pending box if its moment has come (R-BOX's conditions), on
+    the UI thread: the tab still open on the tool it opened with (a
+    location that answered with another since -- his palette pick, a
+    settings edit -- drops it, F8), its box not shown meanwhile (another
+    tab of the location and tool covers it), no PdfPane modal out, a view
+    of its buffer the active sheet of the active window (a clone counts,
+    F11), and Sublime the foreground application (F7). One box at a time;
+    the rest wait for their own tab's moment."""
+    if not _BOX_PENDING or ASKS.modal_out() or _in_a_modal():
+        return
+    for viewer in list(_BOX_PENDING):
+        notice = viewer.tool_notice
+        if (notice is None or getattr(viewer, "_closed", False)
+                or VIEWERS.get(viewer.view.id()) is not viewer
+                or not viewer.view.is_valid() or box_said(notice)
+                or not _same_tool(backend_for(viewer.path),
+                                  viewer.backend)):
+            _BOX_PENDING.remove(viewer)
+            continue
+        front = front_view(sublime.active_window())
+        if front is None or front.buffer_id() != viewer.view.buffer_id():
+            continue
+        if not sublime_in_front():
+            return
+        _BOX_PENDING.remove(viewer)
+        _note(notice)
+        pdfpane_modal(viewer.view.buffer_id(), sublime.message_dialog,
+                      notice.box(os.path.basename(viewer.path)))
+        return
+
+
+#: (ctypes, user32) for the foreground test, loaded once (clipboard's rule:
+#: private WinDLLs, never ctypes.windll); the seam a row stands in for.
+_USER32 = []
+#: Sublime's process id: the plugin host's parent (OPEN-B2r), read once.
+_SUBLIME_PID = []
+_FOREGROUND_SAID = []
+
+
+def _load_user32():
+    import ctypes
+    user32 = ctypes.WinDLL("user32", use_last_error=True)
+    user32.GetForegroundWindow.argtypes = []
+    user32.GetForegroundWindow.restype = ctypes.c_void_p
+    user32.GetWindowThreadProcessId.argtypes = [
+        ctypes.c_void_p, ctypes.POINTER(ctypes.c_uint32)]
+    user32.GetWindowThreadProcessId.restype = ctypes.c_uint32
+    return ctypes, user32
+
+
+def sublime_in_front():
+    """Is Sublime the foreground application (R-BOX F7)? The foreground
+    window's process, through GetWindowThreadProcessId's out-parameter (its
+    return value is a thread id), against the plugin host's parent. When
+    it cannot be read, True: a box in front of another program is the
+    declared X-BOX-BEHIND, a box never shown would leave his note unsaid."""
+    try:
+        if not _USER32:
+            _USER32.append(_load_user32())
+        ctypes, user32 = _USER32[0]
+        if not _SUBLIME_PID:
+            _SUBLIME_PID.append(os.getppid())
+        pid = ctypes.c_uint32()
+        user32.GetWindowThreadProcessId(user32.GetForegroundWindow(),
+                                        ctypes.byref(pid))
+        return pid.value == _SUBLIME_PID[0]
+    except Exception as e:
+        if not _FOREGROUND_SAID:
+            _FOREGROUND_SAID.append(e)
+            print("PdfPane: which program is in front could not be read "
+                  "(%s) -- a box may show behind it" % clipboard.error_text(e))
+        return True
 
 
 def hold_focus_lost(about_buffer):
@@ -18548,6 +18792,9 @@ def activated(view):
     except Exception:
         traceback.print_exc()
     release_asks()
+    # A box waiting for its tab in front (R-BOX): posted, never inside
+    # on_activated.
+    retry_boxes()
 
 
 def view_closed(view):

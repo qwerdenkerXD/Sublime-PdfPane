@@ -1260,6 +1260,23 @@ drawing is unseen.
       page N: the PDF on disk is not complete* while latexmk's next pass writes); a forward
       search after the build flashes once the new page is there.
 
+## 23. The tool map's information boxes — new, 2026-12-05
+
+PLAN, *The tool map's texts* (step 5). Headless only: the box is the harness's stand-in, the foreground
+test a stub.
+
+- [ ] **Your eye, box a1** (H12): a PDF inside a WSL distribution with no mutool there and the Windows mutool
+      installed. **Looks like:** the PDF opens, then one small box with the a1 text and a single OK; a second PDF
+      of that distribution shows none; the status bar reads `a.pdf: Windows mutool (no mutool in <name>; slower
+      saves of large PDFs)`. Its title, the OK's label and the text's width are B4's open question.
+- [ ] **Your eye, box b**: a Windows PDF with only a Poppler for Windows found (mutool renamed away). **Looks
+      like:** view only, one box with the b text, after a restart none.
+- [ ] **The startup case** (OPEN-B2r): with a restored tab that gets a box, start Sublime and switch to another
+      program before it is up. **Looks like:** no box while the other program is in front; the box once you
+      come back to Sublime.
+- [ ] **The README's commands** (OPEN-RD): each row of *Installing mutool* against that system's own docs, and
+      the winget id `ArtifexSoftware.mutool` (OPEN-W1).
+
 ## 7. Before release (M5), and only then
 
 - [ ] `selfcheck.py` still has no automated coverage beyond its find UI

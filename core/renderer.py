@@ -1860,6 +1860,12 @@ WSL_NOT_ASKED = "WSL could not be asked for %s"
 STOPPED_AFTER = "PdfPane stopped its probe after %g s"
 #: A tool that did not answer, written once (R3-2, F5).
 DID_NOT_ANSWER = "%s did not answer"
+#: A set path that is not used, its short form, written once (R3-2; the
+#: tool map's bar line says it too).
+DOES_NOT_WORK = "%s does not work"
+#: A Poppler tab's note on the bar, written once (master's note, and the
+#: tool map's bar line on Windows).
+VIEW_ONLY = "view only (%s)"
 #: When discovery looks again (R3-2, F1): only its key -- "backend" and the
 #: mutool and Poppler overrides -- re-runs it, and a restart has no
 #: hand-over of a backend that was not found.
@@ -1925,7 +1931,9 @@ def override_line(name, path, why, kind="refused"):
         # On Windows "auto" may well go on to the other side's tool (the
         # tool map's R-AUTO: a wrong entry counts as absent), so the line
         # promises nothing about a fallback there.
-        never = "" if sys.platform == "win32" else (
+        # The remedy names the palette command there (R-TEXT's "entry
+        # wrong": "Fix or clear <setting> (PdfPane: Choose the tools...)").
+        never = " (%s)" % CHOOSE_TOOLS if sys.platform == "win32" else (
             "; PdfPane will not fall back to a different %s" % name)
         return ("PdfPane: %s, %s. Fix or clear that setting%s."
                 % (subject, why, never))
@@ -7573,14 +7581,6 @@ _INSTALL_HELP = {
                "  brew install mupdf-tools\n"
                "  or: brew install poppler"),
 }
-#: For the PDFs inside WSL's X (the tool map): their own tools are X's,
-#: and on Windows' side the native ones serve them when X has none.
-_INSTALL_HELP_WSL = (
-    "PdfPane needs MuPDF or Poppler for the PDFs inside WSL's %(d)s: inside "
-    "%(d)s, or on Windows.\n"
-    "  Debian/Ubuntu inside %(d)s:  wsl -d %(d)s sudo apt install "
-    "mupdf-tools\n"
-    "  Or:  a mutool or Poppler for Windows, with its folder on PATH.")
 _INSTALL_HELP_DEFAULT = ("PdfPane needs MuPDF or Poppler.\n"
                          "  Debian/Ubuntu:  sudo apt install mupdf-tools\n"
                          "  Fedora:         sudo dnf install mupdf\n"
@@ -7600,7 +7600,7 @@ def tool_trouble(entries):
         elif setting is None:
             phrase = DID_NOT_ANSWER % name if kind == "failed" else None
         elif kind == "refused":
-            phrase = "%s does not work" % setting
+            phrase = DOES_NOT_WORK % setting
         elif kind == "failed":
             phrase = DID_NOT_ANSWER % setting
         elif kind == "unstartable":
@@ -7755,8 +7755,10 @@ def _entry_verdict(entry, reasons, own_wsl):
 
 def _attempt(cls, names, overrides, trouble, distro=None):
     """One backend's lookup on one side (find_tool's `distro`): (backend
-    or None, verdict, words). Its trouble entries go to `trouble`, as
-    detect_backend's always did."""
+    or None, verdict, words, about) -- `about` the setting a wrong or
+    failed entry is (its label), or the path of a searched tool that
+    failed its JavaScript check, else '' (R-TEXT words them). Its trouble
+    entries go to `trouble`, as detect_backend's always did."""
     report, entries = [], []
     tools = _gather(names, overrides, entries, distro, report)
     trouble.extend(entries)
@@ -7766,26 +7768,48 @@ def _attempt(cls, names, overrides, trouble, distro=None):
             if cls is PopplerBackend:
                 _add_optional(backend, _POPPLER_PRINT_TOOLS, overrides,
                               distro)
-            return backend, FOUND, ""
+            return backend, FOUND, "", ""
         override = (overrides or {}).get(names[0])
+        label = setting_label(override, names[0]) if override else None
         line = str(getattr(backend, "unusable_line", ""))
         trouble.append((
-            names[0], setting_label(override, names[0]) if override else None,
-            str(getattr(override, "written", override)) if override
-            else None, line, "unusable"))
+            names[0], label, str(getattr(override, "written", override))
+            if override else None, line, "unusable"))
         if not getattr(backend, "js_ran", True):
-            return None, FAILED, _without_prefix(line)
-        return None, ENTRY_WRONG if override else UNUSABLE, \
-            _without_prefix(line)
+            return None, FAILED, _without_prefix(line), label or ""
+        if override:
+            return None, ENTRY_WRONG, _without_prefix(line), label
+        return None, UNUSABLE, _without_prefix(line), \
+            _tool_path(tools[names[0]])
     own_wsl = distro is not None
     for entry in entries:
         if entry[ENTRY_SETTING] is not None:
             return None, _entry_verdict(entry, report, own_wsl), \
-                _without_prefix(entry[ENTRY_LINE])
+                _without_prefix(entry[ENTRY_LINE]), entry[ENTRY_SETTING]
     failures = [r for r in report if is_failure(r)]
     if failures:
-        return None, FAILED, str(failures[0])
-    return None, ABSENT, ""
+        return None, FAILED, reason_words(failures[0]), ""
+    return None, ABSENT, "", ""
+
+
+def reason_words(reason):
+    """A failed probe's reason as R-TEXT's "could not be asked: <words>"
+    says it: PdfPane's own timeout as STOPPED_AFTER, WSL's diagnostic in
+    WSL's words, else the reason."""
+    if getattr(reason, "after", None) is not None:
+        return STOPPED_AFTER % reason.after
+    if reason_kind(reason) == "wsl_said":
+        return wsl_text(reason)
+    return str(reason)
+
+
+def _tool_path(spec):
+    """The path a found tool runs, when its argv names one (a WSL argv's
+    last element, a native absolute path), else '' (a bare name)."""
+    path = str((getattr(spec, "argv", None) or [""])[-1])
+    absolute = path.startswith(("/", "\\")) or (
+        len(path) > 2 and path[1] == ":")
+    return path if absolute else ""
 
 
 def _probe_at(name, argv, report):
@@ -7799,27 +7823,23 @@ def _from_default_distro(cls, names, plan, trouble, memo):
     """The cross step of a Windows PDF (R-CROSS): D's own-side candidates
     -- its `wsl_*_paths` entry when that is a WSL path, else what its PATH
     has -- WSL-shaped results only (C3), with `-d D`. (backend or None,
-    verdict, words, place). `memo` keeps D's name for the resolution."""
+    verdict, words, about, place: _attempt's, with D's name or
+    DEFAULT_DISTRO). `memo` keeps D's name for the resolution."""
     name = names[0]
     report = []
     distro, path = default_distro_tool(name, report)
     if not distro:
         if not report:
-            return None, ABSENT, "", DEFAULT_DISTRO      # no WSL at all
+            return None, ABSENT, "", "", DEFAULT_DISTRO  # no WSL at all
         reason = report[0]
         verdict = UNAVAILABLE if wsl_unavailable(reason) else FAILED
-        if reason_kind(reason) == "wsl_said":
-            words = wsl_text(reason)
-        elif getattr(reason, "after", None) is not None:
-            words = STOPPED_AFTER % reason.after
-        else:
-            words = str(reason)
+        words = reason_words(reason)
         # Master's search lines, true here as there: no mutool on the
         # PATH Sublime started with, and WSL could not be asked.
         entry = _search_entry(name, [reason])
         if entry is not None:
             trouble.append(entry)
-        return None, verdict, words, DEFAULT_DISTRO
+        return None, verdict, words, "", DEFAULT_DISTRO
     memo["distro"] = distro
     entry_key, value = _map_entry(plan.get("maps"), name, distro)
     if value and not is_wsl_override(value):
@@ -7834,14 +7854,14 @@ def _from_default_distro(cls, names, plan, trouble, memo):
             for sibling, at in sibling_paths(value, names[1:]).items():
                 overrides[sibling] = ToolPath(
                     at, "wsl_%s_paths" % name, value, entry=entry_key)
-        backend, verdict, words = _attempt(cls, names, overrides, trouble,
-                                           distro)
-        return backend, verdict, words, distro
+        backend, verdict, words, about = _attempt(cls, names, overrides,
+                                                  trouble, distro)
+        return backend, verdict, words, about, distro
     if not path:
         trouble.append(_search_entry(name, [Reason(
             "%s, %s, has none on its PATH" % (DEFAULT_DISTRO, distro),
             kind="file")]))
-        return None, ABSENT, "", distro
+        return None, ABSENT, "", "", distro
     report = []
     tools = {}
     folder = posixpath.dirname(path)
@@ -7851,21 +7871,21 @@ def _from_default_distro(cls, names, plan, trouble, memo):
         if spec is None:
             failures = [r for r in report if is_failure(r)]
             return None, FAILED if failures else ABSENT, \
-                str(failures[0]) if failures else "", distro
+                reason_words(failures[0]) if failures else "", "", distro
         tools[each] = spec
     backend = cls(tools)
     if not backend.usable():
         line = str(getattr(backend, "unusable_line", ""))
         trouble.append((name, None, None, line, "unusable"))
         return None, UNUSABLE if getattr(backend, "js_ran", True) \
-            else FAILED, _without_prefix(line), distro
+            else FAILED, _without_prefix(line), path, distro
     if cls is PopplerBackend:
         for each in _POPPLER_PRINT_TOOLS:
             spec = _probe_at(each, wsl_argv(distro, posixpath.join(
                 folder, each)), None)
             if spec is not None:
                 backend.tools[each] = spec
-    return backend, FOUND, "", distro
+    return backend, FOUND, "", "", distro
 
 
 def _map_entry(maps, name, distro):
@@ -7894,16 +7914,370 @@ class Resolution:
         self.distro = distro
 
 
-def _no_backend_text(preference, trouble, distro=None, share=False):
-    """detect_backend's error text: the trouble's lines, the requested
-    preference, the install help (for a WSL distribution's PDFs, where to
-    install it; for a PDF on a network share, which WSL cannot reach, a
-    Windows tool only)."""
+# ------------------------------------------- the tool map's texts (R-TEXT)
+#
+# Design rev 10.1, build-order step 5: the texts of rev 8 §4 with rev 9's
+# remedies, built by R-TEXT (rev 7, with rev 8's one phrase per verdict):
+# every box, bar and console line names only the places looked in, each
+# with its verdict, and each verdict's remedy names an act that works.
+# Windows only (R-ADVICE's C5): off Windows nothing here is used, and the
+# texts are master's.
+
+#: What a Poppler tab cannot do, in the order a reader would miss it (the
+#: Viewer's bar and console say it; box b lists it, DRY).
+POPPLER_LOST = ("searching", "links", "annotations", "the outline",
+                "the scheme, readable and invert appearances", "SyncTeX")
+#: The palette command the texts name, as the design words it. It arrives
+#: in the build order's step 6.
+CHOOSE_TOOLS = "PdfPane: Choose the tools…"
+#: Where every install remedy points (his "Generic + README").
+SEE_README = "see PdfPane's README"
+#: The boxes' kinds (R-AUTO): the Windows mutool for a PDF inside WSL (a1),
+#: WSL's mutool for a PDF on Windows (a2), Poppler with every mutool lookup
+#: definite (b), Poppler because a place could not be asked (b').
+A1, A2, B, B_FAILED = "a1", "a2", "b", "b′"
+#: A network share's cross verdict: WSL cannot reach the file (R-CROSS RL4).
+WSL_CANNOT_REACH = "WSL cannot reach a PDF on a network share"
+
+# The figures, each from its measurement (T42'), as the boxes say them:
+#   a1 saves, the Windows mutool on a PDF inside WSL, ctrl+s to "wrote",
+#     rig 4215, f1ea7cc (perf results.md P6): verify (70 pages) 0.18-0.19 s,
+#     pgfmanual (1,321 pages, 9.7 MB) 2.34-2.39 s, pad50 (50 MB)
+#     5.42-5.45 s, big20k (20,000 pages) 9.6-9.9 s. "Sublime waits": the
+#     save runs inside on_pre_save (P6: the hold is the whole save;
+#     save-async is not on master);
+#   a1 reading, a page not drawn yet, the editor route (tool-map
+#     xside/results.md §A): verify 123 ms, big20k 4.14 s;
+#   a2 saves, WSL's mutool on a Windows PDF (W1, the copy in and back), rig,
+#     2026-10-20 (perf plan.md P6): 50 MB 1.98-2.08 s, 200 MB 7.02-7.38 s.
+#     STALE until OPEN-W1T re-measures them on the shipping build: they
+#     carry their date in the text, and no row pins them as current;
+#   a2 reading (xside/results.md §B): verify 214 ms, big20k 5.18 s.
+#: Box a1's middle paragraph.
+A1_COST = (
+    "Small PDFs save as fast with it (0.2 s for a 70-page PDF). Large ones "
+    "save slower, because their saves cross the WSL bridge and Sublime waits "
+    "for them: 2.3 s for a 1,300-page, 10 MB PDF, 5.4 s for a 50 MB one, "
+    "10 s for a 20,000-page one. Reading is about as fast (0.1 s per new "
+    "page of a 70-page PDF), except for very long PDFs (thousands of pages): "
+    "about 4 s per new page of a 20,000-page one.")
+#: W1's save figures, dated (OPEN-W1T).
+A2_W1_SAVES = ("about 2 s for a 50 MB PDF and 7 s for 200 MB (measured "
+               "2026-10-20)")
+#: Box a2's middle paragraph.
+A2_COST = (
+    "Each save copies the PDF into WSL and back, and Sublime waits for it: "
+    "%s. Most PDFs read quickly (0.2 s per new page of a 70-page PDF); very "
+    "long ones (thousands of pages) read slowly: about 5 s per new page of "
+    "a 20,000-page one." % A2_W1_SAVES)
+#: Box b's middle paragraph: POPPLER_LOST itself, and the marks.
+B_COST = ("Without mutool PdfPane cannot do %s, and cannot make or save "
+          "marks." % ", ".join(POPPLER_LOST))
+#: The palette sentence of a box whose remedies do not name it already.
+CHOOSE_ANOTHER = "To choose another mutool: %s." % CHOOSE_TOOLS
+CHOOSE_UNFOUND = "To choose a mutool PdfPane did not find: %s." % CHOOSE_TOOLS
+#: b's and the failed verdict's remedy (his Q1, rev 9: no live re-look).
+ASK_AGAIN = "Restart Sublime to ask again."
+
+
+def _verdict(entry):
+    """A verdict as five fields (place, name, verdict, words, about); an
+    older carry's four have no `about`."""
+    entry = tuple(entry)
+    return entry + ("",) * (5 - len(entry))
+
+
+def _place_name(place, home):
+    """A place as a text names it: Windows; the location's own
+    distribution by its name; the cross step's default distribution D by
+    its name, with what it is."""
+    if place in (WINDOWS, DEFAULT_DISTRO) or place == home:
+        return place
+    return "%s (%s)" % (place, DEFAULT_DISTRO)
+
+
+def verdict_phrase(entry, home):
+    """R-TEXT's one phrase for a place's verdict (rev 8 T5), or None: a
+    found tool, or a place not there to ask (no wsl.exe at all), says
+    nothing. `home`: the location's own place (WINDOWS, or X's name)."""
+    place, name, verdict, words, about = _verdict(entry)
+    if verdict == ABSENT:
+        if place == WINDOWS:
+            return "no %s on the PATH Sublime started with" % name
+        if place == DEFAULT_DISTRO:
+            return None
+        if place == home:
+            return "no %s on %s's PATH (as `wsl -e` sees it)" % (name, place)
+        return ("no %s on the PATH of %s, %s (as `wsl -e` sees it)"
+                % (name, place, DEFAULT_DISTRO))
+    if verdict == UNAVAILABLE:
+        return "WSL could not run it: %s" % words
+    if verdict == ENTRY_WRONG:
+        # The entry's own line, its setting and value and why, without the
+        # remedy (the remedy is the verdict's, below).
+        return _line_phrase(words)
+    if verdict == UNUSABLE:
+        detail = words.split(": ", 1)[-1] if ": " in words else words
+        return "%s has a %s%s that %s: %s" % (
+            _place_name(place, home), name, " (%s)" % about if about else "",
+            JS_CHECK, detail)
+    if verdict == FAILED:
+        return "%s could not be asked: %s" % (
+            about or _place_name(place, home), words)
+    if verdict == NOT_LOOKED and words:
+        return words
+    return None
+
+
+def _line_phrase(line):
+    """An entry's line as a phrase: its first sentence, its remedy cut."""
+    line = _without_prefix(line)
+    cut = line.find(". Fix or clear")
+    if cut >= 0:
+        line = line[:cut]
+    return line[:-1] if line.endswith(".") else line
+
+
+def verdict_short(entry, home):
+    """The bar's short form of a verdict (R-BOX's per-tab line), or
+    None."""
+    place, name, verdict, words, about = _verdict(entry)
+    if verdict == ABSENT:
+        if place == WINDOWS:
+            return "no %s on the PATH Sublime started with" % name
+        return None if place == DEFAULT_DISTRO else \
+            "no %s in %s" % (name, place)
+    if verdict == UNAVAILABLE:
+        return "WSL could not run it"
+    if verdict == ENTRY_WRONG:
+        return DOES_NOT_WORK % (about or _place_name(place, home))
+    if verdict == UNUSABLE:
+        return "%s's %s %s" % (_place_name(place, home), name, JS_CHECK)
+    if verdict == FAILED:
+        return "%s could not be asked" % (about or _place_name(place, home))
+    if verdict == NOT_LOOKED and words:
+        return words
+    return None
+
+
+def verdict_remedy(entry, home):
+    """Rev 9's remedy for a mutool verdict (by verdict, never by place
+    alone, T2), or None."""
+    place, name, verdict, _words, about = _verdict(entry)
+    tool = "mutool" if name == "mutool" else name
+    if verdict == ABSENT:
+        if name != "mutool" or place == DEFAULT_DISTRO:
+            return None
+        if place == WINDOWS:
+            return ("Install mutool for Windows (%s), then restart Sublime."
+                    % SEE_README)
+        return ("Install mutool inside %s (%s), then restart Sublime."
+                % (place, SEE_README))
+    if verdict == UNAVAILABLE:
+        return None if name != "mutool" else (
+            "Install mutool for Windows (%s), then restart Sublime."
+            % SEE_README)
+    if verdict == ENTRY_WRONG:
+        return "Fix or clear %s (%s)." % (about or "that setting",
+                                          CHOOSE_TOOLS)
+    if verdict == UNUSABLE:
+        return "Replace %s, or choose another %s (%s)." % (
+            about or "%s's %s" % (_place_name(place, home), tool), tool,
+            CHOOSE_TOOLS)
+    if verdict == FAILED:
+        return ASK_AGAIN
+    return None
+
+
+def _sentence(phrases):
+    """Phrases as one sentence's body, its first "no" capitalised (a
+    setting's name never is)."""
+    text = "; ".join(phrases)
+    return "N" + text[1:] if text.startswith("no ") else text
+
+
+def _unique(items):
+    out = []
+    for item in items:
+        if item and item not in out:
+            out.append(item)
+    return out
+
+
+def share_verdicts(verdicts):
+    """A network share's verdicts (R-CROSS RL4): the default
+    distribution's are not looked at -- WSL cannot reach the file."""
+    out, said = [], False
+    for entry in map(_verdict, verdicts):
+        if entry[0] != WINDOWS:
+            if said:
+                continue
+            entry = (entry[0], entry[1], NOT_LOOKED, WSL_CANNOT_REACH, "")
+            said = True
+        out.append(entry)
+    return out
+
+
+class ToolNotice:
+    """What a tab opened through R-AUTO's cross or Poppler rows says
+    (R-BOX): its `kind` (A1, A2, B, B_FAILED), the box's text and the bar's
+    line for a PDF, `noted` -- False when its verdict list holds a failed
+    place (b', or a2 after a Windows mutool that did not answer): a box
+    shown once per session, never noted -- and `key`, what the note keys
+    it by (R-BOX's F6, SA6-6): the location, the kind, the tool's path and
+    version, and every mutool verdict with its words."""
+
+    def __init__(self, kind, home, backend, verdicts):
+        self.kind = kind
+        self.home = home
+        self.verdicts = [entry for entry in verdicts if entry[1] == "mutool"]
+        self.noted = not any(entry[2] == FAILED for entry in self.verdicts)
+        #: The tool the box is about: the mutool, or Poppler's pdftoppm.
+        self.tool = backend.tools.get("mutool" if kind in (A1, A2)
+                                      else "pdftoppm")
+        self.version = (str(getattr(self.tool, "version", "") or "").split()
+                        or [""])[-1]
+        self.distro = getattr(self.tool, "distro", None)
+        #: Its executable as the note keys it (the viewer resolves it).
+        self.tool_path = ""
+
+    @property
+    def key(self):
+        return [self.home.casefold(), self.kind, self.tool_path,
+                str(getattr(self.tool, "version", "") or "")] + [
+            [entry[0], entry[2], entry[3], entry[4]]
+            for entry in self.verdicts]
+
+    def _own(self):
+        return next((entry for entry in self.verdicts
+                     if entry[0] == self.home), None)
+
+    def _lead(self):
+        """The first sentence's cause, and what opened it."""
+        phrase = verdict_phrase(self._own(), self.home) or ""
+        if phrase.startswith("no "):
+            return "PdfPane found " + phrase, "it"
+        return phrase, "PdfPane"
+
+    def box(self, pdf):
+        """The box's text for the PDF named `pdf` (rev 8 §4 with rev 9's
+        remedies)."""
+        if self.kind in (A1, A2):
+            lead, who = self._lead()
+            remedy = verdict_remedy(self._own(), self.home) or ""
+            if self.kind == A1:
+                first = ("%s is inside WSL's %s. %s, so %s opened the PDF "
+                         "with the Windows mutool (%s)." % (
+                             pdf, self.home, lead, who, self.version))
+                cost = A1_COST
+            else:
+                first = ("%s is on Windows. %s, so %s opened the PDF with "
+                         "%s's mutool (%s), %s." % (
+                             pdf, lead, who, self.distro, self.version,
+                             DEFAULT_DISTRO))
+                cost = A2_COST
+            last = " ".join(_unique([remedy, "" if CHOOSE_TOOLS in remedy
+                                     else CHOOSE_ANOTHER]))
+            return "%s\n\n%s\n\n%s" % (first, cost, last)
+        phrases = _unique(verdict_phrase(entry, self.home)
+                          for entry in self.verdicts)
+        if self.kind == B_FAILED:
+            return ("%s opened view only, with Poppler, for now. %s. %s\n\n%s"
+                    % (pdf, _sentence(phrases), ASK_AGAIN, CHOOSE_UNFOUND))
+        remedies = _unique(verdict_remedy(entry, self.home)
+                           for entry in self.verdicts)
+        if not any(CHOOSE_TOOLS in remedy for remedy in remedies):
+            remedies.append(CHOOSE_UNFOUND)
+        return "%s opened view only, with Poppler. %s.\n\n%s\n\n%s" % (
+            pdf, _sentence(phrases), B_COST, " ".join(remedies))
+
+    def bar(self, pdf):
+        """The tab's bar line between boxes (R-BOX F8: per tab, never about
+        "Debian's PDFs"), the state when it opened."""
+        shorts = _unique(verdict_short(entry, self.home)
+                         for entry in self.verdicts)
+        if self.kind in (A1, A2):
+            tool = "Windows mutool" if self.kind == A1 \
+                else "%s's mutool" % self.distro
+            own = verdict_short(self._own(), self.home)
+            return "%s: %s (%s)" % (pdf, tool, "; ".join(_unique(
+                [own, "slower saves of large PDFs"])))
+        view_only = VIEW_ONLY % "Poppler"
+        if self.kind == B_FAILED:
+            return "%s: %s for now -- %s -- restart Sublime to ask again" % (
+                pdf, view_only, "; ".join(shorts))
+        return "%s: %s -- %s" % (pdf, view_only, "; ".join(shorts))
+
+
+def tool_notice(home, backend, verdicts):
+    """The ToolNotice of a tab opened with `backend` by the location whose
+    own place is `home` (WINDOWS, or X's name) and whose lookup gave
+    `verdicts`, or None: off Windows; a tool of the location's own side; a
+    "poppler" backend setting (no mutool was looked for, so no box); and a
+    tab whose tool the verdicts do not describe (it opened under another
+    answer)."""
+    if sys.platform != "win32" or backend is None or not home:
+        return None
+    verdicts = [_verdict(entry) for entry in verdicts or ()]
+    mutool = [entry for entry in verdicts if entry[1] == "mutool"]
+    if not mutool:
+        return None
+    own = next((entry for entry in mutool if entry[0] == home), None)
+    name = getattr(backend, "name", "")
+    mode = getattr(backend, "mode", None)
+    if name == "mupdf":
+        if own is None or own[2] == FOUND:
+            return None
+        if home == WINDOWS and mode == "wsl":
+            kind = A2
+        elif home != WINDOWS and mode == "native":
+            kind = A1
+        else:
+            return None
+    elif name == "poppler":
+        if any(entry[2] == FOUND for entry in mutool):
+            return None
+        kind = B_FAILED if any(entry[2] == FAILED for entry in mutool) \
+            else B
+    else:
+        return None
+    return ToolNotice(kind, home, backend, verdicts)
+
+
+def no_renderer_help(preference, verdicts, home):
+    """(c)'s console text on Windows (R-TEXT): the verdict list, then the
+    remedy per verdict and the palette command -- every tool looked for,
+    mutool and Poppler, with Poppler's own entries' remedies (an absent
+    Poppler has none: mutool is the advice)."""
+    verdicts = [_verdict(entry) for entry in verdicts]
+    phrases = _unique(verdict_phrase(entry, home) for entry in verdicts)
+    remedies = _unique(verdict_remedy(entry, home) for entry in verdicts)
+    if not any(CHOOSE_TOOLS in remedy for remedy in remedies):
+        remedies.append(CHOOSE_UNFOUND)
+    return "%s.\n%s" % (_sentence(phrases) or "PdfPane found no PDF tool",
+                        " ".join(remedies))
+
+
+def _no_backend_text(preference, trouble, distro=None, share=False,
+                     verdicts=None):
+    """A lookup's error text, (c)'s console text. On Windows, with the
+    lookup's `verdicts` (resolve's), R-TEXT's: the requested preference,
+    then the verdict list -- `distro`'s place or Windows', a network
+    share's with WSL not looked at -- and each verdict's remedy
+    (no_renderer_help); the trouble's lines are the same verdicts said once
+    more, so they are not repeated. Elsewhere master's: the trouble's
+    lines, the requested preference, the platform's install help."""
+    if sys.platform == "win32" and verdicts:
+        home = distro or WINDOWS
+        if share:
+            verdicts = share_verdicts(verdicts)
+        help_text = no_renderer_help(preference, verdicts, home)
+        if preference != "auto":
+            help_text = '"backend" is "%s", so PdfPane looked for %s only.' \
+                "\n%s" % (preference, "mutool" if preference == "mupdf"
+                          else "Poppler", help_text)
+        return help_text
     help_text = _INSTALL_HELP.get(sys.platform, _INSTALL_HELP_DEFAULT)
-    if distro is not None:
-        help_text = _INSTALL_HELP_WSL % {"d": distro}
-    if share:
-        help_text = INSTALL_HELP_SHARE
     if preference != "auto":
         # Not "is not installed" when an entry says why it was not used:
         # mutool may well be installed (R3-9 row 4).
@@ -7964,14 +8338,6 @@ def resolve_synctex(plan, find=None):
         trouble, named
 
 
-#: A network share's install help: why D's tool was not offered (R-CROSS,
-#: RL4), and the one kind of tool that serves it.
-INSTALL_HELP_SHARE = (
-    "PdfPane needs MuPDF or Poppler for Windows for a PDF on a network "
-    "share: WSL cannot reach one, so PdfPane does not use WSL's tools for "
-    "it.\n  Install mutool or Poppler for Windows, with its folder on PATH.")
-
-
 def resolve(plan):
     """One location's lookup (the tool map), on a worker: a Resolution.
 
@@ -8000,9 +8366,9 @@ def resolve(plan):
     from_cross = False
     for _kind, names, cls in _backends(preference):
         if not own_failed:
-            backend, verdict, words = _attempt(cls, names, plan.get("own"),
-                                               trouble, distro)
-            verdicts.append((own_place, names[0], verdict, words))
+            backend, verdict, words, about = _attempt(
+                cls, names, plan.get("own"), trouble, distro)
+            verdicts.append((own_place, names[0], verdict, words, about))
             if backend is not None:
                 if from_cross:
                     share = backend         # the first own one after D's
@@ -8020,13 +8386,13 @@ def resolve(plan):
         if not windows or cross_failed or from_cross:
             continue
         if distro is not None:
-            backend, verdict, words = _attempt(cls, names, plan.get("cross"),
-                                               trouble)
+            backend, verdict, words, about = _attempt(
+                cls, names, plan.get("cross"), trouble)
             place = WINDOWS
         else:
-            backend, verdict, words, place = _from_default_distro(
+            backend, verdict, words, about, place = _from_default_distro(
                 cls, names, plan, trouble, memo)
-        verdicts.append((place, names[0], verdict, words))
+        verdicts.append((place, names[0], verdict, words, about))
         if verdict == FAILED:
             cross_failed = True
         if backend is not None:
@@ -8038,10 +8404,11 @@ def resolve(plan):
             from_cross = True
     error = None
     if chosen is None:
-        error = _no_backend_text(preference, trouble, distro)
+        error = _no_backend_text(preference, trouble, distro,
+                                 verdicts=verdicts)
     if from_cross:
         share = (share, None if share is not None else _no_backend_text(
-            preference, trouble, distro, share=True))
+            preference, trouble, distro, share=True, verdicts=verdicts))
     return Resolution(chosen, error, trouble, verdicts, share,
                       memo.get("distro"))
 
@@ -8085,7 +8452,7 @@ def detect_backend(preference="auto", overrides=None, trouble=None):
     """
     entries = []
     for _kind, names, cls in _backends(preference):
-        backend, _verdict, _words = _attempt(cls, names, overrides, entries)
+        backend = _attempt(cls, names, overrides, entries)[0]
         if backend is not None:
             if trouble is not None:
                 trouble.extend(entries)
