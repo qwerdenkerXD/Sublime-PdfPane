@@ -56,6 +56,13 @@ control). Every row on every fixture below.
        page's boxes, /Rotate and /UserUnit; where the CropBox reaches past
        the MediaBox, 1.28.5's cut to it)
 
+  RT12 mirror items from before places (no "place"), on the tool that
+       read them: every edit and removal written, none orphaned
+Also: RT7 restores on B's tab (_load_pending, then B's read through
+_deliver_annots: no op hidden, each drawn where B draws its mark); RT10
+pins the one band R-RECT draws itself (3D and RichMedia on 1.23.10); RT11
+checks the hand-over's boxes keep their transforms.
+
 RT5 and RT6 are guards, not pins: they compare one tool's save with itself,
 so they are green on master and on every one-line revert of R-RECT.
 
@@ -443,6 +450,7 @@ PAGE_CTM = {
                   "1.28.5": (0, -1, -1, 0, 792, 612)},
     "a4crop": {"1.23.10": (1, 0, 0, -1, 0, 842),
                "1.28.5": (1, 0, 0, -1, 0, 792)},
+    "every p1": (0, 2, 2, 0, -60, -40),
 }
 BOXED = ("Text", "FreeText", "Square", "Circle", "Stamp", "Caret",
          "FileAttachment", "Sound", "Redact", "Movie", "3D", "RichMedia")
@@ -543,6 +551,24 @@ def rule_rows(name, version, marks):
     check("RT10 %s on %s: every mark has its /Rect's or quad's place, as "
           "written (%d marks)" % (name, version, len(want)), not bad,
           repr(bad[:4]))
+    if name == "every" and version == "1.23.10":
+        # The one band R-RECT draws itself: 3D and RichMedia, which
+        # getRect() refuses on 1.23.10, at their place through the page.
+        off = []
+        for contents, place in want.items():
+            annot_ = got.get(contents)
+            if contents.split()[1] not in ("3D", "RichMedia") \
+                    or annot_ is None:
+                continue
+            ctm = PAGE_CTM["r0" if contents.startswith("p0") else "every p1"]
+            if len(annot_.rects) != 1 or any(
+                    abs(x - y) > 1e-3
+                    for x, y in zip(annot_.rects[0], through(place, ctm))):
+                off.append((contents, annot_.rects))
+        check("RT10 every on 1.23.10: 3D and RichMedia are drawn at their "
+              "/Rect through the page's transform", not off and len(
+                  [c for c in want if c.split()[1] in ("3D", "RichMedia")])
+              == 16, repr(off[:3]))
 
 
 # ------------------------------------------- RT11: additions across tools
@@ -942,11 +968,46 @@ def rows(name, src, a_version, b_version, reads):
                  or not V.same_record(m.annot,
                                       read_b[(m.annot.page, m.annot.obj)])]
         check("RT7 %s: R-FIT" % tag, not unfit, repr(unfit[:4]))
+        # The same on B's tab: the mirror restored (_load_pending), then
+        # B's read lands (_deliver_annots, whose _validate_marks hides an op
+        # that does not fit): no op hidden, each drawn where B draws its mark.
+        tab_b = tab(tool_b, src)
+        tab_b.view.settings().set("pdf_pane_pending", json.loads(json.dumps(
+            [V.mark_to_item(m) for m in pending(read_a, opname)])))
+        tab_b._load_pending()
+        tab_b._deliver_annots(list(read_b.values()), None)
+        hidden = [(m.annot.page, m.annot.obj) for m in tab_b.pending
+                  if m.stale]
+        drawn = [(m.annot.page, m.annot.obj) for m in tab_b.pending
+                 if not m.stale and (m.annot.page, m.annot.obj) in read_b
+                 and m.annot.rects != read_b[(m.annot.page,
+                                               m.annot.obj)].rects]
+        check("RT7 %s, on B's tab: no op hidden, each drawn where B draws "
+              "its mark" % tag, len(tab_b.pending) == len(read_a)
+              and not hidden and not drawn,
+              repr((len(tab_b.pending), hidden[:3], drawn[:3])))
         got = write(tool_b, src, restored, "mixed.pdf")
         want = write(tool_b, src, pending(read_b, opname), "control.pdf")
         say("   %s: B's flush %s | control %s" % (tag, got, want))
         check("RT8 %s: R-FLUSH" % tag, got == want and want[0] == "wrote"
               and not want[-1], repr((got, want)))
+
+
+def legacy_rows(name, src, version, marks):
+    """RT12: mirror items from before places (no "place"), on the tool that
+    read them: every edit and removal written, nothing orphaned (they are
+    matched by their rects, as on master)."""
+    for opname in ("remove all", "edit all"):
+        items = json.loads(json.dumps([V.mark_to_item(m)
+                                       for m in pending(marks, opname)]))
+        for item in items:
+            item.pop("place", None)
+        got = write(TOOLS[version], src,
+                    [V.mark_from_item(item) for item in items], "legacy.pdf")
+        check("RT12 %s on %s / %s from before places: all written, no "
+              "orphan" % (name, version, opname), got[0] == "wrote"
+              and not got[-1] and len(got[1]) + len(got[2]) == len(marks),
+              repr(got))
 
 
 def fixture_rows(name, src):
@@ -955,6 +1016,7 @@ def fixture_rows(name, src):
                                         for v, m in reads.items())))
     for version, marks in reads.items():
         rule_rows(name, version, marks)
+        legacy_rows(name, src, version, marks)
     bad = differ(reads["1.23.10"], reads["1.28.5"])
     check("RT1 %s: K-READ" % name, not bad and all(
         finite(m) for m in reads.values()),
@@ -1004,6 +1066,19 @@ def additions(versions):
     needing the absent 1.28.5 prints NOT RUN."""
     pdf = write_pdf(os.path.join(ROOT, "addx.pdf"),
                     [(entries, []) for _n, entries in ADD_PAGES])
+    for version in versions:
+        # The hand-over's boxes (_CARRY, through JSON, PageBox(*row) as the
+        # carried load builds them) keep each page's transform: after a
+        # plugin reload a new addition still gets its place.
+        laid = tab(TOOLS[version], pdf)
+        boxes_of = dict(V._CARRY)["boxes"]
+        carried = [R.PageBox(*row)
+                   for row in json.loads(json.dumps(boxes_of(laid)))]
+        check("RT11 the hand-over's pages on %s keep their transforms"
+              % version, [b.ctm for b in carried]
+              == [b.ctm for b in laid.layout.boxes]
+              and all(b.ctm for b in carried),
+              repr([b.ctm for b in carried][:3]))
     for a_version in ("1.23.10", "1.28.5"):
         for b_version in ("1.23.10", "1.28.5"):
             tag = "made on %s, written by %s" % (a_version, b_version)
@@ -1037,7 +1112,9 @@ def main():
                 say("RT1-RT8 %s: NOT RUN (no mutool 1.28.5; "
                     "PDFPANE_MUTOOL_WIN unset)" % name)
                 NOT_RUN.append(name)
-                rule_rows(name, "1.23.10", read(REAL, paths[name]))
+                marks = read(REAL, paths[name])
+                rule_rows(name, "1.23.10", marks)
+                legacy_rows(name, paths[name], "1.23.10", marks)
         controls(paths, ["1.23.10"])
         additions(["1.23.10"])
     else:

@@ -155,7 +155,9 @@ input into PDF space when he makes a mark.
   end of each P line; the hand-over carries it). The flush writes an addition from its place: through the
   FLUSHING tool's own transform, which `setRect`/`setQuadPoints` invert, so the file gets the place whichever
   mutool writes it. A pending addition restored from the mirror is drawn on this tool's page (`_drawn_here`: its
-  place through this page's transform).
+  place through this page's transform); a pending removal or edit that fits a read is drawn where that read draws
+  its mark (`_validate_marks` takes the read's rects: one restored after a mutool change carried the old tool's,
+  30 pt off on a plain page and up to 730 pt with a disjoint CropBox -- review 3's F1).
 - **Edits that move or resize a mark:** none exist. PdfPane's ops are add, remove and note; a note edit writes
   /Contents, /T, /M and drops /RC, and only mupdf's own FreeText redraw (`update()`) moves a /Rect -- the walk books
   the new place.

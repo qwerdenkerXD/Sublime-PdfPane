@@ -9092,6 +9092,12 @@ class Viewer:
             if stale != mark.stale:
                 pages.add(mark.annot.page)
             mark.stale = stale
+            # A removal or an edit that fits is drawn where this read draws
+            # its mark: one restored after a mutool change carried the old
+            # tool's rects (R-RECT; a record is matched by its place).
+            if not stale and mark.op != "add":
+                mark.annot.rects = list(
+                    by_key[(mark.annot.page, mark.annot.obj)].rects)
             if stale and any(mark is m for m in self.pending):
                 hidden += 1
         self.unfit = set()
