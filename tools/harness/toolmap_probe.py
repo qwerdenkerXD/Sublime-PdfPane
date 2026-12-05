@@ -104,7 +104,8 @@ class Lookups:
         if gate is not None:
             gate.wait(10)
         backend = self.tools.get(distro)
-        return R.Resolution(backend, None if backend else "none here", [], [])
+        return R.Resolution(backend, None if backend else "none in %s"
+                            % (distro or "native"), [], [])
 
     def hold(self, distro):
         self.held[distro] = threading.Event()
@@ -482,6 +483,11 @@ with windows():
         said = (str(e), getattr(e, "said", False))
     passes = V.to_tool(deb, "\\\\wsl.localhost\\debian\\home\\u\\c.tex",
                        deb_pdf)
+    try:
+        other = V.to_tool(deb, "\\\\wsl.localhost\\Ubuntu\\home\\u\\x.pdf",
+                          "\\\\wsl.localhost\\Ubuntu\\home\\u\\x.pdf")
+    except Exception as e:
+        other = str(e)
 check("T13u (R-GUARD) a .tex outside the synctex's distribution: its own "
       "true sentence, PdfPane's (said); one inside passes",
       said == ("a.tex is inside WSL's Ubuntu, and the synctex for b.pdf runs "
@@ -489,6 +495,287 @@ check("T13u (R-GUARD) a .tex outside the synctex's distribution: its own "
                "sources in one place, or set wsl_synctex_paths' Debian entry "
                "to a Windows synctex", True)
       and passes == "/home/u/c.tex", repr((said, passes)))
+check("M17 (R-GUARD) to_tool handed a PDF of another distribution than the "
+      "synctex's: the bug line, nothing translated",
+      other == "PdfPane handed a file of Ubuntu to the synctex in Debian -- "
+      "a PdfPane bug, nothing was run", repr(other))
+
+
+# ============================================ round 2 (the review's findings)
+import types
+
+
+# ------------------------------------------------------------- RV1 / F5
+fresh_world(Tool("native"))
+window, views = window_of(["a.pdf", "deb-l.pdf"], "a.pdf")
+view = views["deb-l.pdf"]
+view.is_loading = lambda: True
+V.rebuild_views()
+sublime.drain()
+view.is_loading = lambda: False
+V.loaded_keyed(view)
+wait(lambda: V.for_view(view) is not None)
+sublime.drain()
+check("F5 (W8) a hidden restored Debian tab reaching attach by on_load "
+      "(loaded_keyed): it sleeps, and no Debian lookup starts",
+      "Debian" not in LOOKUPS.runs and asleep(view), repr(LOOKUPS.runs))
+
+
+# ------------------------------------------------------------- RV2 / F6
+fresh_world(Tool("native"))
+V._backend, V._backend_error = None, None
+V._discovery_started, V._discovery_key = False, None
+with windows():
+    V.with_backend_for(os.path.join(TMP, "deb-q.pdf"), lambda: None)
+    wait(lambda: V.answered(V.location_named("debian")))
+    del LOOKUPS.runs[:]
+    settings.set("page_gap", 7)
+    try:
+        V.discover_all(force=True)
+        wait(lambda: LOOKUPS.runs, timeout=1.0)
+        sublime.drain()
+    finally:
+        settings.erase("page_gap")
+check("F6 (R-LOOK) on Windows a settings change starts no lookup of this "
+      "system's side, never needed so far", None not in LOOKUPS.runs,
+      repr(LOOKUPS.runs))
+
+
+# ------------------------------------------------------------ M4, RV3 / F7
+class Named(Lookups):
+    """Lookups whose answer for this system's side names WSL's default
+    distribution, as the cross step's spawn does; the maps it read kept."""
+
+    def __call__(self, plan):
+        found = Lookups.__call__(self, plan)
+        if plan.get("distro") is None:
+            found.distro = "Ubuntu"
+            self.seen_maps = plan.get("maps")
+        return found
+
+
+named = Named()
+V.resolve = named
+fresh_world(None)
+named.tools = {None: Tool("native")}
+V._backend, V._backend_error = None, None
+V._discovery_started, V._discovery_key = False, None
+with windows():
+    try:
+        V.with_backend_for("C:\\x\\a.pdf", lambda: None)
+        wait(lambda: V.answered(V._NATIVE))
+        sublime.drain()
+        recorded = V._cross_distro
+        del named.runs[:]
+        settings.set("wsl_mutool_paths", {"Arch": "/opt/a/mutool"})
+        V.discover_all(force=True)
+        sublime.drain()
+        other = list(named.runs)
+        settings.set("wsl_mutool_paths", {"Arch": "/opt/a/mutool",
+                                          "Ubuntu": "/opt/u/mutool"})
+        V.discover_all(force=True)
+        wait(lambda: named.runs)
+        sublime.drain()
+        ubuntu = list(named.runs)
+    finally:
+        settings.erase("wsl_mutool_paths")
+check("M4 (R-LOOK, W2) the D this system's lookup named is recorded and its "
+      "key reads D's entries: another distribution's entry starts no run, "
+      "D's own re-runs it",
+      recorded == "Ubuntu" and other == [] and ubuntu == [None],
+      repr((recorded, other, ubuntu)))
+
+fresh_world(None)
+named.tools = {None: Tool("native")}
+named.runs[:] = []
+V._backend, V._backend_error = None, None
+V._discovery_started, V._discovery_key = False, None
+with windows():
+    settings.set("wsl_mutool_paths", {"Ubuntu": "/a/mutool"})
+    try:
+        named.hold(None)
+        V.discover_backend()
+        time.sleep(0.2)
+        settings.set("wsl_mutool_paths", {"Ubuntu": "/b/mutool"})
+        V.discover_all(force=True)          # the settings callback
+        named.release(None)
+        wait(lambda: V.answered(V._NATIVE))
+        sublime.drain()
+        wait(lambda: len(named.runs) >= 2, timeout=3.0)
+        sublime.drain()
+        runs_after = list(named.runs)
+        key_now = V._plan(V._NATIVE)[1]
+        run_key = V._discovery_key
+    finally:
+        settings.erase("wsl_mutool_paths")
+check("F7 (R-LOOK) D's entry changed during the first lookup: looked up "
+      "again, the key now what it reads",
+      len(runs_after) == 2 and key_now == run_key,
+      repr((runs_after, key_now, run_key)))
+V.resolve = LOOKUPS
+
+
+# ------------------------------------------------------------------ M32
+fresh_world(Tool("native"))
+with windows():
+    V.with_backend_for(os.path.join(TMP, "deb-k.pdf"), lambda: None)
+    wait(lambda: V.answered(V.location_named("debian")))
+    sublime.drain()
+    del LOOKUPS.runs[:]
+    settings.set("mutool_path", "C:\\Tools\\mutool.exe")
+    try:
+        V.discover_all(force=True)
+        wait(lambda: "Debian" in LOOKUPS.runs, timeout=3.0)
+        sublime.drain()
+    finally:
+        settings.erase("mutool_path")
+check("M32 (R-LOOK, W2) a Debian PDF's key reads the Windows paths, its "
+      "native cross candidates: mutool_path set -> Debian looks again",
+      "Debian" in LOOKUPS.runs, repr(LOOKUPS.runs))
+
+
+# ------------------------------------------------------------- M10, M11
+syncspec = R.ToolSpec("synctex", R.wsl_argv("Debian", "synctex"), "wsl",
+                      "synctex 1.5")
+real_resolve_synctex = R.resolve_synctex
+R.resolve_synctex = lambda plan, find=None: (
+    syncspec if plan.get("distro") else None, [], [], None)
+deb_pdf = os.path.join(TMP, "deb-y.pdf")
+try:
+    with windows():
+        V.forget_synctex()
+        V.synctex_probe(deb_pdf)
+        probed = V.synctex_known(deb_pdf)[0]
+        settings.set("wsl_synctex_paths", {"Debian": "/opt/s/synctex"})
+        V.forget_synctex(moved=True)
+        dropped = V.synctex_known(deb_pdf)[0]
+        V.synctex_probe(deb_pdf)
+        settings.set("wsl_synctex_paths", {"Debian": "/opt/s/synctex",
+                                           "Arch": "/opt/a/synctex"})
+        V.forget_synctex(moved=True)
+        kept = V.synctex_known(deb_pdf)[0]
+finally:
+    settings.erase("wsl_synctex_paths")
+    R.resolve_synctex = real_resolve_synctex
+    V.forget_synctex()
+check("M10, M11 a Debian PDF's synctex answer goes when its own entry moves "
+      "(wsl_synctex_paths' Debian entry), and stays when another's does",
+      (probed, dropped, kept) == ("present", "unknown", "present"),
+      repr((probed, dropped, kept)))
+
+
+# ---------------------------------------------------------------- M5, M6
+fresh_world(Tool("native"))
+window, views = window_of(["a.pdf", "deb-w.pdf"], "a.pdf")
+view = views["deb-w.pdf"]
+path = view.settings().get("pdf_pane_path")
+V.rebuild_views()
+sublime.drain()
+LOOKUPS.hold("Debian")
+ready = []
+V._open_pdf(window, path, False, lambda: ready.append(1))
+sublime.drain()
+V.CLOSED.add(view.id())                 # closed while its wake waits
+LOOKUPS.release("Debian")
+wait(lambda: V.answered(V.location_named("debian")))
+sublime.drain()
+time.sleep(0.1)
+sublime.drain()
+check("M5 (W4) a wake waiting for its location, its tab closed meanwhile "
+      "(CLOSED, is_valid True): no Viewer made, its open told",
+      asleep(view) and LOOKUPS.tools["Debian"].read == [] and ready == [1],
+      repr((asleep(view), LOOKUPS.tools["Debian"].read, ready)))
+
+fresh_world(Tool("native"))
+LOOKUPS.hold("Debian")
+window, views = window_of(["c.pdf", "deb-z.pdf"], "c.pdf")
+window.selected[0] = {views["c.pdf"].id(), views["deb-z.pdf"].id()}
+V.rebuild_views()
+sublime.drain()
+V.CLOSED.add(views["deb-z.pdf"].id())
+LOOKUPS.release("Debian")
+wait(lambda: V.answered(V.location_named("debian")))
+sublime.drain()
+check("M6 (W8) a restored Debian tab waiting for its location, closed "
+      "meanwhile: no Viewer at the answer",
+      V.for_view(views["deb-z.pdf"]) is None, repr(V.for_view(
+          views["deb-z.pdf"])))
+
+
+# ------------------------------------------------------- M24, F8 (attach)
+fresh_world(Tool("native"))
+LOOKUPS.tools["Debian"] = None
+window, views = window_of(["deb-n.pdf"], "deb-n.pdf")
+path = os.path.join(TMP, "deb-n2.pdf")          # no tab of it yet
+with open(path, "wb") as f:
+    f.write(b"%PDF-1.4\n%%EOF\n")
+said = io.StringIO()
+with contextlib.redirect_stdout(said):
+    V._open_pdf(window, path, False, None)
+    wait(lambda: V.answered(V.location_named("debian")))
+    sublime.drain()
+    V._open_pdf(window, path, False, None)
+    sublime.drain()
+check("M24 (R-READERS) an open of a Debian PDF, Debian answered with none: "
+      "its report is Debian's", "none in Debian" in said.getvalue(),
+      repr(said.getvalue()[-300:]))
+said = io.StringIO()
+view = views["deb-n.pdf"]
+with contextlib.redirect_stdout(said):
+    V.attach(view, on_error=V._kept)
+check("F8 attach of a tab whose location found none: the console says why",
+      "no renderer yet for deb-n.pdf" in said.getvalue()
+      and "none in Debian" in said.getvalue(), repr(said.getvalue()))
+
+
+# ---------------------------------------------------------- M26, M27, M35
+def draw_only(place):
+    tool = Tool(place)
+    tool.name = "poppler"
+    tool.supports_stext = tool.supports_annotations = False
+    return tool
+
+
+fresh_world(Tool("native"))
+deb = V.location_named("debian", "Debian")
+deb.backend, deb.error, deb.started = draw_only("Debian"), None, True
+deb.mutool_why = "wsl_mutool_paths' Debian entry does not work"
+deb.bar_trouble = "wsl_mutool_paths' Debian entry does not work"
+V._mutool_why = V._bar_trouble = ""
+window, views = window_of(["deb-v.pdf"], "deb-v.pdf")
+path = views["deb-v.pdf"].settings().get("pdf_pane_path")
+viewer = V.Viewer(views["deb-v.pdf"], path, deb.backend)
+viewer.pending = []
+check("M26 (R-READERS) a Debian tab's view-only save line names Debian's "
+      "why", "wsl_mutool_paths' Debian entry does not work"
+      in V.view_only_said(viewer), repr(V.view_only_said(viewer)))
+check("M27 (R-READERS) a Debian tab's bar note names Debian's trouble",
+      viewer.backend_note() == ("view only (poppler; wsl_mutool_paths' "
+                                "Debian entry does not work)",),
+      repr(viewer.backend_note()))
+fresh_world(Tool("native"))
+deb = V.location_named("debian", "Debian")
+with V._synctex_lock:
+    deb.sync_spec, deb.sync_probed = None, True       # Debian: absent
+looked = V.Viewer.__new__(V.Viewer)
+looked.path = os.path.join(TMP, "deb-f.pdf")
+looked._lists = {"t": object()}
+looked.has_sidecar = lambda: True
+looked.layout = types.SimpleNamespace(boxes=[R.PageBox(600, 800)])
+looked.tool_absent = lambda: False
+looked.reads_open = True
+looked.doc_gen = 0
+looked._closed = False
+looked._lookup_source = lambda page, x, y: ("tool",)
+answers = []
+looked.source_of_hit("t", types.SimpleNamespace(page=0, rects=[(1, 1, 2, 2)]),
+                     answers.append)
+wait(lambda: answers)
+check("M35 (R-READERS) Find All's lookup on a Debian PDF reads Debian's "
+      "synctex answer (absent), not this system's", answers == [("absent",)],
+      repr(answers))
+with V._synctex_lock:
+    deb.sync_probed = False
 
 
 fresh_world(None)

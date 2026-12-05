@@ -19765,6 +19765,48 @@ def _():
               repr((entered, asked)))
 
 
+@row(1503)
+def _():
+    """The review's F1 (its row 90001): a Debian tab (Debian's WSL tool)
+    saved as into WSL's Ubuntu. Until R-SAVEAS reopens a tab with the
+    target's tools, its copy would leave the tab on a tool that can never
+    write the target again (every later save "unwritable", every read "a
+    PdfPane bug"). So the Save As is refused before anything is written,
+    cause "tool reach", the bar and the console naming what works now; the
+    mark stays, the tab stays on its PDF, and a save there writes it.
+    Revert: flush's Save As without the unreachable test (the copy goes
+    over, and a later save says "unwritable")."""
+    with toolmap_world() as (entered, asked):
+        path = tm_copy("Debian")
+        view, viewer = open_tab(path)
+        mark(viewer)
+        parent = os.path.join(TM_SHARE, "Ubuntu")
+        os.makedirs(parent, exist_ok=True)
+        target = os.path.join(tempfile.mkdtemp(prefix="case ", dir=parent),
+                              "b.pdf")
+        printed = console(lambda: save_as(view, target))
+        check("row 1503 (F1) a Save As into Ubuntu from a Debian tab: refused, "
+              "nothing written there, the mark kept, the tab on its PDF",
+              not os.path.exists(target) and unwritten(view) == 1
+              and V.for_view(view).path == path and view.is_dirty(),
+              repr((os.path.exists(target), unwritten(view))))
+        check("row 1503 (F1) the bar: the tool cannot write a file there, the "
+              "mark kept; never 'save again when it can be written'",
+              line(view) == "PdfPane: your 1 mark is not in b.pdf yet -- this "
+              "tab's tool cannot write a file there (see the console); Save "
+              "As again", repr(line(view)))
+        check("row 1503 (F1) the console: the tool, the place, what works now",
+              "this tab's mutool runs in WSL's Debian, which cannot reach "
+              "b.pdf inside WSL's Ubuntu; nothing was written there, and "
+              "a.pdf is unchanged; your mark is kept in this tab. Save As "
+              "inside WSL's Debian or onto a Windows drive, then copy the "
+              "file there" in printed, repr(printed[-500:]))
+        ctrl_s(view)
+        check("row 1503 (F1) then ctrl+s writes the mark into a.pdf",
+              unwritten(view) == 0 and entered[-1:] == [path],
+              repr((unwritten(view), entered)))
+
+
 # ------------------------- class 1 (A) and (B): the walk's page, the tab's read
 
 # A reviewed page: highlights, each with a comment, appended through mutool

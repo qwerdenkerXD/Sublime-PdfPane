@@ -2095,9 +2095,12 @@ def discover_backend(force=False):
 def discover_all(force=False):
     """A settings change: every location this generation has looked up
     looks again when its key changed (R-LOOK b); a location never needed
-    is not looked up."""
+    is not looked up -- on Windows this system's side neither (its lookup
+    may spawn in WSL's default distribution). Off Windows this system's
+    side starts as it always did."""
     for state in all_locations():
-        if state.started or state.key == R.NATIVE:
+        if state.started or (state.key == R.NATIVE
+                             and sys.platform != "win32"):
             discover_for(state, force)
 
 
@@ -2182,12 +2185,14 @@ def _publish_for(state, found, error, trouble=(), key=None, looked_at=None,
         state.share = getattr(resolution, "share", None)
         state.verdicts = tuple(tuple(verdict) for verdict in
                                getattr(resolution, "verdicts", None) or ())
+        stale = False
         if resolution is not None and plan is not None and key is not None \
                 and "maps" in plan:
             state.cross_distro = resolution.distro
             key = key[:2] + (_cross_part(plan["maps"], resolution.distro),)
             if newest_only:
                 state.run_key = key
+                stale = True
         state.published_key = key
         state.looked_at = looked_at or time.time()
         mutool = [entry for entry in trouble
@@ -2202,6 +2207,12 @@ def _publish_for(state, found, error, trouble=(), key=None, looked_at=None,
             callback()
         except Exception as e:
             print("PdfPane: deferred command failed:", e)
+    if stale and _plan(state)[1] != state.run_key:
+        # The default distribution this run named was unknown when it
+        # started, so a change of its entries meanwhile moved no key: the
+        # run read them as they were then. Looked up again (R-LOOK (b),
+        # the review's F7).
+        discover_for(state, force=True)
 
 
 def _mutool_why_of(mutool, key):
@@ -2743,6 +2754,25 @@ def gone_tool(backend):
         if spec.mode == "native" and shutil.which(spec.argv[0]) is None:
             return spec
     return None
+
+
+def unreachable(backend, path):
+    """Why `backend` cannot read or write `path`, or None: a WSL tool runs
+    in its distribution (its argv's -d), which reaches drive paths through
+    /mnt but no other distribution's files (R-GUARD). A Save As there would
+    leave the tab on a tool that can never write it again, until a Save As
+    into another place reopens the tab with that place's tools (R-SAVEAS,
+    not built yet; the review's F1)."""
+    spec = (getattr(backend, "tools", None) or {}).get(
+        getattr(backend, "doc_tool", "mutool"))
+    runs_in = getattr(spec, "distro", None) if spec is not None else None
+    if runs_in is None:
+        return None
+    key, name = R.location(path)
+    if key == R.NATIVE or key == runs_in.casefold():
+        return None
+    return ("this tab's %s runs in WSL's %s, which cannot reach %s inside "
+            "WSL's %s" % (spec.name, runs_in, os.path.basename(path), name))
 
 
 def check_tool(backend):
@@ -16446,9 +16476,14 @@ def loaded_keyed(view):
         # A keyed tab Sublime read -- a restart's tab still reading at
         # rebuild_views, a project's -- is restored, never an open of his:
         # its landing owes the find panel's half (findui.viewer_ready).
-        with_backend_for(view.settings().get("pdf_pane_path"),
-                         lambda: attach(view, on_error=_open_failed,
-                                        restored=True)
+        path = view.settings().get("pdf_pane_path")
+        if not answered_for(path) and _sleeps(view):
+            # A tab that sleeps starts no lookup (the tool map's W8): it
+            # sleeps now, and its wake meets its location.
+            attach(view, on_error=_open_failed, restored=True)
+            return
+        with_backend_for(path, lambda: attach(view, on_error=_open_failed,
+                                              restored=True)
                          if view.is_valid() else None)
 
 
@@ -16555,10 +16590,28 @@ def _rebuild_one(view):
             clear_save_status(view)
         keep_dirty(view)
     if path and not answered_for(path) and not _sleeps(view):
-        with_backend_for(path, lambda: attach(
-            view, on_error=_open_failed, restored=True)
-            if view.id() not in CLOSED and live(view) else None)
+        with_backend_for(path, lambda: _rebuild_waited(view))
         return
+    attach(view, on_error=_open_failed, restored=True)
+
+
+def _rebuild_waited(view):
+    """_rebuild_one's deferred half, at its location's answer: rebuild_views'
+    checks made again now, for a save may have opened meanwhile -- the tab
+    then stays where the pre put it, recorded for the buffer's last post
+    (D-4''), which attaches it (D-4'''), never given a Viewer inside the
+    gap (the review's F3); and a tab closed meanwhile (CLOSED, live: R17)
+    gets none."""
+    if view.id() in CLOSED or not live(view):
+        return
+    if view.settings().get("pdf_pane_path"):
+        if view.is_loading():
+            return                  # its on_load attaches it (rule 2a)
+        if saving(view):
+            skipped = SAVES[view.buffer_id()].skipped
+            if view.id() not in skipped:
+                skipped.append(view.id())
+            return
     attach(view, on_error=_open_failed, restored=True)
 
 
@@ -16743,6 +16796,10 @@ def attach(view, password=None, unlockable=True, on_error=None,
         message = ("PdfPane: no renderer yet for %s -- see the "
                    "console" % os.path.basename(path))
         print("%s (%s)" % (message, path))
+        if error_for(path):
+            # Its location answered with none: the console says why (a
+            # network share's own answer included; the review's F8).
+            print(error_for(path))
         view.set_status("pdfpane_err", message)
         return None
     prepare_view(view, path)

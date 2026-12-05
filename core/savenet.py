@@ -750,10 +750,13 @@ def discard_caption(n):
 # be read (each worded as the attempt's finding). "tool" (R-POPSAVE): the
 # tab is drawn by Poppler, which cannot write marks -- no save can, so the
 # line names no "save again"; "tool gone" (R-TOOLSAVE (b)): the tab's own
-# mutool is no longer there, found at the save's pre, nothing attempted.
+# mutool is no longer there, found at the save's pre, nothing attempted;
+# "tool reach" (the tool map's core, the review's F1): a Save As into a
+# place the tab's WSL tool cannot reach (another distribution), refused at
+# its pre with nothing written.
 REASONS = (("not open", "loading", "noroom", "noroom wsl", "writable now",
             "changed", "booking", "copy kept", "repaired", "no eof",
-            "unread", "tool", "tool gone")
+            "unread", "tool", "tool gone", "tool reach")
            + tuple(sorted(SAVE_AS_SAID)) + tuple(sorted(FOUND)) + TIMED_OUT)
 
 # "copy kept" (batch 3, F-1): what the file the copy must go over holds,
@@ -882,6 +885,15 @@ def status_line(reason, n, name, here=True, opened=True, target=False,
                 "drawn by poppler (view only), which cannot write "
                 "annotations; your %s kept (see the console)"
                 % (marks, name, "mark is" if n == 1 else "marks are"))
+    if reason == "tool reach":
+        # The tool, the place, and where it can write (a Save As inside its
+        # own distribution or onto a drive, then a copy) are the console's
+        # line: no "save again", which cannot help. At a Save As's target
+        # (the one place it is said), a Save As again is what works (1c-2).
+        return ("PdfPane: %s not in %s yet -- this tab's tool cannot write a "
+                "file there (see the console); %s"
+                % (marks, name, "Save As again" if target else "your %s kept"
+                   % ("mark is" if n == 1 else "marks are")))
     if reason == "tool gone":
         # R-TOOLSAVE (b): the tool, and the act that keeps the marks (by
         # where it came from and hot_exit), are the console's line

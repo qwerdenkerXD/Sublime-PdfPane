@@ -1140,10 +1140,14 @@ class _Check:
                 r("  " + line)
             self._looked_again(trouble)
             # Not "on this machine" when a setting or a probe kept a tool
-            # out (R3-9 row 6).
+            # out (R3-9 row 6). On Windows this is the PDFs on Windows'
+            # renderer only: a WSL distribution's PDFs have their own (the
+            # tool map; the lines below; the review's F4).
+            scope = " for PDFs on Windows" if sys.platform == "win32" else ""
             r.verdict("renderer", FAIL,
-                      "no usable PDF renderer: %s" % short if short
-                      else "no PDF renderer on this machine")
+                      "no usable PDF renderer%s: %s" % (scope, short)
+                      if short else "no PDF renderer %s" % (
+                          scope.strip() or "on this machine"))
         # Every WSL distribution's PDFs have their own tools (the tool map):
         # each one this session has looked up, as its lookup answered.
         for state in V.all_locations()[1:]:

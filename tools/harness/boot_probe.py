@@ -63,6 +63,8 @@ ROWS = [
     ("start-raises", "pass"),
     ("core-broken-at-start", "pass"),
     ("saving-rebuild", "pass"),
+    ("rv-waiter-in-gap", "pass"),
+    ("rv-waiter-in-gap-windows", "pass"),
     ("x-unload-raises", "pass"),
     ("l4-alone", "pass"),
     ("x-clone-off", "pass"),
@@ -2127,6 +2129,72 @@ elif ROUTE == "saving-rebuild":
 
 
 # ===================================================== review 1: F1 and after
+
+elif ROUTE in ("rv-waiter-in-gap", "rv-waiter-in-gap-windows"):
+    # The review's F3 (its route rv-waiter-in-gap, kept as it wrote it): a
+    # restart's keyed tab, its renderer not found yet, plugin_loaded's own
+    # rebuild call, then a save of that tab opens, and the renderer arrives
+    # INSIDE the save's gap. D-4'' must hold: no Viewer made inside the gap,
+    # the tab recorded and attached after the post (D-4'''). Off Windows
+    # the start is master's (with_backend(rebuild_views)); the "-windows"
+    # arm runs the start's per-tab wait (sys.platform win32 for the call
+    # only: the tab's location is this system's either way), whose deferred
+    # attach re-checks the open save (V._rebuild_waited).
+    V = live().viewer
+    P_ = live().pdfpane
+    REFUSAL = P_.PdfPaneListener.REFUSAL
+    add_mark(TAB1)
+    ITEMS = V.VIEWERS[TAB1.id()].pending_items()
+    path = os.path.join(FILES, "w.pdf")
+    shutil.copy(os.path.join(FIX, "outline.pdf"), path)
+    TABW = View(WIN, path)
+    TABW.settings().set("pdf_pane_pending", list(ITEMS))
+    TABW.dirty = True
+    before = sha(path)
+    backend = V._backend
+    # Not answered, and no run of its own (a run is in flight).
+    V._backend, V._backend_error = None, None
+    V._discovery_started = True
+    real_platform = sys.platform
+    if ROUTE.endswith("-windows"):
+        sys.platform = "win32"
+    try:
+        if hasattr(P_, "rebuild_at_start"):
+            P_.rebuild_at_start()               # plugin_loaded's own call
+        else:
+            V.with_backend(V.rebuild_views)     # master's plugin_loaded
+    finally:
+        sys.platform = real_platform
+    sublime.drain()
+    state = {"before the save": TABW.id() in V.VIEWERS}
+
+    def inside():
+        state["refused at"] = TABW.file_name()
+        V._publish(backend, None)               # the renderer arrives
+        sublime.drain()
+        state["attached in the gap"] = TABW.id() in V.VIEWERS
+        gap = V.SAVES.get(TABW.buffer_id())
+        state["recorded"] = list(gap.skipped) if gap is not None else None
+        state["name in the gap"] = TABW.file_name()
+    save(TABW, inside)
+    sublime.drain()
+    say("  state", state)
+    check("rv: no Viewer before the save (waiting for the renderer)",
+          not state["before the save"], state)
+    check("rv: the save was refused at REFUSAL (a keyed tab, no Viewer)",
+          state["refused at"] == REFUSAL, state)
+    check("rv: D-4'': no Viewer made inside the save's gap; recorded",
+          not state["attached in the gap"]
+          and state["recorded"] == [TABW.id()], state)
+    check("rv: D-4''': attached after the post, named at its PDF",
+          TABW.id() in V.VIEWERS and TABW.file_name() == path,
+          (TABW.file_name(), TABW.id() in V.VIEWERS))
+    settled("rv: its pages", lambda: V.VIEWERS.get(TABW.id()) is not None
+            and V.VIEWERS[TABW.id()].layout is not None)
+    check("rv: w.pdf unchanged", sha(path) == before)
+    check("rv: its marks kept (mirror or Viewer)",
+          len(V.VIEWERS[TABW.id()].pending_items()) == len(ITEMS),
+          len(V.VIEWERS[TABW.id()].pending_items()))
 
 elif ROUTE == "x-unload-raises":
     # Each step of the unload on its own (REVIEW-1 F1): the enumeration of

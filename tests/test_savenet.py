@@ -988,6 +988,12 @@ class TestStatusLine(unittest.TestCase):
         "tool gone": "PdfPane: your 2 marks are not in thesis.pdf yet -- the "
                      "last save attempt found the tab's mutool gone (see the "
                      "console); your marks are kept",
+        # The tool map's core (the review's F1): a Save As into a place the
+        # tab's WSL tool cannot reach, refused at its pre; said at the
+        # target (below), its own form here for completeness.
+        "tool reach": "PdfPane: your 2 marks are not in thesis.pdf yet -- "
+                      "this tab's tool cannot write a file there (see the "
+                      "console); your marks are kept",
     }
     COPY = "C:\\T\\pdfpane-saveas-x.pdf"
 
@@ -1017,6 +1023,9 @@ class TestStatusLine(unittest.TestCase):
         "unreadable": "PdfPane: your 2 marks are not in copy.pdf yet -- "
                       "PdfPane could not read it to check the Save As (see "
                       "the console); Save As again",
+        "tool reach": "PdfPane: your 2 marks are not in copy.pdf yet -- this "
+                      "tab's tool cannot write a file there (see the "
+                      "console); Save As again",
     }
     #: The reasons whose line names our PDF (never a target).
     OURS_ONLY = ("not open", "loading", "noroom", "noroom wsl",

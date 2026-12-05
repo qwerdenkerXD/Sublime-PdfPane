@@ -934,6 +934,28 @@ def _():
                                             + SELF_CHECK)[3], repr(got))
 
 
+@row("tt3b")
+def _():
+    """The review's F4: on Windows the self-check's renderer verdict is the
+    PDFs on Windows' own -- never "no PDF renderer on this machine" while
+    a WSL distribution's PDFs open with its tools (its own line, after the
+    verdict, says so). Revert: the verdict without its Windows scope."""
+    look(**WSL_SAID_SEARCH)
+    debian = V.location_named("debian", "Debian")
+    debian.backend, debian.error = R.MuPdfBackend({"mutool": R.ToolSpec(
+        "mutool", R.wsl_argv("Debian", "mutool"), "wsl", "mutool 1.23.10")}), \
+        None
+    try:
+        with world({}, "win32"):
+            got = self_check()
+    finally:
+        V._LOCATIONS.clear()
+    check("tt3b (F4) on Windows, Debian's PDFs served: the verdict names "
+          "its scope, never 'on this machine'",
+          got[-1] == verdict(SC.FAIL, "no PDF renderer for PDFs on Windows"),
+          repr(got))
+
+
 @row("tt10")
 def _():
     """tt10 (A1): nothing set, a discovery probe that did not answer (a

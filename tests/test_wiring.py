@@ -1696,7 +1696,12 @@ class TestSchemeRoutes(unittest.TestCase):
                               _code(pdfpane["plugin_loaded"]))
                 self.assertIn("_settle_later", _refs(viewer[wake]))
             elif wake == "plugin_loaded":
-                self.assertIn("rebuild_views", _refs(pdfpane["plugin_loaded"]))
+                # Through rebuild_at_start (the tool map: off Windows
+                # master's order, on Windows per tab).
+                self.assertIn("rebuild_at_start",
+                              _refs(pdfpane["plugin_loaded"]))
+                self.assertIn("rebuild_views",
+                              _refs(pdfpane["rebuild_at_start"]))
                 # Through attach, rebuild_views' loop body since the save
                 # net (a closing original's clone is attached the same way),
                 # factored out as _rebuild_one (D-4''').
@@ -3090,7 +3095,7 @@ class TestTheSaveNet(unittest.TestCase):
         self.assertLess(y.index("on_windows()"), y.index("set('atomic_save'"))
         loaded = _code(self.PDFPANE["plugin_loaded"])
         self.assertLess(loaded.index("V.y_sweep()"),
-                        loaded.index("V.rebuild_views()"))
+                        loaded.index("rebuild_at_start()"))
         # (C) C-1/C-3: D-12's refusal is gone -- nothing in pdfpane asks
         # same_identity, and the identity answers are C-2's, at the post,
         # and C-7's at the unload, for the wording only -- and Option S's
@@ -3470,7 +3475,7 @@ class TestTheKeptTab(unittest.TestCase):
     def test_plugin_loaded_judges_before_discovery(self):
         body = _code(self.PDFPANE["plugin_loaded"])
         self.assertLess(body.index("V.judge_all()"),
-                        body.index("V.rebuild_views()"))
+                        body.index("rebuild_at_start()"))
 
     def test_loaded_keyed_judges_before_k0(self):
         body = _code(self.VIEWER["loaded_keyed"])

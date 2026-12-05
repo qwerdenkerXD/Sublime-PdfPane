@@ -3093,6 +3093,29 @@ class PdfPaneListener(sublime_plugin.EventListener):
         # the document in on_post_save, dirty, and the line says why.
         # Before, the copy came after Sublime's write, and a failed copy
         # left Sublime's page lines at the target (69 bytes, diag312).
+        # A target inside a WSL distribution this tab's tool does not run
+        # in: until R-SAVEAS reopens the tab with that place's tools (the
+        # tool map, not built yet), the tab would stay on a tool that can
+        # never write it again. Refused here, nothing written (the review's
+        # F1), with what works now.
+        why = V.unreachable(viewer.backend, target)
+        if why:
+            n = V.unwritten(view)
+            said = ("PdfPane: could not save %s as %s -- %s; nothing was "
+                    "written there, and %s is unchanged%s. Save As inside "
+                    "WSL's %s or onto a Windows drive, then copy the file "
+                    "there" % (os.path.basename(ours),
+                               os.path.basename(target), why,
+                               os.path.basename(ours),
+                               "" if not n else "; your %s kept in this tab"
+                               % ("mark is" if n == 1 else "%d marks are"
+                                  % n),
+                               viewer.backend.tools[
+                                   viewer.backend.doc_tool].distro))
+            print(said)
+            sublime.status_message(said)
+            return self._refuse(view, ours, "tool reach", gap, named=target,
+                                own=False)
         # Whether a file was there, decided at the path Sublime's write goes
         # to: through a symlink, its destination (review F5).
         existed = os.path.exists(target)
@@ -7197,12 +7220,9 @@ def plugin_loaded(handoff=None):
     V.judge_all()
     # Y on every view of every keyed buffer, before anything can save one.
     V.y_sweep()
-    # Each tab waits on its own PDF's location, which is looked up at this
-    # first need; a tab that sleeps neither waits nor starts one (the tool
-    # map's R-LOOK (a), W8: V._rebuild_one).
     if any(view.settings().get("pdf_pane_path")
            for window in sublime.windows() for view in window.views()):
-        V.rebuild_views()
+        rebuild_at_start()
 
     # A changed backend preference or tool path should not need a restart.
     # Existing tabs keep the backend they opened with; close every tab of it
@@ -7221,6 +7241,19 @@ def plugin_loaded(handoff=None):
     # the picker's preview changes Preferences on every entry it rests on.
     sublime.load_settings(PREFERENCES).add_on_change(
         "pdfpane", V.preferences_changed)
+
+
+def rebuild_at_start():
+    """plugin_loaded's rebuild of the PdfPane tabs. Off Windows, as it always
+    was: once this system's discovery has answered (the brief's byte-identical
+    start; the review's F3). On Windows, at once: each tab waits on its own
+    PDF's location, looked up at this first need, and a tab that sleeps
+    neither waits nor starts one (the tool map's R-LOOK (a), W8:
+    V._rebuild_one)."""
+    if sys.platform == "win32":
+        V.rebuild_views()
+    else:
+        V.with_backend(V.rebuild_views)
 
 
 PREFERENCES = "Preferences.sublime-settings"

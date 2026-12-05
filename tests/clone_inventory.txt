@@ -922,6 +922,9 @@ core/viewer.py:5216	Viewer._woken	viewer.bare.self.view	arg of live	T	the Viewer
 core/viewer.py:5217	Viewer._woken	viewer.self.view	id	T	the keyed view, on purpose: save net, hand-over, marks' state, loading (one key per buffer)
 core/viewer.py:2129	_discover	timer.any	lambda: _discovered_at(state, resolution, key, plan)	N	not bound to a view (a window, the generation, a job, a search generation)
 core/viewer.py:16545	_rebuild_one	id.keyed	in CLOSED	T	the keyed view, on purpose: save net, hand-over, marks' state, loading (one key per buffer)
+core/viewer.py:16605	_rebuild_waited	id.keyed	in CLOSED	T	the keyed view, on purpose: save net, hand-over, marks' state, loading (one key per buffer)
+core/viewer.py:16612	_rebuild_waited	id.keyed	in skipped	T	the keyed view, on purpose: save net, hand-over, marks' state, loading (one key per buffer)
+core/viewer.py:16607	_rebuild_waited	settings.key	pdf_pane_path	T	pdf_pane_path names the keyed view, by design
 core/viewer.py:2904	_with_state	timer.any	callback	N	not bound to a view (a window, the generation, a job, a search generation)
 core/viewer.py:18139	finish_hand_over	id.keyed	in CLOSED	T	the keyed view, on purpose: save net, hand-over, marks' state, loading (one key per buffer)
 core/viewer.py:18150	finish_hand_over	settings.key	pdf_pane_path	T	pdf_pane_path names the keyed view, by design
