@@ -2167,6 +2167,14 @@ elif ROUTE in ("rv-waiter-in-gap", "rv-waiter-in-gap-windows"):
         sys.platform = real_platform
     sublime.drain()
     state = {"before the save": TABW.id() in V.VIEWERS}
+    if not ROUTE.endswith("-windows"):
+        # Off Windows the start is master's: one wait, for this system's
+        # answer, then rebuild_views over every tab (the review's F3).
+        waits = ([callback for callback, _late in V._NATIVE.waiters]
+                 if hasattr(V, "_NATIVE") else None)   # master: no _NATIVE
+        check("rv: off Windows the start waits as master's: rebuild_views "
+              "itself on this system's answer, no per-tab wait",
+              waits is None or waits == [V.rebuild_views], waits)
 
     def inside():
         state["refused at"] = TABW.file_name()
