@@ -25,6 +25,7 @@ is most likely.
     cd "$D" && python3 save_probe.py
 """
 import os
+import types
 import shutil
 import sys
 import tempfile
@@ -257,6 +258,9 @@ class FakeViewer:
         self.view = None
         # The declined-reload rule's state: claimed.
         self.disk = ("claimed", None)
+        # Its tool: this system's (a Save As asks what the tab's tool can
+        # reach -- the tool map's F1 -- and a real Viewer always has one).
+        self.backend = types.SimpleNamespace(tools={}, doc_tool="mutool")
 
     def busy(self):
         """Viewer.busy(): the find's guard around PdfPane's own edits."""
