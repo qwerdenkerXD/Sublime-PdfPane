@@ -156,9 +156,11 @@ annotations, no outline, no page appearance but the original, no SyncTeX.
 A tab drawn that way says
 `view only (poppler)` in the status bar and names what is missing in the
 console when it opens, because otherwise the right-click menu is one entry
-long with nothing to explain why. On Windows its status bar names why it has
-no mutool (`a.pdf: view only (Poppler) -- no mutool on the PATH Sublime
-started with; ...`), and a small box says so once.
+long with nothing to explain why. On Windows, when no mutool was found, its status bar
+names why (`a.pdf: view only (Poppler) -- no mutool on the PATH Sublime
+started with; ...`), and a small box says so: once, or once per session when
+a place could not be asked (WSL or a mutool that did not answer). With
+`"backend": "poppler"` there is no box.
 
 | Platform | MuPDF | Poppler |
 | --- | --- | --- |
@@ -190,12 +192,15 @@ tools of the place it lies in: a PDF inside a WSL distribution
 (`\\wsl.localhost\<name>\…`) uses that distribution's, run with
 `wsl.exe -d <name>`, and with none there the Windows ones; a PDF on Windows
 uses a Windows mutool, and with none the one in WSL's default distribution,
-which PdfPane finds by itself. When a PDF opens with the other side's mutool
-or with Poppler, a small box with an OK says so once -- with what it costs and
-what to install -- and the tab's status bar says it from then on
-(`a.pdf: Windows mutool (no mutool in Debian; slower saves of large PDFs)`).
-PdfPane notes which boxes it has shown in Sublime's cache folder, never in
-your settings, and shows one again only when that PDF's tool changes. Paths are translated across the boundary in
+which PdfPane finds by itself. When a PDF opens with the other side's mutool,
+or with Poppler because no mutool was found, a small box with an OK says so --
+with what it costs and what to install -- and the tab's status bar says it from
+then on (`a.pdf: Windows mutool (no mutool in Debian; slower saves of large
+PDFs)`). PdfPane notes which boxes it has shown in Sublime's cache folder,
+never in your settings, and shows one again when the tool or what PdfPane
+found changes (another version, another setting that does not work). A box
+about a place that could not be asked -- WSL, or a mutool that did not answer
+-- is not noted: it shows once per session, until a restart asks again. Paths are translated across the boundary in
 both directions, so a TeX Live inside WSL and a PDF on the Windows side need
 no bridging of yours. Subprocesses run with `CREATE_NO_WINDOW`, so nothing
 flashes on screen.

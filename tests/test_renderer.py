@@ -7669,7 +7669,8 @@ class TestToolMap(unittest.TestCase):
             [(_dd(_DEB, "mutool", "-v"), _OK)])
         self.assertEqual(self.argv(found), _dd(_DEB, "mutool"))
         self.assertEqual(runs, [_dd(_DEB, "mutool", "-v")])
-        self.assertEqual(found.verdicts, [(_DEB, "mutool", "found", "", "")])
+        self.assertEqual(found.verdicts,
+                         [(_DEB, "mutool", "found", "", "", "")])
         _windows, runs, _ = self.resolve(
             {"distro": None, "own": {}, "maps": {}},
             [(["mutool", "-v"], _OK)])
@@ -8273,6 +8274,80 @@ class TestToolTexts(unittest.TestCase):
             self.assertEqual(
                 renderer._no_backend_text("auto", [], verdicts=verdicts),
                 renderer._INSTALL_HELP_DEFAULT)
+
+    def resolved(self, plan, answers):
+        """renderer.resolve in TestToolMap's faked world (Windows)."""
+        return TestToolMap.resolve(self, plan, answers)[0]
+
+    def test_f1_c_under_poppler_advises_poppler(self):
+        """The review's F1 (class 1, its resolve_texts.py case 7): under
+        "backend": "poppler" with no Poppler anywhere, (c) advises Poppler
+        or the setting -- never a mutool, which "poppler" never uses.
+        Revert: the palette sentence whatever the preference."""
+        want = ('"backend" is "poppler", so PdfPane looked for Poppler '
+                "only.\n%s\nInstall Poppler (see PdfPane's README), then "
+                'restart Sublime; or set "backend" to "auto".')
+        found = self.resolved(
+            {"preference": "poppler", "distro": None, "own": {},
+             "cross": {}, "maps": {}},
+            [(_sh("pdftoppm"), _names(_UBUNTU, ""))])
+        self.assertEqual(found.error, want % (
+            "No pdftoppm on the PATH Sublime started with; no pdftoppm on "
+            "the PATH of Ubuntu-24.04, WSL's default distribution (as `wsl "
+            "-e` sees it)."))
+        found = self.resolved({"preference": "poppler", "distro": "Debian",
+                               "own": {}, "cross": {}}, [])
+        self.assertEqual(found.error, want % (
+            "No pdftoppm on Debian's PATH (as `wsl -e` sees it); no "
+            "pdftoppm on the PATH Sublime started with."))
+        self.assertNotIn("mutool", found.error)
+
+    def test_f2_a_failed_entry_says_its_own_line(self):
+        """The review's F2: a set entry that did not answer (mutool_path
+        timing out, WSL's default distribution's mutool found: a2) is said
+        once, by its own line -- not its name twice and a doubled full
+        stop. Revert: "<setting> could not be asked: <its line>"."""
+        found = self.resolved(
+            {"preference": "auto", "distro": None, "own": {
+                "mutool": renderer.ToolPath("C:\\x\\mutool.exe",
+                                            "mutool_path")},
+             "cross": {}, "maps": {}},
+            [(["C:\\x\\mutool.exe", "-v"], _TIMEOUT),
+             (_sh("mutool"), _names(_UBUNTU, "/usr/bin/mutool")),
+             (_dd(_UBUNTU, "/usr/bin/mutool", "-v"), _OK)])
+        notice = self.notice("Windows", found.backend, found.verdicts)
+        self.assertEqual(notice.box("a.pdf").split("\n\n")[0], (
+            "a.pdf is on Windows. mutool_path is set to %r, and PdfPane "
+            "stopped its probe after 20 s, so PdfPane opened the PDF with "
+            "Ubuntu-24.04's mutool (%s), WSL's default distribution."
+            % ("C:\\x\\mutool.exe",
+               found.backend.tools["mutool"].version.split()[-1])))
+        self.assertFalse(notice.noted)
+
+    def test_f3_the_note_keys_a_verdict_by_its_entry_not_its_words(self):
+        """The review's F3 (rev 7 R-BOX's key: the entry's setting and
+        value): a wrong entry's verdict is keyed by (place, verdict,
+        setting, value), so a reworded PdfPane line shows no box again,
+        and another value does. Revert: the key by the verdict's words."""
+        found = self.resolved(
+            {"preference": "auto", "distro": None, "own": {
+                "mutool": renderer.ToolPath("C:\\x\\mutool.exe",
+                                            "mutool_path")},
+             "cross": {}, "maps": {}},
+            [(_sh("mutool"), _names(_UBUNTU, "/usr/bin/mutool")),
+             (_dd(_UBUNTU, "/usr/bin/mutool", "-v"), _OK)])
+        notice = self.notice("Windows", found.backend, found.verdicts)
+        self.assertEqual(notice.key[4:], [
+            ["Windows", "entry wrong", "mutool_path", "C:\\x\\mutool.exe"],
+            [_UBUNTU, "found", "", ""]])
+        reworded = [tuple(v[:3]) + ("another wording",) + tuple(v[4:])
+                    for v in found.verdicts]
+        self.assertEqual(self.notice("Windows", found.backend,
+                                     reworded).key, notice.key)
+        moved = [tuple(v[:5]) + ("C:\\y\\mutool.exe",)
+                 if v[2] == "entry wrong" else v for v in found.verdicts]
+        self.assertNotEqual(self.notice("Windows", found.backend,
+                                        moved).key, notice.key)
 
     def test_an_entry_line_names_the_palette_command_on_windows(self):
         """R-TEXT's "entry wrong" remedy on the entry's own console line:

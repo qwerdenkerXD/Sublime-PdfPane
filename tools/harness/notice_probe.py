@@ -26,6 +26,7 @@ import json
 import os
 import shutil
 import sys
+import threading
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -652,6 +653,101 @@ control, view = landing_boxes({None: (POPPLER, [ABSENT_WIN, POPPLER_FOUND])},
 check("T20'' (f) \"backend\": \"poppler\" (no mutool looked for): no box; "
       "the same Poppler after a mutool lookup: box b",
       shown == [] and len(control) == 1, repr((shown, control)))
+
+
+# ================================================ the review's F6 rows
+# The merge: another process's note, written after this one read the file,
+# survives this one's next note.
+MIXED = {None: (POPPLER, [ABSENT_WIN, UNAVAILABLE, POPPLER_FOUND]),
+         "Debian": (WIN, [ABSENT_DEB, FOUND_WIN])}
+fresh_world(MIXED)
+window, views = window_of(["deb-x.pdf", "c-x.pdf"], "deb-x.pdf")
+OTHER = ["arch", "a1", "C:\\other\\mutool.exe", "mutool 1.28.5"]
+with windows():
+    open_tab(views["deb-x.pdf"])
+    with open(V._cache_file(NOTICES_FILE), "w") as f:
+        json.dump((note_file() or []) + [OTHER], f)
+    window._front = window._focused = views["c-x.pdf"]
+    open_tab(views["c-x.pdf"])
+merged = note_file() or []
+check("F6 the merge: another process's note survives this one's next note",
+      len(BOXES) == 2 and OTHER in merged and len(merged) == 3,
+      repr((len(BOXES), merged)))
+
+# A PDF on a network share: WSL's tool is not its (R-CROSS RL4), its box is
+# b with WSL not looked at -- never "WSL found one" nor "WSL failed".
+SHARED = {None: (UBUNTU, [ABSENT_WIN, FOUND_UBU, POPPLER_FOUND])}
+fresh_world(SHARED)
+V._share = (POPPLER, None)
+real_on_share = R.on_share
+R.on_share = lambda path: os.path.basename(path or "").startswith("share-")
+try:
+    window, views = window_of(["share-a.pdf"], "share-a.pdf")
+    with windows():
+        open_tab(views["share-a.pdf"])
+        bar = V.for_view(views["share-a.pdf"]).backend_note()
+finally:
+    R.on_share = real_on_share
+    V._share = None
+check("F6 a network share's PDF on Poppler: box b, WSL cannot reach it",
+      [text.split("\n\n")[0] for text, _a, _n in BOXES] == [
+          "share-a.pdf opened view only, with Poppler. No mutool on the PATH "
+          "Sublime started with; WSL cannot reach a PDF on a network share."]
+      and bar == ("share-a.pdf: view only (Poppler) -- no mutool on the PATH "
+                  "Sublime started with; WSL cannot reach a PDF on a network "
+                  "share",), repr((BOXES[:1], bar)))
+
+
+# take_notice's own test: a tab whose landing comes after its location
+# answered anew (another mutool) says nothing of the new answer.
+class HeldMutool(Mutool):
+    gate = None
+
+    def geometry(self, path, password=None, progress=None):
+        self.gate.wait(10)
+        return Mutool.geometry(self, path, password, progress)
+
+
+held = HeldMutool(["mutool"], "native")
+held.gate = threading.Event()
+fresh_world({None: (WIN, []), "Debian": (held, [ABSENT_DEB, FOUND_WIN])})
+window, views = window_of(["deb-h.pdf"], "deb-h.pdf")
+view = views["deb-h.pdf"]
+with windows():
+    V.with_backend_for(view.settings().get("pdf_pane_path"),
+                       lambda: V.attach(view))
+    wait(lambda: V.for_view(view) is not None, 3)
+    newer = Mutool(["mutool"], "native", "mutool 1.29.0")
+    V._publish_for(V.location_named("debian"), newer, None,
+                   resolution=R.Resolution(newer, None, [],
+                                           [ABSENT_DEB, FOUND_WIN]))
+    held.gate.set()
+    wait(lambda: loaded(view))
+    sublime.drain()
+    note = V.for_view(view).backend_note()
+check("F6 a landing under an older answer: no notice -- no box, master's bar",
+      BOXES == [] and note == () and loaded(view), repr((BOXES, note)))
+
+
+# The foreground test that cannot be read answers True: the box shows (the
+# declared X-BOX-BEHIND), with one console line.
+class BrokenUser32(FakeUser32):
+    def GetForegroundWindow(self):
+        raise OSError("no user32 here")
+
+
+fresh_world(DEB_A1)
+V._USER32[:] = [(ctypes, BrokenUser32())]
+if hasattr(V, "_FOREGROUND_SAID"):
+    V._FOREGROUND_SAID[:] = []
+said = io.StringIO()
+window, views = window_of(["deb-y.pdf", "deb-z.pdf"], "deb-y.pdf")
+with windows(), contextlib.redirect_stdout(said):
+    open_tab(views["deb-y.pdf"])
+check("F6 the foreground unreadable: the box shows, one console line",
+      len(BOXES) == 1 and said.getvalue().count(
+          "which program is in front could not be read") == 1,
+      repr((len(BOXES), said.getvalue()[-200:])))
 
 
 # ====================================================================== (c)

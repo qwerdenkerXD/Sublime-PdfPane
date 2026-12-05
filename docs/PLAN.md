@@ -205,7 +205,25 @@ probe rows fail; T49's two are master's pins, green there by design). All 34 rev
 
 **What only he can check (VERIFY §23):** the box's look (B4/H12: title, the OK label, the text's width), the
 foreground test on his machine (OPEN-B2r: the plugin host's parent is sublime_text.exe), and the README's commands
-per system (OPEN-RD), the winget id `ArtifexSoftware.mutool` (OPEN-W1).
+per system (OPEN-RD). The winget id `ArtifexSoftware.mutool` is confirmed (`winget list`, 2026-12-04).
+
+### Round 2: the review's findings  *(2026-12-06; the review: `~/.claude-scratch/pdfpane/toolmap-texts/review.md`)*
+
+- **F1 (class 1):** under `"backend": "poppler"` with no Poppler, (c) advised choosing a mutool, which "poppler"
+  never uses. Its remedy is now 'Install Poppler (see PdfPane's README), then restart Sublime; or set "backend" to
+  "auto".' (`POPPLER_REMEDY`). Its twin, also a remedy that could not work: a wrong `pdftoppm_path` no longer names
+  the palette command, which chooses mutool only (his "Leave it out").
+- **F2:** a set entry that did not answer is said by its own line ("mutool_path is set to …, and PdfPane stopped
+  its probe after 20 s"), never "<setting> could not be asked: <the line>." with a doubled full stop.
+- **F3:** the note keys a verdict by (place, verdict, setting, value), as rev 7's key says, never by its words, so
+  rewording PdfPane's prose shows no box again. The verdicts carry the entry's value as a sixth field.
+- **F4:** the README says when a box shows again (another tool, or what PdfPane found), that one about a place that
+  could not be asked shows once per session, and that "poppler" shows none.
+- **F5:** OPEN-W1 is closed: the winget id is confirmed (`winget list`, 2026-12-04).
+- **F6:** notice_probe rows for the merge with another process's notes, a network share's box b, take_notice's
+  same-tool test, and the unreadable foreground test answering True.
+- Rows: TestToolTexts F1 (the review's resolve_texts case 7, both locations), F2, F3; notice_probe's four F6 rows.
+  Each is red under its revert: `work/reverts-r2.out`.
 
 ## The tool map's core: each PDF uses the tools of the place it lies in (step 4)  *(built 2026-12-05, branch `toolmap-core`)*
 

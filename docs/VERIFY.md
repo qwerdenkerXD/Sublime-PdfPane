@@ -1274,8 +1274,8 @@ test a stub.
 - [ ] **The startup case** (OPEN-B2r): with a restored tab that gets a box, start Sublime and switch to another
       program before it is up. **Looks like:** no box while the other program is in front; the box once you
       come back to Sublime.
-- [ ] **The README's commands** (OPEN-RD): each row of *Installing mutool* against that system's own docs, and
-      the winget id `ArtifexSoftware.mutool` (OPEN-W1).
+- [ ] **The README's commands** (OPEN-RD): each row of *Installing mutool* against that system's own docs (the
+      winget id `ArtifexSoftware.mutool` is confirmed: `winget list`, 2026-12-04).
 
 ## 7. Before release (M5), and only then
 

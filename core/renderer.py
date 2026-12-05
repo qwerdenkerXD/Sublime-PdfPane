@@ -7755,10 +7755,12 @@ def _entry_verdict(entry, reasons, own_wsl):
 
 def _attempt(cls, names, overrides, trouble, distro=None):
     """One backend's lookup on one side (find_tool's `distro`): (backend
-    or None, verdict, words, about) -- `about` the setting a wrong or
-    failed entry is (its label), or the path of a searched tool that
-    failed its JavaScript check, else '' (R-TEXT words them). Its trouble
-    entries go to `trouble`, as detect_backend's always did."""
+    or None, verdict, words, about, value) -- `about` the setting a wrong
+    or failed entry is (its label), or the path of a searched tool that
+    failed its JavaScript check, else '' (R-TEXT words them); `value` the
+    entry's value as written, or that path, else '' (the note keys a
+    verdict by them, never by its words). Its trouble entries go to
+    `trouble`, as detect_backend's always did."""
     report, entries = [], []
     tools = _gather(names, overrides, entries, distro, report)
     trouble.extend(entries)
@@ -7768,28 +7770,30 @@ def _attempt(cls, names, overrides, trouble, distro=None):
             if cls is PopplerBackend:
                 _add_optional(backend, _POPPLER_PRINT_TOOLS, overrides,
                               distro)
-            return backend, FOUND, "", ""
+            return backend, FOUND, "", "", ""
         override = (overrides or {}).get(names[0])
         label = setting_label(override, names[0]) if override else None
+        written = str(getattr(override, "written", override)) \
+            if override else None
         line = str(getattr(backend, "unusable_line", ""))
-        trouble.append((
-            names[0], label, str(getattr(override, "written", override))
-            if override else None, line, "unusable"))
+        trouble.append((names[0], label, written, line, "unusable"))
         if not getattr(backend, "js_ran", True):
-            return None, FAILED, _without_prefix(line), label or ""
+            return None, FAILED, _without_prefix(line), label or "", \
+                written or ""
         if override:
-            return None, ENTRY_WRONG, _without_prefix(line), label
-        return None, UNUSABLE, _without_prefix(line), \
-            _tool_path(tools[names[0]])
+            return None, ENTRY_WRONG, _without_prefix(line), label, written
+        path = _tool_path(tools[names[0]])
+        return None, UNUSABLE, _without_prefix(line), path, path
     own_wsl = distro is not None
     for entry in entries:
         if entry[ENTRY_SETTING] is not None:
             return None, _entry_verdict(entry, report, own_wsl), \
-                _without_prefix(entry[ENTRY_LINE]), entry[ENTRY_SETTING]
+                _without_prefix(entry[ENTRY_LINE]), entry[ENTRY_SETTING], \
+                str(entry[ENTRY_WRITTEN] or "")
     failures = [r for r in report if is_failure(r)]
     if failures:
-        return None, FAILED, reason_words(failures[0]), ""
-    return None, ABSENT, "", ""
+        return None, FAILED, reason_words(failures[0]), "", ""
+    return None, ABSENT, "", "", ""
 
 
 def reason_words(reason):
@@ -7823,14 +7827,14 @@ def _from_default_distro(cls, names, plan, trouble, memo):
     """The cross step of a Windows PDF (R-CROSS): D's own-side candidates
     -- its `wsl_*_paths` entry when that is a WSL path, else what its PATH
     has -- WSL-shaped results only (C3), with `-d D`. (backend or None,
-    verdict, words, about, place: _attempt's, with D's name or
+    verdict, words, about, value, place: _attempt's, with D's name or
     DEFAULT_DISTRO). `memo` keeps D's name for the resolution."""
     name = names[0]
     report = []
     distro, path = default_distro_tool(name, report)
     if not distro:
         if not report:
-            return None, ABSENT, "", "", DEFAULT_DISTRO  # no WSL at all
+            return None, ABSENT, "", "", "", DEFAULT_DISTRO  # no WSL
         reason = report[0]
         verdict = UNAVAILABLE if wsl_unavailable(reason) else FAILED
         words = reason_words(reason)
@@ -7839,7 +7843,7 @@ def _from_default_distro(cls, names, plan, trouble, memo):
         entry = _search_entry(name, [reason])
         if entry is not None:
             trouble.append(entry)
-        return None, verdict, words, "", DEFAULT_DISTRO
+        return None, verdict, words, "", "", DEFAULT_DISTRO
     memo["distro"] = distro
     entry_key, value = _map_entry(plan.get("maps"), name, distro)
     if value and not is_wsl_override(value):
@@ -7854,14 +7858,12 @@ def _from_default_distro(cls, names, plan, trouble, memo):
             for sibling, at in sibling_paths(value, names[1:]).items():
                 overrides[sibling] = ToolPath(
                     at, "wsl_%s_paths" % name, value, entry=entry_key)
-        backend, verdict, words, about = _attempt(cls, names, overrides,
-                                                  trouble, distro)
-        return backend, verdict, words, about, distro
+        return _attempt(cls, names, overrides, trouble, distro) + (distro,)
     if not path:
         trouble.append(_search_entry(name, [Reason(
             "%s, %s, has none on its PATH" % (DEFAULT_DISTRO, distro),
             kind="file")]))
-        return None, ABSENT, "", "", distro
+        return None, ABSENT, "", "", "", distro
     report = []
     tools = {}
     folder = posixpath.dirname(path)
@@ -7871,21 +7873,22 @@ def _from_default_distro(cls, names, plan, trouble, memo):
         if spec is None:
             failures = [r for r in report if is_failure(r)]
             return None, FAILED if failures else ABSENT, \
-                reason_words(failures[0]) if failures else "", "", distro
+                reason_words(failures[0]) if failures else "", "", "", \
+                distro
         tools[each] = spec
     backend = cls(tools)
     if not backend.usable():
         line = str(getattr(backend, "unusable_line", ""))
         trouble.append((name, None, None, line, "unusable"))
         return None, UNUSABLE if getattr(backend, "js_ran", True) \
-            else FAILED, _without_prefix(line), path, distro
+            else FAILED, _without_prefix(line), path, path, distro
     if cls is PopplerBackend:
         for each in _POPPLER_PRINT_TOOLS:
             spec = _probe_at(each, wsl_argv(distro, posixpath.join(
                 folder, each)), None)
             if spec is not None:
                 backend.tools[each] = spec
-    return backend, FOUND, "", "", distro
+    return backend, FOUND, "", "", "", distro
 
 
 def _map_entry(maps, name, distro):
@@ -7976,15 +7979,18 @@ B_COST = ("Without mutool PdfPane cannot do %s, and cannot make or save "
 #: The palette sentence of a box whose remedies do not name it already.
 CHOOSE_ANOTHER = "To choose another mutool: %s." % CHOOSE_TOOLS
 CHOOSE_UNFOUND = "To choose a mutool PdfPane did not find: %s." % CHOOSE_TOOLS
+#: (c)'s advice under "backend": "poppler", which uses no mutool.
+POPPLER_REMEDY = ('Install Poppler (%s), then restart Sublime; or set '
+                  '"backend" to "auto".' % SEE_README)
 #: b's and the failed verdict's remedy (his Q1, rev 9: no live re-look).
 ASK_AGAIN = "Restart Sublime to ask again."
 
 
 def _verdict(entry):
-    """A verdict as five fields (place, name, verdict, words, about); an
-    older carry's four have no `about`."""
+    """A verdict as six fields (place, name, verdict, words, about,
+    value); an older carry's four or five are padded."""
     entry = tuple(entry)
-    return entry + ("",) * (5 - len(entry))
+    return entry + ("",) * (6 - len(entry))
 
 
 def _place_name(place, home):
@@ -8000,7 +8006,7 @@ def verdict_phrase(entry, home):
     """R-TEXT's one phrase for a place's verdict (rev 8 T5), or None: a
     found tool, or a place not there to ask (no wsl.exe at all), says
     nothing. `home`: the location's own place (WINDOWS, or X's name)."""
-    place, name, verdict, words, about = _verdict(entry)
+    place, name, verdict, words, about = _verdict(entry)[:5]
     if verdict == ABSENT:
         if place == WINDOWS:
             return "no %s on the PATH Sublime started with" % name
@@ -8022,8 +8028,12 @@ def verdict_phrase(entry, home):
             _place_name(place, home), name, " (%s)" % about if about else "",
             JS_CHECK, detail)
     if verdict == FAILED:
-        return "%s could not be asked: %s" % (
-            about or _place_name(place, home), words)
+        if about:
+            # A set entry that did not answer: its own line, which names
+            # it and says why (as an entry wrong's).
+            return _line_phrase(words)
+        return "%s could not be asked: %s" % (_place_name(place, home),
+                                              words)
     if verdict == NOT_LOOKED and words:
         return words
     return None
@@ -8041,7 +8051,7 @@ def _line_phrase(line):
 def verdict_short(entry, home):
     """The bar's short form of a verdict (R-BOX's per-tab line), or
     None."""
-    place, name, verdict, words, about = _verdict(entry)
+    place, name, verdict, words, about = _verdict(entry)[:5]
     if verdict == ABSENT:
         if place == WINDOWS:
             return "no %s on the PATH Sublime started with" % name
@@ -8063,7 +8073,7 @@ def verdict_short(entry, home):
 def verdict_remedy(entry, home):
     """Rev 9's remedy for a mutool verdict (by verdict, never by place
     alone, T2), or None."""
-    place, name, verdict, _words, about = _verdict(entry)
+    place, name, verdict, _words, about = _verdict(entry)[:5]
     tool = "mutool" if name == "mutool" else name
     if verdict == ABSENT:
         if name != "mutool" or place == DEFAULT_DISTRO:
@@ -8078,9 +8088,15 @@ def verdict_remedy(entry, home):
             "Install mutool for Windows (%s), then restart Sublime."
             % SEE_README)
     if verdict == ENTRY_WRONG:
+        if name != "mutool":
+            # The palette chooses mutool only (his "Leave it out").
+            return "Fix or clear %s." % (about or "that setting")
         return "Fix or clear %s (%s)." % (about or "that setting",
                                           CHOOSE_TOOLS)
     if verdict == UNUSABLE:
+        if name != "mutool":
+            return "Replace %s." % (about or "%s's %s" % (
+                _place_name(place, home), tool))
         return "Replace %s, or choose another %s (%s)." % (
             about or "%s's %s" % (_place_name(place, home), tool), tool,
             CHOOSE_TOOLS)
@@ -8145,7 +8161,7 @@ class ToolNotice:
     def key(self):
         return [self.home.casefold(), self.kind, self.tool_path,
                 str(getattr(self.tool, "version", "") or "")] + [
-            [entry[0], entry[2], entry[3], entry[4]]
+            [entry[0], entry[2], entry[4], entry[5]]
             for entry in self.verdicts]
 
     def _own(self):
@@ -8248,11 +8264,15 @@ def no_renderer_help(preference, verdicts, home):
     """(c)'s console text on Windows (R-TEXT): the verdict list, then the
     remedy per verdict and the palette command -- every tool looked for,
     mutool and Poppler, with Poppler's own entries' remedies (an absent
-    Poppler has none: mutool is the advice)."""
+    Poppler has none: mutool is the advice). Under "backend": "poppler" no
+    mutool is used, so the advice is Poppler's, or the setting (the
+    review's F1)."""
     verdicts = [_verdict(entry) for entry in verdicts]
     phrases = _unique(verdict_phrase(entry, home) for entry in verdicts)
     remedies = _unique(verdict_remedy(entry, home) for entry in verdicts)
-    if not any(CHOOSE_TOOLS in remedy for remedy in remedies):
+    if preference == "poppler":
+        remedies.append(POPPLER_REMEDY)
+    elif not any(CHOOSE_TOOLS in remedy for remedy in remedies):
         remedies.append(CHOOSE_UNFOUND)
     return "%s.\n%s" % (_sentence(phrases) or "PdfPane found no PDF tool",
                         " ".join(remedies))
@@ -8366,9 +8386,10 @@ def resolve(plan):
     from_cross = False
     for _kind, names, cls in _backends(preference):
         if not own_failed:
-            backend, verdict, words, about = _attempt(
+            backend, verdict, words, about, value = _attempt(
                 cls, names, plan.get("own"), trouble, distro)
-            verdicts.append((own_place, names[0], verdict, words, about))
+            verdicts.append((own_place, names[0], verdict, words, about,
+                             value))
             if backend is not None:
                 if from_cross:
                     share = backend         # the first own one after D's
@@ -8386,13 +8407,13 @@ def resolve(plan):
         if not windows or cross_failed or from_cross:
             continue
         if distro is not None:
-            backend, verdict, words, about = _attempt(
+            backend, verdict, words, about, value = _attempt(
                 cls, names, plan.get("cross"), trouble)
             place = WINDOWS
         else:
-            backend, verdict, words, about, place = _from_default_distro(
-                cls, names, plan, trouble, memo)
-        verdicts.append((place, names[0], verdict, words, about))
+            backend, verdict, words, about, value, place = \
+                _from_default_distro(cls, names, plan, trouble, memo)
+        verdicts.append((place, names[0], verdict, words, about, value))
         if verdict == FAILED:
             cross_failed = True
         if backend is not None:
