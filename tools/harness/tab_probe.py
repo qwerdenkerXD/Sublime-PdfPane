@@ -1885,8 +1885,10 @@ def _():
             clone = clone_of(s.window, s.view, group=1)
             second = clone_of(s.window, s.view, group=1, select=False) \
                 if arm == "a second clone" else None
-            # No renderer at the hand-over: discovery has not answered.
-            V._backend, V._backend_error = None, None
+            # No renderer at the hand-over: its location answered with
+            # none (the tool map's W4: a heir of a location not answered
+            # yet waits for it instead, with no line).
+            V._backend, V._backend_error = None, "none here"
             s.window.close_view(s.view)
             moved = lst._foot_text()
             check("E10 %s: the heir got no Viewer, the list parked for it, "

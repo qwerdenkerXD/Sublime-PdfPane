@@ -1889,14 +1889,17 @@ def _():
              listing.UNOPENED, "password")
 
 
-@row("RV-distro")
+@row("RV-said")
 def _():
-    """Reviewer's: the real hand-over route, the heir's load refused as
-    another distribution's (S1): told UNOPENED; the heir's line is S1's bar
-    form, the console has S1 whole in the same event."""
-    err = R._refused(R.other_distro_said, "distro", "a.pdf", "Debian",
-                     "Ubuntu-F15", "mutool", "mutool_path")
-    _rv_heir("distro", lambda: err, listing.UNOPENED, err.brief, str(err))
+    """Reviewer's: the real hand-over route, the heir's load refused in
+    PdfPane's own words with a bar form (a Said with its `brief`; until the
+    tool map retired F15 this was its S1): told UNOPENED; the heir's line
+    is the bar form, the console has the whole sentence in the same
+    event."""
+    err = R.Said("a.pdf could not be opened in PdfPane's own long words, "
+                 "which the console says whole")
+    err.brief = "a.pdf could not be opened -- see the console"
+    _rv_heir("said", lambda: err, listing.UNOPENED, err.brief, str(err))
 
 
 def _rv_heir(arm, make, want, line_has, console_has=None):

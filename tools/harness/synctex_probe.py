@@ -332,7 +332,7 @@ import PdfPane.core.renderer as R
 real_resolve = R.resolve_synctex
 # The tool map: a WSL synctex names its distribution in its argv (-d), here
 # a name no machine has; the lookup is faked at resolve_synctex.
-R.resolve_synctex = lambda plan: (ToolSpec(
+R.resolve_synctex = lambda plan, find=None: (ToolSpec(
     "synctex", ["wsl.exe", "-d", "NoSuchDistro-F15", "-e", "synctex"],
     "wsl", "synctex 1.5"), [], [], None)
 V.forget_synctex()
@@ -369,7 +369,7 @@ if have_latex:
                     "main.tex"], cwd=wsl_project, capture_output=True)
 
 if have_latex and os.path.isfile(os.path.join(wsl_project, "main.synctex.gz")):
-    R.resolve_synctex = lambda plan: (ToolSpec(
+    R.resolve_synctex = lambda plan, find=None: (ToolSpec(
         "synctex", ["wsl.exe", "-e", "synctex"], "wsl", "synctex 1.5"),
         [], [], None)
     V.forget_synctex()

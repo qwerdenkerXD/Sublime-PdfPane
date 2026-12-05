@@ -2916,7 +2916,10 @@ def _with_state(state, callback, late_line):
         sublime.set_timeout(callback, 0, late_line=late_line)
         return
     sublime.status_message(_looking_line(state))
-    discover_for(state)
+    if state.key == R.NATIVE:
+        discover_backend()          # this system's, by its name (a seam)
+    else:
+        discover_for(state)
 
 
 def _looking_line(state):

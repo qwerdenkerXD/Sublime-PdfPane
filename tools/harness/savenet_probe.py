@@ -16589,7 +16589,10 @@ def _(arm, label):
                   "missing=%r seen=%r" % (missing, seen))
     elif arm == "(c)":
         saved = V._backend, V._backend_error, V._discovery_started
-        V._backend, V._backend_error, V._discovery_started = None, None, True
+        # No renderer: its location answered with none (the tool map's W8:
+        # a tab of a location not answered yet waits, and says nothing).
+        V._backend, V._backend_error, V._discovery_started = \
+            None, "none here", True
         try:
             view = restored(path, 1)
             rebuilt()                       # attach: no renderer yet
@@ -26870,9 +26873,9 @@ def _(kind):
 RV_WSL_ERR = ("<3>WSL (778773 - Relay) ERROR: CreateProcessCommon:881: "
               "execvpe(mutool) failed: No such file or directory")
 #: The WSL gone line's console form for one mark of `name`.
-WSL_GONE_SAID = ("PdfPane: %s's mutool (on the PATH of your default WSL "
-                 "distribution) is gone -- your 1 mark stays in this tab; "
-                 "install mutool there, then save again")
+WSL_GONE_SAID = ("PdfPane: %s's mutool (on Debian's PATH) is gone -- your "
+                 "1 mark stays in this tab; install mutool there, then save "
+                 "again")
 
 
 def fake_wsl(script):
@@ -26902,12 +26905,13 @@ def _(route):
     tag = "rv 19904 (WSL mutool gone, %s)" % route
     saved = V._backend, V._backend_error
     old_path = os.environ["PATH"]
+    # The tool map: the argv names its distribution (-d Debian).
     if route == "in place":
         fake_dir, log = fake_wsl("echo '%s' >&2\nexit 1\n" % RV_WSL_ERR)
-        argv = ["wsl.exe", "-e", "mutool"]
+        argv = ["wsl.exe", "-d", "Debian", "-e", "mutool"]
     else:
-        fake_dir, log = fake_wsl('shift\nexec "$@"\n')
-        argv = ["wsl.exe", "-e", "pdfpane-gone-mutool"]
+        fake_dir, log = fake_wsl('shift 3\nexec "$@"\n')
+        argv = ["wsl.exe", "-d", "Debian", "-e", "pdfpane-gone-mutool"]
     try:
         V._backend, V._backend_error = BACKEND, None
         path = copy_of("wsl gone.pdf")
@@ -26920,7 +26924,6 @@ def _(route):
         REAL.tools["mutool"] = spec
         REAL.mode = "wsl"
         REAL.path = lambda p: p
-        REAL.check_document = lambda p: None
         REAL.w1_applies = lambda pdf: route == "W1"
         try:
             said = rv_console(lambda: ctrl_s(view))
@@ -26928,7 +26931,7 @@ def _(route):
             REAL.tools.clear()
             REAL.tools.update(tools_before)
             REAL.mode = "native"
-            for name in ("path", "check_document", "w1_applies"):
+            for name in ("path", "w1_applies"):
                 REAL.__dict__.pop(name, None)
         calls = open(log).read() if os.path.exists(log) else ""
         check("%s: [instrument] the write ran the fake wsl.exe" % tag,
