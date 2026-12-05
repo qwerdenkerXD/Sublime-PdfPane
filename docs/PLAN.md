@@ -199,6 +199,10 @@ T48, T56, T49 (off Windows), T20″ (d) and (f). Knowingly changed: test_rendere
 T4's five-field verdicts; tool_trouble_probe's Windows tt1/tt3/tt6/tt7 (R-TEXT on Windows; its old-remedy check
 skips R-TEXT's remedies); tp20's two owners.
 
+**The gate** (3096448, `fwd-clamp/blogs/toolmap-texts-g2`): suite OK (2094), 71 probes, 0 failing, NOT RUN 0, tmp
+left 14. Red on e958f32: `~/.claude-scratch/pdfpane/toolmap-texts/work/red-unit.out` and `red-probe.out` (34 of 36
+probe rows fail; T49's two are master's pins, green there by design). All 34 reverts red (`reverts.out`).
+
 **What only he can check (VERIFY §23):** the box's look (B4/H12: title, the OK label, the text's width), the
 foreground test on his machine (OPEN-B2r: the plugin host's parent is sublime_text.exe), and the README's commands
 per system (OPEN-RD), the winget id `ArtifexSoftware.mutool` (OPEN-W1).
