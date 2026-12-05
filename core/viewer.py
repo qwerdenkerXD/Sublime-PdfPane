@@ -2011,8 +2011,8 @@ def wsl_map(setting):
     out = {}
     for key, member in value.items():
         if not isinstance(member, str):
-            _map_said(setting, "'s %s entry is not a string (%r); it is "
-                      "ignored" % (key, member))
+            _map_said(setting, "has a %s entry that is not a string (%r); "
+                      "it is ignored" % (key, member))
             continue
         fold = key.casefold()
         if fold in out:
