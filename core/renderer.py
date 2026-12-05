@@ -7791,10 +7791,11 @@ def _from_default_distro(cls, names, plan, trouble, memo):
             words = STOPPED_AFTER % reason.after
         else:
             words = str(reason)
-        trouble.append((name, None, None, "PdfPane: %s could not be asked "
-                        "for %s (%s)." % (DEFAULT_DISTRO, name, words),
-                        "wsl_said" if reason_kind(reason) == "wsl_said"
-                        else "failed"))
+        # Master's search lines, true here as there: no mutool on the
+        # PATH Sublime started with, and WSL could not be asked.
+        entry = _search_entry(name, [reason])
+        if entry is not None:
+            trouble.append(entry)
         return None, verdict, words, DEFAULT_DISTRO
     memo["distro"] = distro
     entry_key, value = _map_entry(plan.get("maps"), name, distro)
@@ -7892,7 +7893,7 @@ def _no_backend_text(preference, trouble, distro=None):
     return help_text
 
 
-def resolve_synctex(plan):
+def resolve_synctex(plan, find=None):
     """A location's synctex lookup (the tool map, H4: synctex follows the
     same rule), on a worker: (spec or None, report, trouble, the default
     distribution the cross step named or None). `plan`: "distro" (None for
@@ -7901,18 +7902,20 @@ def resolve_synctex(plan):
     this system's side, every wsl_synctex_paths entry, read for D once D
     has named itself. Own side first (R-CAND), then the other (R-CROSS,
     silently, as master's drive-PDF fallback to WSL always was; with `-d`):
-    a failure in X stops it (A4), one on Windows does not (rev 7)."""
+    a failure in X stops it (A4), one on Windows does not (rev 7). `find`
+    stands in for find_tool (the viewer's seam)."""
+    find = find or find_tool
     distro = plan.get("distro")
     report, trouble = [], []
-    spec = find_tool("synctex", plan.get("own") or None, report=report,
-                     trouble=trouble, distro=distro)
+    spec = find("synctex", plan.get("own") or None, report=report,
+                trouble=trouble, distro=distro)
     if spec is not None or sys.platform != "win32":
         return spec, report, trouble, None
     if distro is not None:
         if any(is_failure(reason) for reason in report):
             return None, report, trouble, None
-        spec = find_tool("synctex", plan.get("cross") or None, report=report,
-                         trouble=trouble)
+        spec = find("synctex", plan.get("cross") or None, report=report,
+                    trouble=trouble)
         return spec, report, trouble, None
     asked = []
     named, path = default_distro_tool("synctex", asked)
@@ -7925,7 +7928,7 @@ def resolve_synctex(plan):
     if value:
         if not is_wsl_override(value):
             return None, report, trouble, named     # not looked (C3)
-        spec = find_tool("synctex", ToolPath(
+        spec = find("synctex", ToolPath(
             value, "wsl_synctex_paths", entry=entry_key), report=report,
             trouble=trouble, distro=named)
         return spec, report, trouble, named
@@ -7954,11 +7957,11 @@ def resolve(plan):
     itself.
 
     R-AUTO: for each backend of the preference, the own side, then the
-    other one. A `failed` own side stops its own later lookups (R-CAND,
-    C3); in X it stops everything, for the other side cannot read X's
-    files while X fails (A4, W6); on Windows the cross step goes on (rev
-    7). A failed or unavailable cross step goes on to Poppler (his Q1).
-    Off Windows there is no other side."""
+    other one. A `failed` distribution stops everything, for the other
+    side cannot read X's files while X fails (R-CAND's C3; A4, W6); this
+    system's own side goes on as it always did, to Poppler and on Windows
+    to the cross step (rev 7). A failed or unavailable cross step goes on
+    to Poppler (his Q1). Off Windows there is no other side."""
     preference = plan.get("preference", "auto")
     distro = plan.get("distro")
     windows = sys.platform == "win32"
@@ -7978,10 +7981,14 @@ def resolve(plan):
                 else:
                     chosen = backend
                 break
-            if verdict == FAILED:
+            if verdict == FAILED and distro is not None:
+                # A failing distribution stops its own lookups and every
+                # other (R-CAND's C3; A4, W6: kept with its words). This
+                # system's own side goes on as detect_backend always did:
+                # a native mutool that timed out leaves Poppler to try,
+                # and on Windows the cross step (rev 7).
                 own_failed = True
-                if distro is not None:
-                    break                   # A4, W6: kept with its words
+                break
         if not windows or cross_failed or from_cross:
             continue
         if distro is not None:

@@ -1,7 +1,7 @@
 """Explicit tool paths in the viewer (toolpath/design.md, Round 2): rows
 tp4 (the viewer's half: _tool_overrides on Windows with a WSL
-pdftoppm_path), tp7 (a \\\\wsl.localhost synctex_path asks the default
-distribution once), tp14 (a set tool path crosses a vouched reload, review
+pdftoppm_path), tp7 (a \\\\wsl.localhost synctex_path runs in its
+distribution, asking no default: the tool map), tp14 (a set tool path crosses a vouched reload, review
 F-A) and tp15 (that synctex_path while WSL cannot name its distribution
 reads "failed", review F-B). The renderer's rows are tests/test_renderer.py's
 TestToolPaths. Windows is sys.platform patched; WSL is a faked run_raw;
@@ -77,24 +77,24 @@ check("tp4 ... mutool_path and pdftoppm_path name their own settings",
 
 # ------------------------------------------------------------------ tp7
 
-# A \\wsl.localhost synctex_path: find_tool asks the default distribution to
-# compare it, and the probe asks none (R2-5; since F15 a synctex's
-# distribution is renderer's one cache, asked where a path needs it).
+# A \\wsl.localhost synctex_path, under the tool map: run in the distribution
+# it names (`wsl.exe -d Ubuntu-24.04 -e`), and no default distribution is
+# asked (R-VALUE; F15's cache is gone).
 asked = []
+answers = {("wsl.exe", "-d", "Ubuntu-24.04", "-e", "/usr/bin/synctex",
+            "-v"): (0, b"This is SyncTeX command line utility, version 1.5\n",
+                    b"", None)}
 
 
-def wsl_distro(report=None):
-    asked.append(1)
-    return "Ubuntu-24.04"
+def run_raw(argv, timeout=120):
+    if "WSL_DISTRO_NAME" in " ".join(argv):
+        asked.append(list(argv))
+    return answers.get(tuple(argv), (None, b"", b"",
+                                     "could not be started: FileNotFoundError"))
 
 
-answers = {("wsl.exe", "-e", "/usr/bin/synctex", "-v"): (
-    0, b"This is SyncTeX command line utility, version 1.5\n", b"", None)}
-real_run_raw, real_r_distro = R.run_raw, R.wsl_distro
-R.run_raw = lambda argv, timeout=120: answers.get(
-    tuple(argv), (None, b"", b"", "could not be started: FileNotFoundError"))
-R.wsl_distro = wsl_distro
-R.forget_default()
+real_run_raw = R.run_raw
+R.run_raw = run_raw
 settings.set("synctex_path",
              "\\\\wsl.localhost\\Ubuntu-24.04\\usr\\bin\\synctex")
 lines = io.StringIO()
@@ -103,43 +103,45 @@ try:
         V.forget_synctex()
         state, spec, reason = V.synctex_probe()
 finally:
-    R.run_raw, R.wsl_distro = real_run_raw, real_r_distro
-    R.forget_default()
+    R.run_raw = real_run_raw
     settings.erase("synctex_path")
     V.forget_synctex()
-check("tp7 a \\\\wsl.localhost synctex_path: found inside WSL",
+check("tp7 a \\\\wsl.localhost synctex_path: found inside its distribution",
       state == "present" and spec is not None and spec.mode == "wsl"
-      and spec.argv == ["wsl.exe", "-e", "/usr/bin/synctex"],
+      and spec.argv == ["wsl.exe", "-d", "Ubuntu-24.04", "-e",
+                        "/usr/bin/synctex"],
       repr((state, spec, reason, lines.getvalue())))
-check("tp7 ... its distribution asked once in all", len(asked) == 1,
-      repr(asked))
+check("tp7 ... and no default distribution asked", asked == [], repr(asked))
 
 # ------------------------------------------------------------------ tp14
 
 # F-A: a set tool path, found and keyed as discovery does, crosses a vouched
 # reload -- natively (the discovery key) and on Windows as a path inside
-# WSL (the key, and the argv's "/..." path). A ToolPath in either is no
-# plain data, and carry_out drops the backend with a line.
+# WSL (the key, and the argv's "/..." path with its -d). A ToolPath in
+# either is no plain data, and carry_out drops the backend with a line.
 import PdfPane.core.pdfpane as P
 
 
 def carried(platform_name, path, argv):
     """carry_out(vouched=True) after discovery's key and find_tool's spec
-    for mutool_path `path`: (the carry's "backend" or None, its lines).
-    The backend is published as discovery publishes it, under the key it
-    was found with (tool trouble, R3-10a)."""
+    for mutool_path `path`: (the carry's this-system location or None, its
+    lines). The backend is published as discovery publishes it, under the
+    key it was found with (tool trouble, R3-10a)."""
     real = (sys.platform, R.run_raw, V._discover, V._backend,
             V._discovery_started, V._discovery_key, V._tool_trouble,
-            V._published_key, V._looked_at, V._mutool_why, V._bar_trouble)
+            V._published_key, V._looked_at, V._mutool_why, V._bar_trouble,
+            V.RENDERER_STAMP)
     answers = {tuple(argv): (0, b"", b"mutool version 1.23.10\n", None)}
     R.run_raw = lambda argv, timeout=120: answers.get(
         tuple(argv), (None, b"", b"", "could not be started: FileNotFoundError"))
-    V._discover = lambda key, preference, overrides: None
+    V._discover = lambda key, plan, state=None: None
+    V.RENDERER_STAMP = V.RENDERER_STAMP or ("stamp",)
     lines = io.StringIO()
     try:
         settings.set("mutool_path", path)
         sys.platform = platform_name
         with contextlib.redirect_stdout(lines):
+            V._discovery_started = False
             V.discover_backend(force=True)       # discovery's own key
             overrides = V._tool_overrides()
             tools = R._gather(R._MUPDF_TOOLS, overrides)
@@ -150,44 +152,34 @@ def carried(platform_name, path, argv):
         (sys.platform, R.run_raw, V._discover, V._backend,
          V._discovery_started, V._discovery_key, V._tool_trouble,
          V._published_key, V._looked_at, V._mutool_why,
-         V._bar_trouble) = real
+         V._bar_trouble, V.RENDERER_STAMP) = real
         settings.erase("mutool_path")
-    return out.get("backend"), lines.getvalue()
+    places = (out.get("backend") or {}).get("locations") or [None]
+    return places[0], lines.getvalue()
 
 
+unc = "\\\\wsl.localhost\\Ubuntu-24.04\\usr\\bin\\mutool"
 for platform_name, path, argv in (
         (sys.platform, "/opt/pdfpane-nowhere/mutool",
          ["/opt/pdfpane-nowhere/mutool", "-v"]),
-        ("win32", "/usr/bin/mutool", ["wsl.exe", "-e", "/usr/bin/mutool",
-                                      "-v"])):
-    backend, said = carried(platform_name, path, argv)
+        ("win32", unc, ["wsl.exe", "-d", "Ubuntu-24.04", "-e",
+                        "/usr/bin/mutool", "-v"])):
+    place, said = carried(platform_name, path, argv)
     check("tp14 (F-A) mutool_path %s on %s: the backend crosses a vouched "
           "reload" % (path, platform_name),
-          backend is not None and "could not carry" not in said
-          and backend["backend"]["tools"]["mutool"][0] == argv[:-1]
-          and backend["key"][1] == [["mutool", path]],
-          repr((backend, said)))
+          place is not None and "could not carry" not in said
+          and place["backend"]["tools"]["mutool"][0] == argv[:-1]
+          and place["run_key"][1] == [["mutool", path]],
+          repr((place, said)))
 
 # ------------------------------------------------------------------ tp15
 
-# F-B: a \\wsl.localhost synctex_path while WSL cannot say its default
-# distribution is WSL's failure, not the file's: the probe reads "failed",
-# with WSL's reason, and is asked again -- never "absent" ("synctex was not
-# found") for the session.
-
-
-def failing_distro(report=None):
-    if report is not None:
-        report.append("timed out")
-    return ""
-
-
-real_run_raw, real_r_distro = R.run_raw, R.wsl_distro
+# F-B, under the tool map: a \\wsl.localhost synctex_path whose own probe
+# times out is a failure, not the file's: the probe reads "failed", with its
+# reason, and is asked again -- never "absent" ("synctex was not found").
 R.run_raw = lambda argv, timeout=120: (None, b"", b"", "timed out")
-R.wsl_distro = failing_distro
-R.forget_default()
-settings.set("synctex_path",
-             "\\\\wsl.localhost\\Ubuntu-24.04\\usr\\bin\\synctex")
+unc = "\\\\wsl.localhost\\Ubuntu-24.04\\usr\\bin\\synctex"
+settings.set("synctex_path", unc)
 lines = io.StringIO()
 try:
     with windows(), contextlib.redirect_stdout(lines):
@@ -195,37 +187,25 @@ try:
         result = V.synctex_probe()
         known = V.synctex_known()
 finally:
-    R.run_raw, R.wsl_distro = real_run_raw, real_r_distro
-    R.forget_default()
+    R.run_raw = real_run_raw
     settings.erase("synctex_path")
     V.forget_synctex()
-unc = "\\\\wsl.localhost\\Ubuntu-24.04\\usr\\bin\\synctex"
-check("tp15 (F-B) a \\\\wsl.localhost synctex_path, WSL not answering: "
+check("tp15 (F-B) a \\\\wsl.localhost synctex_path, its probe timing out: "
       "failed",
-      result == ("failed", None, "timed out") and known[0] == "unknown"
+      result[0] == "failed" and result[2] == "timed out"
+      and known[0] == "unknown"
       and lines.getvalue() == (
-          "PdfPane: synctex_path is set to %r, which names WSL's "
-          "Ubuntu-24.04, and the default WSL distribution could not be asked "
-          "(timed out).\n" % unc),
+          "PdfPane: synctex_path is set to %r, a path inside WSL, and "
+          "PdfPane stopped its probe after 20 s.\n" % unc),
       repr((result, known, lines.getvalue())))
 
-# ... and when the distribution ask answers WSL's own UTF-16 diagnostic
-# (Re-check R6, tool trouble R3-10a): the same "failed" state, said in WSL's
-# words (wsl_said) -- no remedy, no restart.
+# ... and when its probe answers WSL's own UTF-16 diagnostic (Re-check R6,
+# tool trouble R3-10a): the same "failed" state, said in WSL's words
+# (wsl_said) -- no remedy, no restart.
 NODISTRO = open(os.path.join(os.path.dirname(os.path.abspath(
     V.__file__)), os.pardir, "tests", "fixtures", "wsl-nodistro.stdout"),
     "rb").read()
-
-
-def nodistro_distro(report=None):
-    if report is not None:
-        report.append(R.wsl_line(NODISTRO))
-    return ""
-
-
-R.run_raw = lambda argv, timeout=120: (None, b"", b"", "timed out")
-R.wsl_distro = nodistro_distro
-R.forget_default()
+R.run_raw = lambda argv, timeout=120: (4294967295, NODISTRO, b"", None)
 settings.set("synctex_path", unc)
 lines = io.StringIO()
 try:
@@ -235,8 +215,7 @@ try:
         known = V.synctex_known()
         refusal = V.synctex_refusal()
 finally:
-    R.run_raw, R.wsl_distro = real_run_raw, real_r_distro
-    R.forget_default()
+    R.run_raw = real_run_raw
     settings.erase("synctex_path")
     V.forget_synctex()
 said = ("PdfPane: synctex_path is set to %r, and WSL could not be asked for "

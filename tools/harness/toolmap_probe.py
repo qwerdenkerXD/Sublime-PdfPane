@@ -9,7 +9,7 @@ tests/test_renderer.py's TestToolMap; the save's savenet_probe's T14.
 
 The fake Sublime is matches_probe's, as sleep_probe's. A WSL distribution is
 faked at renderer.location -- a file named "deb-..." lies inside WSL's
-Debian, "arch-..." inside Arch -- and a lookup at renderer.resolve, which
+Debian, "arch-..." inside Arch -- and a lookup at viewer.resolve (renderer's, by name), which
 answers per distribution with a fake backend, or holds until released.
 
     D=$(mktemp -d); ln -s "$PWD" "$D/PdfPane"; cp tools/harness/*.py "$D/"
@@ -114,7 +114,7 @@ class Lookups:
 
 LOOKUPS = Lookups()
 R.location = fake_location
-R.resolve = LOOKUPS
+V.resolve = LOOKUPS
 
 
 def fresh_world(native=None):
@@ -185,7 +185,6 @@ settings = V.settings()
 # ======================================================================= R8
 fresh_world(Tool("native"))
 debian = V.location_named("debian", "Debian")
-_r = R.resolve
 seen = []
 V.with_backend_for(os.path.join(TMP, "deb-a.pdf"), lambda: seen.append(1))
 wait(lambda: seen)

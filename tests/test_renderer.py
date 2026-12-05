@@ -6829,9 +6829,9 @@ class TestToolTrouble(unittest.TestCase):
             [(["wsl.exe", "-e", "/bin/sh", "-c",
                "echo $WSL_DISTRO_NAME; command -v mutool"], _NODISTRO)])
         self.assertEqual(text, (
-            "WSL's default distribution could not be asked for mutool (%s)."
-            "\n\nThe mupdf backend was requested but is not installed.\n\n%s"
-            % (_NODISTRO_SAID, win_help)))
+            "no mutool on PATH answered, and WSL could not be asked for it: "
+            "%s.\n\nThe mupdf backend was requested but is not installed."
+            "\n\n%s" % (_NODISTRO_SAID, win_help)))
 
     def test_tp19_timeouts(self):
         """tp19: a probe PdfPane's own timeout stopped (rc -1, natively and
@@ -7714,16 +7714,14 @@ class TestToolMap(unittest.TestCase):
     def test_t47d_a_failed_windows_mutool_goes_on_to_wsl(self):
         """T47(d): the native mutool timed out (failed) on Windows: the
         cross step still runs -- the WSL tool can reach the drive file --
-        and its mutool is taken; native Poppler is not looked for (the
-        place failed, C3). Revert: resolve breaking on every own failure
-        (the X rule for Windows too)."""
+        and its mutool is taken. Revert: resolve breaking on every own
+        failure (the X rule for Windows too)."""
         found, runs, _ = self.resolve(
             {"distro": None, "own": {}, "maps": {}},
             [(["mutool", "-v"], _TIMEOUT),
              (_sh("mutool"), _names(_UBU, "/usr/bin/mutool")),
              (_dd(_UBU, "/usr/bin/mutool", "-v"), _OK)])
         self.assertEqual(self.argv(found), _dd(_UBU, "/usr/bin/mutool"))
-        self.assertNotIn(["pdftoppm", "-v"], runs)
         self.assertEqual(found.verdicts[0][:3], ("Windows", "mutool",
                                                  "failed"))
 

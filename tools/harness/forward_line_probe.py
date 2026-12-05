@@ -373,9 +373,9 @@ def fake_run(spec, args, timeout=20):
 def fresh():
     """A row's start: master's fakes, every PDF claimed and readable, the
     PDF at its top, focus in the .tex, nothing on the transient line."""
-    V.synctex_tool = lambda: Spec()
+    V.synctex_tool = lambda pdf=None: Spec()
     V.run_synctex = fake_run
-    V.to_tool = lambda spec, path: path
+    V.to_tool = lambda spec, path, pdf=None: path
     V.build_time = lambda path, viewer=None: None
     V.synctex.newest_sidecar = lambda p: os.path.join(WORK,
                                                       "main.synctex.gz")
@@ -609,7 +609,7 @@ guarded("S4", s4)
 
 
 def probe_failed():
-    V.synctex_tool = lambda: None
+    V.synctex_tool = lambda pdf=None: None
     with V._synctex_lock:
         V._synctex_probed = False
         V._synctex_spec = None
@@ -621,7 +621,7 @@ guarded("F1", lambda: answer_row("F1 C, the probe failed", probe_failed,
 
 
 def not_found():
-    V.synctex_tool = lambda: None
+    V.synctex_tool = lambda pdf=None: None
     with V._synctex_lock:
         V._synctex_probed = True
         V._synctex_spec = None
@@ -671,11 +671,9 @@ for key, problem in (
 
 
 def raises():
-    def boom(spec, path):
-        error = R.RendererError(
+    def boom(spec, path, pdf=None):
+        raise R.RendererError(
             "PdfPane only reads files of the default WSL distribution")
-        error.distro_cause = True
-        raise error
     V.to_tool = boom
 
 

@@ -988,7 +988,7 @@ def _():
     runs = []
     go = threading.Event()
     real_tool, real_run = V.synctex_tool, V.run_synctex
-    V.synctex_tool = lambda: types.SimpleNamespace(
+    V.synctex_tool = lambda pdf=None: types.SimpleNamespace(
         mode="native", argv=["synctex"])
     V.run_synctex = lambda spec, args, timeout=20: (
         runs.append(1), go.wait(10), ("", None))[2]
@@ -1121,7 +1121,7 @@ def _():
     view, v, backend = open_tab(path)
     runs = []
     real_tool, real_run = V.synctex_tool, V.run_synctex
-    V.synctex_tool = lambda: types.SimpleNamespace(mode="native",
+    V.synctex_tool = lambda pdf=None: types.SimpleNamespace(mode="native",
                                                    argv=["synctex"])
     V.run_synctex = lambda spec, args, timeout=20: (runs.append(1),
                                                     ("", None))[1]
@@ -1194,7 +1194,7 @@ class _Fwd:
         def run(spec, args, timeout=20):
             self.runs.append(int(args[2].split(":")[0]))
             return ("", None)
-        V.synctex_tool = lambda: types.SimpleNamespace(mode="native",
+        V.synctex_tool = lambda pdf=None: types.SimpleNamespace(mode="native",
                                                        argv=["synctex"])
         V.run_synctex = run
         V.synctex.newest_sidecar = lambda pdf: pdf + ".synctex.gz"

@@ -70,7 +70,8 @@ from . import scheme
 from . import synctex
 from . import viewport
 from . import renderer as R
-from .renderer import (encode_png, parse_color, png_paper,
+from .renderer import (encode_png, find_tool, parse_color, png_paper,
+                       resolve,
                        resolve_appearance, APPEARANCES, ORIGINAL, SCHEME,
                        READABLE, INVERT,
                        solid_png, translucent_png, wsl_to_win)
@@ -2121,7 +2122,11 @@ def _discover(key, plan, state=_NATIVE):
     resolution = None
     error = None
     try:
-        resolution = R.resolve(plan)
+        resolution = resolve(plan)
+    except R.RendererError as e:
+        # PdfPane's own sentence, as it is; one with no message is named
+        # by its class (clipboard.error_text), never an empty line.
+        error = str(e) or clipboard.error_text(e)
     except Exception as e:                  # a broken PATH, a dead wsl.exe
         error = clipboard.error_text(e)     # no dangling ": " (089)
     if resolution is None:
@@ -2335,7 +2340,9 @@ def _probe_synctex(state):
     with _synctex_lock:
         generation = state.sync_gen
         plan, key = _synctex_plan(state)
-    found, report, trouble, distro = R.resolve_synctex(plan)
+    # find_tool by this module's name: the seam a harness stands a probe
+    # in at, as before the tool map.
+    found, report, trouble, distro = R.resolve_synctex(plan, find_tool)
     refusal = trouble[0] if trouble else None
     failures = [reason for reason in report if R.is_failure(reason)]
     if found is None and failures:

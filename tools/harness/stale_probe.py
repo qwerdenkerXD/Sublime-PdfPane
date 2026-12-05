@@ -113,7 +113,7 @@ class Case:
             os.utime(path, ns=(ns, ns))
         self.pages = PAGES[pdf]
         self.real = (V.synctex_tool, V.run_synctex)
-        V.synctex_tool = lambda: types.SimpleNamespace(mode="native",
+        V.synctex_tool = lambda pdf=None: types.SimpleNamespace(mode="native",
                                                        argv=["synctex"])
         edit = ("SyncTeX result begin\nOutput:pdf\nInput:%s\nLine:12\n"
                 "Column:-1\nSyncTeX result end\n" % self.tex)

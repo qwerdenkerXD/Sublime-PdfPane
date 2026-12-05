@@ -329,16 +329,12 @@ check("and says why", "-synctex=1" in (v2.view._status.get("pdfpane_sync")
 from PdfPane.core.renderer import ToolSpec
 import PdfPane.core.renderer as R
 
-real_find_tool = V.find_tool
-real_distro = R.wsl_distro
-V.find_tool = lambda name, override=None, probe_login_shell=True, \
-    report=None, **kw: ToolSpec(
-    name, list(V.synctex_tool.__globals__.get("_argv_for_probe", ["synctex"])),
-    "wsl", "synctex 1.5")
-# The default distribution: renderer's one cache (F15), faked to a name no
-# machine has.
-R.wsl_distro = lambda report=None: "NoSuchDistro-F15"
-R.forget_default()
+real_resolve = R.resolve_synctex
+# The tool map: a WSL synctex names its distribution in its argv (-d), here
+# a name no machine has; the lookup is faked at resolve_synctex.
+R.resolve_synctex = lambda plan: (ToolSpec(
+    "synctex", ["wsl.exe", "-d", "NoSuchDistro-F15", "-e", "synctex"],
+    "wsl", "synctex 1.5"), [], [], None)
 V.forget_synctex()
 
 spec = V.synctex_tool()
@@ -352,8 +348,8 @@ check("a /mnt/c path comes back as a drive letter",
       V.from_tool(spec, "/mnt/c/Users/x/main.tex") == r"C:\Users\x\main.tex",
       V.from_tool(spec, "/mnt/c/Users/x/main.tex"))
 
-# The same again with no distro -- which is what wsl_distro() returns when
-# it cannot tell -- against a document whose sources really do live inside
+# The same again with no distro -- a WSL tool whose argv names none (a
+# stand-in; the tool map's argvs always do) -- against a document whose sources really do live inside
 # the Linux filesystem. wsl_to_win refuses to invent a UNC path there, and
 # the click has to report that rather than die on a worker thread.
 #
@@ -373,8 +369,9 @@ if have_latex:
                     "main.tex"], cwd=wsl_project, capture_output=True)
 
 if have_latex and os.path.isfile(os.path.join(wsl_project, "main.synctex.gz")):
-    R.wsl_distro = lambda report=None: ""
-    R.forget_default()
+    R.resolve_synctex = lambda plan: (ToolSpec(
+        "synctex", ["wsl.exe", "-e", "synctex"], "wsl", "synctex 1.5"),
+        [], [], None)
     V.forget_synctex()
     inside = os.path.join(wsl_project, "main.pdf")
     v3 = V.Viewer(FakeView(), inside, backend)
@@ -395,9 +392,7 @@ else:
     print("%-46s SKIP no pdflatex, so the unmappable-path case was not run"
           % "a source inside WSL")
 
-V.find_tool = real_find_tool
-R.wsl_distro = real_distro
-R.forget_default()
+R.resolve_synctex = real_resolve
 V.forget_synctex()
 
 print("")

@@ -37,7 +37,10 @@ PDF = r"C:\Users\Franz-Eric Sill\Documents\Git Repos\project\misc\guide.pdf"
 WSL_TEX = "/mnt/c/Users/Franz-Eric Sill/Documents/Git Repos/project/misc/guide.tex"
 WSL_PDF = "/mnt/c/Users/Franz-Eric Sill/Documents/Git Repos/project/misc/guide.pdf"
 
-SPEC = ToolSpec("synctex", ["wsl.exe", "-e", "synctex"], "wsl", "synctex 1.5")
+# The tool map: every WSL argv names its distribution (-d), a name no
+# machine has.
+SPEC = ToolSpec("synctex", ["wsl.exe", "-d", "NoSuchDistro-F15", "-e",
+                            "synctex"], "wsl", "synctex 1.5")
 FAILURES = []
 CAPTURED = []
 
@@ -82,10 +85,6 @@ viewer = V.Viewer(FakeView(), PDF, mock.Mock(supports_stext=True))
 viewer.layout = mock.Mock(boxes=[Box()])
 V.run_synctex = fake_run
 V._synctex_spec, V._synctex_probed = SPEC, True
-# The default distribution is renderer's one cache (F15); faked to a name no
-# machine has, so nothing here reads this box's $WSL_DISTRO_NAME.
-R.wsl_distro = lambda report=None: "NoSuchDistro-F15"
-R.forget_default()
 
 # From here to the end of the block, os.path answers as it does on Windows.
 # Nothing inside may touch the filesystem, so the two things that would are
@@ -95,7 +94,8 @@ with mock.patch.object(V.os, "path", ntpath), \
                           lambda p: ntpath.splitext(p)[0] + ".synctex.gz"), \
         mock.patch.object(synctex, "build_facts", lambda p, claim: None), \
         mock.patch.object(synctex, "verdict",
-                          lambda *a, **k: (False, "", False)):
+                          lambda *a, **k: (False, "", False)), \
+        mock.patch.object(V.sys, "platform", "win32"):
     viewer._run_forward(viewer.doc_gen, TEX, 951, 1, retry=False)
     viewer._run_inverse(viewer.doc_gen, 0, 106.15, 114.60)
 
@@ -188,6 +188,9 @@ def click(spec, pdf, recorded):
             mock.patch.object(synctex, "build_facts", lambda p, c: None), \
             mock.patch.object(synctex, "verdict",
                               lambda *a, **k: (False, "", False)):
+        # The PDF's location's synctex (the tool map).
+        state = V._sync_state(pdf)
+        state.sync_spec, state.sync_probed = spec, True
         try:
             _kind, hit, path, error, stale, verdict_said = \
                 clicked._lookup_source(0, 106.15, 114.60)
@@ -221,7 +224,8 @@ SYNCMAP = [
     ("a drive PDF: /home/... as printed, no raise", NATIVE,
      r"C:\Users\x\doc\guide.pdf", "/home/u/proj/./main.tex", None,
      "PdfPane: /home/u/proj/./main.tex is not on this machine"),
-    ("a WSL synctex, as before (the default's name)", SPEC, DEFAULT_PDF_UNC,
+    ("a WSL synctex: by its -d (the tool map's R-MAP)", SPEC,
+     DEFAULT_PDF_UNC,
      "/home/u/proj/./main.tex",
      r"\\wsl.localhost\NoSuchDistro-F15\home\u\proj\main.tex",
      "PdfPane: main.tex:12"),

@@ -2756,7 +2756,7 @@ class Lookups:
         self.answer = answer
         v.sync_usable = lambda: True
         v.has_sidecar = lambda: True
-        V.synctex_tool = lambda: "synctex"
+        V.synctex_tool = lambda pdf=None: "synctex"
 
     def install(self):
         real = self.v.source_of_hit
@@ -3289,7 +3289,7 @@ def _():
     try:
         s.v.sync_usable = lambda: True
         s.v.has_sidecar = lambda: True
-        V.synctex_tool = lambda: "synctex"
+        V.synctex_tool = lambda pdf=None: "synctex"
         calls = []
 
         class Hit:
@@ -3852,7 +3852,7 @@ def _():
         s.v.sync_usable = lambda: True
         s.v.has_sidecar = lambda: True
         s.v.sync_sidecar = sidecar
-        V.synctex_tool = lambda: types.SimpleNamespace(mode="native",
+        V.synctex_tool = lambda pdf=None: types.SimpleNamespace(mode="native",
                                                        argv=["synctex"])
         V.run_synctex = lambda spec, args, timeout=20: (
             "SyncTeX result begin\nOutput:x\nInput:%s\nLine:12\nColumn:-1\n"
@@ -3984,7 +3984,7 @@ def _():
         spelled = os.path.join(TMP, "Fake Doc.pdf")
         s.v.path = spelled                  # the tab's spelling of it
         s.view.settings().set("pdf_pane_path", spelled)
-        V.synctex_tool = lambda: types.SimpleNamespace(mode="native",
+        V.synctex_tool = lambda pdf=None: types.SimpleNamespace(mode="native",
                                                        argv=["synctex"])
         V.run_synctex = lambda spec, args, timeout=20: ("", "")
         source = TexTab(tex)
@@ -4746,7 +4746,7 @@ def _():
         s.v.sync_usable = lambda: True
         s.v.has_sidecar = lambda: True
         s.v.sync_sidecar = sidecar
-        V.synctex_tool = lambda: types.SimpleNamespace(mode="native",
+        V.synctex_tool = lambda pdf=None: types.SimpleNamespace(mode="native",
                                                        argv=["synctex"])
         V.run_synctex = lambda spec, args, timeout=20: (edit_out, "")
         our_save(s.v, minutes=33)
@@ -4796,7 +4796,7 @@ class Sync:
         with open(self.tex, "w") as f:
             f.write("x\n")
         self.real = (V.synctex_tool, V.run_synctex)
-        V.synctex_tool = lambda: types.SimpleNamespace(mode="native",
+        V.synctex_tool = lambda pdf=None: types.SimpleNamespace(mode="native",
                                                        argv=["synctex"])
         out = ("SyncTeX result begin\nOutput:x\nInput:%s\nLine:12\n"
                "Column:-1\nSyncTeX result end\n" % self.tex)
@@ -6104,7 +6104,7 @@ def _():
         got = {}
         for name, how, timeout, _want in SYNC_CASES:
             spec = fake_synctex(name, **how)
-            V.synctex_tool = lambda spec=spec: spec
+            V.synctex_tool = lambda pdf=None, spec=spec: spec
             real_run = V.run_synctex
             V.run_synctex = lambda spec, args, timeout=20, _t=timeout: \
                 real_run(spec, args, _t)
@@ -6114,7 +6114,7 @@ def _():
                 V.run_synctex = real_run
         spec = fake_synctex("off", out=SYNC_BANNER + sync_record(
             "/nowhere/x.tex"))
-        V.synctex_tool = lambda: spec
+        V.synctex_tool = lambda pdf=None: spec
         got["a .tex not here"] = V._lookup_answer(
             v._lookup_source(0, 1.0, 1.0))
         got["an exception"] = V._lookup_answer(
@@ -6521,14 +6521,14 @@ def _():
         bad = []
         for name, how, want in cases:
             spec = fake_synctex("y2 " + name, **how)
-            V.synctex_tool = lambda spec=spec: spec
+            V.synctex_tool = lambda pdf=None, spec=spec: spec
             v._run_inverse(v.doc_gen, 0, 1.0, 1.0)
             sublime.drain()
             said = view._st.get("pdfpane_sync") or ""
             if want not in said:
                 bad.append((name, said))
         spec = fake_synctex("y2 record", out=SYNC_BANNER + sync_record())
-        V.synctex_tool = lambda: spec
+        V.synctex_tool = lambda pdf=None: spec
         del window.opened[:]
         v._run_inverse(v.doc_gen, 0, 1.0, 1.0)
         sublime.drain()
@@ -6562,7 +6562,7 @@ def _():
         bad = []
         for name, how, want in cases:
             spec = fake_synctex("y3 " + name, **how)
-            V.synctex_tool = lambda spec=spec: spec
+            V.synctex_tool = lambda pdf=None, spec=spec: spec
             v._run_forward(v.doc_gen, SYNC_TEX, 3, 1, False)
             sublime.drain()
             said = view._st.get("pdfpane_sync") or ""
@@ -6570,7 +6570,7 @@ def _():
                 bad.append((name, said))
         check("Y3 forward search: each outcome's line", not bad, repr(bad))
         spec = fake_synctex("y3 status", out=SYNC_BANNER, rc=1)
-        V.synctex_probe = lambda: ("present", spec, None)
+        V.synctex_probe = lambda pdf=None: ("present", spec, None)
         tex = PdfTab()
         tex.file_name = lambda: SYNC_TEX
         tex.is_scratch = lambda: False
@@ -6601,7 +6601,6 @@ def _():
 
 REAL_PROBE = V.synctex_probe
 REAL_FIND_TOOL = V.find_tool
-REAL_DISTRO = R.wsl_distro
 
 
 @row("Y4")
@@ -6684,230 +6683,11 @@ def _():
         V.forget_synctex()
 
 
-@row("Y15")
-def _():
-    """The distro (L10, F15 C4): a failed ask of renderer's one cache is
-    not kept; the next lookup asks again, and a .tex inside WSL then
-    converts. Revert: "" cached -> every WSL .tex fails for the session."""
-    spec = R.ToolSpec("synctex", ["wsl.exe", "-e", "synctex"], "wsl",
-                      "synctex 1.5")
-    asked = []
-
-    def distro(report=None):
-        asked.append(1)
-        if len(asked) == 1:
-            if report is not None:
-                report.append(R.Reason(R.NOT_NAMED))
-            return ""
-        return "NoSuchDistro-F15"
-    try:
-        V.find_tool = lambda name, override=None, probe_login_shell=True, \
-            report=None, **kw: spec
-        R.wsl_distro = distro
-        R.forget_default()
-        V.forget_synctex()
-        V.synctex_probe()
-        try:
-            V.from_tool(spec, "/home/x/a.tex")
-            first = "converted"
-        except R.RendererError:
-            first = "raised"
-        V.synctex_probe()
-        second = V.from_tool(spec, "/home/x/a.tex")
-        check("Y15 a failed distro asked again, then the path converts",
-              first == "raised" and len(asked) == 2
-              and second
-              == "\\\\wsl.localhost\\NoSuchDistro-F15\\home\\x\\a.tex",
-              repr((first, asked, second)))
-    finally:
-        V.find_tool = REAL_FIND_TOOL
-        R.wsl_distro = REAL_DISTRO
-        R.forget_default()
-        V.forget_synctex()
-
-
-F15_ASK = ["wsl.exe", "-e", "printenv", "WSL_DISTRO_NAME"]
-
-
-@contextlib.contextmanager
-def f15_windows(answer):
-    """sys.platform win32 and run_raw answering printenv's argv with the
-    name `answer[0]` (a list, changeable inside) -- a name no machine has
-    -- every other argv as a program that is not there; the default's
-    cache reset before and after. Yields the asks made."""
-    asks = []
-
-    def run_raw(argv, timeout=120):
-        if list(argv) == F15_ASK:
-            asks.append(answer[0])
-            return 0, answer[0].encode() + b"\n", b"", None
-        return None, b"", b"", "could not be started: FileNotFoundError: x"
-    real = sys.platform, R.run_raw
-    sys.platform, R.run_raw = "win32", run_raw
-    R.forget_default()
-    try:
-        yield asks
-    finally:
-        sys.platform, R.run_raw = real
-        R.forget_default()
-
-
-F15_SYNCTEX_S1 = (
-    "%s is inside WSL's Debian, and PdfPane runs synctex in your default WSL "
-    "distribution, Ubuntu-F15: open the PDF and its .tex files from a mount "
-    "of Debian inside Ubuntu-F15 (a \\\\wsl.localhost\\Ubuntu-F15\\... path)")
-#: Its bar form (his "shorter line", 2026-11-24).
-F15_SYNCTEX_BRIEF = ("%s is inside WSL's Debian, PdfPane runs synctex in "
-                     "Ubuntu-F15 -- see the console")
-F15_SYNCTEX = R.ToolSpec("synctex", ["wsl.exe", "-e", "synctex"], "wsl",
-                         "synctex 1.5")
-
-
-def f15_refusal(leaf):
-    """The synctex S1 for a Debian `leaf`, as to_tool raises it."""
-    with f15_windows(["Ubuntu-F15"]):
-        try:
-            V.to_tool(F15_SYNCTEX,
-                      "\\\\wsl.localhost\\Debian\\home\\u\\" + leaf)
-        except Exception as e:
-            return e
-    raise AssertionError("not refused")
-
-
-@row("M9")
-def _():
-    """F15 M9, synctex on renderer's one cache: to_tool of a Debian PDF
-    and of a Debian .tex, D = Ubuntu-F15, raises the synctex S1 naming
-    the refused leaf; Ubuntu-F15 paths convert as today; from_tool builds
-    \\\\wsl.localhost\\<the cache's D>\\... -- the D to_tool checked
-    against, even when WSL would now answer another -- with no ask of its
-    own; a native synctex is untouched. (A failed ask not kept: Y15, on
-    the same cache.) Reverts: to_tool back to win_to_wsl; from_tool on
-    its own D."""
-    spec = R.ToolSpec("synctex", ["wsl.exe", "-e", "synctex"], "wsl",
-                      "synctex 1.5")
-    native = R.ToolSpec("synctex", ["synctex"], "native", "synctex 1.5")
-    answer = ["Ubuntu-F15"]
-    refused = {}
-    with f15_windows(answer) as asks:
-        for leaf in ("a.pdf", "a.tex"):
-            try:
-                V.to_tool(spec, "\\\\wsl.localhost\\Debian\\home\\u\\" + leaf)
-                refused[leaf] = None
-            except Exception as e:
-                refused[leaf] = (str(e), getattr(e, "distro_cause", None),
-                                 getattr(e, "brief", None))
-        ours = (V.to_tool(spec, "\\\\wsl.localhost\\Ubuntu-F15\\home\\u\\"
-                          "a.pdf"),
-                V.to_tool(spec, "\\\\wsl$\\ubuntu-f15\\home\\u\\a.tex"))
-        asked = len(asks)
-        answer[0] = "Other-F15"              # WSL would answer another now
-        back = V.from_tool(spec, "/home/u/ch 1.tex")
-        drive = V.from_tool(spec, "/mnt/c/x/a.tex")
-        after = len(asks)
-        untouched = V.to_tool(native, "\\\\wsl.localhost\\Debian\\a.pdf")
-    check("M9 a Debian PDF and .tex: the synctex S1, naming the leaf",
-          refused == {leaf: (F15_SYNCTEX_S1 % leaf, "distro",
-                             F15_SYNCTEX_BRIEF % leaf)
-                      for leaf in ("a.pdf", "a.tex")}, repr(refused))
-    check("M9 the default's paths convert as today",
-          ours == ("/home/u/a.pdf", "/home/u/a.tex"), repr(ours))
-    check("M9 from_tool: the cache's D, no ask of its own",
-          back == "\\\\wsl.localhost\\Ubuntu-F15\\home\\u\\ch 1.tex"
-          and drive == "C:\\x\\a.tex" and after == asked,
-          repr((back, drive, asks)))
-    check("M9 a native synctex: untouched",
-          untouched == "\\\\wsl.localhost\\Debian\\a.pdf", untouched)
-
-
-@row("M10")
-def _():
-    """F15 M10, Find All: a lookup raising S1 is "lookup failed", and the
-    list pauses at once (one failure, under FAIL_RUN) with S1's bar form
-    as its line (his "shorter line", 2026-11-24), no "retry"; the console
-    says S1 whole once in each of its two lines. Reverts: _lookup_answer
-    through sync_reason (a path that "could not be converted", paused only
-    at the bound); the pause on the whole sentence (the line carries S1
-    whole)."""
-    import io
-    error = f15_refusal("a.tex")
-    brief = F15_SYNCTEX_BRIEF % "a.tex"
-    answer = V._lookup_answer(("raised", error))
-    s = Scene(sidecar=True, needles={p: 1 for p in range(8)}, n_pages=8)
-    try:
-        lst = s.lst()
-        lst.panel.height = 30
-        M.tick()
-        out = io.StringIO()
-        with contextlib.redirect_stdout(out):
-            s.look.pending.pop(0)(answer)
-        head = lst._head_text()
-        lines = [line for line in out.getvalue().splitlines() if line]
-        check("M10 the answer: failed, S1, cause distro, its bar form",
-              tuple(answer) == ("failed", str(error), "", "distro", brief),
-              repr(answer))
-        check("M10 paused at once on S1's bar form, no retry",
-              lst.pause == ("distro", brief)
-              and brief in head and str(error) not in head
-              and "retry" not in head
-              and "Find All again" not in head
-              and lst.sources.get(0, (None,))[0] == "failed", head)
-        check("M10 the console: the lookup's line and the pause's, once each",
-              lines == ["PdfPane: SyncTeX lookup failed -- " + str(error),
-                        "PdfPane: Find All's source links paused -- "
-                        + str(error)], repr(lines))
-        rows = rows_text(lst.panel)
-        check("M10 the row reads lookup failed",
-              any(M.LOOKUP_FAILED in line for line in rows), repr(rows[:6]))
-    finally:
-        s.close()
-
-
-@row("M10s")
-def _():
-    """F15, his "shorter line" (2026-11-24): forward and inverse search
-    refused by the synctex S1 -- forward through the real to_tool of a
-    Debian .tex, inverse a lookup raising the S1 of a Debian PDF -- say
-    "PdfPane: SyncTeX failed (<its bar form>)" on the bar, and the console
-    says S1 whole. Revert: declined.reason without the brief (the bar
-    carries S1 whole)."""
-    import io
-    window = FakeWindow()
-    view, v, sidecar = sync_viewer(window, "m10s doc.pdf")
-    real_tool = V.synctex_tool
-    out = io.StringIO()
-    try:
-        V.synctex_tool = lambda: F15_SYNCTEX
-        with f15_windows(["Ubuntu-F15"]), contextlib.redirect_stdout(out):
-            v._run_forward(v.doc_gen, "\\\\wsl.localhost\\Debian\\home\\u\\"
-                           "a.tex", 3, 1, False)
-            sublime.drain()
-        forward = view._st.get("pdfpane_sync")
-        view._st.pop("pdfpane_sync", None)
-        refusal = f15_refusal("a.pdf")
-
-        def refused(*a, **k):
-            raise refusal
-        v._lookup_source = refused
-        with contextlib.redirect_stdout(out):
-            v._run_inverse(v.doc_gen, 0, 1.0, 1.0)
-            sublime.drain()
-        inverse = view._st.get("pdfpane_sync")
-        printed = out.getvalue()
-        check("M10s forward and inverse: the bar form on the bar",
-              forward == "PdfPane: SyncTeX failed (%s)"
-              % (F15_SYNCTEX_BRIEF % "a.tex")
-              and inverse == "PdfPane: SyncTeX failed (%s)"
-              % (F15_SYNCTEX_BRIEF % "a.pdf"), repr((forward, inverse)))
-        check("M10s forward and inverse: S1 whole on the console",
-              "PdfPane: SyncTeX failed -- " + F15_SYNCTEX_S1 % "a.tex"
-              in printed
-              and "PdfPane: SyncTeX failed -- " + F15_SYNCTEX_S1 % "a.pdf"
-              in printed, printed[-800:])
-    finally:
-        V.synctex_tool = real_tool
-        done_closing(v)
-        os.remove(sidecar)
+# Y15, M9, M10 and M10s went with F15 (the tool map, step 4): the default
+# distribution's cache they pinned (L10), the synctex S1 and Find All's
+# "distro" pause no longer exist; a WSL synctex names its distribution in
+# its argv (-d), and toolmap_probe's T18 and T13u pin how its paths map and
+# what a .tex outside it says.
 
 
 WSL_NO_DISTRO = ("Windows Subsystem for Linux has no installed "
@@ -7029,8 +6809,8 @@ def _():
 @row("R11-F5")
 def _():
     """A caller that waited for a running probe gets the runner's own
-    result (review 11, F5): here the runner found the tool and its distro
-    ask failed -- present, not "failed / timed out". Revert: the waiter
+    result (review 11, F5): here the runner found the tool -- present, not
+    "failed / timed out". Revert: the waiter
     told a generic failure."""
     spec = R.ToolSpec("synctex", ["wsl.exe", "-e", "synctex"], "wsl",
                       "synctex 1.5")
@@ -7040,14 +6820,8 @@ def _():
         time.sleep(0.4)
         return spec
 
-    def distro(report=None):
-        if report is not None:
-            report.append(R.Reason(R.NOT_NAMED))
-        return ""
     try:
         V.find_tool = slow
-        R.wsl_distro = distro
-        R.forget_default()
         V.forget_synctex()
         threads = [threading.Thread(
             target=lambda: results.append(V.synctex_probe()))
@@ -7061,8 +6835,6 @@ def _():
               results == [("present", spec, None)] * 2, repr(results))
     finally:
         V.find_tool = REAL_FIND_TOOL
-        R.wsl_distro = REAL_DISTRO
-        R.forget_default()
         V.forget_synctex()
 
 
@@ -7076,7 +6848,7 @@ def _():
     real_tool, real_run = V.synctex_tool, V.run_synctex
     message = "cannot use the UNC path \\\\srv\\x.tex from WSL"
     try:
-        V.synctex_tool = lambda: R.ToolSpec("synctex", ["synctex"],
+        V.synctex_tool = lambda pdf=None: R.ToolSpec("synctex", ["synctex"],
                                             "native", "synctex 1.5")
 
         def boom(*a, **k):

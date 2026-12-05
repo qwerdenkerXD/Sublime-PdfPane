@@ -65,10 +65,18 @@ NODISTRO = (4294967295, NODISTRO_BYTES, b"", None)
 CUT = str(R.wsl_line(NODISTRO_BYTES))        # the bar's cut form, with "…"
 SAID = ("Es ist keine Distribution mit dem angegebenen Namen vorhanden "
         "(WSL_E_DISTRO_NOT_FOUND)")
+#: A diagnostic of wsl.exe's that is not on the tool map's whitelist of
+#: definite answers (R-VERDICT, W5): a failure, said in WSL's words.
+UNEXPECTED_BYTES = ("Catastrophic failure\r\nError code: "
+                    "Wsl/Service/E_UNEXPECTED\r\n").encode("utf-16-le")
+UNEXPECTED = (4294967295, UNEXPECTED_BYTES, b"", None)
+CUT_U = str(R.wsl_line(UNEXPECTED_BYTES))
 DENIED = (1, b"", b"<3>WSL (3961545 - Relay) ERROR: CreateProcessCommon:881: "
           b"execvpe(/usr/bin) failed: Permission denied\n", None)
 FIX = (" Fix or clear that setting; PdfPane will not fall back to a "
        "different %s.")
+#: On Windows the remedy promises no fallback (the tool map's R-AUTO).
+FIX_WIN = " Fix or clear that setting."
 HINT = ("\n\nTo stop PdfPane taking over .pdf tabs, run 'PdfPane: Disable "
         "auto-open' from the command palette.\n")
 LINUX_HELP = R._INSTALL_HELP_DEFAULT
@@ -89,8 +97,24 @@ def banner(name, version="24.02.0"):
     return (0, b"", ("%s version %s\n" % (name, version)).encode(), None)
 
 
+#: The tool map's world: WSL's default distribution, as the cross step's one
+#: spawn names it, and the distribution a set path inside WSL names.
+DEFAULT = "Ubuntu"
+
+
 def wsl(name):
-    return ("wsl.exe", "-e", name, "-v")
+    """WSL's part of a lookup, as the tool map runs it: a set path inside
+    WSL probed in the distribution it names (`-d`); a bare name -- a
+    Windows PDF's search -- is the cross step's one spawn in WSL's default
+    distribution (`command -v`)."""
+    if name.startswith("/"):
+        return ("wsl.exe", "-d", DEFAULT, "-e", name, "-v")
+    return ("wsl.exe", "-e", "/bin/sh", "-c",
+            "echo $WSL_DISTRO_NAME; command -v %s" % name)
+
+
+#: A path inside WSL on Windows names its distribution (R-VALUE).
+WSL_NOPE = "\\\\wsl.localhost\\%s\\usr\\bin\\nope" % DEFAULT
 
 
 POPPLER = {(name, "-v"): banner(name)
@@ -120,25 +144,28 @@ R.MuPdfBackend._run_js = _run_js
 @contextlib.contextmanager
 def world(answers=None, platform=None, distro=""):
     """run_raw answering `answers` (argv tuple -> answer), every other
-    argv as a program that is not there; sys.platform as `platform`;
-    wsl_distro answering `distro` (None: the real one, through run_raw)."""
+    argv as a program that is not there; sys.platform as `platform`.
+    (`distro`: F15's default-distribution ask, gone with the tool map --
+    WSL's answers are run_raw's now; kept for the rows' calls.)"""
     answers = dict(answers or {})
-    real = (sys.platform, R.run_raw, R.wsl_distro)
+    real = (sys.platform, R.run_raw)
 
     def run_raw(argv, timeout=120):
         RUNS.append(list(argv))
-        return answers.get(tuple(argv), FNF)
+        answer = answers.get(tuple(argv), FNF)
+        if argv[:3] == ["wsl.exe", "-e", "/bin/sh"] \
+                and b"execvpe" in (answer[2] or b""):
+            # WSL has no such tool: its default distribution names itself
+            # and `command -v` finds none.
+            return 1, DEFAULT.encode() + b"\n", b"", None
+        return answer
     R.run_raw = run_raw
     if platform:
         sys.platform = platform
-    if distro is not None:
-        R.wsl_distro = lambda report=None: distro
-    R.forget_default()
     try:
         yield
     finally:
-        sys.platform, R.run_raw, R.wsl_distro = real
-        R.forget_default()
+        sys.platform, R.run_raw = real
 
 
 def settings(**kw):
@@ -329,6 +356,7 @@ def sync_missing():
 
     class Fake:
         _sync_told = set()
+        path = None                 # this system's synctex (the tool map)
 
         def _set_sync_status(self, line):
             said["status"] = line
@@ -357,7 +385,7 @@ FAILED = dict(mutool_path="/opt/x/mutool",
 UNSTARTABLE = dict(mutool_path="/usr/bin", answers={("/usr/bin", "-v"): FOLDER})
 WSL_SAID_SEARCH = dict(platform="win32", answers={
     wsl(name): NODISTRO for name in ("mutool", "pdftoppm")})
-WSL_SAID_SETTING = dict(platform="win32", mutool_path="/usr/bin/nope",
+WSL_SAID_SETTING = dict(platform="win32", mutool_path=WSL_NOPE,
                         answers={wsl("/usr/bin/nope"): NODISTRO})
 BOTH = dict(mutool_path="/usr/bin/nope", pdftoppm_path="/opt/nope/pdftoppm")
 UNUSABLE = dict(answers=MUTOOL, js_ok=False)
@@ -371,8 +399,8 @@ FAILED_LINE = ("mutool_path is set to '/opt/x/mutool', and PdfPane stopped "
 UNSTARTABLE_LINE = ("mutool_path is set to '/usr/bin', which could not be "
                     "started (PermissionError: [Errno 13] Permission denied: "
                     "'/usr/bin')." + FIX % "mutool")
-WSL_SAID_LINE = ("mutool_path is set to '/usr/bin/nope', and WSL could not be "
-                 "asked for it: %s." % SAID)
+WSL_SAID_LINE = ("mutool_path is set to %r, and WSL could not be "
+                 "asked for it: %s." % (WSL_NOPE, SAID))
 SEARCH_SAID = ("no %s on PATH answered, and WSL could not be asked for it: "
                "%s.")
 PDFTOPPM_LINE = ("pdftoppm_path is set to '/opt/nope/pdftoppm', which does "
@@ -490,9 +518,9 @@ def _():
                                verdict(SC.PASS)])),
         ("found + file", dict(platform="win32", answers=merged(poppler_win, {wsl("mutool"): wsl_absent("mutool")})), lambda: (
             poppler_lines() + [
-                "not used          no mutool on PATH answered, and WSL "
-                "could not run mutool in your default WSL distribution: No "
-                "such file or directory.", verdict(SC.PASS)])),
+                "not used          no mutool on PATH answered, and WSL's "
+                "default distribution, Ubuntu, has none on its PATH.",
+                verdict(SC.PASS)])),
         # review F4 (V6): `unusable` shows the time and LOOK_AGAIN.
         ("no backend + unusable (failed check)", UNUSABLE, lambda: (
             ["backend           NONE FOUND", "  " + UNUSABLE_LINE, "  "]
@@ -589,14 +617,15 @@ SYNC_REFUSED = ("synctex_path is set to '/usr/bin/nope', which does not run "
                 "as synctex." + FIX % "synctex")
 SYNC_FAILED = ("synctex_path is set to '/opt/x/synctex', and PdfPane stopped "
                "its probe after 20 s.")
-SYNC_WSL = ("synctex_path is set to '/usr/bin/nope', and WSL could not be "
-            "asked for it: %s." % SAID)
+SYNC_WSL = ("synctex_path is set to %r, and WSL could not be "
+            "asked for it: %s." % (WSL_NOPE, SAID))
 SYNC_FOLDER = ("synctex_path is set to '/usr/bin', which could not be started "
                "(PermissionError: [Errno 13] Permission denied: '/usr/bin')."
                + FIX % "synctex")
-SYNC_TWIN = ("synctex_path is set to '/usr/bin', a path inside WSL, which "
-             "could not be started (WSL: Permission denied)."
-             + FIX % "synctex")
+WSL_BIN = WSL_NOPE[:-len("\\nope")]
+SYNC_TWIN = ("synctex_path is set to %r, a path inside WSL, which "
+             "could not be started (WSL: Permission denied)." % WSL_BIN
+             + FIX_WIN)
 NOT_FOUND = ["  NOT FOUND. Install TeX Live or MiKTeX, or set "
              "\"synctex_path\".",
              "  Searched: PATH, the platform's usual directories, and (on "
@@ -628,7 +657,7 @@ SYNC_CASES = (
      dict(answers={("/opt/x/synctex", "-v"): TIMEOUT}),
      ["  " + SYNC_FAILED, failed("timed out")], "failed",
      ("PdfPane: SyncTeX failed (timed out)", None)),
-    ("wsl_said", dict(synctex_path="/usr/bin/nope"),
+    ("wsl_said", dict(synctex_path=WSL_NOPE),
      dict(platform="win32", answers={wsl("/usr/bin/nope"): NODISTRO}),
      ["  " + SYNC_WSL, failed(CUT)], "wsl_said",
      ("PdfPane: SyncTeX failed (%s)" % CUT, None)),
@@ -636,9 +665,9 @@ SYNC_CASES = (
      dict(answers={("/usr/bin", "-v"): FOLDER}),
      ["  " + SYNC_FOLDER, AGAIN, failed("could not be started")],
      "unstartable", ("PdfPane: SyncTeX failed (could not be started)", None)),
-    ("unstartable, its WSL twin", dict(synctex_path="/usr/bin"),
+    ("unstartable, its WSL twin", dict(synctex_path=WSL_BIN),
      dict(platform="win32", answers={wsl("/usr/bin"): DENIED}),
-     ["  " + SYNC_TWIN, AGAIN], "unstartable",
+     ["  " + SYNC_TWIN, "  " + R.SYNCTEX_LOOK_AGAIN_WINDOWS], "unstartable",
      ('PdfPane: synctex_path could not be started -- see "PdfPane: SyncTeX '
       'status"', modal(SYNC_TWIN))),
     ("U failed, a timeout", {},
@@ -646,8 +675,13 @@ SYNC_CASES = (
      [failed("timed out")], None, ("PdfPane: SyncTeX failed (timed out)",
                                    None)),
     ("U failed, WSL's diagnostic", {},
+     dict(platform="win32", answers={wsl("synctex"): UNEXPECTED}),
+     [failed(CUT_U)], None, ("PdfPane: SyncTeX failed (%s)" % CUT_U, None)),
+    # The tool map's whitelist (R-VERDICT): WSL's definite answer that no
+    # tool can run there is no failure -- not found.
+    ("U, WSL unavailable", {},
      dict(platform="win32", answers={wsl("synctex"): NODISTRO}),
-     [failed(CUT)], None, ("PdfPane: SyncTeX failed (%s)" % CUT, None)),
+     NOT_FOUND, None, (U_SHORT, U_LONG)),
     ("U, a file WSL does not have (Q3)", {},
      dict(platform="win32", answers={wsl("synctex"): wsl_absent("synctex")}),
      NOT_FOUND, None, (U_SHORT, U_LONG)))
@@ -769,9 +803,9 @@ def _():
              "synctex did not answer (timed out) -- Find All again to look "
              "again"),
             ("U, WSL's diagnostic", {}, dict(platform="win32", answers={
-                wsl("synctex"): NODISTRO}), "probe",
+                wsl("synctex"): UNEXPECTED}), "probe",
              "synctex could not be run (%s) -- install it or set "
-             "synctex_path, then Find All again" % CUT),
+             "synctex_path, then Find All again" % CUT_U),
             # review F4 (V7, C23): a native folder's short form already says
             # it could not be started; no "(could not be started)" after it.
             ("a native folder as synctex_path", dict(synctex_path="/usr/bin"),
@@ -935,7 +969,7 @@ def _():
          "mutool_path does not work" + SELF_CHECK),
         ("failed setting", dict(mutool_path="/opt/x/mutool", answers=merged(POPPLER, {("/opt/x/mutool", "-v"): TIMEOUT})),
          "mutool_path did not answer" + SELF_CHECK),
-        ("wsl_said setting", dict(platform="win32", mutool_path="/usr/bin/nope",
+        ("wsl_said setting", dict(platform="win32", mutool_path=WSL_NOPE,
                                   answers=merged(POPPLER, {
                                       wsl("/usr/bin/nope"): NODISTRO})),
          "WSL could not be asked for mutool_path" + SELF_CHECK),
@@ -1157,7 +1191,7 @@ def _():
                 None, b"", b"", "could not be started: PermissionError: "
                 "[Errno 13] Permission denied: 'synctex'")})),
             ("WSL's diagnostic", dict(platform="win32", answers={
-                wsl("synctex"): NODISTRO}))):
+                wsl("synctex"): UNEXPECTED}))):
         reset()
         s = MP.Scene(sidecar=True, needles={p: 1 for p in range(4)},
                      n_pages=4)
@@ -1667,7 +1701,7 @@ def _():
     trouble, out = [], io.StringIO()
     try:
         with contextlib.redirect_stdout(out):
-            spec = R.find_tool("mutool", override_path=script,
+            spec = V.find_tool("mutool", override_path=script,
                                trouble=trouble)
     finally:
         R._version_of.__defaults__ = defaults
@@ -1715,15 +1749,15 @@ def _():
     clipboard.error_text names one -- never "OSError: " with a dangling
     colon. Revert: _discover's '%s: %s' back."""
     reset()
-    real = V.detect_backend
+    real = V.resolve
 
     def raises(*args, **kwargs):
         raise OSError()
-    V.detect_backend = raises
+    V.resolve = raises
     try:
         discover()
     finally:
-        V.detect_backend = real
+        V.resolve = real
     check("tt22 a message-less raise in discovery: its class, no ': '",
           V.backend() is None and V._backend_error == "OSError",
           repr(V._backend_error))
@@ -1736,7 +1770,7 @@ def _():
     message is named by its class -- "RendererError", never "", an empty
     reason; one with a message keeps it whole, no class prefixed. Revert: _discover's
     RendererError branch back to str(e)."""
-    real = V.detect_backend
+    real = V.resolve
     for raised, want in ((R.RendererError(), "RendererError"),
                          (R.RendererError("no mutool here"),
                           "no mutool here")):
@@ -1744,11 +1778,11 @@ def _():
 
         def raises(*args, **kwargs):
             raise raised
-        V.detect_backend = raises
+        V.resolve = raises
         try:
             discover()
         finally:
-            V.detect_backend = real
+            V.resolve = real
         check("tt23 a RendererError(%r) in discovery: %r" % (str(raised),
                                                             want),
               V.backend() is None and V._backend_error == want,
