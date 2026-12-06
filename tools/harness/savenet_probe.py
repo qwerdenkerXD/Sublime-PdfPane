@@ -20933,7 +20933,8 @@ def _repaired_case(row_no, label, source):
                   "rig's F3); mutool's words on the console"
                   % (row_no, route),
                   ("refused to add to a copy of %s" % base) in printed2
-                  and "saveas-" not in printed2
+                  and not re.search(re.escape(savenet.COPY_PREFIX)
+                                    + r"\w+\.pdf", printed2)
                   and "During handling of the above exception" not in printed2
                   and "Can't do incremental writes on a repaired file"
                   in printed2, repr(printed2[-300:]))
@@ -27674,7 +27675,8 @@ def _(route):
 SWITCH_ARMS = ("tab", "windows", "windows, unanswered", "windows, WSL-shaped",
                "windows, gone", "windows, gone at launch",
                "windows, native tab", "windows, tab's tool gone",
-               "windows, 1.28.5")
+               "windows, 1.28.5", "windows, Poppler",
+               "windows, copy's location")
 
 
 def switch_world(arm, windows, value):
@@ -27730,6 +27732,18 @@ def switch_world(arm, windows, value):
     return counts, log, undo
 
 
+def poppler_standin():
+    """A Windows side drawn by Poppler: a stand-in pdftoppm at an absolute
+    path of the probe's own, native and there (tool_present True), which
+    cannot write marks (the review's G1)."""
+    exe = os.path.join(folder(), "pdftoppm")
+    with open(exe, "w") as fh:
+        fh.write("#!/bin/sh\nexit 0\n")
+    os.chmod(exe, 0o755)
+    return R.PopplerBackend({"pdftoppm": R.ToolSpec(
+        "pdftoppm", [exe], "native", "x")})
+
+
 def native_standin():
     """A Windows-side mutool: a copy of the real one at an absolute path of
     the probe's own, native (tool_present stats it)."""
@@ -27753,17 +27767,22 @@ def _(arm):
     the tab's own; gone at the launch: the tab's own writes it, and no line
     names the Windows mutool as the tab's (no gone line, tool_gone None);
     the tab's tool gone: the Windows write is no proof of it (tool_gone
-    still set at the post). With 1.28.5 for the Windows side (NOT RUN
+    still set at the post), and the bar's gone line names the new file; a
+    Windows side drawn by Poppler: never the writer (the review's G1); the
+    copy's location asked, not the PDF's (G3: the two told apart by
+    backend_for). With 1.28.5 for the Windows side (NOT RUN
     without it): the records it booked fit the tab's 1.23.10 read. Red on
     4e5358b (no constant; the "windows" arms write with the tab's tool).
     Reverts: each condition of copy_writer, the fallback, tool_works for
-    the Windows write."""
+    the Windows write, the PDF's location asked (MR3), no re-said line at
+    set_path."""
     tag = "T27 90027 (%s)" % arm
     if arm == "windows, 1.28.5" and win_mupdf() is None:
         return not_run(tag)
     check("%s: the switch's one constant exists" % tag,
           hasattr(V, "SAVE_AS_COPY_TOOL"), "")
     saved = V._backend, V._backend_error
+    saved_backend_for = V.backend_for
     launched = []
 
     def seen(argv, gone):
@@ -27781,7 +27800,9 @@ def _(arm):
                    else R.MuPdfBackend({"mutool": R.ToolSpec(
                        "mutool", ["wsl.exe", "-d", "Ubuntu", "-e", "mutool"],
                        "wsl", REAL.tools["mutool"].version)})
-                   if arm == "windows, WSL-shaped" else native_standin())
+                   if arm == "windows, WSL-shaped"
+                   else poppler_standin() if arm == "windows, Poppler"
+                   else native_standin())
         if arm == "windows, gone":
             os.unlink(windows.tools["mutool"].argv[0])
         started = V._discovery_started
@@ -27789,6 +27810,13 @@ def _(arm):
             arm, windows, "tab" if arm == "tab" else "windows")
         if arm == "windows, tab's tool gone":
             viewer.note_tool_gone(REAL.tools["mutool"])
+        if arm == "windows, copy's location":
+            # The copy (PdfPane's temp file) on Windows' side, answered by
+            # the Windows mutool; the PDF's own location by the tab's tool.
+            mine = viewer.backend
+            V.backend_for = lambda p: (
+                windows if savenet.COPY_PREFIX in os.path.basename(p or "")
+                else mine)
         at_post = {}
         real_flush = viewer.flush_pending
 
@@ -27804,8 +27832,10 @@ def _(arm):
         frames = read(log).decode() if os.path.exists(log) else ""
         undo()
         undo = None
+        V.backend_for = saved_backend_for
         writer = ("windows" if arm in ("windows", "windows, 1.28.5",
-                                       "windows, tab's tool gone")
+                                       "windows, tab's tool gone",
+                                       "windows, copy's location")
                   else "tab")
         wsl_tab = arm != "windows, native tab"
         w1 = any(" -e sh " in " %s " % call for call in frames.splitlines())
@@ -27839,17 +27869,25 @@ def _(arm):
                   and "is gone" not in said, repr((tool_bar(view), said)))
         if arm == "windows, gone at launch":
             check("%s: the console says which mutool did not start" % tag,
-                  "%s did not start -- the copy of" % windows.tools[
+                  "%s did not start -- writing the copy of" % windows.tools[
                       "mutool"].argv[0] in said, repr(said[-400:]))
+        if arm == "windows, Poppler":
+            check("%s: no view-only line" % tag, "view only" not in said,
+                  repr(said[-300:]))
         if arm == "windows, tab's tool gone":
             check("%s: the Windows write is no proof of the tab's tool"
                   % tag, at_post.get("tool_gone") is not None,
                   repr(at_post))
+            check("%s: the bar's gone line names the new file" % tag,
+                  "t27 saved as.pdf" in tool_bar(view)
+                  and "t27 windows tab s tool gone.pdf" not in tool_bar(view),
+                  repr(tool_bar(view)))
     finally:
         if undo is not None:
             undo()
         if seen in R.LAUNCH_OBSERVERS:
             R.LAUNCH_OBSERVERS.remove(seen)
+        V.backend_for = saved_backend_for
         V._backend, V._backend_error = saved
 
 
@@ -27944,6 +27982,50 @@ def _():
               repr(removal and (removal.op, removal.annot.rects)))
         undo()
         undo = None
+    finally:
+        if undo is not None:
+            undo()
+        V._backend, V._backend_error = saved
+
+@row(90029, [("repaired",), ("cut",)])
+def _(which):
+    """The review's 99102 (G2): a WSL tab's Save As of V1's repaired or cut
+    fixture under the switch, the Windows mutool 1.28.5 writing the copy.
+    It ran and refused: the same line as the tab's own refusal gives (rows
+    9901/9902's), nothing written, the source unchanged; the tab's tool not
+    run, and no "did not start" (a refusal is not a launch that failed).
+    NOT RUN without 1.28.5. Revert (the review's MR4): the fallback on any
+    RendererError, not only ToolGone."""
+    tag = "G2 90029 (%s)" % which
+    if win_mupdf() is None:
+        return not_run(tag)
+    saved = V._backend, V._backend_error
+    undo = None
+    try:
+        V._backend, V._backend_error = BACKEND, None
+        src = _eof({"repaired": "pdfunite-verify+note.pdf",
+                    "cut": "rev2-cut75.pdf"}[which])
+        path = copy_of("g2 %s.pdf" % which, src)
+        base = os.path.basename(path)
+        src_sha = _sha(path)
+        target = os.path.join(os.path.dirname(path), "g2 %s as.pdf" % which)
+        view, viewer = open_tab(path)
+        annots_ready(viewer)
+        mark(viewer)
+        counts, _log, undo = switch_world(which, win_mupdf(), "windows")
+        said = rv_console(lambda: save_as(view, target))
+        said_line = line(view)
+        undo()
+        undo = None
+        want = savenet.status_line("repaired", 1, base)
+        check("%s: refused with the tab's own line, nothing written, the "
+              "source unchanged; only the Windows mutool ran, and no 'did "
+              "not start'" % tag,
+              said_line == want and not os.path.exists(target)
+              and unwritten(view) == 1 and _sha(path) == src_sha
+              and "did not start" not in said
+              and counts == {"tab": 0, "windows": 1},
+              repr((counts, said_line, want, said[-300:])))
     finally:
         if undo is not None:
             undo()

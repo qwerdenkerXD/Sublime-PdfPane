@@ -9899,8 +9899,8 @@ class Viewer:
             else:
                 # Drawn where this read draws it, as a pending op is: a
                 # record another mutool booked -- the Windows one's Save As
-                # copy (R-SAVEAS-SWITCH) -- carries that tool's rects, up to
-                # 40 pt off where a CropBox reaches past the MediaBox, and
+                # copy (R-SAVEAS-SWITCH) -- carries that tool's rects, off
+                # by as far as the CropBox reaches past the MediaBox, and
                 # ctrl+z's removal of it is drawn from them (R-RECT).
                 annot.rects = list(rec.rects)
         if hidden:
@@ -10747,8 +10747,8 @@ class Viewer:
                 # The Windows mutool went between copy_writer's stat and
                 # its launch: the tab's own writes the copy, and no line
                 # names a tool that is not the tab's as the tab's.
-                print("PdfPane: %s did not start -- the copy of %s is "
-                      "written with this tab's mutool" % (
+                print("PdfPane: %s did not start -- writing the copy of %s "
+                      "with this tab's mutool instead" % (
                           writer.tools[writer.doc_tool].argv[0],
                           os.path.basename(self.path)))
                 writer = self.backend
@@ -10949,6 +10949,8 @@ class Viewer:
             # TARGET is put back by _undivert, which was handed this path --
             # its caption is not, which is the set_name below.
             self.set_path(into)
+            # The tool-gone line names the tab's file: the new one now.
+            say_tool_gone(self)
             if self.view.is_valid():
                 self.view.settings().set("pdf_pane_path", into)
                 # The TAB'S NAME as well, which is set explicitly when a
