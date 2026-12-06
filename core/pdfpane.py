@@ -738,17 +738,25 @@ def counted_for_pick(record):
     the locations whose runs the pick started, loaded and awake: counted
     when gate (1) without its dialog passes (a save open counts: OK defers
     it), left out with its words when a row refuses it, and neither when
-    its tool is already the published one. Asleep tabs wake with the new
-    tool; a kept tab's Reload attaches with it."""
+    its tool is already the published one or none is published. An asleep
+    tab is named, never reopened: it wakes with the new tool; a kept tab's
+    Reload attaches with it."""
     counted, left_out, seen = [], [], set()
     keys = set(record["gens"])
     for window in sublime.windows():
         for view in window.views():
             viewer = V.for_view(view)
-            if viewer is None or view.id() in seen or V.sleeping(viewer) \
+            if viewer is None or view.id() in seen \
                     or V.location_of(viewer.path).key not in keys:
                 continue
             seen.add(view.id())
+            if V.sleeping(viewer):
+                # It wakes with its place's tool now (R-LOOK): named, never
+                # reopened.
+                left_out.append((view, "%s (asleep: it opens with the new "
+                                 "tool when you look at it)"
+                                 % os.path.basename(viewer.path)))
+                continue
             if V.backend_for(viewer.path) is None:
                 continue            # no tool now: no candidate (K4)
             name = os.path.basename(viewer.path)

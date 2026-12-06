@@ -1290,7 +1290,9 @@ def _():
               "Debian, 'Reopen 2 tabs'",
               len(boxes) == 1 and "Reopen the 2 open PDFs from Debian with "
               "it now?" in boxes[0][0] and boxes[0][1] == "Reopen 2 tabs"
-              and boxes[0][2] is not None, repr(DIALOGS))
+              and boxes[0][2] is not None
+              and "Left out: deb-t60z.pdf (asleep: it opens with the new tool "
+              "when you look at it)." in boxes[0][0], repr(DIALOGS))
         with windows():
             clauses = [bar(va)[-1:], bar(vb)[-1:]]
         check("T60 Cancel: none reopened, both bars carry the clause",
