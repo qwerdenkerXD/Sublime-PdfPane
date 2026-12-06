@@ -2930,7 +2930,9 @@ def unreachable(backend, path):
 #: the tab's own, through W1 (1.1-2.1 s at 50 MB, 7 s at 200 MB); "windows":
 #: the Windows mutool when one is known (copy_writer; in place, 0.27-0.69 s).
 #: The ONE place that says which (T27): copy_writer reads nothing else.
-SAVE_AS_COPY_TOOL = "tab"
+#: "windows" since T28 ran green (rrect_probe RT1-RT13: both mutools read,
+#: write and refuse alike, both ways, the repaired and cut files included).
+SAVE_AS_COPY_TOOL = "windows"
 
 
 def copy_writer(backend, copy):
@@ -2939,9 +2941,9 @@ def copy_writer(backend, copy):
     tool runs in WSL, the copy's own location's answer (R-LOC: the temp
     copy is a Windows-side file, so the Windows side's resolved tool,
     attack S-4) -- when that location has answered with a backend that
-    writes marks, whose document tool is native and there now
-    (tool_present: a stat or a search, never a spawn; an unanswered
-    location is not looked up, S-5). Else `backend`: a native tab always
+    writes marks and whose tools are native and there now (tool_present: a
+    stat or a search, never a spawn; an unanswered location is not looked
+    up, S-5). Else `backend`: a native tab always
     writes with its own tool, and a Windows side whose mutool is a WSL tool
     (Q-A's pin of a WSL distribution's mutool) gains nothing."""
     if SAVE_AS_COPY_TOOL != "windows":
@@ -2954,10 +2956,9 @@ def copy_writer(backend, copy):
     if windows is None or windows is backend \
             or getattr(windows, "supports_annotations", False) is not True:
         return backend
-    spec = (getattr(windows, "tools", None) or {}).get(
-        getattr(windows, "doc_tool", "mutool"))
-    if spec is None or spec.mode != "native" \
-            or tool_present(windows) is not True:
+    # True only when every tool of it is native and there (None for a WSL
+    # tool, False for one gone).
+    if tool_present(windows) is not True:
         return backend
     return windows
 

@@ -8036,9 +8036,10 @@ class TestToolMap(unittest.TestCase):
         copy is ONE constant, read by copy_writer alone, and write_copy
         writes through what copy_writer names -- the tab's own tool only
         when it names that, or when the Windows mutool did not start. The
-        shipped value: "tab" until T28 runs green (rrect_probe RT1-RT13).
-        Revert: the tool read anywhere but the constant."""
-        self.assertEqual(_constant("viewer.py", "SAVE_AS_COPY_TOOL"), "tab")
+        shipped value: "windows", since T28 ran green (rrect_probe
+        RT1-RT13). Revert: the tool read anywhere but the constant."""
+        self.assertEqual(_constant("viewer.py", "SAVE_AS_COPY_TOOL"),
+                         "windows")
         for module in _core_files():
             if module != "viewer.py":
                 self.assertNotIn("SAVE_AS_COPY_TOOL", _read(module), module)
