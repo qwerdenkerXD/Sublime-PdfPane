@@ -106,6 +106,151 @@ step in `flush_pending` (fixed), and five naming calls on views that have no
 file at all — the find diagnostics, the SyncTeX status, the extracted-text
 output and the two self-check views. Nothing else to do.
 
+## The take-over: a PDF opened natively is PdfPane's before Sublime reads it  *(built 2026-12-06, branch `takeover`)*
+
+**What and why.** The design: `~/.claude-scratch/pdfpane/takeover/design.md`, rev 2 (its attacks `attack-routes.md`
+R1-R8 and `attack-state.md` F1-F5, each settled in its §10; the rig batches tk-ev, tk-proto, tk-ws, tk-sb, tk-sb2,
+tk-r4 on 4215). His decisions (2026-12-06): "Before Sublime reads it"; "Sublime doesn't need to waste time reading a
+file we claim for showing" -- every PDF PdfPane claims, no size threshold; a side-bar single click keeps today's full
+tab (a real preview is a later investigation, after the left click everywhere). Until now a PDF opened natively was
+read whole by Sublime and blanked at its `on_load` (scan500: 19-23 s, ~6 GB, never opened under the 5 GB guard);
+the prototype measured the take-over at 0.097 GB peak and page 1 in 1.31-1.37 s.
+
+**The rules built.**
+- **The trigger (2.1 (1)):** `PdfPaneListener.on_new_buffer` acts on a `.pdf` name only (R8) and only posts
+  `_arrived` (`new_buffer`): the hook fires INSIDE `open_file`, before `to_sublime`'s and *Open as Text*'s declined
+  mark is set. The posted tick finds the buffer's view **placed -- a window and a sheet** (R3: a transient sheet's
+  index is -1) -- and runs `claim(view, "early")`; unplaced and still loading, it posts itself again, 20 ticks at
+  most (never seen).
+- **`claim(view, at)` (2.2):** `open_natively`'s rules, in its order, for a view that may still read; `at` is
+  "early", "load" (`open_natively`, the fallback at `on_load`), "promoted" (`preview_made_tab`). (1) not a PDF, a
+  retired generation; a view not live or already taken (`_taken`). (1b) at "early" only a view that `is_loading()`
+  (R1/F1: the start's replay meets read views and leaves them). (2) keyed: never here (2.4). (3) a transient view is
+  marked `pdf_pane_previewed` -- now at its tick too. (4) declined; auto-open off. (5) at "early", a buffer born
+  inside a window command whose name holds `project` or `workspace` waits for its `on_load` (the bracket, R5/F2).
+  (6) a loading view: alone on its buffer, not scratch, not dirty (the dirty test at the tick: tk-ws measured a
+  workspace's dirty copy dirty there); a read view: `adoptable`. (7) another tab shows the PDF: it answers, and this
+  view closes at once while loading (scratch first), posted when read (N6). (8) no renderer: at "early" nothing, its
+  `on_load` says it as today. (9) `take_over`.
+- **`take_over(view, path, password=None, keys=None)` (2.3):** hold (group, index, the group's selection, every
+  group's selected sheets by `V.hold_place`, the reader's window, the side bar's keyboard, a generation carry of the
+  view); the id taken, scratch; `view.close(closed)`. Inside the callback: `_new_tab` (new_file + set_name, K-CAP),
+  the carried keys, `prepare_view` (no read), `V.put_in_place` (the index, the selection with the new sheet in the old
+  one's place, the keyboard where it was), the reader's window to the front, and `focus_side_bar` when the side bar
+  had the keyboard (R6). Unkeyed: attached last through `with_backend_for` with the native route's failure rules
+  (`_give_back` -> `to_sublime`, the locked tab kept and asked in place, a focused widget keeps the tab). No declined
+  mark on the closed view (R4); no blank, no clear, no `set_encoding`, no read-back.
+- **R6, the side bar's keyboard:** `_side_bar_has_keys` per window: set at `focus_side_bar`'s `on_window_command` and
+  at a non-widget view's `on_deactivated`, cleared at any `on_activated`; read at the hold.
+- **The keyed take (2.4, F5):** `loaded_keyed(view, take=take_over)`: after `judge_restored` and `keep_dirty`, inside
+  the `_tried` gate, a keyed tab whose buffer holds the PDF's bytes (`read_from_file`), clean, alone, not stuck, not
+  being saved is taken with `carry_of(view, None)`; the new tab then gets `keep_dirty` and today's attach. Anything
+  else stays attached in place. A refused close falls back to that.
+- **`on_activated`** returns after a `preview_made_tab` that took the view (R7/F4): the closed view's tail would
+  leave `ASKS.focus` naming it.
+- **The entry** (`_open_named`) takes over the declined view after the unlock.
+- **Retired:** `adopt_loaded`, `V.blank`. `reopen_now` uses the shared `hold_place` / `put_in_place`; `to_sublime`
+  keeps its own (a later cleanup).
+- **Kept:** every native failure rule; `plain_view` still refuses a loading view; *Open as Text* and `to_sublime`
+  unchanged (their reopened view is declined before its tick).
+
+**My calls (his to overrule).**
+- The design's "return after `preview_made_tab` when not live" taken literally returned for every widget
+  activation (a widget is never in `window.views()`), and boot_probe's `pwfocus-kinds` went red (the find panel's
+  focus record never set). Built: return only when `preview_made_tab` took the view; row 97's first clause pins it
+  (revert 97d).
+- A refused close (no route measured) of a view still loading waits for its `on_load` to try once more; of a read view
+  it says "PdfPane: could not take X over -- it stays Sublime's view" at once (no second chance comes). A keyed take
+  refused is attached in place, silently, as today.
+- Rule 5's bracket is closed by the command's post or, should none come, by the next tick (a command's buffers are
+  made inside it).
+- The keyed take adds "not dirty" to the design's gates (2.4 says a dirty restore stays in place).
+- `put_in_place(window, new, group, index, held, old_id, old_sheet_id, gone_ids=(), gone_sheet_ids=())` returns the
+  window to bring to the front instead of the design's `front=None` parameter.
+
+**Declared, class 3:**
+- **X-TAKE-KEPT-VIEW:** another plugin that keeps the view `window.open_file("x.pdf")` returned gets a closed view.
+- **X-TAKE-REFUSED:** a refused close of a scratch loading view (no route measured): the view stays Sublime's, its
+  `on_load` tries once more.
+- **X-TAKE-CLONE:** a clone made of a view in the ~5-12 ms before its tick shares the buffer and stays Sublime's.
+- **X-TAKE-GOTO:** a Goto Anything preview reads the whole PDF while previewed (Sublime's own preview, only with
+  `*.pdf` out of `binary_file_patterns`); Enter takes it at once.
+- **X-TAKE-RELOAD:** a read in flight across a plugin reload gets no replay (R2) and is taken at its `on_load` (close
+  inside `on_load` ~1.3 ms, MEASURED-OLD).
+- **X-TAKE-SIDEBAR:** R6's mouse case rests on the tick coming before the click's late deactivation (margins 2-6 ms,
+  n=2); on a stalled UI thread a click's take hands the side bar the keyboard.
+- **X-TAKE-PLAIN:** Open in PdfPane on a declined view still in its first read opens a tab beside it (`plain_view`).
+- **X-TAKE-PROJECT:** rule 5 is measured for `open_project_or_workspace`, `open_recent_project_or_workspace` and Quick
+  Switch (n=1 each); `prompt_switch_project_or_workspace`, `new_window_for_project` and Explorer / `subl --project`
+  are not driven (each meets the dirty test at the tick).
+
+**Open for the rig (after the build, the coordinator's):** scan500 opened natively (open_file and a side-bar click):
+peak private bytes within ~0.1 GB of the base, no hold over 2 s, page 1 in ~1.2-1.5 s; verify.pdf and pgfmanual.pdf
+time to page 1 not slower than master (median of 3); his eye on a side-bar click, a shift+click pair and the side-bar
+keyboard browse. **A question for the rig (R6, not in the design):** in case (b) the previous preview's deactivation comes 2-6 ms after the tick; if it comes after the take's own activation too, it leaves the flag set, and a later plain click on a PDF row (no focus event before its tick, case (c)) would end with `focus_side_bar`. Arm: ctrl+0, click a PDF row with the mouse, then click a second PDF row; where does the keyboard end? Not driven: drag-and-drop from another program, `subl file.pdf` (INFERRED the same `on_new_buffer`;
+the fallback takes them either way).
+
+**Rows** (`native_probe.py` 93-109, each red on de8d87c or a guard, green here, red under its revert:
+`~/.claude-scratch/pdfpane/takeover/work/reverts.py`, `reverts.out`, `reverts2.out`, `reverts3.out`; the base run
+`red-base.log`, the harness copied onto de8d87c). New plants, each a measured fact of the design's §1/§5: **P-NB**
+(`born`: `on_new_buffer` inside every open, the view with a sheet and no window; a transient sheet's index -1; the
+start's replay, `start_replay`, and none at a plugin reload), **P-ACT** (per arm: activation after the tick, still
+loading; none on shift+click above or a Goto preview; inside the call for PdfPane's own `open_file`; `new_file`
+activates its tab inside the call and takes the keyboard), **P-STOP** (`late_load`: a small file's read ends on the
+closed view, a large one's stops), **P-WS** (`workspace_tab`), and the keyboard's place (`KEYBOARD`, `focus_side_bar`
+through the window's `run_command`). `opens()` now runs the measured order and returns the tab PdfPane opened.
+- **93** every arm (click, double, ctrl, right, shift below/above, File > Open, `open_file` 0 / group 2 /
+  SEMI|ADD): closed at the tick while loading, scratch first, no blank, no declined mark; a `new_file` tab at the same
+  group and index, the selection with the new sheet, the keyboard where it was; one Viewer. Revert 93a (the hook
+  out): red (taken at `on_load`, not loading); the base is the take's own revert.
+- **94** the fallback (the read first): closed inside `on_load`, place, selection, keyboard. Revert: the fallback out.
+- **95** guard: the small file's late `on_load` on the closed view changes nothing; a large file's never comes. Its
+  named revert (rule 1's live/taken test out) stays **green**: the closed view is scratch, so `adoptable` refuses it,
+  and the new tab would answer by rule 7. Red only with both out (95c: a second close).
+- **96** guard: *Open as Text*, `to_sublime`'s give back: the reopened declined view reads on. Revert (a claim inside
+  `on_new_buffer`): red -- it raises, the view has no window there.
+- **97** Goto: the overlay widget's activation still reaches the hook's end; the tick marks the preview (index -1);
+  Enter while it reads takes it mid-read; Enter after the read takes it; Escape leaves nothing; after a promotion take
+  `ASKS.focus` and findui's record name the new tab. Reverts 97a (no mark at the tick), 97b (placed as index >= 0),
+  97c (no return after the take), 97d (return after every `preview_made_tab`): each red.
+- **98** guard: a clone made while it reads: both views Sublime's. Revert (the shared test out): red.
+- **99** another window's tab: this view closed at its tick, that tab focused, no new tab. Revert (rule 7 on the read
+  path only): red.
+- **100** Open in PdfPane on a declined, locked view: the password, a new tab at its place with the keyboard. Revert
+  (the entry opens beside): red.
+- **101** guard: no renderer answered: left reading, the report and the offer once at `on_load`. Revert: red.
+- **102** a location not answered yet: taken, waiting; "none" gives Sublime's view back at the place, declined.
+- **103** a locked PDF: the new tab kept, asked in front, Escape keeps it.
+- **104** the keyed take: the bytes' tab taken with its keys at its place, no replace in it; the generation carry on
+  the new tab; stuck, saving, tried and marked tabs attached in place. Reverts 104a-104f (the take out, each gate
+  out, the carry not moved): each red.
+- **105** guard: P-WS attached in place; a keyed tab not scratch never taken at its tick, its `on_load` takes it
+  (2.4). Revert (keyed views taken at the tick): red.
+- **106** guard: rule 5 from tk-ws's plants: the three routes' dirty copies left through `on_load`, text intact; a
+  clean copy in the bracket waits for `on_load` and is taken there. 106a (the dirty test out): Quick Switch red;
+  106b (the bracket out): the dirty arms stay green, only the clean copy's "not taken at its tick" goes red; 106ab:
+  every dirty arm red -- the two belts apart.
+- **107** guard: the start's replay over read views (auto-off left, no renderer unanswered, Open as Text's clone,
+  a clone pair's survivor): none taken, no read, no offer. Revert (rule 1b out): red.
+- **108** guard: a read in flight across a plugin reload: the old tick retired, taken at `on_load` (a plant, no
+  revert).
+- **109** R6: (a) a Down after ctrl+0 ends with `focus_side_bar`; (b) a click while the side bar had the keyboard
+  and (c) a plain click leave it on the new tab. Reverts 109a (the call out), 109b (the flag read at the placement),
+  109c (never cleared at an activation): each red.
+- **W1** `test_wiring` TestAdoptInPlace: no `blank`/`adopt_loaded`; `on_new_buffer` only posts, `.pdf` names only;
+  placed by window and sheet; `take_over`'s order (taken and scratch before the close, attach after); the return
+  after a promotion take; the side-bar flag; rule 5's bracket; the keyed take's gates; `take_over` in
+  `UNKEYED_CLOSERS`. Reverts (`reverts_w1.py`, `reverts-w1.out`, `reverts-w1c.out`): W1a
+  `blank` back, W1b a claim inside `on_new_buffer`, W1c no `.pdf` filter, W1d scratch after the close, W1e the closer
+  unlisted, W1f no return after a promotion take: each red.
+- **Rewritten** (the same-view adoption): native 1, 6, 13 (a widget focused after the take: the take's `new_file`
+  takes the keyboard), 21, 22, 25, 28, 34, 35, 40, 52, 55; savenet 212 (c); boot_probe `adopted-late`; focus_sel FS6
+  (fakes `take_over`); test_wiring's adoption tests, `test_no_core_listener_needs_the_loaders_on_init` (the one
+  `on_new_buffer`, by design), STATE and the clone inventory. Rows 3-5, 7, 11-15, 26, 27, 33, 37, 38, 42, 63, 75, 77
+  pass unchanged through the helpers, which now return the new tab.
+
+**The gate:** GATE_RESULT
+
 ## The tool map's Save As switch: a WSL tab's copy written by the Windows mutool (step 7, Q-B)  *(built 2026-12-06, branch `toolmap-saveas`)*
 
 **What and why.** The design's build-order step 7 (`~/.claude-scratch/pdfpane/tool-map/design.md`, rev 10.1, with
