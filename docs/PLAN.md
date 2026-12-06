@@ -141,7 +141,8 @@ the prototype measured the take-over at 0.097 GB peak and page 1 in 1.31-1.37 s.
   (`_give_back` -> `to_sublime`, the locked tab kept and asked in place, a focused widget keeps the tab). No declined
   mark on the closed view (R4); no blank, no clear, no `set_encoding`, no read-back.
 - **R6, the side bar's keyboard:** `_side_bar_has_keys` per window: set at `focus_side_bar`'s `on_window_command` and
-  at a non-widget view's `on_deactivated`, cleared at any `on_activated`; read at the hold.
+  at a non-widget view's `on_deactivated` while the window's `active_view()` is another view, not None (round 2, the
+  review's F1); cleared at any `on_activated`; read at the hold.
 - **The keyed take (2.4, F5):** `loaded_keyed(view, take=take_over)`: after `judge_restored` and `keep_dirty`, inside
   the `_tried` gate, a keyed tab whose buffer holds the PDF's bytes (`read_from_file`), clean, alone, not stuck, not
   being saved is taken with `carry_of(view, None)`; the new tab then gets `keep_dirty` and today's attach. Anything
@@ -177,17 +178,25 @@ the prototype measured the take-over at 0.097 GB peak and page 1 in 1.31-1.37 s.
   `*.pdf` out of `binary_file_patterns`); Enter takes it at once.
 - **X-TAKE-RELOAD:** a read in flight across a plugin reload gets no replay (R2) and is taken at its `on_load` (close
   inside `on_load` ~1.3 ms, MEASURED-OLD).
-- **X-TAKE-SIDEBAR:** R6's mouse case rests on the tick coming before the click's late deactivation (margins 2-6 ms,
-  n=2); on a stalled UI thread a click's take hands the side bar the keyboard.
+- **X-TAKE-SIDEBAR:** R6's mouse case rests on the measured order: the click's late deactivation comes inside the
+  take's close, before the new tab's activation (tk-sb2-rule; the rig's rc-call7, 2/2). A deactivation that came after
+  the take with another view in front would leave the flag set, and the next take would hand the side bar the keyboard
+  (nothing lost; a click puts it back).
 - **X-TAKE-PLAIN:** Open in PdfPane on a declined view still in its first read opens a tab beside it (`plain_view`).
-- **X-TAKE-PROJECT:** rule 5 is measured for `open_project_or_workspace`, `open_recent_project_or_workspace` and Quick
-  Switch (n=1 each); `prompt_switch_project_or_workspace`, `new_window_for_project` and Explorer / `subl --project`
-  are not driven (each meets the dirty test at the tick).
+
+**Declared, rare but NOT UX-only -- X-TAKE-PROJECT:** if a project route reached the tick before a workspace's dirty
+copy reads dirty, the take would close that view and **his typed text would be lost**. Its rarity rests on two things:
+the precondition -- a dirty, undeclined Sublime byte view of a PDF kept in a workspace (Open as Text's views are
+declined and stop at rule 4; a dirty view is only possible with auto-open off or PdfPane off when it was typed in) --
+and one measurement per driven route that the copy reads dirty at its tick (+13-24 ms; `open_project_or_workspace`,
+`open_recent_project_or_workspace`, Quick Switch; n=1 each). Not driven: `prompt_switch_project_or_workspace`,
+`new_window_for_project`, Explorer / `subl --project` (each meets the same dirty test at the tick). Whether that is
+acceptable is his call; the coordinator is measuring more routes.
 
 **Open for the rig (after the build, the coordinator's):** scan500 opened natively (open_file and a side-bar click):
 peak private bytes within ~0.1 GB of the base, no hold over 2 s, page 1 in ~1.2-1.5 s; verify.pdf and pgfmanual.pdf
 time to page 1 not slower than master (median of 3); his eye on a side-bar click, a shift+click pair and the side-bar
-keyboard browse. **A question for the rig (R6, not in the design):** in case (b) the previous preview's deactivation comes 2-6 ms after the tick; if it comes after the take's own activation too, it leaves the flag set, and a later plain click on a PDF row (no focus event before its tick, case (c)) would end with `focus_side_bar`. Arm: ctrl+0, click a PDF row with the mouse, then click a second PDF row; where does the keyboard end? Not driven: drag-and-drop from another program, `subl file.pdf` (INFERRED the same `on_new_buffer`;
+keyboard browse; round 2's R6 arm (tk-sb2's three cases plus an image sheet: the flag only while another view is in front). The implementer's call 7 (a late deactivation after the take) is answered: it comes inside the take's close (the review's row 205, the rig's rc-call7). Not driven: drag-and-drop from another program, `subl file.pdf` (INFERRED the same `on_new_buffer`;
 the fallback takes them either way).
 
 **Rows** (`native_probe.py` 93-109, each red on de8d87c or a guard, green here, red under its revert:
@@ -252,6 +261,35 @@ through the window's `run_command`). `opens()` now runs the measured order and r
 **The gate** (f2923bf, `fwd-clamp/blogs/takeover-g2`): suite OK (2107), 72 probes, 0 failing, NOT RUN 0, tmp left 14.
 (The first run, `takeover-g1` on e4c786b, failed savenet rows 72, 73 and 130 only: same-view rows the design's list missed,
 rewritten in f2923bf.)
+
+### Round 2: the review's findings  *(2026-12-07; the review: `~/.claude-scratch/pdfpane/takeover/review.md`, GOOD, no class 1 or 2)*
+
+The coordinator's calls: F1 fixed, F2's two pins added, the rest named.
+- **F1, the side-bar flag could stay set:** any non-widget deactivation set it, and a deactivation with no activation
+  after it -- Sublime behind another program (a PDF then arriving by `subl`, Explorer or a drag, its tick before
+  Sublime's activation: unmeasured), or an image sheet taking the focus (it activates nothing) -- left it set, so the
+  next take ran `focus_side_bar`. Now the deactivation sets it only while the window's `active_view()` is another view
+  and not None: every Down tk-sb2 logged has that shape (the preview active as the prior view deactivates); a focus
+  loss keeps the view in front, an image sheet leaves none. Row 109 stays green. The rig arm confirming it is the
+  coordinator's.
+- **F2, pins:** row 104 gains the keyed take's keys (page, zoom, identity on the new tab; the review's row 207) and a
+  keyed read tab with a Split View clone, attached in place (row 203).
+- **Rows** (`native_probe.py`): **110** a focus loss, then an `open_file`: no `focus_side_bar`, the keyboard on the
+  PDF's tab (the review's 201); **111** an image sheet, then a click on a PDF row: the same (206); **112** the refused
+  close: (a) refused at the tick, taken at its `on_load`, one tab, no line; (b) refused twice, the line once,
+  Sublime's view stays, not scratch (204). Reverts (`work/reverts.py`, `reverts-r2.out`): R2-F1 (the flag at every
+  deactivation): 110, 111 red, 109 green; R2-keys (no keys set): 104 red; R2-alone (the alone gate out): 104 red;
+  R2-refused (the refused id kept taken): 112 red.
+- **Unpinned belts, named** (each revert stays green on the rows; the review's `myreverts.py`): **M7** the reader's
+  window not brought back to the front after a take in another window; **M10** the `is_scratch()` test out of the
+  loading branch (no measured route makes a scratch, unkeyed, loading PDF view); **M11** / **M12** rule 5's bracket
+  cleared only at the next tick / only at the post (the dirty test at the tick is the measured belt); **M16** rule
+  7's early close posted instead of done at once (the model drains the post); **M4** `_taken` never filled (`live()`
+  covers the late `on_load`); **M5** `joins` forced False (`put_in_place` restores the selection anyway); and row
+  95's named revert (rule 1's live/taken test out: the scratch flag and rule 7 cover the same late `on_load`).
+- X-TAKE-PROJECT is declared as what it is (above): rare, not UX-only.
+
+ROUND2_GATE
 
 ## The tool map's Save As switch: a WSL tab's copy written by the Windows mutool (step 7, Q-B)  *(built 2026-12-06, branch `toolmap-saveas`)*
 
