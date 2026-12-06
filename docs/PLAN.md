@@ -187,7 +187,8 @@ the prototype measured the take-over at 0.097 GB peak and page 1 in 1.31-1.37 s.
 **Declared, rare but NOT UX-only -- X-TAKE-PROJECT:** if a project route reached the tick before a workspace's dirty
 copy reads dirty, the take would close that view and **his typed text would be lost**. Its rarity rests on two things:
 the precondition -- a dirty, undeclined Sublime byte view of a PDF kept in a workspace (Open as Text's views are
-declined and stop at rule 4; a dirty view is only possible with auto-open off or PdfPane off when it was typed in) --
+declined and stop at rule 4; such a view is one typed into while it was left Sublime's -- auto-open or PdfPane off, no
+renderer, a shared buffer) --
 and one measurement per driven route that the copy reads dirty at its tick (+13-24 ms; `open_project_or_workspace`,
 `open_recent_project_or_workspace`, Quick Switch; n=1 each). Not driven: `prompt_switch_project_or_workspace`,
 `new_window_for_project`, Explorer / `subl --project` (each meets the same dirty test at the tick). Whether that is
