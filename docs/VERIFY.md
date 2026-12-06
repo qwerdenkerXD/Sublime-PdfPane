@@ -1277,6 +1277,44 @@ test a stub.
 - [ ] **The README's commands** (OPEN-RD): each row of *Installing mutool* against that system's own docs (the
       winget id `ArtifexSoftware.mutool` is confirmed: `winget list`, 2026-12-04).
 
+## 24. The tool map's palette and reopen — new, 2026-12-06
+
+PLAN, *The tool map's palette and reopen* (step 6). Headless only: no file dialog was ever opened by an agent (rows
+stub `open_dialog`), and the reopen's windows are the harness's.
+
+- [ ] **H1, Browse… for a Windows PDF**: rename the Windows mutool away (or set `mutool_path` to a missing file),
+      open a `C:\` PDF, run **PdfPane: Choose the tools…**, pick *Browse for mutool for Windows PDFs…*. **Looks
+      like:** Sublime's file dialog in `C:\Program Files` (or the set path's own folder), listing folders and
+      `.exe` files only.
+- [ ] **H2**: pick a working `mutool.exe`. **Looks like:** the bar says "checking …", then "mutool for Windows PDFs
+      is set to …"; your User `PdfPane.sublime-settings` has `"mutool_path": "<that path>"` with your comments
+      intact; a box asks "Reopen a.pdf with it now?" for each open tab it changes.
+- [ ] **H3, Browse… for a PDF inside WSL**: a PDF in a distribution without mutool on its PATH. **Looks like:** the
+      dialog opens at `\\wsl.localhost\<name>\usr\bin`, Linux files shown without an extension.
+- [ ] **H4**: pick a real mutool there (`/usr/local/bin`). **Looks like:** `"wsl_mutool_paths": {"<name>":
+      "/usr/local/bin/mutool"}` (a `/` path, not the UNC); the box after the lookup.
+- [ ] **H5, a symlinked mutool** (NixOS `\\wsl.localhost\NixOS\run\current-system\sw\bin\mutool`): either the pick
+      works and writes `/run/current-system/sw/bin/mutool`, or the dialog will not show or pick the link. Say
+      which: it decides whether NixOS users need the typed path.
+- [ ] **H6**: in the dialog's name box, type or paste `\\wsl.localhost\<name>\usr\bin\mutool`, Enter. **Looks
+      like:** the same as a pick.
+- [ ] **H9**: while the dialog is up, try to type in another tab or switch tabs. Say what Sublime allows (whether
+      the dialog needs the Call 21 hold too).
+- [ ] **H10**: pick a file that is not mutool (`notepad.exe`). **Looks like:** the bar says "… is not a working
+      mutool: …", the dialog comes again, nothing is written.
+- [ ] **H11**: a stopped NixOS distribution, Browse… into it. Say how long the dialog takes to list it and whether
+      Sublime stays responsive.
+- [ ] **The pick box's look**: its title, the OK button's words ("Reopen 2 tabs", "Reopen a.pdf (closes the second
+      view of a.pdf)") and the Cancel label on your German Windows.
+- [ ] **UP1, his check**: does `winget upgrade ArtifexSoftware.mutool` remove the versioned folder; does your PATH
+      hold `WinGet\Links` or the versioned folder; and does a restarted Sublime find the new mutool (started from
+      the Start menu, not from a shell opened before the upgrade)?
+- [ ] **The rig arms** (the coordinator's, timing coordinated): RP1 (the restore, one tab at index 2 of 4, a
+      .tex|PDF pair, a hidden tab, a second window, the keyboard elsewhere), RP2 (`add_to_selection` with a pair),
+      RP3 (a clone of a dirty buffer: the API close asks without the scratch, not with it; the tab's own close at
+      step 5 asks nothing), RP4 (inside `close(cb)`, `window.views()` and `sublime.windows()` still list the closed
+      view), RP5 (a note panel and a find prompt across a reopen, on the tab and on a clone).
+
 ## 7. Before release (M5), and only then
 
 - [ ] `selfcheck.py` still has no automated coverage beyond its find UI

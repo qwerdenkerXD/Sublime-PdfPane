@@ -27155,6 +27155,13 @@ def _():
     asked = []
     try:
         stand_in, backend = rv_standin("pinned")
+        writes = []
+        real_apply = backend.apply_annotations
+
+        def counted(*args, **kwargs):
+            writes.append(1)
+            return real_apply(*args, **kwargs)
+        backend.apply_annotations = counted
         V._backend, V._backend_error = backend, None
         path = copy_of("r22.pdf")
         before = annots(path)
@@ -27165,8 +27172,7 @@ def _():
         said = rv_console(lambda: ctrl_s(view))
         check("%s: refused at the pre: no launch, the gone line, the pinned "
               "bar line, kept and dirty" % tag,
-              "did not start" not in said and "could not be started"
-              not in said and annots(path) == before
+              not writes and annots(path) == before
               and line(view) == GONE_LINE % "r22.pdf"
               and tool_bar(view) == TOOL_GONE_PINNED % ("r22.pdf", stand_in)
               and unwritten(view) == 1 and view.is_dirty(),
@@ -27352,6 +27358,51 @@ def _(arm):
     finally:
         V._backend, V._backend_error = saved
         os.environ["PATH"] = old_path
+        V.settings().erase("mutool_path")
+
+
+@row(60026)
+def _():
+    """R25's N1 at a hot-exit restart (rev 10.1): a tab whose pinned mutool
+    went refuses ctrl+s with cause "tool gone"; Sublime restarts with hot
+    exit (every view setting back: the mirror and the save reason) and the
+    PATH that finds a mutool -- the restored tab's landing clears the tool
+    reason, so its bar says no "gone", and ctrl+s writes. Revert: _loaded
+    clearing only "loading" and "not open"."""
+    tag = "R25 N1 restart"
+    saved = V._backend, V._backend_error
+    try:
+        stand_in, backend = rv_standin("pinned")
+        V._backend, V._backend_error = backend, None
+        path = copy_of("r25 restart.pdf")
+        before = annots(path)
+        view, viewer = open_tab(path)
+        mark(viewer)
+        os.unlink(stand_in)
+        rv_console(lambda: ctrl_s(view))
+        items = list(view.settings().get("pdf_pane_pending") or [])
+        reason = view.settings().get("pdf_pane_save_reason")
+        check("%s: [instrument] refused, the reason kept on the view" % tag,
+              isinstance(reason, list) and reason[0] == "tool gone"
+              and len(items) == 1, repr(reason))
+        V.settings().erase("mutool_path")
+        reset()
+        V._backend, V._backend_error = saved[0], None
+        fresh = restored(path, 0)
+        fresh.settings().set("pdf_pane_pending", items)
+        fresh.settings().set("pdf_pane_save_reason", reason)
+        rebuilt()
+        ok = wait_for(lambda: loaded(fresh))
+        run_for(1500)
+        check("%s: the landing cleared the tool reason: no gone line" % tag,
+              ok and V.save_reason(fresh)[0] is None and not line(fresh)
+              and unwritten(fresh) == 1, repr((V.save_reason(fresh),
+                                              line(fresh))))
+        rv_console(lambda: ctrl_s(fresh))
+        check("%s: ctrl+s writes the mark" % tag,
+              annots(path) == before + 1 and unwritten(fresh) == 0, "")
+    finally:
+        V._backend, V._backend_error = saved
         V.settings().erase("mutool_path")
 
 

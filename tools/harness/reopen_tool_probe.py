@@ -643,6 +643,40 @@ def _():
         fresh_world()
 
 
+@row("R4")
+def _():
+    """A save of the buffer open (V.SAVES holds it): the reopen is deferred,
+    nothing closed; at its post (reopen_after_save, posted after
+    erase_save_mark) gate (3) runs and the tab reopens with its mark; a
+    save still open then defers it again. Revert: reopen at once."""
+    fresh_world()
+    win = window()
+    try:
+        view, viewer = open_tab(win, "deb-r4.pdf", mark=True)
+        set_debian(DEB_SET)
+        buffer_id = view.buffer_id()
+        V.SAVES[buffer_id] = P._Gap()
+        run_reopen(win, view)
+        deferred = buffer_id in P._DEFERRED and V.for_view(view) is viewer
+        P.reopen_after_save(buffer_id)          # a save still open
+        again = buffer_id in P._DEFERRED and V.for_view(view) is viewer
+        V.SAVES.pop(buffer_id, None)
+        with windows():
+            P.reopen_after_save(buffer_id)
+            sublime.drain()
+            wait(lambda: all(v.layout is not None
+                             for v in list(V.VIEWERS.values())))
+        new, nv = tab_of(viewer.path, win)
+        check("R4 deferred while the save is open, again while one still is; "
+              "at the post reopened with the mark",
+              deferred and again and nv is not None and nv is not viewer
+              and len(nv.pending) == 1 and buffer_id not in P._DEFERRED,
+              repr((deferred, again, nv)))
+    finally:
+        V.SAVES.clear()
+        fresh_world()
+
+
 @row("R6")
 def _():
     """The tab's own close refused (did_close False): kept with its marks
@@ -703,9 +737,12 @@ def _():
                     command.run(None, {"x": 0.0, "y": 0.0})
                 panel = win.input
                 released = []
+                # Released at step 4 -- the tab still in its window, its
+                # Viewer let go -- never later by a focus change.
                 F._BARS[win.id()] = types.SimpleNamespace(
                     target_id=view.id(),
-                    release=lambda: released.append(view.id()))
+                    release=lambda: released.append(
+                        (view.window() is win, V.for_view(view) is None)))
                 run_reopen(win, view)
                 if arm == "model":
                     view.valid = False
@@ -721,9 +758,9 @@ def _():
                       and "my text" in texts
                       and len(nv.pending) == (2 if kind == "new note" else 1),
                       repr((texts, lines())))
-                check("R7 %s, %s: the find prompt let go of the tab" % (
-                    arm, kind), released == [view.id()]
-                    and win.id() not in F._BARS, repr(released))
+                check("R7 %s, %s: the find prompt let go of the tab at "
+                      "step 4" % (arm, kind), released[:1] == [(True, True)]
+                      and win.id() not in F._BARS, repr(released))
             finally:
                 F._BARS.pop(win.id(), None)
                 fresh_world()
@@ -947,8 +984,8 @@ def _():
         check("R17 changed under the dialog: gate (2) asks the declined "
               "question; Cancel -> the clone open, nothing closed",
               len(DIALOGS) == 2 and DIALOGS[1][1] == "Reload"
-              and clone.window() is win and V.for_view(view) is viewer,
-              repr([d[1] for d in DIALOGS]))
+              and clone.window() is win and V.for_view(view) is viewer
+              and ASKED == [], repr(([d[1] for d in DIALOGS], ASKED)))
     finally:
         fresh_world()
     win = window()
