@@ -351,6 +351,11 @@ class Win:
         return sheets
     def project_data(self): return None
     def find_output_panel(self, name): return None
+    # R-REOPEN's restore (the tool map's step 6): one group here, so the
+    # place is the group's end and the selection the front view's.
+    def set_view_index(self, view, group, index): view.group = group
+    def select_sheets(self, sheets): pass
+    def bring_to_front(self): pass
 
     def __getattr__(self, attr):
         if attr.startswith("__"):
@@ -651,10 +656,14 @@ class View(sublime.View):
                 return
             self.buf.modified = True
 
-    def close(self):
-        """Closed by code (_open_failed): no prompt, no command hook."""
+    def close(self, on_close=None):
+        """Closed by code (_open_failed, R-REOPEN): no prompt, no command
+        hook; `on_close(True)` after, synchronously (to_sublime's NO-LONE),
+        as the API's callback."""
         L.on_pre_close(self)
         self.valid = False
+        if on_close is not None:
+            on_close(True)
 
     def viewport_position(self): return (0.0, self.y)
     # Its group's width: a narrower group, a narrower viewport.
@@ -26675,14 +26684,16 @@ def _(route):
             V._mutool_why = why
         head = ("PdfPane: view only.pdf is drawn by poppler (view only), "
                 "which cannot write annotations; ")
-        restart = "restart Sublime Text: hot exit brings the tab back with it"
-        check("%s: the console's clause: the setting; a MuPDF found now; "
-              "each with the restart route (F-A3)" % tag,
+        # Since the tool map's step 6 (rev 9 §4's R-POPSAVE line): where the
+        # marks go -- the reopen when a mutool is published for the place,
+        # else the README's install section.
+        stays = "your mark stays in this tab until it opens with mutool"
+        check("%s: the console's clause: the setting; a MuPDF found now: "
+              "the reopen, else the README" % tag,
               by_setting == head + '"backend" was "poppler" when PdfPane '
-              'looked for a renderer; then ' + restart
-              and found == head + "the mupdf backend is found now, but this "
-              "tab keeps the poppler backend it opened with; " + restart,
-              repr((by_setting, found)))
+              'looked for a renderer; ' + stays + " (see PdfPane's README)"
+              and found == head + stays + ": PdfPane: Reopen with the tool "
+              "now set", repr((by_setting, found)))
     finally:
         V._backend, V._backend_error = saved
 
@@ -26692,19 +26703,24 @@ GONE_LINE = ("PdfPane: your 1 mark is not in %s yet -- the last save attempt "
              "found the tab's mutool gone (see the console); your mark is "
              "kept")
 #: Its console line: the tool, then the act that keeps the mark, by
-#: where the tool came from and Sublime's hot_exit.
+#: where the tool came from and Sublime's hot_exit -- since the tool map's
+#: step 6 the bar's own R-TOOLGONE line (rev 10.1 §1.4's table): a pinned
+#: path names Choose the tools and the reopen (a restart reads the same
+#: dead pin), a PATH tool the restart too while hot exit keeps the tab.
 GONE_SAID = {
     ("pinned", True): "PdfPane: gone.pdf's mutool (%s, set in mutool_path) "
-                      "is gone -- your 1 mark stays in this tab; set "
-                      "mutool_path to the new mutool, then restart Sublime "
-                      "Text: hot exit brings the tab back with it",
+                      "is gone -- your mark stays in this tab. Set the new "
+                      "one (PdfPane: Choose the tools…), then PdfPane: Reopen "
+                      "with the tool now set.",
     ("pinned", False): "PdfPane: gone.pdf's mutool (%s, set in mutool_path) "
-                       "is gone -- your 1 mark stays in this tab; hot_exit "
-                       "is off, so a restart would not keep it",
-    ("PATH", True): "PdfPane: gone.pdf's mutool (on the PATH Sublime Text "
-                    "started with) is gone -- your 1 mark stays in this tab; "
-                    "install mutool again, then restart Sublime Text: hot "
-                    "exit brings the tab back with it",
+                       "is gone -- your mark stays in this tab. Set the new "
+                       "one (PdfPane: Choose the tools…), then PdfPane: "
+                       "Reopen with the tool now set.",
+    ("PATH", True): "PdfPane: gone.pdf's mutool (on the PATH Sublime started "
+                    "with) is gone -- your mark stays in this tab. Restart "
+                    "Sublime (the tab comes back with it), or set one now: "
+                    "PdfPane: Choose the tools…, then PdfPane: Reopen with "
+                    "the tool now set.",
 }
 
 
@@ -26860,9 +26876,9 @@ def _():
         check("%s: ctrl+s on the restored Poppler tab: the tool line" % tag,
               line(view) == POPSAVE_LINE % "restored view only.pdf",
               repr(line(view)))
-        check("%s: the console names the restart; no unwritable, save "
-              "again or traceback" % tag,
-              "restart Sublime Text: hot exit brings the tab back with it"
+        check("%s: the console names where the marks go (the README); no "
+              "unwritable, save again or traceback" % tag,
+              "until it opens with mutool (see PdfPane's README)"
               in said and "unwritable" not in said
               and "Traceback" not in said and "save again" not in said,
               repr(said[-300:]))
@@ -26952,9 +26968,11 @@ def _(kind):
 RV_WSL_ERR = ("<3>WSL (778773 - Relay) ERROR: CreateProcessCommon:881: "
               "execvpe(mutool) failed: No such file or directory")
 #: The WSL gone line's console form for one mark of `name`.
+# The tool map's step 6 (R-TOOLGONE): the bar's line, with the reopen.
 WSL_GONE_SAID = ("PdfPane: %s's mutool (on Debian's PATH) is gone -- your "
-                 "1 mark stays in this tab; install mutool there, then save "
-                 "again")
+                 "mark stays in this tab. Install mutool in Debian again, "
+                 "then save again; or set one now: PdfPane: Choose the "
+                 "tools…, then PdfPane: Reopen with the tool now set.")
 
 
 def fake_wsl(script):
@@ -27048,7 +27066,7 @@ def _():
                 prefs.erase("hot_exit")
             else:
                 prefs.set("hot_exit", value)
-            got[repr(value)] = "restart Sublime" in V.tool_gone_said(
+            got[repr(value)] = "Restart Sublime" in V.tool_gone_said(
                 viewer, spec, 1)
     finally:
         if old_hot is None:
@@ -27089,10 +27107,11 @@ def _():
         sublime.drain()
         run_for(3000)
         second = rv_console(lambda: ctrl_s(view))
+        # Since the tool map's step 6: the reopen, never a restart.
         want = ("PdfPane: follows the line.pdf's mutool (%s, set in "
-                "mutool_path) is gone -- your 1 mark stays in this tab; "
-                "mutool_path now names %s; restart Sublime Text: hot exit "
-                "brings the tab back with it" % (stand_in, new_exe))
+                "mutool_path) is gone -- your mark stays in this tab. "
+                "mutool_path now names %s: PdfPane: Reopen with the tool now "
+                "set." % (stand_in, new_exe))
         check("%s: after mutool_path names the new mutool, the console says "
               "so and the restart, never 'install mutool again'" % tag,
               want in second and "install mutool again" not in second,
@@ -27102,6 +27121,237 @@ def _():
               and unwritten(view) == 1, repr(line(view)))
     finally:
         V._backend, V._backend_error = saved
+        V.settings().erase("mutool_path")
+
+
+#: The tool map's step 6 (R-TOOLGONE, rev 10.1 §1.4): the bar's line of a
+#: tool gone, for one mark of `name`, by its kind.
+TOOL_GONE_PINNED = ("PdfPane: %s's mutool (%s, set in mutool_path) is gone -- "
+                    "your mark stays in this tab. Set the new one (PdfPane: "
+                    "Choose the tools…), then PdfPane: Reopen with the tool "
+                    "now set.")
+TOOL_GONE_PATH_OFF = ("PdfPane: %s's mutool (on the PATH Sublime started "
+                      "with) is gone%s. Set one now: PdfPane: Choose the "
+                      "tools…, then PdfPane: Reopen with the tool now set.")
+
+
+def tool_bar(view):
+    return view.get_status(getattr(V, "TOOL_GONE_STATUS", "pdf_tool_gone"))
+
+
+@row(60022)
+def _():
+    """R22 (R-TOOLGONE, a pinned path): mutool_path pinned to a stand-in
+    of the real mutool; it is removed mid-session. ctrl+s: refused at the
+    pre, no write attempted, cause "tool gone", the bar's pinned line, the
+    mark kept, the tab dirty. Then the palette's Browse… to a new exe (the
+    dialog stubbed, the check real): the location re-runs, the pick box
+    counts the tab, its OK reopens it with the mark, and ctrl+s writes it
+    with the new tool. Red on 60ab282 (no palette, no box, no line).
+    Reverts: tool_present's file test (the pre passes: a launch error)."""
+    tag = "R22"
+    saved = V._backend, V._backend_error
+    real_dialog = sublime.ok_cancel_dialog
+    asked = []
+    try:
+        stand_in, backend = rv_standin("pinned")
+        V._backend, V._backend_error = backend, None
+        path = copy_of("r22.pdf")
+        before = annots(path)
+        view, viewer = open_tab(path)
+        mark(viewer)
+        keep = read(stand_in)
+        os.unlink(stand_in)
+        said = rv_console(lambda: ctrl_s(view))
+        check("%s: refused at the pre: no launch, the gone line, the pinned "
+              "bar line, kept and dirty" % tag,
+              "did not start" not in said and "could not be started"
+              not in said and annots(path) == before
+              and line(view) == GONE_LINE % "r22.pdf"
+              and tool_bar(view) == TOOL_GONE_PINNED % ("r22.pdf", stand_in)
+              and unwritten(view) == 1 and view.is_dirty(),
+              repr((line(view), tool_bar(view), said[-300:])))
+        new_exe = os.path.join(folder(), "mutool")
+        with open(new_exe, "wb") as fh:
+            fh.write(keep)
+        os.chmod(new_exe, 0o755)
+
+        def box(text, ok_title="", title=""):
+            asked.append((text, ok_title))
+            return True
+        sublime.ok_cancel_dialog = box
+        sublime.open_dialog = lambda callback, *a, **k: callback(new_exe)
+        P.browse_tool(WIN, path, "mutool")
+        wait_for(lambda: V.for_view(view) is None
+                 and V.for_view(WIN.find_open_file(path) or view)
+                 is not None
+                 and V.for_view(WIN.find_open_file(path)).layout
+                 is not None, 30)
+        run_for(1500)
+        new = WIN.find_open_file(path)
+        fresh = V.for_view(new) if new is not None else None
+        check("%s: Browse…: the box counted the tab; OK reopened it with the "
+              "new mutool and the mark" % tag,
+              len(asked) == 1 and asked[0][1] == "Reopen r22.pdf"
+              and fresh is not None and fresh is not viewer
+              and fresh.backend.tools["mutool"].argv[0] == new_exe
+              and unwritten(new) == 1 and not tool_bar(new),
+              repr((asked, fresh and fresh.backend.tools)))
+        rv_console(lambda: ctrl_s(new))
+        check("%s: ctrl+s writes the mark with the new mutool" % tag,
+              annots(path) == before + 1 and unwritten(new) == 0
+              and not line(new), repr((annots(path), unwritten(new),
+                                       line(new))))
+    finally:
+        sublime.ok_cancel_dialog = real_dialog
+        sublime.__dict__.pop("open_dialog", None)
+        V._backend, V._backend_error = saved
+        V.settings().erase("mutool_path")
+
+
+@row(60023)
+def _():
+    """R23 (R-TOOLGONE, a PATH tool): the bare name no longer resolves.
+    The first failing launch of it (kind `file`) sets the tab's tool_gone
+    and the bar's PATH line before any save; with hot_exit false the
+    restart clause is absent; at ctrl+s the line counts the mark. Reverts:
+    the launch observer unset; the restart clause always."""
+    tag = "R23"
+    saved = V._backend, V._backend_error
+    old_path = os.environ["PATH"]
+    prefs = sublime.load_settings("Preferences.sublime-settings")
+    old_hot = prefs.get("hot_exit")
+    try:
+        prefs.set("hot_exit", False)
+        stand_in, backend = rv_standin("PATH")
+        V._backend, V._backend_error = backend, None
+        path = copy_of("r23.pdf")
+        view, viewer = open_tab(path)
+        os.unlink(stand_in)
+        leaf = os.path.basename(stand_in)
+        R.run_bytes([leaf, "-v"])               # a read's launch
+        run_for(200)
+        check("%s: the first failing launch: tool_gone, the PATH line, no "
+              "restart (hot_exit off), no marks clause" % tag,
+              getattr(viewer, "tool_gone", None) is not None
+              and tool_bar(view) == TOOL_GONE_PATH_OFF % ("r23.pdf", ""),
+              repr(tool_bar(view)))
+        mark(viewer)
+        rv_console(lambda: ctrl_s(view))
+        check("%s: at ctrl+s the line counts the mark; the save line" % tag,
+              tool_bar(view) == TOOL_GONE_PATH_OFF % (
+                  "r23.pdf", " -- your mark stays in this tab")
+              and line(view) == GONE_LINE % "r23.pdf",
+              repr((tool_bar(view), line(view))))
+    finally:
+        V._backend, V._backend_error = saved
+        os.environ["PATH"] = old_path
+        if old_hot is None:
+            prefs.erase("hot_exit")
+        else:
+            prefs.set("hot_exit", old_hot)
+
+
+@row(60025, [("transient",), ("wsl pinned",), ("between",)])
+def _(arm):
+    """R25's R-TOOLGONE arms (V10-N3: tool_gone not sticky). transient: a
+    stand-in removed and put back -- the failing launch sets the line, a
+    launch that starts clears it, and ctrl+s writes. wsl pinned: a pinned
+    wsl_mutool_paths entry gone in WSL -- after its first `file` failure
+    (the write), the next ctrl+s is refused at the pre with cause "tool
+    gone", no wsl.exe run. between: the exe gone after the pre's stat and
+    before the run -- cause "tool gone", never "other". Reverts: a
+    successful launch not clearing it; the pre ignoring tool_gone; the
+    native FileNotFoundError not read as ToolGone."""
+    tag = "R25 (%s)" % arm
+    saved = V._backend, V._backend_error
+    old_path = os.environ["PATH"]
+    try:
+        if arm == "wsl pinned":
+            fake_dir, log = fake_wsl("echo '%s' >&2\nexit 1\n" % RV_WSL_ERR)
+            V._backend, V._backend_error = BACKEND, None
+            path = copy_of("r25 wsl.pdf")
+            view, viewer = open_tab(path)
+            mark(viewer)
+            os.environ["PATH"] = fake_dir + os.pathsep + old_path
+            spec = R.ToolSpec("mutool", ["wsl.exe", "-d", "Debian", "-e",
+                                         "/opt/mupdf/mutool"], "wsl",
+                              "mutool 1.23.10",
+                              setting="wsl_mutool_paths' Debian entry")
+            tools_before = dict(REAL.tools)
+            REAL.tools["mutool"] = spec
+            REAL.mode = "wsl"
+            REAL.path = lambda p: p
+            REAL.w1_applies = lambda pdf: False
+            writes = []
+            real_apply = REAL.apply_annotations
+
+            def counted(*args, **kwargs):
+                writes.append(1)
+                return real_apply(*args, **kwargs)
+            REAL.apply_annotations = counted
+            try:
+                rv_console(lambda: ctrl_s(view))
+                runs = len(writes)
+                rv_console(lambda: ctrl_s(view))
+                again = len(writes)
+                calls = open(log).read()[-600:] if os.path.exists(log) \
+                    else ""
+            finally:
+                REAL.__dict__.pop("apply_annotations", None)
+                REAL.tools.clear()
+                REAL.tools.update(tools_before)
+                REAL.mode = "native"
+                for name in ("path", "w1_applies"):
+                    REAL.__dict__.pop(name, None)
+            check("%s: after the first file failure, refused at the pre "
+                  "(no write tried), cause tool gone" % tag,
+                  runs >= 1 and again == runs
+                  and line(view) == GONE_LINE % "r25 wsl.pdf"
+                  and "/opt/mupdf/mutool in Debian, set in wsl_mutool_paths' "
+                  "Debian entry" in tool_bar(view),
+                  repr((runs, again, line(view), tool_bar(view), calls)))
+            return
+        stand_in, backend = rv_standin("pinned")
+        V._backend, V._backend_error = backend, None
+        path = copy_of("r25 %s.pdf" % arm)
+        before = annots(path)
+        view, viewer = open_tab(path)
+        mark(viewer)
+        keep = read(stand_in)
+        if arm == "transient":
+            os.unlink(stand_in)
+            R.run_bytes([stand_in, "-v"])
+            run_for(200)
+            gone = tool_bar(view)
+            with open(stand_in, "wb") as fh:
+                fh.write(keep)
+            os.chmod(stand_in, 0o755)
+            R.run_bytes([stand_in, "-v"])
+            run_for(200)
+            check("%s: the line while gone, none once a launch starts" % tag,
+                  gone and not tool_bar(view)
+                  and getattr(viewer, "tool_gone", 1) is None,
+                  repr((gone, tool_bar(view))))
+            rv_console(lambda: ctrl_s(view))
+            check("%s: ctrl+s writes" % tag,
+                  annots(path) == before + 1 and unwritten(view) == 0, "")
+            return
+        real_apply = backend.apply_annotations
+
+        def gone_first(*args, **kwargs):
+            os.unlink(stand_in)
+            return real_apply(*args, **kwargs)
+        backend.apply_annotations = gone_first
+        said = rv_console(lambda: ctrl_s(view))
+        check("%s: cause tool gone, never other; kept" % tag,
+              line(view) == GONE_LINE % "r25 between.pdf"
+              and "unwritable" not in said and unwritten(view) == 1
+              and annots(path) == before,
+              repr((line(view), said[-300:])))
+    finally:
+        V._backend, V._backend_error = saved
+        os.environ["PATH"] = old_path
         V.settings().erase("mutool_path")
 
 

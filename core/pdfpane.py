@@ -740,14 +740,17 @@ def counted_for_pick(record):
     it), left out with its words when a row refuses it, and neither when
     its tool is already the published one. Asleep tabs wake with the new
     tool; a kept tab's Reload attaches with it."""
-    counted, left_out = [], []
+    counted, left_out, seen = [], [], set()
     keys = set(record["gens"])
     for window in sublime.windows():
         for view in window.views():
             viewer = V.for_view(view)
-            if viewer is None or V.sleeping(viewer) \
+            if viewer is None or view.id() in seen or V.sleeping(viewer) \
                     or V.location_of(viewer.path).key not in keys:
                 continue
+            seen.add(view.id())
+            if V.backend_for(viewer.path) is None:
+                continue            # no tool now: no candidate (K4)
             name = os.path.basename(viewer.path)
             if viewer.layout is None:
                 left_out.append((view, "%s (still loading)" % name))
@@ -763,8 +766,10 @@ def counted_for_pick(record):
     return counted, left_out
 
 
-def _from(record):
-    keys = set(record["gens"])
+def _from(counted):
+    """"from Debian", "on Windows": the place of the counted tabs, when
+    they are all of one; else ''."""
+    keys = {V.location_of(job.viewer.path).key for job in counted}
     if len(keys) == 1:
         key = next(iter(keys))
         if key == R.NATIVE:
@@ -783,7 +788,7 @@ def pick_box_text(record, counted, left_out):
         ask = "Reopen %s with it now?" % one
         ok = "Reopen %s" % one
     else:
-        where = _from(record)
+        where = _from(counted)
         ask = "Reopen the %d open PDFs%s with it now?" % (
             n, " " + where if where else "")
         ok = "Reopen %d tabs" % n

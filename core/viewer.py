@@ -18957,7 +18957,7 @@ def cross_tool_to_pin(path):
         return None
     if key != R.NATIVE and spec.mode == "native":
         exe = spec.argv[0]
-        exe = exe if os.path.dirname(exe) else native_where(exe)
+        exe = exe if ntpath.dirname(exe) else native_where(exe)
         return ("the Windows mutool", exe) if exe else None
     if key == R.NATIVE and spec.mode == "wsl" and getattr(spec, "distro",
                                                           None):

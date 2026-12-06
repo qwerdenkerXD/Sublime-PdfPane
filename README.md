@@ -225,7 +225,16 @@ the tool; on Windows one that does not run counts as none there, and the
 other side's is used. PdfPane looks for mutool and Poppler again when
 `"backend"` or a tool path it reads changes, and for synctex at its next use
 after `"synctex"` or a synctex path changes; a restart looks again for all.
-A tab keeps the tool it opened with until every tab of that PDF is closed.
+A tab keeps the tool it opened with. Once another is set or found for its
+place, the tab's status bar says so, and **PdfPane: Reopen with the tool now
+set** switches it: the tab closes and opens again with that tool, its
+unwritten marks, page, zoom and password kept, its other views (Split View
+clones) closed, its back history and undo not kept. **PdfPane: Choose the
+tools…** picks a mutool or a synctex for the place of the PDF in front --
+Browse…, a typed path, or back to the search -- and then offers to reopen
+the tabs whose tool it changed. A tab whose mutool vanished mid-session (an
+upgrade that replaced a versioned folder, an uninstall) refuses its saves,
+keeps its marks, and says how they reach the new one.
 
 Run **PdfPane: Self-check** to see what was found and where.
 
