@@ -854,10 +854,10 @@ def consider_pick_box(record):
     here = sublime.active_window()
     acted = here.active_view() if here is not None else None
     about = (acted or counted[0].tab).buffer_id()
-    # Call 21's hold on every counted buffer (X-RO-MODAL).
-    for job in counted:
-        if job.tab.buffer_id() != about:
-            V.hold_focus_lost(job.tab.buffer_id())
+    # No Call 21 hold of the counted buffers (the coordinator's call, the
+    # review's W): hold_focus_lost holds only a buffer in `changed`, and
+    # the count admits only claimed tabs, so it could never act; the
+    # modal holds its own `about` buffer as every PdfPane modal does.
     if not V.pdfpane_modal(about, sublime.ok_cancel_dialog, text, ok):
         return
     for job in counted:

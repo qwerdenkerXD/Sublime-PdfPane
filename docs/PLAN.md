@@ -225,10 +225,10 @@ RP1-RP5 are the coordinator's.
   `on_post_save`, a write that succeeds and one that fails); T' by R16 (the open asks new_file to join the pair); S
   (a tab at index 1 of 3); U (the pick box gives the keyboard back to the .tex he was in); AC (a transient tab
   reopens transient); Z by 60026, rewritten (a kept tab's Reload after "would not close" clears the tool reason; the
-  old 60026 was green on master: a restart's rebuild drops an unshown reason itself). **W is not observable:**
-  `hold_focus_lost` holds only a buffer in `changed`, and a counted tab is claimed by the count's own gate, so the
-  Call 21 loop over the counted buffers does nothing on any route (the design's X-RO-MODAL demand is vacuous for
-  them); no row can be red on it.
+  old 60026 was green on master: a restart's rebuild drops an unshown reason itself). **W, the coordinator's
+  call:** the pick box holds no counted buffer with Call 21. `hold_focus_lost` holds only a buffer in `changed`, and
+  the count admits only claimed tabs, so the loop over the counted buffers could never act (the design's X-RO-MODAL
+  hold is vacuous for them); it is deleted. The box's modal holds its own buffer, as every PdfPane modal does.
 
 ## The tool map's texts: the information boxes, the bar line per tab, the README's install section (step 5)  *(built 2026-12-05, branch `toolmap-texts`)*
 
