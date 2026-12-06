@@ -3098,7 +3098,7 @@ def _launch_noted(key, gone):
                 if gone:
                     viewer.note_tool_gone(spec)
                 else:
-                    viewer.clear_tool_gone()
+                    viewer.tool_works()
                 break
 
 
@@ -10683,11 +10683,13 @@ class Viewer:
         if not marks:
             return 0, [], 0, R.Flushed(), marks
         try:
-            return write_pending(
+            wrote = write_pending(
                 self.backend, into, self.password, marks,
                 (settings().get("annotation_author") or "").strip(),
                 settings().get("annotation_edit", "keep"),
-                read_pages=self.read_pages(marks)) + (marks,)
+                read_pages=self.read_pages(marks))
+            self.tool_works()           # the write landed: the tool works
+            return wrote + (marks,)
         except R.RendererError as e:
             if getattr(e, "save_cause", None) == "repaired":
                 # mutool refused the append onto the byte copy of a file
@@ -10763,6 +10765,9 @@ class Viewer:
                     settings().get("annotation_edit", "keep"),
                     expect=self.claim if self.claim_gen else None,
                     read_pages=self.read_pages(marks))
+                # The write landed, in place or through W1's script: the
+                # tab's tool works (tool_works, F5).
+                self.tool_works()
             except R.TimedOut as e:
                 e.save_reason = after_timeout(target, before, e)
                 if e.save_reason == "may be damaged":
@@ -10963,8 +10968,7 @@ class Viewer:
             self.note_tool_gone(gone)
             raise R.ToolGone("%s is gone" % gone.argv[0], gone)
         if present:
-            forget_launches(self.backend)
-            self.clear_tool_gone()
+            self.tool_works()
 
     #: R-TOOLGONE: the ToolSpec of this tab's tool while it is gone -- found
     #: at a save's pre or by a launch of kind `file` -- else None. Never
@@ -10977,6 +10981,17 @@ class Viewer:
             return
         self.tool_gone = spec
         say_tool_gone(self)
+
+    def tool_works(self):
+        """THE RULE of tool_gone's lifetime (the tool map's step 6, round 3:
+        the reviews' F1, F3, F5): any proof that this tab's tool works
+        clears it and forgets its launches' record -- a stat that finds it
+        present (the save's pre), a launch of it seen to start
+        (launch_seen), a save's write that lands by any route (in place,
+        W1's `sh` script, a Save As copy). Only a stat that finds it gone,
+        a launch of kind `file` and a write's ToolGone set it."""
+        forget_launches(self.backend)
+        self.clear_tool_gone()
 
     def clear_tool_gone(self):
         """This tab's tool is there again (a stat, a launch that started):

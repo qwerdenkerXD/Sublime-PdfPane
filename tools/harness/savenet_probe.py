@@ -27574,6 +27574,91 @@ def _(how):
         V.settings().erase("mutool_path")
 
 
+@row(90011, [("in place",), ("W1",), ("Save As, W1",)])
+def _(route):
+    """The re-review's 90011 (F5), and the Save As copy's route: a WSL
+    mutool gone (one failed save), then installed again (the fake wsl.exe
+    now runs the real mutool). ctrl+s -- or a Save As -- writes the mark,
+    and the bar's gone line and the save line both go: a write that lands
+    is a proof the tab's tool works (tool_works), whatever the route. W1's
+    run is `wsl.exe -e sh <script>`, which no launch of the tool's own key
+    reports. Windows' launch path is modelled: _Started.wsl is True for
+    wsl.exe, so __init__ reports no wsl.exe launch and run_bytes' WSL
+    branch does. The in-place arm is the control (its launch is seen).
+    Reverts: no tool_works after flush_pending's write (W1); none after
+    write_copy's (Save As)."""
+    tag = "R2REV 90011 (%s)" % route
+    saved = V._backend, V._backend_error
+    old_path = os.environ["PATH"]
+    fake_dir, log = fake_wsl("echo '%s' >&2\nexit 1\n" % RV_WSL_ERR)
+    fake = os.path.join(fake_dir, "wsl.exe")
+    orig_init = R._Started.__init__
+    orig_launched = R._launched
+    try:
+        V._backend, V._backend_error = BACKEND, None
+        path = copy_of("r2 wsl back %s.pdf" % route.replace(",", ""))
+        target = os.path.join(os.path.dirname(path), "r2 saved as.pdf")
+        before = annots(path)
+        view, viewer = open_tab(path)
+        mark(viewer)
+        os.environ["PATH"] = fake_dir + os.pathsep + old_path
+        spec = R.ToolSpec("mutool", ["wsl.exe", "-d", "Debian", "-e",
+                                     "mutool"], "wsl", "mutool 1.23.10")
+        tools_before = dict(REAL.tools)
+        REAL.tools["mutool"] = spec
+        REAL.mode = "wsl"
+        REAL.path = lambda p: p
+        REAL.w1_applies = lambda pdf: route != "in place"
+
+        def win_init(self, argv, *a, **k):
+            orig_init(self, argv, *a, **k)
+            self.wsl = os.path.basename(argv[0]) == "wsl.exe"
+
+        def win_launched(argv, gone):
+            # On Windows __init__ never reports a wsl.exe launch.
+            if os.path.basename(argv[0]) == "wsl.exe" \
+                    and sys._getframe(1).f_code.co_name == "__init__":
+                return
+            return orig_launched(argv, gone)
+        R._Started.__init__ = win_init
+        R._launched = win_launched
+        try:
+            rv_console(lambda: ctrl_s(view))
+            gone_bar = tool_bar(view)
+            with open(fake, "w") as fh:           # installed again
+                fh.write("#!/bin/sh\necho \"$@\" >> '%s'\nshift 3\n"
+                         "exec \"$@\"\n" % log)
+            os.chmod(fake, 0o755)
+            if route.startswith("Save As"):
+                rv_console(lambda: save_as(view, target))
+            else:
+                rv_console(lambda: ctrl_s(view))
+            run_for(1500)
+        finally:
+            R._Started.__init__ = orig_init
+            R._launched = orig_launched
+            REAL.tools.clear()
+            REAL.tools.update(tools_before)
+            REAL.mode = "native"
+            for name in ("path", "w1_applies"):
+                REAL.__dict__.pop(name, None)
+        check("%s: [instrument] the first save said the gone line" % tag,
+              bool(gone_bar) and "Install mutool in Debian again, then save "
+              "again" in gone_bar, repr(gone_bar))
+        written = (annots(target) if route.startswith("Save As")
+                   else annots(path)) == before + 1
+        check("%s: after the reinstall the write lands; no gone line, no "
+              "save line" % tag,
+              written and not tool_bar(view) and not line(view)
+              and getattr(viewer, "tool_gone", 1) is None,
+              repr((written, tool_bar(view), line(view))))
+    finally:
+        R._Started.__init__ = orig_init
+        R._launched = orig_launched
+        V._backend, V._backend_error = saved
+        os.environ["PATH"] = old_path
+
+
 @row(29903, [("pinned",), ("PATH",)])
 def _(where):
     """The re-review's 29903: the tool comes back (reinstalled at the same

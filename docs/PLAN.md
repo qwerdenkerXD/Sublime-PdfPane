@@ -230,6 +230,25 @@ RP1-RP5 are the coordinator's.
   the count admits only claimed tabs, so the loop over the counted buffers could never act (the design's X-RO-MODAL
   hold is vacuous for them); it is deleted. The box's modal holds its own buffer, as every PdfPane modal does.
 
+### Round 3: one rule for `tool_gone`'s lifetime  *(2026-12-06; the re-review's F5, `review.md` "Round 2")*
+
+- **F5 (class 1, from F1's fix):** a WSL tab holding a drive PDF saves through W1 (`wsl.exe -e sh <script>`), whose
+  launch is not the tool's own key: after he reinstalled the tool the save wrote the mark, but the bar kept "the tab's
+  mutool is gone".
+- **The rule, now the only one (`Viewer.tool_works`; the coordinator's wording):** `tool_gone` is cleared, and its
+  launches forgotten, by any proof that the tab's tool works -- a stat that finds it present (the save's pre), a
+  launch of it seen to start (`launch_seen`), a save's write that lands by any route (in place and W1 in
+  `flush_pending`, a Save As copy in `write_copy`). It is set only by a stat that finds it gone, a launch of kind
+  `file`, and a write's ToolGone (`cannot_write_said`). Every site was checked against it: those are all the sites
+  that set or clear it; nothing reads it but the bar's line and the pre's stat. A print's own write of marks is not
+  counted as a proof (it touches no tab's state).
+- **Rows:** the re-review's 90011, its in-place arm a control, its W1 arm F5, and a Save As arm through W1 (the copy's
+  route). Each new arm red on 5d534a5 and under its revert (no `tool_works` after `flush_pending`'s write; none after
+  `write_copy`'s).
+- **Declared (class 3), the re-review's:** after a Clear, F4's line names the reopen; if the place's search then
+  finds only Poppler and the tab holds marks, the reopen refuses with F2's true line -- a remedy that leads to a true
+  refusal, never a lie.
+
 ## The tool map's texts: the information boxes, the bar line per tab, the README's install section (step 5)  *(built 2026-12-05, branch `toolmap-texts`)*
 
 **What and why.** The design's build-order step 5 (`~/.claude-scratch/pdfpane/tool-map/design.md`, rev 10.1, with
