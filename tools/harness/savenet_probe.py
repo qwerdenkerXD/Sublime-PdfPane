@@ -3675,14 +3675,28 @@ def _():
           first and heir.is_dirty() and heir.buf.text == text,
           "first=%s second=%s" % (first, heir.is_dirty()))
 
+def took(view, path):
+    """The tab keyed for `path` that took `view` over at its on_load (the
+    take-over, its design 2.4: a keyed tab Sublime read from the PDF), else
+    `view` itself."""
+    tabs = [other for other in WIN.views_ if other.valid and other is not view
+            and other.settings().get("pdf_pane_path") == path]
+    return tabs[0] if len(tabs) == 1 else view
+
+
 @row(72)
 def _():
+    # K6 rule 2a, as the take-over left it (its design 2.4): a project tab
+    # Sublime read from the PDF is taken over at its on_load, its keys on
+    # PdfPane's own tab, which gets the Viewer.
     path = copy_of("project.pdf")
     view = project_tab(path)
     L.on_load(view)
-    wait_for(lambda: loaded(view))
+    tab = took(view, path)
+    wait_for(lambda: loaded(tab))
     check("row 72: K6 rule 2a, a project tab's on_load gives it a Viewer",
-          loaded(view) and view.id() in V._tried, "loaded=%s" % loaded(view))
+          loaded(tab) and tab.id() in V._tried and tab is not view
+          and not view.valid, "loaded=%s" % loaded(tab))
 
 
 @row(73)
@@ -3694,16 +3708,18 @@ def _():
     try:
         L.on_load(view)
         sublime.drain()
-        before = V.for_view(view) is None and not STARTS
+        tab = took(view, path)          # the take-over, its design 2.4
+        before = V.for_view(tab) is None and not STARTS
         V._discovered(BACKEND, None)    # discovery answers
         sublime.drain()
     finally:
         V._backend, V._backend_error = BACKEND, None
         V._discovery_started = saved
-    wait_for(lambda: loaded(view))
+    wait_for(lambda: loaded(tab))
     check("row 73: K6 with discovery pending: nothing yet, then ONE Viewer "
-          "once it answers", before and STARTS == [view.id()]
-          and loaded(view), "before=%s starts=%r" % (before, STARTS))
+          "once it answers", before and STARTS == [tab.id()]
+          and loaded(tab) and tab is not view,
+          "before=%s starts=%r" % (before, STARTS))
 
 
 @row(74)
@@ -4348,9 +4364,10 @@ def _():
 @row(130)
 def _():
     # M3: a restored tab still loading at plugin_loaded is not judged, not
-    # seen and not attached; its on_load judges it, then attaches it.
-    # Revert: the loading skip off (judged on an empty buffer: the content
-    # says PdfPane's, the stale list is kept -- as 8c97e84).
+    # seen and not attached; its on_load judges it, then the take-over (its
+    # design 2.4) attaches the tab that takes it over. Revert: the loading
+    # skip off (judged on an empty buffer: the content says PdfPane's, the
+    # stale list is kept -- as 8c97e84).
     path, before = written_once("loading at start.pdf")
     new_host()
     view = sublime_restored(path, marks=1, dirty=False, text="")
@@ -4362,13 +4379,15 @@ def _():
     view.buf.text = read(path).decode("latin-1")
     view.buf.loading = False
     L.on_load(view)
-    wait_for(lambda: loaded(view))
-    gone = dropped(view)
-    menu_save(view)
+    gone = dropped(view) and mirror(view) == 0
+    tab = took(view, path)
+    wait_for(lambda: loaded(tab))
+    gone = gone and dropped(tab) and tab is not view
+    menu_save(tab)
     run_for(1500)
     check("row 130: M3, restored clean and still loading: left to its "
           "on_load, then dropped and attached; the next save writes nothing",
-          waited and gone and loaded(view) and annots(path) == before,
+          waited and gone and loaded(tab) and annots(path) == before,
           "waited=%s dropped=%s %d -> %d" % (waited, gone, before,
                                              annots(path)))
 

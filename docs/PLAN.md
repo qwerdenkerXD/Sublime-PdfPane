@@ -244,7 +244,7 @@ through the window's `run_command`). `opens()` now runs the measured order and r
   `blank` back, W1b a claim inside `on_new_buffer`, W1c no `.pdf` filter, W1d scratch after the close, W1e the closer
   unlisted, W1f no return after a promotion take: each red.
 - **Rewritten** (the same-view adoption): native 1, 6, 13 (a widget focused after the take: the take's `new_file`
-  takes the keyboard), 21, 22, 25, 28, 34, 35, 40, 52, 55; savenet 212 (c); boot_probe `adopted-late`; focus_sel FS6
+  takes the keyboard), 21, 22, 25, 28, 34, 35, 40, 52, 55; savenet 212 (c), and 72, 73, 130 (a keyed project or restored tab of the bytes: taken at its `on_load` by 2.4 -- not in the design's §5.3 list; the first gate found them); boot_probe `adopted-late`; focus_sel FS6
   (fakes `take_over`); test_wiring's adoption tests, `test_no_core_listener_needs_the_loaders_on_init` (the one
   `on_new_buffer`, by design), STATE and the clone inventory. Rows 3-5, 7, 11-15, 26, 27, 33, 37, 38, 42, 63, 75, 77
   pass unchanged through the helpers, which now return the new tab.
