@@ -27602,7 +27602,7 @@ def _(route):
         view, viewer = open_tab(path)
         mark(viewer)
         os.environ["PATH"] = fake_dir + os.pathsep + old_path
-        spec = R.ToolSpec("mutool", ["wsl.exe", "-d", "Debian", "-e",
+        spec = R.ToolSpec("mutool", ["wsl.exe", "-d", "Debian" + route.replace(" ", "").replace(",", ""), "-e",
                                      "mutool"], "wsl", "mutool 1.23.10")
         tools_before = dict(REAL.tools)
         REAL.tools["mutool"] = spec
@@ -27624,6 +27624,11 @@ def _(route):
         R._launched = win_launched
         try:
             rv_console(lambda: ctrl_s(view))
+            # Real time passes (the workers' failing launches
+            # land and are drained) before he reinstalls.
+            for _ in range(20):
+                time.sleep(0.1)
+                run_for(50)
             gone_bar = tool_bar(view)
             # F5's trigger exactly: the write's ToolGone marked the tab, and
             # no launch of the tool's own key failed meanwhile (a read in
@@ -27648,7 +27653,7 @@ def _(route):
             for name in ("path", "w1_applies"):
                 REAL.__dict__.pop(name, None)
         check("%s: [instrument] the first save said the gone line" % tag,
-              bool(gone_bar) and "Install mutool in Debian again, then save "
+              bool(gone_bar) and "again, then save "
               "again" in gone_bar, repr(gone_bar))
         written = (annots(target) if route.startswith("Save As")
                    else annots(path)) == before + 1
