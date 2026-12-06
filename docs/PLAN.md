@@ -181,7 +181,12 @@ constant, one reader, `write_copy` through `copy_writer`, `tool_works` only for 
 value). `rrect_probe.py` RT1 and RT13 on `repaired` and `cut` (new rows of T28; red under the `_REPAIRED_SAVE_RE`
 branch's revert). Reverts: RV1 the constant unread, RV2 no distro test, RV3 no `tool_present`, RV4 an unanswered
 side looked up, RV5 no fallback, RV6 `tool_works` for the Windows write, RV7 no refresh, RV8 `placed_alike` by rects
-(K-BOOK in place), RV9 the repaired refusal unread.
+(K-BOOK in place), RV9 the repaired refusal unread. RT13 is green on 4e5358b's code (both tools already refuse
+alike); its red is RV9's.
+
+**The gate** (073f798, `fwd-clamp/blogs/toolmap-qb-g2`): suite OK (2101), 72 probes, 0 failing, NOT RUN 0, tmp left
+14. A gate label holding "saveas-" fails rows 9901/9902, which forbid that string anywhere on the console and see it
+in the TMPDIR path (`toolmap-saveas-g1`: those four arms only).
 
 ## The tool map's palette and reopen: Choose the tools, R-FOUND, R-REOPEN, the pick box, R-TOOLGONE (step 6)  *(built 2026-12-06, branch `toolmap-reopen`)*
 
