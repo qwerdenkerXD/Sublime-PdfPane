@@ -2993,10 +2993,17 @@ class PdfPaneListener(sublime_plugin.EventListener):
         findui.note_inactive(view)
         V.deactivated(view)
         # R6: a view's deactivation with no activation after it: the side
-        # bar has the keyboard (a Down after ctrl+0; tk-sb2).
+        # bar has the keyboard (a Down after ctrl+0; tk-sb2) -- only while
+        # another view is in front: every Down tk-sb2 logged has that shape
+        # (the preview active as the view before deactivates). A focus loss
+        # to another program keeps this view in front, and an image sheet
+        # leaves none (review F1): neither gives the side bar the keys.
         try:
             if not view.settings().get("is_widget"):
-                side_bar_keys(view.window(), True)
+                window = view.window()
+                front = window.active_view() if window is not None else None
+                if front is not None and front.id() != view.id():
+                    side_bar_keys(window, True)
         except Exception:
             traceback.print_exc()
         # Leaving Find All's list (0.6 (a)): a preview goes on Back.

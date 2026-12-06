@@ -4629,9 +4629,10 @@ def _():
     # 2.4: a keyed tab Sublime read from the file, at its on_load: the
     # judge's verdict, then the take with its keys; no replace of the bytes.
     # Each gate keeps it attached in place: stuck, saving, tried (kept), a
-    # marked tab (KEPT_TEXT); a generation carry reaches the new tab (F5).
-    # Reverts: the keyed take out; each gate out in turn; the carry not
-    # moved.
+    # marked tab (KEPT_TEXT), and one with a clone (not alone); the keys
+    # (page, zoom, identity) and a generation carry reach the new tab (F5).
+    # Reverts: the keyed take out; each gate out in turn; the keys and the
+    # carry not moved.
     fresh()
     tab("left.txt")
     path, view = keyed_read("keyed clean.pdf")
@@ -4641,10 +4642,19 @@ def _():
     place = WIN.get_view_index(view)
     V._carried[view.id()] = {"path": path, "query": "carried word",
                              "flags": None}
+    identity = savenet.identity_text(savenet.identity(os.stat(path)))
+    view.settings().set("pdf_pane_page", 3)
+    view.settings().set("pdf_pane_zoom", 1.75)
+    view.settings().set("pdf_pane_identity", identity)
     L.on_load(view)
-    sublime.drain()
     tabs = tabs_of(path)
     new = tabs[0] if tabs else view
+    keys = tuple(new.settings().get(key) for key in (
+        "pdf_pane_page", "pdf_pane_zoom", "pdf_pane_identity"))
+    check("row 104 the keyed take carries its keys: page, zoom and identity "
+          "on the new tab (review row 207)", new is not view
+          and keys == (3, 1.75, identity), repr((new is view, keys)))
+    sublime.drain()
     ok = wait_for(lambda: loaded(new))
     run_for(500)
     check("row 104 a keyed tab of the bytes: taken with its keys, at its "
@@ -4668,6 +4678,12 @@ def _():
               not view.closed and "new_file" not in WINDOW_CALLS
               and len(tabs_of(view.file_name() or "")) <= 1,
               repr((view.closed, WINDOW_CALLS)))
+
+    fresh()
+    path, view = keyed_read("keyed pair.pdf")
+    other = clone(view)
+    stays("a tab with a Split View clone (not alone; review row 203)", view)
+    check("row 104 its clone stays too", not other.closed)
 
     fresh()
     path, view = keyed_read("keyed stuck.pdf")
@@ -4965,6 +4981,102 @@ def _():
           and "focus_side_bar" not in WINDOW_COMMANDS and KEYBOARD[0] is new,
           repr((WINDOW_COMMANDS, KEYBOARD[0])))
     run_for(300)
+
+
+def side_bar_flag():
+    return WIN.id() in getattr(P, "_side_bar_has_keys", set())
+
+
+@row(110)
+def _():
+    # Review F1 (its row 201): a stale side-bar flag from a focus loss: the
+    # view in front deactivated with no activation after it (Sublime behind
+    # another program: MEASURED-OLD, save_on_focus_lost runs at that
+    # deactivation, active_view() still that view), then a PDF arrives by
+    # an open_file whose tick comes before any activation (the order
+    # unmeasured). Wanted, master's: the keyboard on the PDF's tab, no
+    # focus_side_bar. Revert: the flag set at every non-widget deactivation.
+    fresh()
+    prior = tab("b.tex")
+    activate(prior)
+    L.on_deactivated(prior)                 # Sublime loses the focus
+    check("row 110 the focus loss leaves the side-bar flag clear",
+          not side_bar_flag())
+    del WINDOW_COMMANDS[:]
+    path, new, state = opens("background.pdf", "open_file")
+    check("row 110 a background open: no focus_side_bar, the keyboard on "
+          "the PDF's tab", "focus_side_bar" not in WINDOW_COMMANDS
+          and KEYBOARD[0] is new and state["taken"],
+          repr((WINDOW_COMMANDS, state["taken"])))
+    wait_for(lambda: loaded(new))
+    run_for(300)
+
+
+@row(111)
+def _():
+    # Review F1 (its row 206): the same by a sheet that is no view: an
+    # image sheet takes the focus (MEASURED-OLD pwfocus: it activates
+    # nothing; INFERRED: the text view left deactivates), then a click on a
+    # PDF row: case (c), no focus event before its tick. Wanted, master's:
+    # the keyboard on the PDF. Revert: as row 110's.
+    fresh()
+    prior = tab("b.tex")
+    activate(prior)
+    L.on_deactivated(prior)                 # the image sheet has the focus
+    WIN.active = None
+    del WINDOW_COMMANDS[:]
+    path, new, native = side_bar_open("after a figure.pdf")
+    check("row 111 a PDF clicked after an image sheet: taken, no "
+          "focus_side_bar, the keyboard on its tab", native.closed
+          and new is not native and "focus_side_bar" not in WINDOW_COMMANDS
+          and KEYBOARD[0] is new, repr(WINDOW_COMMANDS))
+    run_for(300)
+
+
+@row(112)
+def _():
+    # Review row 204, the refused close (2.3 step 4; call 3): (a) refused at
+    # the tick: no line, Sublime's view again, taken at its on_load, one
+    # tab; (b) refused twice: the line once, Sublime's view stays, not
+    # scratch, its bytes. Revert: the refused id kept in the taken set.
+    for arm in ("a", "b"):
+        fresh()
+        refusals = []
+        real_close = View.close
+
+        def refusing(self, on_close=None, _arm=arm):
+            if (self.file_name() or "").endswith("refused %s.pdf" % _arm) \
+                    and not self.settings().get("pdf_pane_path") \
+                    and (_arm == "b" or not refusals):
+                refusals.append(self.id())
+                if on_close is not None:
+                    on_close(False)
+                return
+            return real_close(self, on_close)
+        View.close = refusing
+        try:
+            del STATUS[:]
+            path, tab_, state = opens("refused %s.pdf" % arm, "a click")
+            native = NATIVE[-1]
+            run_for(300)
+        finally:
+            View.close = real_close
+        lines = [m for m in STATUS if "could not take" in m]
+        if arm == "a":
+            check("row 112 (a) refused at the tick, taken at its on_load: one "
+                  "tab, no line", len(refusals) == 1 and native.closed
+                  and len(tabs_of(path)) == 1 and not lines,
+                  repr((refusals, native.closed, lines)))
+            if tabs_of(path):
+                wait_for(lambda: loaded(tabs_of(path)[0]))
+        else:
+            check("row 112 (b) refused twice: the line once, Sublime's view "
+                  "stays, not scratch, its bytes", len(refusals) == 2
+                  and not native.closed and len(lines) == 1
+                  and not native.is_scratch() and native.size() > 0
+                  and not tabs_of(path),
+                  repr((refusals, native.closed, lines, native.is_scratch())))
+        run_for(200)
 
 
 # ------------------------------------------------------------------------ run

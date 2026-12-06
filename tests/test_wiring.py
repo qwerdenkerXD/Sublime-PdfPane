@@ -5686,8 +5686,12 @@ class TestAdoptInPlace(unittest.TestCase):
         cleared at an activation, read at take_over's hold."""
         self.assertIn("side_bar_keys(window, True)",
                       _code(self.PANE["PdfPaneListener.on_window_command"]))
-        self.assertIn("side_bar_keys(view.window(), True)",
-                      _code(self.PANE["PdfPaneListener.on_deactivated"]))
+        deactivated = _code(self.PANE["PdfPaneListener.on_deactivated"])
+        self.assertIn("side_bar_keys(window, True)", deactivated)
+        # Review F1: only while another view is in front.
+        self.assertLess(deactivated.index(
+            "if front is not None and front.id() != view.id():"),
+            deactivated.index("side_bar_keys(window, True)"))
         activated = _code(self.PANE["PdfPaneListener.on_activated"])
         self.assertLess(activated.index("side_bar_keys("),
                         activated.index("preview_made_tab(view)"))
