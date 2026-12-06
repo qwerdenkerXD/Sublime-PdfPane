@@ -53,6 +53,7 @@ verify.pdf made by `mutool run` (as save_text_probe's).
     D=$(mktemp -d); ln -s "$PWD" "$D/PdfPane"; cp tools/harness/*.py "$D/"
     cd "$D" && PYTHONDONTWRITEBYTECODE=1 python3 count_probe.py [R1 R6 ...]
 """
+import gc
 import os
 import re
 import shutil
@@ -563,23 +564,34 @@ try:
               "%s; keystroke start_search median %.1f max %.1f ms" % (
                   total_of(v), statistics.median(ui), max(ui)))
         lags, seen, results = [], 0, set()
-        for i in range(8):
-            v.start_search("e" if i % 2 == 0 else "the", F(), page=0)
-            settle(v, lambda: bool(v._count_inflight), 60, 0.005)
-            time.sleep(0.1)
-            if not v._count_inflight:
-                continue
-            seen += 1
-            key = clk()
-            # A query with no match: the walk asks no page, so only
-            # start_search's own teardown can end the old read.
-            v.start_search("zqxj" if i % 2 == 0 else "qzjx", F(), page=0)
-            settle(v, lambda: any(r[0] < key < r[1] for r in reads), 30,
-                   0.001)
-            for r in reads:
-                if r[0] < key < r[1]:
-                    lags.append((r[1] - key) * 1000)
-                    results.add(r[4])
+        # A full (gen-2) collection landing inside a timed key cost key 1
+        # 88-107 ms in some runs, ~20 ms without it, on e958f32, 60ab282
+        # and 8008984 alike (~/.claude-scratch/pdfpane/r6/): the heap's
+        # garbage is collected first and the survivors frozen out of the
+        # collector until the keys are timed.
+        gc.collect()
+        gc.freeze()
+        try:
+            for i in range(8):
+                v.start_search("e" if i % 2 == 0 else "the", F(), page=0)
+                settle(v, lambda: bool(v._count_inflight), 60, 0.005)
+                time.sleep(0.1)
+                if not v._count_inflight:
+                    continue
+                seen += 1
+                key = clk()
+                # A query with no match: the walk asks no page, so only
+                # start_search's own teardown can end the old read.
+                v.start_search("zqxj" if i % 2 == 0 else "qzjx", F(),
+                               page=0)
+                settle(v, lambda: any(r[0] < key < r[1] for r in reads), 30,
+                       0.001)
+                for r in reads:
+                    if r[0] < key < r[1]:
+                        lags.append((r[1] - key) * 1000)
+                        results.add(r[4])
+        finally:
+            gc.unfreeze()
         check("R6 [pgf] a key ends the read in flight within 50 ms",
               seen >= 6 and len(lags) == seen and max(lags) < 50
               and results == {"cancelled"},
