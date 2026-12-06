@@ -24,7 +24,7 @@ the groups named and puts the keyboard on the first sheet of the first
 group changed, the harsh reading of Q-SG), and the REAL code of each
 route. Faked beyond that, in FS6 only: plain_view (the clean Sublime view
 is given), drop_preview_clones (none), unlock (no password asked) and
-adopt_loaded (recorded, not run) -- the row is about the focus line in
+take_over (recorded, not run) -- the row is about the focus line in
 _open_named's proceed, which runs for real.
 
 OpenWindow adds `open_file` as the dev rig measured it on 4215 and 4213,
@@ -241,20 +241,20 @@ def _():
 def _():
     """PdfPane: Open (or the side bar's) on a PDF open as Sublime's own
     view, hidden behind .tex | bib (_open_named's proceed, design 2.4):
-    that view joins the pair with the keyboard before it is adopted.
-    Master: the pair collapses to it. Faked: plain_view, drop_preview_
-    clones, unlock, adopt_loaded (see the docstring). Revert: proceed's
-    plain focus_view."""
+    that view joins the pair with the keyboard before it is taken over
+    (take_over: the take-over design 2.1, the entry). Master: the pair
+    collapses to it. Faked: plain_view, drop_preview_clones, unlock,
+    take_over (see the docstring). Revert: proceed's plain focus_view."""
     window = TabWindow()
     plain = MP.PdfTab()
     window.add(plain, 0)
     tex, bib = hide_behind_pair(window)
     adopted = []
-    saved = (V.plain_view, V.drop_preview_clones, P.unlock, P.adopt_loaded)
+    saved = (V.plain_view, V.drop_preview_clones, P.unlock, P.take_over)
     V.plain_view = lambda w, name, closing=(): sublime.fresh(plain)
     V.drop_preview_clones = lambda w, name: ()
     P.unlock = lambda w, path, proceed: proceed(None)
-    P.adopt_loaded = lambda view, path, password=None: adopted.append(
+    P.take_over = lambda view, path, password=None: adopted.append(
         (window.focused is plain, selection(window)))
     try:
         P.PdfPaneOpenCommand(window)._open_named(
@@ -262,12 +262,12 @@ def _():
         sublime.drain()
         at_adopt = adopted[0] if adopted else (None, set())
         check("FS6 Open on the hidden plain view: it joins .tex | bib with "
-              "the keyboard, then is adopted",
+              "the keyboard, then is taken over",
               at_adopt[0] is True
               and {tex.id(), bib.id(), plain.id()} <= at_adopt[1],
               "at adopt=%s" % (at_adopt,))
     finally:
-        V.plain_view, V.drop_preview_clones, P.unlock, P.adopt_loaded = saved
+        V.plain_view, V.drop_preview_clones, P.unlock, P.take_over = saved
 
 
 @row("FS7")

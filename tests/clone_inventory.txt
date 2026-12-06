@@ -109,8 +109,6 @@ core/findui.py:2414	Prompt.typed	timer.any	lambda: self._search(gen, text)	N	not
 core/host.py:86	set_timeout	timer.any	_live(callback, _late_line(late_line))	N	the generation's timer wrapper: no view
 core/host.py:90	set_timeout_async	timer.any	_live(callback, _late_line(late_line))	N	the generation's timer wrapper: no view
 core/pdfpane.py:215	_check_password	timer.any	answer	N	pwfocus: window or ask
-core/pdfpane.py:255	open_natively	settings.key	pdf_pane_previewed	T	a Sublime view's own marks (native opening)
-core/pdfpane.py:257	open_natively	settings.key	pdf_pane_declined	T	a Sublime view's own marks (native opening)
 core/pdfpane.py:281	preview_made_tab	settings.key	pdf_pane_previewed	T	a Sublime view's own marks (native opening)
 core/pdfpane.py:282	preview_made_tab	settings.key	pdf_pane_previewed	T	a Sublime view's own marks (native opening)
 core/pdfpane.py:349	to_sublime	active_view	window.active_view	P	the focus recorded, any view
@@ -935,7 +933,6 @@ core/viewer.py:16043	_sleep	settings.key	pdf_pane_identity	T	the keyed view's re
 core/viewer.py:16065	asleep_of	VIEWERS.direct	VIEWERS.values	B	every Viewer, by design
 core/viewer.py:2661	read_sight	id.keyed	live_ids.add	N	S's reading of every open view (#4): the windows' state, not a Viewer's
 core/viewer.py:2664	read_sight	x.view	sheet.view	N	S's reading of the sheets in sight (#4): the windows' state, not a Viewer's
-core/pdfpane.py:285	open_natively	timer.view	lambda: _close_binary(view)	N	the byte view Sublime opened, closed on the next turn (AS-12): no Viewer's view; _close_binary checks is_valid and is_dirty at run
 core/viewer.py:18509	consider_boxes	VIEWERS.direct	VIEWERS.get	T	R-BOX: the pending Viewer still the one registered for its tab
 core/viewer.py:18509	consider_boxes	id.keyed	VIEWERS.get	T	R-BOX: the pending Viewer still the one registered for its tab
 core/viewer.py:18516	consider_boxes	x.view	viewer.view.buffer_id	B	R-BOX: any view of the buffer in front counts (a clone too, F11); the modal is about the buffer
@@ -954,9 +951,7 @@ core/pdfpane.py:556	reopen_asked	settings.key	pdf_pane_path	T	pdf_pane_path name
 core/pdfpane.py:583	_defer	settings.key	pdf_pane_path	T	pdf_pane_path names the keyed view, by design
 core/pdfpane.py:614	reopen_now	settings.key	pdf_pane_path	T	pdf_pane_path names the keyed view, by design
 core/pdfpane.py:626	reopen_now	id.keyed	in in_group	B	R-REOPEN: the sheets selected in the tab's group, held for the restore (every view of the buffer closes)
-core/pdfpane.py:637	reopen_now	active_view	each.active_view	P	R-REOPEN: each touched window's focus, held and restored (V3)
 core/pdfpane.py:671	reopen_now	id.keyed	V.VIEWERS.pop	T	the keyed view, on purpose: save net, hand-over, marks' state, loading (one key per buffer)
-core/pdfpane.py:700	reopen_now	id.keyed	in closed_sheets	B	R-REOPEN: the buffer's other views, closed by the reopen (his "the first option")
 core/pdfpane.py:705	reopen_now	id.keyed	in closed_ids	B	R-REOPEN: the buffer's other views, closed by the reopen (his "the first option")
 core/pdfpane.py:729	reopen_now	for_view	V.for_view(tab)	T	the keyed view, on purpose: save net, hand-over, marks' state, loading (one key per buffer)
 core/pdfpane.py:748	counted_for_pick	for_view	V.for_view(view)	T	the keyed view, on purpose: save net, hand-over, marks' state, loading (one key per buffer)
@@ -985,3 +980,26 @@ core/viewer.py:18862	reopen_refused_now	settings.key	pdf_pane_path	T	pdf_pane_pa
 core/pdfpane.py:749	counted_for_pick	id.keyed	in seen	T	the pick box counts each keyed view once, however many windows list it
 core/pdfpane.py:752	counted_for_pick	id.keyed	seen.add	T	the pick box counts each keyed view once, however many windows list it
 core/viewer.py:18925	found_clause	x.view	viewer.view	T	the keyed tab's unwritten marks (view_only_for_marks)
+core/pdfpane.py:306	new_buffer	id.keyed	_wait_for_load.add	N	the take-over's rule 5: a buffer born inside a project command, by buffer id
+core/pdfpane.py:307	new_buffer	timer.any	lambda: _arrived(buffer, PLACE_TICKS)	N	the take-over's posted check, bound to a buffer, never a Viewer's view
+core/pdfpane.py:321	_arrived	timer.any	lambda: _arrived(buffer, ticks - 1)	N	the take-over's posted check, bound to a buffer, never a Viewer's view
+core/pdfpane.py:332	project_command	id.keyed	_in_project_command.discard	N	a window's (or a widget's) state, not a view's
+core/pdfpane.py:334	project_command	id.keyed	_in_project_command.add	N	a window's (or a widget's) state, not a view's
+core/pdfpane.py:335	project_command	timer.any	lambda: _in_project_command.discard(window.id())	N	not bound to a view (a window, the generation, a job, a search generation)
+core/pdfpane.py:343	side_bar_keys	id.keyed	_side_bar_has_keys.add	N	a window's (or a widget's) state, not a view's
+core/pdfpane.py:345	side_bar_keys	id.keyed	_side_bar_has_keys.discard	N	a window's (or a widget's) state, not a view's
+core/pdfpane.py:356	claim	id.keyed	in _taken	N	the take-over (design 2.2, 2.3): a Sublime view of a PDF, never a Viewer's
+core/pdfpane.py:365	claim	settings.key	pdf_pane_path	T	pdf_pane_path names the keyed view, by design
+core/pdfpane.py:371	claim	settings.key	pdf_pane_previewed	T	a Sublime view's own marks (native opening)
+core/pdfpane.py:374	claim	settings.key	pdf_pane_declined	T	a Sublime view's own marks (native opening)
+core/pdfpane.py:401	claim	timer.view	lambda: _close_binary(view)	N	the byte view Sublime opened, closed on the next turn (AS-12): no Viewer's view; _close_binary checks is_valid and is_dirty at run
+core/pdfpane.py:451	take_over	id.keyed	in _side_bar_has_keys	N	a window's (or a widget's) state, not a view's
+core/pdfpane.py:452	take_over	id.keyed	V._carried.pop	T	the keyed view's generation carry, moved to the tab that replaces it (design 2.4, F5)
+core/pdfpane.py:454	take_over	id.keyed	_taken.add	N	the take-over (design 2.2, 2.3): a Sublime view of a PDF, never a Viewer's
+core/pdfpane.py:461	take_over	id.keyed	_taken.discard	N	the take-over (design 2.2, 2.3): a Sublime view of a PDF, never a Viewer's
+core/pdfpane.py:464	take_over	id.keyed	V._carried[id]	T	the keyed view's generation carry, moved to the tab that replaces it (design 2.4, F5)
+core/pdfpane.py:465	take_over	id.keyed	in _refused	N	the take-over (design 2.2, 2.3): a Sublime view of a PDF, never a Viewer's
+core/pdfpane.py:469	take_over	id.keyed	_refused.add	N	the take-over (design 2.2, 2.3): a Sublime view of a PDF, never a Viewer's
+core/viewer.py:16763	hold_place	active_view	each.active_view	P	a swap's hold (R-REOPEN, the take-over): each window's focus, held and restored (V3)
+core/viewer.py:16780	put_in_place	id.keyed	in gone_sheet_ids	B	R-REOPEN: the buffer's other views, closed by the reopen (his "the first option")
+core/viewer.py:16785	put_in_place	id.keyed	in gone_ids	B	R-REOPEN: the buffer's other views, closed by the reopen (his "the first option")

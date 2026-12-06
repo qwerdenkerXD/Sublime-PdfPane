@@ -16751,6 +16751,48 @@ def _new_tab(window, path, transient, add_to_selection):
     return view
 
 
+def hold_place(windows):
+    """The hold of a swap of one view for a new tab (the take-over design
+    2.5; R-REOPEN's step 1): per window, its active view and every group's
+    selected sheets, read before anything moves -- an open collapses them
+    (P5b-sel). [(window, active, sheets)]."""
+    held = []
+    for each in windows:
+        sheets = [sheet for group_at in range(each.num_groups())
+                  for sheet in each.selected_sheets_in_group(group_at)]
+        held.append((each, each.active_view(), sheets))
+    return held
+
+
+def put_in_place(window, new, group, index, held, old_id, old_sheet_id,
+                 gone_ids=(), gone_sheet_ids=()):
+    """The restore of a swap (2.5; R-REOPEN's step 7): `new` at the old
+    view's group and index; each held window's selection with the old sheet
+    replaced by the new one and the closed ones left out; the keyboard on
+    `new` where the old view (or a closed one) had it, else back on the view
+    that had it. The window to bring to the front because a closed view had
+    its keyboard, or None."""
+    window.set_view_index(new, group, index)
+    front = None
+    for each, active, sheets in held:
+        keep = [new.sheet() if old_sheet_id is not None
+                and sheet.id() == old_sheet_id else sheet
+                for sheet in sheets if sheet.id() not in gone_sheet_ids]
+        if keep:
+            each.select_sheets(keep)
+        if active is None:
+            continue
+        if active.id() == old_id or active.id() in gone_ids:
+            # The new tab stands in for the old view; a held view that was
+            # closed gives way to it, and its window comes to the front.
+            window.focus_view(new)
+            if active.id() in gone_ids:
+                front = window
+        elif live(active):
+            each.focus_view(active)
+    return front
+
+
 def _open_kept(window, path, transient, on_ready, password,
                add_to_selection, keep):
     """_open_pdf with R-REOPEN's `keep` (its docstring): the new view."""
@@ -16914,9 +16956,11 @@ def retry_on_activation(view):
 _tried = set()
 
 
-def loaded_keyed(view):
+def loaded_keyed(view, take=None):
     """The save net's synchronous on_load for a keyed view with no Viewer:
-    native opening v2.1's rules 2a and 2b, shipped with the save net (Q5)."""
+    native opening v2.1's rules 2a and 2b, shipped with the save net (Q5).
+    `take(view, path, keys=...)`: pdfpane.take_over, for a keyed tab whose
+    buffer Sublime read from the PDF itself (the take-over design 2.4)."""
     if not view.settings().get("pdf_pane_path") or for_view(view) is not None:
         return
     judge_restored(view)
@@ -16926,6 +16970,19 @@ def loaded_keyed(view):
         # rebuild_views, a project's -- is restored, never an open of his:
         # its landing owes the find panel's half (findui.viewer_ready).
         path = view.settings().get("pdf_pane_path")
+        if take is not None and read_from_file(view) \
+                and not view.is_dirty() and len(buffer_views(view)) == 1 \
+                and not stuck(view) and not saving(view):
+            # The PDF's bytes, clean and alone (2.4, F5): PdfPane's own tab
+            # in its place with its keys, not page lines written over the
+            # bytes. A stuck tab (S-4: the carry drops SAVE_OPEN) or one
+            # being saved stays in place; a tab with marks never gets here
+            # (keep_dirty made it KEPT_TEXT), nor a kept one (_tried).
+            new = take(view, path, keys=carry_of(view, None))
+            if new is not None:
+                view = new
+                keep_dirty(view)
+            # A refused close (no route measured): attached in place.
         if sys.platform == "win32" and not answered_for(path) \
                 and _sleeps(view):
             # On Windows a tab that sleeps starts no lookup (the tool map's
@@ -20170,13 +20227,6 @@ def drop_preview_clones(window, name):
     return closed
 
 
-
-
-def blank(view):
-    """Empty `view`'s buffer, and leave it read-only: write_buffer's lift."""
-    view.set_read_only(False)
-    view.run_command("pdf_pane_replace", {"text": ""})
-    view.set_read_only(True)
 
 
 def adopt(view, orphan=None, attach_now=True):

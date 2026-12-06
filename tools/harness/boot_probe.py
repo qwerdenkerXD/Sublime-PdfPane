@@ -2920,69 +2920,87 @@ elif ROUTE == "host-typed-after":
           '"BEFORE AFTER"' in said, said)
 
 elif ROUTE == "adopted-late":
-    # Design 2.8, C1 i, on both orders. (1) A .pdf read while discovery runs is adopted at
-    # once, keyed and blank, when a reload stops that generation: its queued
-    # work dies with it, and the new generation's rebuild attaches it: one
-    # Viewer, the same view. (2) One whose prompt he cancelled stays, keyed,
-    # and is the kept tab it is across a reload: asked while in front (2.8, T1,
-    # his Escape's decline ending with the generation), and in no other way. (3) One that fails comes back as Sublime's view,
-    # declined, and no load begins it again.
+    # Design 2.8, C1 i, on both orders, as the take-over left them (its
+    # design 2.1 (2), 2.3): (1) A .pdf read while discovery runs is taken
+    # over at its on_load -- closed, PdfPane's own tab keyed in its place,
+    # nothing blanked or cleared -- and the tab waits for discovery; a
+    # reload stops that generation, and the new one's rebuild attaches it:
+    # one Viewer, on that tab. (2) One whose prompt he cancelled stays,
+    # keyed, and is the kept tab it is across a reload: asked while in front
+    # (2.8, T1, his Escape's decline ending with the generation), and in no
+    # other way. (3) One that fails comes back as Sublime's view, declined,
+    # and no load begins it again.
+    def taken(path, raw):
+        """The tab that took `raw` over: keyed for `path`, not `raw`."""
+        found = [v for v in WIN.views() if v is not raw and v.valid
+                 and v.settings().get("pdf_pane_path") == path]
+        return found[0] if len(found) == 1 else None
+
     V0 = live().viewer
     raw, P3 = raw_pdf("late.pdf")
     with V0._discovery_lock:
         V0._backend = V0._backend_error = None
     sublime_plugin.on_load(raw.id())
     sublime.drain()
-    check("adopted at its on_load: keyed, blanked, cleared; it waits for "
-          "discovery", raw.settings().get("pdf_pane_path") == P3
-          and raw.cleared == 1 and len(V0._discovery_waiters) == 1,
-          (raw.settings().get("pdf_pane_path"), V0._discovery_waiters))
+    tab = taken(P3, raw)
+    check("taken over at its on_load: closed, a tab keyed in its place, "
+          "nothing cleared; it waits for discovery", tab is not None
+          and not raw.valid and raw.cleared == 0
+          and not raw.settings().get("pdf_pane_path")
+          and len(V0._discovery_waiters) == 1,
+          (tab, raw.valid, V0._discovery_waiters))
+    tab = tab or raw
     reload_boot()
-    check("the new generation attaches it: one Viewer, the same view", settle(
-        lambda: loaded_tab(raw), 20)
+    check("the new generation attaches it: one Viewer, on that tab", settle(
+        lambda: loaded_tab(tab), 20)
         and [v.view.id() for v in live().viewer.VIEWERS.values()
-             if v.path == P3] == [raw.id()], raw.valid)
-    # Off and on, a loaded adopted tab: a keyed, named buffer, so the detach
+             if v.path == P3] == [tab.id()], tab.valid)
+    # Off and on, a loaded taken tab: a keyed, named buffer, so the detach
     # applies, and the name comes back (2.8).
     off()
-    check("off: the adopted tab is detached", detached(raw, P3),
-          (raw.file_name(), raw.name()))
+    check("off: the taken tab is detached", detached(tab, P3),
+          (tab.file_name(), tab.name()))
     reload_boot()
-    check("on: given back, its Viewer the same view's", given_back(raw, P3)
-          and settle(lambda: loaded_tab(raw), 20), raw.file_name())
+    check("on: given back, its Viewer the same view's", given_back(tab, P3)
+          and settle(lambda: loaded_tab(tab), 20), tab.file_name())
     raw_e, E = raw_pdf("e.pdf")
     os.unlink(E)
     encrypted("e.pdf")
     WIN.front = raw_e
     sublime_plugin.on_load(raw_e.id())
+    tab_e = taken(E, raw_e) or raw_e
+    WIN.front = tab_e                       # the tab in its place, in front
     check("e.pdf is asked in place, in front", settle(
         lambda: WIN.panel is not None and "e.pdf" in WIN.panel["caption"],
         10), WIN.panel and WIN.panel["caption"])
     WIN.escape()
-    check("Escape keeps the tab", raw_e.valid)
+    check("Escape keeps the tab", tab_e.valid and tab_e is not raw_e)
     WIN.front = None
     # Up to 5 s for a prompt: a re-ask would come from its probe's thread.
     said = console(lambda: (reload_boot(), settle(loaded), settle(
         lambda: WIN.panel is not None, 5)))
     check("after a reload, not in front: the kept e.pdf is not asked",
           WIN.panel is None and "password to e.pdf" not in said
-          and raw_e.settings().get("pdf_pane_path") == E,
+          and tab_e.settings().get("pdf_pane_path") == E,
           WIN.panel and WIN.panel["caption"])
-    WIN.front = raw_e
+    WIN.front = tab_e
     reload_boot()
     check("Escape in front, then a reload: in front, it is asked again", settle(
         lambda: WIN.panel is not None and "e.pdf" in WIN.panel["caption"], 10)
-        and raw_e.valid, WIN.panel and WIN.panel["caption"])
+        and tab_e.valid, WIN.panel and WIN.panel["caption"])
     WIN.escape()
     WIN.front = None
     raw_x, PX = raw_pdf("broken.pdf")
     plant_not_a_pdf(PX, "this is not a PDF\n")
-    said = console(lambda: (sublime_plugin.on_load(raw_x.id()), settle(
-        lambda: not raw_x.valid, 10)))
+    holder = []
+    said = console(lambda: (sublime_plugin.on_load(raw_x.id()),
+                            holder.append(taken(PX, raw_x)), settle(
+        lambda: holder[0] is not None and not holder[0].valid, 10)))
     reopened = [v for v in WIN.views() if v.file_name() == PX]
-    check("a failed adoption says why, and Sublime's view comes back, declined",
-          "could not open" in said and "broken.pdf" in said and not raw_x.valid
-          and len(reopened) == 1
+    check("a failed take-over says why, and Sublime's view comes back, "
+          "declined", "could not open" in said and "broken.pdf" in said
+          and not raw_x.valid and holder[0] is not None
+          and not holder[0].valid and len(reopened) == 1
           and reopened[0].settings().get("pdf_pane_declined"), said[-300:])
     sublime_plugin.on_load(reopened[0].id())
     said = console(lambda: (reload_boot(), settle(loaded), settle(

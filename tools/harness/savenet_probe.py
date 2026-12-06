@@ -8410,7 +8410,8 @@ def _():
     # original's Viewer unchanged. (b) The original closed first (the heir
     # keyed), then a save and its read: the heir stays. (c) The control: a
     # .pdf opened as text, no PdfPane view of its buffer, becomes PdfPane's
-    # and its binary tab closed. Revert: today's `pdf_pane` test alone
+    # in its own tab at the binary view's place, the binary view closed (the
+    # take-over, its design 2.1 (2)). Revert: today's `pdf_pane` test alone
     # ((a) the clone closed; (b) a fresh tab).
     for case in ("(a) a clone", "(b) the heir"):
         reset()
@@ -8448,13 +8449,14 @@ def _():
     buf.state = ("read", path)
     binary = View(buf, WIN)
     L.on_load(binary)
-    wait_for(lambda: loaded(binary))
-    run_for(1500)
     pdfpane = [v for v in WIN.views_ if v.valid
                and v.settings().get("pdf_pane_path") == path]
-    check("row 212 (c): a .pdf opened as text becomes PdfPane's, in the same "
-          "tab", binary.valid and pdfpane == [binary]
-          and V.for_view(binary) is not None,
+    wait_for(lambda: pdfpane and loaded(pdfpane[0]))
+    run_for(1500)
+    check("row 212 (c): a .pdf opened as text becomes PdfPane's, in its own "
+          "tab; the binary view closed", not binary.valid
+          and len(pdfpane) == 1 and pdfpane[0] is not binary
+          and V.for_view(pdfpane[0]) is not None,
           "valid=%s pdfpane tabs=%d" % (binary.valid, len(pdfpane)))
 
 

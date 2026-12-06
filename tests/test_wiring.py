@@ -3343,6 +3343,11 @@ class TestTheKeptTab(unittest.TestCase):
                       "(reopen_views), after its buffer is made scratch; "
                       "the tab itself closes as tab.close(closed), its "
                       "marks carried (carry_of) onto the tab it opens",
+        "take_over": "a view of a .pdf it opens again as PdfPane's tab: "
+                     "unkeyed and loading (no edit can be in it) or "
+                     "adoptable, scratch first; keyed only from "
+                     "loaded_keyed, clean, alone, holding the PDF's bytes, "
+                     "its keys carried",
     }
 
     def everything(self):
@@ -3553,7 +3558,7 @@ class TestTheKeptTab(unittest.TestCase):
         self.assertLess(body.index("viewer.ensure_buffer()"),
                         body.index("V.read_back_done(view)"))
         self.assertLess(body.index("V.read_back_done(view)"),
-                        body.index("V.loaded_keyed(view)"))
+                        body.index("V.loaded_keyed(view, take=take_over)"))
 
     def test_a_read_back_needs_a_viewer(self):
         for name in ("read_back", "read_back_in_flight"):
@@ -3717,12 +3722,21 @@ class TestOneEntryModule(unittest.TestCase):
     def test_no_core_listener_needs_the_loaders_on_init(self):
         """load_module synthesizes on_init / on_new_buffer only for listeners
         whose module is the one loaded (plugin_module_for_obj): boot, never
-        core. A listener in core/ that wanted them would never get them."""
+        core. A listener in core/ that wanted them would never get them.
+        One exception, by design: the take-over's on_new_buffer (its design
+        2.1 (1), R2) wants only the live event and Sublime start's replay
+        (on_init(None)); a reload's replay never reaches it, and it needs
+        none (a read in flight is taken at its on_load)."""
         for name in _core_files():
             for node in _functions(_tree(name)):
+                if (name, node.name) == ("pdfpane.py", "on_new_buffer"):
+                    continue
                 self.assertNotIn(node.name, ("on_init", "on_new_buffer",
                                              "on_new_buffer_async"),
                                  "%s defines %s" % (name, node.name))
+        defined = [node.name for node in _functions(_tree("pdfpane.py"))
+                   if node.name == "on_new_buffer"]
+        self.assertEqual(defined, ["on_new_buffer"])
 
 
 class TestGenerationsStayApart(unittest.TestCase):
@@ -4993,6 +5007,14 @@ STATE = {
                 "PdfPaneListener.HOLDS": "constant",
                 "_FIND_UNSUPPORTED": "constant", "_FONT_COMMANDS": "constant",
                 "_MENU_TARGET": "restart", "_offered_disable": "restart",
+                # The take-over (its design 2.2, 2.3): the views taken or
+                # refused, the buffers born in a project command, the
+                # windows inside one and those whose side bar has the
+                # keyboard. A reload starts with none: a closed view is
+                # never live, and the next event sets each again.
+                "_taken": "restart", "_refused": "restart",
+                "_wait_for_load": "restart", "_in_project_command": "restart",
+                "_side_bar_has_keys": "restart",
                 # Filled at a Close Selected's on_window_command and taken
                 # at its post-command, inside one sync command: no reload
                 # comes between.
@@ -5585,18 +5607,96 @@ class TestTheSurvivorWaitsForTheRead(unittest.TestCase):
 
 
 class TestAdoptInPlace(unittest.TestCase):
-    """C1 and C2 (design 2.1, 2.2, 2.3)."""
+    """C2 (design 2.1, 2.2, 2.3 of native opening), and the take-over that
+    replaced C1's adoption in place (~/.claude-scratch/pdfpane/takeover/
+    design.md rev 2; W1)."""
 
     PANE = _defs(_tree("pdfpane.py"))
     VIEWER = _defs(_tree("viewer.py"))
 
-    def test_the_order_of_an_adoption(self):
-        code = _code(self.PANE["adopt_loaded"])
+    def test_w1_the_adoption_in_place_is_gone(self):
+        """W1: no blank and no adopt_loaded anywhere in the package."""
+        for module in _core_files():
+            names = {name.rsplit(".", 1)[-1]
+                     for name in _defs(_tree(module))}
+            self.assertNotIn("blank", names, module)
+            self.assertNotIn("adopt_loaded", names, module)
+            self.assertNotIn("adopt_loaded", _read(module), module)
+        for module in _core_files():
+            self.assertNotIn("V.blank(", _read(module), module)
+
+    def test_w1_on_new_buffer_only_posts(self):
+        """W1: the hook acts on a .pdf name only and only posts: no close is
+        reachable inside it (it fires INSIDE open_file, design 2.1 (1))."""
+        hook = _code(self.PANE["PdfPaneListener.on_new_buffer"])
+        self.assertIn("new_buffer(buffer)", hook)
+        code = _code(self.PANE["new_buffer"])
+        self.assertLess(code.index("if not _is_pdf_name(name):"),
+                        code.index("sublime.set_timeout("))
+        self.assertIn("sublime.set_timeout(lambda: _arrived(buffer, "
+                      "PLACE_TICKS), 0)", code)
+        refs = _sync_refs(self.PANE["new_buffer"])
+        for name in ("close", "claim", "take_over", "_arrived",
+                     "_close_binary"):
+            self.assertNotIn(name, refs, name)
+        self.assertIn("name.lower().endswith('.pdf')",
+                      _code(self.PANE["_is_pdf_name"]))
+
+    def test_w1_placed_is_a_window_and_a_sheet(self):
+        """R3: a transient sheet's index is -1, so "placed" never reads it."""
+        code = _code(self.PANE["_arrived"])
+        self.assertIn("view.window() is not None and view.sheet() is not "
+                      "None", code)
+        self.assertNotIn("get_view_index", code)
+        self.assertIn("claim(placed[0], 'early')", code)
+
+    def test_w1_take_over_marks_taken_and_scratch_before_the_close(self):
+        code = _code(self.PANE["take_over"])
         at = [code.index(step) for step in (
-            "view.set_scratch(True)", "V.blank(view)",
-            "view.clear_undo_stack()", "V.prepare_view(view, path)",
-            "V.with_backend_for(path, go)")]
+            "window.get_view_index(view)", "V.hold_place([window])",
+            "window.id() in _side_bar_has_keys", "_taken.add(view.id())",
+            "view.set_scratch(True)", "view.close(closed)")]
         self.assertEqual(at, sorted(at))
+        self.assertNotIn("pdf_pane_declined", code)       # R4: no mark
+        closed = code[code.index("def closed"):code.index("view.close(closed)")]
+        at = [closed.index(step) for step in (
+            "V._new_tab(window, path, False, joins)",
+            "V.prepare_view(new, path)", "V.put_in_place(",
+            "reader.bring_to_front()", "window.run_command('focus_side_bar')")]
+        self.assertEqual(at, sorted(at))
+        # Attach last, after the placement (_sleeps reads where it is).
+        self.assertLess(code.index("view.close(closed)"),
+                        code.index("V.with_backend_for(path, go)"))
+        for name in ("set_encoding", "read_back", "clear_undo_stack",
+                     "blank", "set_name"):
+            self.assertNotIn(name, _refs(self.PANE["take_over"]), name)
+
+    def test_w1_activation_returns_after_a_promotion_take(self):
+        """R7/F4: the rest of on_activated never runs on the closed view."""
+        code = _code(self.PANE["PdfPaneListener.on_activated"])
+        test = "if preview_made_tab(view) is not None and (not V.live(view)):"
+        self.assertIn(test, code)
+        self.assertLess(code.index(test), code.index("findui.note_active(view)"))
+        self.assertLess(code.index(test), code.index("V.activated(view)"))
+        self.assertIn("return claim(view, 'promoted')",
+                      _code(self.PANE["preview_made_tab"]))
+
+    def test_w1_the_side_bar_flag(self):
+        """R6 (tk-sb2): set at focus_side_bar and a non-widget deactivation,
+        cleared at an activation, read at take_over's hold."""
+        self.assertIn("side_bar_keys(window, True)",
+                      _code(self.PANE["PdfPaneListener.on_window_command"]))
+        self.assertIn("side_bar_keys(view.window(), True)",
+                      _code(self.PANE["PdfPaneListener.on_deactivated"]))
+        activated = _code(self.PANE["PdfPaneListener.on_activated"])
+        self.assertLess(activated.index("side_bar_keys("),
+                        activated.index("preview_made_tab(view)"))
+
+    def test_w1_rule_5_s_bracket(self):
+        for hook, post in (("on_window_command", "False"),
+                           ("on_post_window_command", "True")):
+            self.assertIn("project_command(window, command_name, post=%s)"
+                          % post, _code(self.PANE["PdfPaneListener." + hook]))
 
     def test_one_clear_undo_stack_in_the_package(self):
         sites = [(module, name) for module in _core_files()
@@ -5604,32 +5704,49 @@ class TestAdoptInPlace(unittest.TestCase):
                  if "clear_undo_stack" in _refs(node)]
         # And Find All's panel, after each write of its own (find-all 0.5,
         # M3): undo cannot reach a read-only panel, and the cleared stack
-        # is the insurance for the moment each write lifts read-only.
-        self.assertEqual(sites, [("matches.py", "List._write"),
-                                 ("pdfpane.py", "adopt_loaded")])
+        # is the insurance for the moment each write lifts read-only. The
+        # take-over's tab is a new buffer, with no undo.
+        self.assertEqual(sites, [("matches.py", "List._write")])
 
-    def test_an_adoption_names_no_tab_and_reads_nothing_back(self):
-        refs = _refs(self.PANE["adopt_loaded"])
-        for name in ("set_name", "name_tab", "set_encoding", "read_back",
-                     "new_file", "focus_view", "select_sheets"):
-            self.assertNotIn(name, refs)
-
-    def test_the_guards_in_their_order(self):
-        code = _code(self.PANE["open_natively"])
+    def test_the_rules_in_their_order(self):
+        """claim keeps open_natively's order (2.2)."""
+        code = _code(self.PANE["claim"])
         at = [code.index(step) for step in (
-            "name.lower().endswith('.pdf')", "pdf_pane_declined",
-            "auto_open_pdfs", "V.adoptable(view)", "V.find_view(window, name)",
-            "V.no_renderer_for(name)", "adopt_loaded(view, name)")]
+            "_is_pdf_name(name)", "not V.live(view)", "view.id() in _taken",
+            "at == 'early' and (not loading)", "get('pdf_pane_path')",
+            "sheet.is_transient()", "pdf_pane_declined", "auto_open_pdfs",
+            "view.buffer_id() in _wait_for_load",
+            "len(V.buffer_views(view)) > 1", "view.is_dirty()",
+            "V.adoptable(view)", "V.find_view(window, name)",
+            "V.no_renderer_for(name)", "take_over(view, name)")]
         self.assertEqual(at, sorted(at))
+        self.assertEqual(_code(self.PANE["open_natively"]).count(
+            "claim(view, 'load')"), 1)
 
     def test_a_keyed_view_never_reaches_it(self):
         code = _code(self.PANE["PdfPaneListener.on_load"])
-        self.assertLess(code.index("V.loaded_keyed(view)"),
+        self.assertLess(code.index("V.loaded_keyed(view, take=take_over)"),
                         code.index("open_natively(view)"))
         self.assertIn("view.settings().get('pdf_pane_path')", code)
 
+    def test_the_keyed_take_s_gates_in_loaded_keyed_s_order(self):
+        """2.4, F5: judge_restored, keep_dirty, the _tried gate, then the
+        take only for a clean, alone, unstuck, unsaving view of the bytes."""
+        code = _code(self.VIEWER["loaded_keyed"])
+        at = [code.index(step) for step in (
+            "judge_restored(view)", "keep_dirty(view)",
+            "view.id() not in _tried", "read_from_file(view)",
+            "not view.is_dirty()", "len(buffer_views(view)) == 1",
+            "not stuck(view)", "not saving(view)",
+            "take(view, path, keys=carry_of(view, None))")]
+        self.assertEqual(at, sorted(at))
+        take = _code(self.PANE["take_over"])
+        self.assertLess(take.index("carried = V._carried.pop(view.id(), "
+                                   "None)"), take.index("view.close(closed)"))
+        self.assertIn("V._carried[new.id()] = carried", take)
+
     def test_failure_reads_live_never_is_valid(self):
-        for name in ("_adoption_failed", "adopt_loaded"):
+        for name in ("_adoption_failed", "take_over"):
             refs = _refs(self.PANE[name])
             self.assertIn("live", refs, name)
             self.assertNotIn("is_valid", refs, name)
@@ -5670,13 +5787,14 @@ class TestAdoptInPlace(unittest.TestCase):
 
     def test_the_entry_adopts_through_plain_view_only(self):
         """Design 2.4, option C: open_at untouched; only the entry adopts, the
-        prompt first, the focus only in proceed, plain_view asked again."""
+        prompt first, the focus only in proceed, plain_view asked again. The
+        take-over's callers: claim, the entry, loaded_keyed (passed in)."""
         callers = {name for name, node in self.PANE.items()
-                   if "adopt_loaded" in _refs(node)
-                   and name != "adopt_loaded"}
-        self.assertEqual(callers, {"open_natively",
-                                   "PdfPaneOpenCommand._open_named"})
-        self.assertNotIn("adopt_loaded", _refs(self.PANE["open_at"]))
+                   if "take_over" in _refs(node)
+                   and name != "take_over"}
+        self.assertEqual(callers, {"claim", "PdfPaneOpenCommand._open_named",
+                                   "PdfPaneListener.on_load"})
+        self.assertNotIn("take_over", _refs(self.PANE["open_at"]))
         code = _code(self.PANE["PdfPaneOpenCommand._open_named"])
         self.assertEqual(code.count("V.plain_view(window, name, closing)"), 2)
         self.assertLess(code.index("def proceed"),
@@ -5724,18 +5842,19 @@ class TestAdoptInPlace(unittest.TestCase):
 
     def test_a_transient_sheet_is_asked_first_and_waits(self):
         """Design 2.7: before N2 and N3; its activation is the marked view's only,
-        and runs the same rules."""
-        code = _code(self.PANE["open_natively"])
+        and runs the same rules; the tick marks it too (the take-over 2.1 (3))."""
+        code = _code(self.PANE["claim"])
         self.assertLess(code.index("sheet.is_transient()"),
                         code.index("pdf_pane_declined"))
+        self.assertLess(code.index("at == 'early' and (not loading)"),
+                        code.index("set('pdf_pane_previewed', True)"))
         made = _code(self.PANE["preview_made_tab"])
         self.assertLess(made.index("get('pdf_pane_previewed')"),
                         made.index("erase('pdf_pane_previewed')"))
         self.assertLess(made.index("erase('pdf_pane_previewed')"),
                         made.index("os.path.isfile("))
         self.assertLess(made.index("os.path.isfile("),
-                        made.index("open_natively(view)"))
-        self.assertNotIn("adopt_loaded", _refs(self.PANE["preview_made_tab"]))
+                        made.index("return claim(view, 'promoted')"))
         self.assertIn("preview_made_tab(view)",
                       _code(self.PANE["PdfPaneListener.on_activated"]))
 
@@ -8064,13 +8183,13 @@ class TestToolMap(unittest.TestCase):
         Revert: a reader back on V.backend()."""
         pane = _defs(_tree("pdfpane.py"))
         viewer = _defs(_tree("viewer.py"))
-        for name in ("unlock", "_ask", "adopt_loaded"):
+        for name in ("unlock", "_ask", "take_over"):
             code = _code(pane[name])
             self.assertIn("V.backend_for(path)", code, name)
             self.assertIn("V.with_backend_for(path,", code, name)
             self.assertNotIn("V.backend()", code, name)
         self.assertIn("V.no_renderer_for(name)",
-                      _code(pane["open_natively"]))
+                      _code(pane["claim"]))
         for name in ("_open_pdf", "attach"):
             code = _code(viewer[name])
             self.assertIn("backend_for(path)", code, name)

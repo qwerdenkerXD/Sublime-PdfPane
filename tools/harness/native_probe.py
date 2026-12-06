@@ -21,7 +21,23 @@ in order to fail (F5). native-open/build/reverts_table.py runs them:
   * groups and the selection: open_file takes the focus, collapses its group's
     selection and raises its window, set_view_index collapses it too (P5, P18);
     select_sheets sets every group's (P5b-sel); an open dismisses a quick panel
-    (W4).
+    (W4);
+  * the take-over's (~/.claude-scratch/pdfpane/takeover/design.md rev 2, 5;
+    tk-ev x3, tk-proto, tk-ws, tk-sb2, 4215): P-NB, on_new_buffer INSIDE every
+    open, the view in buffer.views() with a sheet and no window, and a posted
+    tick before the read ends; a transient sheet's get_view_index is (group,
+    -1) (R3); the start replays on_new_buffer for every buffer, a plugin reload
+    nothing (R2). P-ACT, per arm: a click, double click, ctrl+click, right
+    click, shift+click below, File > Open and a plugin's open_file activate
+    the view after the tick, still loading; a shift+click above never; a Goto
+    preview not until Enter; PdfPane's own open_file (to_sublime, Open as
+    Text) inside the call; new_file activates its tab inside the call.
+    P-STOP: a close stops a large file's read (no on_load); a small file's
+    read may still bring on_load to the closed view (window None). P-WS: a
+    project's scratch PdfPane tab comes back from the workspace's own copy:
+    keyed, loading, then on_load with its page lines, never the PDF's bytes.
+    The side bar's keyboard (KEYBOARD): new_file and focus_view take it,
+    focus_side_bar gives it to the side bar (tk-sb, tk-sb2).
 
     D=$(mktemp -d); ln -s "$PWD" "$D/PdfPane"; cp tools/harness/*.py "$D/"
     cd "$D" && python3 native_probe.py [ROW ...]
@@ -68,6 +84,7 @@ def _close(self, on_close=None):
     """R17 and P5b: on_pre_close, gone from its window and buffer, is_valid()
     still True, then its callback inside the call. NO-LONE: the window goes if
     the callback left nothing in it."""
+    CALLS.append(("close", self.id(), self.is_loading()))
     L.on_pre_close(self)
     if self in self.win.views_:
         self.win.views_.remove(self)
@@ -87,15 +104,19 @@ def _close(self, on_close=None):
 
 
 def _window(self):
-    return None if self.closed or not self.valid else self.win
+    # P-NB: inside on_new_buffer the view has a sheet and no window.
+    return None if self.closed or not self.valid or not self.placed \
+        else self.win
 
 
 View.closed = False
+View.placed = True
 View.set_name = _set_name
 View.close = _close
 View.window = _window
 
 CALLS = []                      # what an adoption does to its view, in order
+REPLACED = []                   # the views a pdf_pane_replace ran in
 _scratch, _run, _clear = View.set_scratch, View.run_command, View.clear_undo_stack
 
 
@@ -107,6 +128,7 @@ def _noted_scratch(self, flag):
 def _noted_run(self, name, args=None):
     if name == "pdf_pane_replace":
         CALLS.append(("replace", (args or {}).get("text")))
+        REPLACED.append(self.id())
         self.semi = self.transient = False      # an edit promotes (P1)
     return _run(self, name, args)
 
@@ -125,11 +147,19 @@ _new_file, _focus = Win.new_file, Win.focus_view
 
 def _noted_new_file(self, flags=0):
     WINDOW_CALLS.append("new_file")
-    return _new_file(self, flags)
+    view = _new_file(self, flags)
+    # P-ACT: new_file activates its tab inside the call, and takes the
+    # keyboard from the side bar (tk-sb: the take's new_file ended the
+    # browse; design 2.1 (3), 2.3 step 6).
+    KEYBOARD[0] = view
+    if L is not None:
+        L.on_activated(view)
+    return view
 
 
 def _noted_focus(self, view):
     WINDOW_CALLS.append("focus_view")
+    KEYBOARD[0] = view
     # A sheet not selected becomes the selection of its group (P5).
     if view.id() not in _groups(self).get(view.group, []):
         _groups(self)[view.group] = [view.id()]
@@ -148,6 +178,9 @@ def _in_group(self, group):
 
 
 def _get_view_index(self, view):
+    if view.transient:
+        # R3 (MEASURED, tk-proto log): a transient sheet answers (group, -1).
+        return view.group, -1
     return view.group, _in_group(self, view.group).index(view)
 
 
@@ -225,17 +258,107 @@ def _open_file(self, path, flags=0, group=-1):
     view = View(buf, self)
     view.group = max(group, 0)
     _groups(self)[view.group] = [view.id()]
+    born(view)                          # P-NB: inside the call
+    KEYBOARD[0] = view
+    if L is not None:
+        # P-ACT: PdfPane's own open_file (to_sublime, Open as Text) is
+        # activated inside the call (tk-proto: +1.4 ms, inside the command).
+        L.on_activated(view)
 
     def lands():
         if view.valid and not view.closed:
             read_ends(view, as_text_form(read(path)))
             L.on_load(view)
+        else:
+            late_load(view)
     sublime.set_timeout(lands, READ_MS[0])
     return view
 
 
 Win.new_file, Win.focus_view, Win.open_file = (_noted_new_file, _noted_focus,
                                                _open_file)
+
+
+# ------------------------------------------------- the take-over's plants
+
+KEYBOARD = [None]           # a view, or "side bar": where the keys go
+STOPS = [False]             # P-STOP: a close stops the read (a large file)
+WINDOW_COMMANDS = []        # window.run_command calls of PdfPane's
+_model_run_command = Win.run_command
+
+
+def _window_run_command(self, name, args=None):
+    """A window command run by code fires its hooks; focus_side_bar gives
+    the side bar the keyboard (tk-sb2)."""
+    WINDOW_COMMANDS.append(name)
+    if L is not None:
+        L.on_window_command(self, name, args)
+    if name == "focus_side_bar":
+        KEYBOARD[0] = "side bar"
+    result = _model_run_command(self, name, args)
+    if L is not None:
+        L.on_post_window_command(self, name, args)
+    return result
+
+
+Win.run_command = _window_run_command
+
+
+def born(view):
+    """P-NB: Sublime makes the buffer: on_new_buffer, inside the open, the
+    view among buffer.views() with a sheet and no window."""
+    view.placed = False
+    try:
+        hook = getattr(L, "on_new_buffer", None)    # a base has none
+        if hook is not None:
+            hook(_BufferHandle(view.buf))
+    finally:
+        view.placed = True
+
+
+def late_load(view):
+    """P-STOP: the read of a view closed while loading. A large file's stops
+    (no on_load); a small file's may still end, its on_load on the closed
+    view, window() None (tk-proto: s.pdf, +16-34 ms, 3/3)."""
+    if view.closed and view.is_loading() and not STOPS[0]:
+        read_ends(view, as_text_form(read(view.file_name())))
+        L.on_load(view)
+
+
+def start_replay():
+    """P-NB's start arm: a Sublime start replays on_new_buffer for every
+    buffer (4215 on_api_ready -> on_init(None)); a plugin reload replays
+    nothing to PdfPane (R2), so nothing else here calls this."""
+    seen = set()
+    for window in list(sublime._windows):
+        for view in list(window.views_):
+            hook = getattr(L, "on_new_buffer", None)
+            if view.valid and view.buf.bid not in seen and hook is not None:
+                seen.add(view.buf.bid)
+                hook(_BufferHandle(view.buf))
+
+
+def workspace_tab(path, text="\n" * 18, window=None):
+    """P-WS: a project's scratch PdfPane tab coming back from the
+    workspace's own copy (tk-proto project-reopen): a new buffer with its
+    keys, loading; then, ~12 ms later, on_load with its page lines (19
+    characters), never the PDF's bytes. The view."""
+    window = window or WIN
+    buf = Buf(path, "", modified=False, scratch=True)
+    buf.state = ("read", path)
+    buf.read_only = buf.loading = True
+    view = View(buf, window)
+    view.settings().set("pdf_pane", True)
+    view.settings().set("pdf_pane_path", path)
+    born(view)
+
+    def lands():
+        if view.valid and not view.closed:
+            view.buf.text = text
+            view.buf.loading = False
+            L.on_load(view)
+    sublime.set_timeout(lands, 12)
+    return view
 
 
 def prepared_order():
@@ -252,48 +375,101 @@ def fresh():
     reset()
     WIN.groups, WIN.quick_up = 1, False
     WIN.__dict__.pop("selected", None)
-    del CALLS[:], WINDOW_CALLS[:], OPENED[:]
+    del CALLS[:], WINDOW_CALLS[:], OPENED[:], REPLACED[:], BEFORE_TICK[:]
     LONE_LOST[0] = EMPTY_CLOSES[0] = False
     del STARTS[:]
+    KEYBOARD[0] = None
+    STOPS[0] = False
+    del WINDOW_COMMANDS[:], NATIVE[:]
+    for table in ("_side_bar_has_keys", "_in_project_command",
+                  "_wait_for_load"):
+        getattr(P, table, set()).clear()    # (a base without the take-over)
     prepared_order()
 
 
 ARMS = ("a click", "a ctrl+click", "a shift+click below", "a shift+click above",
         "File > Open")
+#: Every arm of design 5 row 93 (tk-ev x3): the side bar's, File > Open, and
+#: a plugin's open_file (flags 0, into group 2, SEMI_TRANSIENT|ADD).
+ALL_ARMS = ARMS + ("a double click", "a right click", "open_file",
+                   "open_file into group 2", "open_file SEMI|ADD")
+#: P-ACT: the arms whose view is activated after the tick, still loading.
+ACTIVATED = ("a click", "a double click", "a ctrl+click", "a right click",
+             "a shift+click below", "File > Open", "open_file",
+             "open_file into group 2", "open_file SEMI|ADD")
+NATIVE = []                 # each open's Sublime view, in order
+BEFORE_TICK = []            # each open's place, selection and focus at its tick
 
 
-def opens(name, arm="a click", source=FIXTURE, encoding=WESTERN, data=None):
-    """Sublime opens `name` by `arm` (P2's order, NO-FOCUS (a)), up to and
-    including on_load: (path, view, its state as that hook returned). An anchor
-    is opened first for a shift+click. Clean while it reads: E1's control."""
-    path = copy_of(name, source)
+def opens(name, arm="a click", source=FIXTURE, encoding=WESTERN, data=None,
+          early=True, big=False, path=None, before_tick=None):
+    """Sublime opens `name` by `arm`, in the measured order (tk-ev x3): the
+    buffer's on_new_buffer inside the open (P-NB), the posted tick (the
+    take-over), the arm's activation after it (P-ACT), then the read's end
+    and on_load -- for a closed view only a small file's (P-STOP; `big`: the
+    close stopped it). `early` False: the read ends before the tick (the
+    fallback's arm). An anchor is opened first for a shift+click or the
+    SEMI|ADD pair. Clean while it reads: E1's control. (path, the tab --
+    PdfPane's if it took the view, else Sublime's view -- the tab's state
+    after the open); Sublime's view is NATIVE[-1]."""
+    path = path or copy_of(name, source)
     if data is not None:
         with open(path, "wb") as fh:
             fh.write(data)
     anchor = None
-    if arm.startswith("a shift"):
+    if arm == "open_file into group 2":
+        WIN.groups = 2
+        left = View(Buf(os.path.join(folder(), "left.txt"), "text\n"), WIN)
+        select(WIN, left)
+    if arm.startswith("a shift") or arm == "open_file SEMI|ADD":
         anchor = View(Buf(os.path.join(folder(), "anchor.txt"), "text\n"), WIN)
-        WIN.active = anchor
+        WIN.active = KEYBOARD[0] = anchor
     buf = Buf(path, "", modified=False, scratch=False)
     buf.state = ("read", path)
     buf.read_only = buf.loading = True
     buf.encoding_read, buf.hexadecimal = encoding, encoding == HEX
     view = View(buf, WIN)
-    view.semi = arm != "File > Open"
-    if arm.startswith("a shift"):
+    NATIVE.append(view)
+    view.semi = arm not in ("File > Open", "a double click", "open_file",
+                            "open_file into group 2")
+    if arm == "open_file into group 2":
+        view.group = 1
+    born(view)
+    if anchor is not None:
         select(WIN, anchor, view)
     else:
         select(WIN, view)
-    if arm in ("a click", "a ctrl+click", "File > Open"):
-        activate(view)
-    elif arm == "a shift+click above":
-        WIN.active = anchor
+    if arm == "a shift+click above":
+        WIN.active = anchor             # the anchor keeps the keyboard
+    else:
+        KEYBOARD[0] = view
+    STOPS[0] = big
     bytes_there = buffer_form(read(path), encoding)
-    read_ends(view, bytes_there)
-    L.on_load(view)
-    return path, view, dict(size=view.size(), key=view.settings().get(
-        "pdf_pane_path"), read_only=view.is_read_only(),
-        bytes=len(bytes_there))
+    BEFORE_TICK.append(dict(place=WIN.get_view_index(view),
+                            selected=selected(WIN), active=WIN.active,
+                            anchor=anchor))
+    if before_tick is not None:
+        before_tick(view)
+    if not early:
+        read_ends(view, bytes_there)
+        L.on_load(view)
+    sublime.drain()                     # the tick
+    if arm in ACTIVATED and V.live(view):
+        activate(view)
+    if view.is_loading():
+        if V.live(view):
+            read_ends(view, bytes_there)
+            L.on_load(view)
+        else:
+            late_load(view)
+    sublime.drain()
+    tab = [other for other in WIN.views_ if other.valid and not other.closed
+           and other.settings().get("pdf_pane_path") == path]
+    tab = tab[0] if tab else view
+    return path, tab, dict(size=tab.size(), key=tab.settings().get(
+        "pdf_pane_path"), read_only=tab.is_read_only(),
+        bytes=len(bytes_there), taken=tab is not view,
+        native_closed=view.closed)
 
 
 def untouched(view, text):
@@ -305,30 +481,38 @@ def untouched(view, text):
 
 @row(1)
 def _():
-    # C1 a, b, c: every arm: the same view, keyed and empty as on_load returns,
-    # no new tab, close or focus; scratch < blank < clear < prepare; the name
-    # kept, no caption; its pages in that view. Reverts: the blank after attach
-    # (bytes stand); set_name restored (the plant clears file_name()).
+    # C1 a, b, c, as the take-over left them (its design 2.3, 2.6; row 93 is
+    # the shape): every arm: PdfPane's own tab, keyed and empty at the open,
+    # Sublime's loading view closed; scratch < close < prepare, no blank and
+    # no clear (a new buffer has no undo); file_name() the PDF (retarget),
+    # the caption its name (K-CAP); its pages in that tab. Revert: the hook
+    # out (row 93 (a)): taken at on_load instead.
     for arm in ARMS:
         fresh()
         path, view, at_return = opens("adopt %s.pdf" % arm[:7], arm)
-        check("row 1 (a) %s: as on_load returned: keyed, empty, read-only" % arm,
-              at_return["key"] == path and at_return["size"] == 0
-              and at_return["read_only"] and at_return["bytes"] > 0,
+        native = NATIVE[-1]
+        check("row 1 (a) %s: PdfPane's tab, keyed, empty, Sublime's view "
+              "closed" % arm, at_return["key"] == path
+              and at_return["size"] == 0 and at_return["taken"]
+              and at_return["native_closed"] and at_return["bytes"] > 0,
               repr(at_return))
-        check("row 1 (b) %s: scratch < blank < clear < prepare" % arm,
-              CALLS[:4] == [("scratch", True), ("replace", ""), ("clear",),
-                            ("prepare",)], repr(CALLS[:5]))
+        check("row 1 (b) %s: scratch < close < prepare; no blank, no clear"
+              % arm, CALLS[:3] == [("scratch", True),
+                                   ("close", native.id(), True),
+                                   ("prepare",)]
+              and ("clear",) not in CALLS and ("replace", "") not in CALLS,
+              repr(CALLS[:5]))
         ok = wait_for(lambda: loaded(view))
         run_for(1500)
-        check("row 1 (a) %s: its pages in the same view; no new tab, no close, "
-              "no focus" % arm, ok and view.valid and not WINDOW_CALLS
-              and not view.closed and not OPENED
-              and STARTS == [view.id()], repr((WINDOW_CALLS, STARTS)))
-        check("row 1 (a) %s: a preview promoted, as he accepted (Q2)" % arm,
-              not view.semi)
-        check("row 1 (c) %s: file_name() kept, no caption" % arm,
-              view.file_name() == path and view.name() == "",
+        check("row 1 (a) %s: its pages in the new tab; one Viewer, nothing "
+              "reopened" % arm, ok and view.valid and not view.closed
+              and not OPENED and STARTS == [view.id()],
+              repr((WINDOW_CALLS, STARTS)))
+        check("row 1 (a) %s: a full tab, as he accepted (Q2)" % arm,
+              not view.semi and not view.transient)
+        check("row 1 (c) %s: file_name() the PDF, the caption its name" % arm,
+              view.file_name() == path
+              and view.name() == os.path.basename(path),
               repr((view.file_name(), view.name())))
         check("row 1 (a) %s: clean, undo reaches no bytes" % arm,
               not view.is_dirty()
@@ -337,7 +521,7 @@ def _():
     fresh()
     path, view, at_return = opens("adopt hex.pdf", "a click", encoding=HEX)
     check("row 1 (a) detected Hexadecimal: the same", at_return["key"] == path
-          and at_return["size"] == 0, repr(at_return))
+          and at_return["size"] == 0 and at_return["taken"], repr(at_return))
     wait_for(lambda: loaded(view))
     run_for(500)
 
@@ -602,11 +786,15 @@ def _():
     EMPTY_CLOSES[0] = False
     run_for(200)
 
-    # A widget holds the keyboard: kept, with its line (P5b).
+    # A widget holds the keyboard when the load fails: kept, with its line
+    # (P5b). The take's new_file took the keyboard (P-ACT), so the widget is
+    # one he went into while the new tab loaded.
     fresh()
-    P.findui._FOCUS[("widget", WIN.id())] = 12345
+    BACKEND.gate.clear()
     BACKEND.geometry_fails = True
     path, view, at_return = opens("widget.pdf", "a shift+click above")
+    P.findui._FOCUS[("widget", WIN.id())] = 12345
+    BACKEND.gate.set()
     wait_for(lambda: view.get_status("pdfpane_err") or OPENED, 10)
     BACKEND.geometry_fails = False
     P.findui._FOCUS.clear()
@@ -823,17 +1011,24 @@ def _():
     # open_file Sublime has moved the keyboard, so F reads None and it reopens: a
     # typed key is in the byte view; its save is Sublime's own (X-SUBLIME-TEXTSAVE). Reverts:
     # the F test out; a visible panel counted.
+    # (The take's new_file takes the keyboard, P-ACT: the widget is one he
+    # went into while the new tab loaded.)
     fresh()
-    P.findui._FOCUS[("widget", WIN.id())] = 12345
     view = sublime_holds(copy_of("widget.pdf"))
+    path = view.file_name()
+    BACKEND.gate.clear()
     BACKEND.geometry_fails = True
     L.on_load(view)
+    P.findui._FOCUS[("widget", WIN.id())] = 12345
+    BACKEND.gate.set()
+    taken = tabs_of(path)
+    view = taken[0] if taken else view
     wait_for(lambda: "could not open" in view.get_status("pdfpane_err") or OPENED,
              10)
     BACKEND.geometry_fails = False
     P.findui._FOCUS.clear()
     check("row 13 (e) a widget focused: kept, the line, no reopen", not OPENED
-          and not view.closed and view.settings().get("pdf_pane_path")
+          and taken and not view.closed and view.settings().get("pdf_pane_path")
           and "could not open" in view.get_status("pdfpane_err"), repr(OPENED))
 
     fresh()
@@ -957,8 +1152,9 @@ def tabs_of(path):
 @row(21)
 def _():
     # C3 a: a declined view + the entry, by files, by the tab menu, by the palette:
-    # the same view id, declined erased, pages. Revert: the branch removed (a
-    # second tab).
+    # taken over (the take-over design 2.1, the entry): PdfPane's tab at the
+    # view's place, the view closed, its pages. Revert: the branch removed (a
+    # second tab beside the view).
     routes = (("the side bar's files", lambda path, view: entry(files=[path])),
               ("the tab menu", lambda path, view: entry(
                   group=view.group, index=WIN.get_view_index(view)[1])),
@@ -967,17 +1163,23 @@ def _():
         fresh()
         path, view = plain("adopt %s.pdf" % label[:7])
         WIN.active = view
+        place = WIN.get_view_index(view)
         act(path, view)
         sublime.drain()
-        ok = wait_for(lambda: loaded(view))
+        tabs = tabs_of(path)
+        new = tabs[0] if tabs else view
+        ok = wait_for(lambda: loaded(new))
         run_for(500)
-        check("row 21 (a) %s: the same view, keyed, declined erased, its pages"
-              % label, ok and tabs_of(path) == [view]
-              and not view.settings().get("pdf_pane_declined")
-              and "new_file" not in WINDOW_CALLS and view.file_name() == path,
-              repr((WINDOW_CALLS, view.settings().get("pdf_pane_declined"))))
-        check("row 21 (a) %s: emptied first: undo reaches no bytes" % label,
-              not any("%PDF" in text for text in view.buf.undo))
+        check("row 21 (a) %s: taken: its tab at the view's place, keyed, the "
+              "view closed, its pages" % label, ok and tabs_of(path) == [new]
+              and new is not view and view.closed
+              and WIN.get_view_index(new) == place and WIN.active is new
+              and new.file_name() == path,
+              repr((WINDOW_CALLS, place, WIN.get_view_index(new))))
+        check("row 21 (a) %s: a new buffer: undo reaches no bytes, none "
+              "replaced in the view" % label,
+              not any("%PDF" in text for text in new.buf.undo)
+              and view.id() not in REPLACED)
 
 
 @row(22)
@@ -1006,16 +1208,19 @@ def _():
         WIN.active = view
         entry(files=[path])
         sublime.drain()
-        check("row 22 (b) not discovered yet: adopted, promoted, the same view",
-              tabs_of(path) == [view] and not view.semi and view.size() == 0
-              and "new_file" not in WINDOW_CALLS, repr(WINDOW_CALLS))
+        tabs = tabs_of(path)
+        new = tabs[0] if tabs else view
+        check("row 22 (b) not discovered yet: taken, a full tab, waiting",
+              tabs == [new] and new is not view and view.closed
+              and not new.semi and new.size() == 0
+              and V.for_view(new) is None, repr(WINDOW_CALLS))
         V._discovered(BACKEND, None)
         sublime.drain()
     finally:
         V.settings().erase("auto_open_pdfs")
         restore(saved, real)
     check("row 22 (b) discovery answers: its pages in it",
-          wait_for(lambda: loaded(view)) and "new_file" not in WINDOW_CALLS)
+          wait_for(lambda: loaded(new)) and tabs_of(path) == [new])
     run_for(500)
 
     fresh()
@@ -1038,9 +1243,10 @@ def _():
         run_for(200)
         reopened = [v for v in WIN.views_ if v.file_name() == path][0]
         check("row 22 (b) discovery finds none: back at its place, the line, no "
-              "second tab, the offer", OPENED == [path]
+              "tab left, the offer", OPENED == [path]
               and WIN.get_view_index(reopened) == (0, 1)
-              and "new_file" not in WINDOW_CALLS
+              and not tabs_of(path)
+              and reopened.settings().get("pdf_pane_declined")
               and any("no PDF renderer" in m for m in STATUS) and WIN.quick_up,
               repr((OPENED, WINDOW_CALLS)))
     finally:
@@ -1188,12 +1394,14 @@ def _():
     entry(files=[path])
     wait_for(lambda: PANELS.up is not None, 10)
     PANELS.answer(PASSWORD)
-    ok = wait_for(lambda: loaded(view), 20)
+    ok = wait_for(lambda: tabs_of(path) and loaded(tabs_of(path)[0]), 20)
     run_for(500)
-    check("row 25 (e) OK: adopted with the password, focused, the same view",
-          ok and tabs_of(path) == [view] and WIN.active == view
-          and V.for_view(view).password == PASSWORD and "new_file" not in
-          WINDOW_CALLS, repr((WIN.active.id(), WINDOW_CALLS)))
+    tabs = tabs_of(path)
+    new = tabs[0] if tabs else view
+    check("row 25 (e) OK: taken with the password, focused, the view closed",
+          ok and tabs == [new] and new is not view and view.closed
+          and WIN.active == new and V.for_view(new).password == PASSWORD,
+          repr((WIN.active.id(), WINDOW_CALLS)))
 
     fresh()
     path, view, tex = locked_plain("e dirty")
@@ -1303,10 +1511,12 @@ def _():
     preview.semi = True
     entry(files=[path])
     sublime.drain()
-    ok = wait_for(lambda: loaded(view))
+    tabs = tabs_of(path)
+    ok = tabs and wait_for(lambda: loaded(tabs[0]))
     run_for(500)
-    check("row 28 a preview clone: closed, the original adopted", preview.closed
-          and ok and tabs_of(path) == [view], repr(preview.closed))
+    check("row 28 a preview clone: closed, the original taken over",
+          preview.closed and ok and view.closed and len(tabs_of(path)) == 1,
+          repr((preview.closed, view.closed)))
 
     fresh()
     path, view = plain("r dirty.pdf", dirty=True, text="his edit")
@@ -1559,17 +1769,20 @@ def _():
     WIN.active = view
     read_ends(view, as_text_form(read(path)))
     L.on_load(view)
-    ok = wait_for(lambda: loaded(view))
+    tabs = tabs_of(path)
+    new = tabs[0] if tabs else view
+    ok = wait_for(lambda: loaded(new))
     run_for(300)
-    check("row 34 (b) on_load adopted it, under the menu", ok
-          and view.settings().get("pdf_pane_path") == path)
+    check("row 34 (b) on_load took it over, under the menu, at its place",
+          ok and new is not view and view.closed
+          and WIN.get_view_index(new) == (0, 1))
     text_entry(files=[path])
     run_for(200)
     back = text_given_back(path)
     check("row 34 (b) run reads row 2: closed, back in place, focused, declined",
-          view.closed and back is not None and WIN.get_view_index(back) == (0, 1)
+          new.closed and back is not None and WIN.get_view_index(back) == (0, 1)
           and WIN.active == back and back.size() > 0,
-          repr((view.closed, back is not None and WIN.get_view_index(back))))
+          repr((new.closed, back is not None and WIN.get_view_index(back))))
 
 
 @row(35)
@@ -1591,10 +1804,11 @@ def _():
     del OPENED[:]
     entry(files=files)
     sublime.drain()
-    ok = wait_for(lambda: loaded(plain_view))
+    taken = tabs_of(declined)
+    ok = taken and wait_for(lambda: loaded(taken[0]))
     run_for(500)
-    check("row 35 (c) Open: only the Sublime view adopted", ok
-          and tabs_of(declined) == [plain_view] and not tabs_of(nothing)
+    check("row 35 (c) Open: only the Sublime view taken over", ok
+          and len(taken) == 1 and plain_view.closed and not tabs_of(nothing)
           and V.for_view(tab_view) is viewer and not held_view.closed,
           repr(tabs_of(nothing)))
     text_entry(files=files)
@@ -1813,10 +2027,13 @@ def _():
           repr(side_bar(path)))
     entry(files=[path])
     sublime.drain()
-    ok = wait_for(lambda: loaded(view))
+    taken = tabs_of(path)
+    ok = taken and wait_for(lambda: loaded(taken[0]))
     run_for(300)
-    check("row 40 (h) Open: the preview closed, the original adopted", ok
-          and preview.closed and tabs_of(path) == [view], repr(preview.closed))
+    check("row 40 (h) Open: the preview closed, the original taken over in "
+          "its group", ok and preview.closed and view.closed
+          and len(taken) == 1 and taken[0].group == 1,
+          repr((preview.closed, view.closed)))
 
     fresh()
     WIN.groups = 2
@@ -1985,9 +2202,10 @@ def _():
           ok and 2 in turned, repr((tabs_of(path), turned)))
 
 
-def goto_row(name, source=FIXTURE):
-    """A row Goto Anything rests on (NO-GOTO): a new transient view, its first
-    read's on_load, and no activation. (path, view)."""
+def goto_preview(name, source=FIXTURE):
+    """A row Goto Anything rests on (NO-GOTO): a new transient view, its
+    buffer's on_new_buffer (P-NB) and tick (index -1, R3), no activation;
+    its read still going. (path, view)."""
     path = copy_of(name, source)
     buf = Buf(path, "", modified=False, scratch=False)
     buf.state = ("read", path)
@@ -1995,9 +2213,23 @@ def goto_row(name, source=FIXTURE):
     buf.encoding_read, buf.hexadecimal = WESTERN, False
     view = View(buf, WIN)
     view.transient = True
-    read_ends(view, as_text_form(read(path)))
-    L.on_load(view)
+    born(view)
+    sublime.drain()                     # the tick
+    return path, view
+
+
+def goto_read(view):
+    """Its read ends: the bytes in, its first read's on_load."""
+    if view.valid and not view.closed:
+        read_ends(view, as_text_form(read(view.file_name())))
+        L.on_load(view)
     sublime.drain()
+
+
+def goto_row(name, source=FIXTURE):
+    """A row Goto Anything rests on, read: goto_preview, then goto_read."""
+    path, view = goto_preview(name, source)
+    goto_read(view)
     return path, view
 
 
@@ -2060,8 +2292,8 @@ def _():
 
 @row(52)
 def _():
-    # C5 b: Enter: the same view id, promoted, then its activation: adopted, its
-    # pages. The others gone. The setting erased. Reverts: the activation's site
+    # C5 b: Enter: the same view id, promoted, then its activation: taken over
+    # (the take-over 2.1 (3)), its pages in PdfPane's tab. The others gone. Reverts: the activation's site
     # out (bytes stay); its transient test out (the mark spent while a preview).
     fresh()
     goto_up()
@@ -2074,20 +2306,22 @@ def _():
           view.transient and view.size() > 0
           and view.settings().get("pdf_pane_previewed")
           and not view.settings().get("pdf_pane_path"), repr(view.size()))
-    vid = view.id()
     goto_enter(view)
-    at_return = (view.settings().get("pdf_pane_path"), view.size())
-    ok = wait_for(lambda: loaded(view))
+    tabs = tabs_of(path)
+    new = tabs[0] if tabs else view
+    at_return = (new.settings().get("pdf_pane_path"), new.size())
+    ok = wait_for(lambda: loaded(new))
     run_for(500)
-    check("row 52 (b) Enter: the same view, adopted at the activation, empty there",
-          at_return == (path, 0) and view.id() == vid and ok, repr(at_return))
-    check("row 52 (b) its pages, the setting erased, one Viewer, no new tab",
-          STARTS == [vid] and "new_file" not in WINDOW_CALLS
-          and not view.settings().get("pdf_pane_previewed")
+    check("row 52 (b) Enter: taken over at the activation, its tab empty there",
+          at_return == (path, 0) and new is not view and view.closed and ok,
+          repr(at_return))
+    check("row 52 (b) its pages, one Viewer, on the new tab",
+          STARTS == [new.id()] and len(tabs) == 1
           and not first.settings().get("pdf_pane_path"), repr(STARTS))
-    activate(view)
+    activate(new)
     run_for(100)
-    check("row 52 (b) a later look: nothing more", STARTS == [vid], repr(STARTS))
+    check("row 52 (b) a later look: nothing more", STARTS == [new.id()],
+          repr(STARTS))
 
 
 @row(53)
@@ -2190,16 +2424,17 @@ def _():
 @row(55)
 def _():
     # A reload crosses the setting (P4; 2.8): a preview marked by the generation
-    # before, Enter on this one: adopted. Revert: the mark in module state.
+    # before, Enter on this one: taken over. Revert: the mark in module state.
     fresh()
     goto_up()
     path, view = goto_row("rest reload.pdf")
     reloaded(55, "vouched", "314")
     goto_enter(view)
-    ok = wait_for(lambda: loaded(view))
+    tabs = tabs_of(path)
+    ok = tabs and wait_for(lambda: loaded(tabs[0]))
     run_for(500)
-    check("row 55 marked before a reload, Enter after it: adopted, the same view",
-          ok and view.settings().get("pdf_pane_path") == path, repr(ok))
+    check("row 55 marked before a reload, Enter after it: taken over",
+          ok and view.closed and len(tabs) == 1, repr(ok))
 
 
 @row(56)
@@ -3973,6 +4208,763 @@ def _():
                                viewer.clone_range(other)[0]))
             check("row 92 (%s) ... the tab's x 0" % arm, view.x == 0.0,
                   repr(view.x))
+
+
+# ------------------------------------------------- the take-over (rows 93-109)
+# ~/.claude-scratch/pdfpane/takeover/design.md rev 2, section 5: a PDF opened
+# natively is taken over at its first tick, before Sublime reads it: the
+# loading view closed, PdfPane's own tab opened in its place.
+
+
+def taken_shape(label, path, tab, native, before, keyboard):
+    """Row 93's checks of one take: the loading view closed at the tick,
+    scratch first, no replace anywhere, no declined mark (R4); a new_file
+    tab keyed for the path at its group and index, the held selection with
+    the new sheet in the old one's place, the keyboard on `keyboard`."""
+    closes = [call for call in CALLS if call[0] == "close"]
+    check("row 93 %s: closed at the tick, while loading, scratch first"
+          % label, closes[:1] == [("close", native.id(), True)]
+          and CALLS[:1] == [("scratch", True)]
+          and CALLS.index(("scratch", True)) < CALLS.index(closes[0]),
+          repr(CALLS[:3]))
+    check("row 93 %s: no replace in the closed view, no blank anywhere, no "
+          "declined mark (R4)" % label,
+          native.id() not in REPLACED
+          and not any(call[0] == "replace" and call[1] == ""
+                                   for call in CALLS)
+          and not native.settings().get("pdf_pane_declined"),
+          repr(REPLACED))
+    check("row 93 %s: a new_file tab, keyed for the path, at the view's "
+          "group and index" % label, tab is not native
+          and "new_file" in WINDOW_CALLS
+          and tab.settings().get("pdf_pane_path") == path
+          and WIN.get_view_index(tab) == before["place"],
+          repr((WIN.get_view_index(tab), before["place"])))
+    want = {group: sorted(tab.id() if each == native.id() else each
+                          for each in ids)
+            for group, ids in before["selected"].items()}
+    check("row 93 %s: the held selection, the new sheet in the old one's "
+          "place" % label, selected(WIN) == want,
+          repr((selected(WIN), want)))
+    check("row 93 %s: the keyboard where it was" % label,
+          WIN.active is keyboard and KEYBOARD[0] is keyboard,
+          repr((WIN.active and WIN.active.id(), keyboard.id())))
+
+
+@row(93)
+def _():
+    # Every opens() arm (tk-ev x3; tk-proto): taken at the tick. Reverts: (a)
+    # the on_new_buffer hook out -- the fallback takes it at on_load, the
+    # close not while loading; (b) the take back to the blank: de8d87c.
+    for arm in ALL_ARMS:
+        fresh()
+        path, tab, state = opens("take %s.pdf" % arm.replace(">", "")
+                                 .replace("|", " ").replace("+", " "), arm)
+        native, before = NATIVE[-1], BEFORE_TICK[-1]
+        keyboard = before["anchor"] if arm == "a shift+click above" else tab
+        taken_shape(arm, path, tab, native, before, keyboard)
+        ok = wait_for(lambda: loaded(tab))
+        run_for(500)
+        check("row 93 %s: one Viewer, on the new tab; the closed view never "
+              "keyed" % arm, ok and STARTS == [tab.id()]
+              and V.for_view(native) is None
+              and not native.settings().get("pdf_pane_path"),
+              repr((STARTS, tab.id())))
+
+
+@row(94)
+def _():
+    # The fallback (2.1 (2)): the read ends before the tick -- closed inside
+    # on_load, the same place and selection, no replace. Revert:
+    # open_natively takes nothing (the fallback out).
+    for arm in ("a click", "a shift+click above"):
+        fresh()
+        path, tab, state = opens("fallback %s.pdf" % arm[2:7], arm,
+                                 early=False)
+        native, before = NATIVE[-1], BEFORE_TICK[-1]
+        closes = [call for call in CALLS if call[0] == "close"]
+        check("row 94 %s: the read first: taken at on_load, closed there "
+              "(not loading)" % arm, closes == [("close", native.id(), False)]
+              and tab is not native and state["taken"], repr(CALLS[:3]))
+        want = {group: sorted(tab.id() if each == native.id() else each
+                              for each in ids)
+                for group, ids in before["selected"].items()}
+        keyboard = before["anchor"] if arm.endswith("above") else tab
+        check("row 94 %s: its place, its selection, the keyboard, no replace"
+              % arm, WIN.get_view_index(tab) == before["place"]
+              and selected(WIN) == want and WIN.active is keyboard
+              and native.id() not in REPLACED,
+              repr((selected(WIN), want, REPLACED)))
+        ok = wait_for(lambda: loaded(tab))
+        run_for(300)
+        check("row 94 %s: one Viewer, on the new tab" % arm,
+              ok and STARTS == [tab.id()], repr(STARTS))
+
+
+@row(95)
+def _():
+    # P-STOP's two arms: a small file's read still ends on the closed view
+    # (window None, not in views()): nothing changes -- one new tab, one
+    # Viewer, no second close; a large file's close stops its read: no
+    # on_load at all. Revert: rule 1's live() and taken test out (with the
+    # scratch flag both refuse it: see its note).
+    fresh()
+    loads = []
+    real_load = L.on_load
+    L.on_load = lambda view: loads.append((view.id(), view.window())) \
+        or real_load(view)
+    try:
+        path, tab, state = opens("stop small.pdf")
+        native = NATIVE[-1]
+        ok = wait_for(lambda: loaded(tab))
+        run_for(500)
+    finally:
+        L.on_load = real_load
+    check("row 95 the plant: the closed view's late on_load came, window "
+          "None", loads == [(native.id(), None)] and not V.live(native),
+          repr(loads))
+    check("row 95 small: one tab, one Viewer, one close, the closed view "
+          "left as it was", ok and len(tabs_of(path)) == 1
+          and STARTS == [tab.id()]
+          and [c for c in CALLS if c[0] == "close"] == [
+              ("close", native.id(), True)]
+          and not native.settings().get("pdf_pane_path"),
+          repr((STARTS, [c for c in CALLS if c[0] == "close"])))
+
+    fresh()
+    loads = []
+    L.on_load = lambda view: loads.append(view.id()) or real_load(view)
+    try:
+        path, tab, state = opens("stop big.pdf", big=True)
+        ok = wait_for(lambda: loaded(tab))
+        run_for(500)
+    finally:
+        L.on_load = real_load
+    check("row 95 big: the close stopped the read: no on_load; one tab",
+          ok and not loads and len(tabs_of(path)) == 1
+          and STARTS == [tab.id()], repr(loads))
+
+
+@row(96)
+def _():
+    # Guard: to_sublime and Open as Text reopen with open_file, whose
+    # on_new_buffer and activation come inside the call (P-NB, P-ACT): the
+    # reopened view, declined after open_file returns, reads on and is never
+    # taken. Revert: the take inside on_new_buffer (red: the view has no
+    # window there).
+    fresh()
+    path = copy_of("as text.pdf")
+    keyed, viewer = open_tab(path)
+    WIN.active = keyed
+    text_entry(files=[path])
+    run_for(300)
+    back = text_given_back(path)
+    check("row 96 Open as Text on a tab: Sublime's view, declined, read, "
+          "never taken", back is not None and back.size() > 0
+          and keyed.closed and len(tabs_of(path)) == 0
+          and V.for_view(back) is None, repr(back))
+    fresh()
+    path = copy_of("as text none.pdf")
+    text_entry(files=[path])
+    run_for(300)
+    back = text_given_back(path)
+    check("row 96 Open as Text with no view: the same", back is not None
+          and back.size() > 0 and not tabs_of(path), repr(back))
+    fresh()
+    BACKEND.geometry_fails = True
+    path, tab, state = opens("given back.pdf")
+    wait_for(lambda: OPENED, 10)
+    BACKEND.geometry_fails = False
+    run_for(300)
+    back = text_given_back(path)
+    check("row 96 a failed load's give back: declined, read, never taken",
+          back is not None and back.size() > 0 and not tabs_of(path)
+          and OPENED == [path], repr((OPENED, back)))
+
+
+def asks_focus():
+    return V.ASKS.focus
+
+
+@row(97)
+def _():
+    # Goto Anything (2.1 (3)): the tick marks the transient preview (placed
+    # by window and sheet; its index -1); Enter while it reads takes it at
+    # the promotion, mid-read; Enter after its read takes it; Escape leaves
+    # nothing; after a promotion take ASKS.focus and findui's record name the
+    # new tab. Reverts: (a) no mark at the tick; (b) "placed" as index >= 0;
+    # (c) no return after preview_made_tab.
+    fresh()
+    goto_up()
+    check("row 97 the overlay's widget activation still reaches the hook's "
+          "end (only a take returns early)",
+          P.findui._FOCUS.get(WIN.id()) in ("other", "foreign"),
+          repr(P.findui._FOCUS.get(WIN.id())))
+    path, view = goto_preview("goto fast.pdf")
+    check("row 97 the plant: a transient preview's index is -1, still "
+          "loading", WIN.get_view_index(view)[1] == -1 and view.is_loading())
+    check("row 97 its tick: marked, nothing else",
+          view.settings().get("pdf_pane_previewed") and not CALLS
+          and "new_file" not in WINDOW_CALLS, repr(CALLS[:2]))
+    place = WIN.get_view_index(view)[0]
+    goto_enter(view)
+    tab = tabs_of(path)[0] if tabs_of(path) else view
+    check("row 97 Enter while it reads: taken at the promotion, mid-read",
+          [c for c in CALLS if c[0] == "close"] == [
+              ("close", view.id(), True)]
+          and tab is not view and WIN.get_view_index(tab)[0] == place
+          and view.id() not in REPLACED, repr(CALLS[:3]))
+    check("row 97 after the promotion take: ASKS.focus and findui's record "
+          "name the new tab", asks_focus() == tab.id()
+          and P.findui._ACTIVE.get(WIN.id()) == tab.id(),
+          repr((asks_focus(), P.findui._ACTIVE.get(WIN.id()), tab.id())))
+    goto_read(view)
+    ok = wait_for(lambda: loaded(tab))
+    run_for(300)
+    check("row 97 Enter while it reads: one Viewer, on the new tab",
+          ok and STARTS == [tab.id()], repr(STARTS))
+
+    fresh()
+    goto_up()
+    path, view = goto_row("goto slow.pdf")
+    check("row 97 its read over: still a preview, marked, untouched",
+          view.transient and view.size() > 0
+          and view.settings().get("pdf_pane_previewed")
+          and not [c for c in CALLS if c[0] == "close"])
+    goto_enter(view)
+    tab = tabs_of(path)[0] if tabs_of(path) else view
+    ok = wait_for(lambda: loaded(tab))
+    run_for(300)
+    check("row 97 Enter after its read: taken, one Viewer, on the new tab",
+          view.closed and tab is not view and ok and STARTS == [tab.id()]
+          and view.id() not in REPLACED, repr((view.closed, STARTS, tab.id(), REPLACED,
+                                  [c for c in CALLS if c[0] == "close"])))
+
+    fresh()
+    goto_up()
+    path, view = goto_preview("goto escape.pdf")
+    goto_leaves(view)
+    L.on_deactivated(GOTO_WIDGET[0])
+    goto_read(view)
+    run_for(300)
+    check("row 97 Escape: nothing left, nothing taken",
+          not [v for v in WIN.views_ if v.valid and not v.closed]
+          and not STARTS and "new_file" not in WINDOW_CALLS, repr(STARTS))
+
+
+@row(98)
+def _():
+    # Guard: a clone made while it reads (New View into File, its on_clone
+    # before tick 1, MEASURED): a shared buffer is never taken, and both
+    # views get their on_load. Revert: the shared test out.
+    fresh()
+    clones = []
+    path, tab, state = opens(
+        "shared.pdf", "File > Open",
+        before_tick=lambda view: clones.append(clone(view)))
+    native, other = NATIVE[-1], clones[0]
+    if other.buf.loading:
+        read_ends(other, other.buf.text)
+    L.on_load(other)
+    sublime.drain()
+    run_for(300)
+    check("row 98 a clone made while it reads: both views Sublime's, read, "
+          "nothing closed, no tab", not native.closed and not other.closed
+          and not tabs_of(path) and native.size() > 0
+          and "new_file" not in WINDOW_CALLS and not STARTS,
+          repr((native.closed, other.closed, WINDOW_CALLS)))
+
+
+@row(99)
+def _():
+    # Another window holds the PDF's tab (rule 7): this window's loading view
+    # closes at its tick, that tab focused, no second tab. Revert: rule 7 on
+    # the read path only.
+    fresh()
+    second = Win()
+    path = copy_of("held elsewhere.pdf")
+    there, viewer = open_tab(path, win=second)
+    _bring_to_front(WIN)
+    del WINDOW_CALLS[:], CALLS[:]
+    second.active = None
+    opened, tab, state = opens("held elsewhere.pdf", path=path)
+    native = NATIVE[-1]
+    check("row 99 another window's tab: this view closed at its tick, while "
+          "loading; that tab focused; no new tab",
+          [c for c in CALLS if c[0] == "close"] == [
+              ("close", native.id(), True)]
+          and "new_file" not in WINDOW_CALLS and second.active is there
+          and V.for_view(there) is viewer and STARTS == [there.id()],
+          repr((CALLS[:3], WINDOW_CALLS)))
+    sublime._windows.remove(second)
+    second.views_[:] = []
+
+
+@row(100)
+def _():
+    # Open in PdfPane on a declined, read view (_open_named): locked, the
+    # unlock's password; a new tab at the view's place, the keyboard on it,
+    # the view closed. Revert: the entry opens beside instead of taking.
+    fresh()
+    tab("left.txt")
+    source = encrypted("entry locked source.pdf")
+    path = os.path.join(folder(), "entry locked.pdf")
+    shutil.copy(source, path)
+    view = sublime_holds(path)
+    view.settings().set("pdf_pane_declined", True)
+    tab("right.txt")
+    WIN.active = view
+    select(WIN, view)
+    place = WIN.get_view_index(view)
+    entry(files=[path])
+    wait_for(lambda: PANELS.up is not None, 10)
+    PANELS.answer(PASSWORD)
+    ok = wait_for(lambda: tabs_of(path) and loaded(tabs_of(path)[0]), 20)
+    run_for(500)
+    tabs = tabs_of(path)
+    new = tabs[0] if tabs else None
+    check("row 100 the entry: a new tab at the view's place, the keyboard "
+          "on it, the view closed, the password given", ok and new is not None
+          and new is not view and view.closed
+          and WIN.get_view_index(new) == place and WIN.active is new
+          and V.for_view(new).password == PASSWORD
+          and view.id() not in REPLACED,
+          repr((place, new and WIN.get_view_index(new), view.closed,
+                WIN.active and WIN.active.id(), new and new.id(), REPLACED,
+                new and V.for_view(new).password)))
+
+
+@row(101)
+def _():
+    # Guard: a location answered with no renderer: the view is left reading
+    # at its tick; at its on_load today's report and offer, once. Revert:
+    # take it anyway.
+    fresh()
+    saved = V._backend, V._backend_error, V._discovery_started, \
+        P._offered_disable
+    V._backend, V._backend_error, V._discovery_started = None, "none here", True
+    P._offered_disable = False
+    try:
+        path, view, state = opens("no renderer.pdf")
+        check("row 101 no renderer: left reading at its tick, read whole, "
+              "Sublime's", view is NATIVE[-1] and not view.closed
+              and view.size() > 0 and not view.settings().get("pdf_pane_path")
+              and "new_file" not in WINDOW_CALLS and not OPENED,
+              repr((view.closed, WINDOW_CALLS, OPENED)))
+        check("row 101 at its on_load: the report and the offer, once",
+              P._offered_disable and WIN.quick_up
+              and sum("no PDF renderer" in m for m in STATUS) == 1,
+              repr(STATUS[-2:]))
+    finally:
+        V._backend, V._backend_error, V._discovery_started, \
+            P._offered_disable = saved
+
+
+@row(102)
+def _():
+    # A location not answered yet (the session's first PDF): taken at its
+    # tick, the new tab waiting; the answer "none" gives Sublime's view back
+    # at that place, declined (_give_back); the report and the offer.
+    fresh()
+    saved = V._discovery_started, P._offered_disable
+    V._backend, V._backend_error, V._discovery_started = None, None, True
+    P._offered_disable = False
+    try:
+        tab("left.txt")
+        path, new, state = opens("not answered.pdf")
+        place = BEFORE_TICK[-1]["place"]
+        check("row 102 not answered yet: taken, the new tab waiting",
+              state["taken"] and V.for_view(new) is None and not STARTS
+              and WIN.get_view_index(new) == place, repr(state))
+        V._discovered(None, "none here")
+        sublime.drain()
+        run_for(300)
+        back = text_given_back(path)
+        check("row 102 the answer none: Sublime's view back at the place, "
+              "declined; the report, the offer", back is not None
+              and new.closed and WIN.get_view_index(back) == place
+              and OPENED == [path] and P._offered_disable
+              and any("no PDF renderer" in m for m in STATUS),
+              repr((OPENED, back and WIN.get_view_index(back), place)))
+    finally:
+        V._backend, V._backend_error = BACKEND, None
+        V._discovery_started, P._offered_disable = saved
+    run_for(200)
+
+
+@row(103)
+def _():
+    # A locked PDF: the new tab kept, asked in place when in front; Escape
+    # keeps it (rows 5/27/33/37/38/42's locked arms ride locked_tab, now the
+    # new tab).
+    fresh()
+    path, view = locked_tab("locked taken")
+    native = NATIVE[-1]
+    check("row 103 a locked PDF: the new tab kept, locked, its line, no "
+          "prompt while out of sight", view is not native and native.closed
+          and not view.closed and view.id() in V._locked
+          and PANELS.up is None, repr((view.closed, PANELS.shown)))
+    activate(view)
+    ticks()
+    asked = wait_for(lambda: PANELS.up is not None, 10)
+    check("row 103 in front: asked in place", asked, repr(PANELS.shown))
+    PANELS.cancel()
+    sublime.drain()
+    check("row 103 Escape keeps the new tab", not view.closed
+          and view.settings().get("pdf_pane_path") == path and not OPENED,
+          repr(OPENED))
+
+
+def keyed_read(name, marks=0, dirty=False):
+    """A keyed tab Sublime read from the file (the judge's clean case): the
+    PDF's bytes, clean, its keys -- a restart's, a project's that was not
+    scratch (tk-ev project-reopen). (path, view)."""
+    path = copy_of(name)
+    view = sublime_restored(path, marks=marks, dirty=dirty)
+    return path, view
+
+
+@row(104)
+def _():
+    # 2.4: a keyed tab Sublime read from the file, at its on_load: the
+    # judge's verdict, then the take with its keys; no replace of the bytes.
+    # Each gate keeps it attached in place: stuck, saving, tried (kept), a
+    # marked tab (KEPT_TEXT); a generation carry reaches the new tab (F5).
+    # Reverts: the keyed take out; each gate out in turn; the carry not
+    # moved.
+    fresh()
+    tab("left.txt")
+    path, view = keyed_read("keyed clean.pdf")
+    tab("right.txt")
+    select(WIN, view)
+    WIN.active = view
+    place = WIN.get_view_index(view)
+    V._carried[view.id()] = {"path": path, "query": "carried word",
+                             "flags": None}
+    L.on_load(view)
+    sublime.drain()
+    tabs = tabs_of(path)
+    new = tabs[0] if tabs else view
+    ok = wait_for(lambda: loaded(new))
+    run_for(500)
+    check("row 104 a keyed tab of the bytes: taken with its keys, at its "
+          "place, the keyboard on it; no replace in the old view",
+          new is not view and view.closed and ok
+          and WIN.get_view_index(new) == place and WIN.active is new
+          and view.id() not in REPLACED and STARTS == [new.id()],
+          repr((view.closed, STARTS, REPLACED)))
+    viewer = V.for_view(new)
+    check("row 104 the generation carry reached the new tab (F5)",
+          viewer is not None and viewer.last_query == "carried word",
+          repr(viewer and viewer.last_query))
+
+    def stays(label, view, before=None):
+        if before is not None:
+            before()
+        L.on_load(view)
+        sublime.drain()
+        run_for(300)
+        check("row 104 %s: attached in place as today, not taken" % label,
+              not view.closed and "new_file" not in WINDOW_CALLS
+              and len(tabs_of(view.file_name() or "")) <= 1,
+              repr((view.closed, WINDOW_CALLS)))
+
+    fresh()
+    path, view = keyed_read("keyed stuck.pdf")
+    real_stuck = V.stuck
+    V.stuck = lambda other: other.id() == view.id() or real_stuck(other)
+    try:
+        stays("a stuck tab", view)
+    finally:
+        V.stuck = real_stuck
+
+    fresh()
+    path, view = keyed_read("keyed saving.pdf")
+    real_saving = V.saving
+    V.saving = lambda other: other.id() == view.id() or real_saving(other)
+    try:
+        stays("a tab being saved", view)
+    finally:
+        V.saving = real_saving
+
+    fresh()
+    path, view = keyed_read("keyed tried.pdf")
+    V._tried.add(view.id())
+    stays("a kept (tried) tab", view)
+
+    fresh()
+    path, view = keyed_read("keyed marked.pdf", marks=1)
+    V.seen(view)                        # a kept tab's re-read: not judged
+    stays("a marked tab (its bytes made KEPT_TEXT)", view)
+    check("row 104 the marked tab keeps its mark and reads dirty",
+          unwritten(view) == 1 and view.is_dirty(), repr(unwritten(view)))
+
+
+@row(105)
+def _():
+    # Guard, P-WS: a project's scratch PdfPane tab comes back from the
+    # workspace's own copy: never taken at its tick, attached in place at
+    # its on_load. And a keyed tab NOT scratch (tk-ev project-reopen) is
+    # never taken at its tick either; its on_load (the bytes) is 2.4's.
+    # Revert: keyed views taken at the tick.
+    fresh()
+    path = copy_of("project tab.pdf")
+    view = workspace_tab(path)
+    sublime.drain()                     # the tick
+    check("row 105 P-WS at its tick: keyed, loading, left alone",
+          not view.closed and view.is_loading() and not CALLS)
+    run_for(20)
+    ok = wait_for(lambda: loaded(view), 3)
+    run_for(300)
+    check("row 105 P-WS: attached in place (its Viewer), never closed",
+          not view.closed and V.for_view(view) is not None
+          and not [c for c in CALLS if c[0] == "close"]
+          and "new_file" not in WINDOW_CALLS, repr((STARTS, ok)))
+
+    fresh()
+    path = copy_of("project fake.pdf")
+    buf = Buf(path, "", modified=False, scratch=False)
+    buf.state = ("read", path)
+    buf.read_only = buf.loading = True
+    view = View(buf, WIN)
+    view.settings().set("pdf_pane", True)
+    view.settings().set("pdf_pane_path", path)
+    born(view)
+    sublime.drain()
+    check("row 105 a keyed tab not scratch, loading: not taken at its tick",
+          not view.closed and not [c for c in CALLS if c[0] == "close"],
+          repr(CALLS[:2]))
+    read_ends(view, as_text_form(read(path)))
+    L.on_load(view)
+    sublime.drain()
+    tabs = tabs_of(path)
+    check("row 105 its on_load (the bytes, clean): 2.4's take",
+          view.closed and len(tabs) == 1 and tabs[0] is not view,
+          repr((view.closed, len(tabs))))
+    if tabs:
+        wait_for(lambda: loaded(tabs[0]))
+    run_for(300)
+
+
+def project_copy(name, route, typed="his edit, nowhere on disk"):
+    """Rule 5's plants (tk-ws, MEASURED once per route): a dirty unkeyed
+    view of a PDF a workspace brings back. At on_new_buffer it reads clean;
+    at its tick, still loading, dirty; through on_load dirty, its typed
+    text intact. open_project_or_workspace and
+    open_recent_project_or_workspace bracket its on_new_buffer; Quick
+    Switch (prompt_select_workspace) does not."""
+    path = copy_of(name)
+    buf = Buf(path, "", modified=False, scratch=False)
+    buf.state = ("read", path)
+    buf.read_only = buf.loading = True
+    view = View(buf, WIN)
+    bracketed = route != "prompt_select_workspace"
+    if bracketed:
+        L.on_window_command(WIN, route, {})
+    born(view)
+    if bracketed:
+        L.on_post_window_command(WIN, route, {})
+    else:
+        L.on_window_command(WIN, route, {})
+        L.on_post_window_command(WIN, route, {})
+    buf.text, buf.modified = typed, True    # dirty at the tick
+    sublime.drain()                         # the tick
+    return path, view
+
+
+@row(106)
+def _():
+    # Guard, rule 5 (tk-ws): a dirty unkeyed workspace copy reads clean at
+    # on_new_buffer, dirty at its tick. The bracketed routes wait for
+    # on_load and are left (dirty); Quick Switch's copy is left at its tick
+    # by the dirty test; a clean read copy is taken at its on_load; nothing
+    # typed is lost. Reverts: (a) the dirty test out of the tick -> Quick
+    # Switch's arm closes it; (b) the bracket dropped -> the bracketed arms
+    # still green (the dirty test).
+    typed = "his edit, nowhere on disk"
+    for route in ("open_project_or_workspace",
+                  "open_recent_project_or_workspace",
+                  "prompt_select_workspace"):
+        fresh()
+        path, view = project_copy("ws %s.pdf" % route[:12], route, typed)
+        check("row 106 %s: at its tick, left (dirty)" % route,
+              not view.closed and not [c for c in CALLS if c[0] == "close"],
+              repr(CALLS[:2]))
+        view.buf.loading = False
+        L.on_load(view)
+        sublime.drain()
+        run_for(300)
+        check("row 106 %s: through on_load, Sublime's, his text intact"
+              % route, not view.closed and view.buf.text == typed
+              and view.is_dirty() and not tabs_of(path),
+              repr((view.closed, view.buf.text[:20])))
+
+    fresh()
+    path = copy_of("ws clean.pdf")
+    buf = Buf(path, "", modified=False, scratch=False)
+    buf.state = ("read", path)
+    buf.read_only = buf.loading = True
+    view = View(buf, WIN)
+    L.on_window_command(WIN, "open_project_or_workspace", {})
+    born(view)
+    L.on_post_window_command(WIN, "open_project_or_workspace", {})
+    sublime.drain()
+    check("row 106 a clean copy in the bracket: not taken at its tick",
+          not view.closed, repr(CALLS[:2]))
+    read_ends(view, as_text_form(read(path)))
+    L.on_load(view)
+    sublime.drain()
+    tabs = tabs_of(path)
+    check("row 106 a clean copy in the bracket: taken at its on_load",
+          view.closed and len(tabs) == 1, repr((view.closed, len(tabs))))
+    if tabs:
+        wait_for(lambda: loaded(tabs[0]))
+    run_for(300)
+
+
+@row(107)
+def _():
+    # Guard: the start's replay (P-NB's start arm, on_init(None)) over READ
+    # views: (a) one left at its load with auto-open off, (b) one left with
+    # no renderer, its location unanswered at the replay, (c) Open as Text's
+    # Split View clone after its declined original closed, (d) a clone
+    # pair's survivor: none taken, no second read, no offer panel (R1/F1).
+    # Revert: rule 1b out.
+    fresh()
+    saved = V._backend, V._backend_error, V._discovery_started, \
+        P._offered_disable
+    P._offered_disable = False
+    try:
+        left_off = sublime_holds(copy_of("replay off.pdf"))
+        no_renderer = sublime_holds(copy_of("replay none.pdf"))
+        path, declined = plain("replay declined.pdf")
+        split = clone(declined)
+        declined.close()
+        pair = sublime_holds(copy_of("replay pair.pdf"))
+        survivor = clone(pair)
+        pair.close()
+        run_for(100)
+        del CALLS[:], WINDOW_CALLS[:], OPENED[:]
+        new_host()
+        # A fresh generation: no location answered yet (R1 (b)).
+        V._backend, V._backend_error, V._discovery_started = None, None, True
+        start_replay()
+        sublime.drain()
+        run_for(300)
+        views = (left_off, no_renderer, split, survivor)
+        check("row 107 the start's replay over read views: none taken, no "
+              "read, no offer", not [c for c in CALLS if c[0] == "close"]
+              and "new_file" not in WINDOW_CALLS and not OPENED
+              and not P._offered_disable and not WIN.quick_up
+              and all(not each.closed for each in views)
+              and not any(each.settings().get("pdf_pane_path")
+                          for each in views),
+              repr((CALLS[:2], WINDOW_CALLS, OPENED)))
+    finally:
+        V._backend, V._backend_error, V._discovery_started, \
+            P._offered_disable = saved
+
+
+@row(108)
+def _():
+    # Guard: no replay at a plugin reload (R2): a read in flight across a
+    # reload -- its tick queued by the old generation, which a reload
+    # retires -- is taken at its on_load by the new one. No plant replays
+    # on_new_buffer at a reload.
+    fresh()
+    path = copy_of("reload in flight.pdf")
+    buf = Buf(path, "", modified=False, scratch=False)
+    buf.state = ("read", path)
+    buf.read_only = buf.loading = True
+    view = View(buf, WIN)
+    born(view)                          # the old generation posts its tick
+    reloaded(108, "vouched", "314")     # ...which runs retired
+    check("row 108 the reload: the old tick did nothing, still Sublime's, "
+          "loading", not view.closed and view.is_loading()
+          and not getattr(P, "_taken", ()), repr(view.closed))
+    read_ends(view, as_text_form(read(path)))
+    L.on_load(view)
+    sublime.drain()
+    tabs = tabs_of(path)
+    ok = tabs and wait_for(lambda: loaded(tabs[0]))
+    run_for(300)
+    check("row 108 taken at its on_load by the new generation",
+          view.closed and len(tabs) == 1 and ok,
+          repr((view.closed, len(tabs))))
+
+
+def side_bar_open(name, before_tick=None):
+    """A side-bar preview of `name` with no activation of its own (a Down
+    after ctrl+0, or a click whose activation comes after the tick): opens()'
+    shift+click-above shape minus the anchor. (path, tab, native)."""
+    path = copy_of(name)
+    buf = Buf(path, "", modified=False, scratch=False)
+    buf.state = ("read", path)
+    buf.read_only = buf.loading = True
+    buf.encoding_read, buf.hexadecimal = WESTERN, False
+    view = View(buf, WIN)
+    view.semi = True
+    born(view)
+    select(WIN, view)
+    if before_tick is not None:
+        before_tick(view)
+    sublime.drain()                     # the tick
+    tabs = tabs_of(path)
+    return path, (tabs[0] if tabs else view), view
+
+
+@row(109)
+def _():
+    # R6 (tk-sb2): (a) ctrl+0, then Down onto a PDF: the prior view's
+    # activate+deactivate pair before the tick, no activation of the
+    # preview: after the take focus_side_bar runs, so the next Down moves the
+    # side bar; (b) a mouse click on a PDF row while the side bar had the
+    # keyboard: the prior preview's activation before the tick, its
+    # deactivation after it: no focus_side_bar, the keyboard on the new tab;
+    # (c) a plain mouse click (a file had the keyboard): the same. Reverts:
+    # (a) the call out; (b) the flag read at the placement, not the hold;
+    # (c) never cleared at an activation.
+    fresh()
+    prior = tab("b.tex")
+    activate(prior)
+    WIN.run_command("focus_side_bar")       # ctrl+0
+
+    def down(view):
+        L.on_activated(prior)
+        L.on_deactivated(prior)
+    path, new, native = side_bar_open("down.pdf", down)
+    check("row 109 (a) a Down onto a PDF: taken, then focus_side_bar: the "
+          "next Down moves the side bar", native.closed and new is not native
+          and WINDOW_COMMANDS[-1:] == ["focus_side_bar"]
+          and KEYBOARD[0] == "side bar",
+          repr((WINDOW_COMMANDS, KEYBOARD[0])))
+    run_for(300)
+
+    fresh()
+    preview = tab("n0.txt")
+    preview.semi = True
+    activate(preview)
+    WIN.run_command("focus_side_bar")
+    del WINDOW_COMMANDS[:]
+    path, new, native = side_bar_open(
+        "click.pdf", lambda view: L.on_activated(preview))
+    L.on_deactivated(preview)               # 2-6 ms after the tick
+    check("row 109 (b) a click while the side bar had the keyboard: no "
+          "focus_side_bar, the keyboard on the new tab", native.closed
+          and new is not native and "focus_side_bar" not in WINDOW_COMMANDS
+          and KEYBOARD[0] is new, repr((WINDOW_COMMANDS, KEYBOARD[0])))
+    run_for(300)
+
+    fresh()
+    prior = tab("b.tex")
+    activate(prior)
+    del WINDOW_COMMANDS[:]
+    path, new, native = side_bar_open("plain click.pdf")
+    check("row 109 (c) a plain click: no focus_side_bar, the keyboard on "
+          "the new tab", native.closed and new is not native
+          and "focus_side_bar" not in WINDOW_COMMANDS and KEYBOARD[0] is new,
+          repr((WINDOW_COMMANDS, KEYBOARD[0])))
+    run_for(300)
 
 
 # ------------------------------------------------------------------------ run
