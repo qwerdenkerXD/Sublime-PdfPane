@@ -352,8 +352,9 @@ def claim(view, at):
     name = view.file_name() or ""
     # 1. Not a PDF, a stopped generation (G-1''), a closed view (its late
     # on_load, tk-r4-take), or one taken already: nothing.
-    if not _is_pdf_name(name) or sublime.retired or not V.live(view) \
-            or view.id() in _taken:
+    if not _is_pdf_name(name) or sublime.retired:
+        return None
+    if not V.live(view) or view.id() in _taken:
         return None
     loading = view.is_loading()
     # 1b. At the tick, only a view in its read (R1): a read one had its
