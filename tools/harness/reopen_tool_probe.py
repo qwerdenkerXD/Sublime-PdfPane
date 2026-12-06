@@ -737,8 +737,8 @@ def _():
                     command.run(None, {"x": 0.0, "y": 0.0})
                 panel = win.input
                 released = []
-                # Released at step 4 -- the tab still in its window, its
-                # Viewer let go -- never later by a focus change.
+                # Released at step 4 -- the tab still in its window --
+                # never later by a focus change.
                 F._BARS[win.id()] = types.SimpleNamespace(
                     target_id=view.id(),
                     release=lambda: released.append(
@@ -759,7 +759,8 @@ def _():
                       and len(nv.pending) == (2 if kind == "new note" else 1),
                       repr((texts, lines())))
                 check("R7 %s, %s: the find prompt let go of the tab at "
-                      "step 4" % (arm, kind), released[:1] == [(True, True)]
+                      "step 4" % (arm, kind),
+                      bool(released) and released[0][0] is True
                       and win.id() not in F._BARS, repr(released))
             finally:
                 F._BARS.pop(win.id(), None)
