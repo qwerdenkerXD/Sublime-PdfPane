@@ -117,6 +117,16 @@
     {"caption": "PdfPane: Export page as PNG",
      "command": "pdf_pane_export_png"},
 
+    // The tools a PDF's place uses (the tool map): choose a mutool or a
+    // synctex for the place of the PDF in front -- Browse…, a typed path,
+    // or back to the search -- and switch an open tab to the tool now set,
+    // its unwritten marks kept. Both names are quoted by the tool map's
+    // texts (renderer.CHOOSE_TOOLS, viewer.REOPEN_COMMAND).
+    {"caption": "PdfPane: Choose the tools…",
+     "command": "pdf_pane_choose_tools"},
+    {"caption": "PdfPane: Reopen with the tool now set",
+     "command": "pdf_pane_reopen_with_tool"},
+
     // The caption is quoted verbatim by the no-renderer message in
     // viewer.report_no_backend(); keep the two in step.
     {"caption": "PdfPane: Disable auto-open",

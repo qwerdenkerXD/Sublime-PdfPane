@@ -943,3 +943,42 @@ core/viewer.py:18509	consider_boxes	x.view	viewer.view.id	T	R-BOX: the pending V
 core/viewer.py:18510	consider_boxes	x.view	viewer.view.is_valid	T	R-BOX: the tab whose landing wanted the box is still open
 core/viewer.py:18492	retry_boxes	timer.any	consider_boxes	N	R-BOX's look, not bound to a view (every pending box)
 core/viewer.py:18485	want_box	timer.any	consider_boxes	N	R-BOX's look, not bound to a view (every pending box)
+core/matches.py:3505	panel_lists	id.keyed	_LISTS.get	N	a window's (or a widget's) state, not a view's
+core/pdfpane.py:455	reopen_views	settings.key	pdf_pane_path	T	pdf_pane_path names the keyed view, by design
+core/pdfpane.py:467	reopen_gate	settings.key	pdf_pane_path	T	pdf_pane_path names the keyed view, by design
+core/pdfpane.py:469	reopen_gate	for_view	V.for_view(tab)	T	the keyed view, on purpose: save net, hand-over, marks' state, loading (one key per buffer)
+core/pdfpane.py:514	_window_number	id.keyed	in ids	N	a window's place in Sublime's list, not a view's
+core/pdfpane.py:533	views_named	settings.key	pdf_pane_path	T	pdf_pane_path names the keyed view, by design
+core/pdfpane.py:550	reopen_asked	for_view	V.for_view(tab)	T	the keyed view, on purpose: save net, hand-over, marks' state, loading (one key per buffer)
+core/pdfpane.py:556	reopen_asked	settings.key	pdf_pane_path	T	pdf_pane_path names the keyed view, by design
+core/pdfpane.py:583	_defer	settings.key	pdf_pane_path	T	pdf_pane_path names the keyed view, by design
+core/pdfpane.py:614	reopen_now	settings.key	pdf_pane_path	T	pdf_pane_path names the keyed view, by design
+core/pdfpane.py:626	reopen_now	id.keyed	in in_group	B	R-REOPEN: the sheets selected in the tab's group, held for the restore (every view of the buffer closes)
+core/pdfpane.py:637	reopen_now	active_view	each.active_view	P	R-REOPEN: each touched window's focus, held and restored (V3)
+core/pdfpane.py:671	reopen_now	id.keyed	V.VIEWERS.pop	T	the keyed view, on purpose: save net, hand-over, marks' state, loading (one key per buffer)
+core/pdfpane.py:700	reopen_now	id.keyed	in closed_sheets	B	R-REOPEN: the buffer's other views, closed by the reopen (his "the first option")
+core/pdfpane.py:705	reopen_now	id.keyed	in closed_ids	B	R-REOPEN: the buffer's other views, closed by the reopen (his "the first option")
+core/pdfpane.py:729	reopen_now	for_view	V.for_view(tab)	T	the keyed view, on purpose: save net, hand-over, marks' state, loading (one key per buffer)
+core/pdfpane.py:748	counted_for_pick	for_view	V.for_view(view)	T	the keyed view, on purpose: save net, hand-over, marks' state, loading (one key per buffer)
+core/pdfpane.py:823	consider_pick_box	active_view	here.active_view	P	the focus recorded, any view (the pick box's OK restores it)
+core/pdfpane.py:854	PdfPaneReopenWithToolCommand.run	active_view	window.active_view	R	the front view, resolved per command (§2.6a)
+core/pdfpane.py:856	PdfPaneReopenWithToolCommand.run	settings.key	pdf_pane_path	T	pdf_pane_path names the keyed view, by design
+core/pdfpane.py:862	PdfPaneReopenWithToolCommand.run	for_view	V.for_view(tab)	T	the keyed view, on purpose: save net, hand-over, marks' state, loading (one key per buffer)
+core/pdfpane.py:916	PdfPaneChooseToolsCommand.run	active_view	window.active_view	R	the front view, resolved per command (§2.6a)
+core/pdfpane.py:918	PdfPaneChooseToolsCommand.run	settings.key	pdf_pane_path	T	pdf_pane_path names the keyed view, by design
+core/pdfpane.py:930	PdfPaneChooseToolsCommand.run	timer.any	lambda: choose_act(window, path, act, tool)	N	not bound to a view (a window, the generation, a job, a search generation)
+core/pdfpane.py:989	enter_tool	timer.any	lambda: enter_tool(window, path, tool, text, refused)	N	not bound to a view (a window, the generation, a job, a search generation)
+core/pdfpane.py:992	enter_tool	timer.any	lambda: enter_tool(window, path, tool, text, said)	N	not bound to a view (a window, the generation, a job, a search generation)
+core/pdfpane.py:1015	check_and_write	timer.any	lambda: answered(verdict, words)	N	not bound to a view (a window, the generation, a job, a search generation)
+core/pdfpane.py:4459	PdfPaneListener.on_post_save	timer.any	lambda: reopen_after_save(buffer_id)	N	not bound to a view (a window, the generation, a job, a search generation)
+core/viewer.py:2274	_picks_due	timer.any	lambda r=record: _show_pick(r)	N	not bound to a view (a window, the generation, a job, a search generation)
+core/viewer.py:3029	say_tool_gone	x.view	viewer.view	B	the tool-gone line on every view of the buffer (R-TOOLGONE)
+core/viewer.py:3077	launch_seen	timer.any	lambda: _launch_noted(key, gone)	N	not bound to a view (a window, the generation, a job, a search generation)
+core/viewer.py:3082	_launch_noted	VIEWERS.direct	VIEWERS.values	B	every Viewer, by design
+core/viewer.py:16666	_open_kept	id.keyed	_tried.add	T	the keyed view, on purpose: save net, hand-over, marks' state, loading (one key per buffer)
+core/viewer.py:16677	_open_kept	VIEWERS.direct	VIEWERS[view.id()]	T	the keyed view's Viewer (attach, open, close, failure): one per buffer
+core/viewer.py:16677	_open_kept	id.keyed	VIEWERS[id]	T	the keyed view, on purpose: save net, hand-over, marks' state, loading (one key per buffer)
+core/viewer.py:18581	carry_of	settings.key	pdf_pane_path	T	the keyed view's carry (R-REOPEN, as the hand-over's _give_keys)
+core/viewer.py:18586	carry_of	settings.key	pdf_pane_save_reason	T	the keyed view's carry (R-REOPEN, as the hand-over's _give_keys)
+core/viewer.py:18858	reopen_refused_now	x.view	viewer.view	B	the buffer's views, for a keyed twin and the tab's sheet (R-FOUND's refusal words)
+core/viewer.py:18862	reopen_refused_now	settings.key	pdf_pane_path	T	pdf_pane_path names the keyed view, by design (a keyed twin)

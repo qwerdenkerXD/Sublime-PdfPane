@@ -23,6 +23,7 @@ from . import matches
 from . import renderer as R
 from . import pdftext
 from . import declined
+from . import listing
 from . import savenet
 from . import selfcheck
 from . import printing          # already imported via selfcheck: no new cycle
@@ -401,6 +402,643 @@ def to_sublime(view, path, asked=False):
 
     view.set_scratch(True)
     view.close(closed)
+
+
+# ------------------------------------------------ R-REOPEN (rev 10.1 §1.2)
+#
+# The tool map's step 6 (~/.claude-scratch/pdfpane/tool-map/design.md, rev
+# 10.1, with rev 9's R-REOPEN and pick box): a tab's tool changes only by
+# a plain close and a PdfPane open of the same file with its location's
+# published tool, at the keyed tab's group, index and page, carrying its
+# unwritten marks (carry_of), its identity and its password. The PDF's
+# other views close first, said beforehand (his "the first option.
+# Recreating is an easy task for a user"); nothing recreates them.
+
+#: Gate verdicts.
+GO, DEFER, REFUSED, SAME = "go", "defer", "refused", "same"
+VIEWS_CHANGED = ("PdfPane: %s's views changed since you were asked -- "
+                 "nothing was reopened")
+NO_TOOL_NOW = "PdfPane: no PDF tool is found for %s now -- it stays on %s"
+SAME_TOOL = "PdfPane: %s already uses %s"
+WOULD_NOT_CLOSE_VIEW = ("PdfPane: the second view of %s would not close -- "
+                        "nothing was reopened")
+WOULD_NOT_CLOSE = ("PdfPane: %s would not close -- nothing was reopened; "
+                   "PdfPane: Reload opens it again with %s")
+SAVING_NOW = ("PdfPane: %s is being saved -- it reopens with %s once the "
+              "save is over")
+#: What a tab left out of the pick box is said to be, by its state (N5).
+LEFT_OUT = {declined.CHANGED: "changed on disk",
+            declined.WRITING: "being written",
+            declined.RELOADING: "being read again",
+            declined.GONE: "not on disk",
+            "paused": "changing on disk"}
+
+
+class ReopenJob:
+    """One reopen as the gate passed it: the keyed tab, its Viewer then
+    (V6: gate (2) re-derives both), the other views named to him, and
+    where he acted (the window, the view)."""
+
+    def __init__(self, tab, viewer, views, window=None, acted=None):
+        self.tab = tab
+        self.viewer = viewer
+        self.views = list(views)
+        self.window = window
+        self.acted = acted
+
+
+def reopen_views(tab):
+    """The PDF's other views a reopen closes: every unkeyed view of the
+    tab's buffer open in any window (his "the first option")."""
+    return [other for other in V.buffer_views(tab)
+            if other.id() != tab.id() and V.live(other)
+            and not other.settings().get("pdf_pane_path")]
+
+
+def reopen_gate(tab, viewer, named=None, ask=True):
+    """R-REOPEN's gate, run before any confirmation (1), after it (2) and
+    at a deferred post (3), on the UI thread: (verdict, line). Nothing is
+    closed here. `named`: the views named to him (gates (2) and (3)), which
+    must be exactly the ones to close now (V6). `ask`: a gate for a tab he
+    acted on, whose `changed` state asks master's declined question (its
+    Reload is master's reload, its Cancel leaves the tab); the pick box's
+    count passes False and gets the state's words (N5), no dialog. A line
+    a dialog or disk_allows said is None."""
+    path = tab.settings().get("pdf_pane_path") or ""
+    name = os.path.basename(path)
+    if not V.live(tab) or viewer is None or V.for_view(tab) is not viewer \
+            or viewer.layout is None:
+        return REFUSED, VIEWS_CHANGED % name
+    views = reopen_views(tab)
+    if named is not None and (
+            sorted(view.id() for view in views)
+            != sorted(view.id() for view in named)
+            or not all(V.live(view) for view in named)):
+        return REFUSED, VIEWS_CHANGED % name
+    if any(other.id() != tab.id() and other.settings().get("pdf_pane_path")
+           for other in V.buffer_views(tab)):
+        return REFUSED, "PdfPane: " + V.TWIN_REFUSAL % name
+    published = V.backend_for(path)
+    mine = V.tool_label(viewer.backend, path)
+    if published is None:
+        return REFUSED, NO_TOOL_NOW % (name, mine)
+    if V.same_binary(published, viewer.backend):
+        return SAME, SAME_TOOL % (name, mine)
+    if V.semi_transient(tab):
+        return REFUSED, "PdfPane: " + V.PREVIEW_REFUSAL % name
+    V.fresh_state(viewer)
+    state = viewer.reading_state()
+    if state is not None:
+        if not ask:
+            return REFUSED, LEFT_OUT.get(state, state)
+        viewer.disk_allows("reopen")
+        return REFUSED, None
+    if V.saving(tab):
+        return DEFER, None
+    return GO, None
+
+
+def _say(line):
+    """A reopen's line: the bar and the console."""
+    if line:
+        print(line)
+        sublime.status_message(line)
+
+
+def _window_number(window):
+    """A window as a line names it: "window 2" (its place in Sublime's
+    list), or "this window" for `here`."""
+    ids = [each.id() for each in sublime.windows()]
+    return "window %d" % (ids.index(window.id()) + 1) \
+        if window is not None and window.id() in ids else "another window"
+
+
+def _where(window, here):
+    if window is not None and here is not None and window.id() == here.id():
+        return "in this window"
+    return "in " + _window_number(window)
+
+
+def _what(views):
+    """"second view", "3 other views"."""
+    return "second view" if len(views) == 1 else "%d other views" % len(views)
+
+
+def views_named(tab, views, here, own=True):
+    """The views a reopen closes as a question names them, each with its
+    window, and an open Find All panel (V7: a panel's list closes with the
+    PDF's last view in its window). `own`: "its second view (...)", else
+    "the second view of b.pdf (...)"."""
+    name = os.path.basename(tab.settings().get("pdf_pane_path") or "")
+    places = ", ".join(_where(view.window(), here) for view in views)
+    said = ("its %s (%s)" % (_what(views), places) if own else
+            "the %s of %s (%s)" % (_what(views), name, places))
+    panels = [window for window in sublime.windows()
+              if matches.panel_lists(window, tab.buffer_id())]
+    if panels:
+        said += "; the Find All list of %s %s closes with %s" % (
+            name, " and ".join(_where(window, here) for window in panels),
+            "it" if len(views) == 1 else "them")
+    return said
+
+
+def reopen_asked(tab, window, acted):
+    """The palette's reopen of `tab` (PdfPane: Reopen with the tool now
+    set): gate (1); where views would close, the confirmation and gate
+    (2); then the reopen, or its deferral to the save's last post."""
+    viewer = V.for_view(tab)
+    verdict, line = reopen_gate(tab, viewer, ask=True)
+    if verdict in (REFUSED, SAME):
+        return _say(line)
+    views = reopen_views(tab)
+    if views:
+        path = tab.settings().get("pdf_pane_path") or ""
+        text = ("Reopen %s with %s?\n\nThis closes %s; its tab reopens where "
+                "it is, with its unwritten marks. Its back history and undo "
+                "do not stay." % (
+                    os.path.basename(path),
+                    V.tool_label(V.backend_for(path), path),
+                    views_named(tab, views, window)))
+        if not V.pdfpane_modal(tab.buffer_id(), sublime.ok_cancel_dialog,
+                               text, "Reopen"):
+            return              # his Cancel: a true not-now
+        verdict, line = reopen_gate(tab, viewer, views, ask=True)
+        if verdict in (REFUSED, SAME):
+            return _say(line)
+    job = ReopenJob(tab, viewer, views, window, acted)
+    if verdict == DEFER:
+        return _defer(job)
+    reopen_now(job)
+
+
+#: Reopens waiting for their buffer's save to end, by buffer id (K5, N4):
+#: run at a post of the save's last on_post_save, gate (3) first.
+_DEFERRED = {}
+
+
+def _defer(job):
+    """A save of the tab's buffer is open: the reopen waits for its last
+    post (reopen_after_save), which runs gate (3)."""
+    path = job.tab.settings().get("pdf_pane_path") or ""
+    _DEFERRED[job.tab.buffer_id()] = job
+    _say(SAVING_NOW % (os.path.basename(path),
+                       V.tool_label(V.backend_for(path), path)))
+
+
+def reopen_after_save(buffer_id):
+    """Posted at the end of the save's last on_post_save, after
+    erase_save_mark (N4): the deferred reopen of that buffer, gate (3)
+    first -- its dialog, if any, out of the save hook."""
+    job = _DEFERRED.pop(buffer_id, None)
+    if job is None:
+        return
+    if V.live(job.tab) and V.saving(job.tab):
+        _DEFERRED[buffer_id] = job          # another save opened meanwhile
+        return
+    verdict, line = reopen_gate(job.tab, job.viewer, job.views, ask=True)
+    if verdict == DEFER:
+        _DEFERRED[buffer_id] = job
+        return
+    if verdict != GO:
+        return _say(line)
+    reopen_now(job)
+
+
+def reopen_now(job):
+    """R-REOPEN's steps 1-7, after a gate passed, on the UI thread, in one
+    synchronous run (rev 10.1 §1.2). Every stop says its line and keeps K0:
+    before step 4 (the Viewer still loaded) keep_marked_dirty; from step 5
+    on _kept and keep_dirty. The new view, or None."""
+    tab, viewer, views = job.tab, job.viewer, list(job.views)
+    path = tab.settings().get("pdf_pane_path")
+    name = os.path.basename(path)
+    window = tab.window()
+    new_tool = V.tool_label(V.backend_for(path), path)
+    # 1. Hold.
+    carry = V.carry_of(tab, viewer)
+    password = viewer.held_password()
+    group, index = window.get_view_index(tab)
+    tab_sheet = tab.sheet()
+    transient = bool(tab_sheet is not None and tab_sheet.is_transient())
+    in_group = [sheet.id() for sheet in window.selected_sheets_in_group(group)]
+    joins = len(in_group) > 1 and tab_sheet is not None \
+        and tab_sheet.id() in in_group
+    touched = [window]
+    for view in views:
+        other = view.window()
+        if other is not None and all(other.id() != each.id()
+                                     for each in touched):
+            touched.append(other)
+    held = []
+    for each in touched:
+        sheets = [sheet for group_at in range(each.num_groups())
+                  for sheet in each.selected_sheets_in_group(group_at)]
+        held.append((each, each.active_view(), sheets))
+    acted = job.acted
+    closed_ids = {view.id() for view in views}
+    closed_sheets = {view.sheet().id() for view in views
+                     if view.sheet() is not None}
+    # 2. Buffer scratch first (K8, V1): the clones' closes ask nothing.
+    tab.set_scratch(True)
+    outcome = [None]
+
+    def stop_before_viewer_goes(line):
+        V.keep_marked_dirty(tab)
+        _say(line)
+
+    def close_next(did_close=True):
+        # 3. The other views, each by view.close(), one after the other.
+        if not did_close:
+            return stop_before_viewer_goes(WOULD_NOT_CLOSE_VIEW % name)
+        if views:
+            view = views.pop(0)
+            try:
+                return view.close(close_next)
+            except Exception:
+                traceback.print_exc()
+                return stop_before_viewer_goes(WOULD_NOT_CLOSE_VIEW % name)
+        let_go()
+
+    def let_go():
+        # 4. The Viewer lets go: the find prompt's target (as on_pre_close
+        # does, which will find no Viewer), then the Viewer, its lists told
+        # REOPENED.
+        try:
+            findui.forget_view(tab)
+        except Exception:
+            traceback.print_exc()
+        V.VIEWERS.pop(tab.id(), None)
+        try:
+            viewer.close(gone=listing.REOPENED)
+        except Exception:
+            traceback.print_exc()
+        # 5. The tab.
+        try:
+            tab.close(closed)
+        except Exception:
+            traceback.print_exc()
+            closed(False)
+
+    def closed(did_close):
+        if not did_close:
+            # _kept keeps K0 (keep_dirty) and the carry, which never left.
+            V._kept(tab, path, WOULD_NOT_CLOSE % (name, new_tool))
+            return _say(WOULD_NOT_CLOSE % (name, new_tool))
+        # 6. The open, inside close()'s callback (NO-LONE).
+        new = V._open_pdf(window, path, transient, None, password,
+                          add_to_selection=joins, keep=carry)
+        outcome[0] = new
+        if new is None:
+            return
+        # 7. Place and restore, per touched window (V3).
+        window.set_view_index(new, group, index)
+        front = None
+        for each, active, sheets in held:
+            keep = [new.sheet() if tab_sheet is not None
+                    and sheet.id() == tab_sheet.id() else sheet
+                    for sheet in sheets if sheet.id() not in closed_sheets]
+            if keep:
+                each.select_sheets(keep)
+            if active is None:
+                continue
+            if active.id() == tab.id() or active.id() in closed_ids:
+                # The new tab stands in for the tab; a held view that was
+                # closed gives way to it, and its window comes to the front.
+                window.focus_view(new)
+                if active.id() in closed_ids:
+                    front = window
+            elif V.live(active):
+                each.focus_view(active)
+        if acted is not None and (acted.id() == tab.id()
+                                  or acted.id() in closed_ids):
+            acted_window = window       # N6: never the closed clone's
+        else:
+            acted_window = job.window
+        for each in (front, acted_window):
+            if each is not None:
+                try:
+                    each.bring_to_front()
+                except Exception:
+                    traceback.print_exc()
+
+    try:
+        close_next()
+    except Exception:
+        traceback.print_exc()
+        if V.for_view(tab) is viewer:
+            V.keep_marked_dirty(tab)
+    return outcome[0]
+
+
+# ----------------------------------------------- R-PICK, the pick box (§1.5)
+
+
+def counted_for_pick(record):
+    """The pick box's count (N5): by state only, no dialog. Each Viewer of
+    the locations whose runs the pick started, loaded and awake: counted
+    when gate (1) without its dialog passes (a save open counts: OK defers
+    it), left out with its words when a row refuses it, and neither when
+    its tool is already the published one. Asleep tabs wake with the new
+    tool; a kept tab's Reload attaches with it."""
+    counted, left_out = [], []
+    keys = set(record["gens"])
+    for window in sublime.windows():
+        for view in window.views():
+            viewer = V.for_view(view)
+            if viewer is None or V.sleeping(viewer) \
+                    or V.location_of(viewer.path).key not in keys:
+                continue
+            name = os.path.basename(viewer.path)
+            if viewer.layout is None:
+                left_out.append((view, "%s (still loading)" % name))
+                continue
+            verdict, line = reopen_gate(view, viewer, ask=False)
+            if verdict in (GO, DEFER):
+                counted.append(ReopenJob(view, viewer, reopen_views(view)))
+            elif verdict == REFUSED and line:
+                words = line[len("PdfPane: "):] \
+                    if line.startswith("PdfPane: ") else line
+                left_out.append((view, "%s (%s)" % (name, words)
+                                 if not words.startswith(name) else words))
+    return counted, left_out
+
+
+def _from(record):
+    keys = set(record["gens"])
+    if len(keys) == 1:
+        key = next(iter(keys))
+        if key == R.NATIVE:
+            return "on Windows" if sys.platform == "win32" else ""
+        return "from %s" % V.location_named(key).name
+    return ""
+
+
+def pick_box_text(record, counted, left_out):
+    """The pick box's question and its OK button's words (rev 9's box, his
+    Q2): what was set, how many tabs reopen, what stays and what does not,
+    the views it closes, the tabs left out (N5)."""
+    n = len(counted)
+    if n == 1:
+        one = os.path.basename(counted[0].viewer.path)
+        ask = "Reopen %s with it now?" % one
+        ok = "Reopen %s" % one
+    else:
+        where = _from(record)
+        ask = "Reopen the %d open PDFs%s with it now?" % (
+            n, " " + where if where else "")
+        ok = "Reopen %d tabs" % n
+    text = ("%s. %s\n\nTheir unwritten marks and pages stay; their back "
+            "history, undo and Find All lists do not." % (record["said"], ask))
+    closing = [job for job in counted if job.views]
+    here = sublime.active_window()
+    if len(closing) == 1:
+        job = closing[0]
+        ok += " (closes the %s of %s)" % (
+            _what(job.views), os.path.basename(job.viewer.path))
+    if closing:
+        text += "\n\nCloses: %s." % "; ".join(
+            views_named(job.tab, job.views, here, own=False)
+            for job in closing)
+    if left_out:
+        text += "\n\nLeft out: %s." % ", ".join(words for _view, words
+                                                in left_out)
+    return text, ok
+
+
+def consider_pick_box(record):
+    """R-PICK's box, posted from the publish that completed the pick's
+    started runs (viewer._picks_due): counted by state only; none with no
+    counted tab (the left-out tabs' bars say why). OK reopens each counted
+    tab, its gate (2) first, in tab order per window; then the view he was
+    in is focused again. Cancel is a true not-now: the bar's clause and the
+    palette command still offer it."""
+    counted, left_out = counted_for_pick(record)
+    for _view, words in left_out:
+        print("PdfPane: left out of the reopen: %s" % words)
+    if not counted:
+        return
+    text, ok = pick_box_text(record, counted, left_out)
+    here = sublime.active_window()
+    acted = here.active_view() if here is not None else None
+    about = (acted or counted[0].tab).buffer_id()
+    # Call 21's hold on every counted buffer (X-RO-MODAL).
+    for job in counted:
+        if job.tab.buffer_id() != about:
+            V.hold_focus_lost(job.tab.buffer_id())
+    if not V.pdfpane_modal(about, sublime.ok_cancel_dialog, text, ok):
+        return
+    for job in counted:
+        verdict, line = reopen_gate(job.tab, job.viewer, job.views,
+                                    ask=True)
+        if verdict in (REFUSED, SAME):
+            _say(line)
+            continue
+        job.window, job.acted = here, acted
+        if verdict == DEFER:
+            _defer(job)
+            continue
+        reopen_now(job)
+    if acted is not None and V.live(acted) and here is not None:
+        here.focus_view(acted)
+
+
+class PdfPaneReopenWithToolCommand(sublime_plugin.WindowCommand):
+    """PdfPane: Reopen with the tool now set (R-REOPEN), for the PDF in
+    front: its tab closes and opens again with the tool its location
+    publishes now, its unwritten marks and page kept. It never looks
+    anything up."""
+
+    def run(self):
+        window = self.window
+        front = window.active_view()
+        tab = V.tab_of(front) if front is not None else None
+        path = tab.settings().get("pdf_pane_path") if tab is not None \
+            else None
+        if not path:
+            return sublime.status_message(
+                "PdfPane: %s works on a PDF's tab -- open one first"
+                % V.REOPEN_COMMAND[len("PdfPane: "):])
+        viewer = V.for_view(tab)
+        if viewer is None:
+            return sublime.status_message(
+                "PdfPane: %s is not open in this tab -- PdfPane: Reload "
+                "opens it with the tool now set" % os.path.basename(path))
+        if viewer.layout is None:
+            return V.say_not_ready(tab)
+        reopen_asked(tab, window, front)
+
+
+# --------------------------------- PdfPane: Choose the tools… (the palette)
+#
+# The tool map's way to change a location's tool later (rev 6 §4.5-4.6,
+# rev 4 §4.5's path panel, rev 9's R-PICK): a quick panel for the PDF in
+# front, its location's rows for mutool, then synctex -- no Poppler row
+# (his "Leave it out"). A picked or typed path is checked on a worker
+# (version, and mutool's JavaScript check), then written through
+# save_settings_safely into the setting R-VALUE reads for that location;
+# the write re-runs the location (R-LOOK b) and the pick box follows its
+# publish (R-PICK).
+
+#: One check per (location, tool) at a time (rev 4 §4.5).
+_TOOL_CHECKS = set()
+
+
+def choose_rows(path):
+    """The palette's rows for the PDF at `path`: (caption, act, tool),
+    `act` one of "browse", "enter", "use", "clear"."""
+    key, place = R.location(path)
+    rows = []
+    for tool in ("mutool", "synctex"):
+        where = V.place_phrase(key, place)
+        rows.append(("Browse for %s for %s…" % (tool, where), "browse",
+                     tool))
+        rows.append(("Enter the path of %s for %s…" % (tool, where),
+                     "enter", tool))
+        if tool == "mutool":
+            use = V.cross_tool_to_pin(path)
+            if use is not None:
+                rows.append(("Use %s for %s" % (use[0], where), "use",
+                             tool))
+        setting, value = V.tool_entry(key, place, tool)
+        if value:
+            rows.append(("Clear %s (%s) -- search %s" % (
+                setting, value, V.search_phrase(key, place, tool)),
+                "clear", tool))
+    return rows
+
+
+class PdfPaneChooseToolsCommand(sublime_plugin.WindowCommand):
+    """PdfPane: Choose the tools… for the PDF in front (see above)."""
+
+    def run(self):
+        window = self.window
+        front = window.active_view()
+        tab = V.tab_of(front) if front is not None else None
+        path = tab.settings().get("pdf_pane_path") if tab is not None \
+            else None
+        if not path:
+            return sublime.status_message(
+                "PdfPane: Choose the tools… works on a PDF's tab -- open "
+                "one first")
+        rows = choose_rows(path)
+
+        def chosen(index):
+            if index < 0 or index >= len(rows):
+                return              # Escape: nothing
+            _caption, act, tool = rows[index]
+            sublime.set_timeout(lambda: choose_act(window, path, act, tool),
+                                0)
+        sublime.show_quick_panel(window, [row[0] for row in rows], chosen)
+
+
+def choose_act(window, path, act, tool):
+    """A palette row's act, one tick after the panel closed."""
+    key, place = R.location(path)
+    if act == "browse":
+        return browse_tool(window, path, tool)
+    if act == "enter":
+        return enter_tool(window, path, tool, "")
+    if act == "use":
+        use = V.cross_tool_to_pin(path)
+        if use is not None:
+            write_tool(path, tool, use[1])
+        return
+    if act == "clear":
+        write_tool(path, tool, "")
+
+
+def browse_tool(window, path, tool, why=None):
+    """Browse… (rev 6 §4.6): Sublime's file dialog, from the entry's own
+    folder, else the place's usual one; a pick is taken as R-VALUE reads it
+    (pick_value). Agents never drive it: rows stub open_dialog."""
+    key, place = R.location(path)
+    if why:
+        _say(why)
+
+    def picked(chosen):
+        if not chosen:
+            return                  # cancelled: nothing
+        if isinstance(chosen, (list, tuple)):
+            chosen = chosen[0] if chosen else None
+            if not chosen:
+                return
+        value, refused = V.pick_value(key, place, tool, chosen,
+                                      typed=False)
+        if refused:
+            return browse_tool(window, path, tool, "PdfPane: %s" % refused)
+        check_and_write(window, path, tool, value,
+                        again=lambda said: browse_tool(window, path, tool,
+                                                       said))
+    sublime.open_dialog(picked, V.dialog_file_types(key, tool),
+                        V.dialog_folder(key, place, tool))
+
+
+def enter_tool(window, path, tool, typed, why=None):
+    """The typed path (rev 4 §4.5): one input panel; for a PDF inside WSL
+    only `/…` or that distribution's own UNC is taken (pick_value). A
+    refusal opens it again with the why and the text typed."""
+    key, place = R.location(path)
+    caption = V.panel_caption(key, place, tool)
+    if why:
+        caption = "%s. %s" % (why, caption)
+
+    def done(text):
+        value, refused = V.pick_value(key, place, tool, text, typed=True)
+        if refused:
+            return sublime.set_timeout(
+                lambda: enter_tool(window, path, tool, text, refused), 0)
+        check_and_write(window, path, tool, value, again=lambda said: (
+            sublime.set_timeout(lambda: enter_tool(window, path, tool, text,
+                                                   said), 0)))
+    sublime.show_input_panel(window, caption, typed or "", done, None, None)
+
+
+def check_and_write(window, path, tool, value, again):
+    """A picked or typed path checked on a worker (version, and mutool's
+    JavaScript check) -- one per location and tool at a time -- then, on
+    the UI thread, written (write_tool); one that does not work asks
+    `again(why)`; one that could not be asked says its words."""
+    key, place = R.location(path)
+    busy = (key, tool)
+    if busy in _TOOL_CHECKS:
+        return _say("PdfPane is already checking a %s for %s"
+                    % (tool, V.place_phrase(key, place)))
+    _TOOL_CHECKS.add(busy)
+    sublime.status_message("PdfPane: checking %s..." % value)
+
+    def work():
+        try:
+            verdict, words = V.probe_tool_entry(key, place, tool, value)
+        except Exception as e:
+            verdict, words = R.FAILED, str(e) or e.__class__.__name__
+        sublime.set_timeout(lambda: answered(verdict, words), 0)
+
+    def answered(verdict, words):
+        _TOOL_CHECKS.discard(busy)
+        if verdict == R.FOUND:
+            return write_tool(path, tool, value)
+        if verdict == R.FAILED:
+            return _say("PdfPane: %s could not be checked (%s) -- nothing "
+                        "was written" % (value, words))
+        again("%s is not a working %s: %s" % (value, tool, words))
+    threading.Thread(target=work, daemon=True).start()
+
+
+def write_tool(path, tool, value):
+    """The choice written through save_settings_safely into the setting
+    R-VALUE reads for the location of `path` (V.write_tool_choice); a
+    mutool pick records the runs it started for the pick box (R-PICK)."""
+    before = V.run_generations()
+    said, unsaved, refused = V.write_tool_choice(path, tool, value)
+    if refused:
+        return _say("PdfPane: %s" % refused)
+    # The settings callback runs inside set() in Sublime; here once more --
+    # its every step compares first -- so the runs this write started are
+    # known either way.
+    _settings_changed()
+    if tool == "mutool":
+        V.record_pick(before, said)
+    _say("PdfPane: %s%s" % (said, "; " + unsaved if unsaved else ""))
 
 
 def _close_binary(view):
@@ -3812,6 +4450,12 @@ class PdfPaneListener(sublime_plugin.EventListener):
             except Exception:
                 traceback.print_exc()
         self._attach_skipped(gap)
+        if keyed.buffer_id() in _DEFERRED:
+            # R-REOPEN's deferral (N4): posted here, after erase_save_mark,
+            # so gate (3) and its dialog run out of the save hook, after the
+            # rest of this post.
+            buffer_id = keyed.buffer_id()
+            sublime.set_timeout(lambda: reopen_after_save(buffer_id), 0)
         self._read_cause_again(keyed, gap)
         self._check_overwritten(keyed, gap)
         # X's end when no read-back follows (a refusal, a Save As that did
@@ -5933,8 +6577,10 @@ class PdfPaneNoteHereCommand(PdfPaneBase):
 
         handle = getattr(self.view, "buffer", None)
         buffer = handle() if handle is not None else None
-        name = os.path.basename(self.tab().settings().get("pdf_pane_path")
-                                or "")
+        # The PDF's full path, captured now: a closed view's settings are
+        # not read later (a reopen's new tab is found by it, §1.3).
+        full = self.tab().settings().get("pdf_pane_path") or ""
+        name = os.path.basename(full)
         # What the panel is open on, kept by the Viewer so that a flush
         # writing that mark rebases it (M10, K5): its identity, the record
         # the file was read as (a saved mark's; a pending one has none yet),
@@ -5965,7 +6611,7 @@ class PdfPaneNoteHereCommand(PdfPaneBase):
             # decision, 2026-10-24), at the next tick: the panel's own
             # on_done is still running. One that cannot -- no tab, the mark
             # gone -- reopens nothing, and the text goes to the console.
-            keyed = self._keyed_now(buffer)
+            keyed = self._keyed_now(buffer, full)
             now = V.viewer_of(keyed) if keyed is not None else None
             if keyed is None:
                 # No tab of the document is left (part B, C8's none case):
@@ -6105,15 +6751,21 @@ class PdfPaneNoteHereCommand(PdfPaneBase):
 
         ask(window, existing)
 
-    def _keyed_now(self, buffer):
+    def _keyed_now(self, buffer, full=None):
         """The view a note's commit writes into: the tab it was opened in,
         while that is open; else a view of its buffer that carries the
-        keys now -- the heir a closed original handed them to (C8). None
-        when the buffer has no keyed view left."""
+        keys now -- the heir a closed original handed them to (C8); else
+        the tab of the same PDF, `full` (its path, captured when the panel
+        opened) -- the tab a reopen made (the tool map's §1.3: the mark's
+        serial and number ride in the carried mirror). Open is live(), never
+        is_valid(), which 4213 answers True for a closed view (R17). None
+        when no tab of it is left."""
         views = [self.view] + (buffer.views() if buffer is not None else [])
         for view in views:
-            if view.is_valid() and view.settings().get("pdf_pane_path"):
+            if V.live(view) and view.settings().get("pdf_pane_path"):
                 return view
+        if full:
+            return V.find_view(None, full)
         return None
 
 

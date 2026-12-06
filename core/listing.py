@@ -99,8 +99,12 @@ CLOSED = "closed"
 # "closed" while a tab of it is open).
 UNOPENED = "unopened"
 MISSING = "missing"
+#: The tool map's R-REOPEN closed the PDF's tab and opened it again with
+#: the tool now set for its place: its lists are told so, never "closed"
+#: (the PDF is open) and never "moved" (no view took them over).
+REOPENED = "reopened"
 #: Every cause gone_status takes.
-GONE = (CHANGED, CLOSED, UNOPENED, MISSING)
+GONE = (CHANGED, CLOSED, UNOPENED, MISSING, REOPENED)
 
 # The header's state words (0.3).
 READING = "reading"
@@ -473,6 +477,9 @@ def gone_status(sub, cause):
     core/matches.py re-lists a panel and freezes a tab on it (Q2)."""
     if cause == CHANGED:
         line = "the PDF changed -- its rows describe the version read before"
+    elif cause == REOPENED:
+        line = ("the PDF was reopened with another tool -- Find All again "
+                "to list it")
     else:
         line = "the PDF %s -- its rows describe the version it showed" % {
             CLOSED: "was closed", UNOPENED: "could not be opened",

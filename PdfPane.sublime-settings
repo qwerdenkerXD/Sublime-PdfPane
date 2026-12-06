@@ -21,7 +21,9 @@
     //   "" searches the PATH Sublime started with; with no mutool there,
     //   PdfPane uses the one in WSL's default distribution (slower saves of
     //   large PDFs) and tells you once, and with none at all, Poppler (view
-    //   only). After installing a mutool, restart Sublime.
+    //   only). After installing a mutool, restart Sublime. After setting
+    //   one here or with "PdfPane: Choose the tools…", "PdfPane: Reopen
+    //   with the tool now set" switches a tab.
     //   A path inside WSL must name its distribution:
     //   "\\\\wsl.localhost\\Ubuntu-24.04\\usr\\bin\\mutool" (or with forward
     //   slashes) runs inside Ubuntu-24.04.
@@ -41,7 +43,8 @@
     //                             find, Poppler (view only). After installing
     //                             a mutool, restart Sublime.
     // Like {"Debian": "/opt/mupdf/bin/mutool"}. A tab keeps the tool it
-    // opened with until every tab of that PDF is closed.
+    // opened with: after setting one here or with "PdfPane: Choose the
+    // tools…", "PdfPane: Reopen with the tool now set" switches a tab.
     "wsl_mutool_paths": {},
     "wsl_pdftoppm_paths": {},
 

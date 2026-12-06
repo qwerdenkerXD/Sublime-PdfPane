@@ -1107,6 +1107,23 @@ def close_start_gate(wait=START_GATE_WAIT):
         return _start_gate.wait_for(lambda: _unresumed == 0, wait)
 
 
+#: R-TOOLGONE (b), the tool map's step 6: who is told of each launch of a
+#: tool, as (argv, gone) -- `gone` a launch that failed with kind `file`
+#: (the exe not there: a native FileNotFoundError, WSL's execvpe "No such
+#: file" line), else a launch that started. viewer.launch_seen, set at its
+#: import; called on any thread, and cheap: it posts only a change.
+LAUNCH_OBSERVERS = []
+
+
+def _launched(argv, gone):
+    """Tell the observers of a launch (LAUNCH_OBSERVERS); never raises."""
+    for observer in LAUNCH_OBSERVERS:
+        try:
+            observer(argv, gone)
+        except Exception:
+            pass
+
+
 class _Started:
     """One tool PdfPane started: its output read to the end by two threads
     of its own, its kill, and the one wait for it (collect).
@@ -1140,10 +1157,14 @@ class _Started:
                                           stderr=subprocess.PIPE,
                                           startupinfo=si,
                                           creationflags=flags, **extra)
-            except BaseException:
+            except BaseException as e:
                 if job:
                     self.jobs.close(job)
+                if isinstance(e, FileNotFoundError) and not self.wsl:
+                    _launched(argv, True)       # R-TOOLGONE (b)
                 raise
+            if not self.wsl:
+                _launched(argv, False)
             try:
                 self.job = self.jobs.adopt(job, self.p) if job else None
             except OSError:
@@ -1434,7 +1455,14 @@ def run_bytes(argv, timeout=120, until_eof=False, grace=None,
         # of a dead tab for a batch of six, with the reader watching blank
         # pages the whole time.
         return -1, b"", _timeout_said(timeout, argv)
-    return rc, out, without_wsl_notices(argv, _decode(err))
+    err = without_wsl_notices(argv, _decode(err))
+    if started.wsl:
+        # R-TOOLGONE (b): through wsl.exe only the run tells whether the
+        # tool is there -- WSL's execvpe line when it is not.
+        said = wsl_exec_failure(err) if rc else None
+        _launched(argv, said is not None and said[0] == "file"
+                  and "No such file" in said[1])
+    return rc, out, err
 
 
 def run(argv, timeout=120, until_eof=False, grace=None, progress=None):
@@ -7019,16 +7047,23 @@ class MuPdfBackend(Backend):
     # browser loads stay in the job folder.
 
     def _gone_in_wsl(self, err, sh=False):
-        """ToolGone when a WSL write's stderr says the tab's mutool is not
-        there (the review's F-A2: removed, or the default distribution
-        switched to one without it), else None. In place, `wsl.exe -e
-        mutool` itself: WSL's execvpe line, which wsl_exec_failure reads as
-        ("file", ...). Through W1 (`sh`), the script's shell: "<script>:
-        <n>: mutool: not found" (dash, MEASURED) or bash's "line <n>: ...:
-        command not found" / "No such file or directory"."""
-        if self.mode != "wsl":
-            return None
+        """ToolGone when a write's stderr says the tab's mutool is not
+        there, else None. A native one: the launch's FileNotFoundError, as
+        run_bytes words it (R-TOOLGONE: a save whose launch fails with kind
+        `file` is cause "tool gone", never "other" -- the exe went between
+        the pre's stat and the run). A WSL one (the review's F-A2: removed,
+        or the default distribution switched to one without it): in place,
+        `wsl.exe -e mutool` itself: WSL's execvpe line, which
+        wsl_exec_failure reads as ("file", ...). Through W1 (`sh`), the
+        script's shell: "<script>: <n>: mutool: not found" (dash, MEASURED)
+        or bash's "line <n>: ...: command not found" / "No such file or
+        directory"."""
         tool = self.tools["mutool"]
+        if self.mode != "wsl":
+            if (err or "").startswith("FileNotFoundError"):
+                return ToolGone("%s did not start (%s) -- nothing written"
+                                % (tool.argv[0], err.strip()[:200]), tool)
+            return None
         said = wsl_exec_failure(err or "")
         if said is not None and said[0] == "file" \
                 and "No such file" in said[1]:

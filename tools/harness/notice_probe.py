@@ -725,8 +725,12 @@ with windows():
     wait(lambda: loaded(view))
     sublime.drain()
     note = V.for_view(view).backend_note()
+# Master's bar, and since the tool map's step 6 R-FOUND's clause: the
+# location's answer is not this tab's tool.
 check("F6 a landing under an older answer: no notice -- no box, master's bar",
-      BOXES == [] and note == () and loaded(view), repr((BOXES, note)))
+      BOXES == [] and note == ("the Windows mutool (1.29.0) is found now -- "
+                               "PdfPane: Reopen with the tool now set",)
+      and loaded(view), repr((BOXES, note)))
 
 
 # The foreground test that cannot be read answers True: the box shows (the

@@ -43,6 +43,7 @@ import copy
 import itertools
 import json
 import math
+import ntpath
 import os
 import re
 import shutil
@@ -1849,6 +1850,10 @@ class _Location:
         self.share = None
         self.verdicts = ()
         self.cross_distro = None
+        # R-PICK (rev 10.1 §1.5): its runs, counted as they start, and the
+        # run its published answer is of.
+        self.run_gen = 0
+        self.published_gen = 0
         # Its synctex probe's state, as the synctex globals are this
         # system's (synctex_probe).
         self.sync_spec = None
@@ -1887,6 +1892,8 @@ class _Native(_Location):
     share = _module_slot("_share")
     verdicts = _module_slot("_verdicts")
     cross_distro = _module_slot("_cross_distro")
+    run_gen = _module_slot("_run_gen")
+    published_gen = _module_slot("_published_gen")
     sync_spec = _module_slot("_synctex_spec")
     sync_probed = _module_slot("_synctex_probed")
     sync_failed = _module_slot("_synctex_failed")
@@ -1907,6 +1914,10 @@ class _Native(_Location):
 _share = None
 _verdicts = ()
 _cross_distro = None
+#: This system's discovery runs, counted as they start, and the one its
+#: published answer is of (R-PICK).
+_run_gen = 0
+_published_gen = 0
 #: The key the native synctex answer was probed under (synctex_probe).
 _synctex_key = None
 
@@ -2114,11 +2125,13 @@ def discover_for(state, force=False):
     plan, key = _plan(state)
     with _discovery_lock:
         if state.started and (not force or key == state.run_key):
-            return
+            return False
         state.started = True
         state.run_key = key
+        state.run_gen += 1
     threading.Thread(target=_discover, args=(key, plan, state),
                      daemon=True).start()
+    return True
 
 
 def _discover(key, plan, state=_NATIVE):
@@ -2180,6 +2193,9 @@ def _publish_for(state, found, error, trouble=(), key=None, looked_at=None,
     with _discovery_lock:
         if newest_only and key is not None and key != state.run_key:
             return
+        # The latest run's answer (or one published as it is): R-PICK's
+        # generation, which a pick waits for.
+        state.published_gen = state.run_gen
         state.backend, state.error = found, error
         state.trouble = trouble
         state.share = getattr(resolution, "share", None)
@@ -2207,12 +2223,65 @@ def _publish_for(state, found, error, trouble=(), key=None, looked_at=None,
             callback()
         except Exception as e:
             print("PdfPane: deferred command failed:", e)
+    _picks_due()
     if stale and _plan(state)[1] != state.run_key:
         # The default distribution this run named was unknown when it
         # started, so a change of its entries meanwhile moved no key: the
         # run read them as they were then. Looked up again (R-LOOK (b),
         # the review's F7).
         discover_for(state, force=True)
+
+
+# ------------------------------------------------ R-PICK (rev 10.1 §1.5)
+#
+# The pick box after his palette pick: the pick's write records the
+# locations whose runs it started (a changed key), each with its run's
+# generation; the box is shown from the publish that answers the last of
+# them (never from a tick after the write, which reads the old answer: arm
+# A). A write that started no run (the same value again) records nothing
+# and shows no box (V5b); a location that never ran is never waited for
+# (V5a). A later run of one of them -- a hand edit meanwhile -- answers it
+# too (W3, W9c).
+
+#: The picks waiting for their runs, oldest first: {"gens": {location key:
+#: run generation}, "said": what the pick set, as the box's first words}.
+_PICKS = []
+
+
+def run_generations():
+    """Each location's run count now, by its key: a pick's `before`."""
+    return {state.key: state.run_gen for state in all_locations()}
+
+
+def record_pick(before, said):
+    """After a pick's write: the runs it started, against `before`
+    (run_generations), recorded for the box. False when none started."""
+    started = {state.key: state.run_gen for state in all_locations()
+               if state.run_gen != before.get(state.key, 0)}
+    if not started:
+        return False
+    _PICKS.append({"gens": started, "said": said})
+    return True
+
+
+def _picks_due():
+    """At each publish: every pick whose locations have all answered under
+    its runs or newer ones is consumed here, box or not, its box posted."""
+    for record in list(_PICKS):
+        if all(location_named(key).published_gen >= gen
+               for key, gen in record["gens"].items()):
+            _PICKS.remove(record)
+            sublime.set_timeout(lambda r=record: _show_pick(r), 0)
+
+
+def _show_pick(record):
+    """pdfpane.consider_pick_box(record), through this generation's
+    package (pdfpane imports this module); nothing while it is not
+    loaded."""
+    consider = getattr(getattr(_package, "pdfpane", None),
+                       "consider_pick_box", None)
+    if consider is not None:
+        consider(record)
 
 
 def _mutool_why_of(mutool, key):
@@ -2746,14 +2815,88 @@ def regap_all():
             traceback.print_exc()
 
 
+# ------------------------------------------- R-TOOLGONE (rev 10.1, §1.4)
+#
+# The tool map's step 6: a tab's tool that vanished mid-session -- a path
+# pinned into a versioned folder an upgrade replaced (winget's
+# ...\mupdf-1.28.5-windows\mutool.exe), a bare name no longer on the PATH
+# Sublime started with -- is found before a save fails (a stat at its pre)
+# and at the first launch of it that fails with kind `file`. The tab's
+# `tool_gone` is set then, never persisted, and cleared by a stat that finds
+# it again or by any launch of it that succeeds (V10-N3: not sticky). The
+# bar says it (TOOL_GONE_STATUS), naming the act that reaches the new tool
+# with the marks: set the new one, then the reopen; or, for a PATH tool with
+# hot exit on, a restart.
+
+#: The palette commands the tool map's lines name (step 6).
+CHOOSE_TOOLS = R.CHOOSE_TOOLS
+REOPEN_COMMAND = "PdfPane: Reopen with the tool now set"
+#: The bar's key for a tool gone (R-TOOLGONE): before every "pdfpane*" key,
+#: so it leads, after the write-nothing warning's.
+TOOL_GONE_STATUS = "pdf_tool_gone"
+#: The save net's causes the tab's tool is the reason of (R-TOOLSAVE):
+#: carried by no reopen, and cleared at a landing, which has a tool that
+#: opened the file (rev 10.1 N1).
+TOOL_REASONS = ("tool", "tool gone")
+
+
+def _create_process_folders():
+    """The folders Windows' CreateProcess searches a bare name in, in its
+    order: the plugin host's own folder, the current folder, System32, the
+    16-bit system folder, the Windows folder, then the PATH Sublime started
+    with."""
+    folders = [os.path.dirname(sys.executable), os.getcwd()]
+    root = os.environ.get("SystemRoot") or os.environ.get("windir") or ""
+    if root:
+        folders += [os.path.join(root, "System32"),
+                    os.path.join(root, "System"), root]
+    folders += [folder.strip('"') for folder in
+                os.environ.get("PATH", "").split(os.pathsep) if folder]
+    return folders
+
+
+def native_where(exe):
+    """Where a native tool's argv[0] would start from now, or None: an
+    absolute path's file; a bare name searched as the spawn searches it --
+    on Windows CreateProcess's order (`.exe` added to a name without an
+    extension), elsewhere the PATH (shutil.which). Pure Python, never a
+    spawn: a stat per folder."""
+    try:
+        if os.path.dirname(exe):
+            return exe if os.path.isfile(exe) else None
+        if sys.platform != "win32":
+            return shutil.which(exe)
+        name = exe if os.path.splitext(exe)[1] else exe + ".exe"
+        for folder in _create_process_folders():
+            path = os.path.join(folder, name)
+            if os.path.isfile(path):
+                return path
+    except (OSError, ValueError):
+        return None
+    return None
+
+
 def gone_tool(backend):
-    """The backend's native tool that no longer resolves -- an absolute
-    path whose file is gone, a bare name no longer on the PATH -- or None
-    (R-TOOLSAVE (b)). A `which`, never a spawn; a WSL tool is not looked
-    at (only its run can tell)."""
+    """The backend's native tool that would not start now -- an absolute
+    path whose file is gone, a bare name no longer found where the spawn
+    looks (native_where) -- or None. A WSL tool is not looked at (only its
+    run can tell)."""
     for spec in (getattr(backend, "tools", None) or {}).values():
-        if spec.mode == "native" and shutil.which(spec.argv[0]) is None:
+        if spec.mode == "native" and native_where(spec.argv[0]) is None:
             return spec
+    return None
+
+
+def tool_present(backend):
+    """R-TOOLGONE's check (rev 10.1 §1.1), a stat or a search, never a
+    spawn: False when a native tool of `backend` would not start now
+    (gone_tool), True when every tool is native and would, None when its
+    tools run in WSL -- not checked, only a run tells (§1.4)."""
+    tools = list((getattr(backend, "tools", None) or {}).values())
+    if gone_tool(backend) is not None:
+        return False
+    if tools and all(spec.mode == "native" for spec in tools):
+        return True
     return None
 
 
@@ -2783,12 +2926,11 @@ def unreachable(backend, path):
 
 def check_tool(backend):
     """Raise ToolGone when `backend`'s native tool is no longer there
-    (R-TOOLSAVE (b)): a `which` (gone_tool), before a write of marks is
-    attempted -- a save's pre, a print's marks -- for a launch would fail
-    as "could not be started", which the save net read as "found it
-    unwritable" and the print as "save (ctrl+s) and print again". Not for
-    a backend that cannot write marks: its own refusal (ViewOnly) says
-    it."""
+    (R-TOOLSAVE (b)): gone_tool, before a write of marks is attempted -- a
+    save's pre, a print's marks -- for a launch would fail as "could not
+    be started", which the save net read as "found it unwritable" and the
+    print as "save (ctrl+s) and print again". Not for a backend that
+    cannot write marks: its own refusal (ViewOnly) says it."""
     if getattr(backend, "supports_annotations", False) is not True:
         return
     gone = gone_tool(backend)
@@ -2804,109 +2946,189 @@ def _hot_exit_on():
     return value not in (False, "disabled")
 
 
-def _restart_clause(n):
-    """How `n` unwritten marks reach a tool that can write them across a
-    restart: with Sublime's hot exit on, a restart brings the tab back with
-    them (the mirror is a view setting hot exit keeps, rv 19901); off, a
-    restart would not keep them, and that is said instead."""
+def _setting_now(label):
+    """The value the setting a tool was found by (ToolSpec.setting, as
+    setting_label names it: "mutool_path", "wsl_mutool_paths' Debian
+    entry") holds now, stripped, or ''."""
+    if label.endswith(" entry") and "' " in label:
+        setting, entry = label[:-len(" entry")].split("' ", 1)
+        return wsl_map(setting).get(entry.casefold(), (None, ""))[1]
+    value = settings().get(label)
+    return value.strip() if isinstance(value, str) else ""
+
+
+def tool_gone_line(viewer, tool, n):
+    """R-TOOLGONE's line for `viewer`'s gone `tool`, with `n` marks
+    unwritten (rev 10.1 §1.4's table): the bar's (TOOL_GONE_STATUS) and a
+    refused save's console line (tool_gone_said) alike. Its kind is the
+    tool's origin (`tool.setting`, kept at discovery), never the argv's
+    shape:
+      * a pinned path: set the new one, then the reopen -- a restart reads
+        the same dead pin; once the setting names another, only the
+        reopen is left;
+      * a PATH tool: a restart, with hot exit on (the tab comes back with
+        its marks), or set one now and reopen; with hot exit off only the
+        second;
+      * a WSL tool found on its distribution's PATH: `wsl -e` looks at each
+        run, so installing it there again lets the next save write, or set
+        one now and reopen.
+    Without marks the marks clause goes."""
+    name = os.path.basename(viewer.path)
+    setting = getattr(tool, "setting", None)
     them = "it" if n == 1 else "them"
-    if _hot_exit_on():
-        return "restart Sublime Text: hot exit brings the tab back with %s" % (
-            them)
-    return "hot_exit is off, so a restart would not keep %s" % them
+    if tool.mode == "wsl":
+        exe = tool.argv[-1]
+        distro = getattr(tool, "distro", None) or "WSL"
+        where = ("%s in %s" % (exe, distro) if exe.startswith("/")
+                 else "on %s's PATH" % distro)
+    else:
+        exe = tool.argv[0]
+        where = exe if os.path.dirname(exe) \
+            else "on the PATH Sublime started with"
+    if setting:
+        where += ", set in %s" % setting
+    head = "PdfPane: %s's %s (%s) is gone" % (name, tool.name, where)
+    if n:
+        head += " -- your %s in this tab" % (
+            "mark stays" if n == 1 else "%d marks stay" % n)
+    set_one = "%s, then %s" % (CHOOSE_TOOLS, REOPEN_COMMAND)
+    if setting:
+        now = _setting_now(setting)
+        if now and os.path.normcase(now) != os.path.normcase(exe) \
+                and not now.replace("\\", "/").endswith(exe):
+            remedy = "%s now names %s: %s." % (setting, now, REOPEN_COMMAND)
+        else:
+            remedy = "Set the new one (%s), then %s." % (CHOOSE_TOOLS,
+                                                        REOPEN_COMMAND)
+    elif tool.mode == "wsl":
+        remedy = ("Install %s in %s again, then save again; or set one now: "
+                  "%s." % (tool.name, distro, set_one))
+    elif _hot_exit_on():
+        remedy = "Restart Sublime%s, or set one now: %s." % (
+            " (the tab comes back with %s)" % them if n else "", set_one)
+    else:
+        remedy = "Set one now: %s." % set_one
+    return "%s. %s" % (head, remedy)
 
 
 def tool_gone_said(viewer, tool, n):
     """The console's line for a save refused because the tab's `tool` is
-    gone (R-TOOLSAVE (b); savenet's "tool gone"), for `n` marks: the tool,
-    where it came from (`tool.setting`, kept at discovery: the review's
-    F-A1), and the act that keeps the marks, worded by that and the path
-    setting as it is now.
+    gone (R-TOOLSAVE (b); savenet's "tool gone"): the bar's own line
+    (tool_gone_line), so the save line ends with the same remedy (rev 10.1
+    §1.4). Never found_now's "close every tab ... and open it again":
+    closing the tab drops its unwritten marks."""
+    return tool_gone_line(viewer, tool, n)
 
-    A WSL tool is looked up at each run (`wsl.exe -d X -e`): installing it
-    in its distribution again lets the next save write (the review's
-    F-A2). A native one is the tab's for the session: a restart reads the
-    setting (or searches) again, and with hot exit on brings the tab back
-    with its marks (_restart_clause). Never found_now's "close every tab
-    ... and open it again": closing the tab drops its unwritten marks."""
-    stays = "1 mark stays" if n == 1 else "%d marks stay" % n
-    name = tool.name
-    setting = getattr(tool, "setting", None)
-    key = setting or "%s_path" % name
-    now = (settings().get(key) or "").strip()
-    head = "PdfPane: %s's %s (%%s) is gone -- your %s in this tab; %%s" % (
-        os.path.basename(viewer.path), name, stays)
-    if tool.mode == "wsl":
-        exe = tool.argv[-1]
-        # The distribution it runs in, from its argv's -d (the tool map).
-        distro = getattr(tool, "distro", None) or "WSL"
-        if exe.startswith("/"):
-            where = "%s in %s" % (exe, distro)
-            remedy = "put a %s at that path again, then save again" % name
+
+def say_tool_gone(viewer):
+    """The bar's R-TOOLGONE line on every view of `viewer`'s buffer while
+    its tool is gone, worded by its marks now; gone from each when it is
+    not. Never raises."""
+    try:
+        tool = getattr(viewer, "tool_gone", None)
+        line = tool_gone_line(viewer, tool, unwritten(viewer.view)) \
+            if tool is not None else None
+        for other in buffer_views(viewer.view):
+            if line:
+                if other.get_status(TOOL_GONE_STATUS) != line:
+                    other.set_status(TOOL_GONE_STATUS, line)
+            elif other.get_status(TOOL_GONE_STATUS):
+                other.erase_status(TOOL_GONE_STATUS)
+    except Exception:
+        traceback.print_exc()
+
+
+def _resay_tool_gone(view):
+    """The tool-gone line follows the marks' count (refresh_save_status)."""
+    viewer = viewer_of(view)
+    if viewer is not None and getattr(viewer, "tool_gone", None) is not None:
+        say_tool_gone(viewer)
+
+
+def _launch_key(argv):
+    """What names a tool in a run's argv: a native run's argv[0], a WSL
+    run's `wsl.exe -d X -e <tool>`; None for any other run."""
+    argv = list(argv or ())
+    if len(argv) >= 5 and argv[1] == "-d" and argv[3] == "-e":
+        return tuple(argv[:5])
+    return (argv[0],) if argv else None
+
+
+#: R-TOOLGONE (b): the tools last seen gone by a launch, by _launch_key; a
+#: change is posted to the UI thread, never each launch.
+_LAUNCHES_GONE = set()
+_LAUNCH_LOCK = threading.Lock()
+
+
+def launch_seen(argv, gone):
+    """renderer's launch observer (R-TOOLGONE (b)), on any thread: a launch
+    of `argv` that failed with kind `file` (`gone`), or that started. Only
+    a change of what is known is posted, to the UI thread."""
+    key = _launch_key(argv)
+    if key is None:
+        return
+    with _LAUNCH_LOCK:
+        if gone == (key in _LAUNCHES_GONE):
+            return
+        if gone:
+            _LAUNCHES_GONE.add(key)
         else:
-            where = "on %s's PATH" % distro
-            remedy = "install %s there, then save again" % name
-        if setting:
-            where += ", set in %s" % setting
-        return head % (where, remedy)
-    exe = tool.argv[0]
-    if setting:
-        where = "%s, set in %s" % (exe, setting)
-    elif os.path.dirname(exe):
-        where = exe
-    else:
-        where = "on the PATH Sublime Text started with"
-    restart = _restart_clause(n)
-    same = now and os.path.normcase(now) == os.path.normcase(exe)
-    if now and not same:
-        # He has set another path already: a restart opens with it.
-        first = "%s now names %s" % (key, now)
-        remedy = first + ("; " if _hot_exit_on() else ", but ") + restart
-    elif not _hot_exit_on():
-        remedy = restart
-    elif setting and same:
-        remedy = "set %s to the new %s, then %s" % (key, name, restart)
-    elif setting:
-        remedy = ("%s is empty now, so the next start searches for %s; %s"
-                  % (key, name, restart))
-    else:
-        remedy = "install %s again, then %s" % (name, restart)
-    return head % (where, remedy)
+            _LAUNCHES_GONE.discard(key)
+    sublime.set_timeout(lambda: _launch_noted(key, gone), 0)
+
+
+def _launch_noted(key, gone):
+    """Every open Viewer whose tool `key` names: gone, or back."""
+    for viewer in list(VIEWERS.values()):
+        for spec in (getattr(viewer.backend, "tools", None) or {}).values():
+            if _launch_key(spec.argv) == key:
+                if gone:
+                    viewer.note_tool_gone(spec)
+                else:
+                    viewer.clear_tool_gone()
+                break
+
+
+R.LAUNCH_OBSERVERS[:] = [launch_seen]
 
 
 def cannot_write_said(viewer, cause, error):
     """The console's line for a save refused by the tab's tool (savenet's
-    "tool" and "tool gone"), or None for any other cause."""
+    "tool" and "tool gone"), or None for any other cause. A gone tool is
+    the tab's from here on (R-TOOLGONE: the bar says it too)."""
     if cause == "tool":
         return view_only_said(viewer)
     if cause == "tool gone":
-        return tool_gone_said(viewer, error.tool, len(viewer.pending))
+        tool = getattr(error, "tool", None) or viewer.tool_gone
+        if tool is not None:
+            viewer.note_tool_gone(tool)
+            return tool_gone_said(viewer, tool, len(viewer.pending))
     return None
 
 
 def view_only_said(viewer):
     """The console's line for a save of marks this tab's backend cannot
-    write (R-POPSAVE, SA6-4; savenet's "tool"), with what can, R3-4's way:
-    the setting or the trouble that kept mutool out, else "install mutool
-    for that". Where a backend that can is found now (for this PDF's
-    location), it says only that this tab keeps its own: found_now's
-    "close every tab ... and open it again" would drop these marks. Each
-    ends with the restart route (_restart_clause; the review's F-A3)."""
-    can = lambda backend: backend.supports_annotations     # noqa: E731
-    restart = _restart_clause(len(viewer.pending))
-    if found_now(viewer, can):
-        clause = ("the %s backend is found now, but this tab keeps the %s "
-                  "backend it opened with; %s" % (
-                      backend_for(viewer.path).name, viewer.backend.name,
-                      restart))
+    write (R-POPSAVE, SA6-4; savenet's "tool"), with what can: R3-4's why
+    (the setting or the trouble that kept mutool out), then where the
+    marks go -- the reopen, when R-FOUND sees a mutool for this PDF's
+    location now (found_clause), else the README's install section (rev 9
+    §4's line after the tool map). Never found_now's "close every tab ...
+    and open it again", which would drop these marks."""
+    n = len(viewer.pending)
+    stays = "your %s in this tab until it opens with mutool" % (
+        "mark stays" if n == 1 else "%d marks stay" % n)
+    published = backend_for(viewer.path)
+    if published is not None \
+            and getattr(published, "supports_annotations", False) \
+            and not same_binary(published, viewer.backend):
+        stays += ": " + REOPEN_COMMAND
     else:
-        # The review's F-A3: the restart route, as tool_gone_said names it.
-        clause = "%s; %s%s" % (location_of(viewer.path).mutool_why
-                               or "install mutool for that",
-                               "then " if _hot_exit_on() else "", restart)
+        stays += " (%s)" % R.SEE_README
+    why = location_of(viewer.path).mutool_why
     return ("PdfPane: %s is drawn by %s (view only), which cannot write "
-            "annotations; %s" % (os.path.basename(viewer.path),
-                                 viewer.backend.name, clause))
+            "annotations; %s%s" % (os.path.basename(viewer.path),
+                                   viewer.backend.name,
+                                   why + "; " if why else "", stays))
 
 
 def backend_clause(viewer, can):
@@ -5439,7 +5661,12 @@ class Viewer:
         # A save refused because this tab could not write yet has its reason
         # gone now: the next save writes the marks. Any other line is
         # rewritten: its remedy has a Viewer to write with now (K3e).
-        if save_reason(self.view)[0] in ("loading", "not open"):
+        # So has one the tab's tool was the reason of (TOOL_REASONS): this
+        # landing's tool opened the file, and the next save's pre judges it
+        # again -- a reopen with the tool now set, a hot-exit restart that
+        # found the new one (rev 10.1 N1).
+        if save_reason(self.view)[0] in ("loading", "not open") \
+                + TOOL_REASONS:
             clear_save_status(self.view)
         refresh_save_status(self.view)
         # Opened: Q-ACT's memory of the last failure goes (K7).
@@ -10704,9 +10931,43 @@ class Viewer:
         return written
 
     def _check_tool(self):
-        """check_tool on this tab's backend: at a save's pre (R-TOOLSAVE
-        (b)), before any write is attempted."""
-        check_tool(self.backend)
+        """At a save's pre, before any write is attempted (R-TOOLSAVE (b),
+        R-TOOLGONE (a), V10-N3): tool_present, a stat or a search. False:
+        the tool is gone -- the tab says so, and the save is refused (cause
+        "tool gone"). True: whatever a launch saw before, it is there now
+        (tool_gone cleared). None (a WSL tool, which only a run can tell):
+        refused while a launch of it last failed with kind `file`."""
+        if getattr(self.backend, "supports_annotations", False) is not True:
+            return
+        present = tool_present(self.backend)
+        if present is False:
+            gone = gone_tool(self.backend)
+            self.note_tool_gone(gone)
+            raise R.ToolGone("%s is gone" % gone.argv[0], gone)
+        if present:
+            self.clear_tool_gone()
+        elif self.tool_gone is not None:
+            raise R.ToolGone("%s did not start at its last run"
+                             % self.tool_gone.argv[-1], self.tool_gone)
+
+    #: R-TOOLGONE: the ToolSpec of this tab's tool while it is gone -- found
+    #: at a save's pre or by a launch of kind `file` -- else None. Never
+    #: persisted, never sticky (V10-N3).
+    tool_gone = None
+
+    def note_tool_gone(self, spec):
+        """`spec`, this tab's tool, is gone: the bar says so."""
+        if spec is None or self._closed:
+            return
+        self.tool_gone = spec
+        say_tool_gone(self)
+
+    def clear_tool_gone(self):
+        """This tab's tool is there again (a stat, a launch that started):
+        the bar's line goes."""
+        if self.tool_gone is not None:
+            self.tool_gone = None
+            say_tool_gone(self)
 
     def _check_claim(self):
         """Raise ChangedOnDisk unless the file is the claim (design 2). A
@@ -14439,12 +14700,17 @@ class Viewer:
         right?"* -- so the bar says what it MEANS, and the name second, for
         the reader who does know and wants to fix it.
         """
+        # R-FOUND: a better tool for this PDF's location, after a settings
+        # change (the palette's own write included), and the reopen.
+        found = found_clause(self)
+        found = (found,) if found else ()
         if self.tool_notice is not None:
             # The tool R-AUTO opened it with, per tab, between boxes (R-BOX
             # F8): its own line, master's note included.
-            return (self.tool_notice.bar(os.path.basename(self.path)),)
+            return (self.tool_notice.bar(os.path.basename(self.path)),) \
+                + found
         if self.backend.supports_stext:
-            return ()
+            return found
         # The setting that kept mutool out, stored when its location's
         # discovery published (R3-5): the poll reads one string, which
         # changes only then.
@@ -14452,7 +14718,7 @@ class Viewer:
         bar_trouble = location_of(self.path).bar_trouble
         if bar_trouble:
             note += "; " + bar_trouble
-        return (R.VIEW_ONLY % note,)
+        return (R.VIEW_ONLY % note,) + found
 
     def announce_backend(self):
         """Say once, per document, what this backend cannot do."""
@@ -16283,10 +16549,24 @@ def say_not_ready(view):
 
 
 def _open_pdf(window, path, transient, on_ready, password=None,
-              add_to_selection=False):
+              add_to_selection=False, keep=None):
+    """`keep`: R-REOPEN's carry (carry_of), the keys and the marks of the
+    tab it closed. With it the open always makes its own tab and returns
+    it (rev 10.1 §1.2 step 6): it never takes the existing-tab branch (a
+    closed tab its window still lists is never returned, K7); the keys go
+    on the new view before prepare_view, then keep_dirty, so the tab is
+    keyed, carries the marks and reads dirty from its first instant (K1);
+    a missing file or no tool for the location makes the tab too and keeps
+    it with its line (K3, K4); and its load's failure handler is _kept,
+    never _open_failed: a reopened tab is never closed by its load. A
+    location still being looked up defers the open with `keep` (not
+    reachable while close()'s callback is synchronous, NO-LONE)."""
     if sublime.retired:
         return made_late(path)
     path = os.path.abspath(path)
+    if keep is not None:
+        return _open_kept(window, path, transient, on_ready, password,
+                          add_to_selection, keep)
     existing = find_view(window, path)
     # Through the window that owns the view, which is not always this one.
     home = existing.window() if existing is not None else None
@@ -16342,10 +16622,7 @@ def _open_pdf(window, path, transient, on_ready, password=None,
         sublime.status_message("PdfPane: no such file: %s" % path)
         return
 
-    view = window.new_file(
-        flags=(sublime.TRANSIENT if transient else 0)
-        | (sublime.ADD_TO_SELECTION if add_to_selection else 0))
-    view.set_name(os.path.basename(path))
+    view = _new_tab(window, path, transient, add_to_selection)
     prepare_view(view, path)
     viewer = Viewer(view, path, back, password=password)
     VIEWERS[view.id()] = viewer
@@ -16361,6 +16638,52 @@ def _open_pdf(window, path, transient, on_ready, password=None,
     _tried.add(view.id())
     viewer.start(on_ready=on_ready,
                  on_error=lambda message: _open_failed(view, path, message))
+
+
+def _new_tab(window, path, transient, add_to_selection):
+    """A PdfPane open's new tab, named after the PDF: new_file and
+    set_name (K-CAP), nothing keyed yet."""
+    view = window.new_file(
+        flags=(sublime.TRANSIENT if transient else 0)
+        | (sublime.ADD_TO_SELECTION if add_to_selection else 0))
+    view.set_name(os.path.basename(path))
+    return view
+
+
+def _open_kept(window, path, transient, on_ready, password,
+               add_to_selection, keep):
+    """_open_pdf with R-REOPEN's `keep` (its docstring): the new view."""
+    back = backend_for(path)
+    if back is None and not answered_for(path):
+        with_backend_for(path, lambda: _open_pdf(
+            window, path, transient, on_ready, password, add_to_selection,
+            keep=keep))
+        return None
+    view = _new_tab(window, path, transient, add_to_selection)
+    s = view.settings()
+    for key, value in keep.items():
+        s.set(key, value)
+    prepare_view(view, path)
+    keep_dirty(view)
+    if back is None:
+        # No tool for its location now (K4's backstop): kept with the words.
+        _tried.add(view.id())
+        _kept(view, path, error_for(path)
+              or "no PDF renderer for %s" % os.path.basename(path))
+        return view
+    if not os.path.isfile(path):
+        # Gone since the gate (K3's backstop): kept, with its marks.
+        _tried.add(view.id())
+        _kept(view, path, NOT_READY["missing"] % os.path.basename(path))
+        say_missing(view, path)         # its line is attach's, the true one
+        return view
+    viewer = Viewer(view, path, back, password=password)
+    VIEWERS[view.id()] = viewer
+    read_back(view)
+    _tried.add(view.id())
+    viewer.start(on_ready=on_ready,
+                 on_error=lambda message: _kept(view, path, message))
+    return view
 
 
 # Q-ACT (his answer yes): a kept tab retries when he activates it, if its
@@ -17904,6 +18227,7 @@ def refresh_save_status(view):
     _loaded, _kept and finish_hand_over, where a Viewer comes or goes. No
     poll writes it (K3), so nothing on another thread can write a count
     the UI thread has just changed."""
+    _resay_tool_gone(view)
     reason, at = save_reason(view)
     if reason is None:
         return
@@ -18237,6 +18561,52 @@ def _give_keys(heir, path, settings, viewer):
              else None) or []))
 
 
+class _Keys(dict):
+    """A view's settings as _give_keys writes them, kept as a dict."""
+
+    def settings(self):
+        return self
+
+    def set(self, key, value):
+        self[key] = value
+
+
+def carry_of(view, viewer):
+    """What R-REOPEN carries from the keyed tab `view` to the tab it opens
+    (rev 10.1 §1.1, K5): exactly what _give_keys hands a clone -- the keys,
+    _HANDED, the marks (the Viewer's mirror while it is loaded) -- minus
+    SAVE_OPEN, for a new buffer has no open save and a carried mark would
+    make it stuck at the next plugin reload (N4); plus the place, computed
+    (`point_left`, the setting being absent on a loaded tab: copied, the tab
+    would land at its page's top), and the save reason unless the tab's
+    tool was it (TOOL_REASONS, N1). One list with _give_keys', so the two
+    cannot drift."""
+    keys = _Keys()
+    _give_keys(keys, view.settings().get("pdf_pane_path"), view.settings(),
+               viewer)
+    keys.pop(SAVE_OPEN, None)
+    if viewer is not None and viewer.layout is not None and viewer.n_pages():
+        keys["pdf_pane_anchor"] = viewer.tab_place.point_left()
+    reason = view.settings().get("pdf_pane_save_reason")
+    if isinstance(reason, list) and reason \
+            and reason[0] not in TOOL_REASONS:
+        keys["pdf_pane_save_reason"] = list(reason)
+    return dict(keys)
+
+
+def fresh_state(viewer):
+    """The file's state as an explicit action meets it NOW (rev 10.1 §1.1,
+    K2, K3), _show_record's order: a stat, and where it is not the claim
+    (and the tab is not `changed` already) the tick's verdict on it --
+    `complete` False for a file that is gone, as the poll passes it, so a
+    delete with no tick since is `gone`, never `claimed`. Then the caller
+    reads reading_state() or disk_allows()."""
+    now = file_state(viewer.path)
+    if now != viewer.claim and viewer.disk[0] != declined.CHANGED:
+        viewer.decide(now, complete_on_disk(viewer.path)
+                      if now is not None else False, viewer.claim_gen)
+
+
 def finish_hand_over(heir, password, place=None):
     """The hand-over's end, inside the original's on_pre_close after its
     Viewer let go (15f; design 14.23.17.19 H): the heir's Viewer, and its
@@ -18409,6 +18779,337 @@ def _same_tool(published, mine):
     return (getattr(published, "name", None) == getattr(mine, "name", None)
             and a is not None and b is not None
             and list(a.argv) == list(b.argv) and a.version == b.version)
+
+
+# ------------------------------------- R-FOUND (rev 9, rev 10.1): the clause
+#
+# At each status refresh the bar compares the location's published answer
+# with the tab's own tool, as master derives the view-only note: by binary
+# -- (distribution, resolved path, version) -- never by argv, so an argv
+# with or without `-d` is the same binary. Where they differ the clause
+# says the location's tool and the reopen; equal, none, so it clears
+# itself. A published "no tool", an asleep tab: none (K4).
+
+
+def _binary_of(spec):
+    """(name, distribution, resolved path, version) of a ToolSpec: a WSL
+    tool's path inside its distribution, a native absolute path as it is,
+    a bare name where the spawn finds it now (native_where; kept on the
+    spec, so a tick asks once)."""
+    if spec.mode == "wsl":
+        path = spec.argv[-1]
+        distro = (getattr(spec, "distro", None) or "").casefold() or None
+    else:
+        exe = spec.argv[0]
+        path = spec.__dict__.get("_where")
+        if path is None:
+            path = os.path.dirname(exe) and exe or native_where(exe) or exe
+            spec.__dict__["_where"] = path
+        path = os.path.normcase(path)
+        distro = None
+    return spec.name, distro, path, spec.version
+
+
+def same_binary(published, mine):
+    """Is the location's published backend the binary this tab runs
+    (R-FOUND's compare, R11)? The same backend kind and main tool by
+    _binary_of, a distribution compared only where both name one."""
+    if published is None or mine is None:
+        return published is mine
+    if published is mine:
+        return True
+    if getattr(published, "name", None) != getattr(mine, "name", None):
+        return False
+    a, b = _main_tool(published), _main_tool(mine)
+    if a is None or b is None:
+        return a is b
+    a, b = _binary_of(a), _binary_of(b)
+    return (a[0] == b[0] and a[2] == b[2] and a[3] == b[3]
+            and (a[1] is None or b[1] is None or a[1] == b[1]))
+
+
+def _version_number(version):
+    """"1.23.10" out of "mutool 1.23.10", or the whole text."""
+    found = re.search(r"\d+(?:\.\d+)+", version or "")
+    return found.group(0) if found else (version or "")
+
+
+def tool_label(backend, path):
+    """How a line names a location's tool: "Debian's mutool (1.23.10)",
+    "the Windows mutool (1.28.5)"; Poppler as "Poppler (view only)"; off
+    Windows "mutool (1.28.5)"."""
+    if getattr(backend, "supports_annotations", True) is not True:
+        return "Poppler (view only)"
+    spec = _main_tool(backend)
+    if spec is None:
+        return getattr(backend, "name", "")
+    if spec.mode == "wsl":
+        place = getattr(spec, "distro", None) or R.DEFAULT_DISTRO
+    elif sys.platform == "win32":
+        place = R.WINDOWS
+    else:
+        place = None
+    said = R._tool_of(place, spec.name) if place else spec.name
+    number = _version_number(spec.version)
+    return "%s (%s)" % (said, number) if number else said
+
+
+def reopen_refused_now(viewer):
+    """The words of a reopen refusal a tab carries whatever he does next
+    (R-REOPEN's gate rows that need no stat and no dialog): a keyed twin,
+    a side-bar preview; else ''. R-FOUND says them in place of the
+    command."""
+    view = viewer.view
+    name = os.path.basename(viewer.path)
+    try:
+        if any(other.id() != view.id()
+               and other.settings().get("pdf_pane_path")
+               for other in buffer_views(view)):
+            return TWIN_REFUSAL % name
+        if semi_transient(view):
+            return PREVIEW_REFUSAL % name
+    except Exception:
+        traceback.print_exc()
+    return ""
+
+
+def semi_transient(view):
+    """Is `view` a side-bar preview (a semi-transient sheet)?"""
+    sheet = view.sheet()
+    test = getattr(sheet, "is_semi_transient", None)
+    return bool(test is not None and test())
+
+
+#: R-REOPEN's refusal lines that R-FOUND also says (rev 9's table).
+TWIN_REFUSAL = "%s has two PdfPane tabs -- close one first"
+PREVIEW_REFUSAL = "open %s as a tab first"
+
+
+def found_clause(viewer):
+    """R-FOUND's bar clause for `viewer`, or '': the location's published
+    tool, when it is not the binary this tab runs, and the reopen -- or
+    the refusal that holds the tab from it (reopen_refused_now). "set now"
+    for a tool a setting names, "found now" for a search's. None for a
+    published "no tool" (K4) and for an asleep tab."""
+    if sleeping(viewer) or viewer.backend is None:
+        return ""
+    published = backend_for(viewer.path)
+    if published is None or same_binary(published, viewer.backend):
+        return ""
+    spec = _main_tool(published)
+    how = "set" if getattr(spec, "setting", None) else "found"
+    refused = reopen_refused_now(viewer)
+    return "%s is %s now -- %s" % (tool_label(published, viewer.path), how,
+                                   refused or REOPEN_COMMAND)
+
+
+# ----------------------------- the palette's choices (PdfPane: Choose the
+# tools…, the tool map's step 6: rev 6 §4.5-4.6, rev 4 §4.5, R-VALUE,
+# R-NAME, R-VALID). The command itself is pdfpane.py's; what a row means,
+# where a path goes and how it is checked are here.
+
+
+def place_phrase(key, place):
+    """The PDFs a location's row is about: "Debian's PDFs", "Windows
+    PDFs"; off Windows "these PDFs"."""
+    if key != R.NATIVE:
+        return "%s's PDFs" % place
+    return "Windows PDFs" if sys.platform == "win32" else "these PDFs"
+
+
+def search_phrase(key, place, tool):
+    """Where a cleared entry's place looks for `tool`."""
+    if key != R.NATIVE:
+        return "%s's PATH" % place
+    if sys.platform == "win32":
+        return "the PATH Sublime started with"
+    return "the PATH"
+
+
+def tool_entry(key, place, tool):
+    """(how a line names the setting, its value now) of `tool` for the
+    location `key`: `<tool>_path` for this system's side, the map's entry
+    for a WSL distribution (named as the map has it, else as the PDF's path
+    spells it)."""
+    if key == R.NATIVE:
+        value = settings().get("%s_path" % tool)
+        return "%s_path" % tool, value.strip() if isinstance(value, str) \
+            else ""
+    setting = MAP_SETTINGS[tool]
+    written, value = wsl_map(setting).get(key, (place, ""))
+    return "%s' %s entry" % (setting, written), value
+
+
+def cross_tool_to_pin(path):
+    """The palette's "Use ..." row (rev 6 §4.5): the other side's mutool
+    R-AUTO opens this location's PDFs with now, pinned as a written value
+    -- (how the row names it, the value to write) -- or None: no entry set
+    and the location's published mutool runs on the other side. No
+    spawn."""
+    if sys.platform != "win32":
+        return None
+    key, place = R.location(path)
+    if tool_entry(key, place, "mutool")[1]:
+        return None
+    published = backend_for(path)
+    spec = (getattr(published, "tools", None) or {}).get("mutool")
+    if spec is None:
+        return None
+    if key != R.NATIVE and spec.mode == "native":
+        exe = spec.argv[0]
+        exe = exe if os.path.dirname(exe) else native_where(exe)
+        return ("the Windows mutool", exe) if exe else None
+    if key == R.NATIVE and spec.mode == "wsl" and getattr(spec, "distro",
+                                                          None):
+        unc = "\\\\wsl.localhost\\%s%s" % (spec.distro,
+                                          spec.argv[-1].replace("/", "\\"))
+        return "%s's mutool" % spec.distro, unc
+    return None
+
+
+def pick_value(key, place, tool, text, typed):
+    r"""(the value to write, None) for a path he picked or typed for the
+    location `key`, or (None, why it is refused). Quotes are stripped. For
+    a PDF inside WSL's X: `/R` and `\\wsl.localhost\X\R` are written as
+    `/R`; another distribution's path is refused (R-VALUE); a typed path
+    must be one of those two (rev 6's T43, rev 4 §4.5), a Browse… pick of
+    a Windows program is the cross-side choice, written as it is. For a
+    Windows PDF: a Windows path, or a WSL path naming its distribution
+    (`/R` alone names none, R-VALUE). Off Windows: a full path."""
+    text = (text or "").strip().strip('"').strip("'").strip()
+    if not text:
+        return None, "give the full path of %s" % tool
+    if sys.platform != "win32":
+        if not text.startswith("/"):
+            return None, "give the full path of %s, starting with /" % tool
+        return text, None
+    unc = R._wsl_unc(text)
+    if key != R.NATIVE:
+        if unc is not None:
+            if unc.group(1).casefold() != key:
+                return None, ("%s is inside WSL's %s, which cannot read %s's "
+                              "files" % (text, unc.group(1), place))
+            return R._unc_rest(unc), None
+        if text.startswith("/"):
+            return text, None
+        if typed:
+            return None, ("give the path inside %s, starting with /"
+                          % place)
+        return text, None
+    if unc is None and R.is_wsl_override(text):
+        return None, ("%s is a path inside WSL that names no distribution: "
+                      "give it as \\\\wsl.localhost\\<distribution>%s"
+                      % (text, text.replace("/", "\\")))
+    return text, None
+
+
+def dialog_file_types(key, tool):
+    """Browse…'s file types: programs for this system's side on Windows; a
+    Linux tool has no extension (rev 6 §4.6)."""
+    if key == R.NATIVE and sys.platform == "win32":
+        return [("Programs", ["exe"])]
+    return []
+
+
+def dialog_folder(key, place, tool):
+    r"""Where Browse… starts: the entry's own folder when one is set, else
+    the place's usual one -- `\\wsl.localhost\X\usr\bin` for X,
+    `C:\Program Files` for Windows; off Windows the dialog's own."""
+    value = tool_entry(key, place, tool)[1]
+    if key != R.NATIVE:
+        if value.startswith("/"):
+            folder = value.rsplit("/", 1)[0]
+            return "\\\\wsl.localhost\\%s%s" % (place,
+                                               folder.replace("/", "\\"))
+        if value:
+            return ntpath.dirname(value)
+        return "\\\\wsl.localhost\\%s\\usr\\bin" % place
+    if sys.platform != "win32":
+        return os.path.dirname(value) if value.startswith("/") else None
+    if value and ntpath.dirname(value):
+        return ntpath.dirname(value)
+    return os.environ.get("ProgramFiles") or "C:\\Program Files"
+
+
+def panel_caption(key, place, tool):
+    """The typed path's caption (rev 4 §4.5)."""
+    if key != R.NATIVE:
+        return "%s inside %s:" % (tool, place)
+    if sys.platform == "win32":
+        return "%s.exe for Windows PDFs:" % tool
+    return "%s:" % tool
+
+
+def _entry_path(key, place, tool, value):
+    """A palette value as the lookup reads it: a ToolPath naming the
+    setting (and the map's entry) it will be written to."""
+    if key == R.NATIVE:
+        return R.ToolPath(value, "%s_path" % tool)
+    written = wsl_map(MAP_SETTINGS[tool]).get(key, (place, ""))[0]
+    return R.ToolPath(value, MAP_SETTINGS[tool], entry=written)
+
+
+def probe_tool_entry(key, place, tool, value):
+    """A palette value checked as the location's lookup would check it
+    (R-VERDICT), on a worker -- it spawns: (verdict, words), FOUND,
+    ENTRY_WRONG with why, or FAILED with WSL's or the run's words. mutool
+    gets its JavaScript check too (renderer._attempt), synctex its version
+    (find_tool)."""
+    path = _entry_path(key, place, tool, value)
+    distro = place if key != R.NATIVE else None
+    if tool == "mutool":
+        _backend, verdict, words, _about, _value = R._attempt(
+            R.MuPdfBackend, list(R._MUPDF_TOOLS), {"mutool": path}, [],
+            distro)
+        return verdict, words
+    report, trouble = [], []
+    spec = R.find_tool(tool, path, report=report, quiet=False,
+                       trouble=trouble, distro=distro)
+    if spec is not None:
+        return R.FOUND, ""
+    if trouble:
+        entry = trouble[0]
+        return (R._entry_verdict(entry, report, distro is not None),
+                R._without_prefix(entry[R.ENTRY_LINE]))
+    return R.ENTRY_WRONG, "it does not answer as %s" % tool
+
+
+def write_tool_choice(path, tool, value):
+    """The palette's choice written into the setting R-VALUE reads for the
+    location of `path`, through save_settings_safely: `<tool>_path` for
+    this system's side, the map's entry for a WSL distribution -- under the
+    key that names it already (casefold, R-NAME; the first of two, X-MAP-
+    CASE), else as the PDF's path spells it; "" clears it (an entry goes
+    from its map). A map that is not an object is never written over
+    (R-VALID). (what was set, the save's words or None, a refusal or
+    None)."""
+    key, place = R.location(path)
+    label, _was = tool_entry(key, place, tool)
+    if key == R.NATIVE:
+        settings().set("%s_path" % tool, value)
+    else:
+        setting = MAP_SETTINGS[tool]
+        current = settings().get(setting)
+        if current not in (None, "") and not isinstance(current, dict):
+            return None, None, ("%s is not an object in your settings, so "
+                                "PdfPane does not write over it -- fix it in "
+                                "Preferences: PdfPane Settings" % setting)
+        entries = dict(current or {})
+        name = next((written for written in entries
+                     if written.casefold() == key), place)
+        if value:
+            entries[name] = value
+        else:
+            entries.pop(name, None)
+        settings().set(setting, entries)
+    unsaved = save_settings_safely()
+    where = place_phrase(key, place)
+    if value:
+        said = "%s for %s is set to %s (%s)" % (tool, where, value, label)
+    else:
+        said = "%s is cleared, so %s for %s is searched on %s" % (
+            label, tool, where, search_phrase(key, place, tool))
+    return said, unsaved, None
 
 
 def _note_path(spec):

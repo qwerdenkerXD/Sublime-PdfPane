@@ -2077,13 +2077,18 @@ FROZE_RESTART = "restart"
 FROZE_REOPENED = "reopened"
 FROZE_RELOADED = "reloaded"
 FROZE_LOST = "lost"
+#: R-REOPEN (the tool map): the PDF's tab was closed and opened again with
+#: another tool; the file is the one the rows read.
+FROZE_NEW_TOOL = "new tool"
 #: The freezes with no Viewer of the PDF left: the rows kept, a follow
 #: reopens it (its tab, where one is still open), as at its close.
-_HELD_FREEZES = (FROZE_CLOSED, FROZE_UNOPENED, FROZE_MISSING)
+_HELD_FREEZES = (FROZE_CLOSED, FROZE_UNOPENED, FROZE_MISSING,
+                 FROZE_NEW_TOOL)
 #: The tab's freeze for each cause listing.gone_status takes.
 _FROZE_BY = {listing.CHANGED: FROZE_CHANGED, listing.CLOSED: FROZE_CLOSED,
              listing.UNOPENED: FROZE_UNOPENED,
-             listing.MISSING: FROZE_MISSING}
+             listing.MISSING: FROZE_MISSING,
+             listing.REOPENED: FROZE_NEW_TOOL}
 
 
 def _form():
@@ -2279,6 +2284,10 @@ def _froze_words(frozen):
         return ("as read before %s went missing" % name,
                 "%s went missing" % name,
                 "once it is back, Reload its tab and Find All again")
+    if cause == FROZE_NEW_TOOL:
+        return ("as read before %s was reopened with another tool" % name,
+                "%s was reopened with another tool" % name,
+                "Find All again to list it")
     if cause == FROZE_RESTART:
         return ("as read before Sublime was closed", "Sublime was closed",
                 "Find All lists it again")
@@ -3486,6 +3495,18 @@ def _open_views(buffer_id, closed_id, windows):
     return [view for window in windows for view in window.views()
             if view.id() != closed_id and view.id() not in V.CLOSED
             and view.buffer_id() == buffer_id]
+
+
+def panel_lists(window, buffer_id):
+    """The Find All panel list `window` shows of the PDF buffer
+    `buffer_id`, as a list of none or one: the tool map's R-REOPEN names it
+    before a reopen, which closes it with the PDF's last view in that
+    window (view_gone; V7, declared X-REOPEN-PANEL)."""
+    lst = _LISTS.get(window.id()) if window is not None else None
+    if lst is None or lst.retired or lst.identity is None \
+            or lst.identity.buffer != buffer_id:
+        return []
+    return [lst]
 
 
 def view_closed(view):

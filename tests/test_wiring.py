@@ -2029,10 +2029,17 @@ class TestSchemeFollowsTheWindow(unittest.TestCase):
                     #                         settings, not a tab's scheme)
                 if literal and not str(key.value).endswith("color_scheme"):
                     continue
+                if name == "write_tool_choice":
+                    continue                # the palette's tool choice:
+                    #                         PdfPane's own settings (a
+                    #                         *_path, a wsl_*_paths map),
+                    #                         not a tab's
                 if not literal and not (_refs(key) & keys) \
                         and name in ("prepare_view", "_give_keys",
-                                     "y_everywhere"):
+                                     "y_everywhere", "_open_kept"):
                     continue                # VIEW_SETTINGS and _HANDED, below
+                    #                         (_open_kept: R-REOPEN's carry,
+                    #                         _give_keys' keys, carry_of)
                 self.assertIn(name, ("_put_on_tab", "_follow_project", "reader_colours"),
                               "%s sets %s" % (name, ast.unparse(key)))
         for constant in ("VIEW_SETTINGS", "_HANDED"):
@@ -2777,11 +2784,12 @@ class TestTheSaveNet(unittest.TestCase):
                      if "normcase" in _code(node)}
         # bar_text (P-1, batch 4) compares a kept copy's folder with TEMP
         # for the bar's wording only; it decides no save. So does
-        # tool_gone_said (R-TOOLSAVE (b)): a gone tool's path with
-        # mutool_path, for "set in mutool_path" -- the save is refused
-        # already.
+        # tool_gone_line (R-TOOLSAVE (b), R-TOOLGONE): a gone tool's path
+        # with the setting now, for its remedy -- the save is refused
+        # already; and _binary_of (R-FOUND): a tool's path, never a PDF's.
         self.assertEqual(normcased, {"remember_page", "remembered_page",
-                                     "bar_text", "tool_gone_said"})
+                                     "bar_text", "tool_gone_line",
+                                     "_binary_of"})
 
     def test_the_line_reads_its_cause_again_after_the_release(self):
         """14.23.17.1 (C-35): after the finally that releases every hold,
@@ -3331,6 +3339,10 @@ class TestTheKeptTab(unittest.TestCase):
             "semi-transient, and clean, by its test",
         "_Check.finish": "the self-check's measuring view, a scratch "
                          "new_file never keyed",
+        "reopen_now": "R-REOPEN's step 3: the tab's other views, unkeyed "
+                      "(reopen_views), after its buffer is made scratch; "
+                      "the tab itself closes as tab.close(closed), its "
+                      "marks carried (carry_of) onto the tab it opens",
     }
 
     def everything(self):
@@ -3422,6 +3434,9 @@ class TestTheKeptTab(unittest.TestCase):
         nothing else does -- no on_reload, on_revert or on_modified (none
         fires on a kept tab)."""
         self.assertEqual(self.callers("keep_dirty"), {
+            # R-REOPEN's open (the tool map's K1): keyed, the marks, dirty
+            # from the first instant of the new tab.
+            "_open_kept",
             "PdfPaneListener._finish", "loaded_keyed", "_kept",
             "_rebuild_one", "read_back_done",     # v3.13: the read's end
             "PdfPaneListener._stuck_post",        # SUB+: K0 at a stuck post
@@ -3577,7 +3592,8 @@ class TestTheKeptTab(unittest.TestCase):
         done = [n for n in ast.walk(run) if isinstance(n, ast.FunctionDef)
                 and n.name == "done"][0]
         code = _code(done)
-        for asked in ("self._keyed_now(buffer)", "V.reading_back(keyed)",
+        for asked in ("self._keyed_now(buffer, full)",
+                      "V.reading_back(keyed)",
                       "now.layout is None"):
             for change in ("now.note_at(", "now.note_annotation("):
                 self.assertLess(code.index(asked), code.index(change),
@@ -4527,6 +4543,12 @@ class TestTheDeclinedReloadRule(unittest.TestCase):
     #: (a reload) may want one, and it is posted, never shown in a hook --
     #: the second posted name, pinned as the first is.
     BOX = "consider_boxes"
+    #: The tool map's R-REOPEN, deferred to its save's last post (N4): gate
+    #: (3) may ask (disk_allows), so it is posted at the post's end, never
+    #: run in the hook -- the third posted name.
+    REOPEN = "reopen_after_save"
+    #: R-PICK's box, from the publish that answered its runs: posted.
+    PICK = "_show_pick"
 
     def reachable(self, starts, barrier=()):
         """Every def of pdfpane.py and viewer.py the defs `starts`
@@ -4561,7 +4583,8 @@ class TestTheDeclinedReloadRule(unittest.TestCase):
         """D25 (1), widened to every modal and to the close hooks (W12):
         the walk reaches none, except through ask_reload_after_save."""
         seen, defs = self.reachable(self.ROOTS,
-                                    barrier={self.ASK, self.BOX})
+                                    barrier={self.ASK, self.BOX,
+                                             self.REOPEN, self.PICK})
         self.assertIn("post_refused", seen)
         self.assertNotIn("pdfpane_modal", seen)
         for name in seen:
@@ -4636,6 +4659,39 @@ class TestTheDeclinedReloadRule(unittest.TestCase):
         self.assertIn("V.post_refused(keyed, gap.ours, gap.saving_as, "
                       "gap.lost or gap.deactivated)",
                       _code(self.PDFPANE["PdfPaneListener.on_post_save"]))
+
+    def test_the_reopen_and_the_pick_box_are_posted_callbacks(self):
+        """The tool map's step 6: reopen_after_save (R-REOPEN's deferral,
+        N4) is named only as a lambda posted by sublime.set_timeout at the
+        end of on_post_save, after erase_save_mark; _show_pick (R-PICK's
+        box) only as one posted by _picks_due. Without the barrier the
+        reopen's name is what reaches a modal from the save path: the walk
+        can see it."""
+        for name, posted_by in ((self.REOPEN, [
+                ("pdfpane.py", "PdfPaneListener.on_post_save")]),
+                (self.PICK, [("viewer.py", "_picks_due")])):
+            sites, total = [], 0
+            for module in ("viewer.py", "pdfpane.py"):
+                tree = _tree(module)
+                for qualified, func in _defs(tree).items():
+                    for call in ast.walk(func):
+                        if (isinstance(call, ast.Call)
+                                and ast.unparse(call.func).endswith(
+                                    "set_timeout") and call.args
+                                and isinstance(call.args[0], ast.Lambda)
+                                and name in _refs(call.args[0])):
+                            sites.append((module, qualified))
+                total += sum(1 for node in ast.walk(tree)
+                             if isinstance(node, ast.Name)
+                             and node.id == name)
+            self.assertEqual(sorted(set(sites)), posted_by, name)
+            self.assertEqual(total, len(sites), name)
+        post = _code(self.PDFPANE["PdfPaneListener.on_post_save"])
+        self.assertLess(post.index("V.erase_save_mark(keyed)"),
+                        post.index("reopen_after_save(buffer_id)"))
+        seen, _defs2 = self.reachable(self.ROOTS,
+                                      barrier={self.ASK, self.BOX})
+        self.assertIn(self.REOPEN, seen)
 
     def test_the_guards_come_before_the_modal(self):
         """D25 (3)."""
@@ -4927,6 +4983,12 @@ STATE = {
                 "_FROZE_BY": "constant"},
     "pdfpane": {"PdfPaneMenuFindCommand.DO": "constant",
                 "_SLOT": "restart", "_CHECKING": "restart",
+                # The tool map's step 6: a reopen deferred to its save's
+                # last post, and a palette path being checked, are lost at a
+                # plugin reload (declared X-REOPEN-RELOAD); the pick box's
+                # left-out words are constant.
+                "_DEFERRED": "restart", "_TOOL_CHECKS": "restart",
+                "LEFT_OUT": "constant",
                 "_declined": "restart",
                 "PdfPaneListener.HOLDS": "constant",
                 "_FIND_UNSUPPORTED": "constant", "_FONT_COMMANDS": "constant",
@@ -4964,6 +5026,9 @@ STATE = {
                  "_scratch": "restart",
                  # The exit's start gate (E1): a new generation's is open.
                  "_unresumed": "restart", "_gate_closed": "restart",
+                 # R-TOOLGONE (b)'s launch observer: the generation's
+                 # viewer sets it at its import.
+                 "LAUNCH_OBSERVERS": "restart",
                  # WSL's default distribution as last asked (F15): a
                  # cache, asked again after a reload.
                  },
@@ -5014,6 +5079,12 @@ STATE = {
                # (carry_backend); the map lines said once; the maps' names.
                "_share": "carried", "_verdicts": "carried",
                "_cross_distro": "carried", "_LOCATIONS": "carried",
+               # The tool map's step 6: R-PICK's runs and its waiting picks
+               # start afresh at a plugin reload (a box owed then is not
+               # shown: declared X-PICK-RELOAD); R-TOOLGONE's launches are
+               # seen again by the next launch, and the pre's stat.
+               "_run_gen": "restart", "_published_gen": "restart",
+               "_PICKS": "restart", "_LAUNCHES_GONE": "restart",
                "_MAP_SAID": "restart", "MAP_SETTINGS": "constant",
                # R-BOX (the tool map's step 5): the boxes waiting for their
                # moment (a reload's new Viewers want theirs again at their
@@ -5318,7 +5389,7 @@ class TestTheMarkAndTheDetach(unittest.TestCase):
             "view.set_name(text)", "return True"])
         allowed = {("boot.py", "caption_if_nameless"),
                    ("viewer.py", "caption_if_nameless"),
-                   ("viewer.py", "_open_pdf"),
+                   ("viewer.py", "_new_tab"),
                    # K-CAP's measured exception, at the post (K2).
                    ("viewer.py", "name_tab"),
                    ("viewer.py", "Viewer.flush_pending"),
@@ -7046,8 +7117,14 @@ class TestTheReopenFlag(unittest.TestCase):
                              ("viewer.py", "open_pdf"),
                              ("viewer.py", "_open_pdf")):
             args = _defs(_tree(module))[name].args
-            self.assertEqual(args.args[-1].arg, "add_to_selection", name)
-            self.assertIs(args.defaults[-1].value, False, name)
+            # _open_pdf's last is R-REOPEN's `keep` (the tool map's step 6),
+            # None by default; add_to_selection is the one before it.
+            last = -2 if name == "_open_pdf" else -1
+            if name == "_open_pdf":
+                self.assertEqual(args.args[-1].arg, "keep")
+                self.assertIsNone(args.defaults[-1].value)
+            self.assertEqual(args.args[last].arg, "add_to_selection", name)
+            self.assertIs(args.defaults[last].value, False, name)
 
     def test_asked_once_and_forwarded_only(self):
         passed = []
@@ -7072,14 +7149,24 @@ class TestTheReopenFlag(unittest.TestCase):
             ("matches.py", "List._open", "open_at", "join"),
             ("pdfpane.py", "open_at", "open_pdf", "add_to_selection"),
             ("pdfpane.py", "open_at", "open_pdf", "add_to_selection"),
+            # R-REOPEN (the tool map's step 6): the tab was one of two or
+            # more selected sheets; its deferred open forwards it.
+            ("pdfpane.py", "reopen_now", "_open_pdf", "joins"),
+            ("viewer.py", "_open_kept", "_open_pdf", "add_to_selection"),
             ("viewer.py", "_open_pdf", "_open_pdf", "add_to_selection"),
             ("viewer.py", "open_pdf", "_open_pdf", "add_to_selection")]))
 
     def test_new_files_flags(self):
-        body = _code(_defs(_tree("viewer.py"))["_open_pdf"])
+        # _new_tab: the one new_file of both opens, _open_pdf's and
+        # R-REOPEN's _open_kept (the tool map's step 6).
+        viewer = _defs(_tree("viewer.py"))
+        body = _code(viewer["_new_tab"])
         self.assertIn("window.new_file(flags=(sublime.TRANSIENT if transient "
                       "else 0) | (sublime.ADD_TO_SELECTION if "
                       "add_to_selection else 0))", body)
+        for name in ("_open_pdf", "_open_kept"):
+            self.assertIn("_new_tab(window, path, transient, "
+                          "add_to_selection)", _code(viewer[name]), name)
 
 
 class TestTheFold(unittest.TestCase):
