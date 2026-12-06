@@ -58,6 +58,12 @@ control). Every row on every fixture below.
 
   RT12 mirror items from before places (no "place"), on the tool that
        read them: every edit and removal written, none orphaned
+  RT13 the files neither tool adds to (V1's repaired and cut fixtures, his
+       Q-B: "every mark kind, and the repaired and cut fixtures"): B's
+       save of ops made on A's read is refused as the control is --
+       RepairedFile, cause "repaired" -- and the file is left as it was.
+       Under the Save As switch the copy of such a PDF is refused by the
+       Windows mutool with the same line as by the tab's own.
 Also: RT7 restores on B's tab (_load_pending, then B's read through
 _deliver_annots: no op hidden, each drawn where B draws its mark); RT10
 pins the one band R-RECT draws itself (3D and RichMedia on 1.23.10); RT11
@@ -73,6 +79,9 @@ The fixtures, made here (hand-written, so no mutool update() touched a
 dictionary, but for kinds and rot, which mupdf's own createAnnotation and
 update() wrote on 1.23.10):
   verify, outline+mark  the repo's
+  repaired, cut  the repo's eof/pdfunite-verify+note.pdf (pdfunite's,
+           which mutool repairs) and eof/rev2-cut75.pdf (cut short): RT1
+           and RT13 only, since both tools refuse to add to them
   kinds    15 marks of 13 kinds made by mutool (a Circle whose /AP was
            taken away, a Text without /AP)
   rot      a page rotated 90: a Square /RD [1 2 3 4], a Circle /RD [6 6 6 6]
@@ -795,6 +804,8 @@ def fixtures():
     return {
         "verify": os.path.join(FIXT, "verify.pdf"),
         "outline+mark": os.path.join(FIXT, "eof", "outline+mark.pdf"),
+        "repaired": os.path.join(FIXT, "eof", "pdfunite-verify+note.pdf"),
+        "cut": os.path.join(FIXT, "eof", "rev2-cut75.pdf"),
         "kinds": by_mutool(at("kinds"), MKKINDS_JS),
         "rot": by_mutool(at("rot"), MKROT_JS),
         "rrect": make_rrect(at("rrect")),
@@ -1010,10 +1021,51 @@ def legacy_rows(name, src, version, marks):
               repr(got))
 
 
+#: V1's fixtures that both mutools refuse to add to: RT1 and RT13 only.
+REFUSED = ("repaired", "cut")
+
+
+def refusal(done):
+    """What a refused save raised: its class and its save cause."""
+    if isinstance(done, BaseException):
+        return (type(done).__name__, getattr(done, "save_cause", None))
+    return ("wrote",)
+
+
+def refused_rows(name, src, a_version, b_version, reads):
+    """RT13 for tool A reading and tool B writing `src`, a file neither
+    tool adds to: the mixed save is refused as the control is."""
+    tool_b = TOOLS[b_version]
+    read_a, read_b = reads[a_version], reads[b_version]
+    for opname, ops, _t in opsets(read_a):
+        control_ops = {n: o for n, o, _t in opsets(read_b)}[opname]
+        tag = "%s / read %s, write %s / %s" % (name, a_version, b_version,
+                                               opname)
+        mixed_path, mixed = save(tool_b, src, ops, "mixed.pdf")
+        control_path, control = save(tool_b, src, control_ops,
+                                     "control.pdf")
+        got, want = refusal(mixed), refusal(control)
+        say("   %s: mixed %s | control %s" % (tag, got, want))
+        check("RT13 %s: refused as the control is, RepairedFile, cause "
+              "'repaired'; the file as it was" % tag,
+              got == want == ("RepairedFile", "repaired")
+              and sha(mixed_path) == sha(control_path) == sha(src),
+              repr((got, want)))
+
+
 def fixture_rows(name, src):
     reads = {version: read(tool, src) for version, tool in TOOLS.items()}
     say("== %s: %s" % (name, ", ".join("%s %d marks" % (v, len(m))
                                         for v, m in reads.items())))
+    if name in REFUSED:
+        bad = differ(reads["1.23.10"], reads["1.28.5"])
+        check("RT1 %s: K-READ" % name, not bad and all(
+            finite(m) for m in reads.values()) and all(reads.values()),
+            repr(shown(reads["1.23.10"], bad) + shown(reads["1.28.5"], bad)))
+        for a_version, b_version in (("1.23.10", "1.28.5"),
+                                     ("1.28.5", "1.23.10")):
+            refused_rows(name, src, a_version, b_version, reads)
+        return
     for version, marks in reads.items():
         rule_rows(name, version, marks)
         legacy_rows(name, src, version, marks)
@@ -1112,6 +1164,8 @@ def main():
                 say("RT1-RT8 %s: NOT RUN (no mutool 1.28.5; "
                     "PDFPANE_MUTOOL_WIN unset)" % name)
                 NOT_RUN.append(name)
+                if name in REFUSED:
+                    continue
                 marks = read(REAL, paths[name])
                 rule_rows(name, "1.23.10", marks)
                 legacy_rows(name, paths[name], "1.23.10", marks)

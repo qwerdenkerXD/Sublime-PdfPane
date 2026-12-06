@@ -998,13 +998,16 @@ job in flight — that is how the links race above was reproduced.
   writes -- mutool 1.23.10 and the mutool.exe 1.28.5 `PDFPANE_MUTOOL_WIN`
   names, both directions -- on 12 fixtures made at the run (every subtype,
   /RD cases, page shapes, a CropBox reaching past the MediaBox, marks
-  without /AP, malformed /Rects): RT1 K-READ, RT2 K-OPS, RT3 K-BOOK, RT4
+  without /AP, malformed /Rects) and V1's repaired and cut ones (RT1 and
+  RT13: both tools refuse to add to them, alike): RT1 K-READ, RT2 K-OPS, RT3 K-BOOK, RT4
   K-AFTER, RT5 K-KEEP and RT6 K-HEAD (guards: green on master), RT7/RT8
   the restore through the mirror, RT9 the instrument, RT10 every mark's
   place from the fixtures' own numbers, RT11 additions made on one tool's
   page and written by the other (Viewer.add_pending, the mirror,
   write_pending; checked by a raw dump of the file), RT12 mirror items
-  from before places written on the same tool. Without the exe the
+  from before places written on the same tool, RT13 a file neither tool
+  adds to refused alike (RepairedFile, "repaired"; T28's last part, the
+  Save As switch's gate). Without the exe the
   cross-tool rows print NOT RUN and RT10 and RT11's 1.23.10 pair run; a
   1.28.5 call that fails of WSL's interop makes its rows NOT RUN (interop
   down). `rrect_probe.py nord shapes` runs those fixtures only.
