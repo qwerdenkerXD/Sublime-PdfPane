@@ -27625,6 +27625,11 @@ def _(route):
         try:
             rv_console(lambda: ctrl_s(view))
             gone_bar = tool_bar(view)
+            # F5's trigger exactly: the write's ToolGone marked the tab, and
+            # no launch of the tool's own key failed meanwhile (a read in
+            # flight might, and would make any later read's start a
+            # "change" that clears the line, masking the rule).
+            getattr(V, "_LAUNCHES_GONE", set()).discard(tuple(spec.argv[:5]))
             with open(fake, "w") as fh:           # installed again
                 fh.write("#!/bin/sh\necho \"$@\" >> '%s'\nshift 3\n"
                          "exec \"$@\"\n" % log)
