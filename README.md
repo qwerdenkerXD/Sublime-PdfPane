@@ -244,6 +244,8 @@ PdfPane uses MuPDF's `mutool` for everything; Poppler alone gives view-only
 pages. A PDF uses the mutool on its own side: a PDF on Windows uses a Windows
 mutool, a PDF inside a WSL distribution uses that distribution's. Without one,
 PdfPane uses the other side's and tells you once (slower saves of large PDFs).
+A Save As from a tab whose mutool runs in WSL writes its copy with the Windows
+mutool when PdfPane found one (faster for large PDFs); the tab keeps its own.
 
 Each command below is to be checked against that system's own documentation
 (the last column) before it is relied on.

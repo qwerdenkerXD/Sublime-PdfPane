@@ -106,6 +106,83 @@ step in `flush_pending` (fixed), and five naming calls on views that have no
 file at all — the find diagnostics, the SyncTeX status, the extracted-text
 output and the two self-check views. Nothing else to do.
 
+## The tool map's Save As switch: a WSL tab's copy written by the Windows mutool (step 7, Q-B)  *(built 2026-12-06, branch `toolmap-saveas`)*
+
+**What and why.** The design's build-order step 7 (`~/.claude-scratch/pdfpane/tool-map/design.md`, rev 10.1, with
+rev 3/4's R-SAVEAS-SWITCH and T27/T28). His decision Q-B (2026-12-03): "Windows mutool, once proven safe" -- a Save
+As from a tab whose mutool runs in WSL writes its %TEMP% copy with the Windows mutool instead of through W1 (W1:
+1.1-2.1 s at 50 MB, 7 s at 200 MB; the native tool in place 0.27-0.69 s, save-async §7.1), "only after V1 is green
+(every mark kind, and the repaired and cut fixtures)".
+
+**The gate, T28.** R-RECT's `rrect_probe` held every V1 check (K-READ, K-OPS with the control that must write, K-BOOK,
+K-AFTER, K-HEAD, the positive controls; add, remove and edit flushed by the other version, both directions; the
+restore through the mirror; additions across tools), but not V1's **repaired and cut fixtures**, which his Q-B names.
+They are in now (`eof/pdfunite-verify+note.pdf`, `eof/rev2-cut75.pdf`): RT1 and **RT13** -- B's save of ops made on
+A's read is refused as the control is, `RepairedFile` with cause "repaired", the file as it was. MEASURED green on
+4e5358b's code (`~/.claude-scratch/pdfpane/toolmap-saveas/work/v1gap/gap.out`): both tools refuse alike, so under the
+switch the copy of such a PDF gets the same line as from the tab's own tool. The switch flipped in the commit after.
+
+**The rules built.**
+- **`SAVE_AS_COPY_TOOL`** (viewer.py): `"tab"` or `"windows"`, shipped `"windows"`. The one place that says which;
+  `copy_writer` alone reads it (T27 pins both).
+- **`copy_writer(backend, copy)`**: under `"windows"`, for a tab whose document tool runs in WSL (its ToolSpec's
+  `distro`), the copy's own location's answer -- the temp copy is a Windows-side file, so the Windows side's resolved
+  tool (R-LOC; attack S-4) -- when that location has answered with a backend that writes marks and `tool_present`
+  says True (every tool native and there: a stat or a search, never a spawn; an unanswered location is not looked
+  up, S-5). Else the tab's own: a native tab, a Windows side that has not answered, one whose answer is a WSL tool
+  (Q-A's pin), one whose mutool is gone.
+- **`write_copy`** writes through it. A launch of the Windows mutool that fails with kind `file` (gone between the
+  stat and the run) is not the tab's failure: the tab's own tool writes the copy, and one console line says "PdfPane:
+  <exe> did not start -- the copy of a.pdf is written with this tab's mutool". Without that, the save said "a.pdf's
+  mutool (<the Windows exe>) is gone" -- the Windows tool named as the tab's (RV5).
+- **No proof from another tool:** `tool_works` follows a copy only the tab's own tool wrote; the Windows mutool's
+  write never clears the tab's `tool_gone` (R-TOOLGONE's rule of round 3).
+- **Where the copy lands** is unchanged (R-SAVEAS as landed): a target the tab's tool reaches keeps the tab, its
+  tool and undo; one it does not reach is refused at the pre ("tool reach", step 4's F1/F1b) before any copy. The
+  tab never takes the Windows mutool: only its copy is written by it.
+- **The records across the two versions (R-RECT's places):** `flush_pending` books what the Windows mutool's own read
+  of the copy says -- places from the file, rects in that tool's page. The tab's next read (its own tool) matches them
+  by place (K-BOOK, RT3; in place: 90028). **New:** `_validate_marks` draws every fitting `made` and `booked` record
+  where this read draws its mark, as it already did for pending ops: a record 1.28.5 booked on a page whose CropBox
+  reaches past its MediaBox sat 50 pt from the tab's drawing, and ctrl+z's removal of it was drawn there.
+- README: one sentence in "Installing mutool".
+
+**The coordinator's calls (2026-12-06; his to overrule).**
+- T28 completed by adding the repaired and cut fixtures to `rrect_probe` (RT1 + RT13), committed before the flip.
+- (1) A copy written by the Windows mutool is never proof for the tab's tool.
+- (2) The Windows tool is picked only when its location has answered with it, it is native, and `tool_present` is
+  True (no spawn); a launch failing with kind `file` falls back to the tab's tool; no line names the wrong tool.
+- (3) The switch is only for tabs whose document tool runs in WSL (rev 4's "the Windows location's tool" would also
+  re-tool a native tab a settings edit left on an older tool, X-MAP-REBIND).
+- (4) After a cross-version copy, `made`/`booked` rects are refreshed from the next read (fixed in this step, not
+  declared).
+- (5) Step 7 changes only who writes the %TEMP% copy; "tool reach" and keep-the-tab stay as landed.
+
+**My calls (his to overrule).**
+- The refresh of `made`/`booked` rects is general (every read, every tab), the same rule pending ops already follow;
+  with one tool the rects are equal, so only a cross-version record moves.
+- `copy_writer`'s native test is `tool_present` alone (True only when every tool is native and there); a separate
+  mode test was redundant.
+- The fallback says one console line naming the Windows mutool; the Save As's own lines name no tool and are
+  unchanged.
+
+**Declared:** none.
+
+**Rows** (each red on 4e5358b, green here, red again under its one-line revert:
+`~/.claude-scratch/pdfpane/toolmap-saveas/work/reverts.py`, `reverts.out`; red on the base: `red-base.out`).
+`savenet_probe.py` **90027 (T27)**, nine arms: "tab" (the tab's tool through W1, its `sh` frame seen); "windows" (the
+Windows mutool in place, no W1 frame, the tab on its own tool, the mark booked); unanswered (the tab's; no lookup, no
+native run on the copy, S-5); WSL-shaped (Q-A); gone at the stat; gone at the launch (the tab's writes it, the
+console names the Windows exe, no gone line); a native tab (its own); the tab's tool gone (the Windows write is no
+proof: `tool_gone` still set at the post); 1.28.5 for the Windows side (NOT RUN without `PDFPANE_MUTOOL_WIN`).
+**90028**: a crop-past-media page, the tab on 1.23.10, the copy by 1.28.5: the booked record fits the tab's read by
+place, `made` is drawn where the read draws it, and so is ctrl+z's removal. `test_wiring` TestToolMap T27 (one
+constant, one reader, `write_copy` through `copy_writer`, `tool_works` only for the tab's own write, the shipped
+value). `rrect_probe.py` RT1 and RT13 on `repaired` and `cut` (new rows of T28; red under the `_REPAIRED_SAVE_RE`
+branch's revert). Reverts: RV1 the constant unread, RV2 no distro test, RV3 no `tool_present`, RV4 an unanswered
+side looked up, RV5 no fallback, RV6 `tool_works` for the Windows write, RV7 no refresh, RV8 `placed_alike` by rects
+(K-BOOK in place), RV9 the repaired refusal unread.
+
 ## The tool map's palette and reopen: Choose the tools, R-FOUND, R-REOPEN, the pick box, R-TOOLGONE (step 6)  *(built 2026-12-06, branch `toolmap-reopen`)*
 
 **What and why.** The design's build-order step 6 (`~/.claude-scratch/pdfpane/tool-map/design.md`, rev 10.1, with
