@@ -1626,9 +1626,9 @@ def _():
               "on its mutool",
               not boxes and counted == []
               and [w for _v, w in left] == [
-                  "deb-rvpop.pdf would be view only (Poppler): your marks "
-                  "could not be saved there -- it stays on Debian's mutool "
-                  "(1.24.0)"]
+                  "deb-rvpop.pdf would open with Poppler, which cannot write "
+                  "annotations: your marks could not be saved there -- it "
+                  "stays on Debian's mutool (1.24.0)"]
               and clause == "" and V.for_view(view) is viewer
               and viewer.backend.name == "mupdf",
               repr((boxes, left, clause)))
@@ -1636,9 +1636,10 @@ def _():
         run_reopen(win, view)
         check("RV-POP the palette's reopen refuses with its line",
               V.for_view(view) is viewer and lines()[-1:] == [
-                  "PdfPane: deb-rvpop.pdf would be view only (Poppler): your "
-                  "marks could not be saved there -- it stays on Debian's "
-                  "mutool (1.24.0)"], repr(lines()))
+                  "PdfPane: deb-rvpop.pdf would open with Poppler, which "
+                  "cannot write annotations: your marks could not be saved "
+                  "there -- it stays on Debian's mutool (1.24.0)"],
+              repr(lines()))
         plain, pv = open_tab(win, "deb-rvpop2.pdf")
         pv.backend = DEB_SET
         DIALOGS[:] = []

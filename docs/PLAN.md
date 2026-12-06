@@ -213,8 +213,8 @@ RP1-RP5 are the coordinator's.
   "wsl pinned" arm now pins the second try.
 - **F2 (class 1), the coordinator's call on the review's design question:** a tab with unwritten marks is never
   counted by the pick box, offered by R-FOUND, or reopened by the palette onto a backend that cannot write
-  annotations (`view_only_for_marks`): the gate refuses "a.pdf would be view only (Poppler): your marks could not be
-  saved there -- it stays on <tool>", the box names it as left out, the bar has no clause. An unmarked tab may still be
+  annotations (`view_only_for_marks`): the gate refuses "a.pdf would open with Poppler, which cannot write
+  annotations: your marks could not be saved there -- it stays on <tool>", the box names it as left out, the bar has no clause. An unmarked tab may still be
   offered. The box now names the tool each place's tabs reopen with ("Reopen a.pdf with Poppler (view only) now?",
   per place for several). Rows RV-POP, RV-POPCLAUSE.
 - **F3:** a stat that finds the tool there forgets the launches' record of it (`forget_launches`), so the next failing

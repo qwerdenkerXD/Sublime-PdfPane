@@ -424,8 +424,9 @@ WOULD_NOT_CLOSE_VIEW = ("PdfPane: the second view of %s would not close -- "
                         "nothing was reopened")
 WOULD_NOT_CLOSE = ("PdfPane: %s would not close -- nothing was reopened; "
                    "PdfPane: Reload opens it again with %s")
-VIEW_ONLY_NOW = ("PdfPane: %s would be view only (%s): your marks could "
-                 "not be saved there -- it stays on %s")
+VIEW_ONLY_NOW = ("PdfPane: %s would open with %s, which cannot write "
+                 "annotations: your marks could not be saved there -- it "
+                 "stays on %s")
 SAVING_NOW = ("PdfPane: %s is being saved -- it reopens with %s once the "
               "save is over")
 #: What a tab left out of the pick box is said to be, by its state (N5).

@@ -984,3 +984,4 @@ core/viewer.py:18858	reopen_refused_now	x.view	viewer.view	B	the buffer's views,
 core/viewer.py:18862	reopen_refused_now	settings.key	pdf_pane_path	T	pdf_pane_path names the keyed view, by design (a keyed twin)
 core/pdfpane.py:749	counted_for_pick	id.keyed	in seen	T	the pick box counts each keyed view once, however many windows list it
 core/pdfpane.py:752	counted_for_pick	id.keyed	seen.add	T	the pick box counts each keyed view once, however many windows list it
+core/viewer.py:18925	found_clause	x.view	viewer.view	T	the keyed tab's unwritten marks (view_only_for_marks)

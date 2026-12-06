@@ -1023,6 +1023,9 @@ class GoneMutool(FakeBackend):
 
 reset()
 backend = GoneMutool()
+# The pin is set, as the tool was found by it (an empty mutool_path would
+# be a pin cleared since: R-TOOLGONE's F4 line).
+V.settings().set("mutool_path", backend.tools["mutool"].argv[0])
 view, viewer = pdf_tab(window, backend=backend, pages=2)
 viewer.pending = [V.PendingMark("add", R.PageAnnotation(
     0, "Highlight", [(10.0, 10.0, 50.0, 20.0)], ""))]
@@ -1053,6 +1056,7 @@ check("R-TOOLSAVE (b) ... the console names the tool and what keeps them, "
                        "with the tool now set."
                        % backend.tools["mutool"].argv[0]) in said
       and "Traceback" not in said, repr(said[-300:]))
+V.settings().erase("mutool_path")
 
 # --- the file changing during the copy
 reset()
