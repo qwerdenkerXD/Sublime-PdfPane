@@ -249,7 +249,9 @@ through the window's `run_command`). `opens()` now runs the measured order and r
   `on_new_buffer`, by design), STATE and the clone inventory. Rows 3-5, 7, 11-15, 26, 27, 33, 37, 38, 42, 63, 75, 77
   pass unchanged through the helpers, which now return the new tab.
 
-**The gate:** GATE_RESULT
+**The gate** (f2923bf, `fwd-clamp/blogs/takeover-g2`): suite OK (2107), 72 probes, 0 failing, NOT RUN 0, tmp left 14.
+(The first run, `takeover-g1` on e4c786b, failed savenet rows 72, 73 and 130 only: same-view rows the design's list missed,
+rewritten in f2923bf.)
 
 ## The tool map's Save As switch: a WSL tab's copy written by the Windows mutool (step 7, Q-B)  *(built 2026-12-06, branch `toolmap-saveas`)*
 
