@@ -106,6 +106,104 @@ step in `flush_pending` (fixed), and five naming calls on views that have no
 file at all — the find diagnostics, the SyncTeX status, the extracted-text
 output and the two self-check views. Nothing else to do.
 
+## The tool map's palette and reopen: Choose the tools, R-FOUND, R-REOPEN, the pick box, R-TOOLGONE (step 6)  *(built 2026-12-06, branch `toolmap-reopen`)*
+
+**What and why.** The design's build-order step 6 (`~/.claude-scratch/pdfpane/tool-map/design.md`, rev 10.1, with
+rev 9's R-REOPEN, R-FOUND and pick box, rev 6 §4.5-4.6's palette and rev 4 §4.5's path panel). His decisions: "a
+button for reopening"; "Yes, the box after a pick" (Q2); "Browse" ("A browse brings better UX"); "the first option.
+Recreating is an easy task for a user" (the reopen closes the PDF's other views); "becomes tricky after upgrading
+the tool. I'd need to downgrade first, just for saving" (the reopen carries marks the old tool cannot write).
+
+**The rules built.**
+- **PdfPane: Choose the tools…** (`pdfpane.PdfPaneChooseToolsCommand`), for the PDF in front: a quick panel of its
+  location's rows, mutool then synctex, no Poppler row (his "Leave it out"): *Browse for mutool for Debian's PDFs…*,
+  *Enter the path of …*, *Use the Windows mutool for Debian's PDFs* / *Use Ubuntu-24.04's mutool for Windows PDFs*
+  (the cross tool R-AUTO opens it with now, pinned), *Clear <setting> (<value>) -- search <place>* once an entry is
+  set. Browse… is `sublime.open_dialog` from the entry's folder, else `\\wsl.localhost\X\usr\bin` or Program Files
+  (programs only, Windows' own side). A pick or a typed path is taken as R-VALUE reads it (`viewer.pick_value`): for
+  X, `\\wsl.localhost\X\R` and `/R` written as `/R`, another distribution refused, a typed path only those two, a
+  Browse… pick of a Windows program written as it is (the cross-side choice); for a Windows PDF a bare `/R` refused.
+  It is checked on a worker as the lookup would (`probe_tool_entry`: version, mutool's JavaScript check), one per
+  place and tool; a refusal opens the panel (or the dialog) again with the why and the text; a failure says its
+  words; a pass is written (`write_tool_choice`) through `save_settings_safely` into `<tool>_path` or the map's
+  entry -- under the key that names X already (R-NAME), never over a map that is not an object (R-VALID).
+- **R-FOUND** (`viewer.found_clause`, in `backend_note`): at each refresh the location's published tool against the
+  tab's, by binary (`same_binary`: distribution, resolved path, version; an argv with or without `-d` the same):
+  "Debian's mutool (1.24.0) is set now -- PdfPane: Reopen with the tool now set" ("found now" for a search's);
+  none for an equal tool, a published "no tool" (K4) or an asleep tab; a keyed twin or a side-bar preview gets the
+  refusal's words in place of the command.
+- **PdfPane: Reopen with the tool now set** and **R-REOPEN** (`pdfpane.reopen_gate`, `reopen_asked`,
+  `reopen_now`). The gate runs before any confirmation, after it, and at a deferred post; nothing closes until the
+  second or third passes. Its rows: the tab and its views live and the views exactly those named (V6); a keyed
+  twin; no tool published (K4: "it stays on <tool>"); the same tool; a side-bar preview; `fresh_state` (K2, K3: a
+  stat and the tick's verdict now, `complete` False for a gone file) then `disk_allows("reopen")` -- `changed` asks
+  master's declined question, the others say their state's line; a save open defers it to the end of its last
+  `on_post_save` (`reopen_after_save`, posted after `erase_save_mark`, N4). The confirmation (`ok_cancel_dialog`
+  through `pdfpane_modal`, only when views close) names each view with its window and an open Find All panel (V7).
+  The steps, synchronous: hold the carry (`carry_of`: `_give_keys`' keys and the marks minus SAVE_OPEN, the place
+  computed by `point_left`, the save reason unless the tool's), the password, group and index, each touched
+  window's front view and every group's selection; the buffer scratch first (K8); the other views closed by
+  `view.close` (a refusal: its line, `keep_marked_dirty`, N2); `findui.forget_view`, the Viewer let go with
+  `listing.REOPENED`; the tab closed (a refusal: `_kept`, its line); inside the callback `_open_pdf(keep=)`; the
+  restore per window (one `select_sheets` each, the held front views, the new tab standing in for the tab and for a
+  closed view; the window he acted in last -- the new tab's when he acted in a view that closed, N6).
+- **`_open_pdf(keep=)`** (`_open_kept`, sharing `_new_tab` with the plain open): never the existing-tab branch (K7);
+  the keys before `prepare_view`, then `keep_dirty` (K1); a missing file or no tool makes the tab and keeps it with
+  its line (K3, K4); the load's failure handler `_kept`; a location still looked up defers with `keep`.
+- **The note panel** captures the PDF's full path; `_keyed_now` asks `live()` (R17) and falls back to `find_view` of
+  that path, so Enter lands in the reopened tab (§1.3).
+- **The pick box (R-PICK)**: the pick's write records the locations whose runs it started (`record_pick`, by each
+  location's `run_gen`; none, no record, V5); `_publish_for` posts it (`_show_pick`) once each has published under
+  that run or a newer one (W3, W9c). `consider_pick_box` counts by state only (N5): gate (1) with no dialog; a tab
+  left out is named with its words ("changed on disk", an asleep one "asleep: it opens with the new tool when you
+  look at it"); none counted, no box. OK runs gate (2) per tab, then the reopen; Cancel is a real not-now.
+- **R-TOOLGONE**: `tool_present` (a stat or CreateProcess's search order: the host's folder, the current one,
+  System32, System, Windows, then the PATH; None for a WSL tool) at every save's pre (`Viewer._check_tool`); a
+  launch observer (`renderer.LAUNCH_OBSERVERS`, `viewer.launch_seen`: a native FileNotFoundError, WSL's execvpe "No
+  such file"; only a change is posted). `tool_gone` is never persisted and not sticky (V10-N3): a True
+  `tool_present` or a launch that starts clears it; the pre refuses a WSL tool only while it is set. A write whose
+  launch fails with kind `file` (the exe gone between the stat and the run) is ToolGone, never "other". The bar's
+  line (`TOOL_GONE_STATUS`, before every `pdfpane*` key) and the save's console line are one (`tool_gone_line`),
+  worded by the tool's origin (`ToolSpec.setting`): a pinned path "Set the new one (PdfPane: Choose the tools…),
+  then PdfPane: Reopen with the tool now set." (or, once the setting names another, only the reopen); a PATH tool
+  "Restart Sublime (the tab comes back with them), or set one now: …" (hot exit off: only the second); a WSL tool
+  "Install mutool in Debian again, then save again; or set one now: …". A landing clears a tool reason (N1).
+- **R-POPSAVE's line** (`view_only_said`): "…your marks stay in this tab until it opens with mutool: PdfPane:
+  Reopen with the tool now set" when R-FOUND sees a mutool, else "… (see PdfPane's README)".
+- **Find All**: `listing.REOPENED` ("the PDF was reopened with another tool -- Find All again to list it"); a
+  results tab freezes `FROZE_NEW_TOOL`, its rows kept (a follow opens the PDF).
+- Settings comment, the palette's two entries, the README's paragraph (the command names were already there).
+
+**My calls (his to overrule).**
+- The command is "PdfPane: Reopen with the tool now set" (rev 9's palette name); R-FOUND's clause names it whole,
+  not rev 9's shorthand "PdfPane: Reopen with it", which the palette's fuzzy search does not find.
+- R-FOUND says "set now" for a tool a setting names and "found now" for a search's (the design gave only "set").
+- The pick box names an asleep tab as left out ("it opens with the new tool when you look at it"); a tab whose
+  place publishes no tool is not named (K4: no candidate).
+- R-TOOLSAVE's two save causes stay master's ("tool" for Poppler, "tool gone"), both cleared at a landing and never
+  carried; "tool reach" is neither.
+- A WSL tool gone keeps master's remedy (install it again, save again), with the reopen beside it; the design's
+  table words only native kinds.
+- Browse…'s refusal says the why on the bar and opens the dialog again (it has no caption); the palette's check
+  runs before the write, as rev 4 §4.5 had it.
+
+**Declared (class 3, one line each).**
+- **X-REOPEN-PANEL, X-REOPEN-DROPS, X-REOPEN-FAIL, X-RO-PREVIEW, X-RO-TWIN, X-REOPEN-CLONES** (the design's).
+- **X-REOPEN-RELOAD:** a reopen deferred to a save's post, a pick waiting for its runs, and a palette check in
+  flight are lost at a plugin reload; the bar's clause and the palette still offer the reopen.
+
+**Rows** (each red on 60ab282, green here, red again under its one-line revert:
+`~/.claude-scratch/pdfpane/toolmap-reopen/work/reverts.py`, `reverts-final.out`). `reopen_tool_probe.py`: R1, R2, R3,
+R4, R6, R7, R11, R14, R15, R16 (with rev 9's R5), R17, R18, R19, R20, R21, R24a, R25 (N1, N4, N5, tool_present),
+T60, T43'' (the palette). `savenet_probe.py`: 60022 (R22), 60023 (R23), 60025 (R25's N3 arms), 60026 (N1 at a
+restart). R8-R10, R12, R13 are step 4's (toolmap_probe, TestToolMap). Knowingly changed: savenet 9401, 9402, 19901,
+19904-19906 (the new lines), notice_probe F6 (R-FOUND's clause); test_wiring's pins for `_open_pdf`'s `keep`, the
+open's `_new_tab`, keep_dirty's callers, the clones a reopen closes, `_keyed_now`'s path, the normcase sites, the
+scheme setter, the posted names (`reopen_after_save`, `_show_pick`) and the module state; the clone inventory.
+
+**What only he can check (VERIFY §24):** the file dialog (H1-H6, H9-H11), the pick box's look, UP1; the rig arms
+RP1-RP5 are the coordinator's.
+
 ## The tool map's texts: the information boxes, the bar line per tab, the README's install section (step 5)  *(built 2026-12-05, branch `toolmap-texts`)*
 
 **What and why.** The design's build-order step 5 (`~/.claude-scratch/pdfpane/tool-map/design.md`, rev 10.1, with
