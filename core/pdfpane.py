@@ -424,6 +424,8 @@ WOULD_NOT_CLOSE_VIEW = ("PdfPane: the second view of %s would not close -- "
                         "nothing was reopened")
 WOULD_NOT_CLOSE = ("PdfPane: %s would not close -- nothing was reopened; "
                    "PdfPane: Reload opens it again with %s")
+VIEW_ONLY_NOW = ("PdfPane: %s would be view only (%s): your marks could "
+                 "not be saved there -- it stays on %s")
 SAVING_NOW = ("PdfPane: %s is being saved -- it reopens with %s once the "
               "save is over")
 #: What a tab left out of the pick box is said to be, by its state (N5).
@@ -484,6 +486,12 @@ def reopen_gate(tab, viewer, named=None, ask=True):
         return REFUSED, NO_TOOL_NOW % (name, mine)
     if V.same_binary(published, viewer.backend):
         return SAME, SAME_TOOL % (name, mine)
+    if V.view_only_for_marks(published, tab):
+        # The coordinator's call (the review's F2): never onto a tool that
+        # cannot write the marks it would carry.
+        return REFUSED, VIEW_ONLY_NOW % (
+            name, str(getattr(published, "name", "poppler")).capitalize(),
+            mine)
     if V.semi_transient(tab):
         return REFUSED, "PdfPane: " + V.PREVIEW_REFUSAL % name
     V.fresh_state(viewer)
@@ -786,6 +794,11 @@ def _from(counted):
     return ""
 
 
+def _tool_now(job):
+    """The tool `job`'s tab reopens with: its place's, named."""
+    return V.tool_label(V.backend_for(job.viewer.path), job.viewer.path)
+
+
 def pick_box_text(record, counted, left_out):
     """The pick box's question and its OK button's words (rev 9's box, his
     Q2): what was set, how many tabs reopen, what stays and what does not,
@@ -793,12 +806,18 @@ def pick_box_text(record, counted, left_out):
     n = len(counted)
     if n == 1:
         one = os.path.basename(counted[0].viewer.path)
-        ask = "Reopen %s with it now?" % one
+        ask = "Reopen %s with %s now?" % (one, _tool_now(counted[0]))
         ok = "Reopen %s" % one
     else:
-        where = _from(counted)
-        ask = "Reopen the %d open PDFs%s with it now?" % (
-            n, " " + where if where else "")
+        places = {}
+        for job in counted:
+            key = V.location_of(job.viewer.path).key
+            places.setdefault(key, []).append(job)
+        ask = "Reopen %s now?" % " and ".join(
+            "the %d open PDF%s%s with %s" % (
+                len(jobs), "" if len(jobs) == 1 else "s",
+                " " + _from(jobs) if _from(jobs) else "", _tool_now(jobs[0]))
+            for jobs in places.values())
         ok = "Reopen %d tabs" % n
     text = ("%s. %s\n\nTheir unwritten marks and pages stay; their back "
             "history, undo and Find All lists do not." % (record["said"], ask))

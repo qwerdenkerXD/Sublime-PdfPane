@@ -2994,7 +2994,12 @@ def tool_gone_line(viewer, tool, n):
     set_one = "%s, then %s" % (CHOOSE_TOOLS, REOPEN_COMMAND)
     if setting:
         now = _setting_now(setting)
-        if now and os.path.normcase(now) != os.path.normcase(exe) \
+        if not now:
+            # Cleared since (the review's F4): its place's search is what
+            # it names now; only the reopen is left.
+            remedy = "%s is empty now, so PdfPane searches for %s: %s." % (
+                setting, tool.name, REOPEN_COMMAND)
+        elif os.path.normcase(now) != os.path.normcase(exe) \
                 and not now.replace("\\", "/").endswith(exe):
             remedy = "%s now names %s: %s." % (setting, now, REOPEN_COMMAND)
         else:
@@ -3075,6 +3080,14 @@ def launch_seen(argv, gone):
         else:
             _LAUNCHES_GONE.discard(key)
     sublime.set_timeout(lambda: _launch_noted(key, gone), 0)
+
+
+def forget_launches(backend):
+    """A stat found `backend`'s tools there: their launches' record of a
+    failure goes, so the next failing launch is posted (the review's F3)."""
+    with _LAUNCH_LOCK:
+        for spec in (getattr(backend, "tools", None) or {}).values():
+            _LAUNCHES_GONE.discard(_launch_key(spec.argv))
 
 
 def _launch_noted(key, gone):
@@ -10935,8 +10948,13 @@ class Viewer:
         R-TOOLGONE (a), V10-N3): tool_present, a stat or a search. False:
         the tool is gone -- the tab says so, and the save is refused (cause
         "tool gone"). True: whatever a launch saw before, it is there now
-        (tool_gone cleared). None (a WSL tool, which only a run can tell):
-        refused while a launch of it last failed with kind `file`."""
+        (tool_gone cleared, and the launches' record of it, so the next
+        failing launch is said again: the review's F3). None (a WSL tool,
+        which only a run can tell): the write is tried -- a WSL tool gone
+        writes nothing and its run's ToolGone says the same line, and one
+        installed again writes, as the line promises ("then save again").
+        The coordinator's call (the review's F1), departing from rev 10.1
+        N3's letter, which refused it here on a remembered failure."""
         if getattr(self.backend, "supports_annotations", False) is not True:
             return
         present = tool_present(self.backend)
@@ -10945,10 +10963,8 @@ class Viewer:
             self.note_tool_gone(gone)
             raise R.ToolGone("%s is gone" % gone.argv[0], gone)
         if present:
+            forget_launches(self.backend)
             self.clear_tool_gone()
-        elif self.tool_gone is not None:
-            raise R.ToolGone("%s did not start at its last run"
-                             % self.tool_gone.argv[-1], self.tool_gone)
 
     #: R-TOOLGONE: the ToolSpec of this tab's tool while it is gone -- found
     #: at a save's pre or by a launch of kind `file` -- else None. Never
@@ -18880,6 +18896,16 @@ def semi_transient(view):
     return bool(test is not None and test())
 
 
+def view_only_for_marks(published, view):
+    """Would a reopen of `view` onto `published` leave its unwritten marks
+    unwritable -- a backend that cannot write annotations (Poppler) for a
+    tab that holds some? Such a tab is never offered or counted (the
+    coordinator's call on the review's F2; K4 refused only "no tool"); a
+    tab with none may be, the tool named."""
+    return (getattr(published, "supports_annotations", True) is not True
+            and unwritten(view) > 0)
+
+
 #: R-REOPEN's refusal lines that R-FOUND also says (rev 9's table).
 TWIN_REFUSAL = "%s has two PdfPane tabs -- close one first"
 PREVIEW_REFUSAL = "open %s as a tab first"
@@ -18895,6 +18921,8 @@ def found_clause(viewer):
         return ""
     published = backend_for(viewer.path)
     if published is None or same_binary(published, viewer.backend):
+        return ""
+    if view_only_for_marks(published, viewer.view):
         return ""
     spec = _main_tool(published)
     how = "set" if getattr(spec, "setting", None) else "found"

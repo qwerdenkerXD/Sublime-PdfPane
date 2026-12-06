@@ -204,6 +204,32 @@ scheme setter, the posted names (`reopen_after_save`, `_show_pick`) and the modu
 **What only he can check (VERIFY §24):** the file dialog (H1-H6, H9-H11), the pick box's look, UP1; the rig arms
 RP1-RP5 are the coordinator's.
 
+### Round 2: the review's findings  *(2026-12-06; the review: `~/.claude-scratch/pdfpane/toolmap-reopen/review.md`)*
+
+- **F1 (class 1), the coordinator's call, departing from rev 10.1 N3's letter:** after a WSL tool vanished, the line
+  said "then save again" while the next save was refused at the pre on the remembered failure. `_check_tool` now
+  refuses on a stat only (`tool_present` False: a native tool); a WSL write is tried -- one still gone writes nothing
+  and its run's ToolGone says the same line, one installed again writes. Row 90001 (the review's, both arms); 60025's
+  "wsl pinned" arm now pins the second try.
+- **F2 (class 1), the coordinator's call on the review's design question:** a tab with unwritten marks is never
+  counted by the pick box, offered by R-FOUND, or reopened by the palette onto a backend that cannot write
+  annotations (`view_only_for_marks`): the gate refuses "a.pdf would be view only (Poppler): your marks could not be
+  saved there -- it stays on <tool>", the box names it as left out, the bar has no clause. An unmarked tab may still be
+  offered. The box now names the tool each place's tabs reopen with ("Reopen a.pdf with Poppler (view only) now?",
+  per place for several). Rows RV-POP, RV-POPCLAUSE.
+- **F3:** a stat that finds the tool there forgets the launches' record of it (`forget_launches`), so the next failing
+  launch is said again (60025's transient arm).
+- **F4:** a pin cleared since says "<setting> is empty now, so PdfPane searches for mutool: PdfPane: Reopen with the
+  tool now set." (60022).
+- **The review's unpinned reverts, each now red:** N' by its row 90002 (the deferral posted by the real
+  `on_post_save`, a write that succeeds and one that fails); T' by R16 (the open asks new_file to join the pair); S
+  (a tab at index 1 of 3); U (the pick box gives the keyboard back to the .tex he was in); AC (a transient tab
+  reopens transient); Z by 60026, rewritten (a kept tab's Reload after "would not close" clears the tool reason; the
+  old 60026 was green on master: a restart's rebuild drops an unshown reason itself). **W is not observable:**
+  `hold_focus_lost` holds only a buffer in `changed`, and a counted tab is claimed by the count's own gate, so the
+  Call 21 loop over the counted buffers does nothing on any route (the design's X-RO-MODAL demand is vacuous for
+  them); no row can be red on it.
+
 ## The tool map's texts: the information boxes, the bar line per tab, the README's install section (step 5)  *(built 2026-12-05, branch `toolmap-texts`)*
 
 **What and why.** The design's build-order step 5 (`~/.claude-scratch/pdfpane/tool-map/design.md`, rev 10.1, with

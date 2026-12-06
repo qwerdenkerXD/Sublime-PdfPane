@@ -947,6 +947,11 @@ def _():
               nv is not None and win.focused is tex1
               and win2.focused is tex2,
               repr((win.focused, win2.focused)))
+        check("R16 the open joined the pair: new_file with ADD_TO_SELECTION "
+              "(RP2 is the rig's)",
+              bool(win.new_files) and bool(win.new_files[-1]
+                                           & sublime.ADD_TO_SELECTION),
+              repr(win.new_files))
         check("R16 every selection as held, the new sheet in the tab's "
               "place; one select_sheets per window",
               win.selected.get(0) == {tex1.id(), new.id()}
@@ -1289,7 +1294,8 @@ def _():
         check("T60 one box through pdfpane_modal: the 2 open PDFs from "
               "Debian, 'Reopen 2 tabs'",
               len(boxes) == 1 and "Reopen the 2 open PDFs from Debian with "
-              "it now?" in boxes[0][0] and boxes[0][1] == "Reopen 2 tabs"
+              "Debian's mutool (1.24.0) now?" in boxes[0][0]
+              and boxes[0][1] == "Reopen 2 tabs"
               and boxes[0][2] is not None
               and "Left out: deb-t60z.pdf (asleep: it opens with the new tool "
               "when you look at it)." in boxes[0][0], repr(DIALOGS))
@@ -1537,7 +1543,8 @@ def _():
               "counting against it",
               first == [] and len(DIALOGS) == 1
               and V.location_named("debian").backend is newer
-              and "Reopen deb-r14.pdf with it now?" in DIALOGS[0][0],
+              and "Reopen deb-r14.pdf with Debian's mutool (1.25.0) now?"
+              in DIALOGS[0][0],
               repr((first, DIALOGS)))
     finally:
         LOOKUPS.release("Debian")
@@ -1581,6 +1588,158 @@ def _():
               readme == head + " (see PdfPane's README)"
               and reopen == head + ": " + REOPEN, repr((readme, reopen)))
         viewer.pending = []
+    finally:
+        fresh_world()
+
+
+
+@row("RV-POP")
+def _():
+    """The review's F2 (the coordinator's call): a tab with a mark on a set
+    mutool; a Clear after which its place finds only Poppler. The marked tab
+    is not counted (no box) and is named as left out; the bar offers no
+    reopen; the palette's reopen refuses with its line, the tab kept on its
+    mutool. An unmarked tab of the place is still offered, the box naming
+    Poppler. Reverts: view_only_for_marks answering False; the box saying
+    "with it"."""
+    fresh_world(debian=DEB)
+    win = window()
+    real_probe = V.probe_tool_entry
+    try:
+        probe_answers({})
+        LOOKUPS.answers["Debian"] = DEB_SET
+        view, viewer = open_tab(win, "deb-rvpop.pdf", mark=True)
+        ANSWERS[:] = [False]
+        pick(viewer.path, "mutool", "/usr/local/bin/mutool")
+        run_reopen(win, view)
+        view, viewer = tab_of(viewer.path, win)
+        DIALOGS[:] = []
+        LOOKUPS.answers["Debian"] = Poppler()
+        ANSWERS[:] = [True]
+        pick(viewer.path, "mutool", "")
+        boxes = [d for d in DIALOGS if d[1].startswith("Reopen")]
+        with windows():
+            counted, left = P.counted_for_pick({"gens": {"debian": 0},
+                                                "said": "x"})
+            clause = V.found_clause(viewer)
+        check("RV-POP the marked tab: no box, named left out, no clause, still "
+              "on its mutool",
+              not boxes and counted == []
+              and [w for _v, w in left] == [
+                  "deb-rvpop.pdf would be view only (Poppler): your marks "
+                  "could not be saved there -- it stays on Debian's mutool "
+                  "(1.24.0)"]
+              and clause == "" and V.for_view(view) is viewer
+              and viewer.backend.name == "mupdf",
+              repr((boxes, left, clause)))
+        STATUS[:] = []
+        run_reopen(win, view)
+        check("RV-POP the palette's reopen refuses with its line",
+              V.for_view(view) is viewer and lines()[-1:] == [
+                  "PdfPane: deb-rvpop.pdf would be view only (Poppler): your "
+                  "marks could not be saved there -- it stays on Debian's "
+                  "mutool (1.24.0)"], repr(lines()))
+        plain, pv = open_tab(win, "deb-rvpop2.pdf")
+        pv.backend = DEB_SET
+        DIALOGS[:] = []
+        ANSWERS[:] = [False]
+        pick_box(record_said="x")
+        boxes = [d for d in DIALOGS if d[1].startswith("Reopen")]
+        check("RV-POP an unmarked tab is offered, the box naming Poppler",
+              len(boxes) == 1 and "Reopen deb-rvpop2.pdf with Poppler (view "
+              "only) now?" in boxes[0][0], repr(boxes))
+    finally:
+        V.probe_tool_entry = real_probe
+        fresh_world()
+
+
+@row("RV-POPCLAUSE")
+def _():
+    """The review's F2: the bar's clause when the place now publishes
+    Poppler and the tab, marked, runs a mutool: none. Unmarked: offered.
+    Revert: view_only_for_marks answering False."""
+    fresh_world(debian=DEB_SET)
+    win = window()
+    try:
+        view, viewer = open_tab(win, "deb-rvpc.pdf", mark=True)
+        other, ov = open_tab(win, "deb-rvpc2.pdf")
+        with windows():
+            set_debian(Poppler())
+            clause = V.found_clause(viewer)
+            offered = V.found_clause(ov)
+        check("RV-POPCLAUSE no reopen offered onto a view-only tool for a "
+              "marked tab; offered, Poppler named, for an unmarked one",
+              clause == "" and offered.startswith(
+                  "Poppler (view only) is found now -- "),
+              repr((clause, offered)))
+    finally:
+        fresh_world()
+
+
+@row("S")
+def _():
+    """The review's S: the tab at index 1 of 3 reopens at index 1 (new_file
+    puts it last). Revert: no set_view_index."""
+    fresh_world()
+    win = window()
+    try:
+        open_tab(win, "a-s.pdf")
+        view, viewer = open_tab(win, "deb-s.pdf", mark=True)
+        open_tab(win, "c-s.pdf")
+        set_debian(DEB_SET)
+        before = win.get_view_index(view)
+        run_reopen(win, view)
+        new, nv = tab_of(viewer.path, win)
+        check("S the reopened tab at its old index (1 of 3)",
+              before == (0, 1) and nv is not None
+              and win.get_view_index(new) == (0, 1),
+              repr((before, win.get_view_index(new) if new else None)))
+    finally:
+        fresh_world()
+
+
+@row("U")
+def _():
+    """The review's U (its RV-FOCUS): window 1 a .tex|PDF pair, the
+    keyboard on the .tex, where he is; window 2's front view a clone of the
+    PDF. The pick box's OK: the clone's window gives way to the new tab,
+    and at the end the keyboard is back on the .tex he was in. Revert: no
+    focus back at the end."""
+    fresh_world()
+    win, win2 = window(), window()
+    try:
+        view, viewer = open_tab(win, "deb-u.pdf", mark=True)
+        tex1 = text_view(win)
+        pair(win, tex1, view, tex1)
+        clone = clone_into(win2, view)
+        win2.focused = clone
+        sublime._windows.remove(win)
+        sublime._windows.insert(0, win)
+        set_debian(DEB_SET)
+        pick_box()
+        new, nv = tab_of(viewer.path, win)
+        check("U the keyboard back on the .tex he was in",
+              nv is not None and win.focused is tex1,
+              repr((win.focused, tex1, new)))
+    finally:
+        fresh_world()
+
+
+@row("AC")
+def _():
+    """The review's AC: a transient tab (a Goto preview) reopens
+    transient. Revert: transient never carried."""
+    fresh_world()
+    win = window()
+    try:
+        view, viewer = open_tab(win, "deb-ac.pdf", mark=True)
+        view.transient = True
+        set_debian(DEB_SET)
+        made = len(win.new_files)
+        run_reopen(win, view)
+        flags = win.new_files[made:]
+        check("AC the new tab made transient",
+              flags and flags[-1] & sublime.TRANSIENT, repr(flags))
     finally:
         fresh_world()
 

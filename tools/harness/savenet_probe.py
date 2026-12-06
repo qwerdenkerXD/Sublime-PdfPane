@@ -27177,6 +27177,14 @@ def _():
               and tool_bar(view) == TOOL_GONE_PINNED % ("r22.pdf", stand_in)
               and unwritten(view) == 1 and view.is_dirty(),
               repr((line(view), tool_bar(view), said[-300:])))
+        V.settings().set("mutool_path", "")
+        cleared = V.tool_gone_line(viewer, viewer.tool_gone, 1)
+        V.settings().set("mutool_path", stand_in)
+        check("%s: the review's F4: a Clear since -- the line names only the "
+              "reopen" % tag,
+              cleared.endswith("mutool_path is empty now, so PdfPane searches "
+                               "for mutool: PdfPane: Reopen with the tool now "
+                               "set."), repr(cleared))
         new_exe = os.path.join(folder(), "mutool")
         with open(new_exe, "wb") as fh:
             fh.write(keep)
@@ -27263,12 +27271,13 @@ def _(arm):
     """R25's R-TOOLGONE arms (V10-N3: tool_gone not sticky). transient: a
     stand-in removed and put back -- the failing launch sets the line, a
     launch that starts clears it, and ctrl+s writes. wsl pinned: a pinned
-    wsl_mutool_paths entry gone in WSL -- after its first `file` failure
-    (the write), the next ctrl+s is refused at the pre with cause "tool
-    gone", no wsl.exe run. between: the exe gone after the pre's stat and
-    before the run -- cause "tool gone", never "other". Reverts: a
-    successful launch not clearing it; the pre ignoring tool_gone; the
-    native FileNotFoundError not read as ToolGone."""
+    wsl_mutool_paths entry gone in WSL -- the next ctrl+s tries the write
+    again (the coordinator's call on the review's F1: a WSL write that
+    fails writes nothing) and says the same true line, cause "tool gone",
+    never "other". between: the exe gone after the pre's stat and before
+    the run -- cause "tool gone", never "other". Reverts: a successful
+    launch not clearing it; the run's ToolGone not read in WSL; the native
+    FileNotFoundError not read as ToolGone."""
     tag = "R25 (%s)" % arm
     saved = V._backend, V._backend_error
     old_path = os.environ["PATH"]
@@ -27310,9 +27319,9 @@ def _(arm):
                 REAL.mode = "native"
                 for name in ("path", "w1_applies"):
                     REAL.__dict__.pop(name, None)
-            check("%s: after the first file failure, refused at the pre "
-                  "(no write tried), cause tool gone" % tag,
-                  runs >= 1 and again == runs
+            check("%s: after the first file failure, the next ctrl+s tries "
+                  "again and says the same line, cause tool gone" % tag,
+                  runs == 1 and again == 2
                   and line(view) == GONE_LINE % "r25 wsl.pdf"
                   and "/opt/mupdf/mutool in Debian, set in wsl_mutool_paths' "
                   "Debian entry" in tool_bar(view),
@@ -27339,6 +27348,29 @@ def _(arm):
                   gone and not tool_bar(view)
                   and getattr(viewer, "tool_gone", 1) is None,
                   repr((gone, tool_bar(view))))
+            # The review's F3: gone, back (a stat at the pre clears the tab
+            # and the launches' record), gone again -- the next failing
+            # launch says it again.
+            os.unlink(stand_in)
+            R.run_bytes([stand_in, "-v"])
+            run_for(200)
+            with open(stand_in, "wb") as fh:
+                fh.write(keep)
+            os.chmod(stand_in, 0o755)
+            viewer._check_tool()
+            run_for(200)
+            back = tool_bar(view)
+            os.unlink(stand_in)
+            R.run_bytes([stand_in, "-v"])
+            run_for(200)
+            again = tool_bar(view)
+            with open(stand_in, "wb") as fh:
+                fh.write(keep)
+            os.chmod(stand_in, 0o755)
+            check("%s: gone, back by the pre's stat, gone again: the line "
+                  "again (F3)" % tag, not back and bool(again),
+                  repr((back, again)))
+            viewer._check_tool()
             rv_console(lambda: ctrl_s(view))
             check("%s: ctrl+s writes" % tag,
                   annots(path) == before + 1 and unwritten(view) == 0, "")
@@ -27363,44 +27395,180 @@ def _(arm):
 
 @row(60026)
 def _():
-    """R25's N1 at a hot-exit restart (rev 10.1): a tab whose pinned mutool
-    went refuses ctrl+s with cause "tool gone"; Sublime restarts with hot
-    exit (every view setting back: the mirror and the save reason) and the
-    PATH that finds a mutool -- the restored tab's landing clears the tool
-    reason, so its bar says no "gone", and ctrl+s writes. Revert: _loaded
-    clearing only "loading" and "not open"."""
-    tag = "R25 N1 restart"
+    """R25's N1 on the kept tab's Reload (the review's Z; rev 10.1 N1):
+    a tab whose pinned mutool went refuses ctrl+s (save reason "tool
+    gone"); he sets a new mutool and runs the reopen, but the tab will not
+    close -- kept, its line telling him "PdfPane: Reload opens it again with
+    <the new tool>". His Reload attaches it with the new tool, and that
+    landing clears the tool reason: no gone line, and ctrl+s writes.
+    Revert: _loaded clearing only "loading" and "not open"."""
+    tag = "R25 N1 Reload"
     saved = V._backend, V._backend_error
     try:
         stand_in, backend = rv_standin("pinned")
         V._backend, V._backend_error = backend, None
-        path = copy_of("r25 restart.pdf")
+        path = copy_of("r25 reload.pdf")
         before = annots(path)
         view, viewer = open_tab(path)
         mark(viewer)
+        keep = read(stand_in)
         os.unlink(stand_in)
         rv_console(lambda: ctrl_s(view))
-        items = list(view.settings().get("pdf_pane_pending") or [])
-        reason = view.settings().get("pdf_pane_save_reason")
-        check("%s: [instrument] refused, the reason kept on the view" % tag,
-              isinstance(reason, list) and reason[0] == "tool gone"
-              and len(items) == 1, repr(reason))
-        V.settings().erase("mutool_path")
-        reset()
-        V._backend, V._backend_error = saved[0], None
-        fresh = restored(path, 0)
-        fresh.settings().set("pdf_pane_pending", items)
-        fresh.settings().set("pdf_pane_save_reason", reason)
-        rebuilt()
-        ok = wait_for(lambda: loaded(fresh))
+        new_exe = os.path.join(folder(), "mutool")
+        with open(new_exe, "wb") as fh:
+            fh.write(keep)
+        os.chmod(new_exe, 0o755)
+        V.settings().set("mutool_path", new_exe)
+        P._settings_changed()
+        wait_for(lambda: V.backend_for(path) is not backend, 30)
+        run_for(500)
+        real_close = view.close
+
+        def refuse(on_close=None):
+            if on_close is not None:
+                on_close(False)
+        view.close = refuse
+        said = rv_console(lambda: P.reopen_asked(view, WIN, view))
+        view.close = real_close
+        check("%s: [instrument] kept, the reason still the tool's" % tag,
+              V.for_view(view) is None
+              and V.save_reason(view)[0] == "tool gone"
+              and "would not close" in said, repr((V.save_reason(view),
+                                                   said[-300:])))
+        V.reopen(view)                      # his Reload
+        wait_for(lambda: V.for_view(view) is not None
+                 and V.for_view(view).layout is not None, 30)
         run_for(1500)
-        check("%s: the landing cleared the tool reason: no gone line" % tag,
-              ok and V.save_reason(fresh)[0] is None and not line(fresh)
-              and unwritten(fresh) == 1, repr((V.save_reason(fresh),
-                                              line(fresh))))
-        rv_console(lambda: ctrl_s(fresh))
+        fresh = V.for_view(view)
+        check("%s: the landing cleared the tool reason: no gone line; the "
+              "new tool" % tag,
+              fresh is not None and V.save_reason(view)[0] is None
+              and not line(view)
+              and fresh.backend.tools["mutool"].argv[0] == new_exe
+              and unwritten(view) == 1,
+              repr((V.save_reason(view), line(view))))
+        rv_console(lambda: ctrl_s(view))
         check("%s: ctrl+s writes the mark" % tag,
-              annots(path) == before + 1 and unwritten(fresh) == 0, "")
+              annots(path) == before + 1 and unwritten(view) == 0, "")
+    finally:
+        V._backend, V._backend_error = saved
+        V.settings().erase("mutool_path")
+
+
+@row(90001, [("unpinned",), ("pinned",)])
+def _(kind):
+    """The review's 90001 (F1): a WSL mutool gone, then installed again at
+    the same place. The line says "Install mutool in Debian again, then
+    save again" (unpinned) or "Set the new one ..." (pinned). After the
+    reinstall, with no other launch in between, ctrl+s tries the write.
+    Revert: the pre refusing on a remembered WSL failure (N3's letter)."""
+    tag = "REV 90001 (%s)" % kind
+    saved = V._backend, V._backend_error
+    old_path = os.environ["PATH"]
+    fake_dir, log = fake_wsl("echo '%s' >&2\nexit 1\n" % RV_WSL_ERR)
+    fake = os.path.join(fake_dir, "wsl.exe")
+    try:
+        V._backend, V._backend_error = BACKEND, None
+        path = copy_of("rv wsl back %s.pdf" % kind)
+        view, viewer = open_tab(path)
+        mark(viewer)
+        os.environ["PATH"] = fake_dir + os.pathsep + old_path
+        if kind == "pinned":
+            spec = R.ToolSpec("mutool", ["wsl.exe", "-d", "Debian", "-e",
+                                         "/opt/mupdf/mutool"], "wsl",
+                              "mutool 1.23.10",
+                              setting="wsl_mutool_paths' Debian entry")
+        else:
+            spec = R.ToolSpec("mutool", ["wsl.exe", "-d", "Debian", "-e",
+                                         "mutool"], "wsl", "mutool 1.23.10")
+        tools_before = dict(REAL.tools)
+        REAL.tools["mutool"] = spec
+        REAL.mode = "wsl"
+        REAL.path = lambda p: p
+        REAL.w1_applies = lambda pdf: False
+        writes = []
+        real_apply = REAL.apply_annotations
+
+        def counted(*args, **kwargs):
+            writes.append(1)
+            return real_apply(*args, **kwargs)
+        REAL.apply_annotations = counted
+        try:
+            rv_console(lambda: ctrl_s(view))
+            runs = len(writes)
+            with open(fake, "w") as fh:           # installed again
+                fh.write("#!/bin/sh\necho \"$@\" >> '%s'\nexit 0\n" % log)
+            os.chmod(fake, 0o755)
+            rv_console(lambda: ctrl_s(view))
+            again = len(writes)
+        finally:
+            REAL.__dict__.pop("apply_annotations", None)
+            REAL.tools.clear()
+            REAL.tools.update(tools_before)
+            REAL.mode = "native"
+            for name in ("path", "w1_applies"):
+                REAL.__dict__.pop(name, None)
+        check("%s: after the reinstall the next ctrl+s tries the write "
+              "(the line said 'save again')" % tag,
+              runs == 1 and again == 2, repr((runs, again, line(view))))
+    finally:
+        V._backend, V._backend_error = saved
+        os.environ["PATH"] = old_path
+
+
+@row(90002, [("writes",), ("fails",)])
+def _(how):
+    """The review's 90002 (its N'): the palette's reopen run while a save
+    of the tab is open -- deferred, "it reopens with X once the save is
+    over"; the save writes the mark (or fails). The real on_post_save posts
+    the deferral: the tab is reopened with the new mutool, the mark in the
+    file (writes) or carried, dirty (fails). Revert: on_post_save not
+    posting the deferral."""
+    tag = "REV 90002 (%s)" % how
+    saved = V._backend, V._backend_error
+    seen = {}
+    try:
+        stand_in, backend = rv_standin("pinned")
+        V._backend, V._backend_error = backend, None
+        path = copy_of("rv deferred %s.pdf" % how)
+        before = annots(path)
+        view, viewer = open_tab(path)
+        mark(viewer)
+        new_exe = os.path.join(folder(), "mutool")
+        shutil.copy2(stand_in, new_exe)
+        os.chmod(new_exe, 0o755)
+        V.settings().set("mutool_path", new_exe)
+        P._settings_changed()
+        wait_for(lambda: V.backend_for(path) is not backend, 30)
+        run_for(500)
+        real_apply = backend.apply_annotations
+
+        def during(*args, **kwargs):
+            seen["saving"] = V.saving(view)
+            P.reopen_asked(view, WIN, view)
+            seen["deferred"] = view.buffer_id() in P._DEFERRED
+            if how == "fails":
+                raise R.RendererError("planted failure")
+            return real_apply(*args, **kwargs)
+        backend.apply_annotations = during
+        rv_console(lambda: ctrl_s(view))
+        run_for(3000)
+        new = WIN.find_open_file(path)
+        fresh = V.for_view(new) if new is not None else None
+        check("%s: deferred while saving; reopened with the new mutool "
+              "after the save's post" % tag,
+              seen.get("saving") and seen.get("deferred")
+              and fresh is not None and fresh is not viewer
+              and fresh.backend.tools["mutool"].argv[0] == new_exe,
+              repr((seen, fresh is viewer)))
+        if how == "writes":
+            check("%s: the mark in the file, none left" % tag,
+                  annots(path) == before + 1
+                  and (new is None or unwritten(new) == 0), "")
+        else:
+            check("%s: the mark carried, the new tab dirty" % tag,
+                  new is not None and unwritten(new) == 1
+                  and new.is_dirty() and annots(path) == before, "")
     finally:
         V._backend, V._backend_error = saved
         V.settings().erase("mutool_path")
