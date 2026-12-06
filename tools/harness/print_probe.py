@@ -1048,7 +1048,9 @@ check("R-TOOLSAVE (b) ... refused before the copy: no browser, no folder "
       repr((BROWSER.opened, listing(job.folder), len(viewer.pending))))
 check("R-TOOLSAVE (b) ... the console names the tool and what keeps them, "
       "no traceback", ("thesis.pdf's mutool (%s, set in mutool_path) is "
-                       "gone -- your 1 mark stays in this tab; "
+                       "gone -- your mark stays in this tab. Set the new one "
+                       "(PdfPane: Choose the tools…), then PdfPane: Reopen "
+                       "with the tool now set."
                        % backend.tools["mutool"].argv[0]) in said
       and "Traceback" not in said, repr(said[-300:]))
 
