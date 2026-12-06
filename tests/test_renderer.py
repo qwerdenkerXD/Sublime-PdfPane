@@ -8275,6 +8275,28 @@ class TestToolTexts(unittest.TestCase):
                 renderer._no_backend_text("auto", [], verdicts=verdicts),
                 renderer._INSTALL_HELP_DEFAULT)
 
+    def test_a_place_s_tool_is_never_windows_s(self):
+        """His text names Windows' tool "the Windows mutool", never
+        "Windows's mutool" (the coordinator, round 2): an unusable searched
+        mutool's remedy and bar form, on Windows and in the default
+        distribution; a distribution's tool keeps its possessive."""
+        for place, want in (
+                ("Windows", "the Windows mutool"),
+                (renderer.DEFAULT_DISTRO,
+                 "the mutool of WSL's default distribution"),
+                ("Debian", "Debian's mutool")):
+            entry = (place, "mutool", renderer.UNUSABLE, "x: no output", "")
+            with self.subTest(place=place):
+                self.assertEqual(
+                    renderer.verdict_remedy(entry, "Windows"),
+                    "Replace %s, or choose another mutool (PdfPane: Choose "
+                    "the tools\u2026)." % want)
+                self.assertEqual(renderer.verdict_short(entry, "Windows"),
+                                 "%s failed its JavaScript check" % want)
+        entry = ("Windows", "pdftoppm", renderer.UNUSABLE, "x", "")
+        self.assertEqual(renderer.verdict_remedy(entry, "Windows"),
+                         "Replace the Windows pdftoppm.")
+
     def resolved(self, plan, answers):
         """renderer.resolve in TestToolMap's faked world (Windows)."""
         return TestToolMap.resolve(self, plan, answers)[0]

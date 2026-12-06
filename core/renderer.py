@@ -8002,6 +8002,17 @@ def _place_name(place, home):
     return "%s (%s)" % (place, DEFAULT_DISTRO)
 
 
+def _tool_of(place, name):
+    """A place's tool as a text names it: "the Windows mutool", "the
+    mutool of WSL's default distribution", "Debian's mutool" -- never
+    "Windows's"."""
+    if place == WINDOWS:
+        return "the Windows %s" % name
+    if place == DEFAULT_DISTRO:
+        return "the %s of %s" % (name, DEFAULT_DISTRO)
+    return "%s's %s" % (place, name)
+
+
 def verdict_phrase(entry, home):
     """R-TEXT's one phrase for a place's verdict (rev 8 T5), or None: a
     found tool, or a place not there to ask (no wsl.exe at all), says
@@ -8062,7 +8073,7 @@ def verdict_short(entry, home):
     if verdict == ENTRY_WRONG:
         return DOES_NOT_WORK % (about or _place_name(place, home))
     if verdict == UNUSABLE:
-        return "%s's %s %s" % (_place_name(place, home), name, JS_CHECK)
+        return "%s %s" % (_tool_of(place, name), JS_CHECK)
     if verdict == FAILED:
         return "%s could not be asked" % (about or _place_name(place, home))
     if verdict == NOT_LOOKED and words:
@@ -8095,10 +8106,9 @@ def verdict_remedy(entry, home):
                                           CHOOSE_TOOLS)
     if verdict == UNUSABLE:
         if name != "mutool":
-            return "Replace %s." % (about or "%s's %s" % (
-                _place_name(place, home), tool))
+            return "Replace %s." % (about or _tool_of(place, tool))
         return "Replace %s, or choose another %s (%s)." % (
-            about or "%s's %s" % (_place_name(place, home), tool), tool,
+            about or _tool_of(place, tool), tool,
             CHOOSE_TOOLS)
     if verdict == FAILED:
         return ASK_AGAIN
