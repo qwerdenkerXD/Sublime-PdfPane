@@ -8031,6 +8031,30 @@ class TestToolMap(unittest.TestCase):
                 self.assertNotIn(name, source, (module, name))
         self.assertNotIn('"distro":', _read("matches.py"))
 
+    def test_t27_one_constant_one_writer(self):
+        """T27 (R-SAVEAS-SWITCH, his Q-B): which mutool writes a Save As
+        copy is ONE constant, read by copy_writer alone, and write_copy
+        writes through what copy_writer names -- the tab's own tool only
+        when it names that, or when the Windows mutool did not start. The
+        shipped value: "tab" until T28 runs green (rrect_probe RT1-RT13).
+        Revert: the tool read anywhere but the constant."""
+        self.assertEqual(_constant("viewer.py", "SAVE_AS_COPY_TOOL"), "tab")
+        for module in _core_files():
+            if module != "viewer.py":
+                self.assertNotIn("SAVE_AS_COPY_TOOL", _read(module), module)
+        viewer = _defs(_tree("viewer.py"))
+        readers = [name for name, node in viewer.items()
+                   if "SAVE_AS_COPY_TOOL" in _code(node)]
+        self.assertEqual(readers, ["copy_writer"])
+        code = _code(viewer["Viewer.write_copy"])
+        self.assertIn("writer = copy_writer(self.backend, into)", code)
+        self.assertEqual(code.count("write_pending("), 1, code)
+        self.assertIn("write_pending(backend, into,", code)
+        self.assertEqual(code.count("wrote = write("), 2, code)
+        self.assertIn("wrote = write(writer)", code)
+        self.assertIn("    if writer is self.backend:\n        self."
+                      "tool_works()", code)
+
     def test_t22_every_reader_reads_its_pdfs_location(self):
         """T22 (R-READERS, RL7): the open, the adoption, the password
         probes, plain_view, reader_state and attach read their PDF's

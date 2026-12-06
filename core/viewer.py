@@ -2924,6 +2924,44 @@ def unreachable(backend, path):
             "WSL's %s" % (spec.name, runs_in, os.path.basename(path), name))
 
 
+#: R-SAVEAS-SWITCH (his Q-B, 2026-12-03: "Windows mutool, once proven
+#: safe"): which mutool writes a Save As copy -- PdfPane's own temp file,
+#: on Windows' side -- for a tab whose document tool runs in WSL. "tab":
+#: the tab's own, through W1 (1.1-2.1 s at 50 MB, 7 s at 200 MB); "windows":
+#: the Windows mutool when one is known (copy_writer; in place, 0.27-0.69 s).
+#: The ONE place that says which (T27): copy_writer reads nothing else.
+SAVE_AS_COPY_TOOL = "tab"
+
+
+def copy_writer(backend, copy):
+    """The backend that writes a Save As copy at `copy` for a tab on
+    `backend` (R-SAVEAS-SWITCH). Under "windows", for a tab whose document
+    tool runs in WSL, the copy's own location's answer (R-LOC: the temp
+    copy is a Windows-side file, so the Windows side's resolved tool,
+    attack S-4) -- when that location has answered with a backend that
+    writes marks, whose document tool is native and there now
+    (tool_present: a stat or a search, never a spawn; an unanswered
+    location is not looked up, S-5). Else `backend`: a native tab always
+    writes with its own tool, and a Windows side whose mutool is a WSL tool
+    (Q-A's pin of a WSL distribution's mutool) gains nothing."""
+    if SAVE_AS_COPY_TOOL != "windows":
+        return backend
+    own = (getattr(backend, "tools", None) or {}).get(
+        getattr(backend, "doc_tool", "mutool"))
+    if own is None or own.distro is None:
+        return backend
+    windows = backend_for(copy)
+    if windows is None or windows is backend \
+            or getattr(windows, "supports_annotations", False) is not True:
+        return backend
+    spec = (getattr(windows, "tools", None) or {}).get(
+        getattr(windows, "doc_tool", "mutool"))
+    if spec is None or spec.mode != "native" \
+            or tool_present(windows) is not True:
+        return backend
+    return windows
+
+
 def check_tool(backend):
     """Raise ToolGone when `backend`'s native tool is no longer there
     (R-TOOLSAVE (b)): gone_tool, before a write of marks is attempted -- a
@@ -9857,6 +9895,13 @@ class Viewer:
                     or savenet.note_text(rec.contents) \
                     != savenet.note_text(annot.contents):
                 self.unfit.add(identity(annot))
+            else:
+                # Drawn where this read draws it, as a pending op is: a
+                # record another mutool booked -- the Windows one's Save As
+                # copy (R-SAVEAS-SWITCH) -- carries that tool's rects, up to
+                # 40 pt off where a CropBox reaches past the MediaBox, and
+                # ctrl+z's removal of it is drawn from them (R-RECT).
+                annot.rects = list(rec.rects)
         if hidden:
             self._set_sync_status(self._unfit_line(hidden))
         return pages
@@ -10682,13 +10727,35 @@ class Viewer:
         marks = list(self.pending)
         if not marks:
             return 0, [], 0, R.Flushed(), marks
-        try:
-            wrote = write_pending(
-                self.backend, into, self.password, marks,
+        # Which mutool writes it (R-SAVEAS-SWITCH): the tab's, or the
+        # Windows one for a tab on a WSL tool.
+        writer = copy_writer(self.backend, into)
+
+        def write(backend):
+            return write_pending(
+                backend, into, self.password, marks,
                 (settings().get("annotation_author") or "").strip(),
                 settings().get("annotation_edit", "keep"),
                 read_pages=self.read_pages(marks))
-            self.tool_works()           # the write landed: the tool works
+        try:
+            try:
+                wrote = write(writer)
+            except R.ToolGone:
+                if writer is self.backend:
+                    raise
+                # The Windows mutool went between copy_writer's stat and
+                # its launch: the tab's own writes the copy, and no line
+                # names a tool that is not the tab's as the tab's.
+                print("PdfPane: %s did not start -- the copy of %s is "
+                      "written with this tab's mutool" % (
+                          writer.tools[writer.doc_tool].argv[0],
+                          os.path.basename(self.path)))
+                writer = self.backend
+                wrote = write(writer)
+            if writer is self.backend:
+                # The write landed: the tab's tool works. The Windows
+                # mutool's write is no proof of it (R-TOOLGONE).
+                self.tool_works()
             return wrote + (marks,)
         except R.RendererError as e:
             if getattr(e, "save_cause", None) == "repaired":

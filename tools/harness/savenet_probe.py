@@ -27669,6 +27669,286 @@ def _(route):
         os.environ["PATH"] = old_path
 
 
+# ------------------------------------------- R-SAVEAS-SWITCH (step 7, Q-B)
+
+SWITCH_ARMS = ("tab", "windows", "windows, unanswered", "windows, WSL-shaped",
+               "windows, gone", "windows, gone at launch",
+               "windows, native tab", "windows, tab's tool gone",
+               "windows, 1.28.5")
+
+
+def switch_world(arm, windows, value):
+    """The world of a switch row: the Windows side's answer `windows`
+    (None: not answered), SAVE_AS_COPY_TOOL `value`, and -- but for a
+    native tab -- the tab's tool made a WSL tool of Debian whose wsl.exe
+    (a fake, first on PATH) runs the real mutool, its Save As copy through
+    W1. Returns (counts of each tool's writes, the fake's log, undo)."""
+    old_path = os.environ["PATH"]
+    tools_before = dict(REAL.tools)
+    fake_dir, log = fake_wsl('shift 3\nexec "$@"\n')
+    had = hasattr(V, "SAVE_AS_COPY_TOOL")
+    shipped = getattr(V, "SAVE_AS_COPY_TOOL", None)
+    V._backend, V._backend_error = windows, None
+    V.SAVE_AS_COPY_TOOL = value
+    os.environ["PATH"] = fake_dir + os.pathsep + old_path
+    if arm != "windows, native tab":
+        REAL.tools["mutool"] = R.ToolSpec(
+            "mutool", ["wsl.exe", "-d", "Debian", "-e", "mutool"], "wsl",
+            tools_before["mutool"].version)
+        REAL.mode = "wsl"
+        REAL.path = lambda p: p
+        REAL.w1_applies = lambda pdf: True
+    counts = {"tab": 0, "windows": 0}
+    tab_apply = REAL.apply_annotations
+
+    def tab_counted(*args, **kwargs):
+        counts["tab"] += 1
+        return tab_apply(*args, **kwargs)
+    REAL.apply_annotations = tab_counted
+    if windows is not None:
+        windows_apply = windows.apply_annotations
+
+        def windows_counted(*args, **kwargs):
+            counts["windows"] += 1
+            if arm == "windows, gone at launch":
+                # Gone between copy_writer's stat and the launch.
+                os.unlink(windows.tools["mutool"].argv[0])
+            return windows_apply(*args, **kwargs)
+        windows.apply_annotations = windows_counted
+
+    def undo():
+        REAL.tools.clear()
+        REAL.tools.update(tools_before)
+        REAL.mode = "native"
+        for name in ("path", "w1_applies", "apply_annotations"):
+            REAL.__dict__.pop(name, None)
+        os.environ["PATH"] = old_path
+        if had:
+            V.SAVE_AS_COPY_TOOL = shipped
+        else:
+            del V.SAVE_AS_COPY_TOOL
+    return counts, log, undo
+
+
+def native_standin():
+    """A Windows-side mutool: a copy of the real one at an absolute path of
+    the probe's own, native (tool_present stats it)."""
+    exe = os.path.join(folder(), "windows-mutool")
+    shutil.copy2(shutil.which(REAL.tools["mutool"].argv[0])
+                 or REAL.tools["mutool"].argv[0], exe)
+    os.chmod(exe, 0o755)
+    return R.MuPdfBackend({"mutool": R.ToolSpec(
+        "mutool", [exe], "native", REAL.tools["mutool"].version)})
+
+
+@row(90027, [(arm,) for arm in SWITCH_ARMS])
+def _(arm):
+    """T27 (R-SAVEAS-SWITCH, his Q-B "Windows mutool, once proven safe"):
+    which mutool writes a Save As copy. "tab": the WSL tab's own, through
+    W1 (its `sh` frame seen). "windows" with the Windows side answered
+    with a native mutool that is there: it writes the copy, in place (no
+    W1 frame), and the tab keeps its tool and books the marks; not
+    answered (no spawn: nothing but the tab's wsl.exe starts), a WSL-shaped
+    answer (Q-A), the Windows mutool gone at the stat, or a native tab:
+    the tab's own; gone at the launch: the tab's own writes it, and no line
+    names the Windows mutool as the tab's (no gone line, tool_gone None);
+    the tab's tool gone: the Windows write is no proof of it (tool_gone
+    still set at the post). With 1.28.5 for the Windows side (NOT RUN
+    without it): the records it booked fit the tab's 1.23.10 read. Red on
+    4e5358b (no constant; the "windows" arms write with the tab's tool).
+    Reverts: each condition of copy_writer, the fallback, tool_works for
+    the Windows write."""
+    tag = "T27 90027 (%s)" % arm
+    if arm == "windows, 1.28.5" and win_mupdf() is None:
+        return not_run(tag)
+    check("%s: the switch's one constant exists" % tag,
+          hasattr(V, "SAVE_AS_COPY_TOOL"), "")
+    saved = V._backend, V._backend_error
+    launched = []
+
+    def seen(argv, gone):
+        launched.append(list(argv))
+    undo = None
+    try:
+        V._backend, V._backend_error = BACKEND, None
+        path = copy_of("t27 %s.pdf" % re.sub(r"[^a-z0-9.]+", " ", arm))
+        target = os.path.join(os.path.dirname(path), "t27 saved as.pdf")
+        before = annots(path)
+        view, viewer = open_tab(path)
+        mark(viewer)
+        windows = (None if arm == "windows, unanswered"
+                   else win_mupdf() if arm == "windows, 1.28.5"
+                   else R.MuPdfBackend({"mutool": R.ToolSpec(
+                       "mutool", ["wsl.exe", "-d", "Ubuntu", "-e", "mutool"],
+                       "wsl", REAL.tools["mutool"].version)})
+                   if arm == "windows, WSL-shaped" else native_standin())
+        if arm == "windows, gone":
+            os.unlink(windows.tools["mutool"].argv[0])
+        started = V._discovery_started
+        counts, log, undo = switch_world(
+            arm, windows, "tab" if arm == "tab" else "windows")
+        if arm == "windows, tab's tool gone":
+            viewer.note_tool_gone(REAL.tools["mutool"])
+        at_post = {}
+        real_flush = viewer.flush_pending
+
+        def flush(*args, **kwargs):
+            at_post.setdefault("tool_gone", viewer.tool_gone)
+            return real_flush(*args, **kwargs)
+        viewer.flush_pending = flush
+        R.LAUNCH_OBSERVERS.append(seen)
+        said = rv_console(lambda: save_as(view, target))
+        R.LAUNCH_OBSERVERS.remove(seen)
+        statuses = list(STATUS)
+        run_for(1000)
+        frames = read(log).decode() if os.path.exists(log) else ""
+        undo()
+        undo = None
+        writer = ("windows" if arm in ("windows", "windows, 1.28.5",
+                                       "windows, tab's tool gone")
+                  else "tab")
+        wsl_tab = arm != "windows, native tab"
+        w1 = any(" -e sh " in " %s " % call for call in frames.splitlines())
+        want = ({"tab": 0, "windows": 1} if writer == "windows"
+                else {"tab": 1, "windows": 1 if arm.endswith("at launch")
+                      else 0})
+        check("%s: the copy written by the %s mutool%s" % (
+            tag, writer, ", through W1" if writer == "tab" and wsl_tab
+            else ", in place"),
+            counts == want and w1 == (writer == "tab" and wsl_tab),
+            repr((counts, w1, frames[-300:])))
+        check("%s: the target holds the mark; booked; this tab shows the "
+              "copy on its own tool" % tag,
+              annots(target) == before + 1 and unwritten(view) == 0
+              and viewer.backend is BACKEND and not viewer.unfit
+              and any("this tab now shows the copy" in s for s in statuses),
+              repr((annots(target), unwritten(view), statuses)))
+        if arm == "windows, unanswered":
+            native = [a for a in launched
+                      if os.path.basename(a[0]) != "wsl.exe"
+                      and any(savenet.COPY_PREFIX in x or x == "-v"
+                              for x in a)]
+            check("%s: no lookup started, no native run on the copy (S-5)"
+                  % tag, not native and V._discovery_started == started
+                  and any(os.path.basename(a[0]) == "wsl.exe"
+                          and any(savenet.COPY_PREFIX in x for x in a)
+                          for a in launched), repr((native, launched[:3])))
+        if arm in ("windows, gone", "windows, gone at launch"):
+            check("%s: no line names the Windows mutool as the tab's" % tag,
+                  viewer.tool_gone is None and not tool_bar(view)
+                  and "is gone" not in said, repr((tool_bar(view), said)))
+        if arm == "windows, gone at launch":
+            check("%s: the console says which mutool did not start" % tag,
+                  "%s did not start -- the copy of" % windows.tools[
+                      "mutool"].argv[0] in said, repr(said[-400:]))
+        if arm == "windows, tab's tool gone":
+            check("%s: the Windows write is no proof of the tab's tool"
+                  % tag, at_post.get("tool_gone") is not None,
+                  repr(at_post))
+    finally:
+        if undo is not None:
+            undo()
+        if seen in R.LAUNCH_OBSERVERS:
+            R.LAUNCH_OBSERVERS.remove(seen)
+        V._backend, V._backend_error = saved
+
+
+def crop_past_media(path):
+    """One blank page, a Letter MediaBox with an A4 CropBox: the page whose
+    transform mutool 1.23.10 and 1.28.5 give apart (R-RECT's review F1)."""
+    objs = [b"<< /Type /Catalog /Pages 2 0 R >>",
+            b"<< /Type /Pages /Count 1 /Kids [3 0 R] >>",
+            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] "
+            b"/CropBox [0 0 595 842] /Contents 4 0 R >>",
+            b"<< /Length 0 >>\nstream\n\nendstream"]
+    out = bytearray(b"%PDF-1.7\n")
+    offsets = []
+    for number, body in enumerate(objs, 1):
+        offsets.append(len(out))
+        out += b"%d 0 obj\n%s\nendobj\n" % (number, body)
+    xref = len(out)
+    out += b"xref\n0 %d\n0000000000 65535 f \n" % (len(objs) + 1)
+    for offset in offsets:
+        out += b"%010d 00000 n \n" % offset
+    out += (b"trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n"
+            % (len(objs) + 1, xref))
+    with open(path, "wb") as fh:
+        fh.write(out)
+    return path
+
+
+@row(90028)
+def _():
+    """Step 7's R-RECT point: a WSL tab (1.23.10) whose Save As copy the
+    Windows mutool (1.28.5) wrote holds in `made` the record 1.28.5 booked,
+    with 1.28.5's rects -- on a page whose CropBox reaches past its
+    MediaBox, 50 pt from where the tab draws the mark. The next read draws
+    it where the tab's tool does: made's rects are the read's, and
+    ctrl+z's removal is drawn there. NOT RUN without 1.28.5. Revert: no
+    refresh of made/booked rects in _validate_marks."""
+    tag = "R-RECT 90028"
+    if win_mupdf() is None:
+        return not_run(tag)
+    saved = V._backend, V._backend_error
+    undo = None
+    try:
+        V._backend, V._backend_error = BACKEND, None
+        path = crop_past_media(os.path.join(folder(), "crop page.pdf"))
+        target = os.path.join(os.path.dirname(path), "crop saved as.pdf")
+        view, viewer = open_tab(path)
+        mark(viewer)
+        windows = win_mupdf()
+        counts, _log, undo = switch_world("crop", windows, "windows")
+        booked = {}
+        real_flush = viewer.flush_pending
+
+        def flush(*args, **kwargs):
+            done = real_flush(*args, **kwargs)
+            booked["rects"] = [list(r) for r in viewer.made[-1].rects] \
+                if viewer.made else None
+            return done
+        viewer.flush_pending = flush
+        reads = []
+        real_deliver = viewer._deliver_annots
+
+        def deliver(annots_, error, gen=None):
+            if "rects" in booked:
+                reads.append(error or len(annots_ or ()))
+            return real_deliver(annots_, error, gen)
+        viewer._deliver_annots = deliver
+        rv_console(lambda: save_as(view, target))
+        wait_for(lambda: reads, 30)
+        run_for(500)
+        made = viewer.made[-1] if viewer.made else None
+        read = [a for a in viewer.annots_by_page.get(0, ())
+                if made is not None and a.obj == made.obj]
+        drawn = [list(r) for r in read[0].rects] if read else None
+        check("%s: [instrument] 1.28.5 wrote the copy and booked the mark "
+              "away from where the tab's read draws it" % tag,
+              counts == {"tab": 0, "windows": 1} and drawn is not None
+              and reads == [1] and booked.get("rects") not in (None, drawn),
+              repr((counts, booked, drawn, reads, viewer.annots_state)))
+        check("%s: the record 1.28.5 booked fits the tab's 1.23.10 read "
+              "(K-BOOK, by place)" % tag, made is not None
+              and V.identity(made) not in viewer.unfit,
+              repr(viewer.unfit))
+        check("%s: after the read, made is drawn where the tab's read "
+              "draws it" % tag, made is not None
+              and [list(r) for r in made.rects] == drawn,
+              repr((made and made.rects, drawn)))
+        viewer.undo_mark()
+        removal = viewer.pending[-1] if viewer.pending else None
+        check("%s: ctrl+z's removal is drawn there" % tag,
+              removal is not None and removal.op == "remove"
+              and [list(r) for r in removal.annot.rects] == drawn,
+              repr(removal and (removal.op, removal.annot.rects)))
+        undo()
+        undo = None
+    finally:
+        if undo is not None:
+            undo()
+        V._backend, V._backend_error = saved
+
 @row(29903, [("pinned",), ("PATH",)])
 def _(where):
     """The re-review's 29903: the tool comes back (reinstalled at the same
