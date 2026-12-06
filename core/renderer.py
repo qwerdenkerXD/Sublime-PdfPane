@@ -1932,9 +1932,14 @@ def override_line(name, path, why, kind="refused"):
         # tool map's R-AUTO: a wrong entry counts as absent), so the line
         # promises nothing about a fallback there.
         # The remedy names the palette command there (R-TEXT's "entry
-        # wrong": "Fix or clear <setting> (PdfPane: Choose the tools...)").
-        never = " (%s)" % CHOOSE_TOOLS if sys.platform == "win32" else (
-            "; PdfPane will not fall back to a different %s" % name)
+        # wrong": "Fix or clear <setting> (PdfPane: Choose the tools...)"),
+        # for the tools it chooses: mutool and synctex, never Poppler's (his
+        # "Leave it out"; the re-review's R2-1).
+        if sys.platform != "win32":
+            never = "; PdfPane will not fall back to a different %s" % name
+        else:
+            never = " (%s)" % CHOOSE_TOOLS if name in ("mutool", "synctex") \
+                else ""
         return ("PdfPane: %s, %s. Fix or clear that setting%s."
                 % (subject, why, never))
     return "PdfPane: %s, %s." % (subject, why)

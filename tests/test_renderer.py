@@ -8297,6 +8297,41 @@ class TestToolTexts(unittest.TestCase):
         self.assertEqual(renderer.verdict_remedy(entry, "Windows"),
                          "Replace the Windows pdftoppm.")
 
+    def test_poppler_s_entries_name_no_palette_command(self):
+        """The re-review's R2-1 and R2-2 (F1's twins): the palette chooses
+        mutool and synctex only (his "Leave it out"), so on Windows a wrong
+        pdftoppm_path -- and a Poppler sibling beside it -- is "Fix or
+        clear that setting." on its own line and "Fix or clear
+        pdftoppm_path." in (c)'s remedies, while mutool_path and
+        synctex_path name the palette command. Reverts: the palette for
+        every tool in override_line; `if name != "mutool"` dropped in
+        verdict_remedy."""
+        with mock.patch.object(sys, "platform", "win32"):
+            lines = {name: renderer.override_line(
+                name, "C:\\p\\%s.exe" % name,
+                "which does not run as %s" % name)
+                for name in ("mutool", "synctex", "pdftoppm", "pdfinfo")}
+        for name in ("mutool", "synctex"):
+            self.assertTrue(lines[name].endswith(
+                ". Fix or clear that setting (PdfPane: Choose the tools"
+                "\u2026)."), lines[name])
+        for name in ("pdftoppm", "pdfinfo"):
+            self.assertTrue(lines[name].endswith(
+                ". Fix or clear that setting."), lines[name])
+        self.assertEqual(renderer.verdict_remedy(
+            ("Windows", "pdftoppm", renderer.ENTRY_WRONG, "x",
+             "pdftoppm_path", "C:\\p\\pdftoppm.exe"), "Windows"),
+            "Fix or clear pdftoppm_path.")
+        with mock.patch.object(sys, "platform", "win32"):
+            text = renderer._no_backend_text("auto", [], verdicts=[
+                ("Windows", "mutool", renderer.ABSENT, "", "", ""),
+                ("Windows", "pdftoppm", renderer.ENTRY_WRONG,
+                 "pdftoppm_path is set to 'C:\\p\\pdftoppm.exe', which "
+                 "does not run as pdftoppm. Fix or clear that setting.",
+                 "pdftoppm_path", "C:\\p\\pdftoppm.exe")])
+        self.assertIn("Fix or clear pdftoppm_path. ", text)
+        self.assertNotIn("Fix or clear pdftoppm_path (", text)
+
     def resolved(self, plan, answers):
         """renderer.resolve in TestToolMap's faked world (Windows)."""
         return TestToolMap.resolve(self, plan, answers)[0]
