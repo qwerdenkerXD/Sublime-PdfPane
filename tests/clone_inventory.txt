@@ -982,3 +982,5 @@ core/viewer.py:18581	carry_of	settings.key	pdf_pane_path	T	the keyed view's carr
 core/viewer.py:18586	carry_of	settings.key	pdf_pane_save_reason	T	the keyed view's carry (R-REOPEN, as the hand-over's _give_keys)
 core/viewer.py:18858	reopen_refused_now	x.view	viewer.view	B	the buffer's views, for a keyed twin and the tab's sheet (R-FOUND's refusal words)
 core/viewer.py:18862	reopen_refused_now	settings.key	pdf_pane_path	T	pdf_pane_path names the keyed view, by design (a keyed twin)
+core/pdfpane.py:749	counted_for_pick	id.keyed	in seen	T	the pick box counts each keyed view once, however many windows list it
+core/pdfpane.py:752	counted_for_pick	id.keyed	seen.add	T	the pick box counts each keyed view once, however many windows list it
