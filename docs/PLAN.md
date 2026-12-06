@@ -133,10 +133,13 @@ switch the copy of such a PDF gets the same line as from the tab's own tool. The
   (Q-A's pin), one whose mutool is gone.
 - **`write_copy`** writes through it. A launch of the Windows mutool that fails with kind `file` (gone between the
   stat and the run) is not the tab's failure: the tab's own tool writes the copy, and one console line says "PdfPane:
-  <exe> did not start -- the copy of a.pdf is written with this tab's mutool". Without that, the save said "a.pdf's
-  mutool (<the Windows exe>) is gone" -- the Windows tool named as the tab's (RV5).
+  <exe> did not start -- writing the copy of a.pdf with this tab's mutool instead". Without that, the save said
+  "a.pdf's mutool (<the Windows exe>) is gone" -- the Windows tool named as the tab's (RV5). Only a ToolGone falls
+  back: a Windows mutool that ran and refused (a repaired or cut PDF) gives the tab's own refusal line, and the tab's
+  tool is not run again (90029).
 - **No proof from another tool:** `tool_works` follows a copy only the tab's own tool wrote; the Windows mutool's
-  write never clears the tab's `tool_gone` (R-TOOLGONE's rule of round 3).
+  write never clears the tab's `tool_gone` (R-TOOLGONE's rule of round 3). The gone line is said again at the Save
+  As's `set_path`, so it names the file the tab now shows.
 - **Where the copy lands** is unchanged (R-SAVEAS as landed): a target the tab's tool reaches keeps the tab, its
   tool and undo; one it does not reach is refused at the pre ("tool reach", step 4's F1/F1b) before any copy. The
   tab never takes the Windows mutool: only its copy is written by it.
@@ -168,6 +171,24 @@ switch the copy of such a PDF gets the same line as from the tab's own tool. The
 
 **Declared:** none.
 
+### Round 2: the review's findings  *(2026-12-06; the review: `~/.claude-scratch/pdfpane/toolmap-saveas/review.md`, GOOD)*
+
+The coordinator's calls: fix, not declare.
+- **F1:** the fallback's line says what it does next ("... -- writing the copy of a.pdf with this tab's mutool
+  instead"): when the tab's tool then fails too, the console no longer says the copy "is written".
+- **F2:** after a Save As from a tab whose tool is noted gone, the bar's gone line named the old file;
+  `flush_pending` says it again after `set_path`.
+- **F3:** the comment's offset ("off by as far as the CropBox reaches past the MediaBox").
+- **G1-G3:** 90027 gains "windows, Poppler" (a Windows side drawn by Poppler is never the writer; red under the
+  review's MR1) and "windows, copy's location" (the copy's location is asked, not the PDF's, told apart by
+  `backend_for`; red under MR3); the review's 99102 is row 90029 (a repaired and a cut PDF's Save As under the
+  switch; red under MR4, the fallback on any RendererError).
+- **Rows 9901/9902's label trap (pre-existing):** they look for PdfPane's temp copy's name
+  (`COPY_PREFIX` + a word + `.pdf`), never the string "saveas-" anywhere on the console. Green with "saveas-" in the
+  harness path, red under the revert they guard (`from None` dropped: the traceback names the temp copy).
+- Runs and reverts, all under a harness path holding "saveas-": `~/.claude-scratch/pdfpane/toolmap-saveas/work/
+  r2-rows.out`, `reverts2.out` (MR1, MR3, MR4) and `reverts2b.out` (F2's, the label row's): each red.
+
 **Rows** (each red on 4e5358b, green here, red again under its one-line revert:
 `~/.claude-scratch/pdfpane/toolmap-saveas/work/reverts.py`, `reverts.out`; red on the base: `red-base.out`).
 `savenet_probe.py` **90027 (T27)**, nine arms: "tab" (the tab's tool through W1, its `sh` frame seen); "windows" (the
@@ -185,8 +206,8 @@ side looked up, RV5 no fallback, RV6 `tool_works` for the Windows write, RV7 no 
 alike); its red is RV9's.
 
 **The gate** (073f798, `fwd-clamp/blogs/toolmap-qb-g2`): suite OK (2101), 72 probes, 0 failing, NOT RUN 0, tmp left
-14. A gate label holding "saveas-" fails rows 9901/9902, which forbid that string anywhere on the console and see it
-in the TMPDIR path (`toolmap-saveas-g1`: those four arms only).
+14. (A first run under the label `toolmap-saveas-g1` failed rows 9901/9902's four arms only, by the label trap that
+round 2 fixed.)
 
 ## The tool map's palette and reopen: Choose the tools, R-FOUND, R-REOPEN, the pick box, R-TOOLGONE (step 6)  *(built 2026-12-06, branch `toolmap-reopen`)*
 
