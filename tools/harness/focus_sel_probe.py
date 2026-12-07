@@ -1715,6 +1715,42 @@ def _():
             done(window, view, v)
 
 
+@row("OPK9")
+def _():
+    """The re-check (F2b): the PDF in another window, whose window the
+    hand-off raised, so it is Sublime's active one at the landing; the
+    .tex's window still on the .tex: refocused -- the PDF's OWN window is
+    allowed, not only the .tex's. Revert: only the .tex's window allowed."""
+    home = JoinWindow()
+    backend = MP.FakeBackend({1: 1})
+    view, v = MP.fake_tab(home, 4, backend, name=fresh_pdf())
+    window = JoinWindow()
+    tex = TexSource(tex_file("main.tex"))
+    window.add(tex, 0, select=True)
+    window.focus_view(tex)
+    focused = []
+    real_focus = window.focus_view
+
+    def focus_view(target):
+        focused.append(unwrap(target))
+        real_focus(target)
+    window.focus_view = focus_view
+    try:
+        land = loading(v)
+        with Forward(v.path) as world:
+            press_forward(tex)
+            FRONT[0] = home                 # the hand-off raised it
+            mark = len(focused)
+            land()
+        check("OPK9 the PDF's own window in front at the landing: the "
+              ".tex refocused", tex in focused[mark:]
+              and len(world.searched) == 1,
+              "focused after=%s" % [getattr(f, "_id", None)
+                                    for f in focused[mark:]])
+    finally:
+        done(home, view, v)
+
+
 @row("OPK8")
 def _():
     """F2: he went to another Sublime window while the PDF loaded: the

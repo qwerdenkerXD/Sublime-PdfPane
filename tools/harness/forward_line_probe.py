@@ -1511,6 +1511,17 @@ def op4b():
         check("OP4b a skipped share ranked first, a local PDF below it: "
               "the row hidden, the share not stat'ed",
               got[2] is False and other not in stats, repr((got, stats)))
+        # The re-check: a skipped share ranked BELOW a PDF found is passed
+        # over -- the row shows that PDF, the share still not stat'ed.
+        V.synctex.pdf_candidates = lambda *a, **k: [SPDF, other]
+        sys.platform = "win32"
+        with real_resolution(), counted_stats() as stats:
+            got = open_menu(local, MENU_AT)
+        sys.platform = platform
+        check("OP4b a skipped share ranked below a local PDF: passed over, "
+              "the row shows the local one",
+              got == (True, "Show this line in main.pdf", True)
+              and other not in stats, repr((got, stats)))
     finally:
         sys.platform = platform
         V.synctex.pdf_candidates = real_candidates

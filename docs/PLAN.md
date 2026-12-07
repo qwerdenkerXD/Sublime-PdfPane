@@ -284,6 +284,8 @@ Q5 (the event on every route); Q7 (S2 acceptable, class 3).
   target with no "menu showed" check; the click still runs on the PDF its own is_enabled just resolved.
 - **F6b (fix round):** a relative name over 60 characters loses its `../` climbs ("…/synctex/main.pdf"); it is still
   never a bare leaf and is the PDF the click uses.
+- **F3c (the re-check):** a skipped share ranked BELOW a local PDF that was found, while the share is open in a tab:
+  the key's tab tiebreak takes the share, and the menu names (and clicks) the local PDF. Very rare.
 - The forward line's own D1-D10 apply unchanged.
 
 **Rows.** test_wiring `TestTheTexRow` W1-W8 (the menu read by WIRING and `TestMenuCaptions`, its one bare entry, every
@@ -325,6 +327,10 @@ refocus); W5 names the refusal's shape and refuses the old words. Reverts, each 
 hardwired words (OP4 row 6, all three arms); the active-window test dropped (OPK8); the skip falling through (OP4b's
 third arm); `will_repeat`'s plain `focus_view(source)` (OPK7's moved arm; the review's A and A2); the old header
 words (W5). The runner now refuses a tree with uncommitted changes (its restore is `git checkout`).
+The re-check (GOOD, two test gaps closed): focus_sel_probe OPK9 (the PDF in another window, its window the active one
+at the landing as the hand-off raised it: the .tex refocused -- the PDF's own window allowed), red on allowing only
+the .tex's window; OP4b's fourth arm (a skipped share ranked below a local PDF: passed over, the row shows the local
+PDF, the share not stat'ed), red on "any skipped share hides" (`reverts3.out`).
 
 **The targeted runs** (e86d1a2 plus the docs): test_wiring OK (387), test_synctex and test_clones_pin OK (76);
 forward_line_probe, focus_sel_probe, disk_probe, sleep_probe and twin_probe all passed; the full gate is his.
