@@ -17,6 +17,7 @@ see _open_pdf for why.
 """
 import os
 import sys
+import threading
 import types
 import time
 
@@ -180,6 +181,7 @@ check("and it is focused all the same", A.focused == [pdf_tab.id()])
 # -- and a document that really is not open anywhere -----------------------
 
 del MESSAGES[:]
+threads_before = set(threading.enumerate())
 V._open_pdf(B, OTHER, False, None)
 for _ in range(80):
     sublime.drain()
@@ -192,6 +194,14 @@ check("a document open nowhere still opens here", len(B.views()) == 1
 check("quietly", not MESSAGES, "; ".join(MESSAGES))
 for viewer in list(V.VIEWERS.values()):
     viewer.close()
+# The open's own threads (its load's geometry read, in mutool with a script
+# in the scratch folder) end before this process does. Left running, the
+# read's script can go between the exit cleanup's listing of the folder and
+# its look at that entry, and the cleanup then keeps the folder (owner.lock
+# and all) as one holding a stranger: 2 entries left in TMPDIR, about 1 run
+# in 6 (gate-short, 2026-12-07).
+for thread in set(threading.enumerate()) - threads_before:
+    thread.join(30)
 
 print()
 print("RESULT:", "PASS" if not FAIL else "FAIL -- %s" % ", ".join(FAIL))
