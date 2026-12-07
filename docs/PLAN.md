@@ -294,7 +294,9 @@ The coordinator's calls: F1 fixed, F2's two pins added, the rest named.
   95's named revert (rule 1's live/taken test out: the scratch flag and rule 7 cover the same late `on_load`).
 - X-TAKE-PROJECT is declared as what it is (above): rare, not UX-only, five routes driven, Explorer not.
 
-ROUND2_GATE
+**The gate** (de7fb87, `fwd-clamp/blogs/takeover-r2b`): suite OK (2107), 72 probes, 0 failing, NOT RUN 0, tmp left 14.
+(The run before it, `takeover-r2` on ac538bc, failed only `test_clones_pin`: F1's `active_view` read had no inventory
+row; added in de7fb87.)
 
 ## The tool map's Save As switch: a WSL tab's copy written by the Windows mutool (step 7, Q-B)  *(built 2026-12-06, branch `toolmap-saveas`)*
 
