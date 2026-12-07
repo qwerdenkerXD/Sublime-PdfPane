@@ -2685,9 +2685,10 @@ def _():
     check("row 64 (e) the plant: the tab is read back", V.reading_back(view))
     del STATUS[:]
     P.PdfPaneUndoMarkCommand(other).run(None)
+    # The key's own "again" (undo-quick review F3): ctrl+z, not "mark".
     check("row 64 (e) ctrl+z from the clone mid-read: refused, the PDF named",
-          "PdfPane: c6 read back.pdf is being read back -- mark again in a "
-          "moment" in STATUS and not (unwritten(view) and not view.is_dirty()),
+          "PdfPane: c6 read back.pdf is being read back -- press ctrl+z "
+          "again in a moment" in STATUS and not (unwritten(view) and not view.is_dirty()),
           repr((STATUS[-1:], unwritten(view), view.is_dirty())))
     del STATUS[:]
     x, y = word_point(viewer, 0)

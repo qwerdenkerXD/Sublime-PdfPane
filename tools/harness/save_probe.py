@@ -247,7 +247,11 @@ class FakeViewer:
         # The text index's state, which a Save As resets once its copy went
         # over (C-11).
         self.index_state = "absent"
-        self.flushed = 0
+        # How many times flush_pending ran (a count of the fake's own);
+        # `flushed` is the real Viewer's: the last flush's (added or
+        # edited, removed), which the save's line reads.
+        self.flush_calls = 0
+        self.flushed = (0, 0)
         self.repaired = 0
         self.wrote_into = None
         # What the TAB was pointed at while the write happened. Sublime
@@ -294,8 +298,9 @@ class FakeViewer:
         # write failed for real and the checks below were measuring the
         # failure path while claiming to measure the success one -- which is
         # how the tab came to follow a copy that was never written.
-        self.flushed += 1
+        self.flush_calls += 1
         n = len(self.pending)
+        self.flushed = (n, 0)           # the fake's marks are additions
         self.pending = []
         self.wrote_into = into
         if into:
@@ -357,7 +362,7 @@ check("the write happens with the tab pointed AWAY from the document",
       viewer.named_during_write not in (pdf, "never called"),
       repr(viewer.named_during_write))
 check("on_pre_save reaches the flush on a named tab",
-      viewer.flushed == 1, "flushed %d time(s)" % viewer.flushed)
+      viewer.flush_calls == 1, "flushed %d time(s)" % viewer.flush_calls)
 check("and the document itself is untouched by the flush's fakery",
       open(pdf, "rb").read() == before)
 listener.on_post_save(marked)
@@ -446,7 +451,7 @@ starved = FakeViewer()
 V.VIEWERS[nameless.id()] = starved
 listener.on_pre_save(nameless)
 check("a tab with no file name reaches no flush -- the old default",
-      starved.flushed == 0)
+      starved.flush_calls == 0)
 
 # ----------------------------------------------------------------------
 # 5. a Split View clone its original left behind (design 14.23.17.19 I1)
