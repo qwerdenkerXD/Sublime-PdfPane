@@ -34,7 +34,7 @@ left, each answerable by a run of that rig (`../PdfPane-Rig`, frozen since
 2026-10-14) on its clean profile once its next build step (stage 1b) is in.
 Its first batch (2026-10-10) answered five, narrowed two, and found that a PDF
 tab never wears a project's scheme. Boxes marked [dev rig] are the dev rig's
-(`../PdfPane-DevRig`), the small rig agents drive while building: 34 are
+(`../PdfPane-DevRig`), the small rig agents drive while building: 40 are
 open, and Copy ▸ Image's jobs ran on it.
 Skip them in a sitting; a run that settles one moves it to
 *Answered* like any tick. Section 2 is gone from this list: it was a design
@@ -1326,6 +1326,37 @@ PLAN, *Undo, the quick three*. Headless only: no harness models Sublime's key di
 - [ ] **Discard's dialog**: two highlights, right-click > *Discard 2 unsaved changes*. **Looks like:** the box says
       "ctrl+y puts them back, one per press, until your next change or Save As (ctrl+z counts as a
       change)."; after Discard the bar says "ctrl+y puts them back", and two ctrl+y bring both back.
+
+## 26. Show this line in main.pdf — new, 2026-12-07
+
+PLAN, *Show this line in main.pdf* (design `~/.claude-scratch/pdfpane/openinpdf/design.md`, rev 3). Headless only so
+far: no rig run of the build yet. A .tex with `main.pdf` and `main.synctex.gz` beside it (pdflatex -synctex=1).
+
+- [ ] **RQ10, the row**: right-click a line of the .tex. **Looks like:** "Show this line in main.pdf" at the top of
+      Sublime's menu, above "Show Unsaved Changes…" and Cut; in a `.py` nothing of PdfPane's.
+- [ ] **RQ10, the click**: choose it with the PDF not open. **Looks like:** the PDF opens beside the .tex (right of
+      it), scrolls to the line you right-clicked (not the caret's), the band flashes there, the .tex keeps the
+      keyboard, and its bar says "PdfPane: main.tex:N is on page P" for 6 s.
+- [ ] **RQ10, hidden behind the .tex**: the PDF open as a tab in the .tex's group but not in sight, right-click,
+      choose the row. **Looks like:** the PDF joins the .tex side by side on its own side of the tab bar; no tab
+      moves. The same with the palette's "PdfPane: Forward search (LaTeX) — show this line in the PDF".
+- [ ] **RQ10, greyed**: delete or rename `main.synctex.gz`, right-click. **Looks like:** the row greyed, "Show this
+      line in main.pdf -- it has no SyncTeX data", and it cannot be clicked. With no PDF at all: no row.
+- [ ] **The name**: a `pdf_pane_pdf` of `build/main.pdf`, then of a PDF on another drive. **Looks like:**
+      "Show this line in build/main.pdf", then the whole path (cut with "…" past 60 characters, the file name whole).
+- [ ] [dev rig] **RQ11**: PdfPane disabled (`ignored_packages`), right-click a .tex. Is anything drawn for the
+      caption-less row (an empty line)? Default: nothing; if a row shows, design change 12 (a boot.py stand-in).
+- [ ] [dev rig] **RQ12, the gesture** (Example.sublime-mousemap pasted): ctrl+shift+click a line. Does the command
+      run on release with `{x, y}`, does the pane split only after the button is up, does Default's ctrl+shift press
+      still move the caret, and on a pane without the focus does the press focus it first (so the join applies)?
+- [ ] [dev rig] **RQ13**: `[row, separator]` on a .py: is a separator drawn? Default: no separator.
+- [ ] [dev rig] **RQ15**: the row enabled at the opening, the sidecar deleted before the click: does the menu close
+      silently or stay open? Default: D6 (nothing runs).
+- [ ] [dev rig] **RQ17**: a transient .tex (a side-bar preview, Goto Anything's preview) right-clicked or searched by
+      key: does the menu run in it, is it the active view, where does the new PDF go, does the preview stay?
+- [ ] [dev rig] **RQ6b**: a fixed zoom wider than the half pane: does the band's x stay in sight after the join?
+- [ ] **RQ16, the other-platform phase (before 1.0)**: on Linux (GTK) and macOS, a PDF named `a&b_c.pdf`: does the
+      row show `&` and `_` literally (they do on Windows, 4215 + 4213)?
 
 ## 7. Before release (M5), and only then
 

@@ -202,6 +202,124 @@ hide") and a whole-page link layer while unfocused (works for separate PDFs; the
 move; a Split View clone of the same PDF needs a ~400 ms hover rest). No view setting removes the I-beam. The record:
 `~/.claude-scratch/pdfpane/leftclick/` (baseline.md, research.md, feasibility.md, r2/route2.md).
 
+## Show this line in main.pdf: the .tex's right-click row for forward search  *(built 2026-12-07, branch `openinpdf`)*
+
+**What and why.** His request (2026-11-07): "the context menu for tex files should get a PdfPane entry for sth like
+'Open in PDF' for the synctex feature"; kept in 1.0 (2026-11-27), started 2026-12-07. Design rev 3
+(`~/.claude-scratch/pdfpane/openinpdf/design.md`; rev 1-2, the attacks `attack-menu.md` / `attack-state.md` and the
+rig's `rig.md`, RQ1-RQ9 MEASURED on 4215 + 4213, beside it). His decisions of 2026-12-07: the caption "Show this line
+in main.pdf", built per file; the join on every route; no PDF found hides the row; an unsaved .tex gets no extra
+wording; M15 (no SyncTeX data or no tool: greyed with the reason); the palette caption; D-c (the gesture on release);
+Q5 (the event on every route); Q7 (S2 acceptable, class 3).
+
+**The rules built.**
+- **The row** (`Context.sublime-menu`, new): one bare entry, `pdf_pane_forward_search {"in_menu": true}` -- no caption
+  (a caption wins over `description()`), no id and no separator, so it lands at the top of Sublime's menu (RQ3). Its
+  header states his menu rule and names M15 as the second sanctioned exception.
+- **When it shows** (`_menu_state`, the cheap clauses first, so a .py, an untitled buffer and synctex off cost no
+  file-system call): hidden outside `.tex .ltx .latex .dtx` (`.rnw` is out of the menu only; the key keeps it), with
+  no file name, with `"synctex": false`, and with no PDF among `resolve_pdf`'s candidates -- a candidate on a network
+  share other than the .tex's own is not stat'ed and counts as absent (`resolve_pdf`'s new `may_stat`,
+  `renderer.share_root`; M4). Greyed: "-- it has no SyncTeX data" (no sidecar), "-- the synctex_path setting does not
+  work" (the tool cached absent with a refusal), "-- synctex was not found" (absent). Otherwise shown and enabled --
+  also with the tool unknown or a failed probe, the PDF loading, asleep, locked or in another window, the .tex dirty
+  or newer than the PDF.
+- **The name** (`synctex.menu_name`, pure): relative to the .tex's folder with "/" when that climbs at most two
+  folders, else the absolute path (never a bare leaf, M1); capped at 60 characters as the drive or `\\server\share`,
+  "…", the leaf's folder and the leaf -- the leaf never cut.
+- **The slot** (`_MenuSlot`): one per right click, keyed by the view, its change count and the press's x, y and
+  text_point. `is_enabled` computes `_menu_state` afresh (each opening, and again at the click); `description` and
+  `is_visible` read it on a key match; the caption's PDF is kept as `named` across the click's evaluation. `run` uses
+  the state's PDF with no second `resolve_pdf`; if the click's PDF is not the one the caption named it says "PdfPane:
+  the menu showed <named>, but <target> is the PDF for <tex> now -- right-click again" and does not jump. On a key
+  miss (a direct call) the state is computed once: row 8 runs, anything else takes the key's path.
+- **The point, every route:** an explicit `line`, then the event (`text_point`, else `window_to_text`), then the
+  caret. The menu with no event says `NO_POSITION`, one constant shared with "Open the source of this line": "PdfPane:
+  that menu gave no position -- this build cannot say which line was clicked"; nothing runs, no press is minted.
+- **The join, every route** (`_join_wanted`, passed to `open_at` as `add_to_selection`): only while the .tex is its
+  window's active view, and only where the PDF has no tab (new_file's ADD_TO_SELECTION: right of the .tex) or its tab
+  is hidden in the .tex's group (joined on its tab-order side, `focus_keeping_selection(join_one=True)`). Not when
+  the PDF is selected, in another group or in another window. `open_at`, `_open_pdf` and
+  `focus_keeping_selection` are unchanged; their docstrings now name forward search as the second caller of the flag.
+- **The landing refocus, checked** (`ready()`'s `refocus`, both branches): back to the .tex only if the source's
+  window's active view is still the PDF's tab (X-CLONE-FWD), or -- the PDF answered from another window -- the source
+  or the tab. If he moved elsewhere during the load the keyboard stays there (it yanked it and could collapse his
+  group: AS2). A refusal, a locked tab and `keep_focus: false` keep the PDF focused, as before.
+- **The palette caption** "PdfPane: Forward search (LaTeX) — show this line in the PDF"; README, install.txt and the
+  settings comment quote it.
+- **The Example gesture** runs on release (`"command"`, not `"press_command"`), so the pane never splits under a held
+  button; its comment ("jumps the PDF to the line you clicked") is now true.
+- **The dead line gone:** "save this file before searching forward from it" was unreachable (a disabled command
+  swallows its key, M7); a silent `return` stays for a direct call.
+
+**Declared (class 3, one line each).**
+- **D2:** a .tex edited since the build lands where the build put that line number (every SyncTeX viewer does).
+- **D3:** two spellings of one WSL place (`\\wsl$`, `\\wsl.localhost`) open a second tab; a POSIX-absolute
+  `% !TEX root` in a .tex opened from Windows hides the row.
+- **D4:** while a build renames the sidecar, the row is greyed "-- it has no SyncTeX data" for that moment, which is
+  true then.
+- **D5:** with the tab hidden beside the .tex and a clone in sight elsewhere, the join shows the PDF twice; with the
+  tab in another window and a clone here, nothing on screen moves (X-CLONE-FWD).
+- **D6:** if the files change while the menu is open so that the click's `is_enabled` is False, the click runs
+  nothing (RQ15 open).
+- **D7:** very many open tabs add IPC per opening (`resolve_pdf`'s tab tiebreak); a PDF on a network share other
+  than the .tex's own is never offered by the menu -- the key and the palette reach it.
+- **D9:** before any PDF of that place was opened this session the tool is "unknown": the row is enabled and the
+  click gives the tool line and modal.
+- **D10:** on a locked tab the press ends at "needs a password"; after the unlock the PDF opens at its old page
+  (pre-existing, pin #7).
+- **D11:** "synctex was not found" stays after an install until a restart or a synctex setting change (past tense,
+  so still true).
+- **D12 (N3):** for a new tab the join flag is computed at the press and used after `unlock`'s probe (ms to ~1 s);
+  a group switch inside that time joins the PDF to the group then active.
+- **S2 (his decision 2026-12-07: "acceptable"):** until a loading PDF lands the keyboard is on it, so keys typed in
+  that time go to the loading tab -- master's behaviour on every forward search that opens a PDF.
+- The forward line's own D1-D10 apply unchanged.
+
+**Rows.** test_wiring `TestTheTexRow` W1-W8 (the menu read by WIRING and `TestMenuCaptions`, its one bare entry, every
+method's arguments, one no-position constant, the header's M15, the palette caption and its quotes, the gesture on
+release, the dead line gone); `TestTheReopenFlag` and `TestTheRetiredGeneration` follow the press into `_search_on`.
+forward_line_probe OP1-OP12 (L is now OP12: an untitled .tex's direct run says nothing): the menu's `text_point`,
+x/y only, no event, the eight states with zero `os.stat` on a .py, an untitled buffer and synctex off, `.rnw`
+hidden in the menu and taken by the key, the share skip (Windows' rules for the call), the names (ntpath and
+posixpath), the gate without `in_menu`, the menu's answers character for character the key's (success, not part
+of, nothing for the line, loading), the slot's evaluations and `named`, the "menu showed" refusal, the key miss,
+the point's order, the gesture's `{button, x, y}`. focus_sel_probe OPJ1-OPJ7 (new tab right of the .tex; hidden in
+its group on either side; another group; selected; another window; the menu's route joins as the key's; the
+source not active) and OPK1-OPK6 (refocused from the PDF; he moved on during the load; a locked tab; another window
+with the .tex's window on the source or a third view; an already-joined loading PDF; a refusal). clone_inventory:
+`_menu_state`'s `pdf_pane_pdf` N, `_join_wanted`'s `active_view` N and its selection test T, `_search_on`'s
+`for_view`, `active_view` and refocus ids T; run's `pdf_pane_pdf` re-lined.
+
+**Reverts** (`~/.claude-scratch/pdfpane/openinpdf/evidence/reverts/`, `run_reverts.py`, one at a time, each red):
+the event branch (OP1, OP2, OP10, OP11, OP7); the event only with `in_menu` (OP11, OP10); the no-position line
+dropped (OP3); the event before `line` (OP10); the absolute fallback, as "always relative" (OP5 three up, POSIX) and
+as "a bare leaf" (OP5 another drive, `\\wsl$`, another share, the cap, the leaf); the share skip (OP4b); `.rnw` back
+in the menu gate (OP4); the extension check after the lookup (OP4's zero stats on a .py); row 5 not greyed and row 6
+folded into 7 (OP4); the slot, every call recomputing (OP8, OP9); `named` not kept at the click (OP8, OP9); the
+key-miss rule (OP9b); the menu click running nothing (OP7); the menu gate without `in_menu` (OP6); the "save this
+file" line back (OP12, W8); `add_to_selection` never passed (OPJ1, OPJ2, OPJ6); the join tied to `in_menu` (OPJ1,
+OPJ2; OPJ6 green); the active-view test (OPJ7); the group test (OPJ3); the selected test (OPJ4); the refocus check
+removed (OPK2, OPK4's third-view arm); the check too strict, only with the source active (OPK1, OPK5);
+`"press_command"` restored (W7); the old palette caption (W6); a caption on the row (W2); no `event` in
+`description` (W3); the literal back in "Open the source of this line" (W4); the header without M15 (W5). Every
+one red, the tree clean after (`reverts.out`). OPJ5, OPK3 and OPK6 are guards of unchanged behaviour (the other
+window, a locked tab, a refusal).
+
+**The targeted runs** (e86d1a2 plus the docs): test_wiring OK (387), test_synctex and test_clones_pin OK (76);
+forward_line_probe, focus_sel_probe, disk_probe, sleep_probe and twin_probe all passed; the full gate is his.
+
+**Open.**
+- The rig rows, his eye first (docs/VERIFY.md section 26): RQ10 (the row, a greyed row, the PDF arriving beside the
+  .tex), RQ11 (PdfPane off: anything drawn for the caption-less row? default: no boot stand-in; design change 12 if a
+  row shows), RQ12 (the gesture on release: `{x, y}`, no split under the button, Default's ctrl+shift press, an
+  unfocused pane), RQ13 (a trailing separator), RQ15 (a row enabled at the opening and refused at the click), RQ17
+  (a transient .tex), RQ6b (a fixed zoom wider than the half pane). RQ16 (`&` and `_` on Linux and macOS) belongs to
+  the other-platform phase, before 1.0. N2 (a native Windows synctex on a PDF inside WSL) stays open (RQ7).
+- **Q6** (LaTeXYZ's .tex context rows): open. The default is built: our row at the top, no id. If LaTeXYZ's rows
+  name the same act, the answer changes only the caption's words or the row's place (`Context.sublime-menu`, and
+  `description()`), not the command.
+
 ## A closed tab lets go: its stores at the close, its readers at the close and the exit (perf2)  *(built 2026-12-07, branch `perf2fix`)*
 
 **What and why.** The perf2 measurements (`~/.claude-scratch/pdfpane/perf2/findings.md`, "FINAL rig results", dev

@@ -36,8 +36,9 @@
 //     to "Add a note here" over the locked note.
 //
 // The find entries are NOT here. They belong to the find panel's input,
-// which is a different view and still gets Sublime's own menu -- so they
-// stay in Context.sublime-menu, gated by is_visible() as before.
+// which is a different view and gets the widget menu -- so they are in
+// Widget Context.sublime-menu, gated by is_visible() as before. A .tex's
+// one row ("Show this line in main.pdf") is in Context.sublime-menu.
 [
 	// First, and only while the pressed page waits for the text index:
 	// "Indexing ... page N", naming what waits for it. A row that informs
