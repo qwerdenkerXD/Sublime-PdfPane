@@ -3576,8 +3576,8 @@ class PdfPaneListener(sublime_plugin.EventListener):
                 try:
                     written = viewer.flush_pending()
                     gap.flushed = written
-                    message = ("PdfPane: wrote %d annotation(s) into %s"
-                               % (written, os.path.basename(path)))
+                    message = savenet.wrote_line(os.path.basename(path),
+                                                 *viewer.flushed)
                     print(message)
                     sublime.status_message(message)
                 except Exception as e:
@@ -4168,7 +4168,7 @@ class PdfPaneListener(sublime_plugin.EventListener):
         if viewer.index_state != "building":
             viewer.index_state = "absent"
         try:
-            written = viewer.flush_pending(into=target, made=made)
+            viewer.flush_pending(into=target, made=made)
         except Exception as e:
             traceback.print_exc()
             return self._booking_failed(view, viewer, gap, answer, e)
@@ -4177,8 +4177,7 @@ class PdfPaneListener(sublime_plugin.EventListener):
         V.read_back(view)
         self._save_as_says(view, gap, (
             "PdfPane: wrote %s%s -- this tab now shows the copy%s"
-            % (name, (" with %d mark(s)" % written) if written else "",
-               unchanged)))
+            % (name, savenet.copy_marks(*viewer.flushed), unchanged)))
         # Sublime's write went into the buffer as well as onto the disk,
         # and the adopt step retargets -- which makes Sublime read the file
         # into the buffer too, without reporting it as a reload. Twice, as

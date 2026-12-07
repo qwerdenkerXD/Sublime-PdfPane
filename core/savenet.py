@@ -721,6 +721,27 @@ SAVE_AS_SAID = {
 # not there).
 TIMED_OUT = ("cannot tell", "gone", "may be damaged", "timed out")
 
+def wrote_line(name, wrote, removed):
+    """A save's line for what it did to `name`: `wrote` annotations added
+    or edited, `removed` taken out. A save that only removed said "wrote 1
+    annotation(s)" (the undo rig, P26, Q14): it says "removed" now, and a
+    save that did both says both."""
+    if removed and not wrote:
+        return "PdfPane: removed %d annotation(s) from %s" % (removed, name)
+    line = "PdfPane: wrote %d annotation(s) into %s" % (wrote, name)
+    return line + (" and removed %d" % removed if removed else "")
+
+
+def copy_marks(wrote, removed):
+    """What a Save As's line says its copy got (" with 2 mark(s)"): ""
+    for nothing, and the removals as removals, as wrote_line says them."""
+    if removed and not wrote:
+        return " with %d mark(s) removed" % removed
+    if removed:
+        return " with %d mark(s), %d removed" % (wrote, removed)
+    return " with %d mark(s)" % wrote if wrote else ""
+
+
 def discard_caption(n):
     """The context menu's entry that drops `n` unsaved changes
     (pdf_pane_drop_pending), as the menu shows it -- and as the "cannot

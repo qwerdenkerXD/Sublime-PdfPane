@@ -24451,7 +24451,9 @@ def _(arm):
           "the save's line %r; pending %r; file %r"
           % (tag, before, said_before, after, said, outcome, ops(viewer),
              in_file))
-    wrote = [m for m in said if m.startswith("PdfPane: wrote ")]
+    # A removal-only save says "removed" (row 1598).
+    wrote = [m for m in said
+             if m.startswith(("PdfPane: wrote ", "PdfPane: removed "))]
     if arm in ("remove", "highlight", "Save As"):
         check("%s: the save wrote the op, and the line that said to save it "
               "is gone at once" % tag,
@@ -25598,6 +25600,73 @@ def _(n, then):
           and all(m.op == "add" for m in viewer.pending)
           and viewer.made == saved,
           repr((asked, said, named, back, viewer.made)))
+
+
+@row(1598, [("ctrl+z of a mark saved",), ("Remove",),
+            ("Remove and a highlight",), ("a highlight",),
+            ("Save As, Remove",), ("Save As, Remove and a highlight",),
+            ("Save As, a highlight",)])
+def _(arm):
+    """The undo rig's P26 and Q14 (class 1, a lying line; master too): a
+    save that only removed a mark said "wrote 1 annotation(s) into X", and
+    a Save As of one "wrote X with 1 mark(s)". A save's line says what it
+    did now: "removed N annotation(s) from X" for removals alone, "wrote N
+    annotation(s) into X and removed M" for both, "wrote N annotation(s)
+    into X" as before for additions and edits; a Save As's "with N
+    mark(s) removed", "with N mark(s), M removed", "with N mark(s)". Each
+    arm also reads the file: the line's counts are what it holds. Revert:
+    the line from flush_pending's total, as before (the in-place removal
+    arms red), or the Save As's (its removal arms red)."""
+    tag = "row 1598 (%s)" % arm
+    path = copy_of("said %s.pdf" % arm.replace(" ", "").replace(",", "")
+                   .replace("+", ""), SMALL)
+    saved_notes(path, ["alpha", "beta"])
+    view, viewer = open_tab(path)
+    annots_ready(viewer)
+    name = os.path.basename(path)
+    if arm == "ctrl+z of a mark saved":
+        mark_elsewhere(viewer)
+        ctrl_s(view)
+        P.PdfPaneUndoMarkCommand(view).run(None)
+    if "Remove" in arm:
+        viewer.remove_annotation(record_of(viewer, "alpha"))
+    if "highlight" in arm:
+        mark_elsewhere(viewer)
+    ops = sorted(m.op for m in viewer.pending)
+    if arm.startswith("Save As"):
+        target = os.path.join(os.path.dirname(path), "said copy %s.pdf"
+                              % arm.replace(",", "").replace(" ", ""))
+        said = save_as(view, target)
+        copy = os.path.basename(target)
+        line = {"Save As, Remove": " with 1 mark(s) removed",
+                "Save As, Remove and a highlight": " with 1 mark(s), 1 "
+                "removed",
+                "Save As, a highlight": " with 1 mark(s)"}[arm]
+        want = ("PdfPane: wrote %s%s -- this tab now shows the copy and %s "
+                "is unchanged" % (copy, line, name))
+        holds = target
+    else:
+        del STATUS[:]
+        ctrl_s(view)
+        said = list(STATUS)
+        want = {"ctrl+z of a mark saved": "PdfPane: removed 1 annotation(s) "
+                "from %s" % name,
+                "Remove": "PdfPane: removed 1 annotation(s) from %s" % name,
+                "Remove and a highlight": "PdfPane: wrote 1 annotation(s) "
+                "into %s and removed 1" % name,
+                "a highlight": "PdfPane: wrote 1 annotation(s) into %s"
+                % name}[arm]
+        holds = path
+    in_file = (notes_in(holds), highlights_in(holds))
+    print("%s: pending %r; said %r; the file holds %r"
+          % (tag, ops, said, in_file))
+    expect_file = {"ctrl+z of a mark saved": (["alpha", "beta"], 0),
+                   "a highlight": (["alpha", "beta"], 1),
+                   "Save As, a highlight": (["alpha", "beta"], 1)}.get(
+        arm, (["beta"], 1 if "highlight" in arm else 0))
+    check("%s: the save's line says what it did, as the file holds it"
+          % tag, want in said and in_file == expect_file
+          and not viewer.pending, repr((want, said, in_file)))
 
 
 # ------------------------------------------------------------------- run

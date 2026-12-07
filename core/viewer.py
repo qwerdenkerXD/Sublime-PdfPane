@@ -5147,6 +5147,9 @@ class Viewer:
         # fresh read of the file has it (M4), and as each later flush that
         # edited it read it back with the text it wrote.
         self.made = []
+        # The last flush's (added or edited, removed): its save line says
+        # them apart (savenet.wrote_line, copy_marks).
+        self.flushed = (0, 0)
         # A written addition's serial -> its record in the file, from the
         # same read (M4): a note panel opened on it while it was pending
         # finds it there. And the identities of `made` and `booked` records
@@ -10851,6 +10854,7 @@ class Viewer:
         raises, leaving the original untouched and the marks pending.
         """
         if not self.pending and into is None:
+            self.flushed = (0, 0)
             return 0
         target = into or self.path
         marks = list(self.pending)
@@ -10893,6 +10897,8 @@ class Viewer:
                 if e.save_reason in ("cannot tell", "may be damaged"):
                     self._unconfirm(marks)
                 raise
+        self.flushed = (len(done.added) + len(done.changed),
+                        len(done.removed))
         if getattr(done, "in_place_fallback", False):
             # W1's copy-in failed (exit 71), and the save went in place,
             # slowly (W-5): said once, and only what is known.
