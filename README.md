@@ -633,10 +633,13 @@ it will use: `main.pdf`, `build/main.pdf`, `../main.pdf`, or its whole path
 when it lies elsewhere): the PDF scrolls to that line and flashes a band
 there. If the PDF is not open it opens beside the `.tex`; if it is open but
 hidden behind the `.tex` in the same pane group, it joins it side by side.
-The keyboard stays in the `.tex`. A PDF with no SyncTeX data beside it shows
-the row greyed, *"… -- it has no SyncTeX data"*, and a missing `synctex`
-greys it with *"… -- synctex was not found"* (or *"… -- the synctex_path
-setting does not work"*); with no PDF found, or in a file that is not
+The keyboard stays in the `.tex` -- except while a PDF is still loading: it
+keeps the keyboard until it lands, then gives it back. A PDF with no
+SyncTeX data beside it shows the row greyed, *"… -- it has no SyncTeX
+data"*, and a missing `synctex` greys it with *"… -- synctex was not
+found"* -- or, where a path you set for it does not work, with what the
+forward search itself would say, such as *"… -- synctex_path does not
+work"*; with no PDF found, or in a file that is not
 `.tex`, `.ltx`, `.latex` or `.dtx`, the row is not there. The palette's
 **PdfPane: Forward search (LaTeX) — show this line in the PDF** does the
 same for the line your caret is on, also in an `.Rnw`, and brings the PDF

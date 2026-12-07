@@ -16276,16 +16276,25 @@ def resolve_pdf(window, tex_path, text, override=None, may_stat=None):
     first rule, because an open tab of the wrong PDF should not beat what
     the file explicitly declares.
 
-    `may_stat(candidate)`: False for a candidate that is not looked at and
-    counts as absent -- the .tex's menu row skips a network share other
-    than the .tex's own, where an offline one would stall every right
-    click (openinpdf rev 3, row 4, attack M4). None, every caller but
-    that row: every candidate is looked at, as always.
+    `may_stat(candidate)`: False for a candidate that is not looked at --
+    the .tex's menu row skips a network share other than the .tex's own,
+    where an offline one would stall every right click (openinpdf rev 3,
+    row 4, attack M4). A skipped candidate ranked above every one found
+    makes the answer None: the key would take it if it exists, so a lower
+    one would be a PDF the key does not use, and his explicit setting
+    quietly ignored (the review's F3). One ranked below the first found
+    is passed over. None, every caller but that row: every candidate is
+    looked at, as always.
     """
     root, out_dir = synctex.resolve_magic(tex_path, text)
-    found = [p for p in synctex.pdf_candidates(tex_path, root, out_dir,
-                                               override)
-             if (may_stat is None or may_stat(p)) and os.path.isfile(p)]
+    found = []
+    for p in synctex.pdf_candidates(tex_path, root, out_dir, override):
+        if may_stat is not None and not may_stat(p):
+            if not found:
+                return None
+            continue
+        if os.path.isfile(p):
+            found.append(p)
     if not found:
         return None
     if window is not None:

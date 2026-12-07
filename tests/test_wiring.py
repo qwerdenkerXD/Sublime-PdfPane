@@ -560,10 +560,13 @@ class TestTheTexRow(unittest.TestCase):
         header = self.menu()
         self.assertIn("SECOND SANCTIONED EXCEPTION", header)
         self.assertIn("M15", header)
+        # Row 6's words are the key's for the refusal (R.tool_trouble, the
+        # review's F1), so the header names their shape, not one setting.
         for reason in ("-- it has no SyncTeX data",
                        "-- synctex was not found",
-                       "-- the synctex_path setting does not work"):
+                       "-- <the setting> does not work"):
             self.assertIn(reason, header)
+        self.assertNotIn("the synctex_path setting does not work", header)
 
     def test_w6_the_palette_caption_and_its_quotes(self):
         with open(src("Default.sublime-commands"), encoding="utf-8") as fh:

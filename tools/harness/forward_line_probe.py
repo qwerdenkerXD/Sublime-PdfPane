@@ -1370,16 +1370,28 @@ SPDF = os.path.join(STATES, "main.pdf")
 SIDE = os.path.join(STATES, "main.synctex.gz")
 
 
+#: The set paths' refusals the probe cache can hold (renderer's trouble
+#: entries: name, setting, written, line, kind): synctex_path refused, a
+#: wsl_synctex_paths entry refused (the review's F1), synctex_path that
+#: could not be started.
+REFUSALS = {
+    "refused": ("synctex", "synctex_path", "/nope", "refused", "refused"),
+    "map refused": ("synctex", "wsl_synctex_paths' Ubuntu entry",
+                    r"\\wsl$\Debian\usr\bin\synctex", "refused",
+                    "refused"),
+    "unstartable": ("synctex", "synctex_path", r"C:\x.exe", "unstartable",
+                    "unstartable"),
+}
+
+
 def tool(state):
-    """The probe cache for the PDF's place: present, absent, absent with a
-    synctex_path refusal, unknown."""
+    """The probe cache for the PDF's place: present, absent, absent with
+    one of REFUSALS, unknown."""
     with V._synctex_lock:
         V._synctex_probed = state != "unknown"
         V._synctex_spec = Spec() if state == "present" else None
         V._synctex_failed = None
-        V._synctex_refused = (
-            ("synctex", "synctex_path", "/nope", "refused", "refused")
-            if state == "refused" else None)
+        V._synctex_refused = REFUSALS.get(state)
 
 
 def state_row(label, path, files, synctex=True, cache="present",
@@ -1424,10 +1436,25 @@ def op4():
     state_row("row 4, no PDF: hidden", STEX, [])
     state_row("row 5, no sidecar: greyed", STEX, [SPDF],
               expect=(False, shown + " -- it has no SyncTeX data", True))
-    state_row("row 6, tool absent with a refusal: greyed", STEX,
+    state_row("row 6, tool absent, synctex_path refused: greyed", STEX,
               [SPDF, SIDE], cache="refused",
-              expect=(False, shown + " -- the synctex_path setting does "
-                      "not work", True))
+              expect=(False, shown + " -- synctex_path does not work", True))
+    # F1: the row says the key's own words, whatever the refusal names.
+    for cache, words in (
+            ("map refused", "wsl_synctex_paths' Ubuntu entry does not work"),
+            ("unstartable", "synctex_path could not be started")):
+        state_row("row 6, %s: greyed with the key's words" % cache, STEX,
+                  [SPDF, SIDE], cache=cache,
+                  expect=(False, shown + " -- " + words, True))
+        tool("present")
+
+        def refused_so(cache=cache):
+            not_found()
+            with V._synctex_lock:
+                V._synctex_refused = REFUSALS[cache]
+        viewer._sync_told.discard("tool")
+        answer_row("OP4 row 6, %s: the key's line, the same words" % cache,
+                   refused_so, "PdfPane: " + words + R.SEE_SYNCTEX_STATUS)
     state_row("row 7, tool absent: greyed", STEX, [SPDF, SIDE],
               cache="absent",
               expect=(False, shown + " -- synctex was not found", True))
@@ -1470,6 +1497,20 @@ def op4b():
         sys.platform = platform
         check("OP4b the .tex's own share is stat'ed", own in stats,
               repr(stats))
+        # F3: the skipped share ranks first and a local sibling exists:
+        # the key would take the share, so the menu hides, never offering
+        # the lower PDF.
+        fresh()
+        for name in (SPDF, SIDE):
+            shutil.copyfile(PDF, name)
+        V.synctex.pdf_candidates = lambda *a, **k: [other, SPDF]
+        sys.platform = "win32"
+        with real_resolution(), counted_stats() as stats:
+            got = open_menu(local, MENU_AT)
+        sys.platform = platform
+        check("OP4b a skipped share ranked first, a local PDF below it: "
+              "the row hidden, the share not stat'ed",
+              got[2] is False and other not in stats, repr((got, stats)))
     finally:
         sys.platform = platform
         V.synctex.pdf_candidates = real_candidates

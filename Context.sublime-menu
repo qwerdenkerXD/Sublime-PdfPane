@@ -20,8 +20,10 @@
 // PDF found but with no SyncTeX data beside it, or the synctex tool cached
 // absent, gives the row GREYED, its caption ending in the one fixable
 // thing missing ("-- it has no SyncTeX data", "-- synctex was not found",
-// "-- the synctex_path setting does not work"). The greyed row says the
-// line could be shown there, so it makes no false claim about the spot.
+// or, for a set path that was refused, the key's own words for it:
+// "-- <the setting> does not work", "-- synctex_path could not be
+// started"). The greyed row says the line could be shown there, so it
+// makes no false claim about the spot.
 //
 // Why the entry is bare:
 //   * NO "caption": a static caption WINS over the command's description(),

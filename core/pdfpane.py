@@ -5974,9 +5974,15 @@ def _menu_state(view):
     if V.synctex.newest_sidecar(target) is None:
         return MenuState(5, target, "it has no SyncTeX data")
     if V.synctex_known(target)[0] == "absent":
-        if V.synctex_refusal(target) is not None:
-            return MenuState(6, target, R.DOES_NOT_WORK
-                             % "the synctex_path setting")
+        # Row 6 says the key's own words for the refusal (its tool line,
+        # Viewer._sync_missing_tool): "synctex_path does not work",
+        # "wsl_synctex_paths' Ubuntu entry does not work", "... could not
+        # be started" -- the row and the key never name different causes
+        # (the review's F1).
+        refusal = V.synctex_refusal(target)
+        trouble = R.tool_trouble([refusal]) if refusal is not None else ""
+        if trouble:
+            return MenuState(6, target, trouble)
         return MenuState(7, target, "synctex was not found")
     return MenuState(8, target)
 
@@ -6202,10 +6208,17 @@ class PdfPaneForwardSearchCommand(sublime_plugin.TextCommand):
                 # Back to the .tex only while the keyboard is still where
                 # the hand-off put it (openinpdf rev 3, 4.2): on the tab --
                 # the search lands in the tab (X-CLONE-FWD) -- or, with the
-                # tab in another window, still on the source (or the tab).
-                # If he moved it elsewhere while the PDF loaded, it stays
-                # there: the old unconditional refocus yanked it and could
-                # collapse his group (AS2).
+                # tab in another window, still on the source (or the tab);
+                # and only while Sublime's active window is still the
+                # .tex's or the tab's own (the hand-off raised it there).
+                # active_view() is per window, and focus_view in a
+                # background window raises that window (rig F5, 4215 +
+                # 4213), so without the second test a load that ended
+                # after he went to another Sublime window pulled him back
+                # (the review's F2). If he moved elsewhere while the PDF
+                # loaded -- another tab or another window -- the keyboard
+                # stays there: the old unconditional refocus yanked it and
+                # could collapse his group (AS2).
                 if not keep_focus or window is None \
                         or not source.is_valid():
                     return
@@ -6213,6 +6226,10 @@ class PdfPaneForwardSearchCommand(sublime_plugin.TextCommand):
                 if active is None:
                     return
                 home = view.window()
+                front = sublime.active_window()
+                if front is None or front.id() not in (
+                        window.id(), (home or window).id()):
+                    return
                 if home is not None and home.id() == window.id():
                     still = active.id() == view.id()
                 else:

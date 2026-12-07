@@ -1243,8 +1243,12 @@ class Forward:
 
     def __enter__(self):
         self.saved = (V.resolve_pdf, V.Viewer.forward_search, P.open_at,
-                      P.unlock, V.backend_for, V.Viewer.start)
+                      P.unlock, V.backend_for, V.Viewer.start,
+                      sublime.active_window)
         world = self
+        # Sublime's active window: the pressing .tex's (press_forward sets
+        # it), or the one a row moves him to (FRONT).
+        sublime.active_window = lambda: FRONT[0]
         real_open_at = P.open_at
         V.resolve_pdf = lambda *a, **k: world.target
         V.Viewer.forward_search = lambda viewer, *a, **k: \
@@ -1281,7 +1285,8 @@ class Forward:
 
     def __exit__(self, *exc):
         (V.resolve_pdf, V.Viewer.forward_search, P.open_at, P.unlock,
-         V.backend_for, V.Viewer.start) = self.saved
+         V.backend_for, V.Viewer.start, sublime.active_window) = self.saved
+        FRONT[0] = None
         for viewer in self.loads:
             MP.done_closing(viewer)
             window = viewer.view.window()
@@ -1301,9 +1306,15 @@ def fresh_pdf():
     return "join %d.pdf" % _PDFS[0]
 
 
+#: Sublime's active window inside a Forward block.
+FRONT = [None]
+
+
 def press_forward(source, menu=None):
     """He presses forward search in `source` (the key; `menu`, an event:
-    the .tex's right-click row, in Sublime's measured order)."""
+    the .tex's right-click row, in Sublime's measured order), in its window,
+    the active one."""
+    FRONT[0] = source.window()
     command = P.PdfPaneForwardSearchCommand(source)
     if menu is None:
         command.run(None)
@@ -1669,6 +1680,62 @@ def _():
               "focused=%s" % getattr(window.focused, "_id", None))
     finally:
         del v.disk_allows, v.will_repeat
+        done(window, view, v)
+
+
+@row("OPK7")
+def _():
+    """F4: the will_repeat branch's refocus is the checked one too. A press
+    kept (a build writes the PDF) at the landing of a loading PDF: back on
+    the .tex if the keyboard is still on the PDF; not if he moved to
+    another tab. Revert: that branch's plain focus_view(source)."""
+    for arm in ("stayed", "moved"):
+        window, tex, view, v = tex_with_pdf("pdf-first")
+        try:
+            other = TexSource(tex_file("other.tex"))
+            window.add(other, 0, select=False)
+            v.disk_allows = lambda *a, **k: False
+            kept = []
+            v.will_repeat = lambda show: kept.append(show) or True
+            land = loading(v)
+            with Forward(v.path) as world:
+                press_forward(tex)
+                if arm == "moved":
+                    window.focus_view(other)
+                land()
+            want = tex if arm == "stayed" else other
+            check("OPK7 kept by will_repeat, the keyboard %s: %s" % (
+                      arm, "back on the .tex" if arm == "stayed"
+                      else "stays where he went"),
+                  len(kept) == 1 and window.focused is want,
+                  "kept=%d focused=%s" % (len(kept), getattr(
+                      window.focused, "_id", None)))
+        finally:
+            del v.disk_allows, v.will_repeat
+            done(window, view, v)
+
+
+@row("OPK8")
+def _():
+    """F2: he went to another Sublime window while the PDF loaded: the
+    .tex's window's active view is still the PDF (active_view is per
+    window), but no refocus -- focus_view there would raise the .tex's
+    window over the one he is in. Revert: the active-window test."""
+    window, tex, view, v = tex_with_pdf("pdf-first")
+    elsewhere = JoinWindow()
+    try:
+        land = loading(v)
+        with Forward(v.path) as world:
+            press_forward(tex)
+            on_pdf = window.focused is view
+            FRONT[0] = elsewhere            # he switches windows
+            land()
+        check("OPK8 another Sublime window in front at the landing: no "
+              "refocus", on_pdf and window.focused is view
+              and len(world.searched) == 1,
+              "on pdf=%s focused=%s" % (on_pdf, getattr(window.focused,
+                                                        "_id", None)))
+    finally:
         done(window, view, v)
 
 
