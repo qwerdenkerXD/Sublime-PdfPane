@@ -762,6 +762,69 @@ def pdf_candidates(tex_path, root=None, output_dir=None, override=None):
     return out
 
 
+#: The longest PDF name the .tex's menu row shows ("Show this line in
+#: <name>", design openinpdf rev 3, section 3): past it the middle folders
+#: give way to an ellipsis, never the leaf.
+MENU_NAME_MAX = 60
+
+#: How far up a name relative to the .tex's folder may climb before the row
+#: shows the absolute path instead: `../../main.pdf` is still read at a
+#: glance, a third `../` is a count, not a name.
+MENU_NAME_CLIMB = 2
+
+#: The one character the cap puts in place of the folders it drops; it
+#: renders in a menu row on 4215 and 4213 (rig J-I).
+ELLIPSIS = u"…"
+
+
+def menu_name(pdf, tex, pathmod=os.path):
+    """How the .tex's menu row names `pdf`, the PDF its click will use.
+
+    The path relative to `tex`'s folder, written with "/" (as a LaTeX
+    writer spells `build/main.pdf` and `% !TEX root = ../main.tex`), when
+    one exists and climbs at most MENU_NAME_CLIMB folders; else the
+    absolute path -- never a bare leaf (attack M1: two PDFs of one name in
+    two places would read the same). Another drive, another share, `\\\\wsl$`
+    against `\\\\wsl.localhost` and another distribution have no relative
+    path (relpath raises), so they are absolute. Capped at MENU_NAME_MAX:
+    the drive or `\\\\server\\share` (or the root), the ellipsis, the leaf's
+    folder and the leaf; the leaf is never cut (M11). `pathmod`: os.path,
+    or ntpath / posixpath where a probe asks for the other system's rules.
+    Pure: it touches no file."""
+    try:
+        relative = pathmod.relpath(pdf, pathmod.dirname(tex))
+    except ValueError:
+        relative = None
+    if relative is not None:
+        parts = relative.split(pathmod.sep)
+        climbs = 0
+        while climbs < len(parts) and parts[climbs] == pathmod.pardir:
+            climbs += 1
+        if climbs <= MENU_NAME_CLIMB and climbs < len(parts):
+            return _capped("/".join(parts), "", "/")
+    absolute = pathmod.normpath(pdf)
+    drive, rest = pathmod.splitdrive(absolute)
+    head = drive + pathmod.sep if drive else (
+        pathmod.sep if rest.startswith(pathmod.sep) else "")
+    return _capped(absolute, head, pathmod.sep)
+
+
+def _capped(name, head, sep):
+    """`name` within MENU_NAME_MAX: `head`, the ellipsis, the leaf's folder
+    and the leaf; `head`, the ellipsis and the leaf where even that is too
+    long; the leaf whole whatever its length."""
+    if len(name) <= MENU_NAME_MAX:
+        return name
+    parts = [p for p in name[len(head):].split(sep) if p]
+    leaf = parts[-1] if parts else name
+    folder = parts[-2] if len(parts) > 1 else ""
+    if folder:
+        shorter = head + ELLIPSIS + sep + folder + sep + leaf
+        if len(shorter) <= MENU_NAME_MAX:
+            return shorter
+    return head + ELLIPSIS + sep + leaf
+
+
 def input_path(record_path, pdf_path):
     """A usable path for an `Input:` field, or None.
 

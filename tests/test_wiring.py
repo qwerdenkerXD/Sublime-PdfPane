@@ -48,6 +48,7 @@ WIRING = ["Default.sublime-commands",
           "Example.sublime-mousemap",
           "PdfPane Context.sublime-menu",
           "Widget Context.sublime-menu",
+          "Context.sublime-menu",
           "Main.sublime-menu",
           "Side Bar.sublime-menu",
           "Tab Context.sublime-menu"]
@@ -408,16 +409,18 @@ class TestMenuCaptions(unittest.TestCase):
     #: Commands whose caption depends on what was right-clicked.
     DYNAMIC = ("pdf_pane_note_here", "pdf_pane_remove_here",
                "pdf_pane_drop_pending", "pdf_pane_highlight_here",
-               "pdf_pane_index_note")
+               "pdf_pane_index_note", "pdf_pane_forward_search")
 
-    #: Both right-click menus. A PdfPane tab names the second through the
-    #: `context_menu` view setting and gets it INSTEAD of the first, so the
-    #: page's entries live there and the find panel's stay here. Reading
+    #: Every right-click menu. A PdfPane tab names the first through the
+    #: `context_menu` view setting and gets it INSTEAD of Sublime's, so the
+    #: page's entries live there; the find panel's are in the widget's; a
+    #: .tex's one row merges into Sublime's own (openinpdf rev 3). Reading
     #: only one of them is how this test went vacuous when they were split:
     #: it iterated a file that no longer held a single DYNAMIC command and
     #: passed by having nothing to check.
     MENUS = ("PdfPane Context.sublime-menu",
-             "Widget Context.sublime-menu")
+             "Widget Context.sublime-menu",
+             "Context.sublime-menu")
 
     def entries(self):
         found = []
@@ -505,6 +508,94 @@ class TestMenuCaptions(unittest.TestCase):
         self.assertTrue(fixed)
         for entry in fixed:
             self.assertIn("caption", entry, entry["command"])
+
+
+class TestTheTexRow(unittest.TestCase):
+    """The .tex's right-click row "Show this line in main.pdf" and forward
+    search's other routes (openinpdf rev 3, ~/.claude-scratch/pdfpane/
+    openinpdf/design.md, section 13: W1-W8). W1 is TestMenuCaptions' MENUS
+    and DYNAMIC with test_wiring's WIRING; the rest are here."""
+
+    CAPTION = (u"PdfPane: Forward search (LaTeX) \u2014 show this line in "
+               u"the PDF")
+
+    def menu(self):
+        with open(src("Context.sublime-menu"), encoding="utf-8") as fh:
+            return fh.read()
+
+    def test_w1_the_menu_is_read(self):
+        self.assertIn("Context.sublime-menu", WIRING)
+        self.assertIn("Context.sublime-menu", TestMenuCaptions.MENUS)
+        self.assertIn("pdf_pane_forward_search", TestMenuCaptions.DYNAMIC)
+
+    def test_w2_the_entry_is_bare(self):
+        self.assertEqual(json.loads(strip_comments(self.menu())),
+                         [{"command": "pdf_pane_forward_search",
+                           "args": {"in_menu": True}}])
+
+    def test_w3_every_method_takes_every_argument(self):
+        command = _defs(_tree("pdfpane.py"))
+        self.assertIn("PdfPaneForwardSearchCommand.want_event", command)
+        for name in ("run", "is_enabled", "is_visible", "description"):
+            node = command["PdfPaneForwardSearchCommand." + name]
+            args = [arg.arg for arg in node.args.args]
+            for arg in ("event", "in_menu", "pdf", "line", "keep_focus"):
+                self.assertIn(arg, args, "%s lacks %s" % (name, arg))
+
+    def test_w4_one_no_position_sentence(self):
+        sentence = _constant("pdfpane.py", "NO_POSITION")
+        self.assertEqual(sentence, "PdfPane: that menu gave no position -- "
+                         "this build cannot say which line was clicked")
+        defs = _defs(_tree("pdfpane.py"))
+        for name in ("PdfPaneForwardSearchCommand.run",
+                     "PdfPaneSourceHereCommand.run"):
+            self.assertIn("NO_POSITION", _code(defs[name]), name)
+        # No copy of its words left anywhere else in code.
+        for module in _package_modules():
+            self.assertNotIn("cannot say which line was", "".join(
+                text for _owner, text in _code_strings(_tree(module))
+                if text != sentence), module)
+
+    def test_w5_the_header_names_the_exception(self):
+        header = self.menu()
+        self.assertIn("SECOND SANCTIONED EXCEPTION", header)
+        self.assertIn("M15", header)
+        for reason in ("-- it has no SyncTeX data",
+                       "-- synctex was not found",
+                       "-- the synctex_path setting does not work"):
+            self.assertIn(reason, header)
+
+    def test_w6_the_palette_caption_and_its_quotes(self):
+        with open(src("Default.sublime-commands"), encoding="utf-8") as fh:
+            palette = json.loads(strip_comments(fh.read()))
+        captions = [entry["caption"] for entry in palette
+                    if entry.get("command") == "pdf_pane_forward_search"]
+        self.assertEqual(captions, [self.CAPTION])
+        for name in ("README.md", "messages/install.txt",
+                     "PdfPane.sublime-settings"):
+            with open(src(name), encoding="utf-8") as fh:
+                text = fh.read()
+            starts = [m.start() for m in
+                      re.finditer(re.escape("PdfPane: Forward search"), text)]
+            self.assertTrue(starts, "%s quotes it nowhere" % name)
+            for at in starts:
+                self.assertEqual(text[at:at + len(self.CAPTION)],
+                                 self.CAPTION, name)
+
+    def test_w7_the_gesture_runs_on_release(self):
+        with open(src("Example.sublime-mousemap"), encoding="utf-8") as fh:
+            entries = json.loads(strip_comments(fh.read()))
+        forward = [entry for entry in entries
+                   if "pdf_pane_forward_search" in commands_in(entry, set())]
+        self.assertEqual(len(forward), 1)
+        self.assertEqual(forward[0].get("command"), "pdf_pane_forward_search")
+        self.assertNotIn("press_command", forward[0])
+        self.assertNotIn("press_args", forward[0])
+
+    def test_w8_the_dead_line_is_gone(self):
+        for module in _package_modules():
+            self.assertNotIn("save this file before searching forward",
+                             _read(module), module)
 
 
 class TestTheImageEntry(unittest.TestCase):
@@ -4128,7 +4219,7 @@ class TestTheRetiredGeneration(unittest.TestCase):
         self.assertIn("V.say_own_line(view)", _code(self.PDFPANE["turn_to"]))
         self.assertIn("say_own_line(existing)",
                       _code(self.VIEWER["_open_pdf"]))
-        ready = _code(self.PDFPANE["PdfPaneForwardSearchCommand.run"])
+        ready = _code(self.PDFPANE["PdfPaneForwardSearchCommand._search_on"])
         self.assertLess(ready.index("return V.say_own_line(view)"),
                         ready.index("window.focus_view(source)"))
 
@@ -7274,6 +7365,10 @@ class TestTheReopenFlag(unittest.TestCase):
                                        ast.unparse(call.args[5])))
         self.assertEqual(sorted(passed), sorted([
             ("matches.py", "List._open", "open_at", "join"),
+            # The forward search's join, every route (openinpdf rev 3,
+            # 4.1): by where the PDF is, _join_wanted.
+            ("pdfpane.py", "PdfPaneForwardSearchCommand._search_on",
+             "open_at", "join"),
             ("pdfpane.py", "open_at", "open_pdf", "add_to_selection"),
             ("pdfpane.py", "open_at", "open_pdf", "add_to_selection"),
             # R-REOPEN (the tool map's step 6): the tab was one of two or

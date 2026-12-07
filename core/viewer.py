@@ -1495,7 +1495,8 @@ def focus_keeping_selection(window, view, join_one=False):
     (select_sheets with every group's selection, then focus_view) -- and
     where it is selected, or its group shows one sheet, this is focus_view
     alone, as before. `join_one`: it joins one selected sheet too (Find
-    All's reopen, which joins the pressing tab's selection, R5).
+    All's reopen, which joins the pressing tab's selection, R5; forward
+    search, the PDF beside its .tex, openinpdf rev 3).
 
     A view never joins beside another view of its own buffer: it takes that
     one's place, so a hidden tab brought forward beside its own Split View
@@ -16260,7 +16261,7 @@ def find_view(window, path):
     return None
 
 
-def resolve_pdf(window, tex_path, text, override=None):
+def resolve_pdf(window, tex_path, text, override=None, may_stat=None):
     """Which PDF belongs to a .tex, or None. Existing files only.
 
     Order, and every step exists because the one before it is not enough:
@@ -16274,11 +16275,17 @@ def resolve_pdf(window, tex_path, text, override=None):
     the document the reader is looking at. It is a tiebreak rather than the
     first rule, because an open tab of the wrong PDF should not beat what
     the file explicitly declares.
+
+    `may_stat(candidate)`: False for a candidate that is not looked at and
+    counts as absent -- the .tex's menu row skips a network share other
+    than the .tex's own, where an offline one would stall every right
+    click (openinpdf rev 3, row 4, attack M4). None, every caller but
+    that row: every candidate is looked at, as always.
     """
     root, out_dir = synctex.resolve_magic(tex_path, text)
     found = [p for p in synctex.pdf_candidates(tex_path, root, out_dir,
                                                override)
-             if os.path.isfile(p)]
+             if (may_stat is None or may_stat(p)) and os.path.isfile(p)]
     if not found:
         return None
     if window is not None:
@@ -16531,8 +16538,10 @@ def open_pdf(window, path, transient=False, on_ready=None, password=None,
     Callable from any thread: every view operation is marshalled onto the UI
     thread. `add_to_selection`: a new tab joins the active group's
     selection (new_file's ADD_TO_SELECTION) instead of collapsing it to the
-    PDF -- Find All's reopen of a closed PDF (find-all v3.18, 4.5.4, R5);
-    off for every other caller. A tab already showing it ignores it.
+    PDF, and a tab already showing it, hidden in its group, joins one
+    selected sheet (focus_keeping_selection's join_one) -- Find All's
+    reopen of a closed PDF (find-all v3.18, 4.5.4, R5) and forward search
+    (openinpdf rev 3, 4.1); off for every other caller.
     """
     sublime.set_timeout(
         lambda: _open_pdf(window, path, transient, on_ready, password,

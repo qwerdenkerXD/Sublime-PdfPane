@@ -61,6 +61,7 @@ from tab_probe import TabScene, TabWindow
 import PdfPane.core.viewer as V
 import PdfPane.core.pdfpane as P
 import PdfPane.core.matches as M
+from PdfPane.core.layout import Layout
 
 ROWS = []
 
@@ -1183,6 +1184,492 @@ def _():
                   error, panes(window), tab_order(window), image.id()))
     finally:
         MP.done_closing(v)
+
+
+# =========================================== OPJ1-OPJ7, OPK1-OPK6: the join
+#
+# openinpdf rev 3 (~/.claude-scratch/pdfpane/openinpdf/design.md), 4.1 and
+# 4.2: a forward search's PDF joins the .tex where it has no tab or hides
+# in the .tex's group, on every route, only while the .tex is the active
+# view; at the landing the keyboard goes back to the .tex only if it is
+# still where the hand-off put it. The REAL command (run(), _join_wanted,
+# open_at, _open_pdf, ready()); faked: resolve_pdf (the PDF given), the
+# search itself (recorded), and for a new tab unlock, the backend and the
+# load (as reopen_probe's Opens). The reverts are in docs/PLAN.md's "Show
+# this line in main.pdf".
+
+
+class TexSource(SourceView):
+    """A .tex the command runs in: the caret at 0, line 1."""
+
+    def rowcol(self, point): return (0, 0)
+    def change_count(self): return 0
+    def sel(self): return [sublime.Region(0)]
+
+
+class JoinWindow(OpenWindow):
+    """OpenWindow, whose new_file makes a PDF tab RIGHT of the focused
+    sheet, as Sublime puts a new_file(ADD_TO_SELECTION) beside the .tex
+    (MEASURED, 'F5 cause'; openinpdf rig RQ6 J2/J4)."""
+
+    def new_file(self, flags=0, syntax=""):
+        self.new_files.append(flags)
+        tab = TP.FakeTab()
+        focused = unwrap(self.focused) if self.focused is not None else None
+        group = max(0, self.get_view_index(focused)[0]) \
+            if focused is not None else 0
+        views = self.groups[group]
+        at = views.index(focused) + 1 if focused in views else len(views)
+        tab._window = self
+        views.insert(at, tab)
+        if flags & sublime.ADD_TO_SELECTION:
+            self.selected[group].add(tab.id())
+        else:
+            self.selected[group] = {tab.id()}
+        self._focus_to(tab)
+        return sublime.fresh(tab)
+
+
+class Forward:
+    """A forward search's world: resolve_pdf answers `target`; the search
+    is recorded, not run; open_at's add_to_selection recorded; with `new`,
+    a new tab's open (unlock, the backend, the load) faked."""
+
+    def __init__(self, target, new=False):
+        self.target, self.new = target, new
+        self.flags = []
+        self.searched = []
+        self.loads = []
+
+    def __enter__(self):
+        self.saved = (V.resolve_pdf, V.Viewer.forward_search, P.open_at,
+                      P.unlock, V.backend_for, V.Viewer.start)
+        world = self
+        real_open_at = P.open_at
+        V.resolve_pdf = lambda *a, **k: world.target
+        V.Viewer.forward_search = lambda viewer, *a, **k: \
+            world.searched.append(viewer)
+
+        def open_at(window, path, page=None, on_ready=None,
+                    add_to_selection=False):
+            world.flags.append(add_to_selection)
+            return real_open_at(window, path, page, on_ready,
+                                add_to_selection)
+        P.open_at = open_at
+        if self.new:
+            P.unlock = lambda w, path, proceed: proceed(None)
+            backend = MP.FakeBackend({1: 1})
+            V.backend_for = lambda path: backend
+
+            def start(viewer, on_ready=None, on_error=None, carried=None):
+                def load():
+                    viewer.layout = Layout([MP.Box() for _ in range(4)],
+                                           chrome=24.0)
+                    viewer.layout.set_width(800)
+                    viewer.width = 800
+                    unwrap(viewer.view).extent = (
+                        800.0, viewer.layout.total_height())
+                    viewer.write_buffer()
+                    viewer._claim(os.stat(viewer.path))
+                    viewer.tab_place.goto(1, remember=False)
+                    world.loads.append(viewer)
+                    if on_ready:
+                        on_ready()
+                sublime.set_timeout(load, 0)
+            V.Viewer.start = start
+        return self
+
+    def __exit__(self, *exc):
+        (V.resolve_pdf, V.Viewer.forward_search, P.open_at, P.unlock,
+         V.backend_for, V.Viewer.start) = self.saved
+        for viewer in self.loads:
+            MP.done_closing(viewer)
+            window = viewer.view.window()
+            if window is not None:
+                window.remove(unwrap(viewer.view))
+        return False
+
+
+_PDFS = [0]
+
+
+def fresh_pdf():
+    """A PDF name no earlier row used: the harness's windows list every
+    view made while it is valid, so find_view could meet an earlier row's
+    tab of "fake doc.pdf" in another window."""
+    _PDFS[0] += 1
+    return "join %d.pdf" % _PDFS[0]
+
+
+def press_forward(source, menu=None):
+    """He presses forward search in `source` (the key; `menu`, an event:
+    the .tex's right-click row, in Sublime's measured order)."""
+    command = P.PdfPaneForwardSearchCommand(source)
+    if menu is None:
+        command.run(None)
+    else:
+        P._MenuSlot.key = None
+        command.is_enabled(event=menu, in_menu=True)
+        command.description(event=menu, in_menu=True)
+        command.is_visible(event=menu, in_menu=True)
+        if command.is_enabled(event=menu, in_menu=True):
+            command.run(None, event=menu, in_menu=True)
+    sublime.drain()
+
+
+def tex_with_pdf(order="pdf-first", group=0, window=None):
+    """A JoinWindow (or `window`): main.tex selected alone in group 0 and
+    focused, the PDF tab hidden in `group` (before or after the .tex in tab
+    order). Returns (window, tex, pdf view, viewer)."""
+    window = window or JoinWindow()
+    tex = TexSource(tex_file("main.tex"))
+    backend = MP.FakeBackend({1: 1})
+    if order == "tex-first":
+        window.add(tex, 0, select=False)
+    view, v = MP.fake_tab(window, 4, backend, name=fresh_pdf(), group=group,
+                          select=False)
+    if order != "tex-first":
+        window.add(tex, 0, select=False)
+    window.selected[0] = {tex.id()}
+    if group != 0:
+        window.selected[group] = {view.id()} if window.selected.get(group) \
+            is None else window.selected[group]
+    window.focus_view(tex)
+    return window, tex, view, v
+
+
+def done(window, view, v):
+    MP.done_closing(v)
+    window.remove(view)
+
+
+@row("OPJ1")
+def _():
+    """No tab: a new tab right of the .tex, joined (ADD_TO_SELECTION), the
+    keyboard back on the .tex at the landing. Revert: add_to_selection
+    never passed."""
+    window = JoinWindow()
+    tex = TexSource(tex_file("main.tex"))
+    other = TexSource(tex_file("other.tex"))
+    window.add(tex, 0, select=False)
+    window.add(other, 0, select=False)
+    window.selected[0] = {tex.id()}
+    window.focus_view(tex)
+    path = os.path.join(MP.TMP, "solo.pdf")
+    with open(path, "wb") as f:
+        f.write(b"%PDF-1.4 the fake load reads nothing here\n%%EOF\n")
+    with Forward(path, new=True) as world:
+        press_forward(tex)
+        sublime.drain()
+        opened = world.loads[0].view if world.loads else None
+        order = tab_order(window)
+        check("OPJ1 no tab: a new tab right of the .tex, .tex | PDF, the "
+              "keyboard back on the .tex",
+              opened is not None and world.flags == [True]
+              and window.new_files[-1] & sublime.ADD_TO_SELECTION
+              and order.index(unwrap(opened).id()) == order.index(tex.id())
+              + 1 and selection(window) == ids(tex, opened)
+              and window.focused is tex and len(world.searched) == 1,
+              "flags=%s order=%s selected=%s focused=%s" % (
+                  world.flags, order, sorted(selection(window)),
+                  getattr(window.focused, "_id", None)))
+
+
+@row("OPJ2")
+def _():
+    """The PDF hidden in the .tex's group, on either side: it joins on its
+    own tab-order side, no tab moved, the keyboard back on the .tex.
+    Revert: add_to_selection never passed (the PDF alone, then hidden by
+    the refocus: AS5)."""
+    for order in ("pdf-first", "tex-first"):
+        window, tex, view, v = tex_with_pdf(order)
+        try:
+            before = tab_order(window)
+            with Forward(v.path) as world:
+                press_forward(tex)
+            check("OPJ2 hidden in the .tex's group (%s): joined on its "
+                  "side, no tab moved, the keyboard on the .tex" % order,
+                  world.flags == [True]
+                  and selection(window) == ids(tex, view)
+                  and tab_order(window) == before
+                  and window.focused is tex and len(world.searched) == 1,
+                  "flags=%s selected=%s focused=%s" % (
+                      world.flags, sorted(selection(window)),
+                      getattr(window.focused, "_id", None)))
+        finally:
+            done(window, view, v)
+
+
+@row("OPJ3")
+def _():
+    """The PDF in another group: no join; brought forward there alone, the
+    .tex stays selected in its own. Revert: the join's group test."""
+    window = JoinWindow()
+    window.groups[1], window.selected[1] = [], set()
+    window, tex, view, v = tex_with_pdf("pdf-first", group=1, window=window)
+    try:
+        bystander = TexSource(tex_file("notes.tex"))
+        window.add(bystander, 1, select=True)
+        window.focus_view(tex)
+        with Forward(v.path) as world:
+            press_forward(tex)
+        check("OPJ3 another group: no join, the PDF alone in its group, the "
+              ".tex in its own",
+              world.flags == [False] and selection(window, 0) == ids(tex)
+              and selection(window, 1) == ids(view)
+              and window.focused is tex,
+              "flags=%s g0=%s g1=%s" % (world.flags,
+                                        sorted(selection(window, 0)),
+                                        sorted(selection(window, 1))))
+    finally:
+        done(window, view, v)
+
+
+@row("OPJ4")
+def _():
+    """Already selected beside the .tex: no join, no select_sheets."""
+    window, tex, view, v = tex_with_pdf("tex-first")
+    try:
+        window.selected[0] = ids(tex, view)
+        window.focus_view(tex)
+        with Forward(v.path) as world:
+            press_forward(tex)
+        check("OPJ4 already selected: no join, no select_sheets, the pair "
+              "kept", world.flags == [False] and window.select_calls == []
+              and selection(window) == ids(tex, view)
+              and window.focused is tex,
+              "flags=%s calls=%s" % (world.flags, window.select_calls))
+    finally:
+        done(window, view, v)
+
+
+@row("OPJ5")
+def _():
+    """The PDF in another window: no join; that tab answers, the .tex's
+    window untouched. Revert: the join's window test."""
+    home = JoinWindow()
+    backend = MP.FakeBackend({1: 1})
+    view, v = MP.fake_tab(home, 4, backend, name=fresh_pdf())
+    window = JoinWindow()
+    tex = TexSource(tex_file("main.tex"))
+    window.add(tex, 0, select=True)
+    window.focus_view(tex)
+    try:
+        with Forward(v.path) as world:
+            press_forward(tex)
+        check("OPJ5 another window: no join, the .tex's window untouched",
+              world.flags == [False] and selection(window) == ids(tex)
+              and window.focused is tex and len(world.searched) == 1,
+              "flags=%s selected=%s" % (world.flags,
+                                        sorted(selection(window))))
+    finally:
+        done(home, view, v)
+
+
+@row("OPJ6")
+def _():
+    """The join by where the PDF is, never by the route: OPJ2's
+    arrangement through the .tex's right-click row joins as the key does.
+    (FS7b pins open_at without the flag.) Revert: the flag tied to
+    in_menu (the key's red in OPJ2) or never passed."""
+    event = {"text_point": 0, "x": 1.0, "y": 1.0}
+    window, tex, view, v = tex_with_pdf("pdf-first")
+    real_state = P._menu_state
+    P._menu_state = lambda source: P.MenuState(8, v.path)
+    try:
+        with Forward(v.path) as world:
+            press_forward(tex, menu=event)
+        check("OPJ6 the menu's route joins as the key's",
+              world.flags == [True] and selection(window) == ids(tex, view)
+              and window.focused is tex and len(world.searched) == 1,
+              "flags=%s selected=%s" % (world.flags,
+                                        sorted(selection(window))))
+    finally:
+        P._menu_state = real_state
+        done(window, view, v)
+
+
+@row("OPJ7")
+def _():
+    """The source not the active view (a direct call from another view's
+    plugin, S5): no join, today's open. Revert: _join_wanted's active-view
+    test."""
+    window, tex, view, v = tex_with_pdf("pdf-first")
+    try:
+        other = TexSource(tex_file("other.tex"))
+        window.add(other, 0, select=False)
+        window.selected[0] = ids(tex, other)
+        window.focus_view(other)
+        with Forward(v.path) as world:
+            press_forward(tex)
+        check("OPJ7 the source not active: no join",
+              world.flags == [False], "flags=%s" % world.flags)
+    finally:
+        done(window, view, v)
+
+
+@row("OPK1")
+def _():
+    """A laid PDF in another group, the keyboard on it at the landing: back
+    to the .tex. Revert: the check too strict (only with the source
+    active)."""
+    window = JoinWindow()
+    window.groups[1], window.selected[1] = [], set()
+    window, tex, view, v = tex_with_pdf("pdf-first", group=1, window=window)
+    try:
+        window.focus_view(tex)
+        with Forward(v.path) as world:
+            press_forward(tex)
+        check("OPK1 the keyboard on the PDF at the landing: back on the "
+              ".tex", window.focused is tex and len(world.searched) == 1,
+              "focused=%s" % getattr(window.focused, "_id", None))
+    finally:
+        done(window, view, v)
+
+
+def loading(v):
+    """v's load not landed yet: its layout taken away; returns the
+    landing, which gives it back and posts its waiters."""
+    layout = v.layout
+    v.layout = None
+
+    def land():
+        v.layout = layout
+        v._post_landing_waiters()
+        sublime.drain()
+    return land
+
+
+@row("OPK2")
+def _():
+    """He moved to another tab while the PDF loaded: no refocus, his
+    selection kept (AS2's shape). Revert: the refocus check removed."""
+    window, tex, view, v = tex_with_pdf("pdf-first")
+    try:
+        other = TexSource(tex_file("other.tex"))
+        window.add(other, 0, select=False)
+        land = loading(v)
+        with Forward(v.path) as world:
+            press_forward(tex)
+            joined = selection(window) == ids(tex, view)
+            window.focus_view(other)            # he moves on
+            land()
+        check("OPK2 moved during the load: the keyboard and his selection "
+              "stay", joined and window.focused is other
+              and selection(window) == ids(other)
+              and len(world.searched) == 1,
+              "joined=%s focused=%s selected=%s" % (
+                  joined, getattr(window.focused, "_id", None),
+                  sorted(selection(window))))
+    finally:
+        done(window, view, v)
+
+
+@row("OPK3")
+def _():
+    """A locked tab (a found tab with no Viewer): its own line, the
+    keyboard stays on it."""
+    window, tex, view, v = tex_with_pdf("tex-first")
+    try:
+        window.selected[0] = ids(tex, view)
+        window.focus_view(tex)
+        del V.VIEWERS[view.id()]
+        try:
+            with Forward(v.path) as world:
+                press_forward(tex)
+        finally:
+            V.VIEWERS[view.id()] = v
+        check("OPK3 a locked tab keeps the keyboard",
+              window.focused is view and not world.searched,
+              "focused=%s" % getattr(window.focused, "_id", None))
+    finally:
+        done(window, view, v)
+
+
+@row("OPK4")
+def _():
+    """N2: the PDF in another window. The .tex's window still on the .tex at
+    the landing: refocused; on a third view: not. Revert: the refocus
+    check removed (the second arm)."""
+    for arm in ("source", "third"):
+        home = JoinWindow()
+        backend = MP.FakeBackend({1: 1})
+        view, v = MP.fake_tab(home, 4, backend, name=fresh_pdf())
+        window = JoinWindow()
+        tex = TexSource(tex_file("main.tex"))
+        third = TexSource(tex_file("third.tex"))
+        window.add(tex, 0, select=True)
+        window.add(third, 0, select=False)
+        window.focus_view(tex)
+        focused = []
+        real_focus = window.focus_view
+
+        def focus_view(target, real_focus=real_focus, focused=focused):
+            focused.append(unwrap(target))
+            real_focus(target)
+        window.focus_view = focus_view
+        try:
+            land = loading(v)
+            with Forward(v.path) as world:
+                press_forward(tex)
+                if arm == "third":
+                    window.focus_view(third)
+                mark = len(focused)
+                land()
+            refocused = tex in focused[mark:]
+            check("OPK4 another window, the .tex's window on the %s at the "
+                  "landing: %s" % (arm, "refocused" if arm == "source"
+                                   else "not refocused"),
+                  refocused == (arm == "source")
+                  and window.focused is (tex if arm == "source" else third)
+                  and len(world.searched) == 1,
+                  "refocused=%s focused=%s" % (
+                      refocused, getattr(window.focused, "_id", None)))
+        finally:
+            done(home, view, v)
+
+
+@row("OPK5")
+def _():
+    """N4: a PDF already joined beside the .tex and still loading: the
+    keyboard back on the .tex at its landing. Revert: the check too strict
+    (only with the source active)."""
+    window, tex, view, v = tex_with_pdf("tex-first")
+    try:
+        window.selected[0] = ids(tex, view)
+        window.focus_view(tex)
+        land = loading(v)
+        with Forward(v.path) as world:
+            press_forward(tex)
+            at_press = window.focused is view
+            land()
+        check("OPK5 already joined and loading: on the PDF until it lands, "
+              "then back on the .tex",
+              at_press and window.focused is tex
+              and selection(window) == ids(tex, view)
+              and len(world.searched) == 1,
+              "at press=%s focused=%s" % (
+                  at_press, getattr(window.focused, "_id", None)))
+    finally:
+        done(window, view, v)
+
+
+@row("OPK6")
+def _():
+    """N1: disk_allows refuses: the keyboard stays on the PDF, where its
+    line is."""
+    window, tex, view, v = tex_with_pdf("pdf-first")
+    try:
+        v.disk_allows = lambda *a, **k: False
+        v.will_repeat = lambda show: False
+        with Forward(v.path) as world:
+            press_forward(tex)
+        check("OPK6 a refusal keeps the keyboard on the PDF",
+              window.focused is view and not world.searched,
+              "focused=%s" % getattr(window.focused, "_id", None))
+    finally:
+        del v.disk_allows, v.will_repeat
+        done(window, view, v)
 
 
 if __name__ == "__main__":

@@ -228,8 +228,13 @@ core/pdfpane.py:3569	PdfPaneStepPageCommand.run	field.on.other	place.goto	P	the 
 core/pdfpane.py:3602	PdfPaneScrollCommand.run	field.on.other	place.goto	P	the place of the view acted in (or each live place)
 core/pdfpane.py:3607	PdfPaneScrollCommand.run	field.on.other	place.scroll_by	P	the place of the view acted in (or each live place)
 core/pdfpane.py:3610	PdfPaneScrollCommand.run	field.on.other	place.scroll_by	P	the place of the view acted in (or each live place)
-core/pdfpane.py:4091	PdfPaneForwardSearchCommand.run	settings.key	pdf_pane_pdf	N	a .tex view's setting
-core/pdfpane.py:4104	PdfPaneForwardSearchCommand.run	for_view	V.for_view(view)	T	forward search lands in the tab (X-CLONE-FWD)
+core/pdfpane.py:5969	_menu_state	settings.key	pdf_pane_pdf	N	a .tex view's setting (the .tex's menu row, openinpdf rev 3)
+core/pdfpane.py:6052	_join_wanted	active_view	window.active_view	N	is the .tex the source's window's active view (the join, S5)
+core/pdfpane.py:6065	_join_wanted	id.keyed	in {each.id() for each in window.	T	the tab's sheet against its group's selection: the tab, as find_view returns it (the join)
+core/pdfpane.py:6129	PdfPaneForwardSearchCommand.run	settings.key	pdf_pane_pdf	N	a .tex view's setting
+core/pdfpane.py:6178	PdfPaneForwardSearchCommand._search_on	for_view	V.for_view(view)	T	forward search lands in the tab (X-CLONE-FWD)
+core/pdfpane.py:6211	PdfPaneForwardSearchCommand._search_on	active_view	window.active_view	T	the refocus check: the hand-off focuses the tab (X-CLONE-FWD)
+core/pdfpane.py:6218	PdfPaneForwardSearchCommand._search_on	id.keyed	in (source.id(), view.id())	T	the refocus check, the tab in another window: the source or the tab
 core/pdfpane.py:4561	PdfPanePageClickCommand.clicked	x.view	sheet.view	N	a selected sheet's view, asked whether it holds the press (links-fix)
 core/pdfpane.py:4225	PdfPanePageClickCommand.run	field.on.other	place.take_focus	P	the place of the view acted in (or each live place)
 core/pdfpane.py:4231	PdfPanePageClickCommand.run	field.on.other	place.take_focus	P	the place of the view acted in (or each live place)

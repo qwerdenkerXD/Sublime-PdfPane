@@ -1,0 +1,38 @@
+// The right-click menu of a .tex: one row, "Show this line in <name>".
+//
+// Sublime MERGES this file into its own Context.sublime-menu for every
+// text view. A PdfPane tab never shows it -- its `context_menu` view
+// setting names PdfPane Context.sublime-menu instead -- and a find input
+// never does either: a widget merges Widget Context.sublime-menu. On a .py
+// the merged menu is pixel-identical with or without this file (rig RQ3,
+// 4215 + 4213).
+//
+// THE RULE (his, "it is a 'Context' menu, not the command palette"): a
+// context menu is read in place, so a row shows only what applies to the
+// spot. A menu item has no context key: is_visible() on the command is its
+// only gate (pdf_pane_forward_search with `in_menu`). The row is hidden in
+// a file that is not .tex, .ltx, .latex or .dtx (.rnw is out of the menu
+// only: its sidecar names the generated .tex), in an untitled buffer, with
+// "synctex": false, and where no PDF is found for the .tex.
+//
+// THE SECOND SANCTIONED EXCEPTION (his decision 2026-12-07, M15; the first
+// is a locked note's rows in PdfPane Context.sublime-menu, 2026-11-26): a
+// PDF found but with no SyncTeX data beside it, or the synctex tool cached
+// absent, gives the row GREYED, its caption ending in the one fixable
+// thing missing ("-- it has no SyncTeX data", "-- synctex was not found",
+// "-- the synctex_path setting does not work"). The greyed row says the
+// line could be shown there, so it makes no false claim about the spot.
+//
+// Why the entry is bare:
+//   * NO "caption": a static caption WINS over the command's description(),
+//     and the row names the PDF the click will use, per file.
+//     tests/test_wiring.py fails if it gains one.
+//   * NO "id" and NO separator: an entry with no id lands at the TOP of
+//     Sublime's menu, with the other rows that act on the spot under the
+//     pointer; a new id lands at the very end with a separator drawn above
+//     it, and a leading separator of ours is not drawn (rig RQ3, 4215 +
+//     4213). Whether a trailing separator would leak onto a .py is not
+//     measured (RQ13), so there is none.
+[
+	{ "command": "pdf_pane_forward_search", "args": { "in_menu": true } }
+]

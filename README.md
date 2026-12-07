@@ -627,9 +627,20 @@ argument. The same works from a key binding of your own:
 
 ### LaTeX
 
-**PdfPane: Forward search** runs in the `.tex`, not in the PDF: it opens or
-focuses the PDF that document builds to, scrolls to the line your caret is
-on, and flashes a band there. It finds the PDF from `% !TEX root` and
+**Forward search** runs in the `.tex`, not in the PDF. Right-click a line of
+the `.tex` and choose *"Show this line in main.pdf"* (the row names the PDF
+it will use: `main.pdf`, `build/main.pdf`, `../main.pdf`, or its whole path
+when it lies elsewhere): the PDF scrolls to that line and flashes a band
+there. If the PDF is not open it opens beside the `.tex`; if it is open but
+hidden behind the `.tex` in the same pane group, it joins it side by side.
+The keyboard stays in the `.tex`. A PDF with no SyncTeX data beside it shows
+the row greyed, *"… -- it has no SyncTeX data"*, and a missing `synctex`
+greys it with *"… -- synctex was not found"* (or *"… -- the synctex_path
+setting does not work"*); with no PDF found, or in a file that is not
+`.tex`, `.ltx`, `.latex` or `.dtx`, the row is not there. The palette's
+**PdfPane: Forward search (LaTeX) — show this line in the PDF** does the
+same for the line your caret is on, also in an `.Rnw`, and brings the PDF
+beside the `.tex` the same way. It finds the PDF from `% !TEX root` and
 `% !TEX output_directory` if they are declared, then the root's directory,
 then the file's own — so an `\input`-ed chapter and an `-outdir` build both
 work. If none of that fits, name it per project: `"pdf_pane_pdf":
@@ -698,10 +709,12 @@ Measured on TeX Live 2023; MiKTeX's log and its sidecar handling are not
 measured yet.
 
 Nothing is bound outside a PdfPane tab, so forward search has no default key
-and no default mouse gesture — Sublime already uses `ctrl+shift+click` for
-"add to selection and extend", and PdfPane does not take that from you
-inside someone else's file type. `Example.sublime-mousemap` has the gesture
-ready to paste. Or bind a key:
+and no default mouse gesture: the right-click row above is the default way.
+Sublime already uses `ctrl+shift+click` for "add to selection and extend",
+and PdfPane does not take that from you inside someone else's file type.
+`Example.sublime-mousemap` has the gesture ready to paste; it searches the
+line you clicked, and runs when you let go of the button. Or bind a key,
+which searches the caret's line:
 
 ```json
 { "keys": ["ctrl+alt+j"], "command": "pdf_pane_forward_search",

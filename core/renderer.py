@@ -2378,6 +2378,18 @@ def on_share(path):
     return plain.startswith(("\\\\", "//")) and _wsl_unc(plain) is None
 
 
+def share_root(path):
+    r"""`path`'s \\server\share, casefolded with backslashes, where
+    on_share(path); else None. Two paths with one root are on one share:
+    the .tex's menu row stats a PDF candidate only on the .tex's own
+    (openinpdf rev 3, row 4, attack M4)."""
+    if not on_share(path):
+        return None
+    parts = [p for p in _strip_long_prefix(path).replace("/", "\\")
+             .split("\\") if p]
+    return ("\\\\" + "\\".join(parts[:2])).casefold()
+
+
 def _strip_long_prefix(path):
     r"""Drop the \\?\ / \\?\UNC\ escape that makes a path >260 chars legal
     (UNC in any case, as Windows reads it)."""

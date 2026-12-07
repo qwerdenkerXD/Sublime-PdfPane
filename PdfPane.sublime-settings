@@ -179,10 +179,14 @@
 
     // SyncTeX, the LaTeX <-> PDF correspondence.
     //
-    // Forward search ("PdfPane: Forward search") opens the PDF your .tex
-    // builds to and flashes the line the caret is on. Inverse search is the
-    // other direction: right-click a line of the page, then "Open the
-    // source of this line", and the .tex that produced it opens at that
+    // Forward search: right-click a line of a .tex, then "Show this line
+    // in main.pdf" -- or, for the caret's line, the palette's
+    // "PdfPane: Forward search (LaTeX) — show this line in the PDF". It
+    // opens the PDF your .tex builds to beside the .tex, or brings it
+    // there, and flashes that line. With "synctex": false neither is
+    // offered. Inverse search is the other direction: right-click a line of
+    // the page, then "Open the source of this line", and the .tex that
+    // produced it opens at that
     // line (Example.sublime-mousemap has it as ctrl+right-click). The PDF
     // stays on screen: beside that .tex, a source in another file takes the
     // .tex's place; otherwise it opens as one more pane left of the PDF.

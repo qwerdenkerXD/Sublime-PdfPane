@@ -2,8 +2,12 @@
 //
 // Copy this into your own mouse map -- Preferences > Browse Packages, then
 // User/Default (Windows).sublime-mousemap, or (OSX)/(Linux) -- and
-// ctrl+shift+click in a .tex jumps the PDF to the line you clicked.
-// macOS: replace "ctrl" with "super".
+// ctrl+shift+click in a .tex jumps the PDF to the line you clicked; opens
+// it or brings it beside the .tex. macOS: replace "ctrl" with "super".
+//
+// It runs on RELEASE ("command", not "press_command"), so the pane never
+// splits while the button is still held. The right-click row "Show this
+// line in main.pdf" does the same without a mouse map.
 //
 // It is NOT shipped active, because Sublime binds ctrl+shift+button1 to
 // "add to selection and extend" and PdfPane does not take a gesture from
@@ -49,8 +53,8 @@
 [
 	{
 		"button": "button1", "count": 1, "modifiers": ["ctrl", "shift"],
-		"press_command": "pdf_pane_forward_search",
-		"press_args": {"keep_focus": true},
+		"command": "pdf_pane_forward_search",
+		"args": {"keep_focus": true},
 		"context": [
 			{"key": "selector", "operator": "equal",
 			 "operand": "text.tex.latex"}

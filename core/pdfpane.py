@@ -1274,9 +1274,11 @@ def open_at(window, path, page=None, on_ready=None, add_to_selection=False):
     stack, so alt+left returns to where the reader was.
 
     `add_to_selection` goes to both opens (past the password prompt too):
-    a new tab joins the active group's selection. Only Find All's reopen of
-    a closed PDF asks it (find-all v3.18, 4.5.4, R5); off for every other
-    caller, whose opens are unchanged.
+    a new tab joins the active group's selection, a found one hidden in its
+    group joins one selected sheet. Two callers ask it: Find All's reopen
+    of a closed PDF (find-all v3.18, 4.5.4, R5), and forward search, where
+    the PDF has no tab or hides in the .tex's group (openinpdf rev 3, 4.1,
+    _join_wanted); off for every other caller, whose opens are unchanged.
     """
 
     def ready():
@@ -5910,8 +5912,173 @@ class PdfPaneFindClearCommand(PdfPaneBase):
         return viewer is not None and viewer.search is not None
 
 
+#: The menu rows' line where the menu handed no position (openinpdf rev 3,
+#: 4.10): one sentence for both rows that act on the clicked spot, the
+#: page's "Open the source of this line" and the .tex's "Show this line in
+#: <name>". Never measured: every rig call carried an event.
+NO_POSITION = ("PdfPane: that menu gave no position -- this build cannot "
+               "say which line was clicked")
+
+#: Where forward search runs: the key, the palette and the gesture (the
+#: command's gate without `in_menu`, unchanged).
+FORWARD_EXTENSIONS = (".tex", ".ltx", ".latex", ".rnw", ".dtx")
+
+#: Where the .tex's menu row may show: FORWARD_EXTENSIONS less `.rnw`
+#: (attack M8): knitr's and Sweave's sidecars name the generated .tex, so
+#: a click there would nearly always answer "foo.Rnw is not part of
+#: foo.pdf -- is this the right PDF?", a misleading hint. The key keeps
+#: `.rnw` for a patched sidecar.
+MENU_EXTENSIONS = (".tex", ".ltx", ".latex", ".dtx")
+
+
+class MenuState:
+    """What the .tex's menu row is at one opening (openinpdf rev 3, section
+    2): `row` the table's number (1-4 hidden, 5-7 greyed, 8 shown and
+    enabled), `target` the PDF it names or None, `reason` a greyed row's
+    words or None."""
+
+    __slots__ = ("row", "target", "reason")
+
+    def __init__(self, row, target=None, reason=None):
+        self.row, self.target, self.reason = row, target, reason
+
+    def __repr__(self):
+        return "MenuState(%r, %r, %r)" % (self.row, self.target, self.reason)
+
+
+def _menu_state(view):
+    """The .tex's menu row for `view`, in the table's order, the cheap
+    clauses first: a .py, an untitled buffer and synctex off cost no file
+    system call (M6). The PDF is resolve_pdf's, but a candidate on a
+    network share other than the .tex's own is not looked at and counts as
+    absent (M4): an offline share named in a magic comment or
+    `pdf_pane_pdf` would stall every right click. The tool rows read the
+    probe cache only, never a probe."""
+    name = view.file_name()
+    if not name:
+        return MenuState(2)
+    if not name.lower().endswith(MENU_EXTENSIONS):
+        return MenuState(1)
+    if not V.settings().get("synctex", True):
+        return MenuState(3)
+    own_share = R.share_root(name)
+
+    def may_stat(candidate):
+        share = R.share_root(candidate)
+        return share is None or share == own_share
+    target = V.resolve_pdf(view.window(), name, _head(view),
+                           view.settings().get("pdf_pane_pdf"),
+                           may_stat=may_stat)
+    if target is None:
+        return MenuState(4)
+    if V.synctex.newest_sidecar(target) is None:
+        return MenuState(5, target, "it has no SyncTeX data")
+    if V.synctex_known(target)[0] == "absent":
+        if V.synctex_refusal(target) is not None:
+            return MenuState(6, target, R.DOES_NOT_WORK
+                             % "the synctex_path setting")
+        return MenuState(7, target, "synctex was not found")
+    return MenuState(8, target)
+
+
+def _head(view):
+    """The buffer's first 4 KB, where the magic comments are: the buffer,
+    not the file, since the caret is usually in an edit not yet saved."""
+    return view.substr(sublime.Region(0, min(view.size(), 4096)))
+
+
+class _MenuSlot:
+    """The one opening of the .tex's menu row that is current (section 2,
+    "The slot"): `key` names it -- the view, its change count and the
+    press's point -- `state` is _menu_state's latest answer for it, and
+    `named` the PDF the caption showed (a path, not the words). Sublime
+    asks is_enabled, description and is_visible at each opening, and
+    is_enabled again at the click, just before run (RQ1 MEASURED, 4215 +
+    4213). No time bound: the next right click overwrites it; the key, the
+    palette and the gesture never read it."""
+
+    key = None
+    state = None
+    named = None
+
+
+def _slot_key(view, event):
+    event = event if isinstance(event, dict) else {}
+    return (view.id(), view.change_count(), event.get("x"), event.get("y"),
+            event.get("text_point"))
+
+
+def _menu_slot(view, event, fresh):
+    """The slot for this opening. `fresh` (is_enabled, at each opening and
+    at the click): _menu_state again -- with the same key the state is
+    replaced and `named` kept, with a new key the whole slot. Otherwise
+    (description, is_visible) the slot's state on a key match, computed on
+    a miss."""
+    key = _slot_key(view, event)
+    if _MenuSlot.key != key:
+        _MenuSlot.key, _MenuSlot.named = key, None
+        _MenuSlot.state = _menu_state(view)
+    elif fresh:
+        _MenuSlot.state = _menu_state(view)
+    return _MenuSlot
+
+
+def _clicked_point(view, event):
+    """The text point an event names, or None: its `text_point` (a menu's,
+    RQ1), else the window point turned to text (a mousemap's carries only
+    x and y, RQ8)."""
+    if not isinstance(event, dict):
+        return None
+    point = event.get("text_point")
+    if isinstance(point, int) and not isinstance(point, bool):
+        return point
+    try:
+        return view.window_to_text((event["x"], event["y"]))
+    except Exception:
+        return None
+
+
+def _join_wanted(source, target):
+    """Whether a forward search's PDF should join the .tex's selection
+    (openinpdf rev 3, 4.1): only while `source` is its window's active view
+    (S5), and (a) no tab shows `target` -- the new tab then opens beside
+    the .tex, new_file's ADD_TO_SELECTION in the active group -- or (b) its
+    tab is in this window, in the .tex's group, and not selected. Never
+    for a tab already selected, in another group (brought forward there
+    alone, the .tex stays in sight in its own) or in another window (that
+    tab answers, unraised). By where the PDF is, never by the route."""
+    window = source.window()
+    if window is None:
+        return False
+    active = window.active_view()
+    if active is None or active.id() != source.id():
+        return False
+    tab = V.find_view(window, target)
+    if tab is None:
+        return True
+    home = tab.window()
+    if home is None or home.id() != window.id():
+        return False
+    group = window.get_view_index(tab)[0]
+    if group < 0 or group != window.get_view_index(source)[0]:
+        return False
+    sheet = tab.sheet()
+    return sheet is not None and sheet.id() not in {
+        each.id() for each in window.selected_sheets_in_group(group)}
+
+
 class PdfPaneForwardSearchCommand(sublime_plugin.TextCommand):
-    """Show where the caret's line was typeset. Runs in the .tex, not the PDF.
+    """Show where a line of the .tex was typeset. Runs in the .tex, not the
+    PDF: the line an explicit `line` names, else the clicked one (the
+    `event` of the .tex's menu row or of a mousemap gesture), else the
+    caret's.
+
+    Four routes: a key of his, the palette (Default.sublime-commands),
+    Example.sublime-mousemap's gesture, and the .tex's right-click row
+    "Show this line in <name>" (Context.sublime-menu, `in_menu`; openinpdf
+    rev 3). On every route a
+    PDF with no tab opens beside the .tex, and one hidden in the .tex's
+    group joins it (_join_wanted).
 
     There is deliberately no un-namespaced `jump_to_pdf` alias any more.
     LaTeXYZ's mousebinding calls that name and nothing on this machine
@@ -5925,36 +6092,81 @@ class PdfPaneForwardSearchCommand(sublime_plugin.TextCommand):
     from a document you have not looked at yet is the commonest first use.
     """
 
-    def run(self, edit, pdf=None, line=None, keep_focus=True):
+    def want_event(self):
+        """Opt in: the menu row and the gesture act on the clicked line."""
+        return True
+
+    def run(self, edit, pdf=None, line=None, keep_focus=True, event=None,
+            in_menu=False):
         path = self.view.file_name()
         if not path:
-            return sublime.status_message(
-                "PdfPane: save this file before searching forward from it")
-        # Read the selection once and tolerate its absence: a package that
-        # clears it, a macro mid-run, a command invoked programmatically with
-        # an explicit line -- none of those should raise IndexError into the
-        # console and leave the keypress looking dead.
-        sel = self.view.sel()
-        caret = sel[0].end() if len(sel) else 0
-        row, column = self.view.rowcol(caret)
+            # is_enabled refuses a nameless view (and a disabled command
+            # swallows its key, M7), so only a direct call of run() comes
+            # here: nothing to say to anyone.
+            return
+        point = None
+        if line is None:
+            point = _clicked_point(self.view, event)
+            if point is None and in_menu:
+                return sublime.status_message(NO_POSITION)
+        if point is None:
+            # Read the selection once and tolerate its absence: a package
+            # that clears it, a macro mid-run, a command invoked
+            # programmatically with an explicit line -- none of those should
+            # raise IndexError into the console and leave the keypress
+            # looking dead.
+            sel = self.view.sel()
+            point = sel[0].end() if len(sel) else 0
+        row, column = self.view.rowcol(point)
         if line is None:
             line = row + 1
             column = column + 1
         else:
             column = 1
-        # The buffer, not the file: the caret is usually in an edit that has
-        # not been saved, and a magic comment is normally in the head anyway.
-        head = self.view.substr(sublime.Region(
-            0, min(self.view.size(), 4096)))
-        override = pdf or self.view.settings().get("pdf_pane_pdf")
-        target = V.resolve_pdf(self.view.window(), path, head, override)
+        target = self._menu_target(path, event) if in_menu else None
+        if target is False:
+            return
+        if target is None:
+            override = pdf or self.view.settings().get("pdf_pane_pdf")
+            target = V.resolve_pdf(self.view.window(), path,
+                                   _head(self.view), override)
         if target is None:
             return sublime.status_message(
                 "PdfPane: no PDF found for %s -- build it, or point at it "
                 "with %%!TEX root / \"pdf_pane_pdf\""
                 % os.path.basename(path))
+        self._search_on(path, target, line, column, keep_focus)
 
+    def _menu_target(self, path, event):
+        """The menu click's PDF by the slot's rules: the target of the
+        state the click's is_enabled just computed, with no second
+        resolve_pdf -- or False, with the "menu showed" line, where another
+        PDF is the .tex's now than the one the caption named (C9) -- or
+        None: the key's path, whose lines answer (a state that is not row
+        8, so not reachable by the measured order: a direct call). On a key
+        miss (a direct call with an event) the state is computed once
+        here."""
+        if _MenuSlot.key == _slot_key(self.view, event):
+            state, named = _MenuSlot.state, _MenuSlot.named
+        else:
+            state, named = _menu_state(self.view), None
+        if named and state.target and state.target != named:
+            sublime.status_message(
+                "PdfPane: the menu showed %s, but %s is the PDF for %s now "
+                "-- right-click again"
+                % (V.synctex.menu_name(named, path),
+                   V.synctex.menu_name(state.target, path),
+                   os.path.basename(path)))
+            return False
+        return state.target if state.row == 8 else None
+
+    def _search_on(self, path, target, line, column, keep_focus):
+        """The press on `target`, every route's: the forward line minted,
+        the PDF opened or brought forward (joined, _join_wanted), the
+        search at the landing, the keyboard back on the .tex if it is still
+        where the hand-off put it."""
         source = self.view
+        join = _join_wanted(source, target)
         # The press passed the command's checks: it is now the latest from
         # this view, and every answer to it goes on this view's bar too (the
         # forward line on the .tex). The focus is back here before any answer
@@ -5987,7 +6199,25 @@ class PdfPaneForwardSearchCommand(sublime_plugin.TextCommand):
             show.tell_source = tell_source
 
             def refocus():
-                if keep_focus and window is not None and source.is_valid():
+                # Back to the .tex only while the keyboard is still where
+                # the hand-off put it (openinpdf rev 3, 4.2): on the tab --
+                # the search lands in the tab (X-CLONE-FWD) -- or, with the
+                # tab in another window, still on the source (or the tab).
+                # If he moved it elsewhere while the PDF loaded, it stays
+                # there: the old unconditional refocus yanked it and could
+                # collapse his group (AS2).
+                if not keep_focus or window is None \
+                        or not source.is_valid():
+                    return
+                active = window.active_view()
+                if active is None:
+                    return
+                home = view.window()
+                if home is not None and home.id() == window.id():
+                    still = active.id() == view.id()
+                else:
+                    still = active.id() in (source.id(), view.id())
+                if still:
                     window.focus_view(source)
 
             # In `changed` it asks (Call 1), and the dialog's Reload keeps
@@ -6005,17 +6235,42 @@ class PdfPaneForwardSearchCommand(sublime_plugin.TextCommand):
 
         # open_at rather than V.open_pdf, so a forward search into an
         # encrypted document asks for its password like every other open.
-        open_at(self.view.window(), target, on_ready=ready)
+        open_at(source.window(), target, on_ready=ready,
+                add_to_selection=join)
 
-    def is_enabled(self):
+    def is_enabled(self, pdf=None, line=None, keep_focus=True, event=None,
+                   in_menu=False):
+        if in_menu:
+            return _menu_slot(self.view, event, fresh=True).state.row == 8
         if not V.settings().get("synctex", True):
             return False
         name = self.view.file_name() or ""
-        return name.lower().endswith((".tex", ".ltx", ".latex", ".rnw",
-                                      ".dtx"))
+        return name.lower().endswith(FORWARD_EXTENSIONS)
 
-    def is_visible(self):
+    def is_visible(self, pdf=None, line=None, keep_focus=True, event=None,
+                   in_menu=False):
+        if in_menu:
+            return _menu_slot(self.view, event, fresh=False).state.row >= 5
         return self.is_enabled()
+
+    def description(self, pdf=None, line=None, keep_focus=True, event=None,
+                    in_menu=False):
+        """The menu row's caption, "Show this line in <name>", where <name>
+        is the PDF the click will use (synctex.menu_name), plus " -- " and
+        the reason on a greyed row (his M15, 2026-12-07). Without `in_menu`
+        nothing: the palette entry's caption names it."""
+        if not in_menu:
+            return None
+        slot = _menu_slot(self.view, event, fresh=False)
+        state = slot.state
+        if state.target is None:
+            return "Show this line in the PDF"
+        slot.named = state.target
+        caption = "Show this line in %s" % V.synctex.menu_name(
+            state.target, self.view.file_name())
+        if state.reason:
+            caption += " -- " + state.reason
+        return caption
 
 
 class PdfPanePageClickCommand(PdfPaneBase):
@@ -7122,9 +7377,7 @@ class PdfPaneSourceHereCommand(PdfPaneBase):
         if viewer is None:
             return
         if event is None:
-            return viewer.place(self.view)._set_sync_status(
-                "PdfPane: that menu gave no position -- "
-                "this build cannot say which line was clicked")
+            return viewer.place(self.view)._set_sync_status(NO_POSITION)
         try:
             x, y = self.layout_point(event)
         except Exception as e:

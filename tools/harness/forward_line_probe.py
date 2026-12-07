@@ -224,7 +224,10 @@ class TexView(_Keys):
         self._path, self._row = path, row
         self.name, self._id = name, vid
         self.valid = True
+        self.changes = 0
     def id(self): return self._id
+    def change_count(self): return self.changes
+    def window_to_text(self, xy): return 0
     def buffer_id(self): return 1000 + self._id
     def is_valid(self): return self.valid
     def window(self): return WIN
@@ -303,7 +306,8 @@ WIN._views.append(tex)
 # first (home.focus_view), then on_ready runs the command's ready().
 ROUTE = {}
 NO_PDF = [False]
-V.resolve_pdf = lambda window, tex_path, text, override=None: (
+REAL_RESOLVE = V.resolve_pdf        # the menu rows' real lookup (OP4)
+V.resolve_pdf = lambda window, tex_path, text, override=None, may_stat=None: (
     None if NO_PDF[0] else ROUTE.get(tex_path, PDF))
 V.find_view = lambda window, path: PDFS.get(os.path.abspath(path),
                                             (None,))[0]
@@ -417,15 +421,24 @@ def deliver(before):
     sublime.drain()
 
 
-def press(source=None, keep_focus=True, held=None):
+def press(source=None, keep_focus=True, held=None, menu=None):
     """He presses Forward search in `source`: run(), then open_pdf's tick
     (focus to the PDF, ready(): show(), refocus()). With `held`, a Gate,
-    returns once the worker waits there; else the answer is delivered."""
+    returns once the worker waits there; else the answer is delivered.
+    `menu`, an event: the .tex's right-click row instead, in Sublime's
+    measured order (RQ1): is_enabled, description, is_visible at the
+    opening, is_enabled again at the click, then run -- only if that last
+    one is True."""
     source = source or tex
     WIN.focused = source
     before = set(threading.enumerate())
     cmd = P.PdfPaneForwardSearchCommand(source)
-    cmd.run(None, keep_focus=keep_focus)
+    if menu is not None:
+        open_menu(source, menu)
+        if cmd.is_enabled(event=menu, in_menu=True):
+            cmd.run(None, event=menu, in_menu=True)
+    else:
+        cmd.run(None, keep_focus=keep_focus)
     if held is not None:
         sublime.drain()
         held.arrived.wait(5)
@@ -469,8 +482,18 @@ def advance_to(t):
 CONSOLE = []         # what the last press printed, line by line
 
 
+def open_menu(source, event):
+    """The .tex's menu opens over `event`: (enabled, caption, visible), as
+    Sublime asks them (RQ1 MEASURED, 4215 + 4213)."""
+    cmd = P.PdfPaneForwardSearchCommand(source)
+    enabled = cmd.is_enabled(event=event, in_menu=True)
+    caption = cmd.description(event=event, in_menu=True)
+    visible = cmd.is_visible(event=event, in_menu=True)
+    return enabled, caption, visible
+
+
 def answer_row(label, setup, expected, source=None, keep_focus=True,
-               modal=None, printed=None):
+               modal=None, printed=None, menu=None):
     """One press whose answer is a line: the TEX line is the PDF's, the
     PDF's is master's, no transient line, written with the focus back on
     the .tex, erased once at +6000. Returns what was seen."""
@@ -480,7 +503,7 @@ def answer_row(label, setup, expected, source=None, keep_focus=True,
     start = sublime._now[0]
     out = io.StringIO()
     with contextlib.redirect_stdout(out):
-        press(source, keep_focus=keep_focus)
+        press(source, keep_focus=keep_focus, menu=menu)
     sys.stdout.write(out.getvalue())
     CONSOLE[:] = [l for l in out.getvalue().splitlines() if l.strip()]
     seen = dict(tex=tex_line(source), pdf=pdf_line(), showing=BAR.showing,
@@ -1167,13 +1190,20 @@ def lm():
     entry = list(V._FORWARD[tex.id()])
     tex._path = None
     try:
-        press()
-        check("L unsaved .tex: the status_message, the older TEX line "
-              "stands, nothing minted",
-              BAR.showing.startswith("PdfPane: save this file")
+        # OP12 (C10): only a direct call of run() reaches an untitled
+        # .tex (is_enabled refuses it), and it says nothing: the old
+        # "save this file" line could never be seen.
+        raised = None
+        try:
+            press()
+        except Exception as e:
+            raised = e
+        check("L/OP12 run() on an untitled .tex: no line, no raise, the "
+              "older TEX line stands, nothing minted",
+              raised is None and BAR.showing == "" and not BAR.messages
               and tex_line() == older == M["G1"]
               and V._FORWARD[tex.id()][1] is entry[1],
-              repr((BAR.showing, tex_line())))
+              repr((raised, BAR.showing, tex_line())))
     finally:
         tex._path = TEX
     BAR.showing = ""
@@ -1217,6 +1247,427 @@ def inverse():
 
 
 guarded("I", inverse)
+
+# ======================================== OP1-OP12: the .tex's menu row
+#
+# openinpdf rev 3 (~/.claude-scratch/pdfpane/openinpdf/design.md), section
+# 13. The REAL command on every route; the menu in Sublime's measured order
+# (open_menu, press(menu=...)). The revert that turns each row RED is in
+# docs/PLAN.md's "Show this line in main.pdf".
+
+import ntpath
+import posixpath
+
+
+class MenuTex(TexView):
+    """A .tex whose points are lines: point = 100 * row + column, a window
+    point (x, y) is row y // 20 and column x // 10, the caret on line 12."""
+
+    def rowcol(self, p): return (p // 100, p % 100)
+    def window_to_text(self, xy): return int(xy[1]) // 20 * 100 \
+        + int(xy[0]) // 10
+    def sel(self): return [sublime.Region(1100)]
+
+
+MTEX = MenuTex(os.path.join(WORK, "menu.tex"), name="MTEX", vid=205)
+WIN._views.append(MTEX)
+MENU_AT = {"text_point": 405, "x": 900.0, "y": 990.0}    # line 5, col 6
+
+
+def searched(source, **kwargs):
+    """(line, column) of what one press asked the PDF to show, or None:
+    Viewer.forward_search recorded, not run. `menu`: the event of a menu
+    click, else run()'s own arguments."""
+    asked = []
+    viewer.forward_search = lambda path, line, column, **kw: asked.append(
+        (line, column))
+    try:
+        fresh()
+        WIN.focused = source
+        menu = kwargs.pop("menu", None)
+        before = set(threading.enumerate())
+        if menu is not None:
+            press(source, menu=menu)
+        else:
+            P.PdfPaneForwardSearchCommand(source).run(None, **kwargs)
+            deliver(before)
+    finally:
+        del viewer.forward_search
+    return asked[0] if asked else None
+
+
+def op_point():
+    got = searched(MTEX, menu=MENU_AT)
+    check("OP1 a menu text_point decides line and column (caret and x/y "
+          "elsewhere)", got == (5, 6), repr(got))
+    got = searched(MTEX, menu={"x": 35.0, "y": 61.0})
+    check("OP2 a menu event with x and y only: window_to_text", got == (4, 4),
+          repr(got))
+    got = (searched(MTEX, line=7, event=MENU_AT),
+           searched(MTEX, event={"x": 35.0, "y": 61.0}),
+           searched(MTEX))
+    check("OP10 the order: line, then the event, then the caret",
+          got == ((7, 1), (4, 4), (12, 1)), repr(got))
+    got = searched(MTEX, event={"button": 1, "x": 35.0, "y": 61.0},
+                   keep_focus=True)
+    check("OP11 the gesture's shape (no in_menu, {button, x, y}): the "
+          "clicked line", got == (4, 4), repr(got))
+
+
+guarded("OP1/OP2/OP10/OP11", op_point)
+
+
+def op3():
+    fresh()
+    minted = V._FORWARD.get(MTEX.id())
+    WIN.focused = MTEX
+    P.PdfPaneForwardSearchCommand(MTEX).run(None, in_menu=True)
+    deliver(set())
+    check("OP3 in_menu with no event: the shared line, no run, no press",
+          BAR.showing == P.NO_POSITION and not RUNS
+          and V._FORWARD.get(MTEX.id()) is minted,
+          repr((BAR.showing, len(RUNS))))
+    BAR.showing = ""
+    del BAR.messages[:]
+
+
+guarded("OP3", op3, echo=True)
+
+
+@contextlib.contextmanager
+def counted_stats():
+    """Every os.stat in the block, by path (os.path.isfile, getmtime and
+    the sidecar look all come through it)."""
+    seen = []
+    real_stat = os.stat
+
+    def stat(path, *a, **k):
+        seen.append(os.fspath(path) if not isinstance(path, int) else path)
+        return real_stat(path, *a, **k)
+    os.stat = stat
+    try:
+        yield seen
+    finally:
+        os.stat = real_stat
+
+
+@contextlib.contextmanager
+def real_resolution():
+    """The menu's real PDF lookup: resolve_pdf and newest_sidecar."""
+    fake = V.resolve_pdf
+    V.resolve_pdf = REAL_RESOLVE
+    V.synctex.newest_sidecar = REAL["newest_sidecar"]
+    try:
+        yield
+    finally:
+        V.resolve_pdf = fake
+
+
+STATES = os.path.join(WORK, "states")
+os.makedirs(STATES)
+STEX = os.path.join(STATES, "main.tex")
+SPDF = os.path.join(STATES, "main.pdf")
+SIDE = os.path.join(STATES, "main.synctex.gz")
+
+
+def tool(state):
+    """The probe cache for the PDF's place: present, absent, absent with a
+    synctex_path refusal, unknown."""
+    with V._synctex_lock:
+        V._synctex_probed = state != "unknown"
+        V._synctex_spec = Spec() if state == "present" else None
+        V._synctex_failed = None
+        V._synctex_refused = (
+            ("synctex", "synctex_path", "/nope", "refused", "refused")
+            if state == "refused" else None)
+
+
+def state_row(label, path, files, synctex=True, cache="present",
+              expect=(False, None, False), rnw_key=None):
+    """One opening of the menu on a .tex at `path` with `files` existing
+    beside it: (enabled, caption, visible) as expected. Returns the
+    opening's file-system calls (os.stat), its three methods only."""
+    fresh()
+    for name in (SPDF, SIDE):
+        if os.path.exists(name):
+            os.remove(name)
+    for name in files:
+        shutil.copyfile(PDF, name)
+    V.settings().set("synctex", synctex)
+    tool(cache)
+    view = MenuTex(path, name="S", vid=206)
+    with real_resolution(), counted_stats() as stats:
+        got = open_menu(view, MENU_AT)
+    ok = (got[0], got[2]) == (expect[0], expect[2]) and (
+        expect[1] is None or got[1] == expect[1])
+    check("OP4 %s" % label, ok, repr(got))
+    V.settings().set("synctex", True)
+    return stats
+
+
+def op4():
+    shown = "Show this line in main.pdf"
+    stats = state_row("row 1, a .py: hidden", os.path.join(STATES, "a.py"),
+                      [SPDF, SIDE])
+    check("OP4 row 1, a .py: zero file-system calls across is_enabled, "
+          "description, is_visible", stats == [], repr(stats))
+    state_row("row 1, .rnw: hidden in the menu",
+              os.path.join(STATES, "main.rnw"), [SPDF, SIDE])
+    rnw = MenuTex(os.path.join(STATES, "main.rnw"), name="R", vid=209)
+    check("OP4 .rnw: the key's gate still takes it",
+          P.PdfPaneForwardSearchCommand(rnw).is_enabled() is True
+          and P.PdfPaneForwardSearchCommand(rnw).is_visible() is True)
+    stats = state_row("row 2, no file name: hidden", None, [SPDF, SIDE]) \
+        + state_row("row 3, synctex off: hidden", STEX, [SPDF, SIDE],
+                    synctex=False)
+    check("OP4 rows 2-3: zero file-system calls", stats == [], repr(stats))
+    state_row("row 4, no PDF: hidden", STEX, [])
+    state_row("row 5, no sidecar: greyed", STEX, [SPDF],
+              expect=(False, shown + " -- it has no SyncTeX data", True))
+    state_row("row 6, tool absent with a refusal: greyed", STEX,
+              [SPDF, SIDE], cache="refused",
+              expect=(False, shown + " -- the synctex_path setting does "
+                      "not work", True))
+    state_row("row 7, tool absent: greyed", STEX, [SPDF, SIDE],
+              cache="absent",
+              expect=(False, shown + " -- synctex was not found", True))
+    state_row("row 8, tool present: shown, enabled", STEX, [SPDF, SIDE],
+              expect=(True, shown, True))
+    state_row("row 8, tool unknown: shown, enabled", STEX, [SPDF, SIDE],
+              cache="unknown", expect=(True, shown, True))
+    tool("present")
+
+
+guarded("OP4", op4)
+
+
+def op4b():
+    """M4: a candidate on a network share other than the .tex's own is not
+    stat'ed and counts as absent; the .tex's own share is. Windows' rules
+    for the call only (sys.platform), the candidates given."""
+    fresh()
+    real_candidates = V.synctex.pdf_candidates
+    other = r"\\server\share\thesis\main.pdf"
+    own = r"\\server\share\doc\main.pdf"
+    platform = sys.platform
+    try:
+        V.synctex.pdf_candidates = lambda *a, **k: [other]
+        local = MenuTex(STEX, name="L", vid=207)
+        local.settings().set("pdf_pane_pdf", other)
+        sys.platform = "win32"
+        with real_resolution(), counted_stats() as stats:
+            got = open_menu(local, MENU_AT)
+        sys.platform = platform
+        check("OP4b pdf_pane_pdf on \\\\server\\share from a local .tex: "
+              "not stat'ed, the row hidden",
+              other not in stats and got[2] is False,
+              repr((stats, got)))
+        V.synctex.pdf_candidates = lambda *a, **k: [own]
+        shared = MenuTex(r"\\server\share\doc\main.tex", name="SH", vid=208)
+        sys.platform = "win32"
+        with real_resolution(), counted_stats() as stats:
+            open_menu(shared, MENU_AT)
+        sys.platform = platform
+        check("OP4b the .tex's own share is stat'ed", own in stats,
+              repr(stats))
+    finally:
+        sys.platform = platform
+        V.synctex.pdf_candidates = real_candidates
+
+
+guarded("OP4b", op4b)
+
+
+def op5():
+    name = V.synctex.menu_name
+    tex = r"C:\Users\x\thesis\main.tex"
+    cases = [
+        ("sibling", r"C:\Users\x\thesis\main.pdf", tex, "main.pdf"),
+        ("build/", r"C:\Users\x\thesis\build\main.pdf", tex,
+         "build/main.pdf"),
+        ("../", r"C:\Users\x\main.pdf", tex, "../main.pdf"),
+        ("two up", r"C:\Users\main.pdf", tex, "../../main.pdf"),
+        ("three up: absolute", r"C:\main.pdf", tex, r"C:\main.pdf"),
+        ("another drive", r"D:\out\main.pdf", tex, r"D:\out\main.pdf"),
+        ("\\\\wsl$ against \\\\wsl.localhost",
+         r"\\wsl$\Ubuntu\home\x\main.pdf",
+         r"\\wsl.localhost\Ubuntu\home\x\main.tex",
+         r"\\wsl$\Ubuntu\home\x\main.pdf"),
+        ("another share", r"\\srv\docs\main.pdf", tex,
+         r"\\srv\docs\main.pdf"),
+    ]
+    for label, pdf, source, want in cases:
+        got = name(pdf, source, ntpath)
+        check("OP5 %s: %s" % (label, want), got == want, repr(got))
+    deep = (r"D:\a-long-folder-name\another-long-folder-name"
+            r"\and-one-more-level\build\thesis-final.pdf")
+    got = name(deep, tex, ntpath)
+    check("OP5 the cap: drive, ellipsis, the leaf's folder and the leaf",
+          got == u"D:\\\u2026\\build\\thesis-final.pdf"
+          and len(got) <= 60, repr(got))
+    leaf = "x" * 70 + ".pdf"
+    got = name(r"D:\a\b\%s" % leaf, tex, ntpath)
+    check("OP5 the leaf is never cut", got.endswith(leaf)
+          and got.startswith(u"D:\\\u2026"), repr(got))
+    got = name("/srv/elsewhere/deep/main.pdf", "/home/x/t/main.tex",
+               posixpath)
+    check("OP5 POSIX, outside the tree: absolute, never a bare leaf",
+          got == "/srv/elsewhere/deep/main.pdf", repr(got))
+
+
+guarded("OP5", op5)
+
+
+def op6():
+    fresh()
+    NO_PDF[0] = True
+    cmd = P.PdfPaneForwardSearchCommand(MTEX)
+    got = (cmd.is_visible(), cmd.is_enabled(), cmd.description())
+    NO_PDF[0] = False
+    check("OP6 without in_menu the gate is unchanged: a .tex with no PDF "
+          "is visible and enabled, no caption of ours", got == (True, True,
+                                                              None),
+          repr(got))
+
+
+guarded("OP6", op6)
+
+
+# OP7: the menu click's answers, character for character the key's.
+guarded("OP7 A", lambda: answer_row("OP7 menu: success", ok, M["A"],
+                                    menu=MENU_AT))
+guarded("OP7 I1", lambda: answer_row("OP7 menu: not part of", untagged,
+                                     M["I1"], menu=MENU_AT, printed=True))
+guarded("OP7 J", lambda: answer_row("OP7 menu: nothing for the line", empty,
+                                    M["J"], menu=MENU_AT, printed=True))
+
+
+def op7_loading():
+    fresh()
+    gate = Gate(VIEW_OUT)
+    ANSWERS.append(gate)
+    layout = viewer.layout
+    before = press(held=gate, menu=MENU_AT)
+    viewer.layout = None
+    try:
+        gate.release()
+        deliver(before)
+        check("OP7 menu: the loading line, as the key's",
+              tex_line() == M["NR"] and pdf_line() == M["NR"],
+              repr((tex_line(), pdf_line())))
+    finally:
+        viewer.layout = layout
+        advance()
+
+
+guarded("OP7 NR", op7_loading)
+
+
+def counting_states():
+    calls = []
+    real_state = P._menu_state
+
+    def counted(view):
+        calls.append(view)
+        return real_state(view)
+    P._menu_state = counted
+    return calls, lambda: setattr(P, "_menu_state", real_state)
+
+
+def op8():
+    fresh()
+    calls, undo = counting_states()
+    try:
+        P._MenuSlot.key = None
+        cmd = P.PdfPaneForwardSearchCommand(tex)
+        open_menu(tex, MENU_AT)
+        at_opening = len(calls)
+        enabled = cmd.is_enabled(event=MENU_AT, in_menu=True)
+        named = P._MenuSlot.named
+        before = set(threading.enumerate())
+        cmd.run(None, event=MENU_AT, in_menu=True)
+        deliver(before)
+        check("OP8 one evaluation per opening, one at the click, none in "
+              "run; the click's keeps `named`",
+              at_opening == 1 and len(calls) == 2 and enabled
+              and named == PDF and len(RUNS) == 1
+              and tex_line() == M["A"],
+              repr((at_opening, len(calls), named, len(RUNS))))
+        advance()
+        fresh()
+        mark = len(calls)
+        NO_PDF[0] = True            # a build moved the PDF away meanwhile
+        got = open_menu(tex, MENU_AT)
+        check("OP8 a second opening at the same pixel re-evaluates",
+              len(calls) == mark + 1 and got[2] is False, repr(got))
+    finally:
+        NO_PDF[0] = False
+        undo()
+
+
+guarded("OP8", op8)
+
+
+def op9():
+    """The click's PDF is not the one the caption named: the 'menu showed'
+    line, no jump, nothing minted."""
+    fresh()
+    other = copy_pdf("other.pdf")
+    P._MenuSlot.key = None
+    got = open_menu(tex, MENU_AT)
+    ROUTE[tex.file_name()] = other          # the .tex's PDF changed
+    minted = V._FORWARD.get(tex.id())
+    y = pdf.y
+    cmd = P.PdfPaneForwardSearchCommand(tex)
+    if cmd.is_enabled(event=MENU_AT, in_menu=True):
+        cmd.run(None, event=MENU_AT, in_menu=True)
+    deliver(set())
+    check("OP9 a different target: the 'menu showed' line, no jump",
+          got[1] == "Show this line in %s" % V.synctex.menu_name(PDF, TEX)
+          and BAR.showing == "PdfPane: the menu showed %s, but other.pdf "
+          "is the PDF for a.tex now -- right-click again"
+          % V.synctex.menu_name(PDF, TEX)
+          and not RUNS and pdf.y == y
+          and V._FORWARD.get(tex.id()) is minted,
+          repr((got[1], BAR.showing, len(RUNS))))
+    BAR.showing = ""
+    del BAR.messages[:]
+
+
+guarded("OP9", op9, echo=True)
+
+
+def op9b():
+    """A run on a key miss (a direct call with an event): the state once,
+    run on a row-8 target; otherwise the key's path, whose lines answer."""
+    fresh()
+    calls, undo = counting_states()
+    try:
+        P._MenuSlot.key = None
+        before = set(threading.enumerate())
+        P.PdfPaneForwardSearchCommand(tex).run(None, event=MENU_AT,
+                                               in_menu=True)
+        deliver(before)
+        check("OP9b key miss, row 8: one evaluation, the search runs",
+              len(calls) == 1 and len(RUNS) == 1 and tex_line() == M["A"],
+              repr((len(calls), len(RUNS), tex_line())))
+        advance()
+        fresh()
+        no_sidecar()
+        P._MenuSlot.key = None
+        before = set(threading.enumerate())
+        P.PdfPaneForwardSearchCommand(tex).run(None, event=MENU_AT,
+                                               in_menu=True)
+        deliver(before)
+        check("OP9b key miss, row 5: the key's path answers",
+              tex_line() == M["F"], repr(tex_line()))
+        advance()
+    finally:
+        undo()
+
+
+guarded("OP9b", op9b)
+
 
 # ================================================================ R (last)
 

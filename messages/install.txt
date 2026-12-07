@@ -90,10 +90,12 @@ into Packages/User/PdfPane/: it hides what the find panel leaves on the
 page. PdfPane never deletes those files.
 
 If you write LaTeX, build with -synctex=1 and the two directions work:
-"PdfPane: Forward search" from the .tex jumps the PDF to the line your caret
-is on and flashes it, and a right-click on any line of the PDF offers
-"Open the source of this line", which opens the .tex that produced it --
-the right file of a multi-file project.
+a right-click on a line of the .tex offers "Show this line in main.pdf",
+which opens the PDF beside the .tex (or brings it there) and flashes that
+line -- "PdfPane: Forward search (LaTeX) — show this line in the PDF" in
+the palette does it for the caret's line -- and a right-click on any line
+of the PDF offers "Open the source of this line", which opens the .tex
+that produced it -- the right file of a multi-file project.
 Needs the synctex program, which TeX Live and MiKTeX both ship.
 
 Documentation and issues: https://github.com/qwerdenkerXD/sublime-pdfpane

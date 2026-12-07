@@ -74,10 +74,13 @@
     {"caption": "PdfPane: Cancel printing",
      "command": "pdf_pane_cancel_printing"},
 
-    // Runs in a .tex, not in the PDF: it opens or focuses the PDF that
-    // document builds to and flashes the line the caret is on. Inverse
-    // search needs no command -- click a line of the page.
-    {"caption": "PdfPane: Forward search (LaTeX)",
+    // Runs in a .tex, not in the PDF: it opens the PDF that document
+    // builds to beside the .tex, or brings it there, and flashes the line
+    // the caret is on. The caption carries the .tex's right-click row's
+    // words ("Show this line in main.pdf"), so a search for either finds
+    // both. Inverse search needs no command -- right-click a line of the
+    // page, "Open the source of this line".
+    {"caption": "PdfPane: Forward search (LaTeX) — show this line in the PDF",
      "command": "pdf_pane_forward_search"},
 
     // Run this when forward or inverse search does nothing: it reports the
