@@ -367,7 +367,9 @@ The dev rig answered the open RQs on the build e91886a, 4215 and (RQ11, RQ12, RQ
   `pdf_pane_forward_search`, boot's, hidden and disabled in a .py and a .tex with the menu's arguments and the key's;
   healed by a fixed core and a reload: exactly one, core's; off: none). Reverts, each red: no stand-in (`if False:`,
   the first two checks); the stand-in always (`if True:`, the healed check: two classes of one name); its
-  `is_visible` True (the hiding check).
+  `is_visible` True (the hiding check). Three boot rows pinned "no command class registered" after a failed import
+  (init-raises-unvouched, mixin-raises, l8-no-effects): they now count only classes from outside boot.py as
+  zombies, and pin that boot's own commands are the stand-in alone.
 - **RQ12, MEASURED (declared, class 3, his "release" decision's consequences):**
   - **X-GESTURE-RELEASE:** the gesture runs on release and searches the line under the RELEASE position, so a
     ctrl+shift drag searches where it ends, not where it began (G2: pressed on line 40, released on 50, line 50
