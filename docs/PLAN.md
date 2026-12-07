@@ -185,14 +185,18 @@ the prototype measured the take-over at 0.097 GB peak and page 1 in 1.31-1.37 s.
 - **X-TAKE-PLAIN:** Open in PdfPane on a declined view still in its first read opens a tab beside it (`plain_view`).
 
 **Declared, rare but NOT UX-only -- X-TAKE-PROJECT:** if a project route reached the tick before a workspace's dirty
-copy reads dirty, the take would close that view and **his typed text would be lost**. Its rarity rests on two things:
-the precondition -- a dirty, undeclined Sublime byte view of a PDF kept in a workspace (Open as Text's views are
-declined and stop at rule 4; such a view is one typed into while it was left Sublime's -- auto-open or PdfPane off, no
-renderer, a shared buffer) --
-and one measurement per driven route that the copy reads dirty at its tick (+13-24 ms; `open_project_or_workspace`,
-`open_recent_project_or_workspace`, Quick Switch; n=1 each). Not driven: `prompt_switch_project_or_workspace`,
-`new_window_for_project`, Explorer / `subl --project` (each meets the same dirty test at the tick). Whether that is
-acceptable is his call; the coordinator is measuring more routes.
+copy reads dirty, the take would close that view and **his typed text would be lost**. Its rarity rests on the
+precondition -- a dirty, undeclined Sublime byte view of a PDF kept in a workspace (Open as Text's views are declined
+and stop at rule 4; such a view is one typed into while it was left Sublime's -- auto-open or PdfPane off, no
+renderer, a shared buffer) -- and on the driven routes, every one safe through rule 6's dirty test at the tick: the
+restored copy reads not dirty at `on_new_buffer` and **dirty at its first tick** on `open_project_or_workspace`,
+`open_recent_project_or_workspace` and Quick Switch (tk-ws, n=1 each, +13-24 ms), and on Switch Project...
+(`prompt_switch_project_or_workspace`, the native dialog) and the rig's `subl.exe --project` (rigcheck.md part A, 2 of
+2 each, +8.7-24 ms, PdfPane off). `subl --project` runs no window command around `on_new_buffer`: the bracket cannot
+see it, and only the tick's dirty test protects it. `new_window_for_project` restores no copy. Not driven: Explorer
+(its file association leads to his installed Sublime, not the rig). **Pinned: the dirty test stays at the tick, never
+in `on_new_buffer`** -- there every route reads clean (the view is not placed yet); row 106's revert (a) and W1's
+"on_new_buffer only posts" hold it. Whether this is acceptable is his call.
 
 **Open for the rig (after the build, the coordinator's):** scan500 opened natively (open_file and a side-bar click):
 peak private bytes within ~0.1 GB of the base, no hold over 2 s, page 1 in ~1.2-1.5 s; verify.pdf and pgfmanual.pdf
@@ -288,7 +292,7 @@ The coordinator's calls: F1 fixed, F2's two pins added, the rest named.
   7's early close posted instead of done at once (the model drains the post); **M4** `_taken` never filled (`live()`
   covers the late `on_load`); **M5** `joins` forced False (`put_in_place` restores the selection anyway); and row
   95's named revert (rule 1's live/taken test out: the scratch flag and rule 7 cover the same late `on_load`).
-- X-TAKE-PROJECT is declared as what it is (above): rare, not UX-only.
+- X-TAKE-PROJECT is declared as what it is (above): rare, not UX-only, five routes driven, Explorer not.
 
 ROUND2_GATE
 

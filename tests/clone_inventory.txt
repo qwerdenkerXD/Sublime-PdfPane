@@ -1003,3 +1003,4 @@ core/pdfpane.py:469	take_over	id.keyed	_refused.add	N	the take-over (design 2.2,
 core/viewer.py:16763	hold_place	active_view	each.active_view	P	a swap's hold (R-REOPEN, the take-over): each window's focus, held and restored (V3)
 core/viewer.py:16780	put_in_place	id.keyed	in gone_sheet_ids	B	R-REOPEN: the buffer's other views, closed by the reopen (his "the first option")
 core/viewer.py:16785	put_in_place	id.keyed	in gone_ids	B	R-REOPEN: the buffer's other views, closed by the reopen (his "the first option")
+core/pdfpane.py:3004	PdfPaneListener.on_deactivated	active_view	window.active_view	P	the take-over R6 (review F1): the view in front, any view, read to tell a Down from a focus loss
