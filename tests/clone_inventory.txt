@@ -235,6 +235,7 @@ core/pdfpane.py:6129	PdfPaneForwardSearchCommand.run	settings.key	pdf_pane_pdf	N
 core/pdfpane.py:6178	PdfPaneForwardSearchCommand._search_on	for_view	V.for_view(view)	T	forward search lands in the tab (X-CLONE-FWD)
 core/pdfpane.py:6211	PdfPaneForwardSearchCommand._search_on	active_view	window.active_view	T	the refocus check: the hand-off focuses the tab (X-CLONE-FWD)
 core/pdfpane.py:6218	PdfPaneForwardSearchCommand._search_on	id.keyed	in (source.id(), view.id())	T	the refocus check, the tab in another window: the source or the tab
+core/pdfpane.py:6229	PdfPaneForwardSearchCommand._search_on	id.keyed	in (window.id(), (home or window)	N	the refocus check: Sublime's active window is the .tex's or the tab's own (windows, not views; fix round F2)
 core/pdfpane.py:4561	PdfPanePageClickCommand.clicked	x.view	sheet.view	N	a selected sheet's view, asked whether it holds the press (links-fix)
 core/pdfpane.py:4225	PdfPanePageClickCommand.run	field.on.other	place.take_focus	P	the place of the view acted in (or each live place)
 core/pdfpane.py:4231	PdfPanePageClickCommand.run	field.on.other	place.take_focus	P	the place of the view acted in (or each live place)

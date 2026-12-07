@@ -219,9 +219,12 @@ Q5 (the event on every route); Q7 (S2 acceptable, class 3).
 - **When it shows** (`_menu_state`, the cheap clauses first, so a .py, an untitled buffer and synctex off cost no
   file-system call): hidden outside `.tex .ltx .latex .dtx` (`.rnw` is out of the menu only; the key keeps it), with
   no file name, with `"synctex": false`, and with no PDF among `resolve_pdf`'s candidates -- a candidate on a network
-  share other than the .tex's own is not stat'ed and counts as absent (`resolve_pdf`'s new `may_stat`,
-  `renderer.share_root`; M4). Greyed: "-- it has no SyncTeX data" (no sidecar), "-- the synctex_path setting does not
-  work" (the tool cached absent with a refusal), "-- synctex was not found" (absent). Otherwise shown and enabled --
+  share other than the .tex's own is not stat'ed (`resolve_pdf`'s new `may_stat`, `renderer.share_root`; M4); one
+  ranked above every candidate found hides the row, since the key would take it (fix round F3), and one ranked below
+  the first found is passed over. Greyed: "-- it has no SyncTeX data" (no sidecar), the key's own words for a set
+  path's refusal when the tool is cached absent (`R.tool_trouble`, as `Viewer._sync_missing_tool` says it:
+  "-- synctex_path does not work", "-- wsl_synctex_paths' Ubuntu entry does not work", "-- synctex_path could not be
+  started"; fix round F1), "-- synctex was not found" (absent). Otherwise shown and enabled --
   also with the tool unknown or a failed probe, the PDF loading, asleep, locked or in another window, the .tex dirty
   or newer than the PDF.
 - **The name** (`synctex.menu_name`, pure): relative to the .tex's folder with "/" when that climbs at most two
@@ -243,8 +246,10 @@ Q5 (the event on every route); Q7 (S2 acceptable, class 3).
   `focus_keeping_selection` are unchanged; their docstrings now name forward search as the second caller of the flag.
 - **The landing refocus, checked** (`ready()`'s `refocus`, both branches): back to the .tex only if the source's
   window's active view is still the PDF's tab (X-CLONE-FWD), or -- the PDF answered from another window -- the source
-  or the tab. If he moved elsewhere during the load the keyboard stays there (it yanked it and could collapse his
-  group: AS2). A refusal, a locked tab and `keep_focus: false` keep the PDF focused, as before.
+  or the tab; and only while Sublime's active window is the .tex's or the tab's own (fix round F2: `active_view()` is
+  per window, and `focus_view` in a background window raises it, rig F5). If he moved to another tab or another
+  Sublime window during the load the keyboard stays there (it yanked it and could collapse his group: AS2). A refusal,
+  a locked tab and `keep_focus: false` keep the PDF focused, as before.
 - **The palette caption** "PdfPane: Forward search (LaTeX) — show this line in the PDF"; README, install.txt and the
   settings comment quote it.
 - **The Example gesture** runs on release (`"command"`, not `"press_command"`), so the pane never splits under a held
@@ -274,6 +279,11 @@ Q5 (the event on every route); Q7 (S2 acceptable, class 3).
   a group switch inside that time joins the PDF to the group then active.
 - **S2 (his decision 2026-12-07: "acceptable"):** until a loading PDF lands the keyboard is on it, so keys typed in
   that time go to the loading tab -- master's behaviour on every forward search that opens a PDF.
+- **F6a (fix round):** the slot's key holds the buffer's change count, so a buffer change while the menu is open (a
+  reload that changes the root comment) starts a fresh slot at the click with `named` empty, and run uses the new
+  target with no "menu showed" check; the click still runs on the PDF its own is_enabled just resolved.
+- **F6b (fix round):** a relative name over 60 characters loses its `../` climbs ("…/synctex/main.pdf"); it is still
+  never a bare leaf and is the PDF the click uses.
 - The forward line's own D1-D10 apply unchanged.
 
 **Rows.** test_wiring `TestTheTexRow` W1-W8 (the menu read by WIRING and `TestMenuCaptions`, its one bare entry, every
@@ -306,8 +316,26 @@ removed (OPK2, OPK4's third-view arm); the check too strict, only with the sourc
 one red, the tree clean after (`reverts.out`). OPJ5, OPK3 and OPK6 are guards of unchanged behaviour (the other
 window, a locked tab, a refusal).
 
+**Fix round** (the review, `~/.claude-scratch/pdfpane/openinpdf/review.md`, FIX FIRST: F1 class 1, F2-F6 class 3;
+cb7a9dd). New rows: OP4 row 6 with a `wsl_synctex_paths` entry refused and with synctex_path not startable, each
+checked against the key's real line (`answer_row`); OP4b's third arm (a skipped share ranked first, a local sibling
+below it: hidden, the share not stat'ed); focus_sel_probe OPK7 (kept by `will_repeat` at a loading PDF's landing:
+back on the .tex if the keyboard stayed, not if he moved) and OPK8 (another Sublime window in front at the landing: no
+refocus); W5 names the refusal's shape and refuses the old words. Reverts, each red (`reverts2.out`): row 6's
+hardwired words (OP4 row 6, all three arms); the active-window test dropped (OPK8); the skip falling through (OP4b's
+third arm); `will_repeat`'s plain `focus_view(source)` (OPK7's moved arm; the review's A and A2); the old header
+words (W5). The runner now refuses a tree with uncommitted changes (its restore is `git checkout`).
+
 **The targeted runs** (e86d1a2 plus the docs): test_wiring OK (387), test_synctex and test_clones_pin OK (76);
 forward_line_probe, focus_sel_probe, disk_probe, sleep_probe and twin_probe all passed; the full gate is his.
+Fix round (cb7a9dd), every probe and test whose text names a string, name or signature this branch changes
+(`git grep` over tools/harness and tests): forward_line_probe,
+focus_sel_probe, disk_probe, sleep_probe, twin_probe, synctex_probe, annot_probe, copy_image_probe and
+tool_trouble_probe all passed; test_wiring OK (387), test_clones_pin OK (3), test_synctex OK (73), test_renderer OK
+(419). disk_probe's Y9 failed at first: its `_Win` was never the harness's `active_window()`, which answers the first
+window any probe registered, so the new active-window test skipped the refocus. Y9 now makes its window the active
+one, as it is when he presses in it (a fixture's shape, not the product); the new window-id test is classified N in
+clone_inventory.
 
 **Open.**
 - The rig rows, his eye first (docs/VERIFY.md section 26): RQ10 (the row, a greyed row, the PDF arriving beside the

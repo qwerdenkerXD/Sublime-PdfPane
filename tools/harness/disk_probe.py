@@ -1522,6 +1522,12 @@ def _():
         src = _SrcView(os.path.join(ROOT, "main.tex"), win)
         real_resolve = V.resolve_pdf
         V.resolve_pdf = lambda window, tex, head, override: path
+        # He presses in the .tex's window, so it is Sublime's active one:
+        # the landing refocus asks (openinpdf fix round F2), and the
+        # harness's active_window() answers the first window any probe
+        # registered, which _Win never is.
+        real_active = sublime.active_window
+        sublime.active_window = lambda: win
         f = _Fwd(v)
 
         def focus():
@@ -1566,6 +1572,7 @@ def _():
                   repr((shown, f.runs, focus())))
         finally:
             V.resolve_pdf = real_resolve
+            sublime.active_window = real_active
             f.restore()
         close(v)
 

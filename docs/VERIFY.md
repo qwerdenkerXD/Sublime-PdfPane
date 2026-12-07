@@ -1349,6 +1349,8 @@ far: no rig run of the build yet. A .tex with `main.pdf` and `main.synctex.gz` b
 - [ ] [dev rig] **RQ12, the gesture** (Example.sublime-mousemap pasted): ctrl+shift+click a line. Does the command
       run on release with `{x, y}`, does the pane split only after the button is up, does Default's ctrl+shift press
       still move the caret, and on a pane without the focus does the press focus it first (so the join applies)?
+      Until this answers, the Example's comment and README's "it searches the line you clicked" rest on the press's
+      measured `{x, y}` (RQ8), not the release's; the comment says so.
 - [ ] [dev rig] **RQ13**: `[row, separator]` on a .py: is a separator drawn? Default: no separator.
 - [ ] [dev rig] **RQ15**: the row enabled at the opening, the sidecar deleted before the click: does the menu close
       silently or stay open? Default: D6 (nothing runs).
