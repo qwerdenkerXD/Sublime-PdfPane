@@ -106,6 +106,69 @@ step in `flush_pending` (fixed), and five naming calls on views that have no
 file at all — the find diagnostics, the SyncTeX status, the extracted-text
 output and the two self-check views. Nothing else to do.
 
+## A closed tab lets go: its stores at the close, its readers at the close and the exit (perf2)  *(built 2026-12-07, branch `perf2fix`)*
+
+**What and why.** The perf2 measurements (`~/.claude-scratch/pdfpane/perf2/findings.md`, "FINAL rig results", dev
+rig 4215 and headless, master 843a078), items 2, 3 and 4.
+- **Item 2, memory after a close.** A closed Viewer is cyclic garbage until a full collection: 10 s after every
+  close the real host still held 1 Viewer (8/8 cycles), and headless on pgfmanual 41.4 MB of Python objects were
+  alive after the close until one `gc.collect` -- the index's probe strings and line boxes, the links, one decoded
+  chunk. An idle host may not run that collection for long.
+- **Item 3, reader processes.** `close()` killed only the count's and the picture scan's runs. The geometry read,
+  render batches, index chunks, links, annotations and outline ran on, and at the exit a native mutool.exe (in no
+  job) ran to the end of its call: 3 of 3 exits at the landing left one running 4.9-6.9 s (p2-exit-win).
+- **Item 4:** `tools/harness/w1_timing.py` imported `renderer` from the repo's root; it lives in `core/`.
+
+**The rules built.**
+- **The stores go at the close (`Viewer._drop_stores`, close()'s last step):** `index_probes`, `line_boxes`,
+  `text_rects`, Find All's `_list_store`, `links_by_page`, and the rasters (`cache`, `stale`, `previous`) with
+  their html memos (`_html`, `_spacer_html`) are each REBOUND to an empty dict -- never None, never cleared in
+  place, so a thread holding the old one reads it whole and a late reader finds nothing to trip on. Nothing writes
+  them again: every delivery asks `_closed` or a generation close() moved. The marks, the annotations read, the
+  outline, the layout and the search session stay (small; a hand-over or a carry reads them). No `gc.collect()` and
+  no gc setting: process-wide.
+- **No cycle per parse check (`pdftext.courtesy`):** the frames it reads hold its own frame, and kept in the local
+  its closure reads they made a cycle at EVERY check -- holding the parse's frames, its decoded chunk, its pages and
+  `self`, the Viewer, until a collection. `del frames` after the test; no result changes (it only ever sleeps).
+  Without it a closed Viewer kept its last chunk: close_memory_probe M2 left +6.0 of +13.8 MB.
+- **R-READ-END, the readers (`renderer.Readers`):** a run that STARTS on a thread inside a group's `reading()` is
+  that group's reader; only a Viewer's reading paths enter its group (`Viewer.readers`): `_read_geometry` (load
+  and reload), the render worker's batch, the text worker's job (index, links, annotations, outline, find pages,
+  count, picture scan). `close()` ends its group right after the workers stop (`Readers.end`), and Sublime's exit
+  ends every group (`renderer.end_readers`, in `at_exit` after the start gate, before the scratch sweep): each
+  reader in flight `stop()`ped with no wait -- its `run_bytes` answers `STOPPED: ...`, never a timeout -- and a
+  reader after the end is refused before anything starts (`ReadersEnded`, an OSError: every caller's "did not
+  start" path). Every writer starts outside any group and is never ended: the in-place save, W1's, a Save As copy,
+  the clipboard's server, a print (its own runner, as before).
+
+**Rows.** test_killable `TestTheReaders` r1 (end() kills a reader, no wait, said STOPPED), r2 (a reader after the
+end starts nothing), r3 (a writer -- plain, and an in-place save -- outlives end() and end_readers(); a guard), r4
+(another group's reader runs on), r5 (the exit ends every group's and refuses later ones), r6 (a reader that ends
+leaves its group); close_probe C9 (geometry), C10 (render), C11a-d (index, links, annotations, outline) each ended
+by close() with no wait, C12 (a read after close() starts nothing), C13 (a writer in flight at close() runs on; a
+guard); exit_probe X10a (a reader killed by on_exit, quiet, none after), X10b (a writer runs on past on_exit; a
+guard); test_pdftext T10 (a courtesy check leaves no cyclic garbage); close_memory_probe M1 (every store an empty
+dict after close()), M2 (traced memory back near the baseline at the close with the collector off: +0.8-1.5 of
++11.7 MB); test_wiring pins `at_exit`'s steps and classifies `_LIVE_READERS`, `_readers_over`. w1_timing.py's
+import is checked by running its head (843a078: `No module named 'renderer'`).
+
+**Declared.**
+- **X-SUBLIME-IMAGE-RETAIN (class 3, Sublime's own; no guard against Sublime behaviour):** sublime_text.exe keeps
+  +14.6-16 MB after the first view that showed image phantoms closes -- measured with PdfPane NOT linked (a scratch
+  view, 6 block phantoms of 1659x2147 PNG data: URLs, p2-cache-off x2: +14.6-14.7 MB) as with it (+15-16 MB), flat
+  over 5-6 cycles: bounded, not per open.
+- **X-READ-END-COPY (class 3):** the reads of Copy (a unit, a page's text) and of a highlight run on their own
+  threads outside any group, so a close or the exit lets them finish, as before; Copy ▸ Image's job is killed by
+  close() as it was (`_drop_copy_job`).
+- **X-DROP-ASYNC (class 3, memory only):** a close on another thread inside a UI-thread delivery that passed its
+  `_closed` test before the close can write that one delivery into a store already dropped; it then lives until a
+  collection, as every store did before.
+- The rest of the host's private bytes after a close (~+34-40 MB over its baseline with 0.6-7 MB traced, perf2) is
+  the allocator keeping freed memory, not a leak; nothing of PdfPane's to fix there.
+
+**Left:** the rig re-check of item 3 with the ready `p2-exit-win` job (no mutool.exe after the exit), the
+coordinator's.
+
 ## The take-over: a PDF opened natively is PdfPane's before Sublime reads it  *(built 2026-12-06, branch `takeover`)*
 
 **What and why.** The design: `~/.claude-scratch/pdfpane/takeover/design.md`, rev 2 (its attacks `attack-routes.md`

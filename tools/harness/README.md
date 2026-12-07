@@ -244,7 +244,15 @@ job in flight — that is how the links race above was reproduced.
   another one on a tab that was gone. Also the exit sweep's E2 (both workers
   stopped at `_lists_closing` and at `save_places`, an index asked there
   spawns nothing) and E3 (a closed Viewer's queued answer neither lands nor
-  asks again; `dropped` still runs).
+  asks again; `dropped` still runs). And R-READ-END (perf2): C9-C11d, each
+  reading path's tool (geometry, render, index, links, annotations, outline)
+  a real sleeper that close() ends with no wait; C12, a read after close()
+  starts nothing; C13, a writer in flight at close() runs on.
+- `close_memory_probe.py` — what a closed Viewer still holds before any
+  collection (perf2, item 2): a generated 320-page PDF of text and links,
+  read whole with the real mutool, then closed with the collector off.
+  M1, every big store an empty dict; M2, traced memory back near the
+  baseline at the close.
 - `twin_probe.py` — one document open in two windows, which used to mean two
   Viewers, two render workers and two text indexes over one file.
 - `stale_probe.py` — **rule R: is the SyncTeX data this build's?** The
@@ -360,7 +368,9 @@ job in flight — that is how the links race above was reproduced.
   `tests/windows_fakes.py`'s Windows stand-ins): a wsl.exe start parked
   between its suspended Popen and its resume is resumed before `on_exit`
   returns, a later one is refused with nothing made or printed, and a
-  refused password probe ends silently.
+  refused password probe ends silently. R-READ-END (X10a, X10b, perf2): a
+  Viewer's reader in flight is killed by `on_exit` with no wait and none
+  starts after; a writer (an in-place save's run) runs on.
 
 - `render_fail_probe.py` — **why a page did not come back.** Through the
   real render worker and `deliver()`: verify.pdf's page 69 with the real
