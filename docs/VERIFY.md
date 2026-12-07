@@ -1315,6 +1315,18 @@ stub `open_dialog`), and the reopen's windows are the harness's.
       step 5 asks nothing), RP4 (inside `close(cb)`, `window.views()` and `sublime.windows()` still list the closed
       view), RP5 (a note panel and a find prompt across a reopen, on the tab and on a clone).
 
+## 25. Undo's keys and Discard's line — new, 2026-12-07
+
+PLAN, *Undo, the quick three*. Headless only: no harness models Sublime's key dispatch.
+
+- [ ] **The redo keys in your Sublime**: in a PDF tab, highlight a word, ctrl+z, then ctrl+shift+z. **Looks
+      like:** the highlight comes back, the bar says "PdfPane: put back one highlight"; ctrl+shift+z again says
+      "PdfPane: nothing to redo". Then the same with ctrl+u / ctrl+shift+u. In a plain text file the keys are
+      Sublime's own as before.
+- [ ] **Discard's dialog**: two highlights, right-click > *Discard 2 unsaved changes*. **Looks like:** the box says
+      "ctrl+y puts them back, one per press, until your next change (ctrl+z counts as one)."; after Discard the
+      bar says "ctrl+y puts them back", and two ctrl+y bring both back.
+
 ## 7. Before release (M5), and only then
 
 - [ ] `selfcheck.py` still has no automated coverage beyond its find UI
