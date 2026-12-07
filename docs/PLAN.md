@@ -106,6 +106,23 @@ step in `flush_pending` (fixed), and five naming calls on views that have no
 file at all — the find diagnostics, the SyncTeX status, the extracted-text
 output and the two self-check views. Nothing else to do.
 
+## Left click everywhere: 2.0  *(his decision 2026-12-07)*
+
+His words: "mh, the issue is open for five years now. Maybe it's getting fixed if PdfPane becomes popular. That
+would be the best here. Defer to 2.0. I will check the right-click way before publishing. It's unfamiliar, but maybe
+the best for now". His constraint for any solution (2026-12-07): on a focused tab the arrow, the hand only on what
+reacts (links, notes, marks); preferably no hand at all.
+
+Measured on the dev rig (4215, 645f35f; synthetic input at 100 %): a plain left press on a page phantom without a
+link reaches nothing — no mousemap, no `drag_select`, no focus — and minihtml's hand and click are one check, so a
+click layer always shows the hand (sublimehq/sublime_text #4825 and #2417, open). Today the paper, the pad and the
+strip between pages show the arrow and take no click; right of the paper and below the last page show the I-beam and
+focus the tab; the right click focuses everywhere. Two routes were proven and left for 2.0: a Windows raw-input press
+observer (works; his doubt: "Route 1 is interacting too much with the OS. I'm not sure which edge cases this might
+hide") and a whole-page link layer while unfocused (works for separate PDFs; the hand lingers until the next mouse
+move; a Split View clone of the same PDF needs a ~400 ms hover rest). No view setting removes the I-beam. The record:
+`~/.claude-scratch/pdfpane/leftclick/` (baseline.md, research.md, feasibility.md, r2/route2.md).
+
 ## A closed tab lets go: its stores at the close, its readers at the close and the exit (perf2)  *(built 2026-12-07, branch `perf2fix`)*
 
 **What and why.** The perf2 measurements (`~/.claude-scratch/pdfpane/perf2/findings.md`, "FINAL rig results", dev
@@ -202,7 +219,7 @@ coordinator's.
 R1-R8 and `attack-state.md` F1-F5, each settled in its §10; the rig batches tk-ev, tk-proto, tk-ws, tk-sb, tk-sb2,
 tk-r4 on 4215). His decisions (2026-12-06): "Before Sublime reads it"; "Sublime doesn't need to waste time reading a
 file we claim for showing" -- every PDF PdfPane claims, no size threshold; a side-bar single click keeps today's full
-tab (a real preview is a later investigation, after the left click everywhere). Until now a PDF opened natively was
+tab (a real preview is a later investigation; it was ordered after the left click everywhere, which went to 2.0 on 2026-12-07). Until now a PDF opened natively was
 read whole by Sublime and blanked at its `on_load` (scan500: 19-23 s, ~6 GB, never opened under the 5 GB guard);
 the prototype measured the take-over at 0.097 GB peak and page 1 in 1.31-1.37 s.
 

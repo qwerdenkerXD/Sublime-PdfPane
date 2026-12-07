@@ -714,10 +714,11 @@ paste into your own key bindings.
 Scrolling needs its own command because the buffer holds one line per page:
 Sublime's own line motions would jump an entire page at a time.
 
-In a split window, click beside a page — in the gap or right of the paper —
-or right-click to give a PDF tab the focus: a page is a phantom, and a left
-click on one leaves the focus where it was, so the next key you press would
-go to the other pane. The page keeps an ordinary arrow pointer.
+In a split window, right-click a PDF to give its tab the focus, or click
+right of the paper or below the last page: a page is a phantom, and a left
+click on one — the gap between pages included — leaves the focus where it
+was, so the next key you press would go to the other pane. The page keeps an
+ordinary arrow pointer.
 
 A PdfPane tab reports the PDF as its file name, so `${file}` and
 `${file_path}` work in your own key bindings and build systems — open the
