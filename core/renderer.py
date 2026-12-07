@@ -784,6 +784,12 @@ def _timeout_said(timeout, argv):
     return "TIMED OUT after %gs: %s" % (timeout, argv[0])
 
 
+def _stopped_said(argv):
+    """The stderr of a reader PdfPane ended (R-READERS, run_bytes)."""
+    return "STOPPED: PdfPane ended %s: its tab closed, or Sublime exits" % (
+        argv[0])
+
+
 # A line that says nothing about why THIS page failed: a warning, whoever
 # prints it ("warning: ICC support is not available" is on every mutool run,
 # poppler writes "Syntax Warning (1234): ..."), and mutool's closing
@@ -1107,6 +1113,126 @@ def close_start_gate(wait=START_GATE_WAIT):
         return _start_gate.wait_for(lambda: _unresumed == 0, wait)
 
 
+# ------------------------------------------------------------ the readers
+#
+# R-READERS (perf2, item 3): the reads a Viewer runs for itself -- its
+# geometry, render batches, index chunks, links, annotations, outline, find
+# pages, count and picture scan -- are ended at its close() and at
+# Sublime's exit. Before, close() ended only the count and the picture scan,
+# and at the exit a native mutool.exe, which is in no job, ran on to the end
+# of its call (rig p2-exit-win, master 843a078: 3 of 3 exits at the landing
+# left one running 4.9-6.9 s).
+#
+# A run is a reader when it STARTS on a thread inside a group's reading():
+# only the Viewer's reading threads enter one (Viewer._read_geometry, _run,
+# _run_text). Every writer -- the in-place save, W1's, a Save As copy, the
+# clipboard's server, a print -- starts outside any, so none is ever ended
+# here. A reader is killed with no wait (stop(): its collect() answers
+# "stopped"); one that would start after its group ended, or after the
+# exit's end_readers, is refused before anything is made (ReadersEnded).
+
+#: Guards every group's `live` and `ended`, _LIVE_READERS and _readers_over:
+#: a leaf lock, no process call under it.
+_readers_lock = threading.Lock()
+#: Every reader run in flight, of every group: what the exit ends.
+_LIVE_READERS = set()
+#: Set once, by end_readers (Sublime's exit).
+_readers_over = False
+#: The group the calling thread reads for, inside Readers.reading().
+_reading = threading.local()
+
+
+class ReadersEnded(OSError):
+    """A reader not started: its group was ended (its Viewer closed), or
+    Sublime is exiting. An OSError, so that every caller answers it as the
+    start that did not happen; nothing was made."""
+
+
+class Readers:
+    """One Viewer's reader runs (R-READERS): enlisted while they run, all
+    killed by end(), and none started after it."""
+
+    def __init__(self):
+        self.live = set()
+        self.ended = False
+
+    def reading(self):
+        """`with group.reading():` -- every tool started on this thread
+        inside it is this group's reader."""
+        return _ReadingFor(self)
+
+    def end(self):
+        """Kill every reader of this group in flight without a wait, and
+        refuse every later one. Never blocks; idempotent."""
+        with _readers_lock:
+            self.ended = True
+            runs = list(self.live)
+        for started in runs:
+            started.stop()
+
+
+class _ReadingFor:
+    """Readers.reading()'s context: the thread's group, put back after."""
+
+    def __init__(self, group):
+        self.group = group
+        self.before = None
+
+    def __enter__(self):
+        self.before = getattr(_reading, "group", None)
+        _reading.group = self.group
+        return self.group
+
+    def __exit__(self, *exc):
+        _reading.group = self.before
+        return False
+
+
+def end_readers():
+    """Sublime's exit (pdfpane.at_exit): every reader in flight, of every
+    Viewer, is killed without a wait, and none starts after. No sublime
+    call, nothing printed; idempotent. Not at an unload: each Viewer's
+    close() ends its own there."""
+    global _readers_over
+    with _readers_lock:
+        _readers_over = True
+        runs = list(_LIVE_READERS)
+    for started in runs:
+        started.stop()
+
+
+def _reader_group():
+    """The calling thread's group, or None for a run that is no reader.
+    Raises ReadersEnded, before anything is made, for a reader whose group
+    or whose process is done reading."""
+    group = getattr(_reading, "group", None)
+    if group is not None:
+        with _readers_lock:
+            if group.ended or _readers_over:
+                raise ReadersEnded("PdfPane ended the reads of this PDF")
+    return group
+
+
+def _enlist(started):
+    """A reader's run, started: in its group until collect() returns. One
+    whose group ended between _reader_group and here is killed at once."""
+    group = started.readers
+    with _readers_lock:
+        ended = group.ended or _readers_over
+        if not ended:
+            group.live.add(started)
+            _LIVE_READERS.add(started)
+    if ended:
+        started.stop()
+
+
+def _discharge(started):
+    """collect()'s end: the run leaves its group."""
+    with _readers_lock:
+        started.readers.live.discard(started)
+        _LIVE_READERS.discard(started)
+
+
 #: R-TOOLGONE (b), the tool map's step 6: who is told of each launch of a
 #: tool, as (argv, gone) -- `gone` a launch that failed with kind `file`
 #: (the exe not there: a native FileNotFoundError, WSL's execvpe "No such
@@ -1133,9 +1259,13 @@ class _Started:
     whose tool's server must outlive Sublime's SIGHUP), pinned by
     test_wiring. Raises OSError when it cannot start, as Popen; and
     SystemExit, making nothing, for a wsl.exe start that would be
-    suspended once Sublime's exit has closed the start gate."""
+    suspended once Sublime's exit has closed the start gate. Started inside
+    a group's reading(), it is that group's reader (R-READERS): refused
+    (ReadersEnded, nothing made) once the group or the process is done
+    reading, and killed by its end."""
 
     def __init__(self, argv, session=False):
+        self.readers = _reader_group()
         si, flags = _hidden()
         self.argv = argv
         self.session = session
@@ -1188,6 +1318,8 @@ class _Started:
                                    (self.p.stderr, self.output[1], False)):
             threading.Thread(target=self._read, args=(pipe, chunks, ours),
                              name="PdfPane tool output", daemon=True).start()
+        if self.readers is not None:
+            _enlist(self)
 
     def _read(self, pipe, chunks, stdout):
         """One pipe read as it comes (R2-1 [A4]): each read's bytes go
@@ -1401,6 +1533,8 @@ class _Started:
             return (rc, b"".join(self.output[0]), b"".join(self.output[1]),
                     how, stuck)
         finally:
+            if self.readers is not None:
+                _discharge(self)
             self.finished.set()
 
 
@@ -1448,6 +1582,10 @@ def run_bytes(argv, timeout=120, until_eof=False, grace=None,
         # stderr past the grace does not change what stdout said; the stuck
         # line has said that.
         return -1, out, _timeout_said(timeout, argv) + "\n" + _decode(err)
+    if how == "stopped":
+        # R-READERS: a reader its Viewer's close or Sublime's exit ended.
+        # No clock ran out, so it is never said as a timeout.
+        return -1, b"", _stopped_said(argv)
     if how is not None:
         # TIMED OUT is a prefix callers test for. A batch that timed out will
         # not render faster one page at a time, and retrying each page cost

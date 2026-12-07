@@ -66,6 +66,12 @@ TestTheExitHook):
   X9b  a wsl.exe start after the exit: SystemExit, nothing made or printed
   X9c  _probe's geometry refused by the gate: the probe ends silently, no
        traceback, no set_timeout
+  X10a R-READERS (perf2, item 3): a Viewer's reader in flight -- a tool
+       started inside its group's reading(), as its reading threads start
+       theirs -- is killed by on_exit without a wait, and no reader starts
+       after it; quiet
+  X10b a writer in flight at on_exit (an in-place save's run, started
+       outside any reading()) is left running
 """
 import __future__
 import ast
@@ -86,7 +92,7 @@ import types
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROWS = ["X2", "X3", "X4a", "X4b", "X4c", "X4d", "X4e", "X4f", "X4g1", "X4g2",
         "X4h", "X4i", "X5r", "X5s", "X5e", "X6a", "X6b", "X7", "X8d0",
-        "X8d2", "X9", "X9b", "X9c"]
+        "X8d2", "X9", "X9b", "X9c", "X10a", "X10b"]
 HOLD = 20       # the longest any hold or wait may take, in seconds
 
 
@@ -1165,6 +1171,101 @@ def row_X8d0():
 
 def row_X8d2():
     row_X8("X8d2", planted=True)
+
+
+# ---------------------------------------- X10: the readers (R-READERS)
+
+SLEEPER = ("import os, sys, time\n"
+           "open(sys.argv[1], 'w').write(str(os.getpid()))\n"
+           "time.sleep(60)\n")
+
+
+def sleeping_run(group, name, **kwargs):
+    """run_bytes of a 60 s sleeper on a thread of its own -- inside
+    `group`'s reading() when one is given -- that writes its pid to
+    TMP/<name>: -> (thread, box, the pid file)."""
+    pid_file = os.path.join(TMP, name)
+    box = {}
+
+    def go():
+        argv = [sys.executable, "-c", SLEEPER, pid_file]
+        if group is None:
+            box["value"] = R.run_bytes(argv, timeout=60, **kwargs)
+        else:
+            with group.reading():
+                box["value"] = R.run_bytes(argv, timeout=60, **kwargs)
+    thread = threading.Thread(target=go, daemon=True, name="X10 " + name)
+    thread.start()
+    return thread, box, pid_file
+
+
+def pid_of(pid_file):
+    if not wait_for(lambda: os.path.exists(pid_file)
+                    and open(pid_file).read().strip(), HOLD):
+        return None
+    return int(open(pid_file).read())
+
+
+def pid_alive(pid):
+    try:
+        os.kill(pid, 0)
+    except OSError:
+        return False
+    try:
+        with open("/proc/%d/stat" % pid) as f:
+            return f.read().rsplit(")", 1)[1].split()[0] != "Z"
+    except OSError:
+        return True
+
+
+def row_X10a():
+    prime()
+    group = R.Readers()             # a Viewer's (Viewer.readers)
+    thread, box, pid_file = sleeping_run(group, "reader.pid")
+    pid = pid_of(pid_file)
+    check("X10a setup: the reader runs, enlisted",
+          pid is not None and len(group.live) == 1, (pid, group.live))
+    runs = list(group.live)
+    saved = api_down()
+    out, raised, took = exit_now()
+    at_return = [started.stopped for started in runs]
+    thread.join(HOLD)
+    api_up(saved)
+    check("X10a at return: the reader was stopped", at_return == [True],
+          at_return)
+    check("X10a on_exit waited for no reader (< 1 s)", took < 1.0, took)
+    check("X10a the reader's run returned, said as a stop",
+          not thread.is_alive() and box.get("value", (0, b"", ""))[2]
+          .startswith("STOPPED: "), box)
+    gone = time.monotonic() + 1.0
+    while time.monotonic() < gone and pid is not None and pid_alive(pid):
+        time.sleep(0.01)
+    check("X10a the reader's process is gone within 1 s",
+          pid is not None and not pid_alive(pid), pid)
+    # No reader starts after the exit, in this group or any other.
+    late, late_box, late_file = sleeping_run(R.Readers(), "late.pid")
+    late.join(HOLD)
+    check("X10a a reader after on_exit is refused, nothing started",
+          late_box.get("value", (0, b"", ""))[2].startswith("ReadersEnded")
+          and not os.path.exists(late_file), late_box)
+    quiet_exit(out, raised, "X10a")
+
+
+def row_X10b():
+    prime()
+    thread, box, pid_file = sleeping_run(None, "writer.pid", until_eof=True)
+    pid = pid_of(pid_file)
+    check("X10b setup: the writer runs", pid is not None, pid)
+    saved = api_down()
+    out, raised, _ = exit_now()
+    api_up(saved)
+    time.sleep(1.0)
+    check("X10b the writer still runs 1 s after on_exit",
+          pid is not None and pid_alive(pid) and thread.is_alive(), pid)
+    quiet_exit(out, raised, "X10b")
+    if pid is not None:
+        os.kill(pid, 9)
+    thread.join(HOLD)
 
 
 # ------------------------------------------------------------------ main

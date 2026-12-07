@@ -2374,11 +2374,12 @@ class TestTheExitHook(unittest.TestCase):
                          "at_exit()")
 
     def test_printing_then_the_gate_then_g5_each_guarded(self):
-        """W1: print cancelled first, then the start gate, then the sweep;
-        each step guarded against BaseException."""
+        """W1: print cancelled first, then the start gate, then every
+        reader ended (R-READERS), then the sweep; each step guarded against
+        BaseException."""
         self.assertEqual(self.code(self.PDFPANE, "at_exit"), "\n".join([
             "for step in (printing.at_exit, R.close_start_gate, "
-            "R.release_scratch):",
+            "R.end_readers, R.release_scratch):",
             "    try:",
             "        step()",
             "    except BaseException:",
@@ -5048,6 +5049,9 @@ STATE = {
                  "_scratch": "restart",
                  # The exit's start gate (E1): a new generation's is open.
                  "_unresumed": "restart", "_gate_closed": "restart",
+                 # R-READERS: the readers in flight, and the exit's end of
+                 # them; a new generation's Viewers read afresh.
+                 "_LIVE_READERS": "restart", "_readers_over": "restart",
                  # R-TOOLGONE (b)'s launch observer: the generation's
                  # viewer sets it at its import.
                  "LAUNCH_OBSERVERS": "restart",

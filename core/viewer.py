@@ -4876,6 +4876,11 @@ class Viewer:
         # enter indexed the whole document, with real subprocesses, for a
         # tab that no longer exists. close_probe.py reproduces it.
         self._closed = False
+        # The tools this Viewer reads with (R-READERS): every one started
+        # by its reading threads -- the geometry read, the render worker
+        # and the text worker -- is killed by close() with no wait, and
+        # none starts after it.
+        self.readers = R.Readers()
         # The slots last pushed, the html each holds, and the text points
         # they were pushed at. A SLOT is one phantom of the pages' key: a
         # drawn page, ("page", i) at _points[i], or a spacer, ("spacer", k)
@@ -5297,12 +5302,15 @@ class Viewer:
         layout, on the read's thread. The outline comes with it where the
         backend's CLASS has geometry_outline (Part 1 P1-2, A5: a stand-in
         forwarding to a real backend by __getattr__ keeps its geometry()),
-        so the landing installs it with the layout it describes."""
-        if getattr(type(self.backend), "geometry_outline", None) is not None:
-            return self.backend.geometry_outline(
-                self.path, password=self.password, **counted)
-        return self.backend.geometry(self.path, password=self.password,
-                                     **counted), None
+        so the landing installs it with the layout it describes. Its tools
+        are this Viewer's readers (R-READERS)."""
+        with self.readers.reading():
+            if getattr(type(self.backend), "geometry_outline",
+                       None) is not None:
+                return self.backend.geometry_outline(
+                    self.path, password=self.password, **counted)
+            return self.backend.geometry(self.path, password=self.password,
+                                         **counted), None
 
     @staticmethod
     def _say_final(say):
@@ -6215,6 +6223,11 @@ class Viewer:
             self._text_stopped = True
             self._preempt_scan(any_kind=True)   # its mutool too (M6)
             self.text_cond.notify_all()
+        # And every tool they read with, killed with no wait, and none
+        # started after (R-READERS): a render, an index chunk, the links,
+        # annotations or outline, the geometry read -- a native mutool.exe
+        # ran on for seconds. No writer is one.
+        self.readers.end()
         # The opens that waited for a landing that will not come (V-1): each
         # posted, to read the state it finds and say its own line.
         self._post_landing_waiters()
@@ -8548,17 +8561,19 @@ class Viewer:
 
             data, error, reasons, papers = {}, None, {}, {}
             try:
-                if tint is not None:
-                    rendered = self.backend.render_tinted(
-                        self.path, [p + 1 for p in batch], width,
-                        tint[0], tint[1], page_count=self.n_pages(),
-                        password=self.password,
-                        readable=READABLE in tint[2:])
-                else:
-                    rendered = self.backend.render(
-                        self.path, [p + 1 for p in batch], width,
-                        invert=invert, page_count=self.n_pages(),
-                        password=self.password)
+                # This Viewer's readers (R-READERS): close() ends them.
+                with self.readers.reading():
+                    if tint is not None:
+                        rendered = self.backend.render_tinted(
+                            self.path, [p + 1 for p in batch], width,
+                            tint[0], tint[1], page_count=self.n_pages(),
+                            password=self.password,
+                            readable=READABLE in tint[2:])
+                    else:
+                        rendered = self.backend.render(
+                            self.path, [p + 1 for p in batch], width,
+                            invert=invert, page_count=self.n_pages(),
+                            password=self.password)
                 for page, png in rendered.items():
                     data[page - 1] = encode_png(png)
                     # The paper it landed on, read here on the worker:
@@ -9196,24 +9211,27 @@ class Viewer:
 
             payload, error = None, None
             try:
-                if job[0] == "index":
-                    payload = self._read_index(job[1], job[2])
-                elif job[0] == "links":
-                    payload = self.backend.links(self.path,
-                                                 password=self.password)
-                elif job[0] == "annots":
-                    payload = self.backend.annotations(
-                        self.path, password=self.password)
-                elif job[0] == "outline":
-                    payload = self.backend.outline(
-                        self.path, password=self.password)
-                elif job[0] == "pictures":
-                    payload = self._read_pictures(job[1], job[2])
-                elif job[0] == "count":
-                    payload = self._read_counts(job[1], query, flags, job[2])
-                else:
-                    payload = self._read_hits(job[1], query, flags,
-                                              listing_now)
+                # This Viewer's readers (R-READERS): close() ends them.
+                with self.readers.reading():
+                    if job[0] == "index":
+                        payload = self._read_index(job[1], job[2])
+                    elif job[0] == "links":
+                        payload = self.backend.links(self.path,
+                                                     password=self.password)
+                    elif job[0] == "annots":
+                        payload = self.backend.annotations(
+                            self.path, password=self.password)
+                    elif job[0] == "outline":
+                        payload = self.backend.outline(
+                            self.path, password=self.password)
+                    elif job[0] == "pictures":
+                        payload = self._read_pictures(job[1], job[2])
+                    elif job[0] == "count":
+                        payload = self._read_counts(job[1], query, flags,
+                                                    job[2])
+                    else:
+                        payload = self._read_hits(job[1], query, flags,
+                                                  listing_now)
             except Exception as e:
                 error = str(e) or e.__class__.__name__
             after = file_state(self.path)   # one stat after the read (0.2)

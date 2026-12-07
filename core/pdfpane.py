@@ -8341,8 +8341,11 @@ def at_exit():
     saying something false, and only those, in boot's order (printing's,
     then G-5), plus the exit-only start gate (E1) between them: no wsl.exe
     is started suspended after it, and one in its window is resumed before
-    the host can die. It makes no sublime call and prints nothing but a
-    failed step's traceback.
+    the host can die. Then the exit's end of the readers (R-READERS): every
+    Viewer's read in flight is killed with no wait -- a native mutool.exe is
+    in no job and ran on for seconds -- and none starts after; no writer is
+    one. It makes no sublime call and prints nothing but a failed step's
+    traceback.
 
     Each step is guarded on its own, so that the next one still runs after a
     failure. The guard catches BaseException: Sublime's own wrapper
@@ -8350,7 +8353,8 @@ def at_exit():
     after the stop) would skip every later package's on_exit and Sublime's
     log. Each step is idempotent, so a plugin_unloaded after this does no
     harm."""
-    for step in (printing.at_exit, R.close_start_gate, R.release_scratch):
+    for step in (printing.at_exit, R.close_start_gate, R.end_readers,
+                 R.release_scratch):
         try:
             step()
         except BaseException:

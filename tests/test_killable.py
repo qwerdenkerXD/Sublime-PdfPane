@@ -1279,5 +1279,136 @@ class TestTheSaveIsTheOneThatWaits(unittest.TestCase):
         self.assertEqual(self.seen, [])
 
 
+class TestTheReaders(_Processes):
+    """R-READERS (perf2, item 3): a Viewer's reads are ended at its close()
+    and at Sublime's exit -- a run started inside a group's reading() is
+    killed by the group's end() and by end_readers(), with no wait, and
+    none starts after; a run started outside any, which every writer is, is
+    never ended. The Viewer's own wiring is close_probe's (C9-C13) and
+    exit_probe's (X10a, X10b)."""
+
+    def setUp(self):
+        super().setUp()
+        self.addCleanup(setattr, R, "_readers_over", R._readers_over)
+        self.starts = []
+        R.LAUNCH_OBSERVERS.append(self.launched)
+        self.addCleanup(R.LAUNCH_OBSERVERS.remove, self.launched)
+
+    def launched(self, argv, gone):
+        if argv[:1] == [sys.executable]:
+            self.starts.append(argv)
+
+    def sleeper(self):
+        """A tool that writes its pid and sleeps 60 s, no holder."""
+        return self.holding("none")
+
+    def run_on_thread(self, group=None, **kwargs):
+        """run_bytes of the sleeper on a thread of its own, inside
+        `group`'s reading() when one is given: -> (thread, box)."""
+        box = {}
+
+        def go():
+            if group is None:
+                box["value"] = R.run_bytes(self.sleeper(), timeout=60,
+                                           **kwargs)
+            else:
+                with group.reading():
+                    box["value"] = R.run_bytes(self.sleeper(), timeout=60,
+                                               **kwargs)
+        thread = threading.Thread(target=go, daemon=True)
+        thread.start()
+        return thread, box
+
+    def test_r1_end_kills_a_reader_without_a_wait(self):
+        group = R.Readers()
+        thread, box = self.run_on_thread(group)
+        pid = self.pid("parent.pid")
+        self.assertEqual(len(group.live), 1)
+        start = time.monotonic()
+        group.end()
+        self.assertLess(time.monotonic() - start, 0.2, "end() waited")
+        thread.join(GRACE + SLACK)
+        self.assertFalse(thread.is_alive(), "the reader's run never returned")
+        rc, out, err = box["value"]
+        self.assertEqual((rc, out), (-1, b""))
+        self.assertTrue(err.startswith("STOPPED: "), err)
+        self.assertFalse(R.timed_out(err), "a stop is no timeout: %s" % err)
+        self.assertFalse(alive(pid))
+        self.assertEqual(group.live, set())
+        self.assertEqual(R._LIVE_READERS, set())
+
+    def test_r2_a_reader_after_the_end_is_never_started(self):
+        group = R.Readers()
+        group.end()
+        with group.reading():
+            rc, out, err = R.run_bytes(self.sleeper(), timeout=60)
+        self.assertEqual((rc, out), (-1, b""))
+        self.assertTrue(err.startswith("ReadersEnded: "), err)
+        self.assertEqual(self.starts, [], "a reader started after the end")
+        self.assertFalse(os.path.exists(os.path.join(self.dir,
+                                                     "parent.pid")))
+
+    def test_r3_a_writer_is_never_ended(self):
+        """Outside any reading(): neither a group's end nor the exit's
+        end_readers touches it -- a plain run, or an in-place save."""
+        for kwargs in ({}, {"until_eof": True}):
+            with self.subTest(**kwargs):
+                group = R.Readers()
+                thread, box = self.run_on_thread(None, **kwargs)
+                pid = self.pid("parent.pid")
+                group.end()
+                R.end_readers()
+                R._readers_over = False
+                time.sleep(GRACE)
+                self.assertTrue(alive(pid), "a writer was ended")
+                self.assertTrue(thread.is_alive())
+                os.kill(pid, signal.SIGKILL)
+                thread.join(GRACE + SLACK)
+                os.unlink(os.path.join(self.dir, "parent.pid"))
+
+    def test_r4_another_groups_reader_runs_on(self):
+        """A Viewer's close ends its own reads only: another tab's, or a
+        clone's, run on."""
+        mine, theirs = R.Readers(), R.Readers()
+        thread, box = self.run_on_thread(theirs)
+        pid = self.pid("parent.pid")
+        mine.end()
+        time.sleep(GRACE)
+        self.assertTrue(alive(pid), "another group's reader was ended")
+        theirs.end()
+        thread.join(GRACE + SLACK)
+        self.assertFalse(alive(pid))
+
+    def test_r5_the_exit_ends_every_groups_readers(self):
+        group = R.Readers()
+        thread, box = self.run_on_thread(group)
+        pid = self.pid("parent.pid")
+        start = time.monotonic()
+        R.end_readers()
+        self.assertLess(time.monotonic() - start, 0.2, "the exit waited")
+        thread.join(GRACE + SLACK)
+        self.assertFalse(thread.is_alive())
+        self.assertTrue(box["value"][2].startswith("STOPPED: "), box)
+        self.assertFalse(alive(pid))
+        # And none starts after, in any group.
+        os.unlink(os.path.join(self.dir, "parent.pid"))
+        del self.starts[:]
+        with R.Readers().reading():
+            rc, _out, err = R.run_bytes(self.sleeper(), timeout=60)
+        self.assertTrue(err.startswith("ReadersEnded: "), err)
+        self.assertEqual(self.starts, [])
+
+    def test_r6_a_reader_that_ends_leaves_its_group(self):
+        group = R.Readers()
+        with group.reading():
+            rc, out, _err = R.run_bytes([sys.executable, "-c",
+                                         "print('x')"], timeout=30)
+        self.assertEqual((rc, out.strip()), (0, b"x"))
+        self.assertEqual(group.live, set())
+        self.assertEqual(R._LIVE_READERS, set())
+        self.assertIsNone(getattr(R._reading, "group", None),
+                          "reading() left the thread a reader")
+
+
 if __name__ == "__main__":
     unittest.main()
