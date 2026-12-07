@@ -13331,7 +13331,9 @@ class Viewer:
         frontier = self._list_frontier()
         if frontier is not None:
             for page in [p for p in self._list_store if p < frontier]:
-                del self._list_store[page]
+                # pop, not del: a close on another thread between the list
+                # and here rebinds the store (_drop_stores, X-DROP-ASYNC).
+                self._list_store.pop(page, None)
             pages = listing.needed(session, frontier, self._list_store,
                                    XML_BATCH)
             added = False

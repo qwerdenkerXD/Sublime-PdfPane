@@ -10,7 +10,9 @@ per-document stores itself (Viewer._drop_stores).
 
   M1  after close(), the closed Viewer's stores are empty: index_probes,
       line_boxes, text_rects, Find All's store, links_by_page, the raster
-      cache and the html memos -- each an empty container, never None.
+      cache, the stretched and previous-build rasters and the html memos --
+      each an empty container, never None. The three this read leaves empty
+      (Find All's store, stale, previous) get one entry each first.
   M2  the memory tracemalloc traces falls back near the baseline at the
       close itself, with no collection between (the collector is disabled
       from the moment the reads are done to the measurement, so no
@@ -19,8 +21,8 @@ per-document stores itself (Viewer._drop_stores).
 
 Everything is the shipped code with the real MuPDF backend; only `sublime`
 and the view are fakes. The document is generated: 320 pages of distinct
-text, 30 links each. Revert: close() without its `self._drop_stores()`
-(M1 and M2 fail).
+text, 30 links each. Reverts: close() without its `self._drop_stores()`
+(M1 and M2 fail); any one store's line in _drop_stores (M1 fails).
 
     D=$(mktemp -d); ln -s "$PWD" "$D/PdfPane"; cp tools/harness/*.py "$D/"
     cd "$D" && python3 close_memory_probe.py
@@ -168,6 +170,14 @@ try:
           "%d probes, %d boxes, %d links" % (
               len(v.index_probes), len(v.line_boxes),
               sum(len(links) for links in v.links_by_page.values())))
+    # The three stores this read leaves empty get one entry each, as a
+    # Find All list (_list_store), a size change (stale) and a recompile
+    # (previous) leave them, so M1 sees each go.
+    some_raster = next(iter(v.cache.values()))
+    v._list_store[0] = (612.0, [], [])
+    with v.cond:
+        v.stale[1] = some_raster
+        v.previous[2] = some_raster
     # From here no collection runs until the measurement: what falls,
     # falls at the close.
     gc.disable()

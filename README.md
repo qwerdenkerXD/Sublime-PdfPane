@@ -755,7 +755,10 @@ second time, and writes no edit or removal: it lists those in the console
 as no longer fitting; *the save was
 stopped while writing thesis.pdf -- it may be damaged* when its end is cut.
 Sublime waits for the save the whole time: past a few seconds Windows may
-offer to close it -- wait instead.
+offer to close it -- wait instead. Saving a mark into a very large PDF holds
+Sublime for a moment even when all goes well: about 2.4-2.8 s at 384 MiB
+with the WSL mutool, 1.1-1.9 s with the Windows mutool.exe, nearly all of it
+mutool's own save.
 
 On Windows the save fails at the PDF itself, as a read-only text file's
 does: PdfPane holds the file against writes while the save runs, and Sublime

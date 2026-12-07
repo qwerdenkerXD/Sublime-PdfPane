@@ -159,10 +159,21 @@ import is checked by running its head (843a078: `No module named 'renderer'`).
   over 5-6 cycles: bounded, not per open.
 - **X-READ-END-COPY (class 3):** the reads of Copy (a unit, a page's text) and of a highlight run on their own
   threads outside any group, so a close or the exit lets them finish, as before; Copy ▸ Image's job is killed by
-  close() as it was (`_drop_copy_job`).
+  close() as it was (`_drop_copy_job`). So do the SyncTeX reads -- `warm_sync`, the load's probe, Find All's
+  source lookup, inverse and forward search: their verdict goes into a cache every tab shares, where an ended
+  run would be a FAILED probe.
 - **X-DROP-ASYNC (class 3, memory only):** a close on another thread inside a UI-thread delivery that passed its
   `_closed` test before the close can write that one delivery into a store already dropped; it then lives until a
-  collection, as every store did before.
+  collection, as every store did before. It cannot raise: the one delete from a dropped store, Find All's rows
+  behind the frontier (`_drive_list`), is a `pop(page, None)` (the review's finding 3: a `del` there could raise
+  KeyError in the closed Viewer's delivery).
+- **X-BIG-SAVE-HOLD (declared for 1.0, his decision 2026-12-07):** saving a mark into a very large PDF holds
+  Sublime past the 2 s line. About 97 % of the hold is mupdf's own incremental save (linear, ~6 ms/MiB; it reads
+  the file ~39 times); PdfPane's part is about 65 ms. Measured on 384 MiB (rig, ctrl+s to "wrote"): the WSL tool
+  on a WSL copy 2.45 and 2.83 s; the Windows tool on C: 1.09, 1.60 and 1.86 s. The size where it crosses 2 s,
+  INFERRED from linear scaling: about 265-330 MiB with WSL mutool 1.23.10, about 420-500 MiB with Windows
+  mutool.exe 1.28.5. A background save is on the 2.0 list. Evidence: `~/.claude-scratch/pdfpane/bigsave/findings.md`,
+  `perf2fix/rigcheck.md`; the README's *A save that takes too long* says it in one sentence.
 - The rest of the host's private bytes after a close (~+34-40 MB over its baseline with 0.6-7 MB traced, perf2) is
   the allocator keeping freed memory, not a leak; nothing of PdfPane's to fix there.
 
@@ -170,6 +181,10 @@ import is checked by running its head (843a078: `No module named 'renderer'`).
 `self.readers.end()` (C9-C12), `_enlist(self)` (r1-r6, C9-C11d, X10a), `R.end_readers` out of `at_exit` (X10a), each
 `with self.readers.reading():` (C9 + C12 / C10 / C11a-d), the refusal's raise (r2, C12, X10a), `_discharge(self)`
 (r1, r6), run_bytes' stopped answer (r1, C9-C11d, X10a), `self._drop_stores()` (M1, M2), `del frames` (T10, M2).
+Round 2 (the review, `perf2fix/review.md`, GOOD, four class-3 items): M1 now plants one entry in Find All's store,
+`stale` and `previous` before the close, so each of their lines in `_drop_stores` is red on its own revert (M1;
+`reverts2/drops.out`); test_killable r7 ends the group inside a patched Popen, red on `_enlist`'s `if ended:` ->
+`if False:` (`reverts2/late-kill.out`).
 On 843a078 every new row is red but the guards (r3, r4, C13, X10b). shrink_probe read `v.cache` after its own
 close(); it now takes the pages drawn before it.
 

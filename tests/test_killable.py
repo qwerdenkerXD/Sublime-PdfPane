@@ -1398,6 +1398,35 @@ class TestTheReaders(_Processes):
         self.assertTrue(err.startswith("ReadersEnded: "), err)
         self.assertEqual(self.starts, [])
 
+    def test_r7_a_group_ended_inside_the_start_still_kills_it(self):
+        """The close that lands while a reader is inside its Popen --
+        allowed to start, not enlisted yet: _enlist finds the group ended
+        and kills it at once (the review's late_end_probe). Revert:
+        _enlist's `if ended:` -> `if False:` (the run never returns)."""
+        group = R.Readers()
+        real = subprocess.Popen
+        started = []
+
+        class Ending(real):
+            def __init__(self, *args, **kwargs):
+                super().__init__(*args, **kwargs)
+                started.append(self)
+                group.end()             # the close, inside the start
+
+        self.addCleanup(lambda: [run.kill() for run in started
+                                 if run.poll() is None])
+        R.subprocess.Popen = Ending
+        try:
+            thread, box = self.run_on_thread(group)
+            thread.join(GRACE + SLACK)
+        finally:
+            R.subprocess.Popen = real
+        self.assertFalse(thread.is_alive(), "the reader was never killed")
+        self.assertTrue(box["value"][2].startswith("STOPPED: "), box)
+        self.assertEqual(len(started), 1)
+        self.assertIsNotNone(started[0].poll(), "the tool still runs")
+        self.assertEqual(group.live, set())
+
     def test_r6_a_reader_that_ends_leaves_its_group(self):
         group = R.Readers()
         with group.reading():
