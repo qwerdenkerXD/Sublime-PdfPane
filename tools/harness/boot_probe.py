@@ -660,6 +660,20 @@ def command_classes():
             if c.__module__.startswith(PKG + ".")]
 
 
+def zombie_commands():
+    """The command classes registered from anything but boot.py: a failed
+    core's must be none. Boot's own stand-in for the .tex row
+    (`_forward_stand_in`, openinpdf change 12) is not a zombie: it is
+    exported exactly while core gave no command (boot_only_stand_in)."""
+    return [c for c in command_classes() if c.__module__ != PKG + ".boot"]
+
+
+def boot_only_stand_in():
+    """Boot's own registered commands, by name: the stand-in alone."""
+    return sorted(command_name(c) for c in command_classes()
+                  if c.__module__ == PKG + ".boot")
+
+
 def command_name(cls):
     """As Sublime derives it (sublime_plugin.Command.name)."""
     import re
@@ -1353,8 +1367,11 @@ elif ROUTE in ("init-raises-unvouched", "mixin-raises"):
           live() is None and any("did not import" in m for m in STATUS),
           STATUS[-1:])
     check("no guard listener, and no command class of it registered "
-          "(no zombies)", listeners() == [] and command_classes() == [],
-          (listeners(), sorted(c.__name__ for c in command_classes())[:5]))
+          "(no zombies)", listeners() == [] and zombie_commands() == [],
+          (listeners(), sorted(c.__name__ for c in zombie_commands())[:5]))
+    check("boot's one command is the .tex row's stand-in",
+          boot_only_stand_in() == ["pdf_pane_forward_search"],
+          boot_only_stand_in())
     check("no core module left in sys.modules", core_ids() == {},
           sorted(core_ids()))
     plant("core/pdfpane.py", *(INIT_PLANT if ROUTE == "init-raises-unvouched"
@@ -1448,7 +1465,7 @@ elif ROUTE in ("l8-no-effects", "l8-planted"):
                 counts["on_change"], len(sublime._pending),
                 len(sublime._delayed),
                 sum(len(v) for v in sublime_plugin.all_callbacks.values()),
-                len(command_classes()))
+                len(zombie_commands()))
     before = effects()
     del STATUS[:]
     reload_boot()                           # the on: core does not import
@@ -1457,6 +1474,9 @@ elif ROUTE in ("l8-no-effects", "l8-planted"):
           and any("did not import" in m for m in STATUS), STATUS[-1:])
     check("it left no effect behind (threads, atexit, settings callbacks, "
           "timers, listeners, commands)", before == after, (before, after))
+    check("its one command is boot's stand-in for the .tex row",
+          boot_only_stand_in() == ["pdf_pane_forward_search"],
+          boot_only_stand_in())
     # R-boot' (B3): the same failing import through a boot.py save whose
     # bytes changed, a generation live before it. What the failed import
     # added during that reload is counted: the live generation's own
@@ -1487,7 +1507,7 @@ elif ROUTE in ("l8-no-effects", "l8-planted"):
              max(0, len(sublime._pending) + len(sublime._delayed) - timers0),
              [type(el).__name__ for v in sublime_plugin.all_callbacks.values()
               for el in v if type(el).__module__.startswith(PKG + ".core")],
-             len(command_classes()))
+             len(zombie_commands()))
     check("R-boot': the import failed: no core", live() is None
           and any("did not import" in m for m in STATUS), STATUS[-1:])
     check("R-boot': it added no effect (threads, atexit, settings callbacks, "
