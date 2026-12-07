@@ -10731,9 +10731,10 @@ class Viewer:
     def drop_pending(self):
         """Throw away what has not been saved. The reader asked.
 
-        Onto the undo stack, not into the bin: "discard everything" is the
-        most destructive thing this feature offers, and it is one menu
-        click away from "highlight this word".
+        Onto the redo list (`undone`), not into the bin: "discard
+        everything" is the most destructive thing this feature offers, and
+        it is one menu click away from "highlight this word". ctrl+y puts
+        them back until the next change or save empties that list.
         """
         pages = {m.annot.page for m in self.pending}
         self.undone.extend(reversed(self.pending))

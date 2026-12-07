@@ -25529,7 +25529,7 @@ KEY_RUNS = {"ctrl+z": lambda: P.PdfPaneUndoMarkCommand,
 
 
 @row(1597, [(1, "the key it names"), (2, "the key it names"),
-            (1, "ctrl+z first")])
+            (1, "ctrl+z first"), (1, "Save As first")])
 def _(n, then):
     """The undo rig's W32-W36 (class 1, a lying line; master too): Discard's
     dialog and its bar line said "ctrl+z puts it back". A ctrl+z after a
@@ -25539,8 +25539,11 @@ def _(n, then):
     the key they name, once per discarded mark, brings every one back, and
     the mark saved before stays saved. "ctrl+z first": the dialog's warning
     holds both ways -- it says ctrl+z counts as a change, and after one,
-    ctrl+y brings back nothing discarded. Revert: the old text, ctrl+z in
-    both (every arm red)."""
+    ctrl+y brings back nothing discarded. "Save As first" (review F1): a
+    Save As's flush empties the redo list even with nothing pending; the
+    dialog says so, and after one ctrl+y brings back nothing discarded.
+    Reverts: the old text, ctrl+z in both (every arm red); the dialog
+    without "or Save As" (Save As first red)."""
     tag = "row 1597 (Discard of %d, %s)" % (n, then)
     path = copy_of("discard key %d %s.pdf" % (n, then.replace("+", "")),
                    SMALL)
@@ -25574,6 +25577,11 @@ def _(n, then):
         P.PdfPaneUndoMarkCommand(view).run(None)
         for _ in range(n + 1):
             P.PdfPaneRedoMarkCommand(view).run(None)
+    elif then == "Save As first":
+        save_as(view, os.path.join(os.path.dirname(path),
+                                   "discard key copy.pdf"))
+        for _ in range(n + 1):
+            P.PdfPaneRedoMarkCommand(view).run(None)
     else:
         for _ in range(n):
             if len(named) == 1:
@@ -25588,9 +25596,17 @@ def _(n, then):
     if then == "ctrl+z first":
         check("%s: the dialog says ctrl+z counts as a change, and after "
               "one no discarded mark comes back" % tag,
-              named_y and "ctrl+z counts as one" in asked[0]
+              named_y and "ctrl+z counts as a change" in asked[0]
               and not any(a is b for a in dropped for b in back)
               and [m.op for m in viewer.pending] == ["remove"],
+              repr((asked, said, named, back)))
+        return
+    if then == "Save As first":
+        check("%s: the dialog says a Save As ends it, and after one no "
+              "discarded mark comes back" % tag,
+              named_y and "until your next change or Save As" in asked[0]
+              and not any(a is b for a in dropped for b in back)
+              and not viewer.pending and not viewer.undone,
               repr((asked, said, named, back)))
         return
     check("%s: the dialog and the bar name ctrl+y, and it puts back every "
@@ -25605,7 +25621,9 @@ def _(n, then):
 @row(1598, [("ctrl+z of a mark saved",), ("Remove",),
             ("Remove and a highlight",), ("a highlight",),
             ("Save As, Remove",), ("Save As, Remove and a highlight",),
-            ("Save As, a highlight",)])
+            ("Save As, a highlight",), ("a note edit",),
+            ("a note edit and Remove",), ("Save As, a note edit",),
+            ("Save As, a note edit and Remove",)])
 def _(arm):
     """The undo rig's P26 and Q14 (class 1, a lying line; master too): a
     save that only removed a mark said "wrote 1 annotation(s) into X", and
@@ -25614,9 +25632,12 @@ def _(arm):
     annotation(s) into X and removed M" for both, "wrote N annotation(s)
     into X" as before for additions and edits; a Save As's "with N
     mark(s) removed", "with N mark(s), M removed", "with N mark(s)". Each
-    arm also reads the file: the line's counts are what it holds. Revert:
-    the line from flush_pending's total, as before (the in-place removal
-    arms red), or the Save As's (its removal arms red)."""
+    arm also reads the file: the line's counts are what it holds. A note's
+    text edit counts as written (review F4: "a note edit" arms, in place
+    and Save As, alone and with a removal). Reverts: the line from
+    flush_pending's total, as before (the in-place removal arms red), or
+    the Save As's (its removal arms red); edits left out of the count (the
+    four note edit arms red)."""
     tag = "row 1598 (%s)" % arm
     path = copy_of("said %s.pdf" % arm.replace(" ", "").replace(",", "")
                    .replace("+", ""), SMALL)
@@ -25628,8 +25649,12 @@ def _(arm):
         mark_elsewhere(viewer)
         ctrl_s(view)
         P.PdfPaneUndoMarkCommand(view).run(None)
+    edit = "note edit" in arm
+    if edit:
+        viewer.note_annotation(record_of(viewer, "alpha"), "alpha edited")
     if "Remove" in arm:
-        viewer.remove_annotation(record_of(viewer, "alpha"))
+        viewer.remove_annotation(record_of(viewer,
+                                           "beta" if edit else "alpha"))
     if "highlight" in arm:
         mark_elsewhere(viewer)
     ops = sorted(m.op for m in viewer.pending)
@@ -25641,7 +25666,10 @@ def _(arm):
         line = {"Save As, Remove": " with 1 mark(s) removed",
                 "Save As, Remove and a highlight": " with 1 mark(s), 1 "
                 "removed",
-                "Save As, a highlight": " with 1 mark(s)"}[arm]
+                "Save As, a highlight": " with 1 mark(s)",
+                "Save As, a note edit": " with 1 mark(s)",
+                "Save As, a note edit and Remove": " with 1 mark(s), 1 "
+                "removed"}[arm]
         want = ("PdfPane: wrote %s%s -- this tab now shows the copy and %s "
                 "is unchanged" % (copy, line, name))
         holds = target
@@ -25655,18 +25683,93 @@ def _(arm):
                 "Remove and a highlight": "PdfPane: wrote 1 annotation(s) "
                 "into %s and removed 1" % name,
                 "a highlight": "PdfPane: wrote 1 annotation(s) into %s"
-                % name}[arm]
+                % name,
+                "a note edit": "PdfPane: wrote 1 annotation(s) into %s"
+                % name,
+                "a note edit and Remove": "PdfPane: wrote 1 annotation(s) "
+                "into %s and removed 1" % name}[arm]
         holds = path
     in_file = (notes_in(holds), highlights_in(holds))
+    if edit:
+        # The edited note's text as written (an "Edited by" line may follow
+        # its text): only that it is alpha's edit.
+        in_file = ([t if not t.startswith("alpha edited")
+                    else "alpha edited" for t in in_file[0]], in_file[1])
     print("%s: pending %r; said %r; the file holds %r"
           % (tag, ops, said, in_file))
     expect_file = {"ctrl+z of a mark saved": (["alpha", "beta"], 0),
                    "a highlight": (["alpha", "beta"], 1),
-                   "Save As, a highlight": (["alpha", "beta"], 1)}.get(
-        arm, (["beta"], 1 if "highlight" in arm else 0))
+                   "Save As, a highlight": (["alpha", "beta"], 1),
+                   "a note edit": (["alpha edited", "beta"], 0),
+                   "Save As, a note edit": (["alpha edited", "beta"], 0),
+                   "a note edit and Remove": (["alpha edited"], 0),
+                   "Save As, a note edit and Remove": (["alpha edited"], 0),
+                   }.get(arm, (["beta"], 1 if "highlight" in arm else 0))
     check("%s: the save's line says what it did, as the file holds it"
           % tag, want in said and in_file == expect_file
           and not viewer.pending, repr((want, said, in_file)))
+
+
+NOTHING_LEFT = ("PdfPane: nothing left to undo -- right-click a mark in the "
+                "document to remove it")
+
+
+@row(1599, [("this session's mark",), ("an older mark",)])
+def _(arm):
+    """Review F2 (class 1, a lying line; master too): with nothing left to
+    undo, ctrl+z said "marks made before this session are part of the
+    document" -- also after highlight, ctrl+s, ctrl+z (its removal queued),
+    ctrl+z (kept): the third ctrl+z, about a mark made this session (the
+    undo rig, P21-P23). The line names no cause now. "this session's
+    mark": that route; "an older mark": a note saved before the tab
+    opened, one ctrl+z. Revert: the old text (this session's mark red)."""
+    tag = "row 1599 (%s)" % arm
+    path = copy_of("nothing left %s.pdf" % arm.replace(" ", "")
+                   .replace("'", ""), SMALL)
+    presses = 1
+    if arm == "an older mark":
+        saved_notes(path, ["alpha"])
+    view, viewer = open_tab(path)
+    annots_ready(viewer)
+    if arm == "this session's mark":
+        mark(viewer)
+        ctrl_s(view)
+        presses = 3
+    lines = [said_by(view, P.PdfPaneUndoMarkCommand)
+             for _ in range(presses)]
+    print("%s: lines %r; made %d; pending %r"
+          % (tag, lines, len(viewer.made), ops(viewer)))
+    check("%s: the last ctrl+z says there is nothing left, names no cause"
+          % tag, lines[-1] == [NOTHING_LEFT] and not viewer.pending,
+          repr(lines))
+
+
+@row(1600, [("ctrl+z",), ("ctrl+y",)])
+def _(key):
+    """Review F3: since the keys are bound to PdfPane's commands, ctrl+z
+    and ctrl+y in a save's gap are refused "being saved" -- and the line
+    said "mark again in a moment". Each says its own key now. Revert: the
+    default `again` (both red)."""
+    tag = "row 1600 (%s in a save's gap)" % key
+    path = copy_of("gap key %s.pdf" % key.replace("+", ""))
+    view, viewer = open_tab(path)
+    mark(viewer)
+    seen = []
+
+    def press():
+        del STATUS[:]
+        KEY_RUNS[key]()(view).run(None)
+        seen.extend(STATUS)
+    during(press)
+    menu_save(view)
+    run_for(2500)
+    want = "-- press %s again in a moment" % key
+    print("%s: said %r" % (tag, seen))
+    check("%s: refused \"being saved\", the line names the key to press "
+          "again" % tag,
+          len(seen) == 1 and "is being saved" in seen[0]
+          and seen[0].endswith(want) and "mark again" not in seen[0]
+          and not viewer.pending, repr(seen))
 
 
 # ------------------------------------------------------------------- run

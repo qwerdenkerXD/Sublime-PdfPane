@@ -2349,17 +2349,19 @@ _SAVE_COMMANDS = ("save",)
 # back to whatever it was before -- and the phantoms hang off its lines.
 # "Nothing to undo" is the right answer and the safe one.
 #
-# The Edit menu may not come through here. File > Save reached no hook on
-# 4200 (2026-08-26); on 4213 the menu's Print reaches on_text_command with
-# the focused view, and the Find menu's rows reach on_text_command
-# (on_window_command with the find panel focused) -- measured 2026-10-10
-# and 2026-10-15. Edit > Undo is unmeasured, so it is taken to be
-# Sublime's own, able to take back a splice of the host line. That is
-# the same limit the save refusal has, and the same answer: the buffer is
-# repaired by ensure_buffer() if it is ever damaged, whatever route did it,
-# and the rewrite leaves no host line (write_buffer resets it). Not by the
-# size alone: an undone splice of the same length keeps it, so
-# buffer_is_ours() reads the host line's text as well.
+# The keys do not come through here since 2026-12-07: every undo and redo
+# key of Sublime's Default keymaps is bound to pdf_pane_undo_mark /
+# pdf_pane_redo_mark in a PdfPane tab (the keymaps), because Sublime runs a
+# key's command only while it is enabled and its redo and soft_redo are
+# disabled there -- the key never reached this swap (the undo rig, P07,
+# P10). What still comes here: Edit > Undo and Redo, measured to reach
+# on_text_command (the undo rig, W28, 4215 and 4213), and a key of his
+# bound to Sublime's own commands. Should any route still reach Sublime's
+# own undo and take back a splice of the host line, the buffer is repaired
+# by ensure_buffer() whatever route did it, and the rewrite leaves no host
+# line (write_buffer resets it). Not by the size alone: an undone splice of
+# the same length keeps it, so buffer_is_ours() reads the host line's text
+# as well.
 _UNDO_COMMANDS = ("undo", "soft_undo")
 _REDO_COMMANDS = ("redo", "soft_redo", "redo_or_repeat")
 
@@ -6506,16 +6508,16 @@ class PdfPaneCopyCommand(PdfPaneBase):
 
 
 class PdfPaneUndoMarkCommand(PdfPaneBase):
-    """ctrl+z in a PdfPane tab: take back the last unsaved mark.
-
-    Only the unsaved ones. A mark that has been written is in the document,
-    and removing it would mean writing again -- a real operation, and not
-    this one. Saying so is better than a key that appears to do nothing.
+    """ctrl+z in a PdfPane tab: take back the last unsaved change, else
+    queue the removal of the last mark this session added and saved
+    (Viewer.undo_mark); the next save carries that out. With neither, it
+    says so: better than a key that appears to do nothing.
     """
 
     def run(self, edit):
         if V.reading_back(self.tab()):
-            return V.say_reading_back(self.tab())   # none mid-save, mid-read
+            # None mid-save, mid-read; the key is the one to press again.
+            return V.say_reading_back(self.tab(), again="press ctrl+z again")
         viewer = self.viewer()
         if viewer is None:
             return
@@ -6544,9 +6546,11 @@ class PdfPaneUndoMarkCommand(PdfPaneBase):
             sublime.status_message(
                 "PdfPane: nothing to undo"
                 if not viewer.annots_by_page else
-                "PdfPane: nothing left to undo -- marks made before this "
-                "session are part of the document; right-click one to "
-                "remove it")
+                # No cause: a mark of this session whose queued removal
+                # was taken back is no longer in `made` either (P21-P23,
+                # review F2), so "made before this session" was false.
+                "PdfPane: nothing left to undo -- right-click a mark in the "
+                "document to remove it")
             return
         # Remove's line ("will be removed", "took ... back") is no longer
         # true once its act is undone: down with it, if it is still up.
@@ -6582,7 +6586,8 @@ class PdfPaneRedoMarkCommand(PdfPaneBase):
 
     def run(self, edit):
         if V.reading_back(self.tab()):
-            return V.say_reading_back(self.tab())   # none mid-save, mid-read
+            # None mid-save, mid-read; the key is the one to press again.
+            return V.say_reading_back(self.tab(), again="press ctrl+y again")
         viewer = self.viewer()
         if viewer is None:
             return
@@ -6651,13 +6656,14 @@ class PdfPaneDropPendingCommand(PdfPaneBase):
         # says so at the moment it matters. ctrl+y, never ctrl+z: a ctrl+z
         # after it queues the removal of the last saved mark, a new change
         # that empties the redo list and the discarded marks with it (the
-        # undo rig, W32-W36), as any other new change does.
+        # undo rig, W32-W36), as any other new change does -- and a Save As,
+        # whose flush empties it even with nothing pending (review F1).
         it = "it" if n == 1 else "them"
         if not V.pdfpane_modal(
                 self.tab().buffer_id(), sublime.ok_cancel_dialog,
                 "Discard %d unsaved mark%s?\n\nThe document is not touched. "
-                "ctrl+y puts %s back%s, until your next change (ctrl+z "
-                "counts as one)."
+                "ctrl+y puts %s back%s, until your next change or Save As "
+                "(ctrl+z counts as a change)."
                 % (n, "" if n == 1 else "s", it,
                    "" if n == 1 else ", one per press"),
                 "Discard"):
