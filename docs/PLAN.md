@@ -369,7 +369,9 @@ The dev rig answered the open RQs on the build e91886a, 4215 and (RQ11, RQ12, RQ
   the first two checks); the stand-in always (`if True:`, the healed check: two classes of one name); its
   `is_visible` True (the hiding check). Three boot rows pinned "no command class registered" after a failed import
   (init-raises-unvouched, mixin-raises, l8-no-effects): they now count only classes from outside boot.py as
-  zombies, and pin that boot's own commands are the stand-in alone.
+  zombies, and pin that boot's own commands are the stand-in alone. test_wiring's `test_no_reload_command` (his decision 2026-10-18,
+  no user-facing reload of the code) pinned "boot.py defines no command": it now pins the stand-in as boot's one
+  command, defined in `_forward_stand_in`, its `run` a bare `pass`; the no-reload half is unchanged.
 - **RQ12, MEASURED (declared, class 3, his "release" decision's consequences):**
   - **X-GESTURE-RELEASE:** the gesture runs on release and searches the line under the RELEASE position, so a
     ctrl+shift drag searches where it ends, not where it began (G2: pressed on line 40, released on 50, line 50

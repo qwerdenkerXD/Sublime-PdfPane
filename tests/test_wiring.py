@@ -3891,12 +3891,22 @@ class TestGenerationsStayApart(unittest.TestCase):
 
     def test_no_reload_command(self):
         """His decision 2026-10-18: no user-facing reload of the code.
-        boot.py defines no command, and no command anywhere reloads code
-        (PdfPane: Reload re-reads a PDF)."""
+        boot.py defines no command but the .tex row's stand-in, which does
+        nothing (openinpdf change 12: it hides the row while core did not
+        import), and no command anywhere reloads code (PdfPane: Reload
+        re-reads a PDF)."""
         boot = [n for n in ast.walk(_tree("boot.py"))
                 if isinstance(n, ast.ClassDef)]
-        self.assertFalse([n.name for n in boot
-                          if n.name.endswith("Command")])
+        commands = [n for n in boot if n.name.endswith("Command")]
+        self.assertEqual([n.name for n in commands],
+                         ["PdfPaneForwardSearchCommand"])
+        runs = [item for item in commands[0].body
+                if isinstance(item, ast.FunctionDef) and item.name == "run"]
+        self.assertEqual(len(runs), 1)
+        self.assertEqual([type(n).__name__ for n in runs[0].body], ["Pass"])
+        stand_in = _defs(_tree("boot.py"))["_forward_stand_in"]
+        self.assertTrue(stand_in.lineno < commands[0].lineno
+                        <= stand_in.end_lineno, "defined in the stand-in")
         for name in ["boot.py"] + _core_files():
             for node in ast.walk(_tree(name)):
                 if isinstance(node, ast.ClassDef):
