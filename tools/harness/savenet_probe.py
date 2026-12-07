@@ -20812,9 +20812,8 @@ def _(arm):
         wrote = 0
     else:
         said = said_by(view, P.PdfPaneUndoMarkCommand)
-        want = ["PdfPane: nothing left to undo -- marks made before this "
-                "session are part of the document; right-click one to remove "
-                "it"]
+        # Its cause clause dropped (review F2, row 1599).
+        want = [NOTHING_LEFT]
         wrote = 0
     mark_elsewhere(viewer)
     ctrl_s(view)

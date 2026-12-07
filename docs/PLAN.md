@@ -122,11 +122,20 @@ its section C items 1-3. The history model is NOT changed here: a separate desig
   X with 1 mark(s)".
 
 **Built.**
-- **Discard** (`PdfPaneDropPendingCommand.run`): the dialog says "ctrl+y puts it back, until your next change
-  (ctrl+z counts as one)." -- "them back, one per press," for more than one; the bar "discarded N unsaved mark(s) --
-  ctrl+y puts it/them back". README's undo paragraph said ctrl+z/ctrl+y walk "everything you have done": now
-  "what you have done since the last save", ctrl+z going on into marks saved this session, a writing save ending
-  what ctrl+y can put back, and Discard put back with ctrl+y only until the next change. The sweep of every other
+- **Discard** (`PdfPaneDropPendingCommand.run`): the dialog says "ctrl+y puts it back, until your next change or
+  Save As (ctrl+z counts as a change)." -- "them back, one per press," for more than one (a Save As's flush empties
+  the redo list even with nothing pending: review F1); the bar "discarded N unsaved mark(s) -- ctrl+y puts it/them
+  back". README's undo paragraph said ctrl+z/ctrl+y walk "everything you have done": now "what you have done since
+  the last save", ctrl+z going on into marks you added and saved this session, a writing save and any Save As
+  ending what ctrl+y can put back, and Discard put back with ctrl+y only until the next change or Save As.
+- **"nothing left to undo"** (review F2): it said "-- marks made before this session are part of the document;
+  right-click one to remove it", also about a mark of this session whose queued removal ctrl+z had taken back
+  (P21-P23: `made` does not get it back, a model fact left to the design round). The line names no cause now:
+  "nothing left to undo -- right-click a mark in the document to remove it".
+- **ctrl+z/ctrl+y in a save's gap** (review F3): the bound keys reach PdfPane's commands there, refused "being
+  saved"; the line said "mark again in a moment" and names the key now ("press ctrl+z again", "press ctrl+y
+  again").
+- The sweep of every other
   "ctrl+z" in a user-facing string found no other false promise: undo's "ctrl+z again to keep it" and Remove's
   "ctrl+s to do it, ctrl+z to keep it" are said when the removal is the last pending op (true); the pending
   removal's hover "will be REMOVED on save, ctrl+z to keep it" is true when it is the last op, and with later ops
@@ -141,26 +150,34 @@ its section C items 1-3. The history model is NOT changed here: a separate desig
 - **The save line** (`savenet.wrote_line`, `savenet.copy_marks`; `Viewer.flushed`, the last flush's (added or
   edited, removed), from the run's `Flushed`): in place "removed N annotation(s) from X" for removals alone, "wrote
   N annotation(s) into X and removed M" for both, "wrote N annotation(s) into X" as before; a Save As "with N
-  mark(s) removed", "with N mark(s), M removed", "with N mark(s)".
+  mark(s) removed", "with N mark(s), M removed", "with N mark(s)". A note's text edit counts as written.
+- Stale prose fixed with it: `drop_pending`'s docstring (the redo list, not the undo stack), the undo command's
+  ("only the unsaved ones" was false), the `_UNDO_COMMANDS` comment (Edit > Undo is measured to reach the hook,
+  W28; the keys bypass the swap).
 
 **Rows.** savenet_probe 1597 (Discard of 1 and of 2: the key the dialog and bar name, once per mark, brings every
 one back, the saved mark untouched; "ctrl+z first": the dialog says ctrl+z counts as a change, and after one
-nothing discarded comes back); 1598 (seven arms: ctrl+z of a mark saved this session, Remove, Remove and a
-highlight, a highlight, and the three Save As shapes -- the line exactly, and the file read: its counts are what
-the file holds); row 1588's line filter takes "removed" too. test_wiring `TestTheUndoKeysAreBoundInAPdfTab` (each
+nothing discarded comes back; "Save As first": the dialog names Save As, and after one nothing comes back); 1598
+(eleven arms: ctrl+z of a mark saved this session, Remove, Remove and a highlight, a highlight, a note edit, a note
+edit and Remove, and the five Save As shapes -- the line exactly, and the file read: its counts are what the file
+holds); 1599 (the third ctrl+z after highlight, ctrl+s; one ctrl+z over an older note: the cause-free line); 1600
+(ctrl+z, ctrl+y in a save's gap: "press ctrl+z/ctrl+y again"); row 1588's line filter takes "removed" too, row
+1517's "nothing left to undo" arm the new line. test_wiring `TestTheUndoKeysAreBoundInAPdfTab` (each
 of Sublime's undo/redo keys per platform runs the swap's command for it, in a PDF tab; no other key runs them).
 
 **Reverts** (each alone, pycache purged, `PYTHONDONTWRITEBYTECODE=1`): the dialog's old ctrl+z text: 1597 all
 three arms red; the bar's alone: all three red; Windows' `ctrl+shift+z` binding removed: both wiring tests red; the
 in-place line from flush_pending's total: 1598's three in-place removal arms red; the Save As line from the total:
-its two removal arms red; `Viewer.flushed` never set by a flush: all seven red.
+its two removal arms red; `Viewer.flushed` never set by a flush: all seven red (of the first round's seven). The
+fix round's, on 6582511: the dialog without "or Save As": 1597 "Save As first" red; the old "nothing left" text:
+1599 both red; undo's default `again`: 1600 ctrl+z red; redo's: 1600 ctrl+y red; edits left out of `flushed`:
+1598's four note edit arms red.
 
 **Declared.**
 - **The pending removal's hover** (class 3, rare UX-only): "ctrl+z to keep it" while later ops are pending takes
   those back first; each comes back with ctrl+y. Left to the history design round.
-- **"nothing left to undo -- marks made before this session …"** after ctrl+z queued and then cancelled a
-  this-session mark's removal (P21-P23) names a wrong cause: `made` does not get the mark back on the cancel. A
-  history-model fact; left to the design round, which owns `made`. Not changed here (scope: these three).
+- **A Save As with no Viewer at its post** (class 3, rare): its line "wrote X with your marks -- this tab stays
+  on Y" splits nothing into written and removed; "your marks" reads as "your changes".
 - **A clone whose Viewer is not loaded yet** (startup only): ctrl+z/ctrl+y there were Sublime's own undo of the
   shared buffer before; now the binding's command is disabled and the key does nothing, as every other key of
   ours there.

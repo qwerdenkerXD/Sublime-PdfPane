@@ -1324,8 +1324,8 @@ PLAN, *Undo, the quick three*. Headless only: no harness models Sublime's key di
       "PdfPane: nothing to redo". Then the same with ctrl+u / ctrl+shift+u. In a plain text file the keys are
       Sublime's own as before.
 - [ ] **Discard's dialog**: two highlights, right-click > *Discard 2 unsaved changes*. **Looks like:** the box says
-      "ctrl+y puts them back, one per press, until your next change (ctrl+z counts as one)."; after Discard the
-      bar says "ctrl+y puts them back", and two ctrl+y bring both back.
+      "ctrl+y puts them back, one per press, until your next change or Save As (ctrl+z counts as a
+      change)."; after Discard the bar says "ctrl+y puts them back", and two ctrl+y bring both back.
 
 ## 7. Before release (M5), and only then
 
