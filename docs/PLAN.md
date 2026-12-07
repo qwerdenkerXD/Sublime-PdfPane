@@ -166,6 +166,16 @@ import is checked by running its head (843a078: `No module named 'renderer'`).
 - The rest of the host's private bytes after a close (~+34-40 MB over its baseline with 0.6-7 MB traced, perf2) is
   the allocator keeping freed memory, not a leak; nothing of PdfPane's to fix there.
 
+**Reverts** (`~/.claude-scratch/pdfpane/perf2fix/reverts/`, one line each, every one red): close()'s
+`self.readers.end()` (C9-C12), `_enlist(self)` (r1-r6, C9-C11d, X10a), `R.end_readers` out of `at_exit` (X10a), each
+`with self.readers.reading():` (C9 + C12 / C10 / C11a-d), the refusal's raise (r2, C12, X10a), `_discharge(self)`
+(r1, r6), run_bytes' stopped answer (r1, C9-C11d, X10a), `self._drop_stores()` (M1, M2), `del frames` (T10, M2).
+On 843a078 every new row is red but the guards (r3, r4, C13, X10b). shrink_probe read `v.cache` after its own
+close(); it now takes the pages drawn before it.
+
+**The gate** (9142c52, `fwd-clamp/blogs/perf2fix-gate2`): suite OK (2114), 73 probes, 0 failing, NOT RUN 0, tmp
+left 14. (The run before it, `perf2fix-gate` on 637d173, failed only shrink_probe's read after close.)
+
 **Left:** the rig re-check of item 3 with the ready `p2-exit-win` job (no mutool.exe after the exit), the
 coordinator's.
 
