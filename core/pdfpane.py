@@ -6646,22 +6646,27 @@ class PdfPaneDropPendingCommand(PdfPaneBase):
         # losing one is a re-click. But a menu entry that sometimes stops
         # and sometimes does not is one the reader cannot learn -- the
         # click that discards without asking is the click they did not know
-        # they were making. `drop_pending` does put the marks on the undo
-        # stack rather than in the bin, deliberately, because this entry
+        # they were making. `drop_pending` does put the marks on the REDO
+        # list rather than in the bin, deliberately, because this entry
         # sits a few rows under "Highlight this word"; the dialog is what
-        # says so at the moment it matters.
+        # says so at the moment it matters. ctrl+y, never ctrl+z: a ctrl+z
+        # after it queues the removal of the last saved mark, a new change
+        # that empties the redo list and the discarded marks with it (the
+        # undo rig, W32-W36), as any other new change does.
+        it = "it" if n == 1 else "them"
         if not V.pdfpane_modal(
                 self.tab().buffer_id(), sublime.ok_cancel_dialog,
                 "Discard %d unsaved mark%s?\n\nThe document is not touched. "
-                "ctrl+z puts %s back."
-                % (n, "" if n == 1 else "s", "it" if n == 1 else "them"),
+                "ctrl+y puts %s back%s, until your next change (ctrl+z "
+                "counts as one)."
+                % (n, "" if n == 1 else "s", it,
+                   "" if n == 1 else ", one per press"),
                 "Discard"):
             return
         viewer.drop_pending()
         sublime.status_message("PdfPane: discarded %d unsaved mark%s -- "
-                               "ctrl+z puts %s back"
-                               % (n, "" if n == 1 else "s",
-                                  "it" if n == 1 else "them"))
+                               "ctrl+y puts %s back"
+                               % (n, "" if n == 1 else "s", it))
 
 
 # What the last right-click was over, per view.
@@ -6997,8 +7002,8 @@ class PdfPaneRemoveHereCommand(PdfPaneBase):
     """Right-click an annotation, choose this, and it goes on the next save.
 
     Only annotations already in the file: an unsaved one is taken back with
-    ctrl+z or with "Discard unsaved changes", neither of which touches the
-    document.
+    ctrl+z or with "Discard unsaved changes" (ctrl+y puts either back),
+    neither of which touches the document.
     """
 
     def want_event(self):

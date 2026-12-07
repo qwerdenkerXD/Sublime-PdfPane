@@ -25521,6 +25521,85 @@ def _(route, order):
           and after == "", repr((kept, before, after)))
 
 
+#: The command each key a line can name runs in a PdfPane tab.
+KEY_RUNS = {"ctrl+z": lambda: P.PdfPaneUndoMarkCommand,
+            "ctrl+y": lambda: P.PdfPaneRedoMarkCommand}
+
+
+@row(1597, [(1, "the key it names"), (2, "the key it names"),
+            (1, "ctrl+z first")])
+def _(n, then):
+    """The undo rig's W32-W36 (class 1, a lying line; master too): Discard's
+    dialog and its bar line said "ctrl+z puts it back". A ctrl+z after a
+    Discard queues the removal of the last mark saved this session -- a new
+    change, which empties the redo list and the discarded marks with it.
+    Both name ctrl+y now. "the key it names": the row does what they say --
+    the key they name, once per discarded mark, brings every one back, and
+    the mark saved before stays saved. "ctrl+z first": the dialog's warning
+    holds both ways -- it says ctrl+z counts as a change, and after one,
+    ctrl+y brings back nothing discarded. Revert: the old text, ctrl+z in
+    both (every arm red)."""
+    tag = "row 1597 (Discard of %d, %s)" % (n, then)
+    path = copy_of("discard key %d %s.pdf" % (n, then.replace("+", "")),
+                   SMALL)
+    view, viewer = open_tab(path)
+    mark(viewer)
+    ctrl_s(view)                        # a mark saved this session: `made`
+    saved = list(viewer.made)
+    for index in range(n):
+        y = ELSEWHERE[1] + 30.0 * index
+        viewer.add_pending(R.PageAnnotation(
+            0, "Highlight", [(ELSEWHERE[0], y, ELSEWHERE[2], y + 12.0)], "",
+            V.HIGHLIGHT_COLOUR))
+    dropped = [m.annot for m in viewer.pending]
+    asked = []
+    real_dialog = sublime.ok_cancel_dialog
+
+    def dialog(text, *args, **kwargs):
+        asked.append(text)
+        return True
+    sublime.ok_cancel_dialog = dialog
+    try:
+        del STATUS[:]
+        P.PdfPaneDropPendingCommand(view).run(None)
+        said = list(STATUS)
+    finally:
+        sublime.ok_cancel_dialog = real_dialog
+    # The key each text says puts them back ("ctrl+? puts ... back").
+    named = sorted({key for text in asked + said
+                    for key in re.findall(r"(ctrl\+\w) puts", text)})
+    if then == "ctrl+z first":
+        P.PdfPaneUndoMarkCommand(view).run(None)
+        for _ in range(n + 1):
+            P.PdfPaneRedoMarkCommand(view).run(None)
+    else:
+        for _ in range(n):
+            if len(named) == 1:
+                KEY_RUNS[named[0]]()(view).run(None)
+    back = [m.annot for m in viewer.pending]
+    print("%s: asked %r; said %r; the key named %r; pending after it %r; "
+          "made %d (was %d)" % (tag, asked, said, named,
+                                [(m.op, m.annot.kind) for m in viewer.pending],
+                                len(viewer.made), len(saved)))
+    named_y = (len(saved) == 1 and len(asked) == 1 and len(said) == 1
+               and named == ["ctrl+y"])
+    if then == "ctrl+z first":
+        check("%s: the dialog says ctrl+z counts as a change, and after "
+              "one no discarded mark comes back" % tag,
+              named_y and "ctrl+z counts as one" in asked[0]
+              and not any(a is b for a in dropped for b in back)
+              and [m.op for m in viewer.pending] == ["remove"],
+              repr((asked, said, named, back)))
+        return
+    check("%s: the dialog and the bar name ctrl+y, and it puts back every "
+          "discarded mark, the saved one still saved" % tag,
+          named_y and all(any(a is b for b in back) for a in dropped)
+          and len(back) == n
+          and all(m.op == "add" for m in viewer.pending)
+          and viewer.made == saved,
+          repr((asked, said, named, back, viewer.made)))
+
+
 # ------------------------------------------------------------------- run
 
 def capture(fn):

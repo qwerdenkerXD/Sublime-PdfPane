@@ -98,10 +98,13 @@ position.
   It is *not* in the file yet: the mark is painted green on the page, the
   tab goes modified, and `ctrl+s` is what puts it in the document — at which
   point it is drawn from the file and turns yellow. `ctrl+z` and `ctrl+y`
-  walk back and forth through everything you have done, including marks
-  saved this session, where undo queues their removal rather than pretending
-  the file never changed. Every write is an append, so the document you had
-  is still at the head of the document you get.
+  walk back and forth through what you have done since the last save, and
+  `ctrl+z` goes on into marks saved this session, where undo queues their
+  removal rather than pretending the file never changed; a save that writes
+  ends what `ctrl+y` can put back. The context menu's *Discard … unsaved
+  changes* is put back with `ctrl+y`, not `ctrl+z`, and only until your next
+  change. Every write is an append, so the document you had is still at the
+  head of the document you get.
 
   A mark is named by its object in the file, never by its text or its
   place, so a save changes exactly the marks you changed. **If another
