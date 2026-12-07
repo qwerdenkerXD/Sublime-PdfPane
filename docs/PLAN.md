@@ -190,6 +190,8 @@ close(); it now takes the pages drawn before it.
 
 **The gate** (9142c52, `fwd-clamp/blogs/perf2fix-gate2`): suite OK (2114), 73 probes, 0 failing, NOT RUN 0, tmp
 left 14. (The run before it, `perf2fix-gate` on 637d173, failed only shrink_probe's read after close.)
+Round 2's gate (f7fa4d5, `fwd-clamp/blogs/perf2fix-r2-gate`): suite OK (2115), 73 probes, 0 failing, NOT RUN 0,
+tmp left 14.
 
 **Left:** the rig re-check of item 3 with the ready `p2-exit-win` job (no mutool.exe after the exit), the
 coordinator's.
