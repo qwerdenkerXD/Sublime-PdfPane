@@ -344,17 +344,50 @@ one, as it is when he presses in it (a fixture's shape, not the product); the ne
 clone_inventory.
 
 **Open.**
-- The rig rows, his eye first (docs/VERIFY.md section 26): RQ10 (the row, a greyed row, the PDF arriving beside the
-  .tex), RQ11 (PdfPane off: anything drawn for the caption-less row? default: no boot stand-in; design change 12 if a
-  row shows), RQ12 (the gesture on release: `{x, y}`, no split under the button, Default's ctrl+shift press, an
-  unfocused pane), RQ13 (a trailing separator), RQ15 (a row enabled at the opening and refused at the click), RQ17
-  (a transient .tex), RQ6b (a fixed zoom wider than the half pane). RQ16 (`&` and `_` on Linux and macOS) belongs to
-  the other-platform phase, before 1.0. N2 (a native Windows synctex on a PDF inside WSL) stays open (RQ7).
+- His eye, RQ10 (docs/VERIFY.md section 26): the row, a greyed row, the PDF arriving beside the .tex -- clips ready
+  in `~/.claude-scratch/pdfpane/openinpdf/rig2/clips/` (M1, M2, M8, M9). RQ16 (`&` and `_` on Linux and macOS)
+  belongs to the other-platform phase, before 1.0. N2 (a native Windows synctex on a PDF inside WSL) stays open (RQ7).
+  The other rig rows are answered (*The rig's answers*, below).
 - **Q6** (LaTeXYZ's .tex context rows): open. The default is built: our row at the top, no id. If LaTeXYZ's rows
   name the same act, the answer changes only the caption's words or the row's place (`Context.sublime-menu`, and
   `description()`), not the command.
 
-## A closed tab lets go: its stores at the close, its readers at the close and the exit (perf2)  *(built 2026-12-07, branch `perf2fix`)*
+### The rig's answers, and the stand-in  *(2026-12-08, branch `openinpdf-2` on e5c2038)*
+
+The dev rig answered the open RQs on the build e91886a, 4215 and (RQ11, RQ12, RQ13, RQ15) 4213 too:
+`~/.claude-scratch/pdfpane/openinpdf/rig2.md`.
+
+- **RQ11, MEASURED: a row IS drawn while core's import failed.** Sublime drew a GREYED "Pdf Pane Forward Search"
+  (the command's name, title-cased) as the first row of every text view's menu, a .py included; with PdfPane in
+  `ignored_packages` nothing shows. So the design's change 12 (S8) is built: boot.py exports a stand-in
+  `PdfPaneForwardSearchCommand` (`_forward_stand_in`) whose `is_visible` and `is_enabled` are False in every view and
+  for every argument, only while core's import gave no command of that name -- Sublime resolves two classes of one
+  name by load order, so the stand-in never stands beside core's. It goes into `_exported`, so the next run and an
+  unload take it off like core's classes. Row: boot_probe `forward-stand-in` (core broken at a start: exactly one
+  `pdf_pane_forward_search`, boot's, hidden and disabled in a .py and a .tex with the menu's arguments and the key's;
+  healed by a fixed core and a reload: exactly one, core's; off: none). Reverts, each red: no stand-in (`if False:`,
+  the first two checks); the stand-in always (`if True:`, the healed check: two classes of one name); its
+  `is_visible` True (the hiding check).
+- **RQ12, MEASURED (declared, class 3, his "release" decision's consequences):**
+  - **X-GESTURE-RELEASE:** the gesture runs on release and searches the line under the RELEASE position, so a
+    ctrl+shift drag searches where it ends, not where it began (G2: pressed on line 40, released on 50, line 50
+    searched). Nothing runs under the held button; Default's ctrl+shift press does not run (the User entry replaces
+    it), so the caret stays.
+  - **X-GESTURE-UNFOCUSED:** a ctrl+shift+click into a group that is not focused runs with the OTHER view still
+    active (unlike a right click, RQ9, a mousemap "command" does not focus the pane first): the clicked line is
+    searched, but the source is not active, so there is no join (S5) and the PDF opens in the focused group, in front
+    of its file (G3). Example.sublime-mousemap's comment and README say both.
+- **RQ13:** no separator leaks onto a .py, and the bare row already gets Default's separator below it: none is added.
+- **RQ15:** the files changing while the menu is open (the click's is_enabled False): the menu closes, nothing runs,
+  nothing is said -- D6 as declared.
+- **RQ17:** a side-bar preview (semi-transient) right-clicked or searched by key is the active view, the PDF joins
+  right of it and the preview stays a preview; a Goto Anything preview is committed by the right click before the
+  first menu call, and the key goes to the overlay's input (nothing runs).
+- **RQ6b, MEASURED:** with a fixed zoom wider than the half pane the band's x can be out of sight after the join
+  (Z2: 67 of 602 px visible, the reader x at the far right): reveal_rect sets y only and keeps his x, as built (the
+  spec's default). Recorded, not changed: whether the landing should bring x into sight is his question.
+
+: its stores at the close, its readers at the close and the exit (perf2)  *(built 2026-12-07, branch `perf2fix`)*
 
 **What and why.** The perf2 measurements (`~/.claude-scratch/pdfpane/perf2/findings.md`, "FINAL rig results", dev
 rig 4215 and headless, master 843a078), items 2, 3 and 4.

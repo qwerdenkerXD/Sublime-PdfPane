@@ -173,9 +173,49 @@ def _import_core():
         return None, {}, error
 
 
+#: The command Context.sublime-menu names for a .tex's row ("Show this
+#: line in main.pdf"): core's class, or boot's stand-in (_forward_stand_in).
+FORWARD_COMMAND = "PdfPaneForwardSearchCommand"
+
+
+def _forward_stand_in():
+    """A `PdfPaneForwardSearchCommand` that hides everywhere, for a run whose
+    core did not import (openinpdf design rev 3, change 12, S8).
+
+    Context.sublime-menu's entry has no caption (its description() names
+    the PDF per file), so with no command behind it Sublime draws a GREYED
+    "Pdf Pane Forward Search" as the first row of every text view's menu,
+    a .py included (rig RQ11, 4215 + 4213, 2026-12-07); with PdfPane in
+    ignored_packages nothing shows. This one answers is_visible False in
+    every view, so the menu, the palette and a key all leave it alone.
+
+    Exported only while core gave no command of that name: Sublime resolves
+    two classes of one name by load order, so the stand-in and core's
+    never stand side by side (`_exported` takes both kinds off at the next
+    run and at an unload)."""
+
+    class PdfPaneForwardSearchCommand(sublime_plugin.TextCommand):
+        def want_event(self):
+            return True
+
+        def is_visible(self, **_args):
+            return False
+
+        def is_enabled(self, **_args):
+            return False
+
+        def run(self, edit, **_args):
+            pass
+
+    return PdfPaneForwardSearchCommand
+
+
 _core, _plugins, _error = _import_core()
 globals().update(_plugins)
 _exported = list(_plugins)
+if FORWARD_COMMAND not in _plugins:
+    globals()[FORWARD_COMMAND] = _forward_stand_in()
+    _exported.append(FORWARD_COMMAND)
 #: The module objects of this generation, by identity: an unload forgets
 #: these and nothing else.
 _generation = list(_core_modules().values())

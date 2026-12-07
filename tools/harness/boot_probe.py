@@ -62,6 +62,7 @@ ROWS = [
     ("stuck-nocore", "pass"),
     ("start-raises", "pass"),
     ("core-broken-at-start", "pass"),
+    ("forward-stand-in", "pass"),
     ("saving-rebuild", "pass"),
     ("rv-waiter-in-gap", "pass"),
     ("rv-waiter-in-gap-windows", "pass"),
@@ -1157,7 +1158,7 @@ MIXIN_PLANT = ("class PdfPaneListener(sublime_plugin.EventListener):\n",
 print("order:", "4213 py314 (pop, then hook)" if ORDER == "314"
       else "py33/py38 (hook, then del)")
 if ROUTE in ("core-broken-at-start", "y-nocore-foreign",
-             "stuck-nocore-start"):
+             "stuck-nocore-start", "forward-stand-in"):
     plant("core/layout.py", *BROKEN)            # before the first load
 if ROUTE == "stuck-restart":
     # Restored from the last session (a hot-exit restart: a new plugin
@@ -1195,7 +1196,7 @@ if ROUTE == "y-nocore-foreign":
 sublime_plugin.reload_plugin(PKG + ".boot")      # the one top-level .py
 sublime_plugin.on_api_ready()
 if ROUTE not in ("core-broken-at-start", "y-nocore-foreign",
-                 "stuck-nocore-start"):
+                 "stuck-nocore-start", "forward-stand-in"):
     check("start: both tabs get a Viewer", settle(loaded))
     check("start: one guard listener, from core",
           listeners() == [PKG + ".core.pdfpane"], listeners())
@@ -1949,6 +1950,50 @@ elif ROUTE == "core-broken-at-start":
     reload_boot()
     check("fixed: given back and rebuilt", given_back(TAB1, P1)
           and given_back(TAB2, P2) and settle(loaded))
+
+elif ROUTE == "forward-stand-in":
+    # openinpdf change 12 (S8; rig RQ11, 4215 + 4213): with core's import
+    # failed, Context.sublime-menu's caption-less entry named no command
+    # and Sublime drew a greyed "Pdf Pane Forward Search" first in EVERY
+    # text view's menu. boot.py exports a stand-in that hides everywhere,
+    # only while core gave no command of that name: never beside core's.
+    def forwards():
+        return [c for c in command_classes()
+                if command_name(c) == "pdf_pane_forward_search"]
+
+    def hides(cls):
+        """is_visible and is_enabled False in a .py, a .tex, by the menu's
+        arguments (in_menu, an event) and by the key's (none)."""
+        answers = []
+        for name in ("t.py", "main.tex"):
+            command = cls(View(None, os.path.join(FILES, name)))
+            event = {"x": 1.0, "y": 1.0, "text_point": 0}
+            answers += [command.is_visible(), command.is_enabled(),
+                        command.is_visible(event=event, in_menu=True),
+                        command.is_enabled(event=event, in_menu=True)]
+        return not any(answers), answers
+
+    check("stand-in: core broken at a start, no core", live() is None)
+    found = forwards()
+    hidden = hides(found[0]) if len(found) == 1 else (False, None)
+    check("stand-in: exactly one pdf_pane_forward_search, boot's own",
+          len(found) == 1 and found[0].__module__ == PKG + ".boot",
+          [(c.__module__, c.__qualname__) for c in found])
+    check("stand-in: it hides in every view (a .py, a .tex; the menu's "
+          "arguments and the key's)", hidden[0], hidden[1])
+    plant("core/layout.py", BROKEN[1], BROKEN[0])
+    edit_boot("fixed")
+    reload_boot()
+    found = forwards()
+    core = live()
+    check("healed: exactly one pdf_pane_forward_search, core's; the "
+          "stand-in gone",
+          core is not None and len(found) == 1
+          and found[0] is core.pdfpane.PdfPaneForwardSearchCommand,
+          [(c.__module__, c.__qualname__) for c in found])
+    off()
+    check("off: no pdf_pane_forward_search registered", forwards() == [],
+          [(c.__module__, c.__qualname__) for c in forwards()])
 
 elif ROUTE == "saving-rebuild":
     # D-4'' and D-4''' within one generation: a keyed tab with no Viewer

@@ -34,7 +34,7 @@ left, each answerable by a run of that rig (`../PdfPane-Rig`, frozen since
 2026-10-14) on its clean profile once its next build step (stage 1b) is in.
 Its first batch (2026-10-10) answered five, narrowed two, and found that a PDF
 tab never wears a project's scheme. Boxes marked [dev rig] are the dev rig's
-(`../PdfPane-DevRig`), the small rig agents drive while building: 40 are
+(`../PdfPane-DevRig`), the small rig agents drive while building: 34 are
 open, and Copy ▸ Image's jobs ran on it.
 Skip them in a sitting; a run that settles one moves it to
 *Answered* like any tick. Section 2 is gone from this list: it was a design
@@ -1329,8 +1329,11 @@ PLAN, *Undo, the quick three*. Headless only: no harness models Sublime's key di
 
 ## 26. Show this line in main.pdf — new, 2026-12-07
 
-PLAN, *Show this line in main.pdf* (design `~/.claude-scratch/pdfpane/openinpdf/design.md`, rev 3). Headless only so
-far: no rig run of the build yet. A .tex with `main.pdf` and `main.synctex.gz` beside it (pdflatex -synctex=1).
+PLAN, *Show this line in main.pdf* (design `~/.claude-scratch/pdfpane/openinpdf/design.md`, rev 3). The dev rig ran
+the build (`~/.claude-scratch/pdfpane/openinpdf/rig2.md`); its answers are in *Answered*. What is left is your eye:
+the clips are ready in `~/.claude-scratch/pdfpane/openinpdf/rig2/clips/` (M1 the row, M2 greyed, M8 the click with
+the PDF not open, M9 hidden behind the .tex). A .tex with `main.pdf` and `main.synctex.gz` beside it (pdflatex
+-synctex=1).
 
 - [ ] **RQ10, the row**: right-click a line of the .tex. **Looks like:** "Show this line in main.pdf" at the top of
       Sublime's menu, above "Show Unsaved Changes…" and Cut; in a `.py` nothing of PdfPane's.
@@ -1344,19 +1347,6 @@ far: no rig run of the build yet. A .tex with `main.pdf` and `main.synctex.gz` b
       line in main.pdf -- it has no SyncTeX data", and it cannot be clicked. With no PDF at all: no row.
 - [ ] **The name**: a `pdf_pane_pdf` of `build/main.pdf`, then of a PDF on another drive. **Looks like:**
       "Show this line in build/main.pdf", then the whole path (cut with "…" past 60 characters, the file name whole).
-- [ ] [dev rig] **RQ11**: PdfPane disabled (`ignored_packages`), right-click a .tex. Is anything drawn for the
-      caption-less row (an empty line)? Default: nothing; if a row shows, design change 12 (a boot.py stand-in).
-- [ ] [dev rig] **RQ12, the gesture** (Example.sublime-mousemap pasted): ctrl+shift+click a line. Does the command
-      run on release with `{x, y}`, does the pane split only after the button is up, does Default's ctrl+shift press
-      still move the caret, and on a pane without the focus does the press focus it first (so the join applies)?
-      Until this answers, the Example's comment and README's "it searches the line you clicked" rest on the press's
-      measured `{x, y}` (RQ8), not the release's; the comment says so.
-- [ ] [dev rig] **RQ13**: `[row, separator]` on a .py: is a separator drawn? Default: no separator.
-- [ ] [dev rig] **RQ15**: the row enabled at the opening, the sidecar deleted before the click: does the menu close
-      silently or stay open? Default: D6 (nothing runs).
-- [ ] [dev rig] **RQ17**: a transient .tex (a side-bar preview, Goto Anything's preview) right-clicked or searched by
-      key: does the menu run in it, is it the active view, where does the new PDF go, does the preview stay?
-- [ ] [dev rig] **RQ6b**: a fixed zoom wider than the half pane: does the band's x stay in sight after the join?
 - [ ] **RQ16, the other-platform phase (before 1.0)**: on Linux (GTK) and macOS, a PDF named `a&b_c.pdf`: does the
       row show `&` and `_` literally (they do on Windows, 4215 + 4213)?
 
@@ -1551,6 +1541,12 @@ in `docs/PLAN.md`; this is only an index so nothing looks unasked.
 | C6 on the build (the dev rig, 96ecb13, 2026-11-24, 38 runs alternating with master a743db1, 4215 + 4213, a loaded machine)? | **Yes** -- R-C6-1 pgfmanual: links push 13-21 ms (master 409-643), zoom html 39-51 ms (330-491), the hold after a reload 0-49 ms (1.8-2.1 s), after a zoom 449-621 ms (1.6-2.3 s), three single-run misses under load reported, not judged; R-C6-2 big20k within +-10 % or cheaper; R-C6-3 0 CHECK/census failures, extents equal to master's in 49 groups; R-C6-4 a far page before its raster shows 0 bands and 0 anchors (master: hits and 23-48 anchors on blank paper), then raster, bands and anchors in ONE push, the cap line 'at most 500 of them marked', the pending mark on an evicted page shown; R-C6-5 real link presses follow in the tab and a Split View clone, both builds. Record: PLAN's *A page's bands come with its picture (C6)*. |
 | A reload to a shorter PDF on the build (the dev rig, 12aef6d, 2026-11-24, 4 runs, 4215 x3 + 4213, master d27ee22 as the control x3)? | **Yes** -- no 'could not render' on the bar or the console, no 'Page X / N' with X > N in the status log, the clip's bar only 'Page 8 / 63  100%' then 'Page 5 / 5  100%'; the control shows both lies in 3 of 3 ('Page 8 / 5' logged; 'could not render pages 6, 7, 9, 10' 339-374 ms on the clip); a page mutool really refuses (verify.pdf 65-69, page 5) still says 'could not render page 5' and 'this page could not be drawn'. A bar change shorter than a frame can be missing from the clip, so the status log answers too. Record: `~/.claude-scratch/pdfpane/shrink/rig/README.txt`; PLAN's *A reload to a shorter PDF says nothing about the pages it lost*. |
 | The budget holds the prefetch on the build (the dev rig, 8faa705, 2026-11-25, 23 runs, master 12aef6d beside)? | **Yes**, RG-1 to RG-6 -- idle 0 renders on every arm; the clone at 128 turns onto a drawn page in either view; at budget 0 every turn waits exactly one render (0.87-1.09 s; the row's bar against master's lucky in-flight batch was the spec's error, L6). Record: `~/.claude-scratch/pdfpane/budget/rig2/README.txt`; PLAN's *The budget holds the prefetch (S1)*, *Rig*. |
+| [dev rig] RQ11, PdfPane off or core's import failed (the build e91886a, 2026-12-07, 4215 + 4213)? | **A row IS drawn when core did not import**: a greyed "Pdf Pane Forward Search" first in every text view's menu, a .py included; with PdfPane in `ignored_packages`, nothing. So the boot.py stand-in (design change 12) is built. Record: `openinpdf/rig2.md` (runs oip2-off 231241, 4213 233244); PLAN's *The rig's answers, and the stand-in*. |
+| [dev rig] RQ12, the Example gesture on `"command"` (e91886a, 4215 + 4213)? | Runs on release with `{button, x, y}`; nothing under the held button; Default's ctrl+shift press does not run (the caret stays); it searches the RELEASE position's line (a drag: where it ends); on an unfocused group it runs with the other view active -- no join, the PDF opens in the focused group. Declared (X-GESTURE-RELEASE, X-GESTURE-UNFOCUSED). Record: `openinpdf/rig2.md` (oip2-gesture 231425, 4213 233425); PLAN, same section. |
+| [dev rig] RQ13, `[row, separator]` on a .py (e91886a, 4215 + 4213)? | No leak (pixel-identical with no entry), and the bare row already gets Default's separator below it: none added. Record: `openinpdf/rig2.md` (oip2-menu 230804, 4213 233601). |
+| [dev rig] RQ15, the row enabled at the opening and refused at the click (e91886a, 4215 + 4213)? | The menu closes, nothing runs, nothing is said: D6 as declared (a probe row and the real build, the sidecar renamed while the menu was open). Record: `openinpdf/rig2.md` (oip2-menu 230804, 4213 233601). |
+| [dev rig] RQ17, a transient .tex as the source (e91886a, 4215)? | A side-bar preview is the active view by menu and key, the PDF joins right of it and the preview stays a preview; a Goto Anything preview is committed by the right click, and the key goes to the overlay (nothing runs). Record: `openinpdf/rig2.md` (oip2-transient 231920, oip2-transient-click 232055). |
+| [dev rig] RQ6b, a fixed zoom wider than the half pane (e91886a, 4215)? | The band's x can be out of sight after the join (67 of 602 px visible with the reader at the far right): reveal_rect keeps his x, as built. A question for him, in PLAN. Record: `openinpdf/rig2.md` (oip2-zoom 231600). |
 
 ## Standing platform facts
 

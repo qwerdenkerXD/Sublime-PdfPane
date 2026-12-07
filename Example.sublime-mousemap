@@ -5,11 +5,14 @@
 // ctrl+shift+click in a .tex jumps the PDF to the line you clicked; opens
 // it or brings it beside the .tex. macOS: replace "ctrl" with "super".
 //
-// It runs on RELEASE ("command", not "press_command") and searches the
-// line you clicked, so the pane never splits while the button is still
-// held. (That a release hands the command the click's position is not yet
-// measured on the rig, RQ12; a press did, with x and y.) The right-click
-// row "Show this line in main.pdf" does the same without a mouse map.
+// It runs on RELEASE ("command", not "press_command"), so the pane never
+// splits while the button is still held, and it searches the line under
+// the pointer WHEN YOU LET GO: a ctrl+shift drag searches where it ends,
+// not where it began (rig RQ12, 4215 + 4213). The click does not focus the
+// .tex's pane first: in a .tex of a group that is not focused, the PDF
+// opens in the focused group, in front of its file, instead of beside the
+// .tex. Click into the .tex once first, or use the right-click row "Show
+// this line in main.pdf", which does the same without a mouse map.
 //
 // It is NOT shipped active, because Sublime binds ctrl+shift+button1 to
 // "add to selection and extend" and PdfPane does not take a gesture from

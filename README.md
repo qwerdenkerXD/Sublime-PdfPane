@@ -715,9 +715,12 @@ Nothing is bound outside a PdfPane tab, so forward search has no default key
 and no default mouse gesture: the right-click row above is the default way.
 Sublime already uses `ctrl+shift+click` for "add to selection and extend",
 and PdfPane does not take that from you inside someone else's file type.
-`Example.sublime-mousemap` has the gesture ready to paste; it searches the
-line you clicked, and runs when you let go of the button. Or bind a key,
-which searches the caret's line:
+`Example.sublime-mousemap` has the gesture ready to paste; it runs when you
+let go of the button and searches the line under the pointer then (a drag
+searches where it ends). It does not focus the pane it clicks: in a `.tex`
+whose group is not the focused one, the PDF opens in the focused group,
+in front of its file, rather than beside the `.tex`. Or bind a key, which
+searches the caret's line:
 
 ```json
 { "keys": ["ctrl+alt+j"], "command": "pdf_pane_forward_search",
