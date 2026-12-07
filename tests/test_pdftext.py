@@ -894,6 +894,35 @@ class TestTheParseStepsAside(unittest.TestCase):
         slept, reads = self.gate(5, (self.OTHER,), (self.OTHER,))
         self.assertEqual((len(slept), reads), (2, 2))
 
+    def test_t10_a_check_leaves_no_cycle(self):
+        """perf2 item 2: the frames a check reads include the checking
+        frame itself, and kept in the local its closure reads they made a
+        cycle at every check -- holding the parse's frames, its decoded
+        chunk, its pages and its Viewer until a collection (measured
+        headless: a chunk and its pages alive after the close,
+        close_memory_probe M2). A check leaves no garbage for the
+        collector. Revert: courtesy() without its `del frames`."""
+        import gc
+        done = []
+        saved = pdftext._next_check
+
+        def check():
+            pdftext._next_check = 0.0
+            pdftext.courtesy()              # main thread deferred to: reads
+            done.append(1)
+        gc.collect()
+        gc.disable()
+        try:
+            thread = threading.Thread(target=check)
+            thread.start()
+            thread.join()
+            found = gc.collect()
+        finally:
+            gc.enable()
+            pdftext._next_check = saved
+        self.assertEqual(done, [1])
+        self.assertEqual(found, 0, "a check left cyclic garbage")
+
     def test_t5_defer_to_replaces_the_set_once(self):
         with mock.patch.object(pdftext, "_DEFER_TO", frozenset((1,))):
             before = pdftext._DEFER_TO

@@ -613,7 +613,12 @@ def courtesy():
     defer = _DEFER_TO
     if threading.get_ident() not in defer:
         frames = sys._current_frames()
-        if any(t in frames for t in defer):
+        busy = any(t in frames for t in defer)
+        # The frames hold this one: kept, they made a cycle at every check,
+        # and with it the parse's frames -- its chunk, its pages, its
+        # Viewer -- alive until a collection (perf2 item 2).
+        del frames
+        if busy:
             time.sleep(YIELD_SLEEP)
     _next_check = _clock() + YIELD_EVERY
 

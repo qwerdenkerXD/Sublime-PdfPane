@@ -8385,6 +8385,8 @@ class TestTheSheetIsAMemoInput(unittest.TestCase):
                      "cannot keep",
         "_retire_previous": "the previous build's rasters go where nothing "
                             "redraws them: changed, gone, a failed reload",
+        "_drop_stores": "close(): every raster goes with the closed "
+                        "Viewer's stores (perf2 item 2)",
     }
 
     @classmethod

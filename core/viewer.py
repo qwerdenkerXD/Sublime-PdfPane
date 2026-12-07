@@ -6293,6 +6293,36 @@ class Viewer:
         # And its copy job, if it holds the one slot: nothing is written for
         # a Viewer that is gone (design v4 3.7).
         _drop_copy_job(self)
+        # Last, the document's big stores, once nothing above reads them.
+        self._drop_stores()
+
+    def _drop_stores(self):
+        """close()'s last step (perf2, item 2): the big per-document stores
+        go at the close -- the index, the line boxes, the links, the find's
+        rects and Find All's store, the rasters and their html. A closed
+        Viewer is cyclic garbage until a full collection, which an idle
+        host may not run for long: measured headless on pgfmanual (843a078),
+        41.4 MB of Python objects alive after the close, the index and the
+        links almost all of it.
+
+        Each is REBOUND to an empty container of its kind, never None and
+        never cleared in place: a thread still holding the old one reads it
+        whole, and a late reader of the closed Viewer finds nothing to trip
+        on. Nothing writes them again: every delivery asks _closed or a
+        generation that close() moved. The marks (pending, made, undone,
+        ...), the annotations read, the outline, the layout and the search
+        session stay: small, and a hand-over or a carry may read them."""
+        self.index_probes = {}
+        self.line_boxes = {}
+        self.text_rects = {}
+        self._list_store = {}
+        self.links_by_page = {}
+        with self.cond:
+            self.cache = {}
+            self.stale = {}
+            self.previous = {}
+            self._html = {}
+        self._spacer_html = {}
 
     def _erase_through_the_buffer(self):
         """The ONE place in core/ that erases the pages' key (I1 at
