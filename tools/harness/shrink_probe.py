@@ -187,6 +187,9 @@ def shrink(replacement, editor, inflight=False):
         tick(v)
     seen = (v, backend.calls[call_mark:], BAR.log[bar_mark:],
             printed.getvalue()[console_mark:].splitlines())
+    # The pages drawn, read before the close: close() drops the rasters
+    # (perf2 item 2, Viewer._drop_stores).
+    v.drawn = sorted(v.cache)
     v.close()
     V.VIEWERS.pop(view.id(), None)
     return seen
@@ -229,7 +232,7 @@ try:
             check("%s: the bar ends on Page 5 / 5" % name,
                   shown and shown[-1] == (5, 5), repr(shown[-1:]))
             check("%s: and the new file's pages are drawn" % name,
-                  {3, 4} <= set(v.cache), repr(sorted(v.cache)))
+                  {3, 4} <= set(v.drawn), repr(v.drawn))
 
     # A batch of the old layout in flight across the reload (page 8, held
     # in the tool until the landing): its answer is stale, and silent.
