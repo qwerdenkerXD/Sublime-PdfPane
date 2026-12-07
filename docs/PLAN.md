@@ -114,16 +114,22 @@ nothing else. perf5 (`~/.claude-scratch/pdfpane/perf5/findings.md`, measured 202
 backend calls, master 5f1785a; editor route INFERRED from the headless runs plus the spawn correction) found:
 - big20k (20,000 pp): a new page 5.9 s (a1) and 7.0 s (a2); the first view 11.9 s and 15.5 s (own side 1.1 s); a
   find's hit page or a word copy 5.7-7.6 s; links 7.4-8.4 s; the full index ~31-38 min (INFERRED);
+- a search is not one call: the index is lazy (`_begin_index`; `pdftext.advance` answers PENDING until an indexed
+  hit lies ahead), so cross-side on big20k the nearest hit takes ~12-15 s, a far one minutes, and a "no match" or
+  Find All's count waits for the whole index, ~31-38 min (INFERRED from the per-call figures and the code; the
+  review of 5300150, which had said "several seconds for each find step");
 - pgfmanual (1,321 pp): the first view 2.1-2.5 s against 1.3-1.5 s own side; a new page 1.1 s against 0.6 s;
-- verify (70 pp): cross-side as fast as own side;
+- verify (70 pp), a new page: a1 145 ms, faster than its own side (the WSL mutool, 220 ms); a2 243 ms, slower than
+  its own side (the Windows mutool, 115 ms) -- wsl.exe's start (~140 ms a call), not the bridge;
 - the cells with Windows in them drifted ~1.4x since xside's 2026-12-03 (4.14 s -> 5.9 s, 5.18 s -> 7.0 s), cause
   not found, so a hard-coded second goes stale.
 
 **Built.** Both reading clauses now say that reading slows as the page count grows; that very long PDFs (many
-thousands of pages) wait several seconds for each new page, find step and word copy, and longer for the first
-page; and that short PDFs read about as fast (a1) / quickly (a2). They carry no figure; the figures live here. The
-save clauses are unchanged. T42' pins the words, and its reading rule is now "no digit in a reading sentence" (was
-"no MB"); notice_probe's T5''' and T26'' texts follow.
+thousands of pages) wait several seconds for each new page and word copy, longer for the first page, and that a
+search can take many minutes while PdfPane reads the whole PDF's text; and that short PDFs read about as fast (a1) /
+quickly (a2). They carry no figure; the figures live here. The save clauses are unchanged. T42' pins the words and
+the search clause (no "find step"), and its reading rule is now "no digit in a reading sentence" (was "no MB");
+notice_probe's T5''' and T26'' texts follow.
 
 ## Undo, the quick three: Discard names ctrl+y, the redo keys reach PdfPane, a removal says "removed"  *(built 2026-12-07, branch `undo-quick`)*
 

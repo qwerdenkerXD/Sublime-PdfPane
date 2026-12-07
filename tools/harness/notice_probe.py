@@ -282,8 +282,9 @@ def a1(pdf, version="1.28.5"):
         "Sublime waits for them: 2.3 s for a 1,300-page, 10 MB PDF, 5.4 s for "
         "a 50 MB one, 10 s for a 20,000-page one. Reading is about as fast "
         "for short PDFs, but slows as the page count grows: very long ones "
-        "(many thousands of pages) wait several seconds for each new page, "
-        "find step and word copy, and longer for the first page."
+        "(many thousands of pages) wait several seconds for each new page "
+        "and word copy, longer for the first page, and a search can take "
+        "many minutes while PdfPane reads the whole PDF's text."
         "\n\nInstall mutool inside Debian (see PdfPane's README), then "
         "restart Sublime. To choose another mutool: PdfPane: Choose the "
         "tools\u2026." % (pdf, version))
@@ -601,8 +602,9 @@ A2_TEXT = (
     "back, and Sublime waits for it: about 2 s for a 50 MB PDF and 7 s for "
     "200 MB (measured 2026-10-20). Short PDFs read quickly, but reading "
     "slows as the page count grows: very long ones (many thousands of pages) "
-    "wait several seconds for each new page, find step and word copy, and "
-    "longer for the first page.\n\nInstall mutool for "
+    "wait several seconds for each new page and word copy, longer for the "
+    "first page, and a search can take many minutes while PdfPane reads the "
+    "whole PDF's text.\n\nInstall mutool for "
     "Windows (see PdfPane's README), then restart Sublime. To choose another "
     "mutool: PdfPane: Choose the tools\u2026.")
 shown, view = landing_boxes({None: (UBUNTU, [ABSENT_WIN, FOUND_UBU])},

@@ -8062,12 +8062,17 @@ class TestToolTexts(unittest.TestCase):
         at all: the cost follows the page tree, not the size, and drifts
         (perf5 2026-12-08: a 20,000-page PDF's new page 4.14 s on
         2026-12-03, 5.9 s now; its first view 11.9-15.5 s), so it says
-        what grows, not by how much. W1's figures (rig 2026-10-20,
+        what grows, not by how much. A search is not one step: the index
+        is lazy (pdftext.advance answers PENDING until an indexed hit lies
+        ahead), so a "no match" or Find All's count waits for the whole
+        PDF's text, ~31-38 min on 20,000 pages cross-side -- both boxes
+        say a search can take many minutes. W1's figures (rig 2026-10-20,
         50 MB 1.98-2.08 s, 200 MB 7.02-7.38 s) are STALE until OPEN-W1T:
         they carry their date in the text, and this row pins only that
         they do -- not that they are current. B's paragraph is POPPLER_LOST
-        itself (DRY). Revert: a figure in a reading clause, or the W1
-        clause without its date."""
+        itself (DRY). Revert: a figure in a reading clause, the search
+        clause dropped or back to "each find step", or the W1 clause
+        without its date."""
         self.assertEqual(renderer.A1_COST, (
             "Small PDFs save as fast with it (0.2 s for a 70-page PDF). "
             "Large ones save slower, because their saves cross the WSL "
@@ -8075,19 +8080,24 @@ class TestToolTexts(unittest.TestCase):
             "10 MB PDF, 5.4 s for a 50 MB one, 10 s for a 20,000-page one. "
             "Reading is about as fast for short PDFs, but slows as the page "
             "count grows: very long ones (many thousands of pages) wait "
-            "several seconds for each new page, find step and word copy, and "
-            "longer for the first page."))
+            "several seconds for each new page and word copy, longer for the "
+            "first page, and a search can take many minutes while PdfPane "
+            "reads the whole PDF's text."))
         self.assertEqual(renderer.A2_COST, (
             "Each save copies the PDF into WSL and back, and Sublime waits "
             "for it: about 2 s for a 50 MB PDF and 7 s for 200 MB (measured "
             "2026-10-20). Short PDFs read quickly, but reading slows as the "
             "page count grows: very long ones (many thousands of pages) wait "
-            "several seconds for each new page, find step and word copy, and "
-            "longer for the first page."))
+            "several seconds for each new page and word copy, longer for the "
+            "first page, and a search can take many minutes while PdfPane "
+            "reads the whole PDF's text."))
         self.assertTrue(renderer.A2_W1_SAVES.endswith(
             "(measured 2026-10-20)"))
         self.assertIn(renderer.A2_W1_SAVES, renderer.A2_COST)
         for text in (renderer.A1_COST, renderer.A2_COST):
+            self.assertIn("a search can take many minutes while PdfPane "
+                          "reads the whole PDF's text.", text)
+            self.assertNotIn("find step", text)
             for sentence in re.split(r"(?<=\.) (?=[A-Z])", text):
                 if "read" in sentence.lower():
                     self.assertNotRegex(sentence, r"\d")

@@ -8141,12 +8141,17 @@ WSL_CANNOT_REACH = "WSL cannot reach a PDF on a network share"
 #     save-async is not on master);
 #   a1 and a2 reading carry no figure: the cost grows with the page count
 #     and drifts (perf5 findings.md, 2026-12-08, PdfPane's own backend
-#     calls, the editor route: a 70-page PDF as fast as its own side; a
-#     1,321-page one's first view 2.1-2.5 s against 1.3-1.5 s; a 20,000-
-#     page one's first view 11.9 s (a1) and 15.5 s (a2), each new page,
-#     find step and word copy 5.7-7.6 s; a1's new page 4.14 s on
-#     2026-12-03, 5.9 s on 2026-12-08). PLAN.md "The cross-side reading
-#     cost" keeps the figures;
+#     calls, the editor route: a 70-page PDF's new page 145 ms with a1,
+#     faster than its own side's 220 ms, and 243 ms with a2, slower than
+#     its own side's 115 ms (wsl.exe's start, not the bridge); a 1,321-
+#     page one's first view 2.1-2.5 s against 1.3-1.5 s; a 20,000-page
+#     one's first view 11.9 s (a1) and 15.5 s (a2), each new page and
+#     word copy 5.7-7.6 s; a1's new page 4.14 s on 2026-12-03, 5.9 s on
+#     2026-12-08). A search waits for the lazy index chunk by chunk
+#     (pdftext.advance answers PENDING until an indexed hit lies ahead):
+#     the nearest hit ~12-15 s, a far one minutes, a "no match" or Find
+#     All's count the whole index, ~31-38 min (INFERRED from the per-call
+#     figures). PLAN.md "The cross-side reading cost" keeps the figures;
 #   a2 saves, WSL's mutool on a Windows PDF (W1, the copy in and back), rig,
 #     2026-10-20 (perf plan.md P6): 50 MB 1.98-2.08 s, 200 MB 7.02-7.38 s.
 #     STALE until OPEN-W1T re-measures them on the shipping build: they
@@ -8158,8 +8163,9 @@ A1_COST = (
     "for them: 2.3 s for a 1,300-page, 10 MB PDF, 5.4 s for a 50 MB one, "
     "10 s for a 20,000-page one. Reading is about as fast for short PDFs, "
     "but slows as the page count grows: very long ones (many thousands of "
-    "pages) wait several seconds for each new page, find step and word "
-    "copy, and longer for the first page.")
+    "pages) wait several seconds for each new page and word copy, longer "
+    "for the first page, and a search can take many minutes while PdfPane "
+    "reads the whole PDF's text.")
 #: W1's save figures, dated (OPEN-W1T).
 A2_W1_SAVES = ("about 2 s for a 50 MB PDF and 7 s for 200 MB (measured "
                "2026-10-20)")
@@ -8168,8 +8174,9 @@ A2_COST = (
     "Each save copies the PDF into WSL and back, and Sublime waits for it: "
     "%s. Short PDFs read quickly, but reading slows as the page count "
     "grows: very long ones (many thousands of pages) wait several seconds "
-    "for each new page, find step and word copy, and longer for the first "
-    "page." % A2_W1_SAVES)
+    "for each new page and word copy, longer for the first page, and a "
+    "search can take many minutes while PdfPane reads the whole PDF's "
+    "text." % A2_W1_SAVES)
 #: Box b's middle paragraph: POPPLER_LOST itself, and the marks.
 B_COST = ("Without mutool PdfPane cannot do %s, and cannot make or save "
           "marks." % ", ".join(POPPLER_LOST))
