@@ -97,6 +97,7 @@ def _install(ns):
     savenet.names_the_pdf = ns["_names_in_model"]
     savenet.identity_answer = ns["_identity_in_model"]
     ns["L"] = P.PdfPaneListener()
+    ns["on_generation"]()
 
 
 def restart():

@@ -1213,9 +1213,81 @@ def _identity_in_model(a, b, stat=None, windows=os.name == "nt"):
     return _identity_answer(a, b, stat, windows)
 
 
+# The dates PdfPane's flush script stamps: an addition's /M, and a note
+# edit's under the default and "claim" (writeNote). Both read the wall
+# clock, and /M has one-second steps. The VM's wall clock steps back about
+# 1.2 s every ~32 s, so two of them a wall second apart can read as one
+# (row 1527's flake, 2026-11-27; row 1541's, dbab278). A row whose verdict
+# needs a date to MOVE stamps the earlier one long ago (stamped_at), or
+# moves the flush's clock (next_second).
+FLUSH_DATES = ("a.setModificationDate(new Date());",
+               "when = pdfDate(new Date())")
+LONG_AGO = "new Date(Date.UTC(2001, 0, 1))"
+
+# The flush's clock: the wall clock plus FLUSH_AHEAD_MS, which only grows.
+# next_second() moves it NEXT_SECOND_MS on, in place of the wall second a
+# row used to sleep (time.sleep(1.2)) for its next date to differ from the
+# last: 2.5 s, so that even one 1.2 s step back of the wall clock in between
+# leaves the next date at least a second later. It is put into every flush
+# script as it is run (the backend's _run_js and _run_w1, on each generation:
+# reloads.install), so the probe's own patches of R._FLUSH_JS keep working
+# and a stamped_at block, whose stamps are no longer "now", stays as it is.
+FLUSH_AHEAD_MS = [0]
+NEXT_SECOND_MS = 2500
+
+
+def next_second():
+    """Every date the flush stamps from now on is NEXT_SECOND_MS later than
+    the wall clock would make it: one /M second on at least, as a wall
+    second's sleep was meant to give."""
+    FLUSH_AHEAD_MS[0] += NEXT_SECOND_MS
+
+
+def _ahead(script):
+    """`script` with each of FLUSH_DATES' "now"s FLUSH_AHEAD_MS on."""
+    if not FLUSH_AHEAD_MS[0]:
+        return script
+    later = "new Date(Date.now() + %d)" % FLUSH_AHEAD_MS[0]
+    for stamp in FLUSH_DATES:
+        script = script.replace(stamp, stamp.replace("new Date()", later))
+    return script
+
+
+# LOADING_PAINT_MS: the frame a load sleeps on its read's thread for the
+# bar to paint its final line (viewer._say_final), 100 ms per load, ~190 s
+# of a full run. 0 in every row but the ones that test that frame or the
+# loading line, which keep the product's own value (PAINT_ROWS).
+PAINT_ROWS = {268, 270, 1589, 1591, 1593}
+PRODUCT_PAINT_MS = V.LOADING_PAINT_MS
+PAINT_MS = [0]          # what each generation's LOADING_PAINT_MS is set to
+
+
+def on_generation():
+    """reloads.install's last step, on boot's generation and on every later
+    one: the flush's clock on its backend, and its loading frame."""
+    for name in ("_run_js", "_run_w1"):
+        real = getattr(R.MuPdfBackend, name)
+        if getattr(real, "flush_clock", False):
+            continue
+
+        def ahead(self, script, *args, _real=real, **kwargs):
+            return _real(self, _ahead(script), *args, **kwargs)
+        ahead.flush_clock = True
+        setattr(R.MuPdfBackend, name, ahead)
+    V.LOADING_PAINT_MS = PAINT_MS[0]
+
+
+def paint_for(number):
+    """Row `number`'s loading frame, on the live generation and each later
+    one it starts."""
+    PAINT_MS[0] = PRODUCT_PAINT_MS if number in PAINT_ROWS else 0
+    V.LOADING_PAINT_MS = PAINT_MS[0]
+
+
 # Every patch above on boot's generation (V._backend, sync_scheme off, the
 # counted Viewer.start, why_unwritable, IX's hold through the fake, Y's
-# platform gate, the own-name rule's folders, the identity's stat), and L.
+# platform gate, the own-name rule's folders, the identity's stat, the
+# flush's clock, the loading frame), and L.
 reloads.install(globals())
 _only_page_lines = savenet.only_page_lines   # a row may wrap it (177, 192)
 
@@ -21332,22 +21404,11 @@ def edit_mode(mode):
         settings.set("annotation_edit", kept[1] or "keep")
 
 
-# The dates PdfPane's flush script stamps: an addition's /M, and a note
-# edit's under the default and "claim" (writeNote). Both read the wall
-# clock, and /M has one-second steps. The VM's wall clock steps back about
-# 1.2 s every ~32 s, so two of them a time.sleep(1.2) apart can read as one
-# (row 1527's flake, 2026-11-27; row 1541's, dbab278). A row whose verdict
-# needs a date to MOVE stamps the earlier one long ago (stamped_at).
-FLUSH_DATES = ("a.setModificationDate(new Date());",
-               "when = pdfDate(new Date())")
-LONG_AGO = "new Date(Date.UTC(2001, 0, 1))"
-
-
 @contextlib.contextmanager
 def stamped_at(date_js=LONG_AGO):
     """Every date PdfPane's flush stamps inside the block (FLUSH_DATES) is
     `date_js` (a mujs Date expression): by default 2001-01-01, which no
-    later "now" can read as."""
+    later "now" can read as. (FLUSH_DATES: with next_second.)"""
     kept = R._FLUSH_JS
     script = kept
     for stamp in FLUSH_DATES:
@@ -21386,10 +21447,10 @@ def held(viewer, key):
 
 def edit_saved(view, viewer, key, text, landed=True, save=None):
     """PdfPane's own edit of (page, obj) to `text`, saved (by `save`, else
-    ctrl+s). The date has one-second steps: the sleep lets an edit move it.
+    ctrl+s). The date has one-second steps: next_second lets an edit move it.
     `landed` False: the flush's own re-read never lands (start_annots
     stubbed for the save)."""
-    time.sleep(1.2)
+    next_second()
     viewer.note_annotation(held(viewer, key), text)
     if not landed:
         viewer.start_annots = lambda: None
@@ -21406,7 +21467,7 @@ def another_program_edits(viewer, path, key, text, read=True):
     """Another program edits (page, obj)'s text and claims it (author
     "Other", the date moved); the tab's poll claims the file, and with
     `read` the annotations read lands."""
-    time.sleep(1.2)
+    next_second()
     rec = [a for a in REAL.annotations(path)
            if (a.page, a.obj) == tuple(key)][0]
     V.write_pending(REAL, path, None, [V.PendingMark(
@@ -21613,7 +21674,7 @@ def _(arm):
         return
     b = made_with_text(viewer, view, "note", "b1")
     a = made_with_text(viewer, view, "highlight", "a1")
-    time.sleep(1.2)
+    next_second()
     viewer.note_annotation(held(viewer, a), "a2")
     viewer.note_annotation(held(viewer, b), "b2")
     another_program_edits(viewer, path, b, "theirs")
@@ -21684,7 +21745,7 @@ def _(arm):
             target = [a for p in viewer.annots_by_page.values() for a in p
                       if a.obj == key[1]]
             want_file = "theirs2"
-            time.sleep(1.2)
+            next_second()
             viewer.note_annotation(target[0], "theirs2")
             ctrl_s(view)
             run_for(1500)
@@ -21882,7 +21943,7 @@ def _(mode, case):
         twin, equal = None, True
     tie = case == "in the add's second, then an edit read back"
     read_back = case.endswith("then an edit read back")
-    time.sleep(1.2)
+    next_second()
     with edit_mode(mode):
         viewer.note_annotation(held(viewer, key), "t2")
         if case == "report cut, re-read succeeds":
@@ -21955,7 +22016,7 @@ def _():
     view, viewer = open_tab(path)
     annots_ready(viewer)
     key = made_with_text(viewer, view, "note", "t1")
-    time.sleep(1.2)
+    next_second()
     viewer.note_annotation(held(viewer, key), "mine")
     with slow_save(timeout=60, grace=60,
                    saved=GAP_JS % {"page": key[0], "obj": key[1]}):
@@ -22034,7 +22095,7 @@ def _():
     view, viewer = open_tab(path)
     annots_ready(viewer)
     key = made_with_text(viewer, view, "note", "t1")
-    time.sleep(1.2)
+    next_second()
     viewer.note_annotation(held(viewer, key), "t2")
     with slow_save(timeout=1.5, grace=2.0, saved=6000):
         first = console(lambda: (ctrl_s(view), run_for(1500)))
@@ -22091,7 +22152,7 @@ def _(arm):
     view, viewer = open_tab(path)
     annots_ready(viewer)
     key = made_with_text(viewer, view, "note", "t1")
-    time.sleep(1.2)
+    next_second()
     viewer.note_annotation(held(viewer, key), "t2")
     if arm == "never read back":
         with nothing_read_back():
@@ -22132,7 +22193,7 @@ def cannot_tell_save(view, viewer, key, text, reload=True, after_run=None):
     append with SAVED lost ("cannot tell"; with `after_run` cutting
     PdfPane's own append, "may be damaged"); with `reload`, Reload. The
     Viewer, and the save's console."""
-    time.sleep(1.2)
+    next_second()
     viewer.note_annotation(held(viewer, key), text)
     with slow_save(timeout=1.5, grace=2.0, saved=6000, after_run=after_run):
         first = console(lambda: (ctrl_s(view), run_for(1500)))
@@ -22369,7 +22430,7 @@ def orphan_of_own_write(arm):
         reload_now([viewer], 1)
         annots_ready(viewer)
     if other is not None:
-        time.sleep(1.2)
+        next_second()
         viewer.note_annotation(held(viewer, other), "b2")
         another_program_edits(viewer, path, other, "theirs")
     before = [(m.op, m.annot.obj, m.text, m.stale, m.unsure)
@@ -23182,7 +23243,7 @@ PANEL_ACTS = {
 def another_program_touches(viewer, path, key, act):
     """Another program (mutool) changes (page, obj) by PANEL_ACTS[act], its
     text untouched; the tab's poll claims it and the read lands."""
-    time.sleep(1.2)
+    next_second()
     rc, out, err = REAL._run_js(PROVENANCE_JS % {
         "page": key[0], "obj": key[1], "act": PANEL_ACTS[act]}, path)
     if "TOUCHED" not in out:
@@ -23196,7 +23257,7 @@ def foreign_edit(viewer, path, key, text, how):
     setContents alone (REAL.update_annotations: /M and author kept);
     "date": mupdf's edit that stamps /M (PdfPane's script, no author);
     "date and author": also signs it ("Other")."""
-    time.sleep(1.2)
+    next_second()
     rec = [a for a in REAL.annotations(path) if (a.page, a.obj) == key][0]
     if how == "no move":
         REAL.update_annotations(path, [(rec, text)])
@@ -23349,7 +23410,7 @@ def _(mode, arm):
         annots_ready(viewer)
         key = made_with_text(viewer, view, "note", "t1")
         if arm == "open before":
-            time.sleep(1.2)
+            next_second()
             viewer.note_annotation(held(viewer, key), "t2")
             open_note(view, viewer, held(viewer, key))
             with slow_save(timeout=1.5, grace=2.0, saved=6000):
@@ -23418,7 +23479,7 @@ def _(arm):
     view, viewer = open_tab(path)
     annots_ready(viewer)
     key = made_with_text(viewer, view, "note", "t1")
-    time.sleep(1.2)
+    next_second()
     viewer.note_annotation(held(viewer, key), "t2")
     open_note(view, viewer, held(viewer, key))
     original = read(path)
@@ -23458,7 +23519,7 @@ def _():
     view, viewer = open_tab(path)
     annots_ready(viewer)
     key = made_with_text(viewer, view, "note", "t1")
-    time.sleep(1.2)
+    next_second()
     viewer.note_annotation(held(viewer, key), "mine")
     open_note(view, viewer, held(viewer, key))
     with slow_save(timeout=60, grace=60,
@@ -23508,7 +23569,7 @@ def _(mode):
         view, viewer = open_tab(path)
         annots_ready(viewer)
         key = made_with_text(viewer, view, "note", "t1")
-        time.sleep(1.2)
+        next_second()
         viewer.note_annotation(held(viewer, key), "t2")
         open_note(view, viewer, held(viewer, key))
         with nothing_read_back():
@@ -23538,7 +23599,7 @@ def _(arm):
     annots_ready(viewer)
     key = made_with_text(viewer, view, "note", "t1")
     other = clone(view)
-    time.sleep(1.2)
+    next_second()
     viewer.note_annotation(held(viewer, key), "t2")
     open_note(other, viewer, held(viewer, key))
     if arm.startswith("confirmed"):
@@ -23612,7 +23673,7 @@ def _(kind, case):
     before = rects_in(path, key)
     view, viewer = open_tab(path)
     annots_ready(viewer)
-    time.sleep(1.2)
+    next_second()
     viewer.note_annotation(held(viewer, key), "t2")
     open_note(view, viewer, held(viewer, key))
     first = ""
@@ -23718,7 +23779,7 @@ def _(mode):
         view, viewer = open_tab(path)
         annots_ready(viewer)
         key = made_with_text(viewer, view, "note", "t1")
-        time.sleep(1.2)
+        next_second()
         viewer.note_annotation(held(viewer, key), "t2")
         open_note(view, viewer, held(viewer, key))
         in_flight = REAL.annotations(path)      # read before the save
@@ -23852,7 +23913,7 @@ def _():
     tag = "row 1556"
     path = copy_of("atk twin.pdf", SMALL)
     saved_notes(path, ["his note"], author="him")
-    time.sleep(1.2)
+    next_second()
     saved_notes(path, ["colleague's note"], author="a colleague")
     his, hers = [a for a in REAL.annotations(path) if a.kind == "Text"]
     view, viewer = open_tab(path)
@@ -23893,7 +23954,7 @@ def _():
     annots_ready(viewer)
     key = made_with_text(viewer, view, "note", "t1")
     open_note(view, viewer, held(viewer, key))
-    time.sleep(1.2)
+    next_second()
     rc, out, err = REAL._run_js(REORDER_JS, path)
     if "REORDERED" not in out:
         raise RuntimeError((rc, out, err))
@@ -24014,21 +24075,21 @@ def _(arm):
         rect = (72.0, 300.0, 200.0, 318.0)
         REAL.write_annotations(path, [R.PageAnnotation(
             0, "Highlight", [rect], "", (1.0, 1.0, 0.0))], author="him")
-        time.sleep(1.2)
+        next_second()
         REAL.write_annotations(path, [R.PageAnnotation(
             0, "Highlight", [rect], "", (1.0, 1.0, 0.0))],
             author="a colleague")
         kind = "Highlight"
     else:
         saved_notes(path, ["ok"], author="him")
-        time.sleep(1.2)
+        next_second()
         saved_notes(path, ["ok"], author="a colleague")
         kind = "Text"
     his, hers = [a for a in REAL.annotations(path) if a.kind == kind]
     view, viewer = open_tab(path)
     annots_ready(viewer)
     open_note(view, viewer, held(viewer, (his.page, his.obj)))
-    time.sleep(1.2)
+    next_second()
     if "deleted" in arm:
         rc, out, err = REAL._run_js(TWIN_DELETE_JS % {"obj": his.obj}, path)
         if "DELETED" not in out:
@@ -24092,7 +24153,7 @@ def _(arm):
     view, viewer = open_tab(path)
     annots_ready(viewer)
     key = made_with_text(viewer, view, "note", "t1")
-    time.sleep(1.2)
+    next_second()
     viewer.note_annotation(held(viewer, key), "t2")
     heir = clone(view)
     open_note(view, viewer, held(viewer, key))
@@ -24155,7 +24216,7 @@ def _():
     first, second = sorted((a for a in viewer.annots_by_page[0]
                             if a.kind == "Text"), key=lambda a: a.obj)
     open_note(view, viewer, first)
-    time.sleep(1.2)
+    next_second()
     move_into(path, first.obj, second.obj)
     viewer.stat()
     read_again(viewer, path)
@@ -24187,7 +24248,7 @@ def _():
     view, viewer = open_tab(path)
     annots_ready(viewer)
     key = made_with_text(viewer, view, "note", "t1")
-    time.sleep(1.2)
+    next_second()
     viewer.note_annotation(held(viewer, key), "t2")
     original = read(path)
     with slow_save(timeout=1.5, grace=2.0, saved=6000,
@@ -24226,7 +24287,7 @@ def _():
     view, viewer = open_tab(path)
     annots_ready(viewer)
     key = made_with_text(viewer, view, "note", "t1")
-    time.sleep(1.2)
+    next_second()
     viewer.note_annotation(held(viewer, key), "t2")
     open_note(view, viewer, held(viewer, key))
     with slow_save(timeout=1.5, grace=2.0, saved=6000):
@@ -24266,13 +24327,13 @@ def _(arm):
     tag = "row 1586 (%s)" % arm
     path = copy_of("panel own twin %s.pdf" % arm.replace("-", ""), SMALL)
     saved_notes(path, ["his note"], author="him")
-    time.sleep(1.2)
+    next_second()
     saved_notes(path, ["colleague's note"], author="a colleague")
     his, hers = [a for a in REAL.annotations(path) if a.kind == "Text"]
     view, viewer = open_tab(path)
     annots_ready(viewer)
     key = (his.page, his.obj)
-    time.sleep(1.2)
+    next_second()
     viewer.note_annotation(held(viewer, key), "t2")
     open_note(view, viewer, held(viewer, key))
     original = read(path)
@@ -24282,7 +24343,7 @@ def _(arm):
     run_for(1500)
     panel = list(viewer.open_panels.values())[-1]
     flag = getattr(panel, "own_unconfirmed", None)
-    time.sleep(1.2)
+    next_second()
     if arm == "twin":
         move_into(path, his.obj, hers.obj)
     else:
@@ -24322,7 +24383,7 @@ def _(arm):
     view, viewer = open_tab(path)
     annots_ready(viewer)
     key = made_with_text(viewer, view, "note", "t1")
-    time.sleep(1.2)
+    next_second()
     viewer.note_annotation(held(viewer, key), "t2")
     open_note(view, viewer, held(viewer, key))
     original = read(path)
@@ -26255,7 +26316,7 @@ def op_then_change(tool, op, path, obj, act, **refs):
             viewer.remove_annotation(rec)
         if op.endswith("unsure"):
             viewer.pending[-1].unsure = True
-        time.sleep(1.2)
+        next_second()
         another_program_sets(path, obj, act, **refs)
         viewer.stat()
         read_again(viewer, path)
@@ -26332,7 +26393,7 @@ def _(how):
     view, viewer = open_tab(path)
     annots_ready(viewer)
     key = made_with_text(viewer, view, "note", "mine")
-    time.sleep(1.2)
+    next_second()
     another_program_sets(path, key[1], HIDE_ACTS[how], page=key[0])
     viewer.stat()
     read_again(viewer, path)
@@ -26566,7 +26627,7 @@ def _(tool, mode):
         annots_ready(viewer)
         rec = [a for a in viewer.annots_by_page[0] if a.obj == obj][0]
         with edit_mode(mode):
-            time.sleep(1.2)
+            next_second()
             viewer.note_annotation(rec, "his words")
             ctrl_s(view)
             run_for(1500)
@@ -26606,7 +26667,7 @@ def _(how):
     if how == "redo":
         viewer.note_annotation(held(viewer, key), "mine, edited")
         undo_key(view)
-    time.sleep(1.2)
+    next_second()
     another_program_sets(path, key[1], LOCK_ACTS[
         "Locked" if how == "undo" else "LockedContents"], page=key[0])
     viewer.stat()
@@ -26672,7 +26733,7 @@ def _(variant):
     rec = [a for a in viewer.annots_by_page.get(0, ()) if a.obj == obj]
     check("%s: the FreeText is a mark before" % tag, len(rec) == 1,
           repr(rec))
-    time.sleep(1.2)
+    next_second()
     viewer.note_annotation(rec[0], "")
     said = console(lambda: (ctrl_s(view), run_for(2000)))
     annots_ready(viewer)
@@ -26728,7 +26789,7 @@ def _(how):
         sublime.drain()
     menu_at(P.PdfPaneNoteHereCommand, view, pt).run(None, {"x": 0, "y": 0})
     sublime.drain()
-    time.sleep(1.2)
+    next_second()
     act = LOCK_ACTS.get(how.split(",")[0]) or HIDE_ACTS[how]
     another_program_sets(path, obj, act, OFF=11)
     viewer.stat()
@@ -26770,7 +26831,7 @@ def _(how, reread):
     view, viewer = open_tab(path)
     annots_ready(viewer)
     key = made_with_text(viewer, view, "note", "mine")
-    time.sleep(1.2)
+    next_second()
     act = HIDE_ACTS[how]
     if how == "layer off":          # SMALL has no layer: one, OFF
         act = ('var g = doc.addObject(doc.newDictionary()); '
@@ -28411,6 +28472,7 @@ only_model = "model" in sys.argv[1:] and not wanted
 for number in sorted(ROWS):
     if (wanted and number not in wanted) or only_model:
         continue
+    paint_for(number)
     BELT[0] = False
     reset()
     check("row %d: the control tab saves intact and writes its mark"
@@ -28425,6 +28487,7 @@ for number in sorted(ROWS):
             traceback.print_exc()
             arm_raised(number, run, e)
         sentinel(number)
+paint_for(None)
 if not only_model and (not wanted or "once" in sys.argv[1:]):
     once_only()
 if not wanted or "model" in sys.argv[1:]:
