@@ -305,6 +305,7 @@ Inside a PdfPane tab:
 | `alt+f3` | Find the query from the first page |
 | `escape` | Clear the highlights; in the find panel, also close it |
 | `alt+left` / `alt+right` | Back / forward, after a jump |
+| `ctrl+z` / `ctrl+y`, `ctrl+shift+z` | Undo / redo a change to the marks (`ctrl+u` / `ctrl+shift+u` too) |
 
 macOS uses `super+` in place of `ctrl+`, except back and forward, which are
 `ctrl+super+left` / `ctrl+super+right` there, and finding from the first

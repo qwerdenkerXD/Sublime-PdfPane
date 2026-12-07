@@ -56,6 +56,40 @@
                     {"key": "setting.pdf_pane_disk_changed", "operand": true}]
     },
 
+    // -- undo and redo: the marks you made ------------------------------
+    // Every undo and redo key of Sublime's own Default (Windows) keymap
+    // (read from Default.sublime-package, 4213 and 4215 alike), bound
+    // straight to PdfPane's commands. PdfPaneListener's on_text_command
+    // swap of undo/redo is not enough on its own: Sublime runs a key's
+    // command only while it is enabled, and its redo and soft_redo are
+    // disabled in a PDF tab (the buffer's own redo stack is empty), so
+    // the redo key did nothing and said nothing (the undo rig, P07, P10,
+    // P20, P24). The swap stays for the Edit menu and for a key of yours
+    // bound to Sublime's own commands. undo and soft_undo's keys run
+    // pdf_pane_undo_mark; redo, redo_or_repeat and soft_redo's run
+    // pdf_pane_redo_mark: a mark's history has no caret moves, so the
+    // soft keys are the plain ones, as the swap has always made them.
+    {
+        "keys": ["ctrl+z"], "command": "pdf_pane_undo_mark",
+        "context": [{"key": "setting.pdf_pane_view", "operand": true}]
+    },
+    {
+        "keys": ["ctrl+shift+z"], "command": "pdf_pane_redo_mark",
+        "context": [{"key": "setting.pdf_pane_view", "operand": true}]
+    },
+    {
+        "keys": ["ctrl+y"], "command": "pdf_pane_redo_mark",
+        "context": [{"key": "setting.pdf_pane_view", "operand": true}]
+    },
+    {
+        "keys": ["ctrl+u"], "command": "pdf_pane_undo_mark",
+        "context": [{"key": "setting.pdf_pane_view", "operand": true}]
+    },
+    {
+        "keys": ["ctrl+shift+u"], "command": "pdf_pane_redo_mark",
+        "context": [{"key": "setting.pdf_pane_view", "operand": true}]
+    },
+
     // -- back and forward, after a jump -------------------------------------
     // A link, an outline entry, a forward search and "go to page" all move
     // you somewhere you did not scroll to. Scrolling itself does not stack.

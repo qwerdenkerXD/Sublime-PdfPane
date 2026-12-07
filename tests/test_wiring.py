@@ -8752,3 +8752,58 @@ class TestToolTextsWiring(unittest.TestCase):
         note = _code(self.VIEWER["Viewer.backend_note"])
         self.assertLess(note.index("self.tool_notice"),
                         note.index("supports_stext"))
+
+
+class TestTheUndoKeysAreBoundInAPdfTab(unittest.TestCase):
+    """The undo rig (2026-12-07, P07, P10, P20, P24): ctrl+shift+z and
+    ctrl+shift+u did nothing in a PdfPane tab and said nothing. Sublime
+    runs a key's command only while it is enabled, and its redo and
+    soft_redo are disabled there -- the buffer's own redo stack is empty
+    -- so the key never reached PdfPaneListener's swap. Every undo and
+    redo key of Sublime's Default keymap, per platform, is now bound to
+    the command the swap gives its Sublime command, gated on
+    setting.pdf_pane_view as every key of ours is."""
+
+    #: Sublime's own Default (<platform>).sublime-keymap, read from
+    #: Default.sublime-package of the dev rig's 4213 and 4215 (identical):
+    #: each key and the command it runs there.
+    SUBLIMES = {
+        "Windows": {"ctrl+z": "undo", "ctrl+shift+z": "redo",
+                    "ctrl+y": "redo_or_repeat", "ctrl+u": "soft_undo",
+                    "ctrl+shift+u": "soft_redo"},
+        "Linux": {"undo": "undo", "ctrl+z": "undo", "ctrl+shift+z": "redo",
+                  "redo": "redo_or_repeat", "ctrl+y": "redo_or_repeat",
+                  "ctrl+u": "soft_undo", "ctrl+shift+u": "soft_redo"},
+        "OSX": {"super+z": "undo", "super+shift+z": "redo",
+                "super+y": "redo_or_repeat", "super+u": "soft_undo",
+                "super+shift+u": "soft_redo"},
+    }
+
+    def ours(self, sublimes):
+        """The command the swap runs for Sublime's `sublimes`."""
+        if sublimes in _constant("pdfpane.py", "_UNDO_COMMANDS"):
+            return "pdf_pane_undo_mark"
+        if sublimes in _constant("pdfpane.py", "_REDO_COMMANDS"):
+            return "pdf_pane_redo_mark"
+        self.fail("the swap does not take %s" % sublimes)
+
+    def test_every_undo_and_redo_key_runs_ours_in_a_pdf_tab(self):
+        tab = [{"key": "setting.pdf_pane_view", "operand": True}]
+        for os_name, keys in self.SUBLIMES.items():
+            entries = keymap("Default (%s).sublime-keymap" % os_name)
+            for key, sublimes in keys.items():
+                found = [e for e in entries if e.get("keys") == [key]]
+                self.assertEqual(
+                    [(e.get("command"), e.get("context")) for e in found],
+                    [(self.ours(sublimes), tab)],
+                    "%s: %s (Sublime's %s)" % (os_name, key, sublimes))
+
+    def test_and_nothing_else_runs_them(self):
+        """No other key of ours runs the mark history: the set is exactly
+        Sublime's."""
+        for os_name, keys in self.SUBLIMES.items():
+            entries = keymap("Default (%s).sublime-keymap" % os_name)
+            bound = sorted(e["keys"][0] for e in entries
+                           if e.get("command") in ("pdf_pane_undo_mark",
+                                                   "pdf_pane_redo_mark"))
+            self.assertEqual(bound, sorted(keys), os_name)
