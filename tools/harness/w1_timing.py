@@ -24,7 +24,7 @@ if "--wsl" in rest:
     wsl = rest[rest.index("--wsl") + 1]
     del rest[rest.index("--wsl"):rest.index("--wsl") + 2]
 sizes = [int(mb) for mb in rest] or [1, 10, 50]
-sys.path.insert(0, repo)
+sys.path.insert(0, os.path.join(repo, "core"))
 import renderer as R                                   # noqa: E402
 
 CLASSIC = os.path.join(repo, "tests", "fixtures", "outline.pdf")
