@@ -8058,35 +8058,39 @@ class TestToolTexts(unittest.TestCase):
         design gives them (rev 8 §4); each figure is its measurement's
         (renderer's comment names each: perf P6 rig 4215 -- verify
         0.18-0.19 s, pgfmanual 1,321 pages 9.7 MB 2.34-2.39 s, pad50
-        5.42-5.45 s, big20k 9.6-9.9 s; xside §A 123 ms and 4.14 s, §B
-        214 ms and 5.18 s); a reading clause names no MB figure (reading
-        follows the page tree, not the size). W1's figures (rig 2026-10-20,
+        5.42-5.45 s, big20k 9.6-9.9 s). A reading clause names no figure
+        at all: the cost follows the page tree, not the size, and drifts
+        (perf5 2026-12-08: a 20,000-page PDF's new page 4.14 s on
+        2026-12-03, 5.9 s now; its first view 11.9-15.5 s), so it says
+        what grows, not by how much. W1's figures (rig 2026-10-20,
         50 MB 1.98-2.08 s, 200 MB 7.02-7.38 s) are STALE until OPEN-W1T:
         they carry their date in the text, and this row pins only that
         they do -- not that they are current. B's paragraph is POPPLER_LOST
-        itself (DRY). Revert: an MB figure in a reading clause, or the W1
+        itself (DRY). Revert: a figure in a reading clause, or the W1
         clause without its date."""
         self.assertEqual(renderer.A1_COST, (
             "Small PDFs save as fast with it (0.2 s for a 70-page PDF). "
             "Large ones save slower, because their saves cross the WSL "
             "bridge and Sublime waits for them: 2.3 s for a 1,300-page, "
             "10 MB PDF, 5.4 s for a 50 MB one, 10 s for a 20,000-page one. "
-            "Reading is about as fast (0.1 s per new page of a 70-page PDF), "
-            "except for very long PDFs (thousands of pages): about 4 s per "
-            "new page of a 20,000-page one."))
+            "Reading is about as fast for short PDFs, but slows as the page "
+            "count grows: very long ones (many thousands of pages) wait "
+            "several seconds for each new page, find step and word copy, and "
+            "longer for the first page."))
         self.assertEqual(renderer.A2_COST, (
             "Each save copies the PDF into WSL and back, and Sublime waits "
             "for it: about 2 s for a 50 MB PDF and 7 s for 200 MB (measured "
-            "2026-10-20). Most PDFs read quickly (0.2 s per new page of a "
-            "70-page PDF); very long ones (thousands of pages) read slowly: "
-            "about 5 s per new page of a 20,000-page one."))
+            "2026-10-20). Short PDFs read quickly, but reading slows as the "
+            "page count grows: very long ones (many thousands of pages) wait "
+            "several seconds for each new page, find step and word copy, and "
+            "longer for the first page."))
         self.assertTrue(renderer.A2_W1_SAVES.endswith(
             "(measured 2026-10-20)"))
         self.assertIn(renderer.A2_W1_SAVES, renderer.A2_COST)
         for text in (renderer.A1_COST, renderer.A2_COST):
             for sentence in re.split(r"(?<=\.) (?=[A-Z])", text):
                 if "read" in sentence.lower():
-                    self.assertNotIn("MB", sentence)
+                    self.assertNotRegex(sentence, r"\d")
         self.assertEqual(renderer.B_COST, (
             "Without mutool PdfPane cannot do searching, links, annotations, "
             "the outline, the scheme, readable and invert appearances, "

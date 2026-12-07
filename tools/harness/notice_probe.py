@@ -281,8 +281,9 @@ def a1(pdf, version="1.28.5"):
         "Large ones save slower, because their saves cross the WSL bridge and "
         "Sublime waits for them: 2.3 s for a 1,300-page, 10 MB PDF, 5.4 s for "
         "a 50 MB one, 10 s for a 20,000-page one. Reading is about as fast "
-        "(0.1 s per new page of a 70-page PDF), except for very long PDFs "
-        "(thousands of pages): about 4 s per new page of a 20,000-page one."
+        "for short PDFs, but slows as the page count grows: very long ones "
+        "(many thousands of pages) wait several seconds for each new page, "
+        "find step and word copy, and longer for the first page."
         "\n\nInstall mutool inside Debian (see PdfPane's README), then "
         "restart Sublime. To choose another mutool: PdfPane: Choose the "
         "tools\u2026." % (pdf, version))
@@ -598,9 +599,10 @@ A2_TEXT = (
     "started with, so it opened the PDF with Ubuntu-24.04's mutool (1.23.10), "
     "WSL's default distribution.\n\nEach save copies the PDF into WSL and "
     "back, and Sublime waits for it: about 2 s for a 50 MB PDF and 7 s for "
-    "200 MB (measured 2026-10-20). Most PDFs read quickly (0.2 s per new page "
-    "of a 70-page PDF); very long ones (thousands of pages) read slowly: "
-    "about 5 s per new page of a 20,000-page one.\n\nInstall mutool for "
+    "200 MB (measured 2026-10-20). Short PDFs read quickly, but reading "
+    "slows as the page count grows: very long ones (many thousands of pages) "
+    "wait several seconds for each new page, find step and word copy, and "
+    "longer for the first page.\n\nInstall mutool for "
     "Windows (see PdfPane's README), then restart Sublime. To choose another "
     "mutool: PdfPane: Choose the tools\u2026.")
 shown, view = landing_boxes({None: (UBUNTU, [ABSENT_WIN, FOUND_UBU])},

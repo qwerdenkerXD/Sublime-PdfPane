@@ -106,6 +106,25 @@ step in `flush_pending` (fixed), and five naming calls on views that have no
 file at all — the find diagnostics, the SyncTeX status, the extracted-text
 output and the two self-check views. Nothing else to do.
 
+## The cross-side reading cost: boxes a1 and a2 say what grows, not one figure  *(built 2026-12-08, branch `costtext`)*
+
+**What and why.** Class 1, a misleading box. A1_COST / A2_COST (renderer, the tool map's texts) told the reader that
+the other side's mutool reads a 20,000-page PDF at "about 4 s" (a1) / "about 5 s" (a2) per new page, and named
+nothing else. perf5 (`~/.claude-scratch/pdfpane/perf5/findings.md`, measured 2026-12-07/08 with PdfPane's own
+backend calls, master 5f1785a; editor route INFERRED from the headless runs plus the spawn correction) found:
+- big20k (20,000 pp): a new page 5.9 s (a1) and 7.0 s (a2); the first view 11.9 s and 15.5 s (own side 1.1 s); a
+  find's hit page or a word copy 5.7-7.6 s; links 7.4-8.4 s; the full index ~31-38 min (INFERRED);
+- pgfmanual (1,321 pp): the first view 2.1-2.5 s against 1.3-1.5 s own side; a new page 1.1 s against 0.6 s;
+- verify (70 pp): cross-side as fast as own side;
+- the cells with Windows in them drifted ~1.4x since xside's 2026-12-03 (4.14 s -> 5.9 s, 5.18 s -> 7.0 s), cause
+  not found, so a hard-coded second goes stale.
+
+**Built.** Both reading clauses now say that reading slows as the page count grows; that very long PDFs (many
+thousands of pages) wait several seconds for each new page, find step and word copy, and longer for the first
+page; and that short PDFs read about as fast (a1) / quickly (a2). They carry no figure; the figures live here. The
+save clauses are unchanged. T42' pins the words, and its reading rule is now "no digit in a reading sentence" (was
+"no MB"); notice_probe's T5''' and T26'' texts follow.
+
 ## Undo, the quick three: Discard names ctrl+y, the redo keys reach PdfPane, a removal says "removed"  *(built 2026-12-07, branch `undo-quick`)*
 
 **What and why.** The undo rig (`~/.claude-scratch/pdfpane/undo/findings.md`, dev rig 4215 + 4213, master 5f1785a),
@@ -945,8 +964,8 @@ README paragraph). His decisions: OK-only boxes naming the palette command ("the
   PDF's own side, for `"backend": "poppler"` (no mutool looked for), and for a tab whose tool its location's
   verdicts do not describe. b′, and a2 after a Windows mutool that did not answer, are never noted: once per session.
 - **The figures** (T42′), each traced in renderer's comment: a1's saves perf P6 rig 4215 (verify 0.18-0.19 s,
-  pgfmanual 1,321 pp 9.7 MB 2.34-2.39 s, pad50 5.42-5.45 s, big20k 9.6-9.9 s), a1's reading xside §A (123 ms,
-  4.14 s), a2's reading xside §B (214 ms, 5.18 s). **a2's save figures are W1's of 2026-10-20 (perf plan P6: 50 MB
+  pgfmanual 1,321 pp 9.7 MB 2.34-2.39 s, pad50 5.42-5.45 s, big20k 9.6-9.9 s). The reading clauses carry no figure
+  since 2026-12-08 (*The cross-side reading cost*, above). **a2's save figures are W1's of 2026-10-20 (perf plan P6: 50 MB
   1.98-2.08 s, 200 MB 7.02-7.38 s), STALE until OPEN-W1T re-measures them on the shipping build:** the text carries
   their date, and the row pins only that it does. "Sublime waits" is pinned to the synchronous save route (the write
   inside on_pre_save; save-async is not on master): a save made asynchronous turns that pin red.
