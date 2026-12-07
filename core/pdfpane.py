@@ -8341,7 +8341,7 @@ def at_exit():
     saying something false, and only those, in boot's order (printing's,
     then G-5), plus the exit-only start gate (E1) between them: no wsl.exe
     is started suspended after it, and one in its window is resumed before
-    the host can die. Then the exit's end of the readers (R-READERS): every
+    the host can die. Then the exit's end of the readers (R-READ-END): every
     Viewer's read in flight is killed with no wait -- a native mutool.exe is
     in no job and ran on for seconds -- and none starts after; no writer is
     one. It makes no sublime call and prints nothing but a failed step's

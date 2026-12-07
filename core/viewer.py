@@ -4876,7 +4876,7 @@ class Viewer:
         # enter indexed the whole document, with real subprocesses, for a
         # tab that no longer exists. close_probe.py reproduces it.
         self._closed = False
-        # The tools this Viewer reads with (R-READERS): every one started
+        # The tools this Viewer reads with (R-READ-END): every one started
         # by its reading threads -- the geometry read, the render worker
         # and the text worker -- is killed by close() with no wait, and
         # none starts after it.
@@ -5303,7 +5303,7 @@ class Viewer:
         backend's CLASS has geometry_outline (Part 1 P1-2, A5: a stand-in
         forwarding to a real backend by __getattr__ keeps its geometry()),
         so the landing installs it with the layout it describes. Its tools
-        are this Viewer's readers (R-READERS)."""
+        are this Viewer's readers (R-READ-END)."""
         with self.readers.reading():
             if getattr(type(self.backend), "geometry_outline",
                        None) is not None:
@@ -6224,7 +6224,7 @@ class Viewer:
             self._preempt_scan(any_kind=True)   # its mutool too (M6)
             self.text_cond.notify_all()
         # And every tool they read with, killed with no wait, and none
-        # started after (R-READERS): a render, an index chunk, the links,
+        # started after (R-READ-END): a render, an index chunk, the links,
         # annotations or outline, the geometry read -- a native mutool.exe
         # ran on for seconds. No writer is one.
         self.readers.end()
@@ -8561,7 +8561,7 @@ class Viewer:
 
             data, error, reasons, papers = {}, None, {}, {}
             try:
-                # This Viewer's readers (R-READERS): close() ends them.
+                # This Viewer's readers (R-READ-END): close() ends them.
                 with self.readers.reading():
                     if tint is not None:
                         rendered = self.backend.render_tinted(
@@ -9211,7 +9211,7 @@ class Viewer:
 
             payload, error = None, None
             try:
-                # This Viewer's readers (R-READERS): close() ends them.
+                # This Viewer's readers (R-READ-END): close() ends them.
                 with self.readers.reading():
                     if job[0] == "index":
                         payload = self._read_index(job[1], job[2])

@@ -785,7 +785,7 @@ def _timeout_said(timeout, argv):
 
 
 def _stopped_said(argv):
-    """The stderr of a reader PdfPane ended (R-READERS, run_bytes)."""
+    """The stderr of a reader PdfPane ended (R-READ-END, run_bytes)."""
     return "STOPPED: PdfPane ended %s: its tab closed, or Sublime exits" % (
         argv[0])
 
@@ -1115,7 +1115,7 @@ def close_start_gate(wait=START_GATE_WAIT):
 
 # ------------------------------------------------------------ the readers
 #
-# R-READERS (perf2, item 3): the reads a Viewer runs for itself -- its
+# R-READ-END (perf2, item 3): the reads a Viewer runs for itself -- its
 # geometry, render batches, index chunks, links, annotations, outline, find
 # pages, count and picture scan -- are ended at its close() and at
 # Sublime's exit. Before, close() ended only the count and the picture scan,
@@ -1149,7 +1149,7 @@ class ReadersEnded(OSError):
 
 
 class Readers:
-    """One Viewer's reader runs (R-READERS): enlisted while they run, all
+    """One Viewer's reader runs (R-READ-END): enlisted while they run, all
     killed by end(), and none started after it."""
 
     def __init__(self):
@@ -1260,7 +1260,7 @@ class _Started:
     test_wiring. Raises OSError when it cannot start, as Popen; and
     SystemExit, making nothing, for a wsl.exe start that would be
     suspended once Sublime's exit has closed the start gate. Started inside
-    a group's reading(), it is that group's reader (R-READERS): refused
+    a group's reading(), it is that group's reader (R-READ-END): refused
     (ReadersEnded, nothing made) once the group or the process is done
     reading, and killed by its end."""
 
@@ -1583,7 +1583,7 @@ def run_bytes(argv, timeout=120, until_eof=False, grace=None,
         # line has said that.
         return -1, out, _timeout_said(timeout, argv) + "\n" + _decode(err)
     if how == "stopped":
-        # R-READERS: a reader its Viewer's close or Sublime's exit ended.
+        # R-READ-END: a reader its Viewer's close or Sublime's exit ended.
         # No clock ran out, so it is never said as a timeout.
         return -1, b"", _stopped_said(argv)
     if how is not None:

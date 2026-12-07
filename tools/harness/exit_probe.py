@@ -66,7 +66,7 @@ TestTheExitHook):
   X9b  a wsl.exe start after the exit: SystemExit, nothing made or printed
   X9c  _probe's geometry refused by the gate: the probe ends silently, no
        traceback, no set_timeout
-  X10a R-READERS (perf2, item 3): a Viewer's reader in flight -- a tool
+  X10a R-READ-END (perf2, item 3): a Viewer's reader in flight -- a tool
        started inside its group's reading(), as its reading threads start
        theirs -- is killed by on_exit without a wait, and no reader starts
        after it; quiet
@@ -1173,7 +1173,7 @@ def row_X8d2():
     row_X8("X8d2", planted=True)
 
 
-# ---------------------------------------- X10: the readers (R-READERS)
+# ---------------------------------------- X10: the readers (R-READ-END)
 
 SLEEPER = ("import os, sys, time\n"
            "open(sys.argv[1], 'w').write(str(os.getpid()))\n"

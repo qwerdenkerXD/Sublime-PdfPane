@@ -207,7 +207,7 @@ sublime.drain()
 check("E3 a closed Viewer's queued answers: no answer, no retry, the "
       "held line dropped", said == ["dropped"], repr(said))
 
-# R-READERS (perf2, item 3): close() ends the Viewer's reads in flight --
+# R-READ-END (perf2, item 3): close() ends the Viewer's reads in flight --
 # a native mutool.exe is in no job and ran on for seconds after the tab
 # (and Sublime) had gone (rig p2-exit-win, 843a078: 4.9-6.9 s). Each of its
 # reading paths is one row: the geometry read (C9), the render worker

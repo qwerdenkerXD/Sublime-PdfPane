@@ -1280,7 +1280,7 @@ class TestTheSaveIsTheOneThatWaits(unittest.TestCase):
 
 
 class TestTheReaders(_Processes):
-    """R-READERS (perf2, item 3): a Viewer's reads are ended at its close()
+    """R-READ-END (perf2, item 3): a Viewer's reads are ended at its close()
     and at Sublime's exit -- a run started inside a group's reading() is
     killed by the group's end() and by end_readers(), with no wait, and
     none starts after; a run started outside any, which every writer is, is
