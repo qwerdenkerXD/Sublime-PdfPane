@@ -375,6 +375,7 @@ core/viewer.py:1693	Place.scroll_by	self.view(other class)	Place	P	the place's o
 core/viewer.py:1694	Place.scroll_by	self.view(other class)	Place	P	the place's own view (Place, 2.6b)
 core/viewer.py:1722	Place._h_anchor_from	self.view(other class)	Place	P	the place's own view (Place, 2.6b)
 core/viewer.py:2223	Place.fit_x	self.view(other class)	Place	P	the place's own view (Place, 2.6b): F-1 reads its own width
+core/viewer.py:3997	Place.band_landing	self.view(other class)	Place	P	the place's own view (Place, 2.6b): a forward search's band lands in its own width and height
 core/viewer.py:1735	Place.restore_anchor	self.view(other class)	Place	P	the place's own view (Place, 2.6b)
 core/viewer.py:1761	Place.select	self.view(other class)	Place	P	the place's own view (Place, 2.6b)
 core/viewer.py:1770	Place.set_status	self.view(other class)	Place	P	the place's own status (F-STATUS)
