@@ -336,6 +336,16 @@ third check (Q10: a far record used through the press's check is touched). Rever
 post is a helper away (both test_wiring), Q6 the location test on the main stat dropped (R-FARMAIN), Q10 the touch
 dropped (R-FAR). Targeted runs: findpdf_probe, forward_line_probe, test_wiring, test_synctex.
 
+**The landing gate's OP4b** (b7c4cd5: three OP4b arms failed under the gate's own TMPDIR, the caption "Show this line
+in ../../tmp.X/\\server\share\thesis\main.pdf"): the fixture, not the product. OP4b borrows Windows' location rules
+(`sys.platform`) on Linux, but `menu_name` ran with posixpath, for which a `\\server\share` name is relative:
+`relpath` joined it to the process's working folder, so the caption depended on how deep that folder sat under the
+.tex's. On Windows `ntpath.relpath` refuses another share (ValueError) and the whole path is shown (checked:
+`menu_name(r"\\server\share\thesis\main.pdf", r"C:\Users\x\thesis\main.tex", ntpath)`), and off Windows such a
+name cannot name a file. OP4b now names its captions by ntpath as well; forward_line_probe passes twice through
+`runall-par.sh` and from the plain harness, findpdf_probe through `runall-par.sh`, and RV3b (OP4b's E2(a) arm) is
+still red.
+
 **Open.** His eye and the rig: docs/VERIFY.md section 27 (RQ-F1 to RQ-F5, RQ-F7, RQ-F9). RQ-F6 and RQ-F8 go with the
 Windows-TeX question (N2). The landing gate is his.
 

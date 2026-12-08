@@ -1495,6 +1495,15 @@ def op4b():
     other = r"\\server\share\thesis\main.pdf"
     own = r"\\server\share\doc\main.pdf"
     platform = sys.platform
+    # The captions by Windows' path rules too, as the locations are: under
+    # posixpath a `\\server\share` name is a RELATIVE one, which relpath
+    # joins to the process's working folder, so the caption depended on
+    # where the probe ran (the landing gate's TMPDIR: "../../tmp.X/\\server
+    # ..."). On Windows ntpath.relpath refuses another share (ValueError)
+    # and menu_name gives the whole path -- what these rows expect.
+    real_name = V.synctex.menu_name
+    V.synctex.menu_name = lambda pdf, tex, pathmod=None: real_name(
+        pdf, tex, ntpath)
     try:
         V.synctex.pdf_candidates = lambda *a, **k: [other]
         local = MenuTex(STEX, name="L", vid=207)
@@ -1568,6 +1577,7 @@ def op4b():
     finally:
         sys.platform = platform
         V.synctex.pdf_candidates = real_candidates
+        V.synctex.menu_name = real_name
 
 
 guarded("OP4b", op4b)
