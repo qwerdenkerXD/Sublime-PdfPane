@@ -114,36 +114,75 @@ could sit off to the side -- Z1, a right-column line from x 130: 206 of its 602 
 with the reader at the far right: 67 px. His answer (2026-12-08): **"Scroll sideways to it"**, as Sublime's own goto
 scrolls horizontally to its target.
 
-**The rule built** (`reveal_rect`, the forward search's landing; `shown_across`, a module function in viewer.py):
-- the band across is the synctex box scaled from the paper's left (`paper_left`), cropped to its page as the overlay
-  draws it (`clamp_bands`);
+**The rule built** (`reveal_rect`, the forward search's landing; `Place.band_landing`; `shown_across`, a module
+function in viewer.py):
+- the band across is the synctex box scaled from the paper's left (`paper_left`), cropped to its page at both ends as
+  the overlay draws it (`clamp_bands`);
 - a page wider than the view: the band in sight already keeps the reader's x; otherwise the least move that brings
   the whole band in (its start at the view's left edge or its end at the right, as Sublime's show()); a band wider
-  than the view shows its start, the line's beginning;
+  than the view shows its start, the line's beginning -- even when its start was in sight already (my call, kept:
+  the review judged it defensible); the x then kept inside the across clamp (`scroll_by`'s, PdfPane's own paper:
+  `paper_left + width + SIDE_SLACK - vw`), which never takes the band out of sight, as the band ends on the paper;
 - a page the view holds (fit width, or zoomed out) keeps the reader's x: no sideways move, the rule not asked;
-- y is unchanged (the upper third), and so is everything after the write: the landing parks in a view not laid out
-  yet with its x and lands with it (settle's `fit_x` keeps a wide page's x), and `_hold_reveal` re-applies the
-  view's x, which is the landing's.
+- y is unchanged: the upper third at the landing, the anchor's through a reflow.
+
+**The landing's x is the band's, not pixels, until something moves the view** (review round 2, FIX FIRST;
+`Place.band` = page, rect, the `destinations` count after the write, the position written; `Place.kept_band`):
+- **parked** (a view not laid out yet): the settle asks `band_landing` again on the layout it lands on, so a refit in
+  the wait (the pane narrowed before the layout came) is honoured -- before, the x read at 900 px landed at 600 or
+  450 (RV2, RV2b: at 450 x 562 against an across clamp of 287, the view's right side blank);
+- **laid**: a reflow that `keep_anchor` begins (the join's refit) puts the band back in sight across from the
+  h-anchor's x -- before, a refit after the landing cut a right-column band by 78 of 309 px (RV3, RV4);
+- "nothing moved" is: no destination of ours since (the count -- a key, a goto, a parked key in the wait), and, on a
+  laid view, the reader within 2 px of the written position (`BAND_SLACK`, Sublime's rounding: his wheel across or
+  down is not a destination of ours). Each write that keeps the band re-stamps it: the settle, a refit's restore, a
+  held reveal's retry (whose y is the very thing that did not take, so it checks the count only);
+- his zoom drops the band (`set_zoom`; my call: a zoom is his act, and only a refit keeps the band); a reload's
+  restore has none (it holds an anchor, not keep_anchor's);
+- y through all of it is the anchor's, as before: after a refit in the wait the band sits ~92 px below the upper
+  third at 600 px (the anchor is the view's top), in sight; the review's RV2 asks for the upper third there and stays
+  red on that clause alone. Making the settle land the band's y as well is a vertical change, his to ask for.
 
 **Rows** (landing_probe SW): SW1 zoom 2, a right-column line from x 0: the band's end at the view's right edge, y the
 upper third; SW2 zoom 2, the reader at the far right (the band's start out of sight, as Z2), a left-column line: its
 start at the left edge; SW3 the band already in sight: x unchanged; SW4 zoom 3, a line wider than the view from x
 0: its start; SW4b a synctex box past the page's right edge: the drawn band's end at the right edge, inside the
-across clamp; SW5 zoom 2, laid out late: the x parked with the landing and taken with the y; SW6 fit width, a left
+across clamp; SW5 zoom 2, laid out late: nothing written in the wait, then the band's x with the y; SW6 fit width, a left
 column, a right column and a full line from x 0 and from x 17 (SIDE_SLACK): x unchanged, y the upper third, and a
 spy that `shown_across` is never asked (no move is possible there, so only the spy tells the guard is in place).
 
-**Reverts**, one at a time, each red (`~/.claude-scratch/pdfpane/fs-sideways/reverts/`, `run_reverts.py`,
-`reverts.out`): the sideways step off, `if False:` (SW1, SW2, SW4, SW4b, SW5); no `start < x` (SW2); the right
-move to the start instead of the least move (SW1, SW4b, SW5); no wide-band rule (SW4); in sight moves anyway (SW3);
-the fit guard dropped, `if True:` (SW6's spy); no crop at the page's end (SW4b). The tree clean after each.
+Round 2 (the review's RV1-RV4, RV6, RV7 and RV2b shapes): SW4c a box starting left of the page (negative h) from x
+300: x at `paper_left`; SW7 (RV1) the held reveal on a wide page, the first y write clamped: the retry writes the
+band's x, y the upper third, the band kept; SW8 (RV2, RV2b) a refit in the wait, 900 -> 600 and -> 450: the band in
+sight across, inside the across clamp, in the view's height, flashed; SW8c landed late, then the join's refit to 500:
+in sight; SW9 (RV3, RV4) landed at 900, the join's refit to 500, each column from x 0 and x 700: in sight; SW9b two
+refits (700, then 500): in sight; SW10 (RV7) the extent 500 at the reveal, the layout 900's, the refit after: in
+sight (a guard: green before round 2 too); SW11, guards against the same road with no band: a wheel across, a wheel
+down, a key down, his zoom after the landing, then the refit -- x as with no band; and the control, nothing moved:
+the band's x differs from the no-band road's by more than 20 px; SW12, a guard in the wait: a key across after the
+parked landing -- the settle lands his x, as with no band.
+
+**Reverts**, one at a time, each red, the tree clean after each (`~/.claude-scratch/pdfpane/fs-sideways/reverts/`,
+round 2 `run_reverts2.py`, `reverts2.out`): the sideways step off, `if False:` (SW1, SW2, SW4, SW4b, SW4c, SW5,
+SW7, SW8, SW8c, SW9, SW9b, SW10, SW11's control); no `start < x` (SW2, SW4c, SW9); the right move to the start
+instead of the least move (SW1, SW4b, SW5, SW7, SW11's control); no wide-band rule (SW4); in sight moves anyway (SW3,
+SW5); the fit guard dropped, `if True:` (SW6); no crop at the page's end (SW4b); no crop at its start (SW4c); no
+across clamp (SW8 both); the settle ignoring the band (SW8 both); the restore ignoring the band (SW8c, SW9, SW9b,
+SW11's control); `_hold_reveal` re-applying x 0 (SW7); `_hold_reveal` not re-stamping (SW7); no position check in
+kept_band (SW11 the wheels); no count check (SW12); the zoom keeping the band (SW11 the zoom); the restore not
+re-stamping (SW9b); the settle not re-stamping (SW8c); the reveal setting no band (SW7, SW8, SW8c, SW9, SW9b,
+SW11's control).
 
 **The other jump routes keep the reader's x** and do not share reveal_rect, so they are unchanged: Find's walk and
 Find All's landing and preview (`_match_position`, reveal_hit, matches.py's reopen), Back and Forward
 (`_jump_to_anchor`: the history holds a page and a fraction, no x), a link and goto (`Place.goto`: a page's top).
 For him: Find's hits and Find All's rows have a rect across, so they could follow the same rule (`shown_across` is
 the one place to call); Back and Forward and a link have no x to go to. And Back after a forward search returns to
-the y it left but keeps the band's x (class 3, declared: the history has no x).
+the y it left but keeps the band's x (class 3, declared: the history has no x; the review's RV5 measured it).
+
+**Open.** The join's real order on the rig: whether Sublime's extent is still the old width at the reveal (SW9/RV4's
+road) or already the new one (SW10/RV7's), and that the band stays in sight through the join either way (VERIFY
+section 26, the [dev rig] box).
 
 ## The cross-side reading cost: boxes a1 and a2 say what grows, not one figure  *(built 2026-12-08, branch `costtext`)*
 

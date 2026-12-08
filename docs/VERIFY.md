@@ -34,7 +34,7 @@ left, each answerable by a run of that rig (`../PdfPane-Rig`, frozen since
 2026-10-14) on its clean profile once its next build step (stage 1b) is in.
 Its first batch (2026-10-10) answered five, narrowed two, and found that a PDF
 tab never wears a project's scheme. Boxes marked [dev rig] are the dev rig's
-(`../PdfPane-DevRig`), the small rig agents drive while building: 25 are
+(`../PdfPane-DevRig`), the small rig agents drive while building: 26 are
 open, and Copy ▸ Image's jobs ran on it.
 Skip them in a sitting; a run that settles one moves it to
 *Answered* like any tick. Section 2 is gone from this list: it was a design
@@ -1350,6 +1350,18 @@ the PDF not open, M9 hidden behind the .tex). A .tex with `main.pdf` and `main.s
       column. **Looks like:** the PDF scrolls left until the line's band is in sight, its start at the pane's left
       edge, a third down, flashing. Then scroll fully left and search a RIGHT-column line: the band's end at the
       pane's right edge. At fit width (ctrl+0) nothing moves sideways.
+- [ ] **Sideways to the band, through the join**: the PDF at about twice the fit width (ctrl+= three times) as a tab
+      HIDDEN behind the .tex in the .tex's group, scrolled fully right; right-click a LEFT-column line of the .tex,
+      choose the row. **Looks like:** the PDF joins beside the .tex (its pane now half as wide), and the line's band
+      is in sight with its start at the pane's left edge, a third down, flashing -- not cut off at either side. Then
+      the same with the PDF hidden again, scrolled fully LEFT (x 0), and a RIGHT-column line: the band whole, its
+      end at the pane's right edge.
+- [ ] [dev rig] **The join's refit after the landing** (PLAN, *Forward search scrolls sideways to the band*, Open):
+      the box above on the build (zoom 2.0 relative, the rig's RQ6b fixture: main.tex line 20 and line 70). Measure
+      at the landing and after the join's refit: the tab's `viewport_extent` and `layout_extent` at the reveal (still
+      the old width, SW9's road, or already the new one, SW10's), the band's x against the viewport's (the rig's
+      `band x` as in RQ6b), and whether `Place.band` is still kept after the refit. **Answers:** the band whole in
+      sight after the join in both arms, or which arm cuts it and by how many px.
 - [ ] **RQ16, the other-platform phase (before 1.0)**: on Linux (GTK) and macOS, a PDF named `a&b_c.pdf`: does the
       row show `&` and `_` literally (they do on Windows, 4215 + 4213)?
 
