@@ -180,6 +180,11 @@ For him: Find's hits and Find All's rows have a rect across, so they could follo
 the one place to call); Back and Forward and a link have no x to go to. And Back after a forward search returns to
 the y it left but keeps the band's x (class 3, declared: the history has no x; the review's RV5 measured it).
 
+**Targeted runs** (round 2, 085697a's code): every probe and test whose text names a changed name passed --
+appearance, bands, boot, disk, find_line, findui, forward_line, inline, keep_pixels, landing, matches, native, nav,
+picture_scan, reopen_tool, sheet, stale, ui and window probes; test_wiring OK (389), test_clones_pin OK (3, after
+classifying `Place.band_landing`'s view read as P). The full gate is his.
+
 **Open.** The join's real order on the rig: whether Sublime's extent is still the old width at the reveal (SW9/RV4's
 road) or already the new one (SW10/RV7's), and that the band stays in sight through the join either way (VERIFY
 section 26, the [dev rig] box).
