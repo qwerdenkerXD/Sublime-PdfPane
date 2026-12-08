@@ -7751,6 +7751,92 @@ def _():
           "up=%s status=%r" % (PANELS.up is not None, STATUS[-1:]))
 
 
+@row(12081, [("in the file",), ("removed by another program",)])
+def _(case):
+    # R40 cause 2 (the triage of 2026-12-08, class 1): the note panel open
+    # on a saved note N, PdfPane: Reload, then Enter before the marks are
+    # read again -- in the reload (its load held) and after it lands (its
+    # annotations read held). Each Enter: "has not finished loading", the
+    # panel back with the typed text, nothing queued; once the read lands,
+    # Enter edits N -- or, where another program removed N from the file
+    # meanwhile, says "removed or hidden" with the text in the console.
+    # Revert: the commit's `now.marks_unread()` condition removed (the
+    # window's Enter reads "removed or hidden" of a note in the file).
+    reset()
+    path = copy_of("enter after reload %s.pdf" % case, SMALL)
+    clean = read(path)
+    saved_notes(path, ["N"])
+    view, viewer = open_tab(path)
+    annots_ready(viewer)
+    open_note(view, viewer, record_of(viewer, "N"))
+    if case != "in the file":
+        rewritten(path, clean)          # N gone from the file
+    typed = "typed after Reload %s" % case
+    read_gate = threading.Event()
+
+    def held_read(*args, **kwargs):
+        read_gate.wait(30)
+        return REAL.annotations(*args, **kwargs)
+    BACKEND.annotations = held_read
+    windows = []
+    try:
+        BACKEND.gate.clear()            # the reload's load held
+        reloaded = reload_tab(view)
+        for phase in ("reloading", "landed, marks unread"):
+            if phase != "reloading":
+                BACKEND.gate.set()
+                wait_for(lambda: viewer.disk[0] != "reloading"
+                         and viewer.claim == V.file_state(path))
+                run_for(500)
+            state = (viewer.disk[0], viewer.layout is not None,
+                     viewer.marks_verified)
+            del STATUS[:]
+            said = console(lambda: (PANELS.answer(
+                PANELS.widgets[-1].text if windows else typed),
+                sublime.drain()))
+            windows.append((phase, state,
+                            any("has not finished loading -- press Enter "
+                                "again in a moment" in m for m in STATUS)
+                            and reopened(typed) and not viewer.pending
+                            and "removed or hidden" not in said,
+                            list(STATUS[-1:])))
+        read_gate.set()
+        landed = wait_for(lambda: viewer.marks_verified)
+        run_for(500)
+        del STATUS[:]
+        said = console(lambda: (PANELS.answer(PANELS.widgets[-1].text),
+                                sublime.drain()))
+    finally:
+        read_gate.set()
+        BACKEND.gate.set()
+        del BACKEND.annotations
+    check("row 12081 (%s): Enter right after Reload, in the reload and "
+          "after it lands, before the marks are read again: \"has not "
+          "finished loading\", the panel back with the typed text, nothing "
+          "queued [revert: no marks_unread() in the commit]" % case,
+          reloaded and [w[0] for w in windows] == [
+              "reloading", "landed, marks unread"]
+          and windows[0][1] == ("reloading", True, False)
+          and windows[1][1][2] is False and all(w[2] for w in windows),
+          repr(windows))
+    if case == "in the file":
+        got = [(m.op, m.text) for m in viewer.pending]
+        check("row 12081 (in the file): read again, Enter edits the note",
+              landed and got == [("note", typed)]
+              and not any("removed or hidden" in m for m in STATUS),
+              "pending=%r status=%r" % (got, STATUS[-1:]))
+    else:
+        check("row 12081 (removed by another program): read again, Enter "
+              "says \"removed or hidden\", the text in the console, no "
+              "reopen, nothing queued",
+              landed and PANELS.up is None and not viewer.pending
+              and json.dumps(typed) in said
+              and any("that note was removed or hidden -- your text is in "
+                      "the console" in m for m in STATUS),
+              "up=%s pending=%r status=%r" % (
+                  PANELS.up is not None, ops(viewer), STATUS[-1:]))
+
+
 # ----------------------------------- the note's commit (step 10; part B)
 
 def saved_note(viewer):

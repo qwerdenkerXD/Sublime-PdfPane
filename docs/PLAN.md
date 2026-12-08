@@ -9883,11 +9883,17 @@ open for writing makes W1 refuse "held"; native mode on shares is unmeasured; an
 script's SAVED check is doubled on Windows' side, so the script's own check alone can be removed with every test
 green (its revert passes; both removed, the no-SAVED test fails).
 
-**OPEN (2026-12-08, the dev rig, VERIFY §10b's R40 cause 2; not decided):** with a note's panel up, *PdfPane:
-Reload* does not give the text back as the box said: the panel stays up across the reload holding the typed text,
-and Enter writes it as an unwritten edit ("note written -- ctrl+s to keep it"); no panel comes back (3 of 3, 4215).
-Not a data loss. Whether this supersedes the box's "comes back" is open. Cause 3 behaves as the box says (cause 1
-was recorded at 931130e). Record: `~/.claude-scratch/pdfpane/vfy-rig/answers.md`, R40.
+**R40 cause 2, settled (2026-12-08, the triage at 71d631e, 4215 + 4213; built on branch `triage-fix`):** the vfy
+run's Enter came 5 s after *PdfPane: Reload*, the marks read again, and writing the edit there is right. Enter right
+after Reload (~60 ms) was not: the panel's commit found the layout but not the marks (`marks_verified` False, the
+read not landed), `resolve` found nothing, and the bar said *that note was removed or hidden -- your text is in the
+console* of a note that was in the file (3/3 on 4215, 3/3 on 4213) -- class 1, a lying line. The commit now treats an
+edit on a Viewer that is reloading or whose marks are not read again (`Viewer.marks_unread`) as not laid out: *has
+not finished loading -- press Enter again in a moment*, the panel back with his text; once the read lands Enter
+edits the note, and a note really gone says "removed or hidden". A new note is not held back (no mark to resolve).
+Row 12081 (savenet_probe; revert: the condition removed, red with "removed or hidden"). Live check: VERIFY §10b,
+*Enter right after Reload*. Record: `~/.claude-scratch/pdfpane/triage-1208/findings.md` (b) (tri-b
+20261208-215328, -220517); the vfy run: `~/.claude-scratch/pdfpane/vfy-rig/answers.md`, R40.
 
 **2026-10-20: saves on a hybrid-reference PDF no longer hide earlier saves — 923 tests, 27 probes** (`b094972`;
 reviewed GOOD with its own resolver, mutool, poppler and Ghostscript). mutool 1.23.10 copies the previous trailer's

@@ -567,7 +567,10 @@ job in flight — that is how the links race above was reproduced.
   taken as PdfPane's (1544, 1555), and ctrl+z of such an addition is
   refused, their note kept (1557). 1553 declares a reordered page's
   "removed or hidden". The reverts that turn each red, one per rule, are
-  listed in that PLAN entry.
+  listed in that PLAN entry. Row 12081 is Enter right after PdfPane:
+  Reload (R40 cause 2): in the reload and before its marks are read
+  again, "has not finished loading" and the panel back; once read, the
+  edit, or "removed or hidden" for a note another program removed.
 
   Rows 9201, 9203-9210, 9302-9304 and 9306 are which annotations are
   marks and the locks the file sets (docs/PLAN.md "Which annotations are

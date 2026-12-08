@@ -3716,7 +3716,10 @@ class TestTheKeptTab(unittest.TestCase):
                 self.assertLess(code.index(asked), code.index(change),
                                 (asked, change))
         self.assertNotIn("viewer.", code)
-        for asked in ("V.reading_back(keyed)", "now.layout is None"):
+        # And the marks read again (R40 cause 2, row 12081): asked with
+        # the layout, before resolve could call a note in the file gone.
+        for asked in ("V.reading_back(keyed)", "now.layout is None",
+                      "now.marks_unread()"):
             self.assertLess(code.index(asked),
                             code.index("now.resolve(panel.key)"))
         self.assertEqual(code.count("ask(window, typed)")

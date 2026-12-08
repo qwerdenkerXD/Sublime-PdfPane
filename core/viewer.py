@@ -11975,6 +11975,15 @@ class Viewer:
             return "no tool"
         return "reading"
 
+    def marks_unread(self):
+        """Are this version's marks still to be read (R40 cause 2)? A
+        reload under way, or its annotations read not landed yet (5.1's
+        "reading"): `resolve` finds no saved mark then, though the file
+        holds it. A read that failed, no tool or a password wait is not
+        this -- no read is coming."""
+        return (self.disk[0] == declined.RELOADING
+                or self._unverified() == "reading")
+
     def password_wanted(self):
         """Waiting for a password: the load found the file locked."""
         return bool(self.locked)
