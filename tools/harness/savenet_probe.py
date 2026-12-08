@@ -7762,6 +7762,7 @@ def _(case):
     # meanwhile, says "removed or hidden" with the text in the console.
     # Revert: the commit's `now.marks_unread()` condition removed (the
     # window's Enter reads "removed or hidden" of a note in the file).
+    # (A pending addition's edit is not held back: reopen_tool_probe R7.)
     reset()
     path = copy_of("enter after reload %s.pdf" % case, SMALL)
     clean = read(path)

@@ -7704,11 +7704,14 @@ class PdfPaneNoteHereCommand(PdfPaneBase):
                 return sublime.set_timeout(
                     lambda: ask(keyed.window() or window, typed), 0)
             if now is None or now.layout is None or (
-                    annot is not None and now.marks_unread()):
+                    annot is not None and now.marks_unread()
+                    and now.resolve(panel.key) is None):
                 # Not laid out: an heir before its load, a reload (E10).
-                # Nor, for an edit, its marks read again (R40 cause 2):
-                # right after PdfPane: Reload `resolve` finds nothing, and
-                # "removed or hidden" would be said of a note in the file.
+                # Nor its marks read again, for an edit they would show
+                # (R40 cause 2): right after PdfPane: Reload `resolve`
+                # finds no saved mark, and "removed or hidden" would be
+                # said of a note in the file. A pending addition resolves
+                # from the list, and its edit lands as before.
                 sublime.status_message(
                     "PdfPane: %s has not finished loading -- press Enter "
                     "again in a moment" % name)

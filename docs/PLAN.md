@@ -9895,10 +9895,12 @@ run's Enter came 5 s after *PdfPane: Reload*, the marks read again, and writing 
 after Reload (~60 ms) was not: the panel's commit found the layout but not the marks (`marks_verified` False, the
 read not landed), `resolve` found nothing, and the bar said *that note was removed or hidden -- your text is in the
 console* of a note that was in the file (3/3 on 4215, 3/3 on 4213) -- class 1, a lying line. The commit now treats an
-edit on a Viewer that is reloading or whose marks are not read again (`Viewer.marks_unread`) as not laid out: *has
-not finished loading -- press Enter again in a moment*, the panel back with his text; once the read lands Enter
-edits the note, and a note really gone says "removed or hidden". A new note is not held back (no mark to resolve).
-Row 12081 (savenet_probe; revert: the condition removed, red with "removed or hidden"). Live check: VERIFY §10b,
+edit that `resolve` cannot find on a Viewer that is reloading or whose marks are not read again
+(`Viewer.marks_unread`) as not laid out: *has not finished loading -- press Enter again in a moment*, the panel back
+with his text; once the read lands Enter edits the note, and a note really gone says "removed or hidden". A new note,
+and an edit of a pending addition (it resolves from the list), are not held back. Row 12081 (savenet_probe; revert:
+the condition removed, red with "removed or hidden"); reopen_tool_probe R7 holds the pending addition's edit (red
+when every edit is held back). Live check: VERIFY §10b,
 *Enter right after Reload*. Record: `~/.claude-scratch/pdfpane/triage-1208/findings.md` (b) (tri-b
 20261208-215328, -220517); the vfy run: `~/.claude-scratch/pdfpane/vfy-rig/answers.md`, R40.
 
