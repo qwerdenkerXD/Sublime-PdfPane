@@ -9006,10 +9006,12 @@ WSL_CANNOT_REACH = "WSL cannot reach a PDF on a network share"
 #     the nearest hit ~12-15 s, a far one minutes, a "no match" or Find
 #     All's count the whole index, ~31-38 min (INFERRED from the per-call
 #     figures). PLAN.md "The cross-side reading cost" keeps the figures;
-#   a2 saves, WSL's mutool on a Windows PDF (W1, the copy in and back), rig,
-#     2026-10-20 (perf plan.md P6): 50 MB 1.98-2.08 s, 200 MB 7.02-7.38 s.
-#     STALE until OPEN-W1T re-measures them on the shipping build: they
-#     carry their date in the text, and no row pins them as current.
+#   a2 saves, WSL's mutool on a Windows PDF (W1, the copy in and back),
+#     ctrl+s to "wrote", rig 4215, 71d631e, idle (load 0.04-0.23), n=3
+#     (the triage of 2026-12-08, OPEN-W1T): pad50 1.07-1.10 s, pad200
+#     3.88-4.03 s. The 2026-10-20 figures (perf plan.md P6: 1.98-2.08 s,
+#     7.02-7.38 s) were taken on a loaded machine (load 18-19). They carry
+#     their date in the text, and no row pins them as current.
 #: Box a1's middle paragraph.
 A1_COST = (
     "Small PDFs save as fast with it (0.2 s for a 70-page PDF). Large ones "
@@ -9021,8 +9023,8 @@ A1_COST = (
     "for the first page, and a search can take many minutes while PdfPane "
     "reads the whole PDF's text.")
 #: W1's save figures, dated (OPEN-W1T).
-A2_W1_SAVES = ("about 2 s for a 50 MB PDF and 7 s for 200 MB (measured "
-               "2026-10-20)")
+A2_W1_SAVES = ("about 1 s for a 50 MB PDF and 4 s for 200 MB (measured "
+               "2026-12-08)")
 #: Box a2's middle paragraph.
 A2_COST = (
     "Each save copies the PDF into WSL and back, and Sublime waits for it: "

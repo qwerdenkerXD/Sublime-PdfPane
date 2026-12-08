@@ -1636,9 +1636,10 @@ README paragraph). His decisions: OK-only boxes naming the palette command ("the
   verdicts do not describe. b′, and a2 after a Windows mutool that did not answer, are never noted: once per session.
 - **The figures** (T42′), each traced in renderer's comment: a1's saves perf P6 rig 4215 (verify 0.18-0.19 s,
   pgfmanual 1,321 pp 9.7 MB 2.34-2.39 s, pad50 5.42-5.45 s, big20k 9.6-9.9 s). The reading clauses carry no figure
-  since 2026-12-08 (*The cross-side reading cost*, above). **a2's save figures are W1's of 2026-10-20 (perf plan P6: 50 MB
-  1.98-2.08 s, 200 MB 7.02-7.38 s), STALE until OPEN-W1T re-measures them on the shipping build:** the text carries
-  their date, and the row pins only that it does. "Sublime waits" is pinned to the synchronous save route (the write
+  since 2026-12-08 (*The cross-side reading cost*, above). **a2's save figures are W1's as OPEN-W1T re-measured them (the
+  triage of 2026-12-08, rig 4215, 71d631e, idle, n=3, ctrl+s to "wrote": pad50 1.07-1.10 s, pad200 3.88-4.03 s), "about
+  1 s for a 50 MB PDF and 4 s for 200 MB (measured 2026-12-08)"; the 2026-10-20 figures (perf plan P6: 1.98-2.08 s,
+  7.02-7.38 s) were taken loaded (load 18-19).** The text carries their date, and the row pins only that it does. "Sublime waits" is pinned to the synchronous save route (the write
   inside on_pre_save; save-async is not on master): a save made asynchronous turns that pin red.
 - **R-BOX** (viewer's "R-BOX" section). The hook is in `Viewer._loaded`'s success path beside `announce_backend`, so
   every load route reaches it. A tab's notice is taken once, at its first landing (the state when it opened). The box

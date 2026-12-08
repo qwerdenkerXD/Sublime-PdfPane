@@ -8067,10 +8067,10 @@ class TestToolTexts(unittest.TestCase):
         is lazy (pdftext.advance answers PENDING until an indexed hit lies
         ahead), so a "no match" or Find All's count waits for the whole
         PDF's text, ~31-38 min on 20,000 pages cross-side -- both boxes
-        say a search can take many minutes. W1's figures (rig 2026-10-20,
-        50 MB 1.98-2.08 s, 200 MB 7.02-7.38 s) are STALE until OPEN-W1T:
-        they carry their date in the text, and this row pins only that
-        they do -- not that they are current. B's paragraph is POPPLER_LOST
+        say a search can take many minutes. W1's figures (rig 2026-12-08,
+        the triage's OPEN-W1T, idle, n=3: 50 MB 1.07-1.10 s, 200 MB
+        3.88-4.03 s) carry their date in the text, and this row pins only
+        that they do -- not that they are current. B's paragraph is POPPLER_LOST
         itself (DRY). Revert: a figure in a reading clause, the search
         clause dropped or back to "each find step", or the W1 clause
         without its date."""
@@ -8086,14 +8086,14 @@ class TestToolTexts(unittest.TestCase):
             "reads the whole PDF's text."))
         self.assertEqual(renderer.A2_COST, (
             "Each save copies the PDF into WSL and back, and Sublime waits "
-            "for it: about 2 s for a 50 MB PDF and 7 s for 200 MB (measured "
-            "2026-10-20). Short PDFs read quickly, but reading slows as the "
+            "for it: about 1 s for a 50 MB PDF and 4 s for 200 MB (measured "
+            "2026-12-08). Short PDFs read quickly, but reading slows as the "
             "page count grows: very long ones (many thousands of pages) wait "
             "several seconds for each new page and word copy, longer for the "
             "first page, and a search can take many minutes while PdfPane "
             "reads the whole PDF's text."))
         self.assertTrue(renderer.A2_W1_SAVES.endswith(
-            "(measured 2026-10-20)"))
+            "(measured 2026-12-08)"))
         self.assertIn(renderer.A2_W1_SAVES, renderer.A2_COST)
         for text in (renderer.A1_COST, renderer.A2_COST):
             self.assertIn("a search can take many minutes while PdfPane "
