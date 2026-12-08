@@ -285,13 +285,15 @@ class FakeViewer:
         refused (C1, step 8b)."""
         return True
 
-    def write_copy(self, into, sizes=None):
+    def write_copy(self, into, sizes=None, whole=None, named=None):
         """A Save As's copy, written into PdfPane's own temp file before
         Sublime writes the target (v3.13), the tab untouched."""
         self.copied_into = into
         with open(into, "wb") as fh:
             fh.write(b"%PDF-1.4\n% a copy\n")
-        return len(self.pending), [], 0
+        # The real one's five: write_pending's four (the run's Flushed,
+        # which says whether the copy went whole) and the marks it wrote.
+        return len(self.pending), [], 0, V.R.Flushed(), list(self.pending)
 
     def flush_pending(self, into=None, made=None):
         if self.view is not None:
@@ -419,7 +421,7 @@ broken.settings().set("pdf_pane_path", pdf)
 
 
 class RefusingViewer(FakeViewer):
-    def write_copy(self, into, sizes=None):
+    def write_copy(self, into, sizes=None, whole=None, named=None):
         raise IOError("no room on device")
 
 

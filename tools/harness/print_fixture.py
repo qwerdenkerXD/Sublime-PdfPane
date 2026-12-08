@@ -106,7 +106,14 @@ class TextSheet0:
 
 
 class Buffer:
-    def __init__(self): self._views = []
+    _next = 1
+
+    def __init__(self):
+        self._views = []
+        self.id_ = Buffer._next
+        Buffer._next += 1
+
+    def id(self): return self.id_
     def views(self, include_transient=False): return list(self._views)
 
 
@@ -119,9 +126,15 @@ class Window:
         self.status = []
         self.active = None
         self.panels = []
+        self._views = []
 
     def id(self): return self.id_
     def status_message(self, m): self.status.append(m)
+
+    def views(self, include_transient=False):
+        # 4213's shape: the window's open views, no widget (B7's
+        # print_subject finds a clone's tab through them, V.tab_of).
+        return [v for v in self._views if v.valid and v._sheet_id]
 
     def active_sheet(self):
         return Sheet(self.active) if self.active is not None else None
@@ -148,6 +161,8 @@ class View:
         self._settings = Settings(settings or {})
         self._buffer = buffer if buffer is not None else Buffer()
         self._buffer._views.append(self)
+        if hasattr(window, "_views"):
+            window._views.append(self)
         self.valid = True
 
     def id(self): return self.id_
@@ -158,6 +173,7 @@ class View:
     def window(self): return self._window
     def settings(self): return self._settings
     def buffer(self): return self._buffer
+    def buffer_id(self): return self._buffer.id_
     def is_valid(self): return self.valid
 
     def clone(self, window=None):
