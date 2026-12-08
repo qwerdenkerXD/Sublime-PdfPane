@@ -1559,11 +1559,11 @@ scheme setter, the posted names (`reopen_after_save`, `_show_pick`) and the modu
 **What only he can check (VERIFY §24):** the file dialog (H1-H6, H9-H11), the pick box's look, UP1; the rig arms
 RP1-RP5 ran on the dev rig 2026-12-08 (VERIFY *Answered*).
 
-**OPEN (2026-12-08, the dev rig, RP5; not decided):** after a reopen with a note panel or the find panel up, on the tab
-and on a clone, the panel stays up and its Enter acts on the new tab, but the keyboard is no longer in the panel:
-typed keys go to the new PDF view (a scroll; ctrl+a selects the decoy text) until he clicks into the panel, 4/4 on
-4215 and on 4213; a plain box over the same panels does not take it (the control). Nothing is written, no line is
-false. Record: `~/.claude-scratch/pdfpane/vfy-rig/answers.md`, RP5.
+**Declared, Sublime's own (2026-12-08, the triage, RP5):** Sublime's palette takes the keyboard from an open note or
+find panel -- PdfPane off (a plain input panel, the find panel on a .txt) it does the same on 4215 and 4213 -- so the
+keys go to the view; no guard, under his "no guard against Sublime behavior" (the rig's RP5: the keys after a reopen
+went to the new PDF view, nothing written, no line false). Record: `~/.claude-scratch/pdfpane/triage-1208/findings.md`
+(a); `~/.claude-scratch/pdfpane/vfy-rig/answers.md`, RP5.
 
 ### Round 2: the review's findings  *(2026-12-06; the review: `~/.claude-scratch/pdfpane/toolmap-reopen/review.md`)*
 
@@ -5392,11 +5392,17 @@ a repaired file with marks printed without them) is FIXED by his decision: the p
 refusal ("A repaired file prints, with its marks", above). Live checks: VERIFY §20, R1 ([dev rig]); R2 answered on the
 dev rig 2026-12-08 (VERIFY *Answered*).
 
-**OPEN (2026-12-08, the dev rig, R2; not decided):** the dialog-free Save As (`view.retarget` + `save`) of a
-repaired x.pdf with a mark left TWO Sublime boxes, one after the other: "Unable to save …\x.pdf" with "Das System
-kann den angegebenen Pfad nicht finden.", then with "Der Prozess kann nicht auf die Datei zugreifen, da sie von
-einem anderen Prozess verwendet wird."; one was expected. Whether the second is Sublime's own retry or an effect of
-the retarget construction (no real Save As dialog) is not settled. Record:
+**OPEN (2026-12-08, R2; the triage answered the two boxes, the fix is not decided):** one box per save, no retry
+(the triage at 71d631e, 4215, two runs): every ctrl+s on a repaired PDF with marks shows Sublime's "Unable to save
+…x.pdf" box with "Der Prozess kann nicht auf die Datei zugreifen, da sie von einem anderen Prozess verwendet wird."
+-- PdfPane's own hold under the refused save -- beside the bar line "…mutool refused to write it; Save As writes it
+into a new file"; the dialog-free Save As (`view.retarget` + `save`) gave the "Pfad nicht finden" box in one run
+and none in the other (the retarget construction, no real dialog). Class 2. The brief's fix -- ctrl+s refusing a
+repaired LOAD up front in `pdf_pane_refuse_save` -- breaks this section's rule "the refusal comes only when mutool
+refused": a lazily repaired file loads with the repair line and its save works (row 9910 goes red). Open: what
+"known repaired" may mean -- e.g. mutool's refusal remembered for this file version (the claim) while the marks it
+refused are still pending, which still leaves the first ctrl+s's box. Record:
+`~/.claude-scratch/pdfpane/triage-1208/findings.md` (d) (r2t 20261208-214948, -215140); the rig's R2:
 `~/.claude-scratch/pdfpane/vfy-rig/answers.md`, R2.
 
 **Review (2026-11-25, `~/.claude-scratch/pdfpane/eof/review.md`): land after the fix round.** Its own probes (real
@@ -11656,12 +11662,10 @@ day**: see *"A page mutool stops at no longer takes the document's text with it"
     index builds); R-PS2, a question: do `sublime_api` calls release the GIL, so that
     API-heavy callbacks queue behind any Python-heavy worker -- a separate item if so
     (answered on the dev rig 2026-12-08: they do; the item below).
-  - **OPEN (2026-12-08, the dev rig, R-PS2; not decided):** the ratio is far over 2 --
-    ~1,300× with the courtesy off (200 `view.size()` calls: ~0.2 ms idle, 250-309 ms
-    medians beside a looping `parse_json`) and ~5-6× as built (0.97-1.31 ms), so the
-    UI's `sublime_api` calls still wait several times longer behind a busy worker; the
-    cause and a fix are to be looked at. 4215 + 4213, 3 rounds of 20. Record:
-    `~/.claude-scratch/pdfpane/vfy-rig/answers.md`, R-PS2.
+  - **Declared, class 3 (2026-12-08, the triage, R-PS2):** about 1 ms of GIL wait per short UI callback behind a
+    busy parse (the worker runs to its next 1 ms courtesy check, then sleeps 0.53 ms; 200 calls 1.16-1.58 ms against
+    0.25 ms idle); fix direction: the courtesy keeps sleeping, capped, while the UI thread is in Python (3.4-3.9 ms
+    against 9.8-11.1 ms at 2,000 calls). Record: `~/.claude-scratch/pdfpane/triage-1208/findings.md` (e).
 - **Round 2: the convoy and the worker's GC (parse-stall, built 2026-11-16 on branch
   `parse-stall-2`, on c80364d).** What round 1 left (the dev rig's Stream 5, c80364d,
   4215 and 4213): 8-19 gaps over 50 ms per run beside a parse, in two halves. **P:convoy**:
