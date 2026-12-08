@@ -5348,7 +5348,6 @@ STATE = {
                # What save_places writes besides the places: findpdf's
                # touches, registered at that generation's import.
                "PLACES_HOOKS": "restart",
-
                # The better undo: a password PDF's history for an heir of
                # this process (taken at its first load), and an empty run's
                # `sent`.

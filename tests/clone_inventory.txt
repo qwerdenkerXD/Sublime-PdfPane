@@ -1027,3 +1027,22 @@ core/pdfpane.py:6476	_act	x.view	cmd.view	N	the .tex view a press came from (fin
 core/pdfpane.py:6620	choose	timer.view	lambda: _picked(view, facts, res, action, line, column, keep_focus, cm	N	a .tex view's pick, one tick after the list closes (findpdf section 9): not a Viewer's view
 core/pdfpane.py:6751	PdfPaneChoosePdfCommand.run	settings.key	pdf_pane_pdf	N	a .tex view's setting (findpdf: rule P's E1, the project anchor)
 core/pdfpane.py:6775	PdfPaneChoosePdfCommand._answer	timer.view	lambda: _picked(view, facts, res, ('forget',), None, None, True, None,	N	a .tex view's pick, one tick after the list closes (findpdf section 9): not a Viewer's view
+core/pdfpane.py:4940	PdfPaneListener._finish	for_view	V.for_view(view)	T	the keyed view, on purpose: save net, hand-over, marks' state, loading (one key per buffer)
+core/viewer.py:10934	Viewer.add_pending	viewer.self.view	is_valid	T	the Viewer's life is its keyed view's
+core/viewer.py:10936	Viewer.add_pending	settings.key	pdf_pane_warned	B	document state on the keyed view
+core/viewer.py:10936	Viewer.add_pending	viewer.self.view	settings	B	document state on the keyed view: zoom, invert, pending, identity
+core/viewer.py:11899	Viewer.show_dot	viewer.self.view	is_valid	T	the Viewer's life is its keyed view's
+core/viewer.py:11903	Viewer.show_dot	viewer.self.view	set_scratch	B	the buffer: any view writes or reads the same text and flags
+core/viewer.py:11904	Viewer.show_dot	viewer.bare.self.view	arg of keep_marked_dirty	T	the keyed view, on purpose: save net, hand-over, marks' state, loading (one key per buffer)
+core/viewer.py:11933	Viewer._write_history	viewer.self.view	settings	B	document state on the keyed view: the undo history (the better undo 9.1)
+core/viewer.py:11948	Viewer._write_history	timer.any	self._history_async	B	the history key's coalesced write: the buffer's, bound to no view (the better undo 9.1)
+core/viewer.py:11952	Viewer._history_async	viewer.self.view	is_valid	T	the Viewer's life is its keyed view's
+core/viewer.py:11954	Viewer._history_async	settings.key	pdf_pane_history	B	document state on the keyed view
+core/viewer.py:11954	Viewer._history_async	viewer.self.view	settings	B	document state on the keyed view: the undo history (the better undo 9.1)
+core/viewer.py:12055	Viewer._in_sight	viewer.self.view	viewport_extent	T	a step's reveal is the tab's (its place, tab_place, and the tab's viewport: the better undo D6)
+core/viewer.py:12081	Viewer._show_bubble	timer.any	lambda: self.clear_bubble(gen)	N	not bound to a view (the bubble's generation; the bubble is the buffer's phantom, every view shows it)
+core/viewer.py:12093	Viewer.clear_bubble	viewer.self.view	is_valid	T	the Viewer's life is its keyed view's
+core/viewer.py:12341	Viewer._load_pending	id.keyed	_HEIR_MEMORY.pop	T	the keyed view's carry: a password PDF's history for an heir (the hand-over's _give_keys)
+core/viewer.py:12341	Viewer._load_pending	viewer.self.view	id	T	the keyed view's carry: a password PDF's history for an heir (the hand-over's _give_keys)
+core/viewer.py:19386	wants_dot	settings.key	pdf_pane_dot	B	document state on the keyed view
+core/viewer.py:19798	_give_keys	id.keyed	_HEIR_MEMORY[id]	T	the keyed view's carry: a password PDF's history for an heir (the hand-over's _give_keys)
