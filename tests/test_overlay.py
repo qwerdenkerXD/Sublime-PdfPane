@@ -449,3 +449,85 @@ class TestModuleIsPure(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestBubble(unittest.TestCase):
+    """H8 (the better undo, design rev 4 8.4): the bubble's rows, in the
+    form the rig measured exact (RQ6): band images for the box, one lifted
+    row per text line."""
+
+    FILL, EDGE = "data:image/png;base64,FILL", "data:image/png;base64,EDGE"
+
+    def rows(self, text, rect=(40, 14, 58, 32), w=600, h=800, size=11):
+        return overlay.bubble_rows(text, rect, w, h, size, self.FILL,
+                                   self.EDGE)
+
+    def box(self, html):
+        """The fill's (x, top lift, height, width)."""
+        import re
+        m = re.search(r'top:-(\d+)px; margin-bottom:-(\d+)px; '
+                      r'padding-left:(\d+)px;"><img src="%s" width="(\d+)" '
+                      r'height="(\d+)">' % self.FILL, html)
+        return tuple(int(v) for v in m.groups())
+
+    def test_one_to_four_lines_are_24_38_52_66_by_290(self):
+        for n, want in ((1, 24), (2, 38), (3, 52), (4, 66)):
+            text = "\n".join(["line %d" % i for i in range(n)])
+            html, cut = self.rows(text)
+            lift, margin, x, w, h = self.box(html)
+            self.assertEqual((w, h, margin), (290, want, want))
+            self.assertEqual(lift, 800 - 14)
+            self.assertFalse(cut)
+            self.assertEqual(html.count("color:var(--foreground)"), n)
+
+    def test_each_text_row_is_lifted_exactly(self):
+        html, _cut = self.rows("one\ntwo")
+        self.assertIn('<div style="position:relative; top:-781px; '
+                      'margin-bottom:-14px; padding-left:69px; height:14px; '
+                      'font-size:11px; line-height:14px; '
+                      'color:var(--foreground);">one</div>', html)
+        self.assertIn('top:-767px; margin-bottom:-14px; padding-left:69px;',
+                      html)
+        # The four hairlines, each its own band row.
+        self.assertEqual(html.count(self.EDGE), 4)
+        self.assertNotIn("<br>", html)
+
+    def test_right_of_the_note_else_left_and_clamped(self):
+        html, _ = self.rows("x", rect=(40, 14, 58, 32))
+        self.assertEqual(self.box(html)[2], 64)
+        html, _ = self.rows("x", rect=(500, 14, 518, 32))
+        self.assertEqual(self.box(html)[2], 500 - 6 - 290)
+        html, _ = self.rows("x", rect=(100, 790, 118, 808), w=300)
+        lift, _m, x, _w, h = self.box(html)
+        self.assertEqual(x, 0)
+        self.assertEqual(800 - lift + h, 800)    # clamped to the bottom
+
+    def test_too_small_a_page_has_no_bubble(self):
+        self.assertEqual(self.rows("x", w=69), (None, False))
+        self.assertIsNotNone(self.rows("x", w=70)[0])
+        self.assertEqual(self.rows("x", h=23), (None, False))
+        self.assertIsNotNone(self.rows("x", h=24)[0])
+        # The inner width follows a narrow page.
+        html, _ = self.rows("x", w=200)
+        self.assertEqual(self.box(html)[3], 200 - 18 + 10)
+
+    def test_four_lines_at_most_and_an_ellipsis(self):
+        text = "\n".join("line %d" % i for i in range(9))
+        html, cut = self.rows(text)
+        self.assertTrue(cut)
+        self.assertEqual(html.count("color:var(--foreground)"), 4)
+        self.assertIn("line 3…</div>", html)
+        long_word = "w" * 400
+        lines, cut = overlay.bubble_lines(long_word, 45)
+        self.assertTrue(cut)
+        self.assertTrue(all(overlay.text_width(l) <= 45 for l in lines))
+
+    def test_cjk_counts_double(self):
+        lines, _cut = overlay.bubble_lines("漢" * 30, 20)
+        self.assertEqual([overlay.text_width(l) for l in lines[:1]], [20])
+
+    def test_escaped_and_no_text(self):
+        html, _ = self.rows("<b>&")
+        self.assertIn(">&lt;b&gt;&amp;</div>", html)
+        html, _ = self.rows("  ")
+        self.assertIn(">(no text)</div>", html)

@@ -427,3 +427,119 @@ def tightened_scale(scale, title_px, page_px):
     if scale >= TITLE_SCALE_MAX or page_px <= 0:
         return None
     return min(TITLE_SCALE_MAX, scale * max(float(title_px) / page_px, 1.1))
+
+
+# -- the bubble (the better undo, design rev 4 8.4; D5) ---------------------
+#
+# A note-text move shows its text beside the note, in the page phantom: the
+# box as BAND IMAGES -- one fill of the tab scheme's background and four
+# 1 px hairlines of its foreground at 35 % -- each in its own lifted row as
+# band_row lifts a band, then each text line in a lifted row of its own.
+# No CSS box and no <br>: MEASURED on the rig (RQ6, 4215), a div's
+# background and border are not drawn over the page, lines after a <br> are
+# not drawn at all, and a content-box height grew the page by 10 px; this
+# form drew 290 x 24/38/52/66 px for 1-4 lines at 11 px exactly, at a
+# layout cost of 0 px.
+
+BUBBLE_WIDTH = 280          # the inner width at most
+BUBBLE_GAP = 6              # beside the note's rect
+BUBBLE_PAD = 4
+BUBBLE_BORDER = 1
+BUBBLE_LINES = 4
+BUBBLE_MIN_PAGE = 60        # + the padding and border: narrower, no bubble
+NO_TEXT = "(no text)"
+_TEXT_ROW = ('<div style="position:relative; top:-%dpx; margin-bottom:-%dpx; '
+             'padding-left:%dpx; height:%dpx; font-size:%dpx; line-height:%dpx;'
+             ' color:var(--foreground);">%s</div>')
+
+
+def bubble_lines(text, cols, most=BUBBLE_LINES):
+    """`text` in at most `most` lines of `cols` columns (text_width: a wide
+    character two), its own line breaks kept; a longer text ends its last
+    line with "\u2026". (lines, cut)."""
+    text = (text or "").replace("\r\n", "\n").replace("\r", "\n")
+    if not text.strip():
+        return [NO_TEXT], False
+    cols = max(1, cols)
+    lines = []
+    for paragraph in text.split("\n"):
+        line = ""
+        for word in paragraph.split():
+            while text_width(word) > cols:
+                if line:
+                    lines.append(line)
+                    line = ""
+                kept = used = 0
+                for ch in word:
+                    used += text_width(ch)
+                    if used > cols:
+                        break
+                    kept += 1
+                head = word[:max(1, kept)]
+                lines.append(head)
+                word = word[len(head):]
+            if not word:
+                continue
+            trial = (line + " " + word) if line else word
+            if text_width(trial) <= cols:
+                line = trial
+            else:
+                lines.append(line)
+                line = word
+        if line or not paragraph.strip():
+            lines.append(line)
+    while lines and not lines[-1].strip():
+        lines.pop()
+    cut = len(lines) > most
+    if cut:
+        lines = lines[:most]
+        last = lines[-1]
+        while last and text_width(last) + 1 > cols:
+            last = last[:-1]
+        lines[-1] = last.rstrip() + "\u2026"
+    return lines, cut
+
+
+def bubble_rows(text, rect, page_w, page_h, size=DEFAULT_TITLE_SIZE,
+                fill=None, edge=None, pad_left=0):
+    """The bubble's rows for a page phantom, beside the note's `rect`
+    (x0, y0, x1, y1 in the page image's pixels): (html, cut), or (None,
+    False) where the page box is too small for one (narrower than
+    BUBBLE_MIN_PAGE + 10 px or lower than a one-line box). `size` is
+    page_title_size; `fill` and `edge` the band images of the tab scheme's
+    background and of its foreground at 35 %. `cut`: the text did not fit
+    its 4 lines."""
+    row = size + TITLE_ROW_EXTRA
+    frame = 2 * (BUBBLE_PAD + BUBBLE_BORDER)
+    page_w, page_h = int(page_w), int(page_h)
+    if page_w < BUBBLE_MIN_PAGE + frame or page_h < row + frame:
+        return None, False
+    inner = min(BUBBLE_WIDTH, page_w - 18)
+    lines, cut = bubble_lines(text, title_columns(inner, 1.0, size))
+    # As many lines as the page's height holds.
+    while len(lines) > 1 and len(lines) * row + frame > page_h:
+        lines = lines[:-1]
+        lines[-1] = lines[-1].rstrip("\u2026").rstrip() + "\u2026"
+        cut = True
+    w, h = inner + frame, len(lines) * row + frame
+    x0, y0, x1, _y1 = (int(round(v)) for v in rect)
+    x = x1 + BUBBLE_GAP
+    if x + w > page_w:
+        x = x0 - BUBBLE_GAP - w
+    x = max(0, min(x, page_w - w))
+    y = max(0, min(y0, page_h - h))
+    parts = []
+    if fill:
+        parts.append(band_row(x, y, w, h, fill, page_h, None, pad_left))
+    if edge:
+        for bx, by, bw, bh in ((x, y, w, 1), (x, y + h - 1, w, 1),
+                               (x, y, 1, h), (x + w - 1, y, 1, h)):
+            parts.append(band_row(bx, by, bw, bh, edge, page_h, None,
+                                  pad_left))
+    inset = BUBBLE_BORDER + BUBBLE_PAD
+    for i, line in enumerate(lines):
+        top = y + inset + i * row
+        parts.append(_TEXT_ROW % (page_h - top, row,
+                                  max(0, int(pad_left)) + x + inset, row,
+                                  size, row, escape(line)))
+    return "".join(parts), cut
