@@ -49,7 +49,7 @@ PURE_MODULES = ["core/renderer.py", "core/layout.py", "core/pdftext.py",
                 "core/overlay.py", "core/synctex.py", "core/decoys.py",
                 "core/scheme.py", "core/viewport.py", "core/printout.py",
                 "core/savenet.py", "core/declined.py", "core/pictures.py",
-                "core/clipboard.py", "core/listing.py"]
+                "core/clipboard.py", "core/listing.py", "core/history.py"]
 
 RULE = "=" * 72
 
@@ -62,7 +62,8 @@ RULE = "=" * 72
 ALL_MODULES = ["boot.py", "core/__init__.py", "core/clipboard.py",
                "core/declined.py",
                "core/decoys.py", "core/findpdf.py",
-               "core/findui.py", "core/host.py", "core/layout.py",
+               "core/findui.py", "core/history.py", "core/host.py",
+               "core/layout.py",
                "core/listing.py", "core/matches.py", "core/overlay.py", "core/pdfpane.py", "core/pdftext.py",
                "core/pictures.py", "core/printing.py", "core/printout.py", "core/renderer.py",
                "core/savenet.py", "core/scheme.py", "core/selfcheck.py",

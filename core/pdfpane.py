@@ -23,6 +23,7 @@ from . import matches
 from . import renderer as R
 from . import pdftext
 from . import declined
+from . import history
 from . import listing
 from . import savenet
 from . import selfcheck
@@ -7317,7 +7318,7 @@ class PdfPaneUndoMarkCommand(PdfPaneBase):
                 % os.path.basename(viewer.path))
         if mark is None:
             sublime.status_message(
-                "PdfPane: nothing to undo"
+                history.NOTHING_TO_UNDO
                 if not viewer.annots_by_page else
                 # No cause: a mark of this session whose queued removal
                 # was taken back is no longer in `made` either (P21-P23,
@@ -7387,7 +7388,7 @@ class PdfPaneRedoMarkCommand(PdfPaneBase):
         if mark is not None:
             viewer.clear_sync_status(viewer.mark_line_gen)   # as undo's
         sublime.status_message(
-            "PdfPane: nothing to redo" if mark is None else
+            history.NOTHING_TO_REDO if mark is None else
             "PdfPane: put back the note's edit" if mark.op == "note" else
             "PdfPane: %s one %s"
             % ("removing" if mark.op == "remove" else "put back",

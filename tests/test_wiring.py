@@ -2405,6 +2405,13 @@ class TestPrintIsWiredAsTheSpecSays(unittest.TestCase):
         self.assertIn("core/pictures.py", run.PURE_MODULES)
         self.assertEqual(run.sublime_imports(src("pictures.py")), [])
 
+    def test_history_is_pure(self):
+        """The better undo's model and composer (design rev 4, 12.1):
+        headless, so every rule of the history is tested without Sublime."""
+        import run
+        self.assertIn("core/history.py", run.PURE_MODULES)
+        self.assertEqual(run.sublime_imports(src("history.py")), [])
+
     def test_listing_is_pure(self):
         """Find All's frontier, identity and status lines (find-all design
         v3.5, 0.1-0.4, 6): headless, so every rule is tested without
@@ -5270,6 +5277,12 @@ STATE = {
                 "_DEFER_TO": "restart", "_next_check": "restart",
                 "_objects_left": "restart"},
     "clipboard": {"_OURS": "restart", "LINUX_TOOLS": "constant"},
+    # The better undo (design rev 4): the composer's tables and the absent
+    # file state, read only.
+    "history": {"ABSENT": "constant", "EFFECT_CLAUSES": "constant",
+                "HEADS": "constant", "HINTS": "constant",
+                "HOVER_HEADS": "constant", "ORPHAN_CLAUSES": "constant",
+                "RELINK_CAUSES": "constant"},
     # The find line's count wording (count design rev 2, section 2).
     "listing": {"_COUNT_FORMS": "constant", "_CAP_NOTES": "constant"},
     "printing": {"READER_STATE": "constant", "_instance": "restart",
