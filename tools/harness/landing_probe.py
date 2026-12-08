@@ -1805,5 +1805,163 @@ check("fo8 a layout that never settles: the window closes after "
       "opened %s, closed %s, stored %r" % (held, closed,
                                           v.tab_place.last_anchor))
 
+# ===================================================================== SW
+# Scroll sideways to it (his answer to RQ6b, 2026-12-08): a forward search
+# onto a page wider than the view brings the band into sight across, the
+# least move as Sublime's show() makes it, a band wider than the view at its
+# start; y is the upper third as before; fit width never moves sideways.
+# The rig's fixture: two columns of 226 pt (h 72 and 311) on a 595 pt page,
+# at zoom 2.0 (relative: twice the fit width). Reverts in PLAN.md.
+LEFT_COL, RIGHT_COL, FULL = (72.0, 226.0), (311.0, 226.0), (72.0, 451.0)
+
+
+def column_record(page, column):
+    h, w = column
+    return synctex.ViewRecord(page, h, 300.0, h, 300.0, w, 10.0)
+
+
+def forward_to(v, page, column):
+    v._forward_done("/x/main.tex", 12, [column_record(page, column)], None,
+                    None, False, 0)
+
+
+def band_of(v, page, column):
+    """The band across, in layout px: the record's box scaled, from the
+    paper's left (the rig's 'band x')."""
+    i = page - 1
+    rect = synctex.record_box(column_record(page, column), v.layout.boxes[i])
+    scale = float(v.layout.page_size(i)[0]) / v.layout.boxes[i].w_pt
+    return v.paper_left() + rect[0] * scale, v.paper_left() + rect[2] * scale
+
+
+def in_sight(view, band):
+    return view.x <= band[0] + 0.5 and band[1] <= view.x + \
+        view.viewport_extent()[0] + 0.5
+
+
+def zoomed(zoom=2.0):
+    fresh_store(1)
+    v, view = scene(laid=True)
+    v.set_zoom(zoom)
+    sublime.drain()
+    tick(v)
+    return v, view
+
+
+def far_right(v, view):
+    """The reader at the far right, where the across clamp stops him on
+    PdfPane's own paper (LView's extent is 900 px across, so scroll_by
+    itself would stop at SIDE_SLACK)."""
+    view.x = v.paper_left() + v.width + V.SIDE_SLACK \
+        - view.viewport_extent()[0]
+    return view.x
+
+
+v, view = zoomed()
+vw = view.viewport_extent()[0]
+band = band_of(v, 40, RIGHT_COL)
+wide = v.width > vw and band[1] > vw            # the scene is the rig's
+view.x = 0.0
+forward_to(v, 40, RIGHT_COL)
+check("SW1 zoom 2, a right-column line, the reader at x 0: the band in "
+      "sight, the least move (its end at the view's right edge)",
+      wide and in_sight(view, band) and abs(view.x - (band[1] - vw)) < 0.5,
+      "width %d, band %.0f-%.0f, x %.1f" % (v.width, band[0], band[1],
+                                            view.x))
+check("SW1 the y is the upper third, as before",
+      abs(view.y - target_of(v, 40)) < 1.0,
+      "y %.0f, want %.0f" % (view.y, target_of(v, 40)))
+
+v, view = zoomed()
+right = far_right(v, view)
+band = band_of(v, 40, LEFT_COL)
+gone = band[0] < right                 # its start out of sight (the rig's Z2)
+forward_to(v, 40, LEFT_COL)
+check("SW2 zoom 2, the reader scrolled right, a left-column line: the band "
+      "in sight, its start at the view's left edge",
+      gone and in_sight(view, band) and abs(view.x - band[0]) < 0.5,
+      "from x %.0f, band %.0f-%.0f, x %.1f" % (right, band[0], band[1],
+                                               view.x))
+
+v, view = zoomed()
+band = band_of(v, 40, RIGHT_COL)
+here = band[1] - view.viewport_extent()[0] + 20.0   # in sight, with room
+view.x = here
+forward_to(v, 40, RIGHT_COL)
+check("SW3 the band already in sight: x unchanged",
+      view.x == here and in_sight(view, band), "x %.1f, was %.1f"
+      % (view.x, here))
+
+v, view = zoomed(3.0)
+band = band_of(v, 40, FULL)
+view.x = 0.0
+forward_to(v, 40, FULL)
+check("SW4 zoom 3, a line wider than the view, the reader at x 0: its "
+      "start at the view's left edge",
+      band[1] - band[0] > view.viewport_extent()[0]
+      and abs(view.x - band[0]) < 0.5,
+      "band %.0f-%.0f, x %.1f" % (band[0], band[1], view.x))
+
+# A box synctex runs past the page's right edge: the band is drawn cropped
+# to the page (overlay.clamp_bands), and the landing shows that band -- its
+# end at the paper's end, inside the across clamp -- not the box's start.
+v, view = zoomed()
+vw = view.viewport_extent()[0]
+paper_end = v.paper_left() + v.width
+view.x = 0.0
+forward_to(v, 40, (311.0, 400.0))               # 311 + 400 > 595 pt
+check("SW4b a box past the page's edge: the drawn band's end at the view's "
+      "right edge, inside the across clamp",
+      abs(view.x - (paper_end - vw)) < 0.5
+      and view.x <= paper_end + V.SIDE_SLACK - vw,
+      "x %.1f, want %.1f" % (view.x, paper_end - vw))
+
+# In the wait: the sideways x is parked with the landing and taken at the
+# whole (settle's fit_x keeps a wide page's x).
+fresh_store(1)
+v, view, _none = loaded(zoom=2.0)
+tick(v)
+band = band_of(v, 40, RIGHT_COL)
+forward_to(v, 40, RIGHT_COL)
+parked = view.y == 0.0 and view.x == 0.0 and v.tab_place.owed is not None
+view.complete()
+tick(v)
+vw = view.viewport_extent()[0]
+check("SW5 zoom 2, laid out late, a right-column line: the sideways x "
+      "parked, then it lands with the y",
+      parked and v.width > vw and abs(view.x - (band[1] - vw)) < 0.5
+      and abs(view.y - target_of(v, 40)) < 1.0,
+      "parked %s, x %.1f, band %.0f-%.0f, y %.0f"
+      % (parked, view.x, band[0], band[1], view.y))
+
+# Fit width: no sideways scroll, whatever the column and wherever x sits in
+# Sublime's SIDE_SLACK; and the rule is not even asked (it never has a
+# move to make there, so only a spy tells the guard is in place).
+asked = []
+real_shown = V.shown_across
+
+
+def spy(*args):
+    asked.append(args)
+    return real_shown(*args)
+
+
+V.shown_across = spy
+try:
+    seen = []
+    for x in (0.0, V.SIDE_SLACK):
+        for column in (LEFT_COL, RIGHT_COL, FULL):
+            fresh_store(1)
+            v, view = scene(laid=True)
+            view.x = x
+            forward_to(v, 40, column)
+            seen.append((x, view.x, abs(view.y - target_of(v, 40)) < 1.0))
+finally:
+    V.shown_across = real_shown
+check("SW6 fit width: x unchanged for each column, at x 0 and 17, y the "
+      "upper third", all(was == now and y_ok for was, now, y_ok in seen)
+      and v.width <= view.viewport_extent()[0], repr(seen))
+check("SW6 fit width: the sideways rule not asked", not asked, repr(asked))
+
 print("RESULT:", "PASS" if not FAIL else "FAIL -- %s" % ", ".join(FAIL))
 sys.exit(1 if FAIL else 0)

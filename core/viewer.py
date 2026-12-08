@@ -165,6 +165,20 @@ def fit_room(view):
                                 _int_setting("horizontal_margin", 28))
     return right - left - 2 * side
 
+
+def shown_across(x, extent, start, end):
+    """The x that shows `start`..`end` (layout px) in a viewport `extent`
+    wide now at `x`, the way Sublime's show() scrolls sideways to a goto's
+    target: `x` itself when the span is in sight, else the least move that
+    brings it all in; a span wider than the viewport shows its start (a
+    line's beginning). The forward search's landing (his "scroll sideways
+    to it", RQ6b, 2026-12-08)."""
+    if end - start > extent or start < x:
+        return start
+    if end > x + extent:
+        return end - extent
+    return x
+
 # Pages per index chunk. Small enough that the first pages become searchable
 # while the rest are still being read, large enough that the ~130 ms of
 # subprocess spawn is amortised.
@@ -12595,19 +12609,30 @@ class Viewer:
         set_viewport_position clamps to the document height Sublime knows
         about. Retrying stops the moment it takes, and never fights a
         reader who has scrolled somewhere themselves.
+
+        Across, a page wider than the view scrolls sideways to the band,
+        as Sublime's goto does (his answer to RQ6b, 2026-12-08: the reader's
+        x had left 206 of a 602 px band in sight): shown_across, the band
+        cropped to its page as the overlay draws it. A page the view holds
+        keeps the reader's x, so fit width never moves sideways.
         """
         if not self.layout:
             return
+        # In the tab: a forward search lands there (X-CLONE-FWD).
+        place = self.tab_place
+        width, height = self.view.viewport_extent()
+        x = place.reader_position()[0]
         y = self.layout.offsets()[page]
         if rect is not None:
             w, _h = self.layout.page_size(page)
             scale = float(w) / self.layout.boxes[page].w_pt
             y += self.layout.chrome + rect[1] * scale
-        # In the tab: a forward search lands there (X-CLONE-FWD).
-        place = self.tab_place
-        height = self.view.viewport_extent()[1]
+            if w > width:
+                left = self.paper_left()
+                x = shown_across(x, width,
+                                 left + max(0.0, rect[0] * scale),
+                                 left + min(float(w), rect[2] * scale))
         target = max(0.0, y - height / 3.0)
-        x = place.reader_position()[0]
         place._scroll_to((x, target), then)
         # Not while it is parked: the view is at the top on purpose, and a
         # retry would park again without `then`.
