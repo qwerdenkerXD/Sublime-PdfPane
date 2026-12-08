@@ -213,6 +213,14 @@ down).
   "its page is gone": `orphan_causes` tested the shared "page" cause before the relink's. A relink's "page" is
   "moved" ("its page is not the page it was removed from") in the console line and in a later step's "was not
   written (...)". Row 1660, revert R-bs.
+- The landing gate on 0126e5c: (1) a save cut short after SAVED read back its cut records in one run and its lost
+  SNAPs in a second one -- a third tool run, and up to a second FLUSH_GRACE inside the save. The SNAPs are now captured
+  in the same read-again run (`_records_on(..., snaps=)`): one extra run as before the better undo, the same bound;
+  test_timed_save's two cut-report tests pin the two runs and the SNAPs. (2) boot_probe read the old `undone`/`made`
+  lists: it compares the history now (`undo_state`: steps, position, save point, each mark's state and fit, the
+  pending ops by mark id); its rows wait for the step's own reveal to land before setting the reader's place (D6), and
+  for the marks' read before a ctrl+z that writes to a saved mark (5.1); 13b's "as at a restart" is the tab's own
+  history key (9.4), no longer an empty undo; made-saved plants a history that cannot be carried.
 - His bubble decision (D5 above): row 1654's arms "the bubble stays" (no action, 9 s and three poll ticks: still
   shown), "a key", "a click", "a scroll" (each ends it), reverts R-bp (a timer again), R-bq (on_text_command leaves
   it), R-br (the poll leaves it).

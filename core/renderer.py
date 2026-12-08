@@ -4575,7 +4575,7 @@ function walk(d, pages, objs) {
 
 # R-B's read: scriptArgs[2] the pages, scriptArgs[3] the objects, each a
 # comma-separated list of numbers.
-_RECORDS_JS = _OPEN_JS + _READ_MARK_JS + _WALK_JS + r"""
+_RECORDS_JS = _OPEN_JS + _READ_MARK_JS + _WALK_JS + _SER_JS + r"""
 function numbers(text) {
 	var out = [], parts = String(text).split(",");
 	for (var i = 0; i < parts.length; i++)
@@ -4588,6 +4588,18 @@ if (locked) {
 	var objs = {}, wanted = numbers(scriptArgs[3]);
 	for (var i = 0; i < wanted.length; i++) objs[wanted[i]] = true;
 	walk(doc, numbers(scriptArgs[2]), objs);
+	/* The better undo's R-B, in the same run: a SNAP of every object a
+	 * cut report wrote and lost the SNAP of ({number: generation}). */
+	if (scriptArgs.length > 4) {
+		var snaps = JSON.parse(scriptArgs[4]);
+		for (var n in snaps) {
+			var c = capture(doc, +n, snaps[n]);
+			print("SNAP\t" + n + "\t" + snaps[n] + "\t" +
+			      (c ? JSON.stringify(c.cap) : "null") + "\t" +
+			      JSON.stringify(c ? c.text : ""));
+		}
+		print("SNAPPED");
+	}
 }
 """
 
@@ -7424,21 +7436,17 @@ class MuPdfBackend(Backend):
         if full is not None and "FULL" in _script_lines(out):
             done.saved_to = full
         if _cut_short(rc, err):
-            self._read_cut_records(done, _report_lines(out, True), spec,
-                                   read_pages, done.saved_to or pdf,
-                                   password)
-            self._read_cut_snaps(done, spec, done.saved_to or pdf, password)
+            self._read_cut(done, _report_lines(out, True), spec, read_pages,
+                           done.saved_to or pdf, password)
         done.in_place_fallback = fallback
         return done
 
-    def _read_cut_snaps(self, done, spec, pdf, password):
-        """The better undo's R-B: a report cut short after SAVED lost its
-        SNAP lines (they come after the walk). Every object it wrote is
-        captured once more, from the file (bounded by FLUSH_GRACE); one
-        that read cannot give has no SNAP, and its entry stays
-        unconfirmed."""
+    def _cut_snaps_wanted(self, done, spec):
+        """{number: generation} of every object a cut report wrote whose
+        SNAP did not come (the better undo's R-B: they come after the
+        walk)."""
         if done.snapped:
-            return
+            return {}
         wanted = {}
         for index, obj in done.added.items():
             wanted[obj] = 0
@@ -7451,47 +7459,17 @@ class MuPdfBackend(Backend):
         for index in done.relinked:
             ref = spec["relink"][index]["rec"]["ref"]
             wanted[ref["n"]] = ref["g"]
-        unread = getattr(done, "unread", set())
-        wanted = {n: g for n, g in wanted.items()
-                  if n not in done.snaps and n not in unread}
-        if not wanted:
-            return
-        script = _OPEN_JS + _SER_JS + r"""
-var want = JSON.parse(scriptArgs[2]);
-if (locked) { reportLock(); } else {
-	for (var n in want) {
-		var c = capture(doc, +n, want[n]);
-		print("SNAP\t" + n + "\t" + want[n] + "\t" +
-		      (c ? JSON.stringify(c.cap) : "null") + "\t" +
-		      JSON.stringify(c ? c.text : ""));
-	}
-	print("SNAPPED");
-}
-"""
-        rc, out, err = self._run_js(script, pdf, args=(json.dumps(wanted),),
-                                    password=password,
-                                    timeout=savenet.FLUSH_GRACE)
-        lines = _script_lines(out)
-        if rc != 0 or "SNAPPED" not in lines:
-            return
-        for line in lines:
-            fields = line.split("\t")
-            if fields[0] == "SNAP" and len(fields) == 5:
-                try:
-                    done.snaps[int(fields[1])] = (
-                        int(fields[2]), json.loads(fields[3]),
-                        json.loads(fields[4]))
-                except ValueError:
-                    continue
+        return {n: g for n, g in wanted.items() if n not in done.snaps}
 
-    def _read_cut_records(self, done, lines, spec, read_pages, pdf,
-                          password):
-        """R-B: a report cut short after SAVED. Every object it
-        touched whose record did not come whole (_not_whole) has its
-        record read once, on its pages, in place of what came; one that
-        read cannot give has none, so the booking takes it into neither
-        `made` nor `booked`. It is written all the same: never sent
-        again."""
+    def _read_cut(self, done, lines, spec, read_pages, pdf, password):
+        """R-B: a report cut short after SAVED. ONE more run reads it back
+        (bounded by FLUSH_GRACE, as before the better undo): every object
+        it touched whose record did not come whole (_not_whole) has its
+        record read on its pages, in place of what came, and every object
+        it wrote whose SNAP was lost is captured. One that read cannot give
+        has no record (the booking takes it into neither `made` nor
+        `booked`) and no SNAP (its entry stays unconfirmed). It is written
+        all the same: never sent again."""
         pages_of = {}
         for index, obj in done.added.items():
             pages_of.setdefault(obj, set()).add(spec["add"][index]["page"])
@@ -7500,35 +7478,54 @@ if (locked) { reportLock(); } else {
             pages_of.setdefault(entry["obj"], set()).update(
                 [entry["page"]] + list(read_pages.get(entry["obj"], ())))
         cut = _not_whole(lines, pages_of)
-        if not cut:
+        snaps = self._cut_snaps_wanted(done, spec)
+        if not cut and not snaps:
             return
-        pages = sorted(set().union(*(pages_of[obj] for obj in cut)))
-        records = self._records_on(pdf, sorted(cut), pages, password)
+        pages = sorted(set().union(*(pages_of[obj] for obj in cut))) \
+            if cut else []
+        records = self._records_on(pdf, sorted(cut), pages, password,
+                                   snaps=snaps, into=done.snaps)
         if records is None:
-            # Nothing of them read back: no SNAP either (_read_cut_snaps),
-            # so their entries stay unconfirmed.
-            done.unread = set(cut)
-            print("PdfPane: the save of %s was cut short after it wrote, "
-                  "and %d mark(s) it wrote could not be read back; the tab "
-                  "reads them with the file" % (os.path.basename(pdf),
-                                                len(cut)))
+            if cut:
+                done.unread = set(cut)
+                print("PdfPane: the save of %s was cut short after it wrote, "
+                      "and %d mark(s) it wrote could not be read back; the "
+                      "tab reads them with the file"
+                      % (os.path.basename(pdf), len(cut)))
             records = []
-        done.records = ([r for r in done.records if r.obj not in cut]
-                        + [r for r in records if r.obj in cut])
+        if cut:
+            done.records = ([r for r in done.records if r.obj not in cut]
+                            + [r for r in records if r.obj in cut])
 
-    def _records_on(self, pdf, objs, pages, password):
+    def _records_on(self, pdf, objs, pages, password, snaps=None,
+                    into=None):
         """The records of `objs` on `pages`, read from the file (R-B), or
         None when the read did not finish every page: bounded by
-        FLUSH_GRACE, for it runs inside the save."""
+        FLUSH_GRACE, for it runs inside the save. `snaps` ({number:
+        generation}): captured in the same run, each SNAP put `into` the
+        dict given (number -> (generation, capture, text))."""
+        args = (",".join(str(p) for p in pages),
+                ",".join(str(o) for o in objs))
+        if snaps:
+            args += (json.dumps(snaps),)
         rc, out, err = self._run_js(
-            _RECORDS_JS, pdf, args=(",".join(str(p) for p in pages),
-                                    ",".join(str(o) for o in objs)),
-            password=password, timeout=savenet.FLUSH_GRACE)
+            _RECORDS_JS, pdf, args=args, password=password,
+            timeout=savenet.FLUSH_GRACE)
         lines = _script_lines(out)
         walked = {line[len("WALKED\t"):] for line in lines
                   if line.startswith("WALKED\t")}
         if rc != 0 or not {str(p) for p in pages} <= walked:
             return None
+        if snaps and into is not None and "SNAPPED" in lines:
+            for line in lines:
+                fields = line.split("\t")
+                if fields[0] == "SNAP" and len(fields) == 5:
+                    try:
+                        into[int(fields[1])] = (
+                            int(fields[2]), json.loads(fields[3]),
+                            json.loads(fields[4]))
+                    except ValueError:
+                        continue
         return _parse_marks(lines)
 
     def _flushed(self, rc, out, err, pdf, password):

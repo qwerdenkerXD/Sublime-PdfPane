@@ -245,7 +245,10 @@ class TestACutReport(_Flushes):
         self.assertLess(len(reported), len(notes))
         self.assertEqual([r.contents for r in reported
                           if r.contents not in texts], [])
-        self.assertEqual(len(self.runs.seen), 2)        # the one read again
+        # The one read again: the cut records AND the lost SNAPs (the better
+        # undo's R-B) in one run, not one each.
+        self.assertEqual(len(self.runs.seen), 2)
+        self.assertEqual(sorted(done.snaps), sorted(done.added.values()))
         by_obj = {r.obj: r.contents for r in done.records}
         self.assertEqual(sorted(by_obj[done.added[i]]
                                 for i in range(len(notes))), sorted(texts))
@@ -288,7 +291,9 @@ class TestACutReport(_Flushes):
         self.assertFalse(R.timed_out(err))
         self.assertIn("\nSAVED\n", out)
         self.assertEqual(len(done.added), 30)
-        self.assertEqual(len(self.runs.seen), 2)        # the one read again
+        # The one read again: records and lost SNAPs in one run.
+        self.assertEqual(len(self.runs.seen), 2)
+        self.assertEqual(sorted(done.snaps), sorted(done.added.values()))
         self.assertEqual(sorted(r.contents for r in done.records),
                          sorted(n.contents for n in notes))
 

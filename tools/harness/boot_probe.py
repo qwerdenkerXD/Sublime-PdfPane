@@ -24,6 +24,7 @@ case), and the routes, each modelled by the call Sublime makes for it:
   R-boot'  a save of boot.py with new bytes: reload_plugin("PdfPane.boot")
   R-off    PdfPane disabled and enabled: unload_plugin, then reload_plugin
 """
+import json
 import os
 import re
 import shutil
@@ -1111,11 +1112,22 @@ def opened(path, password=None):
 
 
 def undo_state(tab):
-    """(the undone marks' serials, the saved marks' numbers, pending) of
-    the live Viewer of `tab`."""
+    """The undo history of the live Viewer of `tab` (the better undo): its
+    steps, position and save point, each mark's file state, what it shows,
+    its number and its fit -- and the pending ops derived from it, by mark
+    id and op."""
     viewer = live().viewer.VIEWERS[tab.id()]
-    return ([m.annot.serial for m in viewer.undone],
-            [a.obj for a in viewer.made], len(viewer.pending))
+    h = viewer.history
+    table = sorted((mid, json.dumps(e.file, sort_keys=True),
+                    json.dumps(e.shown, sort_keys=True), e.obj, e.fits)
+                   for mid, e in h.table.items())
+    return (h.at, h.saved_at, json.dumps(h.steps, sort_keys=True), table,
+            [(m.mid, m.op) for m in viewer.pending])
+
+
+def redo_count(viewer):
+    """The steps ctrl+y can still put back (the history's redo branch)."""
+    return len(viewer.history.steps) - viewer.history.at
 
 
 def honest(tab):
@@ -1127,8 +1139,25 @@ def honest(tab):
     tab.text = "\n" * (pages - 1)
 
 
+def revealed(tab):
+    """The undo step's reveal of `tab` landed (the better undo D6: every
+    step brings its mark into sight): while the view was no reading of the
+    pages its target was parked (owed), and it lands with the first honest
+    buffer -- so a place the row sets after this is the reader's, never
+    taken back by that landing."""
+    viewer = live().viewer.VIEWERS[tab.id()]
+
+    def landed():
+        viewer.last_stat = 0.0
+        viewer.poll()                   # the tick that lands a parked place
+        return viewer.tab_place.owed is None
+    check("the undo step's reveal landed", settle(landed, 10),
+          (viewer.tab_place.owed, tab.y))
+
+
 def with_undo(tab):
-    """`tab` with a saved mark (made), a pending one and an undone one."""
+    """`tab` with a saved mark, a pending one and an undone one (a step in
+    the redo branch)."""
     add_mark(tab)
     save(tab, clean_at_post=True)
     viewer = live().viewer.VIEWERS[tab.id()]
@@ -1302,8 +1331,9 @@ elif ROUTE in ("upgrade", "upgrade-nopurge"):
     check("upgraded: one guard listener, the new class",
           live() is not None and listeners() == [PKG + ".core.pdfpane"]
           and sys.modules.get(PKG + ".core.pdfpane") is live().pdfpane)
-    check("upgraded: the undo crossed", live() is not None and len(
-        getattr(live().viewer.VIEWERS.get(TAB2.id()), "undone", ())) == 1)
+    check("upgraded: the undo crossed", live() is not None
+          and TAB2.id() in live().viewer.VIEWERS
+          and redo_count(live().viewer.VIEWERS[TAB2.id()]) == 1)
 
 elif ROUTE == "j1":
     # J-1: a late call of the old generation's _prompt_password (a queued
@@ -1678,9 +1708,11 @@ elif ROUTE == "entry-save-broken-entry":
     reload_boot()                       # the same old dict's second unload
     check("fixed: given back and rebuilt", given_back(TAB1, P1)
           and given_back(TAB2, P2) and settle(loaded))
-    undone = getattr(live().viewer.VIEWERS.get(TAB2.id()), "undone", None)
+    crossed = live().viewer.VIEWERS.get(TAB2.id())
     check("L-6: the second unload handed nothing over the waiting hand-over: "
-          "the undo crossed", undone is not None and len(undone) == 1, undone)
+          "the undo crossed", crossed is not None
+          and redo_count(crossed) == 1,
+          crossed and (crossed.history.at, len(crossed.history.steps)))
     g_check("fixed")
 
 elif ROUTE == "entry-save-broken-core":
@@ -3698,6 +3730,7 @@ elif ROUTE in ("entry-save", "entry-save-noanchor"):
     WIN.front = TABE            # pwfocus: only the tab in front is asked
     before = with_undo(TAB1)
     honest(TAB1)
+    revealed(TAB1)
     TAB1.y = 3000.0
     y = TAB1.y
     reload_boot()
@@ -3722,6 +3755,7 @@ elif ROUTE == "offon-carried":
     WIN.front = TABE            # pwfocus: only the tab in front is asked
     before = with_undo(TAB1)
     honest(TAB1)
+    revealed(TAB1)
     TAB1.y = 3000.0
     y = TAB1.y
     off()
@@ -3781,14 +3815,17 @@ elif ROUTE == "made-saved":
     TABE = opened(encrypted("e.pdf"), PASSWORD)
     WIN.front = TABE            # pwfocus: only the tab in front is asked
     before = with_undo(TAB1)
-    live().viewer.VIEWERS[TABE.id()].made = [object()]
+    # e.pdf's history holds something that is not plain data (planted on
+    # its dump: the one field the carry cannot take).
+    live().viewer.VIEWERS[TABE.id()].history.dump = \
+        lambda *a, **k: {"planted": object()}
     said = console(reload_boot)
     check("its line names the field and the file",
-          "could not carry made of" in said and "e.pdf" in said)
+          "could not carry history of" in said and "e.pdf" in said)
     check("e.pdf's password crossed all the same: no prompt",
           WIN.panel is None
           and live().viewer.VIEWERS[TABE.id()].password == PASSWORD)
-    check("v.pdf's saved mark crossed, by its number",
+    check("v.pdf's history crossed: its saved mark by its number",
           undo_state(TAB1) == before, (undo_state(TAB1), before))
 
 elif ROUTE == "kept-not-retried":
@@ -3815,11 +3852,13 @@ elif ROUTE == "kept-not-retried":
 
 elif ROUTE == "13b":
     # HANDOFF_FORMAT bumped in the new code (via R-boot): the hand-over is
-    # from another version, dropped with its line -- the undo is empty, the
-    # password asked, as at a restart.
+    # from another version, dropped with its line -- the password asked, as
+    # at a restart; and the undo as at a restart too: the better undo keeps
+    # the history in the tab's own key (pdf_pane_history, 9.1/9.4), which
+    # the new generation reads as a restart does, not the dropped carry.
     TABE = opened(encrypted("e.pdf"), PASSWORD)
     WIN.front = TABE            # pwfocus: only the tab in front is asked
-    with_undo(TAB1)
+    before = with_undo(TAB1)
     # The number the tree has now, plus one: read from viewer.py, never
     # pinned here, so a later bump needs no edit of this route.
     with open(os.path.join(TREE, "core", "viewer.py"),
@@ -3830,7 +3869,8 @@ elif ROUTE == "13b":
           "HANDOFF_FORMAT = %d\n" % (number + 1))
     said = console(lambda: (reload_boot(), settle(loaded)))
     check("the line: from another version", "from another version" in said)
-    check("the undo is empty", not live().viewer.VIEWERS[TAB1.id()].undone)
+    check("the undo as at a restart: the tab's own history key",
+          undo_state(TAB1) == before, (undo_state(TAB1), before))
     check("e.pdf asks for its password", settle(
         lambda: WIN.panel is not None and "e.pdf" in WIN.panel["caption"],
         10), WIN.panel and WIN.panel["caption"])
@@ -3890,10 +3930,9 @@ elif ROUTE == "flags-plain":
 
 elif ROUTE == "marks-identity":
     # The marks' one plain form (C-13) across a vouched reload: a saved
-    # mark undone (its removal queued), a pending addition undone, a stale
-    # undone op; then ctrl+y and a save: one mark per redo, no duplicate;
-    # the saved mark's removal removes its object; the stale op still
-    # refused.
+    # mark undone (its removal queued), a pending addition undone; then
+    # ctrl+y and a save: one mark per redo, no duplicate; the saved mark's
+    # removal removes its object (the better undo's history).
     def marks_in(path):
         """The marks in the file, as the renderer reads them."""
         return sorted((a.kind, a.contents) for page in
@@ -3906,36 +3945,34 @@ elif ROUTE == "marks-identity":
     save(TAB1, clean_at_post=True)
     marks_before = marks_in(P1)
     viewer = live().viewer.VIEWERS[TAB1.id()]
-    viewer.undo_mark()                      # the saved one: its removal
+    # The fake's save rebuilds the buffer, which reads the marks again: a
+    # step that writes to a saved mark waits for that read (5.1, "still
+    # being read").
+    settle(lambda: viewer.marks_verified, 10)
+    said = viewer.undo_mark()               # the saved one: its removal
+    check("ctrl+z on the saved mark queues its removal",
+          [m.op for m in viewer.pending] == ["remove"], said)
     viewer.note_at(1, 80.0, 80.0, "a pending addition")
     viewer.undo_mark()                      # undone: the addition
-    # A stale undone op: an addition on a page this document has not (it
-    # does not fit, M3), below the addition, so the addition is redone
-    # first.
-    R0 = live().viewer.R
-    stale = live().viewer.PendingMark("add", R0.PageAnnotation(
-        98, "Text", [(10.0, 10.0, 20.0, 20.0)], "a stale one",
-        serial="a-stale-addition"))
-    stale.stale = True
-    viewer.undone.insert(0, stale)
-    serials = [m.annot.serial for m in viewer.undone]
+    # The history model has no separate stale list: a mark that does not
+    # fit is its table entry's `fits`, which undo_state compares.
+    before = undo_state(TAB1)
     removal = [(m.op, m.annot.obj) for m in viewer.pending]
     reload_boot()                        # asked before any read lands
     new = live().viewer.VIEWERS[TAB1.id()]
-    check("the undone ops crossed, by their serials, the stale one stale",
-          [m.annot.serial for m in new.undone] == serials
-          and new.undone[0].stale and not new.undone[-1].stale,
-          [(m.annot.serial, m.stale) for m in new.undone])
+    check("the history crossed: the undone addition by its serial, each "
+          "mark's state and fit", undo_state(TAB1) == before,
+          (undo_state(TAB1), before))
     check("the saved mark's removal crossed, by its number",
           [(m.op, m.annot.obj) for m in new.pending] == removal,
           [(m.op, m.annot.obj) for m in new.pending])
     redone = new.redo_mark()
+    serials = [m.annot.serial for m in new.pending if m.op == "add"]
     check("ctrl+y puts the addition back, once", redone is not None
-          and redone is not live().viewer.STALE
-          and [m.annot.serial for m in new.pending].count(
-              redone.annot.serial) == 1, redone)
-    check("ctrl+y on the stale op is refused",
-          new.redo_mark() is live().viewer.STALE)
+          and len(serials) == 1 and serials.count(serials[0]) == 1,
+          (redone, serials))
+    check("a second ctrl+y has nothing to redo",
+          new.redo_mark() == live().viewer.history.NOTHING_TO_REDO)
     settle(lambda: loaded_tab(TAB1))
     TAB1.dirty = True
     save(TAB1, clean_at_post=True)
@@ -4345,6 +4382,7 @@ elif ROUTE == "boot-edited":
     # read of the place (review of C1, F1).
     pages = live().viewer.VIEWERS[TAB1.id()].n_pages()
     TAB1.text = "\n" * (pages - 1)
+    revealed(TAB1)
     TAB1.y = 3000.0
     n0 = len(TAB1.retargets)
     edit_boot("his edit")
