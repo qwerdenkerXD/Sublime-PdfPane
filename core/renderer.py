@@ -4831,21 +4831,29 @@ if (locked) {
 	 * reply check for every removal (5.6). */
 	var ix = (ops.remove.length || ops.relink.length) ? annotsIndex(doc)
 	                                                  : null;
-	var leaving = {};
-	for (var i = 0; i < ops.remove.length; i++) leaving[ops.remove[i].obj] = 1;
-	for (var i = 0; i < ops.remove.length; i++) {
-		var f = found("remove", i, ops.remove[i]);
-		if (f.length) {
-			/* A reply counts unless its own removal is in this run (5.6). */
+	for (var i = 0; i < ops.remove.length; i++)
+		gone.push(found("remove", i, ops.remove[i]));
+	/* A reply counts unless its own removal goes through in this run
+	 * (5.6): only removals found() matched leave, and one the reply check
+	 * holds back holds back its parent's in turn -- never a reply linked
+	 * to a parent taken out (review F7). */
+	var leaving = {}, held = true;
+	for (var i = 0; i < ops.remove.length; i++)
+		if (gone[i].length) leaving[ops.remove[i].obj] = 1;
+	while (held) {
+		held = false;
+		for (var i = 0; i < ops.remove.length; i++) {
+			if (!gone[i].length) continue;
 			var rs = ix.replies[ops.remove[i].obj] || [], counting = 0;
 			for (var k = 0; k < rs.length; k++)
 				if (!leaving[rs[k]]) counting++;
 			if (counting) {
 				print("ORPHAN\tremove\t" + i + "\treplies");
-				f = [];
+				gone[i] = [];
+				delete leaving[ops.remove[i].obj];
+				held = true;
 			}
 		}
-		gone.push(f);
 	}
 	for (var i = 0; i < ops.edit.length; i++)
 		fixed.push(found("edit", i, ops.edit[i]));

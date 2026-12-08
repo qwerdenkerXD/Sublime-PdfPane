@@ -3514,17 +3514,7 @@ _NOTHING_SENT = {"remove": (), "edit": (), "add": (), "restore": (),
 # from), "gone", "linked" (another page holds it now) and "changed" (no
 # longer what PdfPane took out), a removal's "replies" (5.6), and "exotic"
 # (a number no mutool carries through: never written wrong, 3.2).
-ORPHAN_CAUSES = {
-    "page": "its page is gone",
-    "locked": "it is locked in the file",
-    "unsure": "PdfPane's own earlier save may have changed it",
-    "other": "changed by another program",
-    "moved": "its page is not the page it was removed from",
-    "gone": "it is gone from the file",
-    "linked": "it is linked elsewhere in the file now",
-    "changed": "it no longer reads as PdfPane left it",
-    "replies": "it has replies in the file",
-    "exotic": "it holds a number PdfPane cannot write back exactly"}
+ORPHAN_CAUSES = history.ORPHAN_CAUSES
 
 # The flush script's orphan reasons (_FLUSH_JS's found()) that PdfPane's own
 # landed write of an op leaves behind, by the op: an edit moves the text
@@ -10181,6 +10171,8 @@ class Viewer:
                     h.follow(e, f, "password restart")
                 else:
                     e.fits = verdict in ("same", "heal")
+                    if verdict == "same" and "text#" in f:
+                        self._refill_base(e, by_key, checked)
                 rec = by_key.get((e.page, e.obj))
                 if rec is not None and e.fits:
                     # Drawn where this read draws it (R-RECT): a record
@@ -10831,14 +10823,15 @@ class Viewer:
             rec = next((a for a in self.annots_by_page.get(e.page) or ()
                         if a.obj == e.obj), None)
             if rec is not None:
-                was_settled = e.settled()
-                e.file = history.linked(None, savenet.note_text(rec.contents))
-                e.file["own"] = self.history.own_count(e.obj)
-                if was_settled:
-                    # It showed the file: it shows the file as it reads.
-                    e.shown = history.file_shown(e.file)
+                # It follows the file first, as a read of a settled entry
+                # does (5.2): his new step goes from the note as it reads,
+                # and every older step expects a state the file no longer
+                # has -- refused "changed since", and by D9 they block, so
+                # no ctrl+z restores over the other program's change (F3).
+                cause = "other" if self._cause_known(e, None) else None
+                self.history.follow(e, self._read_file(
+                    e.obj, savenet.note_text(rec.contents)), cause)
                 e.item = dict(annot_to_item(rec), serial=e.item.get("serial"))
-                e.fits = True
         held = history.file_shown(e.file)
         back = held is not None and savenet.note_text(text) == savenet \
             .note_text(self.history.text_of_state(held) or "")
@@ -11543,7 +11536,8 @@ class Viewer:
                     mid, annot_to_item(annot),
                     savenet.note_text(annot.contents))
                 table[mid].obj = annot.obj
-                table[mid].file["own"] = self.history.own_count(annot.obj)
+                table[mid].file.update(own=self.history.own_count(annot.obj),
+                                       tool=self._tool_name())
             return mid
         if annot.serial:
             return None
@@ -11667,8 +11661,8 @@ class Viewer:
         if held is None:
             if rec is None:
                 return "gone", f, e.cause
-            now = history.linked(None, savenet.note_text(rec.contents))
-            return "differs", now, None
+            return "differs", self._read_file(
+                e.obj, savenet.note_text(rec.contents)), None
         sid = held.get("snap")
         verdict, scap = None, None
         if sid and checked is not None and e.obj in checked.s:
@@ -11705,8 +11699,7 @@ class Viewer:
             return "gone", history.unknown(held), "other" if known else None
         text = savenet.note_text(rec.contents) if rec is not None else \
             (scap[1] if scap else "")
-        now = history.linked(None, text)
-        now["own"] = h.own_count(e.obj)
+        now = self._read_file(e.obj, text)
         cause = "other" if self._cause_known(
             e, scap[0] if scap else None, held) else None
         return "differs", now, cause
@@ -11722,12 +11715,40 @@ class Viewer:
         sid = held.get("snap")
         base = h.snap_cap(sid) if sid else None
         keys = history.differing_keys(base, cap) if (base and cap) else []
-        # A text-only base was read by this tab's own tool.
+        # A snapshot holds the tool that captured it; a text-only base
+        # the tool that read it (none known: no cause).
         tool = (h.snaps.get(sid) or {}).get("tool") if sid \
-            else self._tool_name()
+            else held.get("tool")
         return history.cause_known(
             h.own_count(e.obj), held.get("own", 0), bool(sid),
             tool == self._tool_name(), keys)
+
+    def _refill_base(self, e, by_key, checked):
+        """A pending entry whose base a restart stripped to its digest
+        (D3) and that the read found the same: its base text and record
+        text again from the read, the text the digest vouched for -- the
+        flush compares the file with them (F1: else with "", and a pending
+        Remove or edit of a password PDF's note is "changed by another
+        program")."""
+        rec = by_key.get((e.page, e.obj))
+        if rec is not None:
+            raw = rec.contents
+        else:
+            scap = checked.scap.get(e.obj) if checked is not None else None
+            if not scap:
+                return
+            raw = scap[1]
+        e.file["text"] = savenet.note_text(raw)
+        e.item = dict(e.item, contents=raw)
+
+    def _read_file(self, obj, text):
+        """A text-only file state as this tab has it (5.2): its text,
+        PdfPane's own writes of its number so far, and the tool that read
+        it -- 8.5 names no cause for a compare across tools."""
+        file = history.linked(None, text)
+        file["own"] = self.history.own_count(obj)
+        file["tool"] = self._tool_name()
+        return file
 
     def _restore_lost(self, e):
         """A restore whose target a restart took (D3): a password PDF's."""
@@ -12216,8 +12237,7 @@ class Viewer:
             # Written, nothing read back (U1-2): never confirmed.
             said = text if text is not None else (
                 h.text_of_state(sent_state) or "")
-            e.file = history.linked(None, savenet.note_text(said))
-            e.file["own"] = h.own_count(obj)
+            e.file = self._read_file(obj, savenet.note_text(said))
             h.rebase(e.mid, sent_state, history.file_shown(e.file))
             e.unconfirmed = True
             e.fits = True

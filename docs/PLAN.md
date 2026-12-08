@@ -163,26 +163,55 @@ Discard's undo lost the marks, and hot exit and a Split View heir lost the redo 
   page lines (D7, with the 2026-11-22 case).
 - A history past 512 KB is not written to the session: the pending list and the dot keep the work, a restart
   rebuilds one step per op (the build's call).
+- A FreeText removed after a pending text edit and saved cannot be undone (relink+note is refused, F2), and D9 holds
+  the older steps behind it.
 
 **Rows.** `tests/test_history.py` H1-H7, `tests/test_overlay.py` H8, `tests/test_undo_scripts.py` (the file side on
-1.23.10 and, with PDFPANE_MUTOOL_WIN, 1.28.5); savenet_probe rows 1620-1654. Each revert of 12.2, and R-bf (the redo's
-line), is one line in `~/.claude-scratch/pdfpane/undo-history/reverts.py`, run on a copy of the build. Four cannot be
-made red, and why can be checked in the code:
-- R-ac (1632): r1's record compare is no one-line change of this code, and the look-alike `clean -gg` leaves is refused
-  `linked` by the page pass whatever the dictionary compare says.
-- R-ax (1639): an orphan's `unknown` lasts only until the next read -- the save starts one, and a settled entry follows
-  the file (5.2) -- and before it any step that would show the mark again is refused "changed since" first (1.4.1).
-- R-ai (1643): prepare_view's scratch is the tab's first state only; _load_pending's _save_pending calls show_dot,
-  which sets the dot from the history the same tick.
-- R-t (1644): Remove's line is also the save line its (mark, effect) key names; the heir's ctrl+z takes it down
-  through drop_false_save_line, `mark_line_gen` carried or not.
+1.23.10 and, with PDFPANE_MUTOOL_WIN, 1.28.5); savenet_probe rows 1620-1659 and 1598 (restored: 4.6's lines). Each
+revert of 12.2, R-bf (the redo's line) and R-bg..R-bo (the review's fixes) is one line in
+`~/.claude-scratch/pdfpane/undo-history/reverts.py`, run on a copy of the build; every one is red. The four this
+section first called unobservable each have an arm the review found (its rows 99101/99103/99108/99110): R-ax 1639
+"a removal, z before the read" (the window between the save's orphan and its read, while the file state is
+`unknown`); R-ac 1632 "changed in place" (the removed object changed, still in no /Annots); R-ai 1646 "dirty with
+nothing, while it loads" (a restart carries no layout: the tab is dirty from the attach on only with the history's
+dot); R-t 1644 "a pending mark's Remove" (its "never saved" line has no save key, so only `mark_line_gen` takes it
+down).
+
+**The review's fixes (FIX FIRST, 2026-12-08).**
+- F1 (class 1): a password PDF's pending Remove or edit across a restart said "not written (changed by another
+  program)": the restart strips the base text to its digest, and the flush compared the file with "". The read that
+  finds the base the same by digest gives the entry its text back (`_refill_base`). Row 1655, revert R-bh.
+- F2 (class 1): a FreeText's ctrl+z whose result is relink+note (his later text over the unlinked mark) wrote the text
+  under the old /AP. Refused, with its own line -- B9's "save first" would be false here, nothing is pending: "that
+  freetext cannot be put back with its later text (PdfPane cannot redraw a mark in the save that puts it back)". A
+  redraw in the same run is not possible: a page loaded before the relink keeps its annotation list, and a later
+  loadPage returns it, page.update() does not resync it (MEASURED 1.23.10 and 1.28.5; only a page first loaded after
+  the relink sees it, and the matching pass loads pages first). D9 then blocks the older steps (declared, class 3:
+  rare). Row 1656 (both tools), revert R-bi.
+- F3 (class 1): his Enter over a note another program changed rebased only the file state, so an older note step
+  still matched and its restore put the other program's colour back. The entry now follows the file first (as a
+  read of a settled one does), so his step goes from the note as it reads and the older steps are refused "changed
+  since" (D9 blocks). Row 1657, revert R-bk.
+- F4 (class 1, rare): 8.5's tool clause was dead -- a text-only base was taken as read by the current tool. Every
+  text-only file state records the tool that read it (`_read_file`); `_cause_known` compares that. Row 1658 (both
+  directions), revert R-bl.
+- F5: row 1598 restored (it had been deleted), with 4.6's lines and a Save As arm for `copy_marks`' "put back" and
+  "restored"; revert R-bg.
+- F6: the four arms above; this paragraph corrected.
+- F7 (class 3): the flush's reply check counted a reply's removal that the same run orphaned. `leaving` is built
+  from the removals found() matched, and a removal held back for replies holds back its parent's in turn. Row 1659,
+  revert R-bm.
+- F8: 1637 "a direct string" on both tools (R-bn, the byte rebuild), 1622 "its Popup linked elsewhere" (R-bo),
+  1507 presses ctrl+z again (through every step to the saved mark).
+- F9: the "over unknown" refusal names the orphan's cause: ONE table, `history.ORPHAN_CAUSES`, for the orphan's
+  console line and the refusal (the viewer's copy is that table).
 
 **The build's calls (for him to overrule).** The cap measures the steps and the snapshot store (what dropping steps
 frees), not the whole dump: pending entries are the pending list's, and a dump they fill would otherwise cost every
 step and free nothing. A refusal checks `unconfirmed` before the fit (no cause PdfPane did not observe, AC8). A note's
 text edit finds its mark by object (K7: one edit through either page of one object on two); a Remove by (page,
 object). His Enter over a note that no longer reads as its base -- the panel asked first -- makes the edit on the note
-as it reads now. Back to the file's own text is never refused by a lock. A history past 512 KB is not written to the
+as it reads now, and the steps before it stop there (F3). Back to the file's own text is never refused by a lock. A history past 512 KB is not written to the
 session (the pending list and the dot are). Lines a short page cannot hold are cut from the bubble.
 A note step's REDO says its later text ("put back the note's edit -- its later text goes back into X on the next save";
 with a relink "put back into X with its later text on the next save"): 8.1's "earlier" is the undo's, and on a redo it

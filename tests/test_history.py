@@ -160,6 +160,42 @@ class H1Steps(unittest.TestCase):
         self.assertEqual(move.refused["s:a"].detail, "page")
         self.assertEqual(H.effect_key(e.file, e.shown), "nothing unknown")
 
+    def test_over_unknown_names_the_orphans_cause(self):
+        """8.2: "was not written (<the orphan's cause>)" -- every cause an
+        orphan records has its clause (review F9)."""
+        for cause, clause in (("other", "changed by another program"),
+                              ("unsure", "PdfPane's own earlier save may "
+                                         "have changed it"),
+                              ("exotic", "it holds a number PdfPane cannot "
+                                         "write back exactly")):
+            self.assertEqual(H.refusal_line(
+                REDO, H.Refusal("over unknown", cause), "Text", "x.pdf"),
+                "PdfPane: that note was not written (%s) -- not redone"
+                % clause)
+
+    def test_a_freetext_relink_with_a_later_text_is_refused(self):
+        """B9's limit reached by a move (review F2): a FreeText removed
+        after a pending edit and saved; its undo would be relink+note,
+        which one run cannot redraw -- refused, and it blocks."""
+        h = History()
+        h.track_file_mark("o:0:5", item("FreeText", contents="x", obj=5),
+                          "x")
+        h.table["o:0:5"].obj = 5
+        h.act("note", [("o:0:5", read_t("x"), intent_t("y"))])
+        h.act("remove", [("o:0:5", intent_t("y"), GONE)])
+        write_all(h)
+        self.assertEqual(h.table["o:0:5"].file["k"], "unlinked")
+        move = h.judge(h.plan(UNDO))
+        self.assertEqual(move.refused["o:0:5"].cause, "freetext relink")
+        self.assertFalse(h.commit(move))
+        self.assertEqual(H.refusal_line(UNDO, move.refused["o:0:5"],
+                                        "FreeText", "x.pdf"),
+                         "PdfPane: that freetext cannot be put back with its "
+                         "later text (PdfPane cannot redraw a mark in the "
+                         "save that puts it back) -- not undone")
+        h.table["o:0:5"].item["kind"] = "Text"
+        self.assertTrue(h.commit(h.judge(h.plan(UNDO))))
+
     def test_the_unsure_take_back_moves_and_its_redo_refuses_once_unfit(self):
         h = History()
         h.track_file_mark("o:0:5", item("Text", contents="x", obj=5), "x")

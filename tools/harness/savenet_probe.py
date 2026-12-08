@@ -20157,14 +20157,18 @@ def _(arm):
     sync = view.get_status("pdfpane_sync") or ""
     on_disk = len(REAL.annotations(path))
     held = sum(len(v) for v in viewer.annots_by_page.values())
-    # Would ctrl+z find the written mark unfit (the better undo: the
-    # history's entries, as the read left them)?
-    answer = "STALE" if unfit_of(viewer) else "ok"
+    # ctrl+z through every step, to the mark saved this session (review
+    # F8: pressed, as before the better undo): none says a change no
+    # longer fits.
+    keys = []
+    for _ in range(len(viewer.history.steps)):
+        keys += z(view)
+    answer = "STALE" if any("fit" in line for line in keys) else "ok"
     bar = " | ".join(STATUS)
     print("ROW1507 %s: made=%d file_has=%d held %d->%d annots_state=%s "
-          "stale=%r ctrl+z=%s sync %r -> %r bar=%r console=%r"
+          "stale=%r ctrl+z=%s %r sync %r -> %r bar=%r console=%r"
           % (tag, made, on_disk, held_before, held, viewer.annots_state,
-             stale, answer,
+             stale, answer, keys,
              sync_before, sync, bar, printed.strip()[-300:]))
     hides_nothing = (made == 1 and on_disk == 4 and held == on_disk
                      and not any(s for _, s in stale)
@@ -25782,6 +25786,110 @@ def _(n, then):
           repr((asked, said, named, back, len(made_of(viewer)))))
 
 
+@row(1598, [("ctrl+z of a mark saved",), ("Remove",),
+            ("Remove and a highlight",), ("a highlight",),
+            ("Save As, Remove",), ("Save As, Remove and a highlight",),
+            ("Save As, a highlight",), ("a note edit",),
+            ("a note edit and Remove",), ("Save As, a note edit",),
+            ("Save As, a note edit and Remove",),
+            ("Save As, put back and restored",)])
+def _(arm):
+    """The undo rig's P26 and Q14 (class 1, a lying line; master too): a
+    save that only removed a mark said "wrote 1 annotation(s) into X", and
+    a Save As of one "wrote X with 1 mark(s)". A save's line names each
+    effect it wrote (the better undo 4.6): "removed 1 mark from X" for a
+    removal alone, "wrote 1 mark, removed 1 into X" for both, "wrote 1
+    mark into X" for an addition or an edit; a Save As's copy "with 1
+    mark(s) removed", "with 1 mark(s), 1 removed", "with 1 mark(s)", and
+    what a history move put back and restored ("with 1 put back, 1 note(s)
+    restored", savenet.copy_marks). Each arm also reads the file: the
+    line's counts are what it holds. A note's text edit counts as written
+    (review F4). Reverts: the line counts additions only (R-aq: the
+    removal and edit arms red); the Save As's put back and restored left
+    out of copy_marks (R-bg: the last arm red)."""
+    tag = "row 1598 (%s)" % arm
+    path = copy_of("said %s.pdf" % arm.replace(" ", "").replace(",", "")
+                   .replace("+", ""), SMALL)
+    saved_notes(path, ["alpha", "beta"])
+    view, viewer = open_tab(path)
+    annots_ready(viewer)
+    name = os.path.basename(path)
+    if arm == "ctrl+z of a mark saved":
+        mark_elsewhere(viewer)
+        ctrl_s(view)
+        P.PdfPaneUndoMarkCommand(view).run(None)
+    if arm == "Save As, put back and restored":
+        viewer.remove_annotation(record_of(viewer, "alpha"))
+        saved(view, viewer)
+        viewer.note_annotation(record_of(viewer, "beta"), "beta edited")
+        saved(view, viewer)
+        z(view)                         # beta's edit: restored at the save
+        z(view)                         # alpha's removal: put back
+    edit = "note edit" in arm
+    if edit:
+        viewer.note_annotation(record_of(viewer, "alpha"), "alpha edited")
+    if "Remove" in arm:
+        viewer.remove_annotation(record_of(viewer,
+                                           "beta" if edit else "alpha"))
+    if "highlight" in arm:
+        mark_elsewhere(viewer)
+    ops = sorted(m.op for m in viewer.pending)
+    if arm.startswith("Save As"):
+        target = os.path.join(os.path.dirname(path), "said copy %s.pdf"
+                              % arm.replace(",", "").replace(" ", ""))
+        before = notes_in(path)
+        said = save_as(view, target)
+        copy = os.path.basename(target)
+        line = {"Save As, Remove": " with 1 mark(s) removed",
+                "Save As, Remove and a highlight": " with 1 mark(s), 1 "
+                "removed",
+                "Save As, a highlight": " with 1 mark(s)",
+                "Save As, a note edit": " with 1 mark(s)",
+                "Save As, a note edit and Remove": " with 1 mark(s), 1 "
+                "removed",
+                "Save As, put back and restored": " with 1 put back, 1 "
+                "note(s) restored"}[arm]
+        want = ("PdfPane: wrote %s%s -- this tab now shows the copy and %s "
+                "is unchanged" % (copy, line, name))
+        holds = target
+        unchanged = notes_in(path) == before
+    else:
+        del STATUS[:]
+        ctrl_s(view)
+        said = list(STATUS)
+        want = {"ctrl+z of a mark saved": "PdfPane: removed 1 mark from %s"
+                % name,
+                "Remove": "PdfPane: removed 1 mark from %s" % name,
+                "Remove and a highlight": "PdfPane: wrote 1 mark, removed 1 "
+                "into %s" % name,
+                "a highlight": "PdfPane: wrote 1 mark into %s" % name,
+                "a note edit": "PdfPane: wrote 1 mark into %s" % name,
+                "a note edit and Remove": "PdfPane: wrote 1 mark, removed 1 "
+                "into %s" % name}[arm]
+        holds = path
+        unchanged = True
+    in_file = (notes_in(holds), highlights_in(holds))
+    if edit:
+        # The edited note's text as written (an "Edited by" line may follow
+        # its text): only that it is alpha's edit.
+        in_file = ([t if not t.startswith("alpha edited")
+                    else "alpha edited" for t in in_file[0]], in_file[1])
+    print("%s: pending %r; said %r; the file holds %r"
+          % (tag, ops, said, in_file))
+    expect_file = {"ctrl+z of a mark saved": (["alpha", "beta"], 0),
+                   "a highlight": (["alpha", "beta"], 1),
+                   "Save As, a highlight": (["alpha", "beta"], 1),
+                   "a note edit": (["alpha edited", "beta"], 0),
+                   "Save As, a note edit": (["alpha edited", "beta"], 0),
+                   "a note edit and Remove": (["alpha edited"], 0),
+                   "Save As, a note edit and Remove": (["alpha edited"], 0),
+                   "Save As, put back and restored": (["alpha", "beta"], 0),
+                   }.get(arm, (["beta"], 1 if "highlight" in arm else 0))
+    check("%s: the save's line says what it did, as the file holds it"
+          % tag, want in said and in_file == expect_file and unchanged
+          and not viewer.pending, repr((want, said, in_file)))
+
+
 @row(1599, [("this session's mark",), ("an older mark",)])
 def _(arm):
     """Review F2 (class 1, a lying line; master too): with nothing left to
@@ -26666,6 +26774,234 @@ def _(arm):
     check("%s: as 8.2-8.4 and 4.6 say" % tag, ok, repr(said))
 
 
+@row(1655, [("remove",), ("edit",)])
+def _(arm):
+    """A password PDF (D3, 9.2): a saved note with text, a PENDING Remove
+    (or edit) of it, hot exit + restart, the password, ctrl+s: the removal
+    (the edit) is written, and no line names another program. The restart
+    strips the base text to its digest; the read finds the base the same
+    by digest and gives the entry its text back, which the flush compares
+    the file with (review F1, its 99104). Revert R-bh: no refill (the flush
+    compares with "": "not written (changed by another program)")."""
+    tag = "row 1655 (%s)" % arm
+    path = encrypted("pw pending %s.pdf" % arm)
+    view, viewer = open_tab(path, loaded=False)
+    wait_for(lambda: len(PANELS.shown) > 0, 20)
+    PANELS.answer(PASSWORD)
+    wait_for(lambda: loaded(view), 20)
+    viewer = V.for_view(view)
+    annots_ready(viewer)
+    wait_for(lambda: viewer.marks_verified)
+    viewer.note_at(0, 300.0, 600.0, "secret one")
+    saved(view, viewer)
+    note = next(e for e in viewer.history.table.values())
+    rec = [a for a in viewer.annots_by_page.get(0, ()) if a.obj == note.obj]
+    if arm == "remove":
+        viewer.remove_annotation(rec[0])
+    else:
+        viewer.note_annotation(rec[0], "secret two")
+    asked = len(PANELS.shown)
+    restart()
+    wait_for(lambda: len(PANELS.shown) > asked, 20)
+    PANELS.answer(PASSWORD)
+    wait_for(lambda: loaded(view), 20)
+    viewer = V.for_view(view)
+    annots_ready(viewer)
+    wait_for(lambda: viewer.marks_verified)
+    pending = ops(viewer)
+    printed = console(lambda: saved(view, viewer))
+    texts = [savenet.note_text(a.contents).split("\n")[0]
+             for a in REAL.annotations(path, password=PASSWORD)
+             if a.kind == "Text" and a.obj == note.obj]
+    print("%s: pending after the restart %r; the note in the file %r"
+          % (tag, pending, texts))
+    check("%s: written, no cause named" % tag,
+          texts == ([] if arm == "remove" else ["secret two"])
+          and "another program" not in printed
+          and "not written" not in printed and not viewer.pending,
+          repr((texts, printed[-400:])))
+
+
+@row(1656, [("1.23.10",), ("1.28.5",)])
+def _(tool):
+    """B9's limit reached by a history move (review F2, its 99105): a
+    FreeText's text edited (pending), the FreeText Removed, saved (the
+    removal); ctrl+z would put it back with the later text -- relink+note,
+    which one run cannot redraw (the page keeps the annotation list it
+    loaded before the relink: MEASURED on both tools), so the text would go
+    in under the old look. Refused with its own line, nothing pending, the
+    file as the save left it. Revert R-bi: the move allowed (the file's
+    /Contents "SECOND TEXT" under an /AP that draws "first")."""
+    tag = "row 1656 (%s)" % tool
+    backend = REAL if tool == "1.23.10" else win_mupdf()
+    if backend is None:
+        return print("%s: NOT RUN (no PDFPANE_MUTOOL_WIN)" % tag)
+    path = os.path.join(folder(), "ft relink note %s.pdf" % tool)
+    (obj,) = undo_pdf(path, [b"<< /Type /Annot /Subtype /FreeText /Rect "
+                             b"[100 500 300 600] /Contents (before) /DA "
+                             b"(/Helv 12 Tf 0 g) /T (Tester) >>"])
+    view, viewer = open_tab(path)
+    if backend is not REAL:
+        viewer.backend = backend
+        read_marks(viewer)
+    # A first edit saved: the file's look is mupdf's own drawing.
+    viewer.note_annotation(record_of(viewer, "before"), "first")
+    saved(view, viewer)
+    viewer.note_annotation(record_of(viewer, "first"), "SECOND TEXT")
+    viewer.remove_annotation(record_of(viewer, "first"))
+    saved(view, viewer)
+    at = viewer.history.at
+    said = z(view)
+    pend = ops(viewer)
+    saved(view, viewer)
+    out = file_view(path)[0]
+    contents, look = ft_contents_and_look(path, obj)
+    print("%s: z %r; pending %r; /Annots %r; /Contents %r, its look draws "
+          "'first' %s, 'SECOND' %s" % (tag, said, pend, out, contents,
+                                       "first" in look, "SECOND" in look))
+    check("%s: refused with its line, the file's FreeText as it was" % tag,
+          said == ["PdfPane: that freetext cannot be put back with its later "
+                   "text (PdfPane cannot redraw a mark in the save that puts "
+                   "it back) -- not undone"]
+          and not pend and viewer.history.at == at and out == "[]"
+          and contents == "first" and "first" in look,
+          repr((said, out, contents, look[:200])))
+
+
+@row(1657)
+def _():
+    """His Enter over a note another program changed (review F3, its
+    99109): an earlier edit saved (a snapshot), his next edit pending,
+    another program changes the note's colour and text, the read hides his
+    edit; Enter over it (the panel asked), saved. ctrl+z takes his Enter
+    back to the note as the other program left it; the next ctrl+z, to the
+    state before the other program's change, is refused "changed since"
+    (no cause: PdfPane's own save wrote the note since, 8.5) and D9 blocks
+    the older steps -- the other program's colour stays in the file. Revert R-bk: the Enter
+    rebases only the file state (red: the older restore puts the earlier
+    /C back)."""
+    tag = "row 1657"
+    path = os.path.join(folder(), "enter over theirs.pdf")
+    (obj,) = undo_pdf(path, [TEXT_NOTE.replace(b" /Popup @1", b"")
+                             % b"alpha"])
+    view, viewer = open_tab(path)
+    viewer.note_annotation(record_of(viewer, "alpha"), "zero")
+    saved(view, viewer)
+    viewer.note_annotation(record_of(viewer, "zero"), "mine one")
+    their_put(path, obj, "C", "doc.newArray()")
+    their_put(path, obj, "Contents", 'doc.newString("theirs")')
+    viewer.stat()
+    read_marks(viewer)
+    got = viewer.note_annotation(record_of(viewer, "theirs"), "mine two")
+    saved(view, viewer)
+    _a, _i, caps1 = file_view(path, [obj])
+    s1 = z(view)
+    s2 = z(view)
+    s3 = z(view)
+    saved(view, viewer)
+    _a, _i, caps2 = file_view(path, [obj])
+    c1 = caps1[obj]["mark"]["dict"]["v"].get("C")
+    c2 = caps2[obj]["mark"]["dict"]["v"].get("C")
+    text = [savenet.note_text(a.contents) for a in REAL.annotations(path)
+            if a.obj == obj]
+    print("%s: Enter %r; z %r, z %r, z %r; /C after his save %r, after the "
+          "undo's save %r; the text now %r" % (tag, got, s1, s2, s3, c1, c2,
+                                               text))
+    check("%s: his Enter taken back, the older steps refused, the other "
+          "program's change kept" % tag,
+          c1 == c2 and text == ["theirs"] and s2 == s3 and s2 == [
+              "PdfPane: that note changed since (it no longer reads as "
+              "PdfPane left it) -- not undone; older changes stay as they "
+              "are"] and not viewer.pending, repr((s1, s2, s3, c1, c2,
+                                                    text)))
+
+
+@row(1658, [("1.23.10 then 1.28.5",), ("1.28.5 then 1.23.10",)])
+def _(arm):
+    """8.5's tool clause on a TEXT-ONLY base (review F4, its 99111;
+    check-rev3 5(b)): a note from before the session whose /Contents the
+    two mutools decode differently (undefined PDFDocEncoding bytes);
+    Remove, ctrl+z (settled again, its base a read text), the tab's tool
+    switches, a read, ctrl+y: refused "changed since", naming NO cause --
+    the text-only base records the tool that read it. Revert R-bl (the
+    reviewer's M-CAUSEtool): the clause always true (red: "it was changed
+    by another program")."""
+    tag = "row 1658 (%s)" % arm
+    win = win_mupdf()
+    if win is None:
+        return print("%s: NOT RUN (no PDFPANE_MUTOOL_WIN)" % tag)
+    first, second = (REAL, win) if arm.startswith("1.23") else (win, REAL)
+    path = os.path.join(folder(), "cross text %s.pdf" % arm.split()[0])
+    (obj,) = undo_pdf(path, [b"<< /Type /Annot /Subtype /Text /Rect [160 600 "
+                             b"178 618] /Contents (a\x18b\x7fc\x9fd\xade) "
+                             b"/T (B) /M (D:2024) >>"])
+    reads = [savenet.note_text(a.contents) for tool in (REAL, win)
+             for a in tool.annotations(path)]
+    view, viewer = open_tab(path)
+    if first is not REAL:
+        viewer.backend = first
+        read_marks(viewer)
+    target = [a for a in viewer.annots_by_page.get(0, ()) if a.obj == obj]
+    viewer.remove_annotation(target[0])
+    z(view)
+    viewer.backend = second
+    read_marks(viewer)
+    said = y(view)
+    print("%s: the tools read %r; y %r" % (tag, reads, said))
+    check("%s: no cause named across tools on a text-only base" % tag,
+          reads[0] != reads[1] and len(said) == 1
+          and said[0].startswith("PdfPane: that note changed since (it no "
+                                 "longer reads as PdfPane left it)"),
+          repr((reads, said)))
+
+
+@row(1659)
+def _():
+    """D8 at the flush (review F7, its 99106): a reply and its parent both
+    removed in one save, the reply's removal orphaned (another program
+    edits the reply between the read and the save): the parent's removal
+    counts the reply that stays, and is held back too -- never a reply
+    linked to a parent taken out. Revert R-bm: `leaving` from every removal
+    sent (red: the parent taken out, the reply left)."""
+    tag = "row 1659"
+    path = os.path.join(folder(), "reply orphan.pdf")
+    nums = undo_pdf(path, [
+        TEXT_NOTE.replace(b" /Popup @1", b"") % b"parent",
+        b"<< /Type /Annot /Subtype /Text /Rect [140 600 158 618] /Contents "
+        b"(reply) /T (Bob) /IRT @0 >>"])
+    view, viewer = open_tab(path)
+    viewer.remove_annotation(record_of(viewer, "reply"))
+    viewer.remove_annotation(record_of(viewer, "parent"))
+    their_put(path, nums[1], "Contents", 'doc.newString("reply, edited")')
+    viewer.stat()
+    printed = console(lambda: saved(view, viewer))
+    out = file_view(path)[0]
+    print("%s: /Annots after %r; console %r" % (tag, out, printed[-300:]))
+    check("%s: both stay linked, the parent's removal not written (it has "
+          "replies)" % tag,
+          out == "[%d 0 R %d 0 R]" % tuple(nums)
+          and "not written (it has replies in the file): Text on page 1, "
+          "object %d" % nums[0] in printed, repr((out, printed[-300:])))
+
+
+def ft_contents_and_look(path, obj):
+    """(/Contents text, its /AP /N stream as text) of FreeText `obj`."""
+    _rc, out, err = REAL._run_js(R._OPEN_JS + r"""
+var o = doc.newIndirect(%d, 0).resolve();
+var c = o.get("Contents"); var ap = o.get("AP");
+var n = ap && ap.isDictionary() ? ap.get("N") : null;
+var s = "";
+try { var b = n.readStream(); for (var q = 0; q < b.length; q++) s += String.fromCharCode(b[q]); } catch (e) { s = "ERR " + e; }
+print("FT\t" + JSON.stringify(c ? String(c.asString()) : null) + "\t" +
+      JSON.stringify(s));
+""" % obj, path)
+    for line in R._script_lines(out):
+        f = line.split("\t")
+        if f[0] == "FT":
+            return json.loads(f[1]), json.loads(f[2])
+    raise RuntimeError(err)
+
+
 @row(1648, [("501 steps",), ("256 KB of notes",)])
 def _(arm):
     """The cap (9.3, C5): past 500 steps or 256 KB of history JSON the
@@ -26912,15 +27248,36 @@ def _(arm):
     check("%s: crosses a plugin reload" % tag, ok, repr(said))
 
 
-@row(1644, [("redo continues",), ("Remove's line",)])
+@row(1644, [("redo continues",), ("Remove's line",),
+            ("a pending mark's Remove",)])
 def _(arm):
     """A Split View heir takes the history: undo and redo continue in the
     clone, its dot kept; Remove's line is taken down by the heir's ctrl+z
     of that Remove (`mark_line_gen` carried). Reverts R-q (the history not
     in _give_keys: no redo in the heir), R-t (`mark_line_gen` not carried:
-    the line stays)."""
+    the line stays -- the third arm red: Remove of a PENDING mark says "it
+    was never saved", a line no save takes down; review F6, its 99110)."""
     tag = "row 1644 (%s)" % arm
     path = copy_of("heir history %s.pdf" % arm.split()[0], SMALL)
+    if arm == "a pending mark's Remove":
+        view, viewer = open_tab(path)
+        heir = clone(view)
+        run_for(1500)
+        mark(viewer)
+        viewer.remove_annotation(viewer.pending[0].annot)
+        hand_to_clone("ctrl+w", view, heir)
+        wait_for(lambda: V.for_view(heir) is not None
+                 and V.for_view(heir).layout is not None)
+        viewer = V.for_view(heir)
+        annots_ready(viewer)
+        line = sync_line(heir)
+        said = z(heir)
+        after = sync_line(heir)
+        print("%s: the heir's line before %r, z %r, after %r"
+              % (tag, line, said, after))
+        return check("%s: the never-saved line goes with its Remove's undo"
+                     % tag, line and "never saved" in line and not after,
+                     repr((line, after)))
     saved_notes(path, ["alpha"])
     view, viewer = open_tab(path)
     heir = clone(view)
@@ -26950,7 +27307,7 @@ def _(arm):
 
 
 @row(1646, [("the history",), ("dirty with nothing",), ("a stale write",),
-            ("a bad mirror",)])
+            ("a bad mirror",), ("dirty with nothing, while it loads",)])
 def _(arm):
     """Hot exit (9.4, D7): with the buffer kept, the history comes back --
     its position and save point -- and a tab dirty with nothing to write
@@ -26959,12 +27316,36 @@ def _(arm):
     with a line, the pending list and the dot kept; a bad mirror with the
     dot wanted keeps the dot (saved_at None). The session's history key
     size is printed. Reverts R-ak (no fingerprint check: the stale history
-    taken), R-az (the fallback's save point 0: the dot lost)."""
+    taken), R-az (the fallback's save point 0: the dot lost). A tab dirty
+    with nothing to write is dirty from the restart's attach on, all
+    through its load (review F6, its 99108; a restart carries no layout);
+    revert R-ai: the dot shown only by the load (red: clean until then)."""
     tag = "row 1646 (%s)" % arm
     path = copy_of("hot exit %s.pdf" % arm.split()[-1], SMALL)
     view, viewer = open_tab(path)
     mark(viewer)
     said = None
+    if arm == "dirty with nothing, while it loads":
+        viewer.remove_annotation(viewer.pending[0].annot)
+        reloads.restart()
+        early = []
+        for _ in range(400):
+            sublime.drain()
+            v = V.for_view(view)
+            laid = v is not None and v.layout is not None
+            early.append((dirty(view), laid))
+            if laid:
+                break
+            time.sleep(0.01)
+        wait_for(lambda: V.for_view(view) is not None
+                 and V.for_view(view).layout is not None)
+        run_for(1500)
+        clean = [d for d, laid in early if not laid and not d]
+        print("%s: %d states while it loads, %d clean; after %r"
+              % (tag, len(early), len(clean), dirty(view)))
+        return check("%s: dirty throughout" % tag,
+                     len(early) > 1 and not clean and dirty(view),
+                     repr((early[:3], dirty(view))))
     if arm == "the history":
         saved(view, viewer)
         mark_elsewhere(viewer)
@@ -27086,7 +27467,7 @@ doc.findPage(1).put("Annots", a); saveIncremental();
 
 
 @row(1622, [("Text and Popup",), ("one object on two pages",),
-            ("shared, put back",)])
+            ("shared, put back",), ("its Popup linked elsewhere",)])
 def _(arm):
     """A mark from before the session, a Text with its Popup: Remove, save,
     ctrl+z, save -- the same object back, its Popup with it, /Annots in its
@@ -27094,11 +27475,32 @@ def _(arm):
     own edit of it through page 2 saved, then ctrl+z on page 1: refused,
     naming NO cause (PdfPane's own write changed it). Reverts R-w (`others`
     ignored: the first arm still green, the second relinks... red), R-as (a
-    cause named over an own write)."""
+    cause named over an own write). Its Popup linked by another program
+    into /Annots after the save (review F8): the note is put back, its
+    Popup not again (/Annots holds it once); revert R-bo (the reviewer's
+    M-POPUP2: the Popup relinked though /Annots holds it) red there."""
     tag = "row 1622 (%s)" % arm
     path = os.path.join(folder(), "pre session %s.pdf" % arm.split()[0])
     Hs = V.history
-    if arm == "Text and Popup":
+    if arm == "its Popup linked elsewhere":
+        nums = undo_pdf(path, [TEXT_NOTE % b"alpha", ITS_POPUP])
+        view, viewer = open_tab(path)
+        viewer.remove_annotation(record_of(viewer, "alpha"))
+        saved(view, viewer)
+        next_second()
+        REAL._run_js(R._OPEN_JS + r"""
+doc.findPage(0).get("Annots").push(doc.newIndirect(%d, 0));
+saveIncremental();
+""" % nums[1], path)
+        viewer.stat()
+        read_marks(viewer)
+        said = z(view)
+        saved(view, viewer)
+        out = file_view(path)[0]
+        ok = (out.count("%d 0 R" % nums[1]) == 1
+              and "%d 0 R" % nums[0] in out and not viewer.pending)
+        said = (said, out)
+    elif arm == "Text and Popup":
         nums = undo_pdf(path, [TEXT_NOTE % b"alpha", ITS_POPUP,
                                b"<< /Type /Annot /Subtype /Square /Rect [300 "
                                b"300 340 340] /C [1 0 0] /T (Tester) >>"])
@@ -27243,14 +27645,39 @@ def _(arm):
           repr((said, asked)))
 
 
-@row(1632)
-def _():
+@row(1632, [("renumbered",), ("changed in place",)])
+def _(arm):
     """Three identical marks, one removed and saved, the file then
     rewritten by `mutool clean -gg` (renumbered, the unlinked object
     collected): ctrl+z is refused -- the number names another of the
-    three, or nothing -- never a relink of a look-alike. Revert R-ac: the
-    relink judged by the record (r1's: the look-alike taken)."""
+    three, or nothing -- never a relink of a look-alike. And the removed
+    note's object changed IN PLACE by another program (its /Contents,
+    still in no /Annots, same page), read, ctrl+z: refused "no longer in X
+    as PdfPane removed it", nothing relinked (review F6, its 99103).
+    Revert R-ac: the relink judged by the record (r1's: the look-alike
+    taken; the changed object relinked)."""
     import subprocess
+    if arm == "changed in place":
+        path = os.path.join(folder(), "rac changed.pdf")
+        (obj,) = undo_pdf(path, [TEXT_NOTE.replace(b" /Popup @1", b"")
+                                 % b"alpha"])
+        view, viewer = open_tab(path)
+        viewer.remove_annotation(record_of(viewer, "alpha"))
+        saved(view, viewer)
+        their_put(path, obj, "Contents", 'doc.newString("theirs")')
+        viewer.stat()
+        read_marks(viewer)
+        said = z(view)
+        saved(view, viewer)
+        out = file_view(path)[0]
+        print("row 1632 (%s): z %r; /Annots after the save %r"
+              % (arm, said, out))
+        return check("row 1632 (%s): the changed object is not relinked"
+                     % arm, out == "[]" and said == [
+                         "PdfPane: that note is no longer in rac changed.pdf "
+                         "as PdfPane removed it (it was changed by another "
+                         "program) -- not put back"] and not viewer.pending,
+                     repr((said, out)))
     path = os.path.join(folder(), "three alike.pdf")
     undo_pdf(path, [b"<< /Type /Annot /Subtype /Square /Rect [100 100 140 "
                     b"140] /C [1 0 0] /Contents (same) /T (Tester) >>"] * 3)
@@ -27360,19 +27787,40 @@ def _():
           and same, repr(annots))
 
 
-@row(1639, [("relink",), ("restore",)])
+@row(1639, [("relink",), ("restore",), ("a removal, z before the read",)])
 def _(arm):
     """An orphaned relink and an orphaned restore, planted between the read
     and the save (another program changes the object): the console lists
     each with its cause and its texts, nothing stays pending, the mark
     shows gone over a state PdfPane did not read, and the redo back to it
-    is refused. Reverts R-ag (an orphan leaves what it shows: pending
-    again), R-ax (present over `unknown` allowed)."""
+    is refused. A pending removal orphaned the same way, and ctrl+z right
+    after the save, BEFORE its read lands (the window where the file state
+    is `unknown`; review F6, its 99101): refused "was not written (changed
+    by another program)", nothing moved. Reverts R-ag (an orphan leaves
+    what it shows: pending again), R-ax (present over `unknown` allowed:
+    the third arm red, "the note is back")."""
     tag = "row 1639 (%s)" % arm
-    path = os.path.join(folder(), "orphaned %s.pdf" % arm)
+    path = os.path.join(folder(), "orphaned %s.pdf" % arm.split(",")[0])
     (obj,) = undo_pdf(path, [TEXT_NOTE.replace(b" /Popup @1", b"")
                              % b"alpha"])
     view, viewer = open_tab(path)
+    if arm.startswith("a removal"):
+        viewer.remove_annotation(record_of(viewer, "alpha"))
+        their_put(path, obj, "Contents", 'doc.newString("theirs")')
+        viewer.stat()
+        ctrl_s(view)                    # the flush orphans; its read starts
+        e = viewer.history.table[next(iter(viewer.history.table))]
+        before = (e.file["k"], viewer.annots_state)
+        said = z(view)
+        at = viewer.history.at
+        run_for(1500)
+        wait_for(lambda: viewer.annots_state in ("ready", "failed"))
+        print("%s: before z %r; z %r; at %r" % (tag, before, said, at))
+        return check("%s: z over unknown refused, nothing moved" % tag,
+                     before[0] == "unknown" and said == [
+                         "PdfPane: that note was not written (changed by "
+                         "another program) -- not undone"] and at == 1,
+                     repr((before, said, at)))
     if arm == "relink":
         viewer.remove_annotation(record_of(viewer, "alpha"))
     else:
@@ -27576,7 +28024,8 @@ ENC_NOTE = (b"<< /Type /Annot /Subtype /Text /Rect [-0.0 600 118 618] "
 
 
 @row(1637, [("1.23.10 writes, 1.28.5 reads",),
-            ("1.28.5 writes, 1.23.10 reads",), ("a -0 across tools",)])
+            ("1.28.5 writes, 1.23.10 reads",), ("a -0 across tools",),
+            ("a direct string, 1.23.10",), ("a direct string, 1.28.5",)])
 def _(arm):
     """A note PdfPane cannot read as plain text -- an indirect /Contents
     and /RC, undefined PDFDocEncoding bytes, a UTF-16 language escape, a
@@ -27584,11 +28033,36 @@ def _(arm):
     original, on the tool that wrote; and the OTHER tool's read of the file
     compares its snapshot `same` (no false change: "-0" is "0"). Reverts
     R-g (the restore from the decoded text), R-af (the read compares text
-    over a snapshot), R-aw (canon keeps "-0")."""
+    over a snapshot), R-aw (canon keeps "-0"). A DIRECT /Contents of
+    undefined bytes and a UTF-16 /T, edited, saved, ctrl+z, saved, on each
+    tool: canonical-equal (review F8, its 99112); revert R-bn (the
+    reviewer's M-BYTES: strings rebuilt from the decoded text) red there.
+    """
     tag = "row 1637 (%s)" % arm
     win = win_mupdf()
     if win is None:
         return print("%s: NOT RUN (no PDFPANE_MUTOOL_WIN)" % tag)
+    if arm.startswith("a direct string"):
+        backend = REAL if arm.endswith("1.23.10") else win
+        path = os.path.join(folder(), "direct bytes %s.pdf"
+                            % arm.split()[-1])
+        nums = undo_pdf(path, [
+            b"<< /Type /Annot /Subtype /Text /Rect [100 600 118 618] "
+            b"/Contents (\\217\\236 before) /T <FEFF001B656E001B00480069> "
+            b"/C [1 1 0] >>"])
+        _a, _i, first = file_view(path, nums)
+        view, viewer = open_tab(path)
+        viewer.backend = backend
+        read_marks(viewer)
+        viewer.note_annotation(viewer.annots_by_page[0][0], "after")
+        saved(view, viewer)
+        z(view)
+        saved(view, viewer)
+        _a, _i, back = file_view(path, nums)
+        keys = V.history.differing_keys(first[nums[0]], back[nums[0]])
+        print("%s: differing keys %r" % (tag, keys))
+        return check("%s: restored byte-exact" % tag,
+                     not keys and not viewer.pending, repr(keys))
     if arm == "a -0 across tools":
         # 1.23.10 prints -0.0 as "-0", 1.28.5 as "0" (MEASURED): its
         # snapshot taken by one, read by the other, is the same (R-aw).

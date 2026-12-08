@@ -3062,7 +3062,7 @@ class TestTheSaveNet(unittest.TestCase):
          "written; the console lists them", None),
         ("viewer.py", "PdfPane: %d of your change(s) no longer fit %s -- they "
          "were not written; the console lists them and why", None),
-        ("viewer.py", "PdfPane's own earlier save may have changed it", None),
+        ("history.py", "PdfPane's own earlier save may have changed it", None),
         ("printing.py", "PdfPane: %d of your unsaved change(s) were not added "
          "to the print -- they no longer fit %s:", None),
         ("viewer.py", "PdfPane: %d of your change(s) do not fit %s as it "
@@ -3088,7 +3088,7 @@ class TestTheSaveNet(unittest.TestCase):
          "be removed", None),
         ("viewer.py", "PdfPane: that note's text is locked in the file -- it "
          "cannot be edited", None),
-        ("viewer.py", "it is locked in the file", None),
+        ("history.py", "it is locked in the file", None),
         ("viewer.py", "PdfPane: %d of your change(s) touch marks locked in %s "
          "-- they were not written; the console lists them", None),
         ("pdfpane.py", "PdfPane: %s is no longer open -- your note text is "
@@ -5300,7 +5300,7 @@ STATE = {
     # file state, read only.
     "history": {"ABSENT": "constant", "EFFECT_CLAUSES": "constant",
                 "HEADS": "constant", "HINTS": "constant",
-                "HOVER_HEADS": "constant", "ORPHAN_CLAUSES": "constant",
+                "HOVER_HEADS": "constant", "ORPHAN_CAUSES": "constant",
                 "REDO_NOTE_CLAUSES": "constant",
                 "RELINK_CAUSES": "constant"},
     # The find line's count wording (count design rev 2, section 2).
@@ -5360,7 +5360,7 @@ STATE = {
                "_previewed": "restart",
                "_seen_choice": "restart", "_said_appearance": "restart",
                "_said_old_keys": "restart", "_confirmed": "restart",
-               "ORPHAN_CAUSES": "constant", "OWN_WRITE_LEAVES": "constant",
+               "OWN_WRITE_LEAVES": "constant",
                "LIGHT_PAPER_BANDS": "constant", "PROBE_BANDS": "constant",
                "PROBE_COLOURS": "constant", "SAVES": "restart", "_ROUTE": "restart",
                # The read numbers (one counter for every Viewer, so a note

@@ -326,7 +326,7 @@ class Refusal:
 REFUSALS = ("reading", "read failed", "no tool", "password wait",
             "changed since", "unfit", "relink", "over unknown", "replies",
             "replies hidden", "unconfirmed", "unsure redo", "locked",
-            "no snapshot", "password restart")
+            "no snapshot", "password restart", "freetext relink")
 
 
 class Facts:
@@ -522,6 +522,13 @@ class History:
             # A text a password PDF kept in memory only, gone with a
             # restart (D3).
             return Refusal("password restart")
+        if result == "relink+note" and e.kind == "FreeText":
+            # B9's limit reached by a move: mupdf draws a FreeText from its
+            # text, and one run cannot redraw a mark it relinks (its page
+            # keeps the annotation list it loaded before the relink,
+            # MEASURED 1.23.10 and 1.28.5) -- the text would go in under
+            # the old look (review F2).
+            return Refusal("freetext relink")
         op = "remove" if result == "remove" else "note"
         line = facts.locked(e, op)
         if line:
@@ -972,13 +979,19 @@ RELINK_CAUSES = {
     "linked": "(it is linked elsewhere now)",
 }
 
-ORPHAN_CLAUSES = {
-    "page": "its page is not where it was",
+# An orphan's cause as its console line and a later step's refusal over
+# it name it (5.3, 8.2: "was not written (<the orphan's cause>)").
+ORPHAN_CAUSES = {
+    "page": "its page is gone",
+    "locked": "it is locked in the file",
+    "unsure": "PdfPane's own earlier save may have changed it",
+    "other": "changed by another program",
+    "moved": "its page is not the page it was removed from",
     "gone": "it is gone from the file",
     "linked": "it is linked elsewhere in the file now",
-    "replies": "it has replies in the file",
     "changed": "it no longer reads as PdfPane left it",
-}
+    "replies": "it has replies in the file",
+    "exotic": "it holds a number PdfPane cannot write back exactly"}
 
 
 def refusal_line(direction, refusal, kind, name, again=None):
@@ -1018,8 +1031,8 @@ def refusal_line(direction, refusal, kind, name, again=None):
                 "%s -- not put back" % (K, name, clause))
     if c == "over unknown":
         return ("PdfPane: that %s was not written (%s) -- %s"
-                % (K, ORPHAN_CLAUSES.get(refusal.detail, "the save could not "
-                                         "fit it to the file"), done))
+                % (K, ORPHAN_CAUSES.get(refusal.detail, "the save could not "
+                                        "fit it to the file"), done))
     if c == "replies":
         return ("PdfPane: that %s has replies in %s -- not removed; remove "
                 "its replies first" % (K, name))
@@ -1038,6 +1051,10 @@ def refusal_line(direction, refusal, kind, name, again=None):
     if c == "no snapshot":
         return ("PdfPane: PdfPane never read back that note's earlier state "
                 "from %s -- %s" % (name, done))
+    if c == "freetext relink":
+        return ("PdfPane: that %s cannot be put back with its later text "
+                "(PdfPane cannot redraw a mark in the save that puts it "
+                "back) -- %s" % (K, done))
     if c == "password restart":
         return ("PdfPane: %s needs a password, so its earlier note texts "
                 "were kept in memory only and are gone since the restart -- "
