@@ -323,6 +323,19 @@ Windows mutool 1.28.5's, as on master. No full gate: that is his.
 - Targeted runs: findpdf_probe three runs, all passed; forward_line_probe, focus_sel_probe and matches_probe all passed;
   test_synctex OK (97), test_wiring OK (390), test_clones_pin OK (3); capped at 1200M; no full gate.
 
+**The re-check** (GOOD but for test-only items, the review's appended section): TestNoNewTimers'
+`test_no_timer_but_the_named_ones` now counts `sleep(t)` as a timed wait too, and follows the file's own call graph
+(`call_graph`, rearming's) from the wait to a post, so a sleep-then-post and a post one helper away are caught; its
+control `test_the_timer_pin_sees_a_timer` holds both and a keyword timeout. The named set is unchanged in substance:
+findpdf's `_watch` (his exception), printing's `Job._open` and viewer's `Viewer._say_final` (its `time.sleep` of
+LOADING_PAINT_MS is inside it; not timers). The other sleeps reach no post: printing's `Job._state` poll (0.05 s),
+pdftext's YIELD_SLEEP and clipboard's OPEN_GAP. `findpdf.wait`, which registers a press, is no timed wait
+(`NOT_WAITS`). Rows: R-FARMAIN (Q6: a record's main in another location is not stat'ed at the opening) and R-FAR's
+third check (Q10: a far record used through the press's check is touched). Reverts, each red
+(`~/.claude-scratch/pdfpane/findpdf/runs/reverts_fix2.out`): T3 a `time.sleep(5)` then `_post`, T4 a timed wait whose
+post is a helper away (both test_wiring), Q6 the location test on the main stat dropped (R-FARMAIN), Q10 the touch
+dropped (R-FAR). Targeted runs: findpdf_probe, forward_line_probe, test_wiring, test_synctex.
+
 **Open.** His eye and the rig: docs/VERIFY.md section 27 (RQ-F1 to RQ-F5, RQ-F7, RQ-F9). RQ-F6 and RQ-F8 go with the
 Windows-TeX question (N2). The landing gate is his.
 

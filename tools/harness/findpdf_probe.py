@@ -1888,11 +1888,42 @@ def r_far():
         click(view)
         check("R-FAR ... checked at the press, then the jump",
               JUMPS and JUMPS[-1][1] == far, repr((JUMPS, MESSAGES)))
+        check("R-FAR ... and the pick recorded as used (its touch)",
+              F.respelled(ch1) in F._CHOICES["touched"],
+              repr(F._CHOICES["touched"]))
     finally:
         F.place = real_place
 
 
 guarded("R-FAR", r_far)
+
+
+def r_far_main():
+    """F-4's second half (the re-check's Q6): a local record whose main
+    file is in another location: the opening never stats that main."""
+    folder, ch1 = thesis("r far main", builds=())
+    chosen = os.path.join(folder, "build", "main.pdf")
+    far_main = path("r far share", "book", "main.tex")
+    sidecar(chosen, [far_main, dot(folder, "chapters/ch1.tex")])
+    real_place = F.place
+    F.place = lambda p: ("far", None) if "far share" in p else ("", None)
+    try:
+        view = TexView(ch1)
+        F.remember(F.respelled(ch1), chosen, True, False)
+        settle(view)
+        with counted() as seen:
+            got = opening(view)
+        far_stats = [p for p in seen["stat"] if "far share" in str(p)]
+        check("R-FARMAIN a record's main in another location: not stat'ed "
+              "at the opening", got == (
+                  True, "Show this line in ../build/main.pdf", True)
+              and F.last_look(F.respelled(ch1)).record_check.main
+              == far_main and not far_stats, repr((got, far_stats)))
+    finally:
+        F.place = real_place
+
+
+guarded("R-FARMAIN", r_far_main)
 
 
 def r_e2far():

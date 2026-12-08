@@ -4963,48 +4963,94 @@ class TestNoNewTimers(unittest.TestCase):
                          {("host.py", "delay"): 2})
         self.assertEqual(self.delayed("boot.py"), {})
 
-    #: Functions that both wait with a timeout (`X.wait(t)`) and post to
-    #: the UI thread (set_timeout, set_timeout_async, findpdf's _post):
-    #: what a timer is, whatever its spelling (threading.Timer's run is
-    #: `finished.wait(interval)`, then the call). Each is named here.
+    #: Every function or method that makes a timed wait -- `X.wait(t)` or
+    #: `sleep(t)` -- and reaches, itself or through the file's own call
+    #: graph (rearming's), a post to the UI thread (set_timeout,
+    #: set_timeout_async, findpdf's _post): what a timer is, whatever its
+    #: spelling (threading.Timer's run is `finished.wait(interval)`, then
+    #: the call). Each is named here.
     WAIT_THEN_POST = {
         # THE ONE ALLOWED BOUNDED WAIT, his word (2026-12-08, review F-5):
         # "Allow it, named as an exception". findpdf's 5 s bound on a press
         # and on a pick's check (design findpdf rev 3.1, F2/F3): one shot,
         # ended by the answer, generation-guarded. It IS a timer.
-        ("findpdf.py", "_watch"), ("findpdf.py", "_watch.watch"),
-        # Not timers: a print job's worker polls its wake event and opens
+        ("findpdf.py", "_watch"),
+        # Not a timer: a print job's worker polls its wake event and opens
         # the result on the UI thread when the job ends.
         ("printing.py", "Job._open"),
         # Not a timer: the loading line's write is posted, then the worker
-        # waits (LOADING_PAINT_WAIT at most) for that write to happen.
+        # waits (LOADING_PAINT_WAIT at most, its sleep LOADING_PAINT_MS)
+        # for that write to have painted.
         ("viewer.py", "Viewer._say_final"),
     }
     POSTS = {"set_timeout", "set_timeout_async", "_post"}
+    #: Calls named `wait` that are no timed wait: findpdf.wait registers a
+    #: press with the look (its bound is _watch's).
+    NOT_WAITS = {("findpdf", "wait")}
 
-    def waits_then_posts(self, name):
+    @staticmethod
+    def call_graph(tree):
+        """(defs, graph) of a module: {name: (node, class)} of its
+        functions and methods, and {name: names it reaches} by the file's
+        own calls (`self.X` in a class, a bare name at module level)."""
+        defs = {}
+        for node in tree.body:
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                defs[node.name] = (node, None)
+            elif isinstance(node, ast.ClassDef):
+                for item in node.body:
+                    if isinstance(item, (ast.FunctionDef,
+                                         ast.AsyncFunctionDef)):
+                        defs["%s.%s" % (node.name, item.name)] = (
+                            item, node.name)
+
+        def reached(node, cls):
+            names = set()
+            for sub in ast.walk(node):
+                if isinstance(sub, ast.Attribute) and cls \
+                        and isinstance(sub.value, ast.Name) \
+                        and sub.value.id == "self":
+                    names.add("%s.%s" % (cls, sub.attr))
+                elif isinstance(sub, ast.Name):
+                    names.add(sub.id)
+            return names & set(defs)
+        return defs, {key: reached(node, cls)
+                      for key, (node, cls) in defs.items()}
+
+    @staticmethod
+    def _called(call):
+        func = call.func
+        return func.attr if isinstance(func, ast.Attribute) \
+            else getattr(func, "id", "")
+
+    def waits_then_posts(self, name, source=None):
+        tree = ast.parse(source) if source is not None else _tree(name)
+        defs, graph = self.call_graph(tree)
+        calls = {key: [c for c in ast.walk(node) if isinstance(c, ast.Call)]
+                 for key, (node, _cls) in defs.items()}
+        posting = {key for key, found in calls.items()
+                   if any(self._called(c) in self.POSTS for c in found)}
+
+        def timed(call):
+            func = call.func
+            if isinstance(func, ast.Attribute) \
+                    and isinstance(func.value, ast.Name) \
+                    and (func.value.id, func.attr) in self.NOT_WAITS:
+                return False
+            return self._called(call) in ("wait", "sleep") \
+                and bool(call.args or call.keywords)
         found = set()
-
-        def visit(node, prefix):
-            for child in ast.iter_child_nodes(node):
-                if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef,
-                                      ast.ClassDef)):
-                    qual = prefix + "." + child.name if prefix \
-                        else child.name
-                    if not isinstance(child, ast.ClassDef):
-                        called = [
-                            (c.func.attr if isinstance(c.func, ast.Attribute)
-                             else getattr(c.func, "id", ""), c)
-                            for c in ast.walk(child)
-                            if isinstance(c, ast.Call)]
-                        if any(n == "wait" and (c.args or c.keywords)
-                               for n, c in called) and any(
-                                   n in self.POSTS for n, _c in called):
-                            found.add((name, qual))
-                    visit(child, qual)
-                else:
-                    visit(child, prefix)
-        visit(_tree(name), "")
+        for key, made in calls.items():
+            if not any(timed(c) for c in made):
+                continue
+            seen, stack = set(), [key]
+            while stack:
+                here = stack.pop()
+                if here not in seen:
+                    seen.add(here)
+                    stack.extend(graph.get(here, ()))
+            if seen & posting:
+                found.add((name, key))
         return found
 
     def test_no_timer_but_the_named_ones(self):
@@ -5016,7 +5062,36 @@ class TestNoNewTimers(unittest.TestCase):
         self.assertEqual(found, self.WAIT_THEN_POST)
         for name in _core_files() + ["boot.py"]:
             self.assertNotIn("threading.Timer", _read(name), name)
+            self.assertNotIn("import Timer", _read(name), name)
             self.assertNotIn("import sched", _read(name), name)
+
+    def test_the_timer_pin_sees_a_timer(self):
+        """The pin's own control (the re-check's T3, T4, T6): a sleep then
+        a post; a timed wait whose post is a helper away; a wait with a
+        keyword timeout; and a press registration, which is none."""
+        source = textwrap.dedent('''
+            def _post(callback):
+                sublime.set_timeout(callback, 0)
+            def slept():
+                time.sleep(5)
+                _post(done)
+            def helper():
+                _post(done)
+            def waited(event):
+                if not event.wait(5):
+                    helper()
+            def keyword(event):
+                event.wait(timeout=5)
+                sublime.set_timeout(done, 0)
+            def pressed(press):
+                findpdf.wait(press)
+                _post(done)
+            def done():
+                pass
+            ''')
+        self.assertEqual(self.waits_then_posts("x.py", source),
+                         {("x.py", "slept"), ("x.py", "waited"),
+                          ("x.py", "keyword")})
 
     #: The delayed timers whose callback arms the same timer again, by
     #: (file, the function holding the site): each bounded or tied to a
