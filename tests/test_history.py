@@ -361,8 +361,14 @@ class H3Dot(unittest.TestCase):
         self.assertIsNone(h.saved_at)
         self.assertEqual(h.at, H.CAP_STEPS)
         self.assertTrue(dirty(h))
-        self.assertEqual(H.start_line(h.pending_count() if h.at == 0
-                                      else 0), H.NOTHING_TO_UNDO)
+        # The mark the dropped step added is pending and no step holds it:
+        # the start line counts it (8.2).
+        self.assertEqual(h.untracked_count(), 1)
+        while h.commit(h.judge(h.plan(UNDO))):
+            pass
+        self.assertEqual(h.at, 0)
+        self.assertIn("1 unsaved change(s) are older",
+                      H.start_line(h.untracked_count()))
 
     def test_the_cap_by_size_shifts_a_reachable_save_point(self):
         h = History()

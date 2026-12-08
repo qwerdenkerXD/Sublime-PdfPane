@@ -1814,14 +1814,20 @@ class PdfPaneRefuseSaveCommand(sublime_plugin.TextCommand):
         if ours and name and V.own_name(view, name, ours) is None:
             V.follow_rename(view, name)
         # The marks a tab holds, the mirror's included: a clone handed the
-        # document still loading has them there and nowhere else.
+        # document still loading has them there and nowhere else. And a tab
+        # dirty with nothing to write (the better undo, D2, 4.4): its save
+        # writes nothing and moves the save point.
         pending = V.unwritten(view)
-        if pending:
+        if pending or V.wants_dot(view):
             # A save that could not write them is not started: the tab
             # would read clean afterwards over marks that are not in the
             # file. Said on the tab instead, in the save net's own line.
+            # With nothing to write, the file's writability does not
+            # matter, but no save point is claimed over a missing file or
+            # a loading tab (C13).
             path = view.settings().get("pdf_pane_path")
-            reason = _not_ready(view, path) or savenet.why_unwritable(path)
+            reason = _not_ready(view, path) or (
+                savenet.why_unwritable(path) if pending else None)
             if reason:
                 V.set_save_status(view, reason, os.path.basename(path))
                 return
@@ -1870,7 +1876,9 @@ class PdfPaneSaveAskCommand(sublime_plugin.TextCommand):
                                              else "ctrl+s"))
             return
         marks = V.unwritten(view)
-        if not marks and not save_as:
+        # A tab dirty with nothing to write gets the same Reload ask (B10):
+        # never "nothing to save" beside a dot.
+        if not marks and not save_as and not V.wants_dot(view):
             sublime.status_message(
                 "PdfPane: this tab is a view of the PDF, not its text -- "
                 "there is nothing to save")
@@ -2484,6 +2492,9 @@ class _Gap:
         self.left_target = None  # (reason, path): the last Save As left
         #                          its target unwritten, and its save line
         #                          said why (Option S, _save_as_carry)
+        self.no_write = False   # a save with nothing to write, its tab
+        #                          ready: its post moves the save point
+        #                          (the better undo, D2, 4.3)
         self.owe = None         # the view whose pre was ours, from a loud
         #                          saver: owed U if the save is refused
         #                          (Call 20)
@@ -2672,8 +2683,12 @@ class PdfPaneListener(sublime_plugin.EventListener):
         # Sublime's own write still does not reach the PDF: on_pre_save
         # diverts it to a throwaway file, which is the machinery the save
         # guard was built out of.
+        # Or a tab dirty with nothing to write (the better undo, 4.4): its
+        # save moves the save point. The same predicate as
+        # PdfPaneRefuseSaveCommand's, so that command's `save` is never
+        # refused back into itself (pinned in test_wiring).
         viewer = V.viewer_of(view)
-        if viewer is not None and viewer.pending:
+        if viewer is not None and (viewer.pending or V.wants_dot(view)):
             print("PdfPane: %s is allowed through -- %d annotation(s) to "
                   "write" % (command_name, len(viewer.pending)))
             return None
@@ -3588,8 +3603,14 @@ class PdfPaneListener(sublime_plugin.EventListener):
                 try:
                     written = viewer.flush_pending()
                     gap.flushed = written
-                    message = savenet.wrote_line(os.path.basename(path),
-                                                 *viewer.flushed)
+                    message = history.save_line(os.path.basename(path),
+                                                *viewer.flushed)
+                    if not any(viewer.flushed) and viewer.flush_orphans:
+                        # Nothing written because its ops were orphaned:
+                        # never "already holds all of this" -- the orphan
+                        # line says what was not written.
+                        message = ("PdfPane: wrote nothing into %s"
+                                   % os.path.basename(path))
                     print(message)
                     sublime.status_message(message)
                 except Exception as e:
@@ -3610,6 +3631,11 @@ class PdfPaneListener(sublime_plugin.EventListener):
                     # them: the console has only its save line, printed by
                     # _refuse from the one source, savenet.status_line.
                     return self._refuse(view, path, reason, gap)
+        elif V.wants_dot(view) and _not_ready(view, path) is None:
+            # Nothing to write (the better undo, D2, 4.4): diverted with no
+            # flush, and the save point moves at its post -- never over a
+            # missing file or a loading tab (C13).
+            gap.no_write = True
 
     @staticmethod
     def _failed_cause(viewer, path, error):
@@ -4907,6 +4933,17 @@ class PdfPaneListener(sublime_plugin.EventListener):
         self._save_as_carry(view, gap)
         if gap.kind == "save as":
             return self._finish_save_as(view, gap)
+        if gap.no_write and gap.kind == "diverted":
+            # A completed save with nothing to write moves the save point
+            # and clears the dot, on every route (D2, 4.3): ctrl+s, File >
+            # Save, Save All, the close box's Save, exit's.
+            viewer = V.for_view(view)
+            if viewer is not None and viewer.layout is not None:
+                viewer.history.saved()
+                viewer._save_pending()
+                message = history.save_line(os.path.basename(viewer.path))
+                print(message)
+                sublime.status_message(message)
         # A tab that could not even try its marks must not read clean over
         # them: dirty again BEFORE the put-back, whose retarget then meets
         # a dirty buffer (the refusal's measured case: no re-read).
@@ -7282,121 +7319,48 @@ class PdfPaneCopyCommand(PdfPaneBase):
 
 
 class PdfPaneUndoMarkCommand(PdfPaneBase):
-    """ctrl+z in a PdfPane tab: take back the last unsaved change, else
-    queue the removal of the last mark this session added and saved
-    (Viewer.undo_mark); the next save carries that out. With neither, it
-    says so: better than a key that appears to do nothing.
+    """ctrl+z in a PdfPane tab: one step back along the tab's ONE ordered
+    history (the better undo, design rev 4; Viewer.history_move): his last
+    act taken back -- an addition, a removal, a note's edit, a Discard --
+    whatever the next save then has to write, or refused with the reason,
+    nothing moved. At the start it says so: better than a key that appears
+    to do nothing.
     """
 
     def run(self, edit):
         if V.reading_back(self.tab()):
             # None mid-save, mid-read; the key is the one to press again.
             return V.say_reading_back(self.tab(), again="press ctrl+z again")
+        self.move(history.UNDO)
+
+    def move(self, direction):
         viewer = self.viewer()
         if viewer is None:
             return
-        mark = viewer.undo_mark()
-        if mark is V.LOCKED:
-            return sublime.status_message(
-                viewer.refusal(viewer.made[-1], "remove").split(" -- ")[0]
-                + " -- not taken back")
-        if mark is V.STALE:
-            if V.identity(viewer.made[-1]) in viewer.unconfirmed:
-                # A save of it was never read back, or could not tell
-                # whether it wrote: no cause is claimed (U1-2, F4). True
-                # also after a later save of it that was read back, which
-                # cannot tell whether the earlier one moved the record.
-                return sublime.status_message(
-                    "PdfPane: a save of that mark in %s was never confirmed "
-                    "-- not taken back" % os.path.basename(viewer.path))
-            # The saved mark it would take back does not fit the file as it
-            # reads now: its number may name another mark (M3, K6). Nothing
-            # is queued, so no save tries it: not the read's hiding line.
-            return sublime.status_message(
-                "PdfPane: your last saved mark no longer fits %s (it was "
-                "changed by another program) -- not taken back"
-                % os.path.basename(viewer.path))
-        if mark is None:
-            sublime.status_message(
-                history.NOTHING_TO_UNDO
-                if not viewer.annots_by_page else
-                # No cause: a mark of this session whose queued removal
-                # was taken back is no longer in `made` either (P21-P23,
-                # review F2), so "made before this session" was false.
-                "PdfPane: nothing left to undo -- right-click a mark in the "
-                "document to remove it")
-            return
-        # Remove's line ("will be removed", "took ... back") is no longer
-        # true once its act is undone: down with it, if it is still up.
-        viewer.clear_sync_status(viewer.mark_line_gen)
-        if mark.unsure and any(m is mark for m in viewer.undone):
-            # Taken back, an op a save sent and cannot tell whether it
-            # wrote (F4): what the file holds is not claimed.
-            return sublime.status_message(
-                "PdfPane: took back that change -- PdfPane cannot tell "
-                "whether %s already has it" % os.path.basename(viewer.path))
-        kind = mark.annot.kind.lower()
-        if mark.op == "remove" and any(m is mark for m in viewer.pending):
-            # A saved mark: its removal was queued.
-            sublime.status_message(
-                "PdfPane: %s will be removed on the next save -- ctrl+z "
-                "again to keep it" % kind)
-        elif mark.op == "remove":
-            # A queued removal taken back: the mark stays in the file.
-            sublime.status_message(
-                "PdfPane: %s kept -- ctrl+y to remove it" % kind)
-        elif mark.op == "note":
-            # An edit taken back: the mark stays, with the text it has saved.
-            sublime.status_message(
-                "PdfPane: the note is back to what is saved -- ctrl+y to put "
-                "the edit back")
-        else:
-            sublime.status_message("PdfPane: took back one %s -- ctrl+y to "
-                                   "put it back" % kind)
+        at = viewer.history.at
+        line = viewer.history_move(direction)
+        if viewer.history.at != at:
+            # Remove's line ("will be removed", "took ... back") is no
+            # longer true once its act is undone or redone: down with it,
+            # if it is still up.
+            viewer.clear_sync_status(viewer.mark_line_gen)
+            viewer.drop_false_save_line()
+        sublime.status_message(line)
 
 
-class PdfPaneRedoMarkCommand(PdfPaneBase):
-    """ctrl+y: put back what undo took."""
+class PdfPaneRedoMarkCommand(PdfPaneUndoMarkCommand):
+    """ctrl+y: one step forward along the history (history_move)."""
 
     def run(self, edit):
         if V.reading_back(self.tab()):
             # None mid-save, mid-read; the key is the one to press again.
             return V.say_reading_back(self.tab(), again="press ctrl+y again")
-        viewer = self.viewer()
-        if viewer is None:
-            return
-        mark = viewer.redo_mark()
-        if mark is V.LOCKED:
-            last = viewer.undone[-1]
-            return sublime.status_message(
-                viewer.refusal(last.annot, last.op).split(" -- ")[0]
-                + " -- not put back")
-        if mark is V.STALE and viewer.undone[-1].unsure:
-            # An op a save sent and cannot tell whether it wrote (F4): the
-            # file may hold PdfPane's own write of it, so no cause is
-            # claimed.
-            return sublime.status_message(
-                "PdfPane: that change no longer fits %s as it reads now "
-                "(PdfPane cannot tell whether its last save wrote it) -- not "
-                "put back" % os.path.basename(viewer.path))
-        if mark is V.STALE:
-            # Refused and kept off the pending list: no save tries it.
-            return sublime.status_message(
-                "PdfPane: that change no longer fits %s (it was changed by "
-                "another program) -- not put back"
-                % os.path.basename(viewer.path))
-        if mark is not None:
-            viewer.clear_sync_status(viewer.mark_line_gen)   # as undo's
-        sublime.status_message(
-            history.NOTHING_TO_REDO if mark is None else
-            "PdfPane: put back the note's edit" if mark.op == "note" else
-            "PdfPane: %s one %s"
-            % ("removing" if mark.op == "remove" else "put back",
-               mark.annot.kind.lower()))
+        self.move(history.REDO)
 
 
 class PdfPaneDropPendingCommand(PdfPaneBase):
-    """Throw away the marks that have not been saved."""
+    """Throw away the marks that have not been saved: ONE step (the better
+    undo, section 6), its undo brings back what still fits."""
 
     def is_visible(self):
         viewer = self.viewer()
@@ -7424,28 +7388,16 @@ class PdfPaneDropPendingCommand(PdfPaneBase):
         # losing one is a re-click. But a menu entry that sometimes stops
         # and sometimes does not is one the reader cannot learn -- the
         # click that discards without asking is the click they did not know
-        # they were making. `drop_pending` does put the marks on the REDO
-        # list rather than in the bin, deliberately, because this entry
-        # sits a few rows under "Highlight this word"; the dialog is what
-        # says so at the moment it matters. ctrl+y, never ctrl+z: a ctrl+z
-        # after it queues the removal of the last saved mark, a new change
-        # that empties the redo list and the discarded marks with it (the
-        # undo rig, W32-W36), as any other new change does -- and a Save As,
-        # whose flush empties it even with nothing pending (review F1).
-        it = "it" if n == 1 else "them"
+        # they were making. Discard is one step of the history: ctrl+z
+        # brings back what still fits the file, ctrl+y discards it again
+        # (section 6), and the dialog says so at the moment it matters.
         if not V.pdfpane_modal(
                 self.tab().buffer_id(), sublime.ok_cancel_dialog,
-                "Discard %d unsaved mark%s?\n\nThe document is not touched. "
-                "ctrl+y puts %s back%s, until your next change or Save As "
-                "(ctrl+z counts as a change)."
-                % (n, "" if n == 1 else "s", it,
-                   "" if n == 1 else ", one per press"),
-                "Discard"):
+                history.discard_dialog(n), "Discard"):
             return
         viewer.drop_pending()
-        sublime.status_message("PdfPane: discarded %d unsaved mark%s -- "
-                               "ctrl+y puts %s back"
-                               % (n, "" if n == 1 else "s", it))
+        sublime.status_message(history.discard_line(
+            n, os.path.basename(viewer.path)))
 
 
 # What the last right-click was over, per view.

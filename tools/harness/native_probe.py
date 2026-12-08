@@ -2561,7 +2561,9 @@ def _():
     P.PdfPaneHighlightHereCommand(other).run(None, {"x": x, "y": y - other.y})
     wait_for(lambda: len(viewer.pending) > len(before), 30)
     run_for(200)
-    made = [m.annot for m in viewer.pending if m not in before]
+    # By mark id: the pending list is derived afresh (the better undo).
+    known = {m.mid for m in before}
+    made = [m.annot for m in viewer.pending if m.mid not in known]
     got = (made[0].page, [tuple(r) for r in made[0].rects]) if made else None
     check("row 61 (e) a press in the clone marks that word, in the tab's list, "
           "both views dirty", got == expected_mark(1) and view.is_dirty()
@@ -2871,7 +2873,9 @@ def marked_by(viewer, view, x, y):
     before = list(viewer.pending)
     P.PdfPaneHighlightHereCommand(view).run(None, {"x": x, "y": y})
     wait_for(lambda: len(viewer.pending) > len(before), 10)
-    made = [m.annot for m in viewer.pending if m not in before]
+    # By mark id: the pending list is derived afresh (the better undo).
+    known = {m.mid for m in before}
+    made = [m.annot for m in viewer.pending if m.mid not in known]
     return (made[0].page, [tuple(r) for r in made[0].rects]) if made else None
 
 

@@ -586,8 +586,9 @@ def load_pending(v):
 
 
 def mark_push(v):
+    # A mark made: an act of the history (the better undo; no `_push`).
     quiet_scratch(v)
-    v._push(marked(5, "made"))
+    v.add_pending(marked(5, "made").annot)
 
 
 def mark_undo(v):

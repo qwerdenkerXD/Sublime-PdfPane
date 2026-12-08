@@ -106,6 +106,97 @@ step in `flush_pending` (fixed), and five naming calls on views that have no
 file at all — the find diagnostics, the SyncTeX status, the extracted-text
 output and the two self-check views. Nothing else to do.
 
+## The better undo: one ordered history of the marks  *(built 2026-12-08, branch `undo-history`)*
+
+**What and why.** The undo rig (`~/.claude-scratch/pdfpane/undo/findings.md`) found PdfPane's undo was not native's:
+a save emptied redo, undo past a save point queued a removal instead of walking back, a saved note edit's ctrl+z
+queued the removal of the WHOLE note, saved removals and edits were unreachable, a note's text edit was no step,
+Discard's undo lost the marks, and hot exit and a Split View heir lost the redo branch. The design (four rounds,
+`~/.claude-scratch/pdfpane/undo/design.md` rev 4, with its attacks and checks beside it) replaces the three lists
+(`pending`, `undone`, `made`) by ONE ordered history over a table of marks; this builds it.
+
+**His decisions (binding, design 0).**
+- D1 "A removed mark whose object is gone from the file: REFUSE with a true line."
+- D2 "Sublime's dirty rule: a stored save point; dirty unless the position is at it; a save with nothing to write
+  moves it and clears the dot on every route."
+- D3 "Earlier note texts may be kept in the session, EXCEPT for PASSWORD-PROTECTED PDFs (memory only)." After a
+  restart such edits cannot be undone, said truly.
+- D4 "ctrl+z on a saved note edit takes back the edit only" -- **this replaces his 2026-11-25 rule** (the undo-edit
+  section below: ctrl+z of a saved edit queued the note's removal).
+- D5 the bubble: "a self-drawn bubble beside the note in the page phantom, with the flash; no panel, no popup; the
+  keyboard untouched."
+- D6 "EVERY undo/redo step brings its mark into sight and flashes it."
+- D7 (2026-12-08) "Keep the dot, risk declared": a tab dirty with nothing to write keeps its dot across hot exit.
+- D8 (2026-12-08) "Draft + refuse on replies": outside changes are never steps; an act or move that would take out a
+  mark with replies refuses with a true line.
+- D9 (2026-12-08) "Stop there": a refused step BLOCKS the older steps behind it; the history stays a straight line.
+
+**Built.**
+- `core/history.py` (pure, in PURE_MODULES): the mark table (file state `absent | linked(S) | unlinked(U) | unknown`,
+  shown state `gone | present(T)`, T a snapshot, a typed intent or a read text), the steps, `at`, `saved_at`; the
+  derived pending list in 1.3's order; 1.4's rules (consistency, the file rules only for moves that write, D9's
+  block, Discard per mark); the answers of a read (settled entries follow the file, a cause named only per 8.5) and of
+  a save (rebase in place, orphan to `unknown`, the sent-unsure set, `unconfirmed` on the entry); the cap (500 steps
+  or 256 KB of the steps' own JSON, B11); the history key's dump/load, a password PDF's form without texts or
+  snapshots (digests), the fingerprint, the bad-mirror fallback (D7); and the composer of every line of 8.1/8.2.
+- `core/renderer.py`: the SNAPSHOT form (`_SER_JS`: numbers by printed form, `parseInt` for integers, "-0" = "0",
+  canonical JSON equal to Python's); the flush's one matching pass (found() by snapshot where one is held, 3.4's
+  relink checks with ONE /Annots pass, the reply check), removals printing PRIOR and UNLINKED, relinks in reverse
+  sequence into the existing /Annots array (`insertAt`), restores by raw puts (no setter, no update()), SNAP of every
+  object written; the annotations read's CHECK (`U`, `S`, `R` lines; `annotations(check=...)`).
+- `core/viewer.py`: `Viewer.history`; every act a step (`_act`: add, remove -- of a pending mark too, C7 --, note,
+  discard); `pending` derived (`_derive`, `_op_of`), new ops restore / relink / relink+restore / relink+note drawn and
+  found as the design says; `history_move` (ctrl+z / ctrl+y) with reveal and flash on every move and refusal, the
+  bubble on a note step (`_show_bubble`, `overlay.bubble_rows`); the flush's booking (`_book_flush`) and orphans; the
+  read meeting the table (`_validate_marks`); `marks_verified`; the dot as ONE predicate (`wants_dot` on
+  `pdf_pane_dot`, `show_dot`); the keys `pdf_pane_dot` and `pdf_pane_history` (written synchronously under 64 KB,
+  coalesced async above, not past 512 KB), carried by a plugin reload (`_CARRY` "history", "history_mem" vouched),
+  the heir (`_give_keys`, `_HEIR_MEMORY` for a password PDF), R-REOPEN and hot exit; HANDOFF_FORMAT 7.
+- `core/pdfpane.py`: the undo/redo/Discard commands on the history and its composer; both save gates and the
+  declined ask on `wants_dot` (B10), the reload gate kept on `unwritten` (B1); a no-write save moves the save point at
+  its post and says "X already holds all of this -- nothing to write"; the save's line names each effect (4.6).
+
+**Declared, class 3 (one line each).**
+- Relinking a reply whose parent another program removed meanwhile relinks it as it was (5.6).
+- The Edit menu's caption stays "Undo Pdf Pane Replace"; after a restart Edit > Redo may read "Repeat ..." (RQ1, RQ8).
+- A tab dirty with nothing to write, restored at a start without PdfPane, is exposed to Sublime's own save of the
+  page lines (D7, with the 2026-11-22 case).
+- A history past 512 KB is not written to the session: the pending list and the dot keep the work, a restart
+  rebuilds one step per op (the build's call).
+
+**Rows.** `tests/test_history.py` H1-H7, `tests/test_overlay.py` H8, `tests/test_undo_scripts.py` (the file side on
+1.23.10 and, with PDFPANE_MUTOOL_WIN, 1.28.5). savenet_probe rows 1620-1644, 1646-1649, 1651-1654 (1645 R-REOPEN and
+1650 the print are not built yet). Their one-line reverts (`~/.claude-scratch/pdfpane/undo-history/reverts.py`, each
+run on a copy of the build) are red on their rows but for R-v, R-ar, R-aw (no fixture here makes a tool print a number
+that breaks: the rows stay green), R-at and R-au (1629's B1 arm: an annotation-only outside change takes the poll's
+kept-text path, no reload() runs), R-ac (1632: a look-alike after `clean -gg` is refused `linked` either way), R-ax
+(1639: the next read heals `unknown` before a redo can meet it), R-ai (show_dot re-dirties the tab at its load), R-t
+(1644: the save line's (mark, effect) key takes Remove's line down too).
+
+**The build's calls (for him to overrule).** The cap measures the steps and the snapshot store (what dropping steps
+frees), not the whole dump: pending entries are the pending list's, and a dump they fill would otherwise cost every
+step and free nothing. A refusal checks `unconfirmed` before the fit (no cause PdfPane did not observe, AC8). A note's
+text edit finds its mark by object (K7: one edit through either page of one object on two); a Remove by (page,
+object). His Enter over a note that no longer reads as its base -- the panel asked first -- makes the edit on the note
+as it reads now. Back to the file's own text is never refused by a lock. A history past 512 KB is not written to the
+session (the pending list and the dot are). Lines a short page cannot hold are cut from the bubble.
+
+**Findings in the spec.** (1) 8.1's restore clause "its earlier text goes back into X" is said for a REDO of a saved
+edit too, where the text that goes back is the later one -- a line not true as worded (kept as written; his call).
+(2) 12.3 does not list rows D8 and one effect per mark change: 9201, 9204, 9207, 9208 (their fixtures' marks have
+replies), 1525, 1529, 1542 (changed here, reasons above). (3) 1651's sweep names Ink and Line, which PdfPane reads with
+no place (not quads, not BOXED) and so cannot remove: left out. (4) R-ar cannot redden 1621 (a relink rebuilds no
+number); R-ai and R-t meet a second route that does the same thing.
+
+**Existing rows changed (12.3), each with its reason.** 1511-1518, 1521-1535, 1557, 1590, 1597-1599 per 12.3 (the
+composer's lines; D4's restore; Discard one step; the start line); 151, 1507, 1509, 1510, 182, 188, 196, 198, 199, 210,
+247, 265 read `made`/`undone`/`unfit`/`unconfirmed` through the history (helpers `made_of` & co.) and the new save
+line; 1525/1529/1542 (D4: ctrl+z takes HIS edit back; one effect per mark, so 1542's t2 is not a second op);
+9201, 9204, 9207, 9208 (D8: the "plain" cell and Alice's note have replies -- Remove refuses; a removal arm takes
+"print4"; 9207's edit-then-Remove is one effect); 9205, 9210 the refusal lines' "-- not undone / -- not redone";
+9303 (back to the file's text is never refused by a lock); native_probe 61/71 and disk_probe D15/M1 (a derived list is
+compared by mark id).
+
 ## Finding the PDF of a .tex: the one build that lists it, the list, the pick remembered (findpdf)  *(built 2026-12-08, branch `findpdf`)*
 
 **What and why.** An `\include`d chapter has no `% !TEX root`, no `pdf_pane_pdf` and no PDF of its own name, so its
@@ -4602,6 +4693,10 @@ its CRLF wrapper breaks only prepare_print's three patterns on b280ec1, none on 
 59/0; the CRLF round's suite 1991 OK.
 
 ## ctrl+z of a mark PdfPane made and then edited  *(built 2026-11-25, branch `undo-edit`)*
+
+**REPLACED 2026-12-08 by his D4** (*The better undo*): ctrl+z on a saved note edit takes back the edit only; the
+rule below -- ctrl+z queues the note's removal -- holds no more. Its meanings for PdfPane's own unconfirmed writes
+(1527-1535) stand, through the history (AC8).
 
 **The bug (undo-line's review F2, RV9957/RV9958; class 1: a lying line on a normal session's path).** A mark made
 this session with text (a note, or a highlight with a comment) is saved, its text edited by PdfPane and saved, and

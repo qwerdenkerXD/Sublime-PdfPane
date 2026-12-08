@@ -262,8 +262,13 @@ def save_ask_text(path, marks, save_as=False):
     if save_as:
         what = "PdfPane cannot make a copy of it"
         again = "Then Save As again."
-    else:
+    elif marks:
         what = "your unsaved marks cannot be saved into it"
+        again = "Then save again."
+    else:
+        # Dirty with nothing to write (the better undo, B10): the save is
+        # meaningful after the reload -- it moves the save point.
+        what = "this tab's save cannot be made"
         again = "Then save again."
     return ("%s changed on disk (its date or size) since this tab read it. "
             "This tab shows the version it read, so %s.%s\n\nReload it now? "

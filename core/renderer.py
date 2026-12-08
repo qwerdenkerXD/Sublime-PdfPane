@@ -748,6 +748,21 @@ def _hidden():
 _LITERAL_ESCAPES = re.compile("[\u2028\u2029\ud800-\udfff]")
 
 
+def _spec_literal(spec):
+    """A script's spec as a JS expression in its own source: every character
+    as itself, not an argument (review F2; the comment at _FLUSH_JS's `var
+    ops`). Escaped still: U+2028 and U+2029, which MuJS's JSON.parse
+    refuses raw, and a lone surrogate, which UTF-8 cannot carry (a paired
+    one is never a surrogate in a Python str) -- each as ASCII JSON spelled
+    it. As one STRING literal that JSON.parse reads: an object literal
+    compiles to bytecode per element, and MuJS's jump addresses overflowed
+    past 505 marks in one flush (review round 2, N1; MEASURED)."""
+    inner = _LITERAL_ESCAPES.sub(
+        lambda m: "\\u%04x" % ord(m.group()),
+        json.dumps(spec, ensure_ascii=False))
+    return "JSON.parse(%s)" % json.dumps(inner, ensure_ascii=False)
+
+
 def _decode(blob):
     """Bytes -> str, tolerating wsl.exe's UTF-16 error output, with every
     "\r\n" read as "\n".
@@ -4173,20 +4188,286 @@ function printMark(m) {
 }
 """
 
-# The marks a file already carries: the entries isMark keeps.
-_ANNOTS_JS = _OPEN_JS + _READ_MARK_JS + r"""
+# The SNAPSHOT form (the better undo, design rev 4 3.2): the generic capture
+# of a mark's own dictionary and its own Popup's (a /Popup whose /Parent is
+# the mark), each {ref: {n, g}, dict}, plus the capturing tool's decoded
+# text. The form: {t: "null"}, {t: "b", v}, a number {t: "n", s: printed}
+# -- never its JS value (MuJS parses "208.24984741210938" to a double that
+# prints "...936": check-rev2 A1) -- {t: "name", v}, a string {t: "s", h:
+# hex of asByteString()}, {t: "a", v}, {t: "d", v}, an indirect reference
+# {t: "r", n, g} (a generation read from toString(), "5 1 R": mupdf never
+# checks it, PdfPane records and writes it). EQUALITY is equal canonical
+# JSON: keys sorted, a number by its printed form, "-0" as "0" -- the same
+# rule as history.canon (test_history H7 pins the bytes on both tools).
+# REBUILD of a number: no "." -> newInteger(parseInt(s, 10)); 1.23.10's
+# Number("-5") is NaN, and a negative integer came back 0 (check-rev3
+# finding 1) -- with "." -> newReal(Number(s)) (signed reals parse).
+# MuJS has no substr and no Uint8Array: substring and plain arrays.
+_SER_JS = r"""
+function hexOf(b) {
+	var o = "";
+	for (var i = 0; i < b.length; i++) {
+		var c = b[i];
+		if (typeof c !== "number") c = String(b).charCodeAt(i) & 255;
+		o += (c < 16 ? "0" : "") + c.toString(16);
+	}
+	return o;
+}
+function unhex(h) {
+	var b = [];
+	for (var i = 0; i < h.length; i += 2)
+		b.push(parseInt(h.substring(i, i + 2), 16));
+	return b;
+}
+function refOf(o) {
+	var m = /^(\d+) (\d+) R$/.exec(String(o));
+	return m ? {n: +m[1], g: +m[2]} : null;
+}
+function ser(o) {
+	if (o === null || o === undefined || o.isNull()) return {t: "null"};
+	if (o.isIndirect()) {
+		var r = refOf(o.toString());
+		return {t: "r", n: r ? r.n : o.asIndirect(), g: r ? r.g : 0};
+	}
+	if (o.isBoolean()) return {t: "b", v: o.valueOf() ? true : false};
+	if (o.isNumber()) return {t: "n", s: o.toString()};
+	if (o.isName()) return {t: "name", v: String(o.asName())};
+	if (o.isString()) return {t: "s", h: hexOf(o.asByteString())};
+	if (o.isArray()) {
+		var a = [];
+		for (var i = 0; i < o.length; i++) a.push(ser(o.get(i)));
+		return {t: "a", v: a};
+	}
+	if (o.isDictionary()) {
+		var d = {}, ks = [];
+		o.forEach(function (v, k) { ks.push(String(k)); });
+		ks.sort();
+		for (var i = 0; i < ks.length; i++) d[ks[i]] = ser(o.get(ks[i]));
+		return {t: "d", v: d};
+	}
+	return {t: "?"};
+}
+function canon(x) {
+	if (x === null || typeof x !== "object") return x;
+	if (x instanceof Array) {
+		var a = [];
+		for (var i = 0; i < x.length; i++) a.push(canon(x[i]));
+		return a;
+	}
+	if (x.t === "n") return {s: x.s === "-0" ? "0" : x.s, t: "n"};
+	var ks = [], o = {};
+	for (var k in x) ks.push(k);
+	ks.sort();
+	for (var i = 0; i < ks.length; i++) o[ks[i]] = canon(x[ks[i]]);
+	return o;
+}
+function canonJSON(x) { return JSON.stringify(canon(x)); }
+function same(a, b) { return canonJSON(a) === canonJSON(b); }
+function rebuild(x) {
+	switch (x.t) {
+	case "null": return doc.newNull();
+	case "r": return doc.newIndirect(x.n, x.g);
+	case "b": return doc.newBoolean(x.v);
+	case "n":
+		return x.s.indexOf(".") < 0 ? doc.newInteger(parseInt(x.s, 10))
+		                            : doc.newReal(Number(x.s));
+	case "name": return doc.newName(x.v);
+	case "s": return doc.newByteString(unhex(x.h));
+	case "a":
+		var a = doc.newArray();
+		for (var i = 0; i < x.v.length; i++) a.push(rebuild(x.v[i]));
+		return a;
+	case "d":
+		var d = doc.newDictionary();
+		for (var k in x.v) d.put(k, rebuild(x.v[k]));
+		return d;
+	}
+	throw new Error("cannot rebuild " + x.t);
+}
+/* A number a mutool cannot carry through (3.2): an integer past 2^31, a
+ * real of 1e15 or more, a subnormal real. A restore never writes one. */
+function exotic(x) {
+	if (x === null || typeof x !== "object") return false;
+	if (x instanceof Array) {
+		for (var i = 0; i < x.length; i++) if (exotic(x[i])) return true;
+		return false;
+	}
+	if (x.t === "n") {
+		var v = Number(x.s);
+		if (x.s.indexOf(".") < 0 && !/[eE]/.test(x.s))
+			return Math.abs(parseInt(x.s, 10)) >= 2147483648;
+		return Math.abs(v) >= 1e15 || (v !== 0 && Math.abs(v) <
+		                               1.1754943508222875e-38);
+	}
+	for (var k in x) if (exotic(x[k])) return true;
+	return false;
+}
+function textOf(o) {
+	try {
+		var c = o.get("Contents");
+		if (c && c.isIndirect()) c = c.resolve();
+		return c && c.isString() ? String(c.asString()) : "";
+	} catch (e) { return ""; }
+}
+/* The capture of object n (generation g) and its own Popup, with its
+ * decoded text; null when it is no dictionary. */
+function capture(d, n, g) {
+	var o = d.newIndirect(n, g).resolve();
+	if (o === null || o === undefined || !o.isDictionary()) return null;
+	var out = {mark: {ref: {n: n, g: g}, dict: ser(o)}, popup: null};
+	var p = o.get("Popup");
+	if (p !== null && p !== undefined && p.isIndirect()) {
+		var pd = p.resolve();
+		if (pd && pd.isDictionary()) {
+			var sub = pd.get("Subtype"), par = pd.get("Parent");
+			if (sub && sub.isName() && sub.asName() === "Popup" && par &&
+			    par.isIndirect() && par.asIndirect() === n)
+				out.popup = {ref: refOf(p.toString()), dict: ser(pd)};
+		}
+	}
+	return {cap: out, text: textOf(o)};
+}
+/* The keys of two captures' dictionaries that differ, "K" or "Popup.K". */
+function diffKeys(a, b) {
+	var out = [];
+	function walk(prefix, x, y) {
+		var xv = (x && x.v) || {}, yv = (y && y.v) || {}, ks = {};
+		for (var k in xv) ks[k] = 1;
+		for (var k in yv) ks[k] = 1;
+		var names = [];
+		for (var k in ks) names.push(k);
+		names.sort();
+		for (var i = 0; i < names.length; i++) {
+			var k = names[i];
+			if (!(k in xv) || !(k in yv) || !same(xv[k], yv[k]))
+				out.push(prefix + k);
+		}
+	}
+	walk("", a.mark.dict, b.mark.dict);
+	if (!a.popup !== !b.popup) out.push("Popup");
+	else if (a.popup) walk("Popup.", a.popup.dict, b.popup.dict);
+	return out;
+}
+/* ONE pass over every page dictionary's /Annots (3.4, 5.6): where each
+ * number is linked, and every entry's /IRT target, marks and not alike.
+ * PASSES counts the passes a run made (row 1636). */
+var PASSES = 0, INDEX = null;
+function annotsIndex(d) {
+	if (INDEX) return INDEX;
+	PASSES++;
+	var at = {}, replies = {}, n = d.countPages();
+	for (var p = 0; p < n; p++) {
+		var a = null;
+		try { a = d.findPage(p).get("Annots"); } catch (e) { a = null; }
+		if (!a || !a.isArray()) continue;
+		for (var i = 0; i < a.length; i++) {
+			var e = a.get(i);
+			if (!e || !e.isIndirect()) continue;
+			var num = e.asIndirect();
+			(at[num] = at[num] || []).push(p);
+			try {
+				var irt = e.resolve().get("IRT");
+				if (irt && irt.isIndirect()) {
+					var to = irt.asIndirect();
+					(replies[to] = replies[to] || []).push(num);
+				}
+			} catch (x) { }
+		}
+	}
+	INDEX = {at: at, replies: replies};
+	return INDEX;
+}
+/* An UNLINK RECORD R checked as a relink is (3.4): "ok", or why not:
+ * "page" (the page at its index is not the page object it was taken
+ * from), "gone" (no annotation there), "changed <keys>", "linked" (a page
+ * outside R.others holds the number). A digest record's dictionary is
+ * Python's to compare (`R.digest`): it is not compared here. */
+function unlinkVerdict(d, R) {
+	var n = R.ref.n, g = R.ref.g;
+	if (R.page < 0 || R.page >= d.countPages()) return "page";
+	var pref = refOf(d.findPage(R.page).toString());
+	if (!pref || pref.n !== R.pref.n || pref.g !== R.pref.g) return "page";
+	var now = capture(d, n, g);
+	if (!now) return "gone";
+	var sub = now.cap.mark.dict.v.Subtype;
+	if (!sub || sub.t !== "name") return "gone";
+	if (!R.digest) {
+		if (!same(now.cap.mark, R.snap.mark)) {
+			var ks = diffKeys(now.cap, R.snap);
+			return "changed " + ks.join(",");
+		}
+	}
+	var on = annotsIndex(d).at[n] || [], others = {};
+	for (var i = 0; i < (R.others || []).length; i++) others[R.others[i]] = 1;
+	for (var i = 0; i < on.length; i++)
+		if (!others[on[i]]) return "linked";
+	return "ok";
+}
+"""
+
+# The marks a file already carries: the entries isMark keeps. With a CHECK
+# (the better undo, design rev 4 5.1), after the page pass: each UNLINK
+# RECORD as a relink checks it ("U <n> <g> <verdict>"; a digest record's
+# capture printed as "UCAP" for Python to hash), each LINKED SNAPSHOT
+# ("S <n> same|differs <keys>|gone", the capture printed as "SCAP" where it
+# differs or is a digest's), and every /Annots entry's /IRT target, marks
+# and hidden annotations alike ("R <reply> <parent> mark|hidden", 5.6).
+# Compares, never stores: snapshots are taken by the saves' scripts only.
+_ANNOTS_JS = _OPEN_JS + _READ_MARK_JS + _SER_JS + r"""
+var CHECK = /*CHECK*/null;
 if (locked) {
 	reportLock();
 } else {
-	var n = doc.countPages(), layers = layered(doc);
+	var n = doc.countPages(), layers = layered(doc), marked = {};
 	for (var i = 0; i < n; i++) {
 		var page = doc.loadPage(i);
 		var annots = [];
 		try { annots = page.getAnnotations(); } catch (e) { annots = []; }
 		var ctm = annots.length ? pageTransform(page) : null;
 		for (var j = 0; j < annots.length; j++)
-			if (isMark(annots[j], layers))
-				printMark(readMark(i, j, annots[j], ctm));
+			if (isMark(annots[j], layers)) {
+				var m = readMark(i, j, annots[j], ctm);
+				if (m.obj > 0) marked[m.obj] = true;
+				printMark(m);
+			}
+	}
+	if (CHECK) {
+		var ix = annotsIndex(doc);
+		for (var parent in ix.replies) {
+			var rs = ix.replies[parent];
+			for (var k = 0; k < rs.length; k++)
+				print("R\t" + rs[k] + "\t" + parent + "\t" +
+				      (marked[rs[k]] ? "mark" : "hidden"));
+		}
+		for (var k = 0; k < CHECK.u.length; k++) {
+			var R = CHECK.u[k], verdict = unlinkVerdict(doc, R);
+			/* The capture it met, for Python: a digest record's to hash,
+			 * a changed one's for the cause rule (8.5). */
+			if (R.digest || verdict.indexOf("changed") === 0) {
+				var c = capture(doc, R.ref.n, R.ref.g);
+				print("UCAP\t" + R.ref.n + "\t" +
+				      (c ? JSON.stringify(c.cap) : "null"));
+			}
+			print("U\t" + R.ref.n + "\t" + R.ref.g + "\t" + verdict);
+		}
+		for (var k = 0; k < CHECK.s.length; k++) {
+			var S = CHECK.s[k], c = null;
+			if ((ix.at[S.n] || []).length) c = capture(doc, S.n, S.g);
+			if (!c) { print("S\t" + S.n + "\tgone"); continue; }
+			if (S.digest) {
+				print("SCAP\t" + S.n + "\t" + JSON.stringify(c.cap) + "\t" +
+				      JSON.stringify(c.text));
+				print("S\t" + S.n + "\tdigest");
+			} else if (same(c.cap, S.snap)) {
+				print("S\t" + S.n + "\tsame");
+			} else {
+				print("SCAP\t" + S.n + "\t" + JSON.stringify(c.cap) + "\t" +
+				      JSON.stringify(c.text));
+				print("S\t" + S.n + "\tdiffers " + diffKeys(c.cap, S.snap)
+				      .join(","));
+			}
+		}
+		print("CHECKED\t" + PASSES);
 	}
 }
 """
@@ -4310,7 +4591,7 @@ if (locked) {
 }
 """
 
-_FLUSH_JS = _OPEN_JS + _SAVE_COPY_JS + _READ_MARK_JS + _WALK_JS + r"""
+_FLUSH_JS = _OPEN_JS + _SAVE_COPY_JS + _READ_MARK_JS + _WALK_JS + _SER_JS + r"""
 function near(a, b) { return Math.abs(a - b) < %(near)s; }
 function noteText(t) {
 	return String(t).replace(/\r\n/g, "\n").replace(/\r/g, "\n");
@@ -4355,7 +4636,19 @@ function drawsText(a) {
  * own Popup (its /Parent is the mark) follows: each copy of an entry it
  * carries, and its /RC goes whenever the text moves. */
 function writeNote(a, s) {
-	var o = a.getObject(), popup = o.get("Popup");
+	var keepAuthor = false;
+	try { keepAuthor = (a.getFlags() & LOCKED) !== 0; } catch (e) { }
+	var drawn = drawsText(a);
+	writeNoteDict(a.getObject(), s, drawn, keepAuthor);
+	if (drawn) {
+		a.setContents(s.text);
+		a.update();
+	}
+}
+/* writeNote's raw puts on dictionary o (and its own Popup): also a
+ * relink+note's text half (3.6), on a mark not drawn from its text. */
+function writeNoteDict(o, s, drawn, keepAuthor) {
+	var popup = o.get("Popup");
 	var dicts = [o];
 	if (popup !== null && popup.isDictionary()) {
 		var sub = popup.get("Subtype"), parent = popup.get("Parent");
@@ -4364,11 +4657,9 @@ function writeNote(a, s) {
 		    parent.asIndirect() === o.asIndirect())
 			dicts.push(popup);
 	}
-	var drawn = drawsText(a), when = pdfDate(new Date());
+	var when = pdfDate(new Date());
 	/* Locked forbids changing the mark's properties, not its contents
 	 * (ISO 32000-1 Table 165): its author stays under claim. */
-	var keepAuthor = false;
-	try { keepAuthor = (a.getFlags() & LOCKED) !== 0; } catch (e) { }
 	for (var k = 0; k < dicts.length; k++) {
 		var d = dicts[k], own = k === 0;
 		if (s.claim && s.author && !keepAuthor &&
@@ -4380,10 +4671,36 @@ function writeNote(a, s) {
 			d.put("Contents", doc.newString(s.text));
 		d.delete("RC");
 	}
-	if (drawn) {
-		a.setContents(s.text);
-		a.update();
+}
+/* A RESTORE's puts (3.5): every key of dictionary o whose value differs
+ * from the target's form is put back from it, a key the target lacks is
+ * deleted. No setter, no update(): a FreeText gets its own earlier /AP,
+ * /Rect, /RD and /RC back, whatever annotation_edit says. */
+function restoreDict(o, target, current) {
+	for (var k in target.v)
+		if (!(k in current.v) || !same(target.v[k], current.v[k]))
+			o.put(k, rebuild(target.v[k]));
+	for (var k in current.v)
+		if (!(k in target.v)) o.delete(k);
+}
+function restoreCapture(target, current) {
+	restoreDict(doc.newIndirect(target.mark.ref.n, target.mark.ref.g)
+	            .resolve(), target.mark.dict, current.mark.dict);
+	if (target.popup && current.popup)
+		restoreDict(doc.newIndirect(target.popup.ref.n, target.popup.ref.g)
+		            .resolve(), target.popup.dict, current.popup.dict);
+}
+/* Would a restore from current to target write an exotic number (3.2)? */
+function restoresExotic(target, current) {
+	function check(t, c) {
+		for (var k in t.v)
+			if ((!(k in c.v) || !same(t.v[k], c.v[k])) && exotic(t.v[k]))
+				return true;
+		return false;
 	}
+	return check(target.mark.dict, current.mark.dict) ||
+	       (target.popup && current.popup &&
+	        check(target.popup.dict, current.popup.dict));
 }
 /* The entries of op s's mark on its page, or [] after printing it as an
  * orphan, by its reason: "gone" (no page or no entry of its number),
@@ -4391,7 +4708,10 @@ function writeNote(a, s) {
  * "another" (another record under its number), "edited" (its text is not
  * the op's base) or "undrawn" (its flags are clear, but in a layered
  * document it paints nothing). An addition's own reason, "page", is
- * printed by the add loop. */
+ * printed by the add loop. An op whose base is a SNAPSHOT (`s.snap`, the
+ * better undo 3.2) is matched by its capture, canonical-equal, in place of
+ * its record and text: "edited" when its /Contents differs, else
+ * "another". */
 function found(what, i, s) {
 	if (!(s.obj > 0) || s.page < 0 || s.page >= doc.countPages()) {
 		print("ORPHAN\t" + what + "\t" + i + "\tgone");
@@ -4416,14 +4736,29 @@ function found(what, i, s) {
 		print("ORPHAN\t" + what + "\t" + i + "\tlocked");
 		return [];
 	}
-	var m = readMark(s.page, -1, hits[0], pageTransform(page));
-	if (!fits(m, s.record)) {
-		print("ORPHAN\t" + what + "\t" + i + "\tanother");
-		return [];
-	}
-	if (noteText(m.contents) !== s.base) {
-		print("ORPHAN\t" + what + "\t" + i + "\tedited");
-		return [];
+	if (s.snap) {
+		var now = capture(doc, s.obj, s.gen || 0);
+		if (!now || !same(now.cap, s.snap)) {
+			var ks = now ? diffKeys(now.cap, s.snap) : ["Contents"];
+			/* The capture it met, for the cause rule (8.5: exotic
+			 * numbers name no cause). */
+			if (now) print("OCAP\t" + what + "\t" + i + "\t" +
+			               JSON.stringify(now.cap));
+			print("ORPHAN\t" + what + "\t" + i + "\t" +
+			      (ks.indexOf("Contents") >= 0 ? "edited" : "another") +
+			      "\t" + ks.join(","));
+			return [];
+		}
+	} else {
+		var m = readMark(s.page, -1, hits[0], pageTransform(page));
+		if (!fits(m, s.record)) {
+			print("ORPHAN\t" + what + "\t" + i + "\tanother");
+			return [];
+		}
+		if (noteText(m.contents) !== s.base) {
+			print("ORPHAN\t" + what + "\t" + i + "\tedited");
+			return [];
+		}
 	}
 	if (!isMark(hits[0], layered(doc))) {
 		/* Not a mark now, its flags clear: in a layered document it paints
@@ -4437,6 +4772,28 @@ function found(what, i, s) {
 		return [];
 	}
 	return [page, hits];
+}
+/* Page p's /Annots as reference texts ("5 0 R"), in order. */
+function annotsRefs(p) {
+	var a = doc.findPage(p).get("Annots"), r = [];
+	if (a && a.isArray())
+		for (var i = 0; i < a.length; i++) r.push(String(a.get(i)));
+	return r;
+}
+/* Insert ref at index `at` INTO array a, its own object kept (3.4; R-bb:
+ * never a replacement array). MuJS has no insert: push the last, shift,
+ * put (MEASURED: put at the length appends, 1.23.10 and 1.28.5). */
+function insertAt(a, at, ref) {
+	var len = a.length;
+	if (at >= len) { a.push(ref); return; }
+	a.push(a.get(len - 1));
+	for (var k = len - 1; k > at; k--) a.put(k, a.get(k - 1));
+	a.put(at, ref);
+}
+function printCapture(tag, op, i, c) {
+	print(tag + "\t" + op + "\t" + i + "\t" +
+	      (c ? JSON.stringify(c.cap) : "null") + "\t" +
+	      JSON.stringify(c ? c.text : ""));
 }
 if (locked) {
 	reportLock();
@@ -4456,6 +4813,8 @@ if (locked) {
 	 * on the script's path: MEASURED), cause unknown (not the unheld page;
 	 * class1-ab's review). */
 	var ops = /*SPEC*/null;
+	ops.restore = ops.restore || [];
+	ops.relink = ops.relink || [];
 	/* R2-1 R-A: mutool's stdout to a pipe goes out in 4,096-byte blocks
 	 * (measured, natively and through wsl.exe), and a kill delivers only
 	 * the blocks already out. A line of 8,192 spaces after a line puts it
@@ -4465,23 +4824,145 @@ if (locked) {
 	var PAD = Array(8193).join(" ");
 	print("SIZE\t" + doc.countObjects());
 	print(PAD);
-	var touched = {};
-	var gone = [], fixed = [];
-	for (var i = 0; i < ops.remove.length; i++)
-		gone.push(found("remove", i, ops.remove[i]));
+	var touched = {}, snapOf = {};
+	var gone = [], fixed = [], restoring = [], relinking = [];
+	/* ONE matching pass before any write (the better undo 3.7): found() for
+	 * removals, edits and restores; 3.4 for relinks (one /Annots pass); the
+	 * reply check for every removal (5.6). */
+	var ix = (ops.remove.length || ops.relink.length) ? annotsIndex(doc)
+	                                                  : null;
+	var leaving = {};
+	for (var i = 0; i < ops.remove.length; i++) leaving[ops.remove[i].obj] = 1;
+	for (var i = 0; i < ops.remove.length; i++) {
+		var f = found("remove", i, ops.remove[i]);
+		if (f.length) {
+			/* A reply counts unless its own removal is in this run (5.6). */
+			var rs = ix.replies[ops.remove[i].obj] || [], counting = 0;
+			for (var k = 0; k < rs.length; k++)
+				if (!leaving[rs[k]]) counting++;
+			if (counting) {
+				print("ORPHAN\tremove\t" + i + "\treplies");
+				f = [];
+			}
+		}
+		gone.push(f);
+	}
 	for (var i = 0; i < ops.edit.length; i++)
 		fixed.push(found("edit", i, ops.edit[i]));
+	for (var i = 0; i < ops.restore.length; i++) {
+		var s = ops.restore[i];
+		var f = found("restore", i, s);
+		if (f.length && restoresExotic(s.target,
+		                               capture(doc, s.obj, s.gen || 0).cap)) {
+			/* A number no mutool carries through: never written wrong. */
+			print("ORPHAN\trestore\t" + i + "\texotic");
+			f = [];
+		}
+		restoring.push(f);
+	}
+	for (var i = 0; i < ops.relink.length; i++) {
+		var R = ops.relink[i].rec, why = unlinkVerdict(doc, R);
+		if (why !== "ok") {
+			var parts = why.split(" ");
+			print("ORPHAN\trelink\t" + i + "\t" + parts[0] +
+			      (parts.length > 1 ? "\t" + parts[1] : ""));
+			relinking.push(null);
+			continue;
+		}
+		var then = ops.relink[i].then;
+		if (then && then.kind === "restore" && !R.digest &&
+		    restoresExotic(then.target, R.snap)) {
+			print("ORPHAN\trelink\t" + i + "\texotic");
+			relinking.push(null);
+			continue;
+		}
+		/* The Popup: relinked only if it is what PdfPane took out and no
+		 * /Annots holds it; else the mark alone, its state said. */
+		var pop = R.popup, withPopup = false;
+		if (pop) {
+			var pc = capture(doc, R.ref.n, R.ref.g);
+			withPopup = !R.digest && pc && pc.cap.popup && R.snap.popup &&
+			            same(pc.cap.popup, R.snap.popup) &&
+			            !(ix.at[pop.n] || []).length;
+			if (R.digest)
+				withPopup = !(ix.at[pop.n] || []).length;
+			if (!withPopup)
+				print("POPUP\t" + i + "\t" + pop.n + "\tnot put back");
+		}
+		relinking.push({rec: R, withPopup: withPopup});
+	}
+	print("PASSES\t" + PASSES);
+	/* Removals, in step order (3.3): around each deleteAnnotation the page's
+	 * /Annots before and after; what left is the UNLINK RECORD's entries. */
 	for (var i = 0; i < ops.remove.length; i++) {
-		var f = gone[i];
+		var f = gone[i], s = ops.remove[i];
 		if (!f.length) continue;
+		var g = 0, before = annotsRefs(s.page);
+		for (var k = 0; k < before.length; k++) {
+			var r = refOf(before[k]);
+			if (r && r.n === s.obj) g = r.g;
+		}
+		printCapture("PRIOR", "remove", i, capture(doc, s.obj, g));
 		for (var h = 0; h < f[1].length; h++) f[0].deleteAnnotation(f[1][h]);
+		var after = annotsRefs(s.page), entries = [], k = 0;
+		for (var j = 0; j < before.length; j++) {
+			if (k < after.length && after[k] === before[j]) { k++; continue; }
+			var r = refOf(before[j]);
+			if (r) entries.push(j + ":" + r.n + ":" + r.g);
+		}
+		var others = [], on = ix.at[s.obj] || [];
+		for (var j = 0; j < on.length; j++)
+			if (on[j] !== s.page && others.indexOf(on[j]) < 0)
+				others.push(on[j]);
+		var pref = refOf(doc.findPage(s.page).toString());
+		print("UNLINKED\t" + i + "\t" + s.page + "\t" + pref.n + "\t" +
+		      pref.g + "\t" + g + "\t" + entries.join(",") + "\t" +
+		      others.join(","));
 		print("REMOVED\t" + i + "\t" + f[1].length);
+	}
+	/* Relinks, in REVERSE sequence (3.4): each entry at its index INTO the
+	 * existing /Annots array, ascending; then their text halves. */
+	var order = [];
+	for (var i = 0; i < relinking.length; i++) if (relinking[i]) order.push(i);
+	order.sort(function (a, b) {
+		return ops.relink[b].rec.seq - ops.relink[a].rec.seq;
+	});
+	for (var o = 0; o < order.length; o++) {
+		var i = order[o], R = relinking[i].rec;
+		var pobj = doc.findPage(R.page), arr = pobj.get("Annots");
+		if (!arr || !arr.isArray()) {
+			arr = doc.newArray();
+			pobj.put("Annots", arr);
+			arr = pobj.get("Annots");
+		}
+		var es = R.entries.slice().sort(function (a, b) { return a[0] - b[0]; });
+		for (var e = 0; e < es.length; e++) {
+			if (R.popup && es[e][1] === R.popup.n && !relinking[i].withPopup)
+				continue;
+			insertAt(arr, es[e][0], doc.newIndirect(es[e][1], es[e][2]));
+		}
+		touched[R.ref.n] = true;
+		snapOf[R.ref.n] = R.ref.g;
+		print("RELINKED\t" + i);
+	}
+	for (var o = 0; o < order.length; o++) {
+		var i = order[o], R = relinking[i].rec, then = ops.relink[i].then;
+		if (!then) continue;
+		var obj = doc.newIndirect(R.ref.n, R.ref.g).resolve();
+		if (then.kind === "restore") {
+			var cur = capture(doc, R.ref.n, R.ref.g);
+			restoreCapture(then.target, cur.cap);
+		} else {
+			writeNoteDict(obj, then, false, false);
+		}
+		print("RELINKTEXT\t" + i);
 	}
 	for (var i = 0; i < ops.edit.length; i++) {
 		var s = ops.edit[i];
 		var f = fixed[i];
 		if (!f.length) continue;
 		var a = f[1][0];
+		printCapture("PRIOR", "edit", i, capture(doc, s.obj, s.gen || 0));
 		writeNote(a, s);
 		/* `claim` makes the annotation the editor's: author and date both
 		 * move. `keep` leaves the provenance alone -- a reviewer's comment
@@ -4490,7 +4971,18 @@ if (locked) {
 		 * composed on the Python side where the previous such line can be
 		 * found and rewritten rather than stacked. */
 		touched[s.obj] = true;
+		snapOf[s.obj] = s.gen || 0;
 		print("CHANGED\t" + i);
+	}
+	for (var i = 0; i < ops.restore.length; i++) {
+		var s = ops.restore[i];
+		if (!restoring[i].length) continue;
+		var cur = capture(doc, s.obj, s.gen || 0);
+		printCapture("PRIOR", "restore", i, cur);
+		restoreCapture(s.target, cur.cap);
+		touched[s.obj] = true;
+		snapOf[s.obj] = s.gen || 0;
+		print("RESTORED\t" + i);
 	}
 	var pages = doc.countPages();
 	for (var i = 0; i < ops.add.length; i++) {
@@ -4540,6 +5032,7 @@ if (locked) {
 		a.update();
 		var obj = a.getObject().asIndirect();
 		touched[obj] = true;
+		snapOf[obj] = refOf(a.getObject().toString()).g;
 		print("ADDED\t" + i + "\t" + obj);
 	}
 	/*SPIN ops*/
@@ -4561,6 +5054,15 @@ if (locked) {
 	var fresh = Document.openDocument(savedTo);
 	if (fresh.needsPassword()) fresh.authenticatePassword(pw);
 	walk(fresh, ops.walk || [], touched);
+	/* SNAP (3.2): every object edited, restored, relinked or added, as the
+	 * fresh instance reads it after the save. */
+	for (var n in snapOf) {
+		var c = capture(fresh, +n, snapOf[n]);
+		print("SNAP\t" + n + "\t" + snapOf[n] + "\t" +
+		      (c ? JSON.stringify(c.cap) : "null") + "\t" +
+		      JSON.stringify(c ? c.text : ""));
+	}
+	print("SNAPPED");
 }
 """ % {"near": repr(savenet.NEAR_PT)}
 
@@ -5978,6 +6480,46 @@ def _parse_marks(lines):
     return [found[key] for key in order]
 
 
+class Checked:
+    """What an annotations read's CHECK said (_ANNOTS_JS; the better undo
+    5.1): `u` {object: verdict}, `ucap` {object: capture} (a digest
+    record's), `s` {object: "same" | "differs <keys>" | "gone" | "digest"},
+    `scap` {object: (capture, text)}, `replies` [(reply, parent, "mark" |
+    "hidden")], `complete` whether its CHECKED line came."""
+
+    def __init__(self):
+        self.u = {}
+        self.ucap = {}
+        self.s = {}
+        self.scap = {}
+        self.replies = []
+        self.complete = False
+
+
+def _checked(lines):
+    done = Checked()
+    for line in lines:
+        fields = line.split("\t")
+        try:
+            if fields[0] == "U":
+                done.u[int(fields[1])] = fields[3]
+            elif fields[0] == "UCAP":
+                done.ucap[int(fields[1])] = json.loads(fields[2])
+            elif fields[0] == "S":
+                done.s[int(fields[1])] = fields[2]
+            elif fields[0] == "SCAP":
+                done.scap[int(fields[1])] = (json.loads(fields[2]),
+                                             json.loads(fields[3]))
+            elif fields[0] == "R":
+                done.replies.append((int(fields[1]), int(fields[2]),
+                                     fields[3]))
+            elif fields[0] == "CHECKED":
+                done.complete = True
+        except (IndexError, ValueError):
+            continue
+    return done
+
+
 class Flushed:
     """What one run of _FLUSH_JS did: `removed` {removal's index: entries
     deleted}, `changed` {edit's index}, `added` {addition's index: its
@@ -6003,6 +6545,24 @@ class Flushed:
         # would not add to it (apply_annotations' `full`; C-L8); None when
         # the save appended, as every other save does.
         self.saved_to = None
+        # The better undo (design rev 4, 3.3-3.7): {(op, index): (capture,
+        # text)} taken before a write (PRIOR); {removal's index: its UNLINK
+        # RECORD's parts}; the relinks, their text halves and the restores
+        # written; {object: (generation, capture, text)} read after the
+        # save (SNAP); the orphans' differing keys {(op, index): keys}; the
+        # Popups a relink left out {relink's index: number}; and the
+        # script's /Annots passes.
+        self.prior = {}
+        self.unlinked = {}
+        self.relinked = set()
+        self.relink_text = set()
+        self.restored = set()
+        self.snaps = {}
+        self.snapped = False
+        self.orphan_keys = {}
+        self.orphan_caps = {}
+        self.popups = {}
+        self.passes = 0
 
 
 # W1 (step 14; design 14.23.14.1): the 50 MB flush of a /mnt/<letter> PDF
@@ -6723,7 +7283,8 @@ class MuPdfBackend(Backend):
 
     def apply_annotations(self, pdf, removals=(), edits=(), additions=(),
                           password=None, author="", claim=False, runner=None,
-                          w1=True, expect=None, read_pages=None, full=None):
+                          w1=True, expect=None, read_pages=None, full=None,
+                          restores=(), relinks=()):
         """Change the annotations of `pdf`, in place, in ONE mutool run
         with one incremental save (_FLUSH_JS): `removals` (annotation,
         base) pairs, `edits` (annotation, new text, base) triples, then
@@ -6777,15 +7338,40 @@ class MuPdfBackend(Backend):
         (_SAVE_COPY_JS), and the Flushed's `saved_to` says so. Never W1's:
         a run with `full` is always this in-place one. A save of the
         reader's file passes none, and is refused as before.
+
+        The better undo (design rev 4, 3.3-3.7): a removal's or an edit's
+        base may carry a SNAPSHOT -- (annot, base, snap) and (annot, text,
+        base, snap) -- which the script matches by canonical equality in
+        place of the record and text. `restores` are (annot, base snapshot,
+        target snapshot) triples, put back key by key with no setter;
+        `relinks` are (unlink record, then) pairs: the record as the script
+        checks it (relink_record), `then` None, {"kind": "restore",
+        "target": snapshot} or {"kind": "note", "text": ...}. Removals print
+        their PRIOR capture and UNLINKED entries, every object edited,
+        restored, relinked or added its SNAP after the save (the Flushed's
+        `prior`, `unlinked`, `snaps`).
         """
-        spec = {"remove": [], "edit": [], "add": []}
-        for annot, base in removals or ():
-            spec["remove"].append(self._named(annot, base))
-        for annot, text, base in edits or ():
-            entry = self._named(annot, base)
+        spec = {"remove": [], "edit": [], "add": [], "restore": [],
+                "relink": []}
+        for removal in removals or ():
+            annot, base = removal[0], removal[1]
+            snap = removal[2] if len(removal) > 2 else None
+            spec["remove"].append(self._named(annot, base, snap))
+        for edit in edits or ():
+            annot, text, base = edit[0], edit[1], edit[2]
+            snap = edit[3] if len(edit) > 3 else None
+            entry = self._named(annot, base, snap)
             entry.update({"text": text or "", "author": author or "",
                           "claim": bool(claim)})
             spec["edit"].append(entry)
+        for annot, base, target in restores or ():
+            entry = self._named(annot, "", base)
+            entry["target"] = target
+            spec["restore"].append(entry)
+        for record, then in relinks or ():
+            if then and then.get("kind") == "note":
+                then = dict(then, author=author or "", claim=bool(claim))
+            spec["relink"].append({"rec": record, "then": then})
         for annot in additions or ():
             spec["add"].append({
                 "page": int(annot.page),
@@ -6802,25 +7388,15 @@ class MuPdfBackend(Backend):
         if not any(spec.values()):
             return Flushed()
         read_pages = read_pages or {}
-        walk = {entry["page"] for entry in spec["add"] + spec["edit"]}
-        for entry in spec["edit"]:
+        walk = {entry["page"] for entry in spec["add"] + spec["edit"]
+                + spec["restore"]}
+        walk.update(entry["rec"]["page"] for entry in spec["relink"])
+        for entry in spec["edit"] + spec["restore"]:
             walk.update(read_pages.get(entry["obj"], ()))
         spec["walk"] = sorted(int(page) for page in walk)
         if full is not None:
             spec["full"] = self.path(full)
-        # In the script's source, every character as itself, not an argument
-        # (review F2; the comment at `var ops`). Escaped still: U+2028 and
-        # U+2029, which MuJS's JSON.parse refuses raw, and a lone surrogate,
-        # which UTF-8 cannot carry (a paired one is never a surrogate in a
-        # Python str) -- each as ASCII JSON spelled it. As one STRING
-        # literal that JSON.parse reads: an object literal compiles to
-        # bytecode per element, and MuJS's jump addresses overflowed past
-        # 505 marks in one flush (review round 2, N1; MEASURED).
-        inner = _LITERAL_ESCAPES.sub(
-            lambda m: "\\u%04x" % ord(m.group()),
-            json.dumps(spec, ensure_ascii=False))
-        literal = "JSON.parse(%s)" % json.dumps(inner, ensure_ascii=False)
-        script = _FLUSH_JS.replace("/*SPEC*/null", literal, 1)
+        script = _FLUSH_JS.replace("/*SPEC*/null", _spec_literal(spec), 1)
         fallback = False
         if w1 and full is None and self.w1_applies(pdf):
             done = self._apply_w1(pdf, script, password, runner, expect)
@@ -6843,8 +7419,62 @@ class MuPdfBackend(Backend):
             self._read_cut_records(done, _report_lines(out, True), spec,
                                    read_pages, done.saved_to or pdf,
                                    password)
+            self._read_cut_snaps(done, spec, done.saved_to or pdf, password)
         done.in_place_fallback = fallback
         return done
+
+    def _read_cut_snaps(self, done, spec, pdf, password):
+        """The better undo's R-B: a report cut short after SAVED lost its
+        SNAP lines (they come after the walk). Every object it wrote is
+        captured once more, from the file (bounded by FLUSH_GRACE); one
+        that read cannot give has no SNAP, and its entry stays
+        unconfirmed."""
+        if done.snapped:
+            return
+        wanted = {}
+        for index, obj in done.added.items():
+            wanted[obj] = 0
+        for index in done.changed:
+            entry = spec["edit"][index]
+            wanted[entry["obj"]] = entry.get("gen", 0)
+        for index in done.restored:
+            entry = spec["restore"][index]
+            wanted[entry["obj"]] = entry.get("gen", 0)
+        for index in done.relinked:
+            ref = spec["relink"][index]["rec"]["ref"]
+            wanted[ref["n"]] = ref["g"]
+        unread = getattr(done, "unread", set())
+        wanted = {n: g for n, g in wanted.items()
+                  if n not in done.snaps and n not in unread}
+        if not wanted:
+            return
+        script = _OPEN_JS + _SER_JS + r"""
+var want = JSON.parse(scriptArgs[2]);
+if (locked) { reportLock(); } else {
+	for (var n in want) {
+		var c = capture(doc, +n, want[n]);
+		print("SNAP\t" + n + "\t" + want[n] + "\t" +
+		      (c ? JSON.stringify(c.cap) : "null") + "\t" +
+		      JSON.stringify(c ? c.text : ""));
+	}
+	print("SNAPPED");
+}
+"""
+        rc, out, err = self._run_js(script, pdf, args=(json.dumps(wanted),),
+                                    password=password,
+                                    timeout=savenet.FLUSH_GRACE)
+        lines = _script_lines(out)
+        if rc != 0 or "SNAPPED" not in lines:
+            return
+        for line in lines:
+            fields = line.split("\t")
+            if fields[0] == "SNAP" and len(fields) == 5:
+                try:
+                    done.snaps[int(fields[1])] = (
+                        int(fields[2]), json.loads(fields[3]),
+                        json.loads(fields[4]))
+                except ValueError:
+                    continue
 
     def _read_cut_records(self, done, lines, spec, read_pages, pdf,
                           password):
@@ -6867,6 +7497,9 @@ class MuPdfBackend(Backend):
         pages = sorted(set().union(*(pages_of[obj] for obj in cut)))
         records = self._records_on(pdf, sorted(cut), pages, password)
         if records is None:
+            # Nothing of them read back: no SNAP either (_read_cut_snaps),
+            # so their entries stay unconfirmed.
+            done.unread = set(cut)
             print("PdfPane: the save of %s was cut short after it wrote, "
                   "and %d mark(s) it wrote could not be read back; the tab "
                   "reads them with the file" % (os.path.basename(pdf),
@@ -6929,6 +7562,40 @@ class MuPdfBackend(Backend):
                 elif fields[0] == "ORPHAN":
                     done.orphans.append((fields[1], int(fields[2]),
                                          fields[3]))
+                    if len(fields) > 4:
+                        done.orphan_keys[(fields[1], int(fields[2]))] = [
+                            k for k in fields[4].split(",") if k]
+                elif fields[0] == "PRIOR":
+                    done.prior[(fields[1], int(fields[2]))] = (
+                        json.loads(fields[3]), json.loads(fields[4]))
+                elif fields[0] == "UNLINKED":
+                    done.unlinked[int(fields[1])] = {
+                        "page": int(fields[2]),
+                        "pref": {"n": int(fields[3]), "g": int(fields[4])},
+                        "gen": int(fields[5]),
+                        "entries": [[int(v) for v in e.split(":")]
+                                    for e in fields[6].split(",") if e],
+                        "others": [int(v) for v in fields[7].split(",")
+                                   if v]}
+                elif fields[0] == "RELINKED":
+                    done.relinked.add(int(fields[1]))
+                elif fields[0] == "RELINKTEXT":
+                    done.relink_text.add(int(fields[1]))
+                elif fields[0] == "RESTORED":
+                    done.restored.add(int(fields[1]))
+                elif fields[0] == "SNAP":
+                    done.snaps[int(fields[1])] = (
+                        int(fields[2]), json.loads(fields[3]),
+                        json.loads(fields[4]))
+                elif fields[0] == "SNAPPED":
+                    done.snapped = True
+                elif fields[0] == "OCAP":
+                    done.orphan_caps[(fields[1], int(fields[2]))] = \
+                        json.loads(fields[3])
+                elif fields[0] == "POPUP":
+                    done.popups[int(fields[1])] = int(fields[2])
+                elif fields[0] == "PASSES":
+                    done.passes = int(fields[1])
             except (IndexError, ValueError):
                 continue
         return done
@@ -7111,11 +7778,16 @@ class MuPdfBackend(Backend):
                           % (os.path.basename(pdf), e))
 
     @staticmethod
-    def _named(annot, base):
+    def _named(annot, base, snap=None):
         """A removal's or an edit's name for its mark in the script: its
-        object on its page, the record it must still be, and its base."""
+        object on its page, the record it must still be, and its base --
+        a SNAPSHOT where PdfPane has one (`snap`, matched by its capture),
+        else the text."""
         colour, author, when = annot.record or ("", "", "")
         return {"page": int(annot.page), "obj": int(annot.obj or 0),
+                "snap": snap,
+                "gen": int((snap or {}).get("mark", {}).get("ref", {})
+                           .get("g", 0)),
                 "record": {"kind": annot.kind,
                            "rects": [[float(v) for v in r]
                                      for r in annot.rects],
@@ -7167,20 +7839,31 @@ class MuPdfBackend(Backend):
             password=password, author=author, claim=claim)
         return len(done.changed)
 
-    def annotations(self, pdf, password=None):
+    def annotations(self, pdf, password=None, check=None):
         """The file's annotations, every page's. A run that timed out or
         exited non-zero raises: its stdout is cut (whole 4,096-byte blocks
         only, or the pages before a throw), and read as the whole answer it
         hid the tab's pending ops on the marks it lost under a false "do
-        not fit" (class-1 triage (B))."""
-        rc, out, err = self._run_js(_ANNOTS_JS, pdf, password=password)
+        not fit" (class-1 triage (B)).
+
+        With `check` (the better undo, design rev 4 5.1: {"u": [unlink
+        records], "s": [{"n", "g", "snap" | "digest"}]}) what the file says
+        of each comes too: (marks, Checked)."""
+        script = _ANNOTS_JS
+        if check is not None:
+            script = _ANNOTS_JS.replace("/*CHECK*/null",
+                                        _spec_literal(check), 1)
+        rc, out, err = self._run_js(script, pdf, password=password)
         name = os.path.basename(pdf)
         _raise_for_stderr(err, name, password)
         self._raise_for_lock(out, pdf, password)
         if timed_out(err) or rc != 0:
             raise RendererError("%s: %s" % (name, failure_reason(
                 rc, err, self.mode == "wsl")))
-        return _parse_marks(_script_lines(out))
+        lines = _script_lines(out)
+        if check is not None:
+            return _parse_marks(lines), _checked(lines)
+        return _parse_marks(lines)
 
 
     # -- printing ----------------------------------------------------------

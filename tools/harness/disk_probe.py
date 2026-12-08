@@ -47,6 +47,18 @@ FAIL = []
 ROOT = tempfile.mkdtemp(prefix="disk probe ")
 
 
+
+# The better undo (12.3): `made` and `unfit` read through the history.
+def made_of(v):
+    """The marks PdfPane made and wrote that the file holds and the tab
+    shows."""
+    return [e for e in v.history.table.values() if e.mid.startswith("s:")
+            and e.file["k"] == "linked" and e.shown is not None]
+
+
+def unfit_of(v):
+    return [e for e in v.history.table.values() if not e.fits]
+
 def check(label, ok, detail=""):
     print("%-72s %s %s" % (label, "PASS" if ok else "FAIL", detail))
     if not ok:
@@ -724,7 +736,7 @@ def _():
     settle(lambda: v.annots_state == "ready")
     view.settings().erase("pdf_pane_warned")
     check("D15 (b) written marks only: once",
-          not v.pending and v.made and warnings_in(build) == 1)
+          not v.pending and made_of(v) and warnings_in(build) == 1)
     # (i): that rebuild wiped them (another file); a mark made and taken
     # back since (it clears the once-flag, and leaves nothing pending);
     # a second rebuild.
@@ -734,7 +746,7 @@ def _():
     v.drop_pending()
     check("D15 (i) the written marks gone: none at the next rebuild",
           warnings_in(lambda: build(VERIFY)) == 0,
-          repr((len(v.made), len(v.unfit))))
+          repr((len(made_of(v)), len(unfit_of(v)))))
     # (k): the renderer arm over the unchanged file, with marks pending.
     mark(v)
     view.settings().erase("pdf_pane_warned")
@@ -823,6 +835,8 @@ def _():
         settle(lambda: v.annots_state == "ready" and not v.pending)
         pump(0.2)
         written = len(REAL.annotations(path))
+        # Read before the build wipes it (the history follows the file).
+        planted = len(made_of(v))
 
         def build():
             replaced(path, VERIFY)          # the build: no marks in it
@@ -835,8 +849,8 @@ def _():
         first = warnings_in(build)
         line = declined.warning_line(path)
         check("M1 the plant: the highlight written, none pending",
-              written == own + 1 and not v.pending and len(v.made) == 1,
-              repr((own, written, len(v.pending), len(v.made))))
+              written == own + 1 and not v.pending and planted == 1,
+              repr((own, written, len(v.pending), planted)))
         check("M1 a build wipes the saved highlight: the one warning, "
               "console and bar, once",
               first == 1 and bar.count(line) == 1

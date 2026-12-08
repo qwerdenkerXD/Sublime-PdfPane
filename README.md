@@ -98,13 +98,22 @@ position.
   It is *not* in the file yet: the mark is painted green on the page, the
   tab goes modified, and `ctrl+s` is what puts it in the document — at which
   point it is drawn from the file and turns yellow. `ctrl+z` and `ctrl+y`
-  walk back and forth through what you have done since the last save, and
-  `ctrl+z` goes on into marks you added and saved this session, where undo
-  queues their removal rather than pretending the file never changed; a save
-  that writes, and any Save As, ends what `ctrl+y` can put back. The context
-  menu's *Discard … unsaved changes* is put back with `ctrl+y`, not `ctrl+z`,
-  and only until your next change or Save As. Every write is an append, so
-  the document you had is still at the head of the document you get.
+  walk ONE history of what you did to the marks: each highlight, note,
+  removal, note edit and Discard is a step, saved or not, and a save does not
+  end it. Undo past a save and the next save takes that change back out of
+  the file exactly: a removed mark is put back as the very object it was, an
+  edited note gets its earlier text and look back -- never a look-alike, and
+  never over a change another program made since (then the step says so and
+  moves nothing, and the steps behind it wait). Every step brings its mark
+  into sight and flashes it; a note's step shows the text it now has beside
+  the note. *Discard … unsaved changes* is one step too: `ctrl+z` brings back
+  what still fits the file. The tab shows the dot whenever it is not where it
+  was last saved -- even with nothing to write, when a save writes nothing and
+  clears it. A mark that has replies in the file is never taken out by Remove
+  or by a step. A password-protected PDF keeps its earlier note texts in
+  memory only: after a restart such an edit cannot be undone, and ctrl+z says
+  so. Every write is an append, so the document you had is still at the head
+  of the document you get.
 
   A mark is named by its object in the file, never by its text or its
   place, so a save changes exactly the marks you changed. **If another
@@ -305,7 +314,7 @@ Inside a PdfPane tab:
 | `alt+f3` | Find the query from the first page |
 | `escape` | Clear the highlights; in the find panel, also close it |
 | `alt+left` / `alt+right` | Back / forward, after a jump |
-| `ctrl+z` / `ctrl+y`, `ctrl+shift+z` | Undo / redo a change to the marks (`ctrl+u` / `ctrl+shift+u` too) |
+| `ctrl+z` / `ctrl+y`, `ctrl+shift+z` | Undo / redo one step of the marks' history, saved or not (`ctrl+u` / `ctrl+shift+u` too) |
 
 macOS uses `super+` in place of `ctrl+`, except back and forward, which are
 `ctrl+super+left` / `ctrl+super+right` there, and finding from the first

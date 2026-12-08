@@ -235,18 +235,31 @@ check("and carries no anchor, so no hand where a press does nothing",
 check("the painted band is visible, not transparent",
       V.BAND_PENDING in v.html(0))
 
+def fresh_history(viewer):
+    """A section starts on nothing pending and no history (the better
+    undo: `pending` is derived from the history, never written)."""
+    viewer.history = V.history.History()
+    viewer._derive()
+    viewer._save_pending()
+
+
 # ----------------------------------------------------------------------
 # 3. the save guard stands aside, and only for this
 # ----------------------------------------------------------------------
 listener = P.PdfPaneListener()
 check("a save is allowed through while a mark is pending",
       listener.on_text_command(view, "save", {}) is None)
-kept = v.pending
+kept, dot = v.pending, view.settings().get("pdf_pane_dot")
+mirror = view.settings().get("pdf_pane_pending")
 v.pending = []
+view.settings().set("pdf_pane_dot", {"at": 0, "saved_at": 0, "pending": 0})
+view.settings().set("pdf_pane_pending", [])
 check("and is refused again when there is nothing to write",
       listener.on_text_command(view, "save", {})
       == ("pdf_pane_refuse_save", {}))
 v.pending = kept
+view.settings().set("pdf_pane_dot", dot)
+view.settings().set("pdf_pane_pending", mirror)
 
 # ----------------------------------------------------------------------
 # 4. the write
@@ -360,6 +373,9 @@ v2 = V.Viewer(view, pdf, backend)
 V.VIEWERS[view.id()] = v2            # as attach() registers it (v3.6 fixture)
 v2.layout = v.layout
 v2._load_pending()
+# The new Viewer's marks are verified by a read of the file (the better
+# undo 5.1): this fixture has no worker, so the read is handed in.
+v2._deliver_annots(backend.annotations(pdf), None)
 check("a rebuilt viewer takes them back", len(v2.pending) == 1,
       "%d" % len(v2.pending))
 check("and marks the tab modified again", not view.is_scratch())
@@ -372,70 +388,76 @@ check("and the tab goes back to scratch", view.is_scratch())
 # ----------------------------------------------------------------------
 # 7. undo and redo, which mean the reader's marks here
 # ----------------------------------------------------------------------
-v2.pending = []
-v2.undone = []
+# The better undo (design rev 4): ONE ordered history; a fresh one here.
+v2.history = V.history.History()
+v2._derive()
+v2._save_pending()
 view.set_scratch(True)
+NOTHING_TO_UNDO, NOTHING_TO_REDO = (V.history.NOTHING_TO_UNDO,
+                                    V.history.NOTHING_TO_REDO)
 first = PageAnnotation(0, "Highlight", [(10.0, 10.0, 50.0, 20.0)], "one")
 second = PageAnnotation(0, "Highlight", [(60.0, 10.0, 90.0, 20.0)], "two")
 v2.add_pending(first)
 v2.add_pending(second)
 check("two marks are pending", len(v2.pending) == 2)
 
-check("undo takes the last one back", v2.undo_mark().annot is second)
+check("undo takes the last one back",
+      v2.undo_mark().startswith("PdfPane: took back the highlight"))
 check("leaving the first",
       [m.annot.contents for m in v2.pending] == ["one"],
       str([m.annot.contents for m in v2.pending]))
 check("and the tab is still modified, because one is left",
       not view.is_scratch())
-check("undo again empties it", v2.undo_mark().annot is first)
+v2.undo_mark()
+check("undo again empties it", not v2.pending)
 check("and the tab goes back to scratch -- the dot goes",
       view.is_scratch())
-check("undo on an empty stack answers None", v2.undo_mark() is None)
+check("undo at the history's start says so", v2.undo_mark() ==
+      NOTHING_TO_UNDO)
 
-check("redo puts the last one taken back",
-      v2.redo_mark().annot is first)
+v2.redo_mark()
+check("redo puts the first back", [m.annot.contents for m in v2.pending]
+      == ["one"])
 check("and marks the tab modified again", not view.is_scratch())
-check("redo again", v2.redo_mark().annot is second)
-check("in the order they were made",
+v2.redo_mark()
+check("redo again, in the order they were made",
       [m.annot.contents for m in v2.pending] == ["one", "two"],
       str([m.annot.contents for m in v2.pending]))
-check("redo on an empty stack answers None", v2.redo_mark() is None)
+check("redo at the end says so", v2.redo_mark() == NOTHING_TO_REDO)
 
 # A new mark ends the redo line, the way it does in every editor.
 v2.undo_mark()
 v2.add_pending(PageAnnotation(0, "Highlight", [(1.0, 1.0, 2.0, 2.0)], "new"))
-check("a new mark ends the redo line", v2.redo_mark() is None,
-      "%d still redoable" % len(v2.undone))
+check("a new mark ends the redo line", v2.redo_mark() == NOTHING_TO_REDO)
 
-# Discarding everything is the most destructive thing here and is one menu
-# click from making a mark, so it is undoable too.
+# Discarding everything is one step: ctrl+z brings it all back.
 v2.drop_pending()
-check("discarding everything can be taken back", not v2.pending
-      and len(v2.undone) == 2, "%d undone" % len(v2.undone))
-check("and redo brings them back one at a time",
-      v2.redo_mark() is not None and len(v2.pending) == 1,
-      "%d pending" % len(v2.pending))
+check("discarding everything is one step", not v2.pending
+      and view.is_scratch())
+v2.undo_mark()
+check("and ctrl+z brings every mark back at once",
+      sorted(m.annot.contents for m in v2.pending) == ["new", "one"],
+      str([m.annot.contents for m in v2.pending]))
 
-# A save ends both stacks: a redo afterwards would append a second copy of
-# a mark the document already has.
-v2.pending = [V.PendingMark("add", PageAnnotation(
-    0, "Highlight", [(108.0, 106.0, 200.0, 128.0)], "saved one"))]
+# A save keeps the redo line (native S07-S10): undo, save, redo.
+v2.undo_mark()                          # back to the Discard: none pending
+v2.redo_mark()                          # and back: both pending again
+v2.add_pending(PageAnnotation(
+    0, "Highlight", [(108.0, 106.0, 200.0, 128.0)], "saved one"))
+v2.undo_mark()
 v2.flush_pending()
-check("a save clears the redo line", not v2.undone and not v2.pending,
-      "%d undone, %d pending" % (len(v2.undone), len(v2.pending)))
+check("a save keeps the redo line",
+      v2.redo_mark().startswith("PdfPane: put back the highlight"))
+v2.flush_pending()
 
 # ----------------------------------------------------------------------
 # 8. undo reaches a mark that has already been SAVED
 # ----------------------------------------------------------------------
-# It cannot be dropped -- it is in the document -- so undoing one queues a
-# REMOVAL, which the next save carries out. Removing is a write, and writes
-# here happen at save time.
-check("the session remembers what it wrote", len(v2.made) == 1,
-      "%d" % len(v2.made))
-undone = v2.undo_mark()
+# It cannot be dropped -- it is in the document -- so undoing its add
+# queues a REMOVAL, which the next save carries out.
+line = v2.undo_mark()
 check("undo on a saved mark queues its removal",
-      undone is not None and undone.op == "remove",
-      undone.op if undone else "None")
+      [m.op for m in v2.pending] == ["remove"], line)
 check("the tab is modified again", not view.is_scratch())
 check("and the document still has it until the save",
       len([a for a in backend.annotations(pdf)
@@ -450,13 +472,13 @@ check("the page says it is going", len(striking) == 1,
 check("in a different colour from a mark that is arriving",
       V.BAND_REMOVING in v2.html(0) and V.BAND_PENDING not in v2.html(0))
 
-# ctrl+z again cancels the removal: the mark goes back to being saved and
-# untouched, which is what "undo the undo" has to mean here.
-v2.undo_mark()
-check("undoing again calls the removal off", not v2.pending,
-      "%d pending" % len(v2.pending))
+# ctrl+y calls the removal off: the mark goes back to being saved and
+# untouched; ctrl+z queues it once more.
 v2.redo_mark()
-check("and redo queues it once more",
+check("redo calls the removal off", not v2.pending,
+      "%d pending" % len(v2.pending))
+v2.undo_mark()
+check("and undo queues it once more",
       len(v2.pending) == 1 and v2.pending[0].op == "remove")
 
 v2.flush_pending()
@@ -468,8 +490,10 @@ with open(pdf, "rb") as fh:
 check("and the removal is an append too -- the original is still there",
       grown[:len(ORIGINAL)] == ORIGINAL and len(grown) > len(ORIGINAL),
       "%d bytes" % len(grown))
-check("the session no longer offers to undo it", not v2.made,
-      "%d" % len(v2.made))
+check("ctrl+y after it would put it back (a relink on the next save)",
+      v2.redo_mark().startswith("PdfPane: put back the highlight -- put "
+                                "back into"))
+v2.undo_mark()
 
 # And the key route. The tab has to be UNDIVERTED first: on_pre_save
 # retargets it to a throwaway file so Sublime's write misses the PDF, and
@@ -496,9 +520,7 @@ check("but not in an ordinary file",
 # ----------------------------------------------------------------------
 # 9. notes: written, edited, and cleared
 # ----------------------------------------------------------------------
-v2.pending = []
-v2.undone = []
-v2.made = []
+fresh_history(v2)
 view.set_scratch(True)
 
 # A note on bare page: a new sticky note, pending like anything else.
@@ -593,9 +615,7 @@ check("with nothing to say", left and not left[0].contents,
 # ----------------------------------------------------------------------
 # 10. the three things the editor found
 # ----------------------------------------------------------------------
-v2.pending = []
-v2.undone = []
-v2.made = []
+fresh_history(v2)
 view.set_scratch(True)
 # The completed save's read-back landed right after it (section 4): left
 # in flight, every mark below would be held (X: _highlight_done asks).
@@ -620,7 +640,7 @@ check("and a word beside it is not",
 # And the GESTURE refuses, not just the predicate: the first version of
 # this check asked _already_highlighted directly, which passes with the
 # refusal removed. _highlight_done is what a press ends in.
-v2.pending = []
+fresh_history(v2)
 word = ("Dvipdfm", (400.0, 500.0, 460.0, 512.0))
 v2._highlight_done(0, word, None)
 check("the gesture makes a mark", len(v2.pending) == 1,
@@ -635,11 +655,11 @@ check("a mark queued but not saved counts too",
       v2._already_highlighted(0, (410.0, 502.0, 450.0, 510.0)))
 # But one queued for REMOVAL does not: the reader asked for it to go, and
 # putting it back has to be possible.
-v2.pending = []
+fresh_history(v2)
 v2.remove_annotation(existing[0])
 check("one queued for removal does not count",
       not v2._already_highlighted(0, rect))
-v2.pending = []
+fresh_history(v2)
 
 # (2) an edit shows everywhere at once, not only after a save.
 note = None
@@ -649,7 +669,7 @@ for annots in v2.annots_by_page.values():
             note = a
             break
 if note is None:
-    v2.pending = []
+    fresh_history(v2)
     v2.add_pending(PageAnnotation(0, "Text", [(300.0, 300.0, 318.0, 318.0)],
                                   "before", V.HIGHLIGHT_COLOUR))
     v2.flush_pending()
@@ -670,7 +690,7 @@ check("the panel shows the edit",
       (panel.text[-40:] if panel is not None else "no panel"))
 check("and an annotation whose only text is an unsaved edit is still shown",
       bool(v2.text_of(note).strip()))
-v2.pending = []
+fresh_history(v2)
 
 # ----------------------------------------------------------------------
 # 11. a mark that is not saved yet is still a mark
@@ -678,8 +698,7 @@ v2.pending = []
 # Reported from the editor: the menu offered "Add a note here" over a note
 # the reader had just made, and no way to remove it -- because annot_at
 # searched only what was in the FILE.
-v2.pending = []
-v2.undone = []
+fresh_history(v2)
 view.set_scratch(True)
 v2.note_at(0, 500.0, 300.0, "brand new")
 fresh = v2.pending[0].annot
@@ -693,10 +712,15 @@ check("its text comes back for the prompt to prefill",
 # write: there is nothing in the document to take out.
 check("removing it drops the action", v2.remove_annotation(fresh) == "dropped")
 check("so nothing is pending", not v2.pending, "%d" % len(v2.pending))
-check("the tab is clean again", view.is_scratch())
-check("and it can be brought back", v2.redo_mark() is not None
+# Add then Remove: two steps past the save point, nothing to write -- the
+# dot stays (the better undo, D2; a save would clear it).
+check("the tab keeps its dot, nothing to write", not view.is_scratch()
+      and not v2.pending)
+# The Remove was a step (the better undo, C7): ctrl+z brings it back.
+check("and it can be brought back",
+      v2.undo_mark().startswith("PdfPane: the note is back")
       and len(v2.pending) == 1)
-v2.pending = []
+fresh_history(v2)
 
 # A saved one is the other case: queued, struck through, undoable.
 saved_marks = [a for a in v2.annots_by_page.get(0, ())
@@ -712,7 +736,7 @@ if saved_marks:
                           + saved_marks[0].rects[0][2]) / 2.0,
                       (saved_marks[0].rects[0][1]
                        + saved_marks[0].rects[0][3]) / 2.0) is None)
-    v2.pending = []
+    fresh_history(v2)
 
 # ----------------------------------------------------------------------
 # 12. an edit that changes nothing is nothing
@@ -720,8 +744,7 @@ if saved_marks:
 # Reported from the editor: opening the prompt on a note and pressing enter
 # marked it edited. The tab went modified and the mark showed as changed,
 # for a change nobody made.
-v2.pending = []
-v2.undone = []
+fresh_history(v2)
 view.set_scratch(True)
 v2.note_at(0, 520.0, 320.0, "as written")
 fresh2 = v2.pending[0].annot
@@ -756,17 +779,19 @@ check("the tab is modified", not view.is_scratch())
 check("typing the old text back cancels it",
       v2.note_annotation(target, "as written") == "reverted")
 check("leaving nothing to write", not v2.pending, "%d" % len(v2.pending))
-check("and the tab clean again", view.is_scratch())
+# Two steps past the save point, nothing to write: the dot stays, as
+# native's does for an edit typed back (the better undo, D2).
+check("and the tab keeps its dot", not view.is_scratch())
 
 # And editing a mark that is still pending is amended in place, not queued
 # a second time.
-v2.pending = []
+fresh_history(v2)
 v2.add_pending(PageAnnotation(0, "Text", [(1.0, 1.0, 19.0, 19.0)], "draft"))
 check("editing a pending mark says so",
       v2.note_annotation(v2.pending[0].annot, "draft two") == "edited")
 check("and the same text again is nothing",
       v2.note_annotation(v2.pending[0].annot, "draft two") == "unchanged")
-v2.pending = []
+fresh_history(v2)
 
 shutil.rmtree(tmp, ignore_errors=True)
 # ----------------------------------------------------------------------

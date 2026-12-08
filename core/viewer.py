@@ -60,6 +60,7 @@ import sublime_plugin
 from . import host as sublime
 from . import overlay
 from . import declined
+from . import history
 from . import listing
 from . import pdftext
 from . import clipboard
@@ -340,15 +341,30 @@ class PendingMark:
     the file.
     """
 
-    __slots__ = ("op", "annot", "text", "base", "stale", "unsure")
+    __slots__ = ("op", "annot", "text", "base", "stale", "unsure", "mid",
+                 "snap", "target", "urec")
 
-    def __init__(self, op, annot, text=None, base=None):
-        self.op = op                # "add", "remove" or "note"
+    def __init__(self, op, annot, text=None, base=None, mid=None):
+        # The effect at the next save (the better undo, design rev 4 1.3):
+        # "add", "remove", "note", "restore", "relink", "relink+restore" or
+        # "relink+note". DERIVED from the history (Viewer._derive), written
+        # by nothing else.
+        self.op = op
         self.annot = annot
-        self.text = text            # "note" only: what it will say
-        self.base = base            # "note", "remove": the record's text
+        self.text = text            # a note's: what it will say
+        self.base = base            # the file state's text (no snapshot)
         self.stale = False
         self.unsure = False         # sent by a save that cannot tell
+        self.mid = mid              # the history's mark id
+        self.snap = None            # the file state's SNAPSHOT (capture)
+        self.target = None          # a restore's target SNAPSHOT (capture)
+        self.urec = None            # a relink's UNLINK RECORD, as sent
+
+    @property
+    def adds(self):
+        """Drawn and found as a pending addition: an addition, or a relink
+        (1.3: from its record's rects)."""
+        return self.op == "add" or self.op.startswith("relink")
 
     def __repr__(self):
         return "PendingMark(%s, %r)" % (self.op, self.annot)
@@ -384,20 +400,30 @@ def annot_from_item(item):
                if item.get("place") is not None else None))
 
 
-def mark_to_item(mark):
+def mark_to_item(mark, password=False):
     """A PendingMark's plain form: its mark's, and the op, its text, its
-    base, whether it is stale (attack carry F7: a stale op stays refused)
-    and whether a save that cannot tell sent it (`unsure`). An older
-    mirror has neither `stale` nor `unsure`: read with .get."""
+    base, whether it is stale (attack carry F7: a stale op stays refused),
+    whether a save that cannot tell sent it (`unsure`) and its mark id. An
+    older mirror has neither `stale` nor `unsure`: read with .get. A
+    password PDF's mirror holds the base as a digest, and none of the
+    document's own text (D3, B3); his typed text stays."""
     item = annot_to_item(mark.annot)
     item.update(op=mark.op, text=mark.text, base=mark.base, stale=mark.stale,
-                unsure=mark.unsure)
+                unsure=mark.unsure, mid=mark.mid)
+    if password:
+        if mark.base is not None:
+            item["base"] = None
+            item["base#"] = history.text_digest(mark.base)
+        if mark.op != "add":
+            item["contents"] = ""
+        if mark.op in ("restore", "relink", "relink+restore"):
+            item["text"] = None
     return item
 
 
 def mark_from_item(item):
     mark = PendingMark(item.get("op", "add"), annot_from_item(item),
-                       item.get("text"), item.get("base"))
+                       item.get("text"), item.get("base"), item.get("mid"))
     mark.stale = bool(item.get("stale"))
     mark.unsure = bool(item.get("unsure"))
     return mark
@@ -483,10 +509,6 @@ ANNOT_TOOLTIP_LINES = 24
 # clone's), which reads the same buffer's panels (_PANELS).
 _ANNOTS_READS = itertools.count(1)
 
-# A stale `made` or `undone` entry: its ctrl+z or ctrl+y is refused (M3).
-STALE = object()
-# undo_mark's and redo_mark's answer for an op a lock refuses (refusal).
-LOCKED = object()
 
 
 class NotePanel:
@@ -647,7 +669,10 @@ def unchanged(base, now, contents):
 
 
 def _pending_label(mark):
-    """What an unsaved change says on hover. It says what will happen.
+    """What an unsaved change says on hover. It says what will happen
+    (history.HOVER_HEADS, one head per effect: the better undo 8.2), and
+    its body is the text in effect -- the intent as typed, or a snapshot's
+    decoded text (Viewer._derive puts it in `text`).
 
     Wrapped and capped as an annotation's own tooltip is (_tooltip): a new
     note's hover is the only place its text shows before a save, and one
@@ -655,15 +680,9 @@ def _pending_label(mark):
     2026-12-01). Cut, it says so and promises no press: a pending band
     carries no anchor, and the press on a saved note is its own."""
     annot = mark.annot
-    if mark.op == "remove":
-        head = ("%s -- will be REMOVED on save, ctrl+z to keep it"
-                % annot.kind)
-        return _tooltip(head, annot.contents, "...")
-    if mark.op == "note":
-        head = "%s -- edited note, not saved yet" % annot.kind
-        return _tooltip(head, mark.text, "...")
-    head = "%s -- not saved yet, ctrl+s to keep it" % annot.kind
-    return _tooltip(head, annot.contents, "...")
+    head = history.hover_head(mark.op, annot.kind)
+    body = annot.contents if mark.op in ("add", "remove") else mark.text
+    return _tooltip(head, body or "", "...")
 
 
 def _tooltip(head, body, more):
@@ -3378,25 +3397,25 @@ def reader_state(view):
 def write_pending(backend, path, password, marks, author, edit_mode,
                   runner=None, w1=True, expect=None, read_pages=None,
                   full=None):
-    """Write pending `marks` into the PDF at `path`: ONE mutool run, its
-    removals, then its note edits, then its additions, then one
-    incremental save (backend.apply_annotations; design 14.23.15.3).
+    """Write pending `marks` into the PDF at `path`: ONE mutool run -- its
+    matching pass, removals, relinks, note edits and restores, additions,
+    then one incremental save (backend.apply_annotations; design
+    14.23.15.3, the better undo 3.7).
 
     What a save writes, and nothing else. It touches no mark and no
-    annotation -- no `contents`, and no pending, made or undone list -- so
-    a print can write a deep copy of the marks into its own copy of the
-    file and leave the tab exactly as it was; Viewer.flush_pending calls
-    this and then does that bookkeeping itself.
+    annotation -- no `contents`, and no pending list or history -- so a
+    print can write a deep copy of the marks into its own copy of the file
+    and leave the tab exactly as it was; Viewer.flush_pending calls this
+    and then does that bookkeeping itself.
 
-    A removal and an edit name their mark by its object number, as READ,
-    and carry their base (M5): an op whose mark the file no longer has as
-    it was read is orphaned by the script, never applied to another mark.
-    A direct dictionary has no number (M2): it is never put in the spec.
-    A mark with both a removal and an edit pending is sent its removal
-    only (M7): the edit is neither written nor orphaned. The mark is its
-    identity, (page, number) (M1): one object in two pages' /Annots, edited
-    through one page and removed through the other, keeps its edit, since
-    the removal takes only that page's entry (M8; review F6 (a)).
+    Each op is one mark's ONE effect (the better undo 1.3: derived, so a
+    mark never has a removal and an edit at once). A removal, an edit and
+    a restore name their mark by its object number, as READ, and carry
+    their base -- the file state's SNAPSHOT where PdfPane has one, else its
+    text (M5): an op whose mark the file no longer has as it was is
+    orphaned by the script, never applied to another mark. A relink names
+    its UNLINK RECORD. A direct dictionary has no number (M2): never in the
+    spec.
 
     `runner` is a print job's KillableRunner, so a Cancel kills this run
     too (W-7); None is run()'s. `w1` False is the print's: its chain never
@@ -3410,21 +3429,23 @@ def write_pending(backend, path, password, marks, author, edit_mode,
     `saved_to` then names it.
 
     `author` is annotation_author, `edit_mode` annotation_edit ("keep" or
-    "claim"). Returns (written, edits, changed, done): what the save
-    reports, the note edits as written -- with the "Edited by" line where
-    "keep" adds one -- how many of them the file matched, and the run's
-    Flushed, whose records are what the file now says (M4), with `sent`
-    ({"remove", "edit", "add"}: the marks behind each spec index) and
-    `dropped` (the edits M7 left out).
+    "claim"); a restore ignores both (C3). Returns (written, edits,
+    changed, done): what the save reports, the note edits as written --
+    with the "Edited by" line where "keep" adds one -- how many of them the
+    file matched, and the run's Flushed, whose records are what the file
+    now says (M4), with `sent` ({"remove", "edit", "add", "restore",
+    "relink"}: the marks behind each spec index) and `dropped` (none: kept
+    for the print's caller).
     """
     def base(mark):
         return (mark.base if mark.base is not None
                 else savenet.note_text(mark.annot.contents))
     going = [m for m in marks if m.op == "remove" and m.annot.obj]
-    removed = {(m.annot.page, m.annot.obj) for m in going}
     noted = [m for m in marks if m.op == "note" and m.annot.obj]
-    dropped = [m for m in noted if (m.annot.page, m.annot.obj) in removed]
-    noted = [m for m in noted if (m.annot.page, m.annot.obj) not in removed]
+    restoring = [m for m in marks if m.op == "restore" and m.annot.obj
+                 and m.target is not None]
+    relinking = [m for m in marks if m.op.startswith("relink")
+                 and m.urec is not None]
     coming = [m for m in marks if m.op == "add" and m.annot.rects]
     for mark in marks:
         if mark.op == "add" and not mark.annot.rects:
@@ -3434,7 +3455,7 @@ def write_pending(backend, path, password, marks, author, edit_mode,
             print("PdfPane: not written: a %s on page %d has no place on "
                   "the page (a damaged unsaved mark), so it was left out"
                   % (mark.annot.kind, mark.annot.page + 1))
-        if mark.op != "add" and not mark.annot.obj:
+        if mark.op in ("remove", "note", "restore") and not mark.annot.obj:
             print("PdfPane: not written: %s on page %d has no object of its "
                   "own (a direct dictionary), so it can be shown but not "
                   "changed" % (mark.annot.kind, mark.annot.page + 1))
@@ -3444,21 +3465,43 @@ def write_pending(backend, path, password, marks, author, edit_mode,
     claim = edit_mode == "claim" or not author
     edits = [(m.annot, sent_note_text(m.text, author, edit_mode))
              for m in noted]
+    relinks = []
+    for m in relinking:
+        then = None
+        if m.op == "relink+restore":
+            then = {"kind": "restore", "target": m.target}
+        elif m.op == "relink+note":
+            then = {"kind": "note",
+                    "text": sent_note_text(m.text, author, edit_mode)}
+        relinks.append((m.urec, then))
     checked = {"expect": expect} if expect is not None else {}
     if read_pages:
         checked["read_pages"] = read_pages
     if full is not None:
         checked["full"] = full
+    if restoring:
+        checked["restores"] = [(m.annot, m.snap, m.target)
+                               for m in restoring]
+    if relinks:
+        checked["relinks"] = relinks
     done = backend.apply_annotations(
-        path, removals=[(m.annot, base(m)) for m in going],
-        edits=[(m.annot, text, base(m)) for m, (_a, text)
+        path, removals=[(m.annot, base(m), m.snap) for m in going],
+        edits=[(m.annot, text, base(m), m.snap) for m, (_a, text)
                in zip(noted, edits)],
         additions=[m.annot for m in coming], password=password,
         author=author, claim=claim, runner=runner, w1=w1, **checked)
-    done.sent = {"remove": going, "edit": noted, "add": coming}
-    done.dropped = dropped
-    written = len(done.removed) + len(done.changed) + len(done.added)
+    done.sent = {"remove": going, "edit": noted, "add": coming,
+                 "restore": restoring, "relink": relinking}
+    done.dropped = []
+    written = (len(done.removed) + len(done.changed) + len(done.added)
+               + len(getattr(done, "restored", ()))
+               + len(getattr(done, "relinked", ())))
     return written, edits, len(done.changed), done
+
+
+# A run that sent nothing (a Save As with no marks): its `sent`.
+_NOTHING_SENT = {"remove": (), "edit": (), "add": (), "restore": (),
+                 "relink": ()}
 
 
 # Why an op a flush's script could not fit to the file was not written
@@ -3466,12 +3509,22 @@ def write_pending(backend, path, password, marks, author, edit_mode,
 # whether it wrote sent the op (F4), and PdfPane's own write of it explains
 # the misfit -- never claimed as another program's change. Said also of an
 # op amended after that save: PdfPane's write changed the record, whatever
-# the op now holds (the orphan-unsure review's F1).
+# the op now holds (the orphan-unsure review's F1). The better undo's
+# (3.7): a relink's "moved" (its page is not the page object it was taken
+# from), "gone", "linked" (another page holds it now) and "changed" (no
+# longer what PdfPane took out), a removal's "replies" (5.6), and "exotic"
+# (a number no mutool carries through: never written wrong, 3.2).
 ORPHAN_CAUSES = {
     "page": "its page is gone",
     "locked": "it is locked in the file",
     "unsure": "PdfPane's own earlier save may have changed it",
-    "other": "changed by another program"}
+    "other": "changed by another program",
+    "moved": "its page is not the page it was removed from",
+    "gone": "it is gone from the file",
+    "linked": "it is linked elsewhere in the file now",
+    "changed": "it no longer reads as PdfPane left it",
+    "replies": "it has replies in the file",
+    "exotic": "it holds a number PdfPane cannot write back exactly"}
 
 # The flush script's orphan reasons (_FLUSH_JS's found()) that PdfPane's own
 # landed write of an op leaves behind, by the op: an edit moves the text
@@ -3480,7 +3533,8 @@ ORPHAN_CAUSES = {
 # raw write; a FreeText's redraw keeps its read rect, measured on 1.23.10
 # and 1.28.5, but moves the place a record is matched by where 1.28.5's
 # redraw rewrites its /Rect, a callout or a cloudy box: "another" under
-# every mode, R-RECT); a removal leaves no object ("gone"). Never "hidden"
+# every mode, R-RECT); a removal leaves no object ("gone"); a relink leaves
+# the number linked ("linked"); a restore is an edit. Never "hidden"
 # (PdfPane writes no /F), "locked" (nor its locks), nor "undrawn": found()
 # tests it after the record and the text, and an own write that left a
 # mark painting nothing changed its text, so it reads "edited" or
@@ -3489,7 +3543,10 @@ ORPHAN_CAUSES = {
 # the op does not record the annotation_edit its unsure save sent it
 # under. Any other reason -- an edited note gone, a removed note changed --
 # PdfPane's write cannot give: another program's (the review's F2).
-OWN_WRITE_LEAVES = {"note": ("edited", "another"), "remove": ("gone",)}
+OWN_WRITE_LEAVES = {"note": ("edited", "another"), "remove": ("gone",),
+                    "restore": ("edited", "another"),
+                    "relink": ("linked",), "relink+restore": ("linked",),
+                    "relink+note": ("linked",)}
 
 
 def orphan_causes(done):
@@ -3503,25 +3560,42 @@ def orphan_causes(done):
         mark = sent[op][index]
         # "locked" says what the file says, never whose: PdfPane never
         # writes /F, so it is not its own and not another program's claim.
-        found.append((mark, why if why in ("page", "locked")
-                      else "unsure" if mark.unsure
-                      and why in OWN_WRITE_LEAVES.get(mark.op, ())
-                      else "other"))
+        if why in ("page", "locked", "replies", "exotic"):
+            cause = why
+        elif mark.unsure and why in OWN_WRITE_LEAVES.get(mark.op, ()):
+            cause = "unsure"
+        elif op == "relink":
+            cause = ("moved" if why == "page" else why
+                     if why in ("gone", "linked", "changed") else "changed")
+        else:
+            cause = "other"
+        found.append((mark, cause))
     return found
 
 
-def orphan_lines(found):
-    """One console line per op a flush's script could not fit to the file
-    (M6), from orphan_causes: its cause and any typed text. The tab's
-    flush prints them (_orphan), and so does a print's flush into its copy
-    (review F8 4)."""
-    return ["PdfPane: not written (%s): %s on page %d, %s%s"
-            % (ORPHAN_CAUSES[cause], mark.annot.kind, mark.annot.page + 1,
-               "object %d" % mark.annot.obj
-               if mark.annot.obj else "a new mark",
-               " -- your text: %s" % json.dumps(mark.text or "")
-               if mark.op == "note" else "")
-            for mark, cause in found]
+def orphan_lines(found, texts=None):
+    """The console lines of the ops a flush's script could not fit to the
+    file (M6), from orphan_causes: one per op, its cause and, for a typed
+    note, his text -- then, where the mark holds other texts (`texts`
+    {mark id: [texts]}: its earlier states, the better undo 5.3), one more
+    line with every one of them. The tab's flush prints them (_orphan), and
+    so does a print's flush into its copy (review F8 4)."""
+    out = []
+    for mark, cause in found:
+        typed = mark.op in ("note", "relink+note")
+        out.append("PdfPane: not written (%s): %s on page %d, %s%s"
+                   % (ORPHAN_CAUSES[cause], mark.annot.kind,
+                      mark.annot.page + 1,
+                      "object %d" % mark.annot.obj
+                      if mark.annot.obj else "a new mark",
+                      " -- your text: %s" % json.dumps(mark.text or "")
+                      if typed else ""))
+        held = [t for t in (texts or {}).get(mark.mid) or ()
+                if not (typed and t == (mark.text or ""))]
+        if held:
+            out.append("PdfPane: that %s also holds: %s" % (
+                mark.annot.kind, " / ".join(json.dumps(t) for t in held)))
+    return out
 
 
 # The load's line, one stem for every form of it (the rebuild start, round
@@ -4957,17 +5031,17 @@ class Viewer:
         # discarded -- the line goes, while it is still the current one
         # (drop_false_save_line; -1 and None: none yet).
         self.save_line_gen = -1
-        self.save_line_mark = None
+        self.save_line_key = None
         # The stamp of PdfPane: Reload's "reloading": its landing, or its
         # failure, takes it down while it is still the current one.
         self.reload_line_gen = -1
         # A hand-over (take_sync_lines): the Viewer that took this one's
         # sync line over with its view, which every later clear of this
-        # one's goes on to (None: none); and, in the heir, the index in the
-        # mirror of the op the line it took names, which _load_pending
-        # finds (None: none).
+        # one's goes on to (None: none); and, in the heir, the key of the op
+        # the line it took names (mark id, effect), which _load_pending
+        # keeps (None: none).
         self._sync_heir = None
-        self._save_line_at = None
+        self._save_line_key = None
         self.find_status_gen = 0    # the same, for the find panel's key
         self.cond = threading.Condition()
         self._wake = False
@@ -5123,6 +5197,7 @@ class Viewer:
         self._index_want = None     # (lo, hi) chunk the worker should read
         self._links_want = False    # one whole-document link pass
         self._annots_want = False   # and one for the annotations
+        self._annots_check = None   # its CHECK (the better undo 5.1)
         self._annots_gen = 0        # which read of them is the latest
         self._outline_want = False  # and one for the outline
         # Which outline read is current: a landing's install bumps it, so a
@@ -5243,30 +5318,32 @@ class Viewer:
         # on the floor -- silently, which is the worst way to lose someone's
         # work. They are small: a kind, some rects and a string.
         self.pending = []
-        # And what undo has taken off it. Emptied whenever the pending list
-        # is committed, because a redo after a save would put a second copy
-        # of a mark into a document that already has it.
-        self.undone = []
-        # And what this session has actually written, so that ctrl+z can
-        # reach a mark the reader has already saved: undoing one queues its
-        # removal, which the next save carries out. Each as the flush's own
-        # fresh read of the file has it (M4), and as each later flush that
-        # edited it read it back with the text it wrote.
-        self.made = []
-        # The last flush's (added or edited, removed): its save line says
-        # them apart (savenet.wrote_line, copy_marks).
-        self.flushed = (0, 0)
+        # THE HISTORY (the better undo, design rev 4): one ordered list of
+        # his acts over a table of marks, a position and a save point.
+        # `pending` above is DERIVED from it (_derive) after every step,
+        # save, orphan and read, and written by nothing else (1.3).
+        self.history = history.History()
+        # False from the moment the tab claims a file version PdfPane did
+        # not write until an annotations read of it lands (5.1); PdfPane's
+        # own save keeps it True. While False, a move that writes to a
+        # written mark is refused.
+        self.marks_verified = False
+        # The last read's replies (5.6): {parent number: [(reply number,
+        # "mark" | "hidden")]}.
+        self.replies_to = {}
+        # The bubble of a note move (8.4): (page, rect pt, text, gen), or
+        # None; and the scheme's PNGs it is drawn with (_restyle).
+        self.bubble = None
+        self.bubble_gen = 0
+        self.bubble_fill = self.bubble_edge = None
+        # The last flush's counts: (written, removed, put back, restored),
+        # its save line's (history.save_line).
+        self.flushed = (0, 0, 0, 0)
+        self.flush_orphans = 0          # the last flush's orphaned ops
         # A written addition's serial -> its record in the file, from the
         # same read (M4): a note panel opened on it while it was pending
-        # finds it there. And the identities of `made` and `booked` records
-        # the last read of the file did not fit: stale, refused on use (M3).
+        # finds it there.
         self.booked = {}
-        self.unfit = set()
-        # The identities of `made` and `booked` records whose last save
-        # PdfPane never confirmed: never read back (U1-2), or a save that
-        # cannot tell (F4; its ops carry `unsure`). ctrl+z claims nothing
-        # about them.
-        self.unconfirmed = set()
         # PdfPane's own note writes it has not read back: {identity: (the
         # read number current at the write, the text it sent)}. A note
         # panel opened on one takes both (NotePanel.own_unconfirmed,
@@ -5889,9 +5966,10 @@ class Viewer:
 
     def _marks_to_warn(self):
         """The marks a changed file can move or drop: pending ones, or ones
-        this tab wrote that fit the file it read (`made` minus `unfit`)."""
+        this tab's history holds as written and fitting."""
         return bool(self.pending) or any(
-            identity(annot) not in self.unfit for annot in self.made)
+            e.file["k"] == "linked" and e.fits and e.obj
+            for e in self.history.table.values())
 
     def _warn(self):
         """The one warning, in the console and the window's status message,
@@ -6825,7 +6903,9 @@ class Viewer:
         CHANGED, and PdfPane's own ask at his next explicit action decides
         (Q2 as of 2026-11-20); otherwise reload_on_change decides. The one
         predicate (attack-asks 6): unwritten() counts the mirror too, and
-        scratch is the switch, so is_dirty() adds nothing reachable."""
+        scratch is the switch, so is_dirty() adds nothing reachable. The
+        one gate that does NOT ask wants_dot (the better undo 4.1, B1): a
+        tab dirty with nothing to write reloads without asking."""
         return bool(unwritten(self.view)) or bool(
             self.view.settings().get("always_prompt_for_file_reload", False))
 
@@ -7315,6 +7395,15 @@ class Viewer:
         # Where they contrast, the boundary is already obvious and a border
         # would be decoration.
         self.edge = _page_edge(rgb, background)
+        # The undo bubble's box (8.4): the scheme's background, its
+        # foreground at 35 % for the hairlines; rebuilt here with the other
+        # bands on a scheme change. Invert changes the paper, not these.
+        foreground = parse_color(style.get("foreground"), (0, 0, 0))
+        back = background or (255, 255, 255)
+        self.bubble_fill = solid_png(tuple(back[:3]))
+        self.bubble_edge = solid_png(tuple(
+            int(round(f * 0.35 + b * 0.65))
+            for f, b in zip(foreground[:3], back[:3])))
         # The marks go with it, on the sheets that show this paper: the
         # placeholder's bands are its palette (a wash tuned for white paper
         # disappears into a dark one). A raster's bands follow the paper
@@ -7452,6 +7541,11 @@ class Viewer:
             href_of=(lambda k, band: hrefs[k]) if any(hrefs) else None,
             title_of=(lambda k, band: titles[k]) if any(titles) else None,
             edge=self.edge, head=self.title(i))
+        rows = self._bubble_rows(i, w, h, self._pad)
+        if rows:
+            # The undo bubble (8.4): its rows last, before </body>, lifted
+            # from the page's bottom like every band.
+            built = built[:-len("</body>")] + rows + "</body>"
         self._html[i] = built
         return built
 
@@ -9064,7 +9158,7 @@ class Viewer:
             return ("links",)
         if self._annots_want:
             self._annots_want = False
-            return ("annots", self._annots_gen)
+            return ("annots", self._annots_gen, self._annots_check)
         if self._outline_want:
             self._outline_want = False
             return ("outline", self._outline_gen)
@@ -9358,8 +9452,15 @@ class Viewer:
                         payload = self.backend.links(self.path,
                                                      password=self.password)
                     elif job[0] == "annots":
-                        payload = self.backend.annotations(
-                            self.path, password=self.password)
+                        # With the history's CHECK (5.1); a stand-in that
+                        # takes none reads the marks alone.
+                        try:
+                            payload = self.backend.annotations(
+                                self.path, password=self.password,
+                                check=job[2])
+                        except TypeError:
+                            payload = self.backend.annotations(
+                                self.path, password=self.password)
                     elif job[0] == "outline":
                         payload = self.backend.outline(
                             self.path, password=self.password)
@@ -9951,8 +10052,10 @@ class Viewer:
             return
         self.annots_state = "reading"
         self._ensure_text_worker()
+        check = self._read_check()
         with self.text_cond:
             self._annots_gen = next(_ANNOTS_READS)
+            self._annots_check = check
             self._annots_want = True
             self._preempt_scan()
             self._text_wake = True
@@ -9961,7 +10064,12 @@ class Viewer:
     def _deliver_annots(self, annots, error, gen=None):
         """A read of the file's annotations lands. `gen` is its read
         number (deliver passes job[1]); None means one begun now, later
-        than every own write: such a read shows what each of them left."""
+        than every own write: such a read shows what each of them left.
+        `annots` is the marks, or (marks, Checked) from a read with the
+        history's CHECK (5.1). A read that lands verifies the marks."""
+        checked = None
+        if isinstance(annots, tuple):
+            annots, checked = annots
         if error or annots is None:
             self.annots_state = "failed"
             print("PdfPane: could not read annotations: %s"
@@ -9996,70 +10104,93 @@ class Viewer:
                     and unchanged(panel.record, now, panel.contents):
                 panel.own_unconfirmed = None
                 panel.record = now
-        pages = self._validate_marks()
+        self.marks_verified = True
+        pages = self._validate_marks(checked)
         if by_page:
             debug("annotations: %d on %d page(s)"
                   % (sum(len(v) for v in by_page.values()), len(by_page)))
         if by_page or pages:
             self.repaint_pages(set(by_page) | pages)
 
-    def _validate_marks(self):
-        """Every read of the file asks whether what PdfPane holds about it
-        still fits (design 14.23.17.18 M3; K2, K4, K6): each pending op on a
-        saved mark -- its (page, obj) must name a record that is still the
-        one it was made against, every field but the contents, and whose
-        contents are still its base -- each pending addition's page, and
-        every `undone`, `made` and `booked` entry. What does not fit is
-        HIDDEN, never shown on or applied to another mark, and shown again
-        when a later read fits it: a read taken while another program
-        writes the file in place can miss a mark and cost nothing (K4).
-        Only the flush orphans an op. The pages whose marks changed."""
+    def _validate_marks(self, checked=None):
+        """Every read of the file meets the history's table (the better
+        undo 5.2; M3, K2, K4, K6). A SETTLED entry follows the file: what
+        the read shows becomes its file state and what it shows, with the
+        cause 8.5 lets PdfPane name -- a step that expects the old state is
+        then refused "changed since" and, by D9, blocks the older ones. An
+        entry with something PENDING keeps it, and `fits` says whether the
+        file still is its base (by its snapshot, `S <n> same`, else by its
+        record and text; an addition by its page; a relink by the read's
+        `U ... ok`): hidden while it does not, shown again when a later
+        read fits it -- a read taken while another program writes the file
+        in place can miss a mark and cost nothing (K4). Only the flush
+        orphans an op. `checked` is the read's CHECK (renderer.Checked), or
+        None for a read without one. The pages whose marks changed."""
         by_key = {(a.page, a.obj): a for page in self.annots_by_page.values()
                   for a in page if a.obj}
         n = self.n_pages() if self.layout else None
+        h = self.history
         pages = set()
-
-        def fits(mark):
-            if mark.op == "add":
-                return n is None or 0 <= mark.annot.page < n
-            if not mark.annot.obj:
-                return False
-            rec = by_key.get((mark.annot.page, mark.annot.obj))
-            return (rec is not None and same_record(mark.annot, rec)
-                    and savenet.note_text(rec.contents) == (
-                        mark.base if mark.base is not None
-                        else savenet.note_text(mark.annot.contents)))
-        hidden = 0
-        for mark in self.pending + self.undone:
-            stale = not fits(mark)
-            if stale != mark.stale:
-                pages.add(mark.annot.page)
-            mark.stale = stale
-            # A removal or an edit that fits is drawn where this read draws
-            # its mark: one restored after a mutool change carried the old
-            # tool's rects (R-RECT; a record is matched by its place).
-            if not stale and mark.op != "add":
-                mark.annot.rects = list(
-                    by_key[(mark.annot.page, mark.annot.obj)].rects)
-            if stale and any(mark is m for m in self.pending):
-                hidden += 1
-        self.unfit = set()
-        for annot in self.made + list(self.booked.values()):
-            rec = by_key.get((annot.page, annot.obj))
-            # Its text too: a mark PdfPane wrote whose text in the file is
-            # not PdfPane's was changed by another program (U1-1), and its
-            # ctrl+z would take THEIR note away.
-            if rec is None or not same_record(annot, rec) \
-                    or savenet.note_text(rec.contents) \
-                    != savenet.note_text(annot.contents):
-                self.unfit.add(identity(annot))
+        if checked is not None:
+            self.replies_to = {}
+            for reply, parent, kind in checked.replies:
+                self.replies_to.setdefault(parent, []).append((reply, kind))
+        for e in list(h.table.values()):
+            was_shown, was_fits = e.shown, e.fits
+            f = e.file
+            if f["k"] == "absent":
+                e.fits = n is None or 0 <= e.page < n
+            elif f["k"] == "unlinked":
+                if checked is not None and e.obj in checked.u:
+                    e.uv = self._u_verdict(e, checked)
+                    u = f["u"]
+                    if e.uv.startswith("changed"):
+                        # 8.5: another program's only when PdfPane made
+                        # no write of the number since it took it out.
+                        base = h.snap_cap(u.get("snap"))
+                        keys = history.differing_keys(
+                            base, checked.ucap.get(e.obj)) if base else []
+                        e.cause = "other" if history.cause_known(
+                            h.own_count(e.obj), u.get("own", 0), True,
+                            u.get("tool") == self._tool_name(),
+                            keys) else None
+                e.fits = e.uv in (None, "ok")
             else:
-                # Drawn where this read draws it, as a pending op is: a
-                # record another mutool booked -- the Windows one's Save As
-                # copy (R-SAVEAS-SWITCH) -- carries that tool's rects, off
-                # by as far as the CropBox reaches past the MediaBox, and
-                # ctrl+z's removal of it is drawn from them (R-RECT).
-                annot.rects = list(rec.rects)
+                verdict, now, cause = self._read_verdict(e, by_key, checked)
+                if e.settled():
+                    if verdict == "heal":
+                        h.follow(e, f["was"], e.cause)
+                    elif verdict != "same":
+                        h.follow(e, now, cause)
+                        rec = by_key.get((e.page, e.obj))
+                        if rec is not None:
+                            # It follows the file: its record is the
+                            # file's now (only a settled entry's).
+                            e.item = dict(annot_to_item(rec),
+                                          serial=e.item.get("serial"))
+                elif self._restore_lost(e):
+                    # A password PDF's restore pending at the exit (9.2):
+                    # its target is gone with the restart, so the mark goes
+                    # to its file state, and the step is refused with D3's
+                    # line. Never a "restored" line with nothing written.
+                    print("PdfPane: %s needs a password, so the earlier text "
+                          "of a note on page %d was kept in memory only -- it "
+                          "is not put back; the file holds: %s"
+                          % (os.path.basename(self.path), e.page + 1,
+                             json.dumps(self._file_text(e, by_key))))
+                    h.follow(e, f, "password restart")
+                else:
+                    e.fits = verdict in ("same", "heal")
+                rec = by_key.get((e.page, e.obj))
+                if rec is not None and e.fits:
+                    # Drawn where this read draws it (R-RECT): a record
+                    # another mutool booked carries that tool's rects.
+                    e.item = dict(e.item, rects=[list(r) for r in rec.rects])
+            if e.shown != was_shown or e.fits != was_fits:
+                pages.add(e.page)
+        self._derive()
+        hidden = sum(1 for m in self.pending if m.stale)
+        self._save_pending()
         if hidden:
             self._set_sync_status(self._unfit_line(hidden))
         return pages
@@ -10185,12 +10316,13 @@ class Viewer:
         if self._already_highlighted(page, rect):
             return self._set_sync_status(
                 "PdfPane: that is already highlighted")
-        self.add_pending(R.PageAnnotation(
-            page, "Highlight", [rect], "", HIGHLIGHT_COLOUR))
+        annot = R.PageAnnotation(page, "Highlight", [rect], "",
+                                 HIGHLIGHT_COLOUR)
+        self.add_pending(annot)
         self._set_sync_status(
             "PdfPane: highlighted %s -- ctrl+s to keep it, or "
             "\"Discard unsaved marks\"" % (text if len(text) < 30 else "it"))
-        self._names_save(self.pending[-1])
+        self._names_save(("s:" + annot.serial, "add"))
 
     def copy_unit_at(self, x, y, unit):
         """Put the word or the line under a layout point on the clipboard.
@@ -10652,7 +10784,7 @@ class Viewer:
         for annot in self.annots_by_page.get(page) or ():
             if covers(annot) and not self.marked_for_removal(annot):
                 return True
-        return any(m.op == "add" and not m.stale and m.annot.page == page
+        return any(m.adds and not m.stale and m.annot.page == page
                    and covers(m.annot) for m in self.pending)
 
     def note_at(self, page, x_pt, y_pt, text):
@@ -10664,109 +10796,113 @@ class Viewer:
     def note_annotation(self, annot, text):
         """Set the text of an annotation, on the next save. Says what it did.
 
-        Cases, and only one of them is a write. Text that has not changed
-        is nothing at all -- opening the prompt and pressing enter must not
-        make the tab modified, which it did until this was reported. Text
-        that goes back to what the FILE says cancels the queued edit rather
-        than queueing a second one that undoes the first. A mark still
-        pending is edited where it sits, having nothing in the document to
-        change. Only a saved annotation with genuinely different text gets
-        a `note` action -- which mupdf carries out IN PLACE, where a
-        removal and an addition would give it a new identity and drop its
-        author, its date and the appearance built for it.
+        Every Enter that changes a note's text is a `note` STEP of the
+        history (the better undo, D4, section 7), pending or saved: ctrl+z
+        takes back that edit only, never the note. Text that has not
+        changed is nothing at all -- opening the prompt and pressing enter
+        must not make the tab modified. Text that goes back to what the
+        FILE holds sends the mark to its file state (nothing to write: no
+        "Edited by" line for a text that did not change). A mark still
+        pending is edited where it sits; a saved one gets a `note` op --
+        which mupdf carries out IN PLACE, where a removal and an addition
+        would give it a new identity and drop its author, its date and the
+        appearance built for it.
 
-        Found by identity, never by `is` (M10): a pending addition by its
-        serial; a saved mark's edit by its object number alone (K7), so an
-        edit through either page of one object on two amends the one edit.
-        Its base is the file record's contents, kept when it is amended
-        (M5, K5). A direct dictionary is never changed (M2).
-        """
+        Found by identity (M10): a pending addition by its serial, a saved
+        mark by its number on its page. A direct dictionary is never
+        changed (M2). A FreeText whose relink is pending refuses (B9: one
+        run cannot redraw a mark it relinks)."""
         if text == self.text_of(annot):
             return "unchanged"
-        added = self._pending_add(annot)
-        if added is not None:
-            added.annot.contents = text
-            self._save_pending()
-            self.repaint_pages({added.annot.page})
-            self.update_status()
-            return "edited"
-        if not annot.obj:
+        mid = self._mid(annot, by_obj=True)
+        if mid is None:
             return "unchanged"
-        refused = self.refusal(annot, "note")
-        for i, mark in enumerate(self.pending):
-            if mark.op != "note" or mark.stale or mark.annot.obj != annot.obj:
-                continue
-            if savenet.note_text(text) == mark.base:
-                # Back to what the document says: there is nothing to
-                # write, so the action goes rather than being amended into
-                # a no-op that still shows as an edit.
-                del self.pending[i]
-                self.undone.append(mark)
-                self._save_pending()
-                if not self.pending and self.view.is_valid():
-                    self.view.set_scratch(True)
-                self.repaint_pages({annot.page})
-                self.update_status()
-                return "reverted"
-            if refused:
-                return "locked"
-            mark.text = text
-            self._save_pending()
-            self.repaint_pages({annot.page})
-            self.update_status()
-            return "amended"
-        if refused:
+        e = self.history.table[mid]
+        if e.file["k"] == "absent":
+            self._act("note", [(mid, e.shown, history.intent_t(text))])
+            return "edited"
+        if e.effect().startswith("relink") and e.kind == "FreeText":
+            self._set_sync_status(history.FREETEXT_RELINK)
             return "locked"
-        self._push(PendingMark("note", annot, text,
-                               base=savenet.note_text(annot.contents)))
-        return "queued"
+        if e.file["k"] == "linked" and not e.fits:
+            # His Enter over a note that no longer reads as its base -- the
+            # panel said so and he wrote over it: the edit is made on the
+            # note as it reads now (the note panel's rule, M10, K5).
+            rec = next((a for a in self.annots_by_page.get(e.page) or ()
+                        if a.obj == e.obj), None)
+            if rec is not None:
+                was_settled = e.settled()
+                e.file = history.linked(None, savenet.note_text(rec.contents))
+                e.file["own"] = self.history.own_count(e.obj)
+                if was_settled:
+                    # It showed the file: it shows the file as it reads.
+                    e.shown = history.file_shown(e.file)
+                e.item = dict(annot_to_item(rec), serial=e.item.get("serial"))
+                e.fits = True
+        held = history.file_shown(e.file)
+        back = held is not None and savenet.note_text(text) == savenet \
+            .note_text(self.history.text_of_state(held) or "")
+        # Back to what the file holds writes nothing: never refused by a
+        # lock (his own edit taken back under LockedContents, row 9303).
+        if not back and self.refusal(annot, "note"):
+            return "locked"
+        after = held if back else history.intent_t(text)
+        self._act("note", [(mid, e.shown, after)])
+        return "reverted" if back else "queued"
 
     def remove_annotation(self, annot):
         """Take an annotation away. Returns what it did.
 
-        Two cases and they are not the same act. A mark still PENDING has
-        never reached the document, so removing it is dropping the action
-        -- nothing is written and nothing needs to be. One already saved is
-        in the file, so it gets a removal queued: struck through until a
-        save carries it out, and `ctrl+z` can call it off. Its base is the
-        file record's contents, not a pending edit's (M5, K5); a direct
-        dictionary is never removed (M2).
-        """
-        added = self._pending_add(annot)
-        if added is not None:
-            self.pending.remove(added)
-            self.undone.append(added)
-            self._save_pending()
-            if not self.pending and self.view.is_valid():
-                self.view.set_scratch(True)
-            self.repaint_pages({annot.page})
-            self.update_status()
-            self._set_sync_status(
-                "PdfPane: took the %s back -- it was never saved"
-                % annot.kind.lower())
-            self.mark_line_gen = self.sync_status_gen
-            return "dropped"
-        if not annot.obj:
+        A `remove` STEP either way (C7). A mark still PENDING has never
+        reached the document: nothing is written and nothing needs to be.
+        One already saved is in the file, so the next save takes it out,
+        struck through until then. Refused for a mark whose object has
+        replies in the file (D8, 5.6) and for one its locks close (M2: a
+        direct dictionary is never removed)."""
+        mid = self._mid(annot)
+        name = os.path.basename(self.path)
+        if mid is None:
             return "fixed"
-        if self.marked_for_removal(annot):
+        e = self.history.table[mid]
+        if e.shown is history.GONE:
             return "already"
+        if e.file["k"] != "linked":
+            # Never written, or put back by a save still to come: nothing
+            # to write either way.
+            self._act("remove", [(mid, e.shown, history.GONE)])
+            self._set_sync_status(
+                "PdfPane: took the %s back -- %s"
+                % (history.kind_word(annot.kind), "it was never saved"
+                   if e.file["k"] == "absent" else "%s does not have it"
+                   % name))
+            self.mark_line_gen = self.sync_status_gen
+            self._reveal_flash(annot.page, list(annot.rects))
+            return "dropped"
         if self.refusal(annot, "remove"):
             return "locked"
-        queued = PendingMark("remove", annot,
-                             base=savenet.note_text(annot.contents))
-        self._push(queued)
+        if e.file["k"] == "linked":
+            replies = self._live_replies(e)
+            if replies:
+                hidden = any(kind == "hidden" for _n, kind in replies)
+                self._set_sync_status(history.refusal_line(
+                    history.UNDO, history.Refusal(
+                        "replies hidden" if hidden else "replies"),
+                    annot.kind, name))
+                return "replies"
+        self._act("remove", [(mid, e.shown, history.GONE)])
         self._set_sync_status(
             "PdfPane: %s will be removed -- ctrl+s to do it, ctrl+z to "
             "keep it" % annot.kind.lower())
         self.mark_line_gen = self.sync_status_gen
-        self._names_save(queued)
+        self._names_save((mid, "remove"))
         return "queued"
 
-    def _names_save(self, mark):
-        """The sync line just said tells him to save `mark`'s op ("ctrl+s
-        to do it"): drop_false_save_line takes it down once that op is
-        pending no more."""
-        self.save_line_gen, self.save_line_mark = self.sync_status_gen, mark
+    def _names_save(self, key):
+        """The sync line just said tells him to save the op `key` (mark id,
+        effect) ("ctrl+s to do it"): drop_false_save_line takes it down
+        once that op is pending no more (8.2: named lines are keyed by
+        (mark id, effect))."""
+        self.save_line_gen, self.save_line_key = self.sync_status_gen, key
 
     def drop_false_save_line(self):
         """Take down the line that told him to save an op, once that op is
@@ -10774,12 +10910,13 @@ class Viewer:
         discarded -- unless a newer line has replaced it. While the op is
         pending the line is true and stays, whatever else changed (a
         ctrl+z of a later act)."""
-        named = self.save_line_mark
-        if named is not None and not any(m is named for m in self.pending):
+        named = self.save_line_key
+        if named is not None and not any(
+                (m.mid, m.op) == tuple(named) for m in self.pending):
             self.clear_sync_status(self.save_line_gen)
 
     def add_pending(self, annot):
-        """Hold a new annotation until the reader saves.
+        """Hold a new annotation until the reader saves: an `add` STEP.
 
         Nothing is written here. This package refuses every save it can
         reach and its buffer is not the file; a mark appearing in someone's
@@ -10797,7 +10934,13 @@ class Viewer:
         ctm = self._page_ctm(annot.page)
         if annot.place is None and ctm:
             annot.place = [R.to_place(r, ctm) for r in annot.rects]
-        self._push(PendingMark("add", annot))
+        mid = "s:" + annot.serial
+        self.history.new_mark(mid, annot_to_item(annot))
+        self._act("add", [(mid, history.GONE,
+                           history.intent_t(annot.contents))])
+        if self.view.is_valid():
+            # A new mark to warn about (0.5).
+            self.view.settings().erase("pdf_pane_warned")
 
     def _page_ctm(self, page):
         """Page `page`'s transform as this tab's mutool gives it
@@ -10810,48 +10953,34 @@ class Viewer:
     def _drawn_here(self, marks):
         """Each addition among `marks` drawn on this tool's page: its rects
         its place through the page's transform (R-RECT). One restored after
-        a mutool change was drawn on the other tool's page."""
+        a mutool change was drawn on the other tool's page. Its entry's
+        item follows, so the next derivation draws it there too."""
         for mark in marks:
             ctm = self._page_ctm(mark.annot.page)
-            if mark.op == "add" and mark.annot.place is not None and ctm:
+            if mark.adds and mark.annot.place is not None and ctm:
                 mark.annot.rects = [R.to_page(p, ctm)
                                     for p in mark.annot.place]
-
-    def _push(self, mark):
-        """Queue one change and make the tab say so."""
-        self.pending.append(mark)
-        # A new action ends the redo line, the way it does in every editor.
-        del self.undone[:]
-        self._save_pending()
-        # set_scratch is the switch: is_dirty() is read-only and nothing
-        # clears a modified flag, but a view that is not scratch and has
-        # been touched shows the dot and prompts on close. Confirmed in the
-        # editor before any of this was built.
-        if self.view.is_valid():
-            self.view.set_scratch(False)
-            # A new mark to warn about (0.5).
-            self.view.settings().erase("pdf_pane_warned")
-        self.repaint_pages({mark.annot.page})
-        self.update_status()
+                e = self.history.table.get(mark.mid)
+                if e is not None:
+                    e.item = dict(e.item, rects=[list(r)
+                                                 for r in mark.annot.rects])
 
     def drop_pending(self):
-        """Throw away what has not been saved. The reader asked.
-
-        Onto the redo list (`undone`), not into the bin: "discard
-        everything" is the most destructive thing this feature offers, and
-        it is one menu click away from "highlight this word". ctrl+y puts
-        them back until the next change or save empties that list.
-        """
+        """Throw away what has not been saved: ONE `discard` step (the
+        better undo, section 6). Every mark with something pending goes to
+        its file state, and the save point moves after it (B5: Revert is
+        clean). ctrl+z brings back each mark that still fits and lists the
+        rest; ctrl+y discards them again. Returns how many."""
+        n = len(self.pending)
         pages = {m.annot.page for m in self.pending}
-        self.undone.extend(reversed(self.pending))
-        self.pending = []
-        self._save_pending()
+        step = self.history.discard()
+        if step is None:
+            return 0
+        self._changed(pages)
         self.drop_false_save_line()     # nothing is left for ctrl+s to do
-        if self.view.is_valid():
-            self.view.set_scratch(True)
-        if pages:
-            self.repaint_pages(pages)
-        self.update_status()
+        first = step["marks"][0][0] if step["marks"] else None
+        self._reveal_step(step["marks"], first)
+        return n
 
     def write_copy(self, into, sizes=None):
         """A Save As copy at `into`, the pending marks written into it, and
@@ -10927,12 +11056,12 @@ class Viewer:
             raise
 
     def read_pages(self, marks):
-        """{an object the `marks` edit: the pages this tab's read has it
-        on} -- one object can sit in two pages' /Annots (M8), and the
-        booking takes every entry of it (K7), so the read after the save
-        visits each (R2-1 R-A)."""
+        """{an object the `marks` edit or restore: the pages this tab's
+        read has it on} -- one object can sit in two pages' /Annots (M8),
+        and the booking takes every entry of it (K7), so the read after the
+        save visits each (R2-1 R-A)."""
         edited = {m.annot.obj for m in marks
-                  if m.op == "note" and m.annot.obj}
+                  if m.op in ("note", "restore") and m.annot.obj}
         pages = {}
         for page, annots in self.annots_by_page.items():
             for annot in annots or ():
@@ -10961,7 +11090,7 @@ class Viewer:
         raises, leaving the original untouched and the marks pending.
         """
         if not self.pending and into is None:
-            self.flushed = (0, 0)
+            self.flushed = (0, 0, 0, 0)
             return 0
         target = into or self.path
         marks = list(self.pending)
@@ -11004,8 +11133,6 @@ class Viewer:
                 if e.save_reason in ("cannot tell", "may be damaged"):
                     self._unconfirm(marks)
                 raise
-        self.flushed = (len(done.added) + len(done.changed),
-                        len(done.removed))
         if getattr(done, "in_place_fallback", False):
             # W1's copy-in failed (exit 71), and the save went in place,
             # slowly (W-5): said once, and only what is known.
@@ -11013,51 +11140,25 @@ class Viewer:
         # Exactly the marks that were written are booked (14.23.3 (b)): a
         # Save As's are the ones write_copy wrote at its pre; any made since
         # stays pending. And they are booked as the file now says they are,
-        # from the run's own fresh read (M4): an edited mark's records
-        # replace the read ones, every entry of its object (K7), and its
-        # `made` and `booked` records are rebased too, when they held the
-        # record the edit was made against and the read-back says what was
-        # written (_rebase_held); a written addition goes into `made` -- so
-        # ctrl+z reaches it, /UserUnit's 180 x 180 note included -- and into
-        # `booked`, under its serial.
+        # from the run's own fresh read (M4) and its SNAPs (the better undo
+        # 5.3): each op written moves its mark's file state to what the
+        # save left, and the states his steps hold are rebased in place.
         pages = {m.annot.page for m in marks}
-        sent = getattr(done, "sent", {"remove": [], "edit": [], "add": []})
         fresh = {}
         for rec in done.records:
             fresh.setdefault(rec.obj, []).append(rec)
             pages.add(rec.page)
-        for index, mark in enumerate(sent["edit"]):
-            if index in done.changed:
-                records = fresh.get(mark.annot.obj, ())
-                self._book(records)
-                self._rebase_held(mark.annot, records, edits[index][1])
-        for index, mark in enumerate(sent["add"]):
-            obj = done.added.get(index)
-            records = fresh.get(obj, ())
-            rec = next((r for r in records if r.page == mark.annot.page),
-                       None)
-            if rec is not None:
-                self._book(records)
-                ours = rec
-                if savenet.note_text(rec.contents) \
-                        != savenet.note_text(mark.annot.contents):
-                    # Another program's text after ours (U1-1): booked as
-                    # PdfPane wrote it, so every later check sees theirs as
-                    # a change -- the panel's Enter, and ctrl+z (unfit).
-                    ours = copy.copy(rec)
-                    ours.contents = mark.annot.contents
-                self.made.append(ours)
-                self.booked[mark.annot.serial] = ours
-        for index, mark in enumerate(sent["remove"]):
-            if index in done.removed:
-                key = identity(mark.annot)
-                self.made = [a for a in self.made if identity(a) != key]
-                self.unconfirmed.discard(key)
-                self.annots_by_page[mark.annot.page] = [
-                    a for a in self.annots_by_page.get(mark.annot.page, ())
-                    if identity(a) != key]
+        for mark in marks:
+            if mark.op == "add" and not mark.annot.rects:
+                # Left out and said by write_pending (review F8 7): never
+                # sent again, so its entry leaves the pending list.
+                e = self.history.table.get(mark.mid)
+                if e is not None:
+                    self.history.orphaned(e, None, dict(history.ABSENT))
+        self.flushed = self._book_flush(done, edits, fresh)
         self._orphan(done)
         wrote = {}
+        sent = getattr(done, "sent", None) or _NOTHING_SENT
         for index, mark in enumerate(sent["edit"]):
             if index in done.changed:
                 wrote[mark.annot.obj] = edits[index][1]
@@ -11072,12 +11173,10 @@ class Viewer:
             # Newly written marks: a later change of the file can move them
             # (0.5).
             self.view.settings().erase("pdf_pane_warned")
-        self.pending = [m for m in self.pending
-                        if not any(m is k for k in marks)]
-        # Nothing written can be taken back by a redo: it would append a
-        # second copy of a mark the document already has. Deleting one that
-        # is already in the file is a different operation and is not built.
-        del self.undone[:]
+        # A completed save moves the save point (D2, 4.3), right after its
+        # write is booked; the redo branch stays (native keeps it).
+        self.history.saved()
+        self._derive()
         # The line that told him to save ("ctrl+s to do it") is false now:
         # the op it named went with this flush and is pending no more.
         # Down with it while it is the current line -- a newer one stays:
@@ -11098,9 +11197,7 @@ class Viewer:
         # not. So they are reported apart, and the traceback goes to the
         # console because the failing line is the thing worth having.
         try:
-            self._save_pending()
-            if self.view.is_valid() and not self.pending:
-                self.view.set_scratch(True)
+            self._save_pending()        # the keys and the dot (show_dot)
         except Exception:
             self._refresh_failed(target)
         if into:
@@ -11247,48 +11344,19 @@ class Viewer:
                     if a.obj != rec.obj]
             self.annots_by_page[rec.page] = here + [rec]
 
-    def _rebase_held(self, before, records, written):
-        """PdfPane's own edit, written: the script found `before` in the
-        file and wrote `written` into it. Every `made` entry and `booked`
-        value that held that record -- the same object, any page's entry of
-        it (M8, K7), and the same record every field but its contents (M3)
-        -- is the record the run read back for its own (page, obj) (M4),
-        when that read-back says what PdfPane wrote; that also confirms it
-        (`unconfirmed` cleared). Another text there is another program's
-        write after ours (U1-1); a read-back with no record on this
-        entry's page is another program's move: both kept as they were,
-        the next read keeps them unfit. Nothing of the object read back (a
-        report cut after SAVED whose re-read failed, U1-2): kept, and
-        `unconfirmed`. One held as another record was not the file's
-        before this write, and stays as it is."""
-        after = {(r.page, r.obj): r for r in records}
-
-        def rebased(held):
-            if held.obj != before.obj or not same_record(held, before):
-                return held
-            if not records:                 # nothing of it read back (U1-2)
-                self.unconfirmed.add(identity(held))
-                return held
-            rec = after.get((held.page, held.obj))
-            if rec is None:                 # read back on another page (F2)
-                return held
-            if savenet.note_text(rec.contents) != savenet.note_text(written):
-                return held                 # another program's, after ours
-            self.unconfirmed.discard(identity(held))    # confirmed (F3)
-            return rec
-        self.made = [rebased(a) for a in self.made]
-        for serial, held in list(self.booked.items()):
-            self.booked[serial] = rebased(held)
-
     def _unconfirm(self, marks):
         """A save that cannot tell whether it wrote `marks` ("cannot tell",
-        "may be damaged"; F4): each op it sent is `unsure`, and every `made`
-        entry and `booked` value that held an edited or removed mark's
-        record is unconfirmed. The flag is on the op, never on the mark: a
-        later op of the same mark was never sent."""
+        "may be damaged"; F4, the better undo 5.4): what it SENT goes into
+        the history's sent-unsure set, and each op on a written mark leaves
+        its entry `unconfirmed`. The file state does not move; the ops stay
+        pending and are sent again."""
+        entries = []
         for mark in marks:
             mark.unsure = True
-            if mark.op == "note" and mark.annot.obj:
+            e = self.history.table.get(mark.mid)
+            if e is not None:
+                entries.append(e)
+            if mark.op in ("note", "relink+note") and mark.annot.obj:
                 # An own note write not read back: an open panel on it, and
                 # one opened later, may meet its change at Enter.
                 key = identity(mark.annot)
@@ -11301,27 +11369,43 @@ class Viewer:
                     if self._panel_identity(panel) == key:
                         panel.own_unconfirmed = self._annots_gen
                         panel.own_sent = sent
-            if mark.op != "add" and mark.annot.obj:
-                for held in self.made + list(self.booked.values()):
-                    if held.obj == mark.annot.obj \
-                            and same_record(held, mark.annot):
-                        self.unconfirmed.add(identity(held))
-        self._save_pending()            # the mirror carries `unsure` (C-13)
+        self.history.unsure(entries)
+        self._derive()
+        self._save_pending()            # the keys carry it (C-13)
 
     def _orphan(self, done):
-        """The ops the flush's script could not fit to the file (M6): off
-        the pending list -- not onto `undone`, a redo would apply them
-        again -- one console line each, with its cause and any typed text,
-        and the tab's line once. The tab's line names a cause only when
-        every op has it: "unsure" ops PdfPane's own earlier save may have
-        changed, "locked" ones the file's locks refuse, the rest changed by
-        another program (a page gone included); a mix names none."""
+        """The ops the flush's script could not fit to the file (M6, the
+        better undo 5.3): each mark's file state becomes what the report
+        read, else unknown, and it shows gone over unknown -- no effect is
+        left pending, and a step that expects it is refused. One console
+        line each, with its cause and every text it holds, and the tab's
+        line once. A cause is named only per 8.5: another program's only
+        when PdfPane made no write of the object since the state it
+        compared, on a snapshot or the same tool, over keys that are not
+        exotic numbers alone; PdfPane's own unsure write keeps its own."""
         found = orphan_causes(done)
+        self.flush_orphans = len(found)
         if not found:
             return
-        for line in orphan_lines(found):
+        h = self.history
+        texts = {}
+        named = []
+        for (op, index, _why), (mark, cause) in zip(done.orphans, found):
+            e = h.table.get(mark.mid)
+            if e is not None:
+                texts[mark.mid] = self._texts_of(e)
+                if cause == "other" and not self._cause_known(
+                        e, done.orphan_caps.get((op, index))):
+                    cause = "changed"
+                if op == "add":
+                    h.orphaned(e, cause, dict(history.ABSENT))
+                else:
+                    h.orphaned(e, cause)
+            named.append((mark, cause))
+        for line in orphan_lines(named, texts):
             print(line)
-        causes = {cause for _mark, cause in found}
+        self._derive()
+        causes = {cause for _mark, cause in named}
         if causes <= {"page", "other"}:
             line = ("PdfPane: %d of your change(s) no longer fit %s (it was "
                     "changed by another program) -- they were not written; "
@@ -11335,10 +11419,13 @@ class Viewer:
             line = ("PdfPane: %d of your change(s) no longer fit %s "
                     "(PdfPane's own earlier save may have changed it) -- they "
                     "were not written; the console lists them")
+        elif causes == {"replies"}:
+            line = ("PdfPane: %d of your change(s) has replies in %s -- not "
+                    "removed; the console lists it")
         else:
             line = ("PdfPane: %d of your change(s) no longer fit %s -- they "
                     "were not written; the console lists them and why")
-        self._set_sync_status(line % (len(found),
+        self._set_sync_status(line % (len(named),
                                       os.path.basename(self.path)))
 
     def _panel_identity(self, panel):
@@ -11412,68 +11499,765 @@ class Viewer:
         traceback.print_exc()
 
     def undo_mark(self):
-        """Take back the last thing the reader did. Returns it, or None.
-
-        Two kinds of last thing, and they read the same way from the
-        outside. An uncommitted action is simply dropped. A mark that has
-        already been SAVED cannot be dropped -- it is in the document -- so
-        undoing one queues its removal, which the next save carries out.
-        That is a write, and writes here happen at save time; the mark is
-        struck through in the meantime.
-        """
-        if self.pending:
-            mark = self.pending.pop()
-            self.undone.append(mark)
-            self._save_pending()
-            # A highlight's "ctrl+s to keep it" for the one taken back. A
-            # redo never takes an op off the pending list: nothing to do
-            # there.
-            self.drop_false_save_line()
-            if not self.pending and self.view.is_valid():
-                self.view.set_scratch(True)
-            self.repaint_pages({mark.annot.page})
-            self.update_status()
-            return mark
-        if self.made:
-            if identity(self.made[-1]) in self.unfit \
-                    or identity(self.made[-1]) in self.unconfirmed:
-                # The file no longer has it as it was written (M3, K6): its
-                # number may name another mark now. Or PdfPane never
-                # confirmed what its last save left of it (`unconfirmed`).
-                # Refused, kept.
-                return STALE
-            if self.refusal(self.made[-1], "remove"):
-                return LOCKED           # locked by another program since
-            annot = self.made.pop()
-            self._push(PendingMark("remove", annot,
-                                   base=savenet.note_text(annot.contents)))
-            # _push cleared the redo line, which is right: this IS a new
-            # action. Undoing it again cancels the removal, and the mark
-            # goes back to being saved and untouched.
-            return self.pending[-1]
-        return None
+        """ctrl+z: one step back (history_move). Returns the bar line."""
+        return self.history_move(history.UNDO)
 
     def redo_mark(self):
-        """Put back what undo took. Returns the action, or None."""
-        if not self.undone:
+        """ctrl+y: one step forward (history_move). Returns the bar line."""
+        return self.history_move(history.REDO)
+
+    # -- the history (the better undo, design rev 4) ----------------------
+
+    #: A history handed in memory (a plugin reload's carry, an heir), taken
+    #: by _load_pending; and the save line's op key a hand-over named.
+    _carried_history = None
+    _save_line_key = None
+    save_line_key = None
+
+    def _mid(self, annot, track=True, by_obj=False):
+        """The history's mark id of `annot` (1.1): its serial's for a mark
+        PdfPane made, else the entry holding its number on its page, else
+        a new one for a mark already in the file (tracked settled, with no
+        snapshot: today's text is its base). None for a direct dictionary
+        (M2)."""
+        if annot is None:
             return None
-        if self.undone[-1].stale:
-            return STALE                # it does not fit the file (M3, K6)
-        if self.undone[-1].op in ("note", "remove") and self.refusal(
-                self.undone[-1].annot, self.undone[-1].op):
-            return LOCKED
-        mark = self.undone.pop()
-        self.pending.append(mark)
+        table = self.history.table
+        if annot.serial and "s:" + annot.serial in table:
+            return "s:" + annot.serial
+        if annot.obj:
+            for mid, e in table.items():
+                if e.obj == annot.obj and e.page == annot.page \
+                        and e.file["k"] != "absent":
+                    return mid
+            if by_obj:
+                # A note's text is its object's (K7): an edit through
+                # another page of one object on two is that object's one
+                # edit.
+                for mid, e in table.items():
+                    if e.obj == annot.obj and e.file["k"] == "linked":
+                        return mid
+            mid = "o:%d:%d" % (annot.page, annot.obj)
+            if track:
+                self.history.track_file_mark(
+                    mid, annot_to_item(annot),
+                    savenet.note_text(annot.contents))
+                table[mid].obj = annot.obj
+                table[mid].file["own"] = self.history.own_count(annot.obj)
+            return mid
+        if annot.serial:
+            return None
+        return None
+
+    def _act(self, kind, changes):
+        """One step of his (1.2): the bubble goes, the history moves, and
+        everything derived follows (_changed)."""
+        self.clear_bubble()
+        pages = set()
+        for mid, _before, _after in changes:
+            e = self.history.table.get(mid)
+            if e is not None:
+                pages.add(e.page)
+        self.history.act(kind, changes)
+        self._changed(pages)
+
+    def _changed(self, pages=()):
+        """After a step, a save or a read: the pending list derived again,
+        the keys and the dot written, the pages redrawn."""
+        before = {m.annot.page for m in self.pending}
+        self._derive()
         self._save_pending()
-        if self.view.is_valid():
-            self.view.set_scratch(False)
-            self.view.settings().erase("pdf_pane_warned")   # a new mark
-        self.repaint_pages({mark.annot.page})
+        pages = set(pages) | before | {m.annot.page for m in self.pending}
+        if pages:
+            self.repaint_pages(pages)
         self.update_status()
+
+    def _derive(self):
+        """`pending`, DERIVED from the history (1.3): one op per entry with
+        a pending effect, in 1.3's order. Written by nothing else."""
+        self.pending = [self._op_of(e)
+                        for e in self.history.pending_entries()]
+
+    def _op_of(self, e):
+        """The PendingMark of entry `e`'s pending effect: the mark as the
+        file's read has it where the effect writes to a linked mark (a
+        removal, an edit, a restore), else as its record (an addition, a
+        relink: drawn from its record's rects)."""
+        h = self.history
+        effect = e.effect()
+        f = e.file
+        # Always the entry's own record -- the base its op was made
+        # against -- never what the file's read has under its number now:
+        # sent with that, a removal whose number another program gave to
+        # another mark would match it and delete it (row 194).
+        annot = annot_from_item(e.item)
+        annot.obj = e.obj or annot.obj
+        if e.mid.startswith("s:") and effect == "add":
+            annot.serial = e.mid[2:]
+        text = h.text_of_state(e.shown) if e.shown is not None else None
+        if effect == "add":
+            annot.contents = text or ""
+        base = f.get("text") if f["k"] == "linked" else None
+        mark = PendingMark(effect, annot, text, base, e.mid)
+        mark.stale = not e.fits
+        # Any op of the mark a save that could not tell sent: PdfPane's own
+        # write may have changed its record, whatever the op holds now (an
+        # amended one too: the orphan-unsure review's F1).
+        mark.unsure = any(key[0] == e.mid for key in h.sent_unsure)
+        if f["k"] == "linked" and f.get("snap"):
+            mark.snap = h.snap_cap(f["snap"])
+        if effect in ("restore", "relink+restore"):
+            mark.target = h.snap_cap(e.shown["snap"])
+        if effect.startswith("relink"):
+            mark.urec = self._urec(f["u"])
+            annot.contents = text or ""
         return mark
 
+    def _urec(self, u):
+        """An UNLINK RECORD as the scripts take it: its snapshot's capture
+        in place of its id; a digest record when the capture is gone (a
+        password PDF after a restart, 9.2)."""
+        cap = self.history.snap_cap(u.get("snap"))
+        rec = {k: v for k, v in u.items() if k not in ("snap", "tool",
+                                                       "own")}
+        rec["snap"] = cap
+        rec["digest"] = cap is None
+        return rec
+
+    def _read_check(self):
+        """The annotations read's CHECK (5.1): every UNLINK RECORD, every
+        LINKED SNAPSHOT of the table (an unknown entry's last one too: a
+        transient miss heals)."""
+        h = self.history
+        check = {"u": [], "s": []}
+        for e in h.table.values():
+            f = e.file
+            if f["k"] == "unlinked":
+                check["u"].append(self._urec(f["u"]))
+            elif f["k"] in ("linked", "unknown"):
+                held = f if f["k"] == "linked" else (f.get("was") or {})
+                sid = held.get("snap")
+                if sid and e.obj:
+                    cap = h.snap_cap(sid)
+                    check["s"].append({"n": e.obj, "g": e.gen, "snap": cap,
+                                       "digest": cap is None})
+        return check
+
+    def _u_verdict(self, e, checked):
+        """The read's U verdict of an unlinked entry; for a digest record,
+        Python's hash of the capture it printed (3.2)."""
+        verdict = checked.u.get(e.obj)
+        u = e.file["u"]
+        if verdict == "ok" and self.history.snap_cap(u.get("snap")) is None:
+            cap = checked.ucap.get(e.obj)
+            if cap is None:
+                verdict = "gone"
+            elif history.digest(cap) != u.get("snap"):
+                verdict = "changed"
+        return verdict
+
+    def _read_verdict(self, e, by_key, checked):
+        """(verdict, file state now, cause) of a linked (or unknown) entry
+        against a read: "same", "heal" (an unknown entry's last state is
+        back), "differs" or "gone"."""
+        h = self.history
+        f = e.file
+        held = f if f["k"] == "linked" else (f.get("was") or None)
+        rec = by_key.get((e.page, e.obj))
+        if held is None:
+            if rec is None:
+                return "gone", f, e.cause
+            now = history.linked(None, savenet.note_text(rec.contents))
+            return "differs", now, None
+        sid = held.get("snap")
+        verdict, scap = None, None
+        if sid and checked is not None and e.obj in checked.s:
+            said = checked.s[e.obj]
+            scap = checked.scap.get(e.obj)
+            if said == "same":
+                verdict = "same"
+            elif said == "gone":
+                verdict = "gone"
+            elif said == "digest":
+                verdict = "same" if scap and history.digest(
+                    scap[0]) == sid else "differs"
+            else:
+                verdict = "differs"
+        if verdict is None:
+            # No snapshot, or a read without a CHECK: the record and the
+            # text, as before snapshots.
+            if rec is None:
+                verdict = "gone"
+            else:
+                text = h.text_of_state(history.file_shown(held))
+                if text is None and "text#" in held:
+                    same_text = history.text_digest(savenet.note_text(
+                        rec.contents)) == held["text#"]
+                else:
+                    same_text = savenet.note_text(rec.contents) == \
+                        savenet.note_text(text or "")
+                verdict = "same" if same_text and same_record(
+                    annot_from_item(e.item), rec) else "differs"
+        if verdict == "same":
+            return ("heal" if f["k"] == "unknown" else "same"), held, e.cause
+        if verdict == "gone":
+            known = h.own_count(e.obj) == held.get("own", 0)
+            return "gone", history.unknown(held), "other" if known else None
+        text = savenet.note_text(rec.contents) if rec is not None else \
+            (scap[1] if scap else "")
+        now = history.linked(None, text)
+        now["own"] = h.own_count(e.obj)
+        cause = "other" if self._cause_known(
+            e, scap[0] if scap else None, held) else None
+        return "differs", now, cause
+
+    def _cause_known(self, e, cap, held=None):
+        """8.5: may a change of `e` be named another program's? Only when
+        PdfPane made no write of its number since the state compared, the
+        compare ran on a snapshot or on the capturing tool, and the keys
+        that differ are not exotic numbers alone."""
+        h = self.history
+        held = held or (e.file if e.file["k"] == "linked"
+                        else e.file.get("was") or {})
+        sid = held.get("snap")
+        base = h.snap_cap(sid) if sid else None
+        keys = history.differing_keys(base, cap) if (base and cap) else []
+        # A text-only base was read by this tab's own tool.
+        tool = (h.snaps.get(sid) or {}).get("tool") if sid \
+            else self._tool_name()
+        return history.cause_known(
+            h.own_count(e.obj), held.get("own", 0), bool(sid),
+            tool == self._tool_name(), keys)
+
+    def _restore_lost(self, e):
+        """A restore whose target a restart took (D3): a password PDF's."""
+        if e.settled() or e.effect() not in ("restore", "relink+restore"):
+            return False
+        return self.history.snap_cap(e.shown.get("snap")) is None
+
+    def _file_text(self, e, by_key):
+        rec = by_key.get((e.page, e.obj))
+        return savenet.note_text(rec.contents) if rec is not None else ""
+
+    def _tool_name(self):
+        """The mutool that captures here, for a snapshot's `tool`."""
+        tools = getattr(self.backend, "tools", None) or {}
+        spec = tools.get("mutool") if isinstance(tools, dict) else None
+        return str(getattr(spec, "version", "") or "")
+
+    def _texts_of(self, e):
+        """Every text entry `e` holds (8.2: a refusal prints them all): its
+        file state's, what it shows, and every state its steps hold."""
+        h = self.history
+        out = []
+        states = [history.file_shown(e.file), e.shown]
+        if e.file["k"] == "unlinked":
+            states.append(history.snap_t(e.file["u"].get("snap")))
+        for step in h.steps:
+            for mid, before, after in step["marks"]:
+                if mid == e.mid:
+                    states.extend((before, after))
+        for state in states:
+            text = h.text_of_state(state) if state is not None else None
+            if text is not None and text not in out:
+                out.append(text)
+        return out
+
+    def _live_replies(self, e):
+        """The replies that count against taking `e`'s object out of the
+        file (5.6): every reply the last read found, a mark or hidden, but
+        one whose own removal is pending (it shows gone)."""
+        out = []
+        for reply, kind in self.replies_to.get(e.obj, ()):
+            mine = next((r for r in self.history.table.values()
+                         if r.obj == reply and r.page == e.page), None)
+            if mine is not None and mine.shown is history.GONE:
+                continue
+            out.append((reply, kind))
+        return out
+
+    def _unverified(self):
+        """Why the marks are not verified (5.1), or None: "reading", "read
+        failed", "no tool", "password wait"."""
+        if self.marks_verified:
+            return None
+        if self.password_wanted():
+            return "password wait"
+        state = self.annots_state
+        if state == "failed":
+            return "read failed"
+        if state == "unsupported":
+            return "no tool"
+        return "reading"
+
+    def password_wanted(self):
+        """Waiting for a password: the load found the file locked."""
+        return bool(self.locked)
+
+    def _facts(self):
+        facts = history.Facts()
+        facts.unverified = self._unverified()
+        facts.locked = lambda e, op: self.refusal(self._annot_of(e), op)
+        facts.replies = self._live_replies
+        return facts
+
+    def _annot_of(self, e):
+        """The mark of entry `e` as the file's read has it, else its
+        record."""
+        if e.obj:
+            for annot in self.annots_by_page.get(e.page) or ():
+                if annot.obj == e.obj:
+                    return annot
+        annot = annot_from_item(e.item)
+        annot.obj = e.obj or annot.obj
+        return annot
+
+    def _history_from_items(self, raw, dot):
+        """A BAD MIRROR's history (9.4): the pending list as it is, each op
+        one step; ops PdfPane cannot rebuild without their snapshots (a
+        restore, a relink) dropped with a line, as an older PdfPane's edit
+        without an object is."""
+        ops = []
+        old = 0
+        for item in raw:
+            try:
+                mark = mark_from_item(item)
+            except (KeyError, TypeError, ValueError) as e:
+                debug("dropping an unreadable pending annotation: %s" % e)
+                continue
+            annot = mark.annot
+            if mark.op == "add":
+                # An old item (before this build) has no serial: it gets
+                # one, and is an addition as before (M11).
+                if not annot.serial:
+                    annot.serial = uuid.uuid4().hex
+                mid = "s:" + annot.serial
+                entry = history.Entry(mid, annot_to_item(annot))
+                ops.append(("add", mid, history.GONE,
+                            history.intent_t(annot.contents), entry))
+                continue
+            if not annot.obj or mark.op not in ("remove", "note"):
+                # An old edit or removal names a saved mark by nothing that
+                # identifies it (M11), or an op that needs a snapshot the
+                # lost history held: orphaned at load, its text kept in the
+                # console. Matching it by its old key -- contents and the
+                # first rect -- is the third key that deleted the wrong
+                # mark (round 1).
+                old += 1
+                print("PdfPane: not written (%s): %s on page %d%s"
+                      % ("made by an older PdfPane, which named marks by "
+                         "their text" if not annot.obj else
+                         "its record is lost with the undo history",
+                         annot.kind, annot.page + 1,
+                         " -- your text: %s" % json.dumps(mark.text or "")
+                         if mark.op in ("note", "relink+note") else ""))
+                continue
+            mid = mark.mid or "o:%d:%d" % (annot.page, annot.obj)
+            base = item.get("base")
+            file = history.linked(None, base if base is not None
+                                  else savenet.note_text(annot.contents))
+            if base is None and item.get("base#"):
+                file = {"k": "linked", "snap": None,
+                        "text#": item["base#"]}
+            entry = history.Entry(mid, annot_to_item(annot), file)
+            entry.obj = annot.obj
+            before = history.file_shown(file)
+            after = history.GONE if mark.op == "remove" else \
+                history.intent_t(mark.text)
+            ops.append((mark.op, mid, before, after, entry))
+        if old:
+            self._set_sync_status(
+                "PdfPane: %d unsaved change(s) cannot be applied -- the "
+                "console lists them" % old)
+        return history.fallback(ops, dot)
+
+    def show_dot(self):
+        """The dot, from the ONE predicate (4.1, wants_dot): a tab that
+        wants it never reads clean (keep_marked_dirty, K0); one that does
+        not is scratch."""
+        if self._closed or not self.view.is_valid():
+            return
+        want = self.history.wants_dot()
+        if want:
+            self.view.set_scratch(False)
+            keep_marked_dirty(self.view)    # a clean buffer: one change
+        elif self._dot_shown:
+            # Clean again: only after a dot this Viewer showed (the tab's
+            # first state is prepare_view's, from the same key).
+            self.view.set_scratch(True)
+        self._dot_shown = want
+
+    def _history_blob(self, items, dot):
+        """The history key's value, with its FINGERPRINT (9.1)."""
+        self.history.cap()
+        blob = self.history.dump()
+        blob["fingerprint"] = history.fingerprint(items, dot)
+        return blob
+
+    _history_written = None
+    _history_due = None
+    _dot_shown = None
+
+    def _write_history(self, items, dot):
+        """`pdf_pane_history`, only when it changed: synchronously under
+        history.SYNC_BYTES (RQ5: about 3 ms at 64 KB), else coalesced on
+        the async thread, the newest write winning. Past the hard cap it is
+        not written at all: the pending list and the dot keep the work, and
+        a restart rebuilds from them (9.4)."""
+        blob = self._history_blob(items, dot)
+        text = json.dumps(blob, sort_keys=True)
+        if text == self._history_written:
+            return
+        self._history_written = text
+        own = self.view.settings()
+        if len(text) > history.CAP_HARD_BYTES:
+            print("PdfPane: the undo history of %s is past %d KB and is not "
+                  "kept across a restart; its unsaved changes are"
+                  % (os.path.basename(self.path),
+                     history.CAP_HARD_BYTES // 1024))
+            own.erase("pdf_pane_history")
+            return
+        if len(text) <= history.SYNC_BYTES:
+            self._history_due = None
+            own.set("pdf_pane_history", blob)
+            return
+        due = self._history_due is not None
+        self._history_due = blob
+        if not due:
+            sublime.set_timeout_async(self._history_async, 0)
+
+    def _history_async(self):
+        blob, self._history_due = self._history_due, None
+        if blob is None or self._closed or not self.view.is_valid():
+            return
+        self.view.settings().set("pdf_pane_history", blob)
+
+    # -- moves (1.4) and what they show (8.3, 8.4) -------------------------
+
+    def history_move(self, direction):
+        """ctrl+z (UNDO) or ctrl+y (REDO): one step of the history, judged
+        by 1.4 -- and every move and every refusal reveals and flashes its
+        mark (D6), a note's shows the bubble (D5). Returns the bar line."""
+        h = self.history
+        name = os.path.basename(self.path)
+        self.clear_bubble()
+        move = h.plan(direction)
+        if move is None:
+            return (history.start_line(h.untracked_count())
+                    if direction == history.UNDO else history.NOTHING_TO_REDO)
+        h.judge(move, self._facts())
+        starts = {mid: start for mid, start, _to in move.changes}
+        if not h.commit(move):
+            mid = next(m for m, _s, _t in move.changes if m in move.refused)
+            refusal = move.refused[mid]
+            e = h.table.get(mid)
+            kind = e.kind if e is not None else "mark"
+            if e is not None:
+                print(history.texts_line(kind, e.page, self._texts_of(e)))
+                self._reveal_entry(e, starts.get(mid))
+            return history.refusal_line(direction, refusal, kind, name)
+        self._changed({h.table[m].page for m, _s, _t in move.changes
+                       if m in h.table})
+        if move.kind == "discard":
+            passing = move.passing()
+            for mid, refusal in move.refused.items():
+                e = h.table.get(mid)
+                if e is not None:
+                    print("PdfPane: not brought back (%s): %s"
+                          % (history.refusal_line(direction, refusal, e.kind,
+                                                  name)[len("PdfPane: "):],
+                             history.texts_line(e.kind, e.page,
+                                                self._texts_of(e))
+                             [len("PdfPane: "):]))
+            self._reveal_step([[m, s, t] for m, s, t in passing],
+                              passing[0][0] if passing else None)
+            if direction == history.UNDO:
+                return history.discard_undo_line(len(passing),
+                                                 len(move.changes), name)
+            return history.discard_redo_line(len(passing), name)
+        mid = move.changes[0][0]
+        e = h.table[mid]
+        unsure = mid in move.unsure
+        effect = history.effect_key(e.file, e.shown)
+        continues = False
+        if move.kind == "note":
+            continues = self._show_bubble(e)
+        self._reveal_entry(e, starts.get(mid))
+        return history.move_line(direction, move.kind, e.kind, effect, name,
+                                 unsure, continues)
+
+    def _entry_rects(self, e):
+        """Where entry `e`'s mark is drawn: its read record's rects, else
+        its own record's (a mark a move took away flashes its former place,
+        B7)."""
+        annot = self._annot_of(e)
+        return [tuple(r) for r in (annot.rects or ())]
+
+    def _reveal_entry(self, e, _start=None):
+        self._reveal_flash(e.page, self._entry_rects(e))
+
+    def _reveal_step(self, marks, first):
+        """A Discard step (B6): its first mark revealed, every mark of the
+        step on that page flashed."""
+        if first is None:
+            return
+        h = self.history
+        e = h.table.get(first)
+        if e is None:
+            return
+        rects = []
+        for mid, _b, _a in marks:
+            other = h.table.get(mid)
+            if other is not None and other.page == e.page:
+                rects.extend(self._entry_rects(other))
+        self._reveal_flash(e.page, rects)
+
+    def _reveal_flash(self, page, rects):
+        """8.3: the mark into sight as a forward search's reveal does, then
+        the flash over its rects. A page the file no longer has: neither
+        (the bar line only)."""
+        if not self.layout or not rects or not 0 <= page < self.n_pages():
+            return
+        if not self._in_sight(page, rects[0]):
+            self.reveal_rect(page, rects[0])
+        self.flash_at(page, rects)
+
+    def _in_sight(self, page, rect):
+        """Is `rect` on `page` inside the viewport now?"""
+        try:
+            y = self.layout.offsets()[page]
+            w, _h = self.layout.page_size(page)
+            scale = float(w) / self.layout.boxes[page].w_pt
+            top = y + self.layout.chrome + rect[1] * scale
+            bottom = y + self.layout.chrome + rect[3] * scale
+            vy = self.tab_place.viewport_position()[1]
+            vh = self.view.viewport_extent()[1]
+        except Exception:
+            return False
+        return top >= vy and bottom <= vy + vh
+
+    # The bubble's time (C14): 4 s and 40 ms a character, at most 8 s.
+    BUBBLE_MS = 4000
+    BUBBLE_MS_PER_CHAR = 40
+    BUBBLE_MS_MAX = 8000
+
+    def _show_bubble(self, e):
+        """The note's text after the move, beside it in its page (D5, 8.4):
+        drawn by html() into the page phantom, gone at the next step, a
+        re-layout, a reload, the close, or its time. Nothing takes focus.
+        True when the text does not fit its four lines."""
+        rects = self._entry_rects(e)
+        if not rects or not self.layout or not 0 <= e.page < self.n_pages():
+            return False
+        text = self.history.text_of_state(e.shown) if e.shown else ""
+        text = text or ""
+        self.bubble_gen += 1
+        gen = self.bubble_gen
+        self.bubble = (e.page, rects[0], text, gen, id(self.layout))
+        self.repaint_pages({e.page})
+        ms = min(self.BUBBLE_MS_MAX,
+                 self.BUBBLE_MS + self.BUBBLE_MS_PER_CHAR * len(text))
+        sublime.set_timeout(lambda: self.clear_bubble(gen), ms)
+        w, h = self.layout.page_size(e.page)
+        scale = float(w) / self.layout.boxes[e.page].w_pt
+        _rows, cut = overlay.bubble_rows(
+            text, [v * scale for v in rects[0]], w, h, current_header()[1])
+        return cut
+
+    def clear_bubble(self, gen=None):
+        if self.bubble is None or (gen is not None and gen != self.bubble[3]):
+            return
+        page = self.bubble[0]
+        self.bubble = None
+        if not self._closed and self.view.is_valid():
+            self.repaint_pages({page})
+
+    def _bubble_rows(self, i, w, h, pad):
+        """The bubble's rows for page `i`, or "" (overlay.bubble_rows)."""
+        bubble = self.bubble
+        if bubble is None or bubble[0] != i:
+            return ""
+        if bubble[4] != id(self.layout):
+            return ""                   # a re-layout ends it
+        scale = float(w) / self.layout.boxes[i].w_pt
+        rows, _cut = overlay.bubble_rows(
+            bubble[2], [v * scale for v in bubble[1]], w, h,
+            current_header()[1], self.bubble_fill, self.bubble_edge, pad)
+        return rows or ""
+
+    def _book_flush(self, done, edits, fresh):
+        """A save's report meets the table (5.3): each op written moves its
+        mark's file state to what the save left -- an UNLINK RECORD for a
+        removal, the SNAP for the rest -- and the shown state it sent is
+        rebased in place in every step holding it, when the SNAP holds what
+        PdfPane wrote; another text there settles the entry to it, cause
+        "another program" (U1-1), and his step is refused "changed since".
+        A write nothing was read back of stays `unconfirmed` (U1-2). Every
+        own write bumps its number's counter. Returns the save line's four
+        counts (written, removed, put back, restored)."""
+        h = self.history
+        tool = self._tool_name()
+        sent = getattr(done, "sent", None) or _NOTHING_SENT
+        counts = [0, 0, 0, 0]
+
+        def prior(op, index):
+            got = done.prior.get((op, index))
+            if not got or got[0] is None:
+                return None
+            return h.add_snap(got[0], got[1], tool)
+
+        for index, mark in enumerate(sent["remove"]):
+            if index not in done.removed:
+                continue
+            counts[1] += 1
+            key = identity(mark.annot)
+            self.annots_by_page[mark.annot.page] = [
+                a for a in self.annots_by_page.get(mark.annot.page, ())
+                if identity(a) != key]
+            e = h.table.get(mark.mid)
+            obj = mark.annot.obj
+            h.bump_own(obj)
+            if e is None:
+                continue
+            sid = prior("remove", index)
+            u = done.unlinked.get(index)
+            if sid:
+                h.rebase(e.mid, history.file_shown(e.file),
+                         history.snap_t(sid))
+            if sid and u:
+                h.seq += 1
+                cap = h.snap_cap(sid)
+                e.gen = u["gen"]
+                e.file = history.unlinked({
+                    "page": u["page"], "pref": u["pref"],
+                    "ref": {"n": obj, "g": u["gen"]},
+                    "entries": u["entries"], "others": u["others"],
+                    "snap": sid, "seq": h.seq, "tool": tool,
+                    "popup": (cap.get("popup") or {}).get("ref"),
+                    "own": h.own_count(obj)})
+            else:
+                # Taken out, and nothing to put it back by: never relinked.
+                e.file = history.unknown()
+                e.unconfirmed = True
+            e.fits = True
+        for index, mark in enumerate(sent["edit"]):
+            if index not in done.changed:
+                continue
+            counts[0] += 1
+            self._book(fresh.get(mark.annot.obj, ()))
+            self._booked_write(done, mark, prior("edit", index),
+                               text=edits[index][1])
+        for index, mark in enumerate(sent.get("restore", ())):
+            if index not in done.restored:
+                continue
+            counts[3] += 1
+            self._book(fresh.get(mark.annot.obj, ()))
+            self._booked_write(done, mark, prior("restore", index),
+                               cap=mark.target)
+        for index, mark in enumerate(sent.get("relink", ())):
+            if index not in done.relinked:
+                continue
+            counts[2] += 1
+            obj = mark.urec["ref"]["n"]
+            self._book(fresh.get(obj, ()))
+            if mark.op == "relink+note":
+                self._booked_write(done, mark, None, obj=obj,
+                                   text=sent_note_text(
+                                       mark.text,
+                                       (settings().get("annotation_author")
+                                        or "").strip(),
+                                       settings().get("annotation_edit",
+                                                      "keep")))
+            else:
+                self._booked_write(done, mark, None, obj=obj,
+                                   cap=mark.target or mark.urec["snap"])
+        for index, mark in enumerate(sent["add"]):
+            obj = done.added.get(index)
+            if not obj:
+                continue
+            counts[0] += 1
+            records = fresh.get(obj, ())
+            rec = next((r for r in records if r.page == mark.annot.page),
+                       None)
+            if rec is not None:
+                self._book(records)
+                ours = rec
+                if savenet.note_text(rec.contents) \
+                        != savenet.note_text(mark.annot.contents):
+                    ours = copy.copy(rec)
+                    ours.contents = mark.annot.contents
+                self.booked[mark.annot.serial] = ours
+            self._booked_write(done, mark, None, obj=obj,
+                               text=mark.annot.contents)
+        self._derive()
+        return tuple(counts)
+
+    def _booked_write(self, done, mark, prior_sid, obj=None, text=None,
+                      cap=None):
+        """One written op's answer (5.3): PRIOR makes the state it wrote
+        over a snapshot (where the file state had none), the SNAP the new
+        file state; it holds what PdfPane wrote (`text`, or the capture
+        `cap` a restore or a relink meant), or another program's text came
+        after ours."""
+        h = self.history
+        e = h.table.get(mark.mid)
+        obj = obj or mark.annot.obj
+        h.bump_own(obj)
+        if e is None:
+            return
+        e.obj = obj
+        old_file = e.file
+        if prior_sid and old_file["k"] == "linked":
+            h.rebase(e.mid, history.file_shown(old_file),
+                     history.snap_t(prior_sid))
+        got = done.snaps.get(obj)
+        sent_state = e.shown
+        if not got or got[1] is None:
+            # Written, nothing read back (U1-2): never confirmed.
+            said = text if text is not None else (
+                h.text_of_state(sent_state) or "")
+            e.file = history.linked(None, savenet.note_text(said))
+            e.file["own"] = h.own_count(obj)
+            h.rebase(e.mid, sent_state, history.file_shown(e.file))
+            e.unconfirmed = True
+            e.fits = True
+            return
+        gen, snapped, snap_text = got
+        e.gen = gen
+        rec = next((a for a in self.annots_by_page.get(e.page) or ()
+                    if a.obj == obj), None)
+        if rec is not None:
+            # The record as the file's read has it now (its author, date,
+            # place): what a read without a snapshot compares (5.2).
+            e.item = dict(annot_to_item(rec), serial=e.item.get("serial"))
+        sid = h.add_snap(snapped, snap_text, self._tool_name())
+        new = history.linked(sid, savenet.note_text(snap_text))
+        new["own"] = h.own_count(obj)
+        if cap is not None:
+            ours = history.same_capture(snapped, cap)
+        else:
+            ours = savenet.note_text(snap_text) == savenet.note_text(
+                text or "")
+        if ours:
+            h.rebase(e.mid, sent_state, history.snap_t(sid))
+            if rec is not None:
+                # A note panel opened on the addition resolves it by its
+                # booked record: the file's now (M10, K5).
+                for serial, held in list(self.booked.items()):
+                    if held.obj == obj and held.page == rec.page:
+                        self.booked[serial] = rec
+            e.file = new
+            e.unconfirmed = False       # read back with its text (1527)
+            e.fits = True
+            e.cause = None
+        else:
+            h.follow(e, new, "other")
+
     def _save_pending(self):
-        """Mirror the pending marks onto the view's settings.
+        """Mirror the marks onto the view's settings: the pending list
+        (`pdf_pane_pending`), the dot's small key (`pdf_pane_dot`), both
+        synchronous, and the history (`pdf_pane_history`, _write_history);
+        then the dot itself (show_dot).
 
         rebuild_views() re-runs prepare_view() on a plugin reload, which
         builds a new Viewer -- so anything held only here is lost without a
@@ -11489,10 +12273,16 @@ class Viewer:
             return
         if not self.view.is_valid():
             return
+        # A document that needs a password to open keeps its texts and
+        # snapshots in memory only (D3, 9.2).
+        self.history.password = self.password is not None
         items = self.pending_items()
-        self.view.settings().set("pdf_pane_pending", items)
-        if items:
-            keep_marked_dirty(self.view)
+        dot = self.history.dot()
+        own = self.view.settings()
+        own.set("pdf_pane_pending", items)
+        own.set("pdf_pane_dot", dot)
+        self._write_history(items, dot)
+        self.show_dot()
         refresh_save_status(self.view)
 
     def pending_items(self):
@@ -11500,66 +12290,75 @@ class Viewer:
         one form a reload carries them in too (mark_to_item, C-13). A saved
         mark's identity, the record it was read as and the op's base (M1,
         M3, M5) are what the flush names it by; a pending addition's serial
-        (M1)."""
-        return [mark_to_item(m) for m in self.pending]
+        (M1). A password PDF's base is a digest (B3)."""
+        return [mark_to_item(m, self.history.password) for m in self.pending]
 
     def _load_pending(self):
-        """Take them back after a reload, and restore the modified state
-        with them: a dot that disappears is a claim that the work is
-        saved."""
+        """Take the marks back after a reload, a hand-over, a reopen or a
+        restart, and the modified state with them: a dot that disappears
+        is a claim that the work is saved.
+
+        The history first: carried in memory (a plugin reload, an heir),
+        else the view's key when its FINGERPRINT matches the pending list
+        and the dot key it was written with; a stale or bad one is dropped
+        with a line, and the pending list rebuilds one step per op, the
+        save point unreachable when the dot key wanted the dot (9.4, D7).
+        `marks_verified` is False until the first read (5.1)."""
         if not self.view.is_valid():
             return
-        raw = self.view.settings().get("pdf_pane_pending") or []
-        restored = []
-        old = 0
-        # The op a sync line taken at a hand-over names (take_sync_lines).
-        named_at = self._save_line_at
-        for index, item in enumerate(raw):
+        own = self.view.settings()
+        raw = own.get("pdf_pane_pending") or []
+        dot = own.get("pdf_pane_dot")
+        name = os.path.basename(self.path)
+        loaded = self._carried_history
+        self._carried_history = None
+        memory = _HEIR_MEMORY.pop(self.view.id(), None)
+        if loaded is None and memory is not None:
             try:
-                mark = mark_from_item(item)
-            except (KeyError, TypeError, ValueError) as e:
-                debug("dropping an unreadable pending annotation: %s" % e)
-                continue
-            if mark.op == "add":
-                # An old item (before this build) has no serial: it gets
-                # one, and is an addition as before (M11).
-                if not mark.annot.serial:
-                    mark.annot.serial = uuid.uuid4().hex
-            elif not mark.annot.obj:
-                # An old edit or removal names a saved mark by nothing that
-                # identifies it (M11): orphaned at load, its text kept in
-                # the console. Matching it by its old key -- contents and
-                # the first rect -- is the third key that deleted the wrong
-                # mark (round 1).
-                old += 1
-                print("PdfPane: not written (made by an older PdfPane, "
-                      "which named marks by their text): %s on page %d%s"
-                      % (mark.annot.kind, mark.annot.page + 1,
-                         " -- your text: %s" % json.dumps(mark.text or "")
-                         if mark.op == "note" else ""))
-                continue
-            restored.append(mark)
-            if index == named_at:
-                self.save_line_mark = mark
-        if old:
-            self._set_sync_status(
-                "PdfPane: %d unsaved change(s) from an older PdfPane cannot "
-                "be applied -- the console lists them" % old)
+                loaded = history.History.load(memory)
+            except (ValueError, KeyError, TypeError):
+                loaded = None
+        if loaded is None:
+            blob = own.get("pdf_pane_history")
+            if blob:
+                try:
+                    if blob.get("fingerprint") != history.fingerprint(raw,
+                                                                       dot):
+                        raise ValueError("it does not match the unsaved "
+                                         "list it was written with")
+                    loaded = history.History.load(blob)
+                except (ValueError, KeyError, TypeError, AttributeError) as e:
+                    print("PdfPane: the undo history of %s was dropped (%s); "
+                          "its unsaved changes are kept" % (name, e))
+                    loaded = None
+        if loaded is not None and sorted(
+                str(item.get("mid")) for item in raw) != sorted(
+                str(e.mid) for e in loaded.pending_entries()):
+            # The pending list is the work: a history that does not hold
+            # the same unsaved changes (an older PdfPane's mirror, a write
+            # behind PdfPane's back) is dropped, never the list.
+            print("PdfPane: the undo history of %s was dropped (it does not "
+                  "hold the unsaved list); its unsaved changes are kept"
+                  % name)
+            loaded = None
+        if loaded is None:
+            loaded = self._history_from_items(raw, dot)
+        loaded.password = self.password is not None or loaded.password
         before = {mark.annot.page for mark in self.pending}
-        self._drawn_here(restored + self.undone)
-        self.pending = restored
-        # Their pages' bands are baked into the html, and _loaded runs this
-        # after its first push: drop those memos and redraw, as every other
-        # writer of `pending` does. Master's activation dropped every memo
-        # and hid the missing drop after the first tab switch; since an
-        # activation keeps the memo (refresh_placeholder), it would show
-        # only with the page's next raster.
-        pages = before | {mark.annot.page for mark in restored}
+        self.history = loaded
+        self.marks_verified = False
+        self._derive()
+        self._drawn_here(self.pending)
+        named = self._save_line_key
+        if named is not None:
+            self.save_line_key = named
+            self._save_line_key = None
+        pages = before | {mark.annot.page for mark in self.pending}
         if pages:
             self.repaint_pages(pages)
-        if restored:
-            self.view.set_scratch(False)
-            debug("restored %d pending annotation(s)" % len(restored))
+        self._save_pending()
+        if self.pending:
+            debug("restored %d pending annotation(s)" % len(self.pending))
 
     def text_of(self, annot):
         """What an annotation says, counting an edit not yet saved.
@@ -11569,12 +12368,13 @@ class Viewer:
         back prefilled, and the test for whether it has anything to say at
         all. Reported from the editor -- an edited note went on showing the
         old text everywhere until a save, which is the package telling the
-        reader their edit did not happen. The edit is found by the mark's
-        object number (M10, K7); a hidden one shows nothing (M3).
+        reader their edit did not happen. The edit -- a typed text or an
+        earlier one to restore -- is found by the mark's object number (M10,
+        K7); a hidden one shows nothing (M3).
         """
         if annot.obj:
             for mark in self.pending:
-                if mark.op == "note" and not mark.stale \
+                if mark.op in ("note", "restore") and not mark.stale \
                         and mark.annot.obj == annot.obj:
                     return mark.text or ""
         return annot.contents or ""
@@ -11592,7 +12392,8 @@ class Viewer:
         that exists only in the pending list is still a mark they can see,
         and leaving it out meant the menu offered to "add a note here" over
         a note that was plainly there, and offered no way to remove it.
-        Reported from the editor, 2026-08-27.
+        Reported from the editor, 2026-08-27. A mark a save puts back (a
+        pending relink) is found as a pending addition is (1.3).
 
         Last wins, as with links: the later of two overlapping ones is the
         more specific, and a note left on top of a highlight is the thing
@@ -11610,7 +12411,7 @@ class Viewer:
             if under(annot) and not self.marked_for_removal(annot):
                 found = annot
         for mark in self.pending:
-            if mark.op == "add" and not mark.stale \
+            if mark.adds and not mark.stale \
                     and mark.annot.page == page and under(mark.annot):
                 found = mark.annot
         return found
@@ -11667,9 +12468,9 @@ class Viewer:
         addition by its serial, else the record it was booked as when it
         was written; a saved mark's current record. None too for a pending
         addition gone stale (M3), or one marked for removal (K8): nothing to
-        edit. A booked record that no longer fits (unfit) is followed to
-        what is under its number now, and the note panel's Enter says what
-        that is (same_mark, unchanged)."""
+        edit. A booked record is followed to what is under its number now,
+        and the note panel's Enter says what that is (same_mark,
+        unchanged)."""
         if key is None:
             return None
         if key[0] == "serial":
@@ -12305,26 +13106,24 @@ class Viewer:
         that line is still true or false as it was: "ctrl+s to do it" for an
         op still pending, "reloading" while the read runs. So this Viewer,
         the heir's, carries it on instead of erasing it: it continues
-        `old`'s generation and takes the save line's stamp and op, so a
-        save, ctrl+z or Discard here that takes that op off the list takes
-        the line down (drop_false_save_line) as on a tab with no hand-over,
-        and a newer line is never taken down; `old`'s own expiry and its
-        Reload's answer (its read runs on, and its answer comes to `old`)
-        go on to here (clear_sync_status). The op is found in this Viewer's
-        list by its index in the mirror the heir was handed (_give_keys:
-        `old`'s list, in order), once _load_pending reads it. Remove's undo
-        stamp (`mark_line_gen`) is not taken: the heir has no undo history
-        of `old`'s, and undo's clear by it takes down a line still true
-        (the review's F3). Only while this Viewer has written no line of
-        its own: one it wrote is on the heir already, in its own numbering.
+        `old`'s generation and takes the save line's stamp and the key of
+        the op it names (mark id, effect: the better undo 8.2), so a save,
+        ctrl+z or Discard here that takes that op off the list takes the
+        line down (drop_false_save_line) as on a tab with no hand-over, and
+        a newer line is never taken down; and Remove's undo stamp
+        (`mark_line_gen`): the heir has `old`'s history now (9.4), so its
+        ctrl+z of that Remove takes Remove's line down as `old`'s would.
+        `old`'s own expiry and its Reload's answer (its read runs on, and
+        its answer comes to `old`) go on to here (clear_sync_status). Only
+        while this Viewer has written no line of its own: one it wrote is
+        on the heir already, in its own numbering.
         """
         if self.sync_status_gen != 0:
             return
         self.sync_status_gen = old.sync_status_gen
         self.save_line_gen = old.save_line_gen
-        named = old.save_line_mark
-        self._save_line_at = next((index for index, mark in enumerate(
-            old.pending) if mark is named), None)
+        self.mark_line_gen = old.mark_line_gen
+        self.save_line_key = self._save_line_key = old.save_line_key
         old._sync_heir = self
 
     def set_find_status(self, text):
@@ -12766,7 +13565,8 @@ class Viewer:
             lambda: self._hold_reveal(target, attempt + 1), 60)
 
     def flash_at(self, page, rect):
-        """Mark a forward-search target, briefly.
+        """Mark a forward-search target, briefly -- or an undo step's mark,
+        whose `rect` is a list of rects (8.3).
 
         The page being left is repainted as well as the page being entered.
         Without that, a second forward search within FLASH_MS leaves the
@@ -14262,7 +15062,11 @@ class Viewer:
                                 -area, rect, width_pt, src, href, pad, title))
 
         if self.flash is not None and self.flash[0] == page and self.layout:
-            add([self.flash[1]], self.layout.boxes[page].w_pt,
+            # One rect (a forward search's) or a list (an undo step's, 8.3).
+            rects = self.flash[1]
+            if rects and not isinstance(rects[0], (list, tuple)):
+                rects = [rects]
+            add(list(rects), self.layout.boxes[page].w_pt,
                 palette["flash"],
                 None, rank=BAND_RANK_FLASH)
 
@@ -14534,6 +15338,10 @@ class Viewer:
         # What the warning asks at its end (0.5): the claim before, and the
         # marks a changed file can move or drop.
         self._before_reload = (self.claim, self._marks_to_warn())
+        # A version PdfPane did not write: its marks are verified again by
+        # the read that follows (5.1); the bubble goes (8.4).
+        self.marks_verified = False
+        self.clear_bubble()
         for place in self.live_places():
             place.hold_anchor(place.reader_anchor())
         # Keep the old pages (his decision 2026-12-01): what the pages near
@@ -14643,25 +15451,27 @@ class Viewer:
 
     def take_carry(self, carry):
         """What the generation before this one held for this tab, taken by
-        its next Viewer (C-9', C-13, C-7): its undo and redo, the stale set,
-        the unconfirmed set (undo-edit), its search. Each field on its own:
-        one that cannot be read is dropped with a line, and the others are
-        taken."""
+        its next Viewer (C-9', C-13, C-7): its history (the better undo
+        9.4 -- the memory-only parts too when the reload was vouched), its
+        search. Each field on its own: one that cannot be read is dropped
+        with a line, and the others are taken."""
         for field, take in (
-                ("undone", lambda items: [mark_from_item(i) for i in items]),
-                ("made", lambda items: [annot_from_item(i) for i in items]),
-                ("unfit", lambda items: {tuple(i) for i in items}),
-                ("unconfirmed", lambda items: {tuple(i) for i in items}),
+                ("history", history.History.load),
+                ("history_mem", history.History.load),
                 ("query", lambda query: query),
                 ("flags", lambda flags: pdftext.Flags(*flags)
                  if flags else None)):
-            if field not in carry:
+            if field not in carry or carry[field] is None:
                 continue
             try:
                 value = take(carry[field])
             except Exception as e:
                 print("PdfPane: the reload's %s of %s was dropped (%s)"
                       % (field, os.path.basename(self.path), e))
+                continue
+            if field.startswith("history"):
+                if field == "history_mem" or self._carried_history is None:
+                    self._carried_history = value
                 continue
             setattr(self, {"query": "last_query",
                            "flags": "last_flags"}.get(field, field), value)
@@ -16289,11 +17099,11 @@ def prepare_view(view, path):
         s.set(key, value)
     # Y: every view of the buffer saves in place from here on (v3.14.2).
     y_everywhere(view)
-    # Scratch unless marks are waiting: a tab that carries them -- a clone
-    # handed the document by a closing original (hand_over), a restored tab
-    # -- must ask before it closes, and _load_pending only says so once the
-    # load is done.
-    view.set_scratch(not s.get("pdf_pane_pending"))
+    # Scratch unless the dot is wanted (wants_dot, 4.1): a tab that carries
+    # marks or a position off its save point -- a clone handed the document
+    # by a closing original (hand_over), a restored tab -- must ask before
+    # it closes, and _load_pending only says so once the load is done.
+    view.set_scratch(not wants_dot(view))
     # OURS, not Plain Text. It dimmed the page-number lines until they went
     # empty on 2026-09-13; now it scopes the host line's folded suffix, the
     # text the native find panel searches (set_suffix), so a colour scheme
@@ -17359,7 +18169,7 @@ def keep_dirty(view):
     viewer = for_view(view)
     if viewer is not None and viewer.layout is not None:
         return
-    if not unwritten(view):
+    if not wants_dot(view):
         return
     view.set_scratch(False)
     # ONLY A CLEAN BUFFER IS EDITED. A dirty one already says what K0 says,
@@ -17907,11 +18717,14 @@ def judge_restored(view):
         return False
     seen(view)
     s = view.settings()
-    if not s.get("pdf_pane_path") or not s.get("pdf_pane_pending"):
+    if not s.get("pdf_pane_path") or not wants_dot(view):
         return False
     if view.is_dirty() or not read_from_file(view):
         return False
-    s.erase("pdf_pane_pending")
+    # Sublime dropped the unsaved state: the list, the dot key and the
+    # history go with it (4.2).
+    for key in ("pdf_pane_pending", "pdf_pane_dot", "pdf_pane_history"):
+        s.erase(key)
     clear_save_status(view)
     view.set_scratch(True)
     print("PdfPane: %s came back without its unsaved state (Sublime asked "
@@ -17936,8 +18749,10 @@ def keep_marked_dirty(view):
     it reads dirty, so no snapshot Sublime takes can hold it clean with a
     list. A tab that already reads dirty is left alone; a clean one (just
     after a save, before the put-back's repair) gets one change Sublime
-    counts, which leaves its text as it was (pdf_pane_touch)."""
-    if not view.is_valid() or not unwritten(view):
+    counts, which leaves its text as it was (pdf_pane_touch). "Holds
+    marks" is the dot's one predicate (wants_dot, 4.1): a tab dirty with
+    nothing to write is held dirty too."""
+    if not view.is_valid() or not wants_dot(view):
         return
     if reading_back(view):
         # A save of the buffer is open, or (dormant under F1, a buffer set
@@ -18531,6 +19346,23 @@ def read_back_closed(view):
         _reading.pop(view.buffer_id(), None)
 
 
+def wants_dot(view):
+    """THE ONE PREDICATE of the dot (the better undo, D2, 4.1), on the
+    small key `pdf_pane_dot` ({at, saved_at, pending}) every change writes
+    synchronously: a save point unreachable, a position off it, or
+    anything pending. Every save gate and every set_scratch site of a keyed
+    tab asks it -- but the reload gate, which stays on unwritten (B1: a
+    tab dirty with nothing to write reloads without asking). Marks held
+    (unwritten: the Viewer's list or the mirror) want it always, the key
+    written yet or not (an older PdfPane's tab has none)."""
+    if not view.is_valid():
+        return False
+    dot = view.settings().get("pdf_pane_dot")
+    if not isinstance(dot, dict):
+        return bool(unwritten(view))
+    return history.dot_wanted(dot) or bool(unwritten(view))
+
+
 def unwritten(view):
     """How many marks this tab holds that are not in the file: the larger
     of the Viewer's pending list and the view's mirror of it. A tab with
@@ -18927,11 +19759,29 @@ def _give_keys(heir, path, settings, viewer):
         if value is not None:
             keys.set(key, value)
     if viewer is not None and viewer.layout is not None:
-        keys.set("pdf_pane_pending", viewer.pending_items())
+        # The history from the Viewer in memory (the better undo 9.4),
+        # written once with the dot key and the pending list it is
+        # fingerprinted with; a password PDF's texts and snapshots go to an
+        # heir in this process alone (_HEIR_MEMORY, 9.2).
+        items = viewer.pending_items()
+        dot = viewer.history.dot()
+        keys.set("pdf_pane_pending", items)
+        keys.set("pdf_pane_dot", dot)
+        keys.set("pdf_pane_history", viewer._history_blob(items, dot))
+        if viewer.history.password and hasattr(heir, "id"):
+            _HEIR_MEMORY[heir.id()] = viewer.history.dump(memory_only=False)
     else:
-        keys.set("pdf_pane_pending", list(
-            (settings.get("pdf_pane_pending") if settings is not None
-             else None) or []))
+        for key in ("pdf_pane_pending", "pdf_pane_dot", "pdf_pane_history"):
+            value = settings.get(key) if settings is not None else None
+            if key == "pdf_pane_pending":
+                value = list(value or [])
+            if value is not None:
+                keys.set(key, value)
+
+
+#: A password PDF's history whole, for the heir a hand-over in this process
+#: made, by its view id (9.2): taken by the heir's first Viewer.
+_HEIR_MEMORY = {}
 
 
 class _Keys(dict):
@@ -20596,7 +21446,7 @@ def _require_plain(value, where):
 #: change of shape without a bump fails there. A load that finds another
 #: number drops the hand-over with one line (boot.py): the password is asked
 #: and the undo is lost, as at a restart.
-HANDOFF_FORMAT = 6
+HANDOFF_FORMAT = 7
 #: renderer.py as this generation imported it, (mtime_ns, size): what read
 #: the boxes a reload carries, and what discovered its backend (C-5', C-3').
 RENDERER_STAMP = file_state(R.__file__)
@@ -20611,13 +21461,10 @@ _carried = {}
 #: line, and the others still cross (M2': one raise lost all of them).
 _CARRY = (
     ("path", lambda v: v.path),
-    ("undone", lambda v: [mark_to_item(m) for m in v.undone]),
-    ("made", lambda v: [annot_to_item(a) for a in v.made]),
-    ("unfit", lambda v: [list(i) for i in v.unfit if i is not None]),
-    # What PdfPane never confirmed of its last save (undo-edit, U1-2, F4):
-    # ctrl+z claims nothing about those marks after a reload either.
-    ("unconfirmed", lambda v: [list(i) for i in v.unconfirmed
-                               if i is not None]),
+    # The history (the better undo, 9.4): steps, position, save point, the
+    # mark table with its `fits`, `unconfirmed`, causes and own-write
+    # counters -- a password PDF's without its texts and snapshots (9.2).
+    ("history", lambda v: v.history.dump()),
     # Each box with its transform last (PageBox's sixth argument, R-RECT).
     ("boxes", lambda v: [list(b.as_tuple()) + [list(b.ctm) if b.ctm else None]
                          for b in v.layout.boxes]
@@ -20650,6 +21497,10 @@ _CARRY = (
 #: (his S-7 answer, 2026-10-18).
 _CARRY_VOUCHED = (
     ("password", lambda v: v.password),
+    # A password PDF's history whole: its texts and snapshots live in
+    # memory and cross a vouched reload as the password does (9.2).
+    ("history_mem", lambda v: v.history.dump(memory_only=False)
+     if v.history.password else None),
 )
 
 
@@ -20665,6 +21516,7 @@ def carry_out(vouched=False):
         carry = dict(carry)
         if not vouched:
             carry.pop("password", None)
+            carry.pop("history_mem", None)
         out[view_id] = carry
     for view_id, viewer in list(VIEWERS.items()):
         if sleeping(viewer):
@@ -20675,6 +21527,7 @@ def carry_out(vouched=False):
                 held = dict(held)
                 if not vouched:
                     held.pop("password", None)
+                    held.pop("history_mem", None)
                 out[view_id] = held
             continue
         carry = out[view_id] = {}

@@ -1313,17 +1313,18 @@ stub `open_dialog`), and the reopen's windows are the harness's. The rig arms RP
       hold `WinGet\Links` or the versioned folder; and does a restarted Sublime find the new mutool (started from
       the Start menu, not from a shell opened before the upgrade)?
 
-## 25. Undo's keys and Discard's line — new, 2026-12-07
+## 25. Undo's keys and Discard's line — new, 2026-12-07, its lines the better undo's (2026-12-08)
 
-PLAN, *Undo, the quick three*. Headless only: no harness models Sublime's key dispatch.
+PLAN, *Undo, the quick three*, and *The better undo*. Headless only: no harness models Sublime's key dispatch.
 
 - [ ] **The redo keys in your Sublime**: in a PDF tab, highlight a word, ctrl+z, then ctrl+shift+z. **Looks
-      like:** the highlight comes back, the bar says "PdfPane: put back one highlight"; ctrl+shift+z again says
-      "PdfPane: nothing to redo". Then the same with ctrl+u / ctrl+shift+u. In a plain text file the keys are
-      Sublime's own as before.
+      like:** the highlight comes back, the bar says "PdfPane: put back the highlight -- not saved yet -- ctrl+z to
+      undo"; ctrl+shift+z again says "PdfPane: nothing to redo". Then the same with ctrl+u / ctrl+shift+u. In a
+      plain text file the keys are Sublime's own as before.
 - [ ] **Discard's dialog**: two highlights, right-click > *Discard 2 unsaved changes*. **Looks like:** the box says
-      "ctrl+y puts them back, one per press, until your next change or Save As (ctrl+z counts as a
-      change)."; after Discard the bar says "ctrl+y puts them back", and two ctrl+y bring both back.
+      "Discard 2 unsaved change(s)? ... ctrl+z brings back what still fits it."; after Discard the bar says
+      "discarded 2 unsaved change(s) -- ctrl+z brings back what still fits X", the tab is clean, one ctrl+z brings
+      both back, ctrl+y discards them again.
 
 ## 26. Show this line in main.pdf — new, 2026-12-07
 
@@ -1414,6 +1415,27 @@ folder with `.git`, `main.tex` (`\documentclass{report}`, `\include{chapters/ch1
       anchor rule holds under either order (the project file's folder only when the value IS the project's).
 - RQ-F6 (a Windows synctex's Input spelling and matching) and RQ-F8 (a look's read during a Windows TeX's sidecar
   replace) go with the Windows-TeX question, N2 (section 26).
+
+## 28. The better undo: the bubble and the reveal — new, 2026-12-08
+
+PLAN, *The better undo* (design `~/.claude-scratch/pdfpane/undo/design.md` rev 4). The rows carry the file half;
+these are your eye (RQ6') and the rig's ASSUMED answers.
+
+- [ ] **RQ6', the bubble**: a saved note, edit its text, ctrl+s, ctrl+z. **Looks like:** the page comes into sight,
+      the note flashes, and beside it (right, else left) a box with the scheme's background and a faint border holds
+      the note's earlier text in at most four lines, gone after about 4 s or at the next key; the keyboard stays in
+      the tab (a second ctrl+z moves at once). Then the same in a light scheme, with the page appearance inverted,
+      in a Split View clone (both views show it), and on a page narrower than 70 px (no box, the bar line only).
+- [ ] **D6, every step**: a highlight far down the document, scroll to the top, ctrl+z. **Looks like:** the view
+      goes to it as a forward search does and it flashes; a refused ctrl+z (its note changed by another program)
+      flashes the refusing note.
+- [ ] **The dot with nothing to write**: highlight a word, Remove it. **Looks like:** the tab keeps its dot; ctrl+s
+      says "X already holds all of this -- nothing to write" and the dot goes; the close box asks "Save changes?".
+- [ ] **RQ7's visual half**: pending marks and a history, then a recompile. **Looks like:** the marks that still fit
+      stay drawn; ctrl+z on a mark the recompile took says why and moves nothing.
+- [ ] [dev rig] **RQ1, RQ2, RQ4, RQ8 (ASSUMED in the design)**: Edit > Undo's caption stays "Undo Pdf Pane
+      Replace"; with hot_exit off and open files remembered a clean PdfPane tab comes back read from the file; a new
+      edit after undoing past the save point is dirty until saved; after a restart Edit > Redo may read "Repeat ...".
 
 ## 7. Before release (M5), and only then
 

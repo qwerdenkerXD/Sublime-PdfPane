@@ -2764,12 +2764,14 @@ class TestTheSaveNet(unittest.TestCase):
             code = _code(self.VIEWER[name])
             self.assertIsNone(re.search(r"\bis annot\b|\bannot is "
                                         r"(?!None|not None)", code), name)
-        for name in ("Viewer.note_annotation", "Viewer.remove_annotation",
-                     "Viewer.undo_mark"):
-            code = _code(self.VIEWER[name])
-            self.assertIn("base=savenet.note_text(annot.contents)", code,
-                          name)
-            self.assertNotIn("base=self.text_of", code, name)
+        # The better undo (1.3): every op's base is the file state the
+        # history holds -- a mark first met is tracked with the read
+        # record's contents, never text_of.
+        code = _code(self.VIEWER["Viewer._mid"])
+        self.assertIn("savenet.note_text(annot.contents)", code)
+        for name in ("Viewer.remove_annotation", "Viewer._mid",
+                     "Viewer._op_of"):
+            self.assertNotIn("self.text_of", _code(self.VIEWER[name]), name)
         run = self.PDFPANE["PdfPaneNoteHereCommand.run"]
         done = [n for n in ast.walk(run) if isinstance(n, ast.FunctionDef)
                 and n.name == "done"][0]
@@ -3608,7 +3610,7 @@ class TestTheKeptTab(unittest.TestCase):
         self.assertIn("seen", _refs(self.VIEWER["prepare_view"]))
 
     def test_k0_reaches_loaded_tabs_where_sublime_calls_a_buffer_saved(self):
-        self.assertTrue({"Viewer._save_pending",
+        self.assertTrue({"Viewer.show_dot",
                          "PdfPaneListener._finish",
                          "PdfPaneListener._copy_not_over",
                          "PdfPaneListener._save_as_left",
@@ -4537,7 +4539,22 @@ class TestTheHandOff(unittest.TestCase):
         "vouched": ["password"],
         "mark": ["page", "kind", "rects", "contents", "colour", "author",
                  "when", "obj", "record", "place", "serial", "op", "text",
-                 "base", "stale", "unsure"]}}
+                 "base", "stale", "unsure"]},
+
+        # The better undo (design rev 4, 9.4): the history crosses whole
+        # ("history"; a password PDF's texts "history_mem", vouched only);
+        # `undone`, `made`, `unfit`, `unconfirmed` live inside it. A mark
+        # carries its history id.
+        7: {
+            "parts": ["views", "closed", "matches", "kept", "fallback",
+                      "reading", "backend"],
+            "tab": ["path", "history", "boxes", "stamp", "claim",
+                    "claim_gen", "disk", "built", "password_needed",
+                    "renderer", "warning", "no_eof", "query", "flags"],
+            "vouched": ["password", "history_mem"],
+            "mark": ["page", "kind", "rects", "contents", "colour",
+                     "author", "when", "obj", "record", "place", "serial",
+                     "op", "text", "base", "stale", "unsure", "mid"]}}
 
     def fields(self, name):
         return [ast.literal_eval(entry.elts[0])
@@ -4565,16 +4582,16 @@ class TestTheHandOff(unittest.TestCase):
     def test_the_mirror_and_the_carry_share_one_mark_form(self):
         """C-13 (DRY): pending_items and _load_pending, and the carry's
         undone and made."""
-        self.assertIn("mark_to_item(m)",
+        self.assertIn("mark_to_item(m, ",
                       _code(self.VIEWER["Viewer.pending_items"]))
+        # The better undo (9.4): a bad mirror's history is rebuilt from
+        # the mirror's own form; the carry is the history's dump.
         self.assertIn("mark_from_item(item)",
-                      _code(self.VIEWER["Viewer._load_pending"]))
+                      _code(self.VIEWER["Viewer._history_from_items"]))
         carry = ast.unparse(_module_assign("viewer.py", "_CARRY"))
-        self.assertIn("mark_to_item(m)", carry)
-        self.assertIn("annot_to_item(a)", carry)
+        self.assertIn("v.history.dump()", carry)
         take = _code(self.VIEWER["Viewer.take_carry"])
-        self.assertIn("mark_from_item(i)", take)
-        self.assertIn("annot_from_item(i)", take)
+        self.assertIn("history.History.load", take)
 
     def test_the_password_only_across_a_vouched_reload(self):
         """His S-7 answer: never held while PdfPane is off -- not in this
@@ -4925,6 +4942,8 @@ class TestNoNewTimers(unittest.TestCase):
 
     #: 38ce9b6's, counted 2026-10-26 (host.py's wrappers pass a delay on).
     SITES = {("findui.py", "TYPE_MS"): 2, ("pdfpane.py", "50"): 1,
+             # The undo bubble's time (the better undo 8.4, C14).
+             ("viewer.py", "ms"): 1,
              ("printing.py", "1000"): 1, ("selfcheck.py", "16"): 2,
              ("selfcheck.py", "300"): 1, ("selfcheck.py", "400"): 1,
              ("selfcheck.py", "SETTLE_MS"): 8, ("viewer.py", "50"): 1,
@@ -5328,6 +5347,11 @@ STATE = {
                # What save_places writes besides the places: findpdf's
                # touches, registered at that generation's import.
                "PLACES_HOOKS": "restart",
+
+               # The better undo: a password PDF's history for an heir of
+               # this process (taken at its first load), and an empty run's
+               # `sent`.
+               "_HEIR_MEMORY": "restart", "_NOTHING_SENT": "constant",
                # The page appearance (hue rev3): a new generation starts
                # with no preview, says an old key and an unknown value once
                # again, and reads the choice afresh; `_confirmed` is Enter's
@@ -5432,6 +5456,68 @@ STATE = {
                # nothing crosses.
                "_FORWARD": "restart", "_forward_gen": "restart"},
 }
+
+
+def _method_source(name, cls, method):
+    """The source of `cls.method` in core/`name`."""
+    text = _read(name)
+    for node in ast.walk(ast.parse(text)):
+        if isinstance(node, ast.ClassDef) and node.name == cls:
+            for item in node.body:
+                if isinstance(item, ast.FunctionDef) and item.name == method:
+                    return ast.get_source_segment(text, item)
+    raise AssertionError("no %s.%s in %s" % (cls, method, name))
+
+
+class TestTheDotIsOnePredicate(unittest.TestCase):
+    """The better undo (design rev 4, 4.1-4.2): the dot is wants_dot, on
+    the small key every change writes; every save gate asks it but the
+    reload gate (B1)."""
+
+    def functions_with(self, name, needle):
+        """The functions of core/`name` whose own lines (not a nested
+        function's) hold `needle`."""
+        text = _read(name)
+        lines = text.split("\n")
+        owner = {}
+        for node in ast.walk(ast.parse(text)):
+            if isinstance(node, ast.FunctionDef):
+                for line in range(node.lineno, node.end_lineno + 1):
+                    # The innermost function wins: walk is breadth-first.
+                    owner[line] = node.name
+        return {owner.get(i + 1) for i, line in enumerate(lines)
+                if needle in line and not line.lstrip().startswith("#")}
+
+    def test_a_keyed_tab_is_made_dirty_only_at_show_dot_and_the_key_sites(
+            self):
+        """set_scratch(False) on a keyed tab: K0 (keep_marked_dirty, which
+        Viewer.show_dot calls) and the put-back's repair (keep_dirty); in
+        pdfpane.py only Sublime's own binary view, which is not a PdfPane
+        tab (4.2)."""
+        self.assertEqual(self.functions_with("viewer.py",
+                                             "set_scratch(False)"),
+                         {"show_dot", "keep_dirty", "keep_marked_dirty"})
+        self.assertEqual(self.functions_with("pdfpane.py",
+                                             "set_scratch(False)"),
+                         {"closed"})
+        self.assertIn("keep_marked_dirty(self.view)",
+                      _method_source("viewer.py", "Viewer", "show_dot"))
+
+    def test_both_save_gates_read_the_same_predicate(self):
+        """The refuse command runs `save` when the dot is wanted, and the
+        hook stands aside for exactly that, so the command's save is never
+        refused back into itself (4.4)."""
+        command = _method_source("pdfpane.py", "PdfPaneRefuseSaveCommand",
+                                 "run")
+        hook = _method_source("pdfpane.py", "PdfPaneListener",
+                              "_refuse_save")
+        self.assertIn("V.wants_dot(view)", command)
+        self.assertIn("V.wants_dot(view)", hook)
+
+    def test_the_reload_gate_stays_on_pending_marks(self):
+        asks = _method_source("viewer.py", "Viewer", "asks_first")
+        self.assertIn("unwritten(self.view)", asks)
+        self.assertNotIn("wants_dot", asks.split('"""')[-1])
 
 
 class TestEveryStateIsClassified(unittest.TestCase):

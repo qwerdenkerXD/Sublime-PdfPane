@@ -721,25 +721,21 @@ SAVE_AS_SAID = {
 # not there).
 TIMED_OUT = ("cannot tell", "gone", "may be damaged", "timed out")
 
-def wrote_line(name, wrote, removed):
-    """A save's line for what it did to `name`: `wrote` annotations added
-    or edited, `removed` taken out. A save that only removed said "wrote 1
-    annotation(s)" (the undo rig, P26, Q14): it says "removed" now, and a
-    save that did both says both."""
-    if removed and not wrote:
-        return "PdfPane: removed %d annotation(s) from %s" % (removed, name)
-    line = "PdfPane: wrote %d annotation(s) into %s" % (wrote, name)
-    return line + (" and removed %d" % removed if removed else "")
-
-
-def copy_marks(wrote, removed):
+def copy_marks(wrote, removed, put_back=0, restored=0):
     """What a Save As's line says its copy got (" with 2 mark(s)"): ""
-    for nothing, and the removals as removals, as wrote_line says them."""
-    if removed and not wrote:
-        return " with %d mark(s) removed" % removed
+    for nothing, and each effect by its name, as the save's line says them
+    (history.save_line; the better undo 4.6)."""
+    parts = []
+    if wrote:
+        parts.append("%d mark(s)" % wrote)
     if removed:
-        return " with %d mark(s), %d removed" % (wrote, removed)
-    return " with %d mark(s)" % wrote if wrote else ""
+        parts.append("%d removed" % removed if wrote or put_back or restored
+                     else "%d mark(s) removed" % removed)
+    if put_back:
+        parts.append("%d put back" % put_back)
+    if restored:
+        parts.append("%d note(s) restored" % restored)
+    return " with " + ", ".join(parts) if parts else ""
 
 
 def discard_caption(n):

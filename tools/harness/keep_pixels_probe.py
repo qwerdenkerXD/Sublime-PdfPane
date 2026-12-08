@@ -507,7 +507,10 @@ try:
     check("H5 its first row says the page is being redrawn",
           not is_old or (waited and row and row.startswith("Redrawing")),
           "%r (indexed and scanned: %s)" % (row, waited))
-    v.pending.remove(mark)
+    # Planted, not made: any derivation since (the better undo) already
+    # dropped it from the list.
+    if mark in v.pending:
+        v.pending.remove(mark)
     v._html.pop(page, None)
     v.flash = None
     backend.render = real_render

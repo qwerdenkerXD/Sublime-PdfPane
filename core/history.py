@@ -197,7 +197,7 @@ def effect_of(file, shown):
     if k == "unknown":
         return "never"                  # 1.4.2 refuses every move to it
     if k == "linked":
-        if "intent" in shown:
+        if "intent" in shown or "intent#" in shown:
             return "note"
         if "snap" in shown:
             return "nothing" if shown["snap"] == file.get("snap") \
@@ -207,7 +207,7 @@ def effect_of(file, shown):
         return "nothing" if shown == file_shown(file) else "restore"
     # unlinked
     u = file["u"]
-    if "intent" in shown:
+    if "intent" in shown or "intent#" in shown:
         return "relink+note"
     if "snap" in shown and shown["snap"] == u.get("snap"):
         return "relink"
@@ -498,6 +498,8 @@ class History:
             else "nothing"
         if sent_unsure and move.direction == UNDO:
             move.unsure.add(e.mid)
+        if result == "add" and to is not None and "intent#" in to:
+            return Refusal("password restart")
         if result not in WRITE_EFFECTS:
             return None
         # 1.4.2: the FILE RULES, for a write to a written mark.
@@ -506,13 +508,20 @@ class History:
         if move.direction == REDO and self._redo_was_unsure(e, to) \
                 and not e.fits:
             return Refusal("unsure redo")
-        if result.startswith("relink"):
-            if e.uv is not None and e.uv != "ok":
-                return Refusal("relink", e.uv)
-        elif not e.fits:
-            return Refusal("unfit", e.cause)
+        # A save of the mark never confirmed: said before any fit, which
+        # PdfPane's own unconfirmed write may explain (AC8: no cause PdfPane
+        # did not observe).
         if e.unconfirmed:
             return Refusal("unconfirmed")
+        if result.startswith("relink"):
+            if e.uv is not None and e.uv != "ok":
+                return Refusal("relink", (e.uv, e.cause))
+        elif not e.fits:
+            return Refusal("unfit", e.cause)
+        if to is not None and ("intent#" in to or "read#" in to):
+            # A text a password PDF kept in memory only, gone with a
+            # restart (D3).
+            return Refusal("password restart")
         op = "remove" if result == "remove" else "note"
         line = facts.locked(e, op)
         if line:
@@ -584,6 +593,13 @@ class History:
 
     def pending_count(self):
         return len(self.pending_entries())
+
+    def untracked_count(self):
+        """Pending entries no step holds: changes older than what the
+        history keeps (the cap) or a bad mirror's -- what ctrl+z at the
+        start cannot reach (8.2's start line with a count)."""
+        used = {m[0] for step in self.steps for m in step["marks"]}
+        return sum(1 for e in self.pending_entries() if e.mid not in used)
 
     # -- the dot (4) -------------------------------------------------------
 
@@ -684,9 +700,12 @@ class History:
     def cap(self, size=None):
         """Past the soft cap the oldest steps go, shifting `at` and
         `saved_at`; a save point that would go becomes None (B11). `size`
-        measures the dumped history (tests pass their own). Returns how
-        many steps went."""
-        size = size or (lambda h: len(json.dumps(h.dump())))
+        measures what the steps hold -- the steps and the snapshot store,
+        the part dropping steps frees (steps_size; tests pass their own):
+        the table's pending entries are the pending list's, which no cap
+        may drop, so a dump they fill past the soft cap would otherwise
+        cost every step and free nothing. Returns how many steps went."""
+        size = size or steps_size
         went = 0
         while self.steps and (len(self.steps) > CAP_STEPS
                               or size(self) > CAP_SOFT_BYTES):
@@ -714,15 +733,27 @@ class History:
         for mid, e in self.table.items():
             d = e.to_json()
             if stripped:
-                d = _strip_texts(d)
-                if mid.startswith("o:") and d.get("item"):
-                    # The document's own text; a mark of his keeps what he
-                    # typed, as pdf_pane_pending does (D3).
+                # His typed text stays only where it is still to be
+                # written (as pdf_pane_pending holds it, D3); a written one
+                # is the document's text now.
+                keep = not e.settled() and e.shown is not None and \
+                    "intent" in e.shown
+                d = _strip_texts(d, keep_intent=keep)
+                if d.get("item"):
                     d["item"] = dict(d["item"], contents="")
             table[mid] = d
         steps = self.steps
         if stripped:
-            steps = [_strip_texts(s) for s in steps]
+            # A typed text kept on its entry (pending) is kept where the
+            # steps hold it too, so the states still compare equal.
+            kept = {(mid, e.shown["intent"]) for mid, e in self.table.items()
+                    if not e.settled() and e.shown is not None
+                    and "intent" in e.shown}
+            steps = [{"kind": s["kind"], "marks": [
+                [m] + [state if state is not None and "intent" in state
+                       and (m, state["intent"]) in kept
+                       else _strip_texts(state) for state in (b, a)]
+                for m, b, a in s["marks"]]} for s in steps]
         return {"format": FORMAT, "at": self.at, "saved_at": self.saved_at,
                 "steps": steps, "table": table, "snaps": snaps,
                 "own": dict(self.own),
@@ -768,9 +799,10 @@ def text_digest(text):
     return hashlib.sha256((text or "").encode("utf-8")).hexdigest()
 
 
-def _strip_texts(d):
-    """A dump part without the document's texts: read texts and file
-    texts as digests ("read#", "text#"). His typed intents stay (D3)."""
+def _strip_texts(d, keep_intent=False):
+    """A dump part without the document's texts: read texts, file texts
+    and typed texts as digests ("read#", "text#", "intent#"); an entry's
+    own typed text still to be written stays (`keep_intent`, D3)."""
     if isinstance(d, dict):
         out = {}
         for k, v in d.items():
@@ -778,14 +810,21 @@ def _strip_texts(d):
                 out["read#"] = text_digest(v)
             elif k == "text" and isinstance(v, str):
                 out["text#"] = text_digest(v)
+            elif k == "intent" and isinstance(v, str) and not keep_intent:
+                out["intent#"] = text_digest(v)
             elif k == "item":
                 out[k] = v
             else:
-                out[k] = _strip_texts(v)
+                out[k] = _strip_texts(v, keep_intent)
         return out
     if isinstance(d, list):
-        return [_strip_texts(v) for v in d]
+        return [_strip_texts(v, keep_intent) for v in d]
     return d
+
+
+def steps_size(h):
+    """The bytes of a history's steps and snapshot store, dumped (cap)."""
+    return len(json.dumps(h.steps)) + len(json.dumps(h.snaps))
 
 
 def dot_wanted(dot):
@@ -949,6 +988,10 @@ def refusal_line(direction, refusal, kind, name, again=None):
     if c == "password wait":
         return ("PdfPane: %s needs its password before its marks can be "
                 "read -- %s" % (name, done))
+    if c == "changed since" and refusal.detail == "password restart":
+        # A password PDF's restore pending at the exit (9.2): its mark went
+        # back to the file's state at the first read; its step says D3's.
+        c = "password restart"
     if c == "changed since":
         return ("PdfPane: that %s changed since %s -- %s; older changes "
                 "stay as they are" % (K, cause_clause(refusal.detail), done))
@@ -956,10 +999,11 @@ def refusal_line(direction, refusal, kind, name, again=None):
         return ("PdfPane: that %s no longer fits %s as it reads now %s -- %s"
                 % (K, name, cause_clause(refusal.detail), done))
     if c == "relink":
-        why = str(refusal.detail or "")
-        clause = RELINK_CAUSES.get(why.split(" ")[0],
-                                   CAUSE_UNKNOWN if why.startswith("changed")
-                                   else CAUSE_UNKNOWN)
+        why, cause = refusal.detail if isinstance(refusal.detail, tuple) \
+            else (refusal.detail, None)
+        why = str(why or "")
+        clause = cause_clause(cause) if why.startswith("changed") else \
+            RELINK_CAUSES.get(why.split(" ")[0], CAUSE_UNKNOWN)
         return ("PdfPane: that %s is no longer in %s as PdfPane removed it "
                 "%s -- not put back" % (K, name, clause))
     if c == "over unknown":
