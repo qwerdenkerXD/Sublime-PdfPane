@@ -222,9 +222,9 @@ No other run's timeout changes. Not declared; a row pins it (99218).
   native tool has no WSL scratch): ctrl+s gives L2; Save As lands -- the target unrepaired in 1.23.10, 1.28.5 and
   Poppler, the tab's marks and the new one, x.pdf byte-identical, the tab on the target, clean, the save point at the
   position, the warning gone, every raster dropped, L1 exact, Q1's scan of the byte copy only; nothing left in TEMP.
-- **S2** 99202 (the next ctrl+s appends), **S3** 99203 (ctrl+z of an add and a note edit after it, by number; its
-  "renumbered" arm, `garbage=compact`, must and does orphan), **S4** 99204 (a hard link: L3, no L4), **S4b** 99224 (a
-  byte-equal copy: L4), **S5** 99205 (a 9p target of another size lands, "was not written"), **S5b** 99225 (stat
+- **S2** 99202 (the next ctrl+s appends), **S3** 99203 (ctrl+z of an add and a note edit after it, by number, then
+  ctrl+y of both puts the add back by its number; its "renumbered" arm, `garbage=compact`, must and does orphan),
+  **S4** 99204 (a hard link: L3, no L4), **S4b** 99224 (a byte-equal copy: L4), **S5** 99205 (a 9p target of another size lands, "was not written"), **S5b** 99225 (stat
   raises: L4), **S6** 99206 (over a different file), **S7** = 90029 rewritten (a WSL tab, the Windows 1.28.5: lands,
   one run), **S8** 99208 (AES, both writers, the password kept), **S9** 99209 (a planted failure after the whole
   write: L5, no `-whole`), **S9b** 99229 (ENOSPC: "noroom"), **S10** 99210 (a healthy, a lazy, a no-marks Save As),
@@ -239,7 +239,12 @@ No other run's timeout changes. Not declared; a row pins it (99218).
   `TestWholeGate` and `TestSlowWholeTimeout`.
 - **Changed on purpose:** 9901/9902 (now S1), 90029 (now S7), test_savenet's three "repaired" lines (L2; its length
   93/97 -> 110/116), five wiring tests that pinned write_copy's, attach's and the finish's old shape, and two
-  clone-inventory rows (`Viewer.decide`'s `saving` and `follow_moved` of the keyed view, class T).
+  clone-inventory rows (`Viewer.decide`'s `saving` and `follow_moved` of the keyed view, class T). Harness fakes
+  that held the old shapes, fixed to the real ones: three `write_copy` stubs (savenet_probe 157, 173/176;
+  write_probe) pass its new keywords; save_probe's FakeViewer returns the real five; print_fixture's Window lists its
+  views and its View answers `buffer_id()` (B7's `V.tab_of` asks them; print_probe T15).
+- **Not run to its end:** `test_picture_scan`'s `test_peak_rss_under_200_mb` is stopped by the 1500 MB cap (OOM,
+  rc 143) -- on master fa66fe3 alike, so not this change's; the landing gate's 3G cap is its own.
 
 **Reverts** (`~/.claude-scratch/pdfpane/save-net/repaired-build-work/reverts.py`, one replacement each, the file
 restored after; `PYTHONDONTWRITEBYTECODE=1`, `__pycache__` purged; logs in `reverts/`):
