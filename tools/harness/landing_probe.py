@@ -1916,6 +1916,15 @@ check("SW4b a box past the page's edge: the drawn band's end at the view's "
       and view.x <= paper_end + V.SIDE_SLACK - vw,
       "x %.1f, want %.1f" % (view.x, paper_end - vw))
 
+# A box synctex starts left of the page (negative h): the band is drawn from
+# the paper's left edge, and the landing starts there, not before it.
+v, view = zoomed()
+view.x = 300.0
+forward_to(v, 40, (-40.0, 200.0))
+check("SW4c a box starting left of the page: x at the paper's left",
+      abs(view.x - v.paper_left()) < 0.5,
+      "x %.1f, paper_left %.1f" % (view.x, v.paper_left()))
+
 # In the wait: the sideways x is parked with the landing and taken at the
 # whole (settle's fit_x keeps a wide page's x).
 fresh_store(1)
@@ -1962,6 +1971,218 @@ check("SW6 fit width: x unchanged for each column, at x 0 and 17, y the "
       "upper third", all(was == now and y_ok for was, now, y_ok in seen)
       and v.width <= view.viewport_extent()[0], repr(seen))
 check("SW6 fit width: the sideways rule not asked", not asked, repr(asked))
+
+
+# The landing's x is the band's until something moves the view (round 2 of
+# the review: RV1-RV4, RV7). The resize is the join's: the pane narrows and
+# the poll refits; `resized` runs it as the poll does.
+def resized(v, view, width):
+    view.viewport_extent = lambda: (width, 800.0)
+    for _ in range(4):
+        tick(v, 0.4)
+
+
+def holds_timers(limit=50):
+    """The held reveal's 60 ms timers, one by one."""
+    for _ in range(limit):
+        if not sublime._delayed:
+            break
+        t = min(sublime._delayed)
+        sublime._delayed.remove(t)
+        t[2]()
+        sublime.drain()
+
+
+def in_sight_down(view, v, page):
+    """The band's top inside the view's height (y is the anchor's)."""
+    y = target_of(v, page) + 800.0 / 3.0
+    return view.y <= y <= view.y + view.viewport_extent()[1]
+
+
+# SW7 (RV1): the held reveal on a wide page -- the first y write clamped
+# (Sublime knows a shorter document), then the extent grows: the retry
+# writes the landing's x again, and the band stays the landing's.
+v, view = zoomed()
+vw = view.viewport_extent()[0]
+band = band_of(v, 40, RIGHT_COL)
+view.x = 0.0
+real_extent = view.layout_extent
+view.layout_extent = lambda: (900.0, 5000.0)    # y pinned near the top
+sublime._delayed[:] = []
+forward_to(v, 40, RIGHT_COL)
+first = (view.x, view.y)
+view.y = 0.0
+view.layout_extent = real_extent
+holds_timers()
+check("SW7 the held reveal on a wide page: the retry writes the band's x, "
+      "y the upper third", abs(view.x - (band[1] - vw)) < 0.5
+      and abs(view.y - target_of(v, 40)) < 1.0
+      and v.tab_place.kept_band() is not None,
+      "first %r, now x %.1f y %.0f, want x %.1f, band %r"
+      % (first, view.x, view.y, band[1] - vw, v.tab_place.band))
+
+# SW8 (RV2, RV2b): a refit in the wait, 900 -> 600 and 900 -> 450 before the
+# layout lands: the band in sight across at the width it lands at, inside
+# the across clamp; y the anchor's (as every parked place's), the band in
+# the view's height.
+for width in (600.0, 450.0):
+    fresh_store(1)
+    v, view, _none = loaded(zoom=2.0)
+    tick(v)
+    forward_to(v, 40, RIGHT_COL)
+    resized(v, view, width)
+    view.complete()
+    for _ in range(4):
+        tick(v, 0.4)
+    band = band_of(v, 40, RIGHT_COL)
+    clamp = v.paper_left() + v.width + V.SIDE_SLACK - width
+    check("SW8 a refit in the wait (900 -> %d): the band in sight across, "
+          "inside the across clamp" % width,
+          in_sight(view, band) and view.x <= clamp
+          and in_sight_down(view, v, 40) and flashed(v),
+          "width %d, band %.0f-%.0f, x %.1f..%.1f, clamp %.1f, y %.0f"
+          % (v.width, band[0], band[1], view.x, view.x + width, clamp,
+             view.y))
+
+# SW8c: landed late, then the join's refit to 500: the settle's write is
+# the band's, so the refit puts it back in sight across.
+fresh_store(1)
+v, view, _none = loaded(zoom=2.0)
+tick(v)
+forward_to(v, 40, RIGHT_COL)
+view.complete()
+tick(v)
+settled_x = view.x
+resized(v, view, 500.0)
+band = band_of(v, 40, RIGHT_COL)
+check("SW8c landed late, then the join's refit to 500: the band in sight "
+      "across", in_sight(view, band), "x %.1f -> %.1f..%.1f, band %.0f-%.0f"
+      % (settled_x, view.x, view.x + 500.0, band[0], band[1]))
+
+# SW9 (RV3, RV4): laid, the landing at 900, then the join narrows the pane to
+# 500 and the poll refits: the band put back in sight across, from x 0 and
+# from x 700, for each column (RV4, the extent still 900 at the reveal, is
+# the same road).
+for column, name in ((RIGHT_COL, "right"), (LEFT_COL, "left")):
+    for start in (0.0, 700.0):
+        v, view = zoomed()
+        view.x = start
+        forward_to(v, 40, column)
+        landed_x = view.x
+        resized(v, view, 500.0)
+        band = band_of(v, 40, column)
+        check("SW9 landed at 900, the join's refit to 500 (%s column, from "
+              "x %d): the band in sight across" % (name, start),
+              in_sight(view, band),
+              "x %.1f -> %.1f..%.1f, band %.0f-%.0f, width %d"
+              % (landed_x, view.x, view.x + 500.0, band[0], band[1],
+                 v.width))
+
+# SW9b: two refits in a row (900 -> 700 -> 500): each restore's write is
+# the band's, so the second puts it back too.
+v, view = zoomed()
+view.x = 0.0
+forward_to(v, 40, RIGHT_COL)
+resized(v, view, 700.0)
+resized(v, view, 500.0)
+band = band_of(v, 40, RIGHT_COL)
+check("SW9b two refits after the landing (700, then 500): the band in sight "
+      "across", in_sight(view, band), "x %.1f..%.1f, band %.0f-%.0f"
+      % (view.x, view.x + 500.0, band[0], band[1]))
+
+# SW10 (RV7): the extent already 500 at the reveal, the layout still 900's,
+# then the refit.
+for column, name in ((RIGHT_COL, "right"), (LEFT_COL, "left")):
+    for start in (0.0, 700.0):
+        v, view = zoomed()
+        view.x = start
+        view.viewport_extent = lambda: (500.0, 800.0)
+        forward_to(v, 40, column)
+        landed_x = view.x
+        for _ in range(4):
+            tick(v, 0.4)
+        band = band_of(v, 40, column)
+        check("SW10 the extent 500 at the reveal, the refit after (%s "
+              "column, from x %d): the band in sight across" % (name, start),
+              in_sight(view, band),
+              "x %.1f -> %.1f..%.1f, band %.0f-%.0f, width %d"
+              % (landed_x, view.x, view.x + 500.0, band[0], band[1],
+                 v.width))
+
+
+# SW11, guards: a reader who moved after the landing is never moved by the
+# band -- a wheel across, a wheel down, a key of ours (scroll_by), his zoom.
+# Each against the same road with no band at all: the same x.
+def after_landing(move, band_kept=True):
+    v, view = zoomed()
+    view.x = 0.0
+    forward_to(v, 40, RIGHT_COL)
+    tick(v)
+    if not band_kept:
+        v.tab_place.band = None
+    move(v, view)
+    tick(v)
+    resized(v, view, 500.0)
+    return view.x, view.y
+
+
+def wheel_across(v, view):
+    view.x = 100.0
+
+
+def wheel_down(v, view):
+    view.y += 300.0
+
+
+def key_down(v, view):
+    v.tab_place.scroll_by(40.0)
+
+
+def zoom_in(v, view):
+    v.set_zoom(2.5)
+    sublime.drain()
+
+
+for move, name in ((wheel_across, "a wheel across"),
+                   (wheel_down, "a wheel down"),
+                   (key_down, "a key down (scroll_by)"),
+                   (zoom_in, "his zoom")):
+    got = after_landing(move)
+    control = after_landing(move, band_kept=False)
+    check("SW11 %s after the landing, then the refit: the band not put back "
+          "(x as with no band)" % name, abs(got[0] - control[0]) < 0.5
+          and abs(got[1] - control[1]) < 0.5, "x %.1f, without a band %.1f"
+          % (got[0], control[0]))
+
+# And the band does matter there: the same refit with nothing moved puts it
+# back where the no-band road would not (the guards' control).
+got = after_landing(lambda v, view: None)
+control = after_landing(lambda v, view: None, band_kept=False)
+check("SW11 control: nothing moved, the band's x differs from the no-band "
+      "road's", abs(got[0] - control[0]) > 20.0,
+      "x %.1f, without a band %.1f" % (got[0], control[0]))
+
+
+# SW12, a guard in the wait: a key of his after the parked landing (left,
+# scroll_by across) is a destination of ours -- the settle lands his x, not
+# the band's. Against the same road with no band.
+def key_in_wait(band_kept=True):
+    fresh_store(1)
+    v, view, _none = loaded(zoom=2.0)
+    tick(v)
+    forward_to(v, 40, RIGHT_COL)
+    if not band_kept:
+        v.tab_place.band = None
+    v.tab_place.scroll_by(-400.0, across=True)
+    view.complete()
+    tick(v)
+    return view.x
+
+
+got, control = key_in_wait(), key_in_wait(band_kept=False)
+check("SW12 a key across in the wait after the landing: the settle lands his "
+      "x (as with no band)", abs(got - control) < 0.5,
+      "x %.1f, without a band %.1f" % (got, control))
 
 print("RESULT:", "PASS" if not FAIL else "FAIL -- %s" % ", ".join(FAIL))
 sys.exit(1 if FAIL else 0)

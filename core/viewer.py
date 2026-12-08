@@ -3719,6 +3719,16 @@ class Place:
         # restore that finds the count moved since puts back the newer
         # destination of ours, `last_anchor`, instead.
         self.anchor_at = None
+        # A forward search's band, (page, rect, destinations, position): the
+        # landing's page and rect, the count right after its write and the
+        # position written. While nothing has moved since (kept_band), the
+        # landing's x is the BAND's, not pixels: a settle and a refit's
+        # restore ask shown_across again on the layout they find (RQ6b's
+        # round 2); y stays the anchor's, as every reflow's.
+        # `_band_fresh`: kept_band as keep_anchor read it, before a reflow
+        # moves the view; restore_anchor consumes it.
+        self.band = None
+        self._band_fresh = None
         # Fresh-open landings (design 3, 2.1). `laid`: this view has been a
         # reading of the pages -- its whole extent, the buffer ours, its
         # rows the pages' -- at least once (or its last exit ran); one-way,
@@ -3975,6 +3985,64 @@ class Place:
             return max(0.0, self.view.layout_extent()[1] - viewport)
         return max(0.0, self.viewer.layout.total_height() - viewport)
 
+    def band_landing(self, page, rect, x):
+        """Where a forward search's band on `page` lands in this view now
+        (reveal_rect's rule): a third down; across, on a page wider than
+        the view, shown_across from `x` -- the band cropped to its page as
+        the overlay draws it -- inside the across clamp, and `x` kept on a
+        page the view holds, so fit width never moves sideways. `rect`
+        None: the page's top."""
+        viewer = self.viewer
+        layout = viewer.layout
+        width, height = self.view.viewport_extent()
+        y = layout.offsets()[page]
+        if rect is not None:
+            w, _h = layout.page_size(page)
+            scale = float(w) / layout.boxes[page].w_pt
+            y += layout.chrome + rect[1] * scale
+            if w > width:
+                left = viewer.paper_left()
+                x = shown_across(x, width,
+                                 left + max(0.0, rect[0] * scale),
+                                 left + min(float(w), rect[2] * scale))
+                # Within the across clamp (scroll_by's, PdfPane's own
+                # paper): a stale x from before a refit (RV2b) would else
+                # show the band with the page cut off and blank beside it.
+                # It never takes the band out of sight: the band ends on
+                # the paper.
+                x = max(0.0, min(x, left + w + SIDE_SLACK - width))
+        return x, max(0.0, y - height / 3.0)
+
+    # How far the reader may be from the band's landing and still be on it:
+    # Sublime's own rounding of a written position, not a scroll of his.
+    BAND_SLACK = 2.0
+
+    def kept_band(self, moved=True):
+        """The forward search's band while nothing has moved since its
+        landing, else None (and forgotten): no destination of ours since
+        (`destinations`), and -- `moved` -- the reader still where it put
+        him, so a wheel of his is never undone. Owed, only the count: the
+        view is no reading yet, and a refit in the wait moves the stored
+        place itself."""
+        band = self.band
+        if band is None:
+            return None
+        page, _rect, count, position = band
+        here = self.reader_position()
+        if count == self.destinations and page < self.viewer.n_pages() \
+                and (not moved or self.owed is not None
+                     or (abs(here[0] - position[0]) <= self.BAND_SLACK
+                         and abs(here[1] - position[1]) <= self.BAND_SLACK)):
+            return band
+        self.band = None
+        return None
+
+    def _restamp(self, band, position):
+        """A write of ours that kept `band` (a settle, a refit's restore,
+        a held reveal's retry): the band goes on from it."""
+        if band is not None:
+            self.band = (band[0], band[1], self.destinations, position)
+
     def hold_anchor(self, anchor, count=None):
         """`anchor` for a later restore, with the `destinations` count it
         was read at -- an async capture passes the count it read BEFORE the
@@ -4009,7 +4077,16 @@ class Place:
             # Its x through fit_x (F-1): a PgDn parked in the wait reaches
             # here with the stored x, through no reflow and no load.
             position = (self.fit_x(position[0]), position[1])
+            # A forward search's landing nothing has moved since brings its
+            # band into sight across on the layout as it is now: a refit in
+            # the wait changed the width the parked x was read at (RV2). Its
+            # y is the anchor's, as every parked place's.
+            band = self.kept_band()
+            if band is not None:
+                position = (self.band_landing(band[0], band[1],
+                                              position[0])[0], position[1])
             self._scroll_to(position, then)
+            self._restamp(band, position)
         viewer.sync_wanted()
         self.update_status()
 
@@ -4352,6 +4429,8 @@ class Place:
         if self.viewer.layout:
             self.hold_anchor(self.reader_anchor())
             self.h_anchor = self._h_anchor_from()
+            # Read before the reflow moves the view (restore_anchor).
+            self._band_fresh = self.kept_band()
 
     def _h_anchor_from(self):
         """Where the middle of the viewport sits ACROSS the page, 0..1.
@@ -4413,6 +4492,11 @@ class Place:
         viewer = self.viewer
         if viewer._closed or not viewer.layout:  # a closed Viewer writes
             return                               # nothing (C4)
+        # A forward search's band nothing had moved since when the reflow
+        # began (keep_anchor): put back in sight across at the new width
+        # (RV3, RV4: a join's refit after the landing). Only through a
+        # reflow keep_anchor began; a reload's restore has none.
+        band, self._band_fresh = self._band_fresh, None
         if self.owed is not None:
             # An owed place already holds this content (design 3, 2.3):
             # the adoption's restore at the settling tick, a repair in the
@@ -4420,7 +4504,9 @@ class Place:
             self.anchor = self.anchor_at = self.h_anchor = None
             # And the stored position moved to the new Layout, from the
             # anchor: a relative key in the wait reads it (R-2); its x
-            # through fit_x, so a fit in the wait lands centred (F-1).
+            # through fit_x, so a fit in the wait lands centred (F-1). A
+            # forward search's band is asked again by the settle, on the
+            # layout it lands on.
             if self.last_anchor is not None and self.last_position:
                 y = viewer.layout.position_from_anchor(*self.last_anchor)
                 self.last_position = (self.fit_x(self.last_position[0]),
@@ -4447,16 +4533,21 @@ class Place:
             # narrower than the tab, whose pad is the tab's.
             x = self.fit_x(x)
             self.h_anchor = None
+        if band is not None:
+            x = self.band_landing(band[0], band[1], x)[0]
         if not self.anchor:
             # Single-use, and separately: a horizontal restore alone is
             # still worth making, and rebuild_buffer's repair path depends
             # on the vertical anchor having been consumed exactly once.
             if x != here[0]:
                 self._scroll_to((x, here[1]))
+                self._restamp(band, (x, here[1]))
             return
         page, fraction = self.anchor
         y = viewer.layout.position_from_anchor(page, fraction)
-        self._scroll_to((x, max(0.0, self.from_layout(y))))
+        position = (x, max(0.0, self.from_layout(y)))
+        self._scroll_to(position)
+        self._restamp(band, position)
         self.anchor = None
 
     # -- the selection -----------------------------------------------------
@@ -12614,26 +12705,26 @@ class Viewer:
         as Sublime's goto does (his answer to RQ6b, 2026-12-08: the reader's
         x had left 206 of a 602 px band in sight): shown_across, the band
         cropped to its page as the overlay draws it. A page the view holds
-        keeps the reader's x, so fit width never moves sideways.
+        keeps the reader's x, so fit width never moves sideways
+        (Place.band_landing).
+
+        And its x is the band's, not pixels, until something moves the view
+        (Place.band, kept_band): parked, the settle asks shown_across again
+        on the layout it finds -- a refit in the wait changed the width
+        (RV2); laid, a refit after it (the join's) puts the band back in
+        sight across (RV3). y stays the anchor's through both, as before.
         """
         if not self.layout:
             return
         # In the tab: a forward search lands there (X-CLONE-FWD).
         place = self.tab_place
-        width, height = self.view.viewport_extent()
-        x = place.reader_position()[0]
-        y = self.layout.offsets()[page]
+        position = place.band_landing(page, rect,
+                                      place.reader_position()[0])
+        target = position[1]
+        place._scroll_to(position, then)
+        place.band = None
         if rect is not None:
-            w, _h = self.layout.page_size(page)
-            scale = float(w) / self.layout.boxes[page].w_pt
-            y += self.layout.chrome + rect[1] * scale
-            if w > width:
-                left = self.paper_left()
-                x = shown_across(x, width,
-                                 left + max(0.0, rect[0] * scale),
-                                 left + min(float(w), rect[2] * scale))
-        target = max(0.0, y - height / 3.0)
-        place._scroll_to((x, target), then)
+            place._restamp((page, rect), position)
         # Not while it is parked: the view is at the top on purpose, and a
         # retry would park again without `then`.
         if place.owed is None and target > 1.0:
@@ -12656,7 +12747,12 @@ class Viewer:
             return                          # it took
         if y > 1.0:
             return                          # somewhere else on purpose
-        place._scroll_to((place.reader_position()[0], target))
+        # A retry is the landing's own write: the band goes on from it
+        # (its y is the very thing that did not take, so the count only).
+        band = place.kept_band(moved=False)
+        position = (place.reader_position()[0], target)
+        place._scroll_to(position)
+        place._restamp(band, position)
         sublime.set_timeout(
             lambda: self._hold_reveal(target, attempt + 1), 60)
 
@@ -14394,6 +14490,10 @@ class Viewer:
             place.restore_anchor()
 
     def set_zoom(self, zoom):
+        # His zoom is a move of his: a forward search's band is not put back
+        # across it (only a refit's reflow keeps it, Place.band).
+        for place in self.live_places():
+            place.band = None
         self.zoom = max(0.1, min(float(zoom), 8.0))
         self.view.settings().set("pdf_pane_zoom", self.zoom)
         self.invalidate(stretch=True)
