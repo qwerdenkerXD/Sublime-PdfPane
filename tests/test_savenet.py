@@ -964,11 +964,13 @@ class TestStatusLine(unittest.TestCase):
                           "still unsaved",
         "gone": "PdfPane: your 2 marks are not in thesis.pdf yet -- they stay "
                 "unsaved here",
-        # EOF 3.1-3.2: our PDF's own causes, on ctrl+s and Save As alike,
-        # none with a remedy. "repaired" is the F15 bar line: mutool's
-        # sentence is on the console.
+        # EOF 3.1-3.2: our PDF's own causes, on ctrl+s and Save As alike.
+        # "repaired" is the F15 bar line, mutool's sentence on the console,
+        # and since his Q2 (2026-12-08, repaired-saveas L2) the remedy a
+        # whole Save As proves; the other two name none.
         "repaired": "PdfPane: your 2 marks are not in thesis.pdf yet -- "
-                    "mutool refused to write them (see the console)",
+                    "mutool refused to write them; Save As writes them into "
+                    "a new file",
         # Both worded as the attempt's finding: held until the marks are
         # written, they stay true when the file changes (review F2).
         "no eof": "PdfPane: your 2 marks are not in thesis.pdf yet -- at the "
@@ -1298,22 +1300,23 @@ class TestStatusLine(unittest.TestCase):
     def test_u7_the_eof_lines_are_one_line_everywhere(self):
         """EOF U7: "repaired", "no eof" and "unread" are the same line for
         1 and 2 marks' counts, on the tab and on a clone, with a Viewer and
-        without -- no Reload, no Save As, no remedy at all (C21, C25) --
-        and the lengths the rig's R1 measures; "no eof" and "unread" say
-        what the last save attempt found, never the file's present state
-        (review F2). Reverts: the rev3 bar text (mutool's quote and "Save
-        As writes them into a copy"); the present-tense "changed on disk
-        and does not end with %%EOF"."""
+        without -- no Reload, and no remedy (C21, C25) but "repaired"'s
+        Save As, his Q2 (2026-12-08, repaired-saveas L2) -- and their
+        lengths; "no eof" and "unread" say what the last save attempt
+        found, never the file's present state (review F2). Reverts: the
+        rev3 bar text (mutool's quote); L2's remedy dropped; the
+        present-tense "changed on disk and does not end with %%EOF"."""
         one = {
             "repaired": "PdfPane: your 1 mark is not in thesis.pdf yet -- "
-                        "mutool refused to write it (see the console)",
+                        "mutool refused to write it; Save As writes it into "
+                        "a new file",
             "no eof": "PdfPane: your 1 mark is not in thesis.pdf yet -- at "
                       "the last save attempt thesis.pdf did not end with "
                       "%%EOF",
             "unread": "PdfPane: your 1 mark is not in thesis.pdf yet -- at "
                       "the last save attempt thesis.pdf could not be read",
         }
-        lengths = {("repaired", 1): 93, ("repaired", 2): 97,
+        lengths = {("repaired", 1): 110, ("repaired", 2): 116,
                    ("no eof", 1): 107, ("no eof", 2): 109,
                    ("unread", 1): 102, ("unread", 2): 104}
         for reason in one:
@@ -1327,7 +1330,12 @@ class TestStatusLine(unittest.TestCase):
                 self.assertEqual(len(want), lengths[(reason, n)],
                                  (reason, n))
                 self.assertNotIn("Reload", want, reason)
-                self.assertNotIn("Save As", want, reason)
+                if reason == "repaired":
+                    self.assertTrue(want.endswith(
+                        "; Save As writes %s into a new file"
+                        % ("it" if n == 1 else "them")), want)
+                else:
+                    self.assertNotIn("Save As", want, reason)
                 self.assertNotIn("again", want, reason)
         self.assertNotIn("incremental", one["repaired"])
         for reason in ("no eof", "unread"):
@@ -1339,6 +1347,112 @@ class TestStatusLine(unittest.TestCase):
     def test_the_table_is_every_reason(self):
         self.assertEqual(sorted(self.TABLE), sorted(savenet.REASONS))
         self.assertEqual(sorted(savenet.FOUND), sorted(savenet.REMEDIES))
+
+
+EOF_FIX = os.path.join(HERE, "fixtures", "eof")
+
+
+class TestLaterObjects(unittest.TestCase):
+    """S16, WS-8 (his Q1, 2026-12-08: warn when the original has later
+    updates a repair can miss): an object header after the first
+    revision's %%EOF -- the second when /Linearized is in the first 1 KB.
+    The design's table (repaired-saveas/q1/scan.py), on the seven
+    fixtures, in one read and in pieces small enough to split every
+    marker. Reverts: the startxref count (rev 1's Q1: misses
+    verify-cutxref, false-alarms lin+nul); no linearized skip (lin+nul)."""
+
+    TABLE = {"verify-cutxref.pdf": True, "verify+nul.pdf": True,
+             "verify+note-nines.pdf": True, "rev2-cut75.pdf": True,
+             "lin+nul.pdf": False, "pdfunite-verify+note.pdf": False,
+             "pdfunite-hyperref+hyperref.pdf": False}
+
+    def test_the_seven_fixtures(self):
+        for name, want in self.TABLE.items():
+            path = os.path.join(EOF_FIX, name)
+            for chunk in (None, 7, 4096):
+                self.assertEqual(savenet.later_objects(path, chunk), want,
+                                 (name, chunk))
+
+    def test_no_eof_at_all_is_false(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, "x.pdf")
+            with open(path, "wb") as fh:
+                fh.write(b"%PDF-1.7\n1 0 obj\n<<>>\nendobj\n2 0 obj\n")
+            self.assertFalse(savenet.later_objects(path))
+
+
+class TestWholeGate(unittest.TestCase):
+    """WS-2: a Save As writes its copy whole only for a target proven not
+    to be the PDF: none there (FileNotFoundError from lstat only), or
+    one that is not "same" and whose size or bytes differ from the byte
+    copy. Reverts: os.path.exists back (a stat error reads "none"); the
+    "same" check removed; the byte check removed."""
+
+    def setUp(self):
+        self.folder = tempfile.mkdtemp(prefix="whole gate ")
+        self.pdf = os.path.join(self.folder, "x.pdf")
+        with open(self.pdf, "wb") as fh:
+            fh.write(b"%PDF-1.7\n" + b"x" * 100)
+        self.copy = os.path.join(self.folder, "pdfpane-saveas-1.pdf")
+        shutil.copyfile(self.pdf, self.copy)
+
+    def tearDown(self):
+        shutil.rmtree(self.folder, ignore_errors=True)
+
+    def gate(self, target, **kw):
+        return savenet.whole_gate(target, self.pdf, self.copy, **kw)
+
+    def test_no_target(self):
+        self.assertEqual(self.gate(os.path.join(self.folder, "y.pdf")),
+                         (True, None))
+
+    def test_a_stat_error_is_unreadable_never_none(self):
+        def lstat(path):
+            raise PermissionError(13, "Permission denied", path)
+        self.assertEqual(self.gate(os.path.join(self.folder, "y.pdf"),
+                                   lstat=lstat), (False, "unreadable"))
+
+    def test_a_dangling_symlink_is_a_target(self):
+        link = os.path.join(self.folder, "y.pdf")
+        os.symlink(os.path.join(self.folder, "gone.pdf"), link)
+        self.assertEqual(self.gate(link), (False, "unreadable"))
+
+    def test_the_pdf_itself_and_a_hard_link(self):
+        link = os.path.join(self.folder, "y.pdf")
+        os.link(self.pdf, link)
+        self.assertEqual(self.gate(self.pdf), (False, "same"))
+        self.assertEqual(self.gate(link), (False, "same"))
+
+    def test_the_bytes_decide_a_different_file(self):
+        other = os.path.join(self.folder, "y.pdf")
+        shutil.copyfile(self.pdf, other)
+        self.assertEqual(self.gate(other), (False, "same bytes"))
+        with open(other, "r+b") as fh:
+            fh.seek(50)
+            fh.write(b"y")
+        self.assertEqual(self.gate(other), (True, None))
+        with open(other, "ab") as fh:
+            fh.write(b"more")
+        self.assertEqual(self.gate(other), (True, None))
+
+
+class TestSlowWholeTimeout(unittest.TestCase):
+    """The coordinator's call (2026-12-08, in place of rev 2.1's declared
+    X-SAVEAS-SLOW-TIMEOUT): the slow 9p whole write's timeout grows with
+    the copy -- FLUSH_TIMEOUT plus 0.5 s per MiB, 2.5 x the measured
+    ~0.2 s per MiB (40.5 s at 200 MiB) -- so a healthy run never times
+    out; 120 s alone would at ~600 MiB."""
+
+    def test_the_bound(self):
+        mib = 1 << 20
+        self.assertEqual(savenet.slow_whole_timeout(0),
+                         savenet.FLUSH_TIMEOUT)
+        self.assertEqual(savenet.slow_whole_timeout(200 * mib),
+                         savenet.FLUSH_TIMEOUT + 100)
+        for size_mib in (20, 200, 600, 2000):
+            measured = 40.5 * size_mib / 200.0
+            self.assertGreater(savenet.slow_whole_timeout(size_mib * mib),
+                               2 * measured, size_mib)
 
 
 if __name__ == "__main__":

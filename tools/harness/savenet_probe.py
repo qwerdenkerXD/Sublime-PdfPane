@@ -21011,7 +21011,9 @@ def _(arm):
 #
 # docs/PLAN.md, "EOF": mutool refuses an incremental save onto a file it
 # had to repair -- the short F15 line on the bar, mutool's sentence on the
-# console, ctrl+s and Save As alike, no remedy; a save refused while the
+# console; since his decision of 2026-12-08 ctrl+s's line names Save As,
+# which writes the file whole into a new one (rows 9901/9902 are
+# repaired-saveas' S1); a save refused while the
 # file does not end with %%EOF ("no eof") or cannot be read ("unread")
 # names no Reload; the ask's answer reads the strict rule; Q-ACT and
 # his_reload_landed read it too. On the committed fixtures of
@@ -21041,12 +21043,23 @@ def _both_streams(fn):
 
 
 def _repaired_case(row_no, label, source):
-    """A file mutool had to repair, in place and through W1 (forced): the
-    load line is the fact only; a mark through the real Highlight command
-    is accepted (his answer 4); ctrl+s and Save As each give the short
-    refusal, mutool's words on the console, nothing written anywhere.
-    Reverts: the rev3 bar text (mutool's quote and a Save As remedy); Save
-    As mapped to "copy failed"; the refusal named by the temp copy."""
+    """S1 (repaired-saveas, rewrites rows 9901/9902; his decision
+    2026-12-08, "Save As writes a whole new file"): a file mutool had to
+    repair, in place and through W1 (forced; on this native tool W1's
+    route has no WSL scratch, so the slow write takes it, said before and
+    after). The load line is the fact only; a mark through the real
+    Highlight command is accepted; ctrl+s refuses with L2, which names
+    Save As (his Q2), mutool's words on the console; Save As to a new name
+    lands per AC1/AC4 with L1 -- the target opens unrepaired in 1.23.10,
+    1.28.5 and Poppler, holds the tab's marks and the new one, the source
+    is byte-identical, the tab is on the target, saved and clean, the
+    warning gone, every page's raster dropped -- and Q1's clause only on
+    the file with later objects (verify-nines), from a scan of the byte
+    copy only; nothing pdfpane-saveas-* is left in TEMP. Reverts: no
+    `full` in write_copy; the warning kept; the byte copy used as `made`
+    after FULL; L2's remedy dropped; Q1's clause always/never; the byte
+    copy's finally delete removed; ctrl+s passes `full`."""
+    later = label == "verify-nines"
     for route in ("inplace", "w1"):
         reset()
         path = copy_of("%s %s.pdf" % (label, route), source)
@@ -21054,67 +21067,124 @@ def _repaired_case(row_no, label, source):
         src_sha = _sha(path)
         if route == "w1":
             REAL.w1_applies = lambda pdf: True
+        scanned = []
+        real_scan = savenet.later_objects
+
+        def scan(where, chunk=None):
+            scanned.append(where)
+            return real_scan(where, chunk)
+        savenet.later_objects = scan
         try:
             view, viewer = open_tab(path)
             annots_ready(viewer)
             warn = viewer.warning
+            reading = annots(path)
             x, y = word_point(viewer, 1)
             held = len(viewer.pending)
             P.PdfPaneHighlightHereCommand(view).run(None, {"x": x, "y": y})
             marked = wait_for(lambda: len(viewer.pending) == held + 1, 30)
             printed = console(lambda: ctrl_s(view))
             said = line(view)
+            ctrl_s_whole = [n for n in os.listdir(os.path.dirname(path))
+                            if n != base]
             want = savenet.status_line("repaired", 1, base)
             target = os.path.join(folder(), "the copy %s %s.pdf"
                                   % (label, route))
+            dropped = []
+            real_drop = viewer._drop_saved_rasters
+
+            def drop(pages):
+                dropped.append(set(pages))
+                return real_drop(pages)
+            viewer._drop_saved_rasters = drop
             printed2 = _both_streams(lambda: save_as(view, target))
-            said2 = line(view)
-            view.buf.name = path
-            check("row %d %s: the load line states the fact only"
-                  % (row_no, route),
-                  warn == "%s: mutool had to repair it to read it" % base,
-                  warn)
-            check("row %d %s: a mark through the real Highlight command is "
-                  "accepted (his answer: marks allowed)" % (row_no, route),
-                  marked, repr(len(viewer.pending)))
-            check("row %d %s: ctrl+s -> the short refusal on the bar, "
-                  "mutool's words on the console, no remedy"
-                  % (row_no, route),
-                  said == want and "mutool refused to write it" in said
-                  and "Can't do incremental writes on a "
-                  "repaired file" in printed and "Save As" not in said
-                  and "Reload" not in said and unwritten(view) == 1,
-                  repr((said, printed[-160:])))
-            check("row %d %s: Save As -> the same refusal at the PDF, no "
-                  "copy made, the mark still pending, the source untouched"
-                  % (row_no, route),
-                  said2 == want and not os.path.exists(target)
-                  and unwritten(view) == 1 and _sha(path) == src_sha,
-                  repr((said2, os.path.exists(target), unwritten(view))))
-            check("row %d %s: the Save As message names the tab's file (a "
-                  "copy of it), never PdfPane's temp copy -- nor does the "
-                  "console's traceback, whose chained cause would (the "
-                  "rig's F3); mutool's words on the console"
-                  % (row_no, route),
-                  ("refused to add to a copy of %s" % base) in printed2
-                  and not re.search(re.escape(savenet.COPY_PREFIX)
-                                    + r"\w+\.pdf", printed2)
-                  and "During handling of the above exception" not in printed2
-                  and "Can't do incremental writes on a repaired file"
-                  in printed2, repr(printed2[-300:]))
+            bar = view.get_status(P.PdfPaneListener.SAVE_AS_KEY)
+            run_for(1500)
         finally:
             REAL.__dict__.pop("w1_applies", None)
+            savenet.later_objects = real_scan
+        name = os.path.basename(target)
+        l1 = _l1(target, path, later=later)
+        check("row %d %s: the load line states the fact only"
+              % (row_no, route),
+              warn == "%s: mutool had to repair it to read it" % base, warn)
+        check("row %d %s: a mark through the real Highlight command is "
+              "accepted (his answer: marks allowed)" % (row_no, route),
+              marked, repr(len(viewer.pending)))
+        check("row %d %s: ctrl+s -> L2, naming Save As (his Q2), mutool's "
+              "words on the console, nothing written beside it [S1: L2's "
+              "remedy dropped; ctrl+s passes full]" % (row_no, route),
+              said == want and said.endswith(
+                  "mutool refused to write it; Save As writes it into a new "
+                  "file") and "Can't do incremental writes on a "
+              "repaired file" in printed and not ctrl_s_whole
+              and _sha(path) == src_sha,
+              repr((said, ctrl_s_whole, printed[-160:])))
+        check("row %d %s: Save As lands: the target holds the tab's marks "
+              "and the new one, as annotations; the source byte-identical "
+              "[S1: no full in write_copy; the byte copy as made]"
+              % (row_no, route),
+              os.path.isfile(target) and annots(target) == reading + 1
+              and [a.kind for a in REAL.annotations(target)].count(
+                  "Highlight") == [a.kind for a in REAL.annotations(
+                      path)].count("Highlight") + 1
+              and _sha(path) == src_sha,
+              repr((os.path.isfile(target), annots(target), reading)))
+        check("row %d %s: the target opens unrepaired in 1.23.10, 1.28.5 "
+              "(where present) and Poppler" % (row_no, route),
+              _unrepaired(target), repr(_unrepaired(target, why=True)))
+        check("row %d %s: the tab is on the target: path, key and caption; "
+              "nothing unwritten, clean, the save point at the position"
+              % (row_no, route),
+              viewer.path == target
+              and view.settings().get("pdf_pane_path") == target
+              and view.name() == name and unwritten(view) == 0
+              and not view.is_dirty()
+              and viewer.history.saved_at == viewer.history.at,
+              repr((viewer.path, view.name(), unwritten(view),
+                    view.is_dirty(), viewer.history.saved_at,
+                    viewer.history.at)))
+        check("row %d %s: the load's repair line is gone (WS-6 3) [S1: the "
+              "warning kept]" % (row_no, route),
+              viewer.warning == "" and not viewer._warning_no_eof,
+              repr(viewer.warning))
+        check("row %d %s: every page's raster was dropped (WS-6 1)"
+              % (row_no, route),
+              dropped and dropped[-1] == set(range(viewer.n_pages())),
+              repr([len(d) for d in dropped]))
+        check("row %d %s: L1 on the bar and the console%s [S1: Q1's clause "
+              "always/never]" % (row_no, route,
+                                 ", with Q1's clause" if later else
+                                 ", no Q1 clause"),
+              bar == l1 and l1 in printed2 and _l1_console(
+                  target, path, slow=route == "w1") in printed2
+              and ("first %%EOF" in bar) == later,
+              repr((bar, l1, printed2[-600:])))
+        check("row %d %s: Q1's scan read the byte copy once, never %s"
+              % (row_no, route, base),
+              len(scanned) == 1 and os.path.dirname(scanned[0]) == TEMP
+              and os.path.basename(scanned[0]).startswith(
+                  savenet.COPY_PREFIX), repr(scanned))
+        if route == "w1":
+            check("row %d w1: the slow write's L1s is said before it"
+                  % row_no, ("PdfPane: writing %s whole across WSL's file "
+                             "share -- this can take a while" % name)
+                  in printed2, printed2[-600:])
+        check("row %d %s: nothing pdfpane-saveas-* is left in TEMP [S1: the "
+              "byte copy's finally delete removed]" % (row_no, route),
+              not _saveas_left(), repr(_saveas_left()))
 
 
 @row(9901)
 def _():
-    # verify.pdf + 1 saved note, its startxref stale.
+    # S1: verify.pdf + 1 saved note, its startxref stale (objects after
+    # its first %%EOF: Q1's clause).
     _repaired_case(9901, "verify-nines", _eof("verify+note-nines.pdf"))
 
 
 @row(9902)
 def _():
-    # A pdfunite output with 6 marks.
+    # S1: a pdfunite output with 6 marks (one revision: no Q1 clause).
     _repaired_case(9902, "unite", _eof("pdfunite-verify+note.pdf"))
 
 
@@ -30798,14 +30868,15 @@ def _():
 
 @row(90029, [("repaired",), ("cut",)])
 def _(which):
-    """The review's 99102 (G2): a WSL tab's Save As of V1's repaired or cut
-    fixture under the switch, the Windows mutool 1.28.5 writing the copy.
-    It ran and refused: the same line as the tab's own refusal gives (rows
-    9901/9902's), nothing written, the source unchanged; the tab's tool not
-    run, and no "did not start" (a refusal is not a launch that failed).
-    NOT RUN without 1.28.5. Revert (the review's MR4): the fallback on any
-    RendererError, not only ToolGone."""
-    tag = "G2 90029 (%s)" % which
+    """S7 (repaired-saveas, rewrites the review's 99102/G2): a WSL tab's
+    Save As of V1's repaired or cut fixture under the switch, the Windows
+    mutool 1.28.5 writing the copy: it is not W1's run, so it gets `full`
+    and writes the copy whole in one run (WS-1); it lands, the source
+    unchanged; the tab's tool not run, and no "did not start". NOT RUN
+    without 1.28.5. Reverts: `full` not given to the Windows writer (the
+    old refusal); the review's MR4, the fallback on any RendererError
+    (the tab's tool would run)."""
+    tag = "S7 90029 (%s)" % which
     if win_mupdf() is None:
         return not_run(tag)
     saved = V._backend, V._backend_error
@@ -30815,26 +30886,25 @@ def _(which):
         src = _eof({"repaired": "pdfunite-verify+note.pdf",
                     "cut": "rev2-cut75.pdf"}[which])
         path = copy_of("g2 %s.pdf" % which, src)
-        base = os.path.basename(path)
         src_sha = _sha(path)
         target = os.path.join(os.path.dirname(path), "g2 %s as.pdf" % which)
         view, viewer = open_tab(path)
         annots_ready(viewer)
+        reading = annots(path)
         mark(viewer)
         counts, _log, undo = switch_world(which, win_mupdf(), "windows")
         said = rv_console(lambda: save_as(view, target))
-        said_line = line(view)
         undo()
         undo = None
-        want = savenet.status_line("repaired", 1, base)
-        check("%s: refused with the tab's own line, nothing written, the "
-              "source unchanged; only the Windows mutool ran, and no 'did "
-              "not start'" % tag,
-              said_line == want and not os.path.exists(target)
-              and unwritten(view) == 1 and _sha(path) == src_sha
-              and "did not start" not in said
-              and counts == {"tab": 0, "windows": 1},
-              repr((counts, said_line, want, said[-300:])))
+        check("%s: lands whole in one run of the Windows mutool, the source "
+              "unchanged, the tab's tool not run, no 'did not start' [S7: "
+              "full not given to the Windows writer]" % tag,
+              viewer.path == target and annots(target) == reading + 1
+              and _unrepaired(target) and unwritten(view) == 0
+              and _sha(path) == src_sha and "did not start" not in said
+              and counts == {"tab": 0, "windows": 1}
+              and _l1_console(target, path, other=True) in said,
+              repr((counts, viewer.path, said[-400:])))
     finally:
         if undo is not None:
             undo()
@@ -30894,6 +30964,977 @@ def _():
     check("rv2 29908: discovery pins mutool_path, the carry keeps it, an old "
           "carry and a search have none",
           got == ("mutool_path", "mutool_path", None, None), repr(got))
+
+
+# ------------------------------- repaired-saveas: a whole new file
+#
+# His decision 2026-12-08 ("Save As writes a whole new file"; Q1-Q4, F10):
+# design rev 2.1, ~/.claude-scratch/pdfpane/save-net/repaired-saveas.md,
+# with the coordinator's one change (the slow write's timeout bounded by
+# the file's size, not declared). Rows S1 (9901/9902), S7 (90029) and
+# 99202-99251 here; S12 and S16's units are 99212's sibling 99232 and
+# tests/test_savenet.py; S13 is tests/test_wiring.py. Each label names the
+# revert that turns it red.
+
+
+def _saveas_left():
+    """The pdfpane-saveas-* files in TEMP."""
+    return sorted(n for n in os.listdir(TEMP)
+                  if n.startswith(savenet.COPY_PREFIX))
+
+
+def _unrepaired(path, password=None, why=False):
+    """Does `path` open with no repair in 1.23.10, in 1.28.5 (where the
+    probe has it) and in Poppler (pdfinfo quiet)? With `why`, each
+    answer."""
+    import subprocess
+    said = {}
+    for label, backend in (("1.23.10", REAL), ("1.28.5", win_mupdf())):
+        if backend is None:
+            continue
+        try:
+            backend.geometry(path, password)
+            said[label] = True
+        except Exception as e:
+            said[label] = "%s: %s" % (type(e).__name__, e)
+    done = subprocess.run(["pdfinfo"] + (["-upw", password] if password
+                                         else []) + [path],
+                          capture_output=True, text=True)
+    said["poppler"] = done.returncode == 0 and not done.stderr.strip() \
+        or done.stderr.strip()[:200]
+    return said if why else all(v is True for v in said.values())
+
+
+def _l1(target, ours, marks=1, answer="different", later=False):
+    """L1's bar line, from the design's table."""
+    name, pdf = os.path.basename(target), os.path.basename(ours)
+    said = ("PdfPane: wrote %s with %d mark(s), whole from mutool's repaired "
+            "reading of %s -- this tab now shows it, and %s %s"
+            % (name, marks, pdf, pdf, "is unchanged" if answer == "different"
+               else "was not written"))
+    if later:
+        said += ("; %s has objects after its first %%%%EOF (later updates "
+                 "a repair can miss) -- check %s" % (pdf, name))
+    return said
+
+
+def _l1_console(target, ours, other=False, slow=False):
+    """L1's console line after the bar's, from the design's table."""
+    name, pdf = os.path.basename(target), os.path.basename(ours)
+    return ("PdfPane: %s needed repair, and mutool cannot add to a repaired "
+            "file, so %s was written whole from mutool's repaired reading of "
+            "%s%s. A repair can miss parts of a file's later updates; %s "
+            "keeps whatever it has.%s" % (
+                pdf, name, pdf,
+                " -- the Windows mutool's, which can hold more or less than "
+                "this tab showed" if other else "", pdf,
+                " It was written across WSL's file share (WSL's temp folder "
+                "was not available), which is slow." if slow else ""))
+
+
+L4_SAID = ("PdfPane: could not tell whether %s is %s itself (%s), so %s was "
+           "not rewritten -- Save As to a new name writes your marks into a "
+           "new file")
+
+
+@contextlib.contextmanager
+def _planted(old, new):
+    """The flush script with `old` (once in it) replaced by `new`."""
+    script = R._FLUSH_JS
+    if script.count(old) != 1:
+        raise RuntimeError("_planted: %r is not once in the script" % old)
+    R._FLUSH_JS = script.replace(old, new, 1)
+    try:
+        yield
+    finally:
+        R._FLUSH_JS = script
+
+
+WHOLE_SAVE = 'doc.save(full, "");'
+
+
+def _repaired_tab(label, source=None, marks=1):
+    """A tab on a copy of a repaired fixture (unite by default), loaded,
+    with `marks` Highlights pending."""
+    path = copy_of(label, source or _eof("pdfunite-verify+note.pdf"))
+    view, viewer = open_tab(path)
+    annots_ready(viewer)
+    for _ in range(marks):
+        mark(viewer)
+    return path, view, viewer
+
+
+@row(99202)
+def _():
+    """S2: after a whole landing the next mark and ctrl+s APPEND to y.pdf
+    (it is unrepaired): it grows, its head is the whole file's bytes, and
+    it holds one more mark. Control."""
+    path, view, viewer = _repaired_tab("s2.pdf")
+    target = os.path.join(folder(), "s2 as.pdf")
+    save_as(view, target)
+    run_for(1000)
+    head = read(target)
+    count = annots(target)
+    mark(viewer)
+    console(lambda: ctrl_s(view))
+    now = read(target)
+    check("row 99202 (S2): the next ctrl+s appends to the whole file",
+          len(now) > len(head) and now[:len(head)] == head
+          and annots(target) == count + 1 and unwritten(view) == 0,
+          repr((len(head), len(now), count, annots(target),
+                unwritten(view))))
+
+
+@row(99203, [("as written",), ("renumbered",)])
+def _(arm):
+    """S3: an add and an edit of an old note before a whole Save As; after
+    it, ctrl+z of both and ctrl+s: the add removed and the note restored
+    by NUMBER on y.pdf, no orphan line -- every object keeps its number
+    (2.1). The 'renumbered' arm is the revert: a planted whole writer
+    that renumbers (mutool's garbage collection), which must orphan."""
+    path, view, viewer = _repaired_tab("s3 %s.pdf" % arm, None, 0)
+    notes = [a for page in viewer.annots_by_page.values() for a in page or ()
+             if a.kind == "Text" and a.obj]
+    note = notes[0]
+    before = note.contents
+    reading = annots(path)
+    mark(viewer)
+    viewer.note_annotation(note, "edited before the Save As")
+    target = os.path.join(folder(), "s3 %s as.pdf" % arm)
+    plant = (_planted(WHOLE_SAVE, 'doc.save(full, "garbage=compact");')
+             if arm == "renumbered" else contextlib.nullcontext())
+    with plant:
+        save_as(view, target)
+    run_for(1000)
+    landed = viewer.path == target and annots(target) == reading + 1
+    viewer.undo_mark()
+    viewer.undo_mark()
+    said = console(lambda: ctrl_s(view))
+    run_for(1000)
+    texts = {a.obj: a.contents for a in REAL.annotations(target)}
+    ok = (landed and annots(target) == reading
+          and texts.get(note.obj) == before and unwritten(view) == 0
+          and "not written" not in said and "another program" not in said)
+    check("row 99203 (S3, %s): ctrl+z of an add and a note edit after a "
+          "whole Save As, then ctrl+s: removed and restored by number, no "
+          "orphan line%s" % (arm, " -- the planted renumbering must FAIL "
+                             "this (instrument)" if arm == "renumbered"
+                             else ""),
+          ok if arm == "as written" else not ok,
+          repr((landed, annots(target), reading, texts.get(note.obj),
+                before, unwritten(view), said[-300:])))
+
+
+@row(99204)
+def _():
+    """S4: Save As onto a hard link of the repaired x.pdf: refused with L3
+    (L2 on the bar, the console unchanged: no L4), both files
+    byte-identical, no whole file made. Revert: the "same" gate removed
+    (the byte check then refuses it as L4)."""
+    path, view, viewer = _repaired_tab("s4.pdf")
+    target = os.path.join(folder(), "s4 link.pdf")
+    os.link(path, target)
+    sha = _sha(path)
+    said = _both_streams(lambda: save_as(view, target))
+    view.buf.name = path
+    check("row 99204 (S4): onto a hard link of x.pdf: refused with L2, no "
+          "L4 line, both byte-identical, nothing whole made [S4: the same "
+          "gate removed]",
+          line(view) == savenet.status_line("repaired", 1, "s4.pdf")
+          and "could not tell whether" not in said and _sha(path) == sha
+          and _sha(target) == sha and unwritten(view) == 1
+          and not _saveas_left(), repr((line(view), said[-300:])))
+
+
+@row(99224)
+def _():
+    """S4b: an existing target byte-equal to x.pdf (a copy of it: its
+    identity answers "different"): refused, L4 "it holds the same bytes",
+    the target untouched. Revert: the byte check removed (it lands over
+    a file that may be x.pdf)."""
+    path, view, viewer = _repaired_tab("s4b.pdf")
+    target = os.path.join(folder(), "s4b twin.pdf")
+    shutil.copy(path, target)
+    sha = _sha(path)
+    said = _both_streams(lambda: save_as(view, target))
+    view.buf.name = path
+    check("row 99224 (S4b): a byte-equal target: refused, L4 'it holds the "
+          "same bytes', both untouched [S4b: the byte check removed]",
+          line(view) == savenet.status_line("repaired", 1, "s4b.pdf")
+          and L4_SAID % ("s4b twin.pdf", "s4b.pdf", "it holds the same "
+                         "bytes", "s4b.pdf") in said
+          and _sha(path) == sha and _sha(target) == sha
+          and unwritten(view) == 1, repr((line(view), said[-400:])))
+
+
+@row(99205)
+def _():
+    """S5: an existing 9p target ("unknown": st_dev 0, R34) of another
+    size: it LANDS whole -- the byte check proves it is not x.pdf -- and
+    L1 says "x.pdf was not written". Revert: "unknown" always refused
+    (rev 1's rule)."""
+    path, view, viewer = _repaired_tab("s5.pdf")
+    target = os.path.join(folder(), "s5 9p.pdf")
+    with open(target, "wb") as fh:
+        fh.write(b"his older file\n")
+    sha = _sha(path)
+    NINEP.update((target, path))
+    try:
+        said = _both_streams(lambda: save_as(view, target))
+    finally:
+        NINEP.clear()
+    bar = view.get_status(P.PdfPaneListener.SAVE_AS_KEY)
+    check("row 99205 (S5): a 9p target of another size lands whole; L1 "
+          "says x.pdf was not written [S5: unknown always refused]",
+          viewer.path == target and annots(target) == annots(path) + 1
+          and bar == _l1(target, path, answer="unknown")
+          and _sha(path) == sha and unwritten(view) == 0,
+          repr((viewer.path, bar, said[-300:])))
+
+
+@row(99225)
+def _():
+    """S5b: a target whose lstat (and stat) raises PermissionError (the
+    \\\\wsl.localhost\\...\\mnt\\c spelling, R34): refused, L4 "it could
+    not be read". Revert: os.path.exists back (False on the error: "no
+    target", and the whole copy goes there)."""
+    path, view, viewer = _repaired_tab("s5b.pdf")
+    target = os.path.join(folder(), "s5b denied.pdf")
+    sha = _sha(path)
+    real_stat, real_lstat = os.stat, os.lstat
+
+    def denied(real):
+        def stat_(p, *args, **kwargs):
+            if os.fspath(p) == target:
+                raise PermissionError(13, "Permission denied", p)
+            return real(p, *args, **kwargs)
+        return stat_
+    os.stat, os.lstat = denied(real_stat), denied(real_lstat)
+    try:
+        said = _both_streams(lambda: save_as(view, target))
+    finally:
+        os.stat, os.lstat = real_stat, real_lstat
+    view.buf.name = path
+    check("row 99225 (S5b): a target whose stat raises: refused, L4 'it "
+          "could not be read' [S5b: os.path.exists back]",
+          line(view) == savenet.status_line("repaired", 1, "s5b.pdf")
+          and L4_SAID % ("s5b denied.pdf", "s5b.pdf", "it could not be "
+                         "read", "s5b.pdf") in said
+          and _sha(path) == sha and unwritten(view) == 1,
+          repr((line(view), said[-400:])))
+    for name in os.listdir(os.path.dirname(target)):
+        if name == os.path.basename(target):
+            os.unlink(target)
+
+
+@row(99206)
+def _():
+    """S6: Save As over an existing, different file: it is replaced by the
+    whole file (C-1). Control."""
+    path, view, viewer = _repaired_tab("s6.pdf")
+    target = os.path.join(folder(), "s6 older.pdf")
+    shutil.copy(FIXTURE, target)
+    save_as(view, target)
+    check("row 99206 (S6): an existing different file is replaced by the "
+          "whole file",
+          viewer.path == target and annots(target) == annots(path) + 1
+          and _unrepaired(target) and unwritten(view) == 0,
+          repr((viewer.path, annots(target), annots(path))))
+
+
+def _s8_source():
+    """verify.pdf encrypted (AES-128, the user password) plus 4,096 NUL:
+    mutool repairs it (verify+nul's shape)."""
+    path = encrypted("s8 locked.pdf")
+    with open(path, "ab") as fh:
+        fh.write(b"\0" * 4096)
+    return path
+
+
+@row(99208, [("tab",), ("windows",)])
+def _(writer):
+    """S8: an encrypted, repaired PDF with its password, written whole by
+    the tab's tool and by the Windows 1.28.5: it lands, and y.pdf needs
+    the same password. Control. NOT RUN without 1.28.5 (its arm)."""
+    tag = "row 99208 (S8, %s)" % writer
+    if writer == "windows" and win_mupdf() is None:
+        return not_run(tag)
+    source = _s8_source()
+    path = source
+    V._open_pdf(WIN, path, False, None, password=PASSWORD)
+    view = WIN.find_open_file(path)
+    wait_for(lambda: loaded(view), 30)
+    run_for(1500)
+    viewer = V.for_view(view)
+    annots_ready(viewer)
+    shown = viewer.warning
+    mark(viewer)
+    target = os.path.join(folder(), "s8 %s as.pdf" % writer)
+    saved = V._backend, V._backend_error
+    undo = None
+    try:
+        if writer == "windows":
+            V._backend, V._backend_error = BACKEND, None
+            counts, _log, undo = switch_world("s8", win_mupdf(), "windows")
+        said = _both_streams(lambda: save_as(view, target))
+    finally:
+        if undo is not None:
+            undo()
+        V._backend, V._backend_error = saved
+    locked = False
+    try:
+        REAL.geometry(target)
+    except R.PasswordRequired:
+        locked = True
+    except Exception:
+        pass
+    check("%s: lands, and y.pdf needs the same password" % tag,
+          "had to repair" in shown and viewer.path == target and locked
+          and _unrepaired(target, PASSWORD)
+          and len(REAL.annotations(target, PASSWORD))
+          == len(REAL.annotations(path, PASSWORD)) + 1,
+          repr((viewer.path, locked, said[-300:])))
+
+
+@row(99209)
+def _():
+    """S9: a planted failure of the whole write AFTER it wrote the file
+    (mutool throws past doc.save(full)): L5 (the "copy failed" line), no
+    target, no -whole left, x.pdf untouched, the mark pending, the dot
+    on. Revert: the -whole not unlinked."""
+    path, view, viewer = _repaired_tab("s9.pdf")
+    target = os.path.join(folder(), "s9 as.pdf")
+    sha = _sha(path)
+    with _planted(WHOLE_SAVE, WHOLE_SAVE + ' throw new Error("planted '
+                  'after the whole write");'):
+        said = _both_streams(lambda: save_as(view, target))
+    view.buf.name = path
+    check("row 99209 (S9): the whole write failed: L5, no target, no "
+          "-whole, x.pdf untouched, the mark pending, the dot on [S9: the "
+          "-whole not unlinked]",
+          line(view) == savenet.status_line("copy failed", 1,
+                                            "s9 as.pdf", target=True)
+          and not os.path.exists(target) and not _saveas_left()
+          and _sha(path) == sha and unwritten(view) == 1
+          and view.is_dirty(), repr((line(view), _saveas_left(),
+                                     said[-300:])))
+
+
+@row(99229)
+def _():
+    """S9b: planted ENOSPC in TEMP during the whole write: the "noroom"
+    line (WS-9), nothing written, the mark pending. Revert: WS-9 removed
+    (it says "copy failed")."""
+    path, view, viewer = _repaired_tab("s9b.pdf")
+    target = os.path.join(folder(), "s9b as.pdf")
+    with _planted(WHOLE_SAVE, 'throw new Error("cannot fwrite: No space '
+                  'left on device");'):
+        said = _both_streams(lambda: save_as(view, target))
+    view.buf.name = path
+    check("row 99229 (S9b): ENOSPC in the whole write: the noroom line, "
+          "nothing at the target, the mark pending [S9b: WS-9 removed]",
+          line(view) == savenet.status_line("noroom", 1, "s9b as.pdf")
+          and not os.path.exists(target) and unwritten(view) == 1
+          and not _saveas_left(), repr((line(view), said[-300:])))
+
+
+@row(99210, [("healthy",), ("lazy",), ("no marks",)])
+def _(arm):
+    """S10, controls: a healthy file's Save As appends (no FULL, pre_size
+    kept, no -whole made); lazy-p3content-plus4 (repaired lazily) appends;
+    a repaired tab's Save As with no marks is a byte copy with no mutool
+    run (Q3)."""
+    source = {"healthy": FIXTURE, "lazy": _eof("lazy-p3content-plus4.pdf"),
+              "no marks": _eof("pdfunite-verify+note.pdf")}[arm]
+    path = copy_of("s10 %s.pdf" % arm, source)
+    view, viewer = open_tab(path)
+    annots_ready(viewer)
+    if arm != "no marks":
+        mark(viewer)
+    target = os.path.join(folder(), "s10 %s as.pdf" % arm)
+    before = read(path)
+    runs = []
+    real_apply = REAL.apply_annotations
+
+    def counted(*args, **kwargs):
+        runs.append(kwargs.get("full"))
+        return real_apply(*args, **kwargs)
+    REAL.apply_annotations = counted
+    seen = {}
+    real_finish = P.PdfPaneListener._finish_save_as
+
+    def finish(self, view_, gap):
+        seen["pre"] = gap.save_as[4]
+        seen["byte copy"] = gap.byte_copy
+        seen["whole"] = P.PdfPaneListener._whole(gap)
+        return real_finish(self, view_, gap)
+    P.PdfPaneListener._finish_save_as = finish
+    try:
+        save_as(view, target)
+    finally:
+        REAL.__dict__.pop("apply_annotations", None)
+        P.PdfPaneListener._finish_save_as = real_finish
+    now = read(target) if os.path.isfile(target) else b""
+    if arm == "no marks":
+        ok = now == before and not runs
+    else:
+        ok = (now[:len(before)] == before and len(now) > len(before)
+              and len(runs) == 1 and seen.get("pre") == len(before)
+              and seen.get("byte copy") is None and not seen.get("whole"))
+    check("row 99210 (S10, %s): %s" % (arm, {
+        "healthy": "appends as today: no FULL, pre_size kept, no -whole",
+        "lazy": "a lazily repaired file appends: no FULL",
+        "no marks": "a byte copy with no mutool run (Q3)"}[arm]),
+        ok and viewer.path == target and not _saveas_left(),
+        repr((len(before), len(now), runs and len(runs), seen,
+              _saveas_left())))
+
+
+def _w1_counted():
+    """Count REAL's W1 writes and in-place flush runs, and keep each W1
+    script's spec: (counts, scripts, undo)."""
+    counts = {"w1": 0, "in place": 0}
+    scripts = []
+    real_w1, real_js = REAL._apply_w1, REAL._run_js
+
+    def w1(pdf, script, *args, **kwargs):
+        counts["w1"] += 1
+        scripts.append(script)
+        return real_w1(pdf, script, *args, **kwargs)
+
+    def js(script, *args, **kwargs):
+        if kwargs.get("until_eof"):
+            counts["in place"] += 1
+        return real_js(script, *args, **kwargs)
+    REAL._apply_w1, REAL._run_js = w1, js
+
+    def undo():
+        for name in ("_apply_w1", "_run_js"):
+            REAL.__dict__.pop(name, None)
+    return counts, scripts, undo
+
+
+@row(99230, [("tab",), ("windows, gone at launch",)])
+def _(arm):
+    """S10b: a HEALTHY Save As on a WSL writer goes through W1 as today:
+    W1 counted once, no in-place run, no `full` in its spec -- the WSL
+    tab's own (SAVE_AS_COPY_TOOL "tab"), and the ToolGone retry's (the
+    Windows mutool gone at its launch). Revert: `full` passed to every
+    writer (rev 1: it sends W1's route in place, across 9p)."""
+    tag = "row 99230 (S10b, %s)" % arm
+    saved = V._backend, V._backend_error
+    undo = undo_count = None
+    try:
+        V._backend, V._backend_error = BACKEND, None
+        path = copy_of("s10b.pdf")
+        view, viewer = open_tab(path)
+        annots_ready(viewer)
+        mark(viewer)
+        before = read(path)
+        target = os.path.join(folder(), "s10b as.pdf")
+        windows = native_standin() if arm != "tab" else None
+        _c, _log, undo = switch_world(arm, windows,
+                                      "tab" if arm == "tab" else "windows")
+        counts, scripts, undo_count = _w1_counted()
+        said = rv_console(lambda: save_as(view, target))
+    finally:
+        if undo_count is not None:
+            undo_count()
+        if undo is not None:
+            undo()
+        V._backend, V._backend_error = saved
+    now = read(target) if os.path.isfile(target) else b""
+    check("%s: W1 once, no in-place run, no full in its spec" % tag,
+          counts == {"w1": 1, "in place": 0}
+          and not any('"full"' in s for s in scripts)
+          and now[:len(before)] == before and len(now) > len(before)
+          and viewer.path == target,
+          repr((counts, len(before), len(now), said[-300:])))
+
+
+def _scratch_world():
+    """A WSL tab with no Windows mutool (SAVE_AS_COPY_TOOL "tab"): its Save
+    As copies go through W1, and a repaired one through WSL's scratch --
+    the fake wsl.exe runs everything here, /tmp being "WSL's". Returns
+    (log, undo) and leaves a record of the scratch folders made in
+    SCRATCHES."""
+    _c, log, undo = switch_world("tab", None, "tab")
+    del SCRATCHES[:]
+    real = REAL.saveas_scratch
+
+    def made(source, *args, **kwargs):
+        copy = real(source, *args, **kwargs)
+        SCRATCHES.append((source, copy))
+        return copy
+    REAL.saveas_scratch = made
+
+    def both():
+        REAL.__dict__.pop("saveas_scratch", None)
+        undo()
+    return log, both
+
+
+SCRATCHES = []
+
+
+def _mutool_lines(log):
+    """The fake wsl.exe's logged calls that ran mutool itself."""
+    with open(log) as fh:
+        return [l for l in fh.read().splitlines()
+                if l.split()[3:4] == ["mutool"]]
+
+
+def _scratch_folders():
+    return sorted(n for n in os.listdir("/tmp")
+                  if n.startswith(R.SAVEAS_SCRATCH_PREFIX))
+
+
+@row(99211, [("W1 refuses",), ("the load's shortcut",)])
+def _(arm):
+    """S11: the scratch route (WS-4). W1 refuses the repaired copy, the
+    copy is written whole in WSL's own /tmp folder, read back with its
+    size and sha256 checked, and lands; no mutool run names PdfPane's TEMP
+    copy or its -whole sibling (on Windows: no /mnt/ path); the folder is
+    gone. The shortcut arm (the load said "repaired") runs no W1 at all.
+    Revert: the in-place write instead of the scratch."""
+    tag = "row 99211 (S11, %s)" % arm
+    saved = V._backend, V._backend_error
+    undo = undo_count = None
+    before = _scratch_folders()
+    try:
+        V._backend, V._backend_error = BACKEND, None
+        path, view, viewer = _repaired_tab("s11.pdf")
+        sha = _sha(path)
+        if arm == "W1 refuses":
+            viewer.warning = ""         # a load that did not say repaired
+        target = os.path.join(folder(), "s11 as.pdf")
+        log, undo = _scratch_world()
+        counts, _scripts, undo_count = _w1_counted()
+        said = rv_console(lambda: save_as(view, target))
+    finally:
+        if undo_count is not None:
+            undo_count()
+        if undo is not None:
+            undo()
+        V._backend, V._backend_error = saved
+    # The byte copy in TEMP each scratch was made from, by its full path.
+    copies = [source for source, _c in SCRATCHES]
+    runs = [l for l in _mutool_lines(log) if " run " in l]
+    named = [l for l in runs if "-whole.pdf" in l
+             or any(c in l for c in copies)]
+    check("%s: lands from WSL's scratch, the source untouched, W1 %s"
+          % (tag, "once (refused)" if arm == "W1 refuses" else "never"),
+          viewer.path == target and annots(target) == annots(path) + 1
+          and _unrepaired(target) and _sha(path) == sha
+          and counts["w1"] == (1 if arm == "W1 refuses" else 0)
+          and len(SCRATCHES) == 1,
+          repr((viewer.path, counts, SCRATCHES, said[-300:])))
+    check("%s: no mutool run names TEMP's copy or -whole [S11: in place "
+          "instead of the scratch]" % tag,
+          runs and not named, repr((runs, named)))
+    check("%s: the scratch folder is gone, nothing left in TEMP" % tag,
+          _scratch_folders() == before and not _saveas_left(),
+          repr((_scratch_folders(), before, _saveas_left())))
+
+
+@row(99231, [("short",), ("same size",)])
+def _(arm):
+    """S11b: the read-back does not match WSL's digest (F4): "short" -- WSL
+    reports a byte more than arrives, the bytes hashing as WSL hashed them,
+    so only the size compare can see it; "same size" -- a byte of the
+    result changed after WSL's digest, so only the hash compare can. Each:
+    L5, nothing booked, the mark pending, the read-back deleted, no
+    target. Reverts: the size compare removed (short red); the hash
+    compare removed (same size red)."""
+    tag = "row 99231 (S11b, %s)" % arm
+    saved = V._backend, V._backend_error
+    undo = None
+    try:
+        V._backend, V._backend_error = BACKEND, None
+        path, view, viewer = _repaired_tab("s11b.pdf")
+        target = os.path.join(folder(), "s11b as.pdf")
+        _log, undo = _scratch_world()
+        real_digest = REAL.saveas_digest
+
+        def digest(where, *args, **kwargs):
+            size, sha = real_digest(where, *args, **kwargs)
+            if arm == "short":
+                return size + 1, sha
+            with open(where, "r+b") as fh:
+                fh.seek(size // 2)
+                byte = fh.read(1)
+                fh.seek(size // 2)
+                fh.write(bytes([byte[0] ^ 0xFF]))
+            return size, sha
+        REAL.saveas_digest = digest
+        said = rv_console(lambda: save_as(view, target))
+    finally:
+        REAL.__dict__.pop("saveas_digest", None)
+        if undo is not None:
+            undo()
+        V._backend, V._backend_error = saved
+    view.buf.name = path
+    check("%s: L5, nothing booked, the mark pending, no read-back left, no "
+          "target [S11b: the %s compare removed]"
+          % (tag, "size" if arm == "short" else "hash"),
+          line(view) == savenet.status_line("copy failed", 1, "s11b as.pdf",
+                                            target=True)
+          and R.READ_BACK_SAID in said and unwritten(view) == 1
+          and not os.path.exists(target) and not _saveas_left(),
+          repr((line(view), _saveas_left(), said[-300:])))
+
+
+@row(99241, [("landing",), ("mutool fails",), ("read-back mismatch",),
+             ("the sweep",)])
+def _(arm):
+    """S11c: the scratch folder is gone after a landing, a planted mutool
+    failure and a planted read-back mismatch (its finally); and a scratch
+    start sweeps a stale /tmp/pdfpane-saveas-* (mtime 20 min back) and
+    keeps a fresh one. Reverts: the finally clear removed (the first
+    three red); the sweep removed, or its age guard (the sweep red)."""
+    tag = "row 99241 (S11c, %s)" % arm
+    stale = "/tmp/%sold-s11c" % R.SAVEAS_SCRATCH_PREFIX
+    fresh = "/tmp/%sfresh-s11c" % R.SAVEAS_SCRATCH_PREFIX
+    if arm == "the sweep":
+        for planted in (stale, fresh):
+            os.makedirs(planted, exist_ok=True)
+        past = time.time() - 20 * 60
+        os.utime(stale, (past, past))
+    before = _scratch_folders()
+    saved = V._backend, V._backend_error
+    undo = None
+    plant = contextlib.nullcontext()
+    try:
+        V._backend, V._backend_error = BACKEND, None
+        path, view, viewer = _repaired_tab("s11c.pdf")
+        target = os.path.join(folder(), "s11c as.pdf")
+        _log, undo = _scratch_world()
+        if arm == "mutool fails":
+            plant = _planted(WHOLE_SAVE, 'throw new Error("planted in the '
+                             'scratch");')
+        elif arm == "read-back mismatch":
+            real_digest = REAL.saveas_digest
+            REAL.saveas_digest = lambda where, *a, **k: (
+                real_digest(where, *a, **k)[0], "0" * 64)
+        with plant:
+            said = rv_console(lambda: save_as(view, target))
+    finally:
+        REAL.__dict__.pop("saveas_digest", None)
+        if undo is not None:
+            undo()
+        V._backend, V._backend_error = saved
+    made = [c.tool_path.rsplit("/", 1)[0] for _s, c in SCRATCHES]
+    left = [m for m in made if os.path.exists(m)]
+    if arm == "the sweep":
+        ok = (not os.path.exists(stale) and os.path.isdir(fresh)
+              and not left)
+        for planted in (stale, fresh):
+            shutil.rmtree(planted, ignore_errors=True)
+    else:
+        landed = arm == "landing"
+        ok = (made and not left and (viewer.path == target) == landed
+              and unwritten(view) == (0 if landed else 1))
+    check("%s: %s" % (tag, "the stale folder swept, the fresh one kept"
+                      if arm == "the sweep" else
+                      "the scratch folder is gone"),
+          ok, repr((made, left, before, _scratch_folders(), said[-300:])))
+
+
+@row(99251, [("mkdir fails",), ("cp ENOSPC",)])
+def _(arm):
+    """S11d: WSL's scratch unavailable (his "Do the slow write", F10): the
+    folder cannot be made, or the copy into it finds no room. The whole
+    write runs in place on TEMP's copy (across 9p on Windows), lands per
+    AC1 with L1's slow clause on the console, and L1s is said before it.
+    Revert: the fallback refusing instead."""
+    tag = "row 99251 (S11d, %s)" % arm
+    saved = V._backend, V._backend_error
+    undo = None
+    real_run = R.run_bytes
+    try:
+        V._backend, V._backend_error = BACKEND, None
+        path, view, viewer = _repaired_tab("s11d.pdf")
+        sha = _sha(path)
+        target = os.path.join(folder(), "s11d as.pdf")
+        _log, undo = _scratch_world()
+
+        def run_bytes(argv, *args, **kwargs):
+            if "mkdir -m 700 -- $1 || exit 3" in " ".join(map(str, argv)):
+                if arm == "mkdir fails":
+                    return 3, b"", ("mkdir: cannot create directory: "
+                                    "Read-only file system")
+                return 4, b"", ("cp: error writing: No space left on "
+                                "device")
+            return real_run(argv, *args, **kwargs)
+        R.run_bytes = run_bytes
+        said = rv_console(lambda: save_as(view, target))
+    finally:
+        R.run_bytes = real_run
+        if undo is not None:
+            undo()
+        V._backend, V._backend_error = saved
+    check("%s: the slow write lands (AC1, AC7), L1s before, the slow clause "
+          "after [S11d: the fallback refusing]" % tag,
+          viewer.path == target and annots(target) == annots(path) + 1
+          and _unrepaired(target) and _sha(path) == sha
+          and ("PdfPane: writing s11d as.pdf whole across WSL's file share "
+               "-- this can take a while") in said
+          and _l1_console(target, path, slow=True) in said
+          and not _saveas_left(), repr((viewer.path, said[-500:])))
+
+
+@row(99218)
+def _():
+    """The coordinator's call (2026-12-08, in place of rev 2.1's declared
+    X-SAVEAS-SLOW-TIMEOUT): the slow write's timeout is bounded by the
+    copy's size, FLUSH_TIMEOUT + 0.5 s per MiB, so a slow healthy run
+    lands. Here FLUSH_TIMEOUT is 1 s, the grace 0, the file 8 MiB (a
+    bound of 5 s) and the whole write held 2.5 s: it lands. Revert: the
+    fixed timeout back (FLUSH_TIMEOUT: 1 s here) -- the run is stopped and
+    the Save As fails."""
+    tag = "row 99218 (the slow write's timeout)"
+    source = os.path.join(folder(), "big.pdf")
+    with open(_eof("verify+nul.pdf"), "rb") as fh:
+        data = fh.read()
+    with open(source, "wb") as fh:
+        fh.write(data + b"\0" * (8 << 20))
+    saved = V._backend, V._backend_error
+    times = (savenet.FLUSH_TIMEOUT, savenet.FLUSH_GRACE)
+    undo = None
+    real_run = R.run_bytes
+    try:
+        V._backend, V._backend_error = BACKEND, None
+        path, view, viewer = _repaired_tab("s18.pdf", source)
+        target = os.path.join(folder(), "s18 as.pdf")
+        _log, undo = _scratch_world()
+
+        def run_bytes(argv, *args, **kwargs):
+            if "mkdir -m 700 -- $1 || exit 3" in " ".join(map(str, argv)):
+                return 3, b"", "mkdir: planted"
+            return real_run(argv, *args, **kwargs)
+        R.run_bytes = run_bytes
+        savenet.FLUSH_TIMEOUT, savenet.FLUSH_GRACE = 1, 0
+        with _planted(WHOLE_SAVE, _spin(2500) + WHOLE_SAVE):
+            said = rv_console(lambda: save_as(view, target))
+    finally:
+        savenet.FLUSH_TIMEOUT, savenet.FLUSH_GRACE = times
+        R.run_bytes = real_run
+        if undo is not None:
+            undo()
+        V._backend, V._backend_error = saved
+    check("%s: a slow whole write past FLUSH_TIMEOUT, within its size's "
+          "bound, lands [the fixed timeout back]" % tag,
+          viewer.path == target and annots(target) == annots(path) + 1
+          and unwritten(view) == 0, repr((viewer.path, said[-400:])))
+
+
+@row(99232, [("verify+nul.pdf",), ("pdfunite-verify+note.pdf",),
+             ("rev2-cut75.pdf",)])
+def _(fixture):
+    """S12 (unit, the attack's holds.py cases): after a real FULL write,
+    _what_it_holds judges his untouched x.pdf against the kept byte copy
+    with pre_size, and says "still holds your PDF -- PdfPane did not write
+    it". Reverts: pre_size dropped; the whole file used for x.pdf (both
+    said "a PDF that PdfPane did not write")."""
+    work = folder()
+    x = os.path.join(work, "x.pdf")
+    shutil.copyfile(_eof(fixture), x)
+    copy = os.path.join(TEMP, savenet.COPY_PREFIX + "s12.pdf")
+    shutil.copy2(x, copy)
+    whole = copy[:-4] + "-whole.pdf"
+    m = R.PageAnnotation(0, "Highlight", [(72.0, 72.0, 200.0, 90.0)], "",
+                         (1.0, 1.0, 0.0))
+    done = REAL.apply_annotations(copy, additions=[m], w1=False, full=whole)
+    target = os.path.join(work, "y.pdf")
+    with open(target, "wb") as fh:
+        fh.write(b"his other file\n")
+    gap = P._Gap()
+    gap.text, gap.hexed = "\n" * 69, False
+    gap.save_as = (target, x, (whole, (1, [], 0, done, [])), True,
+                   os.path.getsize(copy))
+    gap.byte_copy = copy
+    said, holds = P.PdfPaneListener._what_it_holds(gap, "different")
+    check("row 99232 (S12, %s): FULL; x.pdf 'still holds your PDF -- "
+          "PdfPane did not write it' [S12: pre_size dropped; the whole file "
+          "for x.pdf]" % fixture,
+          done.saved_to == whole and holds == "untouched"
+          and "x.pdf still holds your PDF -- PdfPane did not write it"
+          in said, repr((done.saved_to, holds, said)))
+    for p in (copy, whole):
+        if os.path.exists(p):
+            os.unlink(p)
+
+
+@row(99212)
+def _():
+    """S12b: a FULL Save As onto a read-only existing target (rows
+    153/99002's arm): Sublime's write fails, and the line says "x.pdf
+    still holds your PDF -- PdfPane did not write it"; afterwards the
+    whole copy is kept and named (C-4) and no byte copy is left in TEMP.
+    Reverts: as S12; the byte copy's finally delete removed."""
+    path, view, viewer = _repaired_tab("s12b.pdf")
+    target = os.path.join(folder(), "s12b read-only.pdf")
+    with open(target, "wb") as fh:
+        fh.write(b"his read-only file\n")
+    read_only(target)
+    try:
+        said = _both_streams(lambda: save_as(view, target))
+    finally:
+        writable(target)
+    view.buf.name = path
+    left = _saveas_left()
+    check("row 99212 (S12b): x.pdf still holds your PDF; the whole copy kept "
+          "and named, no byte copy left [S12; the finally delete removed]",
+          "s12b.pdf still holds your PDF -- PdfPane did not write it" in said
+          and len(left) == 1 and left[0].endswith("-whole.pdf")
+          and left[0] in said and unwritten(view) == 1,
+          repr((left, said[-500:])))
+
+
+@row(99214, [("outside a save",), ("inside a save",)])
+def _(arm):
+    """S14, B4: File: Rename File (Default's command, transcribed), then
+    poll ticks with no save: the caption, the path and the key follow the
+    file at once, its identity stays the file's, page 1 still draws, and
+    no "no longer on disk" is said. Inside an open save of the buffer the
+    tick does not follow (a Save As target or a decoy is no rename).
+    Reverts: the poll's follow removed (outside red); the saving guard
+    removed (inside red)."""
+    tag = "row 99214 (S14, %s)" % arm
+    path = copy_of("s14 thesis.pdf")
+    view, viewer = open_tab(path)
+    identity = viewer.identity
+    WIN.active = view
+    new = os.path.join(os.path.dirname(path), "s14 thesis final.pdf")
+    if arm == "inside a save":
+        V.SAVES[view.buffer_id()] = P._Gap()
+    try:
+        said = console(lambda: (palette_rename(WIN, os.path.basename(new)),
+                                tick(viewer), run_for(500), tick(viewer)))
+    finally:
+        V.SAVES.pop(view.buffer_id(), None)
+    statuses = " ".join(str(v) for v in view.status.values())
+    gone = "no longer on disk" in said or "no longer on disk" in statuses
+    if arm == "outside a save":
+        ok = (viewer.path == new and view.name() == os.path.basename(new)
+              and view.settings().get("pdf_pane_path") == new
+              and viewer.identity == identity and not gone
+              and "was renamed to s14 thesis final.pdf" in said)
+    else:
+        ok = (viewer.path == path
+              and view.settings().get("pdf_pane_path") == path
+              and "was renamed" not in said)
+    check("%s: %s" % (tag, "followed at the tick, no 'no longer on disk'"
+                      if arm == "outside a save" else "not followed"),
+          ok, repr((viewer.path, view.name(), gone, said[-300:])))
+
+
+@row(99215)
+def _():
+    """S15: a WSL tab (1.23.10) whose Save As copy the Windows 1.28.5 writes
+    whole, on verify+nul: the two repairs differ (page 16's /Annots holds
+    1 entry for 1.23.10, 9 for 1.28.5 -- the attack's F2 -- which the tab
+    models as 0 marks and as verify.pdf's 5: two Highlights and three
+    notes, its popups and links no marks). L1's console names the
+    Windows mutool's reading; every page's raster is dropped; the
+    renderer arm re-reads y.pdf at the next tick, and the tab then models
+    page 16's 5 marks.
+    NOT RUN without 1.28.5. Reverts: only the marks' pages dropped (a
+    planted raster of page 16 survives); no _renderer_stale (no
+    re-read)."""
+    tag = "row 99215 (S15)"
+    if win_mupdf() is None:
+        return not_run(tag)
+    saved = V._backend, V._backend_error
+    undo = None
+    try:
+        V._backend, V._backend_error = BACKEND, None
+        path, view, viewer = _repaired_tab("s15.pdf", _eof("verify+nul.pdf"))
+        shown = len(viewer.annots_by_page.get(15) or ())
+        target = os.path.join(folder(), "s15 as.pdf")
+        planted = {}
+        with viewer.cond:
+            for page in range(viewer.n_pages()):
+                planted[page] = "data:image/png;base64,UExBTlRFRA%d" % page
+                viewer.cache[page] = planted[page]
+        reloads = []
+        real_reload = viewer.reload
+
+        def reload(*args, **kwargs):
+            reloads.append(1)
+            return real_reload(*args, **kwargs)
+        viewer.reload = reload
+        _c, _log, undo = switch_world("s15", win_mupdf(), "windows")
+        said = rv_console(lambda: save_as(view, target))
+        with viewer.cond:
+            kept = [p for p, url in planted.items()
+                    if viewer.cache.get(p) is url]
+        # A mark made in the gap before the re-read (the design's call:
+        # the renderer arm's reload under pending marks).
+        mark(viewer)
+        for _ in range(4):
+            tick(viewer)
+            run_for(1500)
+        wait_for(lambda: viewer.annots_state == "ready", 30)
+    finally:
+        if undo is not None:
+            undo()
+        V._backend, V._backend_error = saved
+    viewer = V.for_view(view)
+    now = len(viewer.annots_by_page.get(15) or ())
+    full = len([a for a in REAL.annotations(FIXTURE) if a.page == 15])
+    check("%s: L1 names the Windows mutool's reading" % tag,
+          _l1_console(target, path, other=True) in said, said[-500:])
+    check("%s: every page's raster dropped [S15: only the marks' pages]"
+          % tag, not kept, repr(kept[:5]))
+    check("%s: re-read once at the tick; page 16 then models verify.pdf's "
+          "%d marks where the tab showed %d [S15: no _renderer_stale]"
+          % (tag, full, shown),
+          reloads == [1] and full == 5 and shown == 0 and now == full
+          and viewer.path == target,
+          repr((reloads, shown, now, full, viewer.path)))
+    check("%s: a mark made before the re-read is still pending after it, "
+          "and ctrl+s appends it to y.pdf" % tag,
+          unwritten(view) == 1 and (console(lambda: ctrl_s(view)), True)[1]
+          and unwritten(view) == 0
+          and len(REAL.annotations(target)) == len(REAL.annotations(
+              FIXTURE)) + 2, repr((unwritten(view),
+                                   len(REAL.annotations(target)))))
+
+
+@row(99217)
+def _():
+    """S17, WS-7: the target, new at the pre, is swapped for a hard link of
+    x.pdf before Sublime's write (a race): the write goes into x.pdf
+    through it, and at the post the target answers "same". The whole copy
+    is NOT put over it; both copies are kept and named (L7): x.pdf as it
+    was, and the annotated PDF. Revert: the post's "same" check removed
+    (the repaired reading goes over x.pdf)."""
+    path, view, viewer = _repaired_tab("s17.pdf")
+    original = read(path)
+    target = os.path.join(folder(), "s17 as.pdf")
+
+    def race():
+        os.link(path, target)
+    EARLY.append(race)
+    said = _both_streams(lambda: save_as(view, target))
+    view.buf.name = path
+    left = _saveas_left()
+    byte = [n for n in left if not n.endswith("-whole.pdf")]
+    whole = [n for n in left if n.endswith("-whole.pdf")]
+    byte_path = os.path.join(TEMP, byte[0]) if byte else ""
+    whole_path = os.path.join(TEMP, whole[0]) if whole else ""
+    check("row 99217 (S17): no copy over a target that answers 'same'; "
+          "both copies kept and named (L7) [S17: the post's same check "
+          "removed]",
+          len(byte) == 1 and len(whole) == 1
+          and read(byte_path) == original
+          and annots(whole_path) == annots(byte_path) + 1
+          and annots(path) != annots(whole_path)
+          and ("s17.pdf as it was is in %s; your annotated PDF is in %s"
+               % (byte_path, whole_path)) in said
+          and unwritten(view) == 1,
+          repr((left, said[-600:])))
 
 
 # An arm that raised: NOT RUN when it is a mutool.exe 1.28.5 arm and the

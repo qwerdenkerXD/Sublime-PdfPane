@@ -142,6 +142,21 @@ class NoRoom(RendererError):
     save_cause = "noroom wsl"
 
 
+class NoRoomTemp(RendererError):
+    """A Save As copy's whole write (WS-9) found no room: mutool's save to
+    `full` said "No space left on device" after its WHOLE line. Nothing
+    was written at the target. `save_cause` is the save net's "noroom",
+    read by attribute; in WSL's scratch it sends the copy to the slow
+    write instead (WS-4)."""
+    save_cause = "noroom"
+
+
+class ScratchUnavailable(RendererError):
+    """WSL's temp folder could not take a Save As's whole write (WS-4, his
+    "Do the slow write", F10): no folder could be made there, or the copy
+    into it failed. Nothing of the Save As is left there."""
+
+
 class TimedOut(RendererError):
     """A save's run ran out of time without SAVED (R2-1 R-E): in place,
     its grace included, or W1's. `nothing_written`: W1's, whose tail only
@@ -1973,6 +1988,41 @@ class ScratchCopy(str):
         return self
 
 
+#: A Save As's own folder in WSL's /tmp (repaired-saveas WS-4): its name's
+#: prefix, the two files it ever holds, and the age past which a scratch
+#: start sweeps one (minutes).
+SAVEAS_SCRATCH_PREFIX = "pdfpane-saveas-"
+SAVEAS_SCRATCH_COPY = "copy.pdf"
+SAVEAS_SCRATCH_WHOLE = "whole.pdf"
+SAVEAS_SWEEP_MIN = 15
+#: What a read-back that does not match the scratch's own digest says.
+READ_BACK_SAID = ("the copy read back from WSL did not match what was "
+                  "written there")
+
+
+def read_back(source, dest, size, sha):
+    """WS-4 step 4: `source` (the scratch's result, by its host path) copied
+    to `dest` (the Save As's whole-file path in TEMP), hashed as it is read;
+    its size and sha256 must be `size` and `sha`, the digest WSL read of it
+    (F4). On a mismatch, or any error, `dest` is deleted and it raises."""
+    digest = hashlib.sha256()
+    got = 0
+    try:
+        with open(source, "rb") as src, open(dest, "wb") as out:
+            for chunk in iter(lambda: src.read(1 << 20), b""):
+                digest.update(chunk)
+                got += len(chunk)
+                out.write(chunk)
+        if got != size or digest.hexdigest() != sha:
+            raise RendererError(READ_BACK_SAID)
+    except BaseException:
+        try:
+            os.unlink(dest)
+        except OSError:
+            pass
+        raise
+
+
 def beside(path, name):
     """The file `name` in the folder of the print chain's copy `path`: a
     ScratchCopy's sibling a ScratchCopy too, each of its two paths with
@@ -3757,6 +3807,14 @@ class Backend:
         the chain stays on the job folder. Only MuPDF through wsl.exe."""
         return None
 
+    def saveas_scratch(self, source, timeout=120):
+        """A Save As's own folder on the tool's side, with `source` (the
+        byte copy in TEMP) copied into it as copy.pdf: the copy's
+        ScratchCopy (repaired-saveas WS-4). Raises ScratchUnavailable.
+        Only MuPDF through wsl.exe has one."""
+        raise ScratchUnavailable("the %s backend has no temp folder of its "
+                                 "own" % self.name)
+
 
 # The prelude every script below is built on. It puts the password at
 # scriptArgs[1] whenever there is a document at all, so a script's own
@@ -3802,7 +3860,11 @@ function saveIncremental() {
 # `full` -- a save of the reader's own file has none, and calls
 # saveIncremental() as before. Measured 1.23.10: the refusal is thrown
 # before a byte is written, the copy is left as it was, and the whole
-# write keeps the document's encryption.
+# write keeps the document's encryption. "WHOLE" comes just before the
+# whole write: a run that then fails with "No space left on device" ran
+# out of room writing `full`, never the copy (NoRoomTemp, WS-9). A Save
+# As copy takes the same path (repaired-saveas WS-1), its `full` given
+# only where the writer's run is not W1's.
 _SAVE_COPY_JS = r"""
 function saveCopy(full) {
 	try {
@@ -3813,6 +3875,7 @@ function saveCopy(full) {
 				"Can't do incremental writes on a repaired file") < 0)
 			throw e;
 	}
+	print("WHOLE");
 	doc.save(full, "");
 	print("FULL");
 	return full;
@@ -6561,10 +6624,20 @@ class Flushed:
         # W1's copy-in failed (exit 71), and the save was written in place
         # instead, slowly (W-5): the caller's status line says so once.
         self.in_place_fallback = False
-        # The print's copy was written whole, to this path, because mutool
-        # would not add to it (apply_annotations' `full`; C-L8); None when
-        # the save appended, as every other save does.
+        # The copy's result is at this path, not the copy's own: the print's
+        # copy or a Save As copy written whole because mutool would not add
+        # to it (apply_annotations' `full`; C-L8, repaired-saveas WS-1), or
+        # a Save As copy read back from WSL's scratch (WS-4); None when the
+        # save appended to the copy, as every other save does. `whole`: it
+        # was written whole (FULL). The Save As's own (Viewer.write_copy):
+        # `slow`, written whole across WSL's file share (F10); `other_tool`,
+        # by a mutool that is not the tab's (R-SAVEAS-SWITCH); `later`,
+        # the byte copy has objects after its first %%EOF (WS-8).
         self.saved_to = None
+        self.whole = False
+        self.slow = False
+        self.other_tool = False
+        self.later = False
         # The better undo (design rev 4, 3.3-3.7): {(op, index): (capture,
         # text)} taken before a write (PRIOR); {removal's index: its UNLINK
         # RECORD's parts}; the relinks, their text halves and the restores
@@ -7304,7 +7377,7 @@ class MuPdfBackend(Backend):
     def apply_annotations(self, pdf, removals=(), edits=(), additions=(),
                           password=None, author="", claim=False, runner=None,
                           w1=True, expect=None, read_pages=None, full=None,
-                          restores=(), relinks=()):
+                          restores=(), relinks=(), timeout=None):
         """Change the annotations of `pdf`, in place, in ONE mutool run
         with one incremental save (_FLUSH_JS): `removals` (annotation,
         base) pairs, `edits` (annotation, new text, base) triples, then
@@ -7352,12 +7425,15 @@ class MuPdfBackend(Backend):
         and its op lines, and the records it cut are read once more, on
         their pages (R-B). With no SAVED, a timeout raises TimedOut.
 
-        `full` is the print's alone (C-L8): its chain's copy is PdfPane's
-        throwaway file, and when mutool refuses to add to it because it had
-        to repair it, the whole document is written to `full`, beside it
-        (_SAVE_COPY_JS), and the Flushed's `saved_to` says so. Never W1's:
-        a run with `full` is always this in-place one. A save of the
-        reader's file passes none, and is refused as before.
+        `full` is for PdfPane's own copies only: the print's chain's copy
+        (C-L8) and a Save As copy (repaired-saveas WS-1). When mutool
+        refuses to add to the copy because it had to repair it, the whole
+        document is written to `full`, beside it (_SAVE_COPY_JS), and the
+        Flushed's `saved_to` and `whole` say so. Never W1's: a run with
+        `full` is always this in-place one. A save of the reader's file
+        passes none, and is refused as before. `timeout` (None:
+        FLUSH_TIMEOUT) is the slow whole write's, bounded by the file's
+        size (savenet.slow_whole_timeout).
 
         The better undo (design rev 4, 3.3-3.7): a removal's or an edit's
         base may carry a SNAPSHOT -- (annot, base, snap) and (annot, text,
@@ -7430,11 +7506,12 @@ class MuPdfBackend(Backend):
         # (R2-1 R-C).
         rc, out, err = self._run_js(
             script, pdf, password=password, runner=runner, until_eof=True,
-            timeout=savenet.FLUSH_TIMEOUT,
+            timeout=timeout or savenet.FLUSH_TIMEOUT,
             grace=(savenet.FLUSH_GRACE, _appending))
         done = self._flushed(rc, out, err, pdf, password)
         if full is not None and "FULL" in _script_lines(out):
             done.saved_to = full
+            done.whole = True
         if _cut_short(rc, err):
             self._read_cut(done, _report_lines(out, True), spec, read_pages,
                            done.saved_to or pdf, password)
@@ -7545,6 +7622,16 @@ class MuPdfBackend(Backend):
                        "%s" % (rc, (err or out or "").strip()[:200]))
             if timed_out(err):
                 raise TimedOut(message)
+            if "WHOLE" in lines and _NO_ROOM_RE.search(err or ""):
+                # The append was refused and the whole write to `full` ran
+                # out of room (WS-9): only `full`, PdfPane's own file, was
+                # being written. Before the refusal's test: the refusal is
+                # caught inside the script, so its words are not on stderr,
+                # but a planted or another tool's text could be.
+                raise NoRoomTemp(
+                    "no room for the whole write of a copy of %s (%s) -- "
+                    "nothing was written" % (os.path.basename(pdf),
+                                             (err or "").strip()[:200]))
             if _REPAIRED_SAVE_RE.search(err or "") \
                     or _REPAIRED_SAVE_RE.search(out or ""):
                 # mutool refused: the file is one it had to repair (EOF
@@ -7970,6 +8057,80 @@ class MuPdfBackend(Backend):
         # hands the tool `tool` with no document check (F15 rig F1).
         return ScratchCopy(scratch[1].rstrip("\\/") + "\\"
                            + os.path.basename(source), tool)
+
+    def saveas_scratch(self, source, timeout=120):
+        # WS-4 step 1, one wsl.exe call: the sweep of this route's folders
+        # older than SAVEAS_SWEEP_MIN (every step of a live Save As has a
+        # bounded timeout, so none is that old), the folder made 700, and
+        # the byte copy copied in by `cp` inside WSL. No quotes in the
+        # script: it crosses a Windows command line. $1 is the folder, $2
+        # the byte copy's WSL path -- with spaces in it (his user folder's
+        # name has one): after the sweep's glob, no field splitting (IFS
+        # empty) and no globbing (set -f), so each expands as one word. A
+        # failed cp takes the folder with it.
+        if self.mode != "wsl":
+            return Backend.saveas_scratch(self, source, timeout)
+        folder = "/tmp/" + SAVEAS_SCRATCH_PREFIX + os.urandom(6).hex()
+        script = ("for d in /tmp/%s*; do find $d -maxdepth 0 -type d "
+                  "-mmin +%d -exec rm -rf -- {} + 2>/dev/null; done; "
+                  "set -f; IFS=; "
+                  "mkdir -m 700 -- $1 || exit 3; "
+                  "cp -- $2 $1/%s || { rm -rf -- $1; exit 4; }; "
+                  "echo $WSL_DISTRO_NAME"
+                  % (SAVEAS_SCRATCH_PREFIX, SAVEAS_SWEEP_MIN,
+                     SAVEAS_SCRATCH_COPY))
+        rc, out, err = run_bytes(self._wsl_prefix() + [
+            "sh", "-c", script, "sh", folder, self.path(source)],
+            timeout=timeout)
+        said = (err or "").strip()[:200]
+        if rc != 0:
+            if rc not in (3, 4):
+                # Timed out, or wsl.exe failed: whatever was made goes.
+                self.saveas_clear(folder, timeout=30)
+            raise ScratchUnavailable(
+                "WSL's temp folder could not take the copy (%s)"
+                % (said or "rc=%s" % rc))
+        lines = _decode(out).splitlines()
+        distro = lines[-1].strip() if lines else ""
+        tool = folder + "/" + SAVEAS_SCRATCH_COPY
+        if sys.platform != "win32":
+            return ScratchCopy(tool, tool)  # off Windows /tmp is ours
+        if not distro:
+            self.saveas_clear(folder, timeout=30)
+            raise ScratchUnavailable("WSL did not name its distribution")
+        return ScratchCopy(wsl_to_win(tool, distro), tool)
+
+    def saveas_digest(self, path, timeout=120):
+        # WS-4 step 3, one wsl.exe call: the result's size and sha256, read
+        # inside WSL, for the host's read-back to match (F4).
+        rc, out, err = run_bytes(self._wsl_prefix() + [
+            "sh", "-c", "stat -c %s -- $1 && sha256sum -- $1", "sh",
+            self.path(path)], timeout=timeout)
+        words = _decode(out).split()
+        try:
+            if rc != 0:
+                raise ValueError(rc)
+            return int(words[0]), words[1].lower()
+        except (IndexError, ValueError):
+            raise RendererError(
+                "could not read the size and hash of the copy in WSL's temp "
+                "folder (%s)" % ((err or "").strip()[:200] or "rc=%s" % rc))
+
+    def saveas_clear(self, copy, timeout=30):
+        """WS-4 step 5: the scratch of `copy` (a ScratchCopy, or the folder
+        itself) removed -- its two files by name, then the folder, which
+        rmdir leaves when anything else is in it. True when it went."""
+        tool = getattr(copy, "tool_path", copy)
+        folder = tool if posixpath.basename(tool).startswith(
+            SAVEAS_SCRATCH_PREFIX) else posixpath.dirname(tool)
+        rc, _out, err = run_bytes(self._wsl_prefix() + [
+            "sh", "-c", "rm -f -- $1/%s $1/%s; rmdir -- $1"
+            % (SAVEAS_SCRATCH_COPY, SAVEAS_SCRATCH_WHOLE), "sh", folder],
+            timeout=timeout)
+        if rc != 0:
+            print("PdfPane: could not remove the Save As's folder %s in WSL "
+                  "(%s)" % (folder, (err or "").strip()[:200] or "rc=%s" % rc))
+        return rc == 0
 
     def scratch_free(self, runner, scratch, timeout=30):
         if scratch is None:

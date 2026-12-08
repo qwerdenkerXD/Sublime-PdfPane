@@ -269,9 +269,11 @@ def print_subject(view):
     later find fix.
     """
     if is_tab(view):
-        if pdf_tab(view):
-            return view
-        return next((v for v in view.buffer().views() if pdf_tab(v)), None)
+        # The one owner lookup (B7): the view itself when it carries the
+        # key, else its buffer's live keyed view -- never a view closed
+        # without a hook (V.tab_of).
+        tab = V.tab_of(view)
+        return tab if pdf_tab(tab) else None
     if findui.is_find_family_widget(view):
         window = window_of(view)
         sheet = window.active_sheet() if window is not None else None

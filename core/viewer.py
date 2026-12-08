@@ -2997,6 +2997,14 @@ def copy_writer(backend, copy):
     return windows
 
 
+def _runs_w1(backend, copy):
+    """Does `backend` write the Save As copy at `copy` through W1
+    (w1_applies)? A backend without the question (a stand-in, Poppler)
+    does not."""
+    applies = getattr(backend, "w1_applies", None)
+    return bool(applies(copy)) if applies is not None else False
+
+
 def check_tool(backend):
     """Raise ToolGone when `backend`'s native tool is no longer there
     (R-TOOLSAVE (b)): gone_tool, before a write of marks is attempted -- a
@@ -3414,7 +3422,7 @@ def reader_state(view):
 
 def write_pending(backend, path, password, marks, author, edit_mode,
                   runner=None, w1=True, expect=None, read_pages=None,
-                  full=None):
+                  full=None, timeout=None):
     """Write pending `marks` into the PDF at `path`: ONE mutool run -- its
     matching pass, removals, relinks, note edits and restores, additions,
     then one incremental save (backend.apply_annotations; design
@@ -3441,10 +3449,12 @@ def write_pending(backend, path, password, marks, author, edit_mode,
     its hold (the declined-reload rule, design 2); the print passes none.
     `read_pages` ({an edited object: the pages the tab's read has it on},
     Viewer.read_pages) widens the read after the save to every entry of
-    an edited object (M8, K7); the print passes none. `full` is the
-    print's alone: where its copy is written whole when mutool will not add
-    to it, as it had to repair it (apply_annotations; C-L8). The Flushed's
-    `saved_to` then names it.
+    an edited object (M8, K7); the print passes none. `full` is for
+    PdfPane's own copies only, the print's (C-L8) and a Save As's
+    (Viewer.write_copy, repaired-saveas WS-1): where the copy is written
+    whole when mutool will not add to it, as it had to repair it
+    (apply_annotations). The Flushed's `saved_to` then names it. `timeout`
+    is the slow whole write's (None: FLUSH_TIMEOUT).
 
     `author` is annotation_author, `edit_mode` annotation_edit ("keep" or
     "claim"); a restore ignores both (C3). Returns (written, edits,
@@ -3497,6 +3507,8 @@ def write_pending(backend, path, password, marks, author, edit_mode,
         checked["read_pages"] = read_pages
     if full is not None:
         checked["full"] = full
+    if timeout is not None:
+        checked["timeout"] = timeout
     if restoring:
         checked["restores"] = [(m.annot, m.snap, m.target)
                                for m in restoring]
@@ -6366,6 +6378,12 @@ class Viewer:
         # PDF again -- read here, never the tick's `complete`, which a tick
         # crossing the save's claim assumed (attack2 (3)).
         self._overwritten_gone()
+        if now is None and not saving(self.view) \
+                and follow_moved(self.view, self.path):
+            # B4: renamed under the tab (File: Rename File): followed at
+            # this tick, before "is no longer on disk" is said; the next
+            # tick reads the file at its new name.
+            return
         if st is not None:
             self.identity = savenet.identity(st)
         # Step 4 (F1, his "ok" 2026-11-20): the tab asks first -- PdfPane's
@@ -11000,13 +11018,25 @@ class Viewer:
         self._reveal_step(step["marks"], first)
         return n
 
-    def write_copy(self, into, sizes=None):
+    def write_copy(self, into, sizes=None, whole=None, named=None):
         """A Save As copy at `into`, the pending marks written into it, and
         the tab left exactly as it was (as a print's copy is): the part of
         a Save As that can fail. Returns write_pending's four (written,
         edits, changed, the run's Flushed) and the marks it wrote: five.
         The bookkeeping is flush_pending's, once the copy is where he asked
-        for it, and it books exactly those marks."""
+        for it, and it books exactly those marks.
+
+        `whole` is the CALLER's gate (repaired-saveas WS-2), never decided
+        here: a callable asked once, with `into`, after the byte copy is
+        proven the claim, answering where a whole copy may be written (the
+        `-whole` sibling) or None. Given a path, mutool's refusal of a file
+        it had to repair (and only that: WS-1) writes the copy whole there,
+        and the Flushed's `saved_to` and `whole` say so; `into` is then the
+        byte copy, the PDF as it was. Where: in place for a writer whose
+        run is not W1's; on W1's route, WSL's own scratch (WS-4), else the
+        slow write across 9p, said before it in L1s with `named`, the
+        target's name. None: the refusal refuses the Save As, as ctrl+s's
+        does."""
         # A tool gone mid-session refuses before the copy (R-TOOLSAVE (b)).
         if self.pending:
             self._check_tool()
@@ -11036,16 +11066,35 @@ class Viewer:
         # Which mutool writes it (R-SAVEAS-SWITCH): the tab's, or the
         # Windows one for a tab on a WSL tool.
         writer = copy_writer(self.backend, into)
+        # WS-2: the caller's answer, now that the byte copy is the claim.
+        full = whole(into) if whole is not None else None
 
-        def write(backend):
+        def write(backend, path=into, full=None, w1=True, timeout=None):
             return write_pending(
-                backend, into, self.password, marks,
+                backend, path, self.password, marks,
                 (settings().get("annotation_author") or "").strip(),
                 settings().get("annotation_edit", "keep"),
-                read_pages=self.read_pages(marks))
+                read_pages=self.read_pages(marks), w1=w1, full=full,
+                timeout=timeout)
+
+        def attempt(backend):
+            # WS-1: `full` only to a writer whose run is not W1's -- a native
+            # tab, or the Windows mutool -- one run, in place. W1's route
+            # runs as before, without it; only its refusal of a repaired
+            # file (or a load that said repaired: the route alone) takes
+            # the copy to the scratch route.
+            if full is None or not _runs_w1(backend, into):
+                return write(backend, full=full)
+            if not self.load_repaired():
+                try:
+                    return write(backend)
+                except R.RendererError as e:
+                    if getattr(e, "save_cause", None) != "repaired":
+                        raise
+            return self._whole_in_scratch(backend, into, full, write, named)
         try:
             try:
-                wrote = write(writer)
+                wrote = attempt(writer)
             except R.ToolGone:
                 if writer is self.backend:
                     raise
@@ -11057,11 +11106,24 @@ class Viewer:
                           writer.tools[writer.doc_tool].argv[0],
                           os.path.basename(self.path)))
                 writer = self.backend
-                wrote = write(writer)
+                # The same question again, for this writer (WS-1).
+                wrote = attempt(writer)
             if writer is self.backend:
                 # The write landed: the tab's tool works. The Windows
                 # mutool's write is no proof of it (R-TOOLGONE).
                 self.tool_works()
+            done = wrote[3]
+            done.other_tool = writer is not self.backend
+            if getattr(done, "whole", False):
+                # WS-8 (his Q1): the byte copy, never his file, scanned for
+                # objects after its first revision's %%EOF -- only after a
+                # whole write, so a healthy Save As pays nothing.
+                try:
+                    done.later = savenet.later_objects(into)
+                except OSError as e:
+                    print("PdfPane: could not read the copy of %s to look "
+                          "for later updates (%s)"
+                          % (os.path.basename(self.path), e))
             return wrote + (marks,)
         except R.RendererError as e:
             if getattr(e, "save_cause", None) == "repaired":
@@ -11072,6 +11134,64 @@ class Viewer:
                 # traceback would name the temp copy all the same.
                 raise R._repaired_file(self.path, copy=True) from None
             raise
+
+    def _whole_in_scratch(self, writer, into, full, write, named):
+        """WS-4, W1's route for a whole copy: WSL's own scratch. One
+        wsl.exe call makes the folder and copies the byte copy in
+        (saveas_scratch); mutool writes there, never across 9p; WSL reads
+        the result's size and sha256 (saveas_digest); the host reads it
+        back into `full`, hashing as it reads, and a mismatch is "copy
+        failed" with nothing booked (R.read_back). The folder goes in a
+        finally, by its two names (saveas_clear). Where the scratch is
+        unavailable -- no folder, no `cp`, no room in it -- the slow write
+        (his "Do the slow write", F10). Any other failure raises, as the
+        slow write would fail the same way."""
+        try:
+            scratch = writer.saveas_scratch(into)
+        except R.ScratchUnavailable:
+            return self._slow_whole(writer, into, full, write, named)
+        try:
+            try:
+                wrote = write(writer, path=scratch, w1=False,
+                              full=R.beside(scratch, R.SAVEAS_SCRATCH_WHOLE))
+            except R.RendererError as e:
+                if getattr(e, "save_cause", None) != "noroom" \
+                        and "No space left on device" not in str(e):
+                    raise
+            else:
+                done = wrote[3]
+                result = done.saved_to or scratch
+                size, sha = writer.saveas_digest(result)
+                R.read_back(result, full, size, sha)
+                done.saved_to = full
+                return wrote
+        finally:
+            writer.saveas_clear(scratch)
+        return self._slow_whole(writer, into, full, write, named)
+
+    def _slow_whole(self, writer, into, full, write, named):
+        """F10, his "Do the slow write": WSL's temp folder unavailable, the
+        whole write runs in place on the TEMP copy, across 9p (2.95 s at
+        20 MiB, 40.5 s at 200 MiB measured), under a timeout bounded by
+        the copy's size (savenet.slow_whole_timeout: never a timeout on a
+        healthy run). L1s is said before it -- written, not promised to
+        paint inside a save's pre -- and the Flushed's `slow` lets L1 say
+        it after."""
+        said = ("PdfPane: writing %s whole across WSL's file share -- this "
+                "can take a while" % (named or os.path.basename(self.path)))
+        print(said)
+        sublime.status_message(said)
+        wrote = write(writer, full=full, w1=False,
+                      timeout=savenet.slow_whole_timeout(
+                          os.path.getsize(into)))
+        wrote[3].slow = True
+        return wrote
+
+    def load_repaired(self):
+        """Did this tab's load say mutool had to repair its file (EOF 1.4)?
+        Its warning, when that is not the no-%%EOF one. Picks a Save As
+        copy's route only (WS-4's shortcut); mutool's refusal decides."""
+        return bool(self.warning) and not self._warning_no_eof
 
     def read_pages(self, marks):
         """{an object the `marks` edit or restore: the pages this tab's
@@ -11267,20 +11387,39 @@ class Viewer:
                     self.view.retarget(into)
                 except Exception:
                     pass
+        # A Save As copy written whole (repaired-saveas WS-6): a new file,
+        # mutool's repaired reading of the PDF with the marks in it.
+        whole = bool(into) and getattr(done, "whole", False)
         try:
             # The file changed, and we are the ones who changed it. Claim
             # the mtime before returning or poll() sees a changed file and
             # reloads the whole document against our own write -- and the
             # identity with it, or a rename after this save is not followed.
-            # Its geometry is the same: the stamp follows (C-5').
-            self.stat(by_save=True, text_kept=not any(
+            # Its geometry is the same: the stamp follows (C-5'). A whole
+            # copy's text index goes and is read again (WS-6 1).
+            self.stat(by_save=True, text_kept=not whole and not any(
                 m.annot.kind not in TEXT_FREE_KINDS for m in marks))
-            self.geometry_stamp = self.claim
-            if self._warning_no_eof and R.ends_with_eof(self.path) is True:
+            if whole and getattr(done, "other_tool", False):
+                # WS-6 2: another mutool's repair, whose pages and marks can
+                # differ from this tab's: the stamp does not follow, and the
+                # renderer arm reads the new file again at the next
+                # complete tick (decide).
+                self._renderer_stale = True
+            else:
+                self.geometry_stamp = self.claim
+            if whole:
+                # WS-6 3: the load's line named the PDF's repair; the new
+                # file opens unrepaired.
+                self.warning, self._warning_no_eof = "", False
+            elif self._warning_no_eof \
+                    and R.ends_with_eof(self.path) is True:
                 # The no-%%EOF load line stays true until a save leaves
                 # %%EOF at the file's end (EOF 1.4); a read that fails now
                 # keeps it until the next landing (C-L12).
                 self.warning, self._warning_no_eof = "", False
+            if whole:
+                # WS-6 1: every page's raster, not only the marks' pages.
+                pages = set(range(self.n_pages()))
             # The raster is now stale: mutool draws annotations INTO the
             # page image, so the page has to be rendered again to show what
             # was just written. Dropping the raster is what asks for that.
@@ -18379,11 +18518,7 @@ def attach(view, password=None, unlockable=True, on_error=None,
     # A rename restored without a save (R38's finding, 14.23.17.18 L): the
     # tab named after the file it was renamed to, its key the gone name.
     # Followed by follow_rename's one rule, never by a name alone.
-    name = view.file_name()
-    if not os.path.isfile(path) and name and name != path \
-            and os.path.isfile(name) and follow_rename(view, name):
-        path = name
-        name_tab(view, path)            # its caption too, as a save's
+    path = follow_moved(view, path) or path
     if not os.path.isfile(path):
         say_missing(view, path)
         # Kept with no Viewer: an heir's "ctrl+s to do it" is false now.
@@ -19628,6 +19763,23 @@ def own_name(view, name, path):
         view.settings().set("pdf_pane_path", name)
         return name
     return path
+
+
+def follow_moved(view, path):
+    """B4: the tab's file at `path` is gone, and the tab names another that
+    is there (Sublime's File: Rename File retargets the view): follow it
+    by follow_rename's one rule -- never by a name alone -- and name the
+    tab after it, caption included, as a save's put-back does. The new
+    path, or None. Asked by attach (a rename restored without a save,
+    R38's finding, 14.23.17.18 L) and by the poll's tick that finds the
+    file gone (Viewer.decide), which never asks while the buffer's save is
+    open: a Save As target or a decoy is no rename."""
+    name = view.file_name()
+    if os.path.isfile(path) or not name or name == path \
+            or not os.path.isfile(name) or not follow_rename(view, name):
+        return None
+    name_tab(view, name)
+    return name
 
 
 def name_tab(view, path):

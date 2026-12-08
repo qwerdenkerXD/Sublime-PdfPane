@@ -70,6 +70,7 @@ No `sublime` import: tests/test_savenet.py runs every rule here headless.
 
 import hashlib
 import os
+import re
 
 
 # How far into a file its PDF header is looked for: mutool opens a PDF
@@ -252,6 +253,63 @@ NEAR_PT = 0.5
 FLUSH_TIMEOUT = 120
 FLUSH_GRACE = 30
 
+# The slow whole write (repaired-saveas WS-4, his "Do the slow write"): a
+# WSL mutool writing a Save As copy whole across 9p, where WSL's temp
+# folder is unavailable, measured 2.95 s at 20 MiB and 40.5 s at 200 MiB
+# (~0.2 s per MiB). Its run gets FLUSH_TIMEOUT plus this per MiB of the
+# copy -- 2.5 x the measured rate -- so a healthy run never times out at
+# any size (the coordinator's call, 2026-12-08: L2's "Save As writes it
+# into a new file" stays true).
+SLOW_WHOLE_S_PER_MIB = 0.5
+
+
+def slow_whole_timeout(size):
+    """The slow whole write's timeout (s) for a copy of `size` bytes."""
+    return FLUSH_TIMEOUT + SLOW_WHOLE_S_PER_MIB * size / float(1 << 20)
+
+
+# WS-8 (Q1, his "warn"): an object header at a line start, and the end
+# marker; the scan's read size.
+_LATER_OBJ_RE = re.compile(rb"(?:^|[\r\n])\s*\d+\s+\d+\s+obj\b")
+_EOF_MARK_RE = re.compile(rb"%%EOF")
+LATER_SCAN_CHUNK = 1 << 20
+
+
+def later_objects(path, chunk=None):
+    """WS-8: does an object header (`N G obj` at a line start) follow the
+    first revision's %%EOF in the file at `path` -- the second %%EOF when
+    /Linearized is in the first 1 KB, past the first-page trailer? What a
+    repair can miss is in such a later update. Read in `chunk` pieces, so
+    a marker or a header split across two reads is still found; a file
+    with no %%EOF at all is False. Asked of the Save As's BYTE COPY only,
+    never of his file, and only after a whole write. OSError when it
+    cannot be read."""
+    chunk = chunk or LATER_SCAN_CHUNK
+    with open(path, "rb") as f:
+        skip = 1 if b"/Linearized" in f.read(1024) else 0
+        f.seek(0)
+        tail, seen, found = b"", 0, False
+        while True:
+            block = f.read(chunk)
+            if not block:
+                return False
+            data = tail + block
+            if not found:
+                for m in _EOF_MARK_RE.finditer(data):
+                    if seen == skip:
+                        found = True
+                        data = data[m.end():]
+                        break
+                    seen += 1
+                if not found:
+                    # Keep what a marker split at the edge needs, and no
+                    # marker already counted (5 < len("%%EOF")).
+                    tail = data[-4:]
+                    continue
+            if _LATER_OBJ_RE.search(data):
+                return True
+            tail = data[-64:]
+
 
 def note_text(text):
     """A note's contents as compared: every line break a "\\n". One
@@ -403,6 +461,46 @@ def identity_answer(a, b, stat=os.stat, windows=os.name == "nt"):
         return "unknown"
     return "same" if devs[0] == devs[1] and inos[0] == inos[1] \
         else "different"
+
+
+def whole_gate(target, ours, copy, lstat=None):
+    """repaired-saveas WS-2: may a Save As of `ours` to `target` write its
+    copy whole -- which, over a target that is `ours` itself, would put
+    mutool's repaired reading over his PDF? (allowed, why): allowed only
+    where the target is proven not to be `ours`.
+
+    * No target yet: `lstat` (os.lstat) raised FileNotFoundError. A
+      dangling symlink is a target; any other stat error is "unreadable".
+    * An existing target that identity_answer calls "same": "same".
+    * Then its bytes, against `copy` -- the byte copy just proven to be
+      `ours` (Viewer._check_claim before and after it): another size, or
+      the same size with other bytes, is not `ours` (an "unknown" 9p
+      target included); byte-equal is possibly `ours` under another name,
+      or behind a false "different": "same bytes". A read that fails is
+      "unreadable".
+
+    `why` is None when allowed; a refusal's L4 names "same bytes" and
+    "unreadable" (pdfpane._save_as_copy)."""
+    try:
+        (lstat or os.lstat)(target)
+    except FileNotFoundError:
+        return True, None
+    except (OSError, ValueError):
+        return False, "unreadable"
+    if identity_answer(target, ours) == "same":
+        return False, "same"
+    try:
+        if os.path.getsize(target) != os.path.getsize(copy):
+            return True, None
+        with open(target, "rb") as theirs, open(copy, "rb") as mine:
+            while True:
+                chunk = theirs.read(1 << 20)
+                if chunk != mine.read(1 << 20):
+                    return True, None
+                if not chunk:
+                    return False, "same bytes"
+    except (OSError, ValueError):
+        return False, "unreadable"
 
 
 def same_identity(a, b, stat=os.stat, windows=os.name == "nt"):
@@ -874,10 +972,12 @@ def status_line(reason, n, name, here=True, opened=True, target=False,
                 "marks were not written; PdfPane: Reload, then save" % name)
     if reason == "repaired":
         # His F15 rule, "shorter line" (EOF 3.1, C25): the bar says mutool
-        # refused, and its own sentence is on the console. No remedy is
-        # proven, so none is named.
-        return ("PdfPane: %s not in %s yet -- mutool refused to write %s (see "
-                "the console)" % (marks, name, "it" if n == 1 else "them"))
+        # refused, and its own sentence is on the console. And his Q2
+        # (2026-12-08): the line names the remedy now proven, a Save As,
+        # which writes the file whole into a new one (repaired-saveas L2).
+        it = "it" if n == 1 else "them"
+        return ("PdfPane: %s not in %s yet -- mutool refused to write %s; "
+                "Save As writes %s into a new file" % (marks, name, it, it))
     # EOF 3.2: "unread" and "no eof" are what the save attempt found, in
     # the past tense as the other held reasons: the line is held until the
     # marks are written, and the file can change meanwhile (a build that

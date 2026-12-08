@@ -54,6 +54,17 @@ lazy-p3obj-plus4.pdf          a 3-page file whose page 3 object's offset is
 lazy-p3content-plus4.pdf      off by 4 (or its content stream's): mutool
                               repairs lazily, when it reaches that object --
                               a save of a mark on page 1 works.
+verify-cutxref.pdf            verify.pdf cut at 115,811 of its 116,061
+                              bytes, just before its last update's xref
+                              stream: that update's plain objects are there,
+                              its startxref is not; mutool repairs it, and
+                              1.23.10 reads 5 annotations where 1.28.5 reads
+                              13 (repaired-saveas WS-8: objects after the
+                              first %%EOF; the attack's F2/F3).
+lin+nul.pdf                   `mutool clean -l` of verify.pdf (linearized)
+                              plus 4,096 NUL: repaired, a first-page %%EOF,
+                              and no object after the second (WS-8's
+                              linearized skip; the attack's F3).
 
 The build checks the property each file is here for, so a mutool that
 reads them differently fails here, not in a test that has quietly stopped

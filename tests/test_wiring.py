@@ -2823,8 +2823,8 @@ class TestTheSaveNet(unittest.TestCase):
         self.assertLess(copy.index("V.read_back_in_flight(view)"),
                         copy.index("viewer.buffer_is_ours()"))
         self.assertLess(copy.index("viewer.buffer_is_ours()"),
-                        copy.index("viewer.write_copy(made, sizes)"))
-        self.assertLess(copy.index("viewer.write_copy(made, sizes)"),
+                        copy.index("viewer.write_copy(made, sizes,"))
+        self.assertLess(copy.index("viewer.write_copy(made, sizes,"),
                         copy.index("gap.save_as ="))
         self.assertNotIn("view.substr(", copy)
         pre = _code(self.PDFPANE["PdfPaneListener.on_pre_save"])
@@ -3161,10 +3161,13 @@ class TestTheSaveNet(unittest.TestCase):
         says "not there"; the identity is kept on the view and handed to an
         heir; follow_rename reads it when there is no Viewer."""
         attach = _code(self.VIEWER["attach"])
-        self.assertLess(attach.index("follow_rename(view, name)"),
-                        attach.index("name_tab(view, path)"))
-        self.assertLess(attach.index("name_tab(view, path)"),
+        # B4 (repaired-saveas §6): attach's follow is the one helper,
+        # follow_moved, which the poll's tick asks too.
+        self.assertLess(attach.index("follow_moved(view, path)"),
                         attach.index("say_missing(view, path)"))
+        moved = _code(self.VIEWER["follow_moved"])
+        self.assertLess(moved.index("follow_rename(view, name)"),
+                        moved.index("name_tab(view, name)"))
         # The sentence's one home is NOT_READY (L-1), which say_missing reads.
         self.assertIn("NOT_READY['missing']",
                       _code(self.VIEWER["say_missing"]))
@@ -3243,7 +3246,8 @@ class TestTheSaveNet(unittest.TestCase):
         probe, the colour scheme, the cache store places.json and
         own-saves.json are written through (_cache_write, find-all 0.7),
         and savenet's two opens for update (why_unwritable's probe, W1's
-        hold_for_append). A new one fails here."""
+        hold_for_append), and renderer's read_back into PdfPane's own TEMP
+        file (repaired-saveas WS-4 step 4). A new one fails here."""
         found = set()
         for name in _core_files():
             def walk(node, stack, name=name):
@@ -3265,6 +3269,7 @@ class TestTheSaveNet(unittest.TestCase):
             ("printing.py", "Job._copy"), ("printing.py", "Job._state"),
             ("renderer.py", "MuPdfBackend._run_js"),
             ("renderer.py", "MuPdfBackend._run_w1"),
+            ("renderer.py", "read_back"),
             ("savenet.py", "why_unwritable"), ("savenet.py", "hold_for_append"),
             ("savenet.py", "hold_for_append.wrap"),
             ("selfcheck.py", "_write_probe"), ("viewer.py", "_scheme_file"),
@@ -3286,10 +3291,13 @@ class TestTheSaveNet(unittest.TestCase):
                                   "PdfPaneListener._finish_save_as"})
         # By the tree, not by the first index (R-1): exactly these calls,
         # each inside a failure branch -- the finish's unreadable target
-        # (its `except OSError`) and `if not landed:`, and _copy_not_over's.
+        # (its `except OSError`), `if not landed:` and WS-7's race (a whole
+        # copy whose target answers "same" at the post: never copied over,
+        # repaired-saveas), and _copy_not_over's.
         for name, branches, count in (
                 ("PdfPaneListener._finish_save_as",
-                 ("not landed", "except OSError as e:"), 2),
+                 ("not landed", "except OSError as e:",
+                  "whole and answer == 'same'"), 3),
                 ("PdfPaneListener._copy_not_over",
                  ("answer != 'different' and os.path.exists(target)",), 1)):
             func = self.PDFPANE[name]
@@ -3675,7 +3683,7 @@ class TestTheKeptTab(unittest.TestCase):
         """VIII: write_copy in on_pre_save, before the Save As is
         registered; on_post_save adopts only the finished copy."""
         body = _code(self.PDFPANE["PdfPaneListener._save_as_copy"])
-        self.assertLess(body.index(".write_copy(made, sizes)"),
+        self.assertLess(body.index(".write_copy(made, sizes, whole=whole,"),
                         body.index("gap.save_as ="))
         finish = _code(self.PDFPANE["PdfPaneListener._finish_save_as"])
         self.assertEqual(finish.count("flush_pending("), 1)
@@ -8528,9 +8536,10 @@ class TestToolMap(unittest.TestCase):
         code = _code(viewer["Viewer.write_copy"])
         self.assertIn("writer = copy_writer(self.backend, into)", code)
         self.assertEqual(code.count("write_pending("), 1, code)
-        self.assertIn("write_pending(backend, into,", code)
-        self.assertEqual(code.count("wrote = write("), 2, code)
-        self.assertIn("wrote = write(writer)", code)
+        # `path`: the copy, or its WSL scratch copy (repaired-saveas WS-4).
+        self.assertIn("write_pending(backend, path,", code)
+        self.assertEqual(code.count("wrote = attempt("), 2, code)
+        self.assertIn("wrote = attempt(writer)", code)
         self.assertIn("    if writer is self.backend:\n        self."
                       "tool_works()", code)
 
@@ -9158,3 +9167,34 @@ class TestTheUndoKeysAreBoundInAPdfTab(unittest.TestCase):
                            if e.get("command") in ("pdf_pane_undo_mark",
                                                    "pdf_pane_redo_mark"))
             self.assertEqual(bound, sorted(keys), os_name)
+
+
+class TestRepairedSaveAs(unittest.TestCase):
+    """repaired-saveas (his decision 2026-12-08, "Save As writes a whole new
+    file"): the wiring the rows cannot see."""
+
+    PRINTING = _defs(_tree("printing.py"))
+    VIEWER = _defs(_tree("viewer.py"))
+    PDFPANE = _defs(_tree("pdfpane.py"))
+
+    def test_s13_print_subject_asks_tab_of(self):
+        """S13, B7: print_subject's owner lookup is the one V.tab_of -- the
+        view itself when keyed, else its buffer's LIVE keyed view -- never
+        its own scan of the buffer's views (which also found a view closed
+        without a hook). Revert: the own scan back."""
+        code = _code(self.PRINTING["print_subject"])
+        self.assertIn("V.tab_of(view)", code)
+        self.assertNotIn("buffer().views()", code)
+
+    def test_ctrl_s_never_passes_full(self):
+        """WS-2: ctrl+s keeps refusing a repaired file (his decision): the
+        plain save's write_pending call in flush_pending passes no `full`,
+        and the gate is asked by _save_as_copy alone."""
+        calls = [node for node in ast.walk(self.VIEWER["Viewer.flush_pending"])
+                 if isinstance(node, ast.Call)
+                 and ast.unparse(node.func) == "write_pending"]
+        self.assertEqual(len(calls), 1)
+        self.assertNotIn("full", [k.arg for k in calls[0].keywords])
+        callers = {name for name, node in self.PDFPANE.items()
+                   if "whole_gate" in _refs(node)}
+        self.assertEqual(callers, {"PdfPaneListener._save_as_copy"})

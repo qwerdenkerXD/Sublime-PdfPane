@@ -2473,6 +2473,9 @@ class _Gap:
         #                          whether it is loaded as Hexadecimal,
         #                          the PDF's size as the copy began)
         self.went_over = False  # C-4: the copy went over its target
+        self.byte_copy = None   # WS-3: the PDF as it was at the pre, kept
+        #                         beside a whole copy until the post
+        self.byte_copy_kept = False  # WS-7: kept and named, not deleted
         self.said = False       # C-6: a Save As outcome's line was said
         self.reason = None      # a refusal's cause, as its line names it
         self.adopted = None     # (view id, password) of a view the pre
@@ -4031,16 +4034,30 @@ class PdfPaneListener(sublime_plugin.EventListener):
             return self._refuse(view, ours, "noroom", gap, named=target,
                                 own=False)
         sizes = []
+        # repaired-saveas WS-1/WS-2 (his decision 2026-12-08, "Save As
+        # writes a whole new file"): where mutool refuses to add to the copy
+        # of a file it had to repair, the copy is written whole beside it --
+        # only for a target proven not to be the PDF (savenet.whole_gate),
+        # asked by write_copy once the byte copy is the claim. ctrl+s never
+        # gets one: it keeps refusing.
+        whole_path = made[:-len(".pdf")] + "-whole.pdf"
+        gate = {}
+
+        def whole(copy):
+            allowed, gate["why"] = savenet.whole_gate(target, ours, copy)
+            return whole_path if allowed else None
         try:
-            result = viewer.write_copy(made, sizes)
+            result = viewer.write_copy(made, sizes, whole=whole,
+                                       named=os.path.basename(target))
         except Exception as e:
             if getattr(e, "save_cause", None) not in ("tool", "tool gone"):
                 # The tab's tool's refusal (R-TOOLSAVE) is no fault to trace.
                 traceback.print_exc()
-            try:
-                os.unlink(made)
-            except OSError:
-                pass
+            for path in (made, whole_path):
+                try:
+                    os.unlink(path)
+                except OSError:
+                    pass
             message = ("PdfPane: could not write the copy %s%s -- nothing "
                        "was written there, and %s is unchanged"
                        % (os.path.basename(target), declined.reason(e),
@@ -4066,12 +4083,34 @@ class PdfPaneListener(sublime_plugin.EventListener):
             said = V.cannot_write_said(viewer, cause, e)
             if said:
                 print(said)
+            if cause == "repaired" and gate.get("why") in ("same bytes",
+                                                           "unreadable"):
+                # L4: the gate could not prove the target is another file.
+                print("PdfPane: could not tell whether %s is %s itself (%s), "
+                      "so %s was not rewritten -- Save As to a new name "
+                      "writes your marks into a new file" % (
+                          os.path.basename(target), os.path.basename(ours),
+                          "it holds the same bytes"
+                          if gate["why"] == "same bytes"
+                          else "it could not be read",
+                          os.path.basename(ours)))
             if cause in ("repaired", "no eof", "unread", "tool", "tool gone"):
                 return self._refuse(view, ours, cause, gap, own=False)
+            if cause == "noroom":
+                # WS-9: the whole write in TEMP found no room -- the target
+                # untouched, nothing written.
+                return self._refuse(view, ours, "noroom", gap, named=target,
+                                    own=False)
             reason = "changed" if cause == "changed" else "copy failed"
             return self._refuse(view, ours, reason, gap, named=target,
                                 own=False)
         gap.kind = "save as"
+        saved_to = getattr(result[3], "saved_to", None)
+        if saved_to:
+            # WS-3: the copy is the whole file; the byte copy -- the PDF as
+            # it was at this pre -- stays until the post, which judges the
+            # PDF against it (holds_now, with `pre_size`).
+            gap.byte_copy, made = made, saved_to
         # The buffer's text, which is what Sublime is about to write (C1),
         # is on_pre_save's capture after this (gap.text, gap.hexed): page
         # lines by the test above, n - 1 newlines since the clear; the post
@@ -4086,6 +4125,17 @@ class PdfPaneListener(sublime_plugin.EventListener):
         if made is not None:
             try:
                 os.unlink(made[0])
+            except OSError:
+                pass
+
+    @staticmethod
+    def _discard_byte_copy(gap):
+        """WS-3: the byte copy kept beside a whole copy until the post, once
+        the post is done with it; WS-7's race keeps it (named)."""
+        copy = getattr(gap, "byte_copy", None)
+        if copy is not None and not getattr(gap, "byte_copy_kept", False):
+            try:
+                os.unlink(copy)
             except OSError:
                 pass
 
@@ -4166,6 +4216,15 @@ class PdfPaneListener(sublime_plugin.EventListener):
                 "PdfPane: the Save As did not create %s -- nothing was "
                 "written there, and your marks are still unsaved" % name),
                 self._target_cause(gap, nothing="left"))
+        whole = self._whole(gap)
+        if whole and answer == "same":
+            # WS-7 (F8): a target that is the PDF itself now -- a race since
+            # the pre's gate. The whole copy never goes over it: both copies
+            # are kept and named, and nothing is copied by PdfPane.
+            gap.byte_copy_kept = True
+            line, holds = self._what_it_holds(gap, answer)
+            return self._save_as_left(view, gap, line, "left",
+                                      kept=self._kept_for(gap, holds))
         if viewer is None and answer != "different":
             # C-5 (N4): no Viewer to book the marks, and a target that may be
             # the PDF itself: nothing could stop the mirror's marks being
@@ -4215,9 +4274,12 @@ class PdfPaneListener(sublime_plugin.EventListener):
         # The copy went over Sublime's own write: Sublime's state is not the
         # copy's, and the buffer is clean -- it reads the copy back.
         V.read_back(view)
-        self._save_as_says(view, gap, (
-            "PdfPane: wrote %s%s -- this tab now shows the copy%s"
-            % (name, savenet.copy_marks(*viewer.flushed), unchanged)))
+        if whole:
+            self._whole_says(view, gap, viewer, answer)
+        else:
+            self._save_as_says(view, gap, (
+                "PdfPane: wrote %s%s -- this tab now shows the copy%s"
+                % (name, savenet.copy_marks(*viewer.flushed), unchanged)))
         # Sublime's write went into the buffer as well as onto the disk,
         # and the adopt step retargets -- which makes Sublime read the file
         # into the buffer too, without reporting it as a reload. Twice, as
@@ -4225,6 +4287,46 @@ class PdfPaneListener(sublime_plugin.EventListener):
         # what actually catches it either way.
         self._repair(view)
         sublime.set_timeout(lambda: self._repair(view), 0)
+
+    @staticmethod
+    def _whole(gap):
+        """Was this Save As's copy written whole (WS-1): the run's
+        Flushed says so."""
+        made = gap.save_as[2] if gap.save_as else None
+        return bool(made and made[1]
+                    and getattr(made[1][3], "whole", False))
+
+    def _whole_says(self, view, gap, viewer, answer):
+        """L1: a whole copy landed. The bar names the reading it was
+        written from and what is true of the PDF -- "unchanged" for a
+        target proven another file, "not written" otherwise (its bytes
+        proved it at the pre); Q1's clause (WS-8) when the byte copy has
+        objects after its first %%EOF. The console adds why, whose reading
+        (the writer's: another mutool's can hold more or less, WS-5), and
+        the slow write's clause (F10)."""
+        target, ours, made = gap.save_as[:3]
+        done = made[1][3]
+        name, pdf = os.path.basename(target), os.path.basename(ours)
+        line = ("PdfPane: wrote %s%s, whole from mutool's repaired reading of "
+                "%s -- this tab now shows it, and %s %s" % (
+                    name, savenet.copy_marks(*viewer.flushed), pdf, pdf,
+                    "is unchanged" if answer == "different"
+                    else "was not written"))
+        if getattr(done, "later", False):
+            line += ("; %s has objects after its first %%%%EOF (later updates "
+                     "a repair can miss) -- check %s" % (pdf, name))
+        self._save_as_says(view, gap, line)
+        print("PdfPane: %s needed repair, and mutool cannot add to a repaired "
+              "file, so %s was written whole from mutool's repaired reading "
+              "of %s%s. A repair can miss parts of a file's later updates; %s "
+              "keeps whatever it has.%s" % (
+                  pdf, name, pdf,
+                  " -- the Windows mutool's, which can hold more or less than "
+                  "this tab showed" if getattr(done, "other_tool", False)
+                  else "", pdf,
+                  " It was written across WSL's file share (WSL's temp folder "
+                  "was not available), which is slow."
+                  if getattr(done, "slow", False) else ""))
 
     def _copy_not_over(self, view, gap, e, answer):
         """C-5: the byte copy over Sublime's write raised, and the target
@@ -4325,16 +4427,21 @@ class PdfPaneListener(sublime_plugin.EventListener):
         gap.said = True
         copy = made[0]
 
-        def holds(path):
+        def holds(path, against, size):
             try:
-                return savenet.holds_now(path, text, copy, pre_size=pre,
+                return savenet.holds_now(path, text, against, pre_size=size,
                                          hexed=hexed)
             except OSError:
                 return "unreadable"
-        pdf = holds(ours)
+        # WS-3 (F1): beside a whole copy the PDF is judged against the byte
+        # copy -- the PDF as it was at the pre -- and the target against
+        # the whole file, which no file of his begins with.
+        byte_copy = getattr(gap, "byte_copy", None)
+        whole = byte_copy is not None
+        pdf = holds(ours, byte_copy if whole else copy, pre)
         said = "%s %s" % (os.path.basename(ours), cls.HOLDS[pdf])
         if answer != "same":
-            held = holds(target)
+            held = holds(target, copy, None if whole else pre)
             if held == "untouched" and answer == "different":
                 # Q-1: a file proven another, byte-equal to the PDF as read
                 # at the pre (a copy of it), is not "your PDF".
@@ -4343,6 +4450,11 @@ class PdfPaneListener(sublime_plugin.EventListener):
             # Two spellings with one leaf saying the same: said once.
             if first != said:
                 said = "%s; %s" % (first, said)
+        if getattr(gap, "byte_copy_kept", False):
+            # WS-7 (L7): both kept copies named.
+            return ("PdfPane: %s; %s as it was is in %s; your annotated PDF "
+                    "is in %s" % (said, os.path.basename(ours),
+                                  byte_copy, copy)), pdf
         if pdf in ("page lines", "part of the copy"):
             return ("PdfPane: %s; your annotated PDF is in %s. Close this "
                     "tab without saving, copy that file over %s, then "
@@ -4696,6 +4808,9 @@ class PdfPaneListener(sublime_plugin.EventListener):
                     # by its outcome's line, or here when a raise left none
                     # (N4: before the copy-over, so the target may hold the
                     # page lines).
+                    # WS-3: the byte copy beside a whole copy goes here,
+                    # whatever the outcome -- but WS-7's, kept and named.
+                    self._discard_byte_copy(gap)
                     if gap.went_over:
                         self._discard_copy(gap.save_as[2])
                     elif not gap.said:
@@ -9005,7 +9120,12 @@ def _rest_save_as(view, gap):
     is gone -- and names it on the buffer's views (V.rest_save_as_copy), for
     S-6's line. The identity is asked once, here, for the wording only: a
     target proven "same" is named by the PDF's own path."""
-    if gap.kind != "save as" or gap.save_as is None or gap.went_over:
+    if gap.kind != "save as" or gap.save_as is None:
+        return
+    # WS-3: the byte copy beside a whole copy is the PDF's bytes, of no use
+    # to him: it goes; the whole copy is his annotated PDF, kept and named.
+    PdfPaneListener._discard_byte_copy(gap)
+    if gap.went_over:
         return
     target, ours, made = gap.save_as[:3]
     if made is None:
