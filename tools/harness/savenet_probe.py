@@ -31658,13 +31658,16 @@ def _(arm):
           ok, repr((made, left, before, _scratch_folders(), said[-300:])))
 
 
-@row(99251, [("mkdir fails",), ("cp ENOSPC",)])
+@row(99251, [("mkdir fails",), ("cp ENOSPC",), ("scratch ENOSPC",)])
 def _(arm):
     """S11d: WSL's scratch unavailable (his "Do the slow write", F10): the
-    folder cannot be made, or the copy into it finds no room. The whole
-    write runs in place on TEMP's copy (across 9p on Windows), lands per
-    AC1 with L1's slow clause on the console, and L1s is said before it.
-    Revert: the fallback refusing instead."""
+    folder cannot be made, the copy into it finds no room, or mutool finds
+    no room there for the whole write (its WHOLE line, then ENOSPC: the
+    review's row 99998, WS-4's third trigger). The whole write runs in
+    place on TEMP's copy (across 9p on Windows), lands per AC1 with L1's
+    slow clause on the console, and L1s is said before it; the scratch
+    folder is cleared. Reverts: the fallback refusing instead (the first
+    two); the scratch's no-room not sent to the slow write (the third)."""
     tag = "row 99251 (S11d, %s)" % arm
     saved = V._backend, V._backend_error
     undo = None
@@ -31677,7 +31680,8 @@ def _(arm):
         _log, undo = _scratch_world()
 
         def run_bytes(argv, *args, **kwargs):
-            if "mkdir -m 700 -- $1 || exit 3" in " ".join(map(str, argv)):
+            if arm != "scratch ENOSPC" and "mkdir -m 700 -- $1 || exit 3" \
+                    in " ".join(map(str, argv)):
                 if arm == "mkdir fails":
                     return 3, b"", ("mkdir: cannot create directory: "
                                     "Read-only file system")
@@ -31685,20 +31689,157 @@ def _(arm):
                                 "device")
             return real_run(argv, *args, **kwargs)
         R.run_bytes = run_bytes
-        said = rv_console(lambda: save_as(view, target))
+        # The third arm: no room in the scratch only, never in TEMP's.
+        plant = (_planted(WHOLE_SAVE, 'if (full.indexOf("/tmp/%s") == 0) '
+                          'throw new Error("cannot write: No space left on '
+                          'device"); ' % R.SAVEAS_SCRATCH_PREFIX + WHOLE_SAVE)
+                 if arm == "scratch ENOSPC" else contextlib.nullcontext())
+        with plant:
+            said = rv_console(lambda: save_as(view, target))
+        made = list(SCRATCHES)
     finally:
         R.run_bytes = real_run
         if undo is not None:
             undo()
         V._backend, V._backend_error = saved
+    if arm == "scratch ENOSPC":
+        left = [c.tool_path.rsplit("/", 1)[0] for _s, c in made]
+        check("%s: the scratch was used, and cleared" % tag,
+              len(made) == 1 and not any(os.path.exists(f) for f in left),
+              repr((made, left)))
     check("%s: the slow write lands (AC1, AC7), L1s before, the slow clause "
-          "after [S11d: the fallback refusing]" % tag,
+          "after [S11d: the fallback refusing; the scratch's no-room not "
+          "sent to it]" % tag,
           viewer.path == target and annots(target) == annots(path) + 1
           and _unrepaired(target) and _sha(path) == sha
           and ("PdfPane: writing s11d as.pdf whole across WSL's file share "
                "-- this can take a while") in said
           and _l1_console(target, path, slow=True) in said
           and not _saveas_left(), repr((viewer.path, said[-500:])))
+
+
+@row(99239, [("Save As",), ("ctrl+s",)])
+def _(arm):
+    """The review's V9: "noroom" ("no room in the temp folder -- nothing was
+    written") is said only after mutool's WHOLE line -- the whole write in
+    TEMP. ENOSPC in an APPEND (a healthy file's Save As copy, or ctrl+s on
+    his PDF) is planted at the append itself, with no WHOLE: the line must
+    not be "noroom", which would be untrue of his own file. Revert: the
+    WHOLE guard dropped (any ENOSPC of a run is "noroom")."""
+    tag = "row 99239 (V9, %s)" % arm
+    path = copy_of("v9 %s.pdf" % arm)
+    view, viewer = open_tab(path)
+    annots_ready(viewer)
+    mark(viewer)
+    sha = _sha(path)
+    target = os.path.join(folder(), "v9 as.pdf")
+    with _planted('doc.save(scriptArgs[0], "incremental");',
+                  'throw new Error("cannot fwrite: No space left on '
+                  'device");'):
+        if arm == "Save As":
+            said = _both_streams(lambda: save_as(view, target))
+            view.buf.name = path
+        else:
+            said = _both_streams(lambda: ctrl_s(view))
+    noroom = savenet.status_line("noroom", 1, os.path.basename(path))
+    check("%s: an append's ENOSPC is not 'noroom' [V9: the WHOLE guard "
+          "dropped]" % tag,
+          line(view) and line(view) != noroom
+          and "temp folder" not in (line(view) or "")
+          and unwritten(view) == 1 and _sha(path) == sha,
+          repr((line(view), said[-300:])))
+
+
+@row(99216)
+def _():
+    """The review's V10, WS-6 1: a whole landing forgets the text index (y.pdf
+    is a new file; another writer's repair can hold other pages): the text
+    is read again, even for a Highlight, whose own save keeps it. Revert:
+    `text_kept` without `not whole`."""
+    tag = "row 99216 (V10)"
+    path, view, viewer = _repaired_tab("v10.pdf")
+    target = os.path.join(folder(), "v10 as.pdf")
+    forgot = []
+    real = viewer._text_changed
+
+    def text_changed():
+        forgot.append(1)
+        return real()
+    viewer._text_changed = text_changed
+    save_as(view, target)
+    check("%s: the whole landing forgets the text index and reads it again "
+          "[V10: text_kept without not whole]" % tag,
+          viewer.path == target and forgot == [1], repr(forgot))
+
+
+@row(99233)
+def _():
+    """The review's V15, WS-3: beside a whole copy the TARGET is judged
+    against the whole file with no pre_size: a target holding exactly the
+    whole file's first `pre` bytes (a copy-over cut there) is "part of
+    PdfPane's copy", never "untouched" -- which, for a target proven
+    another file, would then be said "a PDF that PdfPane did not write".
+    Unit level, after a real FULL write of verify+nul (whole 162 KB > the
+    PDF's 120 KB). Revert: the target judged with `pre`."""
+    tag = "row 99233 (V15)"
+    work = folder()
+    x = os.path.join(work, "x.pdf")
+    shutil.copyfile(_eof("verify+nul.pdf"), x)
+    copy = os.path.join(TEMP, savenet.COPY_PREFIX + "v15.pdf")
+    shutil.copy2(x, copy)
+    whole = copy[:-4] + "-whole.pdf"
+    m = R.PageAnnotation(0, "Highlight", [(72.0, 72.0, 200.0, 90.0)], "",
+                         (1.0, 1.0, 0.0))
+    done = REAL.apply_annotations(copy, additions=[m], w1=False, full=whole)
+    pre = os.path.getsize(copy)
+    target = os.path.join(work, "y.pdf")
+    with open(whole, "rb") as fh:
+        cut = fh.read(pre)
+    with open(target, "wb") as fh:
+        fh.write(cut)
+    gap = P._Gap()
+    gap.text, gap.hexed = "\n" * 69, False
+    gap.save_as = (target, x, (whole, (1, [], 0, done, [])), True, pre)
+    gap.byte_copy = copy
+    said, holds = P.PdfPaneListener._what_it_holds(gap, "different")
+    check("%s: a target cut at the PDF's size is 'part of PdfPane's copy' "
+          "[V15: the target judged with pre]" % tag,
+          done.saved_to == whole and os.path.getsize(whole) > pre
+          and "y.pdf holds part of PdfPane's copy, not a whole PDF" in said
+          and holds == "untouched", repr((holds, said)))
+    for p in (copy, whole):
+        if os.path.exists(p):
+            os.unlink(p)
+
+
+@row(99234)
+def _():
+    """The review's V16, WS-3: a Save As record that dies with its
+    generation (_rest_save_as, a plugin reload mid-save) deletes the byte
+    copy -- his PDF's bytes, of no use to him -- and keeps the whole copy,
+    his annotated PDF, which it names. Revert: _rest_save_as keeps the
+    byte copy."""
+    tag = "row 99234 (V16)"
+    path = copy_of("v16.pdf")
+    view, viewer = open_tab(path)
+    byte = os.path.join(TEMP, savenet.COPY_PREFIX + "v16.pdf")
+    whole = byte[:-4] + "-whole.pdf"
+    for p in (byte, whole):
+        shutil.copy(path, p)
+    gap = P._Gap()
+    gap.kind = "save as"
+    gap.save_as = (os.path.join(folder(), "v16 as.pdf"), path,
+                   (whole, (1, [], 0, R.Flushed(), [])), False,
+                   os.path.getsize(path))
+    gap.byte_copy = byte
+    P._rest_save_as(view, gap)
+    check("%s: the dying record deletes the byte copy, keeps the whole one "
+          "[V16: _rest_save_as keeps the byte copy]" % tag,
+          not os.path.exists(byte) and os.path.exists(whole),
+          repr((os.path.exists(byte), os.path.exists(whole))))
+    for p in (byte, whole):
+        if os.path.exists(p):
+            os.unlink(p)
 
 
 @row(99218)

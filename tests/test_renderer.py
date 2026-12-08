@@ -20,6 +20,7 @@ Ground truth, measured from the fixtures themselves:
 import ast
 import base64
 import contextlib
+import hashlib
 import io
 import json
 import ntpath
@@ -8432,6 +8433,99 @@ class TestToolTexts(unittest.TestCase):
             line = renderer.override_line("mutool", "/x/mutool",
                                           "which does not run as mutool")
         self.assertNotIn("Choose the tools", line)
+
+
+@unittest.skipUnless(os.name == "posix" and shutil.which("sh"),
+                     "the scratch scripts run in a POSIX sh")
+class TestSaveAsScratchScripts(unittest.TestCase):
+    """repaired-saveas WS-4: saveas_scratch, saveas_digest and saveas_clear's
+    real sh scripts, run by the local sh with no wsl.exe, every
+    "/tmp/pdfpane-saveas-" in their argv moved into a sandbox -- never the
+    shared /tmp, where another build's sweep could meet the hostile name
+    (the review's R1, its tools/scratch_sh.py). The sh's working directory
+    is the sandbox's own (wsl.exe's, on Windows). Revert (R1): IFS emptied
+    after the sweep -- the hostile "pdfpane-saveas-zz *" splits, its "*"
+    globs in the working directory, and rm -rf takes victim-old."""
+
+    class Fake:
+        mode = "wsl"
+        name = "mupdf"
+
+        def _wsl_prefix(self):
+            return []
+
+        def path(self, p):
+            return str(getattr(p, "tool_path", p))
+
+    def setUp(self):
+        # No space in the sandbox itself: it is pasted into the script's
+        # own text (the sweep's glob), where /tmp has none. The source path
+        # below has spaces, as his TEMP does.
+        self.box = tempfile.mkdtemp(prefix="scratch-sh-")
+        self.tmp = os.path.join(self.box, "wtmp") + "/"
+        self.cwd = os.path.join(self.box, "cwd")
+        os.makedirs(self.tmp)
+        os.makedirs(self.cwd)
+        real = renderer.run_bytes
+
+        def run_bytes(argv, timeout=None, **kw):
+            argv = [a.replace("/tmp/pdfpane-saveas-",
+                              self.tmp + "pdfpane-saveas-") for a in argv]
+            done = subprocess.run(argv, capture_output=True, cwd=self.cwd,
+                                  timeout=timeout)
+            return done.returncode, done.stdout, done.stderr.decode()
+        renderer.run_bytes = run_bytes
+        self.addCleanup(setattr, renderer, "run_bytes", real)
+        self.addCleanup(shutil.rmtree, self.box, True)
+
+    def aged(self, path, minutes):
+        os.makedirs(path, exist_ok=True)
+        when = time.time() - minutes * 60
+        os.utime(path, (when, when))
+
+    def local(self, tool):
+        return str(tool).replace("/tmp/pdfpane-saveas-",
+                                 self.tmp + "pdfpane-saveas-")
+
+    def test_the_sweep_the_copy_the_digest_the_clear(self):
+        fake = self.Fake()
+        victim = os.path.join(self.cwd, "victim-old")
+        self.aged(victim, 20)
+        stale = self.tmp + "pdfpane-saveas-stale"
+        fresh = self.tmp + "pdfpane-saveas-fresh"
+        hostile = self.tmp + "pdfpane-saveas-zz *"
+        self.aged(stale, 20)
+        self.aged(fresh, 1)
+        self.aged(hostile, 20)
+        source_dir = os.path.join(self.box, "Franz-Eric Sill", "Temp [a]*")
+        os.makedirs(source_dir)
+        source = os.path.join(source_dir, "pdfpane-saveas-a b*.pdf")
+        data = os.urandom(200000)
+        with open(source, "wb") as fh:
+            fh.write(data)
+        copy = renderer.MuPdfBackend.saveas_scratch(fake, source)
+        self.assertTrue(os.path.isdir(victim),
+                        "rm -rf reached the sh's working directory")
+        self.assertFalse(os.path.exists(stale))
+        self.assertFalse(os.path.exists(hostile))
+        self.assertTrue(os.path.isdir(fresh))
+        with open(self.local(copy), "rb") as fh:
+            self.assertEqual(fh.read(), data)
+        self.assertEqual(renderer.MuPdfBackend.saveas_digest(fake, copy),
+                         (len(data), hashlib.sha256(data).hexdigest()))
+        folder = os.path.dirname(self.local(copy))
+        with open(os.path.join(folder, "whole.pdf"), "wb") as fh:
+            fh.write(b"x")
+        self.assertTrue(renderer.MuPdfBackend.saveas_clear(fake, copy))
+        self.assertFalse(os.path.exists(folder))
+
+    def test_a_failed_copy_leaves_no_folder(self):
+        fake = self.Fake()
+        with self.assertRaises(renderer.ScratchUnavailable):
+            renderer.MuPdfBackend.saveas_scratch(
+                fake, os.path.join(self.box, "gone a.pdf"))
+        self.assertEqual([n for n in os.listdir(self.tmp)
+                          if n.startswith("pdfpane-saveas-")], [])
 
 
 if __name__ == "__main__":

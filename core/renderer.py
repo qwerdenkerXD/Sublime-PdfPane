@@ -8065,15 +8065,20 @@ class MuPdfBackend(Backend):
         # the byte copy copied in by `cp` inside WSL. No quotes in the
         # script: it crosses a Windows command line. $1 is the folder, $2
         # the byte copy's WSL path -- with spaces in it (his user folder's
-        # name has one): after the sweep's glob, no field splitting (IFS
-        # empty) and no globbing (set -f), so each expands as one word. A
-        # failed cp takes the folder with it.
+        # name has one). No field splitting from the first word on (IFS
+        # empty): a /tmp entry named "pdfpane-saveas-x *" stays ONE word in
+        # the sweep -- split, its "*" globbed in the sh's working directory
+        # (wsl.exe's, the plugin host's) and rm -rf took that folder's old
+        # directories (the review's R1). No globbing after the sweep's own
+        # (set -f), so $1 and $2 expand as one word each. A failed cp takes
+        # the folder with it.
         if self.mode != "wsl":
             return Backend.saveas_scratch(self, source, timeout)
         folder = "/tmp/" + SAVEAS_SCRATCH_PREFIX + os.urandom(6).hex()
-        script = ("for d in /tmp/%s*; do find $d -maxdepth 0 -type d "
+        script = ("IFS=; "
+                  "for d in /tmp/%s*; do find $d -maxdepth 0 -type d "
                   "-mmin +%d -exec rm -rf -- {} + 2>/dev/null; done; "
-                  "set -f; IFS=; "
+                  "set -f; "
                   "mkdir -m 700 -- $1 || exit 3; "
                   "cp -- $2 $1/%s || { rm -rf -- $1; exit 4; }; "
                   "echo $WSL_DISTRO_NAME"

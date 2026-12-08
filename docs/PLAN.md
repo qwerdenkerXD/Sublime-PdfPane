@@ -191,8 +191,12 @@ No other run's timeout changes. Not declared; a row pins it (99218).
 **Calls of the build (for him to overrule; the design's §9 calls stand as written, but the slow timeout above):**
 - **Q1's scan runs at the pre**, right after the whole write, on the byte copy in TEMP (`done.later`); WS-6 4's "if it
   has not run" is then always met at the landing.
-- **The scratch's script quotes nothing**, as print_scratch's: `set -f; IFS=;` after the sweep's glob, so the byte
-  copy's WSL path, which has a space in his user folder, expands as one word. The first build split it (S11 found it).
+- **The scratch's script quotes nothing**, as print_scratch's: `IFS=;` FIRST, then the sweep, then `set -f;`, so the
+  byte copy's WSL path, which has a space in his user folder, expands as one word -- and so does every name the sweep
+  finds. The first build split the path (S11 found it); the second set `IFS=` only after the sweep, so a /tmp entry
+  named `pdfpane-saveas-x *` split, its `*` globbed in the sh's working directory (wsl.exe's, the plugin host's), and
+  `rm -rf` took that folder's directories older than 15 minutes (the review's R1, class 1 by consequence, fixed:
+  `IFS=` before the `for`; pinned by `test_renderer.TestSaveAsScratchScripts`, the real scripts on a sandboxed /tmp).
 - **"WHOLE"** is printed by `_SAVE_COPY_JS` just before the whole write, so ENOSPC is "noroom" only when the whole write
   hit it (the print's scripts ignore the line).
 - **The slow write's L1s names the target**; with no target name it names the PDF.
@@ -231,9 +235,13 @@ No other run's timeout changes. Not declared; a row pins it (99218).
   **S10b** 99230 (a healthy WSL writer: W1 once, no `full`; the ToolGone retry), **S11** 99211 (the scratch, W1
   refused and the load's shortcut; no mutool run names TEMP's copy), **S11b** 99231 (a short and a same-size
   read-back), **S11c** 99241 (the folder gone after a landing, a mutool failure, a mismatch; the sweep), **S11d** 99251
-  (mkdir fails, cp ENOSPC: the slow write lands), **S12** 99232 (unit, the attack's holds.py cases), **S12b** 99212 (a
+  (mkdir fails, cp ENOSPC, and mutool's ENOSPC in the scratch -- the review's row 99998: the slow write lands), **S12** 99232 (unit, the attack's holds.py cases), **S12b** 99212 (a
   read-only target), **S14** 99214 (B4, outside and inside a save), **S15** 99215 (WSL tab, 1.28.5 writer, verify+nul;
   a mark made before the re-read survives it), **S17** 99217 (WS-7), **99218** (the slow write's timeout).
+- **The review's gaps (2026-12-08, `save-net/repaired-review.md` R2), pinned:** 99239 (V9: an append's ENOSPC --
+  a healthy Save As copy, and ctrl+s on his PDF -- is never "noroom"), 99216 (V10: a whole landing reads the text
+  again), 99233 (V15: a target cut at the PDF's size is "part of PdfPane's copy"), 99234 (V16: a dying record's
+  `_rest_save_as` deletes the byte copy, keeps the whole one); S11d's third arm (V8). None declared instead.
 - **S13** `test_wiring.TestRepairedSaveAs` (and ctrl+s passes no `full`); **S16** `test_savenet.TestLaterObjects`
   (the design's seven fixtures; `verify-cutxref.pdf` and `lin+nul.pdf` committed to `tests/fixtures/eof/`), with
   `TestWholeGate` and `TestSlowWholeTimeout`.
@@ -242,7 +250,9 @@ No other run's timeout changes. Not declared; a row pins it (99218).
   clone-inventory rows (`Viewer.decide`'s `saving` and `follow_moved` of the keyed view, class T). Harness fakes
   that held the old shapes, fixed to the real ones: three `write_copy` stubs (savenet_probe 157, 173/176;
   write_probe) pass its new keywords; save_probe's FakeViewer returns the real five; print_fixture's Window lists its
-  views and its View answers `buffer_id()` (B7's `V.tab_of` asks them; print_probe T15).
+  views and its View answers `buffer_id()` (B7's `V.tab_of` asks them; print_probe T15). save_probe's fake copies,
+  which C-4 kept in the system temp folder (an 18-byte `pdfpane-saveas-*.pdf`, on master too: the review's R3), are
+  removed by their recorded names at its exit.
 - **Not run to its end:** `test_picture_scan`'s `test_peak_rss_under_200_mb` is stopped by the 1500 MB cap (OOM,
   rc 143) -- on master fa66fe3 alike, so not this change's; the landing gate's 3G cap is its own.
 
@@ -262,6 +272,9 @@ every one RED, each on the check its label names (`why_red.py` reads the logs):
 - S12 (99232) and S12b: `pre_size` dropped; the whole file used for x.pdf.
 - S14: the poll's follow off (outside red); the saving guard off (inside red). S15: only the marks' pages dropped; no
   `_renderer_stale` (no re-read). S16: rev 1's startxref count; no linearized skip. S17: the post's "same" check off.
+- The review's fixes: `IFS=` back after the sweep (TestSaveAsScratchScripts: victim-old deleted); the scratch's
+  ENOSPC re-raised (S11d's third arm); "noroom" without the WHOLE guard (99239 both arms); `text_kept` without `not
+  whole` (99216); the target judged with `pre` (99233); `_rest_save_as` keeping the byte copy (99234). All RED.
 - S13: print_subject's own scan back. S3's revert is its own "renumbered" arm (a whole writer with `garbage=compact`),
   which orphans as it must.
 

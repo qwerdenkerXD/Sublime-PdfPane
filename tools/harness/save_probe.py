@@ -24,6 +24,7 @@ is most likely.
     D=$(mktemp -d); ln -s "$PWD" "$D/PdfPane"; cp tools/harness/*.py "$D/"
     cd "$D" && python3 save_probe.py
 """
+import atexit
 import os
 import types
 import shutil
@@ -230,6 +231,24 @@ tab._name = pdf
 # means "do not touch the original" -- appended to the original.
 
 
+# Every copy a FakeViewer wrote into the system temp folder: the ones C-4
+# keeps (a Save As that did not land) are this probe's own, removed by
+# their recorded names at its exit (the review's R3: an 18-byte
+# pdfpane-saveas-*.pdf was left in /tmp).
+FAKE_COPIES = []
+
+
+def _drop_fake_copies():
+    for path in FAKE_COPIES:
+        try:
+            os.unlink(path)
+        except OSError:
+            pass
+
+
+atexit.register(_drop_fake_copies)
+
+
 class FakeViewer:
     """Only what the save path asks of a Viewer."""
 
@@ -289,6 +308,7 @@ class FakeViewer:
         """A Save As's copy, written into PdfPane's own temp file before
         Sublime writes the target (v3.13), the tab untouched."""
         self.copied_into = into
+        FAKE_COPIES.append(into)
         with open(into, "wb") as fh:
             fh.write(b"%PDF-1.4\n% a copy\n")
         # The real one's five: write_pending's four (the run's Flushed,
