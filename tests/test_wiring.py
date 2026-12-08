@@ -5301,6 +5301,7 @@ STATE = {
     "history": {"ABSENT": "constant", "EFFECT_CLAUSES": "constant",
                 "HEADS": "constant", "HINTS": "constant",
                 "HOVER_HEADS": "constant", "ORPHAN_CLAUSES": "constant",
+                "REDO_NOTE_CLAUSES": "constant",
                 "RELINK_CAUSES": "constant"},
     # The find line's count wording (count design rev 2, section 2).
     "listing": {"_COUNT_FORMS": "constant", "_CAP_NOTES": "constant"},

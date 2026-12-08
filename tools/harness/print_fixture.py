@@ -5,6 +5,7 @@ print_instances_probe.py runs them in two real processes at once, as two
 Sublime instances sharing one temp folder. What is modelled on 4213, and
 what is unreal, is in print_probe.py's docstring.
 """
+import copy
 import contextlib
 import errno
 import importlib
@@ -185,6 +186,8 @@ class FakeViewer:
         self.claim_by_save = False
 
     def disk_allows(self, verb, again=True, rerun=None): return True
+    # Viewer.marks_for_copy: the print's marks, deep copies of the list.
+    def marks_for_copy(self): return copy.deepcopy(self.pending)
     def read_refused(self): return False
     def n_pages(self): return len(self.layout.boxes)
 

@@ -430,6 +430,18 @@ class H4Composer(unittest.TestCase):
             "PdfPane: took back that change -- PdfPane cannot tell whether "
             "x.pdf already has it -- ctrl+y to redo")
 
+    def test_a_redo_of_a_saved_edit_says_its_later_text(self):
+        """A note step's redo restores the edit's own text, the later one:
+        never "its earlier text" (a lying line, fixed)."""
+        self.assertEqual(
+            H.move_line(REDO, "note", "Text", "restore", "x.pdf"),
+            "PdfPane: put back the note's edit -- its later text goes back "
+            "into x.pdf on the next save -- ctrl+z to undo")
+        self.assertIn("with its later text", H.move_line(
+            REDO, "note", "Text", "relink+restore", "x.pdf"))
+        self.assertIn("its earlier text", H.move_line(
+            UNDO, "note", "Text", "restore", "x.pdf"))
+
     def test_every_refusal_has_a_line(self):
         for cause in H.REFUSALS:
             for direction in (UNDO, REDO):

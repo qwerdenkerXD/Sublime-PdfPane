@@ -23,7 +23,6 @@ not edited for this, and print reuses find's own family predicate.
 ctrl+p is Goto Anything and is never bound or claimed.
 """
 
-import copy
 import errno
 import os
 import pathlib
@@ -465,7 +464,7 @@ def start_print(subject, window, invoking=None, pages=None):
     settings = V.settings()
     _job = Job(name=name, path=viewer.path, password=viewer.password,
                backend=backend, pages=list(pages),
-               marks=copy.deepcopy(viewer.pending),
+               marks=viewer.marks_for_copy(),
                author=(settings.get("annotation_author") or "").strip(),
                edit_mode=settings.get("annotation_edit", "keep"),
                browser=(invoking or subject).settings().get(

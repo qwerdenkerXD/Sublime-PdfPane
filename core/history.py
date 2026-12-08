@@ -887,6 +887,14 @@ EFFECT_CLAUSES = {
     "relink+note": "put back into {X} with your text on the next save",
     "unsure": "PdfPane cannot tell whether {X} already has it",
 }
+# A note step's REDO puts back the edit's text, the LATER one: the restore
+# clauses say so (8.1's "its earlier text" is the undo's; on a redo it
+# would not be true -- the build's wording, a class-1 fix).
+REDO_NOTE_CLAUSES = {
+    "restore": "its later text goes back into {X} on the next save",
+    "relink+restore": "put back into {X} with its later text on the next "
+                      "save",
+}
 HINTS = {UNDO: "ctrl+y to redo", REDO: "ctrl+z to undo"}
 NOTE_CONTINUES = "(the note continues; hover or click it)"
 
@@ -917,6 +925,8 @@ def move_line(direction, step_kind, kind, effect, name, unsure=False,
     else:
         head = HEADS[(direction, step_kind)]
         clause = EFFECT_CLAUSES[effect]
+        if direction == REDO and step_kind == "note":
+            clause = REDO_NOTE_CLAUSES.get(effect, clause)
     line = "PdfPane: %s -- %s -- %s" % (
         head.format(K=kind_word(kind)), clause.format(X=name),
         HINTS[direction])

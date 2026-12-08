@@ -12285,6 +12285,12 @@ class Viewer:
         self.show_dot()
         refresh_save_status(self.view)
 
+    def marks_for_copy(self):
+        """What a print writes into its own copy (C-L8): every pending op as
+        the next save writes it -- relinks and restores too (the better
+        undo 1.3) -- deep copies, so the tab is left exactly as it is."""
+        return copy.deepcopy(self.pending)
+
     def pending_items(self):
         """The pending marks as the mirror holds them: plain values, in the
         one form a reload carries them in too (mark_to_item, C-13). A saved

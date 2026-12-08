@@ -25974,7 +25974,8 @@ def _():
           repr((first, one, again, two, dirty(view))))
 
 
-@row(1621, [("a PdfPane highlight",), ("a negative /Rect",)])
+@row(1621, [("a PdfPane highlight",), ("a negative /Rect",),
+            ("a float /Rect",)])
 def _(arm):
     """Add (or the file's own mark), save, ctrl+z, save -- the mark leaves
     /Annots, its object stays -- ctrl+y, save: the SAME object and
@@ -25995,9 +25996,14 @@ def _(arm):
         obj = next(e.obj for e in viewer.history.table.values())
         first = None
     else:
+        # A float whose JS value does not survive JSON (check-rev2 A1:
+        # "...938" parses to "...936" in MuJS): compared by its printed
+        # form, it still relinks (R-v).
+        rect = (b"-10 20 50 80" if arm == "a negative /Rect"
+                else b"208.24984741210938 20 300.123456789 80")
         (obj,) = undo_pdf(path, [
-            b"<< /Type /Annot /Subtype /Square /Rect [-10 20 50 80] "
-            b"/C [1 0 0] /Contents (low left) /T (Tester) >>"])
+            b"<< /Type /Annot /Subtype /Square /Rect [%s] "
+            b"/C [1 0 0] /Contents (low left) /T (Tester) >>" % rect])
         view, viewer = open_tab(path)
         first = viewer.remove_annotation(record_of(viewer, "low left"))
     before_annots, _i, before = file_view(path, [obj])
@@ -26104,7 +26110,11 @@ def _(tool, kind, mode):
                             b"/DA (/Helv 12 Tf 0 g) /T (Tester) >>",
         "FreeText low": b"<< /Type /Annot /Subtype /FreeText /Rect [-10 20 "
                         b"200 80] /Contents (before) /DA (/Helv 12 Tf 0 g) "
-                        b"/T (Tester) >>"}[kind]
+                        b"/T (Tester)%s >>" % (
+                            # 1.28.5's first redraw rewrites /Rect and
+                            # zeroes /RD (3.1): the cross arm's restore on
+                            # 1.23.10 rebuilds the negative integer (R-ar).
+                            b" /RD [5 5 5 5]" if " then " in tool else b"")}[kind]
     marks = [body] + ([ITS_POPUP] if kind == "Text" else [])
     nums = undo_pdf(path, marks)
     obj = nums[0]
@@ -26138,6 +26148,11 @@ def _(tool, kind, mode):
     if not Hs.same_capture(restored[obj], first[obj]):
         print("%s: differs %r" % (tag, Hs.differing_keys(first[obj],
                                                         restored[obj])))
+    if " then " in tool:
+        moved = [k for k, _e in Hs.differing_keys(first[obj], edited[obj])]
+        check("%s: [instrument] 1.28.5's edit moved the /Rect, so the "
+              "restore rebuilds its negative integer" % tag,
+              "Rect" in moved, repr(moved))
     check("%s: z restores the earlier dictionary exactly, y the edit's "
           "SNAP, and the lines say so" % tag,
           Hs.same_capture(restored[obj], first[obj])
@@ -26145,6 +26160,10 @@ def _(tool, kind, mode):
           and back == ["PdfPane: took back the note's edit -- its earlier "
                        "text goes back into %s on the next save -- ctrl+y to "
                        "redo" % os.path.basename(path)]
+          # The redo puts back the edit's own text: "later" (R-bf).
+          and again == ["PdfPane: put back the note's edit -- its later "
+                        "text goes back into %s on the next save -- ctrl+z "
+                        "to undo" % os.path.basename(path)]
           and not viewer.pending, repr((back, again)))
 
 
@@ -27182,6 +27201,15 @@ def _(arm):
     saved_at = viewer.history.saved_at
     next_second()
     saved_notes(path, ["their note"])
+    if arm != "older steps move":
+        # A whole rewrite (not an append the poll keeps the text over):
+        # the tab's real reload() runs.
+        R.subprocess.run(["mutool", "clean", "-gg", path, path + ".c"],
+                         capture_output=True, timeout=120)
+        os.replace(path + ".c", path)
+    reloads = []
+    real_reload = viewer.reload
+    viewer.reload = lambda: (reloads.append(1), real_reload())[1]
     asked = []
     real_dialog = sublime.ok_cancel_dialog
     sublime.ok_cancel_dialog = lambda text, *a, **k: asked.append(text)
@@ -27189,8 +27217,8 @@ def _(arm):
         if arm == "older steps move":
             reload_tab(view)            # with marks pending: his Reload
         else:
-            V._tick()                   # nothing pending: no ask (B1)
-        run_for(3000)
+            tick(viewer)                # nothing pending: no ask (B1)
+            wait_for(lambda: reloads, 20)
         wait_for(lambda: V.for_view(view) is not None
                  and V.for_view(view).annots_state == "ready")
         viewer = V.for_view(view)
@@ -27202,8 +27230,11 @@ def _(arm):
             ok = (highlights_in(path) == 0 and notes_in(path) == [
                 "their note"] and not viewer.pending)
         else:
-            said = [dirty(view), viewer.history.saved_at, viewer.disk[0]]
-            ok = (not asked and dirty(view)
+            said = [dirty(view), viewer.history.saved_at, viewer.disk[0],
+                    len(reloads)]
+            ok = (not asked and dirty(view) and reloads
+                  and viewer.disk[0] == V.declined.CLAIMED
+                  and viewer.claim == V.file_state(path)
                   and viewer.history.saved_at == saved_at)
     finally:
         sublime.ok_cancel_dialog = real_dialog
@@ -27545,7 +27576,7 @@ ENC_NOTE = (b"<< /Type /Annot /Subtype /Text /Rect [-0.0 600 118 618] "
 
 
 @row(1637, [("1.23.10 writes, 1.28.5 reads",),
-            ("1.28.5 writes, 1.23.10 reads",)])
+            ("1.28.5 writes, 1.23.10 reads",), ("a -0 across tools",)])
 def _(arm):
     """A note PdfPane cannot read as plain text -- an indirect /Contents
     and /RC, undefined PDFDocEncoding bytes, a UTF-16 language escape, a
@@ -27558,6 +27589,22 @@ def _(arm):
     win = win_mupdf()
     if win is None:
         return print("%s: NOT RUN (no PDFPANE_MUTOOL_WIN)" % tag)
+    if arm == "a -0 across tools":
+        # 1.23.10 prints -0.0 as "-0", 1.28.5 as "0" (MEASURED): its
+        # snapshot taken by one, read by the other, is the same (R-aw).
+        path = os.path.join(folder(), "minus zero.pdf")
+        (obj,) = undo_pdf(path, [b"<< /Type /Annot /Subtype /Square /Rect "
+                                 b"[-0.0 20 300 80] /C [1 0 0] /Contents (z) "
+                                 b"/T (Tester) >>"])
+        _a, _i, caps = file_view(path, [obj])
+        rect = [v["s"] for v in caps[obj]["mark"]["dict"]["v"]["Rect"]["v"]]
+        _m, checked = win.annotations(path, check={"u": [], "s": [
+            {"n": obj, "g": 0, "snap": caps[obj], "digest": False}]})
+        print("%s: 1.23.10 prints %r; 1.28.5 says %r" % (tag, rect,
+                                                       checked.s))
+        return check("%s: one snapshot, both tools: the same" % tag,
+                     rect[0] == "-0" and checked.s == {obj: "same"},
+                     repr((rect, checked.s)))
     writes, reads = (REAL, win) if arm.startswith("1.23") else (win, REAL)
     path = os.path.join(folder(), "enc %s.pdf" % arm.split()[0])
     nums = undo_pdf(path, [ENC_NOTE, b"(\\217\\236 before)",
@@ -27583,6 +27630,78 @@ def _(arm):
           equal and checked.s == {nums[0]: "same"} and not viewer.pending,
           repr((checked.s, Hs.differing_keys(first[nums[0]],
                                              back[nums[0]]))))
+
+
+@row(1645)
+def _():
+    """R-REOPEN (9.4): the reopened tab takes the history with the keys
+    carry_of carries -- the position, the save point, an UNLINK RECORD --
+    and goes on with the other tool where one is set (1.28.5 through
+    win_mupdf()): its ctrl+z of the saved Remove puts the note back, the
+    next save relinks it. Revert R-aj: the history not in carry_of (the
+    reopened tab rebuilds one step per pending op: no Remove to undo)."""
+    path = copy_of("reopen history.pdf", SMALL)
+    saved_notes(path, ["alpha"])
+    view, viewer = open_tab(path)
+    viewer.remove_annotation(record_of(viewer, "alpha"))
+    saved(view, viewer)
+    mark(viewer)                         # a pending addition after it
+    before = (viewer.history.at, viewer.history.saved_at)
+    carry = V.carry_of(view, viewer)
+    view.set_scratch(True)               # reopen_now's step 2
+    close(view)
+    run_for(500)
+    V._open_pdf(WIN, path, False, None, None, keep=carry)
+    new = WIN.find_open_file(path)
+    wait_for(lambda: loaded(new))
+    run_for(1500)
+    nv = V.for_view(new)
+    win = win_mupdf()
+    if win is not None:
+        nv.backend = win                 # the other tool from here on
+    read_marks(nv)
+    after = (nv.history.at, nv.history.saved_at)
+    z(new)                               # the highlight
+    said = z(new)                        # the saved Remove: put back
+    saved(new, nv)
+    print("row 1645: before %r after %r; z %r; notes %r"
+          % (before, after, said, notes_in(path)))
+    check("row 1645: the reopened tab goes on with the history and its "
+          "save point; the relink is written",
+          before == after == (2, 1) and said and said[0].startswith(
+              "PdfPane: the note is back -- put back into")
+          and notes_in(path) == ["alpha"] and not nv.pending,
+          repr((before, after, said, notes_in(path))))
+
+
+@row(1650)
+def _():
+    """The print writes what the next save would (C-L8): with a relink and
+    a restore pending, the print's copy holds the note put back and the
+    other's earlier text -- the tab and its file untouched. Revert R-am:
+    the print's copy drops relink and restore ops."""
+    path = copy_of("print pending.pdf", SMALL)
+    saved_notes(path, ["alpha", "beta"])
+    view, viewer = open_tab(path)
+    viewer.remove_annotation(record_of(viewer, "alpha"))
+    saved(view, viewer)
+    viewer.note_annotation(record_of(viewer, "beta"), "beta2")
+    saved(view, viewer)
+    z(view)                             # beta's edit: a restore pending
+    z(view)                             # alpha's Remove: a relink pending
+    ops_ = sorted(m.op for m in viewer.pending)
+    copy_ = os.path.join(os.path.dirname(path), "print copy.pdf")
+    shutil.copy(path, copy_)
+    V.write_pending(REAL, copy_, None, viewer.marks_for_copy(), "", "keep",
+                    w1=False)
+    print("row 1650: ops %r; the copy %r; the file %r"
+          % (ops_, notes_in(copy_), notes_in(path)))
+    check("row 1650: the print's copy shows the relink and the restore; "
+          "the tab and its file as they were",
+          ops_ == ["relink", "restore"]
+          and notes_in(copy_) == ["alpha", "beta"]
+          and notes_in(path) == ["beta2"] and len(viewer.pending) == 2,
+          repr((ops_, notes_in(copy_), notes_in(path))))
 
 
 # ------------------------------------------------------------------- run

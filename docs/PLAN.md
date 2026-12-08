@@ -165,13 +165,17 @@ Discard's undo lost the marks, and hot exit and a Split View heir lost the redo 
   rebuilds one step per op (the build's call).
 
 **Rows.** `tests/test_history.py` H1-H7, `tests/test_overlay.py` H8, `tests/test_undo_scripts.py` (the file side on
-1.23.10 and, with PDFPANE_MUTOOL_WIN, 1.28.5). savenet_probe rows 1620-1644, 1646-1649, 1651-1654 (1645 R-REOPEN and
-1650 the print are not built yet). Their one-line reverts (`~/.claude-scratch/pdfpane/undo-history/reverts.py`, each
-run on a copy of the build) are red on their rows but for R-v, R-ar, R-aw (no fixture here makes a tool print a number
-that breaks: the rows stay green), R-at and R-au (1629's B1 arm: an annotation-only outside change takes the poll's
-kept-text path, no reload() runs), R-ac (1632: a look-alike after `clean -gg` is refused `linked` either way), R-ax
-(1639: the next read heals `unknown` before a redo can meet it), R-ai (show_dot re-dirties the tab at its load), R-t
-(1644: the save line's (mark, effect) key takes Remove's line down too).
+1.23.10 and, with PDFPANE_MUTOOL_WIN, 1.28.5); savenet_probe rows 1620-1654. Each revert of 12.2, and R-bf (the redo's
+line), is one line in `~/.claude-scratch/pdfpane/undo-history/reverts.py`, run on a copy of the build. Four cannot be
+made red, and why can be checked in the code:
+- R-ac (1632): r1's record compare is no one-line change of this code, and the look-alike `clean -gg` leaves is refused
+  `linked` by the page pass whatever the dictionary compare says.
+- R-ax (1639): an orphan's `unknown` lasts only until the next read -- the save starts one, and a settled entry follows
+  the file (5.2) -- and before it any step that would show the mark again is refused "changed since" first (1.4.1).
+- R-ai (1643): prepare_view's scratch is the tab's first state only; _load_pending's _save_pending calls show_dot,
+  which sets the dot from the history the same tick.
+- R-t (1644): Remove's line is also the save line its (mark, effect) key names; the heir's ctrl+z takes it down
+  through drop_false_save_line, `mark_line_gen` carried or not.
 
 **The build's calls (for him to overrule).** The cap measures the steps and the snapshot store (what dropping steps
 frees), not the whole dump: pending entries are the pending list's, and a dump they fill would otherwise cost every
@@ -180,13 +184,18 @@ text edit finds its mark by object (K7: one edit through either page of one obje
 object). His Enter over a note that no longer reads as its base -- the panel asked first -- makes the edit on the note
 as it reads now. Back to the file's own text is never refused by a lock. A history past 512 KB is not written to the
 session (the pending list and the dot are). Lines a short page cannot hold are cut from the bubble.
+A note step's REDO says its later text ("put back the note's edit -- its later text goes back into X on the next save";
+with a relink "put back into X with its later text on the next save"): 8.1's "earlier" is the undo's, and on a redo it
+was not true (a class-1 lying line, fixed; row 1624, revert R-bf). 1651's sweep leaves Ink and Line out: PdfPane reads
+them with no place (not quads, not BOXED), so a tab shows no band for them and has nothing to remove them by.
 
-**Findings in the spec.** (1) 8.1's restore clause "its earlier text goes back into X" is said for a REDO of a saved
-edit too, where the text that goes back is the later one -- a line not true as worded (kept as written; his call).
-(2) 12.3 does not list rows D8 and one effect per mark change: 9201, 9204, 9207, 9208 (their fixtures' marks have
-replies), 1525, 1529, 1542 (changed here, reasons above). (3) 1651's sweep names Ink and Line, which PdfPane reads with
-no place (not quads, not BOXED) and so cannot remove: left out. (4) R-ar cannot redden 1621 (a relink rebuilds no
-number); R-ai and R-t meet a second route that does the same thing.
+**Findings in the spec.** (1) 8.1's restore clause on a redo (fixed above). (2) 12.3 does not list the existing
+rows D8 and one effect per mark change: 9201 (Alice's note has Bob's reply and a hidden review state: Remove refuses),
+9204 and 9208 (the "plain" cell has replies: a removal takes "print4"), 9207 (an edit then Remove is one effect, the
+removal), 1525 and 1529 (D4: ctrl+z takes HIS edit back -- a restore of the note's state before it), 1542 (one op per
+mark: his t3 over the note as it reads, no second op for t2 to orphan), 9303 (back to the file's own text is never
+refused by a lock). (3) R-ar cannot redden a relink (it rebuilds no number): its assertion is 1624's cross-tool
+FreeText arm, where 1.28.5's redraw moves /Rect and 1.23.10's restore rebuilds -10.
 
 **Existing rows changed (12.3), each with its reason.** 1511-1518, 1521-1535, 1557, 1590, 1597-1599 per 12.3 (the
 composer's lines; D4's restore; Discard one step; the start line); 151, 1507, 1509, 1510, 182, 188, 196, 198, 199, 210,
