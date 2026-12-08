@@ -106,6 +106,45 @@ step in `flush_pending` (fixed), and five naming calls on views that have no
 file at all — the find diagnostics, the SyncTeX status, the extracted-text
 output and the two self-check views. Nothing else to do.
 
+## Forward search scrolls sideways to the band (his answer to RQ6b)  *(built 2026-12-08, branch `fs-sideways`)*
+
+**What and why.** The dev rig's RQ6b (`~/.claude-scratch/pdfpane/openinpdf/rig2.md`, oip2-zoom 231600, 4215, stills
+in `rig2/stills/zoom-4215/`): at a fixed zoom wider than the pane a forward search kept the reader's x, so the band
+could sit off to the side -- Z1, a right-column line from x 130: 206 of its 602 px in sight; Z2, a left-column line
+with the reader at the far right: 67 px. His answer (2026-12-08): **"Scroll sideways to it"**, as Sublime's own goto
+scrolls horizontally to its target.
+
+**The rule built** (`reveal_rect`, the forward search's landing; `shown_across`, a module function in viewer.py):
+- the band across is the synctex box scaled from the paper's left (`paper_left`), cropped to its page as the overlay
+  draws it (`clamp_bands`);
+- a page wider than the view: the band in sight already keeps the reader's x; otherwise the least move that brings
+  the whole band in (its start at the view's left edge or its end at the right, as Sublime's show()); a band wider
+  than the view shows its start, the line's beginning;
+- a page the view holds (fit width, or zoomed out) keeps the reader's x: no sideways move, the rule not asked;
+- y is unchanged (the upper third), and so is everything after the write: the landing parks in a view not laid out
+  yet with its x and lands with it (settle's `fit_x` keeps a wide page's x), and `_hold_reveal` re-applies the
+  view's x, which is the landing's.
+
+**Rows** (landing_probe SW): SW1 zoom 2, a right-column line from x 0: the band's end at the view's right edge, y the
+upper third; SW2 zoom 2, the reader at the far right (the band's start out of sight, as Z2), a left-column line: its
+start at the left edge; SW3 the band already in sight: x unchanged; SW4 zoom 3, a line wider than the view from x
+0: its start; SW4b a synctex box past the page's right edge: the drawn band's end at the right edge, inside the
+across clamp; SW5 zoom 2, laid out late: the x parked with the landing and taken with the y; SW6 fit width, a left
+column, a right column and a full line from x 0 and from x 17 (SIDE_SLACK): x unchanged, y the upper third, and a
+spy that `shown_across` is never asked (no move is possible there, so only the spy tells the guard is in place).
+
+**Reverts**, one at a time, each red (`~/.claude-scratch/pdfpane/fs-sideways/reverts/`, `run_reverts.py`,
+`reverts.out`): the sideways step off, `if False:` (SW1, SW2, SW4, SW4b, SW5); no `start < x` (SW2); the right
+move to the start instead of the least move (SW1, SW4b, SW5); no wide-band rule (SW4); in sight moves anyway (SW3);
+the fit guard dropped, `if True:` (SW6's spy); no crop at the page's end (SW4b). The tree clean after each.
+
+**The other jump routes keep the reader's x** and do not share reveal_rect, so they are unchanged: Find's walk and
+Find All's landing and preview (`_match_position`, reveal_hit, matches.py's reopen), Back and Forward
+(`_jump_to_anchor`: the history holds a page and a fraction, no x), a link and goto (`Place.goto`: a page's top).
+For him: Find's hits and Find All's rows have a rect across, so they could follow the same rule (`shown_across` is
+the one place to call); Back and Forward and a link have no x to go to. And Back after a forward search returns to
+the y it left but keeps the band's x (class 3, declared: the history has no x).
+
 ## The cross-side reading cost: boxes a1 and a2 say what grows, not one figure  *(built 2026-12-08, branch `costtext`)*
 
 **What and why.** Class 1, a misleading box. A1_COST / A2_COST (renderer, the tool map's texts) told the reader that
@@ -416,8 +455,9 @@ The dev rig answered the open RQs on the build e91886a, 4215 and (RQ11, RQ12, RQ
   right of it and the preview stays a preview; a Goto Anything preview is committed by the right click before the
   first menu call, and the key goes to the overlay's input (nothing runs).
 - **RQ6b, MEASURED:** with a fixed zoom wider than the half pane the band's x can be out of sight after the join
-  (Z2: 67 of 602 px visible, the reader x at the far right): reveal_rect sets y only and keeps his x, as built (the
-  spec's default). Recorded, not changed: whether the landing should bring x into sight is his question.
+  (Z2: 67 of 602 px visible, the reader x at the far right): reveal_rect set y only and kept his x (the spec's
+  default). His answer (2026-12-08): "Scroll sideways to it" -- built, *Forward search scrolls sideways to the band*
+  (top of this file).
 
 ## A closed tab lets go: its stores at the close, its readers at the close and the exit (perf2)  *(built 2026-12-07, branch `perf2fix`)*
 
