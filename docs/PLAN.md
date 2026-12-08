@@ -221,6 +221,11 @@ down).
   pending ops by mark id); its rows wait for the step's own reveal to land before setting the reader's place (D6), and
   for the marks' read before a ctrl+z that writes to a saved mark (5.1); 13b's "as at a restart" is the tab's own
   history key (9.4), no longer an empty undo; made-saved plants a history that cannot be carried.
+- The re-check on 3715923: the history's carry was pinned by no row (the tab's own `pdf_pane_history` key restored it
+  in every route). Row 1661 (a password PDF's saved edit across a vouched reload, then ctrl+z: only `history_mem`
+  carries its texts) and boot_probe's "upgrade" with the key erased before the reload pin it; reverts R-bt (take_carry
+  drops the history: 1661 says D3's "gone since the restart") and B-carry on "upgrade" are red. marks-identity plants a
+  stale op again (an unfit entry's undone edit): its ctrl+y stays refused across the reload.
 - His bubble decision (D5 above): row 1654's arms "the bubble stays" (no action, 9 s and three poll ticks: still
   shown), "a key", "a click", "a scroll" (each ends it), reverts R-bp (a timer again), R-bq (on_text_command leaves
   it), R-br (the poll leaves it).

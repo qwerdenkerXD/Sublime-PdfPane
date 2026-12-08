@@ -27079,6 +27079,48 @@ saveIncremental();
           repr((printed[-300:], state, later)))
 
 
+@row(1661)
+def _():
+    """The history's CARRY, where the tab's own key cannot stand in (the
+    re-check's 99117): a password PDF (its texts and snapshots in memory
+    only, 9.2), a saved note edit, a VOUCHED plugin reload (the password
+    crosses, so does history_mem); then ctrl+z takes the edit back --
+    never D3's "gone since the restart". Revert R-bt: take_carry drops the
+    history (red: "kept in memory only and are gone since the restart")."""
+    import json as _json
+    tag = "row 1661"
+    path = encrypted("pw carry.pdf")
+    view, viewer = open_tab(path, loaded=False)
+    wait_for(lambda: len(PANELS.shown) > 0, 20)
+    PANELS.answer(PASSWORD)
+    wait_for(lambda: loaded(view), 20)
+    viewer = V.for_view(view)
+    annots_ready(viewer)
+    wait_for(lambda: viewer.marks_verified)
+    viewer.note_at(0, 300.0, 600.0, "secret one")
+    saved(view, viewer)
+    note = next(e for e in viewer.history.table.values())
+    rec = [a for a in viewer.annots_by_page.get(0, ()) if a.obj == note.obj]
+    viewer.note_annotation(rec[0], "secret two")
+    saved(view, viewer)
+    carry = _json.loads(_json.dumps(V._require_plain(
+        V.carry_out(vouched=True)[view.id()], "carry")))
+    old = V.VIEWERS.get(view.id())
+    old.close()
+    V.VIEWERS.pop(view.id(), None)
+    V._carried[view.id()] = carry
+    viewer = V.attach(view)
+    wait_for(lambda: viewer is not None and viewer.layout is not None, 20)
+    run_for(1500)
+    annots_ready(viewer)
+    wait_for(lambda: viewer.marks_verified)
+    said = z(view)
+    print("%s: asked again %s; z %r" % (tag, len(PANELS.shown) > 1, said))
+    check("%s: the edit's undo crosses a vouched reload" % tag,
+          said and said[0].startswith("PdfPane: took back the note's edit")
+          and "restart" not in said[0], repr(said))
+
+
 @row(1648, [("501 steps",), ("256 KB of notes",)])
 def _(arm):
     """The cap (9.3, C5): past 500 steps or 256 KB of history JSON the

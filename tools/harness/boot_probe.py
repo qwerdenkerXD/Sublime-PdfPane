@@ -1312,6 +1312,9 @@ elif ROUTE in ("upgrade", "upgrade-nopurge"):
     undone.note_at(1, 60.0, 60.0, "to be undone")
     undone.undo_mark()
     off()                                    # Package Control disables
+    # The tab's own history key would restore the history as at a restart
+    # (9.4): erased, "the undo crossed" below is the carry's alone.
+    TAB2.settings().erase("pdf_pane_history")
     # the new version: a changed module, a new module, a module gone
     plant("core/viewer.py", "_package = sys.modules[__package__]",
           "_package = sys.modules[__package__]\nUPGRADED = 2")
@@ -3930,9 +3933,12 @@ elif ROUTE == "flags-plain":
 
 elif ROUTE == "marks-identity":
     # The marks' one plain form (C-13) across a vouched reload: a saved
-    # mark undone (its removal queued), a pending addition undone; then
-    # ctrl+y and a save: one mark per redo, no duplicate; the saved mark's
-    # removal removes its object (the better undo's history).
+    # mark undone (its removal queued), a pending addition undone, and an
+    # undone edit of a mark that no longer fits (a stale op: its entry's
+    # `fits` False, planted as a read that found it changed); then ctrl+y
+    # and a save: one mark per redo, no duplicate; the stale op stays
+    # refused; the saved mark's removal removes its object (the better
+    # undo's history).
     def marks_in(path):
         """The marks in the file, as the renderer reads them."""
         return sorted((a.kind, a.contents) for page in
@@ -3953,9 +3959,18 @@ elif ROUTE == "marks-identity":
     check("ctrl+z on the saved mark queues its removal",
           [m.op for m in viewer.pending] == ["remove"], said)
     viewer.note_at(1, 80.0, 80.0, "a pending addition")
+    sticky = [a for page in viewer.annots_by_page.values() for a in page
+              if a.contents.startswith("This is a /Text")]
+    check("the file's own sticky note is there to edit", len(sticky) == 1,
+          sticky)
+    viewer.note_annotation(sticky[0], "sticky, edited")
+    viewer.undo_mark()                      # undone: the sticky's edit
     viewer.undo_mark()                      # undone: the addition
-    # The history model has no separate stale list: a mark that does not
-    # fit is its table entry's `fits`, which undo_state compares.
+    # The stale op: the sticky note's entry does not fit (no separate
+    # stale list in the history model: `fits`, which undo_state compares).
+    stale = next(e for e in viewer.history.table.values()
+                 if e.obj == sticky[0].obj)
+    stale.fits = False
     before = undo_state(TAB1)
     removal = [(m.op, m.annot.obj) for m in viewer.pending]
     reload_boot()                        # asked before any read lands
@@ -3971,8 +3986,14 @@ elif ROUTE == "marks-identity":
     check("ctrl+y puts the addition back, once", redone is not None
           and len(serials) == 1 and serials.count(serials[0]) == 1,
           (redone, serials))
-    check("a second ctrl+y has nothing to redo",
-          new.redo_mark() == live().viewer.history.NOTHING_TO_REDO)
+    # A write to a saved mark waits for the reload's read (5.1); the read
+    # leaves a settled entry it finds unchanged as it was -- unfit.
+    settle(lambda: new.marks_verified, 10)
+    at = new.history.at
+    refused = new.redo_mark()
+    check("ctrl+y on the stale op is refused, nothing moved",
+          "no longer fits" in (refused or "") and "not redone" in refused
+          and new.history.at == at, refused)
     settle(lambda: loaded_tab(TAB1))
     TAB1.dirty = True
     save(TAB1, clean_at_post=True)
