@@ -439,6 +439,12 @@ job in flight — that is how the links race above was reproduced.
   write-nothing warning). `python3 savenet_probe.py 42 47` runs those rows
   only.
 
+  Rows 9901/9902 (S1), 90029 (S7), 99202-99251 and 99232 are the repaired
+  Save As's (docs/PLAN.md, *Save As of a repaired PDF writes a whole new
+  file*): the whole write in place, through WSL's scratch (switch_world's
+  fake wsl.exe runs it here, /tmp standing for WSL's) and the slow write,
+  each label naming the revert that turns it red.
+
   Liveness is a window listing the view (15g), so every probe's fake view
   is open in a window: `sublime.made(view)` puts it in the fake editor's
   one window, and every fake window's `views()` takes `include_transient`.

@@ -34,7 +34,7 @@ left, each answerable by a run of that rig (`../PdfPane-Rig`, frozen since
 2026-10-14) on its clean profile once its next build step (stage 1b) is in.
 Its first batch (2026-10-10) answered five, narrowed two, and found that a PDF
 tab never wears a project's scheme. Boxes marked [dev rig] are the dev rig's
-(`../PdfPane-DevRig`), the small rig agents drive while building: 27 are
+(`../PdfPane-DevRig`), the small rig agents drive while building: 29 are
 open, and Copy ▸ Image's jobs ran on it.
 Skip them in a sitting; a run that settles one moves it to
 *Answered* like any tick. Section 2 is gone from this list: it was a design
@@ -1213,7 +1213,7 @@ each line shows on the bar, alone and combined.
       `thesis.pdf`; a line naming another file is longer or shorter by its name (the fixture's own count in
       brackets). Alone: QUIET (an open drive PDF replaced by a cut copy, wait 35 s; 131 characters); STOPPED (a
       planted `_stopped_at` job, no kill; 108); the repaired save line (a generated pdfunite output, a mark, ctrl+s;
-      93); the repaired load line (the committed `verify+note-nines.pdf`; 46 [57] + the page line's own parts); the
+      110 since 2026-12-08, which names Save As -- §29); the repaired load line (the committed `verify+note-nines.pdf`; 46 [57] + the page line's own parts); the
       no-`%%EOF` + repaired load line (the committed `rev2-cut75.pdf`; 74 [78] + the page line); the "no eof" save
       line (a mark, then `luatex-midbuild.pdf` copied over the PDF, ctrl+s; 107, 2 marks 109); the "unread" save line
       (a mark, the PDF replaced and held open exclusively by another program, then **Save As** -- ctrl+s shows the
@@ -1437,6 +1437,32 @@ these are your eye (RQ6') and the rig's ASSUMED answers.
 - [ ] [dev rig] **RQ1, RQ2, RQ4, RQ8 (ASSUMED in the design)**: Edit > Undo's caption stays "Undo Pdf Pane
       Replace"; with hot_exit off and open files remembered a clean PdfPane tab comes back read from the file; a new
       edit after undoing past the save point is dirty until saved; after a restart Edit > Redo may read "Repeat ...".
+
+## 29. Save As of a repaired PDF writes a whole new file — new, 2026-12-08
+
+PLAN, *Save As of a repaired PDF writes a whole new file* (design `~/.claude-scratch/pdfpane/save-net/repaired-saveas.md`
+rev 2.1). The headless half is savenet_probe 9901/9902, 90029 and 99202-99251, test_savenet and test_wiring. Use a
+generated repaired PDF (the committed `tests/fixtures/eof/pdfunite-verify+note.pdf` or `verify+note-nines.pdf`,
+copied), never one of yours.
+
+- [ ] **The whole Save As in the editor**: a copy of `pdfunite-verify+note.pdf`, a highlight, ctrl+s, then File ▸
+      Save As… to a new name. **Looks like:** ctrl+s says *your 1 mark is not in x.pdf yet -- mutool refused to write
+      it; Save As writes it into a new file*; the Save As then moves the tab onto the new file, which shows the
+      highlight and every mark it showed before, the page line no longer says *mutool had to repair it*, and the bar
+      says *wrote y.pdf with 1 mark(s), whole from mutool's repaired reading of x.pdf -- this tab now shows it, and
+      x.pdf is unchanged*. With `verify+note-nines.pdf` the line goes on *; x.pdf has objects after its first %%EOF
+      (later updates a repair can miss) -- check y.pdf*. **Tell me** whether Sublime shows any box, and how much of
+      each line the bar shows.
+- [ ] [dev rig] **L1s paints?** A WSL tab with no Windows mutool and WSL's /tmp unavailable (the slow write), a
+      Save As of a repaired 200 MiB file with a mark. **The line that answers:** whether *writing y.pdf whole across
+      WSL's file share -- this can take a while* is on the bar during the ~40 s hold, or only in the console. Either
+      is shipped as is; a line that never paints goes to PLAN as a fact.
+- [ ] [dev rig] **The hold, measured** (the design's §4 rig plan): 4215, a repaired 384 MiB file and a 10,000-page
+      pdfunite, one mark each, Save As once from a native tab and once from a WSL tab; console stamps at pre start,
+      pre end, post start and post end; 3 runs each. **The line that answers:** the four stamps.
+- [ ] **B4, a rename follows at once**: a PDF tab, File: Rename File (the palette), a new name. **Looks like:** the
+      tab's caption is the new name within a second, the pages stay, no *is no longer on disk* line, and the console
+      says *x.pdf was renamed to y.pdf -- this tab follows it*.
 
 ## 7. Before release (M5), and only then
 

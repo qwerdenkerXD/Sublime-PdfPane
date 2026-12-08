@@ -924,6 +924,26 @@ in front. One
 consequence worth knowing if you run build systems from the keyboard: with a
 PdfPane tab focused, `${file}` is the PDF, not the `.tex` beside it.
 
+**A PDF mutool had to repair** -- every `pdfunite` output, some merged or
+cut-short files; the page line says *mutool had to repair it to read it* --
+cannot take your marks in place: mutool refuses to add to a repaired file,
+and ctrl+s says *your 1 mark is not in x.pdf yet -- mutool refused to write
+it; Save As writes it into a new file*. *File ▸ Save As…* to a new name then
+writes a whole new file: mutool's repaired reading of x.pdf with your marks in
+it, as editable annotations. x.pdf itself is never written, and the tab moves
+onto the new file, which opens without a repair. The line says so: *wrote
+y.pdf with 1 mark(s), whole from mutool's repaired reading of x.pdf -- this
+tab now shows it, and x.pdf is unchanged*. A repair can miss parts of a
+file's later updates (another program's notes added since), so when x.pdf has
+any, the line adds *x.pdf has objects after its first %%EOF (later updates a
+repair can miss) -- check y.pdf*; x.pdf keeps whatever it has. A Save As whose
+target may be x.pdf itself -- x.pdf under another name, or a file with
+exactly its bytes -- is refused instead, with the same line. With no marks, a
+Save As is a plain copy. For a tab whose mutool runs in WSL with no Windows
+mutool, the whole file is written in WSL's own temp folder and checked as it
+comes back; where that folder cannot be used, it is written across WSL's link
+to Windows, which is slow (about 40 s at 200 MB), and the console says so.
+
 **A large PDF on a drive letter, with MuPDF in WSL**, is saved through a
 working copy on WSL's own disk, where mutool is fast, and only the new marks
 are appended to your PDF: about 1 s at 50 MB where writing it over WSL's

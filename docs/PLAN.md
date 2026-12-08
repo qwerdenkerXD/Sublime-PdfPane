@@ -106,6 +106,160 @@ step in `flush_pending` (fixed), and five naming calls on views that have no
 file at all — the find diagnostics, the SyncTeX status, the extracted-text
 output and the two self-check views. Nothing else to do.
 
+## Save As of a repaired PDF writes a whole new file; B7, B4 built, B10 declared  *(built 2026-12-08, branch `repaired-saveas`)*
+
+**What and why.** Marks on a PDF mutool had to repair -- every pdfunite output, some hyperref merges, a cut append --
+could be saved by no route: mutool refuses an incremental save onto a repaired file ("Can't do incremental writes on a
+repaired file"), so ctrl+s and Save As were both refused (EOF 3.1), and only Discard ended it (the stage-2 triage's
+dead end under B1, `~/.claude-scratch/pdfpane/save-net/stage2-triage.md`). The design is rev 2.1
+(`~/.claude-scratch/pdfpane/save-net/repaired-saveas.md`; rev 1 and 2 beside it, the attack `repaired-attack.md` with
+`repaired-attack/`, the design's evidence `repaired-saveas/`).
+
+**His decisions (2026-12-08), binding:**
+- **The core:** "Save As writes a whole new file". A Save As of a tab whose PDF mutool had to repair writes a complete
+  new file with the marks in it. His original is never touched. ctrl+s on the original keeps refusing, and says so.
+- **Q1:** warn when the original has later updates that a repair can miss.
+- **Q2:** ctrl+s's refusal names Save As.
+- **Q3:** with no marks, a Save As is a byte copy.
+- **Q4:** build the WSL scratch route.
+- **F10:** where WSL's scratch is unavailable, "Do the slow write".
+- This **overtakes** his 2026-11-25 "Ship the core, drop both" in so far as it dropped a full-copy Save As (EOF,
+  below).
+
+**The coordinator's call (2026-12-08), in place of the design's X-SAVEAS-SLOW-TIMEOUT.** Rev 2.1 declared that the slow
+9p write would pass FLUSH_TIMEOUT (120 s + 30 s grace) near 600 MiB, leaving L2's "Save As writes it into a new file"
+untrue for such a file -- a lying line, class 1 under his rule, so always fixed. Built instead: the slow write's run
+gets `savenet.slow_whole_timeout(size)` = FLUSH_TIMEOUT + 0.5 s per MiB of the copy (`SLOW_WHOLE_S_PER_MIB`), 2.5 x
+the measured ~0.2 s per MiB (2.95 s at 20 MiB, 40.5 s at 200 MiB), so a healthy run never times out and L2 stays true.
+No other run's timeout changes. Not declared; a row pins it (99218).
+
+**What is built** (the design's rules; file by file in the commit):
+- **WS-1** (`Viewer.write_copy`): `full`, the `pdfpane-saveas-XXXX-whole.pdf` sibling of the TEMP copy, goes only to a
+  writer whose run is not W1's (`_runs_w1`): a native tab, or the Windows mutool for a WSL tab. `_SAVE_COPY_JS` tries
+  the append and writes whole only on mutool's own refusal ("WHOLE", then "FULL"); a healthy file appends in the same
+  one run. A W1 writer runs W1 as before; only its refusal of a repaired file -- or a load that already said
+  "repaired" (`load_repaired`, the route only) -- takes the copy to the scratch route. The ToolGone retry asks again
+  for the tab's own tool. A file repaired only lazily appends: it never refuses.
+- **WS-2** (`savenet.whole_gate`, asked by `_save_as_copy` through write_copy once the byte copy is the claim): no
+  target (`os.lstat`'s FileNotFoundError only; a dangling symlink is a target, any other stat error "unreadable"), or
+  an existing target that identity_answer does not call "same" and whose size or bytes differ from the byte copy. A
+  byte-equal target is refused ("same bytes"). Refused: no `full`, mutool refuses, the Save As is refused "repaired"
+  as before, with L4 on the console for "same bytes" and "unreadable". ctrl+s never passes `full`.
+- **WS-3**: on a whole write `made` is the whole file and the byte copy stays (`_Gap.byte_copy`) until the post's
+  finally deletes it (`_discard_byte_copy`, also at a dying record's `_rest_save_as`); `_what_it_holds` judges x.pdf
+  against the byte copy with `pre_size`, the target against the whole file.
+- **WS-4** (`_whole_in_scratch`, `_slow_whole`; `MuPdfBackend.saveas_scratch`, `saveas_digest`, `saveas_clear`,
+  `renderer.read_back`): one wsl.exe call sweeps `/tmp/pdfpane-saveas-*` folders older than 15 min, makes the folder
+  700 and `cp`s the byte copy in as `copy.pdf`; mutool writes `whole.pdf` there (never across 9p); one wsl.exe call
+  reads its size and sha256 in WSL; the host reads it back into the `-whole` path, hashing as it reads, and a mismatch
+  is "copy failed" with nothing booked; a finally removes `copy.pdf`, `whole.pdf` and the folder by name. Where the
+  folder cannot be made, the `cp` fails, or mutool finds no room there: the slow in-place whole write on the TEMP
+  copy, with L1s before it and the timeout above.
+- **WS-6** (`flush_pending`): a whole landing drops every page's raster and the text index (`text_kept` False), clears
+  the load warning, and -- for a writer that is not the tab's tool -- leaves the geometry stamp and sets
+  `_renderer_stale`, so the renderer arm's reload reads y.pdf at the next complete tick.
+- **WS-7**: at the post, a whole copy never goes over a target that now answers "same"; both copies are kept and named
+  (L7).
+- **WS-8** (`savenet.later_objects`): after a FULL write, the byte copy (never his file) is scanned for an object header
+  after the first revision's `%%EOF` (the second when `/Linearized` is in the first 1 KB); L1's Q1 clause comes only
+  then.
+- **WS-9**: mutool's "No space left on device" after its WHOLE line in TEMP is `NoRoomTemp`, cause "noroom".
+- **B7**: `printing.print_subject` uses `V.tab_of`. **B4**: `viewer.follow_moved`, attach's follow made the one helper,
+  called from attach and from `Viewer.decide` when the poll's tick finds the file gone, never while the buffer's save
+  is open (`saving(view)`): after File: Rename File the caption, path and key follow at the next tick, with the one
+  "renamed ... follows it" line, and no "is no longer on disk".
+
+**The lines** (every one true; the design's §3):
+- **L1** (bar and console): `PdfPane: wrote y.pdf with 1 mark(s), whole from mutool's repaired reading of x.pdf --
+  this tab now shows it, and x.pdf is unchanged` ("and x.pdf was not written" where the identity is not "different":
+  the bytes proved it another file) + Q1's `; x.pdf has objects after its first %%EOF (later updates a repair can miss)
+  -- check y.pdf`. The console adds `PdfPane: x.pdf needed repair, and mutool cannot add to a repaired file, so y.pdf
+  was written whole from mutool's repaired reading of x.pdf[ -- the Windows mutool's, which can hold more or less than
+  this tab showed]. A repair can miss parts of a file's later updates; x.pdf keeps whatever it has.[ It was written
+  across WSL's file share (WSL's temp folder was not available), which is slow.]`
+- **L1s**: `PdfPane: writing y.pdf whole across WSL's file share -- this can take a while`, on the console and the
+  status message before the slow write. Written, not promised to paint (a save's pre cannot return to the UI): VERIFY.
+- **L2** (his Q2), ctrl+s on the repaired PDF and every refused Save As of it (L3, L4):
+  `PdfPane: your 1 mark is not in x.pdf yet -- mutool refused to write it; Save As writes it into a new file`; mutool's
+  sentence on the console as before.
+- **L4** (console): `PdfPane: could not tell whether y.pdf is x.pdf itself (it holds the same bytes | it could not be
+  read), so x.pdf was not rewritten -- Save As to a new name writes your marks into a new file`.
+- **L5**: today's "copy failed" line; the console has mutool's words or `the copy read back from WSL did not match what
+  was written there`. **L6**: the "noroom" line. **L7**: `_what_it_holds`'s line ending `x.pdf as it was is in <byte
+  copy>; your annotated PDF is in <whole>`.
+
+**Calls of the build (for him to overrule; the design's §9 calls stand as written, but the slow timeout above):**
+- **Q1's scan runs at the pre**, right after the whole write, on the byte copy in TEMP (`done.later`); WS-6 4's "if it
+  has not run" is then always met at the landing.
+- **The scratch's script quotes nothing**, as print_scratch's: `set -f; IFS=;` after the sweep's glob, so the byte
+  copy's WSL path, which has a space in his user folder, expands as one word. The first build split it (S11 found it).
+- **"WHOLE"** is printed by `_SAVE_COPY_JS` just before the whole write, so ENOSPC is "noroom" only when the whole write
+  hit it (the print's scripts ignore the line).
+- **The slow write's L1s names the target**; with no target name it names the PDF.
+- **B4's saving guard is the poll's alone**: attach follows a rename as it did (it never runs inside a save).
+- **S15's count**: the design said "9 marks on page 16" -- 9 is the /Annots entries 1.28.5 writes; the tab models 5 of
+  them as marks (two Highlights, three notes; popups and links are no marks), 0 before the landing. The row pins 5.
+- **`_unrepaired`'s 1.28.5 leg** runs only where PDFPANE_MUTOOL_WIN is set.
+
+**Declared, class 3 (one line each):**
+- **X-SAVEAS-RACE:** a target swapped for the PDF itself between the pre and the post gets no whole copy over it; both
+  copies are kept and named (L7) -- a race inside one Save As; the line is true.
+- **X-SAVEAS-SCRATCH:** a Sublime killed mid-Save-As leaves `/tmp/pdfpane-saveas-*` in WSL until the next such Save As
+  sweeps it (older than 15 minutes).
+- **X-SAVEAS-TEMP:** a crash between the pre and the post leaves up to two `pdfpane-saveas-*` files in TEMP (today
+  one); no TEMP sweep, which cannot tell C-4's kept copies -- his annotated PDFs -- from leftovers.
+- **X-WHOLE-SIGNED:** a whole write leaves no digital signature valid in y.pdf; x.pdf keeps its own. Untested; a
+  repaired, signed PDF is rare.
+- **X-SAVEAS-SHARED-TMP:** a print and a Save As share WSL's /tmp; either can fill it -- the print refuses with its own
+  line, the Save As falls back to the slow write.
+- **X-ROUTE-SUFFIX (B10):** a refused PdfPane save stops a window close or Exit there, and no line says the other
+  unsaved tabs were not asked -- Sublime's own behaviour for a read-only text file (V311-1's native control).
+
+**The hold** is X-BIG-SAVE-HOLD's (its sentence, below in *A closed tab lets go*).
+
+**Rows** (`savenet_probe.py`, real mutool 1.23.10, and 1.28.5 where PDFPANE_MUTOOL_WIN is set):
+- **S1** = rows 9901 (verify-nines, Q1's clause) and 9902 (unite, none), in place and W1-forced (the slow write: this
+  native tool has no WSL scratch): ctrl+s gives L2; Save As lands -- the target unrepaired in 1.23.10, 1.28.5 and
+  Poppler, the tab's marks and the new one, x.pdf byte-identical, the tab on the target, clean, the save point at the
+  position, the warning gone, every raster dropped, L1 exact, Q1's scan of the byte copy only; nothing left in TEMP.
+- **S2** 99202 (the next ctrl+s appends), **S3** 99203 (ctrl+z of an add and a note edit after it, by number; its
+  "renumbered" arm, `garbage=compact`, must and does orphan), **S4** 99204 (a hard link: L3, no L4), **S4b** 99224 (a
+  byte-equal copy: L4), **S5** 99205 (a 9p target of another size lands, "was not written"), **S5b** 99225 (stat
+  raises: L4), **S6** 99206 (over a different file), **S7** = 90029 rewritten (a WSL tab, the Windows 1.28.5: lands,
+  one run), **S8** 99208 (AES, both writers, the password kept), **S9** 99209 (a planted failure after the whole
+  write: L5, no `-whole`), **S9b** 99229 (ENOSPC: "noroom"), **S10** 99210 (a healthy, a lazy, a no-marks Save As),
+  **S10b** 99230 (a healthy WSL writer: W1 once, no `full`; the ToolGone retry), **S11** 99211 (the scratch, W1
+  refused and the load's shortcut; no mutool run names TEMP's copy), **S11b** 99231 (a short and a same-size
+  read-back), **S11c** 99241 (the folder gone after a landing, a mutool failure, a mismatch; the sweep), **S11d** 99251
+  (mkdir fails, cp ENOSPC: the slow write lands), **S12** 99232 (unit, the attack's holds.py cases), **S12b** 99212 (a
+  read-only target), **S14** 99214 (B4, outside and inside a save), **S15** 99215 (WSL tab, 1.28.5 writer, verify+nul;
+  a mark made before the re-read survives it), **S17** 99217 (WS-7), **99218** (the slow write's timeout).
+- **S13** `test_wiring.TestRepairedSaveAs` (and ctrl+s passes no `full`); **S16** `test_savenet.TestLaterObjects`
+  (the design's seven fixtures; `verify-cutxref.pdf` and `lin+nul.pdf` committed to `tests/fixtures/eof/`), with
+  `TestWholeGate` and `TestSlowWholeTimeout`.
+- **Changed on purpose:** 9901/9902 (now S1), 90029 (now S7), test_savenet's three "repaired" lines (L2; its length
+  93/97 -> 110/116), five wiring tests that pinned write_copy's, attach's and the finish's old shape, and two
+  clone-inventory rows (`Viewer.decide`'s `saving` and `follow_moved` of the keyed view, class T).
+
+**Reverts** (`~/.claude-scratch/pdfpane/save-net/repaired-build-work/reverts.py`, one replacement each, the file
+restored after; `PYTHONDONTWRITEBYTECODE=1`, `__pycache__` purged; logs in `reverts/`):
+every one RED, each on the check its label names (`why_red.py` reads the logs):
+- S1 (9901/9902): no `full` in write_copy (`full = None`); the warning kept; the byte copy as `made`
+  (`gap.byte_copy = made`); L2's remedy dropped; Q1's clause always (9902) and never (9901); the byte copy's finally
+  delete removed (S1 and S12b); ctrl+s passes `full`.
+- S4: the "same" gate removed (it is refused, but as L4). S4b: the byte check removed (it lands). S5: "unknown" always
+  refused. S5b: `os.path.exists` back (as a raise of FileNotFoundError when it says False).
+- S7: `full` only for the tab's own tool. S9: the `-whole` not unlinked. S9b: WS-9's test off ("copy failed").
+- S10b: `full` to every writer (W1 0, in place 1, both arms). S11: the slow write in place of the scratch. S11b: the
+  size compare removed (short red), the hash compare removed (same size red). S11c: the finally clear removed (all
+  four arms), the sweep's `rm` made `true`, the age guard dropped (`-name x15 -o`: the fresh folder swept). S11d: the
+  fallback re-raises. 99218: the fixed timeout back (`timeout=None`).
+- S12 (99232) and S12b: `pre_size` dropped; the whole file used for x.pdf.
+- S14: the poll's follow off (outside red); the saving guard off (inside red). S15: only the marks' pages dropped; no
+  `_renderer_stale` (no re-read). S16: rev 1's startxref count; no linearized skip. S17: the post's "same" check off.
+- S13: print_subject's own scan back. S3's revert is its own "renumbered" arm (a whole writer with `garbage=compact`),
+  which orphans as it must.
+
 ## The better undo: one ordered history of the marks  *(built 2026-12-08, branch `undo-history`)*
 
 **What and why.** The undo rig (`~/.claude-scratch/pdfpane/undo/findings.md`) found PdfPane's undo was not native's:
@@ -966,7 +1120,12 @@ import is checked by running its head (843a078: `No module named 'renderer'`).
   on a WSL copy 2.45 and 2.83 s; the Windows tool on C: 1.09, 1.60 and 1.86 s. The size where it crosses 2 s,
   INFERRED from linear scaling: about 265-330 MiB with WSL mutool 1.23.10, about 420-500 MiB with Windows
   mutool.exe 1.28.5. A background save is on the 2.0 list. Evidence: `~/.claude-scratch/pdfpane/bigsave/findings.md`,
-  `perf2fix/rigcheck.md`; the README's *A save that takes too long* says it in one sentence.
+  `perf2fix/rigcheck.md`; the README's *A save that takes too long* says it in one sentence. A Save As of a repaired
+  file writes it whole (2026-12-08, *Save As of a repaired PDF writes a whole new file*): on the Windows mutool the
+  pre passes 2 s near 384 MiB (images), ~10,000 pages (object-heavy merges) or ~100 MiB encrypted; a WSL tool with no
+  Windows mutool takes about W1's time through WSL's temp folder, and where that folder is unavailable it writes
+  across 9p: 3 s at 20 MiB, 40 s at 200 MiB (his "do the slow write", 2026-12-08) -- under a timeout of 120 s + 0.5 s
+  per MiB, so it is never stopped on a healthy run.
 - The rest of the host's private bytes after a close (~+34-40 MB over its baseline with 0.6-7 MB traced, perf2) is
   the allocator keeping freed memory, not a leak; nothing of PdfPane's to fix there.
 
@@ -5063,6 +5222,9 @@ refusal, shown as "unwritable ... save again" (false, and futile); (d) a larger 
 build may still be writing it -- once it is done, PdfPane: Reload reads it" is false when nothing writes; (e) a file
 mutool repairs at open but which ends with `%%EOF` loaded as healthy with no word. His decision of 2026-11-25: "Ship
 the core, drop both" -- no loss test (no object scan, no "cannot tell" load line) and no full-copy Save As.
+**Overtaken 2026-12-08** as to the full-copy Save As by his decision "Save As writes a whole new file" (*Save As of a
+repaired PDF writes a whole new file*, above): a repaired tab's Save As now writes a whole new file, and ctrl+s's
+refusal names it (his Q2); its Q1 warning is an object scan of the Save As's own byte copy, never a load line.
 
 **The rule** (C1, C3). A file on disk is a complete PDF when its bytes END with `%%EOF`, followed only by PDF
 whitespace (ISO 32000-1 7.2.2: NUL, HT, LF, FF, CR, SP). `renderer.ends_with_eof(path)` reads the last 4 KiB; when
@@ -5106,6 +5268,9 @@ As, `write_copy` names it by the tab's file ("a copy of thesis.pdf"), never PdfP
 lines, none with a remedy (his F15 "shorter line": the bar names the file, the console keeps mutool's sentence):
 
 - `PdfPane: your 1 mark is not in thesis.pdf yet -- mutool refused to write it (see the console)` (93; 2 marks 97);
+  **since 2026-12-08** (his Q2, *Save As of a repaired PDF writes a whole new file*) `... -- mutool refused to write
+  it; Save As writes it into a new file` (110; 2 marks 116), and a Save As of a repaired tab with marks writes a
+  whole new file instead of being refused, unless its target may be the PDF itself;
 - `PdfPane: your 1 mark is not in thesis.pdf yet -- at the last save attempt thesis.pdf did not end with %%EOF`
   (107/109);
 - `PdfPane: your 1 mark is not in thesis.pdf yet -- at the last save attempt thesis.pdf could not be read` (102/104).
@@ -8066,10 +8231,10 @@ fails at the PDF itself, IX, or takes the T-child.)
 
 **Stage 2, not built** (his decisions, with the design's B1–B19): Save As refusals and failures
 (B1); `save_on_focus_lost` (B2); renames stage 1 cannot follow — a failed tab, a folder rename
-(B3, a renamed kept tab among them); following in `poll()` and the caption before a save (B4);
+(B3, a renamed kept tab among them); following in `poll()` and the caption before a save (B4; built 2026-12-08, *Save As of a repaired PDF*);
 kept failed loads (B5: a tab with marks is kept now, K2); one keyed
-view per buffer (B6, twins); `V.owner` from print (B7); the dead hook refusal `_refuse_save` (B8); D8's
-line when a rebuilt PDF keeps pending marks (B9); route suffixes on the line (B10, B11); the
+view per buffer (B6, twins); `V.owner` from print (B7; built 2026-12-08: `V.tab_of`); the dead hook refusal `_refuse_save` (B8); D8's
+line when a rebuilt PDF keeps pending marks (B9); route suffixes on the line (B10, declared X-ROUTE-SUFFIX 2026-12-08; B11); the
 window-close heir order (B12); the last timer (B13); the minors under B1, B2, B4 (B14);
 `_close_binary` via the owner (B15); **the close routes with no measured command hook — ✕, middle
 click, `close_file`, `close_all`, the tab menu — and the alternative scope** (B16); the clean

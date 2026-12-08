@@ -432,6 +432,8 @@ core/viewer.py:2478	Viewer.place	settings.key	pdf_pane_path	T	a keyed twin has i
 core/viewer.py:2480	Viewer.place	id.keyed	self.places[id]	P	the places, by view id (2.6b)
 core/viewer.py:2506	Viewer.taken_place	id.keyed	self.places.pop	P	the heir's place taken as the Viewer lets go (V7)
 core/viewer.py:2548	Viewer.write_buffer	viewer.bare.self.view	arg of read_landed	T	the keyed view, on purpose: save net, hand-over, marks' state, loading (one key per buffer)
+core/viewer.py:6381	Viewer.decide	viewer.bare.self.view	arg of saving	T	the keyed view, on purpose: B4's rename follow at the poll's tick names the tab, never while its buffer's save is open
+core/viewer.py:6382	Viewer.decide	viewer.bare.self.view	arg of follow_moved	T	the keyed view, on purpose: B4's rename follow at the poll's tick names the tab, never while its buffer's save is open
 core/viewer.py:2572	Viewer.write_buffer	viewer.self.view	set_read_only	B	the buffer: any view writes or reads the same text and flags
 core/viewer.py:2573	Viewer.write_buffer	viewer.self.view	run_command	B	the buffer: any view writes or reads the same text and flags
 core/viewer.py:2574	Viewer.write_buffer	viewer.self.view	set_read_only	B	the buffer: any view writes or reads the same text and flags
