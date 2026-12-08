@@ -1011,3 +1011,19 @@ core/viewer.py:16763	hold_place	active_view	each.active_view	P	a swap's hold (R-
 core/viewer.py:16780	put_in_place	id.keyed	in gone_sheet_ids	B	R-REOPEN: the buffer's other views, closed by the reopen (his "the first option")
 core/viewer.py:16785	put_in_place	id.keyed	in gone_ids	B	R-REOPEN: the buffer's other views, closed by the reopen (his "the first option")
 core/pdfpane.py:3004	PdfPaneListener.on_deactivated	active_view	window.active_view	P	the take-over R6 (review F1): the view in front, any view, read to tell a Down from a focus loss
+core/findpdf.py:260	capture	settings.key	pdf_pane_pdf	N	a .tex view's setting (findpdf: rule P's E1, the project anchor)
+core/findpdf.py:921	_post	timer.any	lambda: None if _RETIRED[0] else callback()	N	not bound to a view (a window, the generation, a job, a search generation)
+core/findpdf.py:944	_finished	x.view	waiting.view	N	the .tex view a press came from (findpdf): not a Viewer's view
+core/findpdf.py:967	Press.__init__	self.view(other class)	Press	N	a findpdf Press holds the .tex view it came from: not a Viewer's view
+core/findpdf.py:1003	wait	x.view	press.view	N	the .tex view a press came from (findpdf): not a Viewer's view
+core/findpdf.py:1011	wait	x.view	press.view.set_status	N	the .tex view a press came from (findpdf): not a Viewer's view
+core/findpdf.py:1025	wait	x.view	press.view.set_status	N	the .tex view a press came from (findpdf): not a Viewer's view
+core/findpdf.py:1092	activated	settings.key	pdf_pane_pdf	N	a .tex view's setting (findpdf: rule P's E1, the project anchor)
+core/findpdf.py:1113	sweep	settings.key	pdf_pane_path	N	findpdf's sweep: a view that is not a PdfPane tab (a .tex) has its key erased
+core/findpdf.py:1118	sweep	active_view	window.active_view	N	findpdf's sweep: each window's .tex in front gets a look
+core/pdfpane.py:6446	_act	x.view	cmd.view	N	the .tex view a press came from (findpdf): not a Viewer's view
+core/pdfpane.py:6452	_act	x.view	cmd.view	N	the .tex view a press came from (findpdf): not a Viewer's view
+core/pdfpane.py:6476	_act	x.view	cmd.view	N	the .tex view a press came from (findpdf): not a Viewer's view
+core/pdfpane.py:6620	choose	timer.view	lambda: _picked(view, facts, res, action, line, column, keep_focus, cm	N	a .tex view's pick, one tick after the list closes (findpdf section 9): not a Viewer's view
+core/pdfpane.py:6751	PdfPaneChoosePdfCommand.run	settings.key	pdf_pane_pdf	N	a .tex view's setting (findpdf: rule P's E1, the project anchor)
+core/pdfpane.py:6775	PdfPaneChoosePdfCommand._answer	timer.view	lambda: _picked(view, facts, res, ('forget',), None, None, True, None,	N	a .tex view's pick, one tick after the list closes (findpdf section 9): not a Viewer's view

@@ -27,6 +27,7 @@ from . import listing
 from . import savenet
 from . import selfcheck
 from . import printing          # already imported via selfcheck: no new cycle
+from . import findpdf
 
 # The build floor: 4213, his decision. It was raised because set_name kept a
 # view's file_name() there (save-net/unnamed, 2026-10-16; on 4200 it clears
@@ -2972,6 +2973,12 @@ class PdfPaneListener(sublime_plugin.EventListener):
         # rule, 1.5): a box of Sublime's closing, his return from another
         # program. Last, after every repair above.
         V.activated(view)
+        # A .tex in front: a look for its PDF, at most every 2 s (findpdf
+        # 4.5, FW4), so the menu's next opening knows what lists it.
+        try:
+            findpdf.activated(view)
+        except Exception:
+            traceback.print_exc()
 
     def on_post_text_command(self, view, command_name, args):
         window = (view.window() if view is not None else None) \
@@ -5933,27 +5940,44 @@ MENU_EXTENSIONS = (".tex", ".ltx", ".latex", ".dtx")
 
 class MenuState:
     """What the .tex's menu row is at one opening (openinpdf rev 3, section
-    2): `row` the table's number (1-4 hidden, 5-7 greyed, 8 shown and
-    enabled), `target` the PDF it names or None, `reason` a greyed row's
-    words or None."""
+    2; findpdf rev 3.1, section 8): `row` the table's number (1-3 hidden;
+    5-7 greyed: no SyncTeX data, the tool; 8 shown and enabled on a PDF; 9
+    CHOOSE, "Show this line in a PDF…", enabled; 10 NOT-BUILT, 11 E1
+    missing and 12 E2's root missing, greyed), `target` the PDF it names
+    or None, `reason` a greyed row's words or None; `resolution` rule P's
+    answer (findpdf.decide) and `facts` what it was decided on."""
 
-    __slots__ = ("row", "target", "reason")
+    __slots__ = ("row", "target", "reason", "resolution", "facts")
 
-    def __init__(self, row, target=None, reason=None):
+    def __init__(self, row, target=None, reason=None, resolution=None,
+                 facts=None):
         self.row, self.target, self.reason = row, target, reason
+        self.resolution, self.facts = resolution, facts
 
     def __repr__(self):
         return "MenuState(%r, %r, %r)" % (self.row, self.target, self.reason)
 
 
+#: The rows a click runs: a PDF (8) and the list (9).
+ENABLED_ROWS = (8, 9)
+
+#: A greyed row's words for E1 pointing nowhere and E2's missing root
+#: (C20, M15's form), and NOT-BUILT's (his Q5).
+E1_MISSING_WORDS = "pdf_pane_pdf points there, and it does not exist"
+NOT_BUILT_WORDS = "not built yet"
+
+
 def _menu_state(view):
     """The .tex's menu row for `view`, in the table's order, the cheap
     clauses first: a .py, an untitled buffer and synctex off cost no file
-    system call (M6). The PDF is resolve_pdf's, but a candidate on a
-    network share other than the .tex's own is not looked at and counts as
-    absent (M4): an offline share named in a magic comment or
-    `pdf_pane_pdf` would stall every right click. The tool rows read the
-    probe cache only, never a probe."""
+    system call (M6). Then rule P (findpdf.decide) on what the last look
+    found -- memory, never a listing or a sidecar read here -- with only
+    section 8's stats: the sibling's or the candidates' isfile, and on a
+    target its isfile, its sidecars, one mtime and, for a remembered pick
+    or the one build that lists the file, one stat of its main file (F6).
+    A PDF in another location than the .tex's is not looked at (M4,
+    widened): its name is shown, enabled, and the press checks it. The
+    tool rows read the probe cache only, never a probe."""
     name = view.file_name()
     if not name:
         return MenuState(2)
@@ -5961,18 +5985,35 @@ def _menu_state(view):
         return MenuState(1)
     if not V.settings().get("synctex", True):
         return MenuState(3)
-    own_share = R.share_root(name)
+    facts = findpdf.capture(view, anchor=findpdf.anchor_of(
+        view, view.settings().get("pdf_pane_pdf")))
+    return _row_of(findpdf.decide(facts, findpdf.last_look(facts.key)),
+                   facts)
 
-    def may_stat(candidate):
-        share = R.share_root(candidate)
-        return share is None or share == own_share
-    target = V.resolve_pdf(view.window(), name, _head(view),
-                           view.settings().get("pdf_pane_pdf"),
-                           may_stat=may_stat)
-    if target is None:
-        return MenuState(4)
+
+def _row_of(res, facts):
+    """Section 8's row for rule P's answer `res`."""
+    if res.kind == findpdf.E1_MISSING:
+        return MenuState(11, res.target, E1_MISSING_WORDS, res, facts)
+    if res.kind == findpdf.E2_ROOT:
+        return MenuState(12, None, "%%!TEX root names %s, which does not "
+                         "exist" % res.reason, res, facts)
+    if res.kind == findpdf.NOT_BUILT:
+        return MenuState(10, res.target, NOT_BUILT_WORDS, res, facts)
+    if res.kind == findpdf.CHOOSE:
+        return MenuState(9, None, None, res, facts)
+    target = res.target
+    if res.unchecked:
+        # Another location (C2-3): named, enabled, checked at the press.
+        return MenuState(8, target, None, res, facts)
+    if res.tier in ("record", "duse", "own", "E2b"):
+        # A target the look found: it may have gone since (F6). "a PDF…"
+        # is always true; the click's look gives the reason.
+        if not os.path.isfile(target) or findpdf._stat_gone(res.main):
+            return MenuState(9, None, None, findpdf.Resolution(
+                findpdf.CHOOSE, None, res.tier, look=True), facts)
     if V.synctex.newest_sidecar(target) is None:
-        return MenuState(5, target, "it has no SyncTeX data")
+        return MenuState(5, target, "it has no SyncTeX data", res, facts)
     if V.synctex_known(target)[0] == "absent":
         # Row 6 says the key's own words for the refusal (its tool line,
         # Viewer._sync_missing_tool): "synctex_path does not work",
@@ -5982,9 +6023,9 @@ def _menu_state(view):
         refusal = V.synctex_refusal(target)
         trouble = R.tool_trouble([refusal]) if refusal is not None else ""
         if trouble:
-            return MenuState(6, target, trouble)
-        return MenuState(7, target, "synctex was not found")
-    return MenuState(8, target)
+            return MenuState(6, target, trouble, res, facts)
+        return MenuState(7, target, "synctex was not found", res, facts)
+    return MenuState(8, target, None, res, facts)
 
 
 def _head(view):
@@ -6006,6 +6047,7 @@ class _MenuSlot:
     key = None
     state = None
     named = None
+    token = None
 
 
 def _slot_key(view, event):
@@ -6024,9 +6066,22 @@ def _menu_slot(view, event, fresh):
     if _MenuSlot.key != key:
         _MenuSlot.key, _MenuSlot.named = key, None
         _MenuSlot.state = _menu_state(view)
+        # The opening is a press (findpdf F1): where rule P needs a look,
+        # one starts now (or the one running counts), and the click is
+        # answered by it.
+        _MenuSlot.token = _menu_look(_MenuSlot.state)
     elif fresh:
         _MenuSlot.state = _menu_state(view)
     return _MenuSlot
+
+
+def _menu_look(state):
+    """The look an opening starts where rule P needs one (the new tiers),
+    its token; else None."""
+    res = state.resolution
+    if res is None or not res.look or state.facts is None:
+        return None
+    return findpdf.start(state.facts)
 
 
 def _clicked_point(view, event):
@@ -6129,34 +6184,77 @@ class PdfPaneForwardSearchCommand(sublime_plugin.TextCommand):
             column = column + 1
         else:
             column = 1
-        target = self._menu_target(path, event) if in_menu else None
+        if in_menu:
+            return self._menu_press(path, event, line, column, keep_focus)
+        if not path.lower().endswith(MENU_EXTENSIONS):
+            # `.rnw` stays outside the new tiers (C16): today's path.
+            override = pdf or self.view.settings().get("pdf_pane_pdf")
+            target = V.resolve_pdf(
+                self.view.window(), path, _head(self.view), override,
+                anchor=None if pdf else findpdf.anchor_of(self.view,
+                                                          override))
+            if target is None:
+                return sublime.status_message(
+                    "PdfPane: no PDF found for %s -- build it, or point at "
+                    "it with %%!TEX root / \"pdf_pane_pdf\""
+                    % os.path.basename(path))
+            return self._search_on(path, target, line, column, keep_focus)
+        facts = findpdf.capture(self.view, pdf, anchor=None if pdf else
+                                findpdf.anchor_of(self.view, self.view
+                                                  .settings().get(
+                                                      "pdf_pane_pdf")))
+        res = findpdf.decide(facts, findpdf.last_look(facts.key))
+        if not res.look:
+            return _act(self, res, facts, None, line, column, keep_focus)
+        # Rule P needs a look (F1): the first one of this .tex to finish
+        # after this press answers it, at most 5 s from now.
+        findpdf.wait(findpdf.Press(self.view, facts, lambda look: _act(
+            self, findpdf.decide(facts, look), facts, None, line, column,
+            keep_focus)))
+
+    def _menu_press(self, path, event, line, column, keep_focus):
+        """The menu click (in_menu). The slot's state, as the click's
+        is_enabled just computed it: a PDF the explicit tiers or the
+        sibling decided runs at once, by the slot's rules (C9); one the
+        look decides -- the record, D-USE, a main file's own PDF, the list
+        -- waits for the opening's look (F1) and acts by F5's table on
+        what the caption showed (`named`, read as the click starts)."""
+        if _MenuSlot.key == _slot_key(self.view, event):
+            state, named, token = _MenuSlot.state, _MenuSlot.named, \
+                _MenuSlot.token
+        else:
+            state, named, token = _menu_state(self.view), None, None
+        res = state.resolution
+        if res is not None and res.look and state.row in ENABLED_ROWS:
+            facts = state.facts
+            findpdf.wait(findpdf.Press(self.view, facts, lambda look: _act(
+                self, findpdf.decide(facts, look), facts, named or (
+                    findpdf.CHOOSE_TOKEN if state.row == 9 else None),
+                line, column, keep_focus), token=token))
+            return
+        target = self._menu_target(path, state, named)
         if target is False:
             return
         if target is None:
-            override = pdf or self.view.settings().get("pdf_pane_pdf")
-            target = V.resolve_pdf(self.view.window(), path,
-                                   _head(self.view), override)
-        if target is None:
-            return sublime.status_message(
-                "PdfPane: no PDF found for %s -- build it, or point at it "
-                "with %%!TEX root / \"pdf_pane_pdf\""
-                % os.path.basename(path))
+            # A state that is not row 8 (a direct call): the key's path,
+            # whose lines answer.
+            if res is not None and state.facts is not None:
+                _act(self, res, state.facts, None, line, column, keep_focus)
+            return
+        if res is not None and res.unchecked:
+            return _act(self, res, state.facts, None, line, column,
+                        keep_focus)
         self._search_on(path, target, line, column, keep_focus)
 
-    def _menu_target(self, path, event):
+    def _menu_target(self, path, state, named):
         """The menu click's PDF by the slot's rules: the target of the
         state the click's is_enabled just computed, with no second
-        resolve_pdf -- or False, with the "menu showed" line, where another
+        lookup -- or False, with the "menu showed" line, where another
         PDF is the .tex's now than the one the caption named (C9) -- or
         None: the key's path, whose lines answer (a state that is not row
-        8, so not reachable by the measured order: a direct call). On a key
-        miss (a direct call with an event) the state is computed once
-        here."""
-        if _MenuSlot.key == _slot_key(self.view, event):
-            state, named = _MenuSlot.state, _MenuSlot.named
-        else:
-            state, named = _menu_state(self.view), None
-        if named and state.target and state.target != named:
+        8, so not reachable by the measured order: a direct call)."""
+        if named and named != findpdf.CHOOSE_TOKEN and state.target \
+                and state.target != named:
             sublime.status_message(
                 "PdfPane: the menu showed %s, but %s is the PDF for %s now "
                 "-- right-click again"
@@ -6258,7 +6356,8 @@ class PdfPaneForwardSearchCommand(sublime_plugin.TextCommand):
     def is_enabled(self, pdf=None, line=None, keep_focus=True, event=None,
                    in_menu=False):
         if in_menu:
-            return _menu_slot(self.view, event, fresh=True).state.row == 8
+            return _menu_slot(self.view, event, fresh=True).state.row \
+                in ENABLED_ROWS
         if not V.settings().get("synctex", True):
             return False
         name = self.view.file_name() or ""
@@ -6280,6 +6379,11 @@ class PdfPaneForwardSearchCommand(sublime_plugin.TextCommand):
             return None
         slot = _menu_slot(self.view, event, fresh=False)
         state = slot.state
+        if state.row == 9:
+            slot.named = findpdf.CHOOSE_TOKEN
+            return "Show this line in %s" % findpdf.A_PDF
+        if state.row == 12:
+            return "Show this line in the PDF -- " + state.reason
         if state.target is None:
             return "Show this line in the PDF"
         slot.named = state.target
@@ -6288,6 +6392,392 @@ class PdfPaneForwardSearchCommand(sublime_plugin.TextCommand):
         if state.reason:
             caption += " -- " + state.reason
         return caption
+
+
+# ------------------------------------------- the PDF of a .tex (findpdf)
+#
+# Design findpdf rev 3.1 (~/.claude-scratch/pdfpane/findpdf/design.md):
+# rule P's answer acted on (F5), the list (section 9), Browse, a pick's
+# check and memory (6.1), and the palette entry "PdfPane: Choose the PDF
+# for this file…" (section 10). The look itself is findpdf's.
+
+def _tex_name(facts):
+    return os.path.basename(facts.tex)
+
+
+def _line_of(res, facts):
+    """The line a press says for NOT-BUILT, E1 missing and E2's missing
+    root (section 11), naming the true source (C1-5)."""
+    name = _tex_name(facts)
+    if res.kind == findpdf.E1_MISSING:
+        where = V.synctex.menu_name(res.target, facts.tex)
+        if res.source == "argument":
+            return ("PdfPane: the command's pdf argument points to %s, "
+                    "which does not exist" % where)
+        return "PdfPane: pdf_pane_pdf points to %s, which does not exist" \
+            % where
+    if res.kind == findpdf.E2_ROOT:
+        return "PdfPane: %%!TEX root names %s, which does not exist" \
+            % res.reason
+    if res.kind == findpdf.NOT_BUILT:
+        pdf = os.path.basename(res.target)
+        if facts.root:
+            return ("PdfPane: %s is not built yet -- build %s (the %%!TEX "
+                    "root of %s)" % (pdf, os.path.basename(facts.root),
+                                     name))
+        return "PdfPane: %s is not built yet -- build %s" % (pdf, name)
+    return None
+
+
+def _act(cmd, res, facts, named, line, column, keep_focus):
+    """A press's act on rule P's answer `res` (F5): `named` what the menu's
+    caption showed -- a path, findpdf.CHOOSE_TOKEN for "a PDF…", or None
+    (the key, the palette's forward search, the gesture)."""
+    path = facts.tex
+    said = _line_of(res, facts)
+    if said is not None:
+        return sublime.status_message(said)
+    if res.kind == findpdf.CHOOSE:
+        if named and named != findpdf.CHOOSE_TOKEN:
+            sublime.status_message(
+                "PdfPane: the menu showed %s, but %s -- choose its PDF"
+                % (V.synctex.menu_name(named, path), res.reason or
+                   "it is not the PDF for %s now" % _tex_name(facts)))
+        return choose(cmd.view, facts, res, line=line, column=column,
+                      keep_focus=keep_focus, cmd=cmd)
+    target = res.target
+    if named == findpdf.CHOOSE_TOKEN:
+        # The caption said "a PDF…" and the look found one: the list, that
+        # PDF first and preselected (F5, row 2).
+        return choose(cmd.view, facts, res, line=line, column=column,
+                      keep_focus=keep_focus, cmd=cmd, first=target)
+    if named and target != named:
+        return sublime.status_message(
+            "PdfPane: the menu showed %s, but %s is the PDF for %s now -- "
+            "right-click again" % (V.synctex.menu_name(named, path),
+                                   V.synctex.menu_name(target, path),
+                                   _tex_name(facts)))
+    if res.unchecked:
+        # Another location (C2-3): checked here, on a worker.
+        def exists():
+            return os.path.isfile(target)
+
+        def then(found):
+            if found:
+                cmd._search_on(path, target, line, column, keep_focus)
+            elif res.tier == "E1":
+                sublime.status_message(_line_of(findpdf.Resolution(
+                    findpdf.E1_MISSING, target, "E1"), facts)
+                    if res.source != "argument" else _line_of(_argument(
+                        target), facts))
+            else:
+                sublime.status_message("PdfPane: %s does not exist"
+                                       % V.synctex.menu_name(target, path))
+        return findpdf.bounded(cmd.view, V.synctex.menu_name(target, path),
+                               exists, then)
+    if res.record is not None:
+        findpdf.touch(facts.key)
+    cmd._search_on(path, target, line, column, keep_focus)
+
+
+def _argument(target):
+    res = findpdf.Resolution(findpdf.E1_MISSING, target, "E1")
+    res.source = "argument"
+    return res
+
+
+#: The list's annotations (section 9).
+ANNOTATIONS = {
+    "unknown": "its SyncTeX data could not be read",
+    "nodata": "no SyncTeX data",
+    "unnamed": "its SyncTeX data does not name this file's path",
+    "foreign": "its SyncTeX names files in another encoding",
+}
+
+
+def _item(trigger, details, annotation):
+    try:
+        return sublime.QuickPanelItem(trigger, details=details,
+                                      annotation=annotation)
+    except Exception:
+        return [trigger, " -- ".join([d for d in details if d]
+                                     + ([annotation] if annotation else []))]
+
+
+def _ordered(builds, key):
+    return sorted(builds, key=lambda b: (not b.tab, b.distance,
+                                         os.path.basename(b.pdf).casefold(),
+                                         b.pdf))
+
+
+def list_rows(facts, look, res, palette=False, first=None):
+    """The list's rows (section 9): [(item, action, preselectable)],
+    action ("pdf", path), ("browse",) or ("forget",)."""
+    tex, key = facts.tex, facts.key
+    name = _tex_name(facts)
+    record = findpdf.record_of(key)
+    check = look.record_check if look is not None else None
+    builds = list(look.builds) if look is not None else []
+    if res is not None and res.limited:
+        allowed = set(res.limited)
+        builds = [b for b in builds if b.pdf in allowed]
+    listing = [b for b in builds if b.lists and not b.orphan]
+    unknown = [b for b in builds if b.unknown]
+    orphans = [b for b in builds if b.orphan]
+    others = [b for b in builds if b not in listing and b not in unknown
+              and b not in orphans]
+    section1 = _ordered(listing, key) + _ordered(unknown, key) + \
+        _ordered(orphans, key)
+    section2 = sorted(others, key=lambda b: (b.distance, os.path.basename(
+        b.pdf).casefold(), b.pdf))
+    shown = [b.pdf for b in section1 + section2]
+    rows = []
+
+    def row(pdf, annotation, pickable):
+        details = [pdf]
+        if record is not None and record["pdf"] == pdf:
+            note = "chosen before"
+            if check is not None and check.pdf == pdf and not check.valid:
+                note += " -- " + check.reason
+            details.append(note)
+        rows.append((_item(V.synctex.menu_name(pdf, tex), details,
+                           annotation), ("pdf", pdf), pickable))
+
+    for build in section1:
+        if build.orphan:
+            row(build.pdf, "built from %s, which is gone"
+                % os.path.basename(build.main or "its main file"), False)
+        elif build.unknown:
+            row(build.pdf, ANNOTATIONS["unknown"], False)
+        else:
+            row(build.pdf, "", True)
+    for build in section2:
+        if build.sidecar is None:
+            row(build.pdf, ANNOTATIONS["nodata"], False)
+        elif build.foreign:
+            row(build.pdf, ANNOTATIONS["foreign"], False)
+        else:
+            row(build.pdf, ANNOTATIONS["unnamed"], False)
+    if record is not None and record["pdf"] not in shown and (
+            res is None or not res.limited):
+        row(record["pdf"], "", False)
+    if first is not None:
+        at = next((i for i, r in enumerate(rows) if r[1] == ("pdf", first)),
+                  None)
+        picked = rows.pop(at) if at is not None else (
+            _item(V.synctex.menu_name(first, tex), [first], ""),
+            ("pdf", first), True)
+        rows.insert(0, (picked[0], picked[1], True))
+    rows.append((_item("Browse for the PDF of %s%s" % (
+        name, V.synctex.ELLIPSIS), [], ""), ("browse",), False))
+    if palette and record is not None:
+        rows.append((_item("Forget the PDF chosen for %s (%s)" % (
+            name, V.synctex.menu_name(record["pdf"], tex)), [], ""),
+            ("forget",), False))
+    return rows
+
+
+def preselect(rows):
+    """The first pickable build (neither unknown nor an orphan, never a
+    no-data row), else Browse (his decision)."""
+    for i, (_item_, action, pickable) in enumerate(rows):
+        if pickable and action[0] == "pdf":
+            return i
+    for i, (_item_, action, _p) in enumerate(rows):
+        if action[0] == "browse":
+            return i
+    return 0
+
+
+def choose(view, facts, res, line=None, column=None, keep_focus=True,
+           cmd=None, palette=False, first=None):
+    """The list (section 9), on the answering look; a pick runs one tick
+    after the panel closes."""
+    look = findpdf.last_look(facts.key)
+    rows = list_rows(facts, look, res, palette=palette, first=first)
+    only_browse = all(action[0] == "browse" for _i, action, _p in rows)
+    if only_browse:
+        # C23: nothing to list, no record: the dialog at once.
+        return browse(view, facts, res, line, column, keep_focus, cmd,
+                      palette)
+    name = _tex_name(facts)
+    if palette:
+        placeholder = "Choose the PDF for %s" % name
+    else:
+        placeholder = "Show %s:%d in which PDF?" % (name, line or 1)
+        if res is not None and res.tier == "record" and res.reason:
+            # The record went stale: V's reason in front.
+            placeholder = "%s -- %s" % (res.reason, placeholder)
+    window = view.window() or sublime.active_window()
+    if window is None:
+        return
+
+    def picked(index):
+        if index < 0:
+            # Escape: nothing remembered, jumped or said (C15).
+            return findpdf.cancel(view)
+        action = rows[index][1]
+        sublime.set_timeout(lambda: _picked(view, facts, res, action, line,
+                                            column, keep_focus, cmd,
+                                            palette), 0)
+    sublime.show_quick_panel(window, [r[0] for r in rows], picked, 0,
+                             preselect(rows), None, placeholder)
+
+
+def _picked(view, facts, res, action, line, column, keep_focus, cmd,
+            palette):
+    if action[0] == "browse":
+        return browse(view, facts, res, line, column, keep_focus, cmd,
+                      palette)
+    if action[0] == "forget":
+        def work():
+            return findpdf.forget(facts.key)
+
+        def then(_ok):
+            sublime.status_message(
+                "PdfPane: %s has no chosen PDF now -- the next search looks "
+                "for it again" % _tex_name(facts))
+        return findpdf.bounded(view, _tex_name(facts), work, then)
+    pick(view, facts, res, action[1], line, column, keep_focus, cmd, palette)
+
+
+#: A pick of a PDF with no SyncTeX data (his decision, relayed).
+NO_DATA_PICK = "PdfPane: that PDF has no SyncTeX data -- build with -synctex=1"
+
+
+def pick(view, facts, res, pdf, line, column, keep_focus, cmd, palette):
+    """A pick (6.1), checked on a worker within F2/F3's bound: no data --
+    not stored, his line, no jump; the same as rule P's own answer with no
+    record -- not stored; otherwise stored with `listed` and `main`. Then
+    the jump (a forward route) or the palette's line."""
+    key = facts.key
+    record = findpdf.record_of(key)
+    own = res.target if res is not None and res.kind == findpdf.TARGET \
+        and record is None else None
+
+    def work():
+        sidecar = V.synctex.newest_sidecar(pdf)
+        if sidecar is None:
+            return "nodata"
+        if own is not None and savenet.names_the_pdf(
+                V.synctex.respell(pdf), V.synctex.respell(own)) in (
+                    "exact", "same file"):
+            return "same"
+        inputs = V.synctex.sidecar_inputs(sidecar)
+        listed = V.synctex.input_lists(inputs, key, sidecar) \
+            == V.synctex.LISTS
+        main = V.synctex.main_state(V.synctex.main_path(
+            inputs, sidecar)) == V.synctex.PRESENT
+        findpdf.remember(key, pdf, listed, main)
+        return "stored"
+
+    def then(outcome):
+        if outcome is None:
+            return
+        if outcome == "nodata":
+            return sublime.status_message(NO_DATA_PICK)
+        if palette:
+            return sublime.status_message(
+                "PdfPane: %s's PDF is %s now"
+                % (_tex_name(facts), V.synctex.menu_name(pdf, facts.tex)))
+        if cmd is not None:
+            cmd._search_on(facts.tex, pdf, line, column, keep_focus)
+    findpdf.bounded(view, V.synctex.menu_name(pdf, facts.tex), work, then)
+
+
+def browse(view, facts, res, line, column, keep_focus, cmd, palette,
+           why=None):
+    """Browse… (section 9): Sublime's file dialog from the .tex's folder;
+    a str or a list back; a non-.pdf refused and the dialog opened again;
+    Cancel does nothing."""
+    if why:
+        sublime.status_message(why)
+
+    def picked(chosen):
+        if isinstance(chosen, (list, tuple)):
+            chosen = chosen[0] if chosen else None
+        if not chosen:
+            return
+        if not chosen.lower().endswith(".pdf"):
+            return browse(view, facts, res, line, column, keep_focus, cmd,
+                          palette, "PdfPane: %s is not a PDF -- choose a "
+                          ".pdf" % os.path.basename(chosen))
+        pick(view, facts, res, chosen, line, column, keep_focus, cmd,
+             palette)
+    sublime.open_dialog(picked, [("PDF", ["pdf"])],
+                        os.path.dirname(facts.tex))
+
+
+def _source_line(res, facts):
+    """Section 10's line naming the true source of an explicit tier."""
+    name = _tex_name(facts)
+    if res.tier == "E1":
+        if res.source == "project" and facts.project_file:
+            return ("pdf_pane_pdf in %s decides the PDF of %s -- change it "
+                    "there" % (os.path.basename(facts.project_file), name))
+        return ("the pdf_pane_pdf setting decides the PDF of %s -- change "
+                "it where it is set" % name)
+    if facts.out_dir and (res.target is None or os.path.dirname(
+            os.path.normpath(res.target)) == os.path.normpath(
+                facts.out_dir)):
+        return ("the %%!TEX output_directory line of %s decides its PDF -- "
+                "change it there" % name)
+    return "the %%!TEX root line of %s decides its PDF -- change it there" \
+        % name
+
+
+#: SyncTeX status' words for the rule that decided (findpdf section 5).
+_TIER_WORDS = {"E1": "pdf_pane_pdf", "E2a": "the %!TEX lines",
+               "E2b": "the %!TEX root's build", "record": "chosen in PdfPane",
+               "sibling": "the PDF beside it",
+               "duse": "the one build nearby that lists it",
+               "own": "its own name"}
+
+
+class PdfPaneChoosePdfCommand(sublime_plugin.TextCommand):
+    """"PdfPane: Choose the PDF for this file…" (findpdf section 10): the
+    list, or the line that names what decides; a pick is remembered, never
+    jumped to; Forget drops the record."""
+
+    def is_visible(self):
+        return findpdf.wanted(self.view)
+
+    def is_enabled(self):
+        return self.is_visible()
+
+    def run(self, edit):
+        view = self.view
+        facts = findpdf.capture(view, anchor=findpdf.anchor_of(
+            view, view.settings().get("pdf_pane_pdf")))
+        findpdf.wait(findpdf.Press(view, facts, lambda look: self._answer(
+            facts, look), full=True))
+
+    def _answer(self, facts, look):
+        view = self.view
+        res = findpdf.decide(facts, look)
+        record = findpdf.record_of(facts.key)
+        explicit = res.tier in ("E1", "E2a") or (
+            res.tier == "E2b" and not res.limited) or res.kind in (
+                findpdf.E1_MISSING, findpdf.E2_ROOT)
+        if explicit:
+            line = _source_line(res, facts)
+            if record is None:
+                return sublime.status_message("PdfPane: " + line)
+            rows = [(_item("Forget the PDF chosen for %s (%s)" % (
+                _tex_name(facts), V.synctex.menu_name(record["pdf"],
+                                                      facts.tex)), [], ""),
+                ("forget",), False)]
+            window = view.window() or sublime.active_window()
+
+            def picked(index):
+                if index < 0:
+                    return findpdf.cancel(view)
+                sublime.set_timeout(lambda: _picked(
+                    view, facts, res, ("forget",), None, None, True, None,
+                    True), 0)
+            return sublime.show_quick_panel(window, [r[0] for r in rows],
+                                            picked, 0, 0, None, line)
+        choose(view, facts, res, palette=True)
 
 
 class PdfPanePageClickCommand(PdfPaneBase):
@@ -7571,16 +8061,55 @@ class PdfPaneSynctexStatusCommand(sublime_plugin.WindowCommand):
             say("  %%!TEX root              %s" % (root or "(none declared)"))
             say("  %%!TEX output_directory  %s" % (out_dir or "(none)"))
             override = view.settings().get("pdf_pane_pdf")
-            say("  pdf_pane_pdf            %s" % (override or "(unset)"))
+            anchor = findpdf.anchor_of(view, override)
+            say("  pdf_pane_pdf            %s%s" % (
+                override or "(unset)",
+                "   (taken from the project file's folder, %s)" % anchor
+                if anchor else ""))
             say("")
             say("  PDFs it could build to, best first:")
             for candidate in V.synctex.pdf_candidates(path, root, out_dir,
-                                                      override):
+                                                      override,
+                                                      anchor=anchor):
                 say("    %s   %s" % ("EXISTS " if os.path.isfile(candidate)
                                      else "missing", candidate))
-            pdf = V.resolve_pdf(None, path, head, override)
+            # Rule P on a full look of its own (findpdf, section 11): what
+            # forward search uses, what was chosen in PdfPane, and the
+            # builds nearby that list this file.
+            facts = findpdf.capture(view, anchor=anchor)
+            look = findpdf.run_look(facts)
+            res = findpdf.decide(facts, look)
+            pdf = res.target if res.kind == findpdf.TARGET else None
             say("")
-            say("  chosen: %s" % (pdf or "NONE -- build the document first"))
+            if pdf:
+                say("  chosen: %s" % pdf)
+                say("  decided by: %s" % _TIER_WORDS.get(res.tier,
+                                                         res.tier))
+            elif res.kind == findpdf.CHOOSE:
+                say("  chosen: NONE -- forward search opens the list (%s)"
+                    % (res.reason or "no build nearby lists it"))
+            else:
+                say("  chosen: NONE -- %s" % (_line_of(res, facts) or "")
+                    .replace("PdfPane: ", ""))
+            record = findpdf.record_of(facts.key)
+            if record is not None:
+                check = look.record_check
+                used = res.record is not None and res.target == record["pdf"]
+                if used:
+                    how = "used"
+                elif check is not None and not check.valid:
+                    how = "not used: %s" % check.reason
+                else:
+                    how = "not used: %s decides" % _TIER_WORDS.get(
+                        res.tier, "another rule")
+                say("  chosen in PdfPane: %s (%s)" % (record["pdf"], how))
+            listing = [b for b in look.builds if b.lists]
+            say("  builds nearby that list it: %s" % (
+                "none" if not listing else ""))
+            for build in listing:
+                say("    %s%s" % (build.pdf, "   (built from %s, which is "
+                                  "gone)" % build.main if build.orphan
+                                  else ""))
         else:
             say("This tab is neither a PDF nor a .tex, so there is nothing")
             say("to check. Open one and run this again.")
@@ -7668,9 +8197,10 @@ class PdfPaneSynctexStatusCommand(sublime_plugin.WindowCommand):
         if not path.lower().endswith((".tex", ".ltx", ".latex", ".rnw",
                                       ".dtx")):
             return None
-        head = view.substr(sublime.Region(0, min(view.size(), 4096)))
-        return V.resolve_pdf(None, path, head,
-                             view.settings().get("pdf_pane_pdf"))
+        facts = findpdf.capture(view, anchor=findpdf.anchor_of(
+            view, view.settings().get("pdf_pane_pdf")))
+        res = findpdf.decide(facts, findpdf.last_look(facts.key))
+        return res.target if res.kind == findpdf.TARGET else None
 
     def _why_not(self, viewer, settings, state="present"):
         """Why inverse search is not usable here; `state` is the synctex
@@ -8397,6 +8927,13 @@ def plugin_loaded(handoff=None):
     # the picker's preview changes Preferences on every entry it rests on.
     sublime.load_settings(PREFERENCES).add_on_change(
         "pdfpane", V.preferences_changed)
+    # Each window's .tex in front gets a look, and the "looking for the
+    # PDF" keys a generation before left go (findpdf FW5, check class 3
+    # #7).
+    try:
+        findpdf.sweep()
+    except Exception:
+        traceback.print_exc()
 
 
 def rebuild_at_start():
@@ -8586,6 +9123,8 @@ def plugin_unloaded():
         _leave_open_saves()
     except Exception:
         traceback.print_exc()
+    # No look of this generation answers after it (findpdf FG1).
+    findpdf.shutdown()
     # No view is left with save_on_focus_lost held false by a modal of ours
     # once PdfPane is gone (Call 21, review4 E4): now, or at the return of
     # the box still up.

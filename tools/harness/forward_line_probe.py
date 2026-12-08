@@ -131,8 +131,17 @@ class FakeWindow:
     def active_sheet_in_group(self, g): return None
     def selected_sheets_in_group(self, g): return []
     def get_view_index(self, v): return (0, 0)
+    # The list a press opens where no PDF is found (findpdf, Q6), and
+    # Browse's dialog: recorded, never answered.
+    panels = []
+    def show_quick_panel(self, items, *a, **k): self.panels.append(items)
+    def folders(self): return []
+    def project_data(self): return None
+    def project_file_name(self): return None
 
 
+DIALOGS = []
+sublime.open_dialog = lambda *a, **k: DIALOGS.append(a)
 WIN = FakeWindow()
 sublime._windows.append(WIN)
 
@@ -1209,13 +1218,19 @@ def lm():
     BAR.showing = ""
     NO_PDF[0] = True
     try:
+        # findpdf (Q5, Q6): no PDF found opens the list -- or, with nothing
+        # to list, Browse's dialog -- on the look's answer; the old "no PDF
+        # found" line is gone. Nothing is minted until a pick.
+        panels, dialogs = len(WIN.panels), len(DIALOGS)
         press()
-        check("M no PDF found: the status_message, the older TEX line "
-              "stands, nothing minted",
-              BAR.showing.startswith("PdfPane: no PDF found")
+        check("M no PDF found: the list (or Browse) opens, no 'no PDF "
+              "found' line, the older TEX line stands, nothing minted",
+              not BAR.showing.startswith("PdfPane: no PDF found")
+              and len(WIN.panels) + len(DIALOGS) == panels + dialogs + 1
               and tex_line() == older
               and V._FORWARD[tex.id()][1] is entry[1],
-              repr((BAR.showing, tex_line())))
+              repr((BAR.showing, tex_line(), len(WIN.panels) - panels,
+                    len(DIALOGS) - dialogs)))
     finally:
         NO_PDF[0] = False
     advance()
@@ -1433,7 +1448,10 @@ def op4():
         + state_row("row 3, synctex off: hidden", STEX, [SPDF, SIDE],
                     synctex=False)
     check("OP4 rows 2-3: zero file-system calls", stats == [], repr(stats))
-    state_row("row 4, no PDF: hidden", STEX, [])
+    # findpdf (Q5, supersedes "no PDF found: hidden"): before any look
+    # the row is "a PDF…", enabled; its click opens the list.
+    state_row("row 4 (findpdf CHOOSE), no PDF: 'a PDF…', enabled", STEX,
+              [], expect=(True, "Show this line in a PDF\u2026", True))
     state_row("row 5, no sidecar: greyed", STEX, [SPDF],
               expect=(False, shown + " -- it has no SyncTeX data", True))
     state_row("row 6, tool absent, synctex_path refused: greyed", STEX,
@@ -1485,9 +1503,12 @@ def op4b():
         with real_resolution(), counted_stats() as stats:
             got = open_menu(local, MENU_AT)
         sys.platform = platform
+        # findpdf C2-3: an explicit target in another location is named,
+        # enabled, and checked at the press -- still never stat'ed here.
         check("OP4b pdf_pane_pdf on \\\\server\\share from a local .tex: "
-              "not stat'ed, the row hidden",
-              other not in stats and got[2] is False,
+              "not stat'ed, the row names it, enabled",
+              other not in stats and got == (
+                  True, "Show this line in " + other, True),
               repr((stats, got)))
         V.synctex.pdf_candidates = lambda *a, **k: [own]
         shared = MenuTex(r"\\server\share\doc\main.tex", name="SH", vid=208)
@@ -1509,8 +1530,9 @@ def op4b():
             got = open_menu(local, MENU_AT)
         sys.platform = platform
         check("OP4b a skipped share ranked first, a local PDF below it: "
-              "the row hidden, the share not stat'ed",
-              got[2] is False and other not in stats, repr((got, stats)))
+              "pdf_pane_pdf decides alone (C1), the share named, not "
+              "stat'ed", got == (True, "Show this line in " + other, True)
+              and other not in stats, repr((got, stats)))
         # The re-check: a skipped share ranked BELOW a PDF found is passed
         # over -- the row shows that PDF, the share still not stat'ed.
         V.synctex.pdf_candidates = lambda *a, **k: [SPDF, other]
@@ -1651,7 +1673,9 @@ def op8():
         NO_PDF[0] = True            # a build moved the PDF away meanwhile
         got = open_menu(tex, MENU_AT)
         check("OP8 a second opening at the same pixel re-evaluates",
-              len(calls) == mark + 1 and got[2] is False, repr(got))
+              len(calls) == mark + 1
+              and got == (True, "Show this line in a PDF\u2026", True),
+              repr(got))
     finally:
         NO_PDF[0] = False
         undo()
@@ -1719,6 +1743,101 @@ def op9b():
 
 
 guarded("OP9b", op9b)
+
+
+# ======================================= FX1: the jump's argument (findpdf)
+#
+# Design findpdf rev 3.1, 4.4 (X-DOTDOT, case aliases): the real command,
+# the real worker, the real synctex 1.5 on PDFs pdflatex builds here, in
+# folders whose names have spaces. A `\input{../shared/s}` file and a case
+# alias land; a file not in the data still says "is not part of". The
+# revert (`_run_forward` always passing to_tool(tex)) turns the first two
+# red.
+
+import shutil as _shutil
+import subprocess as _subprocess
+
+
+def _latex(folder, body, files):
+    os.makedirs(folder, exist_ok=True)
+    for name, text in files.items():
+        path = os.path.join(folder, name)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w") as f:
+            f.write(text)
+    with open(os.path.join(folder, "main.tex"), "w") as f:
+        f.write("\\documentclass{article}\n\\begin{document}\n%s\n"
+                "\\end{document}\n" % body)
+    _subprocess.run(["pdflatex", "-synctex=1", "-interaction=nonstopmode",
+                     "main.tex"], cwd=folder, stdout=_subprocess.DEVNULL,
+                    stderr=_subprocess.DEVNULL, timeout=120)
+    return os.path.join(folder, "main.pdf")
+
+
+def fx1():
+    if not _shutil.which("pdflatex") or not _shutil.which("synctex"):
+        check("FX1 NOT RUN: pdflatex and synctex are needed", False)
+        return
+    three = "\\newpage A.\\newpage B."
+    rel = _latex(os.path.join(WORK, "fx rel", "doc"),
+                 "Main.\n\\input{../shared/s}\n" + three,
+                 {"../shared/s.tex": "Shared text.\n"})
+    alias = _latex(os.path.join(WORK, "fx case"),
+                   "Main.\n\\input{chapters/Ch1}\n" + three,
+                   {"chapters/Ch1.tex": "Chapter one.\n"})
+    rel_view, _rel = make_pdf(rel, "REL", 811)
+    alias_view, _alias = make_pdf(alias, "ALIAS", 812)
+    s_tex = TexView(os.path.join(WORK, "fx rel", "shared", "s.tex"), row=0,
+                    name="S", vid=813)
+    ch1 = TexView(os.path.join(WORK, "fx case", "chapters", "ch1.tex"),
+                  row=0, name="CH1", vid=814)
+    other = TexView(os.path.join(WORK, "fx rel", "doc", "nowhere.tex"),
+                    row=0, name="NOWHERE", vid=815)
+    for view in (s_tex, ch1, other):
+        WIN._views.append(view)
+    names = V.synctex.savenet.names_the_pdf
+
+    def folding(a, b, path=os.path, **kw):
+        # A folding file system's answer for two spellings that differ
+        # only in case: one file (names_the_pdf's "same file").
+        if a == b:
+            return "exact"
+        return "same file" if a.casefold() == b.casefold() else "not"
+    try:
+        fresh()
+        real()
+        ROUTE[s_tex._path] = rel
+        press(s_tex)
+        check("FX1 ../shared/s.tex lands (its literal Input)",
+              tex_line(s_tex) == "PdfPane: s.tex:1 is on page 1",
+              repr(tex_line(s_tex)))
+        advance()
+        fresh()
+        real()
+        ROUTE[ch1._path] = alias
+        V.synctex.savenet.names_the_pdf = folding
+        press(ch1)
+        V.synctex.savenet.names_the_pdf = names
+        check("FX1 Ch1 lands on a folding model (the alias' literal)",
+              tex_line(ch1) == "PdfPane: ch1.tex:1 is on page 1",
+              repr(tex_line(ch1)))
+        advance()
+        fresh()
+        real()
+        ROUTE[other._path] = rel
+        press(other)
+        check("FX1 a file not in the data still says 'is not part of'",
+              tex_line(other) == "PdfPane: nowhere.tex is not part of "
+              "main.pdf -- is this the right PDF?", repr(tex_line(other)))
+        advance()
+    finally:
+        V.synctex.savenet.names_the_pdf = names
+        for view in (rel_view, alias_view):
+            PDFS.pop(os.path.abspath(V.for_view(view).path), None) \
+                if V.for_view(view) else None
+
+
+guarded("FX1", fx1)
 
 
 # ================================================================ R (last)

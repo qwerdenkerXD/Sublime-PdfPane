@@ -1342,7 +1342,8 @@ the PDF not open, M9 hidden behind the .tex). A .tex with `main.pdf` and `main.s
       choose the row. **Looks like:** the PDF joins the .tex side by side on its own side of the tab bar; no tab
       moves. The same with the palette's "PdfPane: Forward search (LaTeX) — show this line in the PDF".
 - [ ] **RQ10, greyed**: delete or rename `main.synctex.gz`, right-click. **Looks like:** the row greyed, "Show this
-      line in main.pdf -- it has no SyncTeX data", and it cannot be clicked. With no PDF at all: no row.
+      line in main.pdf -- it has no SyncTeX data", and it cannot be clicked. With no PDF at all: "Show this line
+      in a PDF…", enabled (section 27).
 - [ ] **The name**: a `pdf_pane_pdf` of `build/main.pdf`, then of a PDF on another drive. **Looks like:**
       "Show this line in build/main.pdf", then the whole path (cut with "…" past 60 characters, the file name whole).
 - [ ] **Sideways to the band** (PLAN, *Forward search scrolls sideways to the band*): the PDF zoomed in (ctrl+=)
@@ -1364,6 +1365,55 @@ the PDF not open, M9 hidden behind the .tex). A .tex with `main.pdf` and `main.s
       sight after the join in both arms, or which arm cuts it and by how many px.
 - [ ] **RQ16, the other-platform phase (before 1.0)**: on Linux (GTK) and macOS, a PDF named `a&b_c.pdf`: does the
       row show `&` and `_` literally (they do on Windows, 4215 + 4213)?
+
+## 27. Finding the PDF of a .tex — new, 2026-12-08
+
+PLAN, *Finding the PDF of a .tex* (design `~/.claude-scratch/pdfpane/findpdf/design.md`, rev 3.1). The project: a
+folder with `.git`, `main.tex` (`\documentclass{report}`, `\include{chapters/ch1}`), `chapters/ch1.tex`, built with
+`latexmk -pdf -synctex=1 -outdir=build main.tex` -- so there is no PDF beside `ch1.tex` and nothing names one.
+
+- [ ] **RQ-F7, the one build that lists it**: open `chapters/ch1.tex`, right-click a line. **Looks like:** "Show
+      this line in ../build/main.pdf" at the top of the menu, enabled; its click opens the PDF at that line, as
+      section 26's row does. Before PdfPane has looked (the first right-click after a start, at once) it may read
+      "Show this line in a PDF…"; that click gives the same jump, through the list with `../build/main.pdf` first.
+- [ ] **RQ-F7, CHOOSE and the list**: build a second PDF that includes the chapter too (`latexmk -pdf -synctex=1
+      -outdir=out -jobname=draft main.tex`), right-click in `ch1.tex`. **Looks like:** "Show this line in a PDF…";
+      its click: a list "Show ch1.tex:N in which PDF?" with `../build/main.pdf` and `../out/draft.pdf` first (each
+      with its whole path under it), the other PDFs nearby below them with why ("no SyncTeX data", "its SyncTeX
+      data does not name this file's path"), "Browse for the PDF of ch1.tex…" last, the first build preselected.
+      Pick one: the PDF jumps there; the next right-click names it.
+- [ ] **RQ-F7, his rename example**: rename `main.tex` to `thesis.tex`, rebuild, right-click in `ch1.tex`.
+      **Looks like:** the row names `../build/thesis.pdf` (the old `main.pdf` is "built from main.tex, which is
+      gone" in the list), or, with a pick remembered before, "Show this line in a PDF…" whose list says "../build/
+      main.pdf was built from main.tex, which is gone -- Show ch1.tex:N in which PDF?".
+- [ ] **RQ-F7, the greyed rows**: delete `build/`, right-click in `main.tex`. **Looks like:** greyed "Show this line
+      in main.pdf -- not built yet". Then `"pdf_pane_pdf": "nope.pdf"` in the project's settings: greyed "Show this
+      line in ../nope.pdf -- pdf_pane_pdf points there, and it does not exist" (from `ch1.tex`), and the key says
+      "PdfPane: pdf_pane_pdf points to ../nope.pdf, which does not exist". A `% !TEX root = ../mian.tex` line:
+      greyed "Show this line in the PDF -- %!TEX root names ../mian.tex, which does not exist".
+- [ ] **The palette entry**: "PdfPane: Choose the PDF for this file…" in `ch1.tex`. **Looks like:** the same list,
+      "Choose the PDF for ch1.tex", with "Forget the PDF chosen for ch1.tex (…)" when one was picked; a pick says
+      "PdfPane: ch1.tex's PDF is … now" and does not jump. With `pdf_pane_pdf` in the project: one line, "pdf_pane_pdf
+      in <project>.sublime-project decides the PDF of ch1.tex -- change it there".
+- [ ] **The wait**: on a project inside WSL opened through `\\wsl.localhost`, right after Sublime starts, press
+      forward search in a chapter. **Looks like:** the .tex's bar says "PdfPane: looking for the PDF of ch1.tex…"
+      for a moment, then the jump; never more than 5 s, then "gave up waiting for the PDF of ch1.tex -- still …".
+- [ ] **RQ-F1 (rig, 4215 + 4213)**: the list's rows -- the details line (whole path, "chosen before"), the
+      annotation at the right, the placeholder, the "…" in "Show this line in a PDF…" and "Browse…". The default
+      built: QuickPanelItem(trigger, details, annotation).
+- [ ] **RQ-F2 (rig)**: after Enter in the list, and after the file dialog, is the .tex the active view at
+      `set_timeout(0)`, so the PDF joins beside it? Default built: `_join_wanted` decides at the jump.
+- [ ] **RQ-F3 (rig)**: `open_dialog`'s "All files" choice and its return type (str or list). Default built: both
+      handled; a non-.pdf is refused with "PdfPane: x is not a PDF -- choose a .pdf" and the dialog opens again.
+- [ ] **RQ-F4 (rig)**: does `on_activated` fire for a restored .tex at a start, and on coming back from a terminal?
+      Default built: the plugin_loaded sweep looks at each window's .tex in front, and the opening's main-file stat
+      (F6) catches a rename made in a terminal.
+- [ ] **RQ-F5 (rig)**: the look's listings of 20 and 200 entries and an 840-page sidecar's read, over
+      `\\wsl.localhost` from the plugin host (none of it on the UI thread).
+- [ ] **RQ-F9 (rig)**: which wins for `pdf_pane_pdf`, a project's settings or a syntax-specific settings file? The
+      anchor rule holds under either order (the project file's folder only when the value IS the project's).
+- RQ-F6 (a Windows synctex's Input spelling and matching) and RQ-F8 (a look's read during a Windows TeX's sidecar
+  replace) go with the Windows-TeX question, N2 (section 26).
 
 ## 7. Before release (M5), and only then
 

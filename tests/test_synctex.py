@@ -997,5 +997,423 @@ class TestRotatedPage(unittest.TestCase):
             self.assertAlmostEqual(a, b, places=3)
 
 
+
+# ===================================================== findpdf (design rev 3.1)
+#
+# Rows SL1-SL6 of ~/.claude-scratch/pdfpane/findpdf/design.md, section 16:
+# the shared pass, rule L, the respelling and the map, rule O, the jump's
+# argument and a main file's head. Fixtures are written here, in folders
+# whose names have spaces; SL5's real synctex rows build their PDFs with
+# pdflatex where it is installed. The revert that turns each red is in
+# docs/PLAN.md's findpdf section.
+
+import gzip
+import ntpath
+import posixpath
+import shutil
+import tempfile
+
+PDFLATEX = shutil.which("pdflatex")
+
+
+def write_sidecar(path, inputs, compressed=True, kind="pdf", sheets=2,
+                  filler=0):
+    """A sidecar with `inputs` ((tag, name) or raw bytes lines): the first
+    before Content:, the rest mid-file between the sheets, as TeX writes an
+    \\include's."""
+    lines = [b"SyncTeX Version:1"]
+    rest = []
+    for i, item in enumerate(inputs):
+        line = item if isinstance(item, bytes) else (
+            "Input:%d:%s" % item).encode("utf-8")
+        (lines if i == 0 else rest).append(line)
+    lines += [b"Output:" + kind.encode(), b"Magnification:1000",
+              b"Content:"]
+    for n in range(1, sheets + 1):
+        lines.append(b"{%d" % n)
+        lines.append(b"x" * filler)
+        if rest:
+            lines.append(rest.pop(0))
+        lines.append(b"}%d" % n)
+    lines += rest + [b"Postamble:", b"Count:1"]
+    data = b"\n".join(lines) + b"\n"
+    opener = gzip.open if compressed else open
+    with opener(path, "wb") as f:
+        f.write(data)
+    return path
+
+
+class _Tmp(unittest.TestCase):
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="find pdf ")
+        synctex._facts.clear()
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp, ignore_errors=True)
+        synctex._facts.clear()
+
+    def touch(self, *parts):
+        path = os.path.join(self.tmp, *parts)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w") as f:
+            f.write("x")
+        return path
+
+
+class TestSL1TheSharedPass(_Tmp):
+    """SL1: rule R's one pass collects the Inputs too."""
+
+    def test_mid_file_inputs_both_forms(self):
+        for compressed, name in ((True, "a.synctex.gz"), (False,
+                                                          "a.synctex")):
+            side = write_sidecar(os.path.join(self.tmp, name), [
+                (1, "/p q/./main.tex"), (2, "/usr/x/report.cls"),
+                (9, "/p q/build/main.aux"), (12, "/p q/./chapters/ch1.tex")],
+                compressed=compressed, sheets=3)
+            inputs = synctex.sidecar_inputs(side)
+            self.assertEqual(inputs.names, ((1, "/p q/./main.tex"),
+                                            (12, "/p q/./chapters/ch1.tex")),
+                             name)
+            self.assertEqual((inputs.main, inputs.cwd),
+                             ("/p q/./main.tex", "/p q"))
+            self.assertEqual(synctex.sidecar_facts(side)[:2], ("pdf", 3))
+
+    def test_a_line_across_the_chunk_boundary(self):
+        side = write_sidecar(os.path.join(self.tmp, "b.synctex.gz"), [
+            (1, "/r/./main.tex"), (7, "/r/./a long chapter name.tex")],
+            filler=50)
+        with unittest.mock.patch.object(synctex, "_CHUNK", 37):
+            inputs = synctex.sidecar_inputs(side)
+        self.assertIn((7, "/r/./a long chapter name.tex"), inputs.names)
+
+    def test_truncated_and_moved_give_none(self):
+        side = write_sidecar(os.path.join(self.tmp, "c.synctex.gz"), [
+            (1, "/r/./main.tex")], filler=5000)
+        with open(side, "rb") as f:
+            data = f.read()
+        with open(side, "wb") as f:
+            f.write(data[:len(data) // 2])
+        self.assertIsNone(synctex.sidecar_inputs(side))
+        side = write_sidecar(os.path.join(self.tmp, "d.synctex.gz"), [
+            (1, "/r/./main.tex")])
+        real = synctex._read_facts
+
+        def moved(path):
+            found = real(path)
+            os.utime(path, ns=(1, 1))
+            return found
+        with unittest.mock.patch.object(synctex, "_read_facts", moved):
+            self.assertIsNone(synctex.sidecar_inputs(side))
+
+    def test_one_gzip_open_serves_rule_r_and_the_look(self):
+        side = write_sidecar(os.path.join(self.tmp, "e.synctex.gz"), [
+            (1, "/r/./main.tex"), (5, "/r/./ch.tex")])
+        opened = []
+        real = gzip.open
+
+        def counted(*args, **kwargs):
+            opened.append(args[0])
+            return real(*args, **kwargs)
+        with unittest.mock.patch.object(synctex.gzip, "open", counted):
+            self.assertEqual(synctex.sidecar_facts(side)[:2], ("pdf", 2))
+            self.assertEqual(synctex.sidecar_inputs(side).names[-1],
+                             (5, "/r/./ch.tex"))
+            synctex.verdict(side, None, None)
+        self.assertEqual(opened, [side])
+
+
+def model(folders, fold):
+    """A file system as listings: {folder: [names]}; `fold` its case rule.
+    names_the_pdf's lexists and scandir answer from it."""
+    def key(path):
+        return path.casefold() if fold else path
+
+    files = set()
+    for folder, names in folders.items():
+        for name in names:
+            files.add(key(posixpath.join(folder, name)))
+        files.add(key(folder))
+
+    class _Entry:
+        def __init__(self, name):
+            self.name = name
+
+    class _Listing(list):
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+    def scandir(folder):
+        for f, names in folders.items():
+            if key(f) == key(folder):
+                return _Listing(_Entry(n) for n in names)
+        raise FileNotFoundError(folder)
+
+    def lexists(path):
+        return key(path) in files
+
+    def names(a, b):
+        from savenet import names_the_pdf
+        return names_the_pdf(a, b, path=posixpath, scandir=scandir,
+                             lexists=lexists)
+    return names
+
+
+def inputs_of(*names):
+    return synctex.Inputs([(i + 1, n) for i, n in enumerate(names)],
+                          main=names[0] if names else None)
+
+
+class TestSL2RuleL(_Tmp):
+    """SL2: exact identity only."""
+
+    def test_dotdot_lists(self):
+        tex = self.touch("rel", "shared", "s.tex")
+        self.touch("rel", "doc", "main.tex")
+        inputs = inputs_of(os.path.join(self.tmp, "rel", "doc", ".",
+                                        "main.tex"),
+                           os.path.join(self.tmp, "rel", "doc", "..",
+                                        "shared", "s.tex"))
+        self.assertEqual(synctex.input_lists(inputs, tex, "/x.synctex.gz",
+                                             windows=False), synctex.LISTS)
+        # Resolved by rule L itself (normpath), not left to the comparer.
+        exact = lambda a, b: "exact" if a == b else "not"   # noqa: E731
+        self.assertEqual(synctex.input_lists(inputs, tex, "/x.synctex.gz",
+                                             windows=False, names=exact),
+                         synctex.LISTS)
+
+    def test_a_case_alias_lists_only_where_the_file_system_folds(self):
+        inputs = inputs_of("/p/main.tex", "/p/chapters/Ch1.tex")
+        folding = model({"/p": ["main.tex", "chapters"],
+                         "/p/chapters": ["ch1.tex"]}, fold=True)
+        self.assertEqual(synctex.input_lists(
+            inputs, "/p/chapters/ch1.tex", "/s", posixpath, False,
+            folding), synctex.LISTS)
+        both = model({"/p": ["main.tex", "chapters"],
+                      "/p/chapters": ["ch1.tex", "Ch1.tex"]}, fold=False)
+        self.assertEqual(synctex.input_lists(
+            inputs, "/p/chapters/ch1.tex", "/s", posixpath, False, both),
+            synctex.NOT_LISTED)
+
+    def test_a_relative_input_is_skipped(self):
+        tex = self.touch("proj", "chapters", "ch1.tex")
+        here = os.getcwd()
+        os.chdir(os.path.join(self.tmp, "proj"))
+        try:
+            inputs = inputs_of("main.tex", "chapters/ch1.tex")
+            self.assertEqual(synctex.input_lists(inputs, tex, "/s",
+                                                 windows=False),
+                             synctex.NOT_LISTED)
+        finally:
+            os.chdir(here)
+
+    def test_a_moved_project_does_not_list(self):
+        tex = self.touch("moved two", "chapters", "ch1.tex")
+        inputs = inputs_of(os.path.join(self.tmp, "orig two", ".",
+                                        "main.tex"),
+                           os.path.join(self.tmp, "orig two", ".",
+                                        "chapters", "ch1.tex"))
+        self.assertEqual(synctex.input_lists(inputs, tex, "/s",
+                                             windows=False),
+                         synctex.NOT_LISTED)
+
+    def test_folded_is_unknown(self):
+        inputs = inputs_of("/p/main.tex", "/p/chapters/Ch1.tex")
+        self.assertEqual(synctex.input_lists(
+            inputs, "/p/chapters/ch1.tex", "/s", posixpath, False,
+            lambda a, b: "folded"), synctex.UNKNOWN)
+        self.assertEqual(synctex.input_lists(None, "/p/a.tex", "/s"),
+                         synctex.UNKNOWN)
+
+
+class TestSL3TheMapAndTheRespelling(unittest.TestCase):
+    """SL3: input_host_path and respell, by Windows' rules (ntpath)."""
+
+    def test_the_map(self):
+        host = synctex.input_host_path
+        self.assertEqual(host("/mnt/c/Users/a b/x.tex", r"C:\b\m.synctex.gz",
+                              windows=True), r"C:\Users\a b\x.tex")
+        self.assertEqual(host("C:/a b/x.tex", r"C:\b\m.synctex.gz",
+                              windows=True), "C:/a b/x.tex")
+        one = host("/home/u/t/ch.tex",
+                   r"\\wsl.localhost\Ubuntu\home\u\t\m.synctex.gz",
+                   windows=True)
+        two = host("/home/u/t/ch.tex",
+                   r"\\wsl$\ubuntu\home\u\t\m.synctex.gz", windows=True)
+        self.assertEqual(synctex.host_normal(one, ntpath),
+                         synctex.host_normal(two, ntpath))
+        self.assertIsNone(host("/home/u/ch.tex", r"C:\b\m.synctex.gz",
+                               windows=True))
+        self.assertIsNone(host("chapters/ch.tex", r"C:\b\m.synctex.gz",
+                               windows=True))
+
+    def test_a_wsl_dollar_tex_is_its_localhost_tab(self):
+        self.assertEqual(
+            synctex.respell(r"\\wsl$\Ubuntu\home\u\ch.tex"),
+            synctex.respell(r"\\wsl.localhost\Ubuntu\home\u\ch.tex"))
+        self.assertEqual(synctex.respell(r"c:\x\a.tex"), r"C:\x\a.tex")
+
+    def test_the_tex_is_respelled_too(self):
+        """Respell only the Input, and the two WSL spellings read as two
+        files (names_the_pdf compares the share's spelling)."""
+        inputs = inputs_of("/home/u/t/./main.tex", "/home/u/t/./ch.tex")
+        exact = lambda a, b: "exact" if a == b else "not"   # noqa: E731
+        self.assertEqual(synctex.input_lists(
+            inputs, r"\\wsl$\Ubuntu\home\u\t\ch.tex",
+            r"\\wsl.localhost\Ubuntu\home\u\t\main.synctex.gz", ntpath,
+            True, exact), synctex.LISTS)
+
+
+class TestSL4RuleO(_Tmp):
+    """SL4: the main file, absolute or not, gone only with proof."""
+
+    def test_an_absolute_main_after_the_rename_is_gone(self):
+        folder = os.path.join(self.tmp, "abs main")
+        self.touch("abs main", "thesis.tex")
+        inputs = synctex.Inputs([(1, os.path.join(folder, "main.tex"))],
+                                main=os.path.join(folder, "main.tex"),
+                                cwd=None)
+        main = synctex.main_path(inputs, "/s", windows=False)
+        self.assertEqual(main, os.path.join(folder, "main.tex"))
+        self.assertEqual(synctex.main_state(main), synctex.GONE)
+
+    def test_a_dot_main_is_gone_and_a_present_one_present(self):
+        folder = os.path.join(self.tmp, "stale cap")
+        self.touch("stale cap", "thesis.tex")
+        inputs = synctex.Inputs([], main=folder + "/./main.tex",
+                                cwd=folder)
+        main = synctex.main_path(inputs, "/s", windows=False)
+        self.assertEqual(synctex.main_state(main), synctex.GONE)
+        inputs = synctex.Inputs([], main=folder + "/./thesis.tex",
+                                cwd=folder)
+        self.assertEqual(synctex.main_state(synctex.main_path(
+            inputs, "/s", windows=False)), synctex.PRESENT)
+
+    def test_a_relative_main_joins_the_working_folder(self):
+        folder = os.path.join(self.tmp, "rel main")
+        inputs = synctex.Inputs([(5, folder + "/./chapters/ch1.tex")],
+                                main="main.tex", cwd=folder)
+        self.assertEqual(synctex.main_path(inputs, "/s", windows=False),
+                         os.path.join(folder, "main.tex"))
+        inputs = synctex.Inputs([(5, folder + "/chapters/ch1.tex")],
+                                main="main.tex", cwd=None)
+        self.assertIsNone(synctex.main_path(inputs, "/s", windows=False))
+        self.assertEqual(synctex.main_state(None), synctex.UNKNOWN)
+
+    def test_an_unlistable_folder_is_unknown(self):
+        main = os.path.join(self.tmp, "gone folder", "main.tex")
+        self.assertEqual(synctex.main_state(main), synctex.UNKNOWN)
+
+    def test_the_cwd_is_the_first_input_with_a_dot(self):
+        side = write_sidecar(os.path.join(self.tmp, "w.synctex.gz"), [
+            (1, "main.tex"), (2, "/usr/share/x.cls"),
+            (3, "/w d/./sub/a.tex"), (4, "/other/./b.tex")])
+        inputs = synctex.sidecar_inputs(side)
+        self.assertEqual((inputs.main, inputs.cwd), ("main.tex", "/w d"))
+
+
+def _build(folder, main_body, files):
+    """pdflatex -synctex=1 in `folder` (made), the files written first."""
+    os.makedirs(folder, exist_ok=True)
+    for name, body in files.items():
+        path = os.path.join(folder, name)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w") as f:
+            f.write(body)
+    with open(os.path.join(folder, "main.tex"), "w") as f:
+        f.write(main_body)
+    subprocess.run([PDFLATEX, "-synctex=1", "-interaction=nonstopmode",
+                    "main.tex"], cwd=folder, stdout=subprocess.DEVNULL,
+                   stderr=subprocess.DEVNULL, timeout=120)
+    return os.path.join(folder, "main.pdf")
+
+
+@unittest.skipIf(PDFLATEX is None or SYNCTEX is None,
+                 "pdflatex or synctex not available")
+class TestSL5TheJumpsArgument(unittest.TestCase):
+    """SL5: today's argument when it names an Input, else the first
+    matching Input's literal; with the real synctex."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.mkdtemp(prefix="jump pdf ")
+        doc = "\\documentclass{article}\n\\begin{document}\n%s\n" \
+              "\\end{document}\n"
+        cls.rel = _build(os.path.join(cls.tmp, "rel", "doc"),
+                         doc % "Main.\n\\input{../shared/s}",
+                         {"../shared/s.tex": "Shared text.\n"})
+        cls.twice = _build(os.path.join(cls.tmp, "twice dir"),
+                           doc % "FIRST: \\input{sec}\n\\newpage\n"
+                           "SECOND: \\input{./sub/../sec}",
+                           {"sec.tex": "Section text.\n", "sub/x": ""})
+        cls.thesis = _build(os.path.join(cls.tmp, "thesis dir"),
+                            doc % "\\input{chapters/ch1}",
+                            {"chapters/ch1.tex": "Chapter one.\n"})
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(cls.tmp, ignore_errors=True)
+
+    def spelling(self, pdf, tex):
+        side = synctex.newest_sidecar(pdf)
+        return synctex.jump_spelling(synctex.sidecar_inputs(side), tex, tex,
+                                     side, windows=False)
+
+    def page(self, pdf, name):
+        out = run_synctex("view", "-i", "1:1:%s" % name, "-o", pdf)[1]
+        if synctex.no_tag(out):
+            return None
+        records = synctex.parse_view(out)
+        return records[0].page if records else None
+
+    def test_the_thesis_keeps_todays_argument(self):
+        tex = os.path.join(self.tmp, "thesis dir", "chapters", "ch1.tex")
+        self.assertEqual(self.spelling(self.thesis, tex), tex)
+        self.assertEqual(self.page(self.thesis, tex), 1)
+
+    def test_a_dotdot_input_gets_its_literal_and_lands(self):
+        tex = os.path.join(self.tmp, "rel", "shared", "s.tex")
+        got = self.spelling(self.rel, tex)
+        self.assertIn("/../shared/s.tex", got)
+        self.assertIsNone(self.page(self.rel, tex))        # today: no tag
+        self.assertEqual(self.page(self.rel, got), 1)
+
+    def test_t2_keeps_todays_argument_and_page(self):
+        tex = os.path.join(self.tmp, "twice dir", "sec.tex")
+        self.assertEqual(self.spelling(self.twice, tex), tex)
+        self.assertEqual(self.page(self.twice, tex), 1)
+
+    def test_no_match_gives_todays(self):
+        tex = os.path.join(self.tmp, "elsewhere", "x.tex")
+        self.assertEqual(self.spelling(self.thesis, tex), tex)
+
+    def test_a_case_alias_gets_its_literal_on_a_folding_model(self):
+        inputs = inputs_of("/p/./main.tex", "/p/./chapters/Ch1.tex")
+        folding = model({"/p": ["main.tex", "chapters"],
+                         "/p/chapters": ["ch1.tex"]}, fold=True)
+        self.assertEqual(synctex.jump_spelling(
+            inputs, "/p/chapters/ch1.tex", "/p/chapters/ch1.tex", "/s",
+            posixpath, False, folding), "/p/./chapters/Ch1.tex")
+
+
+class TestSL6AMainFile(unittest.TestCase):
+    """SL6: `\\documentclass` at a line's start in the first 4 KB, comment
+    lines skipped."""
+
+    def test_the_head(self):
+        main = synctex.is_main_file
+        self.assertTrue(main("\\documentclass{report}\n"))
+        self.assertTrue(main("%% a header\n  \\documentclass[12pt,a4paper]"
+                             "{article}\n"))
+        self.assertFalse(main("% \\documentclass{article}\n\\chapter{x}"))
+        self.assertFalse(main("%\\documentclass{article}\n"))
+        self.assertFalse(main("\\chapter{One}\n"))
+        self.assertFalse(main("%" * 4100 + "\n\\documentclass{article}"))
+        self.assertFalse(main("x" * 4096 + "\n\\documentclass{article}"))
+
+
 if __name__ == "__main__":
     unittest.main()

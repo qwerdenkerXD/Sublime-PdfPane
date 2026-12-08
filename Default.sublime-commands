@@ -82,6 +82,12 @@
     // page, "Open the source of this line".
     {"caption": "PdfPane: Forward search (LaTeX) — show this line in the PDF",
      "command": "pdf_pane_forward_search"},
+    // Which PDF a .tex's forward search uses, where no pdf_pane_pdf or
+    // %!TEX line decides it: the PDFs nearby whose SyncTeX data lists the
+    // file, the others, Browse…, and Forget for a PDF chosen before. A
+    // pick is remembered in PdfPane's own cache, never in your files.
+    {"caption": "PdfPane: Choose the PDF for this file…",
+     "command": "pdf_pane_choose_pdf"},
 
     // Run this when forward or inverse search does nothing: it reports the
     // binary, the .synctex.gz, which PDF a .tex resolves to, and the raw

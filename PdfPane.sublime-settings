@@ -209,12 +209,18 @@
     "wsl_synctex_paths": {},
 
     // Forward search finds the PDF from "% !TEX root" and
-    // "% !TEX output_directory", then the root's directory, then the .tex's
-    // own sibling. When none of that fits -- a build that renames the file,
-    // say -- name it per project instead, in the "settings" block of a
-    // .sublime-project, where a relative path is taken from the .tex:
+    // "% !TEX output_directory", then the root's directory, then a PDF you
+    // chose for the .tex before, then the .tex's own sibling, then the one
+    // PDF nearby whose SyncTeX data lists the .tex; otherwise it offers the
+    // list ("PdfPane: Choose the PDF for this file…" changes a choice).
+    // To name it yourself -- a build that renames the file, say -- set it
+    // per project, in the "settings" block of a .sublime-project, where a
+    // relative path is taken from the project file's folder:
     //
     //     "settings": { "pdf_pane_pdf": "build/thesis.pdf" }
+    //
+    // Set anywhere else, a relative path is taken from the .tex's folder.
+    // A pdf_pane_pdf that names no file is said, never passed over.
 
     // Centre a page narrower than the window. minihtml's text-align:center
     // does nothing to a page phantom -- it shrink-wraps to the page -- so

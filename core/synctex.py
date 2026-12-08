@@ -53,10 +53,18 @@ Pixels are rendered space scaled by width_px / box.w_pt, and pixels map 1:1
 to layout units, so a rectangle in pixels is a rectangle in the phantom.
 """
 
+import collections
 import gzip
 import os
 import re
+import sys
+import threading
 import zlib
+
+try:
+    from . import savenet           # inside the package
+except ImportError:
+    import savenet                  # the headless suite imports us bare
 
 # The record grammar. `view` writes 13 lines per record delimited only by the
 # next Output: line -- no blank line, no separator -- and `edit` writes 6
@@ -440,10 +448,21 @@ MAY_NOT_BELONG = "SyncTeX data may not belong to this PDF"
 # header, the SyncTeX check's line.
 NOTE, LIST, STATUS = "note", "list", "status"
 
-# Per path, the facts of its last version read: (stamp, facts).
-_facts = {}
-_receipts = {}
+# Per path, the facts of its last version read: (stamp, (facts, inputs)),
+# an LRU of _CACHE_MAX versions (the look's verdict cache is this one: one
+# entry per sidecar version serves rule R and the look, design findpdf rev
+# 3.1, 3.2).
+_facts = collections.OrderedDict()
+_receipts = collections.OrderedDict()
 _CACHE_MAX = 64
+# Single flight per version: the reads in progress, path -> (stamp, Event).
+# A second asker of the same version waits for the first's read instead of
+# inflating the file again (the look and a forward search's rule R at once).
+_flights = {}
+_facts_lock = threading.Lock()
+#: How long a second asker waits for the read in flight (s). A sidecar's
+#: inflate is 19-77 ms (measured, ext4); past this the asker reads itself.
+FLIGHT_WAIT = 30.0
 
 
 def _stamp(path):
@@ -455,9 +474,25 @@ def _stamp(path):
 
 
 def _keep(cache, path, stamp, value):
-    if len(cache) >= _CACHE_MAX:
-        cache.clear()
+    """`value` for `path`'s version `stamp`, the newest of an LRU of
+    _CACHE_MAX."""
+    cache.pop(path, None)
     cache[path] = (stamp, value)
+    while len(cache) > _CACHE_MAX:
+        cache.popitem(last=False)
+
+
+def _held(cache, path, stamp):
+    """The cached value of `path`'s version `stamp` (and it the newest
+    used), or None."""
+    held = cache.get(path)
+    if held is None or held[0] != stamp:
+        return None
+    try:
+        cache.move_to_end(path)
+    except KeyError:
+        pass
+    return held[1]
 
 
 def sidecar_facts(sidecar):
@@ -467,24 +502,124 @@ def sidecar_facts(sidecar):
     241 pages, 77 ms at 961 (measured, ext4). Anything that cannot be read
     whole -- no file, a truncated gzip, no kind, no sheet, a file that moved
     during the read -- is None: nothing is said from it."""
+    found = _version(sidecar)
+    return found[0] if found is not None else None
+
+
+def sidecar_inputs(sidecar):
+    """The sidecar's Inputs (an Inputs), from the same one pass as
+    sidecar_facts -- one inflate per version serves rule R and the look
+    (design findpdf rev 3.1, 3.2) -- or None where that pass gives None."""
+    found = _version(sidecar)
+    return found[1] if found is not None else None
+
+
+def _version(sidecar):
+    """(facts, inputs) of the sidecar's current version, read once per
+    version (single flight), or None."""
     stamp = _stamp(sidecar)
     if stamp is None:
         return None
-    held = _facts.get(sidecar)
-    if held is not None and held[0] == stamp:
-        return held[1]
-    found = _read_facts(sidecar)
-    if found is None or _stamp(sidecar) != stamp:
-        return None
-    facts = found + (stamp[0],)
-    _keep(_facts, sidecar, stamp, facts)
-    return facts
+    with _facts_lock:
+        held = _held(_facts, sidecar, stamp)
+        if held is not None:
+            return held
+        flight = _flights.get(sidecar)
+        if flight is not None and flight[0] == stamp:
+            done, mine = flight[1], False
+        else:
+            done, mine = threading.Event(), True
+            _flights[sidecar] = (stamp, done)
+    if not mine:
+        done.wait(FLIGHT_WAIT)
+        with _facts_lock:
+            held = _held(_facts, sidecar, stamp)
+        if held is not None or done.is_set():
+            return held
+        # The reader in flight is stuck past the wait: read here too.
+    try:
+        found = _read_facts(sidecar)
+        if found is None or _stamp(sidecar) != stamp:
+            return None
+        kind, sheets = found[0], found[1]
+        inputs = found[2] if len(found) > 2 else None
+        value = ((kind, sheets, stamp[0]), inputs)
+        with _facts_lock:
+            _keep(_facts, sidecar, stamp, value)
+        return value
+    finally:
+        with _facts_lock:
+            if _flights.get(sidecar, (None, None))[1] is done:
+                del _flights[sidecar]
+        done.set()
+
+
+#: An `Input:<tag>:<name>` line, split at its first two colons.
+_INPUT = re.compile(rb"^Input:(\d+):(.*?)\r?$", re.M)
+#: The names the look keeps per version (design findpdf rev 3.1, 4.2).
+LATEX_EXTENSIONS = (".tex", ".ltx", ".latex", ".dtx")
+#: TeX's working folder in a name it was given relatively: `<cwd>/./<rel>`.
+_DOT = re.compile(r"[\\/]\.[\\/]")
+
+
+class Inputs:
+    """What a sidecar's `Input:` lines say, for rules L and O (design
+    findpdf rev 3.1, 4.1): `names`, the (tag, name) of every Input with a
+    LaTeX extension, in Input order; `main`, `Input:1`'s name (the main
+    .tex); `cwd`, the prefix before `/./` of the first Input that has one
+    (TeX's working folder), or None; `foreign`, a name not in UTF-8 was
+    skipped (D-F8)."""
+
+    __slots__ = ("names", "main", "cwd", "foreign")
+
+    def __init__(self, names=(), main=None, cwd=None, foreign=False):
+        self.names = tuple(names)
+        self.main, self.cwd, self.foreign = main, cwd, foreign
+
+    def __repr__(self):
+        return "Inputs(%r, main=%r, cwd=%r, foreign=%r)" % (
+            self.names, self.main, self.cwd, self.foreign)
+
+
+class _InputScan:
+    """Collects Inputs from whole lines, chunk by chunk."""
+
+    def __init__(self):
+        self.names, self.main, self.cwd = [], None, None
+        self.foreign, self.seen = False, set()
+
+    def feed(self, body):
+        if b"Input:" not in body:
+            return
+        for tag, raw in _INPUT.findall(body):
+            try:
+                name = raw.decode("utf-8")
+            except UnicodeDecodeError:
+                self.foreign = True
+                continue
+            tag = int(tag)
+            if tag == 1 and self.main is None:
+                self.main = name
+            if self.cwd is None:
+                dot = _DOT.search(name)
+                if dot is not None:
+                    self.cwd = name[:dot.start()]
+            if name.lower().endswith(LATEX_EXTENSIONS) \
+                    and (tag, name) not in self.seen:
+                self.seen.add((tag, name))
+                self.names.append((tag, name))
+
+    def inputs(self):
+        return Inputs(self.names, self.main, self.cwd, self.foreign)
 
 
 def _read_facts(sidecar):
-    """(kind, sheets) by one pass, or None. Whole lines only: the bytes
-    after a chunk's last newline wait for the next chunk."""
+    """(kind, sheets, inputs) by one pass, or None. Whole lines only: the
+    bytes after a chunk's last newline wait for the next chunk. The Inputs
+    come from the same pass (an `\\include`d file's line comes mid-file,
+    so the whole sidecar is streamed anyway)."""
     kind, sheets, carry, content = None, None, b"", False
+    scan = _InputScan()
     opener = gzip.open if sidecar.lower().endswith(".gz") else open
     try:
         with opener(sidecar, "rb") as f:
@@ -503,17 +638,20 @@ def _read_facts(sidecar):
                     if found:
                         kind = found.group(1).decode("ascii").lower()
                     content = b"Content:" in body
+                scan.feed(body)
                 last = _last_sheet(body)
                 if last is not None:
                     sheets = last
     except (OSError, EOFError, zlib.error, ValueError):
         return None
+    if carry:
+        scan.feed(carry + b"\n")
     last = _last_sheet(carry + b"\n") if carry else None
     if last is not None:
         sheets = last
     if kind is None or sheets is None:
         return None
-    return kind, sheets
+    return kind, sheets, scan.inputs()
 
 
 def _last_sheet(body):
@@ -728,22 +866,31 @@ def resolve_magic(tex_path, text):
     return root, out
 
 
-def pdf_candidates(tex_path, root=None, output_dir=None, override=None):
+def pdf_candidates(tex_path, root=None, output_dir=None, override=None,
+                   anchor=None):
     """PDFs that could belong to a .tex, best first, without touching disk.
 
     Order matters and is the plan's: an explicit setting, then the root
     document's output directory, then the root's own directory, then the
     file's own. Sibling-basename-only is what the prototype did, and it is
     wrong for every multi-file project and every -outdir build.
+
+    `anchor`: the folder a relative `override` is taken from -- the
+    project file's, when the value is a .sublime-project's own (design
+    findpdf rev 3.1, 5.2, his decision); None takes the .tex's, as before.
+    Every caller passes it (resolve_pdf, the .tex's menu row, the forward
+    search command, SyncTeX status).
     """
     names = []
     if override:
-        # Relative to the .tex, the way %!TEX root is: the natural thing to
-        # put in a .sublime-project is "build/main.pdf", and resolving that
-        # against the plugin host's working directory finds nothing.
+        # Relative to the anchor: the project file's folder for a
+        # .sublime-project's value, so its "build/main.pdf" names one file
+        # from every chapter; else the .tex's, the way %!TEX root is.
+        # Never the plugin host's working directory, which finds nothing.
         if not os.path.isabs(override):
-            override = os.path.join(os.path.dirname(os.path.abspath(tex_path)),
-                                    override)
+            override = os.path.join(
+                anchor or os.path.dirname(os.path.abspath(tex_path)),
+                override)
         names.append(override)
     main = os.path.abspath(root or tex_path)
     base = os.path.splitext(os.path.basename(main))[0] + ".pdf"
@@ -897,3 +1044,231 @@ def edit_argument(page, x_pt, y_pt, pdf_path):
     """
     return "%d:%.6f:%.6f:%s" % (max(1, int(page)), float(x_pt), float(y_pt),
                                 pdf_path)
+
+
+# ------------------------------------- which build lists a .tex (findpdf)
+#
+# Design findpdf rev 3.1 (~/.claude-scratch/pdfpane/findpdf/design.md),
+# sections 2 and 4: a build lists a .tex only when one of its Inputs names
+# that very file -- exact identity, never a name alone (his "simplify",
+# 2026-12-08). Every path that enters a comparison is respelled first, so
+# `\\wsl$` and `\\wsl.localhost` never read as two files.
+
+_WSL_PREFIX = re.compile(r"^[\\/]{2}(?:wsl\$|wsl\.localhost)[\\/]([^\\/]+)",
+                         re.I)
+_DRIVE = re.compile(r"^([A-Za-z]):(?=[\\/]|$)")
+_MNT = re.compile(r"^/mnt/([A-Za-z])(?:/(.*))?$", re.S)
+_ON_WINDOWS = sys.platform == "win32"
+
+LISTS, UNKNOWN, NOT_LISTED = "lists", "unknown", "not"
+PRESENT, GONE = "present", "gone"
+
+
+def respell(path):
+    r"""`path` as every comparison takes it (design findpdf rev 3.1, 2):
+    `\\?\` dropped, `\\wsl$\` written `\\wsl.localhost\` with the
+    distribution's name casefolded (WSL ignores its case), the drive letter
+    uppercased. Pure: string work only, on every platform."""
+    if not path:
+        return path
+    if path[:8].upper() == "\\\\?\\UNC\\":
+        path = "\\\\" + path[8:]
+    elif path.startswith("\\\\?\\"):
+        path = path[4:]
+    unc = _WSL_PREFIX.match(path)
+    if unc is not None:
+        return "\\\\wsl.localhost\\" + unc.group(1).casefold() + \
+            path[unc.end():]
+    drive = _DRIVE.match(path)
+    if drive is not None:
+        return drive.group(1).upper() + path[1:]
+    return path
+
+
+def _raw_absolute(name):
+    """Is an Input name absolute as written: `/…`, `X:/…`, `\\…`?"""
+    return name.startswith(("/", "\\")) or bool(_DRIVE.match(name))
+
+
+def input_host_path(name, sidecar, windows=None):
+    r"""An Input's name on this host by from_tool's native R-MAP rules
+    (design findpdf rev 3.1, 4.2 step 2), or None (unmapped: skipped). On
+    Windows `/mnt/<l>/…` is `<L>:\…`; any other `/…` in a sidecar inside
+    WSL's <D> is `\\wsl.localhost\<D>\…`; `X:/…` stays. Off Windows an
+    absolute `/…` stays. A relative name is None: abspath would take it
+    from the plugin host's own folder (check class 3 #3). Pure."""
+    if not name:
+        return None
+    windows = _ON_WINDOWS if windows is None else windows
+    if not windows:
+        return name if name.startswith("/") else None
+    mnt = _MNT.match(name)
+    if mnt is not None:
+        return "%s:\\%s" % (mnt.group(1).upper(),
+                            (mnt.group(2) or "").replace("/", "\\"))
+    if _DRIVE.match(name):
+        return name
+    if name.startswith("/"):
+        unc = _WSL_PREFIX.match(respell(sidecar or ""))
+        if unc is None:
+            return None
+        return "\\\\wsl.localhost\\%s%s" % (unc.group(1),
+                                            name.replace("/", "\\"))
+    return None
+
+
+def host_normal(path, pathmod=os.path):
+    """A mapped path respelled, `./` and `//` dropped and `..` resolved
+    lexically (the host path module's normpath; D-F9)."""
+    path = pathmod.normpath(respell(path))
+    if path.startswith("//") and not path.startswith("///") \
+            and pathmod.sep == "/":
+        path = path[1:]             # POSIX keeps a leading '//'
+    return path
+
+
+def _names(a, b, pathmod):
+    """names_the_pdf on two respelled paths, under `pathmod`."""
+    return savenet.names_the_pdf(a, b, path=pathmod)
+
+
+def input_names(name, tex, sidecar, pathmod=os.path, windows=None,
+                names=None):
+    """Rule L for one Input (design findpdf rev 3.1, 4.2): LISTS when its
+    name, mapped and normalised, is the respelled .tex `tex` by
+    names_the_pdf ("exact" or "same file"); UNKNOWN when names_the_pdf
+    answers "folded" (a listing failed); NOT_LISTED otherwise, a relative or
+    unmapped name included."""
+    if not _raw_absolute(name):
+        return NOT_LISTED
+    mapped = input_host_path(name, sidecar, windows)
+    if mapped is None:
+        return NOT_LISTED
+    answer = (names or (lambda a, b: _names(a, b, pathmod)))(
+        host_normal(mapped, pathmod), tex)
+    if answer in ("exact", "same file"):
+        return LISTS
+    return UNKNOWN if answer == "folded" else NOT_LISTED
+
+
+def input_lists(inputs, tex, sidecar, pathmod=os.path, windows=None,
+                names=None):
+    """Rule L for a build: LISTS when one of its Inputs names the
+    respelled .tex `tex`; else UNKNOWN when one could not be decided; else
+    NOT_LISTED. `inputs` None (the sidecar unread) is UNKNOWN."""
+    if inputs is None:
+        return UNKNOWN
+    tex = host_normal(tex, pathmod)
+    verdict = NOT_LISTED
+    for _tag, name in inputs.names:
+        said = input_names(name, tex, sidecar, pathmod, windows, names)
+        if said == LISTS:
+            return LISTS
+        if said == UNKNOWN:
+            verdict = UNKNOWN
+    return verdict
+
+
+def main_path(inputs, sidecar, pathmod=os.path, windows=None):
+    """Rule O's main file (design findpdf rev 3.1, 4.3): `Input:1`, mapped
+    and normalised when absolute; a relative one joined to TeX's working
+    folder, the mapped prefix before `/./` of the first Input that has one.
+    None (unknown): no Input:1, a relative one with no such Input, or a
+    name that does not map."""
+    if inputs is None or not inputs.main:
+        return None
+    main = inputs.main
+    if _raw_absolute(main):
+        mapped = input_host_path(main, sidecar, windows)
+        return host_normal(mapped, pathmod) if mapped is not None else None
+    if inputs.cwd is None:
+        return None
+    folder = input_host_path(inputs.cwd, sidecar, windows)
+    if folder is None:
+        return None
+    return host_normal(pathmod.join(folder, main), pathmod)
+
+
+def main_state(main, stat=os.stat, scandir=os.scandir, pathmod=os.path):
+    """Rule O's judgement of a main file (4.3 step 3): PRESENT when its
+    stat succeeds; GONE only with proof -- the stat raises
+    FileNotFoundError AND its own folder lists; UNKNOWN otherwise (None,
+    offline, WSL down, a folder that moved away)."""
+    if not main:
+        return UNKNOWN
+    try:
+        stat(main)
+        return PRESENT
+    except FileNotFoundError:
+        pass
+    except (OSError, ValueError):
+        return UNKNOWN
+    try:
+        with scandir(pathmod.dirname(main)):
+            pass
+    except (OSError, ValueError):
+        return UNKNOWN
+    return GONE
+
+
+def _light(path):
+    r"""A mapped path with only `./` and `//` dropped: no `..` resolution,
+    no case fold (4.4 step 1)."""
+    lead = ""
+    if path.startswith(("\\\\", "//")):
+        lead, path = path[:2], path[2:]
+    path = re.sub(r"(?:(?<=[\\/])|^)\.(?:[\\/]|$)", "", path)
+    return lead + re.sub(r"([\\/])[\\/]+", r"\1", path)
+
+
+def _fold_root(path):
+    r"""The drive letter and a WSL distribution's name case folded, the
+    rest as it is (4.4 step 1's comparison)."""
+    path = respell(path)
+    unc = _WSL_PREFIX.match(path)
+    if unc is not None:
+        return path[:unc.end()].casefold() + path[unc.end():]
+    return path
+
+
+def jump_spelling(inputs, tex, tool_tex, sidecar, pathmod=os.path,
+                  windows=None, names=None):
+    """The `-i` path of a forward search (design findpdf rev 3.1, 4.4):
+    `tool_tex` (today's argument, to_tool's) when an Input, mapped with
+    only `./` and `//` dropped, already equals the respelled .tex -- synctex
+    answers it, and its own choice among duplicate Inputs is kept (C1-3
+    T2); else the LITERAL name of the first Input, in Input order, that
+    rule L matches -- a `\\input{../…}` file and a case alias then land;
+    else `tool_tex`. `tex` is the host path."""
+    if inputs is None:
+        return tool_tex
+    plain = _fold_root(tex)
+    for _tag, name in inputs.names:
+        mapped = input_host_path(name, sidecar, windows) \
+            if _raw_absolute(name) else None
+        if mapped is not None and _fold_root(_light(mapped)) == plain:
+            return tool_tex
+    exact = host_normal(tex, pathmod)
+    for _tag, name in inputs.names:
+        if input_names(name, exact, sidecar, pathmod, windows,
+                       names) == LISTS:
+            return name
+    return tool_tex
+
+
+#: A main file's head (design findpdf rev 3.1, 2): `\documentclass` at a
+#: line's start in the first 4 KB, comment lines skipped.
+MAIN_HEAD = 4096
+
+
+def is_main_file(head):
+    r"""Does a .tex's head (its first 4 KB) make it a main file: a line
+    that starts, after blanks, with `\documentclass`? A comment line
+    (`%` first) never does (D-F12: one past 4 KB is not seen)."""
+    for line in (head or "")[:MAIN_HEAD].splitlines():
+        line = line.lstrip()
+        if line.startswith("%"):
+            continue
+        if line.startswith("\\documentclass"):
+            return True
+    return False

@@ -639,18 +639,48 @@ SyncTeX data beside it shows the row greyed, *"… -- it has no SyncTeX
 data"*, and a missing `synctex` greys it with *"… -- synctex was not
 found"* -- or, where a path you set for it does not work, with what the
 forward search itself would say, such as *"… -- synctex_path does not
-work"*; with no PDF found, or in a file that is not
-`.tex`, `.ltx`, `.latex` or `.dtx`, the row is not there. The palette's
+work"*. In a file that is not `.tex`, `.ltx`, `.latex` or `.dtx` the row is
+not there. The palette's
 **PdfPane: Forward search (LaTeX) — show this line in the PDF** does the
 same for the line your caret is on, also in an `.Rnw`, and brings the PDF
-beside the `.tex` the same way. It finds the PDF from `% !TEX root` and
-`% !TEX output_directory` if they are declared, then the root's directory,
-then the file's own — so an `\input`-ed chapter and an `-outdir` build both
-work. If none of that fits, name it per project: `"pdf_pane_pdf":
-"build/thesis.pdf"` in a `.sublime-project`'s `settings` block, relative to
-the `.tex`. Its answer, the page it found or why it found none, shows on the
-`.tex`'s status bar for a few seconds, as well as on the PDF's, and when
-it found none, the console keeps the line too.
+beside the `.tex` the same way.
+
+**Which PDF.** PdfPane takes, in this order: `"pdf_pane_pdf"` if you set it;
+`% !TEX root` and `% !TEX output_directory` if the file declares them (the
+root's output directory, then its own directory, then the file's own); a
+PDF you chose for this file before (below); the PDF beside the `.tex` with
+its name; and otherwise looks nearby -- the `.tex`'s folder and up to three
+above it (stopping at the project's top, such as a folder with `.git`), their
+`build`, `out`, `output`, `_build`, `.build`, `pdf` and `dist` folders, and
+every PDF open in PdfPane. When exactly one PDF there has SyncTeX data that
+lists this very file, it is used: an `\include`d chapter finds its thesis
+with nothing set. Otherwise the row reads *"Show this line in a PDF…"*, and
+its click (or the key, or the palette) opens a list: first the PDFs whose
+SyncTeX data lists this file, then the other PDFs nearby, each with its
+whole path and, where it cannot be used as it is, why ("no SyncTeX data",
+"its SyncTeX data does not name this file's path"), and last *Browse…*. The
+PDF you pick is shown, and remembered in PdfPane's own cache folder --
+never in your files -- so the row names it from then on. PdfPane asks again
+when that PDF is gone, when its SyncTeX data stops listing the file, or when
+the main file it was built from is gone (you renamed `main.tex` to
+`thesis.tex` and rebuilt). **PdfPane: Choose the PDF for this file…** in the
+palette changes or forgets that choice; where `pdf_pane_pdf` or a `% !TEX`
+line decides, it says which one. A PDF with no SyncTeX data is not
+remembered (*"that PDF has no SyncTeX data -- build with -synctex=1"*). A
+main file (a `\documentclass` near its top) that has no PDF yet shows the row
+greyed, *"Show this line in main.pdf -- not built yet"*, and a `pdf_pane_pdf`
+or a `% !TEX root` that names a file which is not there greys it with
+exactly that. While PdfPane looks, the `.tex`'s status bar says *"looking
+for the PDF of ch1.tex…"*; it never waits more than five seconds.
+
+To name the PDF per project, put `"pdf_pane_pdf": "build/thesis.pdf"` in a
+`.sublime-project`'s `settings` block: a relative path there is taken from
+the project file's folder, so it names one PDF from every chapter. Set
+anywhere else (your User settings, a syntax's settings), a relative path is
+taken from the `.tex`'s folder. Forward search's answer, the page it found
+or why it found none, shows on the `.tex`'s status bar for a few seconds,
+as well as on the PDF's, and when it found none, the console keeps the line
+too.
 
 **Inverse search** is a right-click on the line you want, then *"Open the
 source of this line"*: the `.tex` that produced it opens at that

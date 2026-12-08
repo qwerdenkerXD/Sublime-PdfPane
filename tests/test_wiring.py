@@ -3953,8 +3953,8 @@ class TestHostIsTheOnlySublime(unittest.TestCase):
     """G-7: core/host.py is how core/ reaches Sublime, so that a stopped
     generation's late callbacks can be made inert in one place."""
 
-    FIVE = ("findui.py", "matches.py", "pdfpane.py", "printing.py",
-            "selfcheck.py", "viewer.py")
+    FIVE = ("findpdf.py", "findui.py", "matches.py", "pdfpane.py",
+            "printing.py", "selfcheck.py", "viewer.py")
 
     def test_only_host_imports_sublime_in_core(self):
         import run
@@ -5101,6 +5101,8 @@ STATE = {
                 # A freeze's cause by gone_status's (E10K).
                 "_FROZE_BY": "constant"},
     "pdfpane": {"PdfPaneMenuFindCommand.DO": "constant",
+                # findpdf's list annotations and SyncTeX status' words.
+                "ANNOTATIONS": "constant", "_TIER_WORDS": "constant",
                 "_SLOT": "restart", "_CHECKING": "restart",
                 # The tool map's step 6: a reopen deferred to its save's
                 # last post, and a palette path being checked, are lost at a
@@ -5167,11 +5169,22 @@ STATE = {
                 "KEPT_HOLDS": "constant"},
     # Rule R's caches: a version's facts, read again after a reload.
     "synctex": {"AGE_HEDGE": "constant", "_facts": "restart",
-                "_receipts": "restart"},
+                "_receipts": "restart",
+                # The reads in flight (single flight per version, findpdf
+                # 3.2): a new generation's readers start their own.
+                "_flights": "restart"},
+    # findpdf (design rev 3.1): the store's memory is read again from its
+    # file, the looks and their waiting presses are this generation's,
+    # and a retired generation posts nothing.
+    "findpdf": {"_CHOICES": "restart", "_TEX": "restart",
+                "_RETIRED": "restart"},
     "selfcheck": {"PdfPaneProbeMinimapCommand.SETS": "constant",
                   "_WIDTH_SEEN": "restart", "_WIDTH_SETS": "restart",
                   "_keep": "restart"},
     "viewer": {"CLOSED": "carried", "DARK_PAPER_BANDS": "constant",
+               # What save_places writes besides the places: findpdf's
+               # touches, registered at that generation's import.
+               "PLACES_HOOKS": "restart",
                # The page appearance (hue rev3): a new generation starts
                # with no preview, says an old key and an unknown value once
                # again, and reads the choice afresh; `_confirmed` is Enter's

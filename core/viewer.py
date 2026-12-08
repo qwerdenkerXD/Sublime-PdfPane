@@ -12499,10 +12499,19 @@ class Viewer:
                 return self._post(gen, lambda: self._sync_no_data(
                     loud, tell_source))
             stale, said, _sure = self.sync_verdict(sidecar)
+            # The `-i` path (design findpdf rev 3.1, 4.4): to_tool first,
+            # for R-GUARD, in every case; then today's argument where it
+            # already names an Input, else the literal Input rule L matches
+            # -- a `\input{../…}` file and a case alias land (X-DOTDOT),
+            # where synctex answered "is not part of". The Inputs come from
+            # the version cache rule R's verdict just filled.
+            tool_tex = to_tool(spec, tex_path, self.path)
+            argument = synctex.jump_spelling(
+                synctex.sidecar_inputs(sidecar), tex_path, tool_tex,
+                sidecar)
             out, error = run_synctex(
                 spec, ["view",
-                       "-i", synctex.view_argument(line, column,
-                                                   to_tool(spec, tex_path, self.path)),
+                       "-i", synctex.view_argument(line, column, argument),
                        "-o", to_tool(spec, self.path)])
             records = synctex.parse_view(out)
             untagged = synctex.no_tag(out)
@@ -16386,47 +16395,41 @@ def find_view(window, path):
     return None
 
 
-def resolve_pdf(window, tex_path, text, override=None, may_stat=None):
-    """Which PDF belongs to a .tex, or None. Existing files only.
+def resolve_pdf(window, tex_path, text, override=None, may_stat=None,
+                anchor=None):
+    """The first existing candidate of the tier that governs a .tex, or
+    None (design findpdf rev 3.1, 5.1, X-TIEBREAK). Each tier holds its
+    own paths: an explicit `pdf_pane_pdf` (or the command's `pdf`) is the
+    only candidate when it is set -- one that points nowhere stops there,
+    the sibling never silently takes over (C1); else the output directory
+    and root its magic comments declare, the root's directory, and the
+    file's own sibling; with neither, the sibling alone. No tab outranks
+    the order any more: the tab loop and its per-candidate find_view IPC
+    went with A11 (C22), so an open tab of another candidate no longer
+    beats what the file declares.
 
-    Order, and every step exists because the one before it is not enough:
-    an explicit `pdf_pane_pdf`, which is the only way to say something the
-    file itself does not; the output directory and root declared by its own
-    magic comments; the root's directory; and only then the file's own
-    sibling. Sibling-only is what the prototype did, and it is wrong for
-    every \\input-ed chapter and every -outdir build.
+    `anchor`: where a relative `override` is taken from (5.2; the project
+    file's folder for a .sublime-project's value, else None, the .tex's).
+    `may_stat(candidate)`: False for a candidate in another location, which
+    is not looked at -- the answer is then None, since a lower candidate
+    would be a PDF the key does not use (M4, the review's F3). None: every
+    candidate is looked at.
 
-    Among candidates that exist, a tab already showing one wins -- that is
-    the document the reader is looking at. It is a tiebreak rather than the
-    first rule, because an open tab of the wrong PDF should not beat what
-    the file explicitly declares.
-
-    `may_stat(candidate)`: False for a candidate that is not looked at --
-    the .tex's menu row skips a network share other than the .tex's own,
-    where an offline one would stall every right click (openinpdf rev 3,
-    row 4, attack M4). A skipped candidate ranked above every one found
-    makes the answer None: the key would take it if it exists, so a lower
-    one would be a PDF the key does not use, and his explicit setting
-    quietly ignored (the review's F3). One ranked below the first found
-    is passed over. None, every caller but that row: every candidate is
-    looked at, as always.
+    The rest of rule P -- the remembered pick, the build that lists the
+    file, the list -- is findpdf.decide's, on what a look found.
     """
-    root, out_dir = synctex.resolve_magic(tex_path, text)
-    found = []
-    for p in synctex.pdf_candidates(tex_path, root, out_dir, override):
+    if override:
+        names = synctex.pdf_candidates(tex_path, override=override,
+                                       anchor=anchor)[:1]
+    else:
+        root, out_dir = synctex.resolve_magic(tex_path, text)
+        names = synctex.pdf_candidates(tex_path, root, out_dir)
+    for p in names:
         if may_stat is not None and not may_stat(p):
-            if not found:
-                return None
-            continue
+            return None
         if os.path.isfile(p):
-            found.append(p)
-    if not found:
-        return None
-    if window is not None:
-        for path in found:
-            if find_view(window, path) is not None:
-                return path
-    return found[0]
+            return p
+    return None
 
 
 # ---------------------------------------------------------- reading places
@@ -16557,9 +16560,21 @@ def remembered_page(path):
     return places().get(key, 0)
 
 
+#: What else is written with the places (findpdf's touches of the PDFs
+#: chosen for a .tex, rule S: batched with save_places). Filled at import
+#: by the modules that own them.
+PLACES_HOOKS = []
+
+
 def save_places():
-    """Write the map out, if anything changed. Cheap enough to call often."""
+    """Write the map out, if anything changed. Cheap enough to call often.
+    The hooks' batches (PLACES_HOOKS) are written with it."""
     global _places_dirty
+    for hook in list(PLACES_HOOKS):
+        try:
+            hook()
+        except Exception:
+            traceback.print_exc()
     if not _places_dirty or _places is None:
         return
     _places_dirty = False

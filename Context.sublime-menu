@@ -12,8 +12,10 @@
 // spot. A menu item has no context key: is_visible() on the command is its
 // only gate (pdf_pane_forward_search with `in_menu`). The row is hidden in
 // a file that is not .tex, .ltx, .latex or .dtx (.rnw is out of the menu
-// only: its sidecar names the generated .tex), in an untitled buffer, with
-// "synctex": false, and where no PDF is found for the .tex.
+// only: its sidecar names the generated .tex), in an untitled buffer, and
+// with "synctex": false. Where no rule names the .tex's PDF it is "Show
+// this line in a PDF…", enabled: its click opens the list of the PDFs
+// nearby (his Q5 and Q6, design findpdf rev 3.1, 2026-12-08).
 //
 // THE SECOND SANCTIONED EXCEPTION (his decision 2026-12-07, M15; the first
 // is a locked note's rows in PdfPane Context.sublime-menu, 2026-11-26): a
@@ -23,7 +25,11 @@
 // or, for a set path that was refused, the key's own words for it:
 // "-- <the setting> does not work", "-- synctex_path could not be
 // started"). The greyed row says the line could be shown there, so it
-// makes no false claim about the spot.
+// makes no false claim about the spot. Three more greyed kinds, in the
+// same form (findpdf rev 3.1, C20 and his Q5): "-- not built yet" (a main
+// file, or a %!TEX root, whose PDF does not exist yet), "-- pdf_pane_pdf
+// points there, and it does not exist", and "Show this line in the PDF
+// -- %!TEX root names <root>, which does not exist".
 //
 // Why the entry is bare:
 //   * NO "caption": a static caption WINS over the command's description(),

@@ -106,6 +106,181 @@ step in `flush_pending` (fixed), and five naming calls on views that have no
 file at all — the find diagnostics, the SyncTeX status, the extracted-text
 output and the two self-check views. Nothing else to do.
 
+## Finding the PDF of a .tex: the one build that lists it, the list, the pick remembered (findpdf)  *(built 2026-12-08, branch `findpdf`)*
+
+**What and why.** An `\include`d chapter has no `% !TEX root`, no `pdf_pane_pdf` and no PDF of its own name, so its
+forward search said "no PDF found" and the .tex's row was hidden. His idea (2026-12-08): "if there is Synctex data,
+but no known pdf name, the menu line could also be grey with a hint", then "The entry could also trigger an input
+field if it can't detect the pdf name". Design rev 3.1 (`~/.claude-scratch/pdfpane/findpdf/design.md`; rev 1-3, the
+attacks `attack-state.md` and `attack-ux.md`, the check `check-rev2.md` and `evidence/` beside it). His decisions
+(design section 0; "relayed" where the coordinator passed them on in paraphrase):
+- **D-USE:** "Yes, use it directly" -- the one nearby SyncTeX build that lists the .tex; checked in the background,
+  cached until the build changes; the right click never reads a big file (relayed).
+- **D-LIST (relayed):** otherwise the row is clickable, "Show this line in a PDF…", and opens a list: the nearby
+  PDFs whose SyncTeX lists the file, the other PDFs in the folder and parent, Browse last.
+- **D-MEM:** the choice is kept in "PdfPane's own memory", keyed by the .tex, never in his files; the palette entry
+  "PdfPane: Choose the PDF for this file…" changes or forgets it (relayed).
+- **D-ASK:** "when the chapter is not listed in the remembered file, it should ask again. This can easily happen
+  after renaming the main file"; also when the remembered PDF is gone (relayed).
+- **Q3:** "No, keep my pick" -- no new question only because another build appeared.
+- **Q5:** "Show it, with Browse"; refined (relayed): a .tex with `\documentclass` and no PDF shows "Show this line
+  in <main>.pdf -- not built yet", greyed.
+- **Q6 (relayed):** the key, the palette and the gesture open the same list.
+- **No-data picks (relayed):** not remembered; "that PDF has no SyncTeX data -- build with -synctex=1"; a no-data row
+  is never preselected, Browse is when section 1 is empty.
+- **pdf_pane_pdf (relayed):** a relative value from a .sublime-project is taken from the project file's folder; one
+  that points nowhere is said: "pdf_pane_pdf points to X, which does not exist".
+- **The wait (relayed):** up to 5 s, "since it is not a freeze"; "Looking for the PDF…" meanwhile.
+- **Rule O (relayed):** orphans stay. **In scope (relayed):** X-DOTDOT and the case-alias fix, X-TIEBREAK.
+- **Q1:** "Keep it, ask again only on a change". **Simplify** ("as recommended"): exact Input-path matches only;
+  no recently read PDFs.
+
+**The rules built** (`core/findpdf.py`, new; `core/synctex.py`; `core/pdfpane.py`; `core/viewer.py`).
+- **The shared pass** (`synctex._read_facts`): rule R's one streamed inflate per sidecar version also collects the
+  Inputs (`synctex.Inputs`: the LaTeX-extension names in Input order, `Input:1`'s name, the prefix before the first
+  `/./`, and whether a name was not UTF-8). `sidecar_facts` and `sidecar_inputs` share one cache entry per version,
+  an LRU of 64 with single flight (`_flights`): the look and a forward search's rule R never inflate one version
+  twice.
+- **Rule W, the walk** (`findpdf.walk`, a worker's): the .tex's folder and up to three parents, one `os.scandir`
+  each, stopping after a project top (`.git`, `.hg`, `.svn`, or a `window.folders()` entry by `names_the_pdf`), a
+  root or a home; the output folders `build out output _build .build pdf dist` one level deep, never in a home or a
+  root; under `% !TEX root` the root's own folder and its output folders too; and every open PdfPane tab, from the
+  Viewer registry. Nothing in another location (`findpdf.place`: R-LOC's side and the network share; M4 widened).
+  PDFs are deduped by `names_the_pdf` on respelled paths, the listing's spelling kept.
+- **Rule L** (`synctex.input_lists`): an Input names the .tex when, skipped if relative, mapped by from_tool's native
+  R-MAP rules (`input_host_path`), respelled (`respell`: `\\wsl$` written `\\wsl.localhost`, the distribution's name
+  casefolded, the drive letter uppercased) and normalised (`..` resolved lexically), it is the respelled .tex by
+  `names_the_pdf` ("exact" or "same file"); "folded" makes the build unknown.
+- **Rule O** (`synctex.main_path`, `main_state`): `Input:1` absolute as it is, a relative one joined to the folder
+  before the first `/./`; "gone" only with proof (`FileNotFoundError` and its folder lists), anything else unknown.
+- **Rule P** (`findpdf.decide`): E1 (`pdf_pane_pdf` or the command's `pdf`; in another location named and checked at
+  the press; missing: greyed, its own line, no lower tier -- C1); E2 (a missing root greyed; today's candidates,
+  the first that exists; else the root's builds, a valid record among several, the root-name PDFs, NOT-BUILT); the
+  record (valid: it; invalid: the list, with its reason); the sibling; D-USE (exactly one non-orphan lister and no
+  unknown build in scope); a main file's own-name PDFs (one, several, none: NOT-BUILT); else the list.
+- **X-TIEBREAK** (`viewer.resolve_pdf`): the first existing candidate of the governing tier, no tab loop and no
+  `find_view`; `pdf_pane_pdf` is its only candidate when set. `pdf_candidates` gained `anchor`, and every caller
+  passes it: `resolve_pdf`, `_menu_state` and the forward command (through `findpdf.capture` and `anchor_of`), and
+  SyncTeX status.
+- **The jump's argument** (`synctex.jump_spelling`, in `Viewer._run_forward`, every forward search): `to_tool` first
+  (R-GUARD); today's argument where an Input, `./` and `//` dropped, already is the .tex (C1-3's T2 keeps page 1);
+  else the literal of the first Input rule L matches. `\input{../shared/s}` and a case alias now land; they said "is
+  not part of … is this the right PDF?".
+- **The row** (`_menu_state`, `_row_of`, the slot): rows 1-3 unchanged; 5-8 on a target; 9 "Show this line in a
+  PDF…" enabled; greyed 10 "-- not built yet", 11 "-- pdf_pane_pdf points there, and it does not exist", 12 "Show
+  this line in the PDF -- %!TEX root names <root>, which does not exist". An opening reads memory and makes only
+  section 8's stats; a target the look found gets one stat of its main file (F6: a rename made in a terminal turns
+  the caption to "a PDF…"). The opening is a press: where rule P needs a look it starts one.
+- **Rule F** (`findpdf.start`, `wait`, `Press`): one look per .tex; a press is answered by the first look that
+  finishes after it, a running one counting; a newer press replaces a waiting one; the .tex's status key reads
+  "PdfPane: looking for the PDF of ch1.tex…" and goes at the answer and at Escape; at 5 s "PdfPane: gave up waiting
+  for the PDF of ch1.tex -- still <step>", gone when that look ends. The bound is a waiting worker, not a timer
+  (his rule, TestNoNewTimers). The act follows F5's table on `named`, read as the click starts.
+- **Rules V and S** (`findpdf.check_record`, `remember`, `forget`, `touch`): a pick is checked on a worker within
+  the same bound; no data: not stored, his line; equal to rule P's own answer with no record: not stored; else
+  stored with `listed` and `main`. Invalid on V1 (proven gone), V2 (listed at the pick, not now), V3 (its main
+  present at the pick, proven gone now). `pdf-choices.json` in PdfPane's cache folder, 250 records in touch order,
+  keyed by the respelled path (never `normcase`); every write re-reads the file and applies its one change; touches
+  are batched with `save_places` (`viewer.PLACES_HOOKS`); a failed write says one console line.
+- **The list** (`list_rows`, `choose`, `browse`, `pick`): builds that list the file (non-orphans, unknown,
+  orphans; a tab first, then the nearest), the other PDFs with why, Browse; Forget from the palette with a record;
+  each row its whole path, "chosen before" and V's reason on the record's; "Show ch1.tex:42 in which PDF?" (V's reason
+  in front when the record went stale) or "Choose the PDF for ch1.tex"; the first pickable build preselected, else
+  Browse; only Browse: the dialog at once.
+- **The palette entry** `PdfPaneChoosePdfCommand` (`Default.sublime-commands`): in a named LaTeX view with synctex on;
+  under E1, E2(a) or a single E2(b) target the line naming the true source (with a dormant record, the one-row
+  Forget list under it); E2(b) with several builds the limited list; else the list. A pick never jumps.
+- **SyncTeX status**: the anchored candidates; "chosen", from rule P on a look of its own; "chosen in PdfPane: <pdf>
+  (used | not used: <reason>)"; "builds nearby that list it".
+- **Who fills the look**: `on_activated` of a named LaTeX view with synctex on (once per 2 s per .tex), the
+  `plugin_loaded` sweep (each window's front view; the leftover status keys erased), every opening in the new tiers,
+  every press, the palette entry. A posted look of a retired generation is dropped (`findpdf.shutdown`, FG1).
+- **`.rnw`** keeps today's path and line. The menu header lists the new greyed kinds (C20); README, install.txt and
+  the settings comment say the order, the list, the memory, the palette entry and the project anchor.
+
+**Calls of the build (for him to overrule).**
+- **The status key is `pdfpane_findpdf`, not the design's `pdfpane_find`:** that name is `viewer.FIND_STATUS_KEY`,
+  the PDF's find line, whose one owner test_wiring pins (TestTheFindLineHasOneOwner).
+- **The activation's extension test reads `file_name()` once per activation, in every view** (a .py included): FR1's
+  "the same IPC count as master" cannot hold with an extension test on activation (design 4.5). No stat and no look
+  for a .py.
+- **The distribution's name is casefolded by `respell`** (WSL ignores its case; SL3).
+- **The 5 s bound is a waiting worker thread, not a `set_timeout`** (TestNoNewTimers, his "no timers").
+- **E2(b)'s single root build gets no main stat at the opening** (section 8 names it for a record and D-USE only).
+- **SyncTeX status runs its own full look on its thread** (a diagnostic; it can overlap a press's look of the same
+  .tex, whose sidecar reads are still single flight).
+- **The store is read on a worker by the plugin_loaded sweep** (and again by any look when its stamp moved), so a
+  record captions its name before that .tex's own first look (FR2).
+- **`forward_line_probe` rows changed by his Q5 and C2-3:** OP4 row 4 (no PDF: now "a PDF…", enabled), OP4b's first
+  and third arms (an E1 on another share: named, enabled, not stat'ed), OP8's second opening, and M (no PDF found:
+  the list or Browse opens, the old line is gone).
+
+**Declared (class 3, one line each; design section 13).**
+- **D-F1:** before a .tex's first look its caption is rule P on memory; F5 corrects the act at the click.
+- **D-F2:** a rebuild that drops the chapter, then a press within the new version's read: the old verdict is used
+  once, and the jump answers truly.
+- **D-F3:** a moved or elsewhere-built project never lists by rule L; it shows the list once.
+- **D-F4:** a .tex renamed, moved, or reopened under another case spelling misses its record and asks again.
+- **D-F5:** a build more than 3 parents up, in an unlisted output-folder name, in a sibling folder or in another
+  location is found only through an open tab or Browse.
+- **D-F6:** two processes picking for the same .tex at once: the last write wins.
+- **D-F7:** CHOOSE stays enabled when the tool is absent; a Windows synctex's own matching is unmeasured (RQ-F6).
+- **D-F8:** an Input name not in UTF-8 never matches; the list says so.
+- **D-F9:** a `..` after a symlinked folder resolves lexically.
+- **D-F10:** a press racing a rename by milliseconds may be answered by a look that listed before the rename.
+- **D-F11:** a hung source answers each press after 5 s with the same true line.
+- **D-F12:** a `\documentclass` after the first 4 KB is not seen; such a main file gets CHOOSE instead of NOT-BUILT.
+- **D-F13:** E2(r)'s root stat is skipped in another location; a typo in such a root is said only at the press.
+
+**Rows.** test_synctex SL1-SL6 (`TestSL1TheSharedPass` … `TestSL6AMainFile`; SL5 builds its PDFs with pdflatex and runs
+the real synctex 1.5). tools/harness/findpdf_probe.py (new): FW1-FW5, FP1-FP6, FR1-FR2, FF1-FF8, FK1, FL1-FL3, FC1,
+FS1-FS5, FG1 -- the real commands, the real look on its worker and the real store, fake windows. forward_line_probe
+FX1 (pdflatex-built PDFs, the real synctex: `../shared/s.tex` lands, `Ch1` on a folding model lands, a file not in the
+data still says "is not part of"). test_wiring: findpdf.py among the modules that import host as sublime, its state
+and synctex's `_flights`, viewer's `PLACES_HOOKS` and pdfpane's two constants classified. clone_inventory: the new
+`pdf_pane_pdf` and `pdf_pane_path` reads, the press's .tex views and the pick's tick classified N.
+
+**Reverts** (`~/.claude-scratch/pdfpane/findpdf/runs/reverts_list.py`, `revert.py`: one edit on a copy, its suite or
+probe run capped, the named rows red; `reverts_*.out`): one each, every one red:
+SL1 a second pass (the gzip.open count); SL2 `..` unresolved, exact case, relative Inputs not skipped, `normcase` in
+place of `names_the_pdf`; SL3 the .tex not respelled; SL4 "no `/./`: never an orphan" (the absolute main), "gone" on
+any OSError; SL5 always the literal (the thesis and T2), never the literal (`../shared/s.tex`); SL6 comments not
+skipped; FX1 `_run_forward` always passing `to_tool(tex)`; FW1 no home stop, output folders in a home; FW2 tabs
+dropped, the location ignored; FW3 dedupe off; FW4 the on_activated hook removed; FW5 the sweep removed; FP1 falling
+back to the sibling, the pdf argument's line generic, a stat of another location, the .tex anchor for a project
+value in `resolve_pdf` (all three callers red), in `_menu_state` alone and in the forward command alone; FP1/FP2 the
+record consulted before the explicit tiers; FP2 E2(r) off, the tab tiebreak restored, E2(b) off, NOT-BUILT on "no
+build", a record ignored under E2(b) with several, 3.1.3 dropped; FP3 each of V1-V3 off, V1 on any OSError, V2
+without the transition; FP4 each order swapped; FP5 orphans counted, unknown not blocking; FP6 `is_main_file`
+ignored; FR1 a look on the UI thread, an extra stat, the main stat dropped (FR1 and FF's rename), a stat and a look
+for a .py; FR2 a greyed "checking" row; FF `named` read at the answer; FF7 a newer look awaited, the first press's
+point used; FF8 not erased at the answer, a generic line; FK1 the old "no PDF found" line (the three routes share
+`_act`, so one revert turns all three red); FL1 a no-data row preselected, one placeholder for both routes, a one-row
+list; FL2 no-data stored, an equal pick stored, no bound, Escape storing the preselected row, Escape forgetting the
+record; FL3 a `.txt` accepted; FC1 the project's line and the output_directory line made generic, Forget hidden, a
+palette pick that jumps; FS1 `normcase` keys; FS2 a union merge; FS3 a whole-list touch write; FS4 no console line;
+FS5 no anchor; FG1 the generation guard dropped. A revert that made the probe hang (a look on the UI thread meets
+FL2's held read) ran with `FINDPDF_ONLY=FR1`.
+
+**The targeted runs**: every probe and test whose text names a string, attribute or function
+name this branch changes (`git grep` over tools/harness and tests: `resolve_pdf`, `pdf_candidates`, `_menu_state`,
+`MenuState`, `_read_facts`, `sidecar_facts`, `save_places`, `_run_forward`, "no PDF found", `on_activated`,
+`plugin_loaded`, `plugin_unloaded`, `_MenuSlot`, `pdf_pane_pdf`, SyncTeX status' `_collect`/`_subject`, the menu and
+palette files), capped at 1200M: findpdf_probe (three runs), forward_line_probe, focus_sel_probe, disk_probe,
+sleep_probe, matches_probe, boot_probe, close_probe, exit_probe, nav_probe, trusted_probe, stale_probe,
+windows_probe, appearance_probe, copy_image_probe, findui_probe, native_probe, picture_scan_probe, reopen_probe,
+savenet_probe, scheme_follow_probe, scheme_probe, tab_probe, print_probe, print_instances_probe, write_probe,
+index_order_probe, sheet_probe, tool_trouble_probe and synctex_probe all exit 0 with no FAIL row; test_synctex OK
+(96), test_wiring OK (389), test_clones_pin OK (3), test_declined_replay OK (3). The tracebacks nav_probe (10),
+copy_image_probe (1), synctex_probe (1), write_probe (4) print are master's too, by the same count on d7bdeb7;
+findui_probe prints master's 1046 and one more: its fixture view has no `file_name`, which the activation hook's
+try/except prints (a fixture's shape). matches_probe's F5 read SyncTeX status' "chosen:" line to its end: the line
+stays master's, the rule that decided is a line of its own ("decided by:"). savenet_probe's NOT RUN arms are the
+Windows mutool 1.28.5's, as on master. No full gate: that is his.
+
+**Open.** His eye and the rig: docs/VERIFY.md section 27 (RQ-F1 to RQ-F5, RQ-F7, RQ-F9). RQ-F6 and RQ-F8 go with the
+Windows-TeX question (N2). The landing gate is his.
+
 ## Forward search scrolls sideways to the band (his answer to RQ6b)  *(built 2026-12-08, branch `fs-sideways`)*
 
 **What and why.** The dev rig's RQ6b (`~/.claude-scratch/pdfpane/openinpdf/rig2.md`, oip2-zoom 231600, 4215, stills

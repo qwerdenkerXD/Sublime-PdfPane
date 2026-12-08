@@ -96,6 +96,10 @@ line -- "PdfPane: Forward search (LaTeX) — show this line in the PDF" in
 the palette does it for the caret's line -- and a right-click on any line
 of the PDF offers "Open the source of this line", which opens the .tex
 that produced it -- the right file of a multi-file project.
+An \include'd chapter finds its thesis's PDF on its own when one build
+nearby lists it; otherwise the row reads "Show this line in a PDF…" and
+offers a list, and the PDF you pick is remembered ("PdfPane: Choose the
+PDF for this file…" changes it).
 Needs the synctex program, which TeX Live and MiKTeX both ship.
 
 Documentation and issues: https://github.com/qwerdenkerXD/sublime-pdfpane
