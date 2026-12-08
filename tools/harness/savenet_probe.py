@@ -4826,8 +4826,9 @@ def _():
     copies = []
     for viewer in (wa, wb):
         real = viewer.write_copy
-        viewer.write_copy = (lambda into, sizes=None, real=real:
-                             copies.append(into) or real(into, sizes))
+        # write_copy's own keywords (the gate, the name) passed through.
+        viewer.write_copy = (lambda into, sizes=None, real=real, **kw:
+                             copies.append(into) or real(into, sizes, **kw))
     menu_save(a)
     run_for(2500)
     check("row 157: twins' Save As: one copy, landed at the target with "
@@ -6332,8 +6333,9 @@ def _():
         real = viewer.write_copy
 
         def their_change(into, sizes=None, real=real, target=target,
-                         source=source, name=name):
-            done = real(into, sizes)
+                         source=source, name=name, **kw):
+            # write_copy's own keywords (the gate, the name) passed through.
+            done = real(into, sizes, **kw)
             # Their program writes the target, and keeps it open for writing.
             if source:
                 shutil.copyfile(source, target)
@@ -31087,11 +31089,13 @@ def _():
 
 @row(99203, [("as written",), ("renumbered",)])
 def _(arm):
-    """S3: an add and an edit of an old note before a whole Save As; after
-    it, ctrl+z of both and ctrl+s: the add removed and the note restored
-    by NUMBER on y.pdf, no orphan line -- every object keeps its number
-    (2.1). The 'renumbered' arm is the revert: a planted whole writer
-    that renumbers (mutool's garbage collection), which must orphan."""
+    """S3 (AC4): an add and an edit of an old note before a whole Save As;
+    after it, ctrl+z of both and ctrl+s: the add removed and the note
+    restored by NUMBER on y.pdf, no orphan line -- every object keeps its
+    number (2.1); then ctrl+y of both and ctrl+s: the add relinked by its
+    number and the edit back. The 'renumbered' arm is the revert: a
+    planted whole writer that renumbers (mutool's garbage collection),
+    which must orphan."""
     path, view, viewer = _repaired_tab("s3 %s.pdf" % arm, None, 0)
     notes = [a for page in viewer.annots_by_page.values() for a in page or ()
              if a.kind == "Text" and a.obj]
@@ -31107,6 +31111,8 @@ def _(arm):
         save_as(view, target)
     run_for(1000)
     landed = viewer.path == target and annots(target) == reading + 1
+    made = made_of(viewer)
+    first = made[-1].obj if made else None
     viewer.undo_mark()
     viewer.undo_mark()
     said = console(lambda: ctrl_s(view))
@@ -31115,14 +31121,26 @@ def _(arm):
     ok = (landed and annots(target) == reading
           and texts.get(note.obj) == before and unwritten(view) == 0
           and "not written" not in said and "another program" not in said)
+    viewer.redo_mark()
+    viewer.redo_mark()
+    said += console(lambda: ctrl_s(view))
+    run_for(1000)
+    texts = {a.obj: a.contents for a in REAL.annotations(target)}
+    kinds = {a.obj: a.kind for a in REAL.annotations(target)}
+    ok = (ok and annots(target) == reading + 1 and first is not None
+          and kinds.get(first) == "Highlight"
+          and texts.get(note.obj) == "edited before the Save As"
+          and unwritten(view) == 0 and "not written" not in said
+          and "another program" not in said)
     check("row 99203 (S3, %s): ctrl+z of an add and a note edit after a "
           "whole Save As, then ctrl+s: removed and restored by number, no "
-          "orphan line%s" % (arm, " -- the planted renumbering must FAIL "
+          "orphan line; ctrl+y of both, ctrl+s: put back by its number, the "
+          "edit again%s" % (arm, " -- the planted renumbering must FAIL "
                              "this (instrument)" if arm == "renumbered"
                              else ""),
           ok if arm == "as written" else not ok,
           repr((landed, annots(target), reading, texts.get(note.obj),
-                before, unwritten(view), said[-300:])))
+                before, first, unwritten(view), said[-400:])))
 
 
 @row(99204)
