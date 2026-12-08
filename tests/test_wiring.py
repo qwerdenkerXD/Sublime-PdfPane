@@ -4963,6 +4963,61 @@ class TestNoNewTimers(unittest.TestCase):
                          {("host.py", "delay"): 2})
         self.assertEqual(self.delayed("boot.py"), {})
 
+    #: Functions that both wait with a timeout (`X.wait(t)`) and post to
+    #: the UI thread (set_timeout, set_timeout_async, findpdf's _post):
+    #: what a timer is, whatever its spelling (threading.Timer's run is
+    #: `finished.wait(interval)`, then the call). Each is named here.
+    WAIT_THEN_POST = {
+        # THE ONE ALLOWED BOUNDED WAIT, his word (2026-12-08, review F-5):
+        # "Allow it, named as an exception". findpdf's 5 s bound on a press
+        # and on a pick's check (design findpdf rev 3.1, F2/F3): one shot,
+        # ended by the answer, generation-guarded. It IS a timer.
+        ("findpdf.py", "_watch"), ("findpdf.py", "_watch.watch"),
+        # Not timers: a print job's worker polls its wake event and opens
+        # the result on the UI thread when the job ends.
+        ("printing.py", "Job._open"),
+        # Not a timer: the loading line's write is posted, then the worker
+        # waits (LOADING_PAINT_WAIT at most) for that write to happen.
+        ("viewer.py", "Viewer._say_final"),
+    }
+    POSTS = {"set_timeout", "set_timeout_async", "_post"}
+
+    def waits_then_posts(self, name):
+        found = set()
+
+        def visit(node, prefix):
+            for child in ast.iter_child_nodes(node):
+                if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef,
+                                      ast.ClassDef)):
+                    qual = prefix + "." + child.name if prefix \
+                        else child.name
+                    if not isinstance(child, ast.ClassDef):
+                        called = [
+                            (c.func.attr if isinstance(c.func, ast.Attribute)
+                             else getattr(c.func, "id", ""), c)
+                            for c in ast.walk(child)
+                            if isinstance(c, ast.Call)]
+                        if any(n == "wait" and (c.args or c.keywords)
+                               for n, c in called) and any(
+                                   n in self.POSTS for n, _c in called):
+                            found.add((name, qual))
+                    visit(child, qual)
+                else:
+                    visit(child, prefix)
+        visit(_tree(name), "")
+        return found
+
+    def test_no_timer_but_the_named_ones(self):
+        """No wait-then-post construct but those WAIT_THEN_POST names:
+        findpdf's bound is the one allowed by his word (F-5)."""
+        found = set()
+        for name in _core_files():
+            found |= self.waits_then_posts(name)
+        self.assertEqual(found, self.WAIT_THEN_POST)
+        for name in _core_files() + ["boot.py"]:
+            self.assertNotIn("threading.Timer", _read(name), name)
+            self.assertNotIn("import sched", _read(name), name)
+
     #: The delayed timers whose callback arms the same timer again, by
     #: (file, the function holding the site): each bounded or tied to a
     #: job that ends. A new one fails here until it is named.

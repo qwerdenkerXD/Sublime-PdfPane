@@ -654,7 +654,9 @@ above it (stopping at the project's top, such as a folder with `.git`), their
 `build`, `out`, `output`, `_build`, `.build`, `pdf` and `dist` folders, and
 every PDF open in PdfPane. When exactly one PDF there has SyncTeX data that
 lists this very file, it is used: an `\include`d chapter finds its thesis
-with nothing set. Otherwise the row reads *"Show this line in a PDF…"*, and
+with nothing set. A main file (a `\documentclass` near its top) then takes
+the PDF of its own name in its own folder or one of those output folders,
+never one in a folder above it. Otherwise the row reads *"Show this line in a PDF…"*, and
 its click (or the key, or the palette) opens a list: first the PDFs whose
 SyncTeX data lists this file, then the other PDFs nearby, each with its
 whole path and, where it cannot be used as it is, why ("no SyncTeX data",

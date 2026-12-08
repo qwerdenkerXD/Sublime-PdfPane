@@ -157,7 +157,8 @@ attacks `attack-state.md` and `attack-ux.md`, the check `check-rev2.md` and `evi
   the press; missing: greyed, its own line, no lower tier -- C1); E2 (a missing root greyed; today's candidates,
   the first that exists; else the root's builds, a valid record among several, the root-name PDFs, NOT-BUILT); the
   record (valid: it; invalid: the list, with its reason); the sibling; D-USE (exactly one non-orphan lister and no
-  unknown build in scope); a main file's own-name PDFs (one, several, none: NOT-BUILT); else the list.
+  unknown build in scope); a main file's own-name PDFs in its own folder and its output folders (one, several;
+  none, and no build that lists it or is unknown: NOT-BUILT); else the list.
 - **X-TIEBREAK** (`viewer.resolve_pdf`): the first existing candidate of the governing tier, no tab loop and no
   `find_view`; `pdf_pane_pdf` is its only candidate when set. `pdf_candidates` gained `anchor`, and every caller
   passes it: `resolve_pdf`, `_menu_state` and the forward command (through `findpdf.capture` and `anchor_of`), and
@@ -174,8 +175,9 @@ attacks `attack-state.md` and `attack-ux.md`, the check `check-rev2.md` and `evi
 - **Rule F** (`findpdf.start`, `wait`, `Press`): one look per .tex; a press is answered by the first look that
   finishes after it, a running one counting; a newer press replaces a waiting one; the .tex's status key reads
   "PdfPane: looking for the PDF of ch1.tex…" and goes at the answer and at Escape; at 5 s "PdfPane: gave up waiting
-  for the PDF of ch1.tex -- still <step>", gone when that look ends. The bound is a waiting worker, not a timer
-  (his rule, TestNoNewTimers). The act follows F5's table on `named`, read as the click starts.
+  for the PDF of ch1.tex -- still <step>", gone when that look ends. The bound is a timer (a worker waiting 5 s,
+  then posting), the one his word allows (F-5; TestNoNewTimers names it). The act follows F5's table on `named`,
+  read as the click starts.
 - **Rules V and S** (`findpdf.check_record`, `remember`, `forget`, `touch`): a pick is checked on a worker within
   the same bound; no data: not stored, his line; equal to rule P's own answer with no record: not stored; else
   stored with `listed` and `main`. Invalid on V1 (proven gone), V2 (listed at the pick, not now), V3 (its main
@@ -205,7 +207,10 @@ attacks `attack-state.md` and `attack-ux.md`, the check `check-rev2.md` and `evi
   "the same IPC count as master" cannot hold with an extension test on activation (design 4.5). No stat and no look
   for a .py.
 - **The distribution's name is casefolded by `respell`** (WSL ignores its case; SL3).
-- **The 5 s bound is a waiting worker thread, not a `set_timeout`** (TestNoNewTimers, his "no timers").
+- **The 5 s bound IS a timer**, allowed by his word (2026-12-08, the review's F-5): "Allow it, named as an
+  exception". It is a worker thread that waits on the answer's Event for 5 s and then posts (`findpdf._watch`): one
+  shot, ended by the answer, generation-guarded. TestNoNewTimers names it as the one allowed bounded wait
+  (`WAIT_THEN_POST`), so no other wait-then-post construct passes unnamed.
 - **E2(b)'s single root build gets no main stat at the opening** (section 8 names it for a record and D-USE only).
 - **SyncTeX status runs its own full look on its thread** (a diagnostic; it can overlap a press's look of the same
   .tex, whose sidecar reads are still single flight).
@@ -231,6 +236,12 @@ attacks `attack-state.md` and `attack-ux.md`, the check `check-rev2.md` and `evi
 - **D-F11:** a hung source answers each press after 5 s with the same true line.
 - **D-F12:** a `\documentclass` after the first 4 KB is not seen; such a main file gets CHOOSE instead of NOT-BUILT.
 - **D-F13:** E2(r)'s root stat is skipped in another location; a typo in such a root is said only at the press.
+- **F-9 (the review):** E2(a) with the root's folder in another location ranked above an existing local sibling:
+  the key says "<far>/main.pdf does not exist" and never falls to the sibling (master's key took the sibling).
+- **F-10 (the review):** a pick whose check outlives 5 s is still stored after "gave up waiting", silently; only
+  its jump or line is dropped.
+- **F-11 (the review):** SyncTeX status takes its subject (which synctex location is probed) from the last look and
+  its "chosen:" from its own fresh look; before a .tex's first look the two can disagree.
 
 **Rows.** test_synctex SL1-SL6 (`TestSL1TheSharedPass` … `TestSL6AMainFile`; SL5 builds its PDFs with pdflatex and runs
 the real synctex 1.5). tools/harness/findpdf_probe.py (new): FW1-FW5, FP1-FP6, FR1-FR2, FF1-FF8, FK1, FL1-FL3, FC1,
@@ -277,6 +288,40 @@ findui_probe prints master's 1046 and one more: its fixture view has no `file_na
 try/except prints (a fixture's shape). matches_probe's F5 read SyncTeX status' "chosen:" line to its end: the line
 stays master's, the rule that decided is a line of its own ("decided by:"). savenet_probe's NOT RUN arms are the
 Windows mutool 1.28.5's, as on master. No full gate: that is his.
+
+**Fix round** (the review, `~/.claude-scratch/pdfpane/findpdf/review.md`, FIX FIRST; only these change):
+- **F-1 (class 1):** a main file's own-name PDFs come only from its own folder and its output folders
+  (`run_look`, `distance < 1`): `proj/v2/main.tex` not built never names `proj/main.pdf`, another document's,
+  where synctex would have landed by the name. Row R-PARENT.
+- **F-2 (class 1):** NOT-BUILT only when no own-name PDF, no build lists the file and none is unknown; else the
+  list (two `-jobname` builds, or an unknown one). Row R-JOBNAME.
+- **F-3 (class 1):** `_source_line` names the output_directory line where it alone is declared (never a root line
+  the file has not got). Row R-SOURCE.
+- **F-4 (class 2):** a record in another location (a Browse pick) is answered `unchecked`: named, enabled, checked
+  at the press, never stat'ed at the opening; a record's main in another location is not stat'ed either. Row R-FAR.
+- **F-5 (his decision, 2026-12-08):** "Allow it, named as an exception": the calls above and the rules say it is a
+  timer; TestNoNewTimers' `test_no_timer_but_the_named_ones` pins every function that waits with a timeout and
+  posts (findpdf's `_watch`, his; printing's `Job._open` and viewer's `Viewer._say_final`, which are not timers,
+  named) and that no `threading.Timer` or `sched` appears.
+- **F-6:** `walk`, `_list`, `run_look` and `synctex.main_state` look `os.scandir` (and `os.stat`) up at the call, so
+  FR1's instrument sees a listing on the UI thread (the review's RV1 now red).
+- **F-7:** rows for the reverts that stayed green: R-E2FAR (E2(a)'s candidate in another location: named, enabled,
+  not stat'ed; RV2, RV3), FP3's V2 on an unknown verdict and V3 without its transition (RV4, RV16), test_synctex's
+  `TestSL1SingleFlight` (RV7), FW4's throttle by its clock (RV8), FL2's late answer after "gave up" (RV13), FS1's
+  key respelled under Windows' rules (`respelled` takes `pathmod`; RV15), R-STATS (section 8's exact sets for
+  E2(b)'s single root build, E2(a) and a record; RV18); forward_line_probe OP4b's E2(a) arm re-pins the skipped
+  share ranked above a local candidate by `% !TEX root`.
+- **F-8:** the code now matches the call: E2(b)'s single root build gets `isfile(target)` and no main stat at the
+  opening (section 8); a main stat is made for a record and D-USE only.
+- **F-9, F-10, F-11:** declared above. README's order says a main file's own-name step.
+- Reverts, each red (`~/.claude-scratch/pdfpane/findpdf/runs/reverts_fix.out`): R-PARENT (own-name PDFs from the whole walk again), R-JOBNAME (NOT-BUILT on "no own-name PDF" alone; both arms),
+  R-SOURCE (the output_directory line only with the PDF in it), R-FAR (a far record checked), R-TIMER (a second
+  wait-then-post inline in `bounded`: test_wiring red), the review's RV1 (a walk inside `_menu_state`: FR1 red now;
+  the control with `_list`'s `os.scandir` bound at def time again stays green, which is F-6's blindness), RV2 and RV3
+  (R-E2FAR; RV3 also OP4b's E2(a) arm), RV4, RV7, RV8, RV13, RV15, RV16, RV18, and FR1-main-stat-dropped, FS1-normcase
+  and FP6-is-main-ignored re-run on the changed code
+- Targeted runs: findpdf_probe three runs, all passed; forward_line_probe, focus_sel_probe and matches_probe all passed;
+  test_synctex OK (97), test_wiring OK (390), test_clones_pin OK (3); capped at 1200M; no full gate.
 
 **Open.** His eye and the rig: docs/VERIFY.md section 27 (RQ-F1 to RQ-F5, RQ-F7, RQ-F9). RQ-F6 and RQ-F8 go with the
 Windows-TeX question (N2). The landing gate is his.

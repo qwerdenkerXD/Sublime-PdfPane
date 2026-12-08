@@ -627,6 +627,18 @@ def fw4():
     deliver(before)
     check("FW4 a second activation within 2 s starts no look",
           looks_started(F.respelled(ch1)) == seq, repr(seq))
+    base = time.monotonic() + 100.0
+    F.activated(view, now=base)
+    deliver()
+    first = looks_started(F.respelled(ch1))
+    F.activated(view, now=base + 1.5)
+    deliver()
+    within = looks_started(F.respelled(ch1))
+    F.activated(view, now=base + 3.6)
+    deliver()
+    check("FW4 the throttle: none within 2 s of the last, one after",
+          within == first and looks_started(F.respelled(ch1)) == first + 1,
+          repr((first, within, looks_started(F.respelled(ch1)))))
     py = TexView(os.path.join(folder, "x.py"), name="PY")
     del CALLS[:]
     with counted() as seen:
@@ -901,6 +913,37 @@ def fp3():
     got = opening(view)
     check("FP3 a record that never listed is kept",
           got == (True, "Show this line in ../other/x.pdf", True), repr(got))
+    # V2 needs "not listed", never an unknown verdict ("folded": a listing
+    # failed): the record is kept.
+    sidecar(chosen, [dot(folder, "main.tex"),
+                     dot(folder, "chapters/CH1.tex")])
+    F.remember(key_, chosen, True, True)
+    real_names = SAVENET.names_the_pdf
+
+    def folded(a, b, path=os.path, scandir=None, lexists=None):
+        if a == b:
+            return "exact"
+        return "folded" if a.casefold() == b.casefold() else "not"
+    SAVENET.names_the_pdf = folded
+    try:
+        settle(view)
+    finally:
+        SAVENET.names_the_pdf = real_names
+    got = opening(view)
+    check("FP3 V2 on an unknown verdict: the record is kept",
+          got == (True, "Show this line in ../other/x.pdf", True)
+          and F.last_look(key_).record_check.valid, repr(got))
+    # V3 needs its transition: a main unknown at the pick (main False)
+    # stays kept when that main is gone now.
+    write(os.path.join(folder, "old.tex"), DOC)
+    sidecar(chosen, [dot(folder, "old.tex"),
+                     dot(folder, "chapters/ch1.tex")])
+    F.remember(key_, chosen, True, False)
+    os.remove(os.path.join(folder, "old.tex"))
+    settle(view)
+    got = opening(view)
+    check("FP3 V3 without its transition (main not present at the pick): "
+          "kept", F.last_look(key_).record_check.valid, repr(got))
     # V3, a `/./` main and an absolute one.
     for label, main in (("a /./ main", dot(folder, "old.tex")),
                         ("an absolute main", folder + "/old.tex")):
@@ -1483,6 +1526,7 @@ def fl2():
                 break
             time.sleep(0.02)
         said = view.status.get(F.STATUS_KEY)
+        told = len(MESSAGES)
         hold.set()
         unheld()
         deliver(before)
@@ -1492,6 +1536,9 @@ def fl2():
     check("FL2 a held check: the key, and the bound's line",
           said == "PdfPane: gave up waiting for ../build/main.pdf -- still "
           "checking ../build/main.pdf", repr(said))
+    check("FL2 a held check: its late answer is not acted on after 'gave "
+          "up'", len(MESSAGES) == told and not JUMPS,
+          repr(MESSAGES[told:]))
 
 
 guarded("FL2", fl2)
@@ -1604,6 +1651,11 @@ def fs():
     two = S.respell(r"\\wsl.localhost\ubuntu\home\u\thesis\chapters\ch1.tex")
     F.remember(one, "/a.pdf", True, True)
     F.remember(two, "/b.pdf", True, True)
+    check("FS1 the store's key is respelled (Windows' rules)",
+          F.respelled(r"\\wsl$\Ubuntu\home\u\ch1.tex", ntpath)
+          == "\\\\wsl.localhost\\ubuntu\\home\\u\\ch1.tex"
+          and F.respelled(r"c:\x\a.tex", ntpath) == "C:\\x\\a.tex",
+          repr(F.respelled(r"\\wsl$\Ubuntu\home\u\ch1.tex", ntpath)))
     check("FS1 respelled exact keys: two case-distinct WSL .tex, two "
           "records", [r["tex"] for r in store()] == [one, two]
           and one.startswith("\\\\wsl.localhost\\ubuntu\\"),
@@ -1728,6 +1780,199 @@ def fg1():
 
 
 guarded("FG1", fg1)
+
+# ============================================ the review's rows (fix round)
+#
+# ~/.claude-scratch/pdfpane/findpdf/review.md: F-1 to F-4 (R-PARENT,
+# R-JOBNAME, R-SOURCE, R-FAR), and F-7's rows for the reverts that stayed
+# green (the E2(a) other location, section 8's stat sets).
+
+
+def r_parent():
+    """F-1: a main file not built yet never names another document's PDF
+    in a parent folder: proj/main.pdf is proj/main.tex's, not v2's."""
+    proj = path("r parent")
+    os.makedirs(os.path.join(proj, ".git"), exist_ok=True)
+    write(os.path.join(proj, "main.tex"), DOC)
+    sidecar(os.path.join(proj, "main.pdf"), [dot(proj, "main.tex")])
+    v2 = write(os.path.join(proj, "v2", "main.tex"), DOC)
+    view = TexView(v2, DOC)
+    settle(view)
+    got = opening(view)
+    key(view)
+    check("R-PARENT a not-built main file: 'not built yet', never the "
+          "parent's main.pdf", got == (
+              False, "Show this line in main.pdf -- not built yet", True)
+          and not JUMPS and MESSAGES[-1:] == [
+              "PdfPane: main.pdf is not built yet -- build main.tex"],
+          repr((got, JUMPS, MESSAGES)))
+    sidecar(os.path.join(proj, "v2", "build", "main.pdf"),
+            [dot(os.path.join(proj, "v2"), "main.tex")])
+    settle(view)
+    check("R-PARENT ... its own output folder's main.pdf still counts",
+          opening(view)[1] == "Show this line in build/main.pdf")
+
+
+guarded("R-PARENT", r_parent)
+
+
+def r_jobname():
+    """F-2: a main file built under other names (-jobname), both listing
+    it, no main.pdf: the list, never 'not built yet'."""
+    folder = path("r jobname")
+    os.makedirs(os.path.join(folder, ".git"), exist_ok=True)
+    tex = write(os.path.join(folder, "main.tex"), DOC)
+    for name in ("thesis-draft.pdf", "thesis-final.pdf"):
+        sidecar(os.path.join(folder, name), [dot(folder, "main.tex")])
+    view = TexView(tex, DOC)
+    settle(view)
+    got = opening(view)
+    key(view)
+    check("R-JOBNAME two builds list main.tex: 'a PDF…', the key's list",
+          got == (True, "Show this line in a PDF\u2026", True)
+          and WIN.panels and not any("not built yet" in m
+                                     for m in MESSAGES),
+          repr((got, MESSAGES)))
+    reset()
+    folder = path("r jobname unknown")
+    os.makedirs(os.path.join(folder, ".git"), exist_ok=True)
+    tex = write(os.path.join(folder, "main.tex"), DOC)
+    sidecar(os.path.join(folder, "draft.pdf"), [dot(folder, "main.tex")],
+            truncated=True)
+    view = TexView(tex, DOC)
+    settle(view)
+    check("R-JOBNAME an unknown build: 'a PDF…', never 'not built yet'",
+          opening(view) == (True, "Show this line in a PDF\u2026", True))
+
+
+guarded("R-JOBNAME", r_jobname)
+
+
+def r_source():
+    """F-3: `% !TEX output_directory` alone, the PDF found beside the
+    .tex: the palette names the output_directory line, never a root
+    line the file has not got."""
+    folder = path("r source")
+    os.makedirs(os.path.join(folder, ".git"), exist_ok=True)
+    ch = write(os.path.join(folder, "ch.tex"), "x")
+    sidecar(os.path.join(folder, "ch.pdf"), [dot(folder, "ch.tex")])
+    palette(TexView(ch, "% !TEX output_directory = build\n"))
+    check("R-SOURCE output_directory alone: its own line",
+          MESSAGES[-1:] == ["PdfPane: the %!TEX output_directory line of "
+                            "ch.tex decides its PDF -- change it there"],
+          repr(MESSAGES))
+
+
+guarded("R-SOURCE", r_source)
+
+
+def r_far():
+    """F-4: a record in another location (a Browse pick) is named and
+    checked at the press, never stat'ed at the opening."""
+    folder, ch1 = thesis("r far rec", builds=())
+    far = path("r far share", "book.pdf")
+    sidecar(far, [dot(folder, "main.tex"), dot(folder, "chapters/ch1.tex")])
+    real_place = F.place
+    F.place = lambda p: ("far", None) if "far share" in p else ("", None)
+    try:
+        view = TexView(ch1)
+        F.remember(F.respelled(ch1), far, True, True)
+        settle(view)
+        with counted() as seen:
+            got = opening(view)
+        far_stats = [p for p in seen["stat"] if "far share" in str(p)]
+        check("R-FAR a record in another location: named, enabled, no stat "
+              "of it at the opening", got == (
+                  True, "Show this line in %s" % name_of(far, ch1), True)
+              and not far_stats, repr((got, far_stats)))
+        click(view)
+        check("R-FAR ... checked at the press, then the jump",
+              JUMPS and JUMPS[-1][1] == far, repr((JUMPS, MESSAGES)))
+    finally:
+        F.place = real_place
+
+
+guarded("R-FAR", r_far)
+
+
+def r_e2far():
+    """F-7 (RV2, RV3): E2(a)'s first candidate in another location (the
+    root's folder on a share): named, enabled, never stat'ed."""
+    folder = path("r e2far")
+    os.makedirs(os.path.join(folder, ".git"), exist_ok=True)
+    ch = write(os.path.join(folder, "ch.tex"), "x")
+    far_root = path("r far share", "thesis", "main.tex")
+    far_pdf = os.path.splitext(far_root)[0] + ".pdf"
+    real_place = F.place
+    F.place = lambda p: ("far", None) if "far share" in p else ("", None)
+    try:
+        view = TexView(ch, "% !TEX root = " + far_root + "\n")
+        with counted() as seen:
+            got = opening(view)
+        far_stats = [p for p in seen["stat"] if "far share" in str(p)]
+        check("R-E2FAR E2(a)'s candidate in another location: named, "
+              "enabled, no stat of it", got == (
+                  True, "Show this line in %s" % name_of(far_pdf, ch), True)
+              and not far_stats, repr((got, far_stats)))
+    finally:
+        F.place = real_place
+
+
+guarded("R-E2FAR", r_e2far)
+
+
+def r_stats():
+    """F-7 (RV18) and section 8: the exact stat sets of E2(a), E2(b)'s
+    single root build (no main stat: the root is E2(r)'s) and a record."""
+    folder = path("r stats")
+    os.makedirs(os.path.join(folder, ".git"), exist_ok=True)
+    main = write(os.path.join(folder, "main.tex"), DOC)
+    ch = write(os.path.join(folder, "parts", "ch.tex"), "x")
+    build = os.path.join(folder, "build", "main.pdf")
+    sidecar(build, [dot(folder, "main.tex"), dot(folder, "parts/ch.tex")])
+    view = TexView(ch, "% !TEX root = ../main.tex\n")
+    settle(view)
+    with counted() as seen:
+        got = opening(view)
+    b = os.path.splitext(build)[0]
+    want = sorted([main, os.path.join(folder, "main.pdf"),
+                   os.path.join(folder, "parts", "ch.pdf"), build,
+                   b + ".synctex.gz", b + ".synctex", b + ".synctex.gz"])
+    check("R-STATS E2(b) one root build: the root, the candidates, the "
+          "target, its sidecars, one mtime -- no main stat",
+          got[1] == "Show this line in ../build/main.pdf"
+          and sorted(seen["stat"]) == want, repr(sorted(seen["stat"])))
+    root_pdf = os.path.join(folder, "main.pdf")
+    sidecar(root_pdf, [dot(folder, "main.tex")])
+    r = os.path.splitext(root_pdf)[0]
+    with counted() as seen:
+        got = opening(view)
+    check("R-STATS E2(a): the root, the first existing candidate, its "
+          "sidecars, one mtime", got[1] == "Show this line in ../main.pdf"
+          and sorted(seen["stat"]) == sorted([
+              main, root_pdf, r + ".synctex.gz", r + ".synctex",
+              r + ".synctex.gz"]), repr(sorted(seen["stat"])))
+    reset()
+    folder, ch1 = thesis("r stats rec", builds=("build/main.pdf",
+                                                 "out/main.pdf"))
+    chosen = os.path.join(folder, "out", "main.pdf")
+    F.remember(F.respelled(ch1), chosen, True, True)
+    view = TexView(ch1)
+    settle(view)
+    with counted() as seen:
+        got = opening(view)
+    c = os.path.splitext(chosen)[0]
+    check("R-STATS a record: the sibling, the target, its main, its "
+          "sidecars, one mtime", got[1] == "Show this line in ../out/"
+          "main.pdf" and sorted(seen["stat"]) == sorted([
+              os.path.join(folder, "chapters", "ch1.pdf"), chosen,
+              os.path.join(folder, "main.tex"), c + ".synctex.gz",
+              c + ".synctex", c + ".synctex.gz"]),
+          repr(sorted(seen["stat"])))
+
+
+guarded("R-STATS", r_stats)
+
 
 shutil.rmtree(ROOT, ignore_errors=True)
 print()

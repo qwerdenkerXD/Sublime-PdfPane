@@ -296,11 +296,14 @@ def open_pdfs():
     return out
 
 
-def respelled(path):
-    """`path` absolute and respelled: the store's key, the look's .tex."""
+def respelled(path, pathmod=None):
+    """`path` absolute and respelled: the store's key, the look's .tex.
+    `pathmod`: os.path (looked up at the call), or ntpath / posixpath
+    where a probe asks for the other system's rules."""
     if not path:
         return path
-    return synctex.respell(os.path.normpath(os.path.abspath(path)))
+    pathmod = pathmod or os.path
+    return synctex.respell(pathmod.normpath(pathmod.abspath(path)))
 
 
 # --------------------------------------------------------- rule W: the walk
@@ -409,8 +412,11 @@ class Look:
                                                self.builds)
 
 
-def _list(folder, look, scandir):
-    """{name: is_dir} of one folder's entries, or None (one scandir)."""
+def _list(folder, look, scandir=None):
+    """{name: is_dir} of one folder's entries, or None (one scandir).
+    `scandir` None: os.scandir, looked up at the call, so an instrument
+    that patches it sees every listing (F-6)."""
+    scandir = scandir or os.scandir
     look.step = "listing %s" % folder
     try:
         with scandir(folder) as entries:
@@ -437,7 +443,7 @@ def _is_top(folder, names, tops):
     return False
 
 
-def walk(facts, look, scandir=os.scandir, pathmod=os.path, homes=None):
+def walk(facts, look, scandir=None, pathmod=os.path, homes=None):
     """Rule W's folders (3.1.1-3): [(folder, {name: is_dir}, distance)],
     each listed once, the walk never recursive."""
     tex = facts.tex
@@ -586,7 +592,7 @@ def _explicit_found(facts):
     return None
 
 
-def run_look(facts, seq=0, full=True, look=None, scandir=os.scandir,
+def run_look(facts, seq=0, full=True, look=None, scandir=None,
              pathmod=os.path):
     """One look (a worker's): rule W, rules L and O, the record's rule V.
     With `full` False it stops where rule P needs nothing of it: an
@@ -632,7 +638,10 @@ def run_look(facts, seq=0, full=True, look=None, scandir=os.scandir,
             _judge(build, look, key)
         look.builds = builds
         own = os.path.splitext(_leaf(facts.tex))[0] + ".pdf"
-        look.own_pdfs = [b.pdf for b in builds if b.distance < 99
+        # Only the .tex's own folder and its output folders (F-1): a
+        # parent's main.pdf is another document's (proj/main.pdf for
+        # proj/v2/main.tex), and synctex would land in it by the name.
+        look.own_pdfs = [b.pdf for b in builds if b.distance < 1
                          and savenet.fold_case(_leaf(b.pdf))
                          == savenet.fold_case(own)]
         if facts.root:
@@ -753,8 +762,11 @@ def decide(facts, look=None, resolve=None):
                              look=True)
             res.record = record
             return res
+        # A record in another location (a Browse pick): named, enabled,
+        # checked at the press, never stat'ed at the opening (F-4, C17).
         res = Resolution(TARGET, record["pdf"], "record", look=True,
-                         main=check.main if check is not None else None)
+                         main=check.main if check is not None else None,
+                         unchecked=not same_place(record["pdf"], tex))
         res.record = record
         return res
     # 4. The sibling.
@@ -774,11 +786,15 @@ def decide(facts, look=None, resolve=None):
         own = look.own_pdfs
         if len(own) == 1:
             return Resolution(TARGET, own[0], "own", look=True)
-        if not own:
+        # NOT-BUILT only when nothing is built: no own-name PDF, no build
+        # that lists the file, none unknown (F-2: two -jobname builds are
+        # the list, never "not built yet").
+        if not own and not listers and not unknown:
             return Resolution(NOT_BUILT, _sibling(tex), "own", look=True)
-        return Resolution(CHOOSE, None, None, look=True,
-                          reason="%d PDFs are named %s"
-                          % (len(own), _leaf(_sibling(tex))))
+        if own:
+            return Resolution(CHOOSE, None, None, look=True,
+                              reason="%d PDFs are named %s"
+                              % (len(own), _leaf(_sibling(tex))))
     # 7. The list.
     return Resolution(CHOOSE, None, None, look=True,
                       reason=_choose_reason(facts, listers, unknown))

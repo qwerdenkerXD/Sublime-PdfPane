@@ -1533,6 +1533,27 @@ def op4b():
               "pdf_pane_pdf decides alone (C1), the share named, not "
               "stat'ed", got == (True, "Show this line in " + other, True)
               and other not in stats, repr((got, stats)))
+        # The same, by %!TEX root (E2(a), findpdf F-7): the root's folder
+        # on another share ranked above a local candidate that exists --
+        # the share's PDF named, enabled, checked at the press, never
+        # stat'ed at the opening (M4; F-9 declared: the key does not fall
+        # to the local one).
+        rooted = MenuTex(STEX, name="RT", vid=210)
+        rooted.substr = lambda region: "% !TEX root = main.tex\n"
+        rooted.size = lambda: 24
+        with open(STEX, "w") as f:
+            f.write("\\documentclass{article}\n")       # the root, local
+        sys.platform = "win32"
+        try:
+            with real_resolution(), counted_stats() as stats:
+                got = open_menu(rooted, MENU_AT)
+        finally:
+            sys.platform = platform
+            os.remove(STEX)
+        check("OP4b E2(a): a skipped share ranked first, a local PDF below "
+              "it: the share named, enabled, not stat'ed",
+              got == (True, "Show this line in " + other, True)
+              and other not in stats, repr((got, stats)))
         # The re-check: a skipped share ranked BELOW a PDF found is passed
         # over -- the row shows that PDF, the share still not stat'ed.
         V.synctex.pdf_candidates = lambda *a, **k: [SPDF, other]

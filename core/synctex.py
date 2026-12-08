@@ -1189,13 +1189,14 @@ def main_path(inputs, sidecar, pathmod=os.path, windows=None):
     return host_normal(pathmod.join(folder, main), pathmod)
 
 
-def main_state(main, stat=os.stat, scandir=os.scandir, pathmod=os.path):
+def main_state(main, stat=None, scandir=None, pathmod=os.path):
     """Rule O's judgement of a main file (4.3 step 3): PRESENT when its
     stat succeeds; GONE only with proof -- the stat raises
     FileNotFoundError AND its own folder lists; UNKNOWN otherwise (None,
     offline, WSL down, a folder that moved away)."""
     if not main:
         return UNKNOWN
+    stat, scandir = stat or os.stat, scandir or os.scandir
     try:
         stat(main)
         return PRESENT

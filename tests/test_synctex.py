@@ -1167,6 +1167,40 @@ def inputs_of(*names):
                           main=names[0] if names else None)
 
 
+class TestSL1SingleFlight(_Tmp):
+    """C26: two askers of one version at once (the look and a forward
+    search's rule R): one read, both answered by it."""
+
+    def test_one_read_for_two_askers(self):
+        import threading
+        side = write_sidecar(os.path.join(self.tmp, "f.synctex.gz"), [
+            (1, "/r/./main.tex"), (5, "/r/./ch.tex")])
+        real, reads = synctex._read_facts, []
+        inside, go = threading.Event(), threading.Event()
+
+        def slow(path):
+            reads.append(path)
+            inside.set()
+            go.wait(10)
+            return real(path)
+        got = []
+        with unittest.mock.patch.object(synctex, "_read_facts", slow):
+            first = threading.Thread(
+                target=lambda: got.append(synctex.sidecar_inputs(side)))
+            first.start()
+            inside.wait(10)
+            second = threading.Thread(
+                target=lambda: got.append(synctex.sidecar_facts(side)))
+            second.start()
+            second.join(0.3)
+            go.set()
+            first.join(10)
+            second.join(10)
+        self.assertEqual(len(reads), 1)
+        self.assertEqual(len(got), 2)
+        self.assertTrue(all(g is not None for g in got))
+
+
 class TestSL2RuleL(_Tmp):
     """SL2: exact identity only."""
 

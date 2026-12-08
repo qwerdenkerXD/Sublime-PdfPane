@@ -6008,8 +6008,14 @@ def _row_of(res, facts):
         return MenuState(8, target, None, res, facts)
     if res.tier in ("record", "duse", "own", "E2b"):
         # A target the look found: it may have gone since (F6). "a PDF…"
-        # is always true; the click's look gives the reason.
-        if not os.path.isfile(target) or findpdf._stat_gone(res.main):
+        # is always true; the click's look gives the reason. Its main is
+        # stat'ed for a record and D-USE only (section 8), and only in the
+        # .tex's own location (M4): E2(b)'s main is the root, which E2(r)
+        # stat'ed already.
+        if not os.path.isfile(target) or (
+                res.tier in ("record", "duse") and res.main
+                and findpdf.same_place(res.main, facts.tex)
+                and findpdf._stat_gone(res.main)):
             return MenuState(9, None, None, findpdf.Resolution(
                 findpdf.CHOOSE, None, res.tier, look=True), facts)
     if V.synctex.newest_sidecar(target) is None:
@@ -6464,6 +6470,8 @@ def _act(cmd, res, facts, named, line, column, keep_focus):
 
         def then(found):
             if found:
+                if res.record is not None:
+                    findpdf.touch(facts.key)
                 cmd._search_on(path, target, line, column, keep_focus)
             elif res.tier == "E1":
                 sublime.status_message(_line_of(findpdf.Resolution(
@@ -6717,9 +6725,12 @@ def _source_line(res, facts):
                     "there" % (os.path.basename(facts.project_file), name))
         return ("the pdf_pane_pdf setting decides the PDF of %s -- change "
                 "it where it is set" % name)
-    if facts.out_dir and (res.target is None or os.path.dirname(
-            os.path.normpath(res.target)) == os.path.normpath(
-                facts.out_dir)):
+    # The output_directory line decides where it alone is declared, or
+    # where the PDF was found in it (F-3: never a root line the file has
+    # not got).
+    in_out = res.target is not None and os.path.dirname(
+        os.path.normpath(res.target)) == os.path.normpath(facts.out_dir or "")
+    if facts.out_dir and (not facts.root or res.target is None or in_out):
         return ("the %%!TEX output_directory line of %s decides its PDF -- "
                 "change it there" % name)
     return "the %%!TEX root line of %s decides its PDF -- change it there" \
