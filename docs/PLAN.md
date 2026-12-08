@@ -363,7 +363,8 @@ The dev rig answered the open RQs on the build e91886a, 4215 and (RQ11, RQ12, RQ
   `PdfPaneForwardSearchCommand` (`_forward_stand_in`) whose `is_visible` and `is_enabled` are False in every view and
   for every argument, only while core's import gave no command of that name -- Sublime resolves two classes of one
   name by load order, so the stand-in never stands beside core's. It goes into `_exported`, so the next run and an
-  unload take it off like core's classes. Row: boot_probe `forward-stand-in` (core broken at a start: exactly one
+  unload take it off like core's classes (a belt no row pins — class 3, review 2026-12-08: a re-run that imports core
+  overwrites the same global name, and Sublime's unload unregisters by module). Row: boot_probe `forward-stand-in` (core broken at a start: exactly one
   `pdf_pane_forward_search`, boot's, hidden and disabled in a .py and a .tex with the menu's arguments and the key's;
   healed by a fixed core and a reload: exactly one, core's; off: none). Reverts, each red: no stand-in (`if False:`,
   the first two checks); the stand-in always (`if True:`, the healed check: two classes of one name); its
@@ -391,7 +392,7 @@ The dev rig answered the open RQs on the build e91886a, 4215 and (RQ11, RQ12, RQ
   (Z2: 67 of 602 px visible, the reader x at the far right): reveal_rect sets y only and keeps his x, as built (the
   spec's default). Recorded, not changed: whether the landing should bring x into sight is his question.
 
-: its stores at the close, its readers at the close and the exit (perf2)  *(built 2026-12-07, branch `perf2fix`)*
+## A closed tab lets go: its stores at the close, its readers at the close and the exit (perf2)  *(built 2026-12-07, branch `perf2fix`)*
 
 **What and why.** The perf2 measurements (`~/.claude-scratch/pdfpane/perf2/findings.md`, "FINAL rig results", dev
 rig 4215 and headless, master 843a078), items 2, 3 and 4.

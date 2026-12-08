@@ -34,7 +34,7 @@ left, each answerable by a run of that rig (`../PdfPane-Rig`, frozen since
 2026-10-14) on its clean profile once its next build step (stage 1b) is in.
 Its first batch (2026-10-10) answered five, narrowed two, and found that a PDF
 tab never wears a project's scheme. Boxes marked [dev rig] are the dev rig's
-(`../PdfPane-DevRig`), the small rig agents drive while building: 34 are
+(`../PdfPane-DevRig`), the small rig agents drive while building: 35 are
 open, and Copy ▸ Image's jobs ran on it.
 Skip them in a sitting; a run that settles one moves it to
 *Answered* like any tick. Section 2 is gone from this list: it was a design
@@ -1347,6 +1347,9 @@ the PDF not open, M9 hidden behind the .tex). A .tex with `main.pdf` and `main.s
       line in main.pdf -- it has no SyncTeX data", and it cannot be clicked. With no PDF at all: no row.
 - [ ] **The name**: a `pdf_pane_pdf` of `build/main.pdf`, then of a PDF on another drive. **Looks like:**
       "Show this line in build/main.pdf", then the whole path (cut with "…" past 60 characters, the file name whole).
+- [ ] [dev rig] **RQ11 on the build**: break core's import (as rig2's O3b did), right-click a `.py` and a `.tex`.
+      **Working:** no PdfPane row in either menu (the boot.py stand-in hides it; headless only so far, boot_probe
+      `forward-stand-in`).
 - [ ] **RQ16, the other-platform phase (before 1.0)**: on Linux (GTK) and macOS, a PDF named `a&b_c.pdf`: does the
       row show `&` and `_` literally (they do on Windows, 4215 + 4213)?
 
