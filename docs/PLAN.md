@@ -371,7 +371,9 @@ clone_inventory.
 **Open.**
 - His eye, RQ10 (docs/VERIFY.md section 26): the row, a greyed row, the PDF arriving beside the .tex -- clips ready
   in `~/.claude-scratch/pdfpane/openinpdf/rig2/clips/` (M1, M2, M8, M9). RQ16 (`&` and `_` on Linux and macOS)
-  belongs to the other-platform phase, before 1.0. N2 (a native Windows synctex on a PDF inside WSL) stays open (RQ7).
+  belongs to the other-platform phase, before 1.0. N2 (a native Windows synctex on a PDF inside WSL) stays open (RQ7);
+  2026-12-08: the dev rig skipped it, as it has no Windows synctex (`where.exe synctex` finds none;
+  `~/.claude-scratch/pdfpane/vfy-rig/answers.md`).
   The other rig rows are answered (*The rig's answers*, below).
 - **Q6** (LaTeXYZ's .tex context rows): open. The default is built: our row at the top, no id. If LaTeXYZ's rows
   name the same act, the answer changes only the caption's words or the row's place (`Context.sublime-menu`, and
@@ -898,7 +900,13 @@ open's `_new_tab`, keep_dirty's callers, the clones a reopen closes, `_keyed_now
 scheme setter, the posted names (`reopen_after_save`, `_show_pick`) and the module state; the clone inventory.
 
 **What only he can check (VERIFY §24):** the file dialog (H1-H6, H9-H11), the pick box's look, UP1; the rig arms
-RP1-RP5 are the coordinator's.
+RP1-RP5 ran on the dev rig 2026-12-08 (VERIFY *Answered*).
+
+**OPEN (2026-12-08, the dev rig, RP5; not decided):** after a reopen with a note panel or the find panel up, on the tab
+and on a clone, the panel stays up and its Enter acts on the new tab, but the keyboard is no longer in the panel:
+typed keys go to the new PDF view (a scroll; ctrl+a selects the decoy text) until he clicks into the panel, 4/4 on
+4215 and on 4213; a plain box over the same panels does not take it (the control). Nothing is written, no line is
+false. Record: `~/.claude-scratch/pdfpane/vfy-rig/answers.md`, RP5.
 
 ### Round 2: the review's findings  *(2026-12-06; the review: `~/.claude-scratch/pdfpane/toolmap-reopen/review.md`)*
 
@@ -4713,7 +4721,15 @@ file), C-L14, C-L15, C-L16, C-L17, C-L18, C-L20, C-L21, C-L23, C-L24.
 facts); R1's answers (VERIFY §20); the "no eof" / "unread" wording as the attempt's finding (the coordinator's call);
 C-L8 (class 2, not class 3 -- the review's re-check: every pdfunite merge of hyperref documents failed to print, and
 a repaired file with marks printed without them) is FIXED by his decision: the print copy is written whole on mutool's
-refusal ("A repaired file prints, with its marks", above). Live checks: VERIFY §20, R1 and R2 ([dev rig]).
+refusal ("A repaired file prints, with its marks", above). Live checks: VERIFY §20, R1 ([dev rig]); R2 answered on the
+dev rig 2026-12-08 (VERIFY *Answered*).
+
+**OPEN (2026-12-08, the dev rig, R2; not decided):** the dialog-free Save As (`view.retarget` + `save`) of a
+repaired x.pdf with a mark left TWO Sublime boxes, one after the other: "Unable to save …\x.pdf" with "Das System
+kann den angegebenen Pfad nicht finden.", then with "Der Prozess kann nicht auf die Datei zugreifen, da sie von
+einem anderen Prozess verwendet wird."; one was expected. Whether the second is Sublime's own retry or an effect of
+the retarget construction (no real Save As dialog) is not settled. Record:
+`~/.claude-scratch/pdfpane/vfy-rig/answers.md`, R2.
 
 **Review (2026-11-25, `~/.claude-scratch/pdfpane/eof/review.md`): land after the fix round.** Its own probes (real
 mutool, pdfunite and pdflatex; `eof/review-probes/`): a real pdflatex build with a 36 s pause holds QUIET at 28.9 s and
@@ -9200,6 +9216,12 @@ open for writing makes W1 refuse "held"; native mode on shares is unmeasured; an
 script's SAVED check is doubled on Windows' side, so the script's own check alone can be removed with every test
 green (its revert passes; both removed, the no-SAVED test fails).
 
+**OPEN (2026-12-08, the dev rig, VERIFY §10b's R40 cause 2; not decided):** with a note's panel up, *PdfPane:
+Reload* does not give the text back as the box said: the panel stays up across the reload holding the typed text,
+and Enter writes it as an unwritten edit ("note written -- ctrl+s to keep it"); no panel comes back (3 of 3, 4215).
+Not a data loss. Whether this supersedes the box's "comes back" is open. Cause 3 behaves as the box says (cause 1
+was recorded at 931130e). Record: `~/.claude-scratch/pdfpane/vfy-rig/answers.md`, R40.
+
 **2026-10-20: saves on a hybrid-reference PDF no longer hide earlier saves — 923 tests, 27 probes** (`b094972`;
 reviewed GOOD with its own resolver, mutool, poppler and Ghostscript). mutool 1.23.10 copies the previous trailer's
 /XRefStm into the classic table an incremental save appends (MuPDF bug 707559, fixed upstream in 1.24.0). On a Word-style
@@ -10958,7 +10980,14 @@ day**: see *"A page mutool stops at no longer takes the document's text with it"
   - **Open** (`docs/VERIFY.md` §13, a box each): R-PS1, the stall gone in the plugin
     host (R7i's method on the build, 4215 and 4213, and your eye on the wheel while the
     index builds); R-PS2, a question: do `sublime_api` calls release the GIL, so that
-    API-heavy callbacks queue behind any Python-heavy worker -- a separate item if so.
+    API-heavy callbacks queue behind any Python-heavy worker -- a separate item if so
+    (answered on the dev rig 2026-12-08: they do; the item below).
+  - **OPEN (2026-12-08, the dev rig, R-PS2; not decided):** the ratio is far over 2 --
+    ~1,300× with the courtesy off (200 `view.size()` calls: ~0.2 ms idle, 250-309 ms
+    medians beside a looping `parse_json`) and ~5-6× as built (0.97-1.31 ms), so the
+    UI's `sublime_api` calls still wait several times longer behind a busy worker; the
+    cause and a fix are to be looked at. 4215 + 4213, 3 rounds of 20. Record:
+    `~/.claude-scratch/pdfpane/vfy-rig/answers.md`, R-PS2.
 - **Round 2: the convoy and the worker's GC (parse-stall, built 2026-11-16 on branch
   `parse-stall-2`, on c80364d).** What round 1 left (the dev rig's Stream 5, c80364d,
   4215 and 4213): 8-19 gaps over 50 ms per run beside a parse, in two halves. **P:convoy**:
