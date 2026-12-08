@@ -167,7 +167,9 @@ class H1Steps(unittest.TestCase):
                               ("unsure", "PdfPane's own earlier save may "
                                          "have changed it"),
                               ("exotic", "it holds a number PdfPane cannot "
-                                         "write back exactly")):
+                                         "write back exactly"),
+                              ("moved", "its page is not the page it was "
+                                        "removed from")):
             self.assertEqual(H.refusal_line(
                 REDO, H.Refusal("over unknown", cause), "Text", "x.pdf"),
                 "PdfPane: that note was not written (%s) -- not redone"

@@ -1040,9 +1040,13 @@ core/viewer.py:11952	Viewer._history_async	viewer.self.view	is_valid	T	the Viewe
 core/viewer.py:11954	Viewer._history_async	settings.key	pdf_pane_history	B	document state on the keyed view
 core/viewer.py:11954	Viewer._history_async	viewer.self.view	settings	B	document state on the keyed view: the undo history (the better undo 9.1)
 core/viewer.py:12055	Viewer._in_sight	viewer.self.view	viewport_extent	T	a step's reveal is the tab's (its place, tab_place, and the tab's viewport: the better undo D6)
-core/viewer.py:12081	Viewer._show_bubble	timer.any	lambda: self.clear_bubble(gen)	N	not bound to a view (the bubble's generation; the bubble is the buffer's phantom, every view shows it)
 core/viewer.py:12093	Viewer.clear_bubble	viewer.self.view	is_valid	T	the Viewer's life is its keyed view's
 core/viewer.py:12341	Viewer._load_pending	id.keyed	_HEIR_MEMORY.pop	T	the keyed view's carry: a password PDF's history for an heir (the hand-over's _give_keys)
 core/viewer.py:12341	Viewer._load_pending	viewer.self.view	id	T	the keyed view's carry: a password PDF's history for an heir (the hand-over's _give_keys)
 core/viewer.py:19386	wants_dot	settings.key	pdf_pane_dot	B	document state on the keyed view
 core/viewer.py:19798	_give_keys	id.keyed	_HEIR_MEMORY[id]	T	the keyed view's carry: a password PDF's history for an heir (the hand-over's _give_keys)
+core/viewer.py:12122	Viewer._bubble_moved	field.on.other	place.destinations	P	each place's own moves: the bubble's scroll test per view (8.4, his decision: until his next action)
+core/viewer.py:12121	Viewer._bubble_moved	field.on.other	place.reader_position	P	each place's own position: the bubble's scroll test per view (8.4, his decision: until his next action)
+core/viewer.py:12126	Viewer._bubble_moved	timer.any	lambda: self.clear_bubble(gen)	N	not bound to a view (the bubble's generation, posted at once from the poll; the bubble is the buffer's phantom)
+core/viewer.py:12101	Viewer._show_bubble	field.on.other	place.destinations	P	each place's own moves at the show (8.4)
+core/viewer.py:12102	Viewer._show_bubble	field.on.other	place.reader_position	P	each place's own position at the show (8.4)

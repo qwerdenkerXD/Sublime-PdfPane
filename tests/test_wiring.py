@@ -4942,8 +4942,6 @@ class TestNoNewTimers(unittest.TestCase):
 
     #: 38ce9b6's, counted 2026-10-26 (host.py's wrappers pass a delay on).
     SITES = {("findui.py", "TYPE_MS"): 2, ("pdfpane.py", "50"): 1,
-             # The undo bubble's time (the better undo 8.4, C14).
-             ("viewer.py", "ms"): 1,
              ("printing.py", "1000"): 1, ("selfcheck.py", "16"): 2,
              ("selfcheck.py", "300"): 1, ("selfcheck.py", "400"): 1,
              ("selfcheck.py", "SETTLE_MS"): 8, ("viewer.py", "50"): 1,
@@ -5352,6 +5350,9 @@ STATE = {
                # this process (taken at its first load), and an empty run's
                # `sent`.
                "_HEIR_MEMORY": "restart", "_NOTHING_SENT": "constant",
+               # The text commands PdfPane runs on its own views: never
+               # his action, so they leave the undo bubble (8.4).
+               "_OWN_COMMANDS": "constant",
                # The page appearance (hue rev3): a new generation starts
                # with no preview, says an old key and an unknown value once
                # again, and reads the choice afresh; `_confirmed` is Enter's

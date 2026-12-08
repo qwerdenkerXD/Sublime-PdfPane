@@ -2574,6 +2574,8 @@ class PdfPaneListener(sublime_plugin.EventListener):
         # A close command opens its window's close scope (the
         # declined-reload rule, 1.5): the ask's own state, nothing more.
         V.close_hook(window, command_name)
+        # His action in a PdfPane tab ends the undo bubble (8.4).
+        V.his_command(view, command_name)
         self._find_passing(window, command_name, args, view)
         instead = self._matches_instead(view, command_name, args)
         if instead is not None:

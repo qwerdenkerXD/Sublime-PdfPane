@@ -1423,7 +1423,8 @@ these are your eye (RQ6') and the rig's ASSUMED answers.
 
 - [ ] **RQ6', the bubble**: a saved note, edit its text, ctrl+s, ctrl+z. **Looks like:** the page comes into sight,
       the note flashes, and beside it (right, else left) a box with the scheme's background and a faint border holds
-      the note's earlier text in at most four lines, gone after about 4 s or at the next key; the keyboard stays in
+      the note's earlier text in at most four lines. It stays while you do nothing (wait 20 s: still there) and goes
+      at your next action: a key, a click in the tab, a scroll (the wheel), the next ctrl+z; the keyboard stays in
       the tab (a second ctrl+z moves at once). Then the same in a light scheme, with the page appearance inverted,
       in a Split View clone (both views show it), and on a page narrower than 70 px (no box, the bar line only).
 - [ ] **D6, every step**: a highlight far down the document, scroll to the top, ctrl+z. **Looks like:** the view

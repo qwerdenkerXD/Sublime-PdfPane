@@ -3345,6 +3345,24 @@ def front_view(window):
     return sheet.view() if sheet is not None else None
 
 
+# The text commands PdfPane runs on its own views (the page lines, the host
+# line, a touch, the read-back's revert): never his action.
+_OWN_COMMANDS = {"pdf_pane_replace", "pdf_pane_splice", "pdf_pane_touch",
+                 "revert"}
+
+
+def his_command(view, command_name):
+    """A text command in a PdfPane tab -- his key, click or menu entry
+    (on_text_command): the undo bubble goes (8.4, his decision 2026-12-08:
+    "Until the next action, no timer"). A step's own command shows the next
+    one after this."""
+    if command_name in _OWN_COMMANDS or view is None:
+        return
+    viewer = viewer_of(view)
+    if viewer is not None and viewer.bubble is not None:
+        viewer.clear_bubble()
+
+
 def viewer_of(view):
     """The Viewer that draws `view` (design 2.6b): its own, or for a view of
     a keyed buffer that carries no key -- a Split View clone -- its keyed
@@ -3550,13 +3568,17 @@ def orphan_causes(done):
         mark = sent[op][index]
         # "locked" says what the file says, never whose: PdfPane never
         # writes /F, so it is not its own and not another program's claim.
-        if why in ("page", "locked", "replies", "exotic"):
+        if op == "relink" and why == "page":
+            # A relink's page check found its page object elsewhere: the
+            # page moved (another program inserted one), it is not gone
+            # (review N1).
+            cause = "moved"
+        elif why in ("page", "locked", "replies", "exotic"):
             cause = why
         elif mark.unsure and why in OWN_WRITE_LEAVES.get(mark.op, ()):
             cause = "unsure"
         elif op == "relink":
-            cause = ("moved" if why == "page" else why
-                     if why in ("gone", "linked", "changed") else "changed")
+            cause = why if why in ("gone", "linked", "changed") else "changed"
         else:
             cause = "other"
         found.append((mark, cause))
@@ -5323,7 +5345,10 @@ class Viewer:
         self.replies_to = {}
         # The bubble of a note move (8.4): (page, rect pt, text, gen), or
         # None; and the scheme's PNGs it is drawn with (_restyle).
+        # `bubble_at`: each live place's (place, our moves, position) at
+        # the show, which the poll compares to see a scroll of his.
         self.bubble = None
+        self.bubble_at = ()
         self.bubble_gen = 0
         self.bubble_fill = self.bubble_edge = None
         # The last flush's counts: (written, removed, put back, restored),
@@ -12057,16 +12082,14 @@ class Viewer:
             return False
         return top >= vy and bottom <= vy + vh
 
-    # The bubble's time (C14): 4 s and 40 ms a character, at most 8 s.
-    BUBBLE_MS = 4000
-    BUBBLE_MS_PER_CHAR = 40
-    BUBBLE_MS_MAX = 8000
-
     def _show_bubble(self, e):
         """The note's text after the move, beside it in its page (D5, 8.4):
-        drawn by html() into the page phantom, gone at the next step, a
-        re-layout, a reload, the close, or its time. Nothing takes focus.
-        True when the text does not fit its four lines."""
+        drawn by html() into the page phantom. No timer (his decision
+        2026-12-08, "Until the next action, no timer"): it stays until his
+        next action -- the next step, a key, a click or a menu entry in the
+        tab (his_command), a scroll of his (_bubble_moved, the poll), a
+        re-layout, a reload, the close. Nothing takes focus. True when the
+        text does not fit its four lines."""
         rects = self._entry_rects(e)
         if not rects or not self.layout or not 0 <= e.page < self.n_pages():
             return False
@@ -12075,21 +12098,44 @@ class Viewer:
         self.bubble_gen += 1
         gen = self.bubble_gen
         self.bubble = (e.page, rects[0], text, gen, id(self.layout))
+        self.bubble_at = tuple((place, place.destinations,
+                                place.reader_position())
+                               for place in self.live_places())
         self.repaint_pages({e.page})
-        ms = min(self.BUBBLE_MS_MAX,
-                 self.BUBBLE_MS + self.BUBBLE_MS_PER_CHAR * len(text))
-        sublime.set_timeout(lambda: self.clear_bubble(gen), ms)
         w, h = self.layout.page_size(e.page)
         scale = float(w) / self.layout.boxes[e.page].w_pt
         _rows, cut = overlay.bubble_rows(
             text, [v * scale for v in rects[0]], w, h, current_header()[1])
         return cut
 
+    def _bubble_moved(self):
+        """The poll's look at the bubble (8.4): a view of the tab that moved
+        with no move of ours since the show (`destinations`) is his scroll,
+        and the bubble goes; a move of ours (the reveal's retries) is the
+        position it compares from then on."""
+        bubble = self.bubble
+        if bubble is None:
+            return
+        gen = bubble[3]
+        kept = []
+        for place, count, position in self.bubble_at:
+            here = place.reader_position()
+            if place.destinations != count:
+                kept.append((place, place.destinations, here))
+                continue
+            if abs(here[0] - position[0]) > Place.BAND_SLACK \
+                    or abs(here[1] - position[1]) > Place.BAND_SLACK:
+                sublime.set_timeout(lambda: self.clear_bubble(gen), 0)
+                return
+            kept.append((place, count, position))
+        self.bubble_at = tuple(kept)
+
     def clear_bubble(self, gen=None):
         if self.bubble is None or (gen is not None and gen != self.bubble[3]):
             return
         page = self.bubble[0]
         self.bubble = None
+        self.bubble_at = ()
         if not self._closed and self.view.is_valid():
             self.repaint_pages({page})
 
@@ -16105,6 +16151,7 @@ class Viewer:
             return
         now = time.time()
         places = self.live_places()
+        self._bubble_moved()
         # The font tick (the fold, BS-4). His own size in Packages/User/
         # PdfPane Pages.sublime-settings, edited with PDFs open, makes
         # Sublime lay every view of the syntax out again, and no event says

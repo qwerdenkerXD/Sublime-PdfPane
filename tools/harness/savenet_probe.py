@@ -26699,16 +26699,23 @@ INDIRECT_NOTE = (b"<< /Type /Annot /Subtype /Text /Rect [100 600 118 618] "
 
 
 @row(1654, [("the bubble",), ("the save line",), ("a refused step's texts",),
-            ("Remove of a pending mark",)])
+            ("Remove of a pending mark",), ("the bubble stays",),
+            ("the bubble, a key",), ("the bubble, a click",),
+            ("the bubble, a scroll",)])
 def _(arm):
     """The bubble (D5, 8.4): shown on z and y of a note step with the text
     after the move -- an indirect /Contents shows its text -- gone at the
-    next step and after its time, and the next ctrl+z moves the history (no
-    focus taken); the save's line names each effect (4.6); a refused step
-    prints every text its mark holds (8.2); Remove of a pending mark is a
-    step (C7). Reverts R-u (a panel instead of the bubble: none drawn),
-    R-aq (the save line counts additions only), R-be (the bubble's text
-    from the dictionary's bytes: the indirect /Contents reads "")."""
+    next step, and the next ctrl+z moves the history (no focus taken). No
+    timer (his decision 2026-12-08, "Until the next action, no timer"): it
+    stays with no action of his however long, and goes at a key, a click
+    and a scroll of his in the tab; no timer is set for it. The save's line
+    names each effect (4.6); a refused step prints every text its mark
+    holds (8.2); Remove of a pending mark is a step (C7). Reverts R-u (a
+    panel instead of the bubble: none drawn), R-aq (the save line counts
+    additions only), R-be (the bubble's text from the dictionary's bytes:
+    the indirect /Contents reads ""), R-bp (a timer ends it: "stays" red),
+    R-bq (on_text_command leaves it: the key and click arms red), R-br (the
+    poll leaves it: the scroll arm red)."""
     tag = "row 1654 (%s)" % arm
     path = os.path.join(folder(), "bubble %s.pdf" % arm.replace("'", ""))
     name = os.path.basename(path)
@@ -26724,10 +26731,38 @@ def _(arm):
         said += y(view)
         second = viewer.bubble[2] if viewer.bubble else None
         said += z(view)                 # the next key moves at once
-        run_for(9000)
-        gone = viewer.bubble is None
-        ok = (first == "far before" and second == "after" and gone
+        third = viewer.bubble[2] if viewer.bubble else None
+        ok = (first == "far before" and second == "after"
+              and third == "far before"
               and ">far before</div>" in html and viewer.history.at == 0)
+    elif arm.startswith("the bubble"):
+        undo_pdf(path, [INDIRECT_NOTE, b"(far before)"])
+        view, viewer = open_tab(path)
+        viewer.note_annotation(record_of(viewer, "far before"), "after")
+        saved(view, viewer)
+        timers = len(sublime._delayed)
+        said = z(view)
+        shown = viewer.bubble is not None
+        new_timers = len(sublime._delayed) - timers
+        run_for(9000)
+        for _ in range(3):
+            tick(viewer)
+        kept = viewer.bubble is not None
+        if arm == "the bubble, a key":
+            key(view)
+        elif arm == "the bubble, a click":
+            L.on_text_command(view, "drag_select", {"event": {"x": 10.0,
+                                                              "y": 10.0}})
+        elif arm == "the bubble, a scroll":
+            x, y0 = view.viewport_position()
+            view.set_viewport_position((x, y0 + 120.0), False)
+            tick(viewer)
+            run_for(100)
+        sublime.drain()
+        gone = viewer.bubble is None
+        said = (said, shown, kept, gone, new_timers)
+        ok = shown and kept and (gone if arm != "the bubble stays"
+                                 else not gone)
     elif arm == "the save line":
         undo_pdf(path, [TEXT_NOTE.replace(b" /Popup @1", b"") % b"a",
                         TEXT_NOTE.replace(b" /Popup @1", b"").replace(
@@ -27000,6 +27035,48 @@ print("FT\t" + JSON.stringify(c ? String(c.asString()) : null) + "\t" +
         if f[0] == "FT":
             return json.loads(f[1]), json.loads(f[2])
     raise RuntimeError(err)
+
+
+@row(1660)
+def _():
+    """A pending relink whose page MOVED between the read and the save
+    (another program inserts a page before it; review N1, its 99114): the
+    console names the page not the one it was removed from, never "its
+    page is gone" -- the page is in the file -- and a later step over the
+    `unknown` state says the same cause. Revert R-bs: the relink's "page"
+    taken as the page cause (red: "its page is gone")."""
+    tag = "row 1660"
+    path = os.path.join(folder(), "page moved at flush.pdf")
+    undo_pdf(path, [TEXT_NOTE.replace(b" /Popup @1", b"") % b"alpha"])
+    view, viewer = open_tab(path)
+    viewer.remove_annotation(record_of(viewer, "alpha"))
+    saved(view, viewer)
+    z(view)                             # a relink pending
+    next_second()
+    REAL._run_js(R._OPEN_JS + r"""
+doc.insertPage(0, doc.addPage([0, 0, 612, 792], 0, null, ""));
+saveIncremental();
+""", path)
+    viewer.stat()
+    # The save's orphan, before its read lands: the entry is `unknown`
+    # with the orphan's cause, which a later step's "was not written (...)"
+    # names (8.2).
+    printed = console(lambda: ctrl_s(view))
+    e = viewer.history.table[next(iter(viewer.history.table))]
+    state = (e.file["k"], e.cause)
+    later = V.history.refusal_line(V.history.UNDO, V.history.Refusal(
+        "over unknown", e.cause), "Text", os.path.basename(path))
+    run_for(1500)
+    wait_for(lambda: viewer.annots_state in ("ready", "failed"))
+    moved = "its page is not the page it was removed from"
+    print("%s: console %r; the entry %r; a later step %r"
+          % (tag, printed[-300:], state, later))
+    check("%s: the page moved, not gone, in the console and the later step"
+          % tag, "its page is gone" not in printed
+          and "not written (%s)" % moved in printed
+          and state == ("unknown", "moved")
+          and "was not written (%s)" % moved in later,
+          repr((printed[-300:], state, later)))
 
 
 @row(1648, [("501 steps",), ("256 KB of notes",)])

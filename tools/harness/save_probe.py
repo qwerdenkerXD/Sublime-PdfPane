@@ -235,6 +235,8 @@ class FakeViewer:
 
     def __init__(self):
         self.pending = ["a mark", "another"]
+        # No undo bubble shown: a command in the tab has none to end (8.4).
+        self.bubble = None
         # The document and a loaded layout: ctrl+s and on_pre_save judge
         # the tab by them now -- a tab still loading, or showing a file
         # that is gone, is not let near a write (the save net, S3 and S6).

@@ -124,7 +124,11 @@ Discard's undo lost the marks, and hot exit and a Split View heir lost the redo 
 - D4 "ctrl+z on a saved note edit takes back the edit only" -- **this replaces his 2026-11-25 rule** (the undo-edit
   section below: ctrl+z of a saved edit queued the note's removal).
 - D5 the bubble: "a self-drawn bubble beside the note in the page phantom, with the flash; no panel, no popup; the
-  keyboard untouched."
+  keyboard untouched." Its lifetime, his decision (2026-12-08): "Until the next action, no timer" -- it stays until
+  his next action: the next undo or redo, a key, a click or a menu entry in the tab (`his_command`, on_text_command),
+  a scroll of his (the poll's `_bubble_moved`: a view moved with no move of ours since the show), or a phantom
+  refresh his action causes (a zoom's re-layout, a reload, the close). This replaces 8.4's timer (4 s + 40 ms a
+  character); no timer is set for it (TestNoNewTimers' SITES has no bubble entry).
 - D6 "EVERY undo/redo step brings its mark into sight and flashes it."
 - D7 (2026-12-08) "Keep the dot, risk declared": a tab dirty with nothing to write keeps its dot across hot exit.
 - D8 (2026-12-08) "Draft + refuse on replies": outside changes are never steps; an act or move that would take out a
@@ -167,8 +171,8 @@ Discard's undo lost the marks, and hot exit and a Split View heir lost the redo 
   the older steps behind it.
 
 **Rows.** `tests/test_history.py` H1-H7, `tests/test_overlay.py` H8, `tests/test_undo_scripts.py` (the file side on
-1.23.10 and, with PDFPANE_MUTOOL_WIN, 1.28.5); savenet_probe rows 1620-1659 and 1598 (restored: 4.6's lines). Each
-revert of 12.2, R-bf (the redo's line) and R-bg..R-bo (the review's fixes) is one line in
+1.23.10 and, with PDFPANE_MUTOOL_WIN, 1.28.5); savenet_probe rows 1620-1660 and 1598 (restored: 4.6's lines). Each
+revert of 12.2, R-bf (the redo's line) and R-bg..R-bs (the review's fixes and his bubble decision) is one line in
 `~/.claude-scratch/pdfpane/undo-history/reverts.py`, run on a copy of the build; every one is red. The four this
 section first called unobservable each have an arm the review found (its rows 99101/99103/99108/99110): R-ax 1639
 "a removal, z before the read" (the window between the save's orphan and its read, while the file state is
@@ -205,6 +209,13 @@ down).
   1507 presses ctrl+z again (through every step to the saved mark).
 - F9: the "over unknown" refusal names the orphan's cause: ONE table, `history.ORPHAN_CAUSES`, for the orphan's
   console line and the refusal (the viewer's copy is that table).
+- N1 (the re-check, class 1): a pending relink whose page MOVED (another program inserted a page before it) said
+  "its page is gone": `orphan_causes` tested the shared "page" cause before the relink's. A relink's "page" is
+  "moved" ("its page is not the page it was removed from") in the console line and in a later step's "was not
+  written (...)". Row 1660, revert R-bs.
+- His bubble decision (D5 above): row 1654's arms "the bubble stays" (no action, 9 s and three poll ticks: still
+  shown), "a key", "a click", "a scroll" (each ends it), reverts R-bp (a timer again), R-bq (on_text_command leaves
+  it), R-br (the poll leaves it).
 
 **The build's calls (for him to overrule).** The cap measures the steps and the snapshot store (what dropping steps
 frees), not the whole dump: pending entries are the pending list's, and a dump they fill would otherwise cost every
