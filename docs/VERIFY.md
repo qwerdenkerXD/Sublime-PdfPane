@@ -919,6 +919,12 @@ Escape, and Split View with marks.
 - [ ] **Forward search while a build writes the PDF.** **Working:** no second tab
       left behind, and your cursor stays in the `.tex`.
 - [ ] **Report:** any frame of text before pages, on any route.
+- [ ] **Explorer's Open With with Sublime closed** (new, 2026-12-09, the cold start, PLAN "Cold start"). Close
+      Sublime. In Explorer, right click a PDF, *Open with* ▸ Sublime Text (or double-click one if PDFs open in
+      Sublime). **Working:** Sublime starts and shows the PDF as a PdfPane tab with its pages, the keyboard on it --
+      not as text, with no text frame you can read. Then the same with a session to restore (Sublime closed with a
+      few tabs open): the restored tabs come back as they were and the PDF opens as a PdfPane tab in front. Only you
+      can drive this: it goes through your own file association.
 
 ## 12. Copy ▸ Image — new, 2026-11-12
 

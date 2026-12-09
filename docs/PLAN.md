@@ -106,6 +106,152 @@ step in `flush_pending` (fixed), and five naming calls on views that have no
 file at all — the find diagnostics, the SyncTeX status, the extracted-text
 output and the two self-check views. Nothing else to do.
 
+## Cold start: a PDF Sublime read before PdfPane loaded is taken at the start's `on_init` (R-START)  *(built 2026-12-09, branch `coldstart-fix`)*
+
+**What and why.** His report (2026-12-09): a PDF opened by cold-starting Sublime -- Explorer's Open With, a
+double-click, `subl file.pdf` while Sublime is closed -- showed as a text view, never a PdfPane tab. Class 2. The rig
+(`~/.claude-scratch/pdfpane/coldstart/findings.md`, `verdicts.txt`): TEXT on every commit from a81a151 (the take-over)
+to 0da7103, 4215 and 4213; Sublime reads the command line's file before the plugin host loads, so no `on_load` ever
+comes, and the take-over's rule 1b refuses the start's replay of `on_new_buffer` (the take-over section's "the
+fallback takes them either way" was false for this route; corrected there). The design:
+`~/.claude-scratch/pdfpane/coldstart/design.md` rev 2.1 (rev 1 and 2 beside it as `design-1.md`, `design-2.md`; its
+attacks `attack-a.md` (states, on the rig) and `attack-b.md` (code fit), its narrow check `check-2.md`).
+
+**His decisions** (his words, 2026-12-09): **D0** "Take it over (Recommended)" -- a PDF opened while PdfPane was
+disabled is taken over at the next start. **D1** "Reuse the 'declined' mark (Recommended)" -- the mark of a view left
+as Sublime's on purpose is `pdf_pane_declined`.
+
+**The rule.** At Sublime's start only -- the generation was imported before `sublime_plugin.api_ready`
+(`_at_start`), and Sublime calls the listener's first `on_init(views)` -- every read PDF view in `views` runs
+`claim(view, "start")` (`start_claims`): one 0-delay post per view, the view in front of the active window first
+(the existing `_in_front(view, window)`), then the views in sight, then the rest in Sublime's order; rule 1b does not
+apply to "start". A later load (a reload, an off/on, an upgrade) imports with api_ready True, and Sublime's
+`on_init(module)` never reaches a listener of `PdfPane.core.pdfpane` anyway.
+- **Measured premises** (rig branch `coldstart-design` 571a22b; DIAG pin 1ce30c9, never landed): a custom view
+  setting on an unkeyed text PDF view survives a hot-exit restart and a hot_exit-off restart with
+  remember_open_files, 4215 and 4213; a Split View clone carries no custom setting at its birth; PdfPane's import
+  reads `api_ready=False` at every start, True at a reload; `on_init` comes once per start with every read view,
+  none at a reload; a restored dirty text view reads dirty at the import; Sublime restores no transient preview and no
+  clean view whose file vanished (attack A); the session file at the import is the exit's (knowable, rejected: it
+  cannot carry D0).
+- **`claim` at "start":** (1b) passes; (6) `adoptable` plus the file still there (`os.path.isfile`, C9); (7) another
+  tab shows the PDF: `open_at` only when the view is in front, else the view only closes on the next tick (no focus,
+  selection, window or wake moves; attack A's A1); (9) `take_over(..., restored=at == "start")`. Every other `at`
+  unchanged, except M1/M2's marks.
+- **The marks (D1).** M1: rule 4's auto-open-off leave declines the view (every `at`). M2: rule 8's reported
+  no-renderer leave declines it. M3: `carry_declined` in `on_activated`, before `preview_made_tab` -- an unkeyed PDF
+  view of a buffer another view of which is declined is declined too (Split View activates the clone before its
+  `on_clone`; a click into another group gives only `on_activated`).
+- **A taken tab keeps the take's failure rules until it lands.** `take_over` sets `pdf_pane_taken` (`V.TAKEN`) on the
+  new tab of every native take (`keys is None`); `Viewer._loaded` erases it at the first landing. `attach_taken(view,
+  password=None)` (today's `go`, reading path and window at the call) is the take's attach, its wake's (`_woken`) and
+  a rebuild's (`_attach_rebuilt`, for a marked tab in sight) -- no renderer: Sublime's view back, declined, the report
+  and the offer; a failed load: given back. An unseen start take sleeps (`attach(..., restored=True)`): no lookup, no
+  read until it is seen.
+- **A take's close wakes nothing.** `_our_close()` brackets `take_over`'s and `to_sublime`'s `view.close`
+  (`_closing_for_us`, saved and restored: closes nest); `on_activated` skips only `wake_buffer` inside it.
+- **What stays:** a restored PdfPane tab, Open as Text's view and its clones, a view left with auto-open off or for no
+  renderer, a given-back view (all declined), a dirty or scratch view, a clone pair; what is taken: the command
+  line's PDF, a view opened while PdfPane was off (D0), and every other unmarked, read, alone, clean PDF view (C7).
+
+**The designer's calls (his to overrule).**
+- **C3** A taken tab keeps the take's failure rules until it lands, by the view mark `pdf_pane_taken` read at the wake
+  and the rebuild (not "decide the sleep after the location answers": that still wakes a damaged file into a dead
+  kept tab and looks up every unseen location at the start). Set on every native take, live too.
+- **C7** Every unmarked, read, alone, clean PDF view at the start is taken, whatever left it unmarked: D0 covers a view
+  opened while PdfPane was off; the rest are the designer's -- a pair's survivor left by rule 6 "shared" with PdfPane
+  on (S14), a clean workspace copy left at a live open, a refused close's view, views left before this landed. He
+  should know: a view whose take failed because its close was refused is tried again at every start, its line
+  "could not take X over -- it stays Sublime's view" each time (X-TAKE-REFUSED: no route measured); a workspace copy
+  he edited as text (left dirty, later saved clean) is taken at the next start, its undo history with it.
+- **C8** "In front" = in front of the active window (`_in_front(view, window)`, on `V.front_view`), not "its window's
+  active view": attack A's two-window case moved the front window.
+- **C9** Rule 6 at "start" also needs the file (as `preview_made_tab` and `plain_view`): a clean view whose file went
+  between Sublime's read and the tick may hold the last copy of the bytes.
+- **C10** The close bracket covers `take_over`'s and `to_sublime`'s closes and skips only the wake. He should know: it
+  changes every take and give-back, not only the start's (Open in PdfPane on a declined view, a live native open, a
+  failed load's give-back): an asleep neighbour Sublime activates inside that close is no longer woken.
+- **C11** Claims ordered: in front, in sight, the rest.
+- **C12** M3 in `on_activated` only; no `on_clone` half (it would never find work).
+
+**The builder's calls (his to overrule).**
+- The harness models a start by its real route: `started()` = `reloads.restart()` with the harness's
+  `sublime_plugin.api_ready` False during the import (so `_at_start` is the import's own expression), then the
+  replay, `on_init` and their ticks -- not the design's `new_start()` plant that set the flag by hand. The harness's
+  `sublime_plugin.py` has `api_ready = True` (every probe models a host past its start).
+- Row 121 (g) as designed ("renamed while it slept: given back at the NEW name") cannot happen: a never-landed tab has
+  no identity record, so `follow_rename`'s one rule does not follow it; the row pins what does happen -- the tab is
+  kept saying the PDF is not there, and nothing reopens a gone name (attach's rule for a gone file).
+- The close bracket is a context manager (`with _our_close(): view.close(closed)`), so `view.close(closed)` stays
+  written inside both functions (the K2 and NO-LONE pins read it there).
+- A marked tab rebuilt in sight goes through `attach_taken`, whose `attach` is not `restored`: its landing does not
+  owe the find panel's half (`findui.viewer_ready(restored=False)`) -- the take's own landing never did either.
+
+**Declared, class 3.**
+- **X-START-OFF-CLONE:** a clone made while PdfPane was off of a declined view, whose original then closed, is taken
+  at the next start (M3 never ran for it).
+- **X-START-OLD:** views left before this landed with auto-open off or "no renderer" at a live open, and Open as
+  Text's clones whose original closed, carry no mark and are taken at the first start after it; a no-renderer one is
+  given back declined at that start (in sight) or at its wake (unseen), once. No users before 1.0: no migration.
+- **X-START-TWIN:** an unmarked view of a PDF that a PdfPane tab also shows closes at the start; when it was the view
+  in front, that tab comes to the front with the keyboard instead.
+- **X-START-UNDO:** a taken view's undo history (hot exit keeps it) goes with the view.
+- **X-START-HOST:** whether Sublime ever restarts a crashed plugin host mid-session is unknown; if it does, the new
+  host's start takes unmarked read PDF views as a start does.
+
+**In the session, D1 changes nothing: no in-session route reaches `claim` for a left view** (MEASURED 2026-12-09,
+both builds, n>=3, real menu routes, `~/.claude-scratch/pdfpane/revert-events/out/SUMMARY.txt`): a buffer Sublime read
+from its file -- a declined Open as Text PDF view included -- gets `on_revert` (Revert, Reopen with Encoding) or
+`on_reload` (a change on disk), never `on_load`; only a never-read `new_file` + `retarget` buffer (a PdfPane tab) gets
+`on_load` at its first read. So the older sublime-phantom-facts entries ("`on_load` on a live view for Revert, Reopen
+with Encoding"; "changed on disk Reload fires on_load, never on_reload") hold only for such PdfPane buffers, and the
+design's row 118 arm "auto-open on again, Revert -> stays Sublime's" is dropped (an unreal fixture). **Still to
+come:** the rig arms (R-20: 20 restored unmarked PDFs plus a command-line PDF, `on_init` -> the argument's tab and
+the longest tick under 2 s; an unseen take spawns no mutool until shown; A1-A3's arms on the build), after the build.
+His eye: VERIFY §11.
+
+**Rows** (`native_probe.py`, each red under its one-line revert: `~/.claude-scratch/pdfpane/coldstart/bin/reverts.py`,
+`rev1/summary.txt`, `rev2/summary.txt`). Plants: `start_init()` (every listener's `on_init` with the views not loading),
+`started(before_init=None)` (a host restart importing before api_ready, then the replay, `on_init`, the ticks),
+`clone_seen` (activation, then `on_clone`), `other_group_view`, `front_file`, `loading_view`, `not_a_pdf`.
+- **107** (rebuilt; its old start guarantee is replaced -- its old arms were unmarked views, which R-START takes): each
+  view left by its real route -- (a) auto-open off, (b) no renderer at its `on_load`, (c) Open as Text's clone after
+  its original closed, (d) a declined pair's surviving clone, (e) a dirty unmarked view, (f) a restored keyed tab: none
+  taken at the start, no read, no offer. Reverts 107a M1 out, 107b M2 out, 107c M3 out, 107d rule 6 skipped at
+  "start": each red.
+- **113** the cold start: taken, a PdfPane tab at its place, selected, the keyboard on it, no second read, the mark
+  gone once landed. Reverts 113a `on_init` does nothing, 113b 1b applied to "start".
+- **114** D0, out of sight: taken asleep, no load, the keyboard kept, the mark on it. Revert 114a the sleep branch out.
+- **115** the gate: (a) after a reload, `on_init` by hand takes nothing; (b) a second `on_init` takes nothing. Reverts
+  115a `_at_start = True`, 115b the flag not ended.
+- **117** M3: a declined view's Split View clone and other-group view declined; an unmarked view's and a keyed tab's
+  clone not. Revert 117a the call out of `on_activated`.
+- **118** M1/M2 at their leaves (tick and `on_load`; no renderer: not at the tick, at the reported `on_load`); a
+  refused close unmarked. Reverts M1 out, M2 out (107a/107b). No Revert arm: Sublime sends a read view no
+  `on_load` there (revert-events, measured).
+- **119** rule 7 at "start": (a) not in front -- the twin closes, keyboard, selection, the asleep tab untouched; (b)
+  in front -- the tab answers; (c) the tab in another window -- the front window and that tab's sleep untouched.
+  Revert 119a the in-front test out.
+- **120** C7/S14: a pair left "shared" at a live open, its original closed: the survivor taken at the start. Revert:
+  rule 6's shared leave declined too.
+- **121** the take's failure rules: a non-PDF `.pdf` taken asleep, shown -> given back declined (a) directly, (c)
+  after a second start, (d) after a reload; (b) "none" at the wake -> given back, the report, the offer; (e) in sight
+  at a later start's rebuild -> given back there; (f) a landed tab loses the mark; (g) renamed while asleep, never
+  landed -> kept saying it missing, nothing reopened. Reverts 121a `_woken` ignores the mark, 121b `_attach_rebuilt`
+  ignores it, 121c the erase at the landing out.
+- **122** the close bracket: (a) a take's, (b) `to_sublime`'s close activating an asleep neighbour: it stays asleep;
+  (c) a nested close keeps the bracket. Reverts 122a the flag test out, 122b reset to False.
+- **123** C9: the file gone before the tick: Sublime's. Revert: the `isfile` test out.
+- **124** C11: (a) the view in front first; (b) in sight before out of sight. Reverts 124a the sort out, 124b the
+  in-sight key out.
+- **boot_probe** (Sublime's real loader, both orders): `coldstart` -- a read PDF view before the first load is a
+  PdfPane tab after `on_api_ready` (revert: `on_init` removed -> red); `coldstart-reload`, `coldstart-offon` -- premise
+  pins, green both ways (the loader gives a later load no `on_init` for PdfPane's listener).
+- **test_wiring** `TestColdStart` W-1, W-2, W-4 ... W-10, and the updated pins: the rules' order (with "start"'s
+  file test, the in-front test, the `restored` take), M1/M2 before their returns, `attach_taken` reads the location,
+  `_attach_rebuilt` holds the rebuild's attach, the state table (`_at_start`, `_closing_for_us`), the one
+  `on_init` allowed in core.
+
 ## Declared 2026-12-09 (triage)  *(docs and one probe row, branch `declare-1209`)*
 
 **What this is.** The 2026-12-09 triage of the deferred items (`~/.claude-scratch/pdfpane/triage-1209/deferred.md`,
@@ -191,6 +337,7 @@ would be a belt with no trigger: not done.
 (the S4 line was fixed in 4b82f1e); X-EXIT-AGAIN, X-EXIT-GEOMETRY and the gate's D3 had tools run on "to their
 timeout" after the exit or a host death: no code enforces a timeout once the host is gone, and since R-READ-END the
 exit ends the readers among them.
+
 
 ## Print speed: printing stays as it is  *(his decision 2026-12-08; declared 2026-12-09, branch `cleanup-1209`)*
 
@@ -1299,7 +1446,8 @@ the prototype measured the take-over at 0.097 GB peak and page 1 in 1.31-1.37 s.
 - **`claim(view, at)` (2.2):** `open_natively`'s rules, in its order, for a view that may still read; `at` is
   "early", "load" (`open_natively`, the fallback at `on_load`), "promoted" (`preview_made_tab`). (1) not a PDF, a
   retired generation; a view not live or already taken (`_taken`). (1b) at "early" only a view that `is_loading()`
-  (R1/F1: the start's replay meets read views and leaves them). (2) keyed: never here (2.4). (3) a transient view is
+  (R1/F1: the start's replay meets read views and leaves them) -- R-START's `on_init` takes the ones nobody left on
+  purpose (section "Cold start", 2026-12-09). (2) keyed: never here (2.4). (3) a transient view is
   marked `pdf_pane_previewed` -- now at its tick too. (4) declined; auto-open off. (5) at "early", a buffer born
   inside a window command whose name holds `project` or `workspace` waits for its `on_load` (the bracket, R5/F2).
   (6) a loading view: alone on its buffer, not scratch, not dirty (the dirty test at the tick: tk-ws measured a
@@ -1375,8 +1523,12 @@ in `on_new_buffer`** -- there every route reads clean (the view is not placed ye
 **Open for the rig (after the build, the coordinator's):** scan500 opened natively (open_file and a side-bar click):
 peak private bytes within ~0.1 GB of the base, no hold over 2 s, page 1 in ~1.2-1.5 s; verify.pdf and pgfmanual.pdf
 time to page 1 not slower than master (median of 3); his eye on a side-bar click, a shift+click pair and the side-bar
-keyboard browse; round 2's R6 arm (tk-sb2's three cases plus an image sheet: the flag only while another view is in front). The implementer's call 7 (a late deactivation after the take) is answered: it comes inside the take's close (the review's row 205, the rig's rc-call7). Not driven: drag-and-drop from another program, `subl file.pdf` (INFERRED the same `on_new_buffer`;
-the fallback takes them either way).
+keyboard browse; round 2's R6 arm (tk-sb2's three cases plus an image sheet: the flag only while another view is in front). The implementer's call 7 (a late deactivation after the take) is answered: it comes inside the take's close (the review's row 205, the rig's rc-call7). Not driven: drag-and-drop from another program. `subl file.pdf`, Explorer's Open With and a double-click are
+two routes (coldstart rig 2026-12-09, `~/.claude-scratch/pdfpane/coldstart/findings.md`): with Sublime running, a
+live open (`on_new_buffer` while loading, taken at its tick; r-warm 4215 + 4213); with Sublime closed, the file is
+read BEFORE the plugin host loads -- no `on_load` ever, only the start's replay, which rule 1b leaves. The inference
+written here before, "INFERRED the same `on_new_buffer`; the fallback takes them either way", was false for the cold
+route (TEXT on every commit from a81a151); R-START takes it at the start's `on_init` (section "Cold start").
 
 **Rows** (`native_probe.py` 93-109, each red on de8d87c or a guard, green here, red under its revert:
 `~/.claude-scratch/pdfpane/takeover/work/reverts.py`, `reverts.out`, `reverts2.out`, `reverts3.out`; the base run
