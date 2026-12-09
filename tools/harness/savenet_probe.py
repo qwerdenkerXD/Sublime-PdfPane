@@ -26211,9 +26211,8 @@ def _(caller, route, order):
         mark(viewer)
         world_activate(view)
     if caller == "the link":
-        viewer.links_by_page[0] = [type("L", (), {
-            "target": None, "uri": "https://example.org",
-            "box": (72.0, 72.0, 200.0, 90.0)})()]
+        viewer.links_by_page[0] = [R.PageLink(
+            0, (72.0, 72.0, 200.0, 90.0), None, "https://example.org")]
         import webbrowser
         patched.append((webbrowser, "open", webbrowser.open))
         webbrowser.open = lambda uri, *_a, **_k: opened.append(uri)
