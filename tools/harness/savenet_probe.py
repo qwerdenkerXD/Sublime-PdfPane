@@ -24858,6 +24858,59 @@ def _(arm):
           repr((said[-250:], status, queued)))
 
 
+@row(1601, [("keep",), ("default",)])
+def _(mode):
+    """own_write_could_explain's date rule (PLAN 4615: /M moves only under
+    the default and "claim"). PdfPane's own edit of a note (t2) saved
+    "cannot tell", nothing of it landed, the panel open; then another
+    program writes the very text PdfPane sent (`own_sent`) and moves /M,
+    its author kept. "keep" with an author: PdfPane's write never moves
+    the date, so the change is another program's -- the no-offer line,
+    nothing written, no panel back. "default" (no author): PdfPane's write
+    does stamp /M, so the same change may be its own -- the offer (the
+    instrument could see an offer). Revert R-bv: the date test off (the
+    "keep" arm offers)."""
+    tag = "row 1601 (%s)" % mode
+    path = copy_of("own sent redated %s.pdf" % mode, SMALL)
+    with edit_mode(mode):
+        view, viewer = open_tab(path)
+        annots_ready(viewer)
+        key = made_with_text(viewer, view, "note", "t1")
+        next_second()
+        viewer.note_annotation(held(viewer, key), "t2")
+        open_note(view, viewer, held(viewer, key))
+        original = read(path)
+        with slow_save(timeout=1.5, grace=2.0, saved=6000,
+                       after_run=keep_original(original)):
+            first = console(lambda: (menu_save(view), run_for(1500)))
+        run_for(1500)
+        panel = list(viewer.open_panels.values())[-1]
+        flag = getattr(panel, "own_unconfirmed", None)
+        sent = getattr(panel, "own_sent", None)
+        base = held(viewer, key).record
+        foreign_edit(viewer, path, key, sent, "date")
+        now = held(viewer, key).record
+        said, status = panel_enter("t3")
+        back = PANELS.up is not None
+        after = in_file(path, key)
+    print("%s: first %r; flag %r; sent %r; record %r -> %r; console %r; "
+          "status %r; back %r; file %r"
+          % (tag, first[-80:], flag, sent, base, now, said[-200:],
+             status[-1:], back, after))
+    moved = (sent is not None and base[1] == now[1] and base[2] != now[2]
+             and savenet.note_text(after) == savenet.note_text(sent))
+    if mode == "keep":
+        ok = status == [REPLACED_LINE] and OWN_CAUSE not in said \
+            and not back and after != "t3"
+    else:
+        ok = says(status, OWN_LINE) and back
+    check("%s: PdfPane's sent text, re-dated: %s" % (
+        tag, "another program's under keep" if mode == "keep"
+        else "maybe its own under the default"),
+        "cannot tell" in first and flag is not None and moved and ok,
+        repr((flag, sent, base, now, said[-200:], status, back, after)))
+
+
 # The save's own lines (triage 1127 item 017): a sync line that tells him
 # to save an op ("ctrl+s to do it", "ctrl+s to keep it") goes when a save
 # writes that op, and stays when the save does not.

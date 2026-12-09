@@ -4613,7 +4613,9 @@ record (`same_record`) and then its text, and was wrong in four ways (rows red o
      the console*, nothing written;
    - the same, not unchanged, and not own -- or own, but a change PdfPane's write could not make
      (`own_write_could_explain`: the text, only to the text that write sent -- rev 3d; /M under the default and claim;
-     /T only under claim with an author, to that author) -- *PdfPane: that note was changed or replaced by another program -- your text is in the console*; the
+     /T only under claim with an author, to that author; the /M half pinned by savenet_probe 1601 since 2026-12-09: PdfPane's
+     sent text re-dated by another program is another program's under "keep" with an author, an offer under the
+     default; red on R-bv, the date test off) -- *PdfPane: that note was changed or replaced by another program -- your text is in the console*; the
      console says what it reads now (and its author, when it has one) and his text. **Nothing is written** (his
      decision 2026-11-26, "never offer to overwrite"), and no panel comes back;
    - the same, not unchanged, own and explainable: *PdfPane: that note was changed or replaced, maybe by PdfPane's own
