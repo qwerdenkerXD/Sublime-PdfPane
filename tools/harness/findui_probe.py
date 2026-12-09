@@ -4632,6 +4632,9 @@ class FakeView(sublime.ViewPhantoms):  # the buffer's phantoms (harness)
                                      is_transient=lambda: False)
     def is_valid(self): return True
     def window(self): return self._win
+    # A tab of no file, as every view answers file_name() (R-START's M3 runs
+    # at each activation and reads it).
+    def file_name(self): return None
     def settings(self): return self._s
     def size(self): return len(self._text)
     def substr(self, region): return self._text[region.a:region.b]

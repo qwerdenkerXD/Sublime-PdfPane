@@ -5829,7 +5829,8 @@ class Viewer:
         if taken is not None:
             # A taken tab that never landed: the take's failure rules
             # (R-START 2.4) -- given back, not kept.
-            woken = taken(self.view)
+            woken = taken(self.view,
+                          restored=self.restored and not by_him)
         else:
             woken = attach(self.view, on_error=_kept,
                            restored=self.restored and not by_him, sleep=False)
@@ -18515,7 +18516,7 @@ def _attach_rebuilt(view):
     will sleep, whose wake takes that route -- restored, _open_failed."""
     taken = _taken_attach(view)
     if taken is not None and not _sleeps(view):
-        return taken(view)
+        return taken(view, restored=True)
     return attach(view, on_error=_open_failed, restored=True)
 
 

@@ -554,8 +554,15 @@ def take_over(view, path, password=None, keys=None, restored=False):
             V._carried[new.id()] = carried
         if keys is None:
             # Until it lands, a failure gives it back -- after a wake, a
-            # restart or a reload too (R-START 2.4).
+            # restart or a reload too (R-START 2.4) -- and a rename is
+            # followed: the file's identity, as a landing records it, so
+            # follow_rename's one rule can follow a tab that never landed.
             new.settings().set(V.TAKEN, True)
+            try:
+                new.settings().set("pdf_pane_identity", savenet.identity_text(
+                    savenet.identity(os.stat(path))))
+            except OSError:
+                pass
         V.prepare_view(new, path)
         outcome[0] = new
         # 6. Place and restore.
@@ -584,7 +591,7 @@ def take_over(view, path, password=None, keys=None, restored=False):
     return new
 
 
-def attach_taken(view, password=None):
+def attach_taken(view, password=None, restored=False):
     """A taken tab's attach -- the native route's failure rules, at the
     take, at its wake, and at a rebuild until it has landed (V.TAKEN;
     viewer.py reaches it through the package): no renderer for its
@@ -592,8 +599,10 @@ def attach_taken(view, password=None):
     failed load -> given back (_adoption_failed). Path and window are read
     now, never held (a rename-follow or a Save As moves them). Its location
     has answered. `password`: the take's own (the entry's unlock), on the
-    take's route only; a wake or a rebuild uses the carry's. The Viewer, or
-    None."""
+    take's route only; a wake or a rebuild uses the carry's. `restored`:
+    the rebuild's and a wake's, as their own attach would pass it (its
+    landing owes the find panel's half). Never asleep here: the take's and
+    a wake's tab is seen, a rebuild's in sight. The Viewer, or None."""
     if not V.live(view):
         return None
     path = view.settings().get("pdf_pane_path")
@@ -604,7 +613,8 @@ def attach_taken(view, password=None):
         V.report_no_backend(path)
         offer_disable_auto_open(window, path)
         return None
-    return V.attach(view, password, on_error=_adoption_failed)
+    return V.attach(view, password, on_error=_adoption_failed,
+                    restored=restored, sleep=False)
 
 
 @contextlib.contextmanager

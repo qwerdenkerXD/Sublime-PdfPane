@@ -6066,7 +6066,8 @@ class TestColdStart(unittest.TestCase):
             "V.live(view)", "view.settings().get('pdf_pane_path')",
             "V.backend_for(path) is None", "_give_back(view, path",
             "V.report_no_backend(path)", "offer_disable_auto_open(",
-            "V.attach(view, password, on_error=_adoption_failed)")]
+            "V.attach(view, password, on_error=_adoption_failed, "
+            "restored=restored, sleep=False)")]
         self.assertEqual(at, sorted(at))
 
     def test_w7_the_close_bracket(self):
@@ -6083,8 +6084,20 @@ class TestColdStart(unittest.TestCase):
         self.assertIn("if not _closing_for_us:\n    V.wake_buffer(view, "
                       "'activated', by_him=True)", activated)
 
+    def test_w6b_the_take_records_the_identity(self):
+        """F3: a never-landed tab's rename is followed (follow_rename reads
+        pdf_pane_identity): the take records it with its mark."""
+        code = _code(self.PANE["take_over"])
+        self.assertLess(code.index("new.settings().set(V.TAKEN, True)"),
+                        code.index("'pdf_pane_identity'"))
+        self.assertIn("savenet.identity(os.stat(path))", code)
+
     def test_w8_a_taken_tab_wakes_and_rebuilds_by_the_take(self):
         woken = _code(self.VIEWER["Viewer._woken"])
+        self.assertIn("taken(self.view, restored=self.restored and "
+                      "(not by_him))", woken)
+        self.assertIn("taken(view, restored=True)",
+                      _code(self.VIEWER["_attach_rebuilt"]))
         self.assertLess(woken.index("_taken_attach(self.view)"),
                         woken.index("attach(self.view, on_error=_kept"))
         for name in ("_rebuild_one", "_rebuild_waited"):

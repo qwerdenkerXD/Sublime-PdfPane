@@ -5307,13 +5307,15 @@ def _():
     # with the report and the offer; (c) across a second start before it
     # was ever shown; (d) across a plugin reload; (e) a start with the tab
     # IN SIGHT at its rebuild: given back there, not closed by
-    # _open_failed; (f) a taken tab that landed loses the mark; (g) a PDF
-    # renamed while its never-landed tab sleeps: no identity recorded, so
-    # no follow (follow_rename's one rule) -- the tab says it missing, and
-    # nothing reopens a gone name. Reverts: 121a _woken ignores the mark
-    # (_kept) -> (a)-(d) dead kept tabs; 121b _attach_rebuilt ignores it ->
-    # (e) closed with no give-back; 121c the erase at the landing out ->
-    # (f) red.
+    # _open_failed; (f) a taken tab that landed loses the mark; (g) a
+    # '.pdf' renamed while its never-landed tab sleeps: followed (the take
+    # recorded its identity, follow_rename's one rule), its failure given
+    # back at the NEW name. (c) also: still asleep after the second start.
+    # Reverts: 121a _woken ignores the mark (_kept) -> (a)-(d) dead kept
+    # tabs; 121b _attach_rebuilt ignores it -> (e) closed with no
+    # give-back; 121c the erase at the landing out -> (f) red; 121d the
+    # take's identity record out -> (g) not followed, kept, nothing given
+    # back.
     def unseen_take(path):
         view = sublime_holds(path)
         front_file()
@@ -5335,6 +5337,9 @@ def _():
         asleep = new is not None and V.sleeping(V.for_view(new))
         if again == "start":
             started()
+            new = taken_tab(path)
+            asleep = asleep and new is not None \
+                and V.sleeping(V.for_view(new))
         elif again == "reload":
             reloaded(121, "vouched", "314")
         new = taken_tab(path)
@@ -5394,7 +5399,7 @@ def _():
           and not new.settings().get(V.TAKEN),
           repr(new and new.settings().get(V.TAKEN)))
     fresh()
-    path = copy_of("renamed asleep.pdf")
+    path = not_a_pdf("renamed asleep.pdf")
     unseen_take(path)
     started()
     new = taken_tab(path)
@@ -5402,14 +5407,85 @@ def _():
     os.rename(path, moved)
     new.buf.name = moved            # Sublime's rename_file retargets it
     del OPENED[:]
+    back = shown(new, moved) if new is not None else None
+    check("row 121 (g) renamed while it slept, never landed: followed by "
+          "its identity, its failure given back at the new name",
+          back is not None and new.closed and OPENED == [moved],
+          repr((new and new.closed, OPENED, new and new.status)))
+
+
+@row(125)
+def _():
+    # F2: a taken tab's attach owes the find panel's half as the route's
+    # own attach would: (a) rebuilt in sight at a later start -> its Viewer
+    # restored; (b) woken by his activation -> not restored (by_him).
+    # Revert: 125a attach_taken drops `restored` -> (a) not restored.
+    def unseen(path):
+        view = sublime_holds(path)
+        front_file()
+        return view
+    fresh()
+    path = copy_of("rebuilt in sight.pdf")
+    unseen(path)
+    started()
+    new = taken_tab(path)
+    select(WIN, new)
+    WIN.active = new
+    started()
+    viewer = V.for_view(new) if new is not None else None
+    check("row 125 (a) rebuilt in sight before it landed: restored (the find "
+          "panel's half owed)", viewer is not None
+          and not V.sleeping(viewer) and viewer.restored is True,
+          repr((viewer, viewer and viewer.restored)))
+    fresh()
+    path = copy_of("woken by him.pdf")
+    unseen(path)
+    started()
+    new = taken_tab(path)
     select(WIN, new)
     activate(new)
-    run_for(1500)
-    check("row 121 (g) renamed while it slept, never landed: not followed "
-          "(no identity), kept saying it missing, nothing reopened",
-          not new.closed and not OPENED and V.for_view(new) is None
-          and new.settings().get("pdf_pane_path") == path,
-          repr((new.closed, OPENED, new.status)))
+    viewer = V.for_view(new) if new is not None else None
+    check("row 125 (b) woken by his activation: not restored",
+          viewer is not None and not V.sleeping(viewer)
+          and viewer.restored is False,
+          repr((viewer, viewer and viewer.restored)))
+
+
+@row(126)
+def _():
+    # Behaviour pins for the review's surviving mutants: (a) the keyed take
+    # (loaded_keyed's, with its keys) carries no take mark (M3); (b) a LIVE
+    # native take out of sight loads at once -- only the start's takes
+    # sleep (M9). Reverts: the mark set for the keyed take too -> (a) red;
+    # every take restored -> (b) asleep, red.
+    fresh()
+    path, view = keyed_read("keyed take unmarked.pdf")
+    select(WIN, view)
+    WIN.active = view
+    L.on_load(view)
+    tabs = tabs_of(path)
+    new = tabs[0] if tabs else None
+    check("row 126 (a) the keyed take: no take mark on its new tab",
+          new is not None and new is not view
+          and new.settings().get(V.TAKEN) is None,
+          repr((new, new and new.settings().get(V.TAKEN))))
+    sublime.drain()
+    run_for(300)
+    fresh()
+    front = front_file()
+    path, view, data = loading_view("live out of sight.pdf")
+    select(WIN, front)
+    WIN.active = KEYBOARD[0] = front
+    sublime.drain()                     # the tick takes it
+    new = taken_tab(path)
+    viewer = V.for_view(new) if new is not None else None
+    check("row 126 (b) a live take out of sight: loading at once, not asleep",
+          new is not None and view.closed and viewer is not None
+          and not V.sleeping(viewer) and new.id() in STARTS,
+          repr((new, view.closed, viewer and V.sleeping(viewer), STARTS)))
+    if new is not None:
+        wait_for(lambda: loaded(new))
+    run_for(300)
 
 
 @row(122)
