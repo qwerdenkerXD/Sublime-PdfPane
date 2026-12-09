@@ -22204,17 +22204,13 @@ def shutdown():
     generation is retired (host.retired, G-1''): from here no timer, worker
     delivery or panel answer of it runs its code -- so the lines whose
     clears are its timers and answers go here too: the forward lines, then,
-    once the Viewers are closed, the sync lines (sync_erase_all). And no
-    command of it: after a reload started from Python Sublime still runs
-    its instances, which say STALE from here (F2, stop_commands)."""
+    once the Viewers are closed, the sync lines (sync_erase_all). Its
+    commands are stopped at an unload only (stop_commands): a start that
+    raised was no reload."""
     findui = getattr(_package, "findui", None)
     if findui is not None:
         findui.release_all()
     sublime.retired = True
-    try:
-        sublime.stop_commands(_commands())
-    except Exception:
-        traceback.print_exc()
     # The forward lines still standing on .tex views: their clears never
     # run once retired.
     try:
@@ -22236,14 +22232,22 @@ def shutdown():
     save_places()
 
 
-def _commands():
-    """This generation's command classes (core.plugins(), its listeners
-    left out)."""
-    bases = tuple(getattr(sublime_plugin, name) for name in (
-        "ApplicationCommand", "WindowCommand", "TextCommand")
-        if hasattr(sublime_plugin, name))
-    return [cls for cls in _package.plugins().values()
-            if issubclass(cls, bases)]
+def stop_commands():
+    """plugin_unloaded, after shutdown (F2): every command class of this
+    generation (core.plugins(), its listeners left out) does nothing from
+    here and says STALE (host.stop_commands). After a reload started from
+    Python Sublime still runs these instances (M2); after its own reload,
+    a disable or an upgrade it runs new ones, and this changes nothing.
+    Not at a start that raised (boot.py's shutdown there): STALE says
+    "reloaded", which it was not. Never raises."""
+    try:
+        bases = tuple(getattr(sublime_plugin, name) for name in (
+            "ApplicationCommand", "WindowCommand", "TextCommand")
+            if hasattr(sublime_plugin, name))
+        sublime.stop_commands([cls for cls in _package.plugins().values()
+                               if issubclass(cls, bases)])
+    except Exception:
+        traceback.print_exc()
 
 
 def sync_erase_all():

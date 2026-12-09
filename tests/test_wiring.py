@@ -4101,6 +4101,20 @@ class TestTheRetiredGeneration(unittest.TestCase):
         release = _code(_defs(_tree("findui.py"))["release_all"])
         self.assertIn("try:", release)
 
+    def test_the_commands_stop_at_an_unload_only(self):
+        """F2: Sublime still runs a Python-side reload's old command
+        instances (M2), so the unload stops this generation's commands
+        (STALE), after shutdown; a start that raised, which boot.py
+        stops with shutdown alone, was no reload and says no STALE."""
+        unload = _code(self.PDFPANE["plugin_unloaded"])
+        self.assertLess(unload.index("V.shutdown()"),
+                        unload.index("V.stop_commands()"))
+        self.assertNotIn("stop_commands", _code(self.VIEWER["shutdown"]))
+        self.assertNotIn("stop_commands", _read("boot.py"))
+        stop = _code(self.VIEWER["stop_commands"])
+        self.assertIn("_package.plugins()", stop)
+        self.assertIn("sublime.stop_commands(", stop)
+
     def test_the_makers_make_nothing_once_retired(self):
         """G-1'': the belt under host.py, for a direct call."""
         for name in ("attach", "adopt", "_open_pdf", "Viewer.start"):

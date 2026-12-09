@@ -112,7 +112,8 @@ def _stale_run(*_args, **_kwargs):
 
 def stop_commands(classes):
     """Each command class of `classes`, of a generation that has stopped
-    (viewer.shutdown): its run does nothing from now on and says STALE.
+    (viewer.stop_commands, at its unload): its run does nothing from now
+    on and says STALE.
     The instances Sublime still holds after a reload started from Python
     are of these classes, so their next run is this one; a run already
     under way (a box of its still up) goes on, and stops at the box

@@ -9450,6 +9450,9 @@ def plugin_unloaded():
     # what the Viewers' close tells it now.
     matches.shutdown()
     V.shutdown()
+    # Sublime may still run this generation's commands (a reload started
+    # from Python, M2): from here each says STALE and does nothing (F2).
+    V.stop_commands()
     # The self-check's own probe phantoms, which outlive the report tab.
     try:
         selfcheck.forget_phantoms()
