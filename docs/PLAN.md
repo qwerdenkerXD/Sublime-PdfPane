@@ -184,6 +184,9 @@ apply to "start". A later load (a reload, an off/on, an upgrade) imports with ap
   kept saying the PDF is not there, and nothing reopens a gone name (attach's rule for a gone file).
 - The close bracket is a context manager (`with _our_close(): view.close(closed)`), so `view.close(closed)` stays
   written inside both functions (the K2 and NO-LONE pins read it there).
+- `carry_declined` runs inside a try that prints a raise and lets the activation go on (as `adopt_survivor`): it runs
+  at every activation before the find panel's record, and findui_probe's widget fakes (no `file_name`) showed a raise
+  there would cost `on_activated` its tail.
 - A marked tab rebuilt in sight goes through `attach_taken`, whose `attach` is not `restored`: its landing does not
   owe the find panel's half (`findui.viewer_ready(restored=False)`) -- the take's own landing never did either.
 
