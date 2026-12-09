@@ -7751,8 +7751,12 @@ def _():
           "up=%s status=%r" % (PANELS.up is not None, STATUS[-1:]))
 
 
-@row(12081, [("in the file",), ("removed by another program",)])
+@row(12081, [("in the file",), ("removed by another program",),
+             ("the read fails",), ("the reload fails, same file",),
+             ("the reload fails, changed file",)])
 def _(case):
+    if case.startswith("the re"):
+        return _enter_after_a_failure(case)
     # R40 cause 2 (the triage of 2026-12-08, class 1): the note panel open
     # on a saved note N, PdfPane: Reload, then Enter before the marks are
     # read again -- in the reload (its load held) and after it lands (its
@@ -7836,6 +7840,142 @@ def _(case):
                       "the console" in m for m in STATUS),
               "up=%s pending=%r status=%r" % (
                   PANELS.up is not None, ops(viewer), STATUS[-1:]))
+
+
+def _failed_reload(view, viewer, path, changed):
+    """PdfPane: Reload whose read of the file fails (the geometry run
+    raises): the same file (the claim kept), or one rewritten meanwhile
+    (`changed`). Its marks were dropped, and no annotations read starts."""
+    BACKEND.geometry_fails = True
+    try:
+        if changed:
+            rewritten(path)
+        reloaded = reload_tab(view)
+        wait_for(lambda: viewer.disk[0] != "reloading")
+        run_for(1500)
+    finally:
+        BACKEND.geometry_fails = False
+    return reloaded
+
+
+def _enter_after_a_failure(case):
+    """Row 12081's failure arms (the review of e6965430, F1/F2): the panel
+    open on saved note N, then the annotations read fails after a Reload,
+    or the Reload itself fails (no read follows). Enter is not held -- no
+    read is coming -- and never says "removed or hidden" of a note the
+    marks were not read for: "<name>'s marks could not be read -- your
+    text is in the console; Reload reads them again", his text in the
+    console, no panel back, nothing queued. Twice, a tick apart: never
+    "has not finished loading". After a Reload that reads, the panel on N
+    edits it. Reverts: `marks_unread` counting "absent" as a read coming
+    (the failed reloads held); counting "failed" (the failed read held);
+    the commit's "read failed" branch removed ("removed or hidden")."""
+    reset()
+    path = copy_of("enter after %s.pdf" % case.replace(",", ""), SMALL)
+    saved_notes(path, ["N"])
+    view, viewer = open_tab(path)
+    annots_ready(viewer)
+    open_note(view, viewer, record_of(viewer, "N"))
+    name = os.path.basename(path)
+    typed = "typed after %s" % case
+    if case == "the read fails":
+        def failing(*args, **kwargs):
+            raise R.RendererError("the annotations read failed (the probe)")
+        BACKEND.annotations = failing
+        try:
+            reloaded = reload_tab(view)
+            wait_for(lambda: viewer.annots_state == "failed")
+            run_for(500)
+        finally:
+            del BACKEND.annotations
+    else:
+        reloaded = _failed_reload(view, viewer, path, "changed" in case)
+    state = (viewer.disk[0], viewer.layout is not None,
+             viewer.marks_verified, viewer.annots_state)
+    del STATUS[:]
+    said = console(lambda: (PANELS.answer(typed), sublime.drain()))
+    told = list(STATUS)
+    run_for(1500)
+    line_said = ("PdfPane: %s's marks could not be read -- your text is in "
+                 "the console; Reload reads them again" % name)
+    check("row 12081 (%s): no read is coming -- Enter is not held, and says "
+          "the marks could not be read, never \"removed or hidden\"; his "
+          "text in the console, no panel back, nothing queued [reverts: "
+          "marks_unread counts \"absent\" / \"failed\"; the commit's "
+          "\"read failed\" branch removed]" % case,
+          reloaded and not state[2] and told == [line_said]
+          and json.dumps(typed) in said and PANELS.up is None
+          and not viewer.pending,
+          repr((state, told, said[-200:], PANELS.up is not None)))
+    reload_tab(view)
+    read = wait_for(lambda: viewer.marks_verified)
+    run_for(500)
+    open_note(view, viewer, record_of(viewer, "N"))
+    del STATUS[:]
+    PANELS.answer("after a Reload that reads")
+    sublime.drain()
+    got = [(m.op, m.text) for m in viewer.pending]
+    check("row 12081 (%s): a Reload that reads, then the panel on N: the "
+          "edit lands" % case,
+          read and got == [("note", "after a Reload that reads")],
+          repr((got, STATUS[-1:])))
+
+
+@row(12083, [("the read held",), ("the reload fails, same file",),
+             ("the reload fails, changed file",)])
+def _(case):
+    # The review of e6965430, F1b: ctrl+z of a saved mark's addition (a
+    # write to a written mark) while the marks are not read. While a read
+    # is coming (held): "still being read -- undo again in a moment", as
+    # before. After a Reload that failed no read comes: "could not be read
+    # -- not undone; Reload reads them again", never the "in a moment"
+    # that waits for ever. Revert: `_unverified` answers "reading" when no
+    # read is coming (the failed arms read "still being read").
+    reset()
+    path = copy_of("undo unread %s.pdf" % case.replace(",", ""), SMALL)
+    view, viewer = open_tab(path)
+    annots_ready(viewer)
+    mark(viewer)
+    ctrl_s(view)
+    run_for(1500)
+    annots_ready(viewer)
+    name = os.path.basename(path)
+    written = annots(path)
+    gate = threading.Event()
+    if case == "the read held":
+        def held(*args, **kwargs):
+            gate.wait(30)
+            return REAL.annotations(*args, **kwargs)
+        BACKEND.annotations = held
+        try:
+            reload_tab(view)
+            wait_for(lambda: viewer.disk[0] != "reloading")
+            run_for(300)
+            del STATUS[:]
+            P.PdfPaneUndoMarkCommand(view).run(None)
+            told = list(STATUS)
+        finally:
+            gate.set()
+            del BACKEND.annotations
+        want = "PdfPane: %s's marks are still being read" % name
+    else:
+        _failed_reload(view, viewer, path, "changed" in case)
+        del STATUS[:]
+        P.PdfPaneUndoMarkCommand(view).run(None)
+        told = list(STATUS)
+        want = V.history.refusal_line(V.history.UNDO, V.history.Refusal(
+            "read failed"), "Highlight", name)
+    check("row 12083 (%s): ctrl+z of a saved mark's addition, the marks "
+          "not read: %s; nothing pending, the file's mark kept [revert: "
+          "_unverified answers \"reading\" with no read coming]"
+          % (case, "\"still being read\"" if case == "the read held"
+             else "\"could not be read\", never \"in a moment\""),
+          ("still being read" in want) == (case == "the read held")
+          and any(m.startswith(want) for m in told)
+          and not any("in a moment" in m for m in told
+                      if case != "the read held")
+          and not viewer.pending and annots(path) == written,
+          repr((told, viewer.annots_state, viewer.disk[0])))
 
 
 # ----------------------------------- the note's commit (step 10; part B)

@@ -7742,6 +7742,16 @@ class PdfPaneNoteHereCommand(PdfPaneBase):
                 return sublime.status_message(
                     "PdfPane: that note was moved, recoloured or replaced "
                     "by another program -- your text is in the console")
+            if mark is None and now._unverified() == "read failed":
+                # The marks were not read for this version and no read is
+                # coming (a Reload or its annotations read failed): resolve
+                # found nothing it could have found, so no word on the
+                # note -- the history's "read failed" words.
+                said = "PdfPane: %s's marks could not be read" % name
+                print("%s -- your text: %s" % (said, json.dumps(text)))
+                return sublime.status_message(
+                    "%s -- your text is in the console; Reload reads them "
+                    "again" % said)
             if mark is None:
                 # Removed (by anyone, or marked for removal) or hidden --
                 # resolve cannot tell which, so the line names both.

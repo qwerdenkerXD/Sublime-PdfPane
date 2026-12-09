@@ -11962,27 +11962,31 @@ class Viewer:
         return out
 
     def _unverified(self):
-        """Why the marks are not verified (5.1), or None: "reading", "read
-        failed", "no tool", "password wait"."""
+        """Why the marks are not verified (5.1), or None: "reading" (a read
+        is coming, marks_unread), "read failed" -- the read failed, or none
+        is coming: a Reload whose read of the file failed dropped them and
+        starts none (_reloaded) -- "no tool", "password wait"."""
         if self.marks_verified:
             return None
         if self.password_wanted():
             return "password wait"
         state = self.annots_state
-        if state == "failed":
-            return "read failed"
         if state == "unsupported":
             return "no tool"
-        return "reading"
+        if self.marks_unread():
+            return "reading"
+        return "read failed"
 
     def marks_unread(self):
-        """Are this version's marks still to be read (R40 cause 2)? A
-        reload under way, or its annotations read not landed yet (5.1's
-        "reading"): `resolve` finds no saved mark then, though the file
-        holds it. A read that failed, no tool or a password wait is not
-        this -- no read is coming."""
-        return (self.disk[0] == declined.RELOADING
-                or self._unverified() == "reading")
+        """Is a read of this version's marks coming (R40 cause 2)? A reload
+        under way -- its _drop_text left `annots_state` "absent" until the
+        landing starts the read, so RELOADING is asked by itself -- or the
+        read under way ("reading"): `resolve` finds no saved mark then,
+        though the file holds it. Not after a read that failed, nor after
+        a Reload that failed (no read starts), no tool or a password wait."""
+        return not self.marks_verified and (
+            self.disk[0] == declined.RELOADING
+            or self.annots_state == "reading")
 
     def password_wanted(self):
         """Waiting for a password: the load found the file locked."""

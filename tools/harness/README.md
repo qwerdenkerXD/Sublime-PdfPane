@@ -570,7 +570,10 @@ job in flight — that is how the links race above was reproduced.
   listed in that PLAN entry. Row 12081 is Enter right after PdfPane:
   Reload (R40 cause 2): in the reload and before its marks are read
   again, "has not finished loading" and the panel back; once read, the
-  edit, or "removed or hidden" for a note another program removed.
+  edit, or "removed or hidden" for a note another program removed. Its
+  failure arms, and row 12083 (ctrl+z): with no read coming -- the
+  annotations read or the Reload failed -- nothing is held, and the line
+  is "<name>'s marks could not be read ...; Reload reads them again".
 
   Rows 9201, 9203-9210, 9302-9304 and 9306 are which annotations are
   marks and the locks the file sets (docs/PLAN.md "Which annotations are

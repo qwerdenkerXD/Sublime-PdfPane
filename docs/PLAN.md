@@ -9900,7 +9900,17 @@ edit that `resolve` cannot find on a Viewer that is reloading or whose marks are
 with his text; once the read lands Enter edits the note, and a note really gone says "removed or hidden". A new note,
 and an edit of a pending addition (it resolves from the list), are not held back. Row 12081 (savenet_probe; revert:
 the condition removed, red with "removed or hidden"); reopen_tool_probe R7 holds the pending addition's edit (red
-when every edit is held back). Live check: VERIFY §10b,
+when every edit is held back). **The review of e6965430 (F1, F1b):** held only while a read is really coming --
+`marks_unread` is RELOADING (its `_drop_text` leaves the state "absent" until the landing starts the read) or
+`annots_state` "reading"; a Reload whose read of the file failed starts no read, and the hold had waited for ever.
+With no read coming, `_unverified` answers "read failed" (it answered "reading": the history's "still being read --
+undo again in a moment" waited for ever too, on master as well), and Enter on a note resolve cannot find says the
+history's words, *<name>'s marks could not be read -- your text is in the console; Reload reads them again*, never
+"removed or hidden" (a guess there, on master too). Rows 12081's failure arms (the annotations read fails; the
+Reload fails, same file and changed file) and 12083 (ctrl+z of a saved mark's addition: held read, failed
+Reloads); reverts: "absent" or "failed" counted as coming, the commit's "read failed" branch removed, `_unverified`
+answering "reading", the RELOADING half dropped -- each red. A read dropped and re-armed while a build writes the
+file ("absent", `rearm`) counts as not coming: "could not be read" until the edge into `claimed` reads it. Live check: VERIFY §10b,
 *Enter right after Reload*. Record: `~/.claude-scratch/pdfpane/triage-1208/findings.md` (b) (tri-b
 20261208-215328, -220517); the vfy run: `~/.claude-scratch/pdfpane/vfy-rig/answers.md`, R40.
 
