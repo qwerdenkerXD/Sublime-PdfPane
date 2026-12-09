@@ -688,7 +688,7 @@ def _sweep_one(folder, own=None, nt=None):
                 continue
             for page in pages:
                 _unlink_gone(os.path.join(path, page))
-            os.rmdir(path)
+            _rmdir_gone(path)
         # The lock file last, by printout's own order. On POSIX it is
         # unlinked while still held, as remove_dead_lock does, and never
         # let go and taken again: a fork in flight anywhere in this process
@@ -727,7 +727,10 @@ def _ours(path, entry):
     of the owner removing its script-*.js as its call ends (renderer's
     _run_js). Nothing is left of it to keep the folder for, so it counts as
     ours, with nothing to remove; read as a stranger, it kept the folder
-    and its owner.lock (class 3, 2026-12-09)."""
+    and its owner.lock (class 3, 2026-12-09). The same for a page folder a
+    worker's _rmtree removes before its listing, and for a page gone before
+    its lstat: left out of the pages, never removed (a name made again at
+    that path is not ours to take)."""
     try:
         st = os.lstat(path)
     except FileNotFoundError:
@@ -741,13 +744,22 @@ def _ours(path, entry):
     if not (kinds and printout.real_dir(st)):
         return None
     try:
-        pages = os.listdir(path)
-        for page in pages:
-            if not (kinds[0].match(page) and stat.S_ISREG(
-                    os.lstat(os.path.join(path, page)).st_mode)):
-                return None
+        listed = os.listdir(path)
+    except FileNotFoundError:
+        return _VANISHED
     except OSError:
         return None
+    pages = []
+    for page in listed:
+        try:
+            page_st = os.lstat(os.path.join(path, page))
+        except FileNotFoundError:
+            continue                    # gone since the listing
+        except OSError:
+            return None
+        if not (kinds[0].match(page) and stat.S_ISREG(page_st.st_mode)):
+            return None
+        pages.append(page)
     return path, pages
 
 
@@ -755,6 +767,15 @@ def _unlink_gone(path):
     """Unlink `path`; one already gone counts as removed."""
     try:
         os.unlink(path)
+    except FileNotFoundError:
+        pass
+
+
+def _rmdir_gone(path):
+    """Remove the folder `path`; one already gone (a worker's _rmtree came
+    first) counts as removed."""
+    try:
+        os.rmdir(path)
     except FileNotFoundError:
         pass
 

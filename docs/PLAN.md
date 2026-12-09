@@ -6578,7 +6578,13 @@ folder and its `lstat` of the entry, `_ours` read the FileNotFoundError as a str
 its `owner.lock`. A vanished entry now counts as ours, with nothing to remove (`_VANISHED`); any other `lstat` error
 still keeps the folder. Row: `test_a_script_removed_between_listing_and_lstat_counts_as_ours` (the owner's sweep, a dead
 folder's, and a stranger beside the vanished script still keeping its folder), red on its revert (`_VANISHED` →
-`None`). It was the gate's occasional "route_default 6" (1 gate in 13): scroll_probe's child left
+`None`). Its three siblings, the same kind (the coordinator's go, 2026-12-09): a tint, scan or copy folder a worker's
+`_rmtree` removes between the sweep's lstat and its listing (`_VANISHED`), a page gone before its lstat (left out of the
+pages, never removed; checked before its name now, as the top level is), and the sweep's `rmdir` of a page folder already
+gone (`_rmdir_gone`). Rows `test_a_page_folder_removed_before_its_listing_counts_as_ours`,
+`test_a_page_removed_before_its_lstat_counts_as_ours`, `test_a_page_folder_already_gone_at_its_rmdir_counts_as_removed`,
+each red on its revert (the listing's `_VANISHED` → `None`; the page's `continue` → `return None`; `_rmdir_gone` →
+`os.rmdir`). It was the gate's occasional "route_default 6" (1 gate in 13): scroll_probe's child left
 `pdfpane-mutool-*/owner.lock`. Not seen in 21 plain runs of route_default on master; with the window widened (a
 0.2 s sleep after the listing, evidence only, `~/.claude-scratch/pdfpane/cleanup-1209/evidence/amp.txt`) master left exactly
 that in 3 of 3 runs, the fix nothing in 3 of 3.

@@ -2910,6 +2910,52 @@ print(len(pids), *outcome(pids[0]), flush=True)
         self.assertEqual(self.left(), {"pdfpane-mutool-keptby00": sorted([
             renderer.SCRATCH_LOCK, "notes.txt"])})
 
+    def fake_os(self, name, fake):
+        """os.`name` replaced by fake(real, *args) for this test."""
+        real = getattr(os, name)
+        setattr(os, name, lambda *args: fake(real, *args))
+        self.addCleanup(setattr, os, name, real)
+
+    def test_a_page_folder_removed_before_its_listing_counts_as_ours(self):
+        """The same race, one level down (2026-12-09): a worker's _rmtree
+        takes a tint folder between the sweep's lstat of it and its listing.
+        The dead folder goes whole."""
+        dead = self.dead_folder(entries=["tint-abcd1234/p1.png",
+                                         "script-abcd1234.js"])
+        tint = os.path.join(dead, "tint-abcd1234")
+
+        def removed_first(real, path):
+            if path == tint and os.path.isdir(tint):
+                shutil.rmtree(tint)         # the worker, just before
+            return real(path)
+        self.fake_os("listdir", removed_first)
+        renderer.sweep_scratch(self.tmp)
+        self.assertEqual(self.left(), {})
+
+    def test_a_page_removed_before_its_lstat_counts_as_ours(self):
+        """A page of a tint folder gone between the folder's listing and
+        the page's lstat: left out, the rest removed, the folder goes."""
+        dead = self.dead_folder(entries=["tint-abcd1234/p1.png",
+                                         "tint-abcd1234/p12.png"])
+        tint = os.path.join(dead, "tint-abcd1234")
+        self.gone_after_listing(tint, os.path.join(tint, "p1.png"))
+        renderer.sweep_scratch(self.tmp)
+        self.assertEqual(self.left(), {})
+
+    def test_a_page_folder_already_gone_at_its_rmdir_counts_as_removed(self):
+        """The sweep emptied a tint folder and a worker's _rmtree removed it
+        before the sweep's own rmdir: removed, and the dead folder goes."""
+        dead = self.dead_folder(entries=["tint-abcd1234/p1.png"])
+        tint = os.path.join(dead, "tint-abcd1234")
+
+        def removed_first(real, path):
+            if path == tint and os.path.isdir(tint):
+                real(tint)                  # the worker, just before
+            return real(path)
+        self.fake_os("rmdir", removed_first)
+        renderer.sweep_scratch(self.tmp)
+        self.assertEqual(self.left(), {})
+
     def test_a_live_folder_is_never_swept(self):
         folder, held = renderer._hold_scratch(self.tmp)
         self.addCleanup(held.close)
