@@ -106,6 +106,66 @@ step in `flush_pending` (fixed), and five naming calls on views that have no
 file at all — the find diagnostics, the SyncTeX status, the extracted-text
 output and the two self-check views. Nothing else to do.
 
+## A reload inside our box: the old generation stops at the box, its commands say so (F2)  *(built 2026-12-09, branch `modal-retired`)*
+
+**What and why.** The plugin-reload review's F2 (2026-11-27, its row 9957; "A sync line goes with the generation that
+said it", below): a reload nested in Discard's box, answered Discard, let the old generation say "discarded 1 unsaved
+change(s)" while the new Viewer still held the op. Class 1 (a lying message). **His decision** (2026-12-09): "Fix it
+anyway (Recommended)".
+
+**The rig** (dev rig branch `f2-modal` 42702fd, 4215 and 4213, one or two runs per arm per build;
+`~/.claude-scratch/pdfpane/f2-modal/README.txt`, `logs/summary.txt`, `runs/*/f2.txt`):
+- Sublime's own reloads wait for our box (Discard's or the link's): boot.py touched or edited, or PdfPane turned off
+  (`ignored_packages`), inside the box, reloaded or unloaded 116-189 ms after the box returned (13 runs); turned off
+  and on again with both writes inside the box, it reloaded not at all.
+- A main-thread `set_timeout` callback fires inside the box (a `set_timeout_async` one only after it). So a plugin that
+  calls `sublime_plugin.reload_plugin` from a main-thread timer -- a reloader package -- reloads PdfPane while the box
+  is up: the timer arm, both builds, the stack showing `pdfpane_modal` and `ok_cancel_dialog` under `reload_plugin`.
+  After the box the old Discard said "discarded 1 unsaved change(s) -- ctrl+z brings back what still fits verify.pdf"
+  while the new generation's Viewer held the pending mark and the tab stayed dirty.
+- **The second false line:** the next ctrl+s said "PdfPane: verify.pdf is not open in this tab -- your 1 mark is kept
+  in it; PdfPane: Reload tries again" (its `pdfpane_save` status), 50-58 ms after the probe had read a Viewer for the
+  tab through the live generation's `for_view` (both builds). **Its cause, a separate one:** a reload started from
+  Python is followed by no `create_*_commands`, so Sublime still runs the old generation's command instances (M2, rig
+  2026-10-18, 5/5, 4213: "the palette, keys and menus keep the stopped generation's instances"). ctrl+s ran the old
+  `PdfPaneRefuseSaveCommand`, whose `VIEWERS` shutdown had emptied: `_not_ready` said "not open" and wrote its reason
+  into the view's settings. That the old class ran is inferred (the line, a live Viewer beside it, M2), not seen on
+  the rig; row 1662 reproduces the exact line and its reason with `stop_commands` reverted. It needs no box: any reload
+  started from Python leaves the old commands.
+
+**The fix.**
+- `pdfpane_modal` (the one place every PdfPane box goes through): when the generation is retired at the box's return
+  (`sublime.retired`, set by `shutdown`), no `answer` is called, nothing is released (`release_asks`) or retried
+  (`retry_boxes`), and it returns `RETIRED`, which is falsy. An answer that asked for something (OK, Reload, Reopen,
+  Open, Discard) says STALE through `say_late`; a Cancel and an information box say nothing. Every caller stops on
+  it: Discard, the reopen ask and the pick box by `if not`; ctrl+s's ask, an explicit action's ask (`disk_allows`) and
+  the ask after a refused save pass `answer`; the link tests `is RETIRED` (its Cancel line); the SyncTeX error box and
+  the tool's information box do nothing after theirs (test_wiring pins each caller's shape).
+- `shutdown` calls `host.stop_commands` over the generation's command classes (`core.plugins()`): each class's `run`
+  does nothing from then on and says STALE. A run already under way goes on to its box, and stops there.
+- STALE (host.py): "PdfPane was reloaded meanwhile, and Sublime still runs its old commands -- nothing changed;
+  restart Sublime to use them again". Not K-8's "try again": after such a reload his key or menu reaches the old
+  command again. A nested reload is always one started from Python, since Sublime's own wait for the box.
+
+**Rows** (`savenet_probe.py`):
+- 1662 (the review's 9957), the 4 reload arms (`BOTH`): Discard's box with the reload planted, answered Discard: STALE
+  once, the new Viewer's op kept, the tab dirty, not scratch, no sync or save line; ctrl+s through the OLD class (as
+  Sublime sends it after such a reload): STALE once, nothing written, no save reason; ctrl+s through the new class
+  writes the op. Reverts: the retired branch in `pdfpane_modal` off: "discarded 1 unsaved change(s)" (4 red);
+  `stop_commands` off: "x.pdf is not open in this tab -- your 1 mark is kept in it; PdfPane: Reload tries again" and
+  the reason `['not open', '']` written (4 red).
+- 1663, six callers x (vouched 314, off/on 33): the link (Open), ctrl+s's ask, the Copy ask, the ask after a refused
+  save (Reload), the reopen ask (Reopen, a clone to close), the SyncTeX error box. No link opened, no Reload of the new
+  Viewer, the clone kept, STALE once for an OK and nothing for the error box; the new Viewer's state as right after
+  the reload. Revert (the retired branch off): the 10 OK arms red -- the link opens, the reopen says "views changed
+  since you were asked", the asks say nothing; the error box stays green (nothing follows it). Not driven, of the same
+  shapes: the pick box (`if not`) and the tool's information box (dropped).
+- test_host: `stop_commands`; test_wiring: the helper's order (the retired branch after the box, before `answer`) and
+  every caller's shape.
+
+**Not rowed:** the skipped release and retry in a retired generation (a release there would take a record off the old
+list and erase or set its mirror on views the new generation now reads); no state found where it shows.
+
 ## Precise jumps: an outline entry and a link land on their line, not their page's top  *(built 2026-12-09, branch `precise-jumps`)*
 
 His decision (2026-12-09): "1.0 is better. It's not a truly new feature, actually, just more precise jumping".
@@ -4461,7 +4521,8 @@ own lines. Timers, worker deliveries and async work of the stopped generation wr
 it erases is its own, and a newer line is the next generation's, written later -- with one exception the review found:
 code that goes on after one of our modals returns, when a plugin reload was nested inside that modal (V9-4), still
 runs in the old generation (below, F1 and F2). It writes no sync line since `_set_sync_status`'s retired guard (F1,
-"A kept tab says no "ctrl+s"", above). Nothing else changes.
+"A kept tab says no "ctrl+s"", above), and since F2's fix it stops at the box's return (`pdfpane_modal` answers
+`RETIRED`: "A reload inside our box", above). Nothing else changes.
 
 **Erase, not carry (my call, 2026-11-27).** The erase also takes down a line that is still true: "ctrl+s to do it" or
 "ctrl+s to keep it" for an op that crosses the reload in the pending mirror, up to 6 s before its expiry. The new
@@ -4508,7 +4569,8 @@ agreed. Three findings, all on master too, none from this branch:
   `_set_sync_status` writes nothing while `sublime.retired` (row 1595; "A kept tab says no "ctrl+s"", above).
 - **F2 (class 1 by the rule, its own item):** a reload nested in Discard's box, answered Discard (9957): the old
   generation says 'discarded 1 unsaved mark -- ctrl+z puts it back' and sets the tab scratch while the new Viewer still
-  holds the op. To be reproduced in a live Sublime first (can a plugin reload run inside our modal there?).
+  holds the op. Reproduced on the rig (a reload from a main-thread timer runs inside our box) and fixed since: "A reload
+  inside our box", above.
 - **F3 (class 1 short-lived):** after ctrl+w, a clone whose load fails keeps the mark ('is not open in this tab --
   your 1 mark is kept in it') while the old 'ctrl+s to do it' stands beside it until the old expiry, though ctrl+s
   there writes nothing (9958, 9959; no reload needed). Fixed since, with the heir whose file is gone (for good there):
