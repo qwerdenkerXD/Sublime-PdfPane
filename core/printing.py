@@ -65,13 +65,13 @@ NOT_A_PDF_TAB = "PdfPane: Print is for a PDF tab -- this is not one"
 COULD_NOT_START = "PdfPane: could not start printing%s"
 
 READER_STATE = {
-    "loading": "PdfPane: still loading %s -- print again in a moment",
-    "missing": "PdfPane: %s is not there right now -- print it when it is "
-               "back",
-    "no renderer": "PdfPane: no renderer yet -- see \"PdfPane: "
-                   "Self-check\"",
-    "not open": "PdfPane: %s is not open in this tab -- PdfPane: Reload "
-                "tries again; print after that",
+    # The facts are declined's, every line's own (unverified-design 5).
+    "loading": declined.LOADING_FACT + " -- print again in a moment",
+    "missing": declined.MISSING_FACT + " -- print it when it is back",
+    "no renderer": declined.NO_RENDERER_FACT
+                   + " -- see \"PdfPane: Self-check\"",
+    "not open": declined.NOT_OPEN_FACT + " -- PdfPane: Reload tries again; "
+                "print after that",
 }
 ALREADY = ("PdfPane: already preparing %s for printing (%d of %d) -- "
            "\"PdfPane: Cancel printing\" stops it")

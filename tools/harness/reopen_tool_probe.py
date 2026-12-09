@@ -1654,6 +1654,89 @@ def _():
         fresh_world()
 
 
+@row("U12")
+def _():
+    """unverified-design row 12 (the attack's B8): the note panel open over
+    a note of an unmarked tab, the tab reopened onto Poppler (view only),
+    then Enter: the new tab cannot read marks -- "this tab's tool cannot
+    read N's marks -- your text is in the console", never "removed or
+    hidden". Revert: `unsupported` not checked (row F's words)."""
+    fresh_world(debian=DEB_SET)
+    win = window()
+    try:
+        view, viewer = open_tab(win, "deb-u12.pdf")
+        annot = R.PageAnnotation(0, "Text", [(100.0, 100.0, 118.0, 118.0)],
+                                 "N", (1.0, 1.0, 0.0), obj=5)
+        command = P.PdfPaneNoteHereCommand(view)
+        command._target = lambda event: (viewer, annot, 0, 300.0, 400.0)
+        command.said_redrawing = lambda *a, **k: False
+        with windows():
+            command.run(None, {"x": 0.0, "y": 0.0})
+        panel = win.input
+        with windows():
+            set_debian(Poppler())
+        ANSWERS[:] = [True]
+        run_reopen(win, view)
+        new, nv = tab_of(viewer.path, win)
+        STATUS[:] = []
+        with windows():
+            panel.callbacks[0]("my text")
+            sublime.drain()
+        state = V.marks_unknown(new, nv).state if nv is not None else None
+        check("U12 a reopen onto Poppler with the panel up: row 12's line",
+              nv is not None and nv is not viewer and state == "12"
+              and STATUS[-1:] == ["PdfPane: this tab's tool cannot read "
+                                  "deb-u12.pdf's marks -- your text is in "
+                                  "the console"],
+              repr((state, STATUS[-2:])))
+    finally:
+        fresh_world()
+
+
+@row("U13r")
+def _():
+    """unverified-design row 13r: a kept tab (no Viewer) whose PDF's
+    location answered with no renderer: Enter and ctrl+z (enabled on a
+    keyed tab with no Viewer) say "no renderer yet -- ...; see "PdfPane:
+    Self-check"". Revert: "no renderer" not checked (row 13's words)."""
+    fresh_world(debian=DEB_SET)
+    win = window()
+    try:
+        view, viewer = open_tab(win, "deb-u13r.pdf")
+        annot = R.PageAnnotation(0, "Text", [(100.0, 100.0, 118.0, 118.0)],
+                                 "N", (1.0, 1.0, 0.0), obj=5)
+        command = P.PdfPaneNoteHereCommand(view)
+        command._target = lambda event: (viewer, annot, 0, 300.0, 400.0)
+        command.said_redrawing = lambda *a, **k: False
+        with windows():
+            command.run(None, {"x": 0.0, "y": 0.0})
+            panel = win.input
+            V._kept(view, viewer.path, "the probe's failure")
+            set_debian(None)
+            sublime.drain()
+            STATUS[:] = []
+            panel.callbacks[0]("my text")
+            sublime.drain()
+            entered = list(STATUS)
+            STATUS[:] = []
+            undo = P.PdfPaneUndoMarkCommand(view)
+            enabled = undo.is_enabled()
+            if enabled:
+                undo.run(None)
+            undone = list(STATUS)
+        state = V.marks_unknown(view, None).state
+        fact = "PdfPane: no renderer yet"
+        remedy = 'see "PdfPane: Self-check"'
+        check("U13r a kept tab, no renderer: row 13r -- Enter and ctrl+z",
+              state == "13r" and enabled
+              and entered[-1:] == ["%s -- your text is in the console; %s"
+                                   % (fact, remedy)]
+              and undone == ["%s -- not undone; %s" % (fact, remedy)],
+              repr((state, entered[-2:], undone)))
+    finally:
+        fresh_world()
+
+
 @row("RV-POPCLAUSE")
 def _():
     """The review's F2: the bar's clause when the place now publishes

@@ -72,6 +72,11 @@ import hashlib
 import os
 import re
 
+try:
+    from . import declined          # inside the package
+except ImportError:
+    import declined                 # the headless suite imports us bare
+
 
 # How far into a file its PDF header is looked for: mutool opens a PDF
 # with a byte order mark, blanks, a PJL header or other junk before it
@@ -869,7 +874,7 @@ def discard_caption(n):
 # "tool reach" (the tool map's core, the review's F1): a Save As into a
 # place the tab's WSL tool cannot reach (another distribution), refused at
 # its pre with nothing written.
-REASONS = (("not open", "loading", "noroom", "noroom wsl", "writable now",
+REASONS = (("not open", "loading", "password now", "noroom", "noroom wsl", "writable now",
             "changed", "booking", "copy kept", "repaired", "no eof",
             "unread", "tool", "tool gone", "tool reach")
            + tuple(sorted(SAVE_AS_SAID)) + tuple(sorted(FOUND)) + TIMED_OUT)
@@ -946,13 +951,21 @@ def status_line(reason, n, name, here=True, opened=True, target=False,
     marks = "your %s %s" % (_marks(n), _are(n))
     if reason == "not open":
         if here:
-            return ("PdfPane: %s is not open in this tab -- %s kept in it; "
-                    "PdfPane: Reload tries again" % (name, marks))
+            return ("%s -- %s kept in it; %s"
+                    % (declined.NOT_OPEN_FACT % name, marks,
+                       declined.RELOAD_TRIES))
         return ("PdfPane: %s is not open in its other tab -- %s kept there; "
                 "PdfPane: Reload in that tab tries again" % (name, marks))
     if reason == "loading":
-        return ("PdfPane: %s has not finished loading -- %s kept; save "
-                "again in a moment" % (name, marks))
+        return ("%s -- %s kept; save again in a moment"
+                % (declined.LOADING_FACT % name, marks))
+    if reason == "password now":
+        # Item P (unverified-design 7): the file turned into a password
+        # PDF; no remedy while marks would be lost by the one route that
+        # works (closing the tab).
+        return ("PdfPane: %s not in %s yet -- %s"
+                % (marks, name, declined.PASSWORD_NOW_FACT[len("PdfPane: "):]
+                   % name))
     if reason == "copy kept":
         return ("PdfPane: %s %s -- your annotated PDF is in %s: close this "
                 "tab without saving, copy that file over %s, then reopen it"

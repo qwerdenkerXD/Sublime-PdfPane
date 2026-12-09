@@ -2273,8 +2273,8 @@ def _():
         P.PdfPaneFindAllCommand(view).run(None)
         said = BAR.messages[-1] if BAR.messages else None
         check("L7 (d) ... discovery pending: the 'loading' line",
-              said == "PdfPane: locked doc.pdf is still loading -- try "
-              "again", repr(said))
+              said == "PdfPane: locked doc.pdf has not finished loading -- "
+              "try again", repr(said))
         # (e) review F1: a load in progress AFTER a failure line -- the
         # password's answer, a Reload of a kept tab, Q-ACT once the file is
         # back: the real attach(), its load thread not run (a Viewer, no

@@ -125,7 +125,7 @@ core/pdfpane.py:511	_explicit	timer.view	lambda: _front(window, explicit=view)	N
 core/viewer.py:2323	front_view	x.view	sheet.view	N	not a Viewer's view (pwfocus's ask, the count's in-front test, a sheet, a probe's own view)
 core/pdfpane.py:539	_our_prompt_focused	id.keyed	_SLOT.get	N	pwfocus's slot is a window's
 core/pdfpane.py:541	_our_prompt_focused	x.view	ask.view.id	N	not a Viewer's view (pwfocus's ask, a sheet, a probe's own view)
-core/pdfpane.py:551	_locked_now	id.keyed	in V._locked	R	T-wrong-1: resolve the tab, so a clone of a locked tab asks and Reload there acts
+core/viewer.py:18579	locked_now	id.keyed	in _locked	R	T-wrong-1: resolve the tab, so a clone of a locked tab asks and Reload there acts
 core/pdfpane.py:567	_front	id.keyed	in live	N	pwfocus's slot is a window's
 core/pdfpane.py:569	_front	id.keyed	_SLOT.get	N	pwfocus's slot is a window's
 core/pdfpane.py:580	_front	settings.key	pdf_pane_path	R	T-wrong-1: the tab in front may be a clone: resolve its keyed view
@@ -337,8 +337,8 @@ core/viewer.py:1160	for_view	id.keyed	VIEWERS.get	R	the resolution itself
 core/viewer.py:1169	viewer_of	for_view	for_view(view)	B	the resolution itself: a view to its buffer's Viewer (2.6b)
 core/viewer.py:1171	viewer_of	settings.key	pdf_pane_path	B	a keyed view is its own Viewer's, never a clone
 core/viewer.py:1174	viewer_of	for_view	for_view(keyed)	B	the resolution itself: a view to its buffer's Viewer (2.6b)
-core/viewer.py:1190	reader_state	for_view	for_view(view)	T	the keyed view, on purpose: save net, hand-over, marks' state, loading (one key per buffer)
-core/viewer.py:1194	reader_state	settings.key	pdf_pane_path	T	pdf_pane_path names the keyed view, by design
+core/viewer.py:1190	_reader_state	for_view	for_view(view)	T	the keyed view, on purpose: save net, hand-over, marks' state, loading (one key per buffer)
+core/viewer.py:1194	_reader_state	settings.key	pdf_pane_path	T	pdf_pane_path names the keyed view, by design
 core/viewer.py:11139	say_not_ready	for_view	for_view(tab)	T	the keyed view, on purpose: the tab's Viewer, loading (one key per buffer)
 core/viewer.py:11112	say_not_ready	settings.key	pdf_pane_path	T	pdf_pane_path names the keyed view, by design (read on tab_of's tab)
 core/viewer.py:1322	ensure_ticking	timer.any	_tick	N	not bound to a view (a window, the generation, a job, a search generation)
@@ -843,7 +843,7 @@ core/viewer.py:3568	Viewer.place	viewer.self.view	get_status	T	the write-nothing
 core/pdfpane.py:2269	PdfPaneListener._capture	for_view	V.for_view(view)	T	the keyed view the pre acted as: its own Viewer says whether the buffer is its page lines (batch 1 item 1, review1 F1)
 core/pdfpane.py:6097	PdfPanePressCommand.run	settings.key	pdf_pane_view	P	the view pressed, the tab or a clone: a PdfPane page view takes the press (inline pages, S6)
 core/viewer.py:6312	Viewer._said_overwritten	viewer.bare.self.view	arg of overwritten_mark_line	R	resolves the tab (tab_of) whose warning a refused mark names (batch 1 item 1, 2026-11-18)
-core/viewer.py:12225	overwritten_mark_line	settings.key	pdf_pane_path	T	pdf_pane_path names the keyed tab: the PDF a refused mark names
+core/viewer.py:12225	overwritten_parts	settings.key	pdf_pane_path	T	pdf_pane_path names the keyed tab: the PDF a refused mark names
 core/viewer.py:3583	Viewer._overwritten_gone	viewer.bare.self.view	arg of overwritten_gone	B	every view of the buffer: the warning goes from all of them (overwritten_gone)
 core/viewer.py:2942	Viewer._end_old_lines	viewer.bare.self.view	arg of stuck	B	the buffer's save state: a stuck buffer keeps its pdfpane_err (batch 2 item 2)
 core/viewer.py:2943	Viewer._end_old_lines	viewer.bare.self.view	arg of buffer_views	B	every view of the buffer: a load start ends the old lines on all of them (batch 2 item 2, batch 3 A-1)
@@ -1052,3 +1052,13 @@ core/viewer.py:12121	Viewer._bubble_moved	field.on.other	place.reader_position	P
 core/viewer.py:12126	Viewer._bubble_moved	timer.any	lambda: self.clear_bubble(gen)	N	not bound to a view (the bubble's generation, posted at once from the poll; the bubble is the buffer's phantom)
 core/viewer.py:12101	Viewer._show_bubble	field.on.other	place.destinations	P	each place's own moves at the show (8.4)
 core/viewer.py:12102	Viewer._show_bubble	field.on.other	place.reader_position	P	each place's own position at the show (8.4)
+core/pdfpane.py:7464	PdfPaneUndoMarkCommand.is_enabled	settings.key	pdf_pane_path	R	the command resolves the tab (§2.6a): enabled on a keyed tab with no Viewer (unverified-design 5)
+core/viewer.py:12070	Viewer._facts	viewer.bare.self.view	arg of marks_unknown	T	the keyed view, on purpose: save net, hand-over, marks' state, loading (one key per buffer)
+core/viewer.py:5986	Viewer._loaded	id.keyed	_kept_remedy.pop	T	the keyed view, on purpose: save net, hand-over, marks' state, loading (one key per buffer)
+core/viewer.py:12051	Viewer._password_line	viewer.bare.self.view	arg of password_now_remedy	T	the keyed view, on purpose: save net, hand-over, marks' state, loading (one key per buffer)
+core/viewer.py:12215	Viewer.history_move	viewer.bare.self.view	arg of marks_unknown	T	the keyed view, on purpose: save net, hand-over, marks' state, loading (one key per buffer)
+core/viewer.py:18960	_kept	id.keyed	_kept_remedy.pop	T	the keyed view, on purpose: save net, hand-over, marks' state, loading (one key per buffer)
+core/viewer.py:18978	_kept	id.keyed	_kept_remedy[id]	T	the keyed view, on purpose: save net, hand-over, marks' state, loading (one key per buffer)
+core/viewer.py:18869	marks_unknown	id.keyed	_kept_remedy.get	T	the keyed view, on purpose: save net, hand-over, marks' state, loading (one key per buffer)
+core/viewer.py:18853	marks_unknown	settings.key	pdf_pane_path	T	pdf_pane_path names the keyed view, by design
+core/viewer.py:18840	password_now_remedy	settings.key	pdf_pane_path	T	pdf_pane_path names the keyed view, by design

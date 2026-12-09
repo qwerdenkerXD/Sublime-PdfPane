@@ -3038,12 +3038,16 @@ def _setting_now(label):
     return value.strip() if isinstance(value, str) else ""
 
 
-def tool_gone_line(viewer, tool, n):
-    """R-TOOLGONE's line for `viewer`'s gone `tool`, with `n` marks
-    unwritten (rev 10.1 §1.4's table): the bar's (TOOL_GONE_STATUS) and a
-    refused save's console line (tool_gone_said) alike. Its kind is the
-    tool's origin (`tool.setting`, kept at discovery), never the argv's
-    shape:
+def tool_gone_parts(path, tool, n):
+    """R-TOOLGONE's words for the gone `tool` of the tab of `path`, with `n` marks
+    unwritten (rev 10.1 §1.4's table), as (head, bar_remedy, act_remedy):
+    the bar's line is tool_gone_line's, and `act_remedy` is the remedy an
+    Enter in the note panel or a kept tab's line names (unverified-design
+    6): his short style, ending in the Reload or the reopen -- never the
+    bar's "then save again" (with nothing pending a save reads nothing)
+    nor "(the tab comes back with ...)", whose referent is the bar's marks
+    clause. Its kind is the tool's origin (`tool.setting`, kept at
+    discovery), never the argv's shape:
       * a pinned path: set the new one, then the reopen -- a restart reads
         the same dead pin; once the setting names another, only the
         reopen is left;
@@ -3052,9 +3056,8 @@ def tool_gone_line(viewer, tool, n):
         second;
       * a WSL tool found on its distribution's PATH: `wsl -e` looks at each
         run, so installing it there again lets the next save write, or set
-        one now and reopen.
-    Without marks the marks clause goes."""
-    name = os.path.basename(viewer.path)
+        one now and reopen."""
+    name = os.path.basename(path)
     setting = getattr(tool, "setting", None)
     them = "it" if n == 1 else "them"
     if tool.mode == "wsl":
@@ -3069,9 +3072,6 @@ def tool_gone_line(viewer, tool, n):
     if setting:
         where += ", set in %s" % setting
     head = "PdfPane: %s's %s (%s) is gone" % (name, tool.name, where)
-    if n:
-        head += " -- your %s in this tab" % (
-            "mark stays" if n == 1 else "%d marks stay" % n)
     set_one = "%s, then %s" % (CHOOSE_TOOLS, REOPEN_COMMAND)
     if setting:
         now = _setting_now(setting)
@@ -3080,20 +3080,40 @@ def tool_gone_line(viewer, tool, n):
             # it names now; only the reopen is left.
             remedy = "%s is empty now, so PdfPane searches for %s: %s." % (
                 setting, tool.name, REOPEN_COMMAND)
+            act = REOPEN_COMMAND
         elif os.path.normcase(now) != os.path.normcase(exe) \
                 and not now.replace("\\", "/").endswith(exe):
             remedy = "%s now names %s: %s." % (setting, now, REOPEN_COMMAND)
+            act = REOPEN_COMMAND
         else:
             remedy = "Set the new one (%s), then %s." % (CHOOSE_TOOLS,
                                                         REOPEN_COMMAND)
+            act = "set the new one (%s), then %s" % (CHOOSE_TOOLS,
+                                                    REOPEN_COMMAND)
     elif tool.mode == "wsl":
         remedy = ("Install %s in %s again, then save again; or set one now: "
                   "%s." % (tool.name, distro, set_one))
+        act = ("install %s in %s again, then PdfPane: Reload; or set one: %s"
+               % (tool.name, distro, set_one))
     elif _hot_exit_on():
         remedy = "Restart Sublime%s, or set one now: %s." % (
             " (the tab comes back with %s)" % them if n else "", set_one)
+        act = "restart Sublime, or set one: %s" % set_one
     else:
         remedy = "Set one now: %s." % set_one
+        act = "set one: %s" % set_one
+    return head, remedy, act
+
+
+def tool_gone_line(viewer, tool, n):
+    """R-TOOLGONE's line for `viewer`'s gone `tool`, with `n` marks
+    unwritten: the bar's (TOOL_GONE_STATUS) and a refused save's console
+    line (tool_gone_said) alike -- tool_gone_parts' head, the marks clause,
+    and its bar remedy. Without marks the marks clause goes."""
+    head, remedy = tool_gone_parts(viewer.path, tool, n)[:2]
+    if n:
+        head += " -- your %s in this tab" % (
+            "mark stays" if n == 1 else "%d marks stay" % n)
     return "%s. %s" % (head, remedy)
 
 
@@ -3122,6 +3142,18 @@ def say_tool_gone(viewer):
                 other.erase_status(TOOL_GONE_STATUS)
     except Exception:
         traceback.print_exc()
+
+
+def _resay_password(view):
+    """Item P's bar line follows the marks' count: its remedy (closing the
+    tab) only while no mark would be lost (password_now_remedy)."""
+    viewer = viewer_of(view)
+    if viewer is None or not viewer.password_now():
+        return
+    if viewer.disk[0] == declined.CHANGED:
+        viewer._say_disk()
+    else:
+        viewer.say("pdfpane_err", viewer._password_line())
 
 
 def _resay_tool_gone(view):
@@ -3400,6 +3432,12 @@ def reader_state(view):
     """
     # W4 (#6): an asleep tab wakes first, so "loading" is true.
     wake_buffer(view, "a print")
+    return _reader_state(view)
+
+
+def _reader_state(view):
+    """reader_state's answer without the wake (marks_unknown wakes for
+    its own act first)."""
     viewer = for_view(view)
     if viewer is None:
         path = view.settings().get("pdf_pane_path") if view else None
@@ -5945,6 +5983,7 @@ class Viewer:
         # Opened: Q-ACT's memory of the last failure goes (K7).
         _locked.discard(self.view.id())
         _failed_at.pop(self.view.id(), None)
+        _kept_remedy.pop(self.view.id(), None)
         # And the text index, for EVERY document. It used to be started
         # only where synctex data existed -- its line boxes are the click
         # targets for inverse search, and a click cannot wait for them --
@@ -6247,10 +6286,7 @@ class Viewer:
         state = self.disk[0]
         line = None
         if state == declined.CHANGED:
-            line = (declined.failed_line(self.path, self.failed_why)
-                    if self.failed_why is not None
-                    and self.disk[1] == self.failed_at
-                    else declined.disk_line(self.path))
+            line = self._changed_line()
         elif state == declined.GONE:
             line = declined.gone_line(self.path)
         elif state == declined.WRITING and not self.view.get_status(
@@ -6355,6 +6391,26 @@ class Viewer:
         (pinned: picture_scan_probe row 4.36 (h))."""
         with self.text_cond:
             self._preempt_scan(any_kind=True)
+            # R3b (unverified-design 2): a whole-document read asked for and
+            # not yet taken is never taken while reads are closed -- its
+            # state would say "reading" for good (88003). It goes back to
+            # "absent" and into `rearm`, which the edge into `claimed`
+            # starts again (_reads_resumed).
+            for kind in ("links", "annots", "outline"):
+                if getattr(self, "_%s_want" % kind):
+                    setattr(self, "_%s_want" % kind, False)
+                    setattr(self, "%s_state" % kind, "absent")
+                    self.rearm.add(kind)
+
+    def _closed_reads_rearm(self, kind):
+        """R3a (unverified-design 2): a start while reads are closed (a tab
+        carried as `changed` or `gone`: _claim_carried runs before the
+        starts) queues nothing the worker would never take: `kind` stays
+        "absent" and goes into `rearm`. True when it did."""
+        if self.reads_open:
+            return False
+        self.rearm.add(kind)
+        return True
 
     def reading_state(self):
         """What an explicit action meets (v4 1.1, v5 0.2): None when it may
@@ -9632,11 +9688,16 @@ class Viewer:
             # Whatever was in flight describes a document that is gone. The
             # link pass has to be re-armed or start_links() would decline
             # forever, having already moved off "absent".
+            # C2 (unverified-design 2): only a read still the current one
+            # -- an older delivery must not put a newer read in flight back
+            # to "absent" (88011). Links carry no generation.
             if job[0] == "links":
                 self.links_state = "absent"
             elif job[0] == "annots":
-                self.annots_state = "absent"
-            elif job[0] == "outline" and self.outline_state == "reading":
+                if job[1] == self._annots_gen:
+                    self.annots_state = "absent"
+            elif job[0] == "outline" and self.outline_state == "reading" \
+                    and job[1] == self._outline_gen:
                 # Only a read still waited for: a "ready" outline the
                 # landing installed meanwhile stays (A8).
                 self.outline_state = "absent"
@@ -10048,6 +10109,8 @@ class Viewer:
         if not self.backend.supports_outline:
             self.outline_state = "unsupported"
             return
+        if self._closed_reads_rearm("outline"):
+            return
         self.outline_state = "reading"
         self._ensure_text_worker()
         with self.text_cond:
@@ -10059,6 +10122,8 @@ class Viewer:
     def start_links(self):
         """Read the document's link rectangles once. Cheap and idempotent."""
         if self.links_state != "absent" or not self.layout:
+            return
+        if self._closed_reads_rearm("links"):
             return
         self.links_state = "reading"
         self._ensure_text_worker()
@@ -10082,6 +10147,8 @@ class Viewer:
             # Not a failure, and not worth a message: Poppler renders them
             # and has no dumper, so the page still looks right.
             self.annots_state = "unsupported"
+            return
+        if self._closed_reads_rearm("annots"):
             return
         self.annots_state = "reading"
         self._ensure_text_worker()
@@ -10720,7 +10787,8 @@ class Viewer:
             # lands, never refused. The latest press only.
             self._after_reload = [rerun]
             return False
-        if state != declined.CHANGED:
+        if state != declined.CHANGED or self.password_now():
+            # Item P: no dialog whose Reload would fail again -- the line.
             self._set_sync_status(self.state_reply(state))
             return False
         text = declined.action_text(self.path, verb, bool(self.pending),
@@ -10778,7 +10846,9 @@ class Viewer:
             return declined.reloading_line(self.path)
         if state == declined.GONE:
             return declined.gone_line(self.path)
-        return declined.disk_line(self.path)
+        # The failure-aware line (unverified-design 7): after a failed
+        # reload disk_line's "Reload reads it again" is not what happens.
+        return self._changed_line()
 
     def kept_read(self, version, after, done, again, keep):
         """A one-shot's result on the UI thread (v5 0.2, A5): kept (`keep`)
@@ -11961,32 +12031,35 @@ class Viewer:
             out.append((reply, kind))
         return out
 
-    def _unverified(self):
-        """Why the marks are not verified (5.1), or None: "reading" (a read
-        is coming, marks_unread), "read failed" -- the read failed, or none
-        is coming: a Reload whose read of the file failed dropped them and
-        starts none (_reloaded) -- "no tool", "password wait"."""
-        if self.marks_verified:
-            return None
-        if self.password_wanted():
-            return "password wait"
-        state = self.annots_state
-        if state == "unsupported":
-            return "no tool"
-        if self.marks_unread():
-            return "reading"
-        return "read failed"
+    def password_now(self):
+        """Item P (unverified-design 7): the file turned into a password PDF
+        under this open tab -- the last reload failed asking for one, and
+        the file is still that file (claimed, or declined with its
+        failed_at). A further change of the file is the declined state's
+        own line."""
+        if self._reload_hold != "password":
+            return False
+        state = self.disk[0]
+        return state == declined.CLAIMED or (
+            state == declined.CHANGED and self.disk[1] == self.failed_at)
 
-    def marks_unread(self):
-        """Is a read of this version's marks coming (R40 cause 2)? A reload
-        under way -- its _drop_text left `annots_state` "absent" until the
-        landing starts the read, so RELOADING is asked by itself -- or the
-        read under way ("reading"): `resolve` finds no saved mark then,
-        though the file holds it. Not after a read that failed, nor after
-        a Reload that failed (no read starts), no tool or a password wait."""
-        return not self.marks_verified and (
-            self.disk[0] == declined.RELOADING
-            or self.annots_state == "reading")
+    def _password_line(self):
+        """Item P's bar line: the fact, and the remedy that works today --
+        closing the tab and opening the file again asks for the password
+        (measured, pw/run-log.txt) -- only while no mark would be lost."""
+        return declined.password_now_line(self.path,
+                                          password_now_remedy(self.view))
+
+    def _changed_line(self):
+        """The declined state's own line in `changed`, without a dropped
+        forward search's sentence: item P's, a failed reload's (failed_line)
+        or the change's (disk_line). _disk_line and state_reply both say
+        it."""
+        if self.password_now():
+            return self._password_line()
+        if self.failed_why is not None and self.disk[1] == self.failed_at:
+            return declined.failed_line(self.path, self.failed_why)
+        return declined.disk_line(self.path)
 
     def password_wanted(self):
         """Waiting for a password: the load found the file locked."""
@@ -11994,7 +12067,7 @@ class Viewer:
 
     def _facts(self):
         facts = history.Facts()
-        facts.unverified = self._unverified()
+        facts.unverified = marks_unknown(self.view, self)
         facts.locked = lambda e, op: self.refusal(self._annot_of(e), op)
         facts.replies = self._live_replies
         return facts
@@ -12139,6 +12212,13 @@ class Viewer:
         h = self.history
         name = os.path.basename(self.path)
         self.clear_bubble()
+        unknown = marks_unknown(self.view, self) \
+            if self.layout is None else None
+        if unknown is not None:
+            # Before the landing (unverified-design, row 1): the history
+            # is still empty (_load_pending), so plan() would say "nothing
+            # to undo" over marks carried in (88001).
+            return history.unknown_line(unknown, direction)
         move = h.plan(direction)
         if move is None:
             return (history.start_line(h.untracked_count())
@@ -12996,7 +13076,11 @@ class Viewer:
             if self.indexing(page) or isinstance(self._reload_hold, tuple):
                 return self._set_sync_status(
                     "PdfPane: that page is not indexed yet")
-            if self.index_state == "failed" or self._reload_hold == "failed":
+            if self.password_now():
+                # Item P: "reload to try again" would fail again.
+                return self._set_sync_status(self._password_line())
+            if self.index_state == "failed" \
+                    or self._reload_hold in RELOAD_FAILED:
                 return self._set_sync_status(
                     "PdfPane: the text of this document could not be read, "
                     "so inverse search is unavailable -- reload to try "
@@ -14077,7 +14161,7 @@ class Viewer:
             return
         if isinstance(self._reload_hold, tuple):        # ("reading", gen)
             return
-        if self._reload_hold == "failed":
+        if self._reload_hold in RELOAD_FAILED:
             self.index_state = "failed"
             return
         self.index_state = "building"
@@ -15620,7 +15704,7 @@ class Viewer:
 
         def work():
             boxes, warning, error = None, "", None
-            entries, no_eof = None, False
+            entries, no_eof, password = None, False, False
             # Just before the read: the claim, and C-5''s stamp (0.1).
             st = _stat(self.path)
             stamp = _state_of(st)
@@ -15633,6 +15717,10 @@ class Viewer:
                     entries = getattr(e, "outline", None)
                 else:
                     error = str(e)
+            except R.PasswordRequired as e:
+                # Item P (unverified-design 7): the file turned into a
+                # password PDF -- its own kind, the same said text.
+                error, password = declined.said_text(e), True
             except Exception as e:
                 error = declined.said_text(e)
             ended.append(True)
@@ -15651,7 +15739,7 @@ class Viewer:
                 lambda: self._reloaded(
                     gen, chrome if current_header()[0] == header_then[0]
                     else current_header()[0], boxes, warning, error, stamp,
-                    st, outline=entries, no_eof=no_eof), 0)
+                    st, outline=entries, no_eof=no_eof, password=password), 0)
 
         threading.Thread(target=work, daemon=True).start()
 
@@ -15701,7 +15789,7 @@ class Viewer:
                            "flags": "last_flags"}.get(field, field), value)
 
     def _reloaded(self, gen, chrome, boxes, warning, error, stamp=None,
-                  claim_st=None, outline=None, no_eof=False):
+                  claim_st=None, outline=None, no_eof=False, password=False):
         # P-3: whatever this answer is -- a landing, a failure, one dropped
         # for a stale generation -- the count no longer owns the line, and
         # every place writes its page line afresh at the landing or the next
@@ -15721,7 +15809,9 @@ class Viewer:
             return
         # The hold ends here, before anything below can raise: a `reading`
         # left behind would park every later find for good (B10).
-        self._reload_hold = "failed" if error else None
+        # "password": the failure asked for one (item P, password_now).
+        self._reload_hold = (("password" if password else "failed")
+                             if error else None)
         self._stopped_at = None         # a landing: the tab reads the file
         boxes_then, self._previous_boxes = self._previous_boxes, {}
         if error:
@@ -15741,7 +15831,8 @@ class Viewer:
                 # The file the tab claims did not change: master's failed
                 # reload, its line, and the state stays claimed -- "changed
                 # on disk" would be a lie about it.
-                said = declined.again_line(self.path, error)
+                said = (self._password_line() if password
+                        else declined.again_line(self.path, error))
                 self.say("pdfpane_err", said)
                 # The renderer arm ends here as at a success (M-10): kept,
                 # it read the same file again at every tick, a failure
@@ -17854,14 +17945,16 @@ def post_unless_shown(key, line):
 # document when no line of the tab's own says more (L-1): reader_state's
 # states, in the words printing uses without its print verbs. One home:
 # say_missing and the forward search's no-layout line read it too.
+#: Their remedies, said by themselves where the marks are not known
+#: (unverified-design 3, rows 13m and 13r).
+MISSING_REMEDY = "PdfPane: Reload when it is back"
+NO_RENDERER_REMEDY = "see \"PdfPane: Self-check\""
 NOT_READY = {
-    "loading": "PdfPane: %s is still loading -- try again",
-    "missing": "PdfPane: %s is not there right now -- PdfPane: Reload when "
-               "it is back",
-    "no renderer": "PdfPane: no renderer yet -- see \"PdfPane: "
-                   "Self-check\"",
-    "not open": "PdfPane: %s is not open in this tab -- PdfPane: Reload "
-                "tries again",
+    "loading": declined.LOADING_FACT + " -- try again",
+    "missing": "%s -- %s" % (declined.MISSING_FACT, MISSING_REMEDY),
+    "no renderer": "%s -- %s" % (declined.NO_RENDERER_FACT,
+                                 NO_RENDERER_REMEDY),
+    "not open": "%s -- %s" % (declined.NOT_OPEN_FACT, declined.RELOAD_TRIES),
 }
 
 
@@ -18088,8 +18181,37 @@ def _open_kept(window, path, transient, on_ready, password,
 # itself: a successful _loaded, _kept's other failure, say_missing.
 # `_failed_at`: the (mtime_ns, size) the last failed attempt saw, or None
 # for a file that was not there.
+# `_kept_remedy`: a kept tab's remedy as its pdfpane_err names it, and
+# whether it keeps the tab (and its undo history) -- (remedy, keeps) --
+# for the note panel's Enter and ctrl+z on a tab with no Viewer
+# (unverified-design 3, row 13; 6). Written by _kept alone, gone with
+# _failed_at at a landing, carried with it.
 _locked = set()
 _failed_at = {}
+_kept_remedy = {}
+
+
+def known_gone_tool(viewer, path):
+    """The tool of a tab that is known gone (unverified-design 6): the
+    Viewer's tool_gone, else a native tool gone_tool finds missing now,
+    else a WSL tool whose last launch failed with kind `file` (the launch
+    record: a launch posts only a change, so a second failure leaves a new
+    Viewer's tool_gone None). None."""
+    gone = getattr(viewer, "tool_gone", None)
+    if gone is not None:
+        return gone
+    backend = getattr(viewer, "backend", None) or backend_for(path)
+    if backend is None:
+        return None
+    spec = gone_tool(backend)
+    if spec is not None:
+        return spec
+    with _LAUNCH_LOCK:
+        for spec in (getattr(backend, "tools", None) or {}).values():
+            if spec.mode == "wsl" and _launch_key(spec.argv) \
+                    in _LAUNCHES_GONE:
+                return spec
+    return None
 
 
 def file_state(path):
@@ -18435,8 +18557,27 @@ def say_locked(view, path):
     tab is locked, and says so. The one writer of that state with
     say_missing and _kept's other failure, each at its evidence."""
     _locked.add(view.id())
-    view.set_status("pdfpane_err", "PdfPane: %s needs a password -- "
-                    "PdfPane: Reload asks for it" % os.path.basename(path))
+    view.set_status("pdfpane_err", "%s -- %s" % (
+        LOCKED_FACT % os.path.basename(path), LOCKED_REMEDY))
+
+
+#: say_locked's words, apart (unverified-design 3, row 9a).
+LOCKED_FACT = "PdfPane: %s needs a password"
+LOCKED_REMEDY = "PdfPane: Reload asks for it"
+
+
+def locked_now(view):
+    """Locked, all four: marked so, open, no Viewer, not stuck. Of the tab:
+    a clone of a locked tab is locked (2.6c), so it asks at its
+    activation and Reload in it asks. (Moved from pdfpane.py, unverified-
+    design 5: marks_unknown asks it, and viewer.py cannot import pdfpane.)"""
+    # A belt with no road: every caller resolves to the tab first -- _front,
+    # Reload, Open's clone branch, _explicit, _show and side_bar_row -- so
+    # no view here is a clone today (the review of C6b, 6), and no row can
+    # see it go.
+    tab = tab_of(view)
+    return (tab.id() in _locked and live(tab)
+            and viewer_of(tab) is None and not stuck(tab))
 
 
 def checking_line(path):
@@ -18671,10 +18812,115 @@ def own_line(message, name):
     """A failed open's line in PdfPane's own words when its error is one
     (a `said` text of one line: review S-2; its `brief` when it has one,
     the console printing the whole), else None."""
+    text = own_text(message)
+    return "PdfPane: could not open %s -- %s" % (name, text) if text else None
+
+
+def own_text(message):
+    """own_line's own words, or None."""
     text = (declined.bar_said(message) if message else "").strip()
     if getattr(message, "said", False) and text and "\n" not in text:
-        return "PdfPane: could not open %s -- %s" % (name, text)
+        return text
     return None
+
+
+#: `_reload_hold` after a reload that failed: "password" when it asked
+#: for one (item P, Viewer.password_now).
+RELOAD_FAILED = ("failed", "password")
+IN_A_MOMENT = "in a moment"
+ONCE_IT_DOES = "once it does"
+
+
+def password_now_remedy(tab):
+    """Item P's remedy (unverified-design 7): closing the tab and opening
+    the file again asks for the password -- only while the tab holds no
+    unwritten mark, which the close would drop. Else none."""
+    if unwritten(tab):
+        return None
+    name = os.path.basename(tab.settings().get("pdf_pane_path") or "")
+    return "close this tab and open %s again" % name
+
+
+def marks_unknown(tab, viewer):
+    """THE ONE classification of why `tab`'s marks are not known now
+    (unverified-design 3), a history.Unknown, or None when they are.
+    `viewer` is the tab's Viewer, or None. Rows in the table's order, the
+    first match wins; every word is a line's own, and unknown_line builds
+    the note panel's Enter and ctrl+z / ctrl+y from it. `undo_remedy` is
+    the remedy only where it keeps the tab (and its undo history)."""
+    U = history.Unknown
+    path = (viewer.path if viewer is not None
+            else tab.settings().get("pdf_pane_path")) or ""
+    name = os.path.basename(path)
+    if viewer is None:
+        state = _reader_state(tab)
+        if state == "loading":
+            return U("13w", declined.LOADING_FACT % name, wait=IN_A_MOMENT)
+        if locked_now(tab):
+            return U("9a", LOCKED_FACT % name, remedy=LOCKED_REMEDY,
+                     undo_remedy=LOCKED_REMEDY)
+        if state == "missing":
+            return U("13m", declined.MISSING_FACT % name,
+                     remedy=MISSING_REMEDY, undo_remedy=MISSING_REMEDY)
+        if state == "no renderer":
+            return U("13r", declined.NO_RENDERER_FACT,
+                     remedy=NO_RENDERER_REMEDY,
+                     undo_remedy=NO_RENDERER_REMEDY)
+        remedy, keeps = _kept_remedy.get(tab.id(),
+                                         (declined.RELOAD_TRIES, True))
+        return U("13", declined.NOT_OPEN_FACT % name, remedy=remedy,
+                 undo_remedy=remedy if keeps else None)
+    if viewer.marks_verified:
+        return None
+    if viewer.layout is None:
+        return U("1", declined.LOADING_FACT % name, wait=IN_A_MOMENT)
+    disk = viewer.disk[0]
+    if disk == declined.RELOADING:
+        return U("2", declined.READING_FACT % name, wait=IN_A_MOMENT)
+    if viewer.annots_state == "reading":
+        return U("3", declined.READING_FACT % name, wait=IN_A_MOMENT)
+    over = overwritten_parts(tab)
+    if over is not None:
+        return U("O", over[0], remedy=over[1], undo_remedy=over[1])
+    if viewer.tool_gone is not None:
+        head, _bar, act_remedy = tool_gone_parts(path, viewer.tool_gone, 0)
+        return U("8", head, remedy=act_remedy)
+    if viewer.annots_state == "unsupported":
+        return U("12", "PdfPane: this tab's tool cannot read %s's marks"
+                 % name)
+    if disk == declined.GONE:
+        return U("11", declined.gone_line(path))
+    if viewer.password_now():
+        return U("9b", declined.PASSWORD_NOW_FACT % name,
+                 remedy=password_now_remedy(tab))
+    if disk == declined.CHANGED:
+        if viewer.failed_why is not None \
+                and viewer.disk[1] == viewer.failed_at:
+            return U("7", declined.failed_head(path),
+                     remedy=declined.RELOAD_TRIES,
+                     undo_remedy=declined.RELOAD_TRIES)
+        return U("10", declined.disk_head(path), remedy=declined.DISK_REMEDY,
+                 undo_remedy=declined.DISK_REMEDY)
+    if disk == declined.WRITING:
+        tier = viewer._writing_tier()
+        if tier == "writing":
+            return U("4w", declined.writing_line(path), wait=ONCE_IT_DOES)
+        return U("4q", declined.writing_line(path, tier))
+    if viewer.paused:
+        if viewer._unread is not None \
+                and viewer._unread == viewer._observed:
+            return U("4u", declined.writing_line(path, "unread"))
+        return U("4p", declined.paused_head(path), wait=IN_A_MOMENT)
+    if viewer._reload_hold == "failed":
+        return U("6", declined.again_head(path),
+                 remedy=declined.RELOAD_TRIES,
+                 undo_remedy=declined.RELOAD_TRIES)
+    if viewer.annots_state == "failed":
+        return U("5", declined.READ_FAILED_FACT % name,
+                 remedy=declined.RELOAD_TRIES,
+                 undo_remedy=declined.RELOAD_TRIES)
+    return U("F", declined.MARKS_NOT_READ_FACT % name,
+             remedy=declined.RELOAD_TRIES, undo_remedy=declined.RELOAD_TRIES)
 
 
 def kept_lines_gone(view, closed=None):
@@ -18711,6 +18957,7 @@ def _kept(view, path, message, unlockable=True):
     if view.is_valid():
         kept_lines_gone(view, viewer)
         locked = viewer is not None and viewer.locked
+        _kept_remedy.pop(view.id(), None)
         if locked:
             say_locked(view, path)      # before the prompt (finding 1)
         else:
@@ -18719,10 +18966,24 @@ def _kept(view, path, message, unlockable=True):
             _locked.discard(view.id())
             # PdfPane's own sentence carries its own remedy (review S-2:
             # "map it to a drive letter, or copy the PDF somewhere local"),
-            # where "Reload tries again" cannot help.
-            view.set_status("pdfpane_err", own_line(message, name) or (
-                "PdfPane: could not open %s -- see the console; "
-                "PdfPane: Reload tries again") % name)
+            # where "Reload tries again" cannot help. A tool that is gone
+            # (unverified-design 6) is the tool's remedy: Reload with it
+            # gone fails again -- found by the record, not only by this
+            # Viewer, whose tool_gone a second failure never sets (a launch
+            # posts only a change).
+            tool = known_gone_tool(viewer, path)
+            own = own_text(message)
+            if tool is not None:
+                remedy = tool_gone_parts(path, tool, 0)[2]
+                _kept_remedy[view.id()] = (remedy, False)
+                view.set_status("pdfpane_err", "PdfPane: could not open "
+                                "%s -- %s" % (name, remedy))
+            else:
+                _kept_remedy[view.id()] = (own or declined.RELOAD_TRIES,
+                                           True)
+                view.set_status("pdfpane_err", own_line(message, name) or (
+                    "PdfPane: could not open %s -- see the console; "
+                    "%s" % (name, declined.RELOAD_TRIES)))
         # A save refused while it loaded said "save again in a moment",
         # which is not true any more: it is not open now.
         if save_reason(view)[0] == "loading":
@@ -19504,15 +19765,23 @@ def overwritten_mark_line(view):
     that is a complete PDF again -- rebuilt since the last poll -- loses
     it here, and the usual refusal or dialog speaks. After a Save As (1-F)
     the line points at the kept copy, as the bar's does (R2-2)."""
+    parts = overwritten_parts(view)
+    return "%s -- %s" % parts if parts else None
+
+
+def overwritten_parts(view):
+    """overwritten_mark_line's (fact, remedy), or None without the
+    warning (read true first): row O of unverified-design 3 says them
+    apart."""
     tab = tab_of(view)
     path = tab.settings().get("pdf_pane_path") or ""
     overwritten_gone(tab, path)
     said = tab.get_status(OVERWRITTEN)
     if not said:
         return None
-    return ("PdfPane: %s was overwritten -- a mark needs the PDF back%s"
-            % (os.path.basename(path),
-               "; " + KEPT_COPY_SAID if KEPT_COPY_SAID in said
+    return ("PdfPane: %s was overwritten" % os.path.basename(path),
+            "a mark needs the PDF back%s"
+            % ("; " + KEPT_COPY_SAID if KEPT_COPY_SAID in said
                else " (rebuild it or restore a backup)"))
 
 
@@ -19654,6 +19923,7 @@ def refresh_save_status(view):
     poll writes it (K3), so nothing on another thread can write a count
     the UI thread has just changed."""
     _resay_tool_gone(view)
+    _resay_password(view)
     reason, at = save_reason(view)
     if reason is None:
         return
@@ -21817,7 +22087,9 @@ def carry_kept():
             "locked": sorted(_locked & open_now),
             "failed_at": {view_id: list(state) if state is not None
                           else None for view_id, state in _failed_at.items()
-                          if view_id in open_now}}
+                          if view_id in open_now},
+            "kept_remedy": {view_id: list(said) for view_id, said
+                            in _kept_remedy.items() if view_id in open_now}}
 
 
 #: The views the generation before this one had tried, and those that had a
@@ -21837,6 +22109,8 @@ def take_kept(carry):
     _failed_at.update({view_id: tuple(state) if state is not None else None
                        for view_id, state in carry.get("failed_at", {})
                        .items()})
+    _kept_remedy.update({view_id: tuple(said) for view_id, said
+                         in carry.get("kept_remedy", {}).items()})
 
 
 def carry_reading():

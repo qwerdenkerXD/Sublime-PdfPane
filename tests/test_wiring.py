@@ -2888,11 +2888,12 @@ class TestTheSaveNet(unittest.TestCase):
                      if "normcase" in _code(node)}
         # bar_text (P-1, batch 4) compares a kept copy's folder with TEMP
         # for the bar's wording only; it decides no save. So does
-        # tool_gone_line (R-TOOLSAVE (b), R-TOOLGONE): a gone tool's path
-        # with the setting now, for its remedy -- the save is refused
-        # already; and _binary_of (R-FOUND): a tool's path, never a PDF's.
+        # tool_gone_parts (R-TOOLSAVE (b), R-TOOLGONE; tool_gone_line's
+        # words since unverified-design 6): a gone tool's path with the
+        # setting now, for its remedy -- the save is refused already; and
+        # _binary_of (R-FOUND): a tool's path, never a PDF's.
         self.assertEqual(normcased, {"remember_page", "remembered_page",
-                                     "bar_text", "tool_gone_line",
+                                     "bar_text", "tool_gone_parts",
                                      "_binary_of"})
 
     def test_the_line_reads_its_cause_again_after_the_release(self):
@@ -3093,9 +3094,11 @@ class TestTheSaveNet(unittest.TestCase):
          "-- they were not written; the console lists them", None),
         ("pdfpane.py", "PdfPane: %s is no longer open -- your note text is "
          "in the console", None),
-        ("pdfpane.py", "PdfPane: %s has not finished loading -- press Enter "
-         "again in a moment", None),
-        ("pdfpane.py", "PdfPane: %s %s -- Save As again in a moment", None),
+        # The note panel's held line is history.unknown_line's (its words
+        # pinned in test_history); its fact, declined's (unverified-design
+        # 5), which Save As's line reads too.
+        ("declined.py", "PdfPane: %s has not finished loading", None),
+        ("pdfpane.py", "%s -- Save As again in a moment", None),
         ("pdfpane.py", "PdfPane: could not remove the save's temp file (%s)",
          None),
         ("viewer.py", "PdfPane: %s is being %s -- %s in a moment", None),
@@ -3168,11 +3171,12 @@ class TestTheSaveNet(unittest.TestCase):
         moved = _code(self.VIEWER["follow_moved"])
         self.assertLess(moved.index("follow_rename(view, name)"),
                         moved.index("name_tab(view, name)"))
-        # The sentence's one home is NOT_READY (L-1), which say_missing reads.
+        # The sentence's one home is NOT_READY (L-1), which say_missing reads;
+        # its fact is declined's (unverified-design 5).
         self.assertIn("NOT_READY['missing']",
                       _code(self.VIEWER["say_missing"]))
         self.assertIn("is not there right now",
-                      _constant("viewer.py", "NOT_READY")["missing"])
+                      _constant("declined.py", "MISSING_FACT"))
         self.assertIn("V.name_tab(view, path)",
                       _code(self.PDFPANE["PdfPaneListener._undivert"]))
         self.assertIn("self._claim(_stat(self.path), by_save, text_kept)",
@@ -3711,15 +3715,16 @@ class TestTheKeptTab(unittest.TestCase):
         code = _code(done)
         for asked in ("self._keyed_now(buffer, full)",
                       "V.reading_back(keyed)",
-                      "now.layout is None"):
+                      "V.marks_unknown(keyed, now)"):
             for change in ("now.note_at(", "now.note_annotation("):
                 self.assertLess(code.index(asked), code.index(change),
                                 (asked, change))
         self.assertNotIn("viewer.", code)
-        # And the marks read again (R40 cause 2, row 12081): asked with
-        # the layout, before resolve could call a note in the file gone.
+        # And why the marks are not known (unverified-design 3: no Viewer,
+        # no layout, a read coming or failed -- rows 12081, 12083): asked
+        # before resolve could call a note in the file gone.
         for asked in ("V.reading_back(keyed)", "now.layout is None",
-                      "now.marks_unread()"):
+                      "V.marks_unknown(keyed, now)"):
             self.assertLess(code.index(asked),
                             code.index("now.resolve(panel.key)"))
         self.assertEqual(code.count("ask(window, typed)")
@@ -5422,6 +5427,8 @@ STATE = {
                # no tools, ever.
                "_Unanswered.tools": "constant",
                "_discovery_waiters": "restart", "_failed_at": "carried",
+               # A kept tab's remedy, beside _failed_at (unverified-design 6).
+               "_kept_remedy": "carried",
                "_hidden_panels": "restart", "_locked": "carried",
                # A posted "checking" copy to follow (N2): a reload ends
                # every check (heal_checking), so a new one starts empty.
@@ -8567,7 +8574,9 @@ class TestToolMap(unittest.TestCase):
             self.assertIsNone(re.search(r"\b_backend\b", code), name)
         self.assertIn("Viewer(view, path, backend_for(path) or UNANSWERED)",
                       _code(viewer["_sleep"]))
-        self.assertIn("no_renderer_for(path)", _code(viewer["reader_state"]))
+        # reader_state wakes, then asks _reader_state (unverified-design 5:
+        # marks_unknown asks it without the wake).
+        self.assertIn("no_renderer_for(path)", _code(viewer["_reader_state"]))
         for module in _core_files():
             if module in ("selfcheck.py",):
                 continue

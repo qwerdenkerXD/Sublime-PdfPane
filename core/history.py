@@ -323,18 +323,68 @@ class Refusal:
         return "Refusal(%r, %r)" % (self.cause, self.detail)
 
 
-REFUSALS = ("reading", "read failed", "no tool", "password wait",
-            "changed since", "unfit", "relink", "over unknown", "replies",
+REFUSALS = ("unknown", "changed since", "unfit", "relink", "over unknown", "replies",
             "replies hidden", "unconfirmed", "unsure redo", "locked",
             "no snapshot", "password restart", "freetext relink")
+
+
+class Unknown:
+    """Why a tab's marks are not known now (unverified-design 3; built by
+    viewer.marks_unknown, the one classification): its `state` (the
+    table's row), the `fact` it says, the `wait` of a held state (None: not
+    held), the `remedy` an Enter's line names and the `undo_remedy` ctrl+z
+    and ctrl+y name -- None where the remedy closes or reopens the tab,
+    which drops the undo history."""
+
+    __slots__ = ("state", "fact", "wait", "remedy", "undo_remedy")
+
+    def __init__(self, state, fact, wait=None, remedy=None,
+                 undo_remedy=None):
+        self.state = state
+        self.fact = fact
+        self.wait = wait
+        self.remedy = remedy
+        self.undo_remedy = undo_remedy
+
+    @property
+    def held(self):
+        return self.wait is not None
+
+    def __repr__(self):
+        return "Unknown(%r)" % self.state
+
+
+#: unknown_line's acts besides UNDO and REDO.
+NOTE = "note"
+
+
+def unknown_line(unknown, act):
+    """THE ONE builder of a line while the marks are not known
+    (unverified-design 3): the note panel's Enter (NOTE) and ctrl+z /
+    ctrl+y (UNDO, REDO). Held: "<fact> -- press Enter again <wait>" /
+    "-- undo again <wait>"; not held: "<fact> -- your text is in the
+    console[; <remedy>]" / "-- not undone[; <undo_remedy>]"."""
+    if act == NOTE:
+        if unknown.held:
+            return "%s -- press Enter again %s" % (unknown.fact, unknown.wait)
+        line = "%s -- your text is in the console" % unknown.fact
+        remedy = unknown.remedy
+    else:
+        if unknown.held:
+            return "%s -- %s again %s" % (
+                unknown.fact, "undo" if act == UNDO else "redo",
+                unknown.wait)
+        line = "%s -- %s" % (unknown.fact, _done(act))
+        remedy = unknown.undo_remedy
+    return "%s; %s" % (line, remedy) if remedy else line
 
 
 class Facts:
     """What the Viewer knows that the history does not, for the file rules
     (1.4.2). The defaults are a tab whose marks are read and fit."""
 
-    #: None (verified), or "reading", "read failed", "no tool",
-    #: "password wait" (5.1).
+    #: None (verified), or an Unknown: why the marks are not known
+    #: (5.1; unverified-design 3).
     unverified = None
     #: A password PDF whose memory-only parts are gone (D3, a restart).
     password_restart = False
@@ -504,7 +554,7 @@ class History:
             return None
         # 1.4.2: the FILE RULES, for a write to a written mark.
         if facts.unverified:
-            return Refusal(facts.unverified)
+            return Refusal("unknown", facts.unverified)
         if move.direction == REDO and self._redo_was_unsure(e, to) \
                 and not e.fits:
             return Refusal("unsure redo")
@@ -570,6 +620,11 @@ class History:
         if move is None:
             return False
         if move.kind != "discard" and move.refused:
+            return False
+        if any(r.cause == "unknown" for r in move.refused.values()):
+            # Not known now (unverified-design 8): a Discard step does not
+            # move per mark over marks nobody could judge -- the marks
+            # that refused would leave the step for good.
             return False
         step = self.steps[move.index]
         for mid, _start, to in move.passing():
@@ -999,18 +1054,8 @@ def refusal_line(direction, refusal, kind, name, again=None):
     K = kind_word(kind)
     done = _done(direction)
     c = refusal.cause
-    if c == "reading":
-        return ("PdfPane: %s's marks are still being read -- %s again in a "
-                "moment" % (name, "undo" if direction == UNDO else "redo"))
-    if c == "read failed":
-        return ("PdfPane: %s's marks could not be read -- %s; Reload reads "
-                "them again" % (name, done))
-    if c == "no tool":
-        return "%s -- %s" % (refusal.detail or (
-            "PdfPane: this tab's tool cannot read %s's marks" % name), done)
-    if c == "password wait":
-        return ("PdfPane: %s needs its password before its marks can be "
-                "read -- %s" % (name, done))
+    if c == "unknown":
+        return unknown_line(refusal.detail, direction)
     if c == "changed since" and refusal.detail == "password restart":
         # A password PDF's restore pending at the exit (9.2): its mark went
         # back to the file's state at the first read; its step says D3's.

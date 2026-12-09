@@ -1057,8 +1057,8 @@ class PdfPaneReopenWithToolCommand(sublime_plugin.WindowCommand):
         viewer = V.for_view(tab)
         if viewer is None:
             return sublime.status_message(
-                "PdfPane: %s is not open in this tab -- PdfPane: Reload "
-                "opens it with the tool now set" % os.path.basename(path))
+                "%s -- PdfPane: Reload opens it with the tool now set"
+                % (declined.NOT_OPEN_FACT % os.path.basename(path)))
         if viewer.layout is None:
             return V.say_not_ready(tab)
         reopen_asked(tab, window, front)
@@ -1408,17 +1408,9 @@ def _our_prompt_focused(window, view):
             and window.active_panel() == "input")
 
 
-def _locked_now(view):
-    """Locked, all four: marked so, open, no Viewer, not stuck. Of the tab:
-    a clone of a locked tab is locked (2.6c), so it asks at its
-    activation and Reload in it asks."""
-    # A belt with no road: every caller resolves to the tab first -- _front,
-    # Reload, Open's clone branch, _explicit, _show and side_bar_row -- so
-    # no view here is a clone today (the review of C6b, 6), and no row can
-    # see it go.
-    tab = V.tab_of(view)
-    return (tab.id() in V._locked and V.live(tab)
-            and V.viewer_of(tab) is None and not V.stuck(tab))
+#: Locked, all four (V.locked_now; moved to viewer.py, unverified-design
+#: 5: marks_unknown asks it too, and viewer.py cannot import this module).
+_locked_now = V.locked_now
 
 
 def _front(window, explicit=None, activation=False):
@@ -1753,10 +1745,11 @@ def _hexadecimal(view):
 def _not_ready(view, path):
     """Why this tab cannot write its marks into `path` at all, before any
     write is tried: "missing", "not open" (no Viewer: a kept clone, a
-    restored tab that was not rebuilt), "loading", or "changed" -- the
-    declined state (the declined-reload rule, design 1.3; asked only over
-    unwritten marks, W5). None when it can try. The save net's order
-    (docs/PLAN.md, "The save net, stage 1", S3)."""
+    restored tab that was not rebuilt), "loading", "password now" (the file
+    turned into a password PDF under the tab: item P, unverified-design 7),
+    or "changed" -- the declined state (the declined-reload rule, design
+    1.3; asked only over unwritten marks, W5). None when it can try. The
+    save net's order (docs/PLAN.md, "The save net, stage 1", S3)."""
     if not path or not os.path.exists(path):
         return "missing"
     viewer = V.for_view(view)
@@ -1764,6 +1757,8 @@ def _not_ready(view, path):
         return "not open"
     if viewer.layout is None:
         return "loading"
+    if viewer.password_now():
+        return "password now"
     if viewer.disk[0] == declined.CHANGED:
         return "changed"
     return None
@@ -1828,6 +1823,11 @@ class PdfPaneRefuseSaveCommand(sublime_plugin.TextCommand):
             path = view.settings().get("pdf_pane_path")
             reason = _not_ready(view, path) or (
                 savenet.why_unwritable(path) if pending else None)
+            if reason == "password now" and not pending:
+                # Item P with nothing to write: the bar's own line, no
+                # save (a save point claimed over it would be no truer).
+                return sublime.status_message(
+                    V.viewer_of(view)._password_line())
             if reason:
                 V.set_save_status(view, reason, os.path.basename(path))
                 return
@@ -1864,6 +1864,15 @@ class PdfPaneSaveAskCommand(sublime_plugin.TextCommand):
         view = V.tab_of(self.view)
         viewer = V.for_view(view)
         path = view.settings().get("pdf_pane_path") or ""
+        if viewer is not None and viewer.password_now():
+            # Item P: no dialog whose Reload would fail again -- the save
+            # line with marks, the bar's own without.
+            if V.unwritten(view):
+                V.set_save_status(view, "password now",
+                                  os.path.basename(path))
+            else:
+                sublime.status_message(viewer._password_line())
+            return
         if viewer is None or viewer.disk[0] != declined.CHANGED:
             for other in V.buffer_views(view):
                 other.settings().erase("pdf_pane_disk_changed")
@@ -3863,7 +3872,8 @@ class PdfPaneListener(sublime_plugin.EventListener):
 
     #: The refusal causes that are about our PDF whatever the save's
     #: target (batch 2, 1-b): _not_ready's, and "changed".
-    OUR_CAUSES = ("changed", "missing", "not open", "loading")
+    OUR_CAUSES = ("changed", "missing", "not open", "loading",
+                  "password now")
 
     def _is_save_as(self, view, ours):
         """Is this save headed somewhere other than our document?
@@ -3983,9 +3993,10 @@ class PdfPaneListener(sublime_plugin.EventListener):
         if viewer.layout is None or V.read_back_in_flight(view) \
                 or not viewer.buffer_is_ours():
             sublime.status_message(
-                "PdfPane: %s %s -- Save As again in a moment"
-                % (os.path.basename(ours), "has not finished loading"
-                   if viewer.layout is None else "is being read back"))
+                "%s -- Save As again in a moment"
+                % (declined.LOADING_FACT % os.path.basename(ours)
+                   if viewer.layout is None else "PdfPane: %s is being "
+                   "read back" % os.path.basename(ours)))
             return self._refuse(view, ours, "loading", gap, named=target,
                                 own=False)
         # THE COPY FIRST (v3.13). Everything of a Save As that can fail --
@@ -7444,6 +7455,14 @@ class PdfPaneUndoMarkCommand(PdfPaneBase):
     to do nothing.
     """
 
+    def is_enabled(self):
+        """On a keyed tab or its clone, with or without a Viewer
+        (unverified-design 5): disabled, the key -- and the Edit menu's
+        undo, swapped to this -- did nothing and said nothing on a tab
+        whose Viewer is gone or not made yet."""
+        return self.viewer() is not None \
+            or bool(self.tab().settings().get("pdf_pane_path"))
+
     def run(self, edit):
         if V.reading_back(self.tab()):
             # None mid-save, mid-read; the key is the one to press again.
@@ -7451,8 +7470,16 @@ class PdfPaneUndoMarkCommand(PdfPaneBase):
         self.move(history.UNDO)
 
     def move(self, direction):
+        tab = self.tab()
+        V.wake_buffer(tab, "an undo")       # unverified-design C4
         viewer = self.viewer()
         if viewer is None:
+            # No Viewer (rows 13w, 13, 13m, 13r, 9a): why, and the tab's
+            # own remedy, never silence.
+            unknown = V.marks_unknown(tab, None)
+            if unknown is not None:
+                sublime.status_message(history.unknown_line(unknown,
+                                                            direction))
             return
         at = viewer.history.at
         line = viewer.history_move(direction)
@@ -7689,6 +7716,10 @@ class PdfPaneNoteHereCommand(PdfPaneBase):
             # on_done is still running. One that cannot -- no tab, the mark
             # gone -- reopens nothing, and the text goes to the console.
             keyed = self._keyed_now(buffer, full)
+            if keyed is not None:
+                # An asleep tab wakes first (unverified-design C4): its
+                # Viewer would never land otherwise, and row 1 would hold.
+                V.wake_buffer(keyed, "a note")
             now = V.viewer_of(keyed) if keyed is not None else None
             if keyed is None:
                 # No tab of the document is left (part B, C8's none case):
@@ -7703,20 +7734,24 @@ class PdfPaneNoteHereCommand(PdfPaneBase):
                 V.say_reading_back(keyed, "press Enter again")
                 return sublime.set_timeout(
                     lambda: ask(keyed.window() or window, typed), 0)
-            if now is None or now.layout is None or (
-                    annot is not None and now.marks_unread()
-                    and now.resolve(panel.key) is None):
-                # Not laid out: an heir before its load, a reload (E10).
-                # Nor its marks read again, for an edit they would show
-                # (R40 cause 2): right after PdfPane: Reload `resolve`
-                # finds no saved mark, and "removed or hidden" would be
-                # said of a note in the file. A pending addition resolves
-                # from the list, and its edit lands as before.
-                sublime.status_message(
-                    "PdfPane: %s has not finished loading -- press Enter "
-                    "again in a moment" % name)
-                return sublime.set_timeout(
-                    lambda: ask(keyed.window() or window, typed), 0)
+            # The marks not known now (unverified-design 1, 3): no Viewer
+            # or no layout holds EVERY commit, a new note's too (its
+            # note_at before the landing lost the carried marks, 88008);
+            # an edit resolve cannot find says why, never "removed or
+            # hidden". A mark resolve finds goes on (a pending addition).
+            unknown = V.marks_unknown(keyed, now)
+            if unknown is not None and (
+                    now is None or now.layout is None
+                    or (annot is not None
+                        and now.resolve(panel.key) is None)):
+                line = history.unknown_line(unknown, history.NOTE)
+                if unknown.held:
+                    sublime.status_message(line)
+                    return sublime.set_timeout(
+                        lambda: ask(keyed.window() or window, typed), 0)
+                print("%s -- your text: %s" % (unknown.fact,
+                                               json.dumps(text)))
+                return sublime.status_message(line)
             if annot is None:
                 now.note_at(page, x_pt, y_pt, text)
                 return sublime.status_message(
@@ -7742,16 +7777,6 @@ class PdfPaneNoteHereCommand(PdfPaneBase):
                 return sublime.status_message(
                     "PdfPane: that note was moved, recoloured or replaced "
                     "by another program -- your text is in the console")
-            if mark is None and now._unverified() == "read failed":
-                # The marks were not read for this version and no read is
-                # coming (a Reload or its annotations read failed): resolve
-                # found nothing it could have found, so no word on the
-                # note -- the history's "read failed" words.
-                said = "PdfPane: %s's marks could not be read" % name
-                print("%s -- your text: %s" % (said, json.dumps(text)))
-                return sublime.status_message(
-                    "%s -- your text is in the console; Reload reads them "
-                    "again" % said)
             if mark is None:
                 # Removed (by anyone, or marked for removal) or hidden --
                 # resolve cannot tell which, so the line names both.

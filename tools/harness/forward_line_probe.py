@@ -108,7 +108,7 @@ M = {
           "right PDF?",
     "I2": "PdfPane: a.tex is not in the SyncTeX data" + STALE,
     "J": "PdfPane: SyncTeX has nothing for a.tex:12",
-    "NR": "PdfPane: main.pdf is still loading -- try again",
+    "NR": "PdfPane: main.pdf has not finished loading -- try again",
     "K": "PdfPane: main.pdf is no longer on disk",
     "OFF": "PdfPane: SyncTeX is off -- set \"synctex\" to true to use it",
 }
@@ -753,7 +753,8 @@ def f10():
     try:
         gate.release()
         deliver(before)
-        check("F10 NOT_READY: the TEX line is the PDF's 'still loading'",
+        check("F10 NOT_READY: the TEX line is the PDF's 'has not finished "
+              "loading'",
               tex_line() == M["NR"] and pdf_line() == M["NR"],
               repr((tex_line(), pdf_line())))
     finally:

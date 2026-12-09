@@ -91,10 +91,40 @@ def _base(path):
     return os.path.basename(path or "")
 
 
+#: disk_line's remedy, said by itself where the marks are not known
+#: (unverified-design 3, row 10).
+DISK_REMEDY = "PdfPane: Reload reads it again"
+
+
+def disk_head(path):
+    """disk_line's fact."""
+    return ("PdfPane: %s changed on disk (its date or size) since this tab "
+            "read it" % _base(path))
+
+
 def disk_line(path):
     """The held line of the declined state (0.4)."""
-    return ("PdfPane: %s changed on disk (its date or size) since this tab "
-            "read it -- PdfPane: Reload reads it again" % _base(path))
+    return "%s -- %s" % (disk_head(path), DISK_REMEDY)
+
+
+# The facts a tab's lines say while its marks or its document are not
+# known (unverified-design 5): one home, each line adds its own act.
+#: No geometry yet, or a Viewer still to come.
+LOADING_FACT = "PdfPane: %s has not finished loading"
+#: A keyed tab with no Viewer once discovery has answered (a kept tab).
+NOT_OPEN_FACT = "PdfPane: %s is not open in this tab"
+#: The file is not there right now.
+MISSING_FACT = "PdfPane: %s is not there right now"
+#: Its location's answer: no renderer.
+NO_RENDERER_FACT = "PdfPane: no renderer yet"
+#: A read of the marks is coming.
+READING_FACT = "PdfPane: %s's marks are still being read"
+#: The marks' read failed.
+READ_FAILED_FACT = "PdfPane: %s's marks could not be read"
+#: None of the known states (unverified-design 3, row F).
+MARKS_NOT_READ_FACT = "PdfPane: %s's marks are not read"
+#: The file turned into a password PDF under an open tab (item P).
+PASSWORD_NOW_FACT = "PdfPane: %s needs a password now"
 
 
 #: What a tool's text too long or multi-line for the bar leaves there
@@ -164,18 +194,33 @@ def with_remedy(said, error, remedy):
     return "%s%s -- %s" % (said, why, remedy)
 
 
+def failed_head(path):
+    """failed_line's fact, without the reason."""
+    return "PdfPane: %s changed on disk and could not be read" % _base(path)
+
+
 def failed_line(path, error):
     """A reload that failed: the declined state with its reason (0.3)."""
-    return with_remedy("PdfPane: %s changed on disk and could not be read"
-                       % _base(path), error, RELOAD_TRIES)
+    return with_remedy(failed_head(path), error, RELOAD_TRIES)
+
+
+def again_head(path):
+    """again_line's fact, without the reason."""
+    return "PdfPane: could not read %s again" % _base(path)
 
 
 def again_line(path, error):
     """A re-read of the file the tab claims that failed, the file unchanged
     (_reloaded's claim branch): master's line, with failed_line's remedy
     (triage 029 (a))."""
-    return with_remedy("PdfPane: could not read %s again" % _base(path),
-                       error, RELOAD_TRIES)
+    return with_remedy(again_head(path), error, RELOAD_TRIES)
+
+
+def password_now_line(path, remedy):
+    """Item P: the file turned into a password PDF under an open tab --
+    the fact, and the remedy when there is one (password_now_remedy)."""
+    fact = PASSWORD_NOW_FACT % _base(path)
+    return "%s -- %s" % (fact, remedy) if remedy else fact
 
 
 def gone_line(path):
@@ -232,10 +277,14 @@ def reloading_line(path):
             % _base(path))
 
 
+def paused_head(path):
+    """paused_line's fact."""
+    return "PdfPane: %s is changing on disk" % _base(path)
+
+
 def paused_line(path):
     """An explicit action while reads are paused (v5 0.2)."""
-    return ("PdfPane: %s is changing on disk -- try again in a moment"
-            % _base(path))
+    return "%s -- try again in a moment" % paused_head(path)
 
 
 MARKS_SENTENCE = (" Your unsaved marks stay, but after a reload they may "

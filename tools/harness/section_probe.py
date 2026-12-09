@@ -423,7 +423,11 @@ check("p12 a failed reload keeps the outline with the layout it keeps",
 backend = Outlined(REAL)
 path = copy_of(OUTLINE, "carried.pdf")
 reading = backend.hold("outline")
-carried = {"boxes": [list(box.as_tuple()) for box in REAL.geometry(path)]}
+# The carry's stamp, as carry_out writes it: without one the tab claims
+# nothing and is `gone`, where no read starts (its kinds wait in `rearm`,
+# unverified-design R3a) -- an unreal carry.
+carried = {"boxes": [list(box.as_tuple()) for box in REAL.geometry(path)],
+           "stamp": list(V.file_state(path))}
 view, v = open_tab(path, backend, carried=carried, wait=False)
 check("p13 the carried start: no read, the outline asked of the worker",
       backend.calls["geometry_outline"] == 0

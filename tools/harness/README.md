@@ -573,7 +573,22 @@ job in flight — that is how the links race above was reproduced.
   edit, or "removed or hidden" for a note another program removed. Its
   failure arms, and row 12083 (ctrl+z): with no read coming -- the
   annotations read or the Reload failed -- nothing is held, and the line
-  is "<name>'s marks could not be read ...; Reload reads them again".
+  is that state's own fact (rows 5, 6, 7 of the design below).
+  Rows 12100-12118 are *Marks not known* (docs/PLAN.md;
+  `~/.claude-scratch/pdfpane/triage-fix/unverified-design.md` rev 2.2): one
+  arm per row of its table -- the reads closed with a read untaken (12100)
+  or carried as `changed` (12101), a build writing and reads paused (12102),
+  WRITING gone quiet (12103), paused over an unreadable file (12104), an
+  older delivery (12105), a file turned into a password PDF (12106, item P:
+  the remedy followed), the tool gone (12107, 12118 the act remedies), a new
+  note before the landing (12108), ctrl+z before it (12109), the kept tabs
+  (12110: not open, locked, missing, discovery pending; 12111 the tool
+  gone, twice), the write-nothing warning (12112), an asleep tab (12113),
+  the own save's read (12114), a Discard's undo (12115) and an action's
+  reply after a failed reload (12116). ctrl+z is pressed through
+  `is_enabled` (`press_undo`). reopen_tool_probe's U12 (a reopen onto
+  Poppler) and U13r (no renderer) are its last two rows. Each names its
+  one-line revert in its label.
 
   Rows 9201, 9203-9210, 9302-9304 and 9306 are which annotations are
   marks and the locks the file sets (docs/PLAN.md "Which annotations are

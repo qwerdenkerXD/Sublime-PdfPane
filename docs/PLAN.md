@@ -9894,25 +9894,69 @@ green (its revert passes; both removed, the no-SAVED test fails).
 run's Enter came 5 s after *PdfPane: Reload*, the marks read again, and writing the edit there is right. Enter right
 after Reload (~60 ms) was not: the panel's commit found the layout but not the marks (`marks_verified` False, the
 read not landed), `resolve` found nothing, and the bar said *that note was removed or hidden -- your text is in the
-console* of a note that was in the file (3/3 on 4215, 3/3 on 4213) -- class 1, a lying line. The commit now treats an
-edit that `resolve` cannot find on a Viewer that is reloading or whose marks are not read again
-(`Viewer.marks_unread`) as not laid out: *has not finished loading -- press Enter again in a moment*, the panel back
-with his text; once the read lands Enter edits the note, and a note really gone says "removed or hidden". A new note,
-and an edit of a pending addition (it resolves from the list), are not held back. Row 12081 (savenet_probe; revert:
-the condition removed, red with "removed or hidden"); reopen_tool_probe R7 holds the pending addition's edit (red
-when every edit is held back). **The review of e6965430 (F1, F1b):** held only while a read is really coming --
-`marks_unread` is RELOADING (its `_drop_text` leaves the state "absent" until the landing starts the read) or
-`annots_state` "reading"; a Reload whose read of the file failed starts no read, and the hold had waited for ever.
-With no read coming, `_unverified` answers "read failed" (it answered "reading": the history's "still being read --
-undo again in a moment" waited for ever too, on master as well), and Enter on a note resolve cannot find says the
-history's words, *<name>'s marks could not be read -- your text is in the console; Reload reads them again*, never
-"removed or hidden" (a guess there, on master too). Rows 12081's failure arms (the annotations read fails; the
-Reload fails, same file and changed file) and 12083 (ctrl+z of a saved mark's addition: held read, failed
-Reloads); reverts: "absent" or "failed" counted as coming, the commit's "read failed" branch removed, `_unverified`
-answering "reading", the RELOADING half dropped -- each red. A read dropped and re-armed while a build writes the
-file ("absent", `rearm`) counts as not coming: "could not be read" until the edge into `claimed` reads it. Live check: VERIFY §10b,
-*Enter right after Reload*. Record: `~/.claude-scratch/pdfpane/triage-1208/findings.md` (b) (tri-b
-20261208-215328, -220517); the vfy run: `~/.claude-scratch/pdfpane/vfy-rig/answers.md`, R40.
+console* of a note that was in the file (3/3 on 4215, 3/3 on 4213) -- class 1, a lying line. Its fix grew, through
+three review rounds, into one rule: *Marks not known* below. Live check: VERIFY §10b, *Enter right after Reload*.
+Record: `~/.claude-scratch/pdfpane/triage-1208/findings.md` (b) (tri-b 20261208-215328, -220517); the vfy run:
+`~/.claude-scratch/pdfpane/vfy-rig/answers.md`, R40.
+
+**Marks not known: one reason, both lines (2026-12-09, built on `triage-fix`).** The design:
+`~/.claude-scratch/pdfpane/triage-fix/unverified-design.md` rev 2.2 (its two attacks `attack-a.md`, `attack-b.md`,
+the check `check-2.1.md`; item P's measurement `pw/run-log.txt`). `viewer.marks_unknown(tab, viewer)` is the ONE
+classification of why a tab's marks are not known (a `history.Unknown`: its row, fact, wait, remedy and undo
+remedy), and `history.unknown_line` the one builder of the note panel's Enter and ctrl+z / ctrl+y lines from it. Held
+(the panel back, "press Enter again" / "undo again") only while a read follows by itself and something named ends
+the wait: a Viewer coming (13w), before its landing (1), a reload in flight (2), a read in flight (3), a build writing
+(4w, "once it does": the tier ends in 30 s), reads paused (4p). Not held -- his text in the console, "not undone",
+a remedy only where true for that act (ctrl+z gets none that closes or reopens the tab, which drops the undo
+history): a locked kept tab (9a), a kept tab (13: the remedy its kept line names), its file missing (13m), no
+renderer (13r), the write-nothing warning (O), the tool gone (8: tool_gone_parts' act remedy), Poppler (12), the file
+gone (11), turned into a password PDF (9b, item P), a failed reload of a changed (7) or the same file (6), a failed
+annotations read (5), else F. `marks_verified` decides first (PdfPane's own save: "removed or hidden" stays true), a
+mark `resolve` finds goes on, and no layout holds every commit, a new note's too. The causes underneath fixed: a read
+asked for while reads are closed, or queued and not taken when they close, was "reading" for ever -- now "absent" in
+`rearm` (R3a, R3b; links and the outline too); an older delivery no longer puts a newer read back to "absent" (C2).
+Rows: savenet_probe 12081, 12083, 12100-12118; reopen_tool_probe U12, U13r; test_history's `unknown_line` and Discard
+tests -- each with its one-line revert, red.
+
+**His list (behaviour beyond the two lines, the coordinator's calls inside the design, 2026-12-09):**
+1. **A Discard's undo or redo while the marks are not known is refused WHOLE** (`at` stays, the step keeps its
+   marks), where it moved with none passing and dropped the discarded changes for good (attack B's B3, a data loss on
+   master). `test_discard_undo_moves_even_when_none_passes` became `..._is_refused_whole_while_the_marks_are_unknown`.
+2. While reads are closed, a whole-document read (annotations, links, outline) is "absent" in `rearm` instead of
+   "reading"; it starts at the edge into `claimed`.
+3. ctrl+z / ctrl+y (and the Edit menu's undo, swapped to them) are enabled on a keyed tab or its clone with no Viewer,
+   and say rows 13w / 13 / 13m / 13r / 9a -- they did nothing and said nothing (a disabled command swallows the key).
+4. ctrl+z / ctrl+y before an heir's landing say row 1's line, not "nothing to undo / redo".
+5. Enter on a kept tab: the console and the tab's own remedy, where it was held "has not finished loading" for ever.
+6. An edit's Enter while the marks are read says "<name>'s marks are still being read -- press Enter again in a
+   moment" (master: "removed or hidden").
+7. The history's "read failed" remedy is "PdfPane: Reload tries again" (was "Reload reads them again").
+8. Enter and ctrl+z wake an asleep tab (the console: "woke (a note)" / "(an undo)").
+9. NOT_READY's "is still loading -- try again" and print's "still loading X -- print again in a moment" say "X has
+   not finished loading -- ..." (one fact, `declined.LOADING_FACT`).
+10. A kept tab whose tool is gone: its line names the tool's remedy ("could not open X -- set the new one (...), then
+    PdfPane: Reopen with the tool now set"), not "see the console; PdfPane: Reload tries again" -- found again after a
+    second Reload (`known_gone_tool`).
+11. **Item P, a PDF turned into a password PDF under an open tab (class 1, master):** Reload failed again while every
+    line said "Reload tries again" / "Reload, then save"; the route that works (measured) is closing the tab and
+    opening the file again (the prompt; the password opens it), safe only with no unwritten mark. Now the bar (the
+    disk line, the same-file error line), Enter, ctrl+z, the save lines (savenet's "password now"), Save As, an
+    action's reply and inverse search say "X needs a password now", with "close this tab and open X again" only at 0
+    unwritten (ctrl+z never); the declined ask's and actions' dialogs are not shown in that state. **Deferred D-P
+    (his call):** a route that keeps the marks -- hand a live tab's password failure to the locked kept-tab ask
+    (`_kept` → `say_locked` → the prompt, which keeps the mirror's marks, row 47).
+12. An action's reply in `changed` after any failed reload is `failed_line` (it was `disk_line`, "Reload reads it
+    again").
+13. Internal, text unchanged and pinned: `tool_gone_line` (now from `tool_gone_parts`), `overwritten_mark_line`
+    (`overwritten_parts`), `_kept`'s line without a gone tool, `again_line` / `failed_line` / `disk_line` /
+    `paused_line` for other errors, savenet's "loading" / "not open" lines (now from declined's facts), Save As's
+    loading line; one new module dict, `_kept_remedy`, carried with `_failed_at`; `_locked_now` now `V.locked_now`.
+
+**Declared, class 3 (2026-12-09):** a locked tab while its password check runs: 9a says "Reload asks for it" while the
+bar says "checking…" (Reload asks again once the check ends). `_enter(WRITING, None)` (practically unreachable): 4w
+reads the "writing" tier and ends at 30 s. C2 for links: they carry no read generation (a later delivery sets "ready"
+anyway). Row 12's ctrl+z: unreachable (a reopen keeps no undo). A locked kept tab's note panel: the in-place password
+prompt takes the window's one input panel, so its Enter cannot come (row 12110 "locked" checks ctrl+z only).
 
 **2026-10-20: saves on a hybrid-reference PDF no longer hide earlier saves — 923 tests, 27 probes** (`b094972`;
 reviewed GOOD with its own resolver, mutool, poppler and Ghostscript). mutool 1.23.10 copies the previous trailer's

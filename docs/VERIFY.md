@@ -697,6 +697,24 @@ marked `[dev rig]`; the rest are yours. R40, the note panel, is answered
       press Enter again in a moment*, and the panel comes back holding your
       text, the caret at its end; the second writes the edit (*note written
       -- ctrl+s to keep it*). Never *that note was removed or hidden*.
+- [ ] **Undo on a tab PdfPane could not open** (PLAN, *Marks not known*, his
+      list 3). A PDF tab with a saved highlight and a second view of it
+      (*File ▸ New View into File*); replace the PDF with a text file, then
+      close the first tab: the second stays, "could not open ..."; in it
+      ctrl+z, and *Edit ▸ Undo*. **Looks like:** both say on
+      the status bar *<name> is not open in this tab -- not undone; PdfPane:
+      Reload tries again* (before this build: nothing at all, the key
+      swallowed). Tell me whether the Edit menu's *Undo* row is enabled there.
+- [ ] **A PDF that turned into a password PDF** (item P, his list 11). An
+      open PDF tab with no unsaved mark; replace the file by a
+      password-protected copy of it (`mutool clean -E aes-256 -U pw in.pdf
+      out.pdf`, then copy out.pdf over it); *PdfPane: Reload*. **Looks
+      like:** the status bar says *<name> needs a password now -- close this
+      tab and open <name> again*; doing that asks *Password for <name>:* and
+      the password opens it. With an unsaved highlight first: the bar says
+      only *<name> needs a password now*, ctrl+s says *your 1 mark is not in
+      <name> yet -- <name> needs a password now*, no dialog; ctrl+z of the
+      highlight puts the remedy back on the bar.
 
 - [ ] **The typed Save As dialog** (R24, R25). *File ▸ Save As…*, a name
       typed, with a highlight pending; then onto a folder you cannot write.

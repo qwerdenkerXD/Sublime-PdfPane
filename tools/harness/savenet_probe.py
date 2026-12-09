@@ -1892,6 +1892,17 @@ def open_note(view, viewer, annot=None, page=0):
     return command
 
 
+def press_undo(view, command=None):
+    """ctrl+z (or ctrl+y: `command` the redo class) as the key presses it:
+    Sublime runs a command only while is_enabled() says so -- a disabled
+    one swallows the key (unverified-design 5). True if it ran."""
+    command = (command or P.PdfPaneUndoMarkCommand)(view)
+    if not command.is_enabled():
+        return False
+    command.run(None)
+    return True
+
+
 def annots(path):
     try:
         return len(REAL.annotations(path))
@@ -7759,14 +7770,16 @@ def _(case):
         return _enter_after_a_failure(case)
     # R40 cause 2 (the triage of 2026-12-08, class 1): the note panel open
     # on a saved note N, PdfPane: Reload, then Enter before the marks are
-    # read again -- in the reload (its load held) and after it lands (its
-    # annotations read held). Each Enter: "has not finished loading", the
-    # panel back with the typed text, nothing queued; once the read lands,
-    # Enter edits N -- or, where another program removed N from the file
-    # meanwhile, says "removed or hidden" with the text in the console.
-    # Revert: the commit's `now.marks_unread()` condition removed (the
-    # window's Enter reads "removed or hidden" of a note in the file).
-    # (A pending addition's edit is not held back: reopen_tool_probe R7.)
+    # read again -- in the reload (its load held: unverified-design row 2)
+    # and after it lands (its annotations read held: row 3). Each Enter:
+    # "<name>'s marks are still being read -- press Enter again in a
+    # moment", the panel back with the typed text, nothing queued; once the
+    # read lands, Enter edits N -- or, where another program removed N from
+    # the file meanwhile, says "removed or hidden" with the text in the
+    # console. Reverts: row 2 or row 3 dropped from marks_unknown (the
+    # window's Enter reads "removed or hidden" of a note in the file, or a
+    # later row's words). (A pending addition's edit is not held back:
+    # reopen_tool_probe R7.)
     reset()
     path = copy_of("enter after reload %s.pdf" % case, SMALL)
     clean = read(path)
@@ -7800,8 +7813,9 @@ def _(case):
                 PANELS.widgets[-1].text if windows else typed),
                 sublime.drain()))
             windows.append((phase, state,
-                            any("has not finished loading -- press Enter "
-                                "again in a moment" in m for m in STATUS)
+                            any("'s marks are still being read -- press "
+                                "Enter again in a moment" in m
+                                for m in STATUS)
                             and reopened(typed) and not viewer.pending
                             and "removed or hidden" not in said,
                             list(STATUS[-1:])))
@@ -7816,9 +7830,9 @@ def _(case):
         BACKEND.gate.set()
         del BACKEND.annotations
     check("row 12081 (%s): Enter right after Reload, in the reload and "
-          "after it lands, before the marks are read again: \"has not "
-          "finished loading\", the panel back with the typed text, nothing "
-          "queued [revert: no marks_unread() in the commit]" % case,
+          "after it lands, before the marks are read again: \"marks are "
+          "still being read\", the panel back with the typed text, nothing "
+          "queued [reverts: row 2 / row 3 dropped]" % case,
           reloaded and [w[0] for w in windows] == [
               "reloading", "landed, marks unread"]
           and windows[0][1] == ("reloading", True, False)
@@ -7863,13 +7877,13 @@ def _enter_after_a_failure(case):
     open on saved note N, then the annotations read fails after a Reload,
     or the Reload itself fails (no read follows). Enter is not held -- no
     read is coming -- and never says "removed or hidden" of a note the
-    marks were not read for: "<name>'s marks could not be read -- your
-    text is in the console; Reload reads them again", his text in the
-    console, no panel back, nothing queued. Twice, a tick apart: never
-    "has not finished loading". After a Reload that reads, the panel on N
-    edits it. Reverts: `marks_unread` counting "absent" as a read coming
-    (the failed reloads held); counting "failed" (the failed read held);
-    the commit's "read failed" branch removed ("removed or hidden")."""
+    marks were not read for: unverified-design's rows 5 (the read
+    failed), 6 (the Reload failed, the same file) and 7 (the Reload failed,
+    a changed file), each "<fact> -- your text is in the console; PdfPane:
+    Reload tries again", his text in the console, no panel back, nothing
+    queued. After a Reload that reads, the panel on N edits it. Reverts:
+    "failed" counted as held (row 5 held); row 6 dropped (F's words); the
+    failed_at test dropped (row 10's words)."""
     reset()
     path = copy_of("enter after %s.pdf" % case.replace(",", ""), SMALL)
     saved_notes(path, ["N"])
@@ -7896,15 +7910,19 @@ def _enter_after_a_failure(case):
     said = console(lambda: (PANELS.answer(typed), sublime.drain()))
     told = list(STATUS)
     run_for(1500)
-    line_said = ("PdfPane: %s's marks could not be read -- your text is in "
-                 "the console; Reload reads them again" % name)
+    fact = {"the read fails": "PdfPane: %s's marks could not be read",
+            "the reload fails, same file": "PdfPane: could not read %s again",
+            "the reload fails, changed file": "PdfPane: %s changed on disk "
+                                              "and could not be read"}[case]
+    line_said = ("%s -- your text is in the console; PdfPane: Reload tries "
+                 "again" % (fact % name))
     check("row 12081 (%s): no read is coming -- Enter is not held, and says "
-          "the marks could not be read, never \"removed or hidden\"; his "
-          "text in the console, no panel back, nothing queued [reverts: "
-          "marks_unread counts \"absent\" / \"failed\"; the commit's "
-          "\"read failed\" branch removed]" % case,
+          "the state's own fact, never \"removed or hidden\"; his text in "
+          "the console, no panel back, nothing queued [reverts: \"failed\" "
+          "held; row 6 dropped; the failed_at test dropped]" % case,
           reloaded and not state[2] and told == [line_said]
-          and json.dumps(typed) in said and PANELS.up is None
+          and "%s -- your text: %s" % (fact % name, json.dumps(typed)) in said
+          and PANELS.up is None
           and not viewer.pending,
           repr((state, told, said[-200:], PANELS.up is not None)))
     reload_tab(view)
@@ -7925,12 +7943,13 @@ def _enter_after_a_failure(case):
              ("the reload fails, changed file",)])
 def _(case):
     # The review of e6965430, F1b: ctrl+z of a saved mark's addition (a
-    # write to a written mark) while the marks are not read. While a read
-    # is coming (held): "still being read -- undo again in a moment", as
-    # before. After a Reload that failed no read comes: "could not be read
-    # -- not undone; Reload reads them again", never the "in a moment"
-    # that waits for ever. Revert: `_unverified` answers "reading" when no
-    # read is coming (the failed arms read "still being read").
+    # write to a written mark) while the marks are not read, pressed as
+    # the key presses it (is_enabled first). While a read is coming (row
+    # 3, held): "still being read -- undo again in a moment", as before.
+    # After a Reload that failed no read comes: rows 6 and 7, "<fact> --
+    # not undone; PdfPane: Reload tries again", never the "in a moment"
+    # that waits for ever. Reverts: row 6 dropped; the failed_at test
+    # dropped; row 3 dropped.
     reset()
     path = copy_of("undo unread %s.pdf" % case.replace(",", ""), SMALL)
     view, viewer = open_tab(path)
@@ -7952,26 +7971,27 @@ def _(case):
             wait_for(lambda: viewer.disk[0] != "reloading")
             run_for(300)
             del STATUS[:]
-            P.PdfPaneUndoMarkCommand(view).run(None)
+            press_undo(view)
             told = list(STATUS)
         finally:
             gate.set()
             del BACKEND.annotations
-        want = "PdfPane: %s's marks are still being read" % name
+        want = ("PdfPane: %s's marks are still being read -- undo again in "
+                "a moment" % name)
     else:
         _failed_reload(view, viewer, path, "changed" in case)
         del STATUS[:]
-        P.PdfPaneUndoMarkCommand(view).run(None)
+        press_undo(view)
         told = list(STATUS)
-        want = V.history.refusal_line(V.history.UNDO, V.history.Refusal(
-            "read failed"), "Highlight", name)
+        want = ("%s -- not undone; PdfPane: Reload tries again" % (
+            "PdfPane: could not read %s again" if "same" in case
+            else "PdfPane: %s changed on disk and could not be read") % name)
     check("row 12083 (%s): ctrl+z of a saved mark's addition, the marks "
-          "not read: %s; nothing pending, the file's mark kept [revert: "
-          "_unverified answers \"reading\" with no read coming]"
+          "not read: %s; nothing pending, the file's mark kept [reverts: "
+          "row 6 dropped; the failed_at test dropped; row 3 dropped]"
           % (case, "\"still being read\"" if case == "the read held"
-             else "\"could not be read\", never \"in a moment\""),
-          ("still being read" in want) == (case == "the read held")
-          and any(m.startswith(want) for m in told)
+             else "the reload's failure, never \"in a moment\""),
+          told == [want]
           and not any("in a moment" in m for m in told
                       if case != "the read held")
           and not viewer.pending and annots(path) == written,
@@ -32364,6 +32384,1133 @@ def interop_control():
     check("[instrument] interop's rule: a 1.28.5 arm's other error FAILs, "
           "only interop's signature is skipped, and never on 1.23.10",
           seen == ["fail", "skipped", "fail"], repr(seen))
+
+
+# ------------------------------------------ marks not known (rows 12100-)
+#
+# unverified-design.md rev 2.2 (2026-12-09): one classification,
+# V.marks_unknown, words the note panel's Enter and ctrl+z / ctrl+y while a
+# tab's marks are not known. Each arm is one row of its table (named in the
+# label), its lines checked word for word, and its revert (one line) named.
+# The arms of its attack A (88001-88011) are ported here.
+
+def mk_enter(typed):
+    """Enter in the note panel: (status lines, console, panel back)."""
+    del STATUS[:]
+    said = console(lambda: (PANELS.answer(typed), sublime.drain()))
+    return list(STATUS), said, reopened(typed)
+
+
+def mk_undo(view, redo=False):
+    """ctrl+z / ctrl+y through is_enabled (press_undo): (ran, lines)."""
+    del STATUS[:]
+    ran = []
+    console(lambda: ran.append(press_undo(
+        view, P.PdfPaneRedoMarkCommand if redo else None)))
+    return ran[0], list(STATUS)
+
+
+def mk_state(tab, viewer):
+    u = V.marks_unknown(tab, viewer)
+    return u.state if u is not None else "0"
+
+
+def mk_saved_addition(path):
+    """A tab with a saved addition (mark, ctrl+s, read): ctrl+z of it is a
+    write to a written mark, which the marks' state judges."""
+    view, viewer = open_tab(path)
+    annots_ready(viewer)
+    mark(viewer)
+    ctrl_s(view)
+    run_for(1500)
+    wait_for(lambda: viewer.marks_verified)
+    return view, viewer
+
+
+def mk_held_read():
+    """BACKEND.annotations held at an Event: (event, undo)."""
+    gate = threading.Event()
+
+    def held(*args, **kwargs):
+        gate.wait(30)
+        return REAL.annotations(*args, **kwargs)
+    BACKEND.annotations = held
+
+    def undo():
+        gate.set()
+        BACKEND.__dict__.pop("annotations", None)
+    return gate, undo
+
+
+def mk_held_links():
+    gate = threading.Event()
+    real_links = REAL.links
+
+    def held_links(*args, **kwargs):
+        gate.wait(60)
+        return real_links(*args, **kwargs)
+    BACKEND.links = held_links
+
+    def undo():
+        gate.set()
+        BACKEND.__dict__.pop("links", None)
+    return gate, undo
+
+
+@row(12100, [("changed, unsaved mark",), ("gone",),
+             ("writing then changed",), ("writing then reload (control)",)])
+def _(case):
+    # Attack A's 88003 (unverified-design 2, R3b): a Reload lands with its
+    # annotations read queued but not taken (the links read held on the
+    # worker), then the reads close -- the file changed with an unsaved
+    # mark (asks first: `changed`), gone, or a build ending declined.
+    # Before R3b annots_state said "reading" for ever (row 3 held for
+    # ever). Now the untaken want is "absent" in `rearm`, and the disk's
+    # row speaks: 10 ("changed ... -- PdfPane: Reload reads it again") or
+    # 11 (gone_line). Enter: the console, no panel; ctrl+z of a saved
+    # addition: the same fact, "not undone". A Reload reads (not gone).
+    # Revert: R3b's loop in _reads_closed removed (held "still being read").
+    reset()
+    label = "r3b %s" % case.replace(",", "")
+    path = copy_of("%s.pdf" % label, SMALL)
+    saved_notes(path, ["N"])
+    view, viewer = mk_saved_addition(path)
+    open_note(view, viewer, record_of(viewer, "N"))
+    if case in ("changed, unsaved mark", "writing then changed"):
+        mark(viewer)                    # an unsaved mark: the tab asks first
+    gate, undo_links = mk_held_links()
+    name = os.path.basename(path)
+    try:
+        reload_tab(view)
+        wait_for(lambda: viewer.disk[0] != "reloading")
+        run_for(300)
+        wait_for(lambda: viewer.links_state == "reading")
+        time.sleep(0.3)
+        untaken = viewer._annots_want
+        if case == "gone":
+            os.unlink(path)
+            tick(viewer)
+            run_for(300)
+        elif case.startswith("writing"):
+            clean = read(path)
+            st = os.stat(path)
+            shutil.copyfile(_eof("luatex-midbuild.pdf"), path)
+            os.utime(path, ns=(st.st_mtime_ns + 2 * 10 ** 9,) * 2)
+            tick(viewer)
+            run_for(300)
+            with open(path, "wb") as fh:
+                fh.write(clean)
+            os.utime(path, ns=(st.st_mtime_ns + 4 * 10 ** 9,) * 2)
+            tick(viewer)
+            run_for(300)
+        else:
+            rewritten(path)
+            tick(viewer)
+            run_for(300)
+        undo_links()
+        time.sleep(0.5)
+        run_for(500)
+        if case == "writing then reload (control)":
+            ok = wait_for(lambda: viewer.marks_verified, 15)
+            check("row 12100 (control): no unsaved mark, the build's end "
+                  "reloads and the read lands", untaken and ok,
+                  repr((untaken, viewer.annots_state, viewer.disk)))
+            return
+        state = mk_state(view, viewer)
+        fields = (viewer.annots_state, sorted(viewer.rearm),
+                  viewer._annots_want, viewer.disk[0])
+        entered = mk_enter("typed %s" % case)
+        if case != "gone":
+            mk_undo(view)               # the unsaved mark first: it moves
+        ran, undone = mk_undo(view)
+    finally:
+        undo_links()
+    if case == "gone":
+        fact = "PdfPane: %s is no longer on disk" % name
+        want_state, note = "11", fact + " -- your text is in the console"
+        undo = fact + " -- not undone"
+    else:
+        fact = ("PdfPane: %s changed on disk (its date or size) since this "
+                "tab read it" % name)
+        want_state = "10"
+        note = fact + (" -- your text is in the console; PdfPane: Reload "
+                       "reads it again")
+        undo = fact + " -- not undone; PdfPane: Reload reads it again"
+    check("row 12100 (%s): the reads closed with the read untaken: "
+          "\"absent\" in rearm, row %s; Enter: its line, the console, no "
+          "panel; ctrl+z: \"not undone\" [revert: R3b removed]"
+          % (case, want_state),
+          untaken and state == want_state and fields[0] == "absent"
+          and "annots" in fields[1] and fields[2] is False
+          and entered[0] == [note] and not entered[2]
+          and ran and undone == [undo],
+          repr((state, fields, entered[0], ran, undone)))
+    if case != "gone":
+        reload_tab(view)
+        check("row 12100 (%s): then Reload reads the marks" % case,
+              wait_for(lambda: viewer.marks_verified, 20),
+              repr(viewer.annots_state))
+
+
+@row(12101)
+def _():
+    # unverified-design 2, R3a: a tab carried as `changed` across a plugin
+    # reload -- _claim_carried enters `changed` before the landing's
+    # start_annots, which queued a want the worker never took (row 3 for
+    # ever). Now it leaves "absent" and the kind in `rearm`: row 10, not
+    # held; Reload reads. Revert: _closed_reads_rearm answering False.
+    reset()
+    path = copy_of("r3a carried.pdf", SMALL)
+    saved_notes(path, ["N"])
+    view, viewer = mk_saved_addition(path)
+    mark(viewer)                        # asks first: `changed` stays
+    rewritten(path)
+    tick(viewer)
+    run_for(300)
+    before = viewer.disk[0]
+    viewer = plugin_reloaded(view)
+    name = os.path.basename(path)
+    open_note(view, viewer, record_of_any(viewer, "N"))
+    state = mk_state(view, viewer)
+    fields = (viewer.disk[0], viewer.annots_state, sorted(viewer.rearm),
+              viewer._annots_want)
+    entered = mk_enter("typed carried")
+    mk_undo(view)                       # the unsaved mark first: it moves
+    ran, undone = mk_undo(view)
+    fact = ("PdfPane: %s changed on disk (its date or size) since this tab "
+            "read it" % name)
+    check("row 12101: carried as `changed`: no read queued (\"absent\", "
+          "rearm), row 10 -- Enter and ctrl+z say it [revert: R3a's "
+          "_closed_reads_rearm answering False]",
+          before == "changed" and state == "10"
+          and fields[:2] == ("changed", "absent") and "annots" in fields[2]
+          and not fields[3]
+          and entered[0] == [fact + " -- your text is in the console; "
+                             "PdfPane: Reload reads it again"]
+          and ran and undone == [fact + " -- not undone; PdfPane: Reload "
+                                 "reads it again"],
+          repr((before, state, fields, entered[0], undone)))
+    reload_tab(view)
+    check("row 12101: then Reload reads the marks",
+          wait_for(lambda: viewer.marks_verified, 20),
+          repr(viewer.annots_state))
+
+
+def mk_midbuild(path):
+    """A build writing the PDF: the mid-build file over it, mtime +2 s.
+    Returns the complete bytes and the first stat."""
+    clean = read(path)
+    st = os.stat(path)
+    shutil.copyfile(_eof("luatex-midbuild.pdf"), path)
+    os.utime(path, ns=(st.st_mtime_ns + 2 * 10 ** 9,) * 2)
+    return clean, st
+
+
+@row(12102, [("writing",), ("paused, before the tick",)])
+def _(case):
+    # The reviewer's 99011 (rows 4p and 4w): the panel on N, a Reload whose
+    # annotations read is held, a build writes the file meanwhile; the read
+    # released finds the file moved (paused). Before the tick: row 4p, held
+    # "is changing on disk -- press Enter again in a moment"; after two
+    # ticks: WRITING, row 4w, held "does not end with %%EOF -- press Enter
+    # again once it does" (never "could not be read", never Reload: rows
+    # 9990/9991). ctrl+z says the same "undo again". The complete file,
+    # ticks: the read lands and Enter edits N. Reverts: `paused` not
+    # checked (4p falls to row 6/5/F); WRITING not checked.
+    reset()
+    path = copy_of("r4 %s.pdf" % case.replace(",", ""), SMALL)
+    saved_notes(path, ["N"])
+    view, viewer = mk_saved_addition(path)
+    open_note(view, viewer, record_of(viewer, "N"))
+    name = os.path.basename(path)
+    gate, undo_read = mk_held_read()
+    try:
+        reload_tab(view)
+        wait_for(lambda: viewer.disk[0] != "reloading")
+        run_for(300)
+        wait_for(lambda: viewer.annots_state == "reading"
+                 and not viewer._annots_want)
+        time.sleep(0.3)
+        clean, st = mk_midbuild(path)
+        gate.set()
+        wait_for(lambda: viewer.annots_state != "reading")
+        run_for(300)
+        if case == "writing":
+            tick(viewer)
+            run_for(300)
+            tick(viewer)
+            run_for(300)
+            fact = "PdfPane: %s on disk does not end with %%%%EOF" % name
+            wait, want = "once it does", "4w"
+        else:
+            fact = "PdfPane: %s is changing on disk" % name
+            wait, want = "in a moment", "4p"
+        state = mk_state(view, viewer)
+        fields = (viewer.disk[0], viewer.paused, viewer.annots_state)
+        entered = mk_enter("typed %s" % case)
+        ran, undone = mk_undo(view)
+        undo_read()
+        with open(path, "wb") as fh:
+            fh.write(clean)
+        os.utime(path, ns=(st.st_mtime_ns + 4 * 10 ** 9,) * 2)
+        for _ in range(10):
+            tick(viewer)
+            run_for(500)
+            if viewer.marks_verified:
+                break
+        landed = wait_for(lambda: viewer.marks_verified, 15)
+        run_for(500)
+        again = mk_enter(PANELS.widgets[-1].text)
+        got = [(m.op, m.text) for m in viewer.pending]
+    finally:
+        undo_read()
+    check("row 12102 (%s): row %s, held -- Enter: \"%s -- press Enter "
+          "again %s\", the panel back; ctrl+z \"undo again %s\" [revert: "
+          "%s not checked]" % (case, want, fact, wait, wait,
+                               "WRITING" if want == "4w" else "paused"),
+          state == want and entered[0] == ["%s -- press Enter again %s"
+                                           % (fact, wait)]
+          and entered[2] and ran
+          and undone == ["%s -- undo again %s" % (fact, wait)],
+          repr((state, fields, entered[0], undone)))
+    check("row 12102 (%s): the complete file: the read lands, Enter edits "
+          "N" % case, landed and ("note", "typed %s" % case) in got,
+          repr((viewer.disk, got)))
+
+
+@row(12103)
+def _():
+    # Attack A's 88006 quiet (row 4q): 4w, then no change for
+    # WRITING_QUIET_S: the quiet tier is not held -- its writing_line, the
+    # console, no remedy (WRITING names no Reload). Revert: the tier
+    # ignored (4q held as 4w).
+    reset()
+    path = copy_of("r4q.pdf", SMALL)
+    saved_notes(path, ["N"])
+    view, viewer = mk_saved_addition(path)
+    open_note(view, viewer, record_of(viewer, "N"))
+    name = os.path.basename(path)
+    gate, undo_read = mk_held_read()
+    real_mono = V._mono
+    try:
+        reload_tab(view)
+        wait_for(lambda: viewer.disk[0] != "reloading")
+        run_for(300)
+        wait_for(lambda: viewer.annots_state == "reading"
+                 and not viewer._annots_want)
+        time.sleep(0.3)
+        mk_midbuild(path)
+        gate.set()
+        wait_for(lambda: viewer.annots_state != "reading")
+        run_for(300)
+        tick(viewer)
+        run_for(300)
+        tick(viewer)
+        run_for(300)
+        V._mono = lambda: real_mono() + 31
+        tick(viewer)
+        run_for(300)
+        state = mk_state(view, viewer)
+        tier = viewer._writing_tier()
+        entered = mk_enter("typed quiet")
+        ran, undone = mk_undo(view)
+    finally:
+        V._mono = real_mono
+        undo_read()
+    fact = ("PdfPane: %s on disk does not end with %%%%EOF and has not "
+            "changed for 30 s -- it may be cut short or have bytes after its "
+            "end" % name)
+    check("row 12103: WRITING gone quiet: row 4q, not held -- the quiet "
+          "line, the console, no Reload [revert: the tier ignored]",
+          state == "4q" and tier == "quiet"
+          and entered[0] == [fact + " -- your text is in the console"]
+          and not entered[2] and ran and undone == [fact + " -- not undone"],
+          repr((state, tier, entered[0], undone)))
+
+
+@row(12104)
+def _():
+    # Attack A's 88005 (row 4u, C1): reads paused, and the file cannot be
+    # read now though its stat works -- the tick posts no decide, so
+    # `paused` would never clear: not held. "changed on disk and could not
+    # be read just now", the console, no remedy. Revert: row 4u dropped
+    # (4p holds for ever).
+    reset()
+    path = copy_of("r4u.pdf", SMALL)
+    saved_notes(path, ["N"])
+    view, viewer = mk_saved_addition(path)
+    open_note(view, viewer, record_of(viewer, "N"))
+    name = os.path.basename(path)
+    gate, undo_read = mk_held_read()
+    try:
+        reload_tab(view)
+        wait_for(lambda: viewer.disk[0] != "reloading")
+        run_for(300)
+        wait_for(lambda: viewer.annots_state == "reading")
+        time.sleep(0.3)
+        rewritten(path)
+        os.chmod(path, 0)
+        gate.set()
+        wait_for(lambda: viewer.paused or viewer.annots_state != "reading")
+        run_for(300)
+        for _ in range(5):
+            ticks_for(viewer, 2000, 500)
+        state = mk_state(view, viewer)
+        fields = (viewer.paused, viewer._unread == viewer._observed)
+        entered = mk_enter("typed 4u")
+        ran, undone = mk_undo(view)
+    finally:
+        os.chmod(path, 0o644)
+        undo_read()
+    fact = "PdfPane: %s changed on disk and could not be read just now" % name
+    check("row 12104: paused over an unreadable file: row 4u, not held -- "
+          "its line, the console, no remedy [revert: row 4u dropped]",
+          state == "4u" and fields == (True, True)
+          and entered[0] == [fact + " -- your text is in the console"]
+          and not entered[2] and ran and undone == [fact + " -- not undone"],
+          repr((state, fields, entered[0], undone)))
+
+
+@row(12105)
+def _():
+    # Attack A's 88011 (C2): an annotations read in flight when a second
+    # Reload starts; the second lands; the first's delivery (an old
+    # doc_gen) must not put the new read in flight back to "absent" (row
+    # F, "are not read"). It stays row 3, held. Revert: the C2 gen check
+    # removed.
+    reset()
+    path = copy_of("r c2.pdf", SMALL)
+    saved_notes(path, ["N"])
+    view, viewer = open_tab(path)
+    annots_ready(viewer)
+    open_note(view, viewer, record_of(viewer, "N"))
+    gates = [threading.Event(), threading.Event()]
+    calls = []
+
+    def held(*args, **kwargs):
+        n = len(calls)
+        calls.append(n)
+        gates[min(n, 1)].wait(30)
+        return REAL.annotations(*args, **kwargs)
+    BACKEND.annotations = held
+    try:
+        reload_tab(view)
+        wait_for(lambda: viewer.disk[0] != "reloading")
+        run_for(300)
+        wait_for(lambda: len(calls) == 1)
+        reload_tab(view)
+        wait_for(lambda: viewer.disk[0] != "reloading")
+        run_for(300)
+        gates[0].set()
+        wait_for(lambda: len(calls) == 2)
+        time.sleep(0.2)
+        sublime.drain()
+        run_for(100)
+        state = mk_state(view, viewer)
+        entered = mk_enter("typed c2")
+        gates[1].set()
+        ok = wait_for(lambda: viewer.marks_verified, 10)
+    finally:
+        for g in gates:
+            g.set()
+        BACKEND.__dict__.pop("annotations", None)
+    check("row 12105: an old delivery leaves the newer read in flight: row "
+          "3, held, never F [revert: C2's gen check removed]",
+          state == "3" and entered[2] and ok
+          and entered[0] == ["PdfPane: %s's marks are still being read -- "
+                             "press Enter again in a moment"
+                             % os.path.basename(path)],
+          repr((state, entered[0], viewer.annots_state)))
+
+
+import subprocess as _mk_sp
+MK_PW = "pwP"
+
+
+def mk_aes(path):
+    """The file turned into a password PDF under its tab (item P): an
+    AES-256 copy of it written over it, a later mtime."""
+    locked = os.path.join(folder(), "locked.pdf")
+    _mk_sp.run(["mutool", "clean", "-E", "aes-256", "-O", "ownerP", "-U",
+                MK_PW, path, locked], check=True, stdout=_mk_sp.DEVNULL,
+               stderr=_mk_sp.DEVNULL)
+    rewritten(path, read(locked))
+
+
+def mk_dialogs():
+    """sublime.ok_cancel_dialog recorded: (the list, undo)."""
+    asked, real = [], sublime.ok_cancel_dialog
+
+    def dialog(*args, **kwargs):
+        asked.append(args)
+        return False
+    sublime.ok_cancel_dialog = dialog
+
+    def undo():
+        sublime.ok_cancel_dialog = real
+    return asked, undo
+
+
+@row(12106, [("no marks",), ("a mark",), ("same file",)])
+def _(case):
+    # Item P (unverified-design 7, row 9b): the file turned into a password
+    # PDF under the tab; Reload fails asking for one. Every line of the
+    # state names the route that works -- closing the tab and opening the
+    # file again asks for the password (measured, pw/run-log.txt) -- and
+    # only while no unwritten mark would be lost. "no marks": the bar
+    # (the disk line), Enter (9b) and ctrl+z (no remedy: it drops the undo
+    # history); the remedy FOLLOWED: closed, opened, the prompt, the
+    # password, laid out. "a mark": no remedy anywhere; ctrl+s (the
+    # declined ask, and the refuse command) says the "password now" save
+    # line with no dialog and no save started; Save As refused; an action
+    # (disk_allows) says the bar's line with no dialog; the mark undone
+    # (0 unwritten): the bar gains the remedy. "same file": the reload of
+    # the claimed file asks for a password (claimed, its pdfpane_err), and
+    # inverse search says the bar's line, never "reload to try again".
+    # Reverts: the reload's `except R.PasswordRequired` removed ("Reload
+    # tries again"); password_now_remedy ignoring the marks; disk_allows'
+    # password check removed (a dialog); _resay_password removed (no
+    # remedy at 0); inverse search's password check removed.
+    reset()
+    path = copy_of("pw now %s.pdf" % case, SMALL)
+    saved_notes(path, ["N"])
+    view, viewer = mk_saved_addition(path)
+    open_note(view, viewer, record_of(viewer, "N"))
+    name = os.path.basename(path)
+    fact = "PdfPane: %s needs a password now" % name
+    remedy = "close this tab and open %s again" % name
+    if case == "a mark":
+        mark(viewer)
+    if case == "same file":
+        real_geometry = BACKEND.__dict__.get("geometry")
+
+        def asks(pdf, password=None, **counted):
+            raise R.PasswordRequired("%s is encrypted and needs a password"
+                                     % os.path.basename(pdf))
+        BACKEND.geometry = asks
+        try:
+            reload_tab(view)
+            wait_for(lambda: viewer.disk[0] != "reloading")
+            run_for(800)
+        finally:
+            BACKEND.__dict__.pop("geometry", None)
+        import array
+        viewer.sync_usable = lambda: True
+        viewer.line_boxes.pop(0, None)
+        del STATUS[:]
+        viewer.inverse_search_at(0, 200.0, 110.0)
+        sync = view.get_status("pdfpane_sync")
+        state = mk_state(view, viewer)
+        check("row 12106 (same file): claimed, the bar's pdfpane_err and "
+              "inverse search say the password line [reverts: the except "
+              "removed; inverse search's check removed]",
+              viewer.disk[0] == "claimed" and state == "9b"
+              and err(view) == "%s -- %s" % (fact, remedy)
+              and sync == "%s -- %s" % (fact, remedy),
+              repr((viewer.disk[0], state, err(view), sync)))
+        return
+    mk_aes(path)
+    if case == "no marks":
+        tick(viewer)                    # no marks: the tick reloads
+        run_for(500)
+    else:
+        tick(viewer)                    # asks first: `changed`
+        run_for(500)
+        reload_tab(view)
+    wait_for(lambda: viewer.disk[0] != "reloading")
+    run_for(800)
+    state = mk_state(view, viewer)
+    bar = view.get_status("pdfpane_disk")
+    entered = mk_enter("typed P")
+    if case == "no marks":
+        ran, undone = mk_undo(view)
+    if case == "no marks":
+        check("row 12106 (no marks): row 9b; the bar, Enter and ctrl+z name "
+              "the route that works (ctrl+z without it) [revert: the "
+              "reload's except removed]",
+              state == "9b" and bar == "%s -- %s" % (fact, remedy)
+              and entered[0] == ["%s -- your text is in the console; %s"
+                                 % (fact, remedy)]
+              and not entered[2] and ran
+              and undone == ["%s -- not undone" % fact],
+              repr((state, bar, entered[0], undone)))
+        # The remedy, followed.
+        close(view, "ja")
+        sublime.drain()
+        shown = len(PANELS.shown)
+        V._open_pdf(WIN, path, False, None)
+        new = WIN.find_open_file(path)
+        wait_for(lambda: PANELS.up is not None, 20)
+        asked = PANELS.shown[shown:]
+        PANELS.answer(MK_PW)
+        laid = wait_for(lambda: V.for_view(new) is not None
+                        and V.for_view(new).layout is not None, 20)
+        check("row 12106 (no marks): the remedy works -- closed, opened "
+              "again: the prompt, the password, laid out",
+              not view.valid and asked == ["Password for %s:" % name]
+              and laid, repr((view.valid, asked, laid)))
+        return
+    asked, undo_dialogs = mk_dialogs()
+    try:
+        pres = len(LOG)
+        P.PdfPaneSaveAskCommand(view).run(None)     # ctrl+s in `changed`
+        sublime.drain()
+        ask_line = line(view)
+        console(lambda: ctrl_s(view))
+        refuse_line = line(view)
+        started = [e for e in LOG[pres:] if e[0] == "pre"]
+        target = os.path.join(folder(), "pw copy.pdf")
+        console(lambda: save_as(view, target))
+        view.buf.name = path
+        del STATUS[:]
+        allowed = viewer.disk_allows("search")
+        sync = view.get_status("pdfpane_sync")
+        sublime.drain()
+        dialogs = list(asked)
+    finally:
+        undo_dialogs()
+    want_save = savenet.status_line("password now", 1, name)
+    check("row 12106 (a mark): no remedy while a mark would be lost -- the "
+          "bar, Enter [revert: password_now_remedy ignoring the marks]",
+          state == "9b" and bar == fact
+          and entered[0] == ["%s -- your text is in the console" % fact],
+          repr((state, bar, entered[0])))
+    check("row 12106 (a mark): ctrl+s (the declined ask and the refuse "
+          "command) says the save line, no dialog, no save; Save As makes "
+          "no copy; an action says the bar's line, no dialog [revert: "
+          "disk_allows' password check removed]",
+          ask_line == want_save and refuse_line == want_save
+          and want_save == ("PdfPane: your 1 mark is not in %s yet -- %s "
+                            "needs a password now" % (name, name))
+          and not started and not os.path.exists(target)
+          and allowed is False and sync == fact and not dialogs,
+          repr((ask_line, refuse_line, started, sync, dialogs)))
+    ran0, first = mk_undo(view)         # the mark taken back: 0 unwritten
+    sublime.drain()
+    gained = view.get_status("pdfpane_disk")
+    ran, undone = mk_undo(view)         # the saved addition: refused
+    check("row 12106 (a mark): the mark undone -- the bar gains the remedy; "
+          "ctrl+z of the saved addition: \"not undone\", no remedy "
+          "[revert: _resay_password removed]",
+          ran0 and gained == "%s -- %s" % (fact, remedy) and ran
+          and undone == ["%s -- not undone" % fact],
+          repr((first, gained, undone)))
+
+
+@row(12107, [("reload, same file",), ("reload, changed file",)])
+def _(case):
+    # Attack A's 88007 (row 8): the tab's pinned mutool deleted, then a
+    # Reload (of the same file, or a changed one): the reload fails and
+    # the tool is known gone. Enter: tool_gone_parts' head and its act
+    # remedy (ending in the reopen), never "Reload tries again" (rows
+    # 6/7 would say it); ctrl+z: the head, "not undone", no remedy (the
+    # reopen drops the undo history). The bar's R-TOOLGONE line keeps its
+    # own words. Revert: row 8 checked after rows 6/7.
+    reset()
+    saved = V._backend, V._backend_error
+    try:
+        stand_in, backend = rv_standin("pinned")
+        V._backend, V._backend_error = backend, None
+        path = copy_of("tg %s.pdf" % case.replace(",", ""), SMALL)
+        saved_notes(path, ["N"])
+        view, viewer = mk_saved_addition(path)
+        open_note(view, viewer, record_of(viewer, "N"))
+        spec = backend.tools["mutool"]
+        os.unlink(stand_in)
+        if "changed" in case:
+            rewritten(path)
+        rv_console(lambda: reload_tab(view))
+        wait_for(lambda: viewer.disk[0] != "reloading", 20)
+        run_for(800)
+        state = mk_state(view, viewer)
+        bar = tool_bar(view)
+        want_bar = V.tool_gone_line(viewer, viewer.tool_gone, 0)
+        entered = mk_enter("typed tg")
+        ran, undone = mk_undo(view)
+    finally:
+        V._backend, V._backend_error = saved
+        V.settings().erase("mutool_path")
+    name = os.path.basename(path)
+    head = "PdfPane: %s's mutool (%s, set in %s) is gone" % (
+        name, spec.argv[0], spec.setting)
+    act = ("set the new one (PdfPane: Choose the tools…), then PdfPane: "
+           "Reopen with the tool now set")
+    check("row 12107 (%s): row 8 -- Enter: the tool's head and its act "
+          "remedy; ctrl+z: no remedy; the bar's R-TOOLGONE line its own "
+          "[revert: row 8 after rows 6/7]" % case,
+          state == "8"
+          and entered[0] == ["%s -- your text is in the console; %s"
+                             % (head, act)]
+          and not entered[2] and ran and undone == [head + " -- not undone"]
+          and bar == want_bar and bar == "%s. Set the new one (PdfPane: "
+          "Choose the tools…), then PdfPane: Reopen with the tool now set."
+          % head,
+          repr((state, entered[0], undone, bar)))
+
+
+@row(12118)
+def _():
+    # Row 8's act remedies by the tool's kind (unverified-design 6), the
+    # words: his short style, ending in the Reload or the reopen; never
+    # the bar's "then save again" (a WSL tool: with nothing pending a save
+    # reads nothing) nor "(the tab comes back with ...)"; the bar's line
+    # (tool_gone_line) byte for byte as before. Revert: act_remedy given
+    # the bar's remedy.
+    path = os.path.join(ROOT, "w.pdf")
+    wsl = R.ToolSpec("mutool", ["wsl.exe", "-d", "Debian", "-e", "mutool"],
+                     "wsl", "mutool 1.23.10")
+    native = R.ToolSpec("mutool", ["mutool"], "native", "mutool 1.23.10")
+    real_hot = V._hot_exit_on
+    got = {}
+    try:
+        got["wsl"] = V.tool_gone_parts(path, wsl, 1)
+        V._hot_exit_on = lambda: True
+        got["path, hot exit on"] = V.tool_gone_parts(path, native, 1)
+        V._hot_exit_on = lambda: False
+        got["path, hot exit off"] = V.tool_gone_parts(path, native, 1)
+    finally:
+        V._hot_exit_on = real_hot
+    set_one = ("PdfPane: Choose the tools…, then PdfPane: Reopen with the "
+               "tool now set")
+    want = {
+        "wsl": "install mutool in Debian again, then PdfPane: Reload; or "
+               "set one: " + set_one,
+        "path, hot exit on": "restart Sublime, or set one: " + set_one,
+        "path, hot exit off": "set one: " + set_one}
+    check("row 12118: row 8's act remedies, per tool kind, end in the "
+          "Reload or the reopen -- no \"save again\", no \"comes back "
+          "with\" [revert: act_remedy = the bar's remedy]",
+          all(got[k][2] == want[k] for k in want)
+          and "then save again" in got["wsl"][1]
+          and "(the tab comes back with it)" in got["path, hot exit on"][1],
+          repr({k: v[2] for k, v in got.items()}))
+
+
+@row(12108, [("no other mark",), ("a pending mark carried",)])
+def _(case):
+    # Attack A's 88008 (row 1, unverified-design 1): a new note's Enter on
+    # an heir before its load is held like an edit's -- "has not finished
+    # loading -- press Enter again in a moment", the panel back -- where
+    # note_at before the landing rewrote the mirror and lost the carried
+    # mark. After the landing Enter adds it, the carried mark kept.
+    # Revert: the hold for new notes dropped (`now.layout is None` asked
+    # only with an annot).
+    reset()
+    path = copy_of("r1 new note %s.pdf" % case, SMALL)
+    view, viewer = open_tab(path)
+    annots_ready(viewer)
+    if "carried" in case:
+        mark(viewer)
+    heir = clone(view)
+    open_note(view, viewer)
+    BACKEND.gate.clear()
+    try:
+        close(view, "nein")
+        sublime.drain()
+        now = V.for_view(heir)
+        state = mk_state(heir, now)
+        entered = mk_enter("a new note")
+    finally:
+        BACKEND.gate.set()
+    wait_for(lambda: now.layout is not None)
+    run_for(1500)
+    again = mk_enter(PANELS.widgets[-1].text) if PANELS.up is not None \
+        else ([], "", False)
+    got = sorted((m.op, m.annot.kind) for m in now.pending)
+    want = sorted([("add", "Text")] + ([("add", "Highlight")]
+                                       if "carried" in case else []))
+    check("row 12108 (%s): before the landing a new note is held (row 1), "
+          "the panel back; after it Enter adds it and the carried mark "
+          "stays [revert: the hold asked only with an annot]" % case,
+          state == "1" and entered[2]
+          and entered[0] == ["PdfPane: %s has not finished loading -- press "
+                             "Enter again in a moment"
+                             % os.path.basename(path)]
+          and got == want, repr((state, entered[0], got)))
+
+
+@row(12109)
+def _():
+    # Attack A's 88001 (row 1): ctrl+z and ctrl+y on an heir before its
+    # load, pressed through is_enabled: "has not finished loading -- undo
+    # (redo) again in a moment", never "nothing to undo" (the history is
+    # empty until _load_pending). After the landing ctrl+z judges the
+    # carried history. Revert: history_move's pre-plan check dropped.
+    reset()
+    path = copy_of("r1 heir undo.pdf", SMALL)
+    view, viewer = mk_saved_addition(path)
+    heir = clone(view)
+    BACKEND.gate.clear()
+    try:
+        close(view)
+        sublime.drain()
+        now = V.for_view(heir)
+        ran_z, z = mk_undo(heir)
+        ran_y, y = mk_undo(heir, redo=True)
+    finally:
+        BACKEND.gate.set()
+    name = os.path.basename(path)
+    check("row 12109: ctrl+z / ctrl+y on an heir before its load: row 1's "
+          "line, never \"nothing to undo\" [revert: the pre-plan check "
+          "dropped]",
+          now is not None and ran_z and ran_y
+          and z == ["PdfPane: %s has not finished loading -- undo again in "
+                    "a moment" % name]
+          and y == ["PdfPane: %s has not finished loading -- redo again in "
+                    "a moment" % name], repr((z, y)))
+
+
+def mk_kept_heir(label, fail=None, before_close=None):
+    """A tab with saved note N, the note panel open on it, and a clone;
+    the tab closed with the clone's load failing (`fail`, default the
+    geometry run): the heir is a kept tab with no Viewer. (path, heir)."""
+    path = copy_of("%s.pdf" % label, SMALL)
+    saved_notes(path, ["N"])
+    view, viewer = mk_saved_addition(path)
+    heir = clone(view)
+    open_note(view, viewer, record_of(viewer, "N"))
+    if before_close is not None:
+        before_close(path)
+    if fail is None:
+        BACKEND.geometry_fails = True
+    try:
+        console(lambda: (close(view), sublime.drain()))
+        wait_for(lambda: V.for_view(heir) is None and err(heir), 15)
+        run_for(800)
+    finally:
+        BACKEND.geometry_fails = False
+    return path, heir
+
+
+@row(12110, [("not open",), ("locked",), ("missing",),
+             ("discovery pending",)])
+def _(case):
+    # Attack A's 88002 / 88010 and the other no-Viewer rows: a kept tab
+    # (its heir's load failed). Enter and ctrl+z (is_enabled True on a
+    # keyed tab with no Viewer -- it was False, the key swallowed): row 13
+    # "is not open in this tab -- ...; PdfPane: Reload tries again" (was
+    # held "has not finished loading" for ever); 9a when the file turned
+    # password ("needs a password -- ...; PdfPane: Reload asks for it");
+    # 13m when the file is gone ("is not there right now -- ...; PdfPane:
+    # Reload when it is back"); 13w while discovery has not answered (held
+    # "has not finished loading"). Reverts: row 13 held; locked_now not
+    # asked (9a reads 13); 13m not checked; 13w not checked; is_enabled
+    # back to PdfPaneBase's (the key swallowed).
+    reset()
+    if case == "locked":
+        path, heir = mk_kept_heir("r9a", fail="locked",
+                                  before_close=mk_aes)
+    else:
+        path, heir = mk_kept_heir("r13 %s" % case)
+    name = os.path.basename(path)
+    saved = V._backend, V._backend_error
+    try:
+        if case == "missing":
+            os.unlink(path)
+        if case == "discovery pending":
+            V._backend, V._backend_error = None, None
+        state = mk_state(heir, None)
+        if case == "locked":
+            # The in-place password prompt took the window's one input
+            # panel: the note panel was cancelled (as measured, rigcheck-
+            # 1017), so only ctrl+z speaks here.
+            PANELS.cancel()
+            entered = None
+        else:
+            # Enter in the panel the tab had open, its Viewer gone.
+            entered = mk_enter("kept text")
+        ran, undone = mk_undo(heir)
+    finally:
+        V._backend, V._backend_error = saved
+    lines = {
+        "not open": ("PdfPane: %s is not open in this tab" % name,
+                     "PdfPane: Reload tries again", None),
+        "locked": ("PdfPane: %s needs a password" % name,
+                   "PdfPane: Reload asks for it", None),
+        "missing": ("PdfPane: %s is not there right now" % name,
+                    "PdfPane: Reload when it is back", None),
+        "discovery pending": ("PdfPane: %s has not finished loading" % name,
+                              None, "in a moment")}
+    fact, remedy, wait = lines[case]
+    want_undo = ("%s -- undo again %s" % (fact, wait) if wait
+                 else "%s -- not undone; %s" % (fact, remedy))
+    want_note = ("%s -- press Enter again %s" % (fact, wait) if wait
+                 else "%s -- your text is in the console; %s"
+                 % (fact, remedy))
+    want_state = {"not open": "13", "locked": "9a", "missing": "13m",
+                  "discovery pending": "13w"}[case]
+    check("row 12110 (%s): row %s -- Enter (%s) and ctrl+z (enabled) say "
+          "it [reverts: row 13 held; is_enabled back; the row not checked]"
+          % (case, want_state, "held, the panel back" if wait
+             else "the console, no panel"),
+          state == want_state and ran and undone == [want_undo]
+          and (entered is None
+               or (entered[0] == [want_note] and entered[2] == bool(wait)
+                   and (wait or '"kept text"' in entered[1]))),
+          repr((state, entered and entered[0], undone, err(heir))))
+
+
+@row(12111)
+def _():
+    # Attack A's 88009 and the check's #3 (row 13 with the tool gone): the
+    # heir's load fails because its pinned mutool is gone -- kept. The
+    # kept line and row 13 name the tool's act remedy (Reload with it gone
+    # fails again), twice: after a Reload with the tool still gone, a new
+    # Viewer whose tool_gone a second failure never sets (a launch posts
+    # only a change), found by known_gone_tool. ctrl+z: no remedy (the
+    # reopen drops the undo history). Revert: known_gone_tool asking only
+    # the Viewer's tool_gone.
+    reset()
+    saved = V._backend, V._backend_error
+    try:
+        stand_in, backend = rv_standin("pinned")
+        V._backend, V._backend_error = backend, None
+        path = copy_of("r13 tool.pdf", SMALL)
+        saved_notes(path, ["N"])
+        view, viewer = mk_saved_addition(path)
+        heir = clone(view)
+        open_note(view, viewer, record_of(viewer, "N"))
+        spec = backend.tools["mutool"]
+        os.unlink(stand_in)
+        rv_console(lambda: (close(view), sublime.drain()))
+        wait_for(lambda: V.for_view(heir) is None and err(heir), 15)
+        run_for(800)
+        name = os.path.basename(path)
+        act = ("set the new one (PdfPane: Choose the tools…), then PdfPane: "
+               "Reopen with the tool now set")
+        first = (err(heir), mk_state(heir, None))
+        entered = mk_enter("typed 13 tool")
+        ran, undone = mk_undo(heir)
+        rv_console(lambda: reload_tab(heir))
+        sublime.drain()
+        wait_for(lambda: V.for_view(heir) is None and err(heir), 15)
+        run_for(800)
+        second = (err(heir), V.history.unknown_line(
+            V.marks_unknown(heir, None), V.history.NOTE))
+    finally:
+        V._backend, V._backend_error = saved
+        V.settings().erase("mutool_path")
+    fact = "PdfPane: %s is not open in this tab" % name
+    kept = "PdfPane: could not open %s -- %s" % (name, act)
+    check("row 12111: a kept tab whose tool is gone -- its line and row "
+          "13 name the tool's remedy, after a second Reload too; ctrl+z: "
+          "no remedy [revert: known_gone_tool asking only tool_gone]",
+          first == (kept, "13")
+          and entered[0] == ["%s -- your text is in the console; %s"
+                             % (fact, act)]
+          and ran and undone == [fact + " -- not undone"]
+          and second == (kept, "%s -- your text is in the console; %s"
+                         % (fact, act)),
+          repr((first, entered[0], undone, second)))
+
+
+@row(12112)
+def _():
+    # Row O (the write-nothing warning): the file is the tab's page text,
+    # and a Reload of it fails: the marks are not known, and the warning's
+    # own words speak -- "was overwritten -- ...; a mark needs the PDF back
+    # (rebuild it or restore a backup)", never the failed reload's
+    # "Reload tries again". Revert: row O dropped.
+    reset()
+    path = copy_of("r O.pdf", SMALL)
+    saved_notes(path, ["N"])
+    view, viewer = mk_saved_addition(path)
+    open_note(view, viewer, record_of(viewer, "N"))
+    name = os.path.basename(path)
+    with open(path, "w") as fh:
+        fh.write("\n" * 4)              # the tab's page lines, saved over it
+    V.say_overwritten(view, "PdfPane: %s was overwritten with this tab's "
+                      "page text" % name)
+    rewritten(path, read(path))
+    rv_console(lambda: reload_tab(view))
+    wait_for(lambda: viewer.disk[0] != "reloading", 20)
+    run_for(800)
+    state = mk_state(view, viewer)
+    entered = mk_enter("typed O")
+    ran, undone = mk_undo(view)
+    fact = "PdfPane: %s was overwritten" % name
+    tail = "a mark needs the PDF back (rebuild it or restore a backup)"
+    check("row 12112: overwritten, the reload failed: row O -- its words, "
+          "never \"Reload tries again\" [revert: row O dropped]",
+          state == "O"
+          and entered[0] == ["%s -- your text is in the console; %s"
+                             % (fact, tail)]
+          and ran and undone == ["%s -- not undone; %s" % (fact, tail)],
+          repr((state, entered[0], undone, viewer.disk[0])))
+
+
+@row(12113)
+def _():
+    # The check's #9 (C4): the panel's tab asleep (idle-lazy) when Enter
+    # comes: done() wakes it before it looks for the Viewer -- the console
+    # says "woke (a note)" -- and row 1 holds until the load lands; then
+    # Enter edits N. ctrl+z on an asleep tab wakes it too ("an undo").
+    # Revert: the wake dropped from done() (the asleep Viewer holds row 1
+    # for ever: no "woke").
+    reset()
+    path = copy_of("r asleep.pdf", SMALL)
+    saved_notes(path, ["N"])
+    view, viewer = open_tab(path)
+    annots_ready(viewer)
+    open_note(view, viewer, record_of(viewer, "N"))
+    name = os.path.basename(path)
+
+    def put_to_sleep():
+        old = V.VIEWERS.pop(view.id())
+        old.close()
+        V._sleep(view, path, V._open_failed, None)
+        return V.VIEWERS[view.id()]
+    sleeper = put_to_sleep()
+    entered = mk_enter("typed asleep")
+    now = V.for_view(view)
+    woke = now is not sleeper and not V.sleeping(now)
+    wait_for(lambda: V.for_view(view) is not None
+             and V.for_view(view).marks_verified, 20)
+    run_for(500)
+    again = mk_enter(PANELS.widgets[-1].text) if PANELS.up is not None \
+        else ([], "", False)
+    got = [(m.op, m.text) for m in V.for_view(view).pending]
+    sleeper2 = put_to_sleep()
+    z = []
+    said = console(lambda: z.append(press_undo(view)))
+    check("row 12113: Enter on an asleep tab wakes it (\"woke (a note)\"), "
+          "row 1 held, then Enter edits N; ctrl+z wakes it too [revert: "
+          "the wake dropped from done()]",
+          V.sleeping(sleeper) is False and woke
+          and "PdfPane: %s woke (a note)" % name in entered[1]
+          and entered[0] == ["PdfPane: %s has not finished loading -- press "
+                             "Enter again in a moment" % name]
+          and entered[2] and got == [("note", "typed asleep")]
+          and z == [True] and "PdfPane: %s woke (an undo)" % name in said,
+          repr((woke, entered[0], entered[1][-200:], got, z, said[-200:])))
+
+
+@row(12114)
+def _():
+    # The s5 guard (unverified-design 1): PdfPane's own save re-reads with
+    # marks_verified still True; a note the panel cannot resolve then is
+    # "removed or hidden" (the removal is its own), never held "still being
+    # read". Revert: the held rows asked before marks_verified.
+    reset()
+    path = copy_of("r s5.pdf", SMALL)
+    saved_notes(path, ["N"])
+    view, viewer = open_tab(path)
+    annots_ready(viewer)
+    open_note(view, viewer, record_of(viewer, "N"))
+    viewer.remove_annotation(record_of(viewer, "N"))
+    gate, undo_read = mk_held_read()
+    try:
+        console(lambda: ctrl_s(view))
+        run_for(300)
+        fields = (viewer.marks_verified, viewer.annots_state)
+        state = mk_state(view, viewer)
+        entered = mk_enter("typed s5")
+    finally:
+        undo_read()
+    check("row 12114: the own save's read in flight, marks verified: the "
+          "removed note is \"removed or hidden\", not held [revert: the "
+          "held rows before marks_verified]",
+          fields == (True, "reading") and state == "0"
+          and entered[0] == ["PdfPane: that note was removed or hidden -- "
+                             "your text is in the console"]
+          and not entered[2], repr((fields, state, entered[0])))
+
+
+@row(12115, [("the read held",), ("the read fails",)])
+def _(case):
+    # unverified-design 8 (attack B's B3, a data loss on master): a
+    # Discard, then the marks not known (a Reload with its read held, or
+    # failing): ctrl+z of the Discard is refused WHOLE -- `at` stays, the
+    # step keeps its marks, the state's line -- where it used to move with
+    # none passing and drop the discarded removal for good. Read again, ctrl+z
+    # brings the removal back. Revert: History.commit's unknown check
+    # removed (per mark).
+    reset()
+    path = copy_of("r discard %s.pdf" % case, SMALL)
+    saved_notes(path, ["N"])
+    view, viewer = open_tab(path)
+    annots_ready(viewer)
+    name = os.path.basename(path)
+    viewer.remove_annotation(record_of(viewer, "N"))
+    P.PdfPaneDropPendingCommand(view).run(None)
+    sublime.drain()
+    at = viewer.history.at
+    marks = [m[0] for m in viewer.history.steps[at - 1]["marks"]]
+    if case == "the read held":
+        gate, undo_read = mk_held_read()
+    else:
+        def failing(*args, **kwargs):
+            raise R.RendererError("the annotations read failed (the probe)")
+        BACKEND.annotations = failing
+
+        def undo_read():
+            BACKEND.__dict__.pop("annotations", None)
+    try:
+        reload_tab(view)
+        wait_for(lambda: viewer.disk[0] != "reloading")
+        run_for(300)
+        if case == "the read fails":
+            wait_for(lambda: viewer.annots_state == "failed")
+            run_for(300)
+        ran, undone = mk_undo(view)
+        kept = (viewer.history.at,
+                [m[0] for m in viewer.history.steps[at - 1]["marks"]])
+    finally:
+        undo_read()
+    if case == "the read fails":
+        reload_tab(view)
+    wait_for(lambda: viewer.marks_verified, 20)
+    run_for(500)
+    ran2, back = mk_undo(view)
+    want = ("PdfPane: %s's marks are still being read -- undo again in a "
+            "moment" % name if case == "the read held"
+            else "PdfPane: %s's marks could not be read -- not undone; "
+            "PdfPane: Reload tries again" % name)
+    check("row 12115 (%s): ctrl+z of a Discard while the marks are not "
+          "known: refused whole (`at` stays, the step keeps its marks); "
+          "read, it brings the removal back [revert: per-mark commit]"
+          % case,
+          marks and ran and undone == [want] and kept == (at, marks)
+          and ran2 and [m.op for m in viewer.pending] == ["remove"],
+          repr((undone, kept, (at, marks), back,
+                [m.op for m in viewer.pending])))
+
+
+@row(12116)
+def _():
+    # The check's #6 / unverified-design 7: state_reply in `changed`
+    # after a failed reload (not a password) gives failed_line -- the
+    # failure and "Reload tries again" -- where disk_line's "Reload reads
+    # it again" is not what happens; and never a dropped forward search's
+    # sentence, which only the held line carries. Reverts: state_reply
+    # back to disk_line; _changed_line given the press sentence.
+    reset()
+    path = copy_of("r reply.pdf", SMALL)
+    view, viewer = open_tab(path)
+    annots_ready(viewer)
+    _failed_reload(view, viewer, path, True)
+    viewer._press_dropped = True
+    del STATUS[:]
+    refused = viewer.read_refused()
+    sync = view.get_status("pdfpane_sync")
+    want = V.declined.failed_line(path, viewer.failed_why)
+    check("row 12116: a failed changed reload: an action's reply is "
+          "failed_line, with no forward-search sentence [reverts: "
+          "state_reply back to disk_line; the press sentence in it]",
+          refused and viewer.disk[0] == "changed" and sync == want
+          and "Reload tries again" in sync and "forward search" not in sync,
+          repr(sync))
+
+
+def record_of_any(viewer, contents):
+    """The record of `contents` the Viewer holds now, or a stand-in
+    identity on page 0 when its marks are not read (the panel opened over
+    a note the tab showed before)."""
+    for annot in viewer.annots_by_page.get(0, ()):
+        if annot.contents == contents:
+            return annot
+    return R.PageAnnotation(0, "Text", [(100.0, 100.0, 118.0, 118.0)],
+                            contents, (1.0, 1.0, 0.0), obj=999)
 
 
 # The rows of the read-back machinery, dormant under F1: each runs under

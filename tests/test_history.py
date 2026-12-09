@@ -128,14 +128,16 @@ class H1Steps(unittest.TestCase):
         h = History()
         add(h, "s:a")
         facts = Facts()
-        facts.unverified = "reading"
+        facts.unverified = H.Unknown("3", "PdfPane: n.pdf's marks are "
+                                     "still being read", wait="in a moment")
         # Undo of a pending add writes nothing: always moves.
         self.assertTrue(h.commit(h.judge(h.plan(UNDO), facts)))
         self.assertTrue(h.commit(h.judge(h.plan(REDO), facts)))
         write_all(h)
         # Undo of a saved add removes: judged, refused while unverified.
         move = h.judge(h.plan(UNDO), facts)
-        self.assertEqual(move.refused["s:a"].cause, "reading")
+        self.assertEqual(move.refused["s:a"].cause, "unknown")
+        self.assertIs(move.refused["s:a"].detail, facts.unverified)
         self.assertTrue(h.commit(h.judge(h.plan(UNDO))))
 
     def test_a_pending_removal_of_a_saved_mark_moves_back_when_unfit(self):
@@ -228,18 +230,66 @@ class H1Steps(unittest.TestCase):
         self.assertEqual([m[0] for m in h.steps[2]["marks"]], ["s:a"])
         self.assertEqual(h.table["s:a"].effect(), "add")
 
-    def test_discard_undo_moves_even_when_none_passes(self):
+    def test_discard_undo_is_refused_whole_while_the_marks_are_unknown(self):
+        """unverified-design 8 (the attack's B3, a data loss on master): a
+        Discard's undo while the marks are not known refuses the WHOLE
+        step -- `at` stays, the step keeps its marks -- where it used to
+        move with none passing and drop the discarded changes for good.
+        Read again, the same undo brings the removal back."""
         h = History()
         h.track_file_mark("o:0:5", item("Text", contents="x", obj=5), "x")
         h.act("remove", [("o:0:5", read_t("x"), GONE)])
         h.discard()
         facts = Facts()
-        facts.unverified = "read failed"
+        facts.unverified = H.Unknown("5", "PdfPane: n.pdf's marks could not "
+                                     "be read", remedy="PdfPane: Reload "
+                                     "tries again", undo_remedy="PdfPane: "
+                                     "Reload tries again")
         move = h.judge(h.plan(UNDO), facts)
         self.assertEqual(len(move.passing()), 0)
-        self.assertTrue(h.commit(move))
+        self.assertFalse(h.commit(move))
+        self.assertEqual(h.at, 2)
+        self.assertEqual([m[0] for m in h.steps[1]["marks"]], ["o:0:5"])
+        self.assertEqual(
+            H.refusal_line(UNDO, move.refused["o:0:5"], "Text", "n.pdf"),
+            "PdfPane: n.pdf's marks could not be read -- not undone; "
+            "PdfPane: Reload tries again")
+        again = h.judge(h.plan(UNDO), Facts())
+        self.assertTrue(h.commit(again))
         self.assertEqual(h.at, 1)
-        self.assertEqual(h.steps[1]["marks"], [])
+        self.assertEqual(h.table["o:0:5"].effect(), "remove")
+
+    def test_unknown_line_every_shape(self):
+        """unverified-design 3: unknown_line is the one builder -- held and
+        not held, each act, a remedy only where given (undo_remedy apart
+        from remedy: a remedy that closes the tab is not offered on
+        ctrl+z)."""
+        held = H.Unknown("2", "PdfPane: n.pdf's marks are still being read",
+                         wait="in a moment")
+        self.assertEqual(H.unknown_line(held, H.NOTE),
+                         "PdfPane: n.pdf's marks are still being read -- "
+                         "press Enter again in a moment")
+        self.assertEqual(H.unknown_line(held, UNDO),
+                         "PdfPane: n.pdf's marks are still being read -- "
+                         "undo again in a moment")
+        self.assertEqual(H.unknown_line(held, REDO),
+                         "PdfPane: n.pdf's marks are still being read -- "
+                         "redo again in a moment")
+        gone = H.Unknown("9b", "PdfPane: n.pdf needs a password now",
+                         remedy="close this tab and open n.pdf again")
+        self.assertEqual(H.unknown_line(gone, H.NOTE),
+                         "PdfPane: n.pdf needs a password now -- your text "
+                         "is in the console; close this tab and open n.pdf "
+                         "again")
+        self.assertEqual(H.unknown_line(gone, UNDO),
+                         "PdfPane: n.pdf needs a password now -- not undone")
+        self.assertEqual(H.unknown_line(gone, REDO),
+                         "PdfPane: n.pdf needs a password now -- not redone")
+        bare = H.Unknown("11", "PdfPane: n.pdf is no longer on disk")
+        self.assertEqual(H.unknown_line(bare, H.NOTE),
+                         "PdfPane: n.pdf is no longer on disk -- your text "
+                         "is in the console")
+        self.assertFalse(bare.held)
 
     def test_a_removal_with_a_counting_reply_is_refused(self):
         h = History()
@@ -485,7 +535,9 @@ class H4Composer(unittest.TestCase):
             for direction in (UNDO, REDO):
                 detail = {"locked": "PdfPane: that note is locked in x.pdf "
                                     "-- not changed",
-                          "relink": "page"}.get(cause)
+                          "relink": "page",
+                          "unknown": H.Unknown("F", "PdfPane: x.pdf's marks "
+                                               "are not read")}.get(cause)
                 line = H.refusal_line(direction, H.Refusal(cause, detail),
                                       "Text", "x.pdf")
                 self.assertTrue(line.startswith("PdfPane: "), line)

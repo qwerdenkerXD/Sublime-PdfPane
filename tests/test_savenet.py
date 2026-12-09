@@ -894,6 +894,9 @@ class TestStatusLine(unittest.TestCase):
                     "marks are kept in it; PdfPane: Reload tries again",
         "loading": "PdfPane: thesis.pdf has not finished loading -- your 2 "
                    "marks are kept; save again in a moment",
+        # Item P (unverified-design 7): no remedy while marks would be lost.
+        "password now": "PdfPane: your 2 marks are not in thesis.pdf yet -- "
+                        "thesis.pdf needs a password now",
         "read-only": "PdfPane: your 2 marks are not in thesis.pdf yet -- the "
                      "last save attempt found it read-only; clear that, then "
                      "save again",
@@ -1030,7 +1033,8 @@ class TestStatusLine(unittest.TestCase):
                       "console); Save As again",
     }
     #: The reasons whose line names our PDF (never a target).
-    OURS_ONLY = ("not open", "loading", "noroom", "noroom wsl",
+    OURS_ONLY = ("not open", "loading", "password now", "noroom",
+                 "noroom wsl",
                  "writable now", "changed",
                  "booking", "copy kept", "timed out", "cannot tell",
                  "may be damaged", "gone",
