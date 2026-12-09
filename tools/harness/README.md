@@ -732,7 +732,10 @@ job in flight — that is how the links race above was reproduced.
   "unread" (EOF-F4); the load line across a plugin reload (EOF-CARRY); a
   real build with and without a 31 s pause (EOF-4); every committed complete
   output opens clean and is reloaded by the poll (EOF-11); `_stopped_at`
-  kept at a dropped answer (EOF-STOPPED-DROPPED). Each row names its revert.
+  kept at a dropped answer (EOF-STOPPED-DROPPED). ANNOTS-QUEUED pins the
+  2026-11-09 race: the open's annotation read, still queued at a reload,
+  is dropped at the edge into `reloading` and read once after the landing,
+  so a note on a page the new file lacks is hidden. Each row names its revert.
 
 
 - `picture_scan_probe.py` — **Copy ▸ Image's scan, scheduled on the text

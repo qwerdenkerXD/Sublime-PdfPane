@@ -2216,6 +2216,87 @@ def _():
     close(v)
 
 
+@row("ANNOTS-QUEUED")
+def _():
+    """The 2026-11-09 race (triage 092; open since without a positive
+    control): the open's annotation read, still queued when a reload's
+    _drop_text runs, was taken under the new doc_gen and landed before
+    _reloaded with the old layout -- a pending note on page 3 checked
+    against the old page count, and _reloaded's start_annots declining
+    ("ready"): the note stayed shown on a 1-page file. slides.pdf (4
+    pages), its links read held so the annotation read stays queued; a note
+    on page 3; the file replaced by a 1-page PDF; PdfPane: Reload with its
+    geometry read held; the links released. `_drop_text` still leaves
+    `_annots_want` set; the edge into `reloading` drops it (_reads_closed,
+    R3b: "annots" into rearm), no read is taken while the reload reads, and
+    after the landing ONE read, of the new file, hides the note. Reverts
+    (2026-12-09, arms of this row): R3b's loop alone -> red on the drop
+    only (the reads gate takes nothing); R3b's loop and the reads gate in
+    _next_text_job -> the read is taken while the reload reads (red on the
+    drop, the read and the count), _text_kept drops it, the note hidden;
+    those two and _text_kept on the annotation delivery -> the race itself,
+    red on every check after the first: the stale read lands "ready" on 4
+    pages, _reloaded starts none, and the note stays shown. The reads gate
+    or _text_kept alone, or both: green (R3b has dropped the read)."""
+    folder = tempfile.mkdtemp(prefix="a case ", dir=ROOT)
+    path = os.path.join(folder, "annq.pdf")
+    shutil.copy(SLIDES, path)
+    one = os.path.join(FIX, "synctex", "rotated.pdf")      # 1 page
+    backend = Counting(REAL)
+    links_in, links_go = backend.hold("links")
+    view = Tab(path)
+    view.extent = LAID
+    view.settings().set("pdf_pane", True)
+    view.settings().set("pdf_pane_path", path)
+    view.settings().set("pdf_pane_view", True)
+    v = V.Viewer(view, path, backend)
+    V.VIEWERS[view.id()] = v
+    geo_go = None
+    try:
+        v.start()
+        settle(lambda: v.layout is not None)
+        check("ANNOTS-QUEUED the open's links read held, the annotation read "
+              "queued behind it", links_in.wait(10) and v._annots_want
+              and backend.calls["annotations"] == 0,
+              repr((v._annots_want, dict(backend.calls))))
+        v.note_at(2, 100.0, 100.0, "on page 3")
+        replaced(path, one)
+        geo_in, geo_go = backend.hold("geometry")
+        v.reload()
+        check("ANNOTS-QUEUED the edge into reloading drops the queued read "
+              "(R3b)", not v._annots_want and "annots" in v.rearm
+              and v.annots_state == "absent",
+              repr((v._annots_want, sorted(v.rearm), v.annots_state)))
+        geo_in.wait(10)
+        links_go.set()
+        pump(1.0)                   # the worker free while the reload reads
+        check("ANNOTS-QUEUED no annotation read while the reload reads",
+              backend.calls["annotations"] == 0
+              and v.annots_state == "absent" and v.n_pages() == 4,
+              repr((dict(backend.calls), v.annots_state, v.n_pages())))
+        before = backend.calls["annotations"]
+        geo_go.set()
+        settle(lambda: v.disk[0] == declined.CLAIMED and v.n_pages() == 1
+               and v.annots_state == "ready", 20)
+        pump(0.5)
+        notes = [e for e in v.history.table.values() if e.page == 2]
+        check("ANNOTS-QUEUED one annotation read, taken after the landing",
+              v.n_pages() == 1 and v.annots_state == "ready" and before == 0
+              and backend.calls["annotations"] == 1,
+              repr((before, v.n_pages(), v.annots_state,
+                    dict(backend.calls))))
+        check("ANNOTS-QUEUED the page-3 note hidden on the 1-page file",
+              len(notes) == 1 and not notes[0].fits
+              and [m.stale for m in v.pending] == [True],
+              repr(([(e.page, e.fits) for e in notes],
+                    [m.stale for m in v.pending])))
+    finally:
+        links_go.set()
+        if geo_go is not None:
+            geo_go.set()
+    close(v)
+
+
 # ------------------------------------------------------------------- run
 
 wanted = [a for a in sys.argv[1:] if a in ROWS]

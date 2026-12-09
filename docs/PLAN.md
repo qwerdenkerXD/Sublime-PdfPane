@@ -106,6 +106,92 @@ step in `flush_pending` (fixed), and five naming calls on views that have no
 file at all — the find diagnostics, the SyncTeX status, the extracted-text
 output and the two self-check views. Nothing else to do.
 
+## Declared 2026-12-09 (triage)  *(docs and one probe row, branch `declare-1209`)*
+
+**What this is.** The 2026-12-09 triage of the deferred items (`~/.claude-scratch/pdfpane/triage-1209/deferred.md`,
+against 26b6588): its class-3 findings declared in one line each, as the severity rule says; his answers of
+2026-12-09 to the items that needed him; and the one race it left open, checked with its positive control. Each line
+was re-read against the code on 26b6588.
+
+**Declared (class 3, one line each).**
+- **X-LINK-UNDER-NOTE** (2026-12-07, the left-click baseline, `~/.claude-scratch/pdfpane/leftclick/baseline.md`
+  surprise 5; verify.pdf p.16, fit width and zoomed, 4215): a click on a link that a highlight carrying a note covers
+  opens the note, and the link is never followed. The cause is not the anchors' order: `Viewer.click` asks the
+  annotation first on purpose, its whole overlap policy since a note over a link opened the browser (reported
+  2026-08-28; its comment: following a link by accident is the costlier mistake), and a highlight without text over a
+  link still follows it. For a web link, right-click ▸ Copy ▸ Link address gives the address; an internal link's row
+  copies only its name (p.16's: `#nameddest=title`).
+- **X-SIDEBAR-MEMORY** (2026-12-07, narrowed 2026-12-08: `~/.claude-scratch/pdfpane/rig-0208/findings.md` §3, a1a3d04,
+  4215): scan500 opened in a window whose side bar shows a folder peaks about +117-129 MB in sublime_text and +91-101
+  MB in the plugin host, against +72-76 and +35 MB with no side bar or a hidden one. The extra (~+45 / ~+60 MB) comes
+  with the narrower pane (1601 px, drawn at `-w 1509`, against 1751 px at 1659), not with the route: open_file in
+  the same window costs what the side-bar click does, and a visible empty side bar costs nothing extra (run
+  024942). So it applies to any open in a project window. Why a narrower pane costs more is not measured; that the
+  extra stays inside `cache_budget_mb` (default 128 MB) is INFERRED, not measured. Memory only.
+- **X-BOOK-OTHER-TOOL** (2026-12-05, the three fixes' leftover (a), `~/.claude-scratch/pdfpane/rrect/review3.md` Round
+  4; by code): after a flush whose writer is not the tab's own tool, `_book` puts the writer's records into
+  `annots_by_page` until the same flush's `start_annots` re-read with the tab's backend lands, so a mark the two
+  mutools draw apart (R-RECT's splits: `/RD`, no `/AP`, a CropBox past the MediaBox) shows its band in the writer's
+  frame for that moment. No write, line or match is touched. Reached when a tab's mutool binary changes
+  mid-session, and, by the code (not measured), by a Save As of a WSL tab whose copy the Windows mutool writes
+  (step 7's switch, `copy_writer`).
+- **X-PRINT-GONE-TRACE** (2026-12-05, the three fixes' leftover (b), `~/.claude-scratch/pdfpane/premaster/review.md`
+  R2-1): a print without marks whose mutool is gone says "could not prepare the pages for printing -- see the
+  console" (true), and the console's traceback names `DamagedDocument: FileNotFoundError ... mutool`: the class says
+  "damaged", its text names the missing tool.
+- **X-EXIT-NONREADERS** (2026-12-07, `~/.claude-scratch/pdfpane/rig-0208/findings.md` §2): Sublime's exit ends only
+  readers (R-READ-END); a non-reader run in flight -- tool discovery's `mutool -v` and usability probe, the open's
+  password probe, Extract text, Export PNG -- runs to its end past the exit, as the Copy, highlight and SyncTeX reads
+  do (X-READ-END-COPY) and every writer does by design. None ran at a measured exit: 15 exits on a1a3d04 (4215) with
+  ExitProbe and procwatch saw no tool start after `on_exit`, and the 2026-12-07 sightings of a mutool.exe at the
+  rig's exit were most likely not PdfPane's (INFERRED: 2.3-4.2 s after the last `on_close`, two within 0.1-0.2 s of
+  the runner deleting the rig's Data/).
+- **X-LOADING-STALL** (2026-11-22, three sightings): "loading x.pdf..." stood up to 30 s on a small PDF -- in 3 of 5
+  pilot runs in one window on 56735f1 (m.pdf 30.4 s, c.pdf 7.9 s) and at a palette Reload on 7a6352d (run 165255, +2.0
+  to +30.3 s); and Find's "searching, 0/70 pages indexed" stood from ~10 s after an open past the next ctrl+f on
+  829ed59 (run 222510; the same family is a hypothesis). Not reproduced: 0 stalls in 72 runs / 123 opens on 95c58db,
+  the stall counter flagging exactly the pilot's three (its positive control;
+  `~/.claude-scratch/pdfpane/loading-stall/`). The line stays true and nothing is lost; the cause is unknown. His
+  answer 2026-12-09: "Not seen since". If it recurs, the st-*-ls jobs in `loading-stall/tools/batch.sh` capture stacks
+  at +5 and +15 s.
+- **X-HOST-DEATH-TOOLS** (2026-11-03 to 2026-11-11; the exit gate's D1): when the plugin host is killed or crashes,
+  no `on_exit` runs and PdfPane's tools are not ended. A run in flight goes on to the end of its own work: its
+  timeout is the host's wait (`_Started.collect`), which died with the host, and its Windows job has no
+  KILL_ON_JOB_CLOSE (killable's call 2); only the outline walk and the picture scan's slice count their own time. A
+  wsl.exe start caught in its ~15 ms suspended window (CREATE_SUSPENDED until its adopt resumes it) stays suspended
+  for good. The 2026-11-11 orphan relay (pid 41384: parent dead, no mutool in the VM) had that shape, on a run whose
+  exit was likely E1's (fixed f364f69; INFERRED). The robust fix, D1 (each start created in its job with
+  KILL_ON_JOB_CLOSE until its resume), is not built: his answer 2026-12-09, "Drop it (Recommended)".
+
+**Dropped by him, 2026-12-09 (no line, nothing to build).**
+- The blank-pages watch (2026-11-05: "sometimes I just have my background only, sometimes only white pages", then
+  "now I can't repro"; `~/.claude-scratch/pdfpane/blank-pages/suspects.md`): "Not seen since".
+- Copy ▸ Image's unverified rest (*Declared 2026-11-27*, 095): the first-open race (one wasted scan start) and rows
+  4.9's and 4.13's two guards, each green alone: "Drop them (Recommended)".
+- Find's two unverified observations (*Declared 2026-11-27*, 096): the mode's ~25 ms status line, and the keyboard
+  leaving the prompt for the clone 4.3 s after alt+r (1 of 13 runs): the same answer.
+
+**Settled: a queued annotation read at a reload (triage 092, 2026-11-09).** The race: the open's annotation read,
+still queued when a reload's `_drop_text` ran, was taken under the new `doc_gen` and landed before `_reloaded` with
+the old layout, so a pending note on a page the new file lacks was checked against the old page count, and
+`_reloaded`'s `start_annots` declined ("ready"): the note stayed shown, and a save orphaned it. On 26b6588
+`_drop_text` still leaves `_annots_want` set, but `reload()` enters `reloading` right after it, and that edge out of
+reads-open drops every queued whole-document read into `rearm` (`_reads_closed`, R3b); the worker takes nothing while
+reads are closed (`_next_text_job`), and `_reloaded`'s claim starts the read again on the new layout. **disk_probe
+ANNOTS-QUEUED** pins it (slides.pdf, the open's links read held, a note on page 3, the file replaced by a 1-page
+PDF, Reload with its geometry read held): green 3 of 3, and in the whole disk_probe run. The positive control --
+R3b's loop, the reads gate and `_text_kept` on the annotation delivery reverted together -- reproduces the race: the
+stale read lands "ready" on 4 pages while the reload reads, `_reloaded` starts none, and the page-3 note stays shown
+on the 1-page file. R3b's loop alone: red on the drop only; with the reads gate: the read is taken during the reload
+and `_text_kept` drops it (the note hidden); the gate or `_text_kept` alone, or both: green
+(`~/.claude-scratch/pdfpane/declare-1209/r338/`, one log per arm). Clearing `_annots_want` in `_drop_text` as well
+would be a belt with no trigger: not done.
+
+**Stale lines fixed.** X-CLOSED-LOAD (*Declared 2026-11-27*) is closed by R-READ-END; the exit section's C7 note
+(the S4 line was fixed in 4b82f1e); X-EXIT-AGAIN, X-EXIT-GEOMETRY and the gate's D3 had tools run on "to their
+timeout" after the exit or a host death: no code enforces a timeout once the host is gone, and since R-READ-END the
+exit ends the readers among them.
+
 ## Print speed: printing stays as it is  *(his decision 2026-12-08; declared 2026-12-09, branch `cleanup-1209`)*
 
 **His decision (2026-12-08):** "then keep print as is", after his own Edge test of PNG pages: "jpeg is better". So
@@ -3975,10 +4061,12 @@ each as the severity rule says: a rare UX-only coincidence gets one line and no 
 - **095, Copy ▸ Image's S1-S4 leftovers** (`~/.claude-scratch/pdfpane/copy-image/review/s1-s4.md`): F6 is fixed
   (d589e00: `pictures.ScanQueue.release`, "a job of an earlier doc_gen releases nothing of this one's"). F5 (a cancelled
   solo job back in the batch pool, moot under C38), the first-open race (one wasted scan start) and rows 4.9's and
-  4.13's two guards each green alone: **not declared: unverified** on 96d4f2e, where the scan is d589e00's rewrite.
+  4.13's two guards each green alone: **not declared: unverified** on 96d4f2e, where the scan is d589e00's rewrite;
+  the race and the guards **dropped by him** 2026-12-09 (*Declared 2026-12-09*).
 - **096's other two:** the mode's ~25 ms status line -- **not declared: unverified** (no source found for the
   number); the keyboard leaving the prompt for the clone 4.3 s after alt+r, 1 of 13 runs, not known to be PdfPane's
-  (`native-open/rig/README.txt`, "OBSERVATION, not repeated") -- **not declared: unverified**.
+  (`native-open/rig/README.txt`, "OBSERVATION, not repeated") -- **not declared: unverified**. Both **dropped by
+  him** 2026-12-09 (*Declared 2026-12-09*).
 - **097's first two:** the "stayed inside the selection" flash before a first search's landing and the find line
   shown twice -- very likely closed by code (the typed-landing fix 9edd943; the one-owner rule 9665ba4), the rig
   check never run: **not declared: unverified**, the rig check owed.
@@ -3992,9 +4080,12 @@ each as the severity rule says: a rare UX-only coincidence gets one line and no 
   freeze's call of it are unchanged since (`~/.claude-scratch/pdfpane/f6/README.txt`, side finding S1). A profile of
   `_relabel` may make it cheap; not done.
 - **X-CLOSED-LOAD** (071): closing a tab while its PDF loads hands the load to its clone, if there is one, and the
-  load runs on to `_loaded` about 15 s after both views are gone: wasted work, nothing shown (the rig on 0278fbb,
-  3 of 3 runs that closed so, `~/.claude-scratch/pdfpane/find-all/rig/README.txt` "Batch 1 build2b (0278fbb)";
-  not re-checked on master).
+  load ran on to `_loaded` about 15 s after both views were gone: wasted work, nothing shown (the rig on 0278fbb,
+  3 of 3 runs that closed so, `~/.claude-scratch/pdfpane/find-all/rig/README.txt` "Batch 1 build2b (0278fbb)").
+  **Closed by R-READ-END** (645f35f, *A closed tab lets go*): the load's geometry read is its Viewer's reader, which
+  close() ends with no wait (close_probe C9, PASS on 26b6588, 2026-12-09), and close() moves `generation`, so
+  `_loaded` drops the answer; the heir loads in a Viewer of its own (`finish_hand_over`), ended by its own close
+  the same way. Not re-run on the rig.
 - **X-LINK-DOUBLE** (083): a double-click on a phantom `<a>` fires `on_navigate` twice (the Find All rig's UI
   questions, 2026-11-15, 4215: `~/.claude-scratch/pdfpane/find-all/rig/README.txt` "The UI attack's rig
   questions"), and PdfPane has no double-click handling, so a double-click on a page link would follow it twice;
@@ -7065,7 +7156,9 @@ hand-over (relay frames, 8/8) and the viewers' close with its `save_places` (a c
   nothing made, silent); one in its suspended window is resumed in its job before `on_exit` returns and then runs on
   as before (E1's D3). Print's runner runs never meet the gate (`end_at_exit` cancels the job first); its geometry
   helper (no runner: `Job._call`'s helper thread) may be waited for or refused, its SystemExit kept in the helper's
-  box (`except BaseException`), silent. Declared with the gate: E1's D1-D3 and D5-D7.
+  box (`except BaseException`), silent. Declared with the gate: E1's D1-D3 and D5-D7. **A tab's geometry read is
+  ended since R-READ-END** (645f35f): it is its Viewer's reader, and the exit ends every reader with no wait
+  (`renderer.end_readers`); the print job's geometry helper is no reader and runs on as above.
 - **X-EXIT-THREAD (SC-2):** on done or failed, the job thread's own `print(PREPARED …)` and `_post` (`set_timeout`)
   can run after `on_exit` if it lives that long. That predates this work; `set_timeout` after the API shutdown is
   unmeasured. The rows hold job-thread silence only on the cancel path.
@@ -7076,8 +7169,10 @@ hand-over (relay frames, 8/8) and the viewers' close with its `save_places` (a c
   process-wide), e.g. the woken job thread's or the load's sweep thread's, so a log file may be kept. Cosmetic, not
   caused by the hook.
 - **X-EXIT-AGAIN:** only if some future build ran `plugin_unloaded` after `on_exit`, its sweep would also take the
-  newest finished print folder, which the next start takes anyway. In-flight tools (render, scan, outline) run on to
-  their timeout after any host death, by design (no KILL_ON_JOB_CLOSE). The start gate (E1, below) changes only the
+  newest finished print folder, which the next start takes anyway. In-flight tools (render, scan, outline) are
+  readers, ended at the exit since R-READ-END (645f35f); a non-reader at the exit (X-EXIT-NONREADERS) and every
+  tool at a killed or crashed host (X-HOST-DEATH-TOOLS) run on to the end of their own work, by design (no
+  KILL_ON_JOB_CLOSE): their timeouts are the host's waits, gone with it. The start gate (E1, below) changes only the
   suspended start: none after the exit, and one in its window resumed in its job before `on_exit` returns (C6: not
   killed). A native tool, a wsl.exe start without the job API and every start off Windows still start late at an
   exit and run on (E1's D5). Declared with the gate: E1's D1-D3 and D5-D7.
@@ -7191,7 +7286,8 @@ the bound) green; 7 reverts red; 1916 OK, 53/0, boot 270/270.
   a process created in its job with KILL_ON_JOB_CLOSE until the resume, is not built).
 - **D2 a start slower than 1 s** between its gate check and its resume at an exit is left as before (not seen).
 - **D3 waited-for runs run on** after the host dies, to their end or failing without their script (X-EXIT-AGAIN,
-  X-EXIT-GEOMETRY), as non-leaking runs already did.
+  X-EXIT-GEOMETRY), as non-leaking runs already did. (Since R-READ-END, 645f35f, the exit ends the readers among
+  them; a killed or crashed host ends none: X-HOST-DEATH-TOOLS.)
 - **D5 off Windows and native tools:** late starts at the exit are not refused (nothing to leak).
 - **D6 an old generation's late start:** after a plugin reload, an old generation's worker still mid-sequence starts
   through its own module, whose gate nobody closes, and can leave a non-script wsl.exe suspended as before.
@@ -7224,7 +7320,7 @@ it plants a BaseException of its own (still past `except Exception`, as F7's row
 C2 the refusal is SystemExit with `_scratch_held`'s text; C3 only suspended starts are gated (a no-op off Windows);
 C4 the step between `printing.at_exit` and `release_scratch`; C5 1.0 s, silent when it runs out; C6 the waited-for
 start is resumed, not killed; C7 PLAN's S4 line on "the next tick gives it a Viewer" (15f) left for the thread
-list; C8 this commit also fixes the sweep's stale claims E1 does not cause (the hot_exit qualifier above, "Not at exit",
+list (fixed since, in 4b82f1e: S4 says there is no next tick); C8 this commit also fixes the sweep's stale claims E1 does not cause (the hot_exit qualifier above, "Not at exit",
 X-EXIT-PLACES' first sentence); C9 D6 declared; C10 `_probe`'s `except SystemExit: return` taken.
 
 ## Outlines of damaged PDFs (Part 2)  *(built 2026-11-21, branch `outline-trust`)*
