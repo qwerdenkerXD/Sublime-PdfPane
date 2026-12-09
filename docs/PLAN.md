@@ -179,16 +179,22 @@ apply to "start". A later load (a reload, an off/on, an upgrade) imports with ap
   `sublime_plugin.api_ready` False during the import (so `_at_start` is the import's own expression), then the
   replay, `on_init` and their ticks -- not the design's `new_start()` plant that set the flag by hand. The harness's
   `sublime_plugin.py` has `api_ready = True` (every probe models a host past its start).
-- Row 121 (g) as designed ("renamed while it slept: given back at the NEW name") cannot happen: a never-landed tab has
-  no identity record, so `follow_rename`'s one rule does not follow it; the row pins what does happen -- the tab is
-  kept saying the PDF is not there, and nothing reopens a gone name (attach's rule for a gone file).
+- The take records the file's identity (`pdf_pane_identity`, one `os.stat` in step 5, beside the take's mark), as a
+  landing would: without it a never-landed tab had no record, `follow_rename`'s one rule could not follow its
+  rename, and row 121 (g)'s designed behaviour (given back at the NEW name) could not happen (the review's F3).
 - The close bracket is a context manager (`with _our_close(): view.close(closed)`), so `view.close(closed)` stays
   written inside both functions (the K2 and NO-LONE pins read it there).
 - `carry_declined` runs inside a try that prints a raise and lets the activation go on (as `adopt_survivor`): it runs
-  at every activation before the find panel's record, and findui_probe's widget fakes (no `file_name`) showed a raise
-  there would cost `on_activated` its tail.
-- A marked tab rebuilt in sight goes through `attach_taken`, whose `attach` is not `restored`: its landing does not
-  owe the find panel's half (`findui.viewer_ready(restored=False)`) -- the take's own landing never did either.
+  at every activation before the find panel's record. findui_probe's `FakeView` now answers `file_name()` (None), as
+  every view does, so the probe no longer leans on the try.
+- A harness leak found live (round 2): savenet_probe's T27 row (90027, `switch_world`) made the tab's tool
+  `wsl.exe -d Debian -e mutool` through a fake first on PATH; a draw whose argv was built before the row's `undo()`
+  and started after it found the REAL wsl.exe once PATH was back, a Windows wsl.exe of no distribution left behind
+  for good. Every full savenet run did it, master's gates (26b6588, 14d8a06) too; 4 runs of the row alone did not.
+  `switch_world` now names the fake by its absolute path, so a late start runs the fake.
+- `attach_taken(view, password=None, restored=False)` passes `restored` on as the route's own attach would: the
+  rebuild's `True`, the wake's `self.restored and not by_him` -- a find panel over a rebuilt taken tab is owed its half
+  (the review's F2); `sleep=False` always (the take's and the wake's tab is seen, the rebuild's in sight).
 
 **Declared, class 3.**
 - **X-START-OFF-CLONE:** a clone made while PdfPane was off of a declined view, whose original then closed, is taken
@@ -201,6 +207,10 @@ apply to "start". A later load (a reload, an off/on, an upgrade) imports with ap
 - **X-START-UNDO:** a taken view's undo history (hot exit keeps it) goes with the view.
 - **X-START-HOST:** whether Sublime ever restarts a crashed plugin host mid-session is unknown; if it does, the new
   host's start takes unmarked read PDF views as a start does.
+- **X-START-MANY:** the start's takes are one post each, but Sublime runs them back to back: the rig's R-20 (the
+  review, 2026-12-09) measured one UI gap of 490/499 ms covering 19 unseen and 2 in-sight takes, about 24 ms a take;
+  roughly 85-90 unmarked PDFs at one start would cross 2 s. Only a session with that many PDFs opened while PdfPane
+  was off (D0) or left before this landed meets it.
 
 **In the session, D1 changes nothing: no in-session route reaches `claim` for a left view** (MEASURED 2026-12-09,
 both builds, n>=3, real menu routes, `~/.claude-scratch/pdfpane/revert-events/out/SUMMARY.txt`): a buffer Sublime read
@@ -240,8 +250,14 @@ His eye: VERIFY §11.
 - **121** the take's failure rules: a non-PDF `.pdf` taken asleep, shown -> given back declined (a) directly, (c)
   after a second start, (d) after a reload; (b) "none" at the wake -> given back, the report, the offer; (e) in sight
   at a later start's rebuild -> given back there; (f) a landed tab loses the mark; (g) renamed while asleep, never
-  landed -> kept saying it missing, nothing reopened. Reverts 121a `_woken` ignores the mark, 121b `_attach_rebuilt`
-  ignores it, 121c the erase at the landing out.
+  landed -> followed by its recorded identity, given back at the new name. Reverts 121a `_woken` ignores the mark, 121b `_attach_rebuilt`
+  ignores it, 121c the erase at the landing out, 121d the take's identity record out ((g) not followed). (c) also
+  pins the tab still asleep after the second start.
+- **125** the find panel's half: (a) rebuilt in sight before it landed -> restored; (b) woken by his activation ->
+  not. Revert 125a `attach_taken` drops `restored`.
+- **126** behaviour pins for the review's surviving mutants: (a) the keyed take's new tab carries no take mark (M3);
+  (b) a live take out of sight loads at once, only the start's takes sleep (M9). Reverts: the mark for the keyed take
+  too, every take restored.
 - **122** the close bracket: (a) a take's, (b) `to_sublime`'s close activating an asleep neighbour: it stays asleep;
   (c) a nested close keeps the bracket. Reverts 122a the flag test out, 122b reset to False.
 - **123** C9: the file gone before the tick: Sublime's. Revert: the `isfile` test out.
