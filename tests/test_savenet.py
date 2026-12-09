@@ -894,6 +894,17 @@ class TestStatusLine(unittest.TestCase):
                     "marks are kept in it; PdfPane: Reload tries again",
         "loading": "PdfPane: thesis.pdf has not finished loading -- your 2 "
                    "marks are kept; save again in a moment",
+        # The refusals whose only lasting signal was the box (nobox, his
+        # decision 2026-12-09), their own words, no count.
+        "not moved": "PdfPane: Sublime did not move this save to its temp "
+                     "file -- it was refused; save again",
+        "unrecognised": "PdfPane: a save reached this tab under a name it "
+                        "does not recognise (thesis.pdf) -- it was refused",
+        "fail closed": "PdfPane: this save of thesis.pdf was refused -- see "
+                       "the console",
+        "unconfirmed": "PdfPane could not confirm where Sublime will write "
+                       "this save -- it may not be refused; check thesis.pdf "
+                       "after it",
         # Item P (unverified-design 7): no remedy while marks would be lost.
         "password now": "PdfPane: your 2 marks are not in thesis.pdf yet -- "
                         "thesis.pdf needs a password now",
@@ -1033,7 +1044,8 @@ class TestStatusLine(unittest.TestCase):
                       "console); Save As again",
     }
     #: The reasons whose line names our PDF (never a target).
-    OURS_ONLY = ("not open", "loading", "password now", "noroom",
+    OURS_ONLY = ("not open", "loading", "password now", "not moved",
+                 "unrecognised", "fail closed", "unconfirmed", "noroom",
                  "noroom wsl",
                  "writable now", "changed",
                  "booking", "copy kept", "timed out", "cannot tell",
@@ -1165,10 +1177,12 @@ class TestStatusLine(unittest.TestCase):
         counts."""
         for reason in savenet.REASONS:
             if reason in ("writable now", "changed", "copy kept",
-                          "cannot tell", "may be damaged"):
+                          "cannot tell", "may be damaged", "not moved",
+                          "unrecognised", "fail closed", "unconfirmed"):
                 continue        # no count: the designs' words (14.23.17.1;
                 #                 changed-on-disk design 2; batch 3 F-1;
-                #                 R2-1 R-C)
+                #                 R2-1 R-C; the refusals nobox keeps
+                #                 lasting, in the words they had)
             for opened in (True, False):
                 one = savenet.status_line(reason, 1, "thesis.pdf",
                                           opened=opened)
@@ -1256,7 +1270,11 @@ class TestStatusLine(unittest.TestCase):
                          for r in savenet.REASONS]
                 self.assertEqual(len(set(lines)), len(savenet.REASONS))
                 for line in lines:
-                    self.assertTrue(line.startswith("PdfPane: "), line)
+                    # N9's line keeps the words it always had ("PdfPane
+                    # could not confirm ...", nobox 2026-12-09).
+                    self.assertTrue(line.startswith("PdfPane: ")
+                                    or line.startswith("PdfPane could not "
+                                                       "confirm"), line)
 
     def test_a_target_line_ends_with_save_as_again(self):
         """1c-2: every line naming a Save As target ends with "Save As

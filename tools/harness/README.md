@@ -588,7 +588,11 @@ job in flight — that is how the links race above was reproduced.
   reply after a failed reload (12116). ctrl+z is pressed through
   `is_enabled` (`press_undo`). reopen_tool_probe's U12 (a reopen onto
   Poppler) and U13r (no renderer) are its last two rows. Each names its
-  one-line revert in its label.
+  one-line revert in its label. Rows 12120-12121 are the quiet ctrl+s
+  (his decision 2026-12-09): the save run with {"quiet": True} (the
+  argument pinned), no box, the line lasting, the dot kept; a healthy
+  save saves; and each refusal a ctrl+s can meet (C-8, C-9, G4 held and
+  at the T-child, N9, I1) leaves its lasting line.
 
   Rows 9201, 9203-9210, 9302-9304 and 9306 are which annotations are
   marks and the locks the file sets (docs/PLAN.md "Which annotations are

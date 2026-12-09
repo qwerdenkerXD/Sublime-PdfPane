@@ -705,6 +705,13 @@ marked `[dev rig]`; the rest are yours. R40, the note panel, is answered
       the status bar *<name> is not open in this tab -- not undone; PdfPane:
       Reload tries again* (before this build: nothing at all, the key
       swallowed). Tell me whether the Edit menu's *Undo* row is enabled there.
+- [ ] **Quiet ctrl+s** (his decision 2026-12-09; PLAN's *EOF* section,
+      *Quiet ctrl+s*). A pdfunite output (mutool repairs it) with a highlight:
+      ctrl+s, then *File ▸ Save*. **Looks like:** ctrl+s shows NO "Unable to
+      save" box; the status bar keeps *your 1 mark is not in x.pdf yet --
+      mutool refused to write it; Save As writes it into a new file* after
+      several seconds, the tab still dirty. *File ▸ Save* still shows
+      Sublime's box (declared). A healthy PDF's ctrl+s saves as before.
 - [ ] **A PDF that turned into a password PDF** (item P, his list 11). An
       open PDF tab with no unsaved mark; replace the file by a
       password-protected copy of it (`mutool clean -E aes-256 -U pw in.pdf

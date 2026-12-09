@@ -1062,3 +1062,4 @@ core/viewer.py:18978	_kept	id.keyed	_kept_remedy[id]	T	the keyed view, on purpos
 core/viewer.py:18869	marks_unknown	id.keyed	_kept_remedy.get	T	the keyed view, on purpose: save net, hand-over, marks' state, loading (one key per buffer)
 core/viewer.py:18853	marks_unknown	settings.key	pdf_pane_path	T	pdf_pane_path names the keyed view, by design
 core/viewer.py:18840	password_now_remedy	settings.key	pdf_pane_path	T	pdf_pane_path names the keyed view, by design
+core/pdfpane.py:3523	PdfPaneListener._refuse_unrecognised	settings.key	pdf_pane_path	T	pdf_pane_path names the keyed view, by design: its refusal line lasts (nobox)

@@ -874,7 +874,8 @@ def discard_caption(n):
 # "tool reach" (the tool map's core, the review's F1): a Save As into a
 # place the tab's WSL tool cannot reach (another distribution), refused at
 # its pre with nothing written.
-REASONS = (("not open", "loading", "password now", "noroom", "noroom wsl", "writable now",
+REASONS = (("not open", "loading", "password now", "not moved",
+            "unrecognised", "fail closed", "unconfirmed", "noroom", "noroom wsl", "writable now",
             "changed", "booking", "copy kept", "repaired", "no eof",
             "unread", "tool", "tool gone", "tool reach")
            + tuple(sorted(SAVE_AS_SAID)) + tuple(sorted(FOUND)) + TIMED_OUT)
@@ -959,6 +960,23 @@ def status_line(reason, n, name, here=True, opened=True, target=False,
     if reason == "loading":
         return ("%s -- %s kept; save again in a moment"
                 % (declined.LOADING_FACT % name, marks))
+    # The refusals a ctrl+s can meet whose only lasting signal was
+    # Sublime's box, which a quiet ctrl+s no longer shows (his decision
+    # 2026-12-09): their own words, lasting. C-8: the divert did not take;
+    # C-9: a name the net does not recognise (`name` that name); G4: a
+    # raise in PdfPane's own work refused the save (the console has it);
+    # N9: a refusal's retarget that did not take, twice.
+    if reason == "not moved":
+        return ("PdfPane: Sublime did not move this save to its temp file "
+                "-- it was refused; save again")
+    if reason == "unrecognised":
+        return ("PdfPane: a save reached this tab under a name it does not "
+                "recognise (%s) -- it was refused" % name)
+    if reason == "fail closed":
+        return "PdfPane: this save of %s was refused -- see the console" % name
+    if reason == "unconfirmed":
+        return ("PdfPane could not confirm where Sublime will write this "
+                "save -- it may not be refused; check %s after it" % name)
     if reason == "password now":
         # Item P (unverified-design 7): the file turned into a password
         # PDF; no remedy while marks would be lost by the one route that

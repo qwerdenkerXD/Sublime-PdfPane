@@ -5392,7 +5392,7 @@ a repaired file with marks printed without them) is FIXED by his decision: the p
 refusal ("A repaired file prints, with its marks", above). Live checks: VERIFY §20, R1 ([dev rig]); R2 answered on the
 dev rig 2026-12-08 (VERIFY *Answered*).
 
-**OPEN (2026-12-08, R2; the triage answered the two boxes, the fix is not decided):** one box per save, no retry
+**R2 (2026-12-08; settled 2026-12-09 by quiet ctrl+s, below):** one box per save, no retry
 (the triage at 71d631e, 4215, two runs): every ctrl+s on a repaired PDF with marks shows Sublime's "Unable to save
 …x.pdf" box with "Der Prozess kann nicht auf die Datei zugreifen, da sie von einem anderen Prozess verwendet wird."
 -- PdfPane's own hold under the refused save -- beside the bar line "…mutool refused to write it; Save As writes it
@@ -5404,6 +5404,25 @@ refused": a lazily repaired file loads with the repair line and its save works (
 refused are still pending, which still leaves the first ctrl+s's box. Record:
 `~/.claude-scratch/pdfpane/triage-1208/findings.md` (d) (r2t 20261208-214948, -215140); the rig's R2:
 `~/.claude-scratch/pdfpane/vfy-rig/answers.md`, R2.
+
+**Quiet ctrl+s (his decision 2026-12-09, "Yes, quiet ctrl+s"; built on `triage-fix`).** The evidence:
+`~/.claude-scratch/pdfpane/nobox/findings.md` (route A, rig-measured on 4215 and 4213 with in-run controls; the
+experiment branch nobox-exp faf29c6). `PdfPaneRefuseSaveCommand.run` runs Sublime's save with `{"quiet": True}`
+(Default's save_on_focus_lost does the same): a refused ctrl+s shows no "Unable to save" box -- PdfPane's own hold
+under the refusal -- the tab stays dirty, the PDF unchanged; a healthy ctrl+s saves as before (measured; rows 12120).
+This departs from his 2026-10-19 rule "Sublime shows its own Unable to save box" for ctrl+s only. With the box gone,
+every refusal a ctrl+s can meet leaves a LASTING bar line (the save net's status line, `_lasting`), in the words it
+had: C-8 ("Sublime did not move this save to its temp file -- it was refused; save again"), C-9 ("a save reached
+this tab under a name it does not recognise (X) -- it was refused": the name's base on the bar, the whole path on
+the console), N9 ("could not confirm where Sublime will write this save -- it may not be refused; check X after
+it", which wins over the cause's line), G4's `_fail_closed` and I1's `_refuse_unrecognised` (no words before, the
+coordinator's: "this save of X was refused -- see the console"); every other refusal already set its line
+(`_refuse` over marks or "noroom"; the up-front S6 refusals). Rows 12120, 12121 (one arm per path).
+**Declared, his decision's limit:** File ▸ Save, Save All and a close's "Save changes?" → Yes still show Sublime's box
+on a refused save: File ▸ Save reaches no command hook; Save All's `on_window_command` is reached, but `save_all`
+ignores `quiet` (measured); and a decoy write that would keep the box away (route B) loses the mark on a close's Yes
+(measured: the tab closes with no box, the mark gone -- V310-9's loss), and a close's Yes cannot be told from File ▸
+Save at the pre.
 
 **Review (2026-11-25, `~/.claude-scratch/pdfpane/eof/review.md`): land after the fix round.** Its own probes (real
 mutool, pdfunite and pdflatex; `eof/review-probes/`): a real pdflatex build with a 36 s pause holds QUIET at 28.9 s and

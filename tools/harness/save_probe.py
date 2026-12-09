@@ -252,6 +252,11 @@ atexit.register(_drop_fake_copies)
 class FakeViewer:
     """Only what the save path asks of a Viewer."""
 
+    def password_now(self):
+        """Item P's state (unverified-design 7), which _not_ready asks: a
+        file still open without a password, as every tab here is."""
+        return False
+
     def __init__(self):
         self.pending = ["a mark", "another"]
         # No undo bubble shown: a command in the tab has none to end (8.4).

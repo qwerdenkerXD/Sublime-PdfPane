@@ -2698,11 +2698,14 @@ class TestTheSaveNet(unittest.TestCase):
             "else:", 1)[1])
 
     def test_ctrl_s_is_synchronous_and_its_read_is_issued_again(self):
-        """X (C-4 gone): `save` with no arguments, so its on_post_save runs
+        """X (C-4 gone): `save` without "async", so its on_post_save runs
         inside the command; its read-back's Revert again at the command's
-        on_post_text_command, where a Revert reads (P21)."""
+        on_post_text_command, where a Revert reads (P21). And quiet (his
+        decision 2026-12-09, nobox route A): no "Unable to save" box on a
+        refused ctrl+s -- pinned as the one argument passed."""
         run = _code(self.PDFPANE["PdfPaneRefuseSaveCommand.run"])
-        self.assertIn("view.run_command('save')", run)
+        self.assertIn("view.run_command('save', {'quiet': True})", run)
+        self.assertEqual(run.count("run_command('save'"), 1)
         self.assertNotIn("async", run)
         post = _code(self.PDFPANE["PdfPaneListener.on_post_text_command"])
         self.assertIn("command_name == 'pdf_pane_refuse_save'", post)
@@ -3104,12 +3107,16 @@ class TestTheSaveNet(unittest.TestCase):
         ("viewer.py", "PdfPane: %s is being %s -- %s in a moment", None),
         # F1-iii's lines, by outcome (B46).
         # (C)'s C-8 and C-9 lines.
-        ("pdfpane.py", "PdfPane: Sublime did not move this save to its temp "
+        # Their lines last since nobox (savenet's status_line, his decision
+        # 2026-12-09), as G4's.
+        ("savenet.py", "PdfPane: Sublime did not move this save to its temp "
          "file -- it was refused; save again", None),
-        ("pdfpane.py", "PdfPane could not confirm where Sublime will write "
+        ("savenet.py", "PdfPane could not confirm where Sublime will write "
          "this save -- it may not be refused; check %s after it", None),
-        ("pdfpane.py", "PdfPane: a save reached this tab under a name it does "
+        ("savenet.py", "PdfPane: a save reached this tab under a name it does "
          "not recognise (%s) -- it was refused", None),
+        ("savenet.py", "PdfPane: this save of %s was refused -- see the "
+         "console", None),
         ("pdfpane.py", "PdfPane: could not take %s off this tab -- do not "
          "save it until PdfPane runs again", None),
         ("viewer.py", "PdfPane: WSL could not make the save's working copy "

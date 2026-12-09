@@ -4622,7 +4622,8 @@ def undo_key(view, command="undo"):
 
 @row(145)
 def _():
-    # X (v3.14; C-4 gone): ctrl+s runs Sublime's save with no arguments,
+    # X (v3.14; C-4 gone): ctrl+s runs Sublime's save without "async" --
+    # with {"quiet": True} only since his decision of 2026-12-09 (nobox) --
     # so its on_post_save runs inside the command and input given meanwhile
     # waits until after on_post_text_command: nothing runs between the
     # save's hooks (A1's rule). Its read-back's Revert, inside the command,
@@ -4650,9 +4651,10 @@ def _():
     finally:
         view.run_command = real
     run_for(300)
-    check("row 145: ctrl+s saves with no arguments, the input after its "
+    check("row 145: ctrl+s saves synchronously (quiet only), the input "
+          "after its "
           "post, the read re-issued and over within 300 ms",
-          saves == [None] and seen[-1:] == ["post"]
+          saves == [{"quiet": True}] and seen[-1:] == ["post"]
           and not V.reading_back(view) and annots(path) == before + 1,
           "saves=%r input after %r reading=%s %d -> %d" % (
               saves, seen, V.reading_back(view), before, annots(path)))
@@ -13828,8 +13830,9 @@ def _():
 def _():
     """D29 (W8, W9, F5): two pending records are shown one at a time, the
     second at the first call's return; a U box inside our first call holds
-    nothing up; the synchronous ctrl+s's pre-write race asks only after its
-    U closes."""
+    nothing up; the synchronous ctrl+s's pre-write race asks once, after
+    the save -- with no U since ctrl+s is quiet (his decision 2026-12-09).
+    Revert: the save without quiet (the ask after its U again)."""
     world_on()
     _pa, a, _va = declined_tab("a.pdf")
     _pb, b, _vb = declined_tab("b.pdf")
@@ -13875,8 +13878,10 @@ def _():
     sublime.ok_cancel_dialog = dialog2
     ctrl_s(view)
     world_settle()
-    check("row 329 (D29): the race's ask only after its U", seen == [["U"]],
-          repr(seen))
+    # Since his decision of 2026-12-09 ctrl+s is quiet: the save model
+    # shows no U for it, and the ask comes once, after the save.
+    check("row 329 (D29): the race's ask once, after the quiet save (no U)",
+          seen == [[]], repr(seen))
 
 
 @row(331)
@@ -33500,6 +33505,150 @@ def _():
           refused and viewer.disk[0] == "changed" and sync == want
           and "Reload tries again" in sync and "forward search" not in sync,
           repr(sync))
+
+
+def mk_save_args(view):
+    """Record the arguments of every run_command("save") on `view`."""
+    seen, real = [], view.run_command
+
+    def run_command(name, args=None, real=real):
+        if name == "save":
+            seen.append(dict(args or {}))
+        return real(name, args)
+    view.run_command = run_command
+    return seen
+
+
+@row(12120, [("repaired, a mark",), ("healthy, a mark",)])
+def _(case):
+    # His decision 2026-12-09 ("Yes, quiet ctrl+s"; nobox route A, rig-
+    # measured): ctrl+s runs Sublime's save with {"quiet": True}. Repaired
+    # with a mark: mutool refuses, no "Unable to save" box, the save line
+    # stays on the bar (after Sublime's 4-5 s too), the tab stays dirty,
+    # x.pdf unchanged. Healthy: the save writes the mark, clean, no box.
+    # The flag itself is pinned as the argument passed (headless). Revert:
+    # the save run without {"quiet": True} (the repaired arm's box).
+    reset()
+    if case.startswith("repaired"):
+        path, view, viewer = _repaired_tab("quiet repaired.pdf")
+    else:
+        path = copy_of("quiet healthy.pdf", SMALL)
+        view, viewer = open_tab(path)
+        annots_ready(viewer)
+        mark(viewer)
+    base = os.path.basename(path)
+    sha, count, boxes = _sha(path), annots(path), len(BOXES)
+    args = mk_save_args(view)
+    console(lambda: ctrl_s(view))
+    run_for(6000)                       # past a status message's 4-5 s
+    del view.run_command
+    said = line(view) or ""
+    if case.startswith("repaired"):
+        check("row 12120 (%s): ctrl+s runs the save quiet: no box, the save "
+              "line lasts, the dot stays, the PDF unchanged [revert: the "
+              "save without quiet]" % case,
+              args == [{"quiet": True}] and len(BOXES) == boxes
+              and said == savenet.status_line("repaired", 1, base)
+              and view.is_dirty() and unwritten(view) == 1
+              and _sha(path) == sha, repr((args, BOXES[boxes:], said)))
+    else:
+        check("row 12120 (%s): a healthy ctrl+s under quiet saves: the mark "
+              "written, clean, no box, no line" % case,
+              args == [{"quiet": True}] and len(BOXES) == boxes
+              and annots(path) == count + 1 and not view.is_dirty()
+              and unwritten(view) == 0 and said == "",
+              repr((args, BOXES[boxes:], said, annots(path), count)))
+
+
+@row(12121, [("C-8, the divert",), ("C-9, an unknown name",),
+             ("G4, a raise in the work",), ("G4, at the T-child",),
+             ("N9, unconfirmed",),
+             ("I1, a raise in the recognition",)])
+def _(case):
+    # The refusals a ctrl+s can meet whose only lasting signal was the box
+    # (nobox, his decision 2026-12-09): each now leaves its LASTING save
+    # line, in its own words, past a status message's 4-5 s; no box (the
+    # save quiet); the mark kept, the PDF unchanged. Reverts, one each: the
+    # _lasting call at C-8, at C-9, in _fail_closed, in _confirm_refusal,
+    # in _refuse_unrecognised removed (the line gone).
+    reset()
+    path = copy_of("lasting %s.pdf" % case.split(",")[0]
+                   + (" T" if "T-child" in case else ""))
+    view, viewer = open_tab(path)
+    mark(viewer)
+    base = os.path.basename(path)
+    before, boxes = read(path), len(BOXES)
+    restore = []
+
+    def patch(target, attribute, value):
+        restore.append((target, attribute, getattr(target, attribute)))
+        setattr(target, attribute, value)
+    other = None
+    if case.startswith("C-8"):
+        real = view.retarget
+        view.retarget = lambda name, real=real: (
+            None if savenet.names_a_decoy(name) else real(name))
+        want = ("PdfPane: Sublime did not move this save to its temp file -- "
+                "it was refused; save again")
+    elif case.startswith("C-9"):
+        patch(L, "_is_save_as", lambda v, ours: False)
+        other = os.path.join(os.path.dirname(path), "other.pdf")
+        view.retarget(other)
+        want = ("PdfPane: a save reached this tab under a name it does not "
+                "recognise (other.pdf) -- it was refused")
+    elif case.startswith("G4"):
+        if "T-child" in case:
+            WINAPI.effective = False    # a hold that does not check
+        fired = []
+        real_divert = L._divert
+
+        def once(*args, **kwargs):
+            if not fired:
+                fired.append(1)
+                real_divert(*args, **kwargs)
+                raise RuntimeError("planted (the probe)")
+            return real_divert(*args, **kwargs)
+        patch(L, "_divert", once)
+        want = "PdfPane: this save of %s was refused -- see the console" % base
+    elif case.startswith("N9"):
+        flush_fails(path)
+        real = view.retarget
+        view.retarget = lambda name, real=real, path=path: (
+            None if name == path else real(name))
+        want = ("PdfPane could not confirm where Sublime will write this save "
+                "-- it may not be refused; check %s after it" % base)
+    else:
+        fired = []
+        real_buffer = V.pdfpane_buffer
+
+        def raising(v):
+            if not fired:
+                fired.append(1)
+                raise RuntimeError("planted (the probe)")
+            return real_buffer(v)
+        patch(V, "pdfpane_buffer", raising)
+        want = "PdfPane: this save of %s was refused -- see the console" % base
+    try:
+        console(lambda: ctrl_s(view))
+        run_for(6000)
+    finally:
+        for target, attribute, value in reversed(restore):
+            setattr(target, attribute, value)
+        view.__dict__.pop("retarget", None)
+        BACKEND.write_fails = None
+        WINAPI.effective = True
+    if other is not None:
+        view.buf.name = path
+    said = line(view) or ""
+    if savenet.names_a_decoy(view.file_name() or ""):
+        # N9's model: the put-back's retarget did not take either (the
+        # planted refusal swallowed it); the name back for the next row.
+        view.retarget(path)
+    check("row 12121 (%s): ctrl+s refused -- its line lasts on the bar, no "
+          "box, the mark kept, the PDF unchanged [revert: its _lasting call "
+          "removed]" % case,
+          said == want and len(BOXES) == boxes and unwritten(view) == 1
+          and read(path) == before, repr((said, BOXES[boxes:])))
 
 
 def record_of_any(viewer, contents):
