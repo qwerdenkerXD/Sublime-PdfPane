@@ -6575,7 +6575,7 @@ The rest of the class is green. Under a 12-core CPU burner capped at 64M, the da
 **An entry gone between listing and lstat (class 3, fixed 2026-12-09, branch `cleanup-1209`).** A worker of the owner
 removes its `script-*.js` as its call ends (`_run_js`'s `finally`), and a whole `scan-*` folder as its picture-scan
 job ends (`_rmtree`); both were seen vanishing at the top-level `lstat` in the amplified runs (the review's
-`~/.claude-scratch/pdfpane/cleanup-review-ev/amp-events.txt`: a `scan-*` folder in one run, a script in another).
+`~/.claude-scratch/pdfpane/cleanup-1209/evidence/review-amp-events.txt`: a `scan-*` folder in one run, a script in another).
 Should either fall between the sweep's listing of the folder and its `lstat` of the entry, `_ours` read the
 FileNotFoundError as a stranger, and the folder kept itself and
 its `owner.lock`. A vanished entry now counts as ours, with nothing to remove (`_VANISHED`); any other `lstat` error
