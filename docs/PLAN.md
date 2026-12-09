@@ -161,7 +161,8 @@ end at the closing entry's point; BAND_SLACK in the reading line; a title's "siz
 first in outline order; a target in a page's last 8 pt is page-top; foreign checks only for page-0 answers, named
 once per name, raw annotations only for explicit page-0 links; band_landing keeps its own uncapped third-down;
 `PageLink.internal` defaults to False. In the build: the owed bar keeps L-W5's page shown (rev 2.1 §4.1 had named the
-held target, against L-W5); `_match_position` lands through third_down, its y stays scale_rects'.
+held target, against L-W5); `_match_position` lands through third_down, its y stays scale_rects'. And the forward search's record is kept at the place Sublime shows (a band in the last
+screenful, clamped there, held at all only so).
 
 **Rows.** tests/test_jumps.py (J1-J8d, P1, P2, S2, S7, S8, S9, S11, T1-T8, both mutools) and
 tools/harness/jumps_probe.py (L1-L13, S1, S3-S6, S10, S12-S17, T9); J9 in test_renderer's outline-case table (q12
