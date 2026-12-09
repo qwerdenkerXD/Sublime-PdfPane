@@ -6507,15 +6507,19 @@ def section_index(gaps, page, y=_INF, first=False):
     last index slot at or above the point -- its `best`, the outline-last
     entry of that slot's page at or above the point. A bisect: the status
     line asks eight times a second. y = inf: the page as a whole (today's
-    page-level answer). `first`: a point above every entry names the first
-    one by destination -- the bar's rule at a document's top (his F2 answer
-    2026-12-09, "Show the first section (Recommended)", as master did)."""
+    page-level answer). `first`: a point above every entry ON THE FIRST
+    ENTRY'S OWN PAGE names that first entry; on a page before it, nothing --
+    the bar's rule at a document's top, as master names it there (his F2
+    answer 2026-12-09, "Show the first section (Recommended)", to an
+    option that said "as today")."""
     if withheld(gaps, page, y):
         return None
     lo = bisect.bisect_right(gaps.index, (page, y, _INF))
     if lo:
         return gaps.index[lo - 1][3]
-    return gaps.index[0][2] if first and gaps.index else None
+    if first and gaps.index and page == gaps.index[0][0]:
+        return gaps.index[0][2]
+    return None
 
 
 def section_of(entries, gaps, page, y=_INF):

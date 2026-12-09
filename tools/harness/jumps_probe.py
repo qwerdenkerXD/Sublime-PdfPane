@@ -471,21 +471,36 @@ check("R25 the reading line in page 3's header chrome: page 2's section, "
       repr((bar_section(v), p.reading)))
 v._install_outline(old)
 
-# F2: above every entry (a document's top, before its first heading reaches
-# the line a third down) the bar names the first entry -- his "Show the
-# first section (Recommended)", as master did; ctrl+r opens on it. Revert:
-# section_index's `first` ignored.
-late_start = [(0, "First", 2, (None, 300.0)), (0, "Second", 3, None)]
+# F2: his "Show the first section (Recommended)" (to an option saying "as
+# today"): on the first entry's own page, above it, the bar names it and
+# ctrl+r opens on it (revert F2a: section_index's `first` ignored); on a page
+# before it, no section and ctrl+r's nearest-page row (revert F2b: `first`
+# on any page, as rev 2.1's build had it).
+late_start = [(0, "First", 2, (None, 600.0)), (0, "Second", 3, None)]
 v._install_outline(late_start)
 p.landed = None
-view.y = 0.0
-first_named = bar_section(v)
-P.PdfPaneOutlineCommand(view).run(None)
-items, (chosen, _f, start, previewed) = panels[-1]
-chosen(-1)
-sublime.drain()
-check("F2 above every entry the bar names the first; ctrl+r opens on it",
-      first_named == "First" and start == 0, repr((first_named, start)))
+
+
+def f2_arm(y):
+    view.y = y
+    named = bar_section(v)
+    P.PdfPaneOutlineCommand(view).run(None)
+    start = panels[-1][1][2]
+    panels[-1][1][0](-1)
+    sublime.drain()
+    return named, start, p.reading
+
+
+# The reading line on page 2, above First (y 600): on its own page.
+own = f2_arm(v.layout.y_at(1, 100.0) - p.viewport_extent()[1] / 3.0
+             - p.BAND_SLACK)
+check("F2a on the first entry's own page, above it: the bar names it, "
+      "ctrl+r opens on it", own[0] == "First" and own[1] == 0
+      and own[2][0] == 2, repr(own))
+before_page = f2_arm(0.0)
+check("F2b on a page before the first entry's: no section; ctrl+r's "
+      "nearest-page row", before_page[0] is None and before_page[2][0] == 1,
+      repr(before_page))
 v._install_outline(old)
 
 # S6: ties (verify.pdf front.0 / title.1 at 126.795): Enter on the first.

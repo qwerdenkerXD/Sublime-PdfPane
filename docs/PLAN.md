@@ -142,8 +142,9 @@ object outside the page tree (pdfunite) says *that cross-reference does not reso
 **Behaviour changes beyond the jumps** (design §9). Decided by him: the bar's § follows the line a third down,
 inside a page too; after an outline jump it names the entry picked until he scrolls; ctrl+r opens on the bar's
 section; page titles where headings start name the first highest-ranking one with " (+N)"; and at a document's top,
-while the line a third down is above every entry, the bar names the FIRST entry, as master did -- his F2 answer
-(2026-12-09): "Show the first section (Recommended)" (ctrl+r opens on it there too). For him to confirm (mine):
+while the line a third down is above every entry but on the FIRST entry's own page, the bar names that entry (ctrl+r
+opens on it), and on a page before it the bar names none -- both as master does there; his F2 answer (2026-12-09):
+"Show the first section (Recommended)", to an option saying "as today". For him to confirm (mine):
 ctrl+r's open no longer moves the view, and a bare open + Escape writes nothing; GoToR/Launch links say "another
 file" and stay (were "Go to page 1" and a jump); other non-web schemes get their own line; `/URI (#page=N)` outline
 items are listed and jump (were skipped as web links), one past the last page becomes a hole (was skipped), and such

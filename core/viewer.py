@@ -10594,9 +10594,10 @@ class Viewer:
                 return R.section_index(gaps, page, ykey), pair
         if place.reading is None:
             return None, pair
-        # Above every entry (a document's top, before its first heading
-        # reaches the line): the first entry, his "Show the first section
-        # (Recommended)" (F2, 2026-12-09).
+        # Above every entry on the first entry's own page (a document's top,
+        # before its first heading reaches the line): that first entry, his
+        # "Show the first section (Recommended)" (F2, 2026-12-09); on a page
+        # before it, none -- as master.
         return R.section_index(gaps, *place.reading, first=True), pair
 
     def _indexed_positions(self, gaps):
