@@ -6764,7 +6764,8 @@ class TestClones(unittest.TestCase):
         self.assertIn("action, place)", run)
         self.assertIn("from_clone", _refs(self.VIEWER["Place.window_to_layout"]))
         self.assertIn("place.take_focus()", _code(self.VIEWER["Viewer.click"]))
-        self.assertIn("(place or self.tab_place).goto(link.target + 1)",
+        self.assertIn("(place or self.tab_place).goto(link.target + 1, "
+                      "spot=spot, how=LINK_JUMP",
                       _code(self.VIEWER["Viewer._follow_link"]))
         for name in ("PdfPanePageClickCommand.clicked",
                      "PdfPanePageClickCommand.pressed",

@@ -1506,6 +1506,35 @@ copied), never one of yours.
       tab's caption is the new name within a second, the pages stay, no *is no longer on disk* line, and the console
       says *x.pdf was renamed to y.pdf -- this tab follows it*.
 
+## 30. Precise jumps — new, 2026-12-09
+
+PLAN, *Precise jumps*. The headless half is tests/test_jumps.py and tools/harness/jumps_probe.py. Use
+`tests/fixtures/outline.pdf` (copied) and the files `tests/fixtures/dest_cases.py` writes, never one of yours.
+
+- [ ] **The landings, as chosen** (his "Outline 8 pt, links a third down"): outline.pdf, ctrl+r, arrow to *Alpha One*,
+      Enter; then a hyperref document's TOC link and a `\ref` to a figure and to an equation. **Looks like:** the
+      heading sits just under the top with a little white above it; a link's target sits a third down; the line above
+      is not cut. **Tell me** whether each feels as chosen.
+- [ ] **ctrl+r opens still**: mid-section, ctrl+r. **Looks like:** the view does not move; the highlighted row is
+      the section the bar names; Escape writes nothing; arrowing previews, Enter stays, Escape after a preview
+      puts you back.
+- [ ] **Back and Forward**: a TOC link, then Back, then Forward. **Looks like:** Back returns exactly to the TOC,
+      Forward to the landing.
+- [ ] **The bar while reading**: scroll slowly down outline.pdf page 3. **Looks like:** the § switches as each
+      heading passes the line a third down; right after an outline jump it names the entry picked until you scroll.
+- [ ] **The last entry**: ctrl+r to the last entry of a real document. **Looks like:** the view ends at the
+      document's end; the bar names the entry picked; a little scroll and it names what is at the reading line.
+- [ ] **Sideways**: zoom ~250 %, the page's right half, a jump. **Looks like:** the view scrolls sideways only when
+      the target is out of sight.
+- [ ] **Split View**: a link pressed in the clone. **Looks like:** only the clone moves; each view's bar its own §.
+- [ ] **Page titles**: a book (a part page, a chapter page, a page with three sections). **Looks like:** the part
+      page says its part, the chapter page its chapter with *(+N)*, a page with no heading the section continuing;
+      no title changes after the page appears.
+- [ ] **The fixtures' crosses**: dests.pdf's outline rows. **Looks like:** each lands its blue cross on the cropped,
+      rotated and offset pages; FitR and Fit rows at the page top.
+- [ ] **Another file**: dests.pdf's GoToR link. **Looks like:** the hover shows `file:other.pdf#…`; a press says
+      *that link goes to another file -- other.pdf* and the view stays.
+
 ## 7. Before release (M5), and only then
 
 - [ ] `selfcheck.py` still has no automated coverage beyond its find UI

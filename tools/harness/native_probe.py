@@ -3065,6 +3065,12 @@ def _():
     WIN.groups, other.group, other.left = 2, 1, 840.0
     WIN.focus_view(view)
     wait_for(lambda: viewer.links_by_page, 30)
+    # These rows are the clone's routing (F2, F5): the landing a page-top
+    # jump, as they were written; the precise landing in a clone is
+    # jumps_probe's L9.
+    for links in viewer.links_by_page.values():
+        for each in links:
+            each.spot = None
     link = next(link for page in sorted(viewer.links_by_page)
                 for link in viewer.links_by_page[page]
                 if link.target is not None and link.target > link.page + 1)
@@ -3777,6 +3783,12 @@ def press_in(pressed, event):
 def a_link(viewer):
     """A link at least two pages ahead of its own page."""
     wait_for(lambda: viewer.links_by_page, 30)
+    # These rows are the clone's routing (F2, F5): the landing a page-top
+    # jump, as they were written; the precise landing in a clone is
+    # jumps_probe's L9.
+    for links in viewer.links_by_page.values():
+        for each in links:
+            each.spot = None
     return next(link for page in sorted(viewer.links_by_page)
                 for link in viewer.links_by_page[page]
                 if link.target is not None and link.target > link.page + 1)

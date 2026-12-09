@@ -106,6 +106,69 @@ step in `flush_pending` (fixed), and five naming calls on views that have no
 file at all — the find diagnostics, the SyncTeX status, the extracted-text
 output and the two self-check views. Nothing else to do.
 
+## Precise jumps: an outline entry and a link land on their line, not their page's top  *(built 2026-12-09, branch `precise-jumps`)*
+
+His decision (2026-12-09): "1.0 is better. It's not a truly new feature, actually, just more precise jumping".
+Design rev 2.1 `~/.claude-scratch/pdfpane/precise-jumps/design.md` (rev 1, 1.1, 2 beside it; attacks `attack-a.md`,
+`attack-b.md`; the narrow check `check-2.md`; measurements `probe/`, both mutools). His answers, his words:
+
+- the landing: "Outline 8 pt, links a third down (Recommended)" (D1 before it: "Just below the top (Recommended)");
+- the bar: "A third down the view (Recommended)" -- the section at the line a third down; right after an outline jump
+  it names the entry picked (the option's own words: "Right after an outline jump it still names the entry you
+  picked");
+- the page titles: "and what if we always show the first heading?", "Is it also known what size they have? In HTML
+  terms, is it h1 or h2", "yes, I thought about that. The first highest ranking one" -- with "plus your additional
+  count" (his earlier "ok, the section at the page's top, plus your additional count", and P1's "I'd say it's the
+  first heading, so here it's the title of the title page or "Part I"", both superseded by it);
+- the bar and the start row by position: "ok, that's good";
+- A4: "Keep a third down, declare it (Recommended)".
+
+**What it does.** The reads (`_DEST_JS`, one fragment for the outline walk and the links read) carry each internal
+destination's page and, where it names them, a y (XYZ, FitH, FitBH) and an x (XYZ, FitV, FitBV) in the page's
+rendered space -- the space of stext and the link boxes (measured on cropped, rotated, offset pages, both mutools).
+An outline entry lands its line 8 pt under the view's top (never above its page's top, never past the document's
+bottom); a link a third down (Place.third_down, Find All's landing too). A target within 8 pt of a page's top (a
+link) or in its last 8 pt (mupdf's clamp of a top below the page), FitR, Fit, a null top, an older mutool: today's
+page-top jump. Across, on a page wider than the view, the least move that shows (x, x + 36 pt). The bar's § is the
+section at the line a third down (outline order inside a page: two columns stay true), or what a jump landed on while
+he has not moved (Place.landed, the forward search's record, now with a section; a zoom keeps the section and drops
+only the span; while a landing is owed, the page shown, L-W5). Page titles: the first of the highest-ranking (smallest
+outline depth) headings starting on the page, then " (+N)" for the others; a page where none starts, the section
+continuing. ctrl+r opens on the bar's entry and no longer moves the view at its open; Escape writes only after a
+preview. `isInternal` ("#", file:#, file://#) is the one rule: a GoToR or Launch link no longer says "Go to page 1"
+and jumps there (it says *that link goes to another file -- <name>*); a link to a page past the end or to a page
+object outside the page tree (pdfunite) says *that cross-reference does not resolve*, and so does its hover.
+
+**Declared** (class 3): a figure taller than about a third of the view, linked without the caption package
+(hypcap), has its top cut -- hyperref then anchors the `\ref` at the caption; `\usepackage{caption}` moves the target
+to the figure's top (his A4 answer). An outline entry to a non-heading anchor may show a 1-3 pt sliver of the line
+above. A file's wrong destinations land where they say (\phantomsection after \section*, gs on /Rotate pages,
+pgfpages handouts). A GoToR/Launch naming this same file says "another file". A centred anchor right of a zoomed
+view lands with the text left of it out of view. Two links with one rect on a page, one foreign: both read foreign.
+An unknown destination type is mupdf's XYZ. A catalog with both /Dests and a /Names tree: mupdf searches only the
+dict. A refit while a jump is parked moves its line by at most the chrome's share. A clone's reading line uses its
+own viewport height.
+
+**Out of this change (the coordinator's ruling):** an outline entry with an EXPLICIT destination to a foreign page
+object keeps "p. 1" in the panel (loadOutline gives no raw item) -- its own class-1 item, next after this lands. Not
+made worse: an explicit outline destination resolving to page 1 gets no spot (a page-top jump), unless named and
+checked.
+
+**My calls** (design §12): 8 pt and 36 pt in page points; resolveLinkDestination as the page source, resolveLink
+its fallback; FitR page-top on both mutools; zoom never followed; bottom() caps precise landings only; J10 in scope;
+the press lines' texts; the hold in the forward search's record, the forward search holding its section too; holes
+end at the closing entry's point; BAND_SLACK in the reading line; a title's "size" is outline depth and a tie is the
+first in outline order; a target in a page's last 8 pt is page-top; foreign checks only for page-0 answers, named
+once per name, raw annotations only for explicit page-0 links; band_landing keeps its own uncapped third-down;
+`PageLink.internal` defaults to False. In the build: the owed bar keeps L-W5's page shown (rev 2.1 §4.1 had named the
+held target, against L-W5); `_match_position` lands through third_down, its y stays scale_rects'.
+
+**Rows.** tests/test_jumps.py (J1-J8d, P1, P2, S2, S7, S8, S9, S11, T1-T8, both mutools) and
+tools/harness/jumps_probe.py (L1-L13, S1, S3-S6, S10, S12-S17, T9); J9 in test_renderer's outline-case table (q12
+listed, q22 a hole). Each row's revert is in its docstring or comment; every one was run red
+(`~/.claude-scratch/pdfpane/precise-jumps/reverts/`). Fixtures generated by tests/fixtures/dest_cases.py. Rig look
+list: VERIFY §30.
+
 ## Cold start: a PDF Sublime read before PdfPane loaded is taken at the start's `on_init` (R-START)  *(built 2026-12-09, branch `coldstart-fix`)*
 
 **What and why.** His report (2026-12-09): a PDF opened by cold-starting Sublime -- Explorer's Open With, a

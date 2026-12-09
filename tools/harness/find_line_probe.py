@@ -302,7 +302,8 @@ def _():
         line = key_of(s.view)
         invariant("H-move at the hit", v)
         v.links_by_page[place.current_page()] = [
-            types.SimpleNamespace(target=44, uri=None)]
+            types.SimpleNamespace(target=44, uri=None, spot=None,
+                                  internal=True)]
         moves = (
             ("goto 40", lambda: place.goto(40)),
             ("PageDown x3", lambda: place.step_page(3)),
@@ -319,7 +320,8 @@ def _():
         for name, move in moves:
             if name == "a link":
                 v.links_by_page[place.current_page()] = [
-                    types.SimpleNamespace(target=44, uri=None)]
+                    types.SimpleNamespace(target=44, uri=None, spot=None,
+                                  internal=True)]
             before = place.current_page()
             move()
             settle(v, lambda: False, 0.05)
