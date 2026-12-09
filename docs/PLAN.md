@@ -400,7 +400,12 @@ down).
   stale op again (an unfit entry's undone edit): its ctrl+y stays refused across the reload.
 - His bubble decision (D5 above): row 1654's arms "the bubble stays" (no action, 9 s and three poll ticks: still
   shown), "a key", "a click", "a scroll" (each ends it), reverts R-bp (a timer again), R-bq (on_text_command leaves
-  it), R-br (the poll leaves it).
+  it), R-br (the poll leaves it). Added 2026-12-09 (branch `cleanup-1209`, the review's follow-ups): the arm "its
+  reveal" (a note on the last page, the view at the top: the step's own reveal moves the view, and the bubble stays
+  through five poll ticks; review row 99115's case), red on R-bu (`_bubble_moved` blind to `destinations`: the
+  reveal counts as his scroll); and the key, click, scroll and stays arms assert "no timer is set": the step's only
+  new timer is its flash's. R-bp with a 60 s timer (one the 9 s wait cannot reach) is red on that check in all
+  four.
 
 **The build's calls (for him to overrule).** The cap measures the steps and the snapshot store (what dropping steps
 frees), not the whole dump: pending entries are the pending list's, and a dump they fill would otherwise cost every

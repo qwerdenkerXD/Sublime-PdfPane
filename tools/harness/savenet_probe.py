@@ -27025,21 +27025,26 @@ INDIRECT_NOTE = (b"<< /Type /Annot /Subtype /Text /Rect [100 600 118 618] "
 @row(1654, [("the bubble",), ("the save line",), ("a refused step's texts",),
             ("Remove of a pending mark",), ("the bubble stays",),
             ("the bubble, a key",), ("the bubble, a click",),
-            ("the bubble, a scroll",)])
+            ("the bubble, a scroll",), ("the bubble, its reveal",)])
 def _(arm):
     """The bubble (D5, 8.4): shown on z and y of a note step with the text
     after the move -- an indirect /Contents shows its text -- gone at the
     next step, and the next ctrl+z moves the history (no focus taken). No
     timer (his decision 2026-12-08, "Until the next action, no timer"): it
     stays with no action of his however long, and goes at a key, a click
-    and a scroll of his in the tab; no timer is set for it. The save's line
+    and a scroll of his in the tab; no timer is set for it (the step's
+    only new timer is its flash's). The step's own reveal of a note out of
+    sight is no scroll of his: the view moves to the note's page and the
+    bubble stays through the poll's ticks (review 99115). The save's line
     names each effect (4.6); a refused step prints every text its mark
     holds (8.2); Remove of a pending mark is a step (C7). Reverts R-u (a
     panel instead of the bubble: none drawn), R-aq (the save line counts
     additions only), R-be (the bubble's text from the dictionary's bytes:
-    the indirect /Contents reads ""), R-bp (a timer ends it: "stays" red),
-    R-bq (on_text_command leaves it: the key and click arms red), R-br (the
-    poll leaves it: the scroll arm red)."""
+    the indirect /Contents reads ""), R-bp (a timer ends it: "stays" red,
+    and every arm's timer check), R-bq (on_text_command leaves it: the key
+    and click arms red), R-br (the poll leaves it: the scroll arm red),
+    R-bu (the reveal counts as his scroll, `_bubble_moved` blind to
+    `destinations`: the reveal arm red)."""
     tag = "row 1654 (%s)" % arm
     path = os.path.join(folder(), "bubble %s.pdf" % arm.replace("'", ""))
     name = os.path.basename(path)
@@ -27059,15 +27064,42 @@ def _(arm):
         ok = (first == "far before" and second == "after"
               and third == "far before"
               and ">far before</div>" in html and viewer.history.at == 0)
+    elif arm == "the bubble, its reveal":
+        # The note on the last page, the view at the top: the step's reveal
+        # (a scroll of PdfPane's, its retries included) brings it into
+        # sight, and the poll must not take that for his.
+        shutil.copy(SMALL, path)
+        page = len(REAL.geometry(path)) - 1
+        saved_notes(path, ["far before"], page=page)
+        view, viewer = open_tab(path)
+        viewer.note_annotation(record_of(viewer, "far before", page), "after")
+        saved(view, viewer)
+        view.set_viewport_position((0.0, 0.0), False)
+        for _ in range(3):
+            tick(viewer)
+        top = view.viewport_position()
+        said = z(view)
+        shown = viewer.bubble is not None
+        run_for(2000)
+        for _ in range(5):
+            tick(viewer)
+            run_for(200)
+        sublime.drain()
+        moved_to = view.viewport_position()
+        kept = viewer.bubble is not None
+        said = (said, page, shown, kept, top, moved_to)
+        ok = page > 0 and shown and kept and moved_to[1] > top[1] + 100
     elif arm.startswith("the bubble"):
         undo_pdf(path, [INDIRECT_NOTE, b"(far before)"])
         view, viewer = open_tab(path)
         viewer.note_annotation(record_of(viewer, "far before"), "after")
         saved(view, viewer)
-        timers = len(sublime._delayed)
+        timers = list(sublime._delayed)
         said = z(view)
         shown = viewer.bubble is not None
-        new_timers = len(sublime._delayed) - timers
+        # "No timer is set for it": the step's one new timer is its flash's.
+        new_timers = [getattr(t[2], "__qualname__", repr(t[2]))
+                      for t in sublime._delayed if t not in timers]
         run_for(9000)
         for _ in range(3):
             tick(viewer)
@@ -27086,7 +27118,8 @@ def _(arm):
         gone = viewer.bubble is None
         said = (said, shown, kept, gone, new_timers)
         ok = shown and kept and (gone if arm != "the bubble stays"
-                                 else not gone)
+                                 else not gone) \
+            and new_timers == ["Viewer._arm_flash.<locals>.<lambda>"]
     elif arm == "the save line":
         undo_pdf(path, [TEXT_NOTE.replace(b" /Popup @1", b"") % b"a",
                         TEXT_NOTE.replace(b" /Popup @1", b"").replace(

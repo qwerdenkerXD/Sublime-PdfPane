@@ -1468,6 +1468,9 @@ these are your eye (RQ6') and the rig's ASSUMED answers.
       at your next action: a key, a click in the tab, a scroll (the wheel), the next ctrl+z; the keyboard stays in
       the tab (a second ctrl+z moves at once). Then the same in a light scheme, with the page appearance inverted,
       in a Split View clone (both views show it), and on a page narrower than 70 px (no box, the bar line only).
+      Once more with the note out of sight first: scroll it off the screen, ctrl+z. **Looks like:** the view goes to
+      its page and the box is there when it arrives, and stays while you do nothing (that move was PdfPane's, not
+      yours; savenet_probe 1654's "its reveal" arm is the headless half).
 - [ ] **D6, every step**: a highlight far down the document, scroll to the top, ctrl+z. **Looks like:** the view
       goes to it as a forward search does and it flashes; a refused ctrl+z (its note changed by another program)
       flashes the refusing note.
