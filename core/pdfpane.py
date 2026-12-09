@@ -6,6 +6,7 @@ shapes this file is that PdfPane must never take a tab away from someone
 before it can put a page in its place.
 """
 
+import contextlib
 import json
 import os
 import subprocess
@@ -287,6 +288,17 @@ _side_bar_has_keys = set()
 #: How many ticks a buffer's check waits for its view to be placed (never
 #: seen: tick 1 met every route placed, +3...26 ms).
 PLACE_TICKS = 20
+#: R-START (~/.claude-scratch/pdfpane/coldstart/design.md, rev 2.1): this
+#: generation was imported at Sublime's start. Sublime imports every plugin
+#: before api_ready at a start and after it at any later load (a reload, an
+#: off/on, an upgrade): sublime_plugin.py 27, 413, 536. Ended by the
+#: listener's first on_init (start_claims).
+_at_start = not getattr(sublime_plugin, "api_ready", True)
+#: 2.5: inside take_over's or to_sublime's own close. Sublime activates a
+#: neighbour inside the close; an asleep tab there is not woken by it, for
+#: the take or the give-back puts the keyboard back right after (rig 124818,
+#: 131220). Saved and restored around each close: closes nest.
+_closing_for_us = False
 
 
 def _is_pdf_name(name):
@@ -323,6 +335,49 @@ def _arrived(buffer, ticks):
         sublime.set_timeout(lambda: _arrived(buffer, ticks - 1), 0)
 
 
+def start_claims(views):
+    """R-START (2.1): the start's on_init -- `views`, Sublime's list of
+    every view that is not loading -- once per generation, and only for a
+    generation imported at the start. Every PDF view among them gets the
+    rules at "start", one tick each, the view in front first, then the
+    views in sight, then the rest in Sublime's order: a view Sublime read
+    before PdfPane loaded (a command line's file, a restored view) had no
+    on_load and never will (coldstart findings: Sublime reads a cold
+    start's file before the plugin host loads; the replay's tick leaves a
+    read view, rule 1b)."""
+    global _at_start
+    if not _at_start or too_old():
+        return
+    _at_start = False
+    pdfs = [view for view in views if _is_pdf_name(view.file_name())]
+    pdfs.sort(key=lambda view: (not _in_front(view, view.window()),
+                                not V.in_sight(view)))
+    for view in pdfs:
+        sublime.set_timeout(lambda view=view: claim(view, "start"), 0)
+
+
+def carry_declined(view):
+    """M3 (2.3): an unkeyed view of a PDF whose buffer has another view
+    declined is declined too -- a Split View clone carries no custom
+    setting at its birth (rig, 4215 + 4213), and a click into another group
+    makes a view of the buffer with only on_activated. So a clone that
+    outlives Open as Text's view stays Sublime's at the next start. It
+    runs at every activation, before the find panel's record: a raise is
+    printed, and the event goes on (as adopt_survivor)."""
+    try:
+        settings = view.settings()
+        if not _is_pdf_name(view.file_name()) \
+                or settings.get("pdf_pane_declined") \
+                or settings.get("pdf_pane_path"):
+            return
+        if any(other.id() != view.id()
+               and other.settings().get("pdf_pane_declined")
+               for other in V.buffer_views(view)):
+            settings.set("pdf_pane_declined", True)
+    except Exception:
+        traceback.print_exc()
+
+
 def project_command(window, command_name, post):
     """Rule 5's bracket: a window command whose name holds "project" or
     "workspace" opens it, its post closes it; a command that never posts is
@@ -350,7 +405,8 @@ def side_bar_keys(window, has):
 def claim(view, at):
     """open_natively's rules, in its order, for a view that may still read
     (2.2): "early" (the tick), "load" (on_load), "promoted" (a Goto Anything
-    preview made a tab) or "entry". The view taken over, or None."""
+    preview made a tab), "start" (the start's on_init, R-START) or "entry".
+    The view taken over, or None."""
     name = view.file_name() or ""
     # 1. Not a PDF, a stopped generation (G-1''), a closed view (its late
     # on_load, tk-r4-take), or one taken already: nothing.
@@ -360,7 +416,8 @@ def claim(view, at):
         return None
     loading = view.is_loading()
     # 1b. At the tick, only a view in its read (R1): a read one had its
-    # on_load, or was read before this generation (the start's replay).
+    # on_load, or was read before this generation (the start's replay; the
+    # start's on_init claims those at "start", R-START).
     if at == "early" and not loading:
         return None
     # 2. Keyed: a Viewer's, or a tab whose loading may be the workspace's
@@ -373,10 +430,12 @@ def claim(view, at):
     if sheet is not None and sheet.is_transient():
         view.settings().set("pdf_pane_previewed", True)
         return None
-    # 4. Declined; auto-open off.
+    # 4. Declined; auto-open off -- left on purpose, so declined from now on
+    # (M1: it stays Sublime's at every later start, D1).
     if view.settings().get("pdf_pane_declined"):
         return None
     if not V.settings().get("auto_open_pdfs", True):
+        view.settings().set("pdf_pane_declined", True)
         return None
     # 5. A buffer a project or workspace command brought back waits for its
     # on_load (the bracket); rule 6's dirty test, at the tick, is the other
@@ -391,12 +450,19 @@ def claim(view, at):
             return None
     elif not V.adoptable(view):
         return None
+    # At the start, its file must be there (C9): a clean view whose file
+    # went since Sublime read it may hold the last copy of the bytes.
+    if at == "start" and not os.path.isfile(name):
+        return None
     window = view.window() or sublime.active_window()
     # 7. Another tab shows the PDF: it answers (R7), and this view goes --
     # at once while it reads (nothing can be typed in it), else on the next
-    # turn (N6: an edit typed meanwhile keeps it).
+    # turn (N6: an edit typed meanwhile keeps it). At the start only the view
+    # in front makes it answer (C5, rig A1): a view he is not looking at
+    # just goes, moving no keyboard, selection, window or sleep.
     if V.find_view(window, name) is not None:
-        open_at(window, name)
+        if at != "start" or _in_front(view, window):
+            open_at(window, name)
         if loading:
             view.set_scratch(True)
             _close_binary(view)
@@ -404,14 +470,16 @@ def claim(view, at):
             sublime.set_timeout(lambda: _close_binary(view), 0)
         return None
     # 8. No renderer for its location: at the tick its read goes on, and
-    # its on_load says it, once.
+    # its on_load says it, once -- and declines it (M2: it stays Sublime's
+    # at every later start, D1).
     if V.no_renderer_for(name):
         if at != "early":
             V.report_no_backend(name)
             offer_disable_auto_open(window, name)
+            view.settings().set("pdf_pane_declined", True)
         return None
-    # 9. Taken over.
-    return take_over(view, name)
+    # 9. Taken over; at the start, an unseen take sleeps (2.4).
+    return take_over(view, name, restored=at == "start")
 
 
 def open_natively(view):
@@ -434,7 +502,7 @@ def preview_made_tab(view):
     return None
 
 
-def take_over(view, path, password=None, keys=None):
+def take_over(view, path, password=None, keys=None, restored=False):
     """`view`, Sublime's view of the PDF `path` -- in its read, or read --
     is closed and PdfPane's own tab opened in its place (2.3): the same
     group and index, the selection it was part of, the keyboard where it
@@ -442,7 +510,10 @@ def take_over(view, path, password=None, keys=None):
     (R6). Scratch first, so no close asks. Everything after the close is
     inside its callback (NO-LONE). `keys`: a keyed tab's carry (2.4): set on
     the new tab, which the caller attaches; else the new tab is attached
-    here with the native route's failure rules. The new view, or None."""
+    here with the native route's failure rules (attach_taken), and carries
+    V.TAKEN until it lands (R-START 2.4). `restored`: the start's take
+    (claim at "start"): a new tab no view shows sleeps, as a restored
+    PdfPane tab does. The new view, or None."""
     # 1. Hold, before anything moves.
     window = view.window()
     group, index = window.get_view_index(view)
@@ -481,6 +552,10 @@ def take_over(view, path, password=None, keys=None):
                 settings.set(key, value)
         if carried is not None:
             V._carried[new.id()] = carried
+        if keys is None:
+            # Until it lands, a failure gives it back -- after a wake, a
+            # restart or a reload too (R-START 2.4).
+            new.settings().set(V.TAKEN, True)
         V.prepare_view(new, path)
         outcome[0] = new
         # 6. Place and restore.
@@ -493,25 +568,58 @@ def take_over(view, path, password=None, keys=None):
             window.run_command("focus_side_bar")
 
     # 3. The close.
-    view.close(closed)
+    with _our_close():
+        view.close(closed)
     new = outcome[0]
     if new is None or keys is not None:
         return new
     # 7. Attach, last: the native route's rules.
-
-    def go():
-        if not V.live(new):
-            return
-        # Its location's answer (the tool map's R-READERS).
-        if V.backend_for(path) is None:
-            _give_back(new, path, "no PDF renderer found")
-            V.report_no_backend(path)
-            offer_disable_auto_open(window, path)
-            return
-        V.attach(new, password, on_error=_adoption_failed)
-
-    V.with_backend_for(path, go)
+    if restored and V._sleeps(new):
+        # R-START: an unseen take sleeps as a restored PdfPane tab does
+        # (idle-lazy 4.1; the tool map's W8): no lookup, no read. Its wake
+        # attaches by attach_taken (V.TAKEN).
+        V.attach(new, password, on_error=_adoption_failed, restored=True)
+        return new
+    V.with_backend_for(path, lambda: attach_taken(new, password))
     return new
+
+
+def attach_taken(view, password=None):
+    """A taken tab's attach -- the native route's failure rules, at the
+    take, at its wake, and at a rebuild until it has landed (V.TAKEN;
+    viewer.py reaches it through the package): no renderer for its
+    location -> Sublime's view back (declined), the report, the offer; a
+    failed load -> given back (_adoption_failed). Path and window are read
+    now, never held (a rename-follow or a Save As moves them). Its location
+    has answered. `password`: the take's own (the entry's unlock), on the
+    take's route only; a wake or a rebuild uses the carry's. The Viewer, or
+    None."""
+    if not V.live(view):
+        return None
+    path = view.settings().get("pdf_pane_path")
+    window = view.window() or sublime.active_window()
+    # Its location's answer (the tool map's R-READERS).
+    if V.backend_for(path) is None:
+        _give_back(view, path, "no PDF renderer found")
+        V.report_no_backend(path)
+        offer_disable_auto_open(window, path)
+        return None
+    return V.attach(view, password, on_error=_adoption_failed)
+
+
+@contextlib.contextmanager
+def _our_close():
+    """The 2.5 bracket around take_over's and to_sublime's own close: an
+    asleep tab Sublime activates inside it is not woken by that. The old
+    value comes back after, never False: closes nest (an activation inside
+    one can promote a preview whose claim takes it)."""
+    global _closing_for_us
+    was = _closing_for_us
+    _closing_for_us = True
+    try:
+        yield
+    finally:
+        _closing_for_us = was
 
 
 def _adoption_failed(view, path, message, unlockable=True):
@@ -581,7 +689,8 @@ def to_sublime(view, path, asked=False):
             reader.bring_to_front()
 
     view.set_scratch(True)
-    view.close(closed)
+    with _our_close():
+        view.close(closed)
 
 
 # ------------------------------------------------ R-REOPEN (rev 10.1 §1.2)
@@ -2577,6 +2686,12 @@ class PdfPaneListener(sublime_plugin.EventListener):
         take-over design 2.1 (1)): only noted and posted here."""
         new_buffer(buffer)
 
+    def on_init(self, views):
+        """R-START: Sublime's start hands every listener the views read
+        before it listened (sublime_plugin.on_init), once; a later load
+        never reaches this listener (its module is core.pdfpane)."""
+        start_claims(views)
+
     def on_text_command(self, view, command_name, args):
         # `or active_window()`, the same fallback run() carries: the view
         # handed to this hook for a find-panel press is the WIDGET, and a
@@ -2982,7 +3097,10 @@ class PdfPaneListener(sublime_plugin.EventListener):
         # W1 (#6, the idle-lazy design 4.3): an asleep tab of this view's
         # buffer wakes at its activation, before anything below reads it --
         # the find panel's target, the asks a release lets go (AS-7, AS-8).
-        V.wake_buffer(view, "activated", by_him=True)
+        # Not inside PdfPane's own close (2.5): the take or the give-back
+        # puts the keyboard back at once.
+        if not _closing_for_us:
+            V.wake_buffer(view, "activated", by_him=True)
         # Y on a view of a keyed buffer that PdfPane has not met: a click
         # into another group makes one with no on_load and no on_clone, and
         # Split View's clone is activated before its on_clone (rigcheck-1017,
@@ -2991,6 +3109,9 @@ class PdfPaneListener(sublime_plugin.EventListener):
         # I2 (15g): a survivor of a tab closed without a hook takes the
         # document over -- this comes as the close leaves it visible (R46).
         V.adopt_survivor(view)
+        # M3: a view of a declined buffer is declined too -- before the
+        # promotion's claim can read it.
+        carry_declined(view)
         if preview_made_tab(view) is not None and not V.live(view):
             # Taken over at the promotion (R7/F4): the new tab's own
             # activation ran this hook for it; the closed view gets no more.

@@ -38,6 +38,13 @@ in order to fail (F5). native-open/build/reverts_table.py runs them:
     keyed, loading, then on_load with its page lines, never the PDF's bytes.
     The side bar's keyboard (KEYBOARD): new_file and focus_view take it,
     focus_side_bar gives it to the side bar (tk-sb, tk-sb2).
+  * R-START's (~/.claude-scratch/pdfpane/coldstart/design.md rev 2.1, its
+    rig P1/P2, 4215 + 4213): a start imports every plugin before api_ready,
+    replays on_new_buffer, then calls every listener's on_init with the
+    views not loading (started, start_init); a restart keeps every view's
+    custom settings; a Split View clone has none at its birth and is
+    activated before its on_clone (clone_seen); a click into another group
+    gives a view of the buffer only its activation (other_group_view).
 
     D=$(mktemp -d); ln -s "$PWD" "$D/PdfPane"; cp tools/harness/*.py "$D/"
     cd "$D" && python3 native_probe.py [ROW ...]
@@ -336,6 +343,77 @@ def start_replay():
             if view.valid and view.buf.bid not in seen and hook is not None:
                 seen.add(view.buf.bid)
                 hook(_BufferHandle(view.buf))
+
+
+def start_init():
+    """R-START's start arm: after the replay, Sublime calls every
+    listener's on_init with every window's views that are not loading,
+    transient included (sublime_plugin.py 731-776), in the same init();
+    then the ticks they posted."""
+    views = [view for window in list(sublime._windows)
+             for view in window.views(include_transient=True)
+             if not view.is_loading()]
+    L.on_init(views)
+    sublime.drain()
+
+
+def started(before_init=None):
+    """A Sublime start (R-START): the plugin host's Viewers gone, the tabs
+    and their settings as the session keeps them (rig P1), and a new host
+    that imports boot.py BEFORE api_ready (so the generation's _at_start is
+    its import's, W-1), with its plugin_loaded; then api_ready, the
+    replay, on_init and their ticks. `before_init`: what the new host
+    meets before its init (a location not answered yet)."""
+    sublime_plugin.api_ready = False
+    try:
+        reloads.restart()
+    finally:
+        sublime_plugin.api_ready = True
+    sublime.drain()
+    if before_init is not None:
+        before_init()
+    start_replay()
+    start_init()
+    run_for(300)
+
+
+def clone_seen(view):
+    """Split View: the clone, activated before its on_clone (rigcheck-1017,
+    measured); a clone carries no custom setting at its birth (rig P1)."""
+    other = clone(view)
+    WIN.active = other
+    L.on_activated(other)
+    L.on_clone(other)
+    return other
+
+
+def other_group_view(view):
+    """A click into another group: a view of the same buffer with no
+    on_load and no on_clone, only its activation (measured)."""
+    other = clone(view)
+    WIN.groups = max(WIN.groups, 2)
+    other.group = 1
+    WIN.active = other
+    L.on_activated(other)
+    return other
+
+
+def front_file(name="notes.txt"):
+    """His keyboard on another file, the one selected sheet of group 0: a
+    PDF view opened before it is not in sight (in_sight, viewer.py
+    1486-1501)."""
+    front = tab(name)
+    select(WIN, front)
+    WIN.active = KEYBOARD[0] = front
+    return front
+
+
+def not_a_pdf(name):
+    """A '.pdf' that is no PDF: a load of it fails (attack A's 132450)."""
+    path = os.path.join(folder(), name)
+    with open(path, "wb") as fh:
+        fh.write(b"not a pdf, just text\n" * 40)
+    return path
 
 
 def workspace_tab(path, text="\n" * 18, window=None):
@@ -4845,45 +4923,70 @@ def _():
 
 @row(107)
 def _():
-    # Guard: the start's replay (P-NB's start arm, on_init(None)) over READ
-    # views: (a) one left at its load with auto-open off, (b) one left with
-    # no renderer, its location unanswered at the replay, (c) Open as Text's
-    # Split View clone after its declined original closed, (d) a clone
-    # pair's survivor: none taken, no second read, no offer panel (R1/F1).
-    # Revert: rule 1b out.
+    # The start over read views, each left on purpose by its REAL route
+    # (R-START, the coldstart design rev 2.1 section 8; the rows before it
+    # planted unmarked views, which R-START now takes, S10/S14): (a) left
+    # at its load with auto-open off (M1); (b) left at its on_load with no
+    # renderer answered (M2); (c) Open as Text's Split View clone after its
+    # declined original closed (M3); (d) a declined pair's clone surviving
+    # its original (M3); (e) a dirty unmarked view; (f) a restored keyed
+    # tab. Auto-open ON again, no location answered at the start: none
+    # taken, no read, no offer, (e)'s text intact. Reverts: 107a M1 out ->
+    # (a) taken; 107b M2 out -> (b) taken (the location is never answered
+    # here, so "taken" is the red: the second read and the offer are not
+    # modelled); 107c M3 out -> (c), (d) taken; 107d rule 6 skipped at
+    # "start" -> (e) closed.
     fresh()
-    saved = V._backend, V._backend_error, V._discovery_started, \
-        P._offered_disable
-    P._offered_disable = False
+    saved = V._backend, V._backend_error, V._discovery_started
     try:
-        left_off = sublime_holds(copy_of("replay off.pdf"))
-        no_renderer = sublime_holds(copy_of("replay none.pdf"))
-        path, declined = plain("replay declined.pdf")
-        split = clone(declined)
-        declined.close()
-        pair = sublime_holds(copy_of("replay pair.pdf"))
-        survivor = clone(pair)
+        V.settings().set("auto_open_pdfs", False)
+        _p, left_off, _s = opens("replay off.pdf", "open_file")
+        pair_path, pair, _s = opens("replay pair.pdf", "open_file")
+        V.settings().erase("auto_open_pdfs")
+        survivor = clone_seen(pair)
         pair.close()
+        V._backend, V._backend_error, V._discovery_started = \
+            None, "none here", True
+        _p, no_renderer, _s = opens("replay none.pdf", "open_file")
+        V._backend, V._backend_error, V._discovery_started = saved
+        _p, declined = plain("replay declined.pdf")
+        split = clone_seen(declined)
+        declined.close()
+        typed = "typed into it, nowhere on disk"
+        dirty = sublime_holds(copy_of("replay dirty.pdf"), dirty=True,
+                              text=typed)
+        keyed_path, keyed = keyed_read("replay keyed.pdf")
         run_for(100)
+        views = (left_off, no_renderer, split, survivor, dirty)
+        marked = [bool(each.settings().get("pdf_pane_declined"))
+                  for each in views]
         del CALLS[:], WINDOW_CALLS[:], OPENED[:]
-        new_host()
-        # A fresh generation: no location answered yet (R1 (b)).
-        V._backend, V._backend_error, V._discovery_started = None, None, True
-        start_replay()
-        sublime.drain()
-        run_for(300)
-        views = (left_off, no_renderer, split, survivor)
-        check("row 107 the start's replay over read views: none taken, no "
-              "read, no offer", not [c for c in CALLS if c[0] == "close"]
+        STATUS[:] = []
+
+        def unanswered():
+            # A fresh host: no location answered yet (R1 (b)).
+            V._backend, V._backend_error, V._discovery_started = \
+                None, None, True
+            P._offered_disable = WIN.quick_up = False   # (b)'s own offer
+        started(unanswered)
+        check("row 107 the start over views left on purpose: none taken, "
+              "no read, no offer, the dirty text intact",
+              not [c for c in CALLS if c[0] == "close"]
               and "new_file" not in WINDOW_CALLS and not OPENED
               and not P._offered_disable and not WIN.quick_up
               and all(not each.closed for each in views)
               and not any(each.settings().get("pdf_pane_path")
-                          for each in views),
-              repr((CALLS[:2], WINDOW_CALLS, OPENED)))
+                          for each in views)
+              and dirty.buf.text == typed and not keyed.closed
+              and keyed.settings().get("pdf_pane_path") == keyed_path,
+              repr((marked, [each.closed for each in views],
+                    P._offered_disable, WIN.quick_up, dirty.buf.text[:12],
+                    keyed.closed, CALLS[:2], WINDOW_CALLS, OPENED)))
     finally:
-        V._backend, V._backend_error, V._discovery_started, \
-            P._offered_disable = saved
+        V._backend, V._backend_error = BACKEND, None
+        V._discovery_started = saved[2]
+        V.settings().erase("auto_open_pdfs")
+    run_for(200)
 
 
 @row(108)
@@ -4912,6 +5015,518 @@ def _():
     check("row 108 taken at its on_load by the new generation",
           view.closed and len(tabs) == 1 and ok,
           repr((view.closed, len(tabs))))
+
+
+def taken_tab(path):
+    """The one PdfPane tab of `path`, or None."""
+    tabs = tabs_of(path)
+    return tabs[0] if len(tabs) == 1 else None
+
+
+@row(113)
+def _():
+    # R-START, the cold start (the coldstart findings: Explorer's Open With,
+    # a double-click, `subl f.pdf` with Sublime closed): a read, alone,
+    # clean, unmarked view in front, read before PdfPane loaded: closed at
+    # the start, a PdfPane tab at its group and index, the selection with
+    # it, the keyboard on it, one Viewer, no open_file (no second read),
+    # its pages; the take's mark gone once it landed. Reverts: 113a
+    # on_init does nothing -> Sublime's; 113b rule 1b applied to "start"
+    # -> Sublime's.
+    fresh()
+    tab("before.txt")
+    path = copy_of("cold start.pdf")
+    view = sublime_holds(path)
+    tab("after.txt")
+    select(WIN, view)
+    WIN.active = KEYBOARD[0] = view
+    place = WIN.get_view_index(view)
+    started()
+    new = taken_tab(path)
+    ok = new is not None and wait_for(lambda: loaded(new))
+    run_for(300)
+    check("row 113 the cold start's PDF: taken, a PdfPane tab at its place, "
+          "selected, the keyboard on it, no second read",
+          view.closed and new is not None and ok
+          and WIN.get_view_index(new) == place
+          and selected(WIN).get(0) == [new.id()]
+          and WIN.active is new and not OPENED
+          and STARTS.count(new.id()) == 1,
+          repr((view.closed, new and WIN.get_view_index(new), place,
+                selected(WIN), OPENED, STARTS)))
+    check("row 113 landed: the take's mark gone",
+          new is not None and not new.settings().get(V.TAKEN),
+          repr(new and new.settings().get(V.TAKEN)))
+
+
+@row(114)
+def _():
+    # D0 ("Take it over (Recommended)", his, 2026-12-09): a PDF opened
+    # while PdfPane was off -- unmarked, read, alone, clean -- restored
+    # out of sight, its location answered with a renderer: taken at the
+    # start, the keyboard where it was, the new tab ASLEEP (no read, no
+    # load), carrying the take's mark. Revert: 114a C3's branch out ->
+    # its load starts.
+    fresh()
+    path = copy_of("opened while off.pdf")
+    view = sublime_holds(path)
+    front = front_file()
+    started()
+    new = taken_tab(path)
+    viewer = V.for_view(new) if new is not None else None
+    check("row 114 opened while off, out of sight: taken, asleep, no load, "
+          "the keyboard kept, the take's mark on it",
+          view.closed and new is not None and V.sleeping(viewer)
+          and new.id() not in STARTS and WIN.active is front
+          and new.settings().get(V.TAKEN) is True,
+          repr((view.closed, new, V.sleeping(viewer), STARTS,
+                WIN.active)))
+
+
+@row(115)
+def _():
+    # R-START's gate: (a) a plugin reload by a real route (the harness's
+    # api_ready True, as Sublime's after its start), then on_init delivered
+    # by hand: a read unmarked view stays Sublime's; (b) a second on_init
+    # in a start generation, after a view became read, alone and unmarked
+    # (a pair whose clone closed): stays. Reverts: 115a `_at_start = True`
+    # -> (a) taken; 115b the flag not ended -> (b) taken.
+    fresh()
+    started()
+    pair_path = copy_of("second init.pdf")
+    pair = sublime_holds(pair_path)
+    other = clone(pair)
+    other.close()
+    sublime.drain()
+    start_init()
+    run_for(200)
+    check("row 115 (b) a second on_init of the generation takes nothing",
+          not pair.closed and not tabs_of(pair_path),
+          repr((pair.closed, CALLS[:2])))
+    fresh()
+    reloaded(115, "vouched", "314")
+    path = copy_of("after a reload.pdf")
+    view = sublime_holds(path)
+    start_init()
+    run_for(200)
+    check("row 115 (a) after a reload, on_init by hand: Sublime's",
+          not view.closed and not tabs_of(path), repr(CALLS[:2]))
+
+
+@row(117)
+def _():
+    # M3 (2.3): a declined view's Split View clone (activated, then
+    # on_clone) and its other-group view (activated only) are declined;
+    # an unmarked view's clone is not; a keyed tab's clone gets nothing.
+    # Revert: 117a the call out of on_activated -> both unmarked.
+    fresh()
+    _p, declined = plain("m3 declined.pdf")
+    split = clone_seen(declined)
+    elsewhere = other_group_view(declined)
+    plain_view = sublime_holds(copy_of("m3 plain.pdf"))
+    plain_clone = clone_seen(plain_view)
+    keyed_path, keyed, _s = opens("m3 keyed.pdf", "open_file")
+    wait_for(lambda: loaded(keyed))
+    keyed_clone = clone_seen(keyed)
+    run_for(200)
+    check("row 117 a declined buffer's other views declined; an unmarked "
+          "one's and a keyed tab's not",
+          split.settings().get("pdf_pane_declined") is True
+          and elsewhere.settings().get("pdf_pane_declined") is True
+          and not plain_clone.settings().get("pdf_pane_declined")
+          and not keyed_clone.settings().get("pdf_pane_declined"),
+          repr([v.settings().get("pdf_pane_declined") for v in
+                (split, elsewhere, plain_clone, keyed_clone)]))
+
+
+def loading_view(name):
+    """Sublime's view of `name` in its read, placed, born (P-NB), the
+    tick not run yet. (path, view, the bytes the read will bring)."""
+    path = copy_of(name)
+    buf = Buf(path, "", modified=False, scratch=False)
+    buf.state = ("read", path)
+    buf.read_only = buf.loading = True
+    buf.encoding_read, buf.hexadecimal = WESTERN, False
+    view = View(buf, WIN)
+    born(view)
+    select(WIN, view)
+    return path, view, as_text_form(read(path))
+
+
+@row(118)
+def _():
+    # M1 and M2 at their leaves (D1, "Reuse the 'declined' mark
+    # (Recommended)"): auto-open off at the tick and at on_load ->
+    # declined; no renderer answered: not at the tick ("early" says
+    # nothing), at on_load reported -> declined; a refused close ->
+    # unmarked (X-TAKE-REFUSED keeps its retry). Reverts: M1 out -> (a)
+    # unmarked; M2 out -> (b) unmarked. No Revert arm: a view Sublime read
+    # gets on_revert / on_reload, never on_load (revert-events, measured
+    # 2026-12-09, both builds), so no in-session route reaches claim.
+    fresh()
+    V.settings().set("auto_open_pdfs", False)
+    try:
+        _p, ticked, _b = loading_view("m1 tick.pdf")
+        sublime.drain()
+        at_tick = ticked.settings().get("pdf_pane_declined")
+        _p, loaded_first, _s = opens("m1 load.pdf", "open_file", early=False)
+    finally:
+        V.settings().erase("auto_open_pdfs")
+    check("row 118 (a) M1: auto-open off -> declined, at the tick and at "
+          "on_load", at_tick is True
+          and loaded_first.settings().get("pdf_pane_declined") is True,
+          repr((at_tick, loaded_first.settings().get("pdf_pane_declined"))))
+    fresh()
+    saved = V._backend, V._backend_error, V._discovery_started, \
+        P._offered_disable
+    V._backend, V._backend_error, V._discovery_started = None, "none here", True
+    P._offered_disable = False
+    try:
+        _p, none, data = loading_view("m2 none.pdf")
+        sublime.drain()
+        at_tick = none.settings().get("pdf_pane_declined")
+        read_ends(none, data)
+        L.on_load(none)
+        sublime.drain()
+        check("row 118 (b) M2: not at the tick, declined at the reported "
+              "on_load", not at_tick
+              and none.settings().get("pdf_pane_declined") is True
+              and any("no PDF renderer" in m for m in STATUS),
+              repr((at_tick, none.settings().get("pdf_pane_declined"))))
+    finally:
+        V._backend, V._backend_error = BACKEND, None
+        V._discovery_started, P._offered_disable = saved[2], saved[3]
+    fresh()
+    path = copy_of("m refused.pdf")
+    refusing = sublime_holds(path)
+    refusing.close = lambda on_close=None: on_close and on_close(False)
+    P.claim(refusing, "load")
+    sublime.drain()
+    check("row 118 (c) a refused close: Sublime's, unmarked",
+          not refusing.settings().get("pdf_pane_declined")
+          and not tabs_of(path), repr(STATUS[-1:]))
+
+
+@row(119)
+def _():
+    # Rule 7 at "start" (C5, rig A1): (a) an unmarked view not in front +
+    # an ASLEEP PdfPane tab of the same PDF in the same window, his
+    # keyboard on another file, a two-sheet selection: the view closes on
+    # the next tick; keyboard, selection and front window unchanged, the
+    # tab still asleep; (b) the view in front: the tab answers (focused),
+    # the view closed; (c) the tab in another window, the view not in
+    # front: the front window unchanged, that tab not woken (the model
+    # raises no window on a focus there, so its wake is the red). Revert:
+    # 119a the _in_front test out -> (a) keyboard moved, tab woken; (c)
+    # that tab focused and woken.
+    fresh()
+    path = copy_of("twin.pdf")
+    keyed = sublime_restored(path, marks=0)
+    twin = sublime_holds(path)
+    front = front_file()
+    second = tab("second.txt")
+    select(WIN, front, second)
+    WIN.active = KEYBOARD[0] = front
+    chosen = selected(WIN)
+
+    def asleep():
+        V.attach(keyed, on_error=V._open_failed, restored=True)
+    started(asleep)
+    run_for(200)
+    check("row 119 (a) not in front: the twin closed; keyboard, selection, "
+          "the tab asleep", twin.closed and WIN.active is front
+          and selected(WIN) == chosen and not keyed.closed
+          and V.sleeping(V.for_view(keyed)) and len(tabs_of(path)) == 1,
+          repr((twin.closed, WIN.active, selected(WIN), chosen,
+                V.sleeping(V.for_view(keyed)))))
+    fresh()
+    path = copy_of("twin front.pdf")
+    keyed = sublime_restored(path, marks=0)
+    twin = sublime_holds(path)
+    select(WIN, twin)
+    WIN.active = KEYBOARD[0] = twin
+    started()
+    run_for(200)
+    check("row 119 (b) in front: the tab answers, the twin closed",
+          twin.closed and WIN.active is keyed and len(tabs_of(path)) == 1,
+          repr((twin.closed, WIN.active, keyed)))
+    fresh()
+    path = copy_of("twin elsewhere.pdf")
+    other_window = Win()
+    held = sublime_restored(path, marks=0)
+    held.win.views_.remove(held)
+    held.win = other_window
+    other_window.views_.append(held)
+    other_window.active = held
+    twin = sublime_holds(path)
+    front = front_file()
+    order = list(sublime._windows)
+    started()
+    run_for(200)
+    check("row 119 (c) the tab in another window, the twin not in front: "
+          "closed, the front window unchanged, that tab still asleep",
+          twin.closed and sublime._windows[0] is order[0]
+          and WIN.active is front and V.sleeping(V.for_view(held)),
+          repr((twin.closed, sublime._windows, order,
+                V.sleeping(V.for_view(held)))))
+    if other_window in sublime._windows:
+        sublime._windows.remove(other_window)
+
+
+@row(120)
+def _():
+    # C7/S14 (the designer's call): a pair left at a live open by rule 6
+    # ("shared": a clone made while it read, row 98's shape), its original
+    # closed: the survivor, alone, read, clean, unmarked, is taken at the
+    # next start. Revert: rule 6's shared leave declined too -> it stays.
+    fresh()
+    clones = []
+    path, native, _s = opens("shared survivor.pdf", "File > Open",
+                             before_tick=lambda view: clones.append(
+                                 clone(view)))
+    native = NATIVE[-1]
+    survivor = clones[0]
+    if survivor.buf.loading:
+        read_ends(survivor, survivor.buf.text)
+    L.on_load(survivor)
+    sublime.drain()
+    native.close()
+    sublime.drain()
+    started()
+    check("row 120 the pair's survivor: taken at the start",
+          survivor.closed and taken_tab(path) is not None,
+          repr((survivor.closed, tabs_of(path))))
+
+
+@row(121)
+def _():
+    # C3, a taken tab's failure rules until it lands (V.TAKEN): views
+    # taken out of sight at a start sleep; shown, a failure gives Sublime's
+    # view back at the tab's place, declined -- (a) a '.pdf' that is no
+    # PDF (a renderer there); (b) a location answered "none" at the wake,
+    # with the report and the offer; (c) across a second start before it
+    # was ever shown; (d) across a plugin reload; (e) a start with the tab
+    # IN SIGHT at its rebuild: given back there, not closed by
+    # _open_failed; (f) a taken tab that landed loses the mark; (g) a PDF
+    # renamed while its never-landed tab sleeps: no identity recorded, so
+    # no follow (follow_rename's one rule) -- the tab says it missing, and
+    # nothing reopens a gone name. Reverts: 121a _woken ignores the mark
+    # (_kept) -> (a)-(d) dead kept tabs; 121b _attach_rebuilt ignores it ->
+    # (e) closed with no give-back; 121c the erase at the landing out ->
+    # (f) red.
+    def unseen_take(path):
+        view = sublime_holds(path)
+        front_file()
+        return view
+
+    def shown(new, path):
+        select(WIN, new)
+        activate(new)
+        wait_for(lambda: text_given_back(path) is not None, 15)
+        run_for(300)
+        return text_given_back(path)
+
+    for arm, again in (("a", None), ("c", "start"), ("d", "reload")):
+        fresh()
+        path = not_a_pdf("not a pdf %s.pdf" % arm)
+        unseen_take(path)
+        started()
+        new = taken_tab(path)
+        asleep = new is not None and V.sleeping(V.for_view(new))
+        if again == "start":
+            started()
+        elif again == "reload":
+            reloaded(121, "vouched", "314")
+        new = taken_tab(path)
+        back = shown(new, path) if new is not None else None
+        check("row 121 (%s) a '.pdf' that is no PDF, taken asleep%s: shown, "
+              "given back, declined, at the tab's place" % (
+                  arm, {"start": ", a start between",
+                        "reload": ", a reload between"}.get(again, "")),
+              asleep and back is not None and new.closed,
+              repr((asleep, new, back, OPENED)))
+    fresh()
+    saved = V._discovery_started, P._offered_disable
+    path = copy_of("none at the wake.pdf")
+    unseen_take(path)
+
+    def unanswered():
+        V._backend, V._backend_error, V._discovery_started = None, None, True
+        P._offered_disable = False
+    try:
+        started(unanswered)
+        new = taken_tab(path)
+        asleep = new is not None and V.sleeping(V.for_view(new))
+        V._discovered(None, "none here")
+        sublime.drain()
+        back = shown(new, path) if new is not None else None
+        check("row 121 (b) no renderer at the wake: given back, declined, "
+              "the report and the offer", asleep and back is not None
+              and P._offered_disable
+              and any("no PDF renderer" in m for m in STATUS),
+              repr((asleep, back, STATUS[-2:])))
+    finally:
+        V._backend, V._backend_error = BACKEND, None
+        V._discovery_started, P._offered_disable = saved
+    fresh()
+    path = not_a_pdf("in sight at the rebuild.pdf")
+    unseen_take(path)
+    started()
+    new = taken_tab(path)
+    select(WIN, new)
+    WIN.active = new
+    started()
+    wait_for(lambda: text_given_back(path) is not None, 15)
+    run_for(300)
+    back = text_given_back(path)
+    check("row 121 (e) in sight at a later start's rebuild: given back "
+          "there, declined", back is not None and new.closed,
+          repr((new.closed, back, OPENED)))
+    fresh()
+    path = copy_of("lands.pdf")
+    view = sublime_holds(path)
+    select(WIN, view)
+    WIN.active = view
+    started()
+    new = taken_tab(path)
+    ok = new is not None and wait_for(lambda: loaded(new))
+    check("row 121 (f) a taken tab that landed: the mark gone", ok
+          and not new.settings().get(V.TAKEN),
+          repr(new and new.settings().get(V.TAKEN)))
+    fresh()
+    path = copy_of("renamed asleep.pdf")
+    unseen_take(path)
+    started()
+    new = taken_tab(path)
+    moved = os.path.join(os.path.dirname(path), "renamed elsewhere.pdf")
+    os.rename(path, moved)
+    new.buf.name = moved            # Sublime's rename_file retargets it
+    del OPENED[:]
+    select(WIN, new)
+    activate(new)
+    run_for(1500)
+    check("row 121 (g) renamed while it slept, never landed: not followed "
+          "(no identity), kept saying it missing, nothing reopened",
+          not new.closed and not OPENED and V.for_view(new) is None
+          and new.settings().get("pdf_pane_path") == path,
+          repr((new.closed, OPENED, new.status)))
+
+
+@row(122)
+def _():
+    # 2.5: inside a take's own close Sublime activates a neighbour; an
+    # ASLEEP PdfPane neighbour stays asleep (rig 124818, 131220); the same
+    # for to_sublime's close; (c) a nested close (an activation inside the
+    # outer close takes a promoted preview) leaves the bracket set for the
+    # rest of the outer one. Reverts: 122a the flag test out of
+    # on_activated -> woken; 122b the bracket resets to False -> (c) woken.
+    def neighbour_asleep(name):
+        path = copy_of(name)
+        keyed = sublime_restored(path, marks=0)
+        V.attach(keyed, on_error=V._open_failed, restored=True)
+        return keyed
+
+    def activating(neighbours):
+        real = View.close
+
+        def close(self, on_close=None):
+            for other in neighbours:
+                L.on_activated(other)      # inside the close (measured)
+            View.close = real
+            return real(self, on_close)
+        View.close = close
+
+    fresh()
+    neighbour = neighbour_asleep("asleep neighbour.pdf")
+    front_file()
+    _p, view, _b = loading_view("taken beside it.pdf")
+    activating([neighbour])
+    sublime.drain()
+    run_for(200)
+    check("row 122 (a) a take's close activates an asleep neighbour: it "
+          "stays asleep", view.closed
+          and V.sleeping(V.for_view(neighbour)),
+          repr((view.closed, V.sleeping(V.for_view(neighbour)))))
+    fresh()
+    neighbour = neighbour_asleep("asleep beside a give-back.pdf")
+    path = copy_of("given back.pdf")
+    keyed = sublime_restored(path, marks=0)
+    activating([neighbour])
+    P.to_sublime(keyed, path)
+    sublime.drain()
+    run_for(200)
+    check("row 122 (b) to_sublime's close: the neighbour stays asleep",
+          keyed.closed and V.sleeping(V.for_view(neighbour)),
+          repr((keyed.closed, V.sleeping(V.for_view(neighbour)))))
+    fresh()
+    later = neighbour_asleep("asleep later.pdf")
+    front_file()
+    preview = sublime_holds(copy_of("promoted inside.pdf"))
+    preview.settings().set("pdf_pane_previewed", True)
+    _p, view, _b2 = loading_view("taken outside.pdf")
+    # Inside the outer take's close: the promoted preview is activated
+    # (its claim takes it: an inner close), then an asleep tab.
+    activating([preview, later])
+    sublime.drain()
+    run_for(200)
+    check("row 122 (c) a nested close: the bracket held for the rest of the "
+          "outer close", view.closed and preview.closed
+          and V.sleeping(V.for_view(later)),
+          repr((view.closed, preview.closed,
+                V.sleeping(V.for_view(later)))))
+
+
+@row(123)
+def _():
+    # C9: an unmarked read view whose file is removed before the start's
+    # tick stays Sublime's (its buffer may hold the last copy). Revert:
+    # the isfile test out -> closed.
+    fresh()
+    path = copy_of("gone before the tick.pdf")
+    view = sublime_holds(path)
+
+    def gone():
+        os.remove(path)
+    started(gone)
+    check("row 123 its file gone at the start: Sublime's, untouched",
+          not view.closed and not tabs_of(path) and view.buf.text,
+          repr((view.closed, CALLS[:2])))
+
+
+@row(124)
+def _():
+    # C11, the claims' order: (a) three unmarked views, the third in front:
+    # its take is the first close; (b) a view out of sight before an
+    # in-sight one in tab order, neither in front: the in-sight one's close
+    # first. Reverts: 124a the sort out -> (a) last, (b) the unseen first;
+    # 124b the in_sight key out -> (b) the unseen first.
+    fresh()
+    views = [sublime_holds(copy_of("order %d.pdf" % n)) for n in range(3)]
+    select(WIN, views[2])
+    WIN.active = views[2]
+    del CALLS[:]
+    started()
+    closes = [c[1] for c in CALLS if c[0] == "close"]
+    check("row 124 (a) the view in front is taken first",
+          closes[:1] == [views[2].id()] and len(closes) == 3,
+          repr((closes, [v.id() for v in views])))
+    fresh()
+    WIN.groups = 2
+    unseen = sublime_holds(copy_of("order unseen.pdf"))
+    behind = tab("behind.txt")
+    seen = sublime_holds(copy_of("order seen.pdf"))
+    seen.group = 1
+    front = tab("front.txt")
+    _groups(WIN)[0] = [behind.id()]
+    _groups(WIN)[1] = [seen.id()]
+    WIN.active = KEYBOARD[0] = front
+    _groups(WIN)[0] = [front.id()]
+    del CALLS[:]
+    started()
+    closes = [c[1] for c in CALLS if c[0] == "close"]
+    check("row 124 (b) in sight before out of sight, whatever the tab order",
+          closes[:2] == [seen.id(), unseen.id()],
+          repr((closes, seen.id(), unseen.id())))
 
 
 def side_bar_open(name, before_tick=None):

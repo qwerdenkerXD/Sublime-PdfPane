@@ -182,6 +182,15 @@ ROWS = [
     # The fold (BS-5): every Plain Text branch of the detach erases the
     # pages first; the core's close after it raises nothing.
     ("fo7-detach-erase", "pass"),
+    # R-START (the coldstart design rev 2.1): Sublime's start, through its
+    # real loader, takes a PDF read before the plugin host loaded; a reload
+    # and an off/on take none -- those two are PREMISE PINS, green both
+    # ways: the real loader hands a later load no on_init for PdfPane's
+    # listener (its module is core.pdfpane, never PdfPane.boot), so no
+    # product revert can redden them.
+    ("coldstart", "pass"),
+    ("coldstart-reload", "pass"),
+    ("coldstart-offon", "pass"),
 ]
 ORDERS = ("314", "33")
 
@@ -1236,6 +1245,13 @@ if ROUTE == "y-nocore-foreign":
     # restored from the last session, its process's mark on it
     TAB1.settings().set("pdf_pane_save_open",
                         ["a restored session's process", "its generation"])
+if ROUTE == "coldstart":
+    # R-START: Sublime read this PDF before its plugin host loaded (a cold
+    # start's command line: no on_load ever comes); not keyed.
+    COLD_PATH = os.path.join(FILES, "cold.pdf")
+    shutil.copy(os.path.join(FIX, "outline.pdf"), COLD_PATH)
+    COLD = View(WIN, None)
+    COLD._file = COLD_PATH
 sublime_plugin.reload_plugin(PKG + ".boot")      # the one top-level .py
 sublime_plugin.on_api_ready()
 if ROUTE not in ("core-broken-at-start", "y-nocore-foreign",
@@ -1300,6 +1316,39 @@ if ROUTE == "start":
     check("row 77: pdfpane's prompt is asked for that tab, in place",
           len(asked) == 1 and len(asked[0]) == 3 and asked[0][2] is locked,
           "calls: %d" % len(asked))
+
+elif ROUTE == "coldstart":
+    # The start's on_init (sublime_plugin.on_api_ready -> init) took it:
+    # Sublime's view closed, a PdfPane tab of the PDF in its place, loaded.
+    # Revert: PdfPaneListener.on_init removed -> red.
+    def cold_tab():
+        tabs = [v for v in WIN.views() if v.valid
+                and v.settings().get("pdf_pane_path") == COLD_PATH]
+        return tabs[0] if len(tabs) == 1 else None
+    check("coldstart: Sublime's view of the command line's PDF closed",
+          settle(lambda: not COLD.valid), COLD.valid)
+    check("coldstart: a PdfPane tab of it, loaded",
+          settle(lambda: cold_tab() is not None and loaded_tab(cold_tab())),
+          [(v.file_name(), v.settings().get("pdf_pane_path"))
+           for v in WIN.views()])
+
+elif ROUTE in ("coldstart-reload", "coldstart-offon"):
+    # A read, unkeyed PDF view met by a later load -- R-boot' (a reload of
+    # boot.py) or R-off (PdfPane off, the view opened meanwhile, on again):
+    # Sublime's, untouched. A PREMISE PIN, green both ways (see ROWS).
+    path = os.path.join(FILES, "later.pdf")
+    shutil.copy(os.path.join(FIX, "outline.pdf"), path)
+    if ROUTE == "coldstart-offon":
+        off()
+    later = View(WIN, None)
+    later._file = path
+    reload_boot()
+    settle(lambda: False, 2)
+    check("%s: the read PDF view stays Sublime's" % ROUTE,
+          later.valid and not later.settings().get("pdf_pane_path")
+          and not [v for v in WIN.views()
+                   if v.settings().get("pdf_pane_path") == path],
+          (later.valid, [v.file_name() for v in WIN.views()]))
 
 elif ROUTE in ("upgrade", "upgrade-nopurge"):
     if ROUTE == "upgrade-nopurge":           # the control: no purge at all

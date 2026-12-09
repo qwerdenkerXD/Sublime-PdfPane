@@ -5825,8 +5825,14 @@ class Viewer:
         if carry is not None:
             _carried[self.view.id()] = carry
         print("PdfPane: %s woke (%s)" % (os.path.basename(self.path), why))
-        woken = attach(self.view, on_error=_kept,
-                       restored=self.restored and not by_him, sleep=False)
+        taken = _taken_attach(self.view)
+        if taken is not None:
+            # A taken tab that never landed: the take's failure rules
+            # (R-START 2.4) -- given back, not kept.
+            woken = taken(self.view)
+        else:
+            woken = attach(self.view, on_error=_kept,
+                           restored=self.restored and not by_him, sleep=False)
         waiting, self._landing_waiters = self._landing_waiters, []
         for fn in waiting:
             if woken is not None and not woken.layout \
@@ -5891,6 +5897,9 @@ class Viewer:
         # right before the adoption's first reading (_adopt_geometry),
         # which reads the rest off the rows.
         self.layout = Layout(boxes, chrome=current_header()[0])
+        # Landed: a taken tab's failures are a PdfPane tab's from now on
+        # (R-START 2.4).
+        self.view.settings().erase(TAKEN)
         self.geometry_stamp = stamp
         # Clamped like set_zoom does: a corrupted or hand-edited session value
         # of 0 would collapse target_width() to its 120 px floor with no way
@@ -18477,7 +18486,7 @@ def _rebuild_one(view):
     if path and not answered_for(path) and not _sleeps(view):
         with_backend_for(path, lambda: _rebuild_waited(view))
         return
-    attach(view, on_error=_open_failed, restored=True)
+    _attach_rebuilt(view)
 
 
 def _rebuild_waited(view):
@@ -18497,7 +18506,31 @@ def _rebuild_waited(view):
             if view.id() not in skipped:
                 skipped.append(view.id())
             return
-    attach(view, on_error=_open_failed, restored=True)
+    _attach_rebuilt(view)
+
+
+def _attach_rebuilt(view):
+    """rebuild_views' attach: a taken tab that never landed and is in sight
+    by the take's failure rules (R-START 2.4); else -- and a taken one that
+    will sleep, whose wake takes that route -- restored, _open_failed."""
+    taken = _taken_attach(view)
+    if taken is not None and not _sleeps(view):
+        return taken(view)
+    return attach(view, on_error=_open_failed, restored=True)
+
+
+#: R-START 2.4: a tab a native take made, until its first landing
+#: (Viewer._loaded erases it). A view setting, so a restart and a plugin
+#: reload keep it (coldstart rig P1).
+TAKEN = "pdf_pane_taken"
+
+
+def _taken_attach(view):
+    """pdfpane.attach_taken for a tab carrying TAKEN, else None. Through the
+    package, as prompt_password is: pdfpane imports this module."""
+    if not view.settings().get(TAKEN):
+        return None
+    return getattr(getattr(_package, "pdfpane", None), "attach_taken", None)
 
 
 KEPT_TEXT = "\n"

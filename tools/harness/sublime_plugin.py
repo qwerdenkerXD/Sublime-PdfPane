@@ -32,6 +32,10 @@ class ViewEventListener:
 # EventListener with the handler, in load order -- what the declined-reload
 # rule's (b) reads for a saver's place against PdfPane's (design 1.5).
 all_callbacks = {"on_deactivated_async": []}
+# As the real module: True from on_api_ready on, for every later load. Every
+# probe models a host past its start; a row that models a start sets the
+# module's own flag (R-START, native_probe's new_start).
+api_ready = True
 # Every TextCommand class registered, in load order, as the real module
 # keeps them: printing.py walks it to find the html_print it hands on to.
 # Empty here unless a probe fills it.

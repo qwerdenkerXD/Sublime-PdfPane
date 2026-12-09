@@ -1800,7 +1800,8 @@ class TestSchemeRoutes(unittest.TestCase):
                 # net (a closing original's clone is attached the same way),
                 # factored out as _rebuild_one (D-4''').
                 self.assertIn("_rebuild_one", _refs(viewer["rebuild_views"]))
-                self.assertIn("attach", _refs(viewer["_rebuild_one"]))
+                self.assertIn("_attach_rebuilt", _refs(viewer["_rebuild_one"]))
+                self.assertIn("attach", _refs(viewer["_attach_rebuilt"]))
                 self.assertIn("prepare_view", _refs(viewer["attach"]))
             elif wake == "_tab_scheme_changed":
                 body = _code(viewer["_watch_tab"])
@@ -3550,11 +3551,15 @@ class TestTheKeptTab(unittest.TestCase):
                       _code(self.VIEWER["rebuild_views"]))
         code = _code(self.VIEWER["_rebuild_one"])
         for needle in ("get_status(SAVE_STATUS)", "clear_save_status(",
-                       "keep_dirty(", "attach("):
+                       "keep_dirty(", "_attach_rebuilt("):
             self.assertIn(needle, code)
         self.assertLess(code.index("get_status(SAVE_STATUS)"),
                         code.index("keep_dirty("))
-        self.assertLess(code.index("keep_dirty("), code.index("attach("))
+        self.assertLess(code.index("keep_dirty("),
+                        code.index("_attach_rebuilt("))
+        # The attach itself, R-START 2.4's one place for a rebuilt tab.
+        self.assertIn("attach(view, on_error=_open_failed, restored=True)",
+                      _code(self.VIEWER["_attach_rebuilt"]))
 
     def test_k0_is_called_where_an_event_fires_on_a_kept_tab(self):
         """C17: on_post_save and a synchronous on_load reach K0, and
@@ -3850,20 +3855,24 @@ class TestOneEntryModule(unittest.TestCase):
         """load_module synthesizes on_init / on_new_buffer only for listeners
         whose module is the one loaded (plugin_module_for_obj): boot, never
         core. A listener in core/ that wanted them would never get them.
-        One exception, by design: the take-over's on_new_buffer (its design
+        Two exceptions, by design: the take-over's on_new_buffer (its design
         2.1 (1), R2) wants only the live event and Sublime start's replay
         (on_init(None)); a reload's replay never reaches it, and it needs
-        none (a read in flight is taken at its on_load)."""
+        none (a read in flight is taken at its on_load). And R-START's
+        on_init (the coldstart design 2.1) wants only Sublime start's
+        on_init(None), never a later load's: what a reload would hand it is
+        refused by _at_start anyway."""
         for name in _core_files():
             for node in _functions(_tree(name)):
-                if (name, node.name) == ("pdfpane.py", "on_new_buffer"):
+                if (name, node.name) in (("pdfpane.py", "on_new_buffer"),
+                                         ("pdfpane.py", "on_init")):
                     continue
                 self.assertNotIn(node.name, ("on_init", "on_new_buffer",
                                              "on_new_buffer_async"),
                                  "%s defines %s" % (name, node.name))
         defined = [node.name for node in _functions(_tree("pdfpane.py"))
-                   if node.name == "on_new_buffer"]
-        self.assertEqual(defined, ["on_new_buffer"])
+                   if node.name in ("on_new_buffer", "on_init")]
+        self.assertEqual(sorted(defined), ["on_init", "on_new_buffer"])
 
 
 class TestGenerationsStayApart(unittest.TestCase):
@@ -5299,6 +5308,11 @@ STATE = {
                 "_taken": "restart", "_refused": "restart",
                 "_wait_for_load": "restart", "_in_project_command": "restart",
                 "_side_bar_has_keys": "restart",
+                # R-START (coldstart design 2.1, 2.5): imported at Sublime's
+                # start, ended by the first on_init -- a reload imports it
+                # False (api_ready); inside PdfPane's own close, set and
+                # restored within one call.
+                "_at_start": "restart", "_closing_for_us": "restart",
                 # Filled at a Close Selected's on_window_command and taken
                 # at its post-command, inside one sync command: no reload
                 # comes between.
@@ -5982,6 +5996,124 @@ class TestTheSurvivorWaitsForTheRead(unittest.TestCase):
         self.assertNotIn("without a word", code)
 
 
+class TestColdStart(unittest.TestCase):
+    """R-START (~/.claude-scratch/pdfpane/coldstart/design.md rev 2.1): a
+    PDF Sublime read before PdfPane loaded is taken at the start's on_init.
+    W-1 ... W-10 of its section 8."""
+
+    PANE = _defs(_tree("pdfpane.py"))
+    VIEWER = _defs(_tree("viewer.py"))
+
+    def _module_assign(self, name):
+        for node in _tree("pdfpane.py").body:
+            if isinstance(node, ast.Assign) and any(
+                    isinstance(t, ast.Name) and t.id == name
+                    for t in node.targets):
+                return ast.unparse(node.value)
+        return None
+
+    def test_w1_the_start_is_an_import_before_api_ready(self):
+        self.assertEqual(self._module_assign("_at_start"),
+                         "not getattr(sublime_plugin, 'api_ready', True)")
+        self.assertEqual(self._module_assign("_closing_for_us"), "False")
+
+    def test_w2_on_init_only_hands_the_views_on(self):
+        hook = self.PANE["PdfPaneListener.on_init"]
+        self.assertEqual(_code(hook), "start_claims(views)")
+
+    def test_w5_start_claims_once_sorted_and_posted(self):
+        code = _code(self.PANE["start_claims"])
+        at = [code.index(step) for step in (
+            "if not _at_start or too_old():", "_at_start = False",
+            "pdfs.sort(", "_in_front(view, view.window())",
+            "V.in_sight(view)",
+            "sublime.set_timeout(lambda view=view: claim(view, 'start'), 0)")]
+        self.assertEqual(at, sorted(at))
+        # Posted, never claimed inline.
+        self.assertEqual(code.count("claim("), 1)
+        self.assertIn("global _at_start", code)
+        # One notion of "in front" (check-2 #3): no second _in_front.
+        defined = [node.name for node in _functions(_tree("pdfpane.py"))
+                   if node.name == "_in_front"]
+        self.assertEqual(defined, ["_in_front"])
+
+    def test_w4_m3_on_activation_before_the_promotion_only(self):
+        code = _code(self.PANE["PdfPaneListener.on_activated"])
+        self.assertLess(code.index("carry_declined(view)"),
+                        code.index("preview_made_tab(view)"))
+        self.assertNotIn("carry_declined",
+                         _refs(self.PANE["PdfPaneListener.on_clone"]))
+        sites = [name for name, node in self.PANE.items()
+                 if "carry_declined" in _refs(node)]
+        self.assertEqual(sites, ["PdfPaneListener.on_activated"])
+        carry = _code(self.PANE["carry_declined"])
+        self.assertLess(carry.index("get('pdf_pane_path')"),
+                        carry.index("V.buffer_views(view)"))
+
+    def test_w6_the_take_marks_and_attaches_by_attach_taken(self):
+        code = _code(self.PANE["take_over"])
+        self.assertIn("if keys is None:\n        new.settings().set(V.TAKEN, "
+                      "True)", code)
+        self.assertLess(code.index("new.settings().set(V.TAKEN, True)"),
+                        code.index("V.prepare_view(new, path)"))
+        self.assertLess(code.index("if restored and V._sleeps(new):"),
+                        code.index("V.with_backend_for(path, lambda: "
+                                   "attach_taken(new, password))"))
+        self.assertIn("V.attach(new, password, on_error=_adoption_failed, "
+                      "restored=True)", code)
+        taken = _code(self.PANE["attach_taken"])
+        at = [taken.index(step) for step in (
+            "V.live(view)", "view.settings().get('pdf_pane_path')",
+            "V.backend_for(path) is None", "_give_back(view, path",
+            "V.report_no_backend(path)", "offer_disable_auto_open(",
+            "V.attach(view, password, on_error=_adoption_failed)")]
+        self.assertEqual(at, sorted(at))
+
+    def test_w7_the_close_bracket(self):
+        for name in ("take_over", "to_sublime"):
+            self.assertIn("with _our_close():\n    view.close(closed)",
+                          _code(self.PANE[name]), name)
+        bracket = _code(self.PANE["_our_close"])
+        at = [bracket.index(step) for step in (
+            "was = _closing_for_us", "_closing_for_us = True", "yield",
+            "_closing_for_us = was")]
+        self.assertEqual(at, sorted(at))
+        self.assertNotIn("_closing_for_us = False", bracket)
+        activated = _code(self.PANE["PdfPaneListener.on_activated"])
+        self.assertIn("if not _closing_for_us:\n    V.wake_buffer(view, "
+                      "'activated', by_him=True)", activated)
+
+    def test_w8_a_taken_tab_wakes_and_rebuilds_by_the_take(self):
+        woken = _code(self.VIEWER["Viewer._woken"])
+        self.assertLess(woken.index("_taken_attach(self.view)"),
+                        woken.index("attach(self.view, on_error=_kept"))
+        for name in ("_rebuild_one", "_rebuild_waited"):
+            code = _code(self.VIEWER[name])
+            self.assertIn("_attach_rebuilt(view)", code, name)
+            self.assertNotIn("on_error=_open_failed", code, name)
+        rebuilt = _code(self.VIEWER["_attach_rebuilt"])
+        self.assertLess(rebuilt.index("taken is not None and (not "
+                                      "_sleeps(view))"),
+                        rebuilt.index("attach(view, on_error=_open_failed"))
+        self.assertIn("getattr(getattr(_package, 'pdfpane', None), "
+                      "'attach_taken', None)",
+                      _code(self.VIEWER["_taken_attach"]))
+
+    def test_w9_the_mark_goes_at_the_landing(self):
+        code = _code(self.VIEWER["Viewer._loaded"])
+        self.assertLess(code.index("self.layout = Layout("),
+                        code.index("self.view.settings().erase(TAKEN)"))
+        self.assertNotIn("pdf_pane_taken", ast.unparse(
+            [n for n in _tree("viewer.py").body if isinstance(n, ast.Assign)
+             and any(getattr(t, "id", "") == "_HANDED" for t in n.targets)
+             ][0]))
+
+    def test_w10_attach_has_no_wake_parameter(self):
+        args = [a.arg for a in self.VIEWER["attach"].args.args
+                + self.VIEWER["attach"].args.kwonlyargs]
+        self.assertNotIn("wake", args)
+
+
 class TestAdoptInPlace(unittest.TestCase):
     """C2 (design 2.1, 2.2, 2.3 of native opening), and the take-over that
     replaced C1's adoption in place (~/.claude-scratch/pdfpane/takeover/
@@ -6042,7 +6174,8 @@ class TestAdoptInPlace(unittest.TestCase):
         self.assertEqual(at, sorted(at))
         # Attach last, after the placement (_sleeps reads where it is).
         self.assertLess(code.index("view.close(closed)"),
-                        code.index("V.with_backend_for(path, go)"))
+                        code.index("V.with_backend_for(path, lambda: "
+                                   "attach_taken(new, password))"))
         for name in ("set_encoding", "read_back", "clear_undo_stack",
                      "blank", "set_name"):
             self.assertNotIn(name, _refs(self.PANE["take_over"]), name)
@@ -6097,11 +6230,24 @@ class TestAdoptInPlace(unittest.TestCase):
             "sheet.is_transient()", "pdf_pane_declined", "auto_open_pdfs",
             "view.buffer_id() in _wait_for_load",
             "len(V.buffer_views(view)) > 1", "view.is_dirty()",
-            "V.adoptable(view)", "V.find_view(window, name)",
-            "V.no_renderer_for(name)", "take_over(view, name)")]
+            "V.adoptable(view)",
+            "at == 'start' and (not os.path.isfile(name))",
+            "V.find_view(window, name)",
+            "at != 'start' or _in_front(view, window)",
+            "V.no_renderer_for(name)",
+            "take_over(view, name, restored=at == 'start')")]
         self.assertEqual(at, sorted(at))
         self.assertEqual(_code(self.PANE["open_natively"]).count(
             "claim(view, 'load')"), 1)
+        # M1 and M2 (the coldstart design 2.2, D1): the auto-open-off leave
+        # and the reported no-renderer leave decline the view before their
+        # return.
+        auto = code[code.index("auto_open_pdfs"):]
+        self.assertLess(auto.index("set('pdf_pane_declined', True)"),
+                        auto.index("return None"))
+        reported = code[code.index("V.report_no_backend(name)"):]
+        self.assertLess(reported.index("set('pdf_pane_declined', True)"),
+                        reported.index("return None"))
 
     def test_a_keyed_view_never_reaches_it(self):
         code = _code(self.PANE["PdfPaneListener.on_load"])
@@ -6126,10 +6272,11 @@ class TestAdoptInPlace(unittest.TestCase):
         self.assertIn("V._carried[new.id()] = carried", take)
 
     def test_failure_reads_live_never_is_valid(self):
-        for name in ("_adoption_failed", "take_over"):
+        for name in ("_adoption_failed", "attach_taken"):
             refs = _refs(self.PANE[name])
             self.assertIn("live", refs, name)
             self.assertNotIn("is_valid", refs, name)
+        self.assertNotIn("is_valid", _refs(self.PANE["take_over"]))
 
     def test_the_give_back_asks_the_widget_and_keeps_the_rule(self):
         code = _code(self.PANE["_give_back"])
@@ -8568,10 +8715,12 @@ class TestToolMap(unittest.TestCase):
         Revert: a reader back on V.backend()."""
         pane = _defs(_tree("pdfpane.py"))
         viewer = _defs(_tree("viewer.py"))
-        for name in ("unlock", "_ask", "take_over"):
+        for name in ("unlock", "_ask", "take_over", "attach_taken"):
             code = _code(pane[name])
-            self.assertIn("V.backend_for(path)", code, name)
-            self.assertIn("V.with_backend_for(path,", code, name)
+            if name != "take_over":     # R-START 2.4: its attach_taken reads
+                self.assertIn("V.backend_for(path)", code, name)
+            if name != "attach_taken":  # ... once take_over's wait is over
+                self.assertIn("V.with_backend_for(path,", code, name)
             self.assertNotIn("V.backend()", code, name)
         self.assertIn("V.no_renderer_for(name)",
                       _code(pane["claim"]))
