@@ -712,8 +712,11 @@ marked `[dev rig]`; the rest are yours. R40, the note panel, is answered
       mutool refused to write it; Save As writes it into a new file* after
       several seconds, the tab still dirty. *File ▸ Save* still shows
       Sublime's box (declared). A healthy PDF's ctrl+s saves as before.
-      And a read-only PDF with a highlight: tell me whether ctrl+s still
-      shows Sublime's *write-protected* box (unmeasured under quiet).
+      A read-only PDF WITH a highlight is refused before any save starts
+      (the status bar says why; no box can come). [dev rig] Only the
+      dot-only case is open: a read-only PDF, a highlight, *Discard*, then
+      ctrl+s -- does Sublime's *write-protected* box still come under quiet
+      (unmeasured; nothing is written either way)?
 - [ ] **A PDF that turned into a password PDF** (item P, his list 11). An
       open PDF tab with no unsaved mark; replace the file by a
       password-protected copy of it (`mutool clean -E aes-256 -U pw in.pdf
