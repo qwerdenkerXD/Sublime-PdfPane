@@ -680,7 +680,8 @@ def _sweep_one(folder, own=None, nt=None):
             ours = _ours(os.path.join(folder, entry), entry)
             if ours is None:
                 return False
-            plan.append(ours)
+            if ours is not _VANISHED:
+                plan.append(ours)
         for path, pages in plan:
             if pages is None:
                 _unlink_gone(path)
@@ -713,12 +714,24 @@ def _sweep_one(folder, own=None, nt=None):
     return True
 
 
+# _ours' answer for an entry gone since the folder was listed.
+_VANISHED = (None, None)
+
+
 def _ours(path, entry):
     """(path, None) for a script of ours, (path, [its pages]) for a tint or
     scan folder of ours holding only its pages, None for anything else -- a
-    link, a name we never write, a folder with a stranger in it."""
+    link, a name we never write, a folder with a stranger in it.
+
+    _VANISHED for an entry gone between the listing and its lstat: a worker
+    of the owner removing its script-*.js as its call ends (renderer's
+    _run_js). Nothing is left of it to keep the folder for, so it counts as
+    ours, with nothing to remove; read as a stranger, it kept the folder
+    and its owner.lock (class 3, 2026-12-09)."""
     try:
         st = os.lstat(path)
+    except FileNotFoundError:
+        return _VANISHED
     except OSError:
         return None
     if _SCRIPT_NAME.match(entry) and stat.S_ISREG(st.st_mode):

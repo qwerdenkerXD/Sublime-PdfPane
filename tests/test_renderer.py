@@ -2867,6 +2867,49 @@ print(len(pids), *outcome(pids[0]), flush=True)
             self.assertEqual(seen, [(lock, True, True, True)] if nt else [])
             self.assertEqual(self.left(), {}, nt)
 
+    def gone_after_listing(self, folder, script):
+        """os.listdir as the sweep sees it while a worker ends: `folder`
+        listed, then `script` removed -- by the worker's own unlink at its
+        call's end (_run_js) -- before the sweep's lstat reaches it."""
+        real = os.listdir
+
+        def listed_then_gone(path):
+            names = real(path)
+            if path == folder and os.path.exists(script):
+                os.unlink(script)
+            return names
+        os.listdir = listed_then_gone
+        self.addCleanup(setattr, os, "listdir", real)
+        return real
+
+    def test_a_script_removed_between_listing_and_lstat_counts_as_ours(self):
+        """Class 3 (2026-12-09): a worker removing its script-*.js after the
+        sweep listed the folder. The vanished entry is ours, with nothing
+        left to remove: the folder goes with its owner.lock -- the exit's
+        sweep (its own held lock) and a dead folder's alike. A stranger
+        beside it still keeps the folder."""
+        folder, held = renderer._hold_scratch(self.tmp)
+        self.addCleanup(held.close)
+        script = os.path.join(folder, "script-abcd1234.js")
+        open(script, "w").close()
+        real = self.gone_after_listing(folder, script)
+        self.assertTrue(renderer._sweep_one(folder, held))
+        self.assertTrue(held.closed)
+        self.assertFalse(os.path.exists(script))    # the fake did remove it
+        self.assertEqual(self.left(), {})
+        os.listdir = real
+        dead = self.dead_folder(entries=["script-abcd1234.js"])
+        self.gone_after_listing(dead, os.path.join(dead, "script-abcd1234.js"))
+        renderer.sweep_scratch(self.tmp)
+        self.assertEqual(self.left(), {})
+        os.listdir = real
+        kept = self.dead_folder("pdfpane-mutool-keptby00",
+                                entries=["script-abcd1234.js", "notes.txt"])
+        self.gone_after_listing(kept, os.path.join(kept, "script-abcd1234.js"))
+        renderer.sweep_scratch(self.tmp)
+        self.assertEqual(self.left(), {"pdfpane-mutool-keptby00": sorted([
+            renderer.SCRATCH_LOCK, "notes.txt"])})
+
     def test_a_live_folder_is_never_swept(self):
         folder, held = renderer._hold_scratch(self.tmp)
         self.addCleanup(held.close)

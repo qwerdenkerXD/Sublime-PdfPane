@@ -6542,6 +6542,14 @@ The rest of the class is green. Under a 12-core CPU burner capped at 64M, the da
   script, and 2 left the lock alone.
 
 
+**A script gone between listing and lstat (class 3, fixed 2026-12-09, branch `cleanup-1209`).** A worker of the owner
+removes its `script-*.js` as its call ends (`_run_js`'s `finally`). Should that fall between the sweep's listing of the
+folder and its `lstat` of the entry, `_ours` read the FileNotFoundError as a stranger, and the folder kept itself and
+its `owner.lock`. A vanished entry now counts as ours, with nothing to remove (`_VANISHED`); any other `lstat` error
+still keeps the folder. Row: `test_a_script_removed_between_listing_and_lstat_counts_as_ours` (the owner's sweep, a dead
+folder's, and a stranger beside the vanished script still keeping its folder), red on its revert (`_VANISHED` →
+`None`).
+
 **Review and rig (2026-11-23).** Review GOOD: forks before the drop, inside the own sweep and inside a dead folder's sweep leave nothing on the branch (master leaves owner.lock); a multi-process probe (up to 12 live workers sharing one temp, random delays, crashes, spawns) saw 0 live folders swept on branch and master, while a deliberately broken copy was caught 333/333; the flaky test under load 0/50 twice vs master 17/50; 7 reverts red. Rig (*Own lock on Windows (1822282)*, 4215 and 4213): 6 normal exits, 2 of them with a job in flight, leave nothing; a forced kill's folder is swept by the next start's first scratch job -- the Windows path did not regress.
 ## Counted time in every script: the outline walk under J10  *(built 2026-11-23, branch `forward-time`)*
 
