@@ -141,8 +141,10 @@ anyway (Recommended)".
   it: Discard, the reopen ask and the pick box by `if not`; ctrl+s's ask, an explicit action's ask (`disk_allows`) and
   the ask after a refused save pass `answer`; the link tests `is RETIRED` (its Cancel line); the SyncTeX error box and
   the tool's information box do nothing after theirs (test_wiring pins each caller's shape).
-- `shutdown` calls `host.stop_commands` over the generation's command classes (`core.plugins()`): each class's `run`
-  does nothing from then on and says STALE. A run already under way goes on to its box, and stops there.
+- At the unload, after `shutdown`, `pdfpane.plugin_unloaded` calls `viewer.stop_commands`: `host.stop_commands` over
+  the generation's command classes (`core.plugins()`), each class's `run` does nothing from then on and says STALE. A
+  run already under way goes on to its box, and stops there. Not at a start that raised (boot.py's `shutdown` there):
+  that was no reload.
 - STALE (host.py): "PdfPane was reloaded meanwhile, and Sublime still runs its old commands -- nothing changed;
   restart Sublime to use them again". Not K-8's "try again": after such a reload his key or menu reaches the old
   command again. A nested reload is always one started from Python, since Sublime's own wait for the box.
