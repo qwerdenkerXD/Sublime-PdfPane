@@ -6572,9 +6572,12 @@ The rest of the class is green. Under a 12-core CPU burner capped at 64M, the da
   script, and 2 left the lock alone.
 
 
-**A script gone between listing and lstat (class 3, fixed 2026-12-09, branch `cleanup-1209`).** A worker of the owner
-removes its `script-*.js` as its call ends (`_run_js`'s `finally`). Should that fall between the sweep's listing of the
-folder and its `lstat` of the entry, `_ours` read the FileNotFoundError as a stranger, and the folder kept itself and
+**An entry gone between listing and lstat (class 3, fixed 2026-12-09, branch `cleanup-1209`).** A worker of the owner
+removes its `script-*.js` as its call ends (`_run_js`'s `finally`), and a whole `scan-*` folder as its picture-scan
+job ends (`_rmtree`); both were seen vanishing at the top-level `lstat` in the amplified runs (the review's
+`~/.claude-scratch/pdfpane/cleanup-review-ev/amp-events.txt`: a `scan-*` folder in one run, a script in another).
+Should either fall between the sweep's listing of the folder and its `lstat` of the entry, `_ours` read the
+FileNotFoundError as a stranger, and the folder kept itself and
 its `owner.lock`. A vanished entry now counts as ours, with nothing to remove (`_VANISHED`); any other `lstat` error
 still keeps the folder. Row: `test_a_script_removed_between_listing_and_lstat_counts_as_ours` (the owner's sweep, a dead
 folder's, and a stranger beside the vanished script still keeping its folder), red on its revert (`_VANISHED` →
@@ -6584,7 +6587,15 @@ pages, never removed; checked before its name now, as the top level is), and the
 gone (`_rmdir_gone`). Rows `test_a_page_folder_removed_before_its_listing_counts_as_ours`,
 `test_a_page_removed_before_its_lstat_counts_as_ours`, `test_a_page_folder_already_gone_at_its_rmdir_counts_as_removed`,
 each red on its revert (the listing's `_VANISHED` → `None`; the page's `continue` → `return None`; `_rmdir_gone` →
-`os.rmdir`). It was the gate's occasional "route_default 6" (1 gate in 13): scroll_probe's child left
+`os.rmdir`). The promises under them, pinned after the review of 85cf627 (its reverts RA-RD, each red): a name made
+again at a vanished entry's path is never removed, a script or a page (`test_a_script_made_again_after_its_lstat_is_never_removed`,
+`test_a_page_made_again_after_its_lstat_is_never_removed`; RB the vanished script planned for unlink, RC the vanished
+page kept in the pages); only a page folder that is gone counts as removed at the sweep's rmdir -- one refilled first
+keeps its page and the lock (`test_only_a_page_folder_gone_counts_as_removed_at_its_rmdir`; RA `_rmdir_gone` catching
+every OSError); any lstat error but FileNotFoundError keeps the folder whole
+(`test_any_other_lstat_error_keeps_the_folder_whole`; RD every lstat OSError read as vanished). A script made again
+after its lstat survives the sweep, but its folder's `owner.lock` does not: on POSIX the lock is unlinked while held
+before the folder's rmdir (the own-lock rule), so the folder is left lock-less and the next sweep takes it. It was the gate's occasional "route_default 6" (1 gate in 13): scroll_probe's child left
 `pdfpane-mutool-*/owner.lock`. Not seen in 21 plain runs of route_default on master; with the window widened (a
 0.2 s sleep after the listing, evidence only, `~/.claude-scratch/pdfpane/cleanup-1209/evidence/amp.txt`) master left exactly
 that in 3 of 3 runs, the fix nothing in 3 of 3.
@@ -10020,8 +10031,8 @@ tests -- each with its one-line revert, red.
     unwritten (ctrl+z never); the declined ask's and actions' dialogs are not shown in that state. **D-P, 2.0 (his
     decision 2026-12-09: "D-P: for 2.0 we add support to add a password. I think this feature would fit there
     too"):** a route that keeps the marks -- hand a live tab's password failure to the locked kept-tab ask (`_kept` →
-    `say_locked` → the prompt, which keeps the mirror's marks, row 47) -- goes to 2.0 with password support (D21,
-    *His follow-ups*: "Adding and removing a PDF's password"). 1.0 ships the true line above.
+    `say_locked` → the prompt, which keeps the mirror's marks, row 47) -- goes to 2.0 with password support (*His
+    follow-ups*: "Adding and removing a PDF's password"). 1.0 ships the true line above.
 12. An action's reply in `changed` after any failed reload is `failed_line` (it was `disk_line`, "Reload reads it
     again").
 13. Internal, text unchanged and pinned: `tool_gone_line` (now from `tool_gone_parts`), `overwritten_mark_line`
@@ -11557,7 +11568,7 @@ day**: see *"A page mutool stops at no longer takes the document's text with it"
   PdfPane tab (no viewer, no titles, the application's scheme), because a viewer is
   attached only when a PDF opens and when the plugin loads. The fix is a viewer for a
   clone the moment it is made; *"Stage 1b, batch 1"*.
-- **Adding and removing a PDF's password** (D21; 2.0, with D-P beside it, his decision 2026-12-09: *Marks not
+- **Adding and removing a PDF's password** (2.0, with D-P beside it, his decision 2026-12-09: *Marks not
   known*, item 11). PdfPane reads encrypted PDFs but can neither
   encrypt nor decrypt one. Both are possible in principle (writing a copy with or
   without encryption); which tool versions do it is unmeasured.

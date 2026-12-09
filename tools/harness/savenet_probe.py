@@ -24860,8 +24860,9 @@ def _(arm):
 
 @row(1601, [("keep",), ("default",)])
 def _(mode):
-    """own_write_could_explain's date rule (PLAN 4615: /M moves only under
-    the default and "claim"). PdfPane's own edit of a note (t2) saved
+    """own_write_could_explain's date rule (PLAN, *The note panel's Enter: what
+    counts as the same note, and who changed it*, The rule, item 4: /M moves
+    only under the default and "claim"). PdfPane's own edit of a note (t2) saved
     "cannot tell", nothing of it landed, the panel open; then another
     program writes the very text PdfPane sent (`own_sent`) and moves /M,
     its author kept. "keep" with an author: PdfPane's write never moves

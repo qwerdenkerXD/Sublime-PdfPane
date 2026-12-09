@@ -2956,6 +2956,87 @@ print(len(pids), *outcome(pids[0]), flush=True)
         renderer.sweep_scratch(self.tmp)
         self.assertEqual(self.left(), {})
 
+    def made_again_after_lstat(self, path):
+        """os.lstat as the sweep meets it when `path` vanishes just before
+        its lstat and is made again (new bytes) just after."""
+        state = []
+
+        def gone_then_back(real, at, *args):
+            if at == path and not state:
+                state.append(1)
+                os.unlink(path)
+                try:
+                    return real(at, *args)
+                finally:
+                    with open(path, "w") as f:
+                        f.write("NEW")
+            return real(at, *args)
+        self.fake_os("lstat", gone_then_back)
+
+    def read_left(self, folder, entry):
+        """What `entry` in `folder` holds now, None when it is gone."""
+        try:
+            with open(os.path.join(folder, entry)) as f:
+                return f.read()
+        except FileNotFoundError:
+            return None
+
+    def test_a_script_made_again_after_its_lstat_is_never_removed(self):
+        """A vanished entry counts as ours with NOTHING to remove: a name
+        made again at its path is not the sweep's to take (review of
+        85cf627, its RB: the vanished script planned for unlink)."""
+        dead = self.dead_folder(entries=["script-abcd1234.js"])
+        self.made_again_after_lstat(os.path.join(dead, "script-abcd1234.js"))
+        renderer.sweep_scratch(self.tmp)
+        self.assertEqual(self.read_left(dead, "script-abcd1234.js"), "NEW")
+
+    def test_a_page_made_again_after_its_lstat_is_never_removed(self):
+        """The same for a page (its RC: the vanished page appended); the
+        page folder, no longer empty, keeps the dead folder and its lock."""
+        dead = self.dead_folder(entries=["tint-abcd1234/p1.png",
+                                         "tint-abcd1234/p2.png"])
+        self.made_again_after_lstat(
+            os.path.join(dead, "tint-abcd1234", "p1.png"))
+        renderer.sweep_scratch(self.tmp)
+        self.assertEqual(self.read_left(dead, "tint-abcd1234/p1.png"), "NEW")
+        self.assertTrue(os.path.exists(os.path.join(
+            dead, renderer.SCRATCH_LOCK)))
+
+    def test_only_a_page_folder_gone_counts_as_removed_at_its_rmdir(self):
+        """A page folder refilled before the sweep's rmdir (ENOTEMPTY) is
+        no removal: the sweep stops there, the page and the lock stay
+        (its RA: _rmdir_gone catching every OSError)."""
+        dead = self.dead_folder(entries=["tint-abcd1234/p1.png"])
+        tint = os.path.join(dead, "tint-abcd1234")
+
+        def refilled_first(real, path):
+            if path == tint and not os.path.exists(
+                    os.path.join(tint, "p9.png")):
+                with open(os.path.join(tint, "p9.png"), "w") as f:
+                    f.write("NEW")
+            return real(path)
+        self.fake_os("rmdir", refilled_first)
+        renderer.sweep_scratch(self.tmp)
+        self.assertEqual(self.read_left(dead, "tint-abcd1234/p9.png"), "NEW")
+        self.assertTrue(os.path.exists(os.path.join(
+            dead, renderer.SCRATCH_LOCK)))
+
+    def test_any_other_lstat_error_keeps_the_folder_whole(self):
+        """Only FileNotFoundError reads as vanished: any other lstat error
+        on an entry keeps the folder, its entries and its lock (its RD:
+        every lstat OSError read as _VANISHED)."""
+        dead = self.dead_folder(entries=["script-abcd1234.js"])
+        script = os.path.join(dead, "script-abcd1234.js")
+
+        def denied(real, path, *args):
+            if path == script:
+                raise PermissionError(13, "denied (the test)", path)
+            return real(path, *args)
+        self.fake_os("lstat", denied)
+        renderer.sweep_scratch(self.tmp)
+        self.assertEqual(sorted(os.listdir(dead)),
+                         sorted([renderer.SCRATCH_LOCK, "script-abcd1234.js"]))
+
     def test_a_live_folder_is_never_swept(self):
         folder, held = renderer._hold_scratch(self.tmp)
         self.addCleanup(held.close)

@@ -724,8 +724,10 @@ def _ours(path, entry):
     link, a name we never write, a folder with a stranger in it.
 
     _VANISHED for an entry gone between the listing and its lstat: a worker
-    of the owner removing its script-*.js as its call ends (renderer's
-    _run_js). Nothing is left of it to keep the folder for, so it counts as
+    of the owner removing its script-*.js as its call ends (_run_js), or a
+    whole scan-* folder as its picture-scan job ends (_rmtree; both seen
+    at the top level in the amplified runs). Nothing is left of it to keep
+    the folder for, so it counts as
     ours, with nothing to remove; read as a stranger, it kept the folder
     and its owner.lock (class 3, 2026-12-09). The same for a page folder a
     worker's _rmtree removes before its listing, and for a page gone before
