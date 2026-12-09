@@ -166,6 +166,31 @@ class TestWhatALateCallSays(unittest.TestCase):
         fake.later[2]()
         self.assertEqual((fake.said, asked), ([host.LATE], [1]))
 
+    def test_a_stopped_commands_run_does_nothing_and_says_stale(self):
+        """F2: Sublime keeps a Python-side reload's old command instances
+        (M2); stop_commands makes their class's run say STALE, once per
+        run, whatever it is handed, and run nothing of its own."""
+        host, fake = _load()
+        ran = []
+
+        class Text(object):
+            def __init__(self, view):
+                self.view = view
+
+            def run(self, edit, **args):
+                ran.append(args)
+
+        class Window(object):
+            def run(self, **args):
+                ran.append(args)
+        text, window = Text("a view"), Window()
+        host.stop_commands([Text, Window])
+        self.assertIsNone(text.run("an edit", event={"x": 1}))
+        window.run(path="b.pdf")
+        self.assertEqual((ran, fake.said), ([], [host.STALE] * 2))
+        self.assertTrue(host.STALE.startswith("PdfPane was reloaded "
+                                              "meanwhile"))
+
     def test_a_panels_answer_says_it_and_its_escape_does_not(self):
         host, fake = _load()
         window = _Window()

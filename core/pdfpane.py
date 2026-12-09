@@ -869,7 +869,7 @@ def reopen_asked(tab, window, acted):
                     views_named(tab, views, window)))
         if not V.pdfpane_modal(tab.buffer_id(), sublime.ok_cancel_dialog,
                                text, "Reopen"):
-            return              # his Cancel: a true not-now
+            return              # his Cancel (a true not-now), or RETIRED
         verdict, line = reopen_gate(tab, viewer, views, ask=True)
         if verdict in (REFUSED, SAME):
             return _say(line)
@@ -1141,7 +1141,7 @@ def consider_pick_box(record):
     # the count admits only claimed tabs, so it could never act; the
     # modal holds its own `about` buffer as every PdfPane modal does.
     if not V.pdfpane_modal(about, sublime.ok_cancel_dialog, text, ok):
-        return
+        return                  # Cancel, or RETIRED (a reload meanwhile)
     for job in counted:
         verdict, line = reopen_gate(job.tab, job.viewer, job.views,
                                     ask=True)
@@ -7694,7 +7694,8 @@ class PdfPaneDropPendingCommand(PdfPaneBase):
         if not V.pdfpane_modal(
                 self.tab().buffer_id(), sublime.ok_cancel_dialog,
                 history.discard_dialog(n), "Discard"):
-            return
+            return              # Cancel, or RETIRED: the new generation's
+            #                     Viewer holds the marks now (F2)
         viewer.drop_pending()
         sublime.status_message(history.discard_line(
             n, os.path.basename(viewer.path)))

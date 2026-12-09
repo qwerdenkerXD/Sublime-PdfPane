@@ -45,6 +45,16 @@ LATE = "PdfPane was reloaded meanwhile -- nothing changed; try again"
 #: And a note panel's Enter or Escape there: the text goes to the console.
 LATE_NOTE = ("PdfPane was reloaded meanwhile -- your note text is in the "
              "console; add it again")
+#: What a stopped generation's command says when Sublime still runs it, and
+#: what one of its boxes says when the reload came while it was up (F2).
+#: A plugin reload started from Python -- a reloader package's
+#: sublime_plugin.reload_plugin -- is followed by no create_*_commands:
+#: Sublime keeps the old command instances until it reloads PdfPane itself
+#: (M2, rig 2026-10-18, 5/5); and a reload that comes inside our box is
+#: always such a one, as Sublime's own reloads wait for the box (rig
+#: 2026-12-09, 4215 and 4213). A restart re-creates them.
+STALE = ("PdfPane was reloaded meanwhile, and Sublime still runs its old "
+         "commands -- nothing changed; restart Sublime to use them again")
 
 
 #: The last status message this generation posted -- (text, monotonic
@@ -93,6 +103,22 @@ def say_late(detail=None, line=LATE):
     """The K-8 line, on the status bar and, with `detail`, in the console."""
     print(line if detail is None else "%s -- %s" % (line, detail))
     _sublime.status_message(line)
+
+
+def _stale_run(*_args, **_kwargs):
+    """A stopped generation's command, run: nothing, and STALE said."""
+    say_late(line=STALE)
+
+
+def stop_commands(classes):
+    """Each command class of `classes`, of a generation that has stopped
+    (viewer.shutdown): its run does nothing from now on and says STALE.
+    The instances Sublime still holds after a reload started from Python
+    are of these classes, so their next run is this one; a run already
+    under way (a box of its still up) goes on, and stops at the box
+    (viewer.pdfpane_modal)."""
+    for cls in classes:
+        cls.run = _stale_run
 
 
 def _live(callback, late=None):

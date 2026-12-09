@@ -13460,10 +13460,14 @@ class Viewer:
         # for want of a preview: it is the one step between a press and a
         # browser opening at an address a document's author chose.
         window = self.view.window() or sublime.active_window()
-        if window is not None and not pdfpane_modal(
+        if window is not None:
+            opened = pdfpane_modal(
                 self.view.buffer_id(), sublime.ok_cancel_dialog,
-                "Open this link?\n\n%s" % uri, "Open"):
-            return self._set_sync_status("PdfPane: link not opened")
+                "Open this link?\n\n%s" % uri, "Open")
+            if opened is RETIRED:
+                return                  # reloaded meanwhile (F2)
+            if not opened:
+                return self._set_sync_status("PdfPane: link not opened")
         import webbrowser
         try:
             webbrowser.open(uri)
@@ -20725,26 +20729,54 @@ def pdfpane_modal(about_buffer, fn, *args, **kwargs):
     is the frame, and the `finally` releases, so a raise anywhere in the
     path -- the dialog, the answer's complete_on_disk or reload() -- cannot
     leave a modal out (V8-5). The return of the call is a release event
-    (F5)."""
+    (F5).
+
+    A plugin reload can come while the box is up (F2): a main-thread timer
+    runs inside it, and a reloader package reloads from one (rig
+    2026-12-09). Then this generation is retired when the box returns, and
+    its caller must not go on: the new generation holds the tab now. So no
+    `answer` is called, nothing is released or retried, and RETIRED is
+    returned, which every caller stops on (falsy, so `if not` stops too;
+    pinned). An answer that asked for something (OK) says STALE: nothing
+    was done, and Sublime still runs the old commands (host.STALE)."""
     answer = kwargs.pop("answer", None)
     reload_ask = kwargs.pop("reload_ask", False)
     ASKS.enter(about_buffer, reload_ask)
     try:
         hold_focus_lost(about_buffer)
         result = fn(*args, **kwargs)
+        if sublime.retired:
+            if result:
+                sublime.say_late(line=sublime.STALE)
+            return RETIRED
         if answer is not None:
             return answer(result)
         return result
     finally:
         ASKS.leave()
-        try:
-            release_asks()
-        except Exception:
-            traceback.print_exc()
-        # A box held back by this modal (R-BOX F10).
-        retry_boxes()
+        if not sublime.retired:
+            try:
+                release_asks()
+            except Exception:
+                traceback.print_exc()
+            # A box held back by this modal (R-BOX F10).
+            retry_boxes()
         if _UNLOADED[0] and not ASKS.modal_out():
             _restore_after_unload()
+
+
+class _Retired(object):
+    """pdfpane_modal's answer when this generation stopped while its box
+    was up: nothing goes on. Falsy, as a Cancel stops."""
+
+    def __bool__(self):
+        return False
+
+    def __repr__(self):
+        return "RETIRED"
+
+
+RETIRED = _Retired()
 
 
 # ---------------------------------------------- R-BOX: the information boxes
@@ -22172,11 +22204,17 @@ def shutdown():
     generation is retired (host.retired, G-1''): from here no timer, worker
     delivery or panel answer of it runs its code -- so the lines whose
     clears are its timers and answers go here too: the forward lines, then,
-    once the Viewers are closed, the sync lines (sync_erase_all)."""
+    once the Viewers are closed, the sync lines (sync_erase_all). And no
+    command of it: after a reload started from Python Sublime still runs
+    its instances, which say STALE from here (F2, stop_commands)."""
     findui = getattr(_package, "findui", None)
     if findui is not None:
         findui.release_all()
     sublime.retired = True
+    try:
+        sublime.stop_commands(_commands())
+    except Exception:
+        traceback.print_exc()
     # The forward lines still standing on .tex views: their clears never
     # run once retired.
     try:
@@ -22196,6 +22234,16 @@ def shutdown():
     except Exception:
         traceback.print_exc()
     save_places()
+
+
+def _commands():
+    """This generation's command classes (core.plugins(), its listeners
+    left out)."""
+    bases = tuple(getattr(sublime_plugin, name) for name in (
+        "ApplicationCommand", "WindowCommand", "TextCommand")
+        if hasattr(sublime_plugin, name))
+    return [cls for cls in _package.plugins().values()
+            if issubclass(cls, bases)]
 
 
 def sync_erase_all():

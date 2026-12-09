@@ -4060,10 +4060,12 @@ class TestHostIsTheOnlySublime(unittest.TestCase):
         # sublime's (its makers' belt says it too, G-1'').
         # And N5's two: window_status_message() for a window's
         # status_message, and last_posted(), which reads what it and
-        # __getattr__'s status_message recorded.
+        # __getattr__'s status_message recorded. And stop_commands(): a
+        # stopped generation's commands say STALE (F2), no name of
+        # sublime's either.
         self.assertEqual(public, ["last_posted", "say_late", "set_timeout",
                                   "set_timeout_async", "show_input_panel",
-                                  "show_quick_panel",
+                                  "show_quick_panel", "stop_commands",
                                   "window_status_message"])
         getter = _defs(tree)["__getattr__"]
         self.assertIn("getattr(_sublime, name)", _code(getter))
@@ -4901,6 +4903,105 @@ class TestTheDeclinedReloadRule(unittest.TestCase):
         self.assertIn("ASKS.enter(about_buffer, reload_ask)", helper)
         self.assertIn("finally:\n    ASKS.leave()", helper)
         self.assertIn("release_asks()", helper)
+
+    def test_every_caller_stops_when_its_box_outlived_the_generation(self):
+        """F2: a plugin reload can come while our box is up (a main-thread
+        timer runs inside it); then pdfpane_modal returns RETIRED before
+        any `answer`, and every caller stops on it. Each call is one of:
+        `answer=` given (never called once retired); the test of an
+        `if not ...:` whose body is a lone return (RETIRED is falsy); a
+        name assigned and tested `is RETIRED`, a lone return, at once; or
+        a box whose result is dropped, after which nothing of its function
+        runs but a bare return. A caller of any other shape fails here."""
+        helper = _code(self.VIEWER["pdfpane_modal"])
+        retired = helper.index("if sublime.retired:\n")
+        self.assertLess(helper.index("result = fn(*args, **kwargs)"),
+                        retired)
+        self.assertLess(retired, helper.index("return RETIRED"))
+        self.assertLess(helper.index("return RETIRED"),
+                        helper.index("return answer(result)"))
+        self.assertIn("if not sublime.retired:\n        try:\n"
+                      "            release_asks()", helper)
+        self.assertFalse(bool(self._retired_value()))
+
+        def lone_return(body):
+            return (len(body) == 1 and isinstance(body[0], ast.Return)
+                    and (body[0].value is None
+                         or isinstance(body[0].value, ast.Constant)))
+
+        def nothing_after(statement, parents):
+            node = statement
+            while not isinstance(node, (ast.FunctionDef,
+                                        ast.AsyncFunctionDef)):
+                parent = parents[node]
+                for field in ("body", "orelse", "finalbody"):
+                    block = getattr(parent, field, None)
+                    if isinstance(block, list) and node in block:
+                        rest = block[block.index(node) + 1:]
+                        if rest and not (lone_return(rest)
+                                         and rest[0].value is None):
+                            return False
+                node = parent
+            return True
+
+        shapes = []
+        for name in ["boot.py"] + _core_files():
+            tree = _tree(name)
+            parents = {child: node for node in ast.walk(tree)
+                       for child in ast.iter_child_nodes(node)}
+            for call in ast.walk(tree):
+                if not (isinstance(call, ast.Call) and ast.unparse(
+                        call.func).endswith("pdfpane_modal")):
+                    continue
+                where = parents[call]
+                while not isinstance(where, ast.stmt):
+                    where = parents[where]
+                if any(k.arg == "answer" for k in call.keywords):
+                    shape = "answer"
+                elif (isinstance(where, ast.If)
+                      and isinstance(where.test, ast.UnaryOp)
+                      and isinstance(where.test.op, ast.Not)
+                      and where.test.operand is call
+                      and lone_return(where.body)):
+                    shape = "if not"
+                elif isinstance(where, ast.Assign):
+                    block = next(getattr(parents[where], field)
+                                 for field in ("body", "orelse")
+                                 if where in getattr(parents[where], field,
+                                                     []))
+                    test = block[block.index(where) + 1]
+                    shape = ("is RETIRED" if isinstance(test, ast.If)
+                             and ast.unparse(test.test) == "%s is RETIRED"
+                             % ast.unparse(where.targets[0])
+                             and lone_return(test.body) else "other")
+                elif isinstance(where, ast.Expr) \
+                        and nothing_after(where, parents):
+                    shape = "dropped"
+                else:
+                    shape = "other"
+                shapes.append((name, shape, ast.unparse(call)[:60]))
+        self.assertEqual([s for s in shapes if s[1] == "other"], [])
+        # The callers, by shape: 9 in all (the instrument sees each kind).
+        self.assertEqual(sorted((n, k) for n, k, _c in shapes), sorted([
+            ("pdfpane.py", "if not"),       # the reopen ask
+            ("pdfpane.py", "if not"),       # the pick box
+            ("pdfpane.py", "answer"),       # ctrl+s's ask
+            ("pdfpane.py", "if not"),       # Discard
+            ("viewer.py", "answer"),        # an explicit action's ask
+            ("viewer.py", "is RETIRED"),    # the link
+            ("viewer.py", "dropped"),       # the SyncTeX error box
+            ("viewer.py", "dropped"),       # the tool's information box
+            ("viewer.py", "answer")]))      # the ask after a refused save
+
+    def _retired_value(self):
+        """RETIRED, built from viewer.py's own class (its __bool__)."""
+        cls = next(node for node in _tree("viewer.py").body
+                   if isinstance(node, ast.ClassDef)
+                   and node.name == "_Retired")
+        space = {}
+        exec(compile(ast.Module(body=[cls], type_ignores=[]), "viewer.py",
+                     "exec"), space)
+        return space["_Retired"]()
 
     def test_ctrl_s_s_ask_holds_no_save(self):
         """D14: pdf_pane_save_ask reaches no save -- no save, no

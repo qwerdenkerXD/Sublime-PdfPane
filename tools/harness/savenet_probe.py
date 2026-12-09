@@ -26082,6 +26082,99 @@ def _(route, order):
           and after == "", repr((kept, before, after)))
 
 
+# ------------------- a plugin reload inside a box of ours (F2, RV9957)
+
+def old_ctrl_s(view, old):
+    """ctrl+s after a reload started from Python: Sublime still runs the
+    stopped generation's command instance (M2, rig 2026-10-18), so the key
+    reaches `old`'s class -- the hooks are the new generation's."""
+    L.on_text_command(view, "pdf_pane_refuse_save", {})
+    in_command(old.PdfPaneRefuseSaveCommand(view).run, None)
+    L.on_post_text_command(view, "pdf_pane_refuse_save", {})
+    run_during()
+    sublime.drain()
+
+
+@row(1662, BOTH)
+def _(route, order):
+    """F2 (the plugin-reload review's 9957; rig-measured on 4215 and 4213,
+    ~/.claude-scratch/pdfpane/f2-modal, its timer arm): a plugin reload
+    nested inside Discard's box -- a main-thread timer runs inside our
+    modal, and a reloader package reloads from one -- answered Discard.
+    The old generation's code went on after the box: "discarded 1 unsaved
+    change(s)" while the new Viewer still held the op and the tab stayed
+    dirty. Then ctrl+s, which Sublime still sends to the old generation's
+    command after a reload started from Python (M2): "x.pdf is not open in
+    this tab -- your 1 mark is kept in it" beside a live Viewer (its
+    VIEWERS emptied at shutdown). Now pdfpane_modal answers RETIRED and
+    Discard stops, and a stopped generation's command does nothing: each
+    says STALE, once; the new Viewer keeps its op, the tab stays dirty, no
+    save line or reason is written; the new generation's ctrl+s (after a
+    restart) writes the op. Reverts: the retired branch in pdfpane_modal
+    off ("discarded" said); stop_commands off ("not open" said, its reason
+    written)."""
+    tag = "row 1662 Discard box (%s, %s)" % (route, order)
+    path = copy_of("discard box %s %s.pdf" % (route.replace("/", ""), order),
+                   SMALL)
+    saved_notes(path, ["alpha", "beta"])
+    view, viewer = open_tab(path)
+    annots_ready(viewer)
+    viewer.remove_annotation(record_of(viewer, "alpha"))
+    real = sublime.ok_cancel_dialog
+    asked = []
+
+    def dialog(*_a, **_k):
+        asked.append(_a[0] if _a else None)
+        reloaded(1662, route, order)
+        return True
+    sublime.ok_cancel_dialog = dialog
+    old = P
+    del STATUS[:]
+    try:
+        old.PdfPaneDropPendingCommand(view).run(None)
+    finally:
+        sublime.ok_cancel_dialog = real
+    laid = wait_for(lambda: V.for_view(view) is not None
+                    and V.for_view(view).layout is not None)
+    sublime.drain()
+    fresh = V.for_view(view)
+
+    def state():
+        return (len(ops(fresh)), view.is_dirty(), view.is_scratch(),
+                view.get_status("pdfpane_sync"),
+                view.get_status("pdfpane_save"),
+                view.settings().get("pdf_pane_save_reason"))
+    said = list(STATUS)
+    after_box = state()
+    del STATUS[:]
+    old_ctrl_s(view, old)
+    run_for(1500)
+    stale_said = list(STATUS)
+    after_stale = state() + (notes_in(path),)
+    del STATUS[:]
+    printed = console(lambda: ctrl_s(view))
+    run_for(1500)
+    final = (notes_in(path), len(ops(fresh)), view.is_dirty(),
+             view.get_status("pdfpane_save"))
+    stale = V.sublime.STALE
+    untouched = (1, True, False, "", "", None)
+    print("%s: asked %r; laid out again %r; said %r; (new pending, dirty, "
+          "scratch, sync, save line, reason) %r; the old ctrl+s said %r, "
+          "then %r; the new ctrl+s (notes, pending, dirty, save line) %r; "
+          "console %r" % (tag, len(asked), laid, said, after_box, stale_said,
+                          after_stale, final, printed[-300:]))
+    check("%s: after the box the old generation says STALE only; the new "
+          "Viewer keeps its op, the tab dirty" % tag,
+          len(asked) == 1 and laid and said == [stale]
+          and after_box == untouched, repr((said, after_box)))
+    check("%s: the old generation's ctrl+s says STALE only, writes "
+          "nothing" % tag,
+          stale_said == [stale]
+          and after_stale == untouched + (["alpha", "beta"],),
+          repr((stale_said, after_stale)))
+    check("%s: the new generation's ctrl+s writes the op" % tag,
+          final == (["beta"], 0, False, ""), repr(final))
+
 #: The command each key a line can name runs in a PdfPane tab.
 KEY_RUNS = {"ctrl+z": lambda: P.PdfPaneUndoMarkCommand,
             "ctrl+y": lambda: P.PdfPaneRedoMarkCommand}
