@@ -1063,3 +1063,10 @@ core/viewer.py:18869	marks_unknown	id.keyed	_kept_remedy.get	T	the keyed view, o
 core/viewer.py:18853	marks_unknown	settings.key	pdf_pane_path	T	pdf_pane_path names the keyed view, by design
 core/viewer.py:18840	password_now_remedy	settings.key	pdf_pane_path	T	pdf_pane_path names the keyed view, by design
 core/pdfpane.py:3523	PdfPaneListener._refuse_unrecognised	settings.key	pdf_pane_path	T	pdf_pane_path names the keyed view, by design: its refusal line lasts (nobox)
+# R-START (the coldstart design rev 2.1, branch coldstart-fix): the start's on_init, the leave marks, the take's mark.
+core/pdfpane.py:356	start_claims	timer.view	lambda view=view: claim(view, 'start')	N	the start's posted claim of a Sublime view of a PDF: claim checks live and _taken at run, and a clone of a keyed tab is refused by adoptable (live_keyed), a clone pair by the shared test
+core/pdfpane.py:374	carry_declined	settings.key	pdf_pane_declined	P	M3: each view of a declined buffer carries its own mark, copied to every clone at its activation (a clone has no custom setting at its birth); keyed views are skipped
+core/pdfpane.py:562	take_over	settings.key	pdf_pane_identity	B	document state on the keyed view: the new tab, alone on its new buffer, as Viewer._claim records it
+core/pdfpane.py:608	attach_taken	settings.key	pdf_pane_path	T	pdf_pane_path names the keyed view, by design: the taken tab (the take's new tab, a wake's or a rebuild's keyed view; the take's mark lives there, never on a clone)
+core/viewer.py:5828	Viewer._woken	viewer.bare.self.view	arg of _taken_attach	T	the wake reads the take's mark on the keyed view, where take_over set it (a clone's activation wakes the buffer's one Viewer)
+core/viewer.py:5832	Viewer._woken	viewer.bare.self.view	arg of taken	T	the wake re-attaches the keyed view by the take's rules (R-START 2.4), as its _kept attach does (#6, AS-1)
