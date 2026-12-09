@@ -3908,7 +3908,7 @@ class Place:
         # nothing has moved since (kept_landing), its x is the span's, not
         # pixels: a settle and a refit's restore ask shown_across again on
         # the layout they find (RQ6b's round 2); y stays the anchor's, as
-        # every reflow's. And the bar names its section (landing_holds;
+        # every reflow's. And the bar names its section (held_landing;
         # precise jumps §4.4). `_band_fresh`: kept_landing as keep_anchor
         # read it, before a reflow moves the view; restore_anchor consumes
         # it.
@@ -4292,7 +4292,7 @@ class Place:
         self.landed = None
         return None
 
-    def landing_holds(self):
+    def held_landing(self):
         """The landing the bar may name, or None -- pure (precise jumps
         B2: the bar is read on the poll's thread, where clearing would race
         the UI thread's writes) and against the poll's own `last_position`
@@ -5543,7 +5543,7 @@ class Viewer:
         # The document's own table of contents: (depth, title, page, spot),
         # page 1-based, spot (x, y) on it or None (precise jumps), in the
         # order the file lists them -- and where it cannot name the section,
-        # with the index section_at reads it by (R.OutlineGaps: a cut,
+        # with the index the bar and the titles read it by (R.OutlineGaps: a cut,
         # holes; outlines of damaged PDFs, B-3). ONE attribute, the pair
         # (precise jumps B13): the poll reads it on its own thread, and two
         # stores let it pair the entries of one read with the gaps of
@@ -10563,8 +10563,10 @@ class Viewer:
         return key
 
     def bar_section_index(self, place, page=None):
-        """The position of the entry the bar names for `place`, or None
-        (precise jumps §4): while a landing of ours holds, what it landed
+        """(position, pair): the position of the entry the bar names for
+        `place`, or None, and the outline pair it read -- once, so a caller
+        never pairs a position with another read's entries (precise jumps
+        §4, review F5): while a landing of ours holds, what it landed
         on -- an outline jump's entry (in the outline it was read from, and
         only an entry of the index: a page-1 hole's fallback page is never
         held), a link's or a forward search's point; else the section at
@@ -10576,22 +10578,26 @@ class Viewer:
         pair = self.outline_pair
         entries, gaps = pair
         if place is None or not entries:
-            return None
+            return None, pair
         if place.owed is not None:
-            return None if page is None else R.section_index(gaps, page + 1)
-        held = place.landing_holds()
+            return (None if page is None
+                    else R.section_index(gaps, page + 1)), pair
+        held = place.held_landing()
         if held is not None:
             kind = held.section[0]
             if kind == "entry":
                 _kind, at, read = held.section
                 if read is pair and at in self._indexed_positions(gaps):
-                    return at
+                    return at, pair
             else:
                 _kind, page, ykey = held.section
-                return R.section_index(gaps, page, ykey)
+                return R.section_index(gaps, page, ykey), pair
         if place.reading is None:
-            return None
-        return R.section_index(gaps, *place.reading)
+            return None, pair
+        # Above every entry (a document's top, before its first heading
+        # reaches the line): the first entry, his "Show the first section
+        # (Recommended)" (F2, 2026-12-09).
+        return R.section_index(gaps, *place.reading, first=True), pair
 
     def _indexed_positions(self, gaps):
         """The positions gaps.index holds, once per gaps object."""
@@ -10600,19 +10606,6 @@ class Viewer:
             memo = (gaps, frozenset(slot[2] for slot in gaps.index))
             self._indexed_memo = memo
         return memo[1]
-
-    def section_at(self, page):
-        """The outline entry naming a 0-based page's section, or None.
-
-        The outline's entries, read in destination order through the
-        derived index (OutlineGaps.index, sorted once per installed
-        outline): the last entry whose destination is at or before the
-        page -- a bisect, so the status line can ask eight times a second.
-        None where the walk shows the outline cannot say: at or past a cut,
-        inside a hole (outlines of damaged PDFs, B-3). Returns the (depth,
-        title, page) tuple as it was read.
-        """
-        return R.section_of(self.outline, self.outline_gaps, page + 1)
 
     # -- annotations the reader makes ---------------------------------
 
@@ -16468,8 +16461,7 @@ class Viewer:
         # order, on a line that only gets written when it changes.
         # The section at this view's reading point, or the landing it holds
         # (precise jumps §4: `place`, B16); None from a caller with no view.
-        at = self.bar_section_index(place, page)
-        entries = self.outline_pair[0]
+        at, (entries, _gaps) = self.bar_section_index(place, page)
         section = entries[at] if at is not None and at < len(entries) \
             else None
         if section is not None and section[1].strip():

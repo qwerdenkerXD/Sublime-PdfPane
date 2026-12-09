@@ -139,6 +139,24 @@ preview. `isInternal` ("#", file:#, file://#) is the one rule: a GoToR or Launch
 and jumps there (it says *that link goes to another file -- <name>*); a link to a page past the end or to a page
 object outside the page tree (pdfunite) says *that cross-reference does not resolve*, and so does its hover.
 
+**Behaviour changes beyond the jumps** (design §9). Decided by him: the bar's § follows the line a third down,
+inside a page too; after an outline jump it names the entry picked until he scrolls; ctrl+r opens on the bar's
+section; page titles where headings start name the first highest-ranking one with " (+N)"; and at a document's top,
+while the line a third down is above every entry, the bar names the FIRST entry, as master did -- his F2 answer
+(2026-12-09): "Show the first section (Recommended)" (ctrl+r opens on it there too). For him to confirm (mine):
+ctrl+r's open no longer moves the view, and a bare open + Escape writes nothing; GoToR/Launch links say "another
+file" and stay (were "Go to page 1" and a jump); other non-web schemes get their own line; `/URI (#page=N)` outline
+items are listed and jump (were skipped as web links), one past the last page becomes a hole (was skipped), and such
+a link says "does not resolve" (was a jump to the last page); a dangling `\ref`'s hover says "This cross-reference
+does not resolve" (was its raw `#nameddest=...`); links to a page object outside the page tree say "does not
+resolve" (were "Go to page 1" and a jump), and such named outline entries become holes; precise jumps scroll
+sideways on zoomed pages when the target is out of sight; the bottom() cap applies to precise landings only; the
+forward search holds its section in the bar, and -- a side effect of keeping its record at the place Sublime shows --
+a refit after a capped forward search (a band in the last screenful) puts the band back in sight across, which it
+did not before; holes end at the closing entry's point; a hole's closing page's title shows the page number alone
+(was naming its entry); a link to its page's very top takes the page-top jump; an explicit outline destination to
+page 1 lands at the page's top (no spot) until the outline's foreign-dest item lands.
+
 **Declared** (class 3): a figure taller than about a third of the view, linked without the caption package
 (hypcap), has its top cut -- hyperref then anchors the `\ref` at the caption; `\usepackage{caption}` moves the target
 to the figure's top (his A4 answer). An outline entry to a non-heading anchor may show a 1-3 pt sliver of the line

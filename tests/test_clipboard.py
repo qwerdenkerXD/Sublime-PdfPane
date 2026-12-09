@@ -1297,10 +1297,16 @@ class TestTheLinuxCopy(_Linux):
         """The SIGHUP arm, xclip's model only (the wl-copy model ignores
         SIGHUP, as the real one does): the copy is made from a child host
         in a group of its own, standing for Sublime's plugin host, and that
-        group -- never the test's -- is hung up. The server lives on."""
+        group -- never the test's -- is hung up. The server lives on.
+
+        The child puts SIGHUP back to its default first: a suite started
+        under nohup hands its children SIGHUP ignored, and the host then
+        never died (review F8; Sublime's plugin host has the default)."""
         tools = FakeTools(self)
         host = subprocess.Popen(
-            [sys.executable, "-c", "import sys, time; sys.path.insert(0, %r)"
+            [sys.executable, "-c", "import signal\n"
+             "signal.signal(signal.SIGHUP, signal.SIG_DFL)\n"
+             "import sys, time; sys.path.insert(0, %r)"
              "\nsys.path.insert(0, %r)\nimport clipboard_guard\n"
              "clipboard_guard.install()\nimport clipboard\n"
              "print(clipboard.XclipRoute().write(%r, None, None).kind, "

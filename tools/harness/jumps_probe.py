@@ -125,8 +125,8 @@ def bar_section(v, place=None):
     place.last_anchor = v.layout.anchor_from(place.to_layout(
         place.last_position[1]))
     place.read_visible()
-    at = v.bar_section_index(place)
-    return v.outline[at][1] if at is not None else None
+    at, (entries, _gaps) = v.bar_section_index(place)
+    return entries[at][1] if at is not None else None
 
 
 def expect_outline_top(v, e):
@@ -214,7 +214,7 @@ check("L6 ... a page the view holds keeps the reader's x", view.x == 0.0,
 
 # S1: the reading line moved down page 3 in 1 pt steps (page 1's top is the
 # document's: its line starts a third down, past Alpha). Revert: the bar by
-# section_at(page) (Gamma One A i throughout).
+# the page's last entry (Gamma One A i throughout).
 y_of = {x[1]: x[3][1] for x in v.outline}
 p.landed = None
 switches = []
@@ -234,7 +234,7 @@ check("S1 the bar's section switches as each heading reaches the line a "
       "third down", got[-len(want):] == want and exact, repr(switches))
 
 # S3: an outline jump with the next heading inside the top third: held.
-# Revert: drop the hold (landing_holds None).
+# Revert: drop the hold (held_landing None).
 e = outline_jump(v, "Alpha One")
 held = bar_section(v)
 view.y += 3.0
@@ -253,12 +253,12 @@ check("S4 the reading point alone: a link landing read back 1 px above "
       "still names its target", bar_section(v) == "Alpha One A",
       repr(bar_section(v)))
 
-# S13: landing_holds clears nothing. Revert: clear in the predicate.
+# S13: held_landing clears nothing. Revert: clear in the predicate.
 outline_jump(v, "Alpha One")
 view.y += 50.0
 p.last_position = view.viewport_position()
-gone = p.landing_holds()
-check("S13 a landing that no longer holds: landing_holds says None and "
+gone = p.held_landing()
+check("S13 a landing that no longer holds: held_landing says None and "
       "clears nothing", gone is None and p.landed is not None, repr(p.landed))
 
 # S15: a zoom after a jump keeps the section held, drops only the span.
@@ -338,7 +338,7 @@ items, (chosen, _f, start, previewed) = panels[-1]
 check("L12 ctrl+r's open does not move the view (on_highlight fired inside "
       "the call)", (top(v), p.destinations) == before, repr((before, top(v))))
 # S12: the start row is the bar's entry. Revert: today's nearest-page row.
-want_start = v.bar_section_index(p)
+want_start = v.bar_section_index(p)[0]
 check("S12 ctrl+r opens on the section the bar names", start == want_start
       and v.outline[start][1] == "Gamma One A i", repr((start, want_start)))
 # L7: preview and Enter on one y; Escape after a preview puts back; Back.
@@ -428,6 +428,66 @@ check("S14 a capped forward search names its band's section while held (a "
                                                    bar_section(v))))
 v._install_outline(old)
 
+# R23: a capped LINK landing's held point -- a link through _follow_link to
+# a line in the last screenful, a heading between the reading line and its
+# target. Revert: _follow_link's section=None.
+p.landed = None
+v.links_by_page[0] = [R.PageLink(0, (0, 0, 10, 10), 2, "#nameddest=x",
+                                 (None, 700.0), True)]
+v._follow_link(0, 0)
+sublime.drain()
+bar_section(v)
+late = (p.reading[1] + 700.0) / 2.0
+v._install_outline(old + [(1, "Late heading", 3, (None, late))])
+check("R23 a capped link landing names its target's section while held",
+      p.reading[1] < late < 700.0 and bar_section(v) == "Late heading",
+      repr((p.reading, late, bar_section(v))))
+v._install_outline(old)
+
+# R24: an outline jump held, then the outline reinstalled with an entry
+# inserted before it: the held position names another entry now, so the
+# bar reads its reading line. Revert: hold the position whatever pair.
+outline_jump(v, "Gamma One")
+held_at = entry(v, "Gamma One")[0]
+v._install_outline([(0, "Inserted", 1, (None, 400.0))] + list(old))
+now = bar_section(v)
+want = v.outline[R.section_index(v.outline_gaps, *p.reading)][1]
+check("R24 a reinstalled outline with an entry inserted while held: the "
+      "reading line's section, not the entry now at the held position",
+      now == want and now != v.outline[held_at][1],
+      repr((now, want, v.outline[held_at][1])))
+v._install_outline(old)
+
+# R25: the reading line inside a page's header chrome counts none of that
+# page's entries, a page-top entry included. Revert: _read_point clamps
+# y at 0 (the page's top entry named from inside its header).
+v._install_outline(old + [(0, "Top of 3", 3, None)])
+p.landed = None
+view.y = v.layout.offsets()[2] + v.layout.chrome / 2.0 \
+    - p.viewport_extent()[1] / 3.0 - p.BAND_SLACK
+check("R25 the reading line in page 3's header chrome: page 2's section, "
+      "not page 3's top entry", bar_section(v) == "Beta One"
+      and p.reading[0] == 3 and p.reading[1] < 0,
+      repr((bar_section(v), p.reading)))
+v._install_outline(old)
+
+# F2: above every entry (a document's top, before its first heading reaches
+# the line a third down) the bar names the first entry -- his "Show the
+# first section (Recommended)", as master did; ctrl+r opens on it. Revert:
+# section_index's `first` ignored.
+late_start = [(0, "First", 2, (None, 300.0)), (0, "Second", 3, None)]
+v._install_outline(late_start)
+p.landed = None
+view.y = 0.0
+first_named = bar_section(v)
+P.PdfPaneOutlineCommand(view).run(None)
+items, (chosen, _f, start, previewed) = panels[-1]
+chosen(-1)
+sublime.drain()
+check("F2 above every entry the bar names the first; ctrl+r opens on it",
+      first_named == "First" and start == 0, repr((first_named, start)))
+v._install_outline(old)
+
 # S6: ties (verify.pdf front.0 / title.1 at 126.795): Enter on the first.
 # Revert: hold by point, not entry.
 P.sublime.show_quick_panel = firing_panel
@@ -502,8 +562,12 @@ clone.y = v.layout.page_top(2) + 400.0
 cp.last_position = clone.viewport_position()
 tab_name = bar_section(v)
 clone_name = bar_section(v, cp)
+# The clone's line a third down its own view lands in page 3's last section;
+# the tab's, at its top, in page 1's. Revert (R26): the clone reads no
+# point of its own.
 check("S16 the clone and the tab each name their own section",
-      clone_name != tab_name, repr((clone_name, tab_name)))
+      clone_name == "Gamma One A i" and tab_name == "Alpha One",
+      repr((clone_name, tab_name)))
 
 # L11: a page the reload removed: the page-top jump, no spot. Revert: the
 # spot applied after clamping.

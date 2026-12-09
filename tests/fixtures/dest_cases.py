@@ -158,6 +158,9 @@ def foreign(path):
         ("explicit-page2", "/Dest [7 0 R /XYZ 72 600 null]"),
         ("named-foreign", "/Dest (nf)"),
         ("named-page0", "/Dest (n0)"),
+        # The same name again after a different one: the cached verdict is
+        # the name's own (review R11b).
+        ("named-foreign-again", "/Dest (nf)"),
         ("explicit-foreign-direct-dict", "/Dest [<< /Type /Page >> /Fit]"),
         ("explicit-int0", "/Dest [0 /Fit]"),
     ]

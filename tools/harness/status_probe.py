@@ -39,6 +39,17 @@ def check(label, ok, detail=""):
     if not ok:
         FAIL.append(label)
 
+def bar_names(v, page):
+    """The section the bar's own lookup (Viewer.bar_section_index) names
+    with its reading line at the end of the 0-based `page`: the page-level
+    answer, through the real path (precise jumps review F6)."""
+    place = v.tab_place
+    place.landed = None
+    place.reading = (page + 1, float("inf"))
+    at, (entries, _gaps) = v.bar_section_index(place)
+    return entries[at] if at is not None else None
+
+
 
 class Box:
     def __init__(self):
@@ -449,14 +460,14 @@ check("it is idempotent",
 
 # The bisect the status line runs eight times a second.
 check("a page before the first entry is in no section",
-      toc.section_at(0) is not None and toc.section_at(0)[1] == "Introduction",
-      repr(toc.section_at(0)))
+      bar_names(toc, 0) is not None and bar_names(toc, 0)[1] == "Introduction",
+      repr(bar_names(toc, 0)))
 check("page 6 is inside the subsection that starts there",
-      toc.section_at(5)[1].startswith("Convergence"),
-      repr(toc.section_at(5)))
+      bar_names(toc, 5)[1].startswith("Convergence"),
+      repr(bar_names(toc, 5)))
 check("page 7 is still in it -- the last entry AT OR BEFORE",
-      toc.section_at(6)[1].startswith("Convergence"))
-check("and page 9 has moved on", toc.section_at(8)[1] == "Results")
+      bar_names(toc, 6)[1].startswith("Convergence"))
+check("and page 9 has moved on", bar_names(toc, 8)[1] == "Results")
 
 toc.view.y = toc.layout.page_top(5)
 toc.poll()                  # current_page() reads the range poll() caches

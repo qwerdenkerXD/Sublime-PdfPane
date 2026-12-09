@@ -45,6 +45,17 @@ def check(label, ok, detail=""):
     if not ok:
         FAIL.append(label)
 
+def bar_names(v, page):
+    """The section the bar's own lookup (Viewer.bar_section_index) names
+    with its reading line at the end of the 0-based `page`: the page-level
+    answer, through the real path (precise jumps review F6)."""
+    place = v.tab_place
+    place.landed = None
+    place.reading = (page + 1, float("inf"))
+    at, (entries, _gaps) = v.bar_section_index(place)
+    return entries[at] if at is not None else None
+
+
 
 class Counted:
     """The real MuPDF backend, geometry_outline on its class (the primary
@@ -164,9 +175,9 @@ try:
     check("ot4 ... and picking it goes to page 1",
           v.tab_place.current_page() == 0, repr(v.tab_place.current_page()))
     check("ot4 ... while p.1 names \"one\", pp.2-3 nothing",
-          [(v.section_at(p) or (0, None))[1] for p in range(5)]
+          [(bar_names(v, p) or (0, None))[1] for p in range(5)]
           == ["one", None, None, "four", "five"],
-          repr([v.section_at(p) for p in range(5)]))
+          repr([bar_names(v, p) for p in range(5)]))
 
     # ------------------------------------------------------------- ot7
     # A cut with a prefix: the prefix's rows, then the row that says so;
@@ -257,7 +268,7 @@ try:
     cut = gaps._replace(cut_from=3, why="breaks")
     changed = v._install_outline(list(entries), cut)
     check("ot8 ... the same entries with other gaps: installed",
-          changed and v.outline_gaps is cut and v.section_at(2) is None,
+          changed and v.outline_gaps is cut and bar_names(v, 2) is None,
           repr((changed, v.outline_gaps)))
 
     # ------------------------------------------------------------ ot10
@@ -276,11 +287,11 @@ try:
         v._install_outline([(0, "B", 9), (0, "A", 2)])
         installed = len(sorts)
         for page in range(60):
-            v.section_at(page)
+            bar_names(v, page)
         asked = len(sorts) - installed
     finally:
         del R.sorted
-    check("ot11 the index: one sort per install, none per section_at",
+    check("ot11 the index: one sort per install, none per bar lookup",
           (installed, asked) == (1, 0), repr((installed, asked)))
 finally:
     P.sublime.show_quick_panel = real_panel

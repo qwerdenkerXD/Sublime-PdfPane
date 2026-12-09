@@ -4079,7 +4079,10 @@ _OUTLINE_WALK_JS = _DEST_JS + r"""
 function walkOutline(d, budget) {
 	var spent = stopwatch();
 	var cut = false;
-	var nPages = Infinity;               // a page past it is no page
+	/* A page past it is no page. Guarded: load-bearing for test_renderer's
+	 * p6 fakes (slowDoc, quickDoc), docs with no countPages -- without the
+	 * try their walk throws and the budget rows lose their outline. */
+	var nPages = Infinity;
 	try { nPages = d.countPages(); } catch (e) { }
 	function outlineForeign(u) { return namedForeign(d, u); }
 	function outlineItems(items, depth) {
@@ -6427,7 +6430,7 @@ class OutlineGaps(collections.namedtuple(
       * prefix_items -- some O line preceded the cut;
       * printed -- the walk printed any O line at all ("this PDF has no
         outline" only when it did not);
-      * index -- (page, ykey, position, best) over the entries section_at
+      * index -- (page, ykey, position, best) over the entries the bar
         may name, sorted by (page, ykey), stably: ykey the entry's y, 0.0
         without one (it sits at its page's top); best the running maximum
         of position over the same page's entries so far, so the last slot
@@ -6498,17 +6501,21 @@ def withheld(gaps, page, y):
     return False
 
 
-def section_index(gaps, page, y=_INF):
+def section_index(gaps, page, y=_INF, first=False):
     """The position of the entry naming the 1-based point (page, y), or None
     (design rev 2.1 §4.2): withheld by the cut or a hole, none; else the
     last index slot at or above the point -- its `best`, the outline-last
     entry of that slot's page at or above the point. A bisect: the status
     line asks eight times a second. y = inf: the page as a whole (today's
-    page-level answer)."""
+    page-level answer). `first`: a point above every entry names the first
+    one by destination -- the bar's rule at a document's top (his F2 answer
+    2026-12-09, "Show the first section (Recommended)", as master did)."""
     if withheld(gaps, page, y):
         return None
     lo = bisect.bisect_right(gaps.index, (page, y, _INF))
-    return gaps.index[lo - 1][3] if lo else None
+    if lo:
+        return gaps.index[lo - 1][3]
+    return gaps.index[0][2] if first and gaps.index else None
 
 
 def section_of(entries, gaps, page, y=_INF):

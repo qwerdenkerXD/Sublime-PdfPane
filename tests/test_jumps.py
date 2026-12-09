@@ -161,14 +161,17 @@ class TestTheReads(unittest.TestCase):
         ones (explicit, named, [0 /Fit]) go to page 0; the leading JS link
         shifts nothing; on the /Rotate 90 page the foreign one has none,
         the real one page 0. Revert: destOf's foreign() answers False (the
-        explicit ones say "Go to page 1" again)."""
+        explicit ones say "Go to page 1" again). R11b: the foreign name again
+        after the page-0 name answers its own cached verdict. Revert:
+        namedForeign answers the last verdict it computed."""
         for backend in self.each():
             got = [(l.page, l.target, l.internal)
                    for l in backend.links(self.cases["foreign"])]
             self.assertEqual(got, [
                 (0, None, True), (0, None, True), (0, 0, True), (0, 2, True),
-                (0, None, True), (0, 0, True), (0, None, True), (0, 0, True),
-                (3, None, True), (3, 0, True)])
+                (0, None, True), (0, 0, True), (0, None, True),
+                (0, None, True), (0, 0, True), (3, None, True),
+                (3, 0, True)])
 
     def test_j8c_foreign_page_objects_in_the_outline(self):
         """J8c: foreign.pdf's outline: the named foreign item is a hole; the

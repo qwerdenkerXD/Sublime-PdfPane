@@ -1521,7 +1521,8 @@ PLAN, *Precise jumps*. The headless half is tests/test_jumps.py and tools/harnes
 - [ ] **Back and Forward**: a TOC link, then Back, then Forward. **Looks like:** Back returns exactly to the TOC,
       Forward to the landing.
 - [ ] **The bar while reading**: scroll slowly down outline.pdf page 3. **Looks like:** the § switches as each
-      heading passes the line a third down; right after an outline jump it names the entry picked until you scroll.
+      heading passes the line a third down; right after an outline jump it names the entry picked until you scroll; at
+      the document's top, before the first heading reaches that line, it names the first entry (his F2 answer).
 - [ ] **The last entry**: ctrl+r to the last entry of a real document. **Looks like:** the view ends at the
       document's end; the bar names the entry picked; a little scroll and it names what is at the reading line.
 - [ ] **Sideways**: zoom ~250 %, the page's right half, a jump. **Looks like:** the view scrolls sideways only when

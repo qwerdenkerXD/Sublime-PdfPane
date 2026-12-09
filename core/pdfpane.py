@@ -8809,8 +8809,8 @@ class PdfPaneOutlineCommand(PdfPaneBase):
         # his.
         place = viewer.place(self.view)
         here = place.current_page()
-        start = viewer.bar_section_index(place)
-        if start is None or not 0 <= start < len(entries):
+        start, (read, _gaps) = viewer.bar_section_index(place)
+        if start is None or read is not entries:
             start = min(range(len(entries)),
                         key=lambda i: abs(entries[i][2] - 1 - here))
 
