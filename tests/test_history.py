@@ -259,6 +259,31 @@ class H1Steps(unittest.TestCase):
         self.assertEqual(h.at, 1)
         self.assertEqual(h.table["o:0:5"].effect(), "remove")
 
+    def test_a_discard_refused_whole_names_the_unknown(self):
+        """The review of 2fcb643, F8: a Discard refused whole because the
+        marks are not known names that refusal -- never another mark's own
+        cause, which did not stop the step. Revert: refusal_to_say taking
+        the first refused mark."""
+        h = History()
+        h.track_file_mark("o:0:5", item("Text", contents="x", obj=5), "x")
+        h.act("remove", [("o:0:5", read_t("x"), GONE)])
+        h.track_file_mark("o:0:6", item("Text", contents="y", obj=6), "y")
+        h.act("remove", [("o:0:6", read_t("y"), GONE)])
+        h.discard()
+        # The first mark changed since (its own cause), the second unknown.
+        h.table["o:0:5"].shown = read_t("x changed")
+        unknown = H.Unknown("3", "PdfPane: n.pdf's marks are still being "
+                            "read", wait="in a moment")
+        facts = Facts()
+        facts.unverified = unknown
+        move = h.judge(h.plan(UNDO), facts)
+        causes = {mid: r.cause for mid, r in move.refused.items()}
+        self.assertEqual(causes, {"o:0:5": "changed since",
+                                  "o:0:6": "unknown"})
+        self.assertFalse(h.commit(move))
+        mid, refusal = h.refusal_to_say(move)
+        self.assertEqual((mid, refusal.cause), ("o:0:6", "unknown"))
+
     def test_unknown_line_every_shape(self):
         """unverified-design 3: unknown_line is the one builder -- held and
         not held, each act, a remedy only where given (undo_remedy apart

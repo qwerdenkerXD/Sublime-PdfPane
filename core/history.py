@@ -612,6 +612,18 @@ class History:
         key = (e.mid, effect_of(e.file, to), json.dumps(to, sort_keys=True))
         return key in self.sent_unsure
 
+    def refusal_to_say(self, move):
+        """(mid, Refusal) a refused move's line names: an Unknown first --
+        a Discard refused whole for marks not known says so, never another
+        mark's own cause (the review of 2fcb643, F8) -- else the first
+        refused mark in the step's order."""
+        refused = [(m, move.refused[m]) for m, _s, _t in move.changes
+                   if m in move.refused]
+        for mid, refusal in refused:
+            if refusal.cause == "unknown":
+                return mid, refusal
+        return refused[0]
+
     def commit(self, move):
         """Apply a judged move. A single-mark step moves only when nothing
         refused it; a discard step moves per mark (1.4.3): the marks that

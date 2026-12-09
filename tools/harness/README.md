@@ -593,6 +593,12 @@ job in flight — that is how the links race above was reproduced.
   argument pinned), no box, the line lasting, the dot kept; a healthy
   save saves; and each refusal a ctrl+s can meet (C-8, C-9, G4 held and
   at the T-child, N9, I1) leaves its lasting line.
+  Rows 12122-12131 are the review of 2fcb643's: a kept tab's tool remedy
+  ending in Reload (12122), a stuck tab (12123), an own-text remedy off
+  ctrl+z (12124), R3a/R3b's outline halves (12125, 12126), item P after
+  a later change (12127), ctrl+z in a clone of a kept tab (12128), C-9's
+  name across a refresh (12129), known_gone_tool's WSL half (12130) and
+  C-9's line never a Save As target's (12131).
 
   Rows 9201, 9203-9210, 9302-9304 and 9306 are which annotations are
   marks and the locks the file sets (docs/PLAN.md "Which annotations are

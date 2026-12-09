@@ -693,7 +693,7 @@ marked `[dev rig]`; the rest are yours. R40, the note panel, is answered
       `triage-fix`, row 12081). A saved note's panel open, text typed,
       *PdfPane: Reload*, then Enter at once (within ~100 ms, before the marks
       are read again); then Enter again a few seconds later. **Looks like:**
-      the first Enter: the bar says *<name> has not finished loading --
+      the first Enter: the bar says *<name>'s marks are still being read --
       press Enter again in a moment*, and the panel comes back holding your
       text, the caret at its end; the second writes the edit (*note written
       -- ctrl+s to keep it*). Never *that note was removed or hidden*.
@@ -712,6 +712,8 @@ marked `[dev rig]`; the rest are yours. R40, the note panel, is answered
       mutool refused to write it; Save As writes it into a new file* after
       several seconds, the tab still dirty. *File ▸ Save* still shows
       Sublime's box (declared). A healthy PDF's ctrl+s saves as before.
+      And a read-only PDF with a highlight: tell me whether ctrl+s still
+      shows Sublime's *write-protected* box (unmeasured under quiet).
 - [ ] **A PDF that turned into a password PDF** (item P, his list 11). An
       open PDF tab with no unsaved mark; replace the file by a
       password-protected copy of it (`mutool clean -E aes-256 -U pw in.pdf

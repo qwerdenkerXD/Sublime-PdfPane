@@ -33262,9 +33262,10 @@ def _():
     # kept line and row 13 name the tool's act remedy (Reload with it gone
     # fails again), twice: after a Reload with the tool still gone, a new
     # Viewer whose tool_gone a second failure never sets (a launch posts
-    # only a change), found by known_gone_tool. ctrl+z: no remedy (the
-    # reopen drops the undo history). Revert: known_gone_tool asking only
-    # the Viewer's tool_gone.
+    # only a change), found by known_gone_tool. The remedy ends in PdfPane:
+    # Reload, which keeps the tab, so ctrl+z names it too. Reverts:
+    # known_gone_tool asking only the Viewer's tool_gone; the kept branch
+    # without then=RELOAD_COMMAND (the reopen named).
     reset()
     saved = V._backend, V._backend_error
     try:
@@ -33281,8 +33282,10 @@ def _():
         wait_for(lambda: V.for_view(heir) is None and err(heir), 15)
         run_for(800)
         name = os.path.basename(path)
+        # The kept tab's remedy ends in PdfPane: Reload: the reopen refuses
+        # a tab with no Viewer (the review of 2fcb643, F1; 77001, 77014).
         act = ("set the new one (PdfPane: Choose the tools…), then PdfPane: "
-               "Reopen with the tool now set")
+               "Reload")
         first = (err(heir), mk_state(heir, None))
         entered = mk_enter("typed 13 tool")
         ran, undone = mk_undo(heir)
@@ -33298,12 +33301,13 @@ def _():
     fact = "PdfPane: %s is not open in this tab" % name
     kept = "PdfPane: could not open %s -- %s" % (name, act)
     check("row 12111: a kept tab whose tool is gone -- its line and row "
-          "13 name the tool's remedy, after a second Reload too; ctrl+z: "
-          "no remedy [revert: known_gone_tool asking only tool_gone]",
+          "13 name the tool's remedy, ending in PdfPane: Reload, after a "
+          "second Reload too; ctrl+z names it too [reverts: known_gone_tool "
+          "asking only tool_gone; the reopen named]",
           first == (kept, "13")
           and entered[0] == ["%s -- your text is in the console; %s"
                              % (fact, act)]
-          and ran and undone == [fact + " -- not undone"]
+          and ran and undone == ["%s -- not undone; %s" % (fact, act)]
           and second == (kept, "%s -- your text is in the console; %s"
                          % (fact, act)),
           repr((first, entered[0], undone, second)))
@@ -33649,6 +33653,304 @@ def _(case):
           "removed]" % case,
           said == want and len(BOXES) == boxes and unwritten(view) == 1
           and read(path) == before, repr((said, BOXES[boxes:])))
+
+
+@row(12122)
+def _():
+    # The reviewer's 77001 / 77014 (the review of 2fcb643, F1): the kept
+    # tab whose pinned tool is gone names PdfPane: Reload, never the reopen
+    # (which refuses a tab with no Viewer: "not open in this tab"); and the
+    # remedy works -- the tool there again, Reload in the kept tab opens
+    # it. Revert: the kept branch without then=RELOAD_COMMAND.
+    reset()
+    saved = V._backend, V._backend_error
+    try:
+        stand_in, backend = rv_standin("pinned")
+        V._backend, V._backend_error = backend, None
+        path = copy_of("r f1 tool.pdf", SMALL)
+        saved_notes(path, ["N"])
+        view, viewer = mk_saved_addition(path)
+        heir = clone(view)
+        keep = stand_in + ".kept"
+        shutil.copy2(stand_in, keep)
+        os.unlink(stand_in)
+        rv_console(lambda: (close(view), sublime.drain()))
+        wait_for(lambda: V.for_view(heir) is None and err(heir), 15)
+        run_for(800)
+        kept = err(heir)
+        os.rename(keep, stand_in)          # the tool there again
+        rv_console(lambda: (P.PdfPaneReloadCommand(heir).run(None),
+                            sublime.drain()))
+        opened = wait_for(lambda: V.for_view(heir) is not None
+                          and V.for_view(heir).layout is not None, 15)
+    finally:
+        V._backend, V._backend_error = saved
+        V.settings().erase("mutool_path")
+    check("row 12122: the kept tab names PdfPane: Reload, not the reopen, "
+          "and Reload opens it once the tool is there [revert: the reopen "
+          "named]",
+          kept.endswith("then PdfPane: Reload") and "Reopen" not in kept
+          and opened, repr((kept, opened)))
+
+
+@row(12123)
+def _():
+    # The reviewer's 77013 (F2): a STUCK tab (a plugin reload in a save's
+    # gap, row 266's route): ctrl+z is enabled (keyed, no Viewer), and it
+    # names no remedy -- PdfPane: Reload does nothing there, the bar's S-6
+    # line says what does. Revert: the stuck check removed (row 13's
+    # "Reload tries again").
+    reset()
+    path = copy_of("thesis.pdf")
+    view, viewer = open_tab(path)
+    mark(viewer)
+    gap_reloaded(266, view, "vouched", "314")
+    stuck = V.stuck(view)
+    try:
+        state = mk_state(view, None) if V.for_view(view) is None else "viewer"
+        ran, undone = mk_undo(view)
+    finally:
+        the_late_post(view)
+        unstick(view)
+    check("row 12123: ctrl+z on a stuck tab: \"not open in this tab -- not "
+          "undone\", no remedy [revert: the stuck check removed]",
+          stuck and state == "13s" and ran
+          and undone == ["PdfPane: thesis.pdf is not open in this tab -- "
+                         "not undone"], repr((stuck, state, undone)))
+
+
+@row(12124)
+def _():
+    # F6: a kept tab whose load failed with PdfPane's own sentence (a
+    # remedy that opens another tab: "copy the PDF somewhere local"):
+    # Enter names it, ctrl+z does not (it would drop the undo history).
+    # Revert: the own-text remedy kept as keeping the tab (keeps=True).
+    reset()
+    own = "it is on a network share -- copy the PDF somewhere local"
+    path = copy_of("r f6.pdf", SMALL)
+    saved_notes(path, ["N"])
+    view, viewer = mk_saved_addition(path)
+    heir = clone(view)
+    open_note(view, viewer, record_of(viewer, "N"))
+
+    def said(pdf, password=None, **counted):
+        raise R.Said(own)
+    BACKEND.geometry = said
+    try:
+        console(lambda: (close(view), sublime.drain()))
+        wait_for(lambda: V.for_view(heir) is None and err(heir), 15)
+        run_for(800)
+    finally:
+        BACKEND.__dict__.pop("geometry", None)
+    name = os.path.basename(path)
+    fact = "PdfPane: %s is not open in this tab" % name
+    entered = mk_enter("typed f6")
+    ran, undone = mk_undo(heir)
+    check("row 12124: a kept tab's own remedy: Enter names it, ctrl+z not "
+          "[revert: keeps=True]",
+          err(heir) == "PdfPane: could not open %s -- %s" % (name, own)
+          and entered[0] == ["%s -- your text is in the console; %s"
+                             % (fact, own)]
+          and ran and undone == [fact + " -- not undone"],
+          repr((err(heir), entered[0], undone)))
+
+
+def mk_kinds(viewer):
+    return {kind: (getattr(viewer, "%s_state" % kind),
+                   bool(getattr(viewer, "_%s_want" % kind)),
+                   kind in viewer.rearm)
+            for kind in ("links", "annots", "outline")}
+
+
+@row(12125)
+def _():
+    # The reviewer's 77005 (R3a for links and the outline): a tab carried
+    # as `changed`: no kind left "reading" with no read coming; Reload
+    # reads them. Revert: start_outline's R3a check removed.
+    reset()
+    path = copy_of("r r3a kinds.pdf", SMALL)
+    saved_notes(path, ["N"])
+    view, viewer = mk_saved_addition(path)
+    mark(viewer)
+    rewritten(path)
+    tick(viewer)
+    run_for(300)
+    viewer = plugin_reloaded(view)
+    run_for(1500)
+    closed = mk_kinds(viewer)
+    reload_tab(view)
+    wait_for(lambda: viewer.marks_verified, 20)
+    run_for(1500)
+    wait_for(lambda: viewer.outline_state != "reading", 20)
+    after = mk_kinds(viewer)
+    check("row 12125: carried `changed`: no kind \"reading\" while the "
+          "reads are closed; Reload reads links and the outline [revert: "
+          "start_outline's R3a check removed]",
+          not [k for k, (st, _w, _r) in closed.items() if st == "reading"]
+          and after["links"][0] == "ready"
+          and after["outline"][0] in ("ready", "unsupported"),
+          repr((closed, after)))
+
+
+@row(12126)
+def _():
+    # The reviewer's 77006 (R3b's outline half): a Reload's annotations
+    # read held on the worker, so the links / outline wants are untaken,
+    # then the file changes with an unsaved mark (`changed`): the outline
+    # not left "reading". Revert: R3b's loop without "outline".
+    reset()
+    path = copy_of("r r3b kinds.pdf", SMALL)
+    saved_notes(path, ["N"])
+    view, viewer = mk_saved_addition(path)
+    mark(viewer)
+    gate, undo = mk_held_read()
+    try:
+        reload_tab(view)
+        wait_for(lambda: viewer.disk[0] != "reloading")
+        run_for(300)
+        wait_for(lambda: viewer.annots_state == "reading")
+        time.sleep(0.3)
+        queued = mk_kinds(viewer)
+        rewritten(path)
+        tick(viewer)
+        run_for(300)
+        undo()
+        time.sleep(0.5)
+        run_for(800)
+        closed = mk_kinds(viewer)
+    finally:
+        undo()
+    check("row 12126: the reads closed with the outline's want untaken: not "
+          "\"reading\" [revert: R3b without the outline]",
+          closed["outline"][0] != "reading", repr((queued, closed)))
+
+
+@row(12127)
+def _():
+    # The reviewer's 77007 (password_now's failed_at): item P with a mark
+    # (`changed`, failed_at), then the file changes AGAIN to a healthy one:
+    # row 10 and disk_line, never "needs a password now". Revert:
+    # password_now without the failed_at test.
+    reset()
+    path = copy_of("r pw again.pdf", SMALL)
+    healthy = read(path)
+    saved_notes(path, ["N"])
+    view, viewer = mk_saved_addition(path)
+    mark(viewer)
+    mk_aes(path)
+    tick(viewer)
+    run_for(500)
+    reload_tab(view)
+    wait_for(lambda: viewer.disk[0] != "reloading")
+    run_for(800)
+    first = mk_state(view, viewer)
+    rewritten(path, healthy)
+    tick(viewer)
+    run_for(800)
+    second = (mk_state(view, viewer), view.get_status("pdfpane_disk"))
+    check("row 12127: password, then the file changes again: row 10, the "
+          "disk line, no password words [revert: password_now without "
+          "failed_at]",
+          first == "9b" and second[0] == "10"
+          and "password" not in (second[1] or ""), repr((first, second)))
+
+
+@row(12128)
+def _():
+    # The reviewer's 77008: ctrl+z in an unkeyed clone of a kept tab (no
+    # Viewer): enabled -- is_enabled reads the TAB, not the clone -- and
+    # it says row 13. Revert: is_enabled reading the clone's own settings.
+    reset()
+    path, heir = mk_kept_heir("r clone kept")
+    other = clone(heir)
+    ran, undone = mk_undo(other)
+    check("row 12128: ctrl+z in a clone of a kept tab: enabled, row 13's "
+          "line [revert: is_enabled reading the clone]",
+          not other.settings().get("pdf_pane_path") and ran
+          and undone and "not open in this tab" in undone[0],
+          repr((ran, undone)))
+
+
+@row(12129)
+def _():
+    # The reviewer's 77009 (C-9's at=): C-9's lasting line, then another
+    # mark (the refresh rewrites it): it still names the unrecognised
+    # name, never the PDF. Revert: _lasting without at=.
+    reset()
+    path = copy_of("r c9 at.pdf")
+    view, viewer = open_tab(path)
+    mark(viewer)
+    real_is = L._is_save_as
+    L._is_save_as = lambda v, ours: False
+    other = os.path.join(os.path.dirname(path), "other.pdf")
+    view.retarget(other)
+    try:
+        console(lambda: ctrl_s(view))
+        run_for(3000)
+    finally:
+        L._is_save_as = real_is
+        view.buf.name = path
+    first = line(view)
+    mark(viewer)
+    sublime.drain()
+    second = line(view)
+    check("row 12129: C-9's line names other.pdf after a refresh too "
+          "[revert: _lasting without at=]",
+          first and "(other.pdf)" in first and second
+          and "(other.pdf)" in second, repr((first, second)))
+
+
+@row(12130)
+def _():
+    # known_gone_tool's WSL half (the review of 2fcb643): a WSL tool whose
+    # last launch failed with kind `file` (in _LAUNCHES_GONE), a Viewer
+    # whose tool_gone is None (a launch posts only a change): found. Revert:
+    # the WSL loop removed (None).
+    spec = R.ToolSpec("mutool", ["wsl.exe", "-d", "Debian", "-e",
+                                 "/opt/x/mutool"], "wsl", "mutool 1.23.10")
+    backend = types.SimpleNamespace(tools={"mutool": spec})
+    holder = types.SimpleNamespace(tool_gone=None, backend=backend)
+    key = V._launch_key(spec.argv)
+    V._LAUNCHES_GONE.add(key)
+    try:
+        found = V.known_gone_tool(holder, "/x/w.pdf")
+    finally:
+        V._LAUNCHES_GONE.discard(key)
+    check("row 12130: a WSL tool in the launch record is known gone with "
+          "the Viewer's tool_gone None [revert: the WSL loop removed]",
+          found is spec, repr(found))
+
+
+@row(12131)
+def _():
+    # The reviewer's 77012 (F7): C-9's lasting line keeps the unrecognised
+    # name `at` it; the next healthy ctrl+s must not read it as a Save As
+    # target's line (Option S's carry): nothing of a Save As is said, the
+    # mark written. Revert: _note_left_target without "unrecognised".
+    reset()
+    path = copy_of("r f7.pdf")
+    view, viewer = open_tab(path)
+    mark(viewer)
+    real_is = L._is_save_as
+    L._is_save_as = lambda v, ours: False
+    other = os.path.join(os.path.dirname(path), "other.pdf")
+    view.retarget(other)
+    try:
+        console(lambda: ctrl_s(view))
+        run_for(3000)
+    finally:
+        L._is_save_as = real_is
+        view.buf.name = path
+    first = line(view)
+    shutil.copyfile(SMALL, other)       # a real file at the name
+    said = console(lambda: ctrl_s(view))
+    run_for(3000)
+    after = (line(view), view.get_status(V.SAVE_AS_KEY), unwritten(view))
+    check("row 12131: after C-9's refusal a healthy ctrl+s writes the mark "
+          "and says nothing of a Save As [revert: _note_left_target "
+          "without \"unrecognised\"]",
+          first and after[2] == 0 and "Save As" not in (after[1] or "")
+          and "Save As" not in said, repr((first, after, said[-200:])))
 
 
 def record_of_any(viewer, contents):

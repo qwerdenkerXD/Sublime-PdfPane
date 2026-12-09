@@ -9953,9 +9953,12 @@ tests -- each with its one-line revert, red.
 8. Enter and ctrl+z wake an asleep tab (the console: "woke (a note)" / "(an undo)").
 9. NOT_READY's "is still loading -- try again" and print's "still loading X -- print again in a moment" say "X has
    not finished loading -- ..." (one fact, `declined.LOADING_FACT`).
-10. A kept tab whose tool is gone: its line names the tool's remedy ("could not open X -- set the new one (...), then
-    PdfPane: Reopen with the tool now set"), not "see the console; PdfPane: Reload tries again" -- found again after a
-    second Reload (`known_gone_tool`).
+10. A kept tab whose tool is gone: its line names the tool's remedy ending in PdfPane: Reload ("could not open X --
+    set the new one (...), then PdfPane: Reload"), not "see the console; PdfPane: Reload tries again" -- found again
+    after a second Reload (`known_gone_tool`); never the reopen, which refuses a tab with no Viewer (the review of
+    2fcb643, F1; Reload opens it once the tool is there, row 12122). A kept tab's own-text remedy ("copy the PDF
+    somewhere local") is named at Enter, not on ctrl+z (F6). A stuck tab (a plugin reload in a save's gap) names no
+    remedy: its bar line says what to do (F2, row 12123).
 11. **Item P, a PDF turned into a password PDF under an open tab (class 1, master):** Reload failed again while every
     line said "Reload tries again" / "Reload, then save"; the route that works (measured) is closing the tab and
     opening the file again (the prompt; the password opens it), safe only with no unwritten mark. Now the bar (the
@@ -9970,6 +9973,14 @@ tests -- each with its one-line revert, red.
     (`overwritten_parts`), `_kept`'s line without a gone tool, `again_line` / `failed_line` / `disk_line` /
     `paused_line` for other errors, savenet's "loading" / "not open" lines (now from declined's facts), Save As's
     loading line; one new module dict, `_kept_remedy`, carried with `_failed_at`; `_locked_now` now `V.locked_now`.
+
+**Declared, class 3 (the review of 2fcb643):** item P's claimed sub-state (a same-file reload asked for a password)
+keeps "needs a password now" after a later change of the file until the next decide -- practically unreachable (the
+same stamp with other bytes). **What stays unpinnable headless:** R3b's links half (the links read is always taken
+first, so its want is never left untaken), C2's outline half (no route delivers an old outline read over a newer
+one), the `_kept_remedy` pop at a landing (no row reads the dict after a later landing), and the index's
+RELOAD_FAILED reader (a failed index reads the same either way). A refused-whole Discard names its "unknown" refusal,
+never another mark's own cause (F8, test_history). C-9's line is never read as a Save As target's (F7, row 12131).
 
 **Declared, class 3 (2026-12-09):** a locked tab while its password check runs: 9a says "Reload asks for it" while the
 bar says "checking…" (Reload asks again once the check ends). `_enter(WRITING, None)` (practically unreachable): 4w

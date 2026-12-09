@@ -826,11 +826,14 @@ with the WSL mutool, 1.1-1.9 s with the Windows mutool.exe, nearly all of it
 mutool's own save.
 
 On Windows the save fails at the PDF itself, as a read-only text file's
-does: PdfPane holds the file against writes while the save runs, and Sublime
-shows its own *Unable to save* box naming the document. Unless the PDF is
-read-only, its error text says the file is in use by another process: that
-process is PdfPane's own hold. For a read-only PDF Sublime first asks in its
-*write-protected* box: *Overwrite* there makes the file writable but writes
+does: PdfPane holds the file against writes while the save runs, and the
+status bar keeps the reason until the marks are written; the tab stays
+modified. **ctrl+s** shows no box for it (a quiet save). *File ▸ Save*,
+*Save All* and a close's *Save changes?* → Yes still get Sublime's own
+*Unable to save* box naming the document -- Sublime gives PdfPane no way to
+make those quiet. Unless the PDF is read-only, the box's error text says the
+file is in use by another process: that process is PdfPane's own hold. For a
+read-only PDF Sublime first asks in its *write-protected* box: *Overwrite* there makes the file writable but writes
 nothing, and the status bar then says *thesis.pdf is writable now -- save
 again to write your marks*. For this, PdfPane sets `atomic_save` to false in
 the views of a PDF (only there: your setting for every other file is

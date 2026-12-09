@@ -3301,7 +3301,9 @@ class PdfPaneListener(sublime_plugin.EventListener):
         finish's carry says it (_save_as_carry). Its own try."""
         try:
             reason, at = V.save_reason(view)
-            if at and reason != "copy kept":
+            # C-9's line keeps its unrecognised name `at` it: not a Save
+            # As target's (the review of 2fcb643, F7).
+            if at and reason not in ("copy kept", "unrecognised"):
                 gap.left_target = (reason, at)
         except Exception:
             traceback.print_exc()

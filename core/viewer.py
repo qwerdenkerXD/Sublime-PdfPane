@@ -3038,7 +3038,7 @@ def _setting_now(label):
     return value.strip() if isinstance(value, str) else ""
 
 
-def tool_gone_parts(path, tool, n):
+def tool_gone_parts(path, tool, n, then=None):
     """R-TOOLGONE's words for the gone `tool` of the tab of `path`, with `n` marks
     unwritten (rev 10.1 §1.4's table), as (head, bar_remedy, act_remedy):
     the bar's line is tool_gone_line's, and `act_remedy` is the remedy an
@@ -3060,6 +3060,11 @@ def tool_gone_parts(path, tool, n):
     name = os.path.basename(path)
     setting = getattr(tool, "setting", None)
     them = "it" if n == 1 else "them"
+    # The act remedy's last step: the reopen on a live tab; a kept tab
+    # (no Viewer) passes PdfPane: Reload, which opens it with the tool the
+    # setting names then -- the reopen refuses a tab that is not open (the
+    # review of 2fcb643, F1).
+    then = then or REOPEN_COMMAND
     if tool.mode == "wsl":
         exe = tool.argv[-1]
         distro = getattr(tool, "distro", None) or "WSL"
@@ -3073,6 +3078,7 @@ def tool_gone_parts(path, tool, n):
         where += ", set in %s" % setting
     head = "PdfPane: %s's %s (%s) is gone" % (name, tool.name, where)
     set_one = "%s, then %s" % (CHOOSE_TOOLS, REOPEN_COMMAND)
+    act_one = "%s, then %s" % (CHOOSE_TOOLS, then)
     if setting:
         now = _setting_now(setting)
         if not now:
@@ -3080,28 +3086,27 @@ def tool_gone_parts(path, tool, n):
             # it names now; only the reopen is left.
             remedy = "%s is empty now, so PdfPane searches for %s: %s." % (
                 setting, tool.name, REOPEN_COMMAND)
-            act = REOPEN_COMMAND
+            act = then
         elif os.path.normcase(now) != os.path.normcase(exe) \
                 and not now.replace("\\", "/").endswith(exe):
             remedy = "%s now names %s: %s." % (setting, now, REOPEN_COMMAND)
-            act = REOPEN_COMMAND
+            act = then
         else:
             remedy = "Set the new one (%s), then %s." % (CHOOSE_TOOLS,
                                                         REOPEN_COMMAND)
-            act = "set the new one (%s), then %s" % (CHOOSE_TOOLS,
-                                                    REOPEN_COMMAND)
+            act = "set the new one (%s), then %s" % (CHOOSE_TOOLS, then)
     elif tool.mode == "wsl":
         remedy = ("Install %s in %s again, then save again; or set one now: "
                   "%s." % (tool.name, distro, set_one))
         act = ("install %s in %s again, then PdfPane: Reload; or set one: %s"
-               % (tool.name, distro, set_one))
+               % (tool.name, distro, act_one))
     elif _hot_exit_on():
         remedy = "Restart Sublime%s, or set one now: %s." % (
             " (the tab comes back with %s)" % them if n else "", set_one)
-        act = "restart Sublime, or set one: %s" % set_one
+        act = "restart Sublime, or set one: %s" % act_one
     else:
         remedy = "Set one now: %s." % set_one
-        act = "set one: %s" % set_one
+        act = "set one: %s" % act_one
     return head, remedy, act
 
 
@@ -12226,8 +12231,7 @@ class Viewer:
         h.judge(move, self._facts())
         starts = {mid: start for mid, start, _to in move.changes}
         if not h.commit(move):
-            mid = next(m for m, _s, _t in move.changes if m in move.refused)
-            refusal = move.refused[mid]
+            mid, refusal = h.refusal_to_say(move)
             e = h.table.get(mid)
             kind = e.kind if e is not None else "mark"
             if e is not None:
@@ -18828,6 +18832,7 @@ def own_text(message):
 #: for one (item P, Viewer.password_now).
 RELOAD_FAILED = ("failed", "password")
 IN_A_MOMENT = "in a moment"
+RELOAD_COMMAND = "PdfPane: Reload"
 ONCE_IT_DOES = "once it does"
 
 
@@ -18853,6 +18858,11 @@ def marks_unknown(tab, viewer):
             else tab.settings().get("pdf_pane_path")) or ""
     name = os.path.basename(path)
     if viewer is None:
+        if stuck(tab):
+            # A plugin reload in a save's gap (S-4, S-6): Reload does
+            # nothing here, and the bar's own line (say_stuck) says what
+            # does -- no remedy of ours (the review of 2fcb643, F2).
+            return U("13s", declined.NOT_OPEN_FACT % name)
         state = _reader_state(tab)
         if state == "loading":
             return U("13w", declined.LOADING_FACT % name, wait=IN_A_MOMENT)
@@ -18974,13 +18984,18 @@ def _kept(view, path, message, unlockable=True):
             tool = known_gone_tool(viewer, path)
             own = own_text(message)
             if tool is not None:
-                remedy = tool_gone_parts(path, tool, 0)[2]
-                _kept_remedy[view.id()] = (remedy, False)
+                # Its remedy ends in PdfPane: Reload, which keeps the tab
+                # (the reopen refuses a tab with no Viewer: F1).
+                remedy = tool_gone_parts(path, tool, 0,
+                                         then=RELOAD_COMMAND)[2]
+                _kept_remedy[view.id()] = (remedy, True)
                 view.set_status("pdfpane_err", "PdfPane: could not open "
                                 "%s -- %s" % (name, remedy))
             else:
-                _kept_remedy[view.id()] = (own or declined.RELOAD_TRIES,
-                                           True)
+                # PdfPane's own sentence opens another tab ("copy the PDF
+                # somewhere local"): not offered on ctrl+z (F6).
+                _kept_remedy[view.id()] = ((own, False) if own
+                                           else (declined.RELOAD_TRIES, True))
                 view.set_status("pdfpane_err", own_line(message, name) or (
                     "PdfPane: could not open %s -- see the console; "
                     "%s" % (name, declined.RELOAD_TRIES)))
