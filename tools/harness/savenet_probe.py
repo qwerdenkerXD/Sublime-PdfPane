@@ -606,6 +606,14 @@ class View(sublime.View):
             # run_command until it is done (RJ16e: the pre sees it there).
             return ASYNC.ask_main(self, args or {})
         self.commands.append(name)
+        held = HELD_COMMANDS.get(name)
+        if held is not None and getattr(held.__dict__.get("run"), "__name__",
+                                        "") == "_stale_run":
+            # A reload started from Python (M2): Sublime routes the name to
+            # the old generation's instance, which stop_commands stopped --
+            # it says STALE and does nothing (row 1664). One it left running
+            # (generation_free) does what the model below does.
+            return held(self).run(None, **(args or {}))
         if name == "save":
             # With no arguments its on_post_save runs inside the command
             # (diag312): synchronous. {"async": true} is File > Save's.
@@ -940,6 +948,8 @@ class Panels:
 PANELS = Panels()
 RESOLVED = [False]          # row 83's option: retarget resolves the name
 REFUSED_EDITS = []          # pdf_pane_replace on a read-only buffer (row 71)
+HELD_COMMANDS = {}          # name -> an old generation's command class that
+#                             Sublime still routes the name to (row 1664)
 NEWLINES = []               # (key, value) of a status value with a newline,
 #                             across every row run (row 255 (b4))
 STARTS = []                 # every Viewer.start, by view id
@@ -2003,6 +2013,7 @@ def _is_case_change(old, new):
 def reset():
     world_off()
     del BOX_LOG[:]
+    HELD_COMMANDS.clear()
     # A row that left the live generation stopped would run the next rows
     # on a generation whose every timer does nothing (SUB+ G-7): raised by
     # hand, never an assert.
@@ -26107,8 +26118,8 @@ def _(route, order):
     command after a reload started from Python (M2): "x.pdf is not open in
     this tab -- your 1 mark is kept in it" beside a live Viewer (its
     VIEWERS emptied at shutdown). Now pdfpane_modal answers RETIRED and
-    Discard stops, and a stopped generation's command does nothing: each
-    says STALE, once; the new Viewer keeps its op, the tab stays dirty, no
+    Discard stops, saying K-8 (LATE) once, and a stopped generation's
+    command does nothing and says STALE once; the new Viewer keeps its op, the tab stays dirty, no
     save line or reason is written; the new generation's ctrl+s (after a
     restart) writes the op. Reverts: the retired branch in pdfpane_modal
     off ("discarded" said); stop_commands off ("not open" said, its reason
@@ -26156,16 +26167,16 @@ def _(route, order):
     run_for(1500)
     final = (notes_in(path), len(ops(fresh)), view.is_dirty(),
              view.get_status("pdfpane_save"))
-    stale = V.sublime.STALE
+    stale, late = V.sublime.STALE, V.sublime.LATE
     untouched = (1, True, False, "", "", None)
     print("%s: asked %r; laid out again %r; said %r; (new pending, dirty, "
           "scratch, sync, save line, reason) %r; the old ctrl+s said %r, "
           "then %r; the new ctrl+s (notes, pending, dirty, save line) %r; "
           "console %r" % (tag, len(asked), laid, said, after_box, stale_said,
                           after_stale, final, printed[-300:]))
-    check("%s: after the box the old generation says STALE only; the new "
+    check("%s: after the box the old generation says K-8 only; the new "
           "Viewer keeps its op, the tab dirty" % tag,
-          len(asked) == 1 and laid and said == [stale]
+          len(asked) == 1 and laid and said == [late]
           and after_box == untouched, repr((said, after_box)))
     check("%s: the old generation's ctrl+s says STALE only, writes "
           "nothing" % tag,
@@ -26191,7 +26202,7 @@ def _(caller, route, order):
     as row 1662 (the rig's timer arm), answered OK (Open, Reload, Reopen)
     -- an information box answers None. Once the box returns the old
     generation does nothing: no link opened, no Reload of the new Viewer,
-    no view closed, no line but STALE once for an OK (none for the
+    no view closed, no line but K-8 (LATE) once for an OK (none for the
     information box); the new Viewer is the one the reload made, its
     state (disk, claim, pending, the tab's dirt and lines) as right after
     the reload. Revert: the retired branch in pdfpane_modal off -- the
@@ -26279,15 +26290,66 @@ def _(caller, route, order):
              other is not None and other.valid))
     check("%s: the old generation stops after the box: %s, the new "
           "Viewer's state untouched" % (
-              tag, "STALE once" if answer else "nothing said"),
+              tag, "K-8 once" if answer else "nothing said"),
           asked[:1] == ["error" if answer is None else "ok_cancel"]
           and fresh is not None and V.for_view(view) is fresh
-          and said == ([V.sublime.STALE] if answer else [])
+          and said == ([V.sublime.LATE] if answer else [])
           and snap.get("reloads") == [] and after == snap.get("state")
           and not opened and (other is None or other.valid),
           repr((asked, said, snap.get("reloads"), snap.get("state"), after,
                 opened)))
 
+
+@row(1664, ORDERS)
+def _(route, order):
+    """The modal-retired review's F1 (class 1, rig 4215 and 4213): after a
+    reload started from Python Sublime routes every command name to the
+    old generation's instances (M2) -- the edit helpers the NEW generation
+    runs by name too. With those stopped, a PDF rebuilt under its tab
+    (70 pages to 3) was never rewritten: "not one line per page any more
+    -- rebuilding it" every ~120 ms, each replace an old one saying STALE.
+    The model: every command name held to the old class (HELD_COMMANDS)
+    after the reload. The five generation_free helpers run on: the buffer
+    is rewritten to the new page count, no STALE, a bounded number of
+    replaces. Revert: PdfPaneReplaceCommand's generation_free off."""
+    tag = "row 1664 a rebuilt PDF after a reload from Python (%s, %s)" % (
+        route, order)
+    path = copy_of("rebuilt %s %s.pdf" % (route.replace("/", ""), order),
+                   FIXTURE)
+    view, viewer = open_tab(path)
+    old = P
+    held = {sublime_plugin._command_name(cls): cls
+            for cls in vars(old).values()
+            if isinstance(cls, type) and cls.__name__.endswith("Command")
+            and cls.__module__ == old.__name__
+            and issubclass(cls, sublime_plugin.TextCommand)}
+    reloaded(1664, route, order)
+    HELD_COMMANDS.update(held)
+    laid = wait_for(lambda: V.for_view(view) is not None
+                    and V.for_view(view).layout is not None)
+    fresh = V.for_view(view)
+    before = fresh.n_pages() if fresh is not None else None
+    del STATUS[:]
+    replaces = view.commands.count("pdf_pane_replace")
+    another_program_replaces(path, SMALL)
+    tick(fresh)
+    tick(fresh)
+    wait_for(lambda: fresh.disk[0] != "reloading")
+    for _ in range(20):
+        run_for(250)
+        tick(fresh)
+    lines = view.buf.text.count("\n") + 1
+    replaces = view.commands.count("pdf_pane_replace") - replaces
+    stale = [s for s in STATUS if s == V.sublime.STALE]
+    print("%s: laid out %r; pages %r -> %r; the buffer's lines %r; "
+          "replaces %r; STALE said %r" % (
+              tag, laid, before, fresh.n_pages(), lines, replaces,
+              len(stale)))
+    check("%s: the new generation rewrites the buffer through the old "
+          "helper; no STALE, no loop" % tag,
+          laid and before == 70 and fresh.n_pages() == 3 and lines == 3
+          and not stale and 1 <= replaces <= 4,
+          repr((before, fresh.n_pages(), lines, replaces, len(stale))))
 
 #: The command each key a line can name runs in a PdfPane tab.
 KEY_RUNS = {"ctrl+z": lambda: P.PdfPaneUndoMarkCommand,

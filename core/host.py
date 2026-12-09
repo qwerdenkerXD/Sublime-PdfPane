@@ -45,16 +45,18 @@ LATE = "PdfPane was reloaded meanwhile -- nothing changed; try again"
 #: And a note panel's Enter or Escape there: the text goes to the console.
 LATE_NOTE = ("PdfPane was reloaded meanwhile -- your note text is in the "
              "console; add it again")
-#: What a stopped generation's command says when Sublime still runs it, and
-#: what one of its boxes says when the reload came while it was up (F2).
-#: A plugin reload started from Python -- a reloader package's
-#: sublime_plugin.reload_plugin -- is followed by no create_*_commands:
-#: Sublime keeps the old command instances until it reloads PdfPane itself
-#: (M2, rig 2026-10-18, 5/5); and a reload that comes inside our box is
-#: always such a one, as Sublime's own reloads wait for the box (rig
-#: 2026-12-09, 4215 and 4213). A restart re-creates them.
-STALE = ("PdfPane was reloaded meanwhile, and Sublime still runs its old "
-         "commands -- nothing changed; restart Sublime to use them again")
+#: What a stopped generation's command says when Sublime runs it (F2). A
+#: plugin reload started from Python -- a reloader package's
+#: sublime_plugin.reload_plugin -- is followed by no create_*_commands, so
+#: Sublime keeps routing commands to the old instances (M2, rig 2026-10-18)
+#: until it loads a plugin itself: any plugin load of its own re-creates
+#: every command (AutomaticPackageReloader writes a dummy User file for
+#: that), and a view opened meanwhile gets new text commands at once (the
+#: modal-retired review's D1, C1; 4215 and 4213). So the line promises no
+#: lasting state: the next press usually reaches the new generation.
+STALE = ("PdfPane was reloaded meanwhile, and Sublime ran an old command of "
+         "it -- nothing changed; try again, or restart Sublime if this "
+         "repeats")
 
 
 #: The last status message this generation posted -- (text, monotonic

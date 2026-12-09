@@ -4112,8 +4112,124 @@ class TestTheRetiredGeneration(unittest.TestCase):
         self.assertNotIn("stop_commands", _code(self.VIEWER["shutdown"]))
         self.assertNotIn("stop_commands", _read("boot.py"))
         stop = _code(self.VIEWER["stop_commands"])
-        self.assertIn("_package.plugins()", stop)
-        self.assertIn("sublime.stop_commands(", stop)
+        self.assertIn("sublime.stop_commands(stopped_commands())", stop)
+        self.assertIn("_package.plugins()",
+                      _code(self.VIEWER["stopped_commands"]))
+
+    #: The edit helpers the live generation runs by name itself, which
+    #: stop_commands leaves running (the modal-retired review's F1).
+    GENERATION_FREE = ["PdfPaneMatchesFreezeCommand",
+                       "PdfPaneMatchesWriteCommand", "PdfPaneReplaceCommand",
+                       "PdfPaneSpliceCommand", "PdfPaneTouchCommand"]
+
+    def test_which_commands_stop_and_which_run_on(self):
+        """F1 of the modal-retired review: after a reload started from
+        Python Sublime routes every name to the old instances, the edit
+        helpers the NEW generation runs too; stopped, a rebuilt PDF was
+        never rewritten (a loop, STALE unasked). A class marks itself
+        `generation_free`; every other command class is stopped. Each
+        class is listed here: a new command is a choice. A free class's
+        run reads nothing of a generation: only its view, its arguments,
+        sublime.Region and builtins."""
+        stopped = [
+            "PdfPaneCancelPrintingCommand",
+            "PdfPaneChoosePdfCommand",
+            "PdfPaneChooseToolsCommand",
+            "PdfPaneClickTestCommand",
+            "PdfPaneContextProbeCommand",
+            "PdfPaneCopyCommand",
+            "PdfPaneDisableAutoOpenCommand",
+            "PdfPaneDropPendingCommand",
+            "PdfPaneExportPngCommand",
+            "PdfPaneExtractTextCommand",
+            "PdfPaneFindAllCommand",
+            "PdfPaneFindClearCommand",
+            "PdfPaneFindCommand",
+            "PdfPaneFindDiagnosticsCommand",
+            "PdfPaneFindFirstCommand",
+            "PdfPaneFindFirstWindowCommand",
+            "PdfPaneFindNativeAgainCommand",
+            "PdfPaneFindNextCommand",
+            "PdfPaneFindRefocusCommand",
+            "PdfPaneFindStepCommand",
+            "PdfPaneFindToggleCommand",
+            "PdfPaneFindUnsupportedCommand",
+            "PdfPaneFindUnsupportedWindowCommand",
+            "PdfPaneForwardSearchCommand",
+            "PdfPaneGoBackCommand",
+            "PdfPaneGotoPageCommand",
+            "PdfPaneHighlightHereCommand",
+            "PdfPaneIgnoreCommand",
+            "PdfPaneIndexNoteCommand",
+            "PdfPaneMatchesEscapeCommand",
+            "PdfPaneMatchesFollowCommand",
+            "PdfPaneMatchesHandoffCommand",
+            "PdfPaneMatchesOpenCommand",
+            "PdfPaneMatchesPutBackCommand",
+            "PdfPaneMenuFindCommand",
+            "PdfPaneMouseProbeCommand",
+            "PdfPaneNoReplaceCommand",
+            "PdfPaneNoteHereCommand",
+            "PdfPaneOpenAsTextCommand",
+            "PdfPaneOpenCommand",
+            "PdfPaneOpenExternalCommand",
+            "PdfPaneOutlineCommand",
+            "PdfPanePageAppearanceCommand",
+            "PdfPanePageClickCommand",
+            "PdfPanePressCommand",
+            "PdfPanePrintCommand",
+            "PdfPaneProbeCommand",
+            "PdfPaneProbeMinimapCommand",
+            "PdfPaneProbePanelGrowthCommand",
+            "PdfPaneProbePanelWidthCommand",
+            "PdfPaneProbePopupCommand",
+            "PdfPaneRedoMarkCommand",
+            "PdfPaneRefuseSaveCommand",
+            "PdfPaneRefuseSaveWindowCommand",
+            "PdfPaneReloadCommand",
+            "PdfPaneRemoveHereCommand",
+            "PdfPaneReopenWithToolCommand",
+            "PdfPaneSaveAskCommand",
+            "PdfPaneScrollCommand",
+            "PdfPaneSelectAppearanceCommand",
+            "PdfPaneSelfcheckCommand",
+            "PdfPaneSelfcheckEventCommand",
+            "PdfPaneSourceHereCommand",
+            "PdfPaneStepPageCommand",
+            "PdfPaneSynctexStatusCommand",
+            "PdfPaneUndoMarkCommand",
+            "PdfPaneZoomCommand",
+            "PdfPaneZoomWindowCommand",
+        ]
+        found = {}
+        for name in _core_files():
+            for node in _tree(name).body:
+                if isinstance(node, ast.ClassDef) \
+                        and node.name.endswith("Command") \
+                        and not node.name.startswith("_"):
+                    found[node.name] = node
+        def marked(node):
+            values = [ast.unparse(item.value) for item in node.body
+                      if isinstance(item, ast.Assign)
+                      and [ast.unparse(t) for t in item.targets]
+                      == ["generation_free"]]
+            return values[-1:] == ["True"]      # the class's last word
+        free = sorted(name for name, node in found.items() if marked(node))
+        self.assertEqual(free, self.GENERATION_FREE)
+        self.assertEqual(sorted(set(found) - set(free)), stopped)
+        allowed = {"self", "edit", "sublime", "Region", "view", "size",
+                   "replace", "insert", "erase", "set_read_only", "print",
+                   "sorted", "reverse", "point", "points", "text", "clear",
+                   "span", "edits", "begin", "end", "run", "a", "b"}
+        for name in free:
+            run = next(item for item in found[name].body
+                       if isinstance(item, ast.FunctionDef)
+                       and item.name == "run")
+            self.assertEqual(_refs(run) - allowed, set(), name)
+        stop = _code(self.VIEWER["stopped_commands"])
+        self.assertIn("not cls.__dict__.get('generation_free', False)", stop)
+        self.assertIn("stopped_commands()",
+                      _code(self.VIEWER["stop_commands"]))
 
     def test_the_makers_make_nothing_once_retired(self):
         """G-1'': the belt under host.py, for a direct call."""

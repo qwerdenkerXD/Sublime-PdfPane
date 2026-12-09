@@ -2043,6 +2043,11 @@ class PdfPaneTouchCommand(sublime_plugin.TextCommand):
     """Internal: one change Sublime counts, the text left as it was -- an
     insert and its erase at the end (save net v3.10, keep_marked_dirty)."""
 
+    #: Run by name by the live generation's own code, and it touches no
+    #: state of a generation: stop_commands leaves it running (F1 of the
+    #: modal-retired review), as Sublime may route it to an old instance.
+    generation_free = True
+
     def run(self, edit):
         end = self.view.size()
         self.view.insert(edit, end, "\n")
@@ -2052,6 +2057,11 @@ class PdfPaneTouchCommand(sublime_plugin.TextCommand):
 class PdfPaneReplaceCommand(sublime_plugin.TextCommand):
     """Internal: fill a buffer. Not meant for the palette -- a TextCommand is
     the only way a plugin may write to a view."""
+
+    #: Run by name by the live generation's own code, and it touches no
+    #: state of a generation: stop_commands leaves it running (F1 of the
+    #: modal-retired review), as Sublime may route it to an old instance.
+    generation_free = True
 
     def run(self, edit, text):
         self.view.replace(edit, sublime.Region(0, self.view.size()), text)
@@ -2067,6 +2077,11 @@ class PdfPaneSpliceCommand(sublime_plugin.TextCommand):
     viewer.Viewer._splice is the caller, and keeps its cached points in
     step. Read-only is lifted for the edit alone, as write_buffer() does.
     """
+
+    #: Run by name by the live generation's own code, and it touches no
+    #: state of a generation: stop_commands leaves it running (F1 of the
+    #: modal-retired review), as Sublime may route it to an old instance.
+    generation_free = True
 
     def run(self, edit, a, b, text):
         view = self.view
@@ -2093,6 +2108,11 @@ class PdfPaneMatchesWriteCommand(sublime_plugin.TextCommand):
     in place of those (the link runs, 8.2). The caller lifts read-only around it and
     clears the undo stack."""
 
+    #: Run by name by the live generation's own code, and it touches no
+    #: state of a generation: stop_commands leaves it running (F1 of the
+    #: modal-retired review), as Sublime may route it to an old instance.
+    generation_free = True
+
     def run(self, edit, text, clear=False, span=None, edits=None):
         view = self.view
         if edits is not None:
@@ -2115,6 +2135,11 @@ class PdfPaneMatchesFreezeCommand(sublime_plugin.TextCommand):
     command, so outlines, links and the caret move with the text [rig:
     RT9]. The caller lifts read-only around it and clears the undo
     stack."""
+
+    #: Run by name by the live generation's own code, and it touches no
+    #: state of a generation: stop_commands leaves it running (F1 of the
+    #: modal-retired review), as Sublime may route it to an old instance.
+    generation_free = True
 
     def run(self, edit, points, text=" (old)"):
         for point in sorted(points, reverse=True):
@@ -9451,7 +9476,8 @@ def plugin_unloaded():
     matches.shutdown()
     V.shutdown()
     # Sublime may still run this generation's commands (a reload started
-    # from Python, M2): from here each says STALE and does nothing (F2).
+    # from Python, M2): from here each says STALE and does nothing (F2),
+    # but the generation_free edit helpers the next generation runs.
     V.stop_commands()
     # The self-check's own probe phantoms, which outlive the report tab.
     try:

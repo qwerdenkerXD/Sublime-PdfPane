@@ -20737,8 +20737,8 @@ def pdfpane_modal(about_buffer, fn, *args, **kwargs):
     its caller must not go on: the new generation holds the tab now. So no
     `answer` is called, nothing is released or retried, and RETIRED is
     returned, which every caller stops on (falsy, so `if not` stops too;
-    pinned). An answer that asked for something (OK) says STALE: nothing
-    was done, and Sublime still runs the old commands (host.STALE)."""
+    pinned). An answer that asked for something (OK) says K-8 (host.LATE):
+    nothing was done; try again."""
     answer = kwargs.pop("answer", None)
     reload_ask = kwargs.pop("reload_ask", False)
     ASKS.enter(about_buffer, reload_ask)
@@ -20747,7 +20747,7 @@ def pdfpane_modal(about_buffer, fn, *args, **kwargs):
         result = fn(*args, **kwargs)
         if sublime.retired:
             if result:
-                sublime.say_late(line=sublime.STALE)
+                sublime.say_late()
             return RETIRED
         if answer is not None:
             return answer(result)
@@ -22235,19 +22235,30 @@ def shutdown():
 def stop_commands():
     """plugin_unloaded, after shutdown (F2): every command class of this
     generation (core.plugins(), its listeners left out) does nothing from
-    here and says STALE (host.stop_commands). After a reload started from
-    Python Sublime still runs these instances (M2); after its own reload,
-    a disable or an upgrade it runs new ones, and this changes nothing.
-    Not at a start that raised (boot.py's shutdown there): STALE says
+    here and says STALE (host.stop_commands) -- but a `generation_free`
+    one: the edit helpers the next generation runs by name itself
+    (pdf_pane_replace, ...), which Sublime may route to this generation's
+    instances too, and which read no state of it (the review's F1). After
+    a reload started from Python Sublime runs these instances until it
+    loads a plugin itself (M2; the review's D1); after its own reload, a
+    disable or an upgrade it runs new ones, and this changes nothing. Not
+    at a start that raised (boot.py's shutdown there): STALE says
     "reloaded", which it was not. Never raises."""
     try:
-        bases = tuple(getattr(sublime_plugin, name) for name in (
-            "ApplicationCommand", "WindowCommand", "TextCommand")
-            if hasattr(sublime_plugin, name))
-        sublime.stop_commands([cls for cls in _package.plugins().values()
-                               if issubclass(cls, bases)])
+        sublime.stop_commands(stopped_commands())
     except Exception:
         traceback.print_exc()
+
+
+def stopped_commands():
+    """The command classes stop_commands stops: every one of
+    core.plugins() but the listeners and the `generation_free` ones."""
+    bases = tuple(getattr(sublime_plugin, name) for name in (
+        "ApplicationCommand", "WindowCommand", "TextCommand")
+        if hasattr(sublime_plugin, name))
+    return [cls for cls in _package.plugins().values()
+            if issubclass(cls, bases)
+            and not cls.__dict__.get("generation_free", False)]
 
 
 def sync_erase_all():

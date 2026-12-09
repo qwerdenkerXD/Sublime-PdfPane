@@ -127,30 +127,46 @@ anyway (Recommended)".
   in it; PdfPane: Reload tries again" (its `pdfpane_save` status), 50-58 ms after the probe had read a Viewer for the
   tab through the live generation's `for_view` (both builds). **Its cause, a separate one:** a reload started from
   Python is followed by no `create_*_commands`, so Sublime still runs the old generation's command instances (M2, rig
-  2026-10-18, 5/5, 4213: "the palette, keys and menus keep the stopped generation's instances"). ctrl+s ran the old
+  2026-10-18, 5/5, 4213: "the palette, keys and menus keep the stopped generation's instances") -- until Sublime loads
+  a plugin itself: any load of its own (a new `User/*.py`) re-creates every command, and a view opened meanwhile gets
+  new text commands at once (the review of 81c799e, D1 and C1, both builds; AutomaticPackageReloader writes a dummy
+  User file after its reload for this, which ends the stale state ~40 ms later on its rig run). ctrl+s ran the old
   `PdfPaneRefuseSaveCommand`, whose `VIEWERS` shutdown had emptied: `_not_ready` said "not open" and wrote its reason
   into the view's settings. That the old class ran is inferred (the line, a live Viewer beside it, M2), not seen on
   the rig; row 1662 reproduces the exact line and its reason with `stop_commands` reverted. It needs no box: any reload
-  started from Python leaves the old commands.
+  started from Python leaves the old commands, for as long as Sublime loads no plugin itself.
 
 **The fix.**
 - `pdfpane_modal` (the one place every PdfPane box goes through): when the generation is retired at the box's return
   (`sublime.retired`, set by `shutdown`), no `answer` is called, nothing is released (`release_asks`) or retried
   (`retry_boxes`), and it returns `RETIRED`, which is falsy. An answer that asked for something (OK, Reload, Reopen,
-  Open, Discard) says STALE through `say_late`; a Cancel and an information box say nothing. Every caller stops on
+  Open, Discard) says K-8 (host.LATE, "PdfPane was reloaded meanwhile -- nothing changed; try again") through
+  `say_late`; a Cancel and an information box say nothing. Every caller stops on
   it: Discard, the reopen ask and the pick box by `if not`; ctrl+s's ask, an explicit action's ask (`disk_allows`) and
   the ask after a refused save pass `answer`; the link tests `is RETIRED` (its Cancel line); the SyncTeX error box and
   the tool's information box do nothing after theirs (test_wiring pins each caller's shape).
 - At the unload, after `shutdown`, `pdfpane.plugin_unloaded` calls `viewer.stop_commands`: `host.stop_commands` over
-  the generation's command classes (`core.plugins()`), each class's `run` does nothing from then on and says STALE. A
-  run already under way goes on to its box, and stops there. Not at a start that raised (boot.py's `shutdown` there):
-  that was no reload.
-- STALE (host.py): "PdfPane was reloaded meanwhile, and Sublime still runs its old commands -- nothing changed;
-  restart Sublime to use them again". Not K-8's "try again": after such a reload his key or menu reaches the old
-  command again. A nested reload is always one started from Python, since Sublime's own wait for the box.
+  the generation's command classes (`core.plugins()`, `stopped_commands`), each class's `run` does nothing from then on
+  and says STALE. A run already under way goes on to its box, and stops there. Not at a start that raised (boot.py's
+  `shutdown` there): that was no reload.
+- **Not the edit helpers (the review's F1, class 1):** Sublime routes every name to the old instances, the helpers the
+  NEW generation runs by name too. Stopped, a PDF rebuilt under its tab (verify.pdf, 70 pages to 4) was never
+  rewritten: "not one line per page any more -- rebuilding it" every ~120 ms, 126 old replaces and 126 STALE in ~15 s,
+  the old page under "Page 1 / 4" (rig, 4215 and 4213). A class that reads no state of a generation and is run by name
+  by PdfPane's own code marks itself `generation_free = True` (pdf_pane_replace, pdf_pane_splice, pdf_pane_touch,
+  pdf_pane_matches_write, pdf_pane_matches_freeze); `stopped_commands` leaves it running. test_wiring lists every
+  command class, stopped or free, so a new command is a choice.
+- STALE (host.py): "PdfPane was reloaded meanwhile, and Sublime ran an old command of it -- nothing changed; try again,
+  or restart Sublime if this repeats". It promises no lasting state: the next press usually reaches the new
+  generation (the first plugin Sublime loads itself, or a new view, ends the stale routing).
+- **Declared (the review's F3, class 3):** the stop replaces `run` only. An old instance's `is_enabled` still asks its
+  own generation, whose Viewers are gone: `PdfPaneBase.is_enabled` (a Viewer) answers False, so most of PdfPane's keys
+  and context rows are disabled or hidden after a bare reload from Python, until Sublime re-creates its commands;
+  STALE reaches only the commands whose `is_enabled` needs no Viewer (ctrl+s's `pdf_pane_refuse_save`, the palette's
+  window commands).
 
 **Rows** (`savenet_probe.py`):
-- 1662 (the review's 9957), the 4 reload arms (`BOTH`): Discard's box with the reload planted, answered Discard: STALE
+- 1662 (the review's 9957), the 4 reload arms (`BOTH`): Discard's box with the reload planted, answered Discard: K-8
   once, the new Viewer's op kept, the tab dirty, not scratch, no sync or save line; ctrl+s through the OLD class (as
   Sublime sends it after such a reload): STALE once, nothing written, no save reason; ctrl+s through the new class
   writes the op. Reverts: the retired branch in `pdfpane_modal` off: "discarded 1 unsaved change(s)" (4 red);
@@ -158,12 +174,18 @@ anyway (Recommended)".
   the reason `['not open', '']` written (4 red).
 - 1663, six callers x (vouched 314, off/on 33): the link (Open), ctrl+s's ask, the Copy ask, the ask after a refused
   save (Reload), the reopen ask (Reopen, a clone to close), the SyncTeX error box. No link opened, no Reload of the new
-  Viewer, the clone kept, STALE once for an OK and nothing for the error box; the new Viewer's state as right after
+  Viewer, the clone kept, K-8 once for an OK and nothing for the error box; the new Viewer's state as right after
   the reload. Revert (the retired branch off): the 10 OK arms red -- the link opens, the reopen says "views changed
   since you were asked", the asks say nothing; the error box stays green (nothing follows it). Not driven, of the same
   shapes: the pick box (`if not`) and the tool's information box (dropped).
-- test_host: `stop_commands`; test_wiring: the helper's order (the retired branch after the box, before `answer`) and
-  every caller's shape.
+- 1664 (the review's F1), vouched 314 and 33: after the reload every command name is held to the old class (the
+  harness's `HELD_COMMANDS`, M2's routing; a stopped one says STALE and does nothing), and the PDF is rebuilt under the
+  tab (70 pages to 3): the new generation rewrites the buffer through the old free helper, once, no STALE. Revert:
+  PdfPaneReplaceCommand's `generation_free` off: the buffer stays at 70 lines, 63 replaces and 63 STALE (the rig's
+  loop), 2 red.
+- test_host: `stop_commands`; test_wiring: the helper's order (the retired branch after the box, before `answer`),
+  every caller's shape, and every command class listed stopped or free (its revert: the replace helper's marker
+  deleted, red; a user command marked, red).
 
 **Not rowed:** the skipped release and retry in a retired generation (a release there would take a record off the old
 list and erase or set its mirror on views the new generation now reads); no state found where it shows.
