@@ -38,6 +38,7 @@ reprioritise when the user jumps from page 3 to page 500 while a batch is in
 flight.
 """
 
+import collections
 import contextlib
 import copy
 import itertools
@@ -165,6 +166,29 @@ def fit_room(view):
     left, right, side = fit_box(view.viewport_extent()[0], view.em_width(),
                                 _int_setting("horizontal_margin", 28))
     return right - left - 2 * side
+
+
+# Precise jumps (design rev 2.1, ~/.claude-scratch/pdfpane/precise-jumps):
+# an outline entry lands its line JUMP_MARGIN_PT below the view's top (his
+# "Outline 8 pt"); a link a third down (his "links a third down"), and a
+# link whose target is within this of its page's top takes the page-top
+# jump. Across, the span from the target's x this wide is brought into
+# sight ("a few em", A9).
+JUMP_MARGIN_PT = 8.0
+ACROSS_PT = 36.0
+# How a goto was asked for: an outline entry, a link on a page.
+OUTLINE_JUMP, LINK_JUMP = "outline", "link"
+
+
+class Landed(collections.namedtuple(
+        "Landed", "page across section count position")):
+    """A landing of ours the reader has not moved from (Place.landed):
+    `page` 0-based; `across` (x0_pt, x1_pt), the span a settle or a refit
+    brings into sight again, or None; `section` what the bar names while it
+    holds -- ("entry", position, outline_pair) for an outline jump,
+    ("point", page 1-based, ykey) for a link and a forward search, or
+    None; `count` the destinations count right after its write; `position`
+    the position written."""
 
 
 def shown_across(x, extent, start, end):
@@ -842,18 +866,37 @@ def _annot_fits(annot):
     return not _annot_label(annot).endswith("click to read the rest")
 
 
+def _unfollowed_line(link):
+    """The bar line of a press on a link PdfPane does not follow (precise
+    jumps §3.5): an internal destination that does not resolve (a dangling
+    \\ref, a page past the end, a page object outside the page tree), another
+    file (a GoToR, a Launch), any other address that is not web or mail.
+    Every part cut at 60 characters, like the URI (F15's bar limit)."""
+    uri = link.uri or ""
+    if link.internal or not uri:
+        return ("PdfPane: that cross-reference does not resolve (%s)"
+                % (uri[:60] or "no target"))
+    if uri.lower().startswith("file:"):
+        name = uri[5:].split("#", 1)[0].replace("\\", "/").rstrip("/")
+        name = name.rsplit("/", 1)[-1] or uri
+        return "PdfPane: that link goes to another file -- %s" % name[:60]
+    return ("PdfPane: that link is not a web or mail address -- %s"
+            % uri[:60])
+
+
 def _link_label(link):
     """What a link's tooltip says: where it goes.
 
     Sublime's tooltip splits on newlines, so the label is one line. An
     external address is shown whole up to a point and then cut, because the
     reason to show it at all is to let a reader see the HOST before pressing
-    -- and a host is at the front.
+    -- and a host is at the front. An internal destination that does not
+    resolve says so (precise jumps: its raw "#nameddest=..." told nothing).
     """
     if link.target is not None:
         return "Go to page %d" % (link.target + 1)
     uri = (link.uri or "").strip()
-    if not uri:
+    if link.internal or not uri:
         # resolveLink could not place it: a dangling \ref, which every draft
         # has. Saying so is more use than an empty tooltip.
         return "This cross-reference does not resolve"
@@ -3860,16 +3903,21 @@ class Place:
         # restore that finds the count moved since puts back the newer
         # destination of ours, `last_anchor`, instead.
         self.anchor_at = None
-        # A forward search's band, (page, rect, destinations, position): the
-        # landing's page and rect, the count right after its write and the
-        # position written. While nothing has moved since (kept_band), the
-        # landing's x is the BAND's, not pixels: a settle and a refit's
-        # restore ask shown_across again on the layout they find (RQ6b's
-        # round 2); y stays the anchor's, as every reflow's.
-        # `_band_fresh`: kept_band as keep_anchor read it, before a reflow
-        # moves the view; restore_anchor consumes it.
-        self.band = None
+        # A landing of ours, Landed (page, across, section, destinations,
+        # position): a forward search's band or a precise jump. While
+        # nothing has moved since (kept_landing), its x is the span's, not
+        # pixels: a settle and a refit's restore ask shown_across again on
+        # the layout they find (RQ6b's round 2); y stays the anchor's, as
+        # every reflow's. And the bar names its section (landing_holds;
+        # precise jumps §4.4). `_band_fresh`: kept_landing as keep_anchor
+        # read it, before a reflow moves the view; restore_anchor consumes
+        # it.
+        self.landed = None
         self._band_fresh = None
+        # The bar's reading point, (page 1-based, y in its points): the line
+        # a third down the view (his "A third down the view"), read with
+        # `visible` (read_visible), from the same reading.
+        self.reading = None
         # Fresh-open landings (design 3, 2.1). `laid`: this view has been a
         # reading of the pages -- its whole extent, the buffer ours, its
         # rows the pages' -- at least once (or its last exit ran); one-way,
@@ -4133,56 +4181,133 @@ class Place:
         the overlay draws it -- inside the across clamp, and `x` kept on a
         page the view holds, so fit width never moves sideways. `rect`
         None: the page's top."""
-        viewer = self.viewer
-        layout = viewer.layout
-        width, height = self.view.viewport_extent()
+        layout = self.viewer.layout
+        height = self.view.viewport_extent()[1]
         y = layout.offsets()[page]
         if rect is not None:
-            w, _h = layout.page_size(page)
-            scale = float(w) / layout.boxes[page].w_pt
-            y += layout.chrome + rect[1] * scale
-            if w > width:
-                left = viewer.paper_left()
-                x = shown_across(x, width,
-                                 left + max(0.0, rect[0] * scale),
-                                 left + min(float(w), rect[2] * scale))
-                # Within the across clamp (scroll_by's, PdfPane's own
-                # paper): a stale x from before a refit (RV2b) would else
-                # show the band with the page cut off and blank beside it.
-                # It never takes the band out of sight: the band ends on
-                # the paper.
-                x = max(0.0, min(x, left + w + SIDE_SLACK - width))
+            y = layout.y_at(page, rect[1])
+            if y is None:
+                y = layout.offsets()[page]
+            x = self.across(page, (rect[0], rect[2]), x)
+        # Uncapped, unlike third_down: the forward search's landing, which
+        # its _hold_reveal retry and kept_landing read as written (precise
+        # jumps #15: Sublime clamps the same way).
         return x, max(0.0, y - height / 3.0)
+
+    def across(self, page, span, x):
+        """The x that shows `span` (x0_pt, x1_pt) of `page` in this view
+        now: on a page wider than the view, shown_across from `x` -- the
+        span cropped to its page as the overlay draws it -- inside the
+        across clamp; `x` kept on a page the view holds, so fit width never
+        moves sideways. The forward search's band and a precise jump's
+        target alike."""
+        viewer = self.viewer
+        layout = viewer.layout
+        width = self.view.viewport_extent()[0]
+        w, _h = layout.page_size(page)
+        w_pt = layout.boxes[page].w_pt
+        if w <= width or w_pt <= 0:
+            return x
+        scale = float(w) / w_pt
+        left = viewer.paper_left()
+        x = shown_across(x, width, left + max(0.0, span[0] * scale),
+                         left + min(float(w), span[1] * scale))
+        # Within the across clamp (scroll_by's, PdfPane's own paper): a
+        # stale x from before a refit (RV2b) would else show the span with
+        # the page cut off and blank beside it. It never takes the span out
+        # of sight: the span ends on the paper.
+        return max(0.0, min(x, left + w + SIDE_SLACK - width))
+
+    def third_down(self, layout_y):
+        """Where this view scrolls to put the Layout y `layout_y` a third
+        down: clamped at the top and at bottom() -- scroll_past_end is off,
+        and a target Sublime never reaches is one a pending restore's check
+        reads as lost (review of 2026-09-13). A search hit's landing and a
+        link's (precise jumps, his "links a third down")."""
+        height = self.viewport_extent()[1]
+        return min(max(0.0, self.from_layout(layout_y) - height / 3.0),
+                   self.bottom())
+
+    def spot_landing(self, i, spot, x, how):
+        """(x, view y or None, across span or None) for a precise jump to
+        0-based page `i` at `spot` (x_pt, y_pt) (design rev 2.1 §3): y None
+        is the page-top jump. A y in the page's last JUMP_MARGIN_PT is
+        mupdf's clamp of a top at or below the page's bottom (A5); a link's
+        y within JUMP_MARGIN_PT of the top would show the page before
+        (#2): both page-top. An outline entry lands its line JUMP_MARGIN_PT
+        below the view's top, never above page_top (B3: page 1's is 0.0),
+        never past bottom(); a link a third down (third_down)."""
+        layout = self.viewer.layout
+        box = layout.boxes[i]
+        x_pt, y_pt = spot
+        if box.w_pt <= 0:
+            return x, None, None
+        if y_pt is not None:
+            y_pt = min(max(float(y_pt), 0.0), float(box.h_pt))
+            if y_pt >= box.h_pt - JUMP_MARGIN_PT \
+                    or (how != OUTLINE_JUMP and y_pt <= JUMP_MARGIN_PT):
+                y_pt = None
+        view_y = None
+        if y_pt is not None:
+            if how == OUTLINE_JUMP:
+                top = layout.page_top(i)
+                if y_pt > JUMP_MARGIN_PT:
+                    top = max(top, layout.y_at(i, y_pt - JUMP_MARGIN_PT))
+                view_y = min(self.from_layout(top), self.bottom())
+            else:
+                view_y = self.third_down(layout.y_at(i, y_pt))
+        span = None
+        if x_pt is not None:
+            span = (float(x_pt), float(x_pt) + ACROSS_PT)
+            x = self.across(i, span, x)
+        return x, view_y, span
 
     # How far the reader may be from the band's landing and still be on it:
     # Sublime's own rounding of a written position, not a scroll of his.
     BAND_SLACK = 2.0
 
-    def kept_band(self, moved=True):
-        """The forward search's band while nothing has moved since its
-        landing, else None (and forgotten): no destination of ours since
-        (`destinations`), and -- `moved` -- the reader still where it put
-        him, so a wheel of his is never undone. Owed, only the count: the
-        view is no reading yet, and a refit in the wait moves the stored
-        place itself."""
-        band = self.band
-        if band is None:
-            return None
-        page, _rect, count, position = band
-        here = self.reader_position()
-        if count == self.destinations and page < self.viewer.n_pages() \
+    def _holds(self, landed, here, moved=True):
+        """Does `landed` still hold with the reader at `here`: no
+        destination of ours since (`destinations`), and -- `moved` -- the
+        reader still where it put him, so a wheel of his is never undone.
+        Owed, only the count: the view is no reading yet, and a refit in
+        the wait moves the stored place itself."""
+        position = landed.position
+        return (landed.count == self.destinations
+                and landed.page < self.viewer.n_pages()
                 and (not moved or self.owed is not None
-                     or (abs(here[0] - position[0]) <= self.BAND_SLACK
-                         and abs(here[1] - position[1]) <= self.BAND_SLACK)):
-            return band
-        self.band = None
+                     or (here is not None
+                         and abs(here[0] - position[0]) <= self.BAND_SLACK
+                         and abs(here[1] - position[1]) <= self.BAND_SLACK)))
+
+    def kept_landing(self, moved=True):
+        """The landing while nothing has moved since, else None (and
+        forgotten): the UI thread's paths (a settle, a refit's restore, a
+        held reveal's retry), which read the view."""
+        landed = self.landed
+        if landed is None:
+            return None
+        if self._holds(landed, self.reader_position(), moved):
+            return landed
+        self.landed = None
         return None
 
-    def _restamp(self, band, position):
-        """A write of ours that kept `band` (a settle, a refit's restore,
-        a held reveal's retry): the band goes on from it."""
-        if band is not None:
-            self.band = (band[0], band[1], self.destinations, position)
+    def landing_holds(self):
+        """The landing the bar may name, or None -- pure (precise jumps
+        B2: the bar is read on the poll's thread, where clearing would race
+        the UI thread's writes) and against the poll's own `last_position`
+        (B16: no viewport call per tick while held)."""
+        landed = self.landed
+        if landed is None or landed.section is None:
+            return None
+        return landed if self._holds(landed, self.last_position) else None
+
+    def _restamp(self, landed, position):
+        """A write of ours that kept `landed` (a settle, a refit's restore,
+        a held reveal's retry): it goes on from it, every field kept (B14)."""
+        if landed is not None:
+            self.landed = landed._replace(count=self.destinations,
+                                          position=position)
 
     def hold_anchor(self, anchor, count=None):
         """`anchor` for a later restore, with the `destinations` count it
@@ -4222,10 +4347,10 @@ class Place:
             # band into sight across on the layout as it is now: a refit in
             # the wait changed the width the parked x was read at (RV2). Its
             # y is the anchor's, as every parked place's.
-            band = self.kept_band()
-            if band is not None:
-                position = (self.band_landing(band[0], band[1],
-                                              position[0])[0], position[1])
+            band = self.kept_landing()
+            if band is not None and band.across is not None:
+                position = (self.across(band.page, band.across,
+                                        position[0]), position[1])
             self._scroll_to(position, then)
             self._restamp(band, position)
         viewer.sync_wanted()
@@ -4335,19 +4460,45 @@ class Place:
         no reading, the pages at the stored place (design 3, 2.1)."""
         layout = self.viewer.layout
         stored = self.last_anchor
+        height = self.viewport_extent()[1]
         if stored is not None and not self.reads():
-            self.visible = layout.visible_range(
-                layout.position_from_anchor(*stored),
-                self.viewport_extent()[1])
+            top = layout.position_from_anchor(*stored)
+            self.visible = layout.visible_range(top, height)
+            self._read_point(top, height)
             return self.visible
         if self.tab:
-            self.visible = layout.visible_range(
-                self.reader_position()[1], self.viewport_extent()[1])
+            top = self.reader_position()[1]
+            self.visible = layout.visible_range(top, height)
+            self._read_point(top, height)
         else:
             visible = self.viewer.clone_range(self.view)
             if self.rows_laid():
                 self.visible = visible
+            # A clone's rows are its own: its top in the Layout, from the
+            # anchor the poll's notes keep (no further read of the view).
+            if self.last_anchor is not None:
+                self._read_point(
+                    layout.position_from_anchor(*self.last_anchor), height)
         return self.visible
+
+    def _read_point(self, top, height):
+        """The bar's reading point from the view's top `top` (Layout y) and
+        its `height` (precise jumps §4.1, his "A third down the view"): the
+        line a third down, plus BAND_SLACK -- Sublime's rounding of a
+        written position, so a link landed a third down reads its own
+        line -- as (page 1-based, y in its points); negative inside the
+        page's header chrome, where none of its entries count."""
+        layout = self.viewer.layout
+        if not layout or not layout.n_pages():
+            self.reading = None
+            return
+        page, fraction = layout.anchor_from(
+            top + height / 3.0 + self.BAND_SLACK)
+        w_px = float(layout.page_size(page)[0])
+        w_pt = float(layout.boxes[page].w_pt)
+        y_px = fraction * layout.page_span(page) - layout.chrome
+        self.reading = (page + 1, y_px * w_pt / w_px
+                        if w_px > 0 and w_pt > 0 else 0.0)
 
     def _scroll_to(self, position, then=None):
         """The viewer moving this view itself: a zoom, a refit, a reload, a
@@ -4418,7 +4569,8 @@ class Place:
 
     # -- moving it ---------------------------------------------------------
 
-    def goto(self, page, remember=True, keep_place=True):
+    def goto(self, page, remember=True, keep_place=True, spot=None,
+             how=None, section=None):
         """Scroll this view to a 1-based page number.
 
         `remember` pushes where the reader was onto the back stack. It is on
@@ -4436,6 +4588,13 @@ class Place:
         have the last previewed page recorded as where they left off, across
         restarts, having navigated nowhere. `remember=False` does not cover
         it: that is the back stack, a different thing.
+
+        `spot` (x_pt, y_pt), either part None: where on the page (precise
+        jumps, design rev 2.1 §3), landed by `how` -- OUTLINE_JUMP (its
+        line 8 pt under the top) or LINK_JUMP (a third down); spot_landing
+        decides, and a page-top jump writes exactly what it always did. A
+        page the reload removed (the index clamped) takes no spot.
+        `section`: what the bar names while the landing holds (Landed).
         """
         viewer = self.viewer
         if not viewer.layout:
@@ -4444,8 +4603,17 @@ class Place:
             self.push_history()
         i = max(0, min(int(page) - 1, viewer.n_pages() - 1))
         x = self.reader_position()[0]
-        top = viewer.layout.page_top(i)
-        self._scroll_to((x, self.from_layout(top)))
+        view_y, span = None, None
+        if spot is not None and i == int(page) - 1:
+            x, view_y, span = self.spot_landing(i, spot, x, how)
+        if view_y is None:
+            view_y = self.from_layout(viewer.layout.page_top(i))
+        self._scroll_to((x, view_y))
+        # The landing kept (Landed): its section for the bar, its span for
+        # a settle's and a refit's across; a plain page jump keeps none.
+        self.landed = Landed(i, span, section, self.destinations,
+                             (x, view_y)) \
+            if section is not None or span is not None else None
         viewer.sync_wanted()
         if keep_place:
             self.update_status()
@@ -4571,7 +4739,7 @@ class Place:
             self.hold_anchor(self.reader_anchor())
             self.h_anchor = self._h_anchor_from()
             # Read before the reflow moves the view (restore_anchor).
-            self._band_fresh = self.kept_band()
+            self._band_fresh = self.kept_landing()
 
     def _h_anchor_from(self):
         """Where the middle of the viewport sits ACROSS the page, 0..1.
@@ -4674,8 +4842,8 @@ class Place:
             # narrower than the tab, whose pad is the tab's.
             x = self.fit_x(x)
             self.h_anchor = None
-        if band is not None:
-            x = self.band_landing(band[0], band[1], x)[0]
+        if band is not None and band.across is not None:
+            x = self.across(band.page, band.across, x)
         if not self.anchor:
             # Single-use, and separately: a horizontal restore alone is
             # still worth making, and rebuild_buffer's repair path depends
@@ -4764,12 +4932,13 @@ class Place:
         if self.viewer.count_owns_line():
             return
         if self.owed is None:
-            line = self.viewer.status_line(self.current_page())
+            line = self.viewer.status_line(self.current_page(), place=self)
         else:
             # In the wait the stored place is the target, not the screen
             # (design 3, 2.1): the bar names both (W-1).
             line = self.viewer.status_line(self.shown_page(),
-                                           going_to=self.current_page())
+                                           going_to=self.current_page(),
+                                           place=self)
         if line is not None and line != self._status_line:
             self._status_line = line
             self.set_status("pdfpane", line)
@@ -7801,11 +7970,15 @@ class Viewer:
         if not size:
             built = overlay.header(gap, 0)
         else:
-            section = self.section_at(i)
+            # The first highest-ranking heading starting on the page, and
+            # the others' count (precise jumps §5, his "The first highest
+            # ranking one" and "plus your additional count").
+            entries, gaps = self.outline_pair
+            head, more = R.page_title_heading(entries, gaps, i + 1)
             text, whole = overlay.title_text(
-                i, n, section[1].strip() if section else "",
+                i, n, head[1].strip() if head else "",
                 overlay.title_columns(self.layout.page_size(i)[0], scale,
-                                      size))
+                                      size), more)
             built = overlay.header(gap, size, text, pad, whole)
         self._titles[i] = built
         return built
@@ -7893,12 +8066,12 @@ class Viewer:
         inputs = (n, paper, pad, self._title_scale, header)
         if inputs != self._title_inputs \
                 or self._title_outline is None \
-                or self.outline is not self._title_outline[0] \
-                or self.outline_gaps is not self._title_outline[1]:
+                or self._titles_key() != self._title_outline:
             self._titles.clear(), self._html.clear()
             self._title_inputs = inputs
-            # The outline and its gaps, held: a section moves with either.
-            self._title_outline = (self.outline, self.outline_gaps)
+            # What the titles read of the outline, held: a title moves with
+            # it, and a reload that moved only y's keeps them (T9).
+            self._title_outline = self._titles_key()
         # PhantomSet.update() diffs on (region, content, layout, on_navigate)
         # and only calls add_phantom for a tuple it has not seen, so a
         # delivery that changes one page really does redraw one page.
@@ -10372,6 +10545,61 @@ class Viewer:
     def outline_gaps(self):
         """The installed outline's gaps (outline_pair's)."""
         return self.outline_pair[1]
+
+    def _titles_key(self):
+        """What the page titles read of the installed outline (precise
+        jumps §5.3): each entry's (depth, title, page), the cut and the
+        holes' pages -- never a y, so a recompile that only moved headings
+        inside their pages keeps every title memo (T9). Built once per
+        installed pair."""
+        pair = self.outline_pair
+        memo = self.__dict__.get("_titles_key_memo")
+        if memo is not None and memo[0] is pair:
+            return memo[1]
+        entries, gaps = pair
+        key = (tuple(tuple(entry[:3]) for entry in entries), gaps.cut_from,
+               gaps.holes, tuple(end is None for end in gaps.hole_ends))
+        self._titles_key_memo = (pair, key)
+        return key
+
+    def bar_section_index(self, place, page=None):
+        """The position of the entry the bar names for `place`, or None
+        (precise jumps §4): while a landing of ours holds, what it landed
+        on -- an outline jump's entry (in the outline it was read from, and
+        only an entry of the index: a page-1 hole's fallback page is never
+        held), a link's or a forward search's point; else the section at
+        the place's reading point, the line a third down its view (his "A
+        third down the view"). Owed (not laid out yet): the section of the
+        page SHOWN, `page` (0-based), or none -- his L-W5 rule (2026-11-18,
+        "as recommended": A), which describes what is on screen; never the
+        held target's, which is not on screen yet."""
+        pair = self.outline_pair
+        entries, gaps = pair
+        if place is None or not entries:
+            return None
+        if place.owed is not None:
+            return None if page is None else R.section_index(gaps, page + 1)
+        held = place.landing_holds()
+        if held is not None:
+            kind = held.section[0]
+            if kind == "entry":
+                _kind, at, read = held.section
+                if read is pair and at in self._indexed_positions(gaps):
+                    return at
+            else:
+                _kind, page, ykey = held.section
+                return R.section_index(gaps, page, ykey)
+        if place.reading is None:
+            return None
+        return R.section_index(gaps, *place.reading)
+
+    def _indexed_positions(self, gaps):
+        """The positions gaps.index holds, once per gaps object."""
+        memo = self.__dict__.get("_indexed_memo")
+        if memo is None or memo[0] is not gaps:
+            memo = (gaps, frozenset(slot[2] for slot in gaps.index))
+            self._indexed_memo = memo
+        return memo[1]
 
     def section_at(self, page):
         """The outline entry naming a 0-based page's section, or None.
@@ -13211,23 +13439,26 @@ class Viewer:
         link = links[index]
         if link.target is not None:
             # The view the press landed in moves, with a back entry there
-            # (design 2.6a).
-            (place or self.tab_place).goto(link.target + 1)
+            # (design 2.6a) -- to the target's line, a third down (precise
+            # jumps, his "links a third down"), the bar holding its point.
+            spot = link.spot
+            ykey = spot[1] if spot and spot[1] is not None else 0.0
+            (place or self.tab_place).goto(
+                link.target + 1, spot=spot, how=LINK_JUMP,
+                section=("point", link.target + 1, float(ykey)))
             return
-        # target is None for two very different things: a genuine external
-        # URI, and a named destination that resolveLink could not place --
-        # a dangling \ref, which every draft has. Handing the second to a
-        # browser opens a search for "#nameddest=fig:missing", so only
-        # schemes that mean something outside the document get shelled out.
+        # target is None for three different things: a genuine external
+        # URI, another file (a GoToR, a Launch), and an internal
+        # destination that does not resolve -- a dangling \ref, which every
+        # draft has. Handing the last to a browser opens a search for
+        # "#nameddest=fig:missing", so only schemes that mean something
+        # outside the document get shelled out.
         uri = link.uri or ""
         scheme = uri.split(":", 1)[0].lower() if ":" in uri else ""
         # A line about this press: in the view it came from (F-STATUS).
         place = place or self.tab_place
         if scheme not in ("http", "https", "mailto", "ftp", "ftps"):
-            place.set_status(
-                "pdfpane_err",
-                "PdfPane: that cross-reference does not resolve (%s)"
-                % (uri[:60] or "no target"))
+            place.set_status("pdfpane_err", _unfollowed_line(link))
             return
         # Ask before following it, by his choice ("Keep the box",
         # 2026-12-01). The link's hover already shows where it goes -- its
@@ -13857,7 +14088,7 @@ class Viewer:
         (Place.band_landing).
 
         And its x is the band's, not pixels, until something moves the view
-        (Place.band, kept_band): parked, the settle asks shown_across again
+        (Place.landed, kept_landing): parked, the settle asks shown_across again
         on the layout it finds -- a refit in the wait changed the width
         (RV2); laid, a refit after it (the join's) puts the band back in
         sight across (RV3). y stays the anchor's through both, as before.
@@ -13870,9 +14101,13 @@ class Viewer:
                                       place.reader_position()[0])
         target = position[1]
         place._scroll_to(position, then)
-        place.band = None
+        place.landed = None
         if rect is not None:
-            place._restamp((page, rect), position)
+            # Its span across, and its band's section for the bar while it
+            # holds (precise jumps S14).
+            place._restamp(Landed(page, (rect[0], rect[2]),
+                                  ("point", page + 1, float(rect[1])),
+                                  0, position), position)
         # Not while it is parked: the view is at the top on purpose, and a
         # retry would park again without `then`.
         if place.owed is None and target > 1.0:
@@ -13897,7 +14132,7 @@ class Viewer:
             return                          # somewhere else on purpose
         # A retry is the landing's own write: the band goes on from it
         # (its y is the very thing that did not take, so the count only).
-        band = place.kept_band(moved=False)
+        band = place.kept_landing(moved=False)
         position = (place.reader_position()[0], target)
         place._scroll_to(position)
         place._restamp(band, position)
@@ -15245,14 +15480,10 @@ class Viewer:
             scaled = pdftext.scale_rects(rects, width_pt, w)
             if scaled:
                 y += self.layout.chrome + scaled[0][1]
-        height = place.viewport_extent()[1]
-        # Clamped at the bottom as well as the top: scroll_past_end is off,
-        # so the view stops at the layout's height less the viewport's. A
-        # target past that is one Sublime never reaches, and a pending
-        # restore's check would read it as lost (review of 2026-09-13).
-        bottom = place.bottom()
-        return (place.reader_position()[0],
-                min(max(0.0, place.from_layout(y) - height / 3.0), bottom))
+        # A third down, clamped at the top and the bottom: Place.third_down,
+        # a link's landing too (precise jumps). The y stays scale_rects': it
+        # is in the stext page's width, which Layout.y_at does not know.
+        return (place.reader_position()[0], place.third_down(y))
 
     def clear_search(self):
         pages = set(self.text_rects)
@@ -15643,10 +15874,13 @@ class Viewer:
             place.restore_anchor()
 
     def set_zoom(self, zoom):
-        # His zoom is a move of his: a forward search's band is not put back
-        # across it (only a refit's reflow keeps it, Place.band).
+        # His zoom is a move of his: a landing's span is not put back across
+        # it (only a refit's reflow keeps it, Place.landed) -- but its
+        # section stays held (precise jumps A8/B1): restore_anchor restamps
+        # it.
         for place in self.live_places():
-            place.band = None
+            if place.landed is not None:
+                place.landed = place.landed._replace(across=None)
         self.zoom = max(0.1, min(float(zoom), 8.0))
         self.view.settings().set("pdf_pane_zoom", self.zoom)
         self.invalidate(stretch=True)
@@ -16188,7 +16422,7 @@ class Viewer:
         for place in self.live_places():
             place.update_status()
 
-    def status_line(self, page, going_to=None):
+    def status_line(self, page, going_to=None, place=None):
         """The status line of a view whose topmost page is `page`: the page,
         the buffer's zoom, its section and the document's mode. None while
         there is no layout. `going_to`: the page a destination owed is
@@ -16228,7 +16462,12 @@ class Viewer:
         # structurally cannot say: it is modal and one-shot, and this has to
         # be true while they read. A bisect over a list already in document
         # order, on a line that only gets written when it changes.
-        section = None if page is None else self.section_at(page)
+        # The section at this view's reading point, or the landing it holds
+        # (precise jumps §4: `place`, B16); None from a caller with no view.
+        at = self.bar_section_index(place, page)
+        entries = self.outline_pair[0]
+        section = entries[at] if at is not None and at < len(entries) \
+            else None
         if section is not None and section[1].strip():
             parts.append(u"\u00a7 "
                          + overlay.shorten(section[1].strip(), SECTION_COLS))

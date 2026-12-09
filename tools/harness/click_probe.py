@@ -223,7 +223,7 @@ check("and neither does one a whole line away",
       v._link_at(1, 155.0, 140.0) is None)
 
 went = []
-v.tab_place.goto = lambda page: went.append(page)
+v.tab_place.goto = lambda page, **how: went.append(page)
 scale = v.layout.page_size(1)[0] / v.layout.boxes[1].w_pt
 press(110.0 * scale + v.paper_left(), top_of_page_2 + 110.0 * scale)
 check("a press on a link follows it", went == [3], str(went))

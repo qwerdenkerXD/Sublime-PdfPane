@@ -8803,11 +8803,16 @@ class PdfPaneOutlineCommand(PdfPaneBase):
             items.append(_outline_item(
                 0, "\u2026 nothing more of the outline can be shown", cut_from,
                 annotation="from p. %d" % cut_from))
-        # The view he is in (F-OUTLINE): its page, and it jumps.
+        # The view he is in (F-OUTLINE): its page, and it jumps. The row the
+        # panel opens on is the section the bar names for this view (his D2,
+        # "ok, that's good"); with none, the first entry on the page nearest
+        # his.
         place = viewer.place(self.view)
         here = place.current_page()
-        start = min(range(len(entries)),
-                    key=lambda i: abs(entries[i][2] - 1 - here))
+        start = viewer.bar_section_index(place)
+        if start is None or not 0 <= start < len(entries):
+            start = min(range(len(entries)),
+                        key=lambda i: abs(entries[i][2] - 1 - here))
 
         # Where to come back to if the reader presses escape. Sublime does
         # not undo a plugin's scrolling, so the preview below has to.
@@ -8815,34 +8820,53 @@ class PdfPaneOutlineCommand(PdfPaneBase):
         # the view still where the find put it (review of step 6, round 3).
         was = place.reader_position()
         left = place.reader_anchor()
+        # J10 (precise jumps): Sublime highlights the start row INSIDE
+        # show_quick_panel (RG2, 4215+4213) -- that is no preview of his,
+        # and it moved the view at every ctrl+r. `moved`: a preview of his
+        # did move it, so a cancel has something to put back.
+        opening, moved = [True], [False]
+
+        def jump(index, **how):
+            found = _outline_entry_now(viewer, entries, index)
+            if found is None:
+                return False
+            at, entry = found
+            place.goto(entry[2], spot=entry[3], how=V.OUTLINE_JUMP,
+                       section=("entry", at, viewer.outline_pair), **how)
+            return True
 
         def chosen(index):
             # The cut's row is no entry: a cancel, before any lookup (R2-3 d).
-            page = _outline_page_now(viewer, entries, index) \
-                if 0 <= index < len(entries) else None
-            if page is not None:
+            if 0 <= index < len(entries) \
+                    and _outline_entry_now(viewer, entries, index) is not None:
                 # Back returns to where he was before the panel: the preview
                 # has already moved the view, so goto's own push would keep
                 # the entry itself (NO-CLONE3, FINDING 4; master too).
                 place.push_history(left)
-                return place.goto(page, remember=False)
+                jump(index, remember=False)
+                return
             # Cancelled -- or an entry the outline lost since the panel
             # opened (the review's F4): put the reader back, exactly, with
-            # nothing pushed on Back.
-            place.put_back(was)
+            # nothing pushed on Back -- if a preview moved him at all (a
+            # bare open and Escape write nothing, so a held landing holds).
+            if moved[0]:
+                place.put_back(was)
             place.update_status()
 
         def previewed(index):
-            if 0 <= index < len(entries):
-                page = _outline_page_now(viewer, entries, index)
-                if page is None:
-                    return
-                # keep_place=False, or arrowing through forty entries
-                # records the last one as where the reader left off --
-                # across restarts, having navigated nowhere. See goto().
-                place.goto(page, remember=False, keep_place=False)
+            if opening[0] or not 0 <= index < len(entries):
+                return
+            # keep_place=False, or arrowing through forty entries records
+            # the last one as where the reader left off -- across restarts,
+            # having navigated nowhere. See goto().
+            if jump(index, remember=False, keep_place=False):
+                moved[0] = True
 
-        sublime.show_quick_panel(window, items, chosen, 0, start, previewed)
+        try:
+            sublime.show_quick_panel(window, items, chosen, 0, start,
+                                     previewed)
+        finally:
+            opening[0] = False
 
 
 def outline_sentence(viewer):
@@ -8897,23 +8921,24 @@ def _outline_unavailable(viewer):
         or not viewer.backend.supports_outline
 
 
-def _outline_page_now(viewer, entries, index):
-    """The page of the panel's entry `index` in the outline the Viewer
-    holds NOW, or None (Part 1, B1). The panel lists the outline it was
-    opened over; a reload's landing can replace it while the panel is up,
-    and the old entry's page in the new layout is the wrong page once the
-    sections moved. Re-found by its index when the lengths agree and its
-    (depth, title) match there, else by (depth, title); gone, nothing."""
+def _outline_entry_now(viewer, entries, index):
+    """(position, entry) of the panel's entry `index` in the outline the
+    Viewer holds NOW, or None (Part 1, B1). The panel lists the outline it
+    was opened over; a reload's landing can replace it while the panel is
+    up, and the old entry's page and spot in the new layout are the wrong
+    ones once the sections moved (precise jumps L8). Re-found by its index
+    when the lengths agree and its (depth, title) match there, else by
+    (depth, title); gone, nothing."""
     current = viewer.outline
-    depth, title, page = entries[index][:3]
+    depth, title = entries[index][:2]
     if current is entries:
-        return page
+        return index, current[index]
     if len(current) == len(entries) \
             and tuple(current[index][:2]) == (depth, title):
-        return current[index][2]
-    for entry in current:
+        return index, current[index]
+    for at, entry in enumerate(current):
         if tuple(entry[:2]) == (depth, title):
-            return entry[2]
+            return at, entry
     return None
 
 

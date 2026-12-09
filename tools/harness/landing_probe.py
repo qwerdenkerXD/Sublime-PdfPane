@@ -2017,9 +2017,9 @@ holds_timers()
 check("SW7 the held reveal on a wide page: the retry writes the band's x, "
       "y the upper third", abs(view.x - (band[1] - vw)) < 0.5
       and abs(view.y - target_of(v, 40)) < 1.0
-      and v.tab_place.kept_band() is not None,
+      and v.tab_place.kept_landing() is not None,
       "first %r, now x %.1f y %.0f, want x %.1f, band %r"
-      % (first, view.x, view.y, band[1] - vw, v.tab_place.band))
+      % (first, view.x, view.y, band[1] - vw, v.tab_place.landed))
 
 # SW8 (RV2, RV2b): a refit in the wait, 900 -> 600 and 900 -> 450 before the
 # layout lands: the band in sight across at the width it lands at, inside
@@ -2119,7 +2119,7 @@ def after_landing(move, band_kept=True):
     forward_to(v, 40, RIGHT_COL)
     tick(v)
     if not band_kept:
-        v.tab_place.band = None
+        v.tab_place.landed = None
     move(v, view)
     tick(v)
     resized(v, view, 500.0)
@@ -2172,7 +2172,7 @@ def key_in_wait(band_kept=True):
     tick(v)
     forward_to(v, 40, RIGHT_COL)
     if not band_kept:
-        v.tab_place.band = None
+        v.tab_place.landed = None
     v.tab_place.scroll_by(-400.0, across=True)
     view.complete()
     tick(v)

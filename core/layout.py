@@ -482,6 +482,18 @@ class Layout:
         scale = w_px / w_pt
         return page, x_px / scale, y_px / scale
 
+    def y_at(self, page, y_pt):
+        """The layout y of a point `y_pt` down page `page` (stext units, the
+        rendered box's space): the inverse of point_pt's y. None for a page
+        whose width is zero in either space -- no factor (point_pt's guard).
+        The forward search's band, a search hit and a precise jump all land
+        through it."""
+        w_px = float(self.page_size(page)[0])
+        w_pt = float(self.boxes[page].w_pt)
+        if w_px <= 0.0 or w_pt <= 0.0:
+            return None
+        return self.offsets()[page] + self.chrome + float(y_pt) * w_px / w_pt
+
     def position_from_anchor(self, page, fraction):
         """Inverse of anchor_from(). Clamps only the page index, which can be
         out of range after a recompile drops pages."""

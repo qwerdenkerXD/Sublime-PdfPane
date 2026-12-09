@@ -264,7 +264,7 @@ check("p8 the reload's read: the old outline, its state and the bar's "
       "section stay", during == (True, "ready", section_before)
       and section_before, repr((during, section_before)))
 check("p8 ... equal entries at the landing: the SAME object, no title "
-      "memo dropped", v.outline is first and v._title_outline[0] is first
+      "memo dropped", v.outline is first and v._title_outline is v._titles_key()
       and v.outline_state == "ready", repr(v.outline_state))
 check("p8 ... and no worker read of the outline",
       backend.calls["outline"] == 0, repr(dict(backend.calls)))

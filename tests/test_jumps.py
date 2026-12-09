@@ -344,6 +344,31 @@ class TestTheLookups(unittest.TestCase):
         self.assertEqual(R.page_title_heading(entries, gaps, 1), (entries[0], 2))
         self.assertEqual(R.page_title_heading(entries, gaps, 2), (entries[3], 1))
 
+    def test_t4_the_count_text(self):
+        """T4: overlay.title_text: " (+N)" after the heading, none for 0; a
+        long heading is cut, the count never. Revert: the count always (a
+        " (+0)"), or the count inside the cut."""
+        sys.path.insert(0, os.path.join(os.path.dirname(HERE), "core"))
+        import overlay
+        self.assertEqual(overlay.title_text(2, 9, "Alpha", 80, 3)[0],
+                         "page 3 of 9" + overlay.TITLE_SEPARATOR + "Alpha (+3)")
+        self.assertEqual(overlay.title_text(2, 9, "Alpha", 80, 0)[0],
+                         "page 3 of 9" + overlay.TITLE_SEPARATOR + "Alpha")
+        cut, whole = overlay.title_text(2, 9, "A very long heading " * 6, 40, 2)
+        self.assertTrue(cut.endswith("… (+2)") or cut.endswith(" (+2)"),
+                        cut)
+        self.assertTrue(whole.endswith(" (+2)"), whole)
+        self.assertLess(len(cut), len(whole))
+
+    def test_t6_entries_without_a_y_rank_like_any(self):
+        """T6: entries without a y (Fit, beamer's y 0) rank and count like
+        any. Revert: skip entries without a spot."""
+        entries = [(1, "Sub", 2, None), (0, "Top", 2, None), (1, "Other", 2,
+                                                              (None, 300.0))]
+        gaps = R.clean_gaps(entries)
+        self.assertEqual(R.page_title_heading(entries, gaps, 2),
+                         (entries[1], 2))
+
     def test_t5_a_page_where_no_heading_starts(self):
         """T5: a page with no entry names the section continuing from
         before -- today's answer (the latest earlier page's outline-last),

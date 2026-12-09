@@ -391,11 +391,12 @@ def title_columns(width_px, scale=1.0, size=DEFAULT_TITLE_SIZE):
     return int(width_px / per_char)
 
 
-def title_text(page, n_pages, section, cols):
+def title_text(page, n_pages, section, cols, more=0):
     """(title, whole) for the 0-based `page`, cut to `cols` columns.
 
-    `section` is the outline title the page is in, stripped, or "" for a
-    page before the first entry and a document without an outline. `whole`
+    `section` is the outline title the page names, stripped, or "" for a
+    page before the first entry and a document without an outline; `more`
+    the other headings starting on the page, said " (+N)" after it. `whole`
     is the uncut title when the section had to be cut, and None otherwise.
 
     Only the SECTION is cut. The title does not wrap -- it runs on and
@@ -405,13 +406,17 @@ def title_text(page, n_pages, section, cols):
     where it alone is too wide.
     """
     number = "page %d of %d" % (page + 1, n_pages)
+    # The other headings starting on the page (precise jumps §5, his "plus
+    # your additional count"): never cut, like the number; none when 0.
+    count = " (+%d)" % more if more > 0 else ""
     if not section:
         return number, None
     head = number + TITLE_SEPARATOR
-    room = cols - text_width(head)
+    room = cols - text_width(head) - text_width(count)
     if text_width(section) <= room:
-        return head + section, None
-    return head + shorten(section, room - 1, text_width), head + section
+        return head + section + count, None
+    return (head + shorten(section, room - 1, text_width) + count,
+            head + section + count)
 
 
 def tightened_scale(scale, title_px, page_px):
