@@ -6580,7 +6580,7 @@ still keeps the folder. Row: `test_a_script_removed_between_listing_and_lstat_co
 folder's, and a stranger beside the vanished script still keeping its folder), red on its revert (`_VANISHED` →
 `None`). It was the gate's occasional "route_default 6" (1 gate in 13): scroll_probe's child left
 `pdfpane-mutool-*/owner.lock`. Not seen in 21 plain runs of route_default on master; with the window widened (a
-0.2 s sleep after the listing, evidence only, `~/.claude-scratch/pdfpane/cleanup-1209/amp-*`) master left exactly
+0.2 s sleep after the listing, evidence only, `~/.claude-scratch/pdfpane/cleanup-1209/evidence/amp.txt`) master left exactly
 that in 3 of 3 runs, the fix nothing in 3 of 3.
 
 **The harness's own temp leftovers (2026-12-09, same branch).** The gate's other "tmp left" (14 a run) were the
