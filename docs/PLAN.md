@@ -106,6 +106,29 @@ step in `flush_pending` (fixed), and five naming calls on views that have no
 file at all — the find diagnostics, the SyncTeX status, the extracted-text
 output and the two self-check views. Nothing else to do.
 
+## Print speed: printing stays as it is  *(his decision 2026-12-08; declared 2026-12-09, branch `cleanup-1209`)*
+
+**His decision (2026-12-08):** "then keep print as is", after his own Edge test of PNG pages: "jpeg is better". So
+today's print stays: MuPDF draws each page at 300 dpi and the pages go to the browser as JPEG q95, in chunks of up to
+4 pages / 34 Mpx (`PRINT_CHUNK_PAGES`, `PRINT_CHUNK_PIXELS`), about 0.24 s a page of wall time with either mutool
+(`~/.claude-scratch/pdfpane/print-perf/findings.md`: pgfmanual's 1321 pages 312-345 s of chunks, the browser's
+dialog ~5-6 min after the range prompt).
+
+**Measured, not taken:**
+- **The hand-over of the PDF itself to the browser** (`~/.claude-scratch/pdfpane/print-handover/findings.md`): ready
+  in about 2 s for 1321 pages in headless Chromium, but the dialog may not open by itself (a `.pdf` goes to the
+  file association; Edge's viewer engine unknown), a password PDF asks again or leaves a decrypted copy, a damaged
+  PDF fails in the browsers' engines, the paper can differ from the tab (overprint, /UserUnit, hairlines), the
+  PDF's JavaScript runs, and the per-page progress and "could not be drawn" notes are lost.
+- **PNG pages straight from `mutool draw`** (branch `print-fast`, never landed;
+  `~/.claude-scratch/pdfpane/print-fast/plan-section.diff`): the same pixels as today's draw, all 1321 pages
+  WSL 333 -> 263 s and Windows 370 -> 182 s, but a colour scan slower, and the browser pays more than Sublime saves:
+  headless Chromium's `page.pdf()` (the preview's stand-in) 23.9-28.8 s for 100 PNG pages against 1.5 s for JPEG;
+  his Edge test settled it.
+- The rest of print-perf's levers: one `mutool run` per chunk cannot keep today's pixels (no minimum line width,
+  no overprint simulation in mutool's JavaScript); a lower dpi (quality not judged); longer chunks (a run's picture
+  store grows the job's memory on image pages).
+
 ## Save As of a repaired PDF writes a whole new file; B7, B4 built, B10 declared  *(built 2026-12-08, branch `repaired-saveas`)*
 
 **What and why.** Marks on a PDF mutool had to repair -- every pdfunite output, some hyperref merges, a cut append --
@@ -5423,7 +5446,7 @@ had: C-8 ("Sublime did not move this save to its temp file -- it was refused; sa
 this tab under a name it does not recognise (X) -- it was refused": the name's base on the bar, the whole path on
 the console), N9 ("could not confirm where Sublime will write this save -- it may not be refused; check X after
 it", which wins over the cause's line), G4's `_fail_closed` and I1's `_refuse_unrecognised` (no words before, the
-coordinator's: "this save of X was refused -- see the console"); every other refusal already set its line
+implementer's: "this save of X was refused -- see the console"); every other refusal already set its line
 (`_refuse` over marks or "noroom"; the up-front S6 refusals). Rows 12120, 12121 (one arm per path).
 **Declared, his decision's limit:** File ▸ Save, Save All and a close's "Save changes?" → Yes still show Sublime's box
 on a refused save: File ▸ Save reaches no command hook; Save All's `on_window_command` is reached, but `save_all`
@@ -9952,7 +9975,7 @@ asked for while reads are closed, or queued and not taken when they close, was "
 Rows: savenet_probe 12081, 12083, 12100-12118; reopen_tool_probe U12, U13r; test_history's `unknown_line` and Discard
 tests -- each with its one-line revert, red.
 
-**His list (behaviour beyond the two lines, the coordinator's calls inside the design, 2026-12-09):**
+**His list (behaviour beyond the two lines, the implementer's calls inside the design, 2026-12-09):**
 1. **A Discard's undo or redo while the marks are not known is refused WHOLE** (`at` stays, the step keeps its
    marks), where it moved with none passing and dropped the discarded changes for good (attack B's B3, a data loss on
    master). `test_discard_undo_moves_even_when_none_passes` became `..._is_refused_whole_while_the_marks_are_unknown`.
@@ -9979,9 +10002,11 @@ tests -- each with its one-line revert, red.
     opening the file again (the prompt; the password opens it), safe only with no unwritten mark. Now the bar (the
     disk line, the same-file error line), Enter, ctrl+z, the save lines (savenet's "password now"), Save As, an
     action's reply and inverse search say "X needs a password now", with "close this tab and open X again" only at 0
-    unwritten (ctrl+z never); the declined ask's and actions' dialogs are not shown in that state. **Deferred D-P
-    (his call):** a route that keeps the marks -- hand a live tab's password failure to the locked kept-tab ask
-    (`_kept` → `say_locked` → the prompt, which keeps the mirror's marks, row 47).
+    unwritten (ctrl+z never); the declined ask's and actions' dialogs are not shown in that state. **D-P, 2.0 (his
+    decision 2026-12-09: "D-P: for 2.0 we add support to add a password. I think this feature would fit there
+    too"):** a route that keeps the marks -- hand a live tab's password failure to the locked kept-tab ask (`_kept` →
+    `say_locked` → the prompt, which keeps the mirror's marks, row 47) -- goes to 2.0 with password support (D21,
+    *His follow-ups*: "Adding and removing a PDF's password"). 1.0 ships the true line above.
 12. An action's reply in `changed` after any failed reload is `failed_line` (it was `disk_line`, "Reload reads it
     again").
 13. Internal, text unchanged and pinned: `tool_gone_line` (now from `tool_gone_parts`), `overwritten_mark_line`
@@ -11517,7 +11542,8 @@ day**: see *"A page mutool stops at no longer takes the document's text with it"
   PdfPane tab (no viewer, no titles, the application's scheme), because a viewer is
   attached only when a PDF opens and when the plugin loads. The fix is a viewer for a
   clone the moment it is made; *"Stage 1b, batch 1"*.
-- **Adding and removing a PDF's password.** PdfPane reads encrypted PDFs but can neither
+- **Adding and removing a PDF's password** (D21; 2.0, with D-P beside it, his decision 2026-12-09: *Marks not
+  known*, item 11). PdfPane reads encrypted PDFs but can neither
   encrypt nor decrypt one. Both are possible in principle (writing a copy with or
   without encryption); which tool versions do it is unmeasured.
 - **A signature from the context menu**, for example from an image file. Check the older

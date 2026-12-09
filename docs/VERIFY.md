@@ -1370,22 +1370,14 @@ PLAN, *Undo, the quick three*, and *The better undo*. Headless only: no harness 
 ## 26. Show this line in main.pdf — new, 2026-12-07
 
 PLAN, *Show this line in main.pdf* (design `~/.claude-scratch/pdfpane/openinpdf/design.md`, rev 3). The dev rig ran
-the build (`~/.claude-scratch/pdfpane/openinpdf/rig2.md`); its answers are in *Answered*. What is left is your eye:
-the clips are ready in `~/.claude-scratch/pdfpane/openinpdf/rig2/clips/` (M1 the row, M2 greyed, M8 the click with
-the PDF not open, M9 hidden behind the .tex). A .tex with `main.pdf` and `main.synctex.gz` beside it (pdflatex
--synctex=1).
+the build (`~/.claude-scratch/pdfpane/openinpdf/rig2.md`); its answers are in *Answered*, and so is your eye on its
+four RQ10 clips (2026-12-08). What is left is your eye on the rest. A .tex with `main.pdf` and `main.synctex.gz`
+beside it (pdflatex -synctex=1).
 
-- [ ] **RQ10, the row**: right-click a line of the .tex. **Looks like:** "Show this line in main.pdf" at the top of
-      Sublime's menu, above "Show Unsaved Changes…" and Cut; in a `.py` nothing of PdfPane's.
-- [ ] **RQ10, the click**: choose it with the PDF not open. **Looks like:** the PDF opens beside the .tex (right of
-      it), scrolls to the line you right-clicked (not the caret's), the band flashes there, the .tex keeps the
-      keyboard, and its bar says "PdfPane: main.tex:N is on page P" for 6 s.
-- [ ] **RQ10, hidden behind the .tex**: the PDF open as a tab in the .tex's group but not in sight, right-click,
-      choose the row. **Looks like:** the PDF joins the .tex side by side on its own side of the tab bar; no tab
-      moves. The same with the palette's "PdfPane: Forward search (LaTeX) — show this line in the PDF".
-- [ ] **RQ10, greyed**: delete or rename `main.synctex.gz`, right-click. **Looks like:** the row greyed, "Show this
-      line in main.pdf -- it has no SyncTeX data", and it cannot be clicked. With no PDF at all: "Show this line
-      in a PDF…", enabled (section 27).
+- [ ] **RQ10, the palette's route** (the one part of RQ10 its clips did not show): the PDF open as a tab in the
+      .tex's group but not in sight, the palette's "PdfPane: Forward search (LaTeX) — show this line in the PDF".
+      **Looks like:** as the row does (clip M9): the PDF joins the .tex side by side on its own side of the tab bar;
+      no tab moves.
 - [ ] **The name**: a `pdf_pane_pdf` of `build/main.pdf`, then of a PDF on another drive. **Looks like:**
       "Show this line in build/main.pdf", then the whole path (cut with "…" past 60 characters, the file name whole).
 - [ ] **Sideways to the band** (PLAN, *Forward search scrolls sideways to the band*): the PDF zoomed in (ctrl+=)
@@ -1717,6 +1709,10 @@ in `docs/PLAN.md`; this is only an index so nothing looks unasked.
 | [dev rig] R-PS3's `sleep(0)` arm, a question (the same runs)? | **`sleep(0)` does not hand over on this host**: the 0 arm's medians 827-1,379 ms, worse than off (250-309 ms), as the model predicted; 1e-4 far under off (0.97-1.31 ms). Record: `~/.claude-scratch/pdfpane/vfy-rig/answers.md` (ps 20261208-043542, -043835). |
 | [dev rig] R2, W1 on Windows: a pdfunite output on a drive path, a mark, ctrl+s, then Save As (b7c44c3, 2026-12-08, 4215)? | **Yes on every point**: the short refusal both times, x.pdf unchanged, no copy made; the console carries mutool's "Can't do incremental writes on a repaired file", the Save As's naming "a copy of x.pdf", no chained cause, no `saveas-` name. Beside it, the dialog-free Save As left TWO Sublime "Unable to save x.pdf" boxes (the path not found, then the file in use). **The triage** (71d631e, 4215, two runs): one box per save, no retry -- ctrl+s's is "the file in use" (PdfPane's own hold), on every ctrl+s of a repaired PDF with marks; the dialog-free Save As gave "the path not found" in one run and none in the other. Class 2; its fix is OPEN in PLAN's *EOF* section (r2t 20261208-214948, -215140; `~/.claude-scratch/pdfpane/triage-1208/findings.md` (d)). Record: `~/.claude-scratch/pdfpane/vfy-rig/answers.md` (r2 20261208-040028). |
 | W1 timed inside a save at 50 and 200 MB (OPEN-W1T; the §10b box *W1 and 15e on the build*'s timing; 71d631e, 2026-12-08, 4215)? | **Yes, faster than 2026-10-20's**: ctrl+s to "wrote", WSL's mutool on a C: copy, idle (load 0.04-0.23), 3 runs each: pad50 1.10 / 1.07 / 1.08 s, pad200 3.90 / 3.88 / 4.03 s (one run each at b7c44c3: 1.12 s, 3.99 s); the 2026-10-20 figures (1.98-2.08 s, 7.02-7.38 s) were taken at load 18-19. Box a2 now says "about 1 s for a 50 MB PDF and 4 s for 200 MB (measured 2026-12-08)" (branch `triage-fix`). Record: `~/.claude-scratch/pdfpane/triage-1208/findings.md` (c) (w1t-pad50 20261208-213043, -213532, -214019; w1t-pad200 -213307, -213754, -214245); `~/.claude-scratch/pdfpane/vfy-rig/answers.md`, OPEN-W1T. |
+| RQ10, the row (clip M1, 4215): right-click a line of the .tex -- "Show this line in main.pdf" at the top of Sublime's menu, above "Show Unsaved Changes…" and Cut; in a `.py` nothing of PdfPane's? | **Yes** -- his verdict on the clip, 2026-12-08: "cool, looks good" (`~/.claude-scratch/pdfpane/openinpdf/rig2/clips/M1-row-4215.mp4`). |
+| RQ10, the click (clip M8, 4215): the row with the PDF not open -- the PDF opens beside the .tex, scrolls to the right-clicked line, the band flashes, the .tex keeps the keyboard, its bar says "main.tex:N is on page P"? | **Yes** -- his verdict on the clip, 2026-12-08: "cool, looks good" (`~/.claude-scratch/pdfpane/openinpdf/rig2/clips/M8-row-click-fresh-join-4215.mp4`). |
+| RQ10, hidden behind the .tex (clip M9, 4215): the PDF a hidden tab in the .tex's group, the row -- the PDF joins the .tex side by side, no tab moves? | **Yes** -- his verdict on the clip, 2026-12-08: "cool, looks good" (`~/.claude-scratch/pdfpane/openinpdf/rig2/clips/M9-row-click-hidden-join-4215.mp4`). |
+| RQ10, greyed (clip M2, 4215): no `main.synctex.gz` -- the row greyed, "Show this line in main.pdf -- it has no SyncTeX data", not clickable? | **Yes** -- his verdict on the clip, 2026-12-08: "cool, looks good" (`~/.claude-scratch/pdfpane/openinpdf/rig2/clips/M2-greyed-4215.mp4`). |
 
 ## Standing platform facts
 
