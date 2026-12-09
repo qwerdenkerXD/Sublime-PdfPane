@@ -190,7 +190,7 @@ apply to "start". A later load (a reload, an off/on, an upgrade) imports with ap
 - A harness leak found live (round 2): savenet_probe's T27 row (90027, `switch_world`) made the tab's tool
   `wsl.exe -d Debian -e mutool` through a fake first on PATH; a draw whose argv was built before the row's `undo()`
   and started after it found the REAL wsl.exe once PATH was back, a Windows wsl.exe of no distribution left behind
-  for good. Every full savenet run did it, master's gates (26b6588, 14d8a06) too; 4 runs of the row alone did not.
+  for good. Many full savenet runs did it, master's gates (26b6588, 14d8a06) too (a review run on 500a1b6 did not; staying alive needs a further, unmeasured condition); 4 runs of the row alone did not.
   `switch_world` now names the fake by its absolute path, so a late start runs the fake.
 - `attach_taken(view, password=None, restored=False)` passes `restored` on as the route's own attach would: the
   rebuild's `True`, the wake's `self.restored and not by_him` -- a find panel over a rebuilt taken tab is owed its half
