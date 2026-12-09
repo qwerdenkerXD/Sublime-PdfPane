@@ -164,6 +164,10 @@ anyway (Recommended)".
   and context rows are disabled or hidden after a bare reload from Python, until Sublime re-creates its commands;
   STALE reaches only the commands whose `is_enabled` needs no Viewer (ctrl+s's `pdf_pane_refuse_save`, the palette's
   window commands).
+- **Declared (the re-check's note, class 3):** `findui._swap_panel` runs `window.run_command("pdf_pane_no_replace", …)`
+  when a PDF tab becomes the find panel's target, with nothing pressed. After a bare reload from Python that reaches the
+  OLD (stopped) instance, so it says STALE instead of swapping the panel until Sublime re-creates its commands. The
+  line is true; the command reads findui state, so it is not generation-free.
 
 **Rows** (`savenet_probe.py`):
 - 1662 (the review's 9957), the 4 reload arms (`BOTH`): Discard's box with the reload planted, answered Discard: K-8
