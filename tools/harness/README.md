@@ -735,7 +735,9 @@ job in flight — that is how the links race above was reproduced.
   kept at a dropped answer (EOF-STOPPED-DROPPED). ANNOTS-QUEUED pins the
   2026-11-09 race: the open's annotation read, still queued at a reload,
   is dropped at the edge into `reloading` and read once after the landing,
-  so a note on a page the new file lacks is hidden. Each row names its revert.
+  so a note on a page the new file lacks is hidden. R3b alone reddens only the
+  drop check; the race itself returns only with the reads gate and
+  `_text_kept` reverted too. Each row names its revert.
 
 
 - `picture_scan_probe.py` — **Copy ▸ Image's scan, scheduled on the text

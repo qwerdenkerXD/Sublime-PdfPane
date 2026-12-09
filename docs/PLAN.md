@@ -161,7 +161,7 @@ was re-read against the code on 26b6588.
   wsl.exe start caught in its ~15 ms suspended window (CREATE_SUSPENDED until its adopt resumes it) stays suspended
   for good. The 2026-11-11 orphan relay (pid 41384: parent dead, no mutool in the VM) had that shape, on a run whose
   exit was likely E1's (fixed f364f69; INFERRED). The robust fix, D1 (each start created in its job with
-  KILL_ON_JOB_CLOSE until its resume), is not built: his answer 2026-12-09, "Drop it (Recommended)".
+  KILL_ON_JOB_CLOSE until its resume), is not built: his answer 2026-12-09, asked again with these facts, "Declare it" (his first "Drop it" rested on a premise that these facts corrected).
 
 **Dropped by him, 2026-12-09 (no line, nothing to build).**
 - The blank-pages watch (2026-11-05: "sometimes I just have my background only, sometimes only white pages", then
@@ -7150,7 +7150,7 @@ hand-over (relay frames, 8/8) and the viewers' close with its `save_places` (a c
   the old job's thread may still be in `_stop`; (b) a reload mid-print, then a quit within the old job's `_stop`: the
   new generation cannot reach the old `_job`. Both: a page saying "Preparing…" until the next start, after two user
   actions inside a stop's window.
-- **X-EXIT-GEOMETRY (F4):** geometry's mutool (no runner) runs on after the exit to its timeout; no page is open yet.
+- **X-EXIT-GEOMETRY (F4):** geometry's mutool (no runner) runs on after the exit to the end of its own work (no timeout once the host is gone); no page is open yet.
   On Windows the scratch folder may then be kept, and the next first use sweeps it. Passing the runner to geometry is
   a separate item. Since the start gate (E1, below): a wsl.exe geometry start after the gate is refused (SystemExit,
   nothing made, silent); one in its suspended window is resumed in its job before `on_exit` returns and then runs on
