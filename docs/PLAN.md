@@ -6578,7 +6578,16 @@ folder and its `lstat` of the entry, `_ours` read the FileNotFoundError as a str
 its `owner.lock`. A vanished entry now counts as ours, with nothing to remove (`_VANISHED`); any other `lstat` error
 still keeps the folder. Row: `test_a_script_removed_between_listing_and_lstat_counts_as_ours` (the owner's sweep, a dead
 folder's, and a stranger beside the vanished script still keeping its folder), red on its revert (`_VANISHED` →
-`None`).
+`None`). It was the gate's occasional "route_default 6" (1 gate in 13): scroll_probe's child left
+`pdfpane-mutool-*/owner.lock`. Not seen in 21 plain runs of route_default on master; with the window widened (a
+0.2 s sleep after the listing, evidence only, `~/.claude-scratch/pdfpane/cleanup-1209/amp-*`) master left exactly
+that in 3 of 3 runs, the fix nothing in 3 of 3.
+
+**The harness's own temp leftovers (2026-12-09, same branch).** The gate's other "tmp left" (14 a run) were the
+probes' own folders: lock_probe's and save_probe's work folder, write_probe's Save As folder (`as_tmp`), and
+route_default's four children's TMPDIRs. Each is removed at the probe's exit now (`atexit`); route_default removes
+a child's TMPDIR only when the child left it empty, and names what a child left, so a product leftover still counts
+in "tmp left". Each probe alone in a private TMPDIR: 0 left (route_default 3 runs).
 
 **Review and rig (2026-11-23).** Review GOOD: forks before the drop, inside the own sweep and inside a dead folder's sweep leave nothing on the branch (master leaves owner.lock); a multi-process probe (up to 12 live workers sharing one temp, random delays, crashes, spawns) saw 0 live folders swept on branch and master, while a deliberately broken copy was caught 333/333; the flaky test under load 0/50 twice vs master 17/50; 7 reverts red. Rig (*Own lock on Windows (1822282)*, 4215 and 4213): 6 normal exits, 2 of them with a job in flight, leave nothing; a forced kill's folder is swept by the next start's first scratch job -- the Windows path did not regress.
 ## Counted time in every script: the outline walk under J10  *(built 2026-11-23, branch `forward-time`)*

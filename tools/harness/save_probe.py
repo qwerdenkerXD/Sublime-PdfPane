@@ -51,6 +51,7 @@ def check(label, ok, detail=""):
 
 
 tmp = tempfile.mkdtemp()
+atexit.register(shutil.rmtree, tmp, True)     # nothing left in the temp folder
 pdf = os.path.join(tmp, "slides.pdf")
 shutil.copy(SRC, pdf)
 ORIGINAL = open(pdf, "rb").read()

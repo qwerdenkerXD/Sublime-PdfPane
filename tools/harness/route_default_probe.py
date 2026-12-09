@@ -38,8 +38,8 @@ def check(label, ok, detail=""):
 
 
 def run(name):
-    env = dict(os.environ, PDFPANE_COUNT_SCANS="1",
-               TMPDIR=tempfile.mkdtemp(prefix="route default %s " % name))
+    tmp = tempfile.mkdtemp(prefix="route default %s " % name)
+    env = dict(os.environ, PDFPANE_COUNT_SCANS="1", TMPDIR=tmp)
     for variable in ("DISPLAY", "WAYLAND_DISPLAY"):
         env.pop(variable, None)
     try:
@@ -48,9 +48,27 @@ def run(name):
                               stderr=subprocess.STDOUT, timeout=1500)
     except subprocess.TimeoutExpired:
         return None, -1, ""
+    finally:
+        let_go(name, tmp)
     out = done.stdout.decode("utf-8", "replace")
     found = re.findall(r"^harness: (\d+) scan job\(s\)$", out, re.M)
     return (int(found[-1]) if found else None), done.returncode, out
+
+
+def let_go(name, tmp):
+    """The child's temp folder goes once the child has ended, but only when
+    the child left it empty: whatever a child leaves there (PdfPane's
+    scratch folder kept, a file of the probe's) stays for the gate's "tmp
+    left" to count, and is named here."""
+    try:
+        os.rmdir(tmp)
+    except OSError:
+        left = []
+        for top, dirs, files in os.walk(tmp):
+            left += [os.path.relpath(os.path.join(top, entry), tmp)
+                     for entry in dirs + files]
+        print("route_default: %s left in its temp folder: %s"
+              % (name, sorted(left)))
 
 
 wanted = [a for a in sys.argv[1:] if a in PROBES] or list(PROBES)

@@ -21,6 +21,7 @@ what it holds to contract is mostly about NOT writing:
     D=$(mktemp -d); ln -s "$PWD" "$D/PdfPane"; cp tools/harness/*.py "$D/"
     cd "$D" && python3 write_probe.py
 """
+import atexit
 import os
 import shutil
 import sys
@@ -167,8 +168,16 @@ def wait(predicate, rounds=200):
     return False
 
 
+def own_tmp():
+    """A folder of this probe's own in the temp folder, removed at its exit
+    whatever happens before (the gate counts what a probe leaves there)."""
+    folder = tempfile.mkdtemp()
+    atexit.register(shutil.rmtree, folder, True)
+    return folder
+
+
 backend = detect_backend("mupdf")
-tmp = tempfile.mkdtemp()
+tmp = own_tmp()
 pdf = os.path.join(tmp, "marked.pdf")
 shutil.copy(os.path.join(FIX, "inherited-box.pdf"), pdf)
 with open(pdf, "rb") as fh:
@@ -801,7 +810,7 @@ shutil.rmtree(tmp, ignore_errors=True)
 # BEFORE on_pre_save, so file_name() differing from pdf_pane_path is the
 # signal. What it must not do is touch the document the reader was on.
 # Its own directory: the one above is removed partway through this probe.
-as_tmp = tempfile.mkdtemp()
+as_tmp = own_tmp()
 copy_src = os.path.join(as_tmp, "as-copy-src.pdf")
 shutil.copy(os.path.join(FIX, "inherited-box.pdf"), copy_src)
 before_bytes = open(copy_src, "rb").read()
@@ -949,7 +958,7 @@ check("and is the document again once the save is done",
 import types
 import PdfPane.core.printing as PR
 
-pt_tmp = tempfile.mkdtemp()
+pt_tmp = own_tmp()
 pt_pdf = os.path.join(pt_tmp, "print then save.pdf")
 shutil.copy(os.path.join(FIX, "print", "annot-flags.pdf"), pt_pdf)
 pv = FakeView(pt_pdf)
@@ -1027,7 +1036,7 @@ shutil.rmtree(pt_tmp, ignore_errors=True)
 # save that only edited a note took every note saved before it off the
 # page (renderer.py, saveIncremental). Here through the tab's own saves,
 # and a Save As whose copy carries an edit.
-hy_tmp = tempfile.mkdtemp()
+hy_tmp = own_tmp()
 hy_pdf = os.path.join(hy_tmp, "hybrid.pdf")
 shutil.copy(os.path.join(FIX, "slides.pdf"), hy_pdf)
 hv = FakeView(hy_pdf)

@@ -10,7 +10,7 @@ one probe the prompt itself makes.
     D=$(mktemp -d); ln -s "$PWD" "$D/PdfPane"; cp tools/harness/*.py "$D/"
     cd "$D" && python3 lock_probe.py
 """
-import os, subprocess, sys, tempfile, time
+import atexit, os, shutil, subprocess, sys, tempfile, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sublime
 import PdfPane.core.viewer as V
@@ -25,6 +25,7 @@ def check(label, ok, detail=""):
     if not ok: FAIL.append(label)
 
 tmp = tempfile.mkdtemp()
+atexit.register(shutil.rmtree, tmp, True)     # nothing left in the temp folder
 locked = os.path.join(tmp, "locked.pdf")
 subprocess.run(["mutool", "clean", "-E", "aes-128", "-U", "swordfish",
                 SRC, locked], capture_output=True)
