@@ -26175,6 +26175,121 @@ def _(route, order):
     check("%s: the new generation's ctrl+s writes the op" % tag,
           final == (["beta"], 0, False, ""), repr(final))
 
+#: Row 1663's callers of pdfpane_modal, one per shape the wiring pin knows
+#: (test_wiring: "if not", "answer", "is RETIRED", "dropped"); Discard, the
+#: other "if not", is row 1662. Not driven here, of the same shapes: the
+#: pick box ("if not") and the tool's information box ("dropped").
+MODAL_CALLERS = ("the link", "ctrl+s's ask", "the Copy ask",
+                 "the ask after a refused save", "the reopen ask",
+                 "the SyncTeX error box")
+
+
+@row(1663, [(caller, route, order) for caller in MODAL_CALLERS
+            for route, order in (("vouched", "314"), ("off/on", "33"))])
+def _(caller, route, order):
+    """F2, every kind of caller: a plugin reload planted inside the box,
+    as row 1662 (the rig's timer arm), answered OK (Open, Reload, Reopen)
+    -- an information box answers None. Once the box returns the old
+    generation does nothing: no link opened, no Reload of the new Viewer,
+    no view closed, no line but STALE once for an OK (none for the
+    information box); the new Viewer is the one the reload made, its
+    state (disk, claim, pending, the tab's dirt and lines) as right after
+    the reload. Revert: the retired branch in pdfpane_modal off -- the
+    link opens, the reopen says "views changed", the asks say nothing
+    (their old Viewer closed), so every OK arm is red."""
+    tag = "row 1663 %s (%s, %s)" % (caller, route, order)
+    world_on()
+    name = "%s %s %s.pdf" % (caller.replace("'", "").replace("+", ""),
+                             route.replace("/", ""), order)
+    old_v, opened, patched, other = V, [], [], None
+    answer = None if caller == "the SyncTeX error box" else True
+    if caller in ("ctrl+s's ask", "the Copy ask",
+                  "the ask after a refused save"):
+        _p, view, viewer = declined_tab(name)
+    else:
+        view, viewer = open_tab(copy_of(name))
+        mark(viewer)
+        world_activate(view)
+    if caller == "the link":
+        viewer.links_by_page[0] = [type("L", (), {
+            "target": None, "uri": "https://example.org",
+            "box": (72.0, 72.0, 200.0, 90.0)})()]
+        import webbrowser
+        patched.append((webbrowser, "open", webbrowser.open))
+        webbrowser.open = lambda uri, *_a, **_k: opened.append(uri)
+        act = lambda: viewer._follow_link(0, 0)
+    elif caller == "ctrl+s's ask":
+        act = lambda: world_ctrl_s(view)
+    elif caller == "the Copy ask":
+        act = lambda: viewer.disk_allows("copy text")
+    elif caller == "the ask after a refused save":
+        record = V.declined.Record(view.id(), view.buffer_id(),
+                                   viewer.claim_gen, "save")
+        act = lambda: V.ask_reload_after_save(record)
+    elif caller == "the reopen ask":
+        other = clone(view)
+        V.y_everywhere(other)
+        # The tool now set is another, one that writes marks (R-REOPEN's
+        # gate passes): the old generation's module only.
+        for attr, value in (("same_binary", lambda *_a: False),
+                            ("view_only_for_marks", lambda *_a: False)):
+            patched.append((old_v, attr, getattr(old_v, attr)))
+            setattr(old_v, attr, value)
+        act = lambda: P.reopen_asked(view, WIN, view)
+    else:
+        viewer._sync_told.discard("tool")
+        act = lambda: viewer._sync_cannot("tool", "PdfPane: short",
+                                          "the long text", True)
+    snap = {}
+
+    def state(fresh):
+        return (fresh.disk[0], fresh.claim_gen, len(fresh.pending),
+                view.is_dirty(), view.get_status("pdfpane_sync"),
+                view.get_status("pdfpane_save"),
+                view.settings().get("pdf_pane_save_reason"))
+
+    def plant():
+        reloaded(1663, route, order)
+        wait_for(lambda: V.for_view(view) is not None
+                 and V.for_view(view).layout is not None)
+        fresh = snap["fresh"] = V.for_view(view)
+        if fresh is not None:
+            snap["reloads"] = counting_reloads(fresh)
+            snap["state"] = state(fresh)
+        del STATUS[:]
+        return answer
+    del ASKED[:]
+    ANSWERS[:] = [plant]
+    try:
+        act()
+    finally:
+        for owner, attr, value in patched:
+            setattr(owner, attr, value)
+    said = list(STATUS)
+    world_on()
+    world_settle()
+    run_for(1500)
+    fresh = snap.get("fresh")
+    after = state(fresh) if fresh is not None else None
+    asked = [kind for kind, _t, _a in ASKED]
+    print("%s: asked %r; said %r; the new Viewer kept %r; its reloads %r; "
+          "its state %r -> %r; opened %r; the clone %r"
+          % (tag, asked, said, fresh is not None
+             and V.for_view(view) is fresh, snap.get("reloads"),
+             snap.get("state"), after, opened,
+             other is not None and other.valid))
+    check("%s: the old generation stops after the box: %s, the new "
+          "Viewer's state untouched" % (
+              tag, "STALE once" if answer else "nothing said"),
+          asked[:1] == ["error" if answer is None else "ok_cancel"]
+          and fresh is not None and V.for_view(view) is fresh
+          and said == ([V.sublime.STALE] if answer else [])
+          and snap.get("reloads") == [] and after == snap.get("state")
+          and not opened and (other is None or other.valid),
+          repr((asked, said, snap.get("reloads"), snap.get("state"), after,
+                opened)))
+
+
 #: The command each key a line can name runs in a PdfPane tab.
 KEY_RUNS = {"ctrl+z": lambda: P.PdfPaneUndoMarkCommand,
             "ctrl+y": lambda: P.PdfPaneRedoMarkCommand}
