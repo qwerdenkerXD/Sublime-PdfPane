@@ -30912,8 +30912,15 @@ def switch_world(arm, windows, value):
     V.SAVE_AS_COPY_TOOL = value
     os.environ["PATH"] = fake_dir + os.pathsep + old_path
     if arm != "windows, native tab":
+        # The fake by its absolute path, not "wsl.exe" through PATH: a run
+        # whose argv was built before undo() but started after it (a draw
+        # queued for the Save As copy) would otherwise find the REAL wsl.exe
+        # once PATH is back -- a Windows wsl.exe of no distribution, left
+        # behind for good (found live 2026-12-09 on every gate since T27;
+        # coldstart-fix's round 2).
         REAL.tools["mutool"] = R.ToolSpec(
-            "mutool", ["wsl.exe", "-d", "Debian", "-e", "mutool"], "wsl",
+            "mutool", [os.path.join(fake_dir, "wsl.exe"), "-d", "Debian",
+                       "-e", "mutool"], "wsl",
             tools_before["mutool"].version)
         REAL.mode = "wsl"
         REAL.path = lambda p: p
