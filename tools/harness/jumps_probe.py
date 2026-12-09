@@ -158,10 +158,12 @@ check("L2 an outline target within 8 pt of the top: page_top exactly "
 # L3: the last screenful -> bottom(). Revert: drop the cap.
 p.goto(3, spot=(None, 700.0), how=V.OUTLINE_JUMP)
 out_y, bottom = top(v), p.bottom()
+out_stored = p.last_position[1]
 p.goto(3, spot=(None, 700.0), how=V.LINK_JUMP)
 check("L3 a target in the last screenful: the view at bottom() (outline "
       "and link), the stored place reachable",
       abs(out_y - bottom) < 0.01 and abs(top(v) - bottom) < 0.01
+      and abs(out_stored - bottom) < 0.01
       and abs(p.last_position[1] - bottom) < 0.01,
       "%.1f %.1f %.1f" % (out_y, top(v), bottom))
 # L4: a link: its target a third down. Revert: the outline rule for links.
@@ -413,14 +415,18 @@ v._install_outline(old)
 # and the band. Revert: no section in the forward search's record.
 v.reveal_rect(2, (124.8, 700.0, 300.0, 712.0))
 sublime.drain()
-reading = p.to_layout(top(v)) + p.viewport_extent()[1] / 3.0
-band_y = v.layout.y_at(2, 700.0)
-between = [t for d, t, pg, s in v.outline if pg == 3 and s
-           and v.layout.y_at(2, s[1]) > reading
-           and v.layout.y_at(2, s[1]) < band_y]
-check("S14 a capped forward search names its band's section while held",
-      bar_section(v) == "Gamma One A i" and band_y > reading,
-      repr((bar_section(v), between)))
+bar_section(v)
+reading_y = p.reading[1]
+late = (reading_y + 700.0) / 2.0
+# A heading between the reading line and the band (installed: the same
+# pair the record names is not needed -- a point is looked up afresh).
+v._install_outline(old + [(1, "Late heading", 3, (None, late))])
+check("S14 a capped forward search names its band's section while held (a "
+      "heading between the reading line and the band)",
+      p.reading[0] == 3 and reading_y < late < 700.0
+      and bar_section(v) == "Late heading", repr((reading_y, late,
+                                                   bar_section(v))))
+v._install_outline(old)
 
 # S6: ties (verify.pdf front.0 / title.1 at 126.795): Enter on the first.
 # Revert: hold by point, not entry.
@@ -449,6 +455,9 @@ by_uri = {}
 for index, link in enumerate(links):
     by_uri.setdefault(link.uri, index)
 v._follow_link(0, 0)                      # explicit foreign: internal, none
+v.links_by_page[0] = list(links) + [R.PageLink(
+    0, (0, 0, 1, 1), None, "file:other.pdf#page=1", None, False)]
+v._follow_link(0, len(links))             # a GoToR: another file
 label = V._link_label(links[0])
 V.Place.set_status = real_set
 fake = R.PageLink(0, (0, 0, 1, 1), None, "file:../other folder/b.pdf#page=1")
@@ -456,9 +465,11 @@ web = R.PageLink(0, (0, 0, 1, 1), None, "tel:+1-555")
 # L13: the press lines and the hover. Revert: today's one "does not
 # resolve" line; the hover the raw URI.
 check("L13 press lines: does not resolve / another file / not web; the "
-      "hover of an internal one", statuses[-1:] == [
+      "hover of an internal one", statuses[-2:-1] == [
           "PdfPane: that cross-reference does not resolve "
           "(#page=1&zoom=nan,72,192)"]
+      and statuses[-1:] == [
+          "PdfPane: that link goes to another file -- other.pdf"]
       and V._unfollowed_line(fake)
       == "PdfPane: that link goes to another file -- b.pdf"
       and V._unfollowed_line(web)
@@ -484,9 +495,15 @@ check("L9 a link pressed in a clone moves only the clone, to its spot",
       and abs(cp.last_position[1]
               - cp.third_down(v.layout.y_at(2, 300.0))) < 1.0,
       repr((tab_before, top(v), cp.last_position)))
+cp.landed = v.tab_place.landed = None
+cp.owed, cp.laid = None, True             # the clone laid out, as Sublime does
+view.y = 0.0
+clone.y = v.layout.page_top(2) + 400.0
+cp.last_position = clone.viewport_position()
+tab_name = bar_section(v)
+clone_name = bar_section(v, cp)
 check("S16 the clone and the tab each name their own section",
-      bar_section(v, cp) != bar_section(v),
-      repr((bar_section(v, cp), bar_section(v))))
+      clone_name != tab_name, repr((clone_name, tab_name)))
 
 # L11: a page the reload removed: the page-top jump, no spot. Revert: the
 # spot applied after clamping.
@@ -508,9 +525,8 @@ p.qualifies = lambda: False             # a view Sublime has not laid out
 view.x = 0.0
 p.goto(1, spot=(300.0, 300.0), how=V.LINK_JUMP)
 parked = p.owed is not None
-v.set_zoom(2.0)
-settle(lambda: abs(v.layout.page_size(0)[0] - v.width) < 1, 10)
-pump(0.5)
+# The stored x as a refit in the wait leaves it, read at another width.
+p.last_position = (0.0, p.last_position[1])
 p.laid = False
 p.settle(expired=True)
 del p.qualifies

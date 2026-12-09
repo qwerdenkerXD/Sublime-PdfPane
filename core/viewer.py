@@ -14105,9 +14105,13 @@ class Viewer:
         if rect is not None:
             # Its span across, and its band's section for the bar while it
             # holds (precise jumps S14).
+            # Kept at the place Sublime shows: a band in the last
+            # screenful is written past bottom() and clamped there, and a
+            # record of the unclamped write would never hold (S14).
+            shown = (position[0], min(position[1], place.bottom()))
             place._restamp(Landed(page, (rect[0], rect[2]),
                                   ("point", page + 1, float(rect[1])),
-                                  0, position), position)
+                                  0, shown), shown)
         # Not while it is parked: the view is at the top on purpose, and a
         # retry would park again without `then`.
         if place.owed is None and target > 1.0:
