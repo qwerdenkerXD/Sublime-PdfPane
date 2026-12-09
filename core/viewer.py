@@ -5371,12 +5371,16 @@ class Viewer:
         self.annots_by_page = {}
         self.annots_state = "absent"
 
-        # The document's own table of contents: (depth, title, page),
-        # page 1-based, in the order the file lists them -- and where it
-        # cannot name the section, with the index section_at reads it by
-        # (R.OutlineGaps: a cut, holes; outlines of damaged PDFs, B-3).
-        self.outline = []
-        self.outline_gaps = R.NO_GAPS
+        # The document's own table of contents: (depth, title, page, spot),
+        # page 1-based, spot (x, y) on it or None (precise jumps), in the
+        # order the file lists them -- and where it cannot name the section,
+        # with the index section_at reads it by (R.OutlineGaps: a cut,
+        # holes; outlines of damaged PDFs, B-3). ONE attribute, the pair
+        # (precise jumps B13): the poll reads it on its own thread, and two
+        # stores let it pair the entries of one read with the gaps of
+        # another. Its three writers: here, _install_outline, the reload's
+        # reset (_loaded). `outline` and `outline_gaps` read it.
+        self.outline_pair = ([], R.NO_GAPS)
         self.outline_state = "absent"
 
         # Annotations the reader has made and not yet saved. They live on
@@ -10344,6 +10348,10 @@ class Viewer:
         (a cycle's too: entries [] and its gaps); a want still queued is
         cleared and the read generation bumped, so a worker read asked for
         before this one is dropped at its delivery. True if it changed."""
+        # A stand-in's (depth, title, page) gains a None spot (precise jumps
+        # B5): every reader unpacks four.
+        entries = [tuple(entry) if len(entry) > 3 else tuple(entry) + (None,)
+                   for entry in entries]
         if gaps is None:
             gaps = R.clean_gaps(entries)
         with self.text_cond:
@@ -10352,8 +10360,18 @@ class Viewer:
         self.outline_state = "ready"
         if entries == self.outline and gaps == self.outline_gaps:
             return False
-        self.outline, self.outline_gaps = entries, gaps
+        self.outline_pair = (entries, gaps)
         return True
+
+    @property
+    def outline(self):
+        """The installed outline's entries (outline_pair's)."""
+        return self.outline_pair[0]
+
+    @property
+    def outline_gaps(self):
+        """The installed outline's gaps (outline_pair's)."""
+        return self.outline_pair[1]
 
     def section_at(self, page):
         """The outline entry naming a 0-based page's section, or None.
@@ -15927,7 +15945,7 @@ class Viewer:
             self._install_outline(*outline)
         else:
             if self.outline or self.outline_gaps != R.NO_GAPS:
-                self.outline, self.outline_gaps = [], R.NO_GAPS
+                self.outline_pair = ([], R.NO_GAPS)
             self.outline_state = "absent"
         self.apply_phantoms()
         self.restore_anchor()

@@ -29,6 +29,7 @@ backends past 350 ms and every render gains ~200 ms. That, plus the ~130 ms
 
 import atexit
 import base64
+import bisect
 import collections
 import hashlib
 import json
@@ -257,15 +258,24 @@ class PageLink:
 
     `page` is the 0-based page the link is *on*. `target` is the 0-based page
     it goes to, or None for an external URI.
+
+    `spot` is where on the target page it goes (precise jumps, design rev
+    2.1 §6.3): (x, y) in the page's rendered space -- the box's own space --
+    either part None where the destination names none, or None. `internal`:
+    the link names a place in THIS document (the read's one isInternal rule,
+    _DEST_JS), so a None target is a cross-reference that does not resolve,
+    not an address elsewhere. Stand-ins pass it explicitly.
     """
 
-    __slots__ = ("page", "box", "target", "uri")
+    __slots__ = ("page", "box", "target", "uri", "spot", "internal")
 
-    def __init__(self, page, box, target, uri):
+    def __init__(self, page, box, target, uri, spot=None, internal=False):
         self.page = page
         self.box = box              # (x0, y0, x1, y1)
         self.target = target        # 0-based page, or None
         self.uri = uri
+        self.spot = spot            # (x, y) on the target page, or None
+        self.internal = bool(internal)
 
     def is_external(self):
         return self.target is None
@@ -3983,21 +3993,107 @@ WALK_BUDGET_S = 5
 # twice under it; big20k's 7.3-9.5 s and the locked 10,368-page file's
 # 8.6-11 s from the Windows drive must skip, more than twice over it.
 WALK_SKIP_S = 3
-_OUTLINE_WALK_JS = r"""
+# One destination as both reads print it (precise jumps, design rev 2.1
+# §6.1): ONE fragment, spliced into _OUTLINE_WALK_JS (the open's, the
+# reload's and the worker's walk) and _LINKS_JS, so the outline and the
+# links cannot drift apart.
+#
+# isInternal is the one rule for "a place in THIS document": "#...", or the
+# file:# / file://# form mupdf gives a /URI (#page=N) action (MEASURED,
+# attack A's q12). A GoToR or Launch (file:other.pdf#page=1) resolves to
+# page 0 of THIS file on both mutools (MEASURED) -- not internal.
+#
+# destOf -> [page, y, x]: the page resolveLinkDestination names (equal to
+# resolveLink's on every file measured, both mutools; resolveLink only where
+# the call throws -- a mutool without it), -1 for none; y (a top) for XYZ,
+# FitH, FitBH and x (a left) for XYZ, FitV, FitBV, in the page's rendered
+# space (stext's, the link boxes'), "-" for none. FitR is left out: 1.23.10
+# returns it untransformed (y 300 against 1.28.5's 292, MEASURED). A page
+# past the end (file://#page=40 in 5 pages: 39, MEASURED) is -1.
+#
+# A destination whose page object is outside the page tree (pdfunite, every
+# link of the first document, MEASURED both mutools) resolves to page 0, and
+# for an explicit one mupdf writes "#page=1" into the URI itself, so only the
+# raw destination tells: foreignDest. `foreign(uri)` is the caller's check of
+# a page-0 answer; `explicitPage0Spot` false (the outline, which has no raw
+# item to check) keeps an explicit page-0 answer's page and drops its spot,
+# so a foreign one never lands precisely on page 1 (A7, the coordinator's
+# ruling; the outline's raw check is its own item). 1.23.10 and 1.28.5 both
+# return JS null from get() for a missing key: none() first (MEASURED, the
+# first probe threw on both).
+_DEST_JS = r"""
+function isInternal(uri) {
+	return typeof uri === "string" && (uri.charAt(0) === "#" ||
+		uri.indexOf("file:#") === 0 || uri.indexOf("file://#") === 0);
+}
+var DEST_TOP = {XYZ: 1, FitH: 1, FitBH: 1}, DEST_LEFT = {XYZ: 1, FitV: 1, FitBV: 1};
+function destNumber(v) {
+	return (typeof v === "number" && isFinite(v)) ? String(Math.round(v * 100) / 100) : "-";
+}
+function none(o) { return o === null || o === undefined || o.isNull(); }
+function foreignDest(d, dest) {
+	try {
+		if (dest.isString() || dest.isName())
+			dest = d.lookupDest(dest.isString() ? dest : d.newString(dest.asName()));
+		if (none(dest)) return false;
+		if (dest.isDictionary()) dest = dest.get("D");
+		if (none(dest) || !dest.isArray() || dest.length < 1) return false;
+		var target = dest.get(0);
+		return !target.isNumber() && d.findPageNumber(target) < 0;
+	} catch (e) { return false; }
+}
+var foreignByName = {};
+function namedForeign(d, uri) {
+	if (!(uri in foreignByName)) {
+		var verdict = false;
+		var m = /^#nameddest=([^&]*)/.exec(uri);
+		if (m) {
+			try { verdict = foreignDest(d, d.newString(decodeURIComponent(m[1]))); }
+			catch (e) { verdict = false; }
+		}
+		foreignByName[uri] = verdict;
+	}
+	return foreignByName[uri];
+}
+function isNamed(uri) { return /^#nameddest=/.test(uri); }
+function destOf(d, uri, n, foreign, explicitPage0Spot) {
+	var p = -1, y = "-", x = "-";
+	if (!isInternal(uri)) return [p, y, x];
+	try {
+		var t = d.resolveLinkDestination(uri);
+		p = t.page;
+		if (DEST_TOP[t.type]) y = destNumber(t.y);
+		if (DEST_LEFT[t.type]) x = destNumber(t.x);
+	} catch (e) {
+		try { p = d.resolveLink(uri); } catch (e2) { p = -1; }
+	}
+	if (typeof p !== "number" || p < 0 || p >= n || (p === 0 && foreign(uri)))
+		return [-1, "-", "-"];
+	if (p === 0 && !explicitPage0Spot && !isNamed(uri))
+		return [0, "-", "-"];
+	return [p, y, x];
+}
+"""
+
+_OUTLINE_WALK_JS = _DEST_JS + r"""
 function walkOutline(d, budget) {
 	var spent = stopwatch();
 	var cut = false;
+	var nPages = Infinity;               // a page past it is no page
+	try { nPages = d.countPages(); } catch (e) { }
+	function outlineForeign(u) { return namedForeign(d, u); }
 	function outlineItems(items, depth) {
 		if (!items) return;
 		for (var i = 0; i < items.length && !cut; i++) {
 			if (budget > 0 && spent() > budget) { cut = true; return; }
 			var it = items[i];
-			var p = -1;
-			if (typeof it.page === "number") p = it.page;
-			else if (it.uri) { try { p = d.resolveLink(it.uri); } catch (e) { p = -1; } }
-			var kind = (typeof it.uri === "string" && it.uri.charAt(0) === "#") ? "i" : (it.uri ? "x" : "n");
+			var dest = [-1, "-", "-"];
+			if (typeof it.page === "number") dest = [it.page, "-", "-"];
+			else if (it.uri) dest = destOf(d, it.uri, nPages, outlineForeign, false);
+			var kind = isInternal(it.uri) ? "i" : (it.uri ? "x" : "n");
 			var titled = (it.title === undefined || it.title === null) ? "-" : "t";
-			print("O " + depth + " " + p + " " + kind + titled + " " + String(it.title).replace(/[\r\n\t]+/g, " "));
+			print("O " + depth + " " + dest[0] + " " + kind + titled + " " + dest[1] + " " + dest[2] + " " +
+			      String(it.title).replace(/[\r\n\t]+/g, " "));
 			outlineItems(it.down, depth + 1);
 		}
 	}
@@ -5186,7 +5282,47 @@ if (locked) {
 """ % {"near": repr(savenet.NEAR_PT)}
 
 
-_LINKS_JS = _OPEN_JS + r"""
+_LINKS_JS = _OPEN_JS + _DEST_JS + r"""
+/* The rendered-space rects of page i's raw Link annotations (/Dest, or a
+ * GoTo's /D) whose destination is a foreign page object: read once per page,
+ * and only for a page with an EXPLICIT link that resolved to page 0 (a named
+ * one is checked once per name, namedForeign -- a beamer deck links its
+ * title frame by name from every page, MEASURED). Matched to a getLinks()
+ * link by its bounds, within 0.5 pt, through the page's own transform
+ * (MEASURED on a /Rotate 90 page). */
+function foreignRects(d, i, pg) {
+	var out = [];
+	try {
+		var annots = d.findPage(i).get("Annots");
+		if (none(annots) || !annots.isArray()) return out;
+		var m = pg.getTransform();
+		for (var k = 0; k < annots.length; k++) {
+			var a = annots.get(k);
+			if (none(a) || !a.isDictionary() || none(a.get("Subtype")) ||
+			    a.get("Subtype").asName() != "Link") continue;
+			var dest = a.get("Dest");
+			if (none(dest)) {
+				var act = a.get("A");
+				if (!none(act) && act.isDictionary() && !none(act.get("S")) &&
+				    act.get("S").asName() == "GoTo") dest = act.get("D");
+			}
+			if (none(dest) || !foreignDest(d, dest)) continue;
+			var r = a.get("Rect"), xs = [], ys = [];
+			[[0, 1], [2, 1], [0, 3], [2, 3]].forEach(function (c) {
+				var px = r.get(c[0]).asNumber(), py = r.get(c[1]).asNumber();
+				xs.push(m[0] * px + m[2] * py + m[4]);
+				ys.push(m[1] * px + m[3] * py + m[5]);
+			});
+			out.push([Math.min.apply(null, xs), Math.min.apply(null, ys),
+			          Math.max.apply(null, xs), Math.max.apply(null, ys)]);
+		}
+	} catch (e) { }
+	return out;
+}
+function sameBox(f, b) {
+	for (var k = 0; k < 4; k++) if (Math.abs(f[k] - b[k]) >= 0.5) return false;
+	return true;
+}
 if (locked) {
 	reportLock();
 } else {
@@ -5194,15 +5330,24 @@ if (locked) {
 	for (var i = 0; i < n; i++) {
 		var page = doc.loadPage(i);
 		var links = page.getLinks();
+		var rects = null;
 		for (var j = 0; j < links.length; j++) {
 			var l = links[j];
 			var b = l.getBounds();
 			var uri = String(l.getURI());
-			var p = -1;
-			try { p = doc.resolveLink(uri); } catch (e) { p = -1; }
+			var dest = destOf(doc, uri, n, function (u) {
+				if (isNamed(u)) return namedForeign(doc, u);
+				if (rects === null) rects = foreignRects(doc, i, page);
+				for (var f = 0; f < rects.length; f++)
+					if (sameBox(rects[f], b)) return true;
+				return false;
+			}, true);
+			/* target: the page, -1 (internal, does not resolve), x (not
+			 * internal) -- so isInternal stays the one rule, here. */
+			var target = isInternal(uri) ? dest[0] : "x";
 			print("K\t" + i + "\t" + b[0] + "\t" + b[1] + "\t" + b[2] +
-			      "\t" + b[3] + "\t" + p + "\t" +
-			      uri.replace(/[\r\n\t]+/g, " "));
+			      "\t" + b[3] + "\t" + target + "\t" + dest[1] + "\t" +
+			      dest[2] + "\t" + uri.replace(/[\r\n\t]+/g, " "));
 		}
 	}
 }
@@ -6268,7 +6413,8 @@ def _outline_marker(line):
 
 
 class OutlineGaps(collections.namedtuple(
-        "OutlineGaps", "cut_from holes why prefix_items printed index")):
+        "OutlineGaps", "cut_from holes why prefix_items printed index "
+        "hole_ends")):
     """Where an outline's entries cannot name the section (outlines of
     damaged PDFs, B-2), and how to read the rest:
 
@@ -6281,56 +6427,143 @@ class OutlineGaps(collections.namedtuple(
       * prefix_items -- some O line preceded the cut;
       * printed -- the walk printed any O line at all ("this PDF has no
         outline" only when it did not);
-      * index -- (page, position) over the entries section_at may name,
-        stably sorted by page: the file's destinations read in page order,
-        the entries themselves left in outline order (G1).
+      * index -- (page, ykey, position, best) over the entries section_at
+        may name, sorted by (page, ykey), stably: ykey the entry's y, 0.0
+        without one (it sits at its page's top); best the running maximum
+        of position over the same page's entries so far, so the last slot
+        at or above a point names the OUTLINE-last entry of that page there
+        (precise jumps, design rev 2.1 §4.2, A1: two columns);
+      * hole_ends -- per hole, the ykey on page `to` of the kept entry that
+        closes it (None for an open end): a hole holds up to that POINT, so
+        a reading line on the closing page above the closing entry stays
+        withheld (§4.3).
 
     Compared by value, so an unchanged read installs nothing new."""
 
 
+OutlineGaps.__new__.__defaults__ = ((),)
+
+
+def entry_ykey(entry):
+    """An outline entry's y on its page for ordering: its spot's y, 0.0
+    without one (Fit, a null top, an older mutool: it sits at the page's
+    top, §4.1)."""
+    spot = entry[3] if len(entry) > 3 else None
+    y = spot[1] if spot else None
+    return 0.0 if y is None else float(y)
+
+
 def outline_index(entries, skip=()):
-    """The derived index: (page, position) of each entry not in `skip`,
-    stably sorted by page (outline order within a page)."""
-    return tuple(sorted(((entry[2], at) for at, entry in enumerate(entries)
-                         if at not in skip), key=lambda pair: pair[0]))
+    """The derived index (OutlineGaps.index) of each entry not in `skip`."""
+    slots = sorted(((entry[2], entry_ykey(entry), at)
+                    for at, entry in enumerate(entries) if at not in skip),
+                   key=lambda slot: (slot[0], slot[1]))
+    index, page, best = [], None, -1
+    for slot_page, ykey, at in slots:
+        if slot_page != page:
+            page, best = slot_page, -1
+        best = max(best, at)
+        index.append((slot_page, ykey, at, best))
+    return tuple(index)
 
 
 def clean_gaps(entries):
     """The gaps of an outline read clean (no cut, no hole): a stand-in's
     plain list, or a backend that has no walk of its own."""
     return OutlineGaps(None, (), None, False, bool(entries),
-                       outline_index(entries))
+                       outline_index(entries), ())
 
 
 # No outline read yet, or none at all: nothing printed, nothing to index.
 NO_GAPS = clean_gaps([])
 
+_INF = float("inf")
 
-def section_of(entries, gaps, page):
-    """The entry naming a 1-based page's section, or None: None at or past
-    a cut and inside a hole; else the last entry whose destination is at
-    or before the page, by the gaps' index (a bisect: no sort here, the
-    status line asks eight times a second)."""
+
+def withheld(gaps, page, y):
+    """Does the cut or a hole withhold the 1-based point (page, y)? The ONE
+    test for the bar's point and the page titles (§4.3; titles ask with
+    y = -inf, which makes a hole's closing page count as touched, §5.2)."""
     if gaps.cut_from is not None and page >= gaps.cut_from:
+        return True
+    ends = gaps.hole_ends
+    for at, (start, end) in enumerate(gaps.holes):
+        if page < start:
+            continue
+        if end is None:
+            return True
+        end_y = ends[at] if at < len(ends) and ends[at] is not None else -_INF
+        if (page, y) < (end, end_y):
+            return True
+    return False
+
+
+def section_index(gaps, page, y=_INF):
+    """The position of the entry naming the 1-based point (page, y), or None
+    (design rev 2.1 §4.2): withheld by the cut or a hole, none; else the
+    last index slot at or above the point -- its `best`, the outline-last
+    entry of that slot's page at or above the point. A bisect: the status
+    line asks eight times a second. y = inf: the page as a whole (today's
+    page-level answer)."""
+    if withheld(gaps, page, y):
         return None
-    for start, end in gaps.holes:
-        if page >= start and (end is None or page < end):
-            return None
+    lo = bisect.bisect_right(gaps.index, (page, y, _INF))
+    return gaps.index[lo - 1][3] if lo else None
+
+
+def section_of(entries, gaps, page, y=_INF):
+    """The entry naming the 1-based point (page, y), or None; a position
+    past `entries` (a reader that paired entries and gaps of two reads)
+    names nothing."""
+    at = section_index(gaps, page, y)
+    return entries[at] if at is not None and at < len(entries) else None
+
+
+def page_title_heading(entries, gaps, page):
+    """(entry, count) for the 1-based page's title (design rev 2.1 §5, his
+    "The first highest ranking one", with "plus your additional count"):
+    the cut or a hole touching the page -- (None, 0); headings starting on
+    it -- the one with the smallest (depth, outline position) and the number
+    of the others; none starting -- the section continuing from before, 0.
+    No y is read: titles depend on (depth, title, page) and the page-level
+    gaps only."""
+    if withheld(gaps, page, -_INF):
+        return None, 0
     index = gaps.index
-    lo, hi = 0, len(index)
-    while lo < hi:
-        mid = (lo + hi) // 2
-        if index[mid][0] <= page:
-            lo = mid + 1
-        else:
-            hi = mid
-    return entries[index[lo - 1][1]] if lo else None
+    lo = bisect.bisect_left(index, (page,))
+    hi = bisect.bisect_left(index, (page + 1,))
+    starting = [slot[2] for slot in index[lo:hi] if slot[2] < len(entries)]
+    if starting:
+        head = min(starting, key=lambda at: (entries[at][0], at))
+        return entries[head], len(starting) - 1
+    return (entries[index[lo - 1][3]] if lo and index[lo - 1][3] < len(entries)
+            else None), 0
+
+
+def _spot_field(value):
+    """One O/K number field: a finite float, or None for "-" and anything
+    else (Python's float() takes "nan" and "inf")."""
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return None
+    return number if math.isfinite(number) else None
+
+
+def _spot(y_field, x_field):
+    """(x, y) with None parts, or None when neither is known."""
+    y, x = _spot_field(y_field), _spot_field(x_field)
+    return None if y is None and x is None else (x, y)
 
 
 def _read_outline(lines):
     """(entries, gaps) from the walk's lines, or None when the walk gave no
     outcome (cut by its budget, skipped, failed): the one reader, for
     geometry_outline() and outline() alike (outlines of damaged PDFs, B-2).
+
+    The line: `O <depth> <page> <k><t> <y> <x> <title>` (precise jumps):
+    y and x where the destination names them, "-" otherwise. An entry is
+    (depth, title, page, spot), spot (x, y) or None.
 
     The rule: withhold the section where the walk shows the outline is
     damaged; show the file's resolved destinations everywhere else. In
@@ -6344,13 +6577,14 @@ def _read_outline(lines):
          names no page of this document;
       4. a hole -- page -1, kind i or n: its start is unknown somewhere
          between the kept entries before and after it, [min, max) of
-         their pages (to the end with none after);
+         their pages (to the end with none after); it holds on the closing
+         page up to the closing entry's point (hole_ends);
       5. a page-1 hole -- an entry resolved to page 1 after a kept entry on
          a later page (mutool's fallback for a lost or foreign page
          object): kept, so the panel lists it, but out of the index, with
          a hole as in 4;
       6. a cycle: nothing known, why "loops".
-    Entries stay in outline order; the index reads them by page."""
+    Entries stay in outline order; the index reads them by (page, y)."""
     rows, end = [], None
     for line in lines:
         marker = _outline_marker(line)
@@ -6359,45 +6593,50 @@ def _read_outline(lines):
             continue
         if not line.startswith("O "):
             continue
-        f = line.split(" ", 4)
-        if len(f) < 4 or len(f[3]) != 2:
+        f = line.split(" ", 6)
+        if len(f) < 6 or len(f[3]) != 2:
             continue
         try:
             depth, page = int(f[1]), int(f[2])
         except ValueError:
             continue
-        rows.append((depth, page, f[3], f[4] if len(f) > 4 else ""))
+        rows.append((depth, page, f[3], f[6] if len(f) > 6 else "",
+                     _spot(f[4], f[5])))
     if end == "OUTLINE-FAILED cycle":
-        return [], OutlineGaps(1, (), "loops", bool(rows), bool(rows), ())
+        return [], OutlineGaps(1, (), "loops", bool(rows), bool(rows), (), ())
     if end != "OUTLINE-END":
         return None
     cut = bool(rows) and rows[-1][1] < 0 and rows[-1][2] == "n-"
     walked = rows[:-1] if cut else rows
-    entries, holes, pending, page1 = [], [], [], set()
-    last = None                 # the last kept entry's page, outline order
-    for depth, page, kind, title in walked:
+    entries, holes, ends, pending, page1 = [], [], [], [], set()
+    last = None                 # the last kept entry's (page, ykey)
+    for depth, page, kind, title, spot in walked:
         if kind[0] == "x":
             continue
         if page < 0:
-            pending.append(last if last is not None else 1)
+            pending.append(last if last is not None else (1, 0.0))
             continue
         page += 1
-        if page == 1 and last is not None and last > 1:
+        entry = (depth, "" if kind[1] == "-" else title.strip(), page, spot)
+        point = (page, entry_ykey(entry))
+        if page == 1 and last is not None and last[0] > 1:
             pending.append(last)
             page1.add(len(entries))
         else:
             for start in pending:
-                holes.append((min(start, page), max(start, page)))
+                low, high = min(start, point), max(start, point)
+                holes.append((low[0], high[0]))
+                ends.append(high[1])
             pending = []
-            last = page
-        entries.append((depth, "" if kind[1] == "-" else title.strip(),
-                        page))
+            last = point
+        entries.append(entry)
     for start in pending:
-        holes.append((start, None))
+        holes.append((start[0], None))
+        ends.append(None)
     return entries, OutlineGaps(
-        (last if last is not None else 1) if cut else None, tuple(holes),
+        (last[0] if last is not None else 1) if cut else None, tuple(holes),
         "breaks" if cut else None, bool(walked), bool(rows),
-        outline_index(entries, page1))
+        outline_index(entries, page1), tuple(ends))
 
 
 # A save's report, as the runner's grace reads it (R2-1 R-C): SAVING and
@@ -7385,21 +7624,25 @@ class MuPdfBackend(Backend):
         for line in _script_lines(out):
             if not line.startswith("K\t"):
                 continue
-            fields = line.split("\t")
-            if len(fields) < 8:
+            fields = line.split("\t", 9)
+            if len(fields) < 10:
                 continue
             try:
                 page = int(fields[1])
                 box = tuple(float(v) for v in fields[2:6])
-                target = int(fields[6])
+                internal = fields[6] != "x"
+                target = int(fields[6]) if internal else -1
             except ValueError:
                 continue
-            uri = fields[7]
-            # -1 is "no page for this URI", which is what an external link
-            # resolves to -- and also what a named destination that has been
-            # left dangling resolves to. Both are correctly not-a-page.
+            uri = fields[9]
+            # The target: the page, -1 for an internal destination that does
+            # not resolve (a dangling \ref, a page past the end, a page
+            # object outside the page tree), "x" for a URI that is not a
+            # place in this document (_DEST_JS's isInternal: the one rule).
             links.append(PageLink(page, box,
-                                  target if target >= 0 else None, uri))
+                                  target if target >= 0 else None, uri,
+                                  _spot(fields[7], fields[8])
+                                  if target >= 0 else None, internal))
         return links
 
     # W1's hold (savenet.hold_for_append): injectable, so the rule runs

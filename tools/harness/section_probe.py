@@ -202,8 +202,8 @@ def section(line):
 
 
 def renamed(entries):
-    return [(depth, "Renamed " + title, page)
-            for depth, title, page in entries]
+    return [(depth, "Renamed " + title) + tuple(rest)
+            for depth, title, *rest in entries]
 
 
 # ------------------------------------------------------------------ p11
@@ -463,8 +463,8 @@ try:
     # (each entry two pages on), one is gone.
     gone = len(old) // 2
     backend.rewrite = lambda entries: [
-        (d, t, min(p + 2, v.n_pages())) for i, (d, t, p) in
-        enumerate(entries) if i != gone]
+        (d, t, min(p + 2, v.n_pages())) + tuple(rest)
+        for i, (d, t, p, *rest) in enumerate(entries) if i != gone]
     started = backend.hold("geometry_outline")
     v.reload()
     started.wait(10)
@@ -516,8 +516,8 @@ try:
 
     def doubled(entries, shift=0):
         return [(d, "Exercises" if i in (a, b) else t,
-                 min(p + shift, pages_now))
-                for i, (d, t, p) in enumerate(entries)]
+                 min(p + shift, pages_now)) + tuple(rest)
+                for i, (d, t, p, *rest) in enumerate(entries)]
     backend = Outlined(REAL)
     backend.rewrite = doubled
     path = copy_of(VERIFY, "a twice.pdf")

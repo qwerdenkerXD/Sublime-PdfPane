@@ -8795,7 +8795,7 @@ class PdfPaneOutlineCommand(PdfPaneBase):
         # spaces, which collapse in the panel's proportional font and made a
         # four-level outline look flat.
         items = [_outline_item(depth, title, page)
-                 for depth, title, page in entries]
+                 for depth, title, page, _spot in entries]
         if cut_from is not None:
             # The walk broke off: a last row that says so, true for a lost
             # object and a healthy title-less last item alike (R2-3 a);
@@ -8905,7 +8905,7 @@ def _outline_page_now(viewer, entries, index):
     sections moved. Re-found by its index when the lengths agree and its
     (depth, title) match there, else by (depth, title); gone, nothing."""
     current = viewer.outline
-    depth, title, page = entries[index]
+    depth, title, page = entries[index][:3]
     if current is entries:
         return page
     if len(current) == len(entries) \
