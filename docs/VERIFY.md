@@ -34,7 +34,7 @@ left, each answerable by a run of that rig (`../PdfPane-Rig`, frozen since
 2026-10-14) on its clean profile once its next build step (stage 1b) is in.
 Its first batch (2026-10-10) answered five, narrowed two, and found that a PDF
 tab never wears a project's scheme. Boxes marked [dev rig] are the dev rig's
-(`../PdfPane-DevRig`), the small rig agents drive while building: 30 are
+(`../PdfPane-DevRig`), the small rig agents drive while building: 19 are
 open, and Copy ▸ Image's jobs ran on it.
 Skip them in a sitting; a run that settles one moves it to
 *Answered* like any tick. Section 2 is gone from this list: it was a design
@@ -653,14 +653,12 @@ the review.
       *Note, 2026-12-08:* not reached in the dev rig's round at b7c44c3
       (`~/.claude-scratch/pdfpane/vfy-rig/answers.md`); it needs the
       rck/restart scaffolding.
-- [ ] [dev rig] **B2, a hot-exit restart with an encrypted marked tab in
-      front.** The in-place prompt; *Cancel*; a few activations of the tab;
-      *PdfPane: Reload*. **Working:** ONE prompt at the start; Cancel's
-      re-activation asks nothing; Reload asks; the password opens the same
-      tab; `ctrl+s` writes the mark.
-      *Note, 2026-12-08:* not reached in the dev rig's round at b7c44c3
-      (`~/.claude-scratch/pdfpane/vfy-rig/answers.md`); it needs the
-      rck/restart scaffolding.
+- [ ] [dev rig] **B2, what is left: `ctrl+s` after the password.** A hot-exit
+      restart with an encrypted marked tab in front, its password typed into
+      the prompt, then `ctrl+s`. **Working:** `ctrl+s` writes the mark (the
+      PDF holds it once). The rest of B2 is answered (RF-A, *Answered*); after
+      *Cancel*, coming back to the tab from another asks again, by design
+      (another tab's activation clears the decline: PLAN, C4's T1).
 - [ ] **B2b, password prompts on tab focus: what only you can see.** The dev
       rig answered the rest (see *Answered*). In your own setup, with your
       packages, a locked tab in front: (a) read the status bar; (b) *PdfPane:
@@ -680,7 +678,10 @@ the review.
 
 ### 10b. The save net v3.14 — new, 2026-10-24
 
-A refused save fails at the PDF itself, as a read-only text file's does; a
+A refused save fails at the PDF itself, as a read-only text file's does
+(since quiet ctrl+s, 2026-12-09, a refused `ctrl+s` shows no "Unable to save"
+box, only its lasting bar line; *File ▸ Save*, *Save All* and a close's
+"Save changes?" → Yes still show Sublime's box); a
 Save As is judged by what its target holds; marks are named by their
 object in the file (`docs/PLAN.md`, the 2026-10-24 entry). The headless half
 is `savenet_probe.py` rows 141–202, `tests/test_savenet.py` and
@@ -736,135 +737,67 @@ marked `[dev rig]`; the rest are yours. R40, the note panel, is answered
 - [ ] **A dragged tab** (R28). Drag a PDF tab with a Split View clone to
       another group, then save from each view. **Looks like:** no box but
       Sublime's own, and the mark written once.
-- [ ] [dev rig] **The rig acceptance of `save-net-314`**: R10 (IX on every
-      route and cause, with R28's PdfPane arm), R32 (the *writable now*
-      line), R33, R26, R11–R17, R19, R21, R22, R27, R42, R38's restart arm,
-      D-12's alias arm, and R28's sweep arm (check-2 F17), as
-      `build314/BRIEF.md` lists them; with R38's restart arm, whether
-      `pdf_pane_identity` comes back exactly, and whether attach's caption
-      and retarget onto the name a restored dirty tab already has raises a
-      box or reads the file again (the review's §5 and F8 1).
-      *Note, 2026-12-08:* not reached in the dev rig's round at b7c44c3
-      (`~/.claude-scratch/pdfpane/vfy-rig/answers.md`).
-- [ ] [dev rig] **W1 and 15e on the build** (his word, 2026-10-25): R30 (a)–(h)
-      as design §14.23.14.1 lists them -- the hold against WSL's copy-in, the
-      handle's identity against the script's `stat`, the framed tail through
-      `wsl.exe`, W1 timed inside a save at 1, 10, 50 and 200 MB with your eye
-      on a ghost window at 200 MB, a killed `wsl.exe`, a killed plugin host
-      during the append, the print's chain and its Cancel, a Save As -- and
-      row 214's two arms (a Save As onto the `\\wsl.localhost\…\mnt\c`
-      spelling and onto `\\wsl$` for a 9p PDF: the PDF put back, D-12's
-      line). **Looks like:** at 50 MB a save that ends in about a second
-      (its 50 and 200 MB timing answered 2026-12-08, *Answered*).
-      And 14b (R3-3's arm): two W1 saves with a render in between, and
-      Windows' sha of the head equal to the frame's `h0` each time.
-      *Note, 2026-12-08:* not reached in the dev rig's round at b7c44c3
-      (`~/.claude-scratch/pdfpane/vfy-rig/answers.md`).
-- [ ] [dev rig] **15f** (R17 and R17-REAL re-run on the build): ctrl+w ×3, the
-      tab's ✕ ×3 and the API close ×3, each 20 ms into a save's read-back of
-      a Split View pair. **Looks like:** the clone stays, keyed, with its
-      pages, and no fresh tab: one window, two tabs at the end -- the pair's
-      clone and nothing else. And R45 (your hands, with R28's dragged tab):
-      drag a keyed tab that has a clone to another window -- does PdfPane's
-      `on_pre_close` fire, and does the tab live on?
-      *Note, 2026-12-08:* not reached in the dev rig's round at b7c44c3
-      (`~/.claude-scratch/pdfpane/vfy-rig/answers.md`).
-- [ ] [dev rig] **15g** (first R46, then the CLOSE-SELECTED pilot again):
-      R46 -- Close Selected Tabs with Nein and with Ja, Close Tab, Close Tabs
-      to the Right, and ctrl+w as the control, each over a PdfPane tab with a
-      Split View clone: is the closed view gone from every `window.views()`
-      (with `include_transient=True`), what do its `is_valid()`, `window()`
-      and settings answer, does `buffer().views()` still list it, does the
-      clone get `on_activated`, and is it read-only? Then the pilot on the
-      build: Nein -- the clone adopted, its mark back, ctrl+s writes it once;
-      Ja -- adopted, clean; the clone in another group, so no `on_activated`
-      (the attack's F1) -- the orphan's poll adopts it with the mark; with
-      adoption planted off -- the PDF's sha unchanged after ctrl+s, Save All
-      and a focus-lost save; and over a PDF given a byte order mark (F2).
-      And master `7356f85`: a clone, ctrl+w on the original, ctrl+s in the
-      clone -- the PDF's head afterwards. **Looks like:** the clone keeps its
-      pages and its mark through every route, and the PDF's sha moves only
-      at the save that writes the mark.
-      *Note, 2026-12-08:* not reached in the dev rig's round at b7c44c3
-      (`~/.claude-scratch/pdfpane/vfy-rig/answers.md`).
-- [ ] [dev rig] **Batch 5** (built 2026-11-19; `savenet_probe` row 266;
-      4215 + 4213, fixture copies only). (ST-1) ST1's and ST2's jobs again
-      (the reload from the probe's `on_pre_save`): the bar shot after the
-      reload, on the tab and its clone -- only the stuck line, plus in ST2
-      the Save As pointer "... from an earlier Save As is still kept in
-      %TEMP%\..." while its copy exists; then the copy deleted and the tab
-      activated -- the pointer gone. **Working:** those lines and no other.
-      *Note, 2026-12-08:* not reached in the dev rig's round at b7c44c3
-      (`~/.claude-scratch/pdfpane/vfy-rig/answers.md`).
+- [ ] [dev rig] **`save-net-314`, what is left of its rig acceptance** (the rest
+      answered on the dev rig 2026-10-24/25, *Answered*): R38's restart arm on a
+      restored DIRTY tab -- open, mark, ctrl+s, rename, a second mark left
+      unsaved, hot exit, restart: does `pdf_pane_identity` come back exactly,
+      and does attach's caption and retarget onto the name the restored dirty
+      tab already has raise a box or read the file again (the review's §5 and
+      F8 1)? (The 2026-10-24 runs restored a clean tab: their second mark did
+      not take.)
+- [ ] [dev rig] **W1 and 15e, what is left: 14b** (R3-3's arm; R30 (a)–(h) and
+      row 214 are answered, *Answered*): two W1 saves with a render in between,
+      and Windows' sha of the head equal to the frame's `h0` each time.
+- [ ] **W1 at 200 MB, by your eye:** the frames of a 200 MB W1 save
+      (`~/.claude-scratch/pdfpane/save-net/v314rig/README.txt`, RECHECK 8ac7926
+      (d): the rig's runs 20261025-142944-, -143118-, -143250-r30d-200,
+      `record.mkv` and `26-save-1s` … `32-save-10s.png`). **Looks like:** the
+      normal window throughout, no "Keine Rückmeldung" ghost (the rig's window
+      watch saw none in 12 of 12 runs); at 3 s the status bar says
+      "Reloading …\big.pdf".
+- [ ] **R45, your hands** (with R28's dragged tab): drag a keyed tab that has a
+      clone to another window -- does PdfPane's `on_pre_close` fire, and does
+      the tab live on? (15f's rig half is answered, *Answered*.)
+- [ ] **ST-1's clone, by your eye** (Batch 5's rig arms answered, *Answered*):
+      in ST2 the Save As pointer "... from an earlier Save As is still kept in
+      %TEMP%\..." is on the TAB's bar only, not on its Split View clone's (the
+      pointer lives on the views that carry the key, PLAN's ST-1). The clip:
+      the rig's run 20261119-103448-b10-st2, `record.mkv`, +25 s. **Tell me**
+      whether the clone should carry it too.
 - [ ] [dev rig] **The fold on the build: what is left** (built 2026-11-20;
       both still apply under inline pages; RB-1 to RB-10 answered on
       ca00bdf, in PLAN's fold entry; 4215 +
-      4213, fixture copies only). RB-12 (the review's C3-6): big20k, or
+      4213, fixture copies only; RB-9, the link click, answered, *Answered*).
+      RB-12 (the review's C3-6): big20k, or
       another long document with an outline -- the stall at the outline's
-      arrival, and at a title tightening step if one comes. RB-9's link
-      click: the in-document link on verify's p. 15 pressed -- it lands on
-      p. 7, as at 2911739. **Working:** the stall's figure in the log; the
-      link lands.
+      arrival, and at a title tightening step if one comes. **Working:** the
+      stall's figure in the log.
       *Note, 2026-12-08:* not reached in the dev rig's round at b7c44c3
       (`~/.claude-scratch/pdfpane/vfy-rig/answers.md`).
-- [ ] [dev rig] **Inline pages on the build** (built 2026-11-20; spec
-      `~/.claude-scratch/pdfpane/freeze/inline-design.md`, 'Rig after the
-      build'; 4215 + 4213; verify, pgfmanual, big20k, rotated-and-large;
-      Mariana and Breakers; fixture copies only). RB-I1: 8 px space over an
-      11 px title, pitch - image 22.0, single hairlines, shots beside the
-      fold's. RB-I2: t 1-24 at gaps 4 / 22 / 60 / 100 -- the row exact, no
-      clipping, the title at the bottom. RB-I3: gaps 2 / 22 / 100 each
-      calibrated. RB-I4: a global `font_face` of Courier New -- the tab's
-      face the shield's Consolas, the pitch the gap, single hairlines, no
-      stall. RB-I5 (re-stated 2026-11-22, his decision dropping the
-      2 em + 1 slack: PLAN 'The scrollbar slack dropped'): at fit, at 11
-      and at a User shield of 16, no horizontal scrollbar without a query;
-      the page ~64 px narrower than the fold's at 11 (808 in a 900 px
-      view, was 772), centred; with a query's host laid a horizontal bar
-      may show (accepted) -- when it comes and goes, by his eye -- and
-      the find panel's mark is on screen without a sideways scroll.
-      RB-I6: 10 find lays
-      and clears leave `_title_scale` 1.0, no full push; the landings as
-      RI-6. RB-I7: verify's fresh open draws pages 1 and 2's titles at +3 s
-      and +8 s, 4/4, and a note's re-push keeps them. RB-I8: a fresh open
-      and a Revert never push one point. RB-I9: the shield's four checks
-      (the ctrl+= stall, 845 / 817 at global 11 and 14, a 54 px notch, the
-      .tex font changing). RB-I10: a User shield edit 11 -> 16 -> 11,
-      pgfmanual p. 1300, a narrow clone p. 599, big20k p. 4998 -- every
-      view on its page at +0.1, +2, +6 s. RB-I11: `page_gap` 22 -> 100 -> 2
-      with the same views -- pages kept; the stall. RB-I12, the shipped
-      mousemap (arm B2f on the build): real presses right of the paper at
-      10 / 50 / 95 %, a double click and a drag, panel closed and open --
-      no caret move, no jump, the tab focused; the triple click, shift,
-      ctrl, alt and shift+ctrl clicks, the ctrl / alt doubles and
-      triples, and the column drags (alt+shift, ctrl+alt+shift, the middle
-      button, shift+right, each alone and with ctrl / alt) the same; a left press with the
-      right button held selects no line; a .tex left
-      alone; a LINK on the page (verify p. 15 -> p. 7) still lands; and Find
-      All's list (the panel and a results tab) keeps its own clicks -- a
-      click previews a row, a double-click goes to the match and opens a
-      link's source, a drag selects text. RB-I13: the caret, and ctrl+home from p. 500. RB-I14: a
-      diverted save, a held refusal's put-back, a clobber repair, a rebuild
-      by copy -- one set of N inline phantoms, the pitch unchanged.
-      **Working:** those figures; no page lost across a gap or font change.
-      *Note, 2026-12-08:* not reached in the dev rig's round at b7c44c3
-      (`~/.claude-scratch/pdfpane/vfy-rig/answers.md`).
-- [ ] [dev rig] **Tool paths on the build** (built 2026-11-21, branch
-      `toolpath`; spec `~/.claude-scratch/pdfpane/toolpath/design.md`,
-      'Rig, Round 2'; 4215 + 4213, Windows). TP-1: `mutool_path`
-      `/usr/bin/mutool` -- the backend "mupdf" in WSL mode (self-check's
-      backend line), a PDF opens. TP-2: `\\wsl.localhost\Ubuntu-24.04\usr\bin\mutool`
-      -- the same. TP-3: `pdftoppm_path` `/usr/bin/pdftoppm` with `backend`
-      "poppler" -- Poppler in WSL mode, print finds pdftocairo. TP-4: a
-      wrong WSL path (`/usr/bin/nope`) -- the console's line, the backend
-      falls to Poppler. TP-5: `//wsl.localhost/Ubuntu-24.04/usr/bin/mutool`
-      and the lower-case distro. TP-6: `/usr/bin/nope` and `/etc/hostname`
-      -- the lines quote "No such file or directory" / "Permission
-      denied". TP-7: the settings comment's example pasted into User --
-      Sublime parses it. **Working:** each line in the console as the
-      design words it; the backend line in self-check.
-      *Note, 2026-12-08:* not reached in the dev rig's round at b7c44c3
-      (`~/.claude-scratch/pdfpane/vfy-rig/answers.md`).
+- [ ] [dev rig] **Inline pages, what is left: RB-I2 and RB-I4 on the Consolas
+      face, and RB-I12's unrun presses** (the rest of *Inline pages on the
+      build* answered, *Answered*).
+      Both ran only on a27780d, whose shield face `""` drew the titles serif
+      with a pitch of gap + 1; fadfd89's Consolas made RB-I1's pitch - image
+      22 at t 11 / gap 22, but the sweep and the global face were not run
+      again. RB-I2: t 1-24 at gaps 4 / 22 / 60 / 100 -- the row exact (pitch
+      - image = the gap), no clipping, the title at the bottom. RB-I4: a
+      global `font_face` of Courier New -- the tab's face the shield's
+      Consolas, the pitch the gap, single hairlines, no stall. RB-I12, the
+      presses the shipped mousemap binds that no run made (7ce192e's job
+      `fn-press` pressed plain, double, triple, drag, shift, ctrl, alt,
+      ctrl+shift, alt double, middle and right-held): the ctrl double and
+      triple, the alt triple, the column drags (alt+shift, ctrl+alt+shift),
+      shift+right alone and with ctrl / alt, and the middle button with ctrl /
+      alt -- right of the paper, the .tex focused before each: no caret move,
+      no jump, the tab focused. 4215 + 4213, Mariana and Breakers, fixture
+      copies only. **Working:** those figures and presses.
+- [ ] **RB-I5's horizontal bar, by your eye** (the rest of RB-I5 answered on
+      the dev rig, *Answered*): with the scrollbar slack dropped (2aaf990), a
+      search brings Sublime's horizontal bar at fit and it stays after Escape
+      until the query is cleared. The clips: the rig's runs 20261122-191727
+      (2aaf990, 4215) beside 20261122-191955 (master 5547ca3), `record.mkv`.
+      **Tell me** whether that bar's coming and going is acceptable.
 - [ ] **Inline pages, by your eye** (built 2026-11-20). The default look
       (an 8 px space over the 11 px title, as the fold's), the titles in the
       shield's face (Consolas) whatever your editor's face, and
@@ -874,28 +807,14 @@ marked `[dev rig]`; the rest are yours. R40, the note panel, is answered
       rig's display at 125 % and then 150 %, one session each -- the
       chrome, the extent, the paper's x (4), the hairlines. **Looks like:**
       today's title and gap.
-- [ ] [dev rig] **RS-1: big20k's rebuild says it is loading** (the rebuild
-      start, built 2026-11-20; `REBUILD_LINE_S` 2.0, his "2s is ok"; 4215 +
-      4213, fixture copies only). RIG-P2 arm B's job: big20k copied over its
-      clean tab. Bar frames from the copy. **Working:** the page line to
-      about 2 s into the read, then "PdfPane: loading big.pdf..." painted
-      until the first count, the counts, "20,000 of 20,000 pages read;
-      laying them out..." through the landing's hold, then the page line.
-      *Note, 2026-12-08:* not reached as written: the rebuild reads in ~1.5 s,
-      under the 2 s threshold, so no loading line comes by design; the page
-      line, then the final line ~135 ms, then the page line, 4215 + 4213, both
-      tools (`~/.claude-scratch/pdfpane/vfy-rig/answers.md`).
-- [ ] [dev rig] **RS-3: the locked file's rebuild** (the 10,368-page AES
-      file, its password by real keys). **Working:** the line at about 2 s
-      into the read, the counts, the final line, the page line -- no flip
-      back to the page line before the landing.
-      *Note, 2026-12-08:* not reached in the dev rig's round at b7c44c3
-      (`~/.claude-scratch/pdfpane/vfy-rig/answers.md`).
 - [ ] **The rebuild start, by your eye** (built 2026-11-20). big20k's
       rebuild, and a small recompile of your own LaTeX. **Looks like:** the
       big one says "loading big.pdf..." about 2 s in, then counts, then
-      "laying them out...", then its page line; the small one keeps its page
-      line throughout -- the bar does not blink.
+      "laying them out...", then its page line (only when its read takes over
+      2 s: on the dev rig big20k's rebuild now reads in ~1.5 s and shows the
+      page line, the final line ~135 ms, then the page line -- *Answered*,
+      RS-1); the small one keeps its page line throughout -- the bar does not
+      blink.
 ## 11. Native opening — new, 2026-11-07
 
 Four cases you already confirmed on 2026-11-07 are not repeated here: shift+click
@@ -1036,64 +955,34 @@ that appears on a few dozen pages, then Find All.
       links are underlined dim (the dim underline is chosen when a list opens
       or at its first stale answer; a tab frozen by that build keeps its old
       one).
-- [ ] [dev rig] **R7, on pgfmanual:** Find All `the` while reading page 900;
-      F3 lands on page 900's match, key repeat through 200 rows keeps up, and
-      while the index builds the list's line counts the pages indexed and
-      moves (v3.12). Smooth scrolling while the list reads: R-PS1 below.
-      *Note, 2026-12-08:* not reached in the dev rig's round at b7c44c3
-      (`~/.claude-scratch/pdfpane/vfy-rig/answers.md`).
-- [ ] [dev rig] **R-PS1, the parses stall nothing** (parse-stall; its
-      design's section 6). The dev rig's jobs `b-r7i-idle` and `b-r7i-find`
-      (`tools/mk_b.py`) on the build, 4215 and 4213: pgfmanual, p. 900, then
-      ctrl+f `the`, alt+Enter (Find All), the wheel, ~95 s; `fa_b.r7i_hooks`
-      unchanged (it wraps `renderer._json_page_count`, `pdftext.parse_json`
-      and `pdftext.parse_xml` by name), `tools/r7i.py RUN`. **Pass:** 0 gaps
-      over 50 ms attributed to "worker parse" (R7i: 42-77 of 50-100 ms and
-      2-11 over 100 ms per run); the parses' CPU medians within +15 % of
-      R7i's (`_json_page_count` 62-78, `parse_json` 420-470, `parse_xml`
-      170-190 ms); the index's "reading -- waiting" line ends no later than
-      10 % after the final build's (34.6 s on 4215, 33.0 s on 4213). The
-      "UI waiting" and "neither" gaps at the open and the goto are not this
-      item. Your eye: while the index builds, does the wheel scroll smoothly
-      where it hitched before?
-      *Note, 2026-12-08:* not reached in the dev rig's round at b7c44c3
-      (`~/.claude-scratch/pdfpane/vfy-rig/answers.md`).
-- [ ] [dev rig] **R-PS3, the convoy and the worker's GC passes** (parse-stall
-      round 2; its design-2.md's section 7). The job `s5-host`
-      (`tools/mk_f.py host_job`: s5-find with `gc.callbacks`, the 10 s
-      samplers and the sleep timings), digested with `tools/apisum.py RUN`
-      and `tools/gcsum.py RUN`, on the build and on c80364d in the same
-      hour, 4215 and 4213, pgfmanual. **Pass:** 0 P:convoy gaps over 50 ms;
-      main-thread API calls of 1 ms or more during a parse, median <= 1.5 ms
-      (c80364d: 5-22 ms); gen-2 passes per job <= 10 on 4215 and <= 8 on
-      4213 (c80364d: 19 / 16), median <= 25 ms (32-37 ms); P:gil gaps over
-      50 ms that contain a gen-2 pass, at most half of c80364d's (5 / 8);
-      the index end within +5 % of c80364d's in the same hour. **Report**
-      (no bar): main's and async's in-Python shares while indexing (c80364d:
-      14-17 % / 31-33 %, expected lower without the convoy); yields per run
-      and the sleep's real length beside the UI; `len(gc.get_objects())` at
-      +20 s. Your eye: the wheel in pgfmanual right after Find All, while it
-      indexes, c80364d against the build -- does the scroll still hitch?
-      *Note, 2026-12-08:* not reached in the dev rig's round at b7c44c3
-      (`~/.claude-scratch/pdfpane/vfy-rig/answers.md`).
+- [ ] **The wheel while pgfmanual indexes, by your eye** (R-PS1's and R-PS3's
+      eye; their rig halves answered, *Answered*). The clips (the rig's runs,
+      `record.mkv`, 4215): round 1 -- 20261116-181956-ps-find (beec844) beside
+      20261116-182918-ps-find (master e1c1e44 before the fix); round 2 --
+      20261116-233020-s5-bar (f4c1a1f, the courtesy) beside
+      20261116-233338-s5-bar (c80364d), the wheel in pgfmanual right after Find
+      All. **Looks like:** on the fixed builds the wheel moves the pages in small
+      steady steps where the older one hitches (the end of 233020 is R-PS2's
+      arms, which freeze the UI on purpose for ~40 s). **Tell me** whether it
+      still hitches.
 - [ ] [dev rig] **R8, on Windows:** reading `anchor` and `the` with native
       mutool, and one `synctex edit` through `wsl.exe` and through a native
-      synctex.exe on a 3 MB sidecar: how long each takes. Needs a native
-      mutool and synctex.exe on the rig, which it does not have yet.
+      synctex.exe on a 3 MB sidecar: how long each takes. The rig has the
+      Windows mutool 1.28.5 now (its runs of 2026-12-08 used it); it has no
+      native synctex.exe.
       *Note, 2026-12-08:* not reached in the dev rig's round at b7c44c3
       (`~/.claude-scratch/pdfpane/vfy-rig/answers.md`); the rig still has no
       native synctex.exe.
-- [ ] [dev rig] **Q-LC on the build:** a real double-click on a link in the
-      panel and in a results tab (its first and last character, and the space
-      after it): the `.tex` opens once, nothing ends selected; elsewhere on
-      the row the double-click goes to the match.
-      *Note, 2026-12-08:* not reached in the dev rig's round at b7c44c3
-      (`~/.claude-scratch/pdfpane/vfy-rig/answers.md`).
-- [ ] [dev rig] **RT14's underline through a live scheme switch:** the
-      panel and a tab with links up, the scheme switched light ↔ dark: the
-      underline, `no source` and `not looked up` follow the new scheme.
-      *Note, 2026-12-08:* not reached in the dev rig's round at b7c44c3
-      (`~/.claude-scratch/pdfpane/vfy-rig/answers.md`).
+- [ ] [dev rig] **RT14's underline through a live scheme switch, in the
+      panel** (the results tab's half answered, *Answered*): the Find All
+      panel with links up, the scheme switched light ↔ dark: the underline,
+      `no source` and `not looked up` follow the new scheme.
+- [ ] **RT14 in your own schemes, by your eye** (the rig switched only Mariana,
+      Monokai, Breakers and Celeste, *Answered*): a Find All list with links up,
+      your own schemes switched live. **Looks like:** the links' underline in the
+      scheme's link colour at once, `no source` and `not looked up` dim (the rig
+      found Monokai's dim very low in contrast, Celeste's underline black: it has
+      no link colour). **Tell me** if any of yours reads badly.
 - [ ] [dev rig] **Rule 0.7's arms not reached:** RW4 (an elevated Sublime
       beside a normal one) and our own saves on FAT, exFAT, SMB and OneDrive.
       *Note, 2026-12-08:* not reached in the dev rig's round at b7c44c3
@@ -1101,21 +990,6 @@ that appears on a few dozen pages, then Find All.
 - [ ] [dev rig] **A match after a math letter** (U+1D400 and its kin, outside
       the BMP) earlier on its line: is the row's outline on the match, or one
       character late per such letter?
-      *Note, 2026-12-08:* not reached in the dev rig's round at b7c44c3
-      (`~/.claude-scratch/pdfpane/vfy-rig/answers.md`).
-- [ ] [dev rig] **RZ's measurements** (find-all v3.18 §12): in on_ready of a
-      fresh open, is `layout_extent()` the whole document's and
-      `viewport_position()` the remembered place; a password-protected PDF:
-      the prompt, then the landing; the placement by `ADD_TO_SELECTION` (5a
-      a `.tex | results` pair: three panes, the PDF's strip position, the
-      keyboard in it, kept by a second follow; 5b a results tab alone:
-      `results | PDF`; 5c the PDF laid out at its final pane width; 5d a PDF
-      open but hidden in that group collapses the pair, as expected); a
-      second `enter` during a ≥ 3 s load lands once, on the second row; two
-      frozen tabs pressed back to back: the second says `not ready yet`; a
-      locked PDF tab not in front: the press focuses it and asks; a landing
-      deep in the document, then a pane-width change: the band still on
-      screen. If 5a–5c misbehave, it goes to him (no fallback).
       *Note, 2026-12-08:* not reached in the dev rig's round at b7c44c3
       (`~/.claude-scratch/pdfpane/vfy-rig/answers.md`).
 
@@ -1127,29 +1001,17 @@ laid out yet waits for the layout and lands once; nothing is recorded from
 a view that is not a reading of the pages. The headless half is
 `landing_probe.py` and `reopen_probe.py`'s Z25′.
 
-- [ ] [dev rig] **Fresh-open landings (BUILD).** Re-run fs-clamp, fs-bytes,
-      fs-reload and fs-fresh on the build, 3 × 4215 + 2 × 4213; the sampler
-      adds `laid`, `owed`, `reads()`, `anchor_at` and the sync key's first
-      sample. **Working:** R1 fig's forward search lands on p. 56, 5/5, the
-      line at or after the landing, y held 3 s; R2 the page routes
-      (pgfmanual p. 900, fig p. 56, v70big p. 50) land; R3 a reopen's store
-      is never 1; R4 a hidden tab lands; R5 the wheel in the wait (the clip);
-      R6 PgDn × 2 in the wait → p. 58; R7 / R7b ctrl+= / ctrl+- in a ≤ 600 px
-      group; R8 Find All's reopen: `opening …`, then the band and line at the
-      landing, one jump; R9 minimized: lands on 56, and after the restore a
-      refit within 10 s?; R10 PgDn during a rebuild's reload is not undone;
-      RL-1: fs-reload's forward arms 16/16 on p. 10, the bar true, store 10;
-      reloads: restores on a shorter extent stay 0; R-f1 main.pdf on p. 882,
-      rebuilt and ctrl+s, PgDn and ctrl+= inside the bytes window → 883 / 882
-      at the new zoom, the store with it; R-f2 `buffer_is_ours` at REVEAL in
-      the RL-1 arms; R-f3 a far clone across a rebuild and a read-back stays
-      on its page; RG1/RG2 the 10,000-page and 150/300 MB opens on the
-      build, with and without a build beside: they land and the store is
+- [ ] [dev rig] **Fresh-open landings (BUILD), what is left** (the rest
+      answered on 50c402a, *Answered*). On the build, 3 × 4215 + 2 × 4213:
+      R-f2 `buffer_is_ours` at REVEAL in the RL-1 arms (measured only on
+      7b92262, before the build); R-f3 a far clone across a rebuild and a
+      read-back stays on its page (likewise only on 7b92262); R7b ctrl+- in a
+      ≤ 600 px group; R9 after a minimized open's restore, a refit within
+      10 s? (3-4 s sampled: none); RG1/RG2 the 10,000-page and 150/300 MB
+      opens, with and without a build beside: they land and the store is
       never the clamped page (`LAST_EXIT_S` = 120 s is set from the third
-      round's 37.9-39.9 s); controls unchanged, and nothing is ever owed
-      when `on_ready` was settled.
-      *Note, 2026-12-08:* not reached in the dev rig's round at b7c44c3
-      (`~/.claude-scratch/pdfpane/vfy-rig/answers.md`).
+      round's 37.9-39.9 s). **Working:** each lands where asked, the store
+      with it.
 - [ ] **Your eye, on the clips:** the wait (the top sheet blank, the
       wheel), one clean jump, RL-1's arms no longer snapping back, a key in
       a rebuild's bytes window, and FS-4 (the `.tex`'s silent bar with
@@ -1168,9 +1030,10 @@ headless half is `native_probe.py` rows 85-91.
       click reach the phantom, which window's front view runs the command,
       and does any of window 1's selected sheets hold window 2's point? (The
       rig's click guard allows only its main window today.) RQ-T: F | P
-      selected, Q.pdf previewed by a side-bar single click and by a Goto
-      Anything preview: the selection, the active view, which sheets are
-      drawn, then a press on Q's link. RQ-MM: the Example mousemap's
+      selected, Q.pdf previewed by a Goto Anything preview: the selection,
+      the active view, which sheets are drawn, then a press on Q's link. (A
+      side-bar single click previews nothing since the take-over, 2026-12-06:
+      it gives Q.pdf a full PdfPane tab, PLAN's *The take-over*.) RQ-MM: the Example mousemap's
       ctrl+right-click on an unfocused selected P' and on P: does it fire,
       and in which view?
       *Note, 2026-12-08:* not reached in the dev rig's round at b7c44c3
@@ -1256,21 +1119,23 @@ committed `tests/fixtures/eof/` files, or made by the job), never his. **The lin
 value in the job's settings read: `pdfpane_disk`, `pdfpane_save` and `pdfpane` (the page line). He says how much of
 each line shows on the bar, alone and combined.
 
-- [ ] [dev rig] **R1, does every new held line fit, alone and combined?** The counts are for a file called
-      `thesis.pdf`; a line naming another file is longer or shorter by its name (the fixture's own count in
-      brackets). Alone: QUIET (an open drive PDF replaced by a cut copy, wait 35 s; 131 characters); STOPPED (a
-      planted `_stopped_at` job, no kill; 108); the repaired save line (a generated pdfunite output, a mark, ctrl+s;
-      110 since 2026-12-08, which names Save As -- §29); the repaired load line (the committed `verify+note-nines.pdf`; 46 [57] + the page line's own parts); the
-      no-`%%EOF` + repaired load line (the committed `rev2-cut75.pdf`; 74 [78] + the page line); the "no eof" save
-      line (a mark, then `luatex-midbuild.pdf` copied over the PDF, ctrl+s; 107, 2 marks 109); the "unread" save line
-      (a mark, the PDF replaced and held open exclusively by another program, then **Save As** -- ctrl+s shows the
-      "held" line there instead, from its check before the save; 102, 2 marks 104); the no-`%%EOF` load line (the
-      committed `outline+mark-cut60.pdf`; 83 [95] + the page line). Combined, the worst: the no-`%%EOF` file + 2
-      marks + a planted `_stopped_at` + ctrl+s (the page line + 83 + 109 + 108). Combined, the common: 1 mark, then
-      the LuaTeX leftover copied over the PDF, ctrl+s, wait 35 s (107 + 131). **Working:** each line is on the bar
-      from its start; **tell me** how much of each, and of each combination, shows -- any shortening is your call.
-      *Note, 2026-12-08:* not reached in the dev rig's round at b7c44c3
-      (`~/.claude-scratch/pdfpane/vfy-rig/answers.md`).
+- [ ] [dev rig] **R1, what is left: the lines whose text changed since the run, and "unread"** (QUIET, STOPPED
+      and the three load lines answered on the dev rig 2026-11-25, *Answered*). The counts are for a file called
+      `thesis.pdf`. Alone: the repaired save line (a generated pdfunite output, a mark, ctrl+s; 110 since
+      2026-12-08, which names Save As -- §29; the run saw its old 93); the "no eof" save line (a mark, then
+      `luatex-midbuild.pdf` copied over the PDF, ctrl+s; 107, 2 marks 109; the run saw its old 103 / 105); the
+      "unread" save line (a mark, the PDF replaced and held open exclusively by another program, then **Save As**;
+      102, 2 marks 104; never reached: the run's ctrl+s recipe gave the "held" line, from ctrl+s's check before the
+      save). Combined, again with today's "no eof" text: the worst, the no-`%%EOF` file + 2 marks + a planted
+      `_stopped_at` + ctrl+s (the page line + 83 + 109 + 108; the run's had ~48 characters to spare at
+      `thesis.pdf`), and the common, 1 mark, then the LuaTeX leftover copied over the PDF, ctrl+s, wait 35 s
+      (107 + 131). **Working:** each line is on the bar from its start, whole at `thesis.pdf`.
+- [ ] **R1's lengths, by your eye** (the rig's answer, *Answered*): at a 10-character name every held line and
+      both combinations show whole, but a long name cuts the worst combination -- with
+      `dissertation-final-v2.pdf` (25 characters) the save line ends "... does not end with %" at the window's edge,
+      and Sublime's own Tab Size and syntax cells are pushed off already at 10. The bar crops:
+      `~/.claude-scratch/pdfpane/eof/rig/shots/`, the clips `~/.claude-scratch/pdfpane/eof/rig/clips/`. **Tell me**
+      whether any line should be shorter -- your call.
 
 ## 21. The page appearance — new, 2026-11-29
 
@@ -1764,6 +1629,25 @@ in `docs/PLAN.md`; this is only an index so nothing looks unasked.
 | RQ10, the click (clip M8, 4215): the row with the PDF not open -- the PDF opens beside the .tex, scrolls to the right-clicked line, the band flashes, the .tex keeps the keyboard, its bar says "main.tex:N is on page P"? | **Yes** -- his verdict on the clip, 2026-12-08: "cool, looks good" (`~/.claude-scratch/pdfpane/openinpdf/rig2/clips/M8-row-click-fresh-join-4215.mp4`). |
 | RQ10, hidden behind the .tex (clip M9, 4215): the PDF a hidden tab in the .tex's group, the row -- the PDF joins the .tex side by side, no tab moves? | **Yes** -- his verdict on the clip, 2026-12-08: "cool, looks good" (`~/.claude-scratch/pdfpane/openinpdf/rig2/clips/M9-row-click-hidden-join-4215.mp4`). |
 | RQ10, greyed (clip M2, 4215): a PDF with no SyncTeX data (`draft.pdf` in the clip) -- the row greyed, "Show this line in draft.pdf -- it has no SyncTeX data", not clickable? | **Yes** -- his verdict on the clip, 2026-12-08: "cool, looks good" (`~/.claude-scratch/pdfpane/openinpdf/rig2/clips/M2-greyed-4215.mp4`). |
+| [dev rig] B2, a hot-exit restart with an encrypted marked tab in front: ONE prompt at the start, Cancel, activations, Reload asks, the password opens the same tab (RF-A, 288f0a2, re-run 3f7339b, 2026-10-31/11-01, 3 runs each, real restarts; the record names no Sublime build)? | **Yes**: one prompt, for the tab in front, none in the other window; Escape keeps the tab with its line, and coming back to it from x.txt asks again (by design: another tab's activation clears the decline); Reload says "checking e1.pdf" and asks; the right password opens the same tab with its mark drawn. `ctrl+s` writing the mark was not run: the box's leftover. The box's old "Cancel's re-activation asks nothing" was false. Record: `~/.claude-scratch/pdfpane/pwfocus/rig/README.txt`, *RF-A results*. |
+| [dev rig] The rig acceptance of `save-net-314` (R10, R32, R33, R26, R11-R17, R19, R21, R22, R27, R42, R38's restart arm, D-12's alias arm, R28's sweep arm; b2f2dea 2026-10-24, rechecks 8ac7926, 437ae58, 30fe34c and the merged 98572c9 on 2026-10-25, 4213)? | **Yes on every arm, after the rechecks' fixes**: R10 98/98 on C:\ and 6/6 on \\wsl.localhost, the PDF's sha unchanged at every refusal, the hold open in the gap and gone after, the mark written once when cleared (a Windows program's handle on a \\wsl.localhost PDF does not keep WSL's mutool out); R28's sweep 3/3; R32 9/9; R33 3/3; R26 15/15 (its retarget arm's leftover decoy fixed, 3/3 on 8ac7926); R11 12/12; R12 32 runs; R13 15/15; R14 15/15; R15 15/15; R16 (a)'s C box gone on 8ac7926 (R44, 9/9); R17's fresh tab fixed on 437ae58 (18/18; the 98572c9 spot 3/3); R19's 12 Save As dialogs 0 on 8ac7926; R21, R22 recorded; R27 3/3; R42 9/9; D-12's alias arm 15/15; R38's restart arm 6/6 on a CLEAN restored tab (pdf_pane_identity not read, the dirty arm not reached: the box's leftover). Boxes were measured before quiet ctrl+s (2026-12-09). Record: `~/.claude-scratch/pdfpane/save-net/v314rig/README.txt`, *ACCEPTANCE b2f2dea*, *RECHECK 8ac7926*, *RECHECK 437ae58*, *RECHECK 30fe34c*, *SPOT 98572c9*. |
+| [dev rig] W1 and 15e on the build: R30 (a)-(h) and row 214's two arms (8ac7926, 2026-10-25, 4213, 3 runs each)? | **Yes**: (a) WSL's copy-in reads the held PDF whole, a Windows writer and WSL's `>>` are refused; (b) fstat = stat = the script's `stat` to the ns; (c) framed tails byte-exact to 1 MB; (d) W1 inside ctrl+s 0.16-0.19 s at 1 MB, 0.27-0.33 s at 10, 0.90-0.97 s at 50, 3.26-3.47 s at 200 MB, no ghost window 12/12; (e) a killed wsl.exe leaves no copy and no process; (f) a killed plugin host leaves a half tail mutool still opens (old marks), the next save appends after it; (g) the print's chain and its Cancel clean up 5/5; (h) a 50 MB Save As by W1, the source unchanged; row 214: a Save As onto the 9p spelling of the PDF's folder is refused by Sublime with PdfPane's "could not read" line, onto `\\wsl$` for a 9p PDF the PDF is put back with D-12's line. 14b not run (the box's leftover); the 200 MB frames are your eye. Record: `~/.claude-scratch/pdfpane/save-net/v314rig/README.txt`, *RECHECK 8ac7926*, block 2. |
+| [dev rig] 15f: R17 and R17-REAL on the build, ctrl+w, the tab's ✕ and the API close 20 ms into a Split View pair's read-back (437ae58, 2026-10-25, 4213; spot 98572c9)? | **Yes, 18/18** (50 MB and small, 3 each): the hand-over keys and attaches the clone inside the original's `on_pre_close`, no fresh tab, one tab at the end (keyed, Viewer, clean); a note on the heir saved once; the merged 98572c9 by the tab's ✕ 3/3. R45 is yours. Record: `~/.claude-scratch/pdfpane/save-net/v314rig/README.txt`, *RECHECK 437ae58*, *SPOT 98572c9*. |
+| [dev rig] 15g: R46, then the CLOSE-SELECTED pilot on the build (437ae58 and 30fe34c 2026-10-25, 4213; the hooks on f364f69 2026-11-24, 4215 + 4213)? | **Yes**: Close Selected Tabs fires no `on_pre_close`/`on_close` for any view (only `on_close_buffer` and the window command's post); its closed views leave `window.views()` at once, `window()` None, `is_valid()` False 11-37 ms later; Close Tab, Close Tabs to the Right, Close Other / Unselected Tabs and ctrl+w fire the hooks; a clone left behind by Close Selected was unkeyed and read-only on 437ae58. The pilot on 30fe34c, 51/51: the PDF never overwritten; Nein -- the clone adopted, its mark back, ctrl+s writes it once; Ja -- adopted, clean; the clone in another group adopted by the poll; a BOM PDF refused, unchanged. Master 7356f85's clone + ctrl+w + ctrl+s overwrote the PDF with 138 B of page lines (3/3) -- the hole 15g closes. "Adoption planted off" was not planted; its stand-in, I1 alone (master-i1 de507ec/b372141, merged at 98572c9), kept the PDF on ctrl+s, Save All and a focus-lost save. Not read: the closed view's settings, `include_transient=True`. Record: `~/.claude-scratch/pdfpane/save-net/v314rig/README.txt`, *CLOSE-SELECTED*, *RECHECK 30fe34c*, *MASTER-I1*; `~/.claude-scratch/pdfpane/closesel/README.txt`, items 2-4. |
+| [dev rig] Batch 5, ST-1: a stuck tab's bar after the reload, tab and clone (d2529ba, 2026-11-19, 4215 + 4213, 4/4 per job)? | **Yes**: ST1 -- only the stuck line on the tab and its clone, at +4 s, +7 s and after an activation; ST2 -- the tab: the stuck line and the Save As pointer while its %TEMP% copy exists, gone once the copy is deleted; the clone: the stuck line alone (the pointer lives on the views that carry the key; whether the clone should carry it is your eye). Record: `~/.claude-scratch/pdfpane/find-all/rig/README.txt`, *Batch 5 (d2529ba)*. |
+| [dev rig] The fold's RB-9: the in-document link on verify's p. 15 lands on p. 7 (the inline build a27780d, fadfd89, 7ce192e, 2026-11-20/21, 4215 + 4213)? | **Yes**, on every inline build: the bar reads 'Page 7 / 70'. RB-12 stays open. Record: `~/.claude-scratch/pdfpane/find-all/rig/README.txt`, *Inline build (a27780d)* RB-I12, *Inline final (7ce192e)*. |
+| [dev rig] Inline pages on the build, RB-I1 and RB-I3 to RB-I14 (a27780d, fadfd89, 7ce192e 2026-11-20/21; RB-I5 re-stated on 2aaf990 2026-11-22; 4215 + 4213 identical)? | **Yes, after two fix rounds**: RB-I1 pitch - image 22 with the shield's Consolas, single hairlines (fadfd89; a27780d's `""` face drew serif at 23); RB-I3 each gap calibrated (gap + 1.014 on a27780d's face); RB-I6 `_title_scale` 1.0, ~10 phantoms a cycle; RB-I7 4/4; RB-I8 never one point; RB-I9 845 at 11 and 14, 54 px a notch, ctrl+= 34-87 ms; RB-I10/RB-I11 every view on its page at +2 and +6 s; RB-I12 plain, double, triple, drag, shift, ctrl, alt, ctrl+shift, alt double, middle and a right-held press keep the caret and view, the tab takes focus, the link lands, Find All's list keeps its clicks (7ce192e; with the right button held, a left double / triple is Default's and changes the selection); RB-I13 ctrl+home to p. 1; RB-I14 one set of N inline phantoms; RB-I5 (2aaf990, the slack dropped): no bar while reading at 9, 11 and 16, a search brings Sublime's horizontal bar, which stays after Escape until the query is cleared, the mark in view with no sideways scroll. RB-I2 and RB-I4 ran only on a27780d's face, and RB-I12's other bound presses (ctrl double / triple, alt triple, the column drags, shift+right, middle with a modifier) were not pressed: the box's leftover. Record: `~/.claude-scratch/pdfpane/find-all/rig/README.txt`, *Inline build (a27780d)*, *Inline fixes (fadfd89)*, *Inline final (7ce192e)*, *Padding (2aaf990)*. |
+| [dev rig] Tool paths on the build, TP-1 to TP-7 (9294363, 2026-11-21, 4215, TP-1 also 4213)? | **Withdrawn: replaced by the tool map** (2026-12-05, PLAN's *R-VALUE, paths only*). On 9294363 every arm did as designed (self-check's line not read; the backend read instead), but today a bare `/usr/bin/...` in `mutool_path` / `pdftoppm_path` is refused for a Windows PDF, so TP-1, TP-3, TP-4 and TP-6 describe gone behaviour; the WSL paths go in `wsl_mutool_paths` etc. The tool map's own checks cover the intent: test_renderer's TestToolMap (T15: every R-VALUE cell of the three maps), `toolmap_probe.py`, and the rig's RG3 (`~/.claude-scratch/pdfpane/vfy-rig/answers.md`). Record: `~/.claude-scratch/pdfpane/find-all/rig/README.txt`, *Toolpath (9294363)*. |
+| [dev rig] RS-1: does big20k's rebuild say it is loading (6981c91 2026-11-20; b7c44c3 2026-12-08; 4215 + 4213)? | **Yes on 6981c91**: the loading line painted at +2.70 / +2.73 s, the counts, "laying them out..." held ~0.9 s, then the page line once. **On b7c44c3 the read takes ~1.5 s**, under `REBUILD_LINE_S` 2.0, so by design no loading line: the page line, the final line ~135 ms, the page line (both tools). Records: `~/.claude-scratch/pdfpane/find-all/rig/README.txt`, *Rebuild start (6981c91)*; `~/.claude-scratch/pdfpane/vfy-rig/answers.md`, RS-1. |
+| [dev rig] RS-3: the locked 10,368-page file's rebuild (6981c91, 2026-11-20, 4215 + 4213)? | **Yes**: the page line to +2.74 / +2.84 s, the loading line to the first count, a count every ~0.25 s, the final line held 247 / 517 ms, the page line; no flip back before the landing; no password asked again. Record: `~/.claude-scratch/pdfpane/find-all/rig/README.txt`, *Rebuild start (6981c91)*. |
+| [dev rig] R7 on pgfmanual: Find All `the` at p. 900, the index line, F3, key repeat (0413c6b = master's e1c1e44, 2026-11-16, 4215 + 4213)? | **Yes**: the line "... N of 1,321 pages indexed" rises at every 64-page chunk and ends 34.6 / 33.0 s after Find All (R7 on d69c443: a static line, rows after ~40-45 s); F3 from p. 900 lands on p. 900; 200 Downs end on row 199, none lost. Record: `~/.claude-scratch/pdfpane/find-all/rig/README.txt`, *Find All final build (0413c6b)* 2. |
+| [dev rig] R-PS1, the parses stall nothing (beec844, 2026-11-16, 4215 + 4213, against master e1c1e44 in the same hour)? | **Partly; round 2 followed**: worker-parse gaps over 50 ms cut ~85 % (5-7 idle, 15-23 with Find All, almost all 50-86 ms; master 44-63, most 95-140 ms) but not to 0; parse CPU and the index end equal to or better than master's that hour (the bars against 2026-11-15 were not met as written: the machine was slower). The remainder (convoy and GC) was round 2's (R-PS3). The wheel is your eye. Record: `~/.claude-scratch/pdfpane/find-all/rig/README.txt`, *R-PS1 (parse-stall beec844)*, *Stream 5*. |
+| [dev rig] R-PS3, the convoy and the worker's GC passes (f4c1a1f, 2026-11-16, and the A/B of ac1b983 2026-11-17, 4215 + 4213, against c80364d in the same hour; landed rebased as 7c8e78a + 73ca549)? | **Partly against its bars**: P:convoy gaps 0 / 0 (c80364d 5 / 7, PASS); API calls of 1 ms+ median 1.54 / 1.51 ms (bar 1.5, missed by 0.01-0.04; c80364d 5.5); gen-2 passes 12 / 11 (bars 10 / 8) and median 37-40 ms (bar 25), missed; P:gil gaps holding a gen-2 3 / 5 (4215 under half, 4213 not); the index end +4.0 / -2.6 % (PASS). The A/B: the GC hooks cut gen-2 passes to 13-14 (courtesy alone 19) with no index cost; the longer gen-2 max (56-64 ms) is the courtesy's (declared (g), class 3). Report: in-Python shares main 21.2 / 16.6 %, async 23.6 / 33.8 %; ~950 yields a job; `sleep(1e-4)` 0.54 ms; `gc.get_objects()` ~99-104 k at +20 s. The wheel is your eye. Record: `~/.claude-scratch/pdfpane/find-all/rig/README.txt`, *R-PS3 (parse-stall round 2, f4c1a1f)*, *R-PS3 A/B*. |
+| [dev rig] Q-LC on the build: a real double-click on a link in the panel and in a results tab (0413c6b = master's e1c1e44, 2026-11-16, 4215 x2 + 4213)? | **Yes**: on the link's first and last character the `.tex` opens once at the row's line, nothing selected; the space just after (left quarter) or before it opens too (declared F1, class 3); elsewhere on the row the double-click follows to the PDF. A triple-click in a results tab ends with the `.tex`'s line 5 selected (declared F2). Record: `~/.claude-scratch/pdfpane/find-all/rig/README.txt`, *Find All final build (0413c6b)* 1. |
+| [dev rig] RT14's underline through a live scheme switch, the results tab (0413c6b = master's e1c1e44, 2026-11-16, 4215 + 4213)? | **Yes in a results tab**: Mariana, then Monokai, Breakers, Celeste, Mariana switched live with links on screen -- the underline follows at once (Celeste, with no link colour, draws it black), `no source`, `not looked up` and `lookup failed` stay dim in all four. The panel was not switched live: the box's leftover. Record: `~/.claude-scratch/pdfpane/find-all/rig/README.txt`, *Find All final build (0413c6b)* 8; the job `tools/mk_f.py`'s `scheme_shots`. |
+| [dev rig] RZ's measurements (find-all v3.18 §12; f7ea55d = master's 7d74631, 2026-11-16, 4215 + 4213)? | **Yes, with one finding, fixed since**: on a fresh reopen of verify and big the extent is whole at on_ready and the view at the remembered page; the locked PDF prompts, then lands; 5a `.tex | results | PDF` with the keyboard in the PDF, kept by the next follows; 5b `results | PDF`; 5c laid out at its final width; 5d the hidden PDF collapses the pair; two presses during a ~2 s load land once on the second row (a ≥ 3 s load not reached); two frozen tabs back to back: the second says `not ready yet`; a declined locked tab is focused and asked; a deep landing stays on screen through pane-width changes. **But** pgfmanual's fresh reopen did not land (its extent at on_ready a prefix): fixed by *Fresh-open landings* (§14, its R8). Record: `~/.claude-scratch/pdfpane/find-all/rig/README.txt`, *Reopen (f7ea55d)*. |
+| [dev rig] Fresh-open landings on the build, all but R-f2, R-f3, R7b, R9's refit and RG1/RG2 (50c402a, 2026-11-17, 3 × 4215 + 2 × 4213)? | **Yes**: R1 forward lines at or after the landing (fig 5/5, hidden 5/5, figbig 5/5, main 15/15), y held 3 s; R2 the page routes land (pgfmanual p. 900, fig p. 56, v70big p. 50, scan150, figbig); R3 the store never 1 or a wrong page (75/75, 45/45); R4 a hidden tab lands; R5 the wheel in the wait: the landing wins; R6 PgDn x2 in the wait lands two on; R7 ctrl+= and Down in the wait land at 125 %; R8 Find All's reopen: one jump, band and line at the landing; R9 minimized lands (the refit after the restore not sampled to 10 s); R10 and R-f1 posted inside a bytes window: kept (883, 882 at 125 %) -- real keys never entered one; RL-1 20/20 on p. 10; 0 restores on a shorter extent; controls unchanged, nothing owed after a settled on_ready. Record: `~/.claude-scratch/pdfpane/find-all/rig/README.txt`, *Fresh-open landings (50c402a)*. |
+| [dev rig] R1, do the held lines fit: QUIET, STOPPED and the three load lines (eof-core 1ee9e7b, landed as a912fd9..9c3dd68 with docs 39babec, 2026-11-25, 4215, 4213 pixel-identical)? | **Yes, whole on the bar from their start** at `thesis.pdf`: QUIET 131 (30.9 s after the replacement), STOPPED 108, the repaired load line 46, no-`%%EOF` + repaired 74, no-`%%EOF` 83 (each with the page line). The save lines the run saw were rewritten after it (repaired 93 → 110, "no eof" 103/105 → 107/109), and the "unread" one was never reached (ctrl+s's check gives "held"; "denied" for a deny-read ACE, both whole): the box's leftover. The worst combination is cut at a 25-character name (your eye). Record: `~/.claude-scratch/pdfpane/eof/rig/README.txt`. |
 
 ## Standing platform facts
 

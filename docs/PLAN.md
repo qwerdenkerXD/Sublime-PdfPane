@@ -12555,11 +12555,14 @@ day**: see *"A page mutool stops at no longer takes the document's text with it"
     row revert-checked.
   - **Answered on the rig** (2026-11-15, `docs/VERIFY.md`'s Answered, on d69c443 with
     v3.9's phantom links): R9, R10, RT10, RT13 (`\include` live on Windows), RT14.
-  - **Open** (`docs/VERIFY.md` §13 has a box for each): R7's rerun (pgfmanual: the
-    index line moving and F3 landing; smooth scrolling is R-PS1's, the parse-stall
-    item below); R8 (Windows' mutool and synctex costs, with
-    native tools); Q-LC repeated on the build (the double-click on a real link in the
-    panel and a tab); RT14's underline through a live scheme switch; rule 0.7's RW
+  - **Answered on the dev rig** (2026-11-16, on 0413c6b = master's e1c1e44; `docs/VERIFY.md`'s
+    Answered; record `~/.claude-scratch/pdfpane/find-all/rig/README.txt`, *Find All final build
+    (0413c6b)*): R7's rerun (the index line rises per chunk and ends 34.6 / 33.0 s after Find All;
+    F3 lands on p. 900; 200 Downs, none lost); Q-LC on the build (a link's double-click opens the
+    `.tex` once, nothing selected; F1 and F2 declared); RT14's live scheme switch in a results tab
+    (the underline follows at once, the markers stay dim).
+  - **Open** (`docs/VERIFY.md` §13 has a box for each): R8 (Windows' mutool and synctex costs, with
+    native tools); RT14's live scheme switch in the panel; rule 0.7's RW
     arms not reached (RW4, an elevated Sublime; FAT, exFAT, SMB and OneDrive); a match
     after a math letter; and his eye.
 - **The text worker's parses no longer stall the UI (parse-stall, built 2026-11-16 on
@@ -12594,11 +12597,14 @@ day**: see *"A page mutool stops at no longer takes the document's text with it"
     `parse_stall_probe.py` (P1, the gaps beside a 10 ms tick, against plain parses
     timed in the same run). T1, T2, the count and join rows and P1 revert-checked; T3
     and T4 pass on the revert by design.
-  - **Open** (`docs/VERIFY.md` §13, a box each): R-PS1, the stall gone in the plugin
-    host (R7i's method on the build, 4215 and 4213, and your eye on the wheel while the
-    index builds); R-PS2, a question: do `sublime_api` calls release the GIL, so that
-    API-heavy callbacks queue behind any Python-heavy worker -- a separate item if so
-    (answered on the dev rig 2026-12-08: they do; the item below).
+  - **Answered on the dev rig** (2026-11-16, beec844 against e1c1e44 in the same hour,
+    4215 and 4213; record `~/.claude-scratch/pdfpane/find-all/rig/README.txt`, *R-PS1*): R-PS1,
+    partly -- worker-parse gaps over 50 ms cut ~85 % (5-23 a run, almost all 50-86 ms) but not to
+    0, no cost against master; the remainder went to round 2 (below). R-PS2, a question: do
+    `sublime_api` calls release the GIL, so that API-heavy callbacks queue behind any
+    Python-heavy worker -- they do (the same run, and again 2026-12-08; the item below).
+  - **Open:** his eye on the wheel while the index builds (`docs/VERIFY.md` §13, one box with
+    R-PS3's).
   - **Declared, class 3 (2026-12-08, the triage, R-PS2):** about 1 ms of GIL wait per short UI callback behind a
     busy parse (the worker runs to its next 1 ms courtesy check, then sleeps 0.53 ms; 200 calls 1.16-1.58 ms against
     0.25 ms idle); fix direction: the courtesy keeps sleeping, capped, while the UI thread is in Python (3.4-3.9 ms
@@ -12678,10 +12684,16 @@ day**: see *"A page mutool stops at no longer takes the document's text with it"
     without the courtesy) and `parse_gc_probe.py` (P3, gen-1 + gen-2 collections at
     most 0.6 of the plain hook's: 70 -> 34). All revert-checked; T12 and T9's identity
     pass on the revert by design.
-  - **Open** (`docs/VERIFY.md` §13, a box each): R-PS3, the convoy and the GC passes in
-    the plugin host (the s5-host job on the build against c80364d, 4215 and 4213, and
-    your eye on the wheel while pgfmanual indexes after Find All); R-PS3's `sleep(0)`
-    arm, a question: does `sleep(0)` hand the GIL over in the host after all.
+  - **Answered on the dev rig** (`docs/VERIFY.md`'s Answered): R-PS3 (f4c1a1f, 2026-11-16, and the
+    A/B of ac1b983, 2026-11-17, against c80364d in the same hour, 4215 and 4213; landed rebased as
+    7c8e78a + 73ca549; record `~/.claude-scratch/pdfpane/find-all/rig/README.txt`, *R-PS3*, *R-PS3
+    A/B*), partly against its bars -- P:convoy 0 gaps and the index end within +5 % passed, API
+    calls of 1 ms+ at a median of 1.51-1.54 ms (bar 1.5), gen-2 passes 11-12 (bars 10 / 8) and
+    their median 37-40 ms (bar 25) missed; the hooks kept (fewer gen-2 passes, no cost), the
+    longer gen-2 maximum declared, (g) above; R-PS3's `sleep(0)` arm, a question -- `sleep(0)`
+    does not hand the GIL over in the host (2026-12-08).
+  - **Open:** his eye on the wheel in pgfmanual right after Find All, c80364d against the build
+    (`docs/VERIFY.md` §13, one box with R-PS1's).
 - **Fresh-open landings: land when laid out (built 2026-11-17 on branch `fresh-open`, on
   7b92262; design `~/.claude-scratch/pdfpane/fwd-clamp/design.md`, design 3, after the
   attacks a, bc, de, f and g).** A fresh open of a long or byte-heavy PDF reaches on_ready
@@ -12837,7 +12849,12 @@ day**: see *"A page mutool stops at no longer takes the document's text with it"
     native_probe row 74 its own extent a few px off the Layout's (H-1: the model's new
     extent had hidden a bottom taken from the Layout);
     native_probe row 81's plant moved to stand before the poll's new size question.
-  - **Open:** the dev rig's *Fresh-open landings (BUILD)* (VERIFY §14); his eye on the
+  - **Answered on the dev rig** (50c402a, 2026-11-17, 3 × 4215 + 2 × 4213; `docs/VERIFY.md`'s
+    Answered; record `~/.claude-scratch/pdfpane/find-all/rig/README.txt`, *Fresh-open landings
+    (50c402a)*): R1-R8, R10 and R-f1 (both posted inside a bytes window; real keys never entered
+    one), RL-1 20/20, no restore on a shorter extent, the controls.
+  - **Open:** the dev rig's rest (VERIFY §14): R-f2 and R-f3 on the build (measured only on
+    7b92262), R7b, R9's refit within 10 s, RG1/RG2; his eye on the
     wait, the jump and the wording.
 - **Links in side by side and Split View act on the first click (built 2026-11-17 on
   branch `links-fix`, on a3b4906; design `~/.claude-scratch/pdfpane/links-fix/design.md`,
