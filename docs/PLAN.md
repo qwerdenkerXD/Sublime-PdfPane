@@ -106,7 +106,7 @@ step in `flush_pending` (fixed), and five naming calls on views that have no
 file at all — the find diagnostics, the SyncTeX status, the extracted-text
 output and the two self-check views. Nothing else to do.
 
-## Pages drawn at the display's pixels: sharp at 125 and 150 % (077, step B)  *(built 2026-12-10, branch `dpi`)*
+## Pages drawn at the display's pixels: sharp at 125 and 150 % (077, step B)  *(landed f188534, 2026-12-10)*
 
 **The problem (triage 077, his eye 2026-11-17).** Sublime lays out in DIPs, and an `<img>`'s declared width and
 height are DIPs; a page raster as many px wide as its declared width is stretched by the display's scale and blurred
@@ -158,7 +158,7 @@ for what he saw; its limit is the heights below.
 - **ui_scale out of range** is clamped with the DPI (the prototype took anything outside 0.5-4 as 1.0).
 - **pixel_step and render_px live in layout.py**, so tests/ pins them headless.
 
-### The rows: every page drawn at exactly its box (077 rows, his "ok, B" and Q1 "Fix it")  *(built 2026-12-10)*
+### The rows: every page drawn at exactly its box (077 rows, his "ok, B" and Q1 "Fix it")  *(landed f188534, 2026-12-10)*
 
 **Why.** The first build declared a page's height as its PNG's rows over the scale, to the nearest DIP. The review
 (`~/.claude-scratch/pdfpane/dpi-review/review.md`, FIX FIRST) found that box a device row off its PNG at 75-80 % of fit
@@ -266,9 +266,13 @@ ui_scale; the private user32 shared with the foreground test; the clone-inventor
 - **X-DPI-FIT** (class 3): at a scale fit width is up to step - 1 DIP narrower than the room (3 at 125 %), fit height
   up to a width step's height plus a height step short (7 DIP at 125 / 175 %, a2 F7), the pad up to step - 1 DIP left
   of centre.
-- **X-DPI-LIVE** (unmeasured): whether Sublime itself rescales a running window when Windows' scale changes, and a
-  move to a monitor of another scale (one monitor here) -- the poll refits on any change it reads. A move refits every
-  loaded tab of that window at once (the review's F4: a one-off burst).
+- **X-DPI-LIVE** (class 3): a live change of Windows' scale is MEASURED on 2bfefac (dev rig 4215, his display, run
+  20261210-224628-rows-r7): page 1 exact at 125 %, he switched to 100 % with the tab open, the poll refit and page 1
+  and page 2 were exact at 100 % (the gap 24 -> 22, the PNG 1780 -> 1809 px wide). Unmeasured: a move to a monitor
+  of another scale (one monitor here) -- the poll refits on any change it reads; a move refits every loaded tab of
+  that window at once (the review's F4: a one-off burst).
+- **At 100 %, on the screen** (dev rig, his display, runs 20261210-224848/-225019 on 4215, -225151/-225255 on 4213):
+  2bfefac and master 8da5db3 draw the same PNG and layout, 0 screen px differ (R6, SAME on both builds).
 - **F-CAP** (pre-existing, 1.0, unchanged): master's draw path bounds a tall page with a conservative fit-within `-h`,
   well under the 40 Mpx it allows (430 × 14044 at 2848 px wide).
 
@@ -289,7 +293,7 @@ The first build's 19 reverts, every one red (`dpi-build/logs/reverts.txt`); the 
 
 **Unchanged at 1.0, shown:** the review's own differential (`dpi-review/bin/diff1.py`: the real Viewer, worker, poll, zoom and fit commands and export with real mutool; verify, slides, scanned and rotated-and-large at 4 viewports x 10 steps; widths, page sizes, offsets, pads, the phantoms' html, PNG sizes and hashes, widths asked, the export) on the rows head printed the 817 lines of master 8da5db3's, identical, and identical to the review's master record. A first master run differed at one step (zoom 3.0, a 4000-px page not yet delivered when read): a timing difference of that run; a second master run was identical (`dpi-build/logs/diff1-*.txt`). The first build's differential (`bin/diff10.py`) and gate stand as recorded there.
 
-### The page gap on the grid (077 rev 4, his "this is fine" and "so we fix only the core")  *(built 2026-12-10)*
+### The page gap on the grid (077 rev 4, his "this is fine" and "so we fix only the core")  *(landed f188534, 2026-12-10)*
 
 **The finding** (the rig at his real 125 %, build 40b57a5, `~/.claude-scratch/pdfpane/dpi/rows125/report.md`, runs
 193652-200521, 4215 = 4213): at the default page_gap 22 only page 1 was exact; p. 2 read 0.897 / 0.780, p. 3 0.914 /
