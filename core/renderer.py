@@ -3968,7 +3968,8 @@ function stopwatch() {
 # resolveLink on the URI string (the note below _GEOMETRY_JS); titles have
 # [\r\n\t] folded, so no title can forge a line. Each item is one line,
 # `O <depth> <page> <k> <title>`: `k` is its kind -- i (an internal uri,
-# "#..."), x (another uri), n (none) -- and t, or - for a title mutool has
+# "#..."), x (another uri, or a destination on a page object outside the page
+# tree: outline-foreign), n (none) -- and t, or - for a title mutool has
 # not (the marker a lost object leaves: "n-", page -1, last), so a real
 # title "undefined" is never misread (outlines of damaged PDFs, B-1). Its
 # own try: a throw prints OUTLINE-FAILED ("OUTLINE-FAILED cycle" for
@@ -6672,16 +6673,19 @@ def _read_outline(lines):
          OUTLINE order, never the largest page), or from page 1;
       2. a title-less item that is not last: kept with title "" when it
          has a page, else a hole (4);
-      3. an x item (GoToR, Launch, a URI) is skipped whatever its page: it
-         names no page of this document;
+      3. an x item (GoToR, Launch, a URI, and since outline-foreign an
+         entry whose destination is a page object outside the page tree,
+         his D3 "Skip it") is skipped whatever its page: it names no page of
+         this document;
       4. a hole -- page -1, kind i or n: its start is unknown somewhere
          between the kept entries before and after it, [min, max) of
          their pages (to the end with none after); it holds on the closing
          page up to the closing entry's point (hole_ends);
       5. a page-1 hole -- an entry resolved to page 1 after a kept entry on
-         a later page (mutool's fallback for a lost or foreign page
-         object): kept, so the panel lists it, but out of the index, with
-         a hole as in 4;
+         a later page (a page-1 bookmark placed late, or a foreign page
+         object the walk's raw check could not read: an unpaired item):
+         kept, so the panel lists it, but out of the index, with a hole as
+         in 4;
       6. a cycle: nothing known, why "loops".
     Entries stay in outline order; the index reads them by (page, y)."""
     rows, end = [], None
