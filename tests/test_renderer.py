@@ -972,11 +972,15 @@ class TestExactRows(unittest.TestCase):
         uniform = MUPDF.render(VERIFY, [1], 1780, page_count=len(boxes))[1]
 
         def ink_top(png):
-            w, h, rows = decode_rgb_png(png)
+            """The first row in the page's last fifth with ink in the page
+            number's columns: decoded a row at a time (a whole decode of
+            two 4.5 Mpx pages as tuples is ~1 GB)."""
+            w, h = png_size(png)
             cols = range(int(x0 * w / boxes[0].w_pt) - 2,
                          int(x1 * w / boxes[0].w_pt) + 3)
-            for r in range(int(h * 0.8), h):
-                if any(sum(rows[r][c]) < 384 for c in cols):
+            for r, line in png_rows(png):
+                if r >= int(h * 0.8) and any(
+                        sum(line[3 * c:3 * c + 3]) < 384 for c in cols):
                     return r
             return None
         top = lay.offsets()[0] + lay.chrome
@@ -1854,14 +1858,10 @@ class TestHybridReferenceFiles(unittest.TestCase):
         self.assertEqual(edited, noted)
 
 
-def decode_rgb_png(raw):
-    """Minimal 8-bit RGB PNG decoder: (width, height, rows of (r,g,b)).
-
-    Written out rather than skipped because the whole point of the tinted
-    render is *which colours come out*, and asserting on file size or a
-    header would test everything except that.
-    """
-    width = height = None
+def png_rows(raw):
+    """(y, row bytes) of an 8-bit RGB PNG, one row at a time: the same
+    unfiltering as decode_rgb_png, holding two rows."""
+    width = None
     idat = b""
     i = 8
     while i < len(raw):
@@ -1876,9 +1876,9 @@ def decode_rgb_png(raw):
         i += 12 + length
     flat = zlib.decompress(idat)
     stride = width * 3
-    rows, previous = [], bytearray(stride)
+    previous = bytearray(stride)
     pos = 0
-    for _y in range(height):
+    for y in range(height):
         filt = flat[pos]
         line = bytearray(flat[pos + 1:pos + 1 + stride])
         pos += 1 + stride
@@ -1897,8 +1897,20 @@ def decode_rgb_png(raw):
                 pa, pb, pc = abs(p - a), abs(p - b), abs(p - c)
                 pr = a if (pa <= pb and pa <= pc) else (b if pb <= pc else c)
                 line[x] = (line[x] + pr) & 0xFF
-        rows.append([tuple(line[x:x + 3]) for x in range(0, stride, 3)])
+        yield y, line
         previous = line
+
+
+def decode_rgb_png(raw):
+    """Minimal 8-bit RGB PNG decoder: (width, height, rows of (r,g,b)).
+
+    Written out rather than skipped because the whole point of the tinted
+    render is *which colours come out*, and asserting on file size or a
+    header would test everything except that.
+    """
+    width, height = png_size(raw)
+    rows = [[tuple(line[x:x + 3]) for x in range(0, width * 3, 3)]
+            for _y, line in png_rows(raw)]
     return width, height, rows
 
 

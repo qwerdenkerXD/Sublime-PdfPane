@@ -1343,10 +1343,11 @@ they are not going to be fixed:
 - **The display's scale is read on Windows only.** Elsewhere PdfPane knows
   only Sublime's own `ui_scale`, so on a Mac's Retina display the pages are
   probably drawn at half the screen's pixels and soft (nobody has looked).
-  A Split View clone on a monitor of another scale than the tab's window
-  shows the tab's pages, stretched. On a scaled display a page's height
-  cannot always be said in whole screen pixels, so a page can be drawn a
-  row taller or shorter than its picture and be slightly soft down.
+  On Linux a `ui_scale` of 0 ("auto") is read as no scaling. A Split View
+  clone on a monitor of another scale than the tab's window shows the
+  tab's pages, stretched. A display scale that needs more than 8 of
+  Sublime's pixels to land on a whole screen pixel (a custom 115 %, or
+  125 % with a `ui_scale` of 1.25) leaves the pages soft.
 - **SyncTeX will answer for a line that produced no output.** `synctex view`
   snaps a comment or preamble line to the nearest thing it knows and reports
   success, so a forward search from one lands somewhere plausible and wrong.
@@ -1379,9 +1380,12 @@ decided it, and each one rules out the obvious alternative:
    what you see is pixel-accurate rather than resampled. Sublime's layout
    units are scaled with the display (Windows at 125 % or 150 %, or
    Sublime's `ui_scale`), and so is an image's declared size; there a page
-   is drawn at its width times the scale and declared at its width, and the
-   width and the padding left of the page are whole screen pixels — half a
-   pixel off blurs it again (measured at 125 % and 150 %: pixel for pixel).
+   is declared on whole screen pixels — its width, its height and the
+   padding left of it — and drawn at exactly that many, so minihtml shows
+   it pixel for pixel at any width (half a pixel off blurs it again,
+   measured at 125 % and 150 %). To land on whole pixels the page is drawn
+   up to 0.1 % taller or shorter than its shape (a 1424-pixel-wide A4 page
+   at 125 %), and highlights, links and jumps follow that.
 
 Two more measurements shaped the plumbing. Rendering costs ~134 ms for the
 first page and ~42 ms for each additional page in the same call, so contiguous

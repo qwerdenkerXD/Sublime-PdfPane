@@ -1542,11 +1542,13 @@ PLAN, *Precise jumps*. The headless half is tests/test_jumps.py and tools/harnes
 PLAN, *Pages drawn at the display's pixels*. The headless half is tools/harness/dpi_probe.py, test_layout and
 test_renderer; the dev rig's real-scale rows are the agents'. Use `tests/fixtures/verify.pdf` (copied).
 
-- [ ] **Your eye, and a scale change while Sublime runs**: Windows at 125 %, verify.pdf at fit width; then, with the
-      tab open, Settings ▸ Display ▸ Scale to 150 % (or the window dragged to a monitor of another scale, if you have
-      one). **Looks like:** the text as crisp as a native PDF viewer's at both scales, no softer down than across; after
-      the change the pages are soft for a moment and then crisp again, once, at the same place. **Tell me** if any page
-      stays soft, or if the pages never re-render after the change.
+- [ ] **Your eye, at two widths, and a scale change while Sublime runs**: Windows at 125 %, verify.pdf at fit width;
+      then make the window a little narrower (a few centimetres) and look again; then, with the tab open, Settings ▸
+      Display ▸ Scale to 150 % (or the window dragged to a monitor of another scale, if you have one). **Looks like:**
+      the text as crisp as a native PDF viewer's at both widths and both scales, no softer down than across, and a
+      find hit's highlight sitting on its word at the foot of a page as at its top; after the scale change the pages
+      are soft for a moment and then crisp again, once, at the same place. **Tell me** if any page stays soft at
+      either width, or if the pages never re-render after the change.
 
 ## 7. Before release (M5), and only then
 

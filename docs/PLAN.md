@@ -127,12 +127,13 @@ for what he saw; its limit is the heights below.
 **What changed:**
 - `layout.pixel_step(scale)`: the fewest DIPs that are whole device px (1 at 100/200 %, 2 at 150 %, 4 at 125/175 %).
   `layout.render_px(width, scale)`: the raster's device px. Both pure, in layout.py.
-- `Viewer.scale`, read by `display_scale(view)` at every `apply_width` (open, refit, zoom, reload). Windows:
+- `Viewer.scale`, read by `read_scale(view)` at every `apply_width` (open, refit, zoom, reload). Windows:
   `GetDpiForWindow(window.hwnd()) / 96` times Preferences' `ui_scale`; elsewhere `ui_scale` alone; clamped 0.5-4;
   `ui_scale` read once per plugin load (Sublime applies it only at a start; 0 or less is 1). `read_scale` says None for
-  a scale that cannot be read now (no window, hwnd 0, no GetDpiForWindow, an exception, DPI 0); `display_scale` makes
-  that 1.0, master's behaviour. GetDpiForWindow is bound on the foreground test's private user32 (`_load_user32`,
-  never `ctypes.windll`), guarded, so an old Windows keeps the foreground test.
+  a scale that cannot be read now (no window, hwnd 0, no GetDpiForWindow, an exception, DPI 0): the poll takes it for
+  no change and `apply_width` keeps the last scale read -- 1.0, master's behaviour, before any reading (his Q2, the
+  review's F4). GetDpiForWindow is bound on the foreground test's private user32 (`_load_user32`, never
+  `ctypes.windll`), guarded, so an old Windows keeps the foreground test.
 - `Viewer.render_width` (a property: `render_px(width, scale)`): the worker renders it, `deliver`'s staleness test
   compares it (a raster made at the old scale is stale, like one at the old width), export renders it.
 - `target_width` = `width_at(zoom)`: the fit times the zoom, capped at `max_raster_width / scale` (the bound is the
@@ -140,81 +141,153 @@ for what he saw; its limit is the heights below.
 - `centre_pad` cuts the pad so `pad + INLINE_LEFT` is a multiple of `pixel_step` (at most step - 1 DIP left).
 - The poll reads `read_scale` each tick beside the width test; a change refits with the same 0.3 s cooldown; None is
   no change.
-- `Layout.set_width(width, scale)` and `layout.declared_height(width, scale, aspect)`: at 1.0 drawn_px (rowshort's
-  rule, unchanged); at a scale the PNG's rows (`drawn_px(render_px · aspect)`) over the scale, to the nearest DIP.
+- **The rows (077 rows, below):** at a scale every page is declared on the grid and drawn at exactly its box's
+  device px; the page maps follow its stretch.
 - `Viewer.height_fit`: a height fit's zoom, made to fit on the grid (below). 1.0 returns the zoom unchanged.
 
 **Changed against the prototype, and why:**
-- **The heights.** The prototype predates rowshort (342c043) and declared `round(W · aspect)`. Here the declared
-  height follows the raster at render_width: the PNG's rows over the scale, nearest DIP. The brief asked for "the PNG's
-  rows divided by the scale, on the grid"; **that is not reachable on the layout alone**: an integer `<img>` height
-  times 1.25 is whole only every 4 DIP, the PNG's rows are whatever the rasteriser derives from the width, and at 200 %
-  an odd row count has no DIP height at all. Measured headless (dpi_probe H8, 400 fits of an A4 page each): exact in
-  80 / 138 / 56 / 200 of 400 at 1.25 / 1.5 / 1.75 / 2.0, the rest at most scale / 2 device rows off (worst 0.5, 0.5,
-  0.75, 1.0). Master's own formula (ceil at the DIP width) is off up to +1.0 at 1.25, +1.5 at 1.75. The measured pages
-  (1424 at 125 %, 1168 at 150 %) give 2014 and 1652 either way, so the real-scale result stands. Putting every height
-  on the grid needs the rasteriser to draw the rows asked for -- `mutool draw -h -f`, the tint script's matrix and
-  pdftoppm's `-scale-to-y` per page group, our own pixel bound -- which rowshort rejected at 1.0 for the same reasons;
-  it would be its own design (X-DPI-ROWS below).
+- **The heights:** the prototype predates rowshort (342c043) and declared `round(W · aspect)`; the rows round below
+  replaces both with exact rows.
 - **`height_fit` (new).** At 1.0 drawn_px's heights never put a fitted page over the room (rowshort's review). At a
   scale the grid broke that: `_fit` divides by the height of the CUT width and `target_width` multiplies the UNCUT fit
-  room, and the nearest-DIP height can stand above the exact one: fit height left the page up to 4 DIP taller than
-  the room in 12-23 % of fits at 125 % (headless simulation, four page shapes). `height_fit` steps the grid width to the
-  widest whose page fits; dpi_probe H10 pins it (0 overflows in 4,224 fits per scale).
+  room, and a grid height can stand above the exact one: fit height left the page up to 4 DIP taller than the room in
+  12-23 % of fits at 125 % (headless simulation, four page shapes). `height_fit` steps the grid width to the widest
+  whose page fits; dpi_probe H10 pins it (0 overflows in 4,224 fits per scale).
 - **No reading is no change.** The prototype read a failure as 1.0 in the poll too, so a moment without a window (a
-  tab dragged between windows) would refit to 1.0 and back.
+  tab dragged between windows) would refit to 1.0 and back; `apply_width` keeps the last scale read (Q2).
 - **ui_scale out of range** is clamped with the DPI (the prototype took anything outside 0.5-4 as 1.0).
 - **pixel_step and render_px live in layout.py**, so tests/ pins them headless.
 
+### The rows: every page drawn at exactly its box (077 rows, his "ok, B" and Q1 "Fix it")  *(built 2026-12-10)*
+
+**Why.** The first build declared a page's height as its PNG's rows over the scale, to the nearest DIP. The review
+(`~/.claude-scratch/pdfpane/dpi-review/review.md`, FIX FIRST) found that box a device row off its PNG at 75-80 % of fit
+widths at 125 %, 63-66 % at 150 % and 36-64 % at 200 % -- the page resampled down, visibly soft (down about 0.85):
+class 2, not the class 3 it was declared as. Its claim that this was "not reachable on the layout alone" was wrong too:
+choosing the width makes a document's dominant size exact. His answer was **B**: the renderer draws exactly the rows
+the box has (a ~0.1 % vertical stretch) rather than a narrower width. The design is
+`~/.claude-scratch/pdfpane/dpi-build/design-rows.md` (rev 2; rev 1 `design-rows-rev1.md`), attacked three ways
+(`attack-rows/a1|a2|a3/report.md`: exactness across tools, the machinery and its cost, the page maps).
+
+**The rule.** At scale s, st = pixel_step(s), a page laid W wide whose box was read (`layout.box_read`) of exact height
+E = W·h/w:
+- **R1:** declared H = the multiple of st nearest E, at least st (`layout.declared_height`).
+- **R2:** drawn at exactly W·s × H·s device px (`renderer.raster_dims`), both whole; the stretch is at most
+  st / (2E): 0.10 % for A4 at a 1424 fit at 125 % (2 DIP at the foot), 0.05 % at 150 %.
+- **R3:** at 1.0 nothing changes: drawn_px heights, no `dims`, master's argv, script arguments, bytes and maps.
+- **R4:** past 40 Mpx only when `bounded_width` really cuts the width: then uniform at the bound
+  (Wb, drawn_px(Wb·a)), stretched in its box as before, on every path.
+- **R5:** a box not read (Poppler's two decimals read 500 × 0.0001 pt as 0.00) is drawn as before, without dims.
+- **R6, the maps (his Q1):** k = H/E per page when drawn with dims, exactly 1.0 otherwise (H/h_pt at 1.0 would ADD
+  an offset). `Layout.y_ratio` / `page_scale`; y times k out, divided by k in: `point_pt` (every press: links,
+  annotations, a note's target, synctex's inverse search), `y_at` (forward search, hits, jumps), the reading point,
+  `visible_slice`, `_in_sight`, the bubble, `pdftext.scale_rects` (bands, match positions), `synctex.record_rect`.
+  Without k a band at the page's foot sat up to 2 DIP (2.5 px) off its ink at 125 %, 3.5 px at 175 %.
+- **R7:** `deliver` drops a page drawn at other sizes than its box asks now (the torn read, a2 F1: apply_width writes
+  outside `cond`): neither kept nor failed, asked again. At 1.0 with a 1.0 delivery it does not run.
+
+**The paths.** mutool draw: `-w w -h h -f`, one call per size. The tint script: page arguments `n:w:h`,
+`Matrix.scale(w/pw, h/ph)`; the verdict raster reuses the page pixmap only when uniform. Poppler:
+`-scale-to-x w -scale-to-y h` (with -scale-dimension-before-rotation they are the output's, rotated pages too). The
+worker groups a batch by size, in batch order, and delivers each group as its call ends (a2 F2); export asks the same
+dims (the screen's raster byte for byte, tall pages included: a2 F4). Copy ▸ Image and print are unchanged.
+
+**Measured: every tool draws exactly the rows asked** (2026-12-10, `dpi-build/rows/logs/`; widths on each grid from
+400 to 4000/s; verify pp. 1/17/18/19, slides, rotated-and-large pp. 1/112, inherited, and six hostile boxes --
+X-ROW-FLOAT's, a rounded 4:3 Beamer, offset and inset CropBoxes, /Rotate 90 and 270, a square):
+
+| build | path | 1.25 | 1.5 | 1.75 | 2.0 |
+|---|---|---|---|---|---|
+| WSL mutool 1.23.10 | draw -w -h -f | 994/994 | 1596/1596 | 672/672 | 2254/2254 |
+| WSL mutool 1.23.10 | tint Matrix.scale(sx, sy) | 2464/2464 | 3976/3976 | 1652/1652 | 5614/5614 |
+| mutool.exe 1.28.5 | draw | 252/252 | 406/406 | 168/168 | 574/574 |
+| mutool.exe 1.28.5 | tint | 994/994 | 1596/1596 | 672/672 | 2254/2254 |
+| Poppler 24.02 | -scale-to-x -scale-to-y | 994/994 | 1596/1596 | 672/672 | 2254/2254 |
+
+32,148 renders, 0 misses. Past the bound (612 × 20000 pt): R4's dims 1106 × 36144 (39.98 Mpx) exact on all five; master's
+draw path drew 430 × 14044 there at 2.0 (its fit-within cap), tint and Poppler 1106 × 36144. The attacks' 13,200 random
+hostile renders per tool (origins ±5000, 0-6 decimals, 3-15,800 pt, UserUnit, rotations, -I, -p, aes-256, 60 pages a
+call): 0 misses outside X-DPI-ROWS-32K.
+
+**Changed against rev 1, from the attacks:** k (his Q1); R4 entered only when bounded_width cuts (A1-3 = a2 F5); no
+dims for a box not read (A1-5); R7 (a2 F1); delivery per size group (a2 F2); export the screen's raster (a2 F4);
+X-DPI-FIT 7 DIP (a2 F7); `apply_width` keeps the last scale (Q2).
+
 **Calls for him (the design's §7; his to overrule):**
-- **Call 2, export**: *Export page as PNG* writes the page at the pixels it has on the screen (1752 px wide at 150 %
-  where 1168 before). Keeping the DIP width is a one-word change.
+- **Call 2, export**: *Export page as PNG* writes the page as the screen has it: render_width wide, its exact box's
+  rows (1752 × 2478 at 150 % where 1168 × 1652 before), the screen's raster byte for byte in the document's colours.
 - **Call 3, max_raster_width**: it bounds the raster's device px (its text says pixels; it exists for render cost),
   so at 150 % zoom stops at 2/3 of today's layout width -- the same screen size as at 100 %. The 40 Mpx area bound
-  applies to the device raster unchanged. `cache_budget_mb` keeps its meaning (the retained bytes): pages cost what
-  they cost (verify p. 1 71.8 -> 96.8 KB at 125 %, 60.5 -> 94.9 KB at 150 %, base64), so fewer fit ahead.
+  applies to the device raster (R4). `cache_budget_mb` keeps its meaning (the retained bytes): pages cost what they
+  cost (verify p. 1 71.8 -> 96.8 KB at 125 %, 60.5 -> 94.9 KB at 150 %, base64), so fewer fit ahead.
 - **Call 5, off Windows**: the scale is `ui_scale` alone; a Retina Mac stays as today (no API here says its scale;
-  unmeasured).
+  unmeasured). On Linux `ui_scale` 0 ("auto") reads 1.0, as master (the review's F4).
 - **Call 6, clones**: one raster set per Viewer, at the TAB's window's scale; a clone on a monitor of another scale
   shows them stretched (X-DPI-CLONE).
 - (Call 1, ui_scale counts, read once per load; call 4, step C not built -- settled by his real-scale runs.)
+- **The coordinator's, in the rows round:** the torn read fixed in `deliver`; delivery per size group; R4's draw-path
+  cost declared; export the screen's raster; R4 entered only when bounded_width cuts; X-DPI-FIT 7 DIP; A1-1 declared;
+  X-DPI-ODD corrected (MAX_PIXEL_STEP stays 8); strips declared; no dims for a box not read; Q2.
 
-**My calls in the port:** the nearest-DIP height at a scale; `height_fit`; None in the poll; the clamp of ui_scale; the
-private user32 shared with the foreground test; the clone-inventory rows (T, one raster set).
+**My calls in the port:** the nearest grid height (R1); `raster_dims` in renderer.py (pure; layout may not import
+renderer); dims only at s != 1.0; the renderer groups by size too (a caller with mixed dims gets one call a size); a
+later group whose generation moved is delivered stale without a call; R7 compares sizes, never the PNG's own size (a
+tool's ±1 row, X-DPI-ROWS-32K, would else re-render forever); `display_scale` removed; `height_fit`; the clamp of
+ui_scale; the private user32 shared with the foreground test; the clone-inventory rows (T, one raster set);
+`tests/fixtures/degen.pdf` committed (887 bytes, the attack's).
 
 **Declared:**
-- **X-DPI-ROWS** (class 3, UX, the sharpness itself): at a scale a page whose rows do not divide is declared up to
-  scale / 2 device rows off its PNG, and whether Sublime's rounding of the box then draws it 1:1 is its own: measured
-  once, verify p. 1 declared 2014 DIP at 125 % (2517.5 px) was drawn 2518 rows, its PNG's. A box a row off its PNG is
-  resampled down that page, as master's pages were by a row before rowshort. The lever is the rasteriser drawing the
-  rows asked for (above), not the layout.
+- **X-DPI-SLOW** (the review's F3, his "Declare it"; class 3): render time grows about s². Heavy scans (a 300-dpi RGB
+  A4, WSL mutool 1.23.10, the review's `ev/timing.txt`): at a 1424 fit 0.48 s at 1.0, 0.71 at 1.25, 1.00 at 1.5, 1.66
+  at 2.0; 2048 DIP at 125 % (1440p) 0.91 -> 1.38 s; **2560 at 150 % (4K) 1.38 -> 2.90 s**; at max_raster_width 4000
+  3.1 s either way. On the worker; the stretched raster stays meanwhile. Text pages stay 0.34-0.42 s even at 3840-4000
+  px. **Mixed sizes:** one tool call per distinct size in a batch, each delivered as it ends: one call per distinct size in a batch costs 6-13 ms a call more on WSL mutool 1.23.10 and
+89-101 ms on mutool.exe 1.28.5 (through WSL's interop) [measured, `dpi-build/rows/logs/spawn.txt`, best of 3]: verify pp. 1, 17,
+18, 19 (3 sizes) +21-26 ms (WSL) / +192-202 ms (exe); 8 A4 pages with boxes jittered ±1 % (4-6 sizes at 1.25-2.0)
++25-32 ms / +267-446 ms; ±0.1 % (2-4 sizes) +11-33 ms / +91-291 ms. Each group is delivered as its call ends, so the
+first group's pages land no later than the whole batch did. **Tall pages
+  under R4 on the draw path** (a2 F3): 612 × 20000 pt at 2.0 and 1424, master's fit-within 0.18-0.19 s, 44 MB, 297 KB;
+  R4's exact bound 0.95-1.0 s, 243 MB, 954 KB (a batch of eight such pages ~8 s on the render thread, inferred).
+- **X-DPI-ROWS-32K** (the attack's A1-1; class 3, pre-existing at 1.0): every mutool path draws one row or column too
+  many at some sizes once a side reaches 32768 px (float32 rounding): a 164.41 × 8276.25 pt receipt at 1.75 and W 484,
+  dims 847 × 42637 (36.1 Mpx), is drawn 847 × 42638 on all four mutool paths; Poppler exact. It needs an aspect of 26.8
+  or more, never A4 or Letter; 58-mm receipts ~11 % of the cases with Hs >= 32768, 80 mm ~3 %. Master has it at 1.0
+  (r10.pdf at W 702: 34199 declared, 34198 drawn).
+- **X-DPI-ODD** (A1-2; class 3): a scale whose grid step would exceed 8 DIP has pixel_step 1, and its widths and
+  heights are not whole device px: the page is soft. Sublime's ui_scale multiplies the scale on every platform, so
+  besides Windows' custom field: 100 % × ui_scale 1.05/1.1/1.15/1.3/1.35; 125 % × every odd multiple of 0.05 including
+  1.25 (1.5625 needs 16); 150 % × 1.1, 1.3; 175 % × 1.1, 1.2, 1.25. MAX_PIXEL_STEP stays 8. The 4.0 clamp vs 300 % ×
+  1.35 is pre-existing.
+- **X-DPI-STRIP** (A1-4; class 3): a page thinner than half a grid step (aspect < st / (2W)) is one step tall: 14400 ×
+  15 pt at 1424 and 125 % is E 1.48, H 4, stretched ×2.70. Its maps follow (k).
+- **X-DPI-R4MAP** (a3's trap 2; class 3): an R4 page keeps k = H/E, its true ratio is Wb·H/(W·Hb): about -0.27 DIP at
+  the foot of a 26,000-46,000-DIP page.
 - **X-DPI-CLONE** (call 6, class 3).
 - **X-DPI-FIT** (class 3): at a scale fit width is up to step - 1 DIP narrower than the room (3 at 125 %), fit height
-  up to a grid step shorter (one step's height, about 6 DIP for A4 at 125 %), the pad up to step - 1 DIP left of centre.
+  up to a width step's height plus a height step short (7 DIP at 125 / 175 %, a2 F7), the pad up to step - 1 DIP left
+  of centre.
 - **X-DPI-LIVE** (unmeasured): whether Sublime itself rescales a running window when Windows' scale changes, and a
-  move to a monitor of another scale (one monitor here) -- the poll refits on any change it reads.
+  move to a monitor of another scale (one monitor here) -- the poll refits on any change it reads. A move refits every
+  loaded tab of that window at once (the review's F4: a one-off burst).
+- **F-CAP** (pre-existing, 1.0, unchanged): master's draw path bounds a tall page with a conservative fit-within `-h`,
+  well under the 40 Mpx it allows (430 × 14044 at 2848 px wide).
 
-**Rows** (each red under its revert, `~/.claude-scratch/pdfpane/dpi-build/logs/reverts.txt`): tools/harness/dpi_probe.py
-H0/H0b/H0w (the reading, off and on Windows, every failure), H1 (1.0: master's width, heights, pad), H2 (1.5: render 1200
-for 800, the `<img>` 800 wide), H3 (staleness), H4 (max_raster_width in device px), H5/H5r (export, fake and real mutool),
-H6 (the grid at 1.25/1.5/1.75/2.0), H7 (the real poll and mutool: a rescale refits with the cooldown, None and the same
-scale refit nothing, the PNG render_width wide), H8 (the heights), H9 (no reading is 1.0), H10 (fit height fits);
-tests/test_layout.py `test_scale_one_is_the_rule_before_077`, `test_the_heights_at_a_scale_are_the_rasters_rows_over_it`,
-`test_his_real_scales_measured_pages`, `test_a_scale_change_alone_lays_out_again`, `test_pixel_step_and_render_px`;
-tests/test_renderer.py `test_at_a_display_scale_the_png_is_the_declared_size_times_it` (both backends, plain and tinted).
-19 reverts, every one red (worker / deliver / export at `width`, render_width = width, no scale read, the cap on DIPs,
-no width or pad snap, no rescale test, None as a change, ui_scale ignored or re-read, no clamp, a Windows failure as
-ui_scale, master's heights, the Layout without the scale, no height_fit, pixel_step 1, render_px truncating).
+**Rows** (each red under its revert): tools/harness/dpi_probe.py H0/H0b/H0w (the reading, off and on Windows, every
+failure), H1/H1b (1.0: master's width, heights, pad, calls), H2 (1.5: render 1200 for 800, each page at its exact box),
+H3 (staleness), H4 (max_raster_width in device px), H5/H5r (export: the same dims; the real export the screen's PNG byte
+for byte), H6 (the grid at 1.25/1.5/1.75/2.0), H7 (the real poll and mutool: a rescale refits with the cooldown, the
+PNG exactly page_size·s), H8 (400 fits per scale: the box is the raster asked), H9 (Q2), H10 (fit height fits), H11
+(the torn read), H12 (a batch of three sizes: three calls, three deliveries); tests/test_layout.py
+`test_scale_one_is_the_rule_before_077`, `test_the_heights_at_a_scale_are_on_the_grid`,
+`test_his_real_scales_measured_pages`, `test_a_scale_change_alone_lays_out_again`,
+`test_y_ratio_is_the_declared_over_the_exact_height`, `test_y_at_and_point_pt_round_trip_with_the_stretch`,
+`test_pixel_step_and_render_px`; test_pdftext `test_y_ratio_stretches_down_only`; test_synctex
+`test_y_ratio_stretches_the_band_down`; tests/test_renderer.py `TestExactRows` (every page at exactly its box on draw,
+tint and Poppler with the hostile boxes; master's argv without dims; raster_dims; the bound on every path; degen.pdf on
+Poppler; a band on its ink with real mutool -- it replaces `test_at_a_display_scale_the_png_is_the_declared_size_times_it`).
+The first build's 19 reverts, every one red (`dpi-build/logs/reverts.txt`); the rows round's 21, every one red (`dpi-build/logs/reverts-rows.txt`, `reverts-rows-2.txt`): b5110d3's heights; the grid at 1.0; k dropped; k at 1.0; point_pt without k; scale_rects and record_rect without y_ratio; draw without -f; Poppler without -scale-to-y h; the tint script uniform; -f without dims (first a crash past the 3 G cap, the band test decoding a 1780 x 22471 page whole; it decodes a row at a time now, and both rows are red); R4 on the product alone; R4 off; dims for an unread box; the worker without dims; dims at 1.0; export without dims; Q2 off; the torn-read check off; one call and delivery a batch; height_fit off.
 
-**Unchanged at 1.0, shown:** a differential run of the real Viewer, worker and mutool on master 8da5db3 and this branch
-(verify, slides and rotated-and-large at three viewports: widths asked, every page size, the pad, the pages' html, the
-PNG bytes, the three fits and the width after fit height) printed identical output (`dpi-build/bin/diff10.py`,
-`logs/diff10-*.txt`). mutool.exe 1.28.5 at the six scale/width pairs of the renderer row: 36 of 36 pages within the
-rule (`logs/exe_scales.txt`).
-
-**The gate** on bf342c8 (`dpi-build/bin/runall-par.sh`, the mutool.exe 1.28.5 set, dpi_probe serial): probes 76,
-failing 0, NOT RUN 0, tmp left 0, pycache left 0; the suite 2304 tests, one failure -- clones_pin, the two fit_room
-readers `width_at` and `height_fit` unclassified -- fixed in the inventory (7f770c4); the suite on 7f770c4: 2304 tests OK, tmp left 0.
+**Unchanged at 1.0, shown:** the review's own differential (`dpi-review/bin/diff1.py`: the real Viewer, worker, poll, zoom and fit commands and export with real mutool; verify, slides, scanned and rotated-and-large at 4 viewports x 10 steps; widths, page sizes, offsets, pads, the phantoms' html, PNG sizes and hashes, widths asked, the export) on the rows head printed the 817 lines of master 8da5db3's, identical, and identical to the review's master record. A first master run differed at one step (zoom 3.0, a 4000-px page not yet delivered when read): a timing difference of that run; a second master run was identical (`dpi-build/logs/diff1-*.txt`). The first build's differential (`bin/diff10.py`) and gate stand as recorded there.
 
 ## Outline entries to a page object outside the page tree: no row, and their pages name nothing  *(built 2026-12-10, branch `outline-foreign`)*
 
