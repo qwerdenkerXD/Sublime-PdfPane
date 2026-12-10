@@ -1063,6 +1063,17 @@ job in flight — that is how the links race above was reproduced.
   cross-tool rows print NOT RUN and RT10 and RT11's 1.23.10 pair run; a
   1.28.5 call that fails of WSL's interop makes its rows NOT RUN (interop
   down). `rrect_probe.py nord shapes` runs those fixtures only.
+- `dpi_probe.py` — **pages drawn at the display's pixels** (077 step B,
+  2026-12-10, PLAN "Pages drawn at the display's pixels"). The scale is set
+  through `V.read_scale`; the Windows reading runs against a fake user32
+  (H0w: the DPI over 96 times ui_scale, every failure no reading). H1 at
+  1.0 is master's width, heights and pad; H2-H5 the render, staleness,
+  max_raster_width in device px and export at render_width; H6 the width
+  and the pad on pixel_step at 1.25 / 1.5 / 1.75 / 2.0; H8 the declared
+  heights against the rows; H10 fit height and fit page never over the
+  room; H7 and H5r the real poll, worker, export and mutool on verify.pdf:
+  a rescale refits with the cooldown, a scale that cannot be read refits
+  nothing.
 
 ## Why this is not in `tests/`
 

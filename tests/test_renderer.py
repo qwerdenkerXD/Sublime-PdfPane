@@ -52,7 +52,7 @@ from renderer import (MAX_RASTER_PIXELS, Backend, DamagedDocument,
                       wsl_to_win)
 import renderer
 import pdftext
-from layout import Layout
+from layout import Layout, pixel_step, render_px
 import planted_spin
 
 FIXTURES = os.path.join(HERE, "fixtures")
@@ -743,6 +743,42 @@ class TestRender(unittest.TestCase):
                                 "%s %s page %d at width %d"
                                 % (backend.name, os.path.basename(pdf),
                                    page, width))
+
+    def test_at_a_display_scale_the_png_is_the_declared_size_times_it(self):
+        """077: at a display scale the page is declared `width` units wide
+        and rasterised render_px(width, scale) device px wide; its declared
+        height is the PNG's rows over the scale, to the nearest unit -- so
+        the PNG is exactly the box across, and at most scale / 2 rows off it
+        down. Widths on each scale's grid (pixel_step), plain and tinted;
+        his real 125 / 150 % widths (1424, 1168) among them."""
+        cases = ((SLIDES, [1]), (ROTATED, [1, 111, 112]),
+                 (VERIFY, [1, 17]))
+        for backend in BACKENDS:
+            for pdf, pages in cases:
+                boxes = backend.geometry(pdf)
+                lay = Layout(boxes)
+                for scale, width in ((1.25, 1424), (1.25, 612), (1.5, 1168),
+                                     (1.5, 802), (1.75, 1000), (2.0, 613)):
+                    self.assertEqual(width % pixel_step(scale), 0)
+                    lay.set_width(width, scale)
+                    device = render_px(width, scale)
+                    self.assertEqual(device, width * scale)
+                    runs = [backend.render(pdf, pages, device,
+                                           page_count=len(boxes))]
+                    if backend.supports_tint:
+                        runs.append(backend.render_tinted(
+                            pdf, pages, device, 0x000000, 0xffffff,
+                            page_count=len(boxes)))
+                    for pngs in runs:
+                        for page, png in pngs.items():
+                            w, h = lay.page_size(page - 1)
+                            got_w, got_h = png_size(png)
+                            label = "%s %s page %d at %d x %.2f" % (
+                                backend.name, os.path.basename(pdf), page,
+                                width, scale)
+                            self.assertEqual(got_w, w * scale, label)
+                            self.assertLessEqual(abs(got_h - h * scale),
+                                                 scale / 2, label)
 
     def test_out_of_range_pages_are_dropped_not_rendered(self):
         """mutool renders page 4 when asked for page 999 of a 4-page file, so

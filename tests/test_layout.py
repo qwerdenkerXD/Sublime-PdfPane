@@ -14,7 +14,8 @@ sys.path.insert(0, os.path.join(
     os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "core"))
 
 from layout import (Layout, MAX_CHROME, chunk_key, drawn_px, dropped_for_budget,
-                    nearest_range, next_index_chunk, page_priority)
+                    nearest_range, next_index_chunk, page_priority,
+                    pixel_step, render_px)
 
 
 class PageBox(object):
@@ -77,6 +78,78 @@ class TestSizing(unittest.TestCase):
         self.assertEqual(lay.page_size(2), (800, 450))       # exact: no row more
         self.assertEqual(drawn_px(450.0009), 450)            # float noise
         self.assertEqual(drawn_px(450.002), 451)
+
+    def test_scale_one_is_the_rule_before_077(self):
+        """At display scale 1.0 every declared size is drawn_px's, exactly
+        as before 077 -- whether the scale is left out or given -- for every
+        fixture's boxes at 400 widths."""
+        for name, doc in sorted(DOCS.items()):
+            lay, given = Layout(doc), Layout(doc)
+            for width in range(600, 2000, 7):
+                lay.set_width(width)
+                given.set_width(width, 1.0)
+                for i in range(min(lay.n_pages(), 8)):
+                    w_pt, h_pt = doc[i].w_pt, doc[i].h_pt
+                    want = (width, max(1, drawn_px(width * h_pt / w_pt)))
+                    self.assertEqual(lay.page_size(i), want, (name, width))
+                    self.assertEqual(given.page_size(i), want, (name, width))
+
+    def test_the_heights_at_a_scale_are_the_rasters_rows_over_it(self):
+        """077: the PNG is render_px(width, scale) device px wide and
+        drawn_px of that times the aspect rows tall; the declared height is
+        those rows over the scale, to the nearest whole unit -- exact when
+        they divide, never more than scale / 2 device rows off."""
+        for scale in (1.25, 1.5, 1.75, 2.0):
+            step = pixel_step(scale)
+            for name in ("inherited", "rotated", "slides", "mixed"):
+                doc = DOCS[name]
+                lay = Layout(doc)
+                exact = 0
+                for width in range(800, 1600, step):
+                    lay.set_width(width, scale)
+                    for i in range(min(lay.n_pages(), 6)):
+                        w_pt, h_pt = doc[i].w_pt, doc[i].h_pt
+                        rows = drawn_px(render_px(width, scale) * h_pt / w_pt)
+                        w, h = lay.page_size(i)
+                        self.assertEqual(w, width)
+                        self.assertLessEqual(abs(h * scale - rows),
+                                             scale / 2 + 1e-9,
+                                             (scale, name, width, i))
+                        self.assertEqual(h, int(rows / scale + 0.5))
+                        exact += h * scale == rows
+                self.assertGreater(exact, 0, (scale, name))
+
+    def test_his_real_scales_measured_pages(self):
+        """The pages measured pixel-exact at his real 125 and 150 % (step B,
+        2026-12-10): verify.pdf p. 1 at 1424 and 1168 DIP, PNGs 1780x2518
+        and 1752x2478, shown 2518 and 2478 rows."""
+        lay = Layout(boxes((595.276, 841.89)))
+        lay.set_width(1424, 1.25)
+        self.assertEqual(lay.page_size(0), (1424, 2014))     # 2518 / 1.25
+        lay.set_width(1168, 1.5)
+        self.assertEqual(lay.page_size(0), (1168, 1652))     # 2478 / 1.5
+
+    def test_a_scale_change_alone_lays_out_again(self):
+        lay = Layout(boxes((595.276, 841.89)) * 3)
+        lay.set_width(1000, 1.0)
+        before = (lay.page_size(0), lay.total_height())
+        self.assertEqual(before[0], (1000, 1415))           # 1414.29
+        lay.set_width(1000, 1.25)      # 1767.86 rows: 1768, over 1.25 1414.4
+        self.assertEqual(lay.page_size(0), (1000, 1414))
+        self.assertNotEqual(lay.total_height(), before[1])
+        self.assertEqual(lay.scale, 1.25)
+
+    def test_pixel_step_and_render_px(self):
+        self.assertEqual([pixel_step(s) for s in
+                          (1.0, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0, 1.125)],
+                         [1, 4, 2, 4, 1, 2, 1, 8])
+        self.assertEqual(pixel_step(1.1), 1)   # none within 8 units
+        for scale in (1.0, 1.25, 1.5, 1.75, 2.0):
+            step = pixel_step(scale)
+            for width in range(0, 400, step):
+                self.assertEqual(render_px(width, scale), width * scale)
+        self.assertEqual(render_px(1169, 1.5), 1754)        # 1753.5, up
+        self.assertEqual(render_px(1427, 1.0), 1427)
 
     def test_width_is_clamped_and_heights_stay_positive(self):
         lay = Layout(MIXED)

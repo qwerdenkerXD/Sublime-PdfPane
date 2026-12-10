@@ -5628,7 +5628,9 @@ class PdfPaneZoomCommand(PdfPaneBase):
         room = place.viewport_extent()[1] - viewer.layout.chrome
         if image_height <= 0 or room <= 0:      # pragma: no cover
             return 1.0
-        zoom = viewer.zoom * room / image_height
+        # On the device grid at a display scale (077: height_fit).
+        zoom = viewer.height_fit(viewer.zoom * room / image_height,
+                                 place.current_page(), room)
         if mode != "page":
             return zoom
         cap = 1.0 if place.tab else min(1.0, self._fit(viewer, "width"))
@@ -9083,7 +9085,8 @@ class _ExportRefused(Exception):
 
 class PdfPaneExportPngCommand(PdfPaneBase):
     """Write the current page out as a PNG at the current zoom, in the
-    document's own colours."""
+    document's own colours, at the pixels it has on the screen (077: on a
+    scaled display the raster's device px, render_width)."""
 
     def run(self, edit, path=None):
         viewer = self.loaded()
@@ -9112,9 +9115,10 @@ class PdfPaneExportPngCommand(PdfPaneBase):
             try:
                 # The document's own colours, as print gives them: an export
                 # goes into someone else's document, and the tab's page
-                # appearance is the reader's, not the page's.
+                # appearance is the reader's, not the page's. At the
+                # pixels the page has on the screen (077: render_width).
                 rendered = viewer.backend.render(
-                    viewer.path, [page], viewer.width,
+                    viewer.path, [page], viewer.render_width,
                     invert=False, page_count=viewer.n_pages(),
                     password=viewer.password)
                 png = rendered.get(page)

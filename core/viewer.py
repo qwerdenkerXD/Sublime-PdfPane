@@ -67,7 +67,8 @@ from . import pdftext
 from . import clipboard
 from . import pictures
 from .layout import Layout, dropped_for_budget, next_index_chunk, \
-    page_priority, MAX_CHROME, MAX_TAIL, SETTLED_PX
+    page_priority, pixel_step, render_px, declared_height, page_aspect, \
+    MAX_CHROME, MAX_TAIL, SETTLED_PX
 from . import savenet
 from . import scheme
 from . import synctex
@@ -166,6 +167,68 @@ def fit_room(view):
     left, right, side = fit_box(view.viewport_extent()[0], view.em_width(),
                                 _int_setting("horizontal_margin", 28))
     return right - left - 2 * side
+
+
+#: The display scale's bounds (077): any scale read is clamped into them.
+MIN_SCALE, MAX_SCALE = 0.5, 4.0
+
+
+def display_scale(view):
+    """Device pixels per layout unit in `view`'s window (077): what a page
+    raster is drawn at to be shown 1:1 on the screen. 1.0 when it cannot be
+    read, which is the behaviour before 077 (read_scale says which)."""
+    scale = read_scale(view)
+    return 1.0 if scale is None else scale
+
+
+def read_scale(view):
+    """display_scale, or None when `view`'s window's scale cannot be read
+    now: the poll's rescale test takes no reading for a change.
+
+    Sublime's layout units, and an <img>'s declared width and height, are
+    DIPs (slope 1.000 at 100, 125 and 150 %, the dev rig 2026-11-17), so a
+    raster as wide as its declared width is stretched by the display's
+    scale and blurred. Windows: the window's own DPI (GetDpiForWindow on
+    Window.hwnd(), read across processes from the plugin host) over 96,
+    times Sublime's own ui_scale, which magnifies on Windows too and leaves
+    the window's DPI at 96 (both measured, dev rig 2026-11-29). Elsewhere
+    ui_scale alone: no API says a display's own scale there. Clamped to
+    MIN_SCALE..MAX_SCALE."""
+    scale = _ui_scale()
+    if sublime.platform() == "windows":
+        try:
+            window = view.window()
+            hwnd = window.hwnd() if window is not None else 0
+            if not hwnd:
+                return None
+            if not _USER32:
+                _USER32.append(_load_user32())
+            dpi = _USER32[0][1].GetDpiForWindow(hwnd)
+        except Exception:
+            return None
+        if not dpi:
+            return None
+        scale *= dpi / 96.0
+    return max(MIN_SCALE, min(MAX_SCALE, scale))
+
+
+#: Preferences' ui_scale as this plugin load found it (_ui_scale).
+_UI_SCALE = []
+
+
+def _ui_scale():
+    """Preferences' ui_scale as Sublime runs with it: read once per plugin
+    load, because Sublime applies it only at a start (its own comment in
+    Preferences.sublime-settings says so). 0 (the default, "auto"),
+    anything not above 0 and anything unreadable count as 1.0."""
+    if not _UI_SCALE:
+        try:
+            value = float(sublime.load_settings(
+                "Preferences.sublime-settings").get("ui_scale", 0) or 0)
+        except (TypeError, ValueError):
+            value = 0.0
+        _UI_SCALE.append(value if value > 0 else 1.0)
+    return _UI_SCALE[0]
 
 
 # Precise jumps (design rev 2.1, ~/.claude-scratch/pdfpane/precise-jumps):
@@ -5097,7 +5160,10 @@ class Viewer:
         # ORIGINAL against the choice, or None.
         self.appearance, self.appearance_why = ORIGINAL, None
         self.style_used = {}        # the style the appearance was resolved on
-        self.width = 0              # current raster width in px
+        self.width = 0              # the pages' width in layout units (DIPs)
+        # The tab's window's display scale (077): the rasters are drawn at
+        # render_width device px, shown at `width` (Layout.page_size).
+        self.scale = 1.0
         self.cache = {}             # 0-based page -> data: URL
         # 0-based page -> the paper (r, g, b) of the raster last delivered
         # for it, which is the one `cache` or `stale` holds (deliver is the
@@ -6865,12 +6931,66 @@ class Viewer:
         return self.layout.n_pages() if self.layout else 0
 
     def target_width(self):
+        """The pages' width in layout units at the zoom (width_at)."""
+        return self.width_at(self.zoom)
+
+    def width_at(self, zoom):
+        """The pages' width in layout units at `zoom`, on the device grid
+        (077): a multiple of pixel_step, so the page ends on a whole device
+        pixel. max_raster_width bounds the RASTER, in device pixels, so on a
+        scaled display it bounds the layout width at the limit over the
+        scale."""
         limit = _int_setting("max_raster_width", 4000)
-        return int(max(120, min(fit_room(self.view) * self.zoom, limit)))
+        width = int(max(120, min(fit_room(self.view) * zoom,
+                                 limit / self.scale)))
+        return width - width % pixel_step(self.scale)
+
+    def height_fit(self, zoom, page, room):
+        """`zoom`, a height fit's (room over the page's height, times the
+        zoom), made to fit at a display scale (077): the zoom of the widest
+        width on the grid whose page `page` is no taller than `room`.
+
+        At 1.0 `zoom` itself: drawn_px's heights never put a fitted page
+        over the room (rowshort). At a scale the width is cut to the grid
+        after the zoom, which a ratio against the cut width over-shoots,
+        and the nearest-unit height can stand above the exact one: the
+        fitted page was up to 4 units taller than the room at 125 %."""
+        if self.scale == 1.0:
+            return zoom
+        fit = fit_room(self.view)
+        if fit <= 0:
+            return zoom
+        step = pixel_step(self.scale)
+        aspect = page_aspect(self.layout.boxes[page])
+        width = self.width_at(zoom)
+        for _ in range(64):         # a few steps either way, measured
+            wider = width + step
+            if declared_height(wider, self.scale, aspect) > room \
+                    or self.width_at((wider + 0.5) / fit) != wider:
+                break
+            width = wider
+        for _ in range(64):
+            if width - step < 120 \
+                    or declared_height(width, self.scale, aspect) <= room:
+                break
+            width -= step
+        return (width + 0.5) / fit
+
+    @property
+    def render_width(self):
+        """The rasters' width in device pixels (077): the pages' width in
+        layout units times the display scale. One formula (layout's
+        render_px), so the render, its delivery's staleness test, the
+        Layout's heights and an export never disagree. A property, not an
+        attribute: whoever sets `width` gets it."""
+        return render_px(self.width, self.scale)
 
     def apply_width(self):
+        # The tab's window's scale (077), read at every refit, zoom, reload
+        # and open; the poll reads it each tick for a change.
+        self.scale = display_scale(self.view)
         self.width = self.target_width()
-        self.layout.set_width(self.width)
+        self.layout.set_width(self.width, self.scale)
         # The declared width/height in each phantom is derived from this, so
         # the memo is stale by definition once the width moves.
         self._html.clear()
@@ -8010,7 +8130,11 @@ class Viewer:
             room, left = vw - float(page_width_px), 0
             if room <= 0:
                 return 0
-        return max(0, int(left + room / 2.0 - INLINE_LEFT))
+        pad = max(0, int(left + room / 2.0 - INLINE_LEFT))
+        # The paper on a device pixel (077): the pad cut so the INLINE_LEFT
+        # it is drawn after ends on the grid, at most a step less a unit
+        # left of the centre.
+        return max(0, pad - (pad + INLINE_LEFT) % pixel_step(self.scale))
 
     def paper_left(self):
         """Where the paper starts across the layout: the html pad, plus
@@ -9065,7 +9189,9 @@ class Viewer:
                     return
                 self._wake = False
                 batch = self._next_batch()
-                gen, width, invert = self.generation, self.width, self.invert
+                # The raster's width in device px (077), its identity.
+                gen, width, invert = (self.generation, self.render_width,
+                                      self.invert)
                 tint = self.tint
                 # The version this batch reads (0.2): deliver keeps it only
                 # if it is still the version and the file still the claim.
@@ -9130,7 +9256,7 @@ class Viewer:
             # tint is part of the identity of a raster, exactly as width and
             # invert are: a page rendered for the previous colour scheme is
             # as wrong as one rendered at the previous width.
-            stale = (gen != self.generation or width != self.width
+            stale = (gen != self.generation or width != self.render_width
                      or invert != self.invert or tint != self.tint)
             # And a raster read from another file than the claim is stale
             # too, whatever its width says (0.2): after master's own gates,
@@ -16749,10 +16875,17 @@ class Viewer:
         # mixed, and a width that moved with the font is refit once the
         # window closes, against the settled chrome. The tab's extent, read
         # once for the poll (C2: read_visible and window_wanted share it).
+        # And a change of the tab's window's display scale (077: the window
+        # moved to a monitor of another scale, or the scale was changed):
+        # the same refit, so rasters at the new device width; a scale that
+        # cannot be read now is no change.
         extent = self.tab_place.viewport_extent()
+        scale = read_scale(self.view)
+        rescaled = scale is not None and scale != self.scale
         if self.last_extent is None:
             self.last_extent = extent
-        elif not regeometry and (abs(extent[0] - self.last_extent[0]) > 4
+        elif not regeometry and ((abs(extent[0] - self.last_extent[0]) > 4
+                                  or rescaled)
                                  and now - self.last_refit > 0.3):
             self.last_extent = extent
             self.last_refit = now
@@ -21321,6 +21454,14 @@ def _load_user32():
     user32.GetWindowThreadProcessId.argtypes = [
         ctypes.c_void_p, ctypes.POINTER(ctypes.c_uint32)]
     user32.GetWindowThreadProcessId.restype = ctypes.c_uint32
+    # The window's DPI (077, read_scale): Windows 10 1607 on. An older
+    # Windows has none: the foreground test still loads, and read_scale's
+    # AttributeError reads as no scale.
+    try:
+        user32.GetDpiForWindow.argtypes = [ctypes.c_void_p]
+        user32.GetDpiForWindow.restype = ctypes.c_uint
+    except AttributeError:
+        pass
     return ctypes, user32
 
 

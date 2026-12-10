@@ -428,6 +428,7 @@ core/viewer.py:2418	Viewer._erase_through_the_buffer	timer.any	other.apply_phant
 core/viewer.py:2433	Viewer._hand_on	viewer.bare.self.view	arg of live	T	the keyed view, on purpose: save net, hand-over, marks' state, loading (one key per buffer)
 core/viewer.py:2436	Viewer._hand_on	settings.key	pdf_pane_path	B	finds the buffer's keyed view
 core/viewer.py:3967	Viewer.target_width	viewer.bare.self.view	arg of fit_room	T	the pages' width and pad: the tab's viewport and em, on purpose (one set)
+core/viewer.py:6955	Viewer.apply_width	viewer.bare.self.view	arg of display_scale	T	the rasters' display scale: the tab's window's, on purpose (one raster set; 077 call 6)
 core/viewer.py:2474	Viewer.place	id.keyed	self.places.get	P	the places, by view id (2.6b)
 core/viewer.py:2478	Viewer.place	settings.key	pdf_pane_path	T	a keyed twin has its own Viewer: no place here
 core/viewer.py:2480	Viewer.place	id.keyed	self.places[id]	P	the places, by view id (2.6b)
@@ -590,6 +591,7 @@ core/viewer.py:13919	Viewer._poll_laid	field.on.other	place.destinations	P	each 
 core/viewer.py:14087	Viewer._poll_laid	timer.any	place.settle	P	each not-laid place's landing (fresh-open landings)
 core/viewer.py:14090	Viewer._poll_laid	timer.any	lambda place=place: place.settle(expired=True)	P	each not-laid place's last exit (fresh-open landings)
 core/viewer.py:14005	Viewer._poll_laid	viewer.self.view	viewport_extent	T	the poll's own reads: liveness, refit width, calibration and the font tick's line height are the tab's (one set of pages)
+core/viewer.py:16847	Viewer._poll_laid	viewer.bare.self.view	arg of read_scale	T	the poll's rescale test: the tab's window's scale, on purpose (one raster set; 077 call 6)
 core/viewer.py:14011	Viewer._poll_laid	viewer.self.field	last_refit	T	T-wrong-8 answered: refit by the tab's width (one set of pages)
 core/viewer.py:7069	Viewer.poll	viewer.self.field	last_refit	T	T-wrong-8 answered: refit by the tab's width (one set of pages)
 core/viewer.py:14020	Viewer._poll_laid	timer.any	self.refit	T	the poll's own deferred work

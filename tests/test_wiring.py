@@ -5675,6 +5675,9 @@ STATE = {
                "_SAID_THIS_SESSION": "restart", "_NOTE_SAID": "restart",
                "_USER32": "restart", "_SUBLIME_PID": "restart",
                "_FOREGROUND_SAID": "restart",
+               # Preferences' ui_scale (077): read once per plugin load,
+               # since Sublime applies it only at a start.
+               "_UI_SCALE": "restart",
                # An asleep Viewer's backend before its location answered:
                # no tools, ever.
                "_Unanswered.tools": "constant",
