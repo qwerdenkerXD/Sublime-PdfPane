@@ -3,8 +3,9 @@ pdfpane/outline-trust/design.md, 'Round 3 -- build spec', B-3/B-4): rows
 ot4 (the page-1 hole's panel row), ot7 (every panel sentence true), ot8
 (_install_outline's equality), ot10 (a cycle is not read again) and ot11
 (the index sorted once per installed outline). And outline-foreign's F7,
-F8 (~/.claude-scratch/pdfpane/outline-foreign/design.md §6): a foreign
-entry has no row, and the bar keeps the section before it. The reader's rows are
+F8/G16 and G15 (~/.claude-scratch/pdfpane/outline-foreign/design.md rev
+3.1): a foreign entry has no row, the bar names nothing in its span, and
+the title memo's key follows the spans' pages, never their ends. The reader's rows are
 tests/test_renderer.py's TestOutlineTrust.
 
 Against the real viewer.py and the real MuPDF backend, behind `Counted` (a
@@ -184,11 +185,12 @@ try:
           named == [None] * 2 + ["Ch1"] * 12 + ["Ch2"] * 15 + [None] * 11,
           repr(named))
 
-    # ------------------------------------------------------------- F8
+    # --------------------------------------------------------- F8, G16
     # outline-foreign: M2's "Item two" (a /Page not in /Kids) has no row; the
-    # bar names "Item one" on pp.1-2 (his D3, "Skip it"). Revert:
-    # outlineForeign answers namedForeign only ("Item two" listed at "p. 1",
-    # named on pp.1-2).
+    # bar names "Item one" on p.1, nothing on p.2 (its span), "Item three"
+    # on p.3 (his D3, "Name nothing there"). Reverts: outlineForeign answers
+    # namedForeign only ("Item two" listed at "p. 1", named on pp.1-2); the
+    # walk prints the foreign entry as x (p.2 "Item one").
     view, v, backend = open_tab(CASES["M2_dest_not_in_tree"])
     told, shown = command(view)
     rows = [(label(i), annotation(i)) for i in shown[0]] if shown else []
@@ -196,8 +198,8 @@ try:
           rows == [("Item one", "p. 1"), ("Item three", "p. 3")],
           repr((told, rows)))
     named = [(bar_names(v, p) or (0, None))[1] for p in range(3)]
-    check("F8 ... and the bar keeps the section before it on pp.1-2",
-          named == ["Item one", "Item one", "Item three"], repr(named))
+    check("F8 ... and the bar names nothing in its span (p.2)",
+          named == ["Item one", None, "Item three"], repr(named))
 
     # ------------------------------------------------------------- ot7
     # A cut with a prefix: the prefix's rows, then the row that says so;
@@ -295,6 +297,21 @@ try:
     check("ot8 ... the same entries with other gaps: installed",
           changed and v.outline_gaps is cut and bar_names(v, 2) is None,
           repr((changed, v.outline_gaps)))
+
+    # ------------------------------------------------------------ G15
+    # The title memo's key follows the nameless spans' pages (outline-foreign
+    # rev 3.1, attack M6) and never their end y (T9). Revert: _titles_key
+    # without the spans (the keys with and without a span agree).
+    view, v, backend = open_tab(CASES["f10_deleted_inside"])
+    entries, gaps = REAL.outline(CASES["f10_deleted_inside"])
+    v._install_outline(list(entries), gaps)
+    spanned = v._titles_key()
+    v._install_outline(list(entries), gaps._replace(spans=(), span_ends=()))
+    plain = v._titles_key()
+    v._install_outline(list(entries), gaps._replace(span_ends=(7.0,)))
+    moved = v._titles_key()
+    check("G15 the title key: a span changes it, its end y does not",
+          spanned != plain and moved == spanned, repr((spanned, plain, moved)))
 
     # ------------------------------------------------------------ ot10
     view, v, backend = open_tab(CASES["G_first_cycle"])

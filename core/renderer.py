@@ -3968,8 +3968,8 @@ function stopwatch() {
 # resolveLink on the URI string (the note below _GEOMETRY_JS); titles have
 # [\r\n\t] folded, so no title can forge a line. Each item is one line,
 # `O <depth> <page> <k> <title>`: `k` is its kind -- i (an internal uri,
-# "#..."), x (another uri, or a destination on a page object outside the page
-# tree: outline-foreign), n (none) -- and t, or - for a title mutool has
+# "#..."), x (another uri), f (a destination on a page object outside the
+# page tree: outline-foreign), n (none) -- and t, or - for a title mutool has
 # not (the marker a lost object leaves: "n-", page -1, last), so a real
 # title "undefined" is never misread (outlines of damaged PDFs, B-1). Its
 # own try: a throw prints OUTLINE-FAILED ("OUTLINE-FAILED cycle" for
@@ -4049,8 +4049,9 @@ function rawDest(dict) {
 	return none(dest) ? null : dest;
 }
 /* Asked of a page-0 answer only: true foreign; false page 1 for sure; null
- * not readable. A null or missing target, or a page index other than 0 (a
- * real 1.0 or 2.0: mupdf answers page 0 for it), is foreign. */
+ * not readable (no destination array, an empty one, a throw). A null target
+ * (the array's first element), or a page index other than 0 (a real 1.0 or
+ * 2.0: mupdf answers page 0 for it), is foreign. */
 function foreignDest(d, dest) {
 	try {
 		if (dest.isString() || dest.isName())
@@ -4186,8 +4187,9 @@ function walkOutline(d, budget) {
 			if (typeof it.page === "number") dest = [it.page, "-", "-"];
 			else if (it.uri) dest = destOf(d, it.uri, nPages, outlineForeign);
 			/* A foreign destination (dest[3]) names no page of this document:
-			 * an x item, skipped like a GoToR (his D3, "Skip it"). */
-			var kind = dest[3] ? "x" : isInternal(it.uri) ? "i" : (it.uri ? "x" : "n");
+			 * kind f -- no row, and a nameless span (_read_outline rule 3b;
+			 * his D3, "Name nothing there"). */
+			var kind = dest[3] ? "f" : isInternal(it.uri) ? "i" : (it.uri ? "x" : "n");
 			var titled = (it.title === undefined || it.title === null) ? "-" : "t";
 			print("O " + depth + " " + dest[0] + " " + kind + titled + " " + dest[1] + " " + dest[2] + " " +
 			      String(it.title).replace(/[\r\n\t]+/g, " "));
@@ -6506,7 +6508,7 @@ def _outline_marker(line):
 
 class OutlineGaps(collections.namedtuple(
         "OutlineGaps", "cut_from holes why prefix_items printed index "
-        "hole_ends")):
+        "hole_ends spans span_ends")):
     """Where an outline's entries cannot name the section (outlines of
     damaged PDFs, B-2), and how to read the rest:
 
@@ -6528,12 +6530,16 @@ class OutlineGaps(collections.namedtuple(
       * hole_ends -- per hole, the ykey on page `to` of the kept entry that
         closes it (None for an open end): a hole holds up to that POINT, so
         a reading line on the closing page above the closing entry stays
-        withheld (§4.3).
+        withheld (§4.3);
+      * spans, span_ends -- the nameless spans of entries to a page object
+        outside the page tree (outline-foreign rev 3.1, rule 3b): (from,
+        to) pages and the end's ykey, as holes; the bar names nothing in
+        one, a page title only the headings that start on its page.
 
     Compared by value, so an unchanged read installs nothing new."""
 
 
-OutlineGaps.__new__.__defaults__ = ((),)
+OutlineGaps.__new__.__defaults__ = ((), (), ())
 
 
 def entry_ykey(entry):
@@ -6572,14 +6578,10 @@ NO_GAPS = clean_gaps([])
 _INF = float("inf")
 
 
-def withheld(gaps, page, y):
-    """Does the cut or a hole withhold the 1-based point (page, y)? The ONE
-    test for the bar's point and the page titles (§4.3; titles ask with
-    y = -inf, which makes a hole's closing page count as touched, §5.2)."""
-    if gaps.cut_from is not None and page >= gaps.cut_from:
-        return True
-    ends = gaps.hole_ends
-    for at, (start, end) in enumerate(gaps.holes):
+def _inside(ranges, ends, page, y):
+    """Is the 1-based point (page, y) inside one of `ranges` ((from, to)
+    pages, `to` None for the end) ending at its `ends` ykey on page `to`?"""
+    for at, (start, end) in enumerate(ranges):
         if page < start:
             continue
         if end is None:
@@ -6590,9 +6592,32 @@ def withheld(gaps, page, y):
     return False
 
 
+def gapped(gaps, page, y):
+    """Does the cut or a hole withhold the 1-based point (page, y)? The
+    titles' first test (§5.2: they ask with y = -inf, which makes a hole's
+    closing page count as touched)."""
+    if gaps.cut_from is not None and page >= gaps.cut_from:
+        return True
+    return _inside(gaps.holes, gaps.hole_ends, page, y)
+
+
+def in_span(gaps, page, y):
+    """Is the 1-based point (page, y) in a foreign entry's nameless span
+    (outline-foreign rule 3b)?"""
+    return _inside(gaps.spans, gaps.span_ends, page, y)
+
+
+def withheld(gaps, page, y):
+    """Does the cut, a hole or a nameless span withhold the 1-based point
+    (page, y)? The bar's test (§4.3). The page titles ask gapped() first
+    and in_span() only for their fallback (page_title_heading)."""
+    return gapped(gaps, page, y) or in_span(gaps, page, y)
+
+
 def section_index(gaps, page, y=_INF, first=False):
     """The position of the entry naming the 1-based point (page, y), or None
-    (design rev 2.1 §4.2): withheld by the cut or a hole, none; else the
+    (design rev 2.1 §4.2): withheld by the cut, a hole or a nameless span
+    (outline-foreign), none; else the
     last index slot at or above the point -- its `best`, the outline-last
     entry of that slot's page at or above the point. A bisect: the status
     line asks eight times a second. y = inf: the page as a whole (today's
@@ -6626,8 +6651,10 @@ def page_title_heading(entries, gaps, page):
     it -- the one with the smallest (depth, outline position) and the number
     of the others; none starting -- the section continuing from before, 0.
     No y is read: titles depend on (depth, title, page) and the page-level
-    gaps only."""
-    if withheld(gaps, page, -_INF):
+    gaps only. A page in a nameless span (outline-foreign rule 3b) names
+    the headings that start on it; with none, its number alone, never the
+    section continuing."""
+    if gapped(gaps, page, -_INF):
         return None, 0
     index = gaps.index
     lo = bisect.bisect_left(index, (page,))
@@ -6636,6 +6663,8 @@ def page_title_heading(entries, gaps, page):
     if starting:
         head = min(starting, key=lambda at: (entries[at][0], at))
         return entries[head], len(starting) - 1
+    if in_span(gaps, page, -_INF):
+        return None, 0
     return (entries[index[lo - 1][3]] if lo and index[lo - 1][3] < len(entries)
             else None), 0
 
@@ -6673,10 +6702,20 @@ def _read_outline(lines):
          OUTLINE order, never the largest page), or from page 1;
       2. a title-less item that is not last: kept with title "" when it
          has a page, else a hole (4);
-      3. an x item (GoToR, Launch, a URI, and since outline-foreign an
-         entry whose destination is a page object outside the page tree,
-         his D3 "Skip it") is skipped whatever its page: it names no page of
-         this document;
+      3. an x item (GoToR, Launch, a URI) is skipped whatever its page: it
+         names no page of this document;
+     3b. an f item -- a destination on a page object outside the page tree
+         (outline-foreign; named or explicit): no entry, and a nameless span
+         (his D3, "Name nothing there"). Its outline neighbours are the kept
+         entries before and after it (outline order, any depth), L and U.
+         In page order (L at or before U) the span runs from the top of the
+         page after L's page up to U's point: the foreign entry's first page
+         is not in the document, so nothing on L's page or before is its
+         section. Out of page order (L after U) it starts after the nearest
+         earlier kept entry at or before U (page 1's top if none) and ends
+         at L's point. No U: to the end; no L: from page 1. One span per
+         distinct (from, to, end); f items between the same two kept
+         entries share it;
       4. a hole -- page -1, kind i or n: its start is unknown somewhere
          between the kept entries before and after it, [min, max) of
          their pages (to the end with none after); it holds on the closing
@@ -6713,8 +6752,21 @@ def _read_outline(lines):
     walked = rows[:-1] if cut else rows
     entries, holes, ends, pending, page1 = [], [], [], [], set()
     last = None                 # the last kept entry's (page, ykey)
+    # Rule 3b: `foreign`, an f item waits for its after-neighbour; `below`,
+    # the kept points so far that no later kept point is at or before, in
+    # outline order and so ascending: below[-1] is L, and the nearest
+    # earlier kept point at or before U is a bisect.
+    spans, foreign, below = [], False, []
+
+    def span(first, end, end_y):
+        if (end is None or first <= end) and (first, end, end_y) not in spans:
+            spans.append((first, end, end_y))
+
     for depth, page, kind, title, spot in walked:
         if kind[0] == "x":
+            continue
+        if kind[0] == "f":
+            foreign = True
             continue
         if page < 0:
             pending.append(last if last is not None else (1, 0.0))
@@ -6731,15 +6783,30 @@ def _read_outline(lines):
                 holes.append((low[0], high[0]))
                 ends.append(high[1])
             pending = []
+            if foreign:
+                if not below or below[-1] <= point:
+                    start, end = (below[-1] if below else None), point
+                else:
+                    at = bisect.bisect_right(below, point)
+                    start, end = (below[at - 1] if at else None), below[-1]
+                span(start[0] + 1 if start is not None else 1, end[0], end[1])
+                foreign = False
+            while below and below[-1] >= point:
+                below.pop()
+            below.append(point)
             last = point
         entries.append(entry)
     for start in pending:
         holes.append((start[0], None))
         ends.append(None)
+    if foreign:
+        span(last[0] + 1 if last is not None else 1, None, None)
     return entries, OutlineGaps(
         (last[0] if last is not None else 1) if cut else None, tuple(holes),
         "breaks" if cut else None, bool(walked), bool(rows),
-        outline_index(entries, page1), tuple(ends))
+        outline_index(entries, page1), tuple(ends),
+        tuple((first, end) for first, end, _y in spans),
+        tuple(end_y for _f, _e, end_y in spans))
 
 
 # A save's report, as the runner's grace reads it (R2-1 R-C): SAVING and

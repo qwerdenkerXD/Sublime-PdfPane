@@ -7308,8 +7308,8 @@ _OUTLINE_READS = {
     'K5_action_stale': (['Item one', 'Item two', 'Item three'], None, (), None),
     # outline-foreign: an entry whose explicit destination is a page object
     # outside the page tree (M2, q18, q19), a dangling reference (q05) or a
-    # lost page object mupdf cannot place (L1) is skipped like an x item
-    # (his D3, "Skip it"): no row, no hole.
+    # lost page object mupdf cannot place (L1) has no row and no hole -- a
+    # nameless span instead (rule 3b; his D3, "Name nothing there").
     'L1_page2_lost': (['Item one', 'Item three'], None, (), None),
     'L2_page2_stale': (['Item one', 'Item two', 'Item three'], None, (), None),
     'M1_uri_item': (['Item one', 'Item three'], None, (), None),
@@ -7332,6 +7332,15 @@ _OUTLINE_READS = {
     'f7_real_target': (['one', 'two', 'four', 'five'], None, (), None),
     'f8_real_zero': (['Item one', 'Item two', 'Item three'], None, (), None),
     'f9_deleted_page': (['Item one', 'Item three'], None, (), None),
+    'f10_deleted_inside': (['Ch1', 'Ch3', 'Ch4'], None, (), None),
+    'f11_same_page': (['Ch1', 'Ch3', 'Ch4'], None, (), None),
+    'f12_out_of_order': (['Late', 'Early'], None, (), None),
+    'f13_two_in_a_row': (['Ch1', 'Ch4'], None, (), None),
+    'f14_foreign_parent': (['Ch1', 'c1', 'c2'], None, (), None),
+    'f15_first_foreign': (['Ch2', 'Ch3'], None, (), None),
+    'f16_last_foreign': (['Ch1', 'Ch2'], None, (), None),
+    'f17_titles': (['Ch1', 'Ch3', '3.1'], None, (), None),
+    'f18_named_deleted': (['Ch1', 'Ch3', 'Ch4'], None, (), None),
     'b1_lost_depth2': (['Ch1', '1.1'], 3, (), 'breaks'),
     'b2_hole_depth2': (['Ch1', '1.1', '1.1.2', '1.2', 'Ch2'], None, ((3, 7),), None),
     'b3_hole_parent_children': (['Ch1', 'Ch2', 'Ch3', 'Ch4'], None, ((1, 10),), None),
@@ -7406,10 +7415,10 @@ class TestOutlineTrust(unittest.TestCase):
         no gaps on the healthy ones; "" for a title mutool has not (D, E*);
         a cut at the last kept page in outline order (B, I*, J, O*, b1, b5,
         b8, c1); holes (K1, K4, M3, M4); "loops" (F, F2, G); x items skipped
-        at any page (q11, q13, q14, q21, q23), and so are entries to a page
-        object outside the page tree (M2, q05, q18, q19, L1, f2-f9:
-        outline-foreign, his D3); q12 and q22 internal (file://#page=N,
-        precise jumps J9)."""
+        at any page (q11, q13, q14, q21, q23); entries to a page object
+        outside the page tree have no row and no hole, a span instead (M2,
+        q05, q18, q19, L1, f2-f17: outline-foreign rule 3b); q12 and q22
+        internal (file://#page=N, precise jumps J9)."""
         self.assertEqual(sorted(self.cases), sorted(_OUTLINE_READS))
         repaired = []
         for name, path in sorted(self.cases.items()):
@@ -7435,12 +7444,13 @@ class TestOutlineTrust(unittest.TestCase):
                                     "N1_prerepaired_hdr",
                                     "N2_prerepaired_nametree_lost",
                                     "f3_slow_foreign", "f4_slow_links"])
-        # q05's MID (a dangling 99 0 R) is skipped: pp.2-3 keep "two"
-        # (outline-foreign F1b; was: kept at "p. 1", out of the index).
+        # q05's MID (a dangling 99 0 R) has no row, and p.3 -- the page after
+        # "two"'s, up to "four" -- names nothing (outline-foreign F1b, rule
+        # 3b; was: kept at "p. 1", out of the index).
         entries, gaps = MUPDF.outline(self.cases["q05_dest_dangling_ref"])
         self.assertNotIn("MID", [t for _d, t, _p, _s in entries])
         self.assertEqual(_sections(entries, gaps, 5),
-                         ["one", "two", "two", "four", "five"])
+                         ["one", "two", None, "four", "five"])
 
     def test_ot1r_his_rotated_and_large(self):
         """ot1r: rotated-and-large (his fixture, 338 pages, 150 entries out

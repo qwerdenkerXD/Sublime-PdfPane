@@ -43,6 +43,16 @@ def by_title(entries):
     return {entry[1]: entry for entry in entries}
 
 
+JUMPDEL = os.path.join(HERE, "fixtures", "jumpdel.pdf")
+
+
+def bar(entries, gaps, page, y):
+    """The bar's name at the 1-based point (page, y), through its own path
+    (section_index with first=True, as Viewer.bar_section_index asks)."""
+    at = R.section_index(gaps, page, y, first=True)
+    return entries[at][1] if at is not None else None
+
+
 @unittest.skipIf(LOCAL is None, "no mutool")
 class TestTheReads(unittest.TestCase):
 
@@ -177,14 +187,18 @@ class TestTheReads(unittest.TestCase):
                 (3, 0, True)])
 
     def test_j8c_foreign_page_objects_in_the_outline(self):
-        """J8c (outline-foreign F12): foreign.pdf's outline: the named and the
-        explicit foreign items are skipped (his D3, "Skip it": no row, no
-        hole); the named page-0 item keeps its spot; the explicit page-0 item,
-        read raw and found to be page 1, gets its spot back (precise jumps'
-        stopgap retired); the explicit page-2 item keeps its spot. Reverts:
-        outlineForeign answers namedForeign only (the explicit foreign item
-        is listed at p.1 again, without a spot); destOf reads false like
-        null (the page-0 item loses its spot)."""
+        """J8c (outline-foreign F12, G14): foreign.pdf's outline: the named
+        and the explicit foreign items have no row and no hole; the named
+        page-0 item keeps its spot; the explicit page-0 item, read raw and
+        found to be page 1, gets its spot back (precise jumps' stopgap
+        retired); the explicit page-2 item keeps its spot. The spans (his
+        D3, "Name nothing there"): the named foreign item comes first (no L)
+        and the explicit one lies between o-named-page0 (y 292) and
+        o-explicit-page0 (y 192), out of page order: both start at page 1
+        and end at y 292 -- one span. Reverts: outlineForeign answers
+        namedForeign only (the explicit foreign item is listed at p.1 again,
+        without a spot); destOf reads false like null (the page-0 item loses
+        its spot); G14 the walk prints the foreign items as x (no span)."""
         for backend in self.each():
             entries, gaps = backend.outline(self.cases["foreign"])
             self.assertEqual(entries, [
@@ -192,9 +206,10 @@ class TestTheReads(unittest.TestCase):
                 (0, "o-explicit-page0", 1, (72.0, 192.0)),
                 (0, "o-explicit-page2", 3, (72.0, 192.0))])
             self.assertEqual(gaps.holes, ())
+            self.assertEqual((gaps.spans, gaps.span_ends), (((1, 1),), (292.0,)))
 
     def test_j8d_the_outline_named_check(self):
-        """J8c's named half: the named foreign item is skipped, not page 1.
+        """J8c's named half: the named foreign item has no row, not page 1.
         Revert: the walk's foreign() answers False."""
         for backend in self.each():
             entries, _gaps = backend.outline(self.cases["foreign"])
@@ -427,10 +442,11 @@ doc.loadOutline = function () {
 
 @unittest.skipIf(LOCAL is None, "no mutool")
 class TestForeignOutline(unittest.TestCase):
-    """outline-foreign: an outline entry whose destination mupdf resolves to
-    page 1 is checked against its raw destination; a page object outside
-    the page tree (or a null, or a page index other than 0) is skipped like
-    an x item (his D3, "Skip it")."""
+    """outline-foreign (design rev 3.1): an outline entry whose destination
+    mupdf resolves to page 1 is checked against its raw destination; a page
+    object outside the page tree (or a null, or a page index other than 0)
+    has no row and a nameless span (his D3, "Name nothing there"): the bar
+    names nothing in it, a page title only the headings starting on it."""
 
     @classmethod
     def setUpClass(cls):
@@ -457,27 +473,31 @@ class TestForeignOutline(unittest.TestCase):
         catalog), q05 (a dangling 99 0 R), L1 (a lost page object), f2 (a
         foreign /Page with its own orphan /Parent), f5 (all three foreign),
         f6 ([null ...]), f7 ([1.0 ...]), f9 (a deleted page that kept
-        /Parent 2 0 R): no row, no hole, on both mutools. Revert:
+        /Parent 2 0 R): no row, no hole, and the span from the page after
+        the entry before it to the entry after it, on both mutools. Revert:
         outlineForeign answers namedForeign only (M2 lists "Item two" at
-        p.1 again; f6 and f7 too under their own reverts: foreignDest without
+        p.1 again; f6 and f7 under their own reverts: foreignDest without
         none(target) / with isNumber -> false)."""
+        one_three = ((2, 3),)
+        three_four = ((3, 4),)
         want = {
-            "M2_dest_not_in_tree": [("Item one", 1), ("Item three", 3)],
-            "L1_page2_lost": [("Item one", 1), ("Item three", 3)],
-            "q05_dest_dangling_ref": [("one", 1), ("two", 2), ("four", 4), ("five", 5)],
-            "q18_dest_to_pages_node": [("one", 1), ("two", 2), ("four", 4), ("five", 5)],
-            "q19_dest_to_catalog": [("one", 1), ("two", 2), ("four", 4), ("five", 5)],
-            "f2_orphan_parent": [("Item one", 1), ("Item three", 3)],
-            "f5_all_foreign": [],
-            "f6_null_target": [("one", 1), ("two", 2), ("four", 4), ("five", 5)],
-            "f7_real_target": [("one", 1), ("two", 2), ("four", 4), ("five", 5)],
-            "f9_deleted_page": [("Item one", 1), ("Item three", 3)],
+            "M2_dest_not_in_tree": ([("Item one", 1), ("Item three", 3)], one_three),
+            "L1_page2_lost": ([("Item one", 1), ("Item three", 3)], one_three),
+            "q05_dest_dangling_ref": ([("one", 1), ("two", 2), ("four", 4), ("five", 5)], three_four),
+            "q18_dest_to_pages_node": ([("one", 1), ("two", 2), ("four", 4), ("five", 5)], three_four),
+            "q19_dest_to_catalog": ([("one", 1), ("two", 2), ("four", 4), ("five", 5)], three_four),
+            "f2_orphan_parent": ([("Item one", 1), ("Item three", 3)], one_three),
+            "f5_all_foreign": ([], ((1, None),)),
+            "f6_null_target": ([("one", 1), ("two", 2), ("four", 4), ("five", 5)], three_four),
+            "f7_real_target": ([("one", 1), ("two", 2), ("four", 4), ("five", 5)], three_four),
+            "f9_deleted_page": ([("Item one", 1), ("Item three", 3)], one_three),
         }
         for backend in self.each():
-            for name, rows in sorted(want.items()):
+            for name, (rows, spans) in sorted(want.items()):
                 entries, gaps = self.read(backend, name)
                 self.assertEqual([(t, p) for _d, t, p, _s in entries], rows, name)
                 self.assertEqual(gaps.holes, (), name)
+                self.assertEqual(gaps.spans, spans, name)
                 self.assertTrue(gaps.printed, name)
 
     def test_f2_a_real_page1_entry_keeps_its_spot(self):
@@ -495,12 +515,18 @@ class TestForeignOutline(unittest.TestCase):
         """F3, F4: f2 (a mapped tree: findPageNumber -1) and f3 (page 3's
         object lost: mupdf's slow lookup answers 0 for the foreign page
         object, and page 3's lost object reads foreign too, declared
-        X-OF-UNPLACED): only "Item one" is listed. Revert: foreignDest
+        X-OF-UNPLACED): only "Item one" is listed, and pp.2-3 name nothing
+        (one span from p.2 to the end; f4 the same). Revert: foreignDest
         without the first-page check (f3 lists "Item two" at p.1)."""
         for backend in self.each():
-            entries, _gaps = self.read(backend, "f3_slow_foreign")
-            self.assertEqual([(t, p) for _d, t, p, _s in entries],
-                             [("Item one", 1)])
+            for name in ("f3_slow_foreign", "f4_slow_links"):
+                entries, gaps = self.read(backend, name)
+                self.assertEqual([(t, p) for _d, t, p, _s in entries],
+                                 [("Item one", 1)], name)
+                self.assertEqual(gaps.spans, ((2, None),), name)
+                self.assertEqual([bar(entries, gaps, p, 150.0) for p in (1, 2, 3)],
+                                 ["Item one", None, None], name)
+                self.assertEqual(R.page_title_heading(entries, gaps, 2), (None, 0))
 
     def test_f5_links_in_an_unmappable_tree(self):
         """F5: f4's links (the tree unmappable): to the foreign page, to the
@@ -532,19 +558,141 @@ class TestForeignOutline(unittest.TestCase):
                     self.assertIn(renamed, by_title(entries))
                     self.assertEqual(by_title(entries)[renamed][2:], (1, None))
 
-    def test_f9_the_bar_after_a_skip(self):
-        """F9's reader half (D3): f9's deleted page -- "Item one" p.1, the
-        deleted "Item two", "Item three" p.3: pp.1-2 name "Item one" (the
-        section before it), p.3 "Item three"; page 2's title is the section
-        continuing. Revert: the walk prints the foreign entry as a hole
-        (kind i, page -1): pp.1-2 name nothing."""
+    def bars(self, backend, name, pages, y):
+        entries, gaps = self.read(backend, name)
+        return [bar(entries, gaps, p, y) for p in pages]
+
+    def titles(self, backend, name, pages):
+        entries, gaps = self.read(backend, name)
+        out = []
+        for p in pages:
+            head, more = R.page_title_heading(entries, gaps, p)
+            out.append((head[1] if head else None, more))
+        return out
+
+    def test_g1_g3_a_deleted_section_start(self):
+        """G1-G3 (his example, review A): f10 -- Ch1 p.1 at y 100, Ch2's page
+        deleted, Ch3 p.3 at y 100, Ch4 p.4: the bar names "Ch1" on p.1 below
+        Ch1 too (G2), nothing on p.2, nothing on p.3 above Ch3 and "Ch3" from
+        it on (G3); titles p.1 "Ch1", p.2 its number, p.3 "Ch3". Reverts: G1
+        the walk prints the foreign entry as x (rev 2's skip: p.2 "Ch1");
+        G2 the span starts at L's page (p.1 below Ch1 names nothing); G3 the
+        span ends at U's page top (above Ch3 names "Ch1")."""
         for backend in self.each():
-            entries, gaps = self.read(backend, "f9_deleted_page")
-            names = [(R.section_of(entries, gaps, p) or (0, None))[1]
-                     for p in (1, 2, 3)]
-            self.assertEqual(names, ["Item one", "Item one", "Item three"])
-            self.assertEqual(R.page_title_heading(entries, gaps, 2)[0][1],
-                             "Item one")
+            name = "f10_deleted_inside"
+            self.assertEqual(self.bars(backend, name, (1, 2, 3), 150.0),
+                             ["Ch1", None, "Ch3"])
+            self.assertEqual(self.bars(backend, name, (3,), 50.0), [None])
+            self.assertEqual(self.titles(backend, name, (1, 2, 3)),
+                             [("Ch1", 0), (None, 0), ("Ch3", 0)])
+
+    def test_g4_u_on_ls_page_is_no_span(self):
+        """G4: f11 -- Ch1 p.1 y 100, a deleted Ch2, Ch3 p.1 y 200: no span;
+        p.1 at y 150 names "Ch1", at 250 "Ch3", p.2 "Ch3". Revert: the span
+        starts at L's page and the emptiness test goes (p.1 between Ch1 and
+        Ch3 names nothing)."""
+        for backend in self.each():
+            entries, gaps = self.read(backend, "f11_same_page")
+            self.assertEqual(gaps.spans, ())
+            self.assertEqual([bar(entries, gaps, 1, 150.0), bar(entries, gaps, 1, 250.0),
+                              bar(entries, gaps, 2, 150.0)], ["Ch1", "Ch3", "Ch3"])
+
+    def test_g5_out_of_page_order(self):
+        """G5 (attack T2): f12 -- Late p.5 y 100, a deleted entry, Early p.2
+        y 200: L lies after U, so the span starts after the nearest earlier
+        kept entry at or before U (none: p.1) and ends at L: pp.1-4 and p.5
+        above Late name nothing, p.2's title keeps "Early". And the real
+        file: jumpdel.pdf (tests/fixtures/jumpdel.tex: pdflatex twice, then
+        mutool 1.23.10 `PDFDocument.deletePage(3)` + an incremental save --
+        the bookmark package's jump to the appendix placed in Ch1, Ch2's
+        first page deleted): pp.2-5 name nothing (was "Ch1" on the Ch2
+        leftover, false), titles pp.2-4 their number, p.5 "Ch3". Revert:
+        min/max of L and U (rev 3): f12 p.2 below Early names "Early",
+        jumpdel p.4 "Ch1"."""
+        for backend in self.each():
+            self.assertEqual(self.bars(backend, "f12_out_of_order", (1, 2, 3, 4), 250.0),
+                             [None] * 4)
+            self.assertEqual(self.bars(backend, "f12_out_of_order", (5,), 50.0), [None])
+            self.assertEqual(self.titles(backend, "f12_out_of_order", (2,)), [("Early", 0)])
+            entries, gaps = backend.outline(JUMPDEL)
+            self.assertEqual([bar(entries, gaps, p, 400.0) for p in (1, 2, 3, 4, 5)],
+                             ["Ch1", None, None, None, None])
+            self.assertEqual([(R.page_title_heading(entries, gaps, p)[0] or (0, None))[1]
+                              for p in (2, 3, 4, 5)], [None, None, None, "Ch3"])
+
+    def test_g6_several_in_a_row_one_span(self):
+        """G6 (attack M1): f13 -- Ch1 p.1, two deleted entries, Ch4 p.4 y 100:
+        ONE span (2, 4), pp.2-3 nothing. Revert: no dedupe (a span per
+        foreign entry: two)."""
+        for backend in self.each():
+            entries, gaps = self.read(backend, "f13_two_in_a_row")
+            self.assertEqual(gaps.spans, ((2, 4),))
+            self.assertEqual([bar(entries, gaps, p, 150.0) for p in (1, 2, 3, 4)],
+                             ["Ch1", None, None, "Ch4"])
+
+    def test_g7_a_foreign_parent(self):
+        """G7: f14 -- Ch1 p.1, a deleted "Part" with kept children c1 p.3
+        y 100 and c2 p.4: U is c1, so p.3 below c1 names "c1". Revert: a span
+        closes only at an entry at the foreign entry's depth or shallower
+        (p.3 below c1 names nothing)."""
+        for backend in self.each():
+            self.assertEqual(self.bars(backend, "f14_foreign_parent", (2, 3, 4), 150.0),
+                             [None, "c1", "c2"])
+
+    def test_g8_the_first_entry_foreign(self):
+        """G8, through the bar's first-entry path (section_index first=True,
+        as bar_section_index asks): f15 -- a deleted first entry, Ch2 p.3
+        y 100: pp.1-2 and p.3 above Ch2 name nothing. Revert: no span
+        without L (p.3 above Ch2 names "Ch2", the first entry)."""
+        for backend in self.each():
+            self.assertEqual(self.bars(backend, "f15_first_foreign", (1, 2, 3), 50.0),
+                             [None, None, None])
+            self.assertEqual(self.bars(backend, "f15_first_foreign", (3,), 150.0), ["Ch2"])
+
+    def test_g9_the_last_entry_foreign(self):
+        """G9: f16 -- Ch1 p.1, Ch2 p.2 y 100, a deleted last entry: p.2 below
+        Ch2 "Ch2", pp.3-4 nothing, titles pp.3-4 their number. Revert: no
+        span without U (pp.3-4 "Ch2")."""
+        for backend in self.each():
+            self.assertEqual(self.bars(backend, "f16_last_foreign", (2, 3, 4), 150.0),
+                             ["Ch2", None, None])
+            self.assertEqual(self.titles(backend, "f16_last_foreign", (3, 4)),
+                             [(None, 0), (None, 0)])
+
+    def test_g11_titles_in_a_span(self):
+        """G11: f17 -- Ch1 p.1, a deleted entry, Ch3 p.3 y 100 and 3.1 p.3
+        y 200: p.3's title "Ch3" (+1) though p.3 is in the span above Ch3;
+        p.2 its number. Revert: titles treat spans as holes (p.3 its
+        number)."""
+        for backend in self.each():
+            self.assertEqual(self.titles(backend, "f17_titles", (2, 3)),
+                             [(None, 0), ("Ch3", 1)])
+
+    def test_g12_a_lost_page_object(self):
+        """G12 (X-OF-UNPLACED's outline half): L1 -- p.1 "Item one", p.2
+        nothing (bar and title), p.3 "Item three". Revert: G1's (p.2 "Item
+        one")."""
+        for backend in self.each():
+            self.assertEqual(self.bars(backend, "L1_page2_lost", (1, 2, 3), 150.0),
+                             ["Item one", None, "Item three"])
+            self.assertEqual(self.titles(backend, "L1_page2_lost", (2,)), [(None, 0)])
+
+    def test_g14_a_named_destination_to_a_deleted_page(self):
+        """G14 (my call: named foreign entries follow the rule): f18 -- Ch1
+        p.1 y 100, Ch2 by a NAMED destination (a catalog /Dests) to a
+        deleted page, Ch3 p.3 y 100: Ch2 has no row, p.2 names nothing.
+        Revert: the walk prints a named foreign entry as x (p.2 "Ch1")."""
+        for backend in self.each():
+            entries, gaps = self.read(backend, "f18_named_deleted")
+            self.assertEqual([t for _d, t, _p, _s in entries], ["Ch1", "Ch3", "Ch4"])
+            self.assertEqual([bar(entries, gaps, p, 150.0) for p in (1, 2, 3)],
+                             ["Ch1", None, "Ch3"])
+
+    def test_g13_links_take_no_span(self):
+        """G13: the span lives in the outline walk only: _LINKS_JS has no
+        walk and prints no kind (F5 and J8 pin the links themselves)."""
+        self.assertNotIn("walkOutline", R._LINKS_JS)
+        self.assertNotIn('"f"', R._LINKS_JS)
 
     def test_f10_the_cost_of_the_raw_check(self):
         """F10 (WSL mutool only: the Windows one reads a WSL temp folder over

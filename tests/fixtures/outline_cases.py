@@ -8,10 +8,10 @@ their generators (section/attack-2b-evidence/cases*.py, outline-trust/work/
 q/qcases*.py, ooo.py, tree.py): attack-2b's 40 (A ... O3), q01-q24 (one
 outline item's action or destination varied), r1-r6 (healthy outlines out of
 page order), b1-b8 (holes and cuts across depth), c1 (a cut after a forward
-entry), G4's two-defect case and outline-foreign's f1-f9 (destinations to
-page objects outside the page tree, odd page targets, real page-1 spots). "Lost" objects have their header broken
-("5 0 obX") with the xref still pointing at them, as SD-7 measured mutool
-repairs them.
+entry), G4's two-defect case and outline-foreign's f1-f17 (destinations to
+page objects outside the page tree, odd page targets, real page-1 spots,
+nameless spans). "Lost" objects have their header broken ("5 0 obX") with
+the xref still pointing at them, as SD-7 measured mutool repairs them.
 
     write_all(folder) -> {name: path}
 """
@@ -131,10 +131,11 @@ def flat(mid_action, n=5):
     return build(d)
 
 
-def tree_pdf(npages, spec):
+def tree_pdf(npages, spec, extra=None):
     """`npages` pages and a nested outline from [(depth, title, target)]:
     target a 1-based page, a raw action or destination, or None (none). A
-    title "!LOST..." has its object's header broken (as SD-7)."""
+    title "!LOST..." has its object's header broken (as SD-7). `extra`:
+    more objects, last (it may replace the catalog, 1)."""
     d, ks = pages(npages, first=1000)
     d[1] = "<< /Type /Catalog /Pages 2 0 R /Outlines 3 0 R >>"
     nodes = [(10 + i, dep, t, tg) for i, (dep, t, tg) in enumerate(spec)]
@@ -171,7 +172,23 @@ def tree_pdf(npages, spec):
     top = children[3]
     d[3] = "<< /Type /Outlines /First %d 0 R /Last %d 0 R /Count %d >>" \
         % (top[0], top[-1], len(top))
+    d.update(extra or {})
     return build(d, corrupt=corrupt)
+
+
+# outline-foreign rev 3.1's spans: page p of tree_pdf is object 999 + p; 999
+# is a page deleted under the outline (mupdf deletePage's shape: /Parent 2 0 R,
+# not in /Kids); _xyz(p, y) names the point y pt below page p's top (300 pt).
+DELETED = {999: "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 300] >>"}
+_GONE = "/Dest [999 0 R /Fit]"
+_NAMED = dict(DELETED)
+_NAMED.update({
+    1: "<< /Type /Catalog /Pages 2 0 R /Outlines 3 0 R /Dests 998 0 R >>",
+    998: "<< /gone [999 0 R /XYZ 0 200 null] >>"})
+
+
+def _xyz(page, y):
+    return "/Dest [%d 0 R /XYZ 0 %d null]" % (999 + page, 300 - y)
 
 
 def _cases():
@@ -353,10 +370,30 @@ def _cases():
                                       (0, "X", 1), (0, "Ch3", 20)])),
             # The review's F1: a web link, then a lost item, then entries
             # that point to pages -- never read.
+            ("f10_deleted_inside", (5, [(0, "Ch1", _xyz(1, 100)), (0, "Ch2", _GONE),
+                                        (0, "Ch3", _xyz(3, 100)), (0, "Ch4", 4)])),
+            ("f11_same_page", (3, [(0, "Ch1", _xyz(1, 100)), (0, "Ch2", _GONE),
+                                   (0, "Ch3", _xyz(1, 200)), (0, "Ch4", 3)])),
+            ("f12_out_of_order", (6, [(0, "Late", _xyz(5, 100)), (0, "F", _GONE),
+                                      (0, "Early", _xyz(2, 200))])),
+            ("f13_two_in_a_row", (5, [(0, "Ch1", _xyz(1, 100)), (0, "F1", _GONE),
+                                      (0, "F2", _GONE), (0, "Ch4", _xyz(4, 100))])),
+            ("f14_foreign_parent", (5, [(0, "Ch1", _xyz(1, 100)), (0, "Part", _GONE),
+                                        (1, "c1", _xyz(3, 100)), (1, "c2", 4)])),
+            ("f15_first_foreign", (5, [(0, "F", _GONE), (0, "Ch2", _xyz(3, 100)),
+                                       (0, "Ch3", 4)])),
+            ("f16_last_foreign", (4, [(0, "Ch1", _xyz(1, 100)), (0, "Ch2", _xyz(2, 100)),
+                                      (0, "F", _GONE)])),
+            ("f17_titles", (4, [(0, "Ch1", _xyz(1, 100)), (0, "F", _GONE),
+                                (0, "Ch3", _xyz(3, 100)), (1, "3.1", _xyz(3, 200))])),
+            # A NAMED destination (a PDF 1.1 catalog /Dests) to the deleted page.
+            ("f18_named_deleted", (5, [(0, "Ch1", _xyz(1, 100)), (0, "Ch2", "/Dest /gone"),
+                                       (0, "Ch3", _xyz(3, 100)), (0, "Ch4", 4)])),
             ("xcut_web_then_break", (3, [
                 (0, "Web", "/A << /S /URI /URI (http://x.invalid/) >>"),
                 (0, "!LOSTCh1", 2), (0, "Ch2", 3)]))):
-        c[name] = tree_pdf(n, spec)
+        c[name] = tree_pdf(n, spec, _NAMED if name == "f18_named_deleted"
+                           else DELETED if name.startswith("f") else None)
     return c
 
 

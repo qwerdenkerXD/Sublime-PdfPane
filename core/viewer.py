@@ -10548,17 +10548,20 @@ class Viewer:
 
     def _titles_key(self):
         """What the page titles read of the installed outline (precise
-        jumps §5.3): each entry's (depth, title, page), the cut and the
-        holes' pages -- never a y, so a recompile that only moved headings
-        inside their pages keeps every title memo (T9). Built once per
-        installed pair."""
+        jumps §5.3): each entry's (depth, title, page), the cut, the holes'
+        pages and the nameless spans' pages (outline-foreign: a span's
+        closing page always has its closing entry starting on it, so its
+        end y never decides a title) -- never a y, so a recompile that only
+        moved headings inside their pages keeps every title memo (T9). Built
+        once per installed pair."""
         pair = self.outline_pair
         memo = self.__dict__.get("_titles_key_memo")
         if memo is not None and memo[0] is pair:
             return memo[1]
         entries, gaps = pair
         key = (tuple(tuple(entry[:3]) for entry in entries), gaps.cut_from,
-               gaps.holes, tuple(end is None for end in gaps.hole_ends))
+               gaps.holes, tuple(end is None for end in gaps.hole_ends),
+               gaps.spans)
         self._titles_key_memo = (pair, key)
         return key
 

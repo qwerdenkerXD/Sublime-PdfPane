@@ -1,0 +1,14 @@
+\documentclass{article}
+\usepackage[bookmarks=true]{hyperref}
+\usepackage{bookmark}
+\newcommand{\fill}[1]{\par #1 text. #1 text. #1 text.\par}
+\begin{document}
+\section{Ch1}\fill{Ch1}
+\bookmark[page=7,level=1]{Appendix (jump)}
+\newpage\fill{Ch1 page two}
+\newpage\fill{Ch1 page three}
+\newpage\section{Ch2}\fill{Ch2 first page}
+\newpage\fill{Ch2 continued}
+\newpage\section{Ch3}\fill{Ch3}
+\newpage\section{Appendix}\fill{Appendix}
+\end{document}
