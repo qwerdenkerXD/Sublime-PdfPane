@@ -8,7 +8,8 @@ their generators (section/attack-2b-evidence/cases*.py, outline-trust/work/
 q/qcases*.py, ooo.py, tree.py): attack-2b's 40 (A ... O3), q01-q24 (one
 outline item's action or destination varied), r1-r6 (healthy outlines out of
 page order), b1-b8 (holes and cuts across depth), c1 (a cut after a forward
-entry) and G4's two-defect case. "Lost" objects have their header broken
+entry), G4's two-defect case and outline-foreign's f1-f9 (destinations to
+page objects outside the page tree, odd page targets, real page-1 spots). "Lost" objects have their header broken
 ("5 0 obX") with the xref still pointing at them, as SD-7 measured mutool
 repairs them.
 
@@ -271,6 +272,39 @@ def _cases():
             ("q23_gotor_named", "/A << /S /GoToR /F (x.pdf) /D (chap2) >>"),
             ("q24_dest_int_neg", "/Dest [-1 /Fit]")):
         c[name] = flat(action)
+    # outline-foreign (~/.claude-scratch/pdfpane/outline-foreign/design.md):
+    # explicit destinations to page objects outside the page tree, beside real
+    # page-1 ones; f3/f4 in a tree mupdf cannot map (page 3's object lost).
+    orphan = {30: "<< /Type /Page /Parent 31 0 R /MediaBox [0 0 1 1] >>",
+              31: "<< /Type /Pages /Kids [30 0 R] /Count 1 >>"}
+    c["f1_page1_xyz"] = build(_replace(b, 4, "/Dest [20 0 R /Fit]",
+                                       "/Dest [20 0 R /XYZ 10 200 null]"))
+    d = _replace(b, 5, "/Dest [21 0 R /Fit]", "/Dest [30 0 R /Fit]")
+    d.update(orphan)
+    c["f2_orphan_parent"] = build(d)
+    c["f3_slow_foreign"] = build(d, corrupt={22})
+    d = dict(d)
+    d[20] = ("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 300] "
+             "/Annots [40 0 R 41 0 R 42 0 R 43 0 R] >>")
+    for k, target in enumerate(("30 0 R", "20 0 R", "null", "2.0")):
+        d[40 + k] = ("<< /Type /Annot /Subtype /Link /Rect [%d 10 %d 30] "
+                     "/Dest [%s /XYZ 0 200 null] >>"
+                     % (10 + 50 * k, 50 + 50 * k, target))
+    c["f4_slow_links"] = build(d, corrupt={22})
+    d = base3()
+    for n in (4, 5, 6):
+        d[n] = d[n].replace("/Dest [%d 0 R /Fit]" % (16 + n), "/Dest [30 0 R /Fit]")
+    d[30] = "<< /Type /Page /MediaBox [0 0 1 1] >>"
+    c["f5_all_foreign"] = build(d)
+    c["f6_null_target"] = flat("/Dest [null /Fit]")
+    c["f7_real_target"] = flat("/Dest [1.0 /XYZ 0 100 null]")
+    c["f8_real_zero"] = build(_replace(b, 4, "/Dest [20 0 R /Fit]",
+                                       "/Dest [0.0 /XYZ 10 200 null]"))
+    # A page deleted under an outline that kept it (mupdf's deletePage: the
+    # page keeps /Parent 2 0 R but left /Kids).
+    d = _replace(b, 5, "/Dest [21 0 R /Fit]", "/Dest [30 0 R /XYZ 0 200 null]")
+    d[30] = "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 300] >>"
+    c["f9_deleted_page"] = build(d)
     for name, (n, spec) in (
             ("r1_appendix_first", (60, [(0, "Appendix A", 50), (0, "Ch1", 3),
                                         (0, "Ch2", 15), (0, "Ch3", 30),
@@ -324,6 +358,39 @@ def _cases():
                 (0, "!LOSTCh1", 2), (0, "Ch2", 3)]))):
         c[name] = tree_pdf(n, spec)
     return c
+
+
+def big_explicit(path, pages, items, foreign):
+    """F10's fixture (outline-foreign): `pages` pages and a flat outline of
+    `items` explicit /XYZ entries -- to page objects outside the tree (each
+    with an orphan /Parent, as a merge leaves) when `foreign`, else to the
+    real pages 2.. (never page 1: no entry asks the raw check)."""
+    objs = {}
+    p0, f0 = 10, 10 + pages
+    orphan = f0 + pages
+    for i in range(pages):
+        objs[p0 + i] = "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>"
+        objs[f0 + i] = ("<< /Type /Page /Parent %d 0 R /MediaBox [0 0 612 792] >>"
+                        % orphan)
+    objs[orphan] = "<< /Type /Pages /Count %d /Kids [%s] >>" % (
+        pages, " ".join("%d 0 R" % (f0 + i) for i in range(pages)))
+    outl, first = orphan + 1, orphan + 2
+    for k in range(items):
+        target = f0 + k % pages if foreign else p0 + 1 + k % (pages - 1)
+        s = "<< /Title (Item %d) /Parent %d 0 R /Dest [%d 0 R /XYZ 72 %d null]" % (
+            k, outl, target, 700 - (k % 30) * 20)
+        if k:
+            s += " /Prev %d 0 R" % (first + k - 1)
+        if k < items - 1:
+            s += " /Next %d 0 R" % (first + k + 1)
+        objs[first + k] = s + " >>"
+    objs[outl] = "<< /Type /Outlines /First %d 0 R /Last %d 0 R /Count %d >>" % (
+        first, first + items - 1, items)
+    objs[1] = "<< /Type /Catalog /Pages 2 0 R /Outlines %d 0 R >>" % outl
+    objs[2] = "<< /Type /Pages /Count %d /Kids [%s] >>" % (
+        pages, " ".join("%d 0 R" % (p0 + i) for i in range(pages)))
+    with open(path, "wb") as fh:
+        fh.write(build(objs))
 
 
 def write_all(folder):

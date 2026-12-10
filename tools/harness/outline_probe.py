@@ -2,7 +2,9 @@
 pdfpane/outline-trust/design.md, 'Round 3 -- build spec', B-3/B-4): rows
 ot4 (the page-1 hole's panel row), ot7 (every panel sentence true), ot8
 (_install_outline's equality), ot10 (a cycle is not read again) and ot11
-(the index sorted once per installed outline). The reader's rows are
+(the index sorted once per installed outline). And outline-foreign's F7,
+F8 (~/.claude-scratch/pdfpane/outline-foreign/design.md §6): a foreign
+entry has no row, and the bar keeps the section before it. The reader's rows are
 tests/test_renderer.py's TestOutlineTrust.
 
 Against the real viewer.py and the real MuPDF backend, behind `Counted` (a
@@ -161,23 +163,41 @@ def annotation(item):
 
 try:
     # ------------------------------------------------------------- ot4
-    view, v, backend = open_tab(CASES["q05_dest_dangling_ref"])
+    # r3_titlepage_last: a real page-1 bookmark placed last (was q05, whose
+    # MID is now skipped: outline-foreign). Revert: rule 5 dropped -- the
+    # rows stay, the bar names "Title page" on pp.1-2 and "Ch3" on pp.30-40.
+    view, v, backend = open_tab(CASES["r3_titlepage_last"])
     told, shown = command(view)
     rows = [(label(i), annotation(i)) for i in shown[0]] if shown else []
     check("ot4 a page-1 hole keeps its panel row, \"p. 1\"",
-          rows == [("one", "p. 1"), ("two", "p. 2"), ("MID", "p. 1"),
-                   ("four", "p. 4"), ("five", "p. 5")], repr((told, rows)))
+          rows == [("Ch1", "p. 3"), ("Ch2", "p. 15"), ("Ch3", "p. 30"),
+                   ("Title page", "p. 1")], repr((told, rows)))
     if shown:
-        v.tab_place.goto(4, remember=False)
+        v.tab_place.goto(20, remember=False)
         sublime.drain()
-        shown[1][0](2)
+        shown[1][0](3)
         sublime.drain()
     check("ot4 ... and picking it goes to page 1",
           v.tab_place.current_page() == 0, repr(v.tab_place.current_page()))
-    check("ot4 ... while p.1 names \"one\", pp.2-3 nothing",
-          [(bar_names(v, p) or (0, None))[1] for p in range(5)]
-          == ["one", None, None, "four", "five"],
-          repr([bar_names(v, p) for p in range(5)]))
+    named = [(bar_names(v, p) or (0, None))[1] for p in range(40)]
+    check("ot4 ... while pp.1-2 and pp.30-40 name nothing",
+          named == [None] * 2 + ["Ch1"] * 12 + ["Ch2"] * 15 + [None] * 11,
+          repr(named))
+
+    # ------------------------------------------------------------- F8
+    # outline-foreign: M2's "Item two" (a /Page not in /Kids) has no row; the
+    # bar names "Item one" on pp.1-2 (his D3, "Skip it"). Revert:
+    # outlineForeign answers namedForeign only ("Item two" listed at "p. 1",
+    # named on pp.1-2).
+    view, v, backend = open_tab(CASES["M2_dest_not_in_tree"])
+    told, shown = command(view)
+    rows = [(label(i), annotation(i)) for i in shown[0]] if shown else []
+    check("F8 a foreign entry has no row",
+          rows == [("Item one", "p. 1"), ("Item three", "p. 3")],
+          repr((told, rows)))
+    named = [(bar_names(v, p) or (0, None))[1] for p in range(3)]
+    check("F8 ... and the bar keeps the section before it on pp.1-2",
+          named == ["Item one", "Item one", "Item three"], repr(named))
 
     # ------------------------------------------------------------- ot7
     # A cut with a prefix: the prefix's rows, then the row that says so;
@@ -212,6 +232,11 @@ try:
             ("I3_first_free", "PdfPane: the outline of I3_first_free.pdf could "
              "not be read -- it breaks off at its first entry"),
             ("K1_nametree_lost", "PdfPane: none of the outline's entries "
+             "points to a page in this PDF"),
+            # F7 (outline-foreign): every entry to a foreign page object.
+            # Revert: outlineForeign answers namedForeign only (three rows
+            # "p. 1").
+            ("f5_all_foreign", "PdfPane: none of the outline's entries "
              "points to a page in this PDF"),
             # The review's F1: what follows the break was never read.
             ("xcut_web_then_break", "PdfPane: the outline of "

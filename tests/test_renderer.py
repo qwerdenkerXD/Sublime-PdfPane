@@ -7306,10 +7306,14 @@ _OUTLINE_READS = {
     'K3_dest_indirect_stale': (['Item one', 'Item two', 'Item three'], None, (), None),
     'K4_dest_indirect_lost': (['Item one', 'Item three'], None, ((1, 3),), None),
     'K5_action_stale': (['Item one', 'Item two', 'Item three'], None, (), None),
-    'L1_page2_lost': (['Item one', 'Item two', 'Item three'], None, (), None),
+    # outline-foreign: an entry whose explicit destination is a page object
+    # outside the page tree (M2, q18, q19), a dangling reference (q05) or a
+    # lost page object mupdf cannot place (L1) is skipped like an x item
+    # (his D3, "Skip it"): no row, no hole.
+    'L1_page2_lost': (['Item one', 'Item three'], None, (), None),
     'L2_page2_stale': (['Item one', 'Item two', 'Item three'], None, (), None),
     'M1_uri_item': (['Item one', 'Item three'], None, (), None),
-    'M2_dest_not_in_tree': (['Item one', 'Item two', 'Item three'], None, (), None),
+    'M2_dest_not_in_tree': (['Item one', 'Item three'], None, (), None),
     'M3_dangling_named': (['Item one', 'Item three'], None, ((1, 3),), None),
     'M4_label_only': (['Item one', 'Item three'], None, ((1, 3),), None),
     'M5_no_title_no_dest': (['Item one', 'Item three'], None, ((1, 3),), None),
@@ -7319,6 +7323,15 @@ _OUTLINE_READS = {
     'O2_nested_first_lost': (['Ch1'], 1, (), 'breaks'),
     'O3_nested_last_child_lost': (['Ch1', '1.1'], 2, (), 'breaks'),
     'O_nested_break': (['Ch1', '1.1'], 2, (), 'breaks'),
+    'f1_page1_xyz': (['Item one', 'Item two', 'Item three'], None, (), None),
+    'f2_orphan_parent': (['Item one', 'Item three'], None, (), None),
+    'f3_slow_foreign': (['Item one'], None, (), None),
+    'f4_slow_links': (['Item one'], None, (), None),
+    'f5_all_foreign': ([], None, (), None),
+    'f6_null_target': (['one', 'two', 'four', 'five'], None, (), None),
+    'f7_real_target': (['one', 'two', 'four', 'five'], None, (), None),
+    'f8_real_zero': (['Item one', 'Item two', 'Item three'], None, (), None),
+    'f9_deleted_page': (['Item one', 'Item three'], None, (), None),
     'b1_lost_depth2': (['Ch1', '1.1'], 3, (), 'breaks'),
     'b2_hole_depth2': (['Ch1', '1.1', '1.1.2', '1.2', 'Ch2'], None, ((3, 7),), None),
     'b3_hole_parent_children': (['Ch1', 'Ch2', 'Ch3', 'Ch4'], None, ((1, 10),), None),
@@ -7333,7 +7346,7 @@ _OUTLINE_READS = {
     'q02_dest_emptyarr': (['one', 'two', 'four', 'five'], None, ((2, 4),), None),
     'q03_dest_null': (['one', 'two', 'four', 'five'], None, ((2, 4),), None),
     'q04_dest_number': (['one', 'two', 'four', 'five'], None, ((2, 4),), None),
-    'q05_dest_dangling_ref': (['one', 'two', 'MID', 'four', 'five'], None, ((2, 4),), None),
+    'q05_dest_dangling_ref': (['one', 'two', 'four', 'five'], None, (), None),
     'q06_dest_int_page_inrange': (['one', 'two', 'MID', 'four', 'five'], None, (), None),
     'q07_dest_int_page_out': None,
     'q08_named_next': (['one', 'two', 'four', 'five'], None, ((2, 4),), None),
@@ -7349,8 +7362,8 @@ _OUTLINE_READS = {
     'q15_uri_relative': (['one', 'two', 'four', 'five'], None, (), None),
     'q16_none': (['one', 'two', 'four', 'five'], None, ((2, 4),), None),
     'q17_js': (['one', 'two', 'four', 'five'], None, ((2, 4),), None),
-    'q18_dest_to_pages_node': (['one', 'two', 'MID', 'four', 'five'], None, ((2, 4),), None),
-    'q19_dest_to_catalog': (['one', 'two', 'MID', 'four', 'five'], None, ((2, 4),), None),
+    'q18_dest_to_pages_node': (['one', 'two', 'four', 'five'], None, (), None),
+    'q19_dest_to_catalog': (['one', 'two', 'four', 'five'], None, (), None),
     'q20_gotoe': (['one', 'two', 'four', 'five'], None, ((2, 4),), None),
     'q21_gotor_p40': (['one', 'two', 'four', 'five'], None, (), None),
     'q22_launch_uri_page': (['one', 'two', 'four', 'five'], None, ((2, 4),), None),
@@ -7392,9 +7405,11 @@ class TestOutlineTrust(unittest.TestCase):
         outline() and geometry_outline(), and the read its shape calls for:
         no gaps on the healthy ones; "" for a title mutool has not (D, E*);
         a cut at the last kept page in outline order (B, I*, J, O*, b1, b5,
-        b8, c1); holes (K1, K4, M3, M4, q05/q18/q19's MID [2, 4)); "loops"
-        (F, F2, G); x items skipped at any page (q11, q13, q14, q21, q23); q12 and q22
-        internal (file://#page=N, precise jumps J9)."""
+        b8, c1); holes (K1, K4, M3, M4); "loops" (F, F2, G); x items skipped
+        at any page (q11, q13, q14, q21, q23), and so are entries to a page
+        object outside the page tree (M2, q05, q18, q19, L1, f2-f9:
+        outline-foreign, his D3); q12 and q22 internal (file://#page=N,
+        precise jumps J9)."""
         self.assertEqual(sorted(self.cases), sorted(_OUTLINE_READS))
         repaired = []
         for name, path in sorted(self.cases.items()):
@@ -7418,11 +7433,14 @@ class TestOutlineTrust(unittest.TestCase):
                                   gaps.holes, gaps.why), want)
         self.assertEqual(repaired, ["L1_page2_lost", "L2_page2_stale",
                                     "N1_prerepaired_hdr",
-                                    "N2_prerepaired_nametree_lost"])
-        # q05's MID: kept (the panel lists it), out of the index, its hole.
+                                    "N2_prerepaired_nametree_lost",
+                                    "f3_slow_foreign", "f4_slow_links"])
+        # q05's MID (a dangling 99 0 R) is skipped: pp.2-3 keep "two"
+        # (outline-foreign F1b; was: kept at "p. 1", out of the index).
         entries, gaps = MUPDF.outline(self.cases["q05_dest_dangling_ref"])
-        self.assertEqual(entries[2], (0, "MID", 1, None))
-        self.assertNotIn(2, [slot[2] for slot in gaps.index])
+        self.assertNotIn("MID", [t for _d, t, _p, _s in entries])
+        self.assertEqual(_sections(entries, gaps, 5),
+                         ["one", "two", "two", "four", "five"])
 
     def test_ot1r_his_rotated_and_large(self):
         """ot1r: rotated-and-large (his fixture, 338 pages, 150 entries out
@@ -7471,14 +7489,19 @@ class TestOutlineTrust(unittest.TestCase):
                          [None, None, None, None, None, None, "B", "B"])
 
     def test_ot4_the_page1_hole(self):
-        """ot4: an entry resolved to page 1 after a later one is mutool's
-        fallback, or a page-1 bookmark placed late: kept, out of the index,
-        a hole between its neighbours. q05: p.1 "one", pp.2-3 none, p.4
-        "four". p1last (real pdflatex + bookmark, its walk's lines): 0
-        wrong, 5 blank against its true headings."""
-        entries, gaps = MUPDF.outline(self.cases["q05_dest_dangling_ref"])
-        self.assertEqual(_sections(entries, gaps, 5),
-                         ["one", None, None, "four", "five"])
+        """ot4: an entry resolved to page 1 after a later one -- a page-1
+        bookmark placed late, or one the raw check could not read -- is kept,
+        out of the index, a hole between its neighbours. r3_titlepage_last
+        (Ch1 p.3, Ch2 p.15, Ch3 p.30, "Title page" p.1 last): pp.1-2 and
+        pp.30-40 name nothing (was q05, whose MID is now skipped:
+        outline-foreign). p1last (real pdflatex + bookmark, its walk's
+        lines): 0 wrong, 5 blank against its true headings. Revert: rule 5
+        dropped -- pp.1-2 "Title page", pp.30-40 "Ch3"."""
+        entries, gaps = MUPDF.outline(self.cases["r3_titlepage_last"])
+        self.assertEqual(entries[3], (0, "Title page", 1, None))
+        self.assertEqual(_sections(entries, gaps, 40),
+                         [None] * 2 + ["Ch1"] * 12 + ["Ch2"] * 15
+                         + [None] * 11)
         entries, gaps = _read(["O 0 2 it - - One", "O 0 7 it - - Two",
                                "O 0 12 it - - Three", "O 0 17 it - - Notes",
                                "O 0 0 it - - Title page"])

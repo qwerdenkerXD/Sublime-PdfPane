@@ -4012,15 +4012,20 @@ WALK_SKIP_S = 3
 # past the end (file://#page=40 in 5 pages: 39, MEASURED) is -1.
 #
 # A destination whose page object is outside the page tree (pdfunite, every
-# link of the first document, MEASURED both mutools) resolves to page 0, and
-# for an explicit one mupdf writes "#page=1" into the URI itself, so only the
-# raw destination tells: foreignDest. `foreign(uri)` is the caller's check of
-# a page-0 answer; `explicitPage0Spot` false (the outline, which has no raw
-# item to check) keeps an explicit page-0 answer's page and drops its spot,
-# so a foreign one never lands precisely on page 1 (A7, the coordinator's
-# ruling; the outline's raw check is its own item). 1.23.10 and 1.28.5 both
-# return JS null from get() for a missing key: none() first (MEASURED, the
-# first probe threw on both).
+# link of the first document; a page deleted under an outline that kept it;
+# MEASURED both mutools) resolves to page 0, and for an explicit one mupdf
+# writes "#page=1" into the URI itself, so only the raw destination tells:
+# foreignDest. `foreign(uri)` is the caller's check of a page-0 answer: true
+# -- foreign, destOf answers -1 and marks it (its 4th element), so the walk
+# skips the entry (his D3, 2026-12-10: "Skip it"); false -- page 1 for sure,
+# with its spot; null -- not read: a named answer keeps its spot (as before),
+# an explicit one keeps page 1 and drops its spot, so an unread foreign one
+# never lands precisely on page 1 (A7). Page 1 for sure is a page index 0 or
+# the page tree's first page object: in a tree mupdf cannot map (a lost page
+# object) its slow lookup answers 0 for a page object outside the tree
+# (MEASURED, outline-foreign §2.3). 1.23.10 and 1.28.5 both return JS null
+# from get() for a missing key: none() first (MEASURED, the first probe
+# threw on both).
 _DEST_JS = r"""
 function isInternal(uri) {
 	return typeof uri === "string" && (uri.charAt(0) === "#" ||
@@ -4031,32 +4036,54 @@ function destNumber(v) {
 	return (typeof v === "number" && isFinite(v)) ? String(Math.round(v * 100) / 100) : "-";
 }
 function none(o) { return o === null || o === undefined || o.isNull(); }
+/* An outline item's or a link annotation's raw destination: /Dest, or a GoTo
+ * action's /D; null for none. */
+function rawDest(dict) {
+	var dest = dict.get("Dest");
+	if (none(dest)) {
+		var act = dict.get("A");
+		if (!none(act) && act.isDictionary() && !none(act.get("S")) &&
+		    act.get("S").asName() == "GoTo") dest = act.get("D");
+	}
+	return none(dest) ? null : dest;
+}
+/* Asked of a page-0 answer only: true foreign; false page 1 for sure; null
+ * not readable. A null or missing target, or a page index other than 0 (a
+ * real 1.0 or 2.0: mupdf answers page 0 for it), is foreign. */
 function foreignDest(d, dest) {
 	try {
 		if (dest.isString() || dest.isName())
 			dest = d.lookupDest(dest.isString() ? dest : d.newString(dest.asName()));
-		if (none(dest)) return false;
+		if (none(dest)) return null;
 		if (dest.isDictionary()) dest = dest.get("D");
-		if (none(dest) || !dest.isArray() || dest.length < 1) return false;
+		if (none(dest) || !dest.isArray() || dest.length < 1) return null;
 		var target = dest.get(0);
-		return !target.isNumber() && d.findPageNumber(target) < 0;
-	} catch (e) { return false; }
+		if (none(target)) return true;
+		if (target.isNumber()) return target.asNumber() !== 0;
+		var k = d.findPageNumber(target);
+		return k < 0 || (k === 0 && !firstPage(d, target));
+	} catch (e) { return null; }
+}
+var firstPageNum = null;
+function firstPage(d, target) {
+	if (firstPageNum === null) firstPageNum = d.findPage(0).asIndirect();
+	return target.isIndirect() && target.asIndirect() === firstPageNum;
 }
 var foreignByName = {};
 function namedForeign(d, uri) {
 	if (!(uri in foreignByName)) {
-		var verdict = false;
+		var verdict = null;
 		var m = /^#nameddest=([^&]*)/.exec(uri);
 		if (m) {
 			try { verdict = foreignDest(d, d.newString(decodeURIComponent(m[1]))); }
-			catch (e) { verdict = false; }
+			catch (e) { verdict = null; }
 		}
 		foreignByName[uri] = verdict;
 	}
 	return foreignByName[uri];
 }
 function isNamed(uri) { return /^#nameddest=/.test(uri); }
-function destOf(d, uri, n, foreign, explicitPage0Spot) {
+function destOf(d, uri, n, foreign) {
 	var p = -1, y = "-", x = "-";
 	if (!isInternal(uri)) return [p, y, x];
 	try {
@@ -4067,15 +4094,66 @@ function destOf(d, uri, n, foreign, explicitPage0Spot) {
 	} catch (e) {
 		try { p = d.resolveLink(uri); } catch (e2) { p = -1; }
 	}
-	if (typeof p !== "number" || p < 0 || p >= n || (p === 0 && foreign(uri)))
-		return [-1, "-", "-"];
-	if (p === 0 && !explicitPage0Spot && !isNamed(uri))
-		return [0, "-", "-"];
+	if (typeof p !== "number" || p < 0 || p >= n) return [-1, "-", "-"];
+	if (p === 0) {
+		var verdict = foreign(uri);
+		if (verdict === true) return [-1, "-", "-", true];
+		if (verdict !== false && !isNamed(uri)) return [0, "-", "-"];
+	}
 	return [p, y, x];
 }
 """
 
+# The outline's raw items, for an explicit page-0 answer's check (outline-
+# foreign): loadOutline() gives no raw object. rawOutline(d) -> at(pos):
+# {depth, title, node} of the pos-th item of a pre-order walk over /Root
+# /Outlines /First ... /Next -- loadOutline()'s own order (MEASURED on the 83
+# outline_cases and 11 real files, both mutools: same order, depth and title
+# up to a lost object, where loadOutline prints its marker and stops) --
+# read lazily, only as far as asked, and stopped for good at a lost or
+# non-dictionary node, a cycle or a throw (undefined from there on). The
+# walk pairs an item with it only when depth and title agree; else, or when
+# undefined, no verdict (null): today's page 1 without a spot.
 _OUTLINE_WALK_JS = _DEST_JS + r"""
+function rawOutline(d) {
+	var items = [], stack = [], seen = {}, stopped = false, begun = false;
+	function begin() {
+		begun = true;
+		var outlines = d.getTrailer().get("Root").get("Outlines");
+		if (!none(outlines) && outlines.isDictionary())
+			stack.push([outlines.get("First"), 0]);
+	}
+	function step() {
+		while (stack.length) {
+			var top = stack.pop(), node = top[0];
+			if (node === null || node === undefined) continue;  /* no /Next, /First */
+			if (node.isNull()) {
+				if (node.isIndirect()) { stopped = true; return; }  /* lost: the marker */
+				continue;
+			}
+			if (!node.isDictionary()) { stopped = true; return; }
+			if (node.isIndirect()) {
+				var num = node.asIndirect();
+				if (seen[num]) { stopped = true; return; }
+				seen[num] = 1;
+			}
+			stack.push([node.get("Next"), top[1]]);
+			stack.push([node.get("First"), top[1] + 1]);
+			var t = node.get("Title");
+			items.push({depth: top[1], node: node,
+			            title: (!none(t) && t.isString()) ? t.asString() : ""});
+			return;
+		}
+		stopped = true;
+	}
+	return function at(pos) {
+		try {
+			if (!begun) begin();
+			while (items.length <= pos && !stopped) step();
+		} catch (e) { stopped = true; }
+		return items[pos];
+	};
+}
 function walkOutline(d, budget) {
 	var spent = stopwatch();
 	var cut = false;
@@ -4084,16 +4162,31 @@ function walkOutline(d, budget) {
 	 * try their walk throws and the budget rows lose their outline. */
 	var nPages = Infinity;
 	try { nPages = d.countPages(); } catch (e) { }
-	function outlineForeign(u) { return namedForeign(d, u); }
+	/* A page-0 answer's check: a named one by its name; an explicit one by
+	 * its raw item, paired by position (pos counts every item, in pre-order)
+	 * and checked by depth and title. */
+	var raw = rawOutline(d), pos = -1, here = null;
+	function outlineForeign(u) {
+		if (isNamed(u)) return namedForeign(d, u);
+		var r = raw(pos);
+		if (!r || r.depth !== here.depth || r.title !== here.title) return null;
+		var dest = rawDest(r.node);
+		return dest === null ? null : foreignDest(d, dest);
+	}
 	function outlineItems(items, depth) {
 		if (!items) return;
 		for (var i = 0; i < items.length && !cut; i++) {
 			if (budget > 0 && spent() > budget) { cut = true; return; }
 			var it = items[i];
+			pos++;
+			here = {depth: depth, title: (it.title === undefined || it.title === null)
+			                             ? "" : String(it.title)};
 			var dest = [-1, "-", "-"];
 			if (typeof it.page === "number") dest = [it.page, "-", "-"];
-			else if (it.uri) dest = destOf(d, it.uri, nPages, outlineForeign, false);
-			var kind = isInternal(it.uri) ? "i" : (it.uri ? "x" : "n");
+			else if (it.uri) dest = destOf(d, it.uri, nPages, outlineForeign);
+			/* A foreign destination (dest[3]) names no page of this document:
+			 * an x item, skipped like a GoToR (his D3, "Skip it"). */
+			var kind = dest[3] ? "x" : isInternal(it.uri) ? "i" : (it.uri ? "x" : "n");
 			var titled = (it.title === undefined || it.title === null) ? "-" : "t";
 			print("O " + depth + " " + dest[0] + " " + kind + titled + " " + dest[1] + " " + dest[2] + " " +
 			      String(it.title).replace(/[\r\n\t]+/g, " "));
@@ -5303,13 +5396,8 @@ function foreignRects(d, i, pg) {
 			var a = annots.get(k);
 			if (none(a) || !a.isDictionary() || none(a.get("Subtype")) ||
 			    a.get("Subtype").asName() != "Link") continue;
-			var dest = a.get("Dest");
-			if (none(dest)) {
-				var act = a.get("A");
-				if (!none(act) && act.isDictionary() && !none(act.get("S")) &&
-				    act.get("S").asName() == "GoTo") dest = act.get("D");
-			}
-			if (none(dest) || !foreignDest(d, dest)) continue;
+			var dest = rawDest(a);
+			if (dest === null || foreignDest(d, dest) !== true) continue;
 			var r = a.get("Rect"), xs = [], ys = [];
 			[[0, 1], [2, 1], [0, 3], [2, 3]].forEach(function (c) {
 				var px = r.get(c[0]).asNumber(), py = r.get(c[1]).asNumber();
@@ -5344,7 +5432,7 @@ if (locked) {
 				for (var f = 0; f < rects.length; f++)
 					if (sameBox(rects[f], b)) return true;
 				return false;
-			}, true);
+			});
 			/* target: the page, -1 (internal, does not resolve), x (not
 			 * internal) -- so isInternal stays the one rule, here. */
 			var target = isInternal(uri) ? dest[0] : "x";

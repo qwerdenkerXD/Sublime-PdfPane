@@ -1,7 +1,9 @@
 """Precise jumps, the reads and the lookups (design rev 2.1,
 ~/.claude-scratch/pdfpane/precise-jumps/design.md §2-§6): rows J1-J8c, P1,
 P2, S2, S7, S8, S9, S11, T1-T8. The viewer's rows are
-tools/harness/jumps_probe.py.
+tools/harness/jumps_probe.py. And outline-foreign's (design rev 2,
+~/.claude-scratch/pdfpane/outline-foreign/design.md §6): F1-F6, F10, F12
+(TestForeignOutline; generated tests/fixtures/outline_cases.py).
 
 Every mutool row runs on both mutools: 1.23.10 on PATH, and 1.28.5 where
 PDFPANE_MUTOOL_WIN names it (a row says so when it did not run there). The
@@ -22,6 +24,7 @@ sys.path.insert(0, os.path.join(HERE, "fixtures"))
 
 import renderer as R                                    # noqa: E402
 import dest_cases                                       # noqa: E402
+import outline_cases                                    # noqa: E402
 from test_undo_scripts import LOCAL, WIN                # noqa: E402
 
 OUTLINE = os.path.join(HERE, "fixtures", "outline.pdf")
@@ -174,23 +177,25 @@ class TestTheReads(unittest.TestCase):
                 (3, 0, True)])
 
     def test_j8c_foreign_page_objects_in_the_outline(self):
-        """J8c: foreign.pdf's outline: the named foreign item is a hole; the
-        named page-0 item keeps its spot; the explicit page-0 items (one of
-        them foreign, indistinguishable without the raw item) keep page 1
-        with no spot; the explicit page-2 item keeps its spot. Revert:
-        explicitPage0Spot true for the walk."""
+        """J8c (outline-foreign F12): foreign.pdf's outline: the named and the
+        explicit foreign items are skipped (his D3, "Skip it": no row, no
+        hole); the named page-0 item keeps its spot; the explicit page-0 item,
+        read raw and found to be page 1, gets its spot back (precise jumps'
+        stopgap retired); the explicit page-2 item keeps its spot. Reverts:
+        outlineForeign answers namedForeign only (the explicit foreign item
+        is listed at p.1 again, without a spot); destOf reads false like
+        null (the page-0 item loses its spot)."""
         for backend in self.each():
             entries, gaps = backend.outline(self.cases["foreign"])
             self.assertEqual(entries, [
                 (0, "o-named-page0", 1, (72.0, 292.0)),
-                (0, "o-explicit-foreign", 1, None),
-                (0, "o-explicit-page0", 1, None),
+                (0, "o-explicit-page0", 1, (72.0, 192.0)),
                 (0, "o-explicit-page2", 3, (72.0, 192.0))])
-            self.assertEqual(gaps.holes, ((1, 1),))
+            self.assertEqual(gaps.holes, ())
 
     def test_j8d_the_outline_named_check(self):
-        """J8c's named half: the named foreign item is withheld (a hole),
-        not page 1. Revert: the walk's foreign() answers False."""
+        """J8c's named half: the named foreign item is skipped, not page 1.
+        Revert: the walk's foreign() answers False."""
         for backend in self.each():
             entries, _gaps = backend.outline(self.cases["foreign"])
             self.assertNotIn("o-named-foreign", by_title(entries))
@@ -403,6 +408,164 @@ class TestTheLookups(unittest.TestCase):
                                "O 0 0 it 300 - Late"])
         self.assertEqual(R.page_title_heading(entries, gaps, 1),
                          (entries[0], 0))
+
+
+
+# The splice F6 puts before the script's body: loadOutline() wrapped, its
+# second item renamed ("title") or moved one level down ("depth"), so the
+# raw walk's item at that position no longer pairs with it.
+_UNPAIR = """
+var realLoad = doc.loadOutline;
+doc.loadOutline = function () {
+	var items = realLoad.call(doc);
+	if (@MODE@ == "depth") { items[1].down = [items[2]]; items.splice(2, 1); }
+	else items[1].title = "Renamed";
+	return items;
+};
+"""
+
+
+@unittest.skipIf(LOCAL is None, "no mutool")
+class TestForeignOutline(unittest.TestCase):
+    """outline-foreign: an outline entry whose destination mupdf resolves to
+    page 1 is checked against its raw destination; a page object outside
+    the page tree (or a null, or a page index other than 0) is skipped like
+    an x item (his D3, "Skip it")."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.folder = tempfile.mkdtemp(prefix="outline foreign ")
+        cls.cases = outline_cases.write_all(cls.folder)
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(cls.folder, ignore_errors=True)
+
+    def each(self):
+        for name, backend in TOOLS:
+            with self.subTest(mutool=name):
+                yield backend
+
+    def read(self, backend, name):
+        try:
+            return backend.outline(self.cases[name])
+        except R.DamagedDocument as e:              # repaired at load
+            return e.outline
+
+    def test_f1_foreign_entries_are_skipped(self):
+        """F1: M2 (a /Page not in /Kids), q18 (the /Pages node), q19 (the
+        catalog), q05 (a dangling 99 0 R), L1 (a lost page object), f2 (a
+        foreign /Page with its own orphan /Parent), f5 (all three foreign),
+        f6 ([null ...]), f7 ([1.0 ...]), f9 (a deleted page that kept
+        /Parent 2 0 R): no row, no hole, on both mutools. Revert:
+        outlineForeign answers namedForeign only (M2 lists "Item two" at
+        p.1 again; f6 and f7 too under their own reverts: foreignDest without
+        none(target) / with isNumber -> false)."""
+        want = {
+            "M2_dest_not_in_tree": [("Item one", 1), ("Item three", 3)],
+            "L1_page2_lost": [("Item one", 1), ("Item three", 3)],
+            "q05_dest_dangling_ref": [("one", 1), ("two", 2), ("four", 4), ("five", 5)],
+            "q18_dest_to_pages_node": [("one", 1), ("two", 2), ("four", 4), ("five", 5)],
+            "q19_dest_to_catalog": [("one", 1), ("two", 2), ("four", 4), ("five", 5)],
+            "f2_orphan_parent": [("Item one", 1), ("Item three", 3)],
+            "f5_all_foreign": [],
+            "f6_null_target": [("one", 1), ("two", 2), ("four", 4), ("five", 5)],
+            "f7_real_target": [("one", 1), ("two", 2), ("four", 4), ("five", 5)],
+            "f9_deleted_page": [("Item one", 1), ("Item three", 3)],
+        }
+        for backend in self.each():
+            for name, rows in sorted(want.items()):
+                entries, gaps = self.read(backend, name)
+                self.assertEqual([(t, p) for _d, t, p, _s in entries], rows, name)
+                self.assertEqual(gaps.holes, (), name)
+                self.assertTrue(gaps.printed, name)
+
+    def test_f2_a_real_page1_entry_keeps_its_spot(self):
+        """F2, F12's outline half: f1's explicit /XYZ to the real page 1
+        lands at (10, 100) on both mutools (was: page 1, no spot); f8's
+        [0.0 ...] is page 1 (its spot is mupdf's, declared X-OF-REALZERO).
+        Revert: destOf reads false like null (no spot for f1)."""
+        for backend in self.each():
+            entries, _gaps = self.read(backend, "f1_page1_xyz")
+            self.assertEqual(entries[0], (0, "Item one", 1, (10.0, 100.0)))
+            entries, _gaps = self.read(backend, "f8_real_zero")
+            self.assertEqual(entries[0][:3], (0, "Item one", 1))
+
+    def test_f3_f4_an_unmappable_page_tree(self):
+        """F3, F4: f2 (a mapped tree: findPageNumber -1) and f3 (page 3's
+        object lost: mupdf's slow lookup answers 0 for the foreign page
+        object, and page 3's lost object reads foreign too, declared
+        X-OF-UNPLACED): only "Item one" is listed. Revert: foreignDest
+        without the first-page check (f3 lists "Item two" at p.1)."""
+        for backend in self.each():
+            entries, _gaps = self.read(backend, "f3_slow_foreign")
+            self.assertEqual([(t, p) for _d, t, p, _s in entries],
+                             [("Item one", 1)])
+
+    def test_f5_links_in_an_unmappable_tree(self):
+        """F5: f4's links (the tree unmappable): to the foreign page, to the
+        real page 1, [null ...], [2.0 ...] -> does not resolve, page 0 with
+        its spot, does not resolve, does not resolve. Reverts: foreignDest
+        without the first-page check (the first goes to page 0); without
+        none(target) (the third); isNumber -> false (the fourth)."""
+        for backend in self.each():
+            got = [(l.target, l.spot, l.internal)
+                   for l in backend.links(self.cases["f4_slow_links"])]
+            self.assertEqual(got, [(None, None, True), (0, (0.0, 100.0), True),
+                                   (None, None, True), (None, None, True)])
+
+    def test_f6_an_unpaired_item_keeps_todays_read(self):
+        """F6: loadOutline's item renamed (M2, "title") or moved one level
+        down (q18, "depth") no longer pairs with the raw item at its
+        position: it keeps page 1 without a spot, as before this change.
+        Reverts: outlineForeign without the title test (M2's renamed entry
+        is skipped), without the depth test (q18's moved MID is skipped)."""
+        body = "if (locked) {"
+        for mode, name, renamed in (("title", "M2_dest_not_in_tree", "Renamed"),
+                                    ("depth", "q18_dest_to_pages_node", "MID")):
+            script = R._OUTLINE_JS.replace(
+                body, _UNPAIR.replace("@MODE@", repr(mode)) + body, 1)
+            for _label, backend in TOOLS:
+                with self.subTest(mode=mode, mutool=_label):
+                    rc, out, _err = backend._run_js(script, self.cases[name])
+                    entries, _gaps = R._read_outline(R._script_lines(out))
+                    self.assertIn(renamed, by_title(entries))
+                    self.assertEqual(by_title(entries)[renamed][2:], (1, None))
+
+    def test_f9_the_bar_after_a_skip(self):
+        """F9's reader half (D3): f9's deleted page -- "Item one" p.1, the
+        deleted "Item two", "Item three" p.3: pp.1-2 name "Item one" (the
+        section before it), p.3 "Item three"; page 2's title is the section
+        continuing. Revert: the walk prints the foreign entry as a hole
+        (kind i, page -1): pp.1-2 name nothing."""
+        for backend in self.each():
+            entries, gaps = self.read(backend, "f9_deleted_page")
+            names = [(R.section_of(entries, gaps, p) or (0, None))[1]
+                     for p in (1, 2, 3)]
+            self.assertEqual(names, ["Item one", "Item one", "Item three"])
+            self.assertEqual(R.page_title_heading(entries, gaps, 2)[0][1],
+                             "Item one")
+
+    def test_f10_the_cost_of_the_raw_check(self):
+        """F10 (WSL mutool only: the Windows one reads a WSL temp folder over
+        \\wsl.localhost, 6-8 s either way, MEASURED): 2,000 pages, 20,000
+        explicit entries, every one to a foreign page object (each asks the
+        raw check) against the same outline to real pages 2.. (none asks):
+        the outline read costs at most 1 s more (MEASURED +0.3-0.5 s).
+        Revert: the raw walk restarts from the first item at every ask."""
+        timed = {}
+        for foreign in (False, True):
+            path = os.path.join(self.folder, "big-%d.pdf" % foreign)
+            outline_cases.big_explicit(path, 2000, 20000, foreign)
+            best = None
+            for _ in range(2):
+                began = time.monotonic()
+                entries, _gaps = LOCAL.outline(path)
+                took = time.monotonic() - began
+                best = took if best is None else min(best, took)
+            self.assertEqual(len(entries), 0 if foreign else 20000)
+            timed[foreign] = best
+        self.assertLess(timed[True], timed[False] + 1.0, timed)
 
 
 if __name__ == "__main__":
