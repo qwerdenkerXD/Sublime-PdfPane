@@ -106,25 +106,30 @@ step in `flush_pending` (fixed), and five naming calls on views that have no
 file at all — the find diagnostics, the SyncTeX status, the extracted-text
 output and the two self-check views. Nothing else to do.
 
-## Outline entries to a page object outside the page tree are skipped, not "p. 1"  *(built 2026-12-10, branch `outline-foreign`)*
+## Outline entries to a page object outside the page tree: no row, and their pages name nothing  *(built 2026-12-10, branch `outline-foreign`)*
 
 **The problem (master, class 1 by type, pre-existing; open-threads Deferred 2026-12-09).** An outline entry whose
 EXPLICIT destination names a page object outside the page tree (a page deleted under an outline that kept it; M2,
 q18, q19) showed "p. 1" in ctrl+r's panel and jumped to page 1: mupdf writes `#page=1&…` into the URI for it, and
 `loadOutline()` gives no raw item. Precise jumps had fixed links and named outline entries, and gave every explicit
-page-1 outline answer no spot meanwhile. The spec is `~/.claude-scratch/pdfpane/outline-foreign/design.md` (rev 2;
-rev 1 `design-1.md`, the attack `attack.md`, evidence `probe/` and `../outline-foreign-attack/`).
+page-1 outline answer no spot meanwhile. The spec is `~/.claude-scratch/pdfpane/outline-foreign/design.md` (rev 3.1;
+rev 1-3 `design-1.md` .. `design-3.md`; the attacks `attack.md`, `../outline-foreign-attack3/{truth,machinery}/attack.md`;
+the review `../outline-foreign-review/review.md`).
 
 **His answers (2026-12-10, verbatim):** D1 (the slow-lookup shape below) **"Declare it (Recommended)"**; D2 (a
-foreign entry's panel row) **"Keep leaving them out (Recommended)"**; D3 (holes or skipped) **"Skip it
-(Recommended)"** -- a foreign explicit entry is skipped like an x item, so the bar and the page titles keep naming the
-real section before it.
+foreign entry's panel row) **"Keep leaving them out (Recommended)"**; D3, first **"Skip it (Recommended)"**, then --
+the review showed skipping names the section before a deleted entry on the leftover pages of the deleted entry's own
+section (mutool deletePage + an incremental save) -- **"Name nothing there (Recommended)"**: "Those pages get no
+section name on the bar and no heading in their title, so nothing false is shown. … The panel still has no row for the
+deleted entry." To the true cost (the previous section's later pages go nameless whenever an entry after them is
+foreign, not only when the deleted section was whole): **"Blank now, locate in 2.0 (Recommended)"**. X-OF-UNPLACED's
+link half: **"Declare it (Recommended)"**.
 
-**What changed (JS only, `_DEST_JS`, `_OUTLINE_WALK_JS`, `_LINKS_JS`):**
-- **The raw item.** `rawOutline(d)` walks `/Root /Outlines /First … /Next` in pre-order -- loadOutline()'s own order
-  (measured on the 83 outline_cases and 11 real files, both mutools: same order, depth and title up to a lost object,
-  where loadOutline prints its marker and stops) -- lazily, only as far as an entry asks, and stops for good at a
-  lost or non-dictionary node, a cycle or a throw. The walk pairs an entry with the raw item at its position only when
+**What changed:**
+- **The raw item (JS).** `rawOutline(d)` walks `/Root /Outlines /First … /Next` in pre-order -- loadOutline()'s own
+  order (measured on the outline_cases and 11 real files, both mutools: same order, depth and title up to a lost
+  object, where loadOutline prints its marker and stops) -- lazily, only as far as an entry asks, and stops for good
+  at a lost or non-dictionary node, a cycle or a throw. An entry pairs with the raw item at its position only when
   depth and title agree.
 - **The check, `foreignDest`, shared with the links:** asked of a page-0 answer's raw destination: **foreign** -- a
   null target; a number other than 0 (`[1.0 …]`: mupdf answers page 0 for a real); a page object placed nowhere, or
@@ -132,51 +137,70 @@ real section before it.
   measured); **page 1 for sure** -- 0 or the first page object; **not read** -- anything else, a throw, an unpaired
   entry. `rawDest` (a /Dest or a GoTo's /D) is shared by the outline and `foreignRects`; `destOf` lost
   `explicitPage0Spot` (null now says "not read").
-- **What it shows.** A foreign entry prints as an x item and is skipped by `_read_outline` (rule 3): no panel row, no
-  hole; the bar and the page titles name the section before it; an outline of nothing but such entries says "PdfPane:
-  none of the outline's entries points to a page in this PDF". Not read: the explicit entry keeps page 1 without a
-  spot (as before); page 1 for sure: it keeps its spot (precise jumps' stopgap retired, so a Chrome or Word PDF's
-  second heading on page 1 is named by the bar only once the reading line passes it).
+- **The walk prints a foreign entry as kind `f`**, and `_read_outline`'s rule 3b gives it no entry and a **nameless
+  span**: its neighbours L and U are the kept entries before and after it in outline order; in page order the span
+  runs from the top of the page after L's page up to U's point; out of page order (L after U: a jump bookmark) from
+  after the nearest earlier kept entry at or before U (page 1's top if none) to L's point; no L: from page 1; no U:
+  to the end; one span per distinct (from, to, end), so a run of foreign entries makes one.
+- **The bar** names nothing in a span (`withheld` = `gapped` (the cut, holes) or `in_span`). **A page title** in a
+  span names the headings that start on its page (" (+N)"); with none starting, its number alone (`page_title_heading`:
+  `gapped`, the starting headings, then `in_span`). `OutlineGaps` gained `spans` and `span_ends` (defaults `()`);
+  `Viewer._titles_key` adds the spans' page pairs only, so a recompile that moves only y keeps the title memo (T9).
+- **Not read:** an explicit entry keeps page 1 without a spot (as before); **page 1 for sure:** it keeps its spot
+  (precise jumps' stopgap retired: a Chrome or Word PDF's second heading on page 1 is named by the bar only once the
+  reading line passes it). An outline of nothing but foreign entries says "PdfPane: none of the outline's entries
+  points to a page in this PDF".
 
 **Behaviour changes for him to confirm (mine):** named outline entries whose name resolves to a foreign page object
-are skipped too (since precise jumps they were holes that blanked the bar between their neighbours) -- one rule, his
-D3's reason; a link to a foreign page object in a page tree mupdf cannot map, or with a null or real-number target,
-says "does not resolve" (was "Go to page 1", with a spot); q05 (a dangling `99 0 R`) and L1 (a lost page object) are
-skipped (were listed at "p. 1").
+follow the same rule (since precise jumps they were holes, which withheld L's whole page and blanked the titles); a
+link to a foreign page object in a page tree mupdf cannot map, or with a null or real-number target, says "does not
+resolve" (was "Go to page 1", with a spot); q05 (a dangling `99 0 R`) and L1 (a lost page object) get the span (were
+listed at "p. 1").
 
-**Cost** (2,000 pages, 20,000 explicit entries, all foreign: every entry asks): the worker's outline read on WSL
-1.23.10 0.52-0.53 s → 0.97-1.02 s (F10's fixture, 3 runs, the build); the attack's Windows-local 1.28.5 walk 519-687
-→ 774-1552 ms; an outline with no page-1 answer never starts the raw walk. Row F10 is a relative bound (≤ the same
-outline that never asks + 1 s), WSL only: mutool.exe reads the WSL temp folder over \\wsl.localhost, 6-8 s either way.
+**Cost** (the review's, master vs head; 2,000 pages, 20,000 explicit entries, 3 runs each): WSL 1.23.10 all foreign
+0.60-0.61 → 0.96-0.99 s, all to the real page 1 0.59-0.60 → 1.00-1.02 s, never asking 0.49-0.51 → 0.51-0.52 s (about
++0.4 s where every entry asks); Windows-local 1.28.5 0.65 → 0.89 s, 0.64 → 0.92 s, 0.60 → 0.60 s (about +0.28 s).
+Row F10 is a relative bound (≤ the same outline that never asks + 1 s), WSL only: mutool.exe reads the WSL temp folder
+over \\wsl.localhost, 6-8 s either way.
 
 **Declared:**
+- **X-OF-NAMELESS** (his "Blank now, locate in 2.0"; class 2 by frequency, UX only): every page of L's section after
+  L's own page names nothing whenever the entry after L is foreign, whether or not the deleted section was whole
+  (attack T1: a 3-page Ch1 loses pp.2-3; a 22-page report, 6 of 11 single-page deletions hide L's later pages; a book's
+  long chapters lose all but their first page). Locating the deleted page through the file's earlier revision (an
+  incremental deletion keeps it) is 2.0.
+- **X-OF-UNPLACED** (link half, his "Declare it"; class 1 by type, rare): a link to a page in the tree that mupdf
+  cannot place (a lost page object) says "does not resolve" although the page exists. Its outline half is a nameless
+  span (class 3: no row for a real entry).
 - **X-OF-SLOW** (his D1; class 1 by type, rare): in a page tree mupdf cannot map, a foreign page object whose orphan
   /Pages lists pages before it is placed by mupdf's slow lookup at that count ("p. 2"), not checked; and the cost
   there: 20,000 entries to foreign pages whose /Parent is the real root /Pages -- 1.28.5's walk 2.1-3.7 s → 3.8-5.9 s,
   some runs crossing WALK_BUDGET_S (the worker then reads the whole outline, off the UI thread); 1.23.10 fails that
   outline before and after.
-- **X-OF-UNPLACED** (class 3): in an unmappable tree, an entry whose page is in the tree but which mupdf cannot place
-  (a lost page object, a page without /Parent) reads as foreign: skipped (was "p. 1"); a link to it "does not
-  resolve". Placing it would need a page source beside mupdf's (a findPage map, measured 194-275 ms unmappable) and
-  its own spot rule.
+- **X-OF-DROPPED** (class 1 by type, the file's own data): a page selection that drops the outline item (`mutool clean
+  -gg in out 1,3-10`) leaves the leftover reading the previous section; no foreign entry is left to see.
+- **X-OF-ORDER** (class 3): out of page order the span covers from the nearest earlier entry at or before U to L,
+  hiding true names there (the jump fixture: Ch1's pp.2-3 and Ch3's page below Ch3). "U on L's page: an empty span,
+  exact" holds for an outline in page order.
+- **X-OF-ALTERNATING** (class 3, cost): distinct spans are bounded by min(kept entries, pages); alternating kept and
+  foreign entries over 2,000 pages give 1,999 spans and 0.08-0.28 ms per bar reading (was 0.001 ms). Not a bisect.
+- **X-OF-STARTROW** (class 3): inside a span ctrl+r opens on the first entry on the nearest page, which may be L -- a
+  cursor, not a claim (holes do the same).
+- **X-OF-GARBAGE** (class 3, synthetic): a target that is no page at all (q18's /Pages node, q19's catalog) gets the
+  span; where it "starts" has no meaning.
 - **X-OF-REALZERO** (class 3): a real `0.0` page index is page 1 with mupdf's untransformed spot (1.23.10 the page's
   last point, a page-top jump; 1.28.5 the raw y); 1.23.10 cannot tell 0.0 from 0.
-- Skipping lies only where a tool copies pages and leaves the outline at the orphaned originals: unmeasured (pdfunite
-  24.02 drops outlines, mutool merge keeps names, gs discards out-of-range items).
 - X-OT-FOREIGN (outlines of damaged PDFs) is replaced by these.
 
 **My calls:** pairing by position with a depth + title guard; the raw walk lazy; `foreignDest`'s null for "not read"
-(links and named entries read it as before); named foreign entries skipped too; the first-page test for links too;
-F10 relative (≤ the same outline that never asks + 1 s), WSL only.
+(links and named entries read it as before); **named foreign entries follow the same rule**; the first-page test for
+links too; spans as their own field, not holes with a flag; titles in a span keep the headings starting on their page;
+the out-of-order start found by a bisect over the kept points no later one undercuts; the real jump fixture
+`tests/fixtures/jumpdel.pdf` (its source `jumpdel.tex`; pdflatex twice, then mutool 1.23.10 `deletePage(3)` + an
+incremental save) committed as a binary, 29 KB; F10 relative, WSL only.
 
-**Rows** (each red under its revert, measured; both mutools unless marked): tests/test_jumps.py TestForeignOutline
-F1 (M2, L1, q05, q18, q19, f2, f5-f7, f9 skipped; revert `outlineForeign` named-only), F1c/F1d (`none(target)`,
-the number rule), F2 (f1's page-1 spot; revert: false read like null), F3/F4 (f3, unmappable; revert: no first-page
-test), F5 (f4's four links), F6 (the unpaired splices: title on M2, depth on q18, one revert each), F9b (f9's bar after
-a skip; revert: printed as a hole), F10 (cost, WSL; revert: the raw walk restarts per ask), J8c rewritten (F12);
-test_renderer's ot1 table (+ f1-f9), ot1's tail (F1b), ot4 on r3_titlepage_last (F9; rule 5's bar), the p6 budget
-rows (F11, 1.23.10: revert `at()`'s try); tools/harness/outline_probe.py ot4 (r3, the bar check kept), ot7 + f5
-(F7), F8 (M2's rows and bar).
+**Rows** (each red under its revert, measured: `~/.claude-scratch/pdfpane/outline-foreign/runs/reverts31.txt`; both
+mutools unless marked): tests/test_jumps.py TestForeignOutline F1, F1c, F1d, F2, F3/F4, F5, F6, F10 (WSL), G1-G9, G11-G14 and J8c; test_renderer TestOutlineTrust ot1 (+ f1-f18), its tail F1b, ot4 on r3_titlepage_last (F9), the p6 budget rows (F11); tools/harness/outline_probe.py ot4 (F9's bar), ot7 + f5 (F7), F8/G16, G15. The rows, their pins and reverts are design.md §5's table; the real jump fixture tests/fixtures/jumpdel.pdf (G5).
 
 ## A reload inside our box: the old generation stops at the box, its commands say so (F2)  *(built 2026-12-09, branch `modal-retired`)*
 
@@ -310,15 +334,15 @@ file" and stay (were "Go to page 1" and a jump); other non-web schemes get their
 items are listed and jump (were skipped as web links), one past the last page becomes a hole (was skipped), and such
 a link says "does not resolve" (was a jump to the last page); a dangling `\ref`'s hover says "This cross-reference
 does not resolve" (was its raw `#nameddest=...`); links to a page object outside the page tree say "does not
-resolve" (were "Go to page 1" and a jump), and such named outline entries become holes (skipped since 2026-12-10, *Outline entries to a page object
-outside the page tree are skipped*); precise jumps scroll
+resolve" (were "Go to page 1" and a jump), and such named outline entries become holes (since 2026-12-10 a nameless span instead, *Outline entries to a
+page object outside the page tree: no row, and their pages name nothing*); precise jumps scroll
 sideways on zoomed pages when the target is out of sight; the bottom() cap applies to precise landings only; the
 forward search holds its section in the bar, and -- a side effect of keeping its record at the place Sublime shows --
 a refit after a capped forward search (a band in the last screenful) puts the band back in sight across, which it
 did not before; holes end at the closing entry's point; a hole's closing page's title shows the page number alone
 (was naming its entry); a link to its page's very top takes the page-top jump; an explicit outline destination to
 page 1 lands at the page's top (no spot) until the outline's foreign-dest item lands (landed 2026-12-10, *Outline
-entries to a page object outside the page tree are skipped*: it now keeps its spot).
+entries to a page object outside the page tree: no row, and their pages name nothing*: it now keeps its spot).
 
 **Declared** (class 3): a figure taller than about a third of the view, linked without the caption package
 (hypcap), has its top cut -- hyperref then anchors the `\ref` at the caption; `\usepackage{caption}` moves the target
@@ -332,9 +356,9 @@ own viewport height.
 
 **Out of this change (the coordinator's ruling):** an outline entry with an EXPLICIT destination to a foreign page
 object kept "p. 1" in the panel (loadOutline gives no raw item), and an explicit outline destination resolving to
-page 1 got no spot -- both settled 2026-12-10 by *Outline entries to a page object outside the page tree are
-skipped* (such entries skipped, a real page-1 entry with its spot; named foreign entries skipped too, no longer
-holes).
+page 1 got no spot -- both settled 2026-12-10 by *Outline entries to a page object outside the page tree: no row,
+and their pages name nothing* (such entries: no row and a nameless span; a real page-1 entry with its spot; named
+foreign entries the same, no longer holes).
 
 **My calls** (design §12): 8 pt and 36 pt in page points; resolveLinkDestination as the page source, resolveLink
 its fallback; FitR page-top on both mutools; zoom never followed; bottom() caps precise landings only; J10 in scope;
@@ -7810,8 +7834,8 @@ put a wrong § on 240 of them).
   the pages before the first later entry (real pdflatex + bookmark: 5 of 20 and 4 of 21 pages blank, 0 wrong). LaTeX's
   own classes never produce it.
 - **X-OT-FOREIGN:** a lost or foreign page object resolved to page 1 in order (L1, M2) -- the file's resolution shown.
-  (Replaced 2026-12-10: such entries are skipped; see *Outline entries to a page object outside the page tree are
-  skipped* and its X-OF-SLOW, X-OF-UNPLACED.)
+  (Replaced 2026-12-10: such entries have no row and a nameless span; see *Outline entries to a page object outside
+  the page tree: no row, and their pages name nothing* and its X-OF-SLOW, X-OF-UNPLACED.)
 - **X-OT-LABEL:** an item without a page destination (a label, a script or form action, Named Next/Prev, an empty or
   numeric /Dest) blanks the range between its neighbours. Zero in every healthy file on hand (OT-0).
 - **X-OT-LASTTITLELESS:** a healthy title-less, destination-less LAST item reads as a cut; the row's sentence is true
