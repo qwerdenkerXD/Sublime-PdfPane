@@ -36,6 +36,7 @@ page. What a title has here is markup, a font
 size and a length, and all three are decided in this file.
 """
 
+import math
 import unicodedata
 
 # Measured in ST 4200: padding-left, `left:` and a transparent spacer image
@@ -261,6 +262,26 @@ def effective_header(gap, size):
     size = min(max(int(size), 0), TITLE_SIZE_MAX)
     title = min(size, gap - TITLE_ROW_EXTRA)
     return gap, title if title >= 1 else 0
+
+
+def drawn_header(gap, size, step):
+    """(gap, title size) as drawn at a display scale whose pixel step is
+    `step` (077 rev 4, his "this is fine"): `effective_header`'s pair, its
+    gap -- above step 1 -- at the multiple of `step` nearest his, ties up,
+    at least one step and at most the largest multiple of it within
+    PAGE_GAP_MAX, so the header is whole device px (the rig's rule H5: a
+    page is drawn 1:1 only when its header gap is). The title keeps its
+    size and its place above the page, shrunk only to fit the drawn gap.
+    At step 1 exactly `effective_header` (100 %, 200 %)."""
+    if step <= 1:
+        return effective_header(gap, size)
+    gap = min(max(int(gap), PAGE_GAP_MIN), PAGE_GAP_MAX)
+    size = min(max(int(size), 0), TITLE_SIZE_MAX)
+    drawn = max(step, step * int(math.floor(gap / float(step) + 0.5)))
+    if drawn > PAGE_GAP_MAX:
+        drawn = step * (PAGE_GAP_MAX // step)
+    title = min(size, drawn - TITLE_ROW_EXTRA)
+    return drawn, title if title >= 1 else 0
 
 
 def header(gap, title_px, text="", pad_left=0, whole=None):

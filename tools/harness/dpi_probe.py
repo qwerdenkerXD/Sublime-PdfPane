@@ -19,9 +19,11 @@ The Windows reading itself (GetDpiForWindow) runs against a fake user32.
     cd "$D" && PYTHONDONTWRITEBYTECODE=1 python3 dpi_probe.py
 """
 import base64
+import bisect
 import contextlib
 import io
 import os
+import re
 import shutil
 import sys
 import tempfile
@@ -30,6 +32,7 @@ import time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sublime
 from buffer_view import BufferView, RealPhantom, LAID
+from phantom_layout import PhantomView
 import PdfPane.core.viewer as V
 import PdfPane.core.pdfpane as P
 from PdfPane.core.layout import Layout, drawn_px, pixel_step
@@ -773,6 +776,156 @@ try:
           "(no render at 1.0 and back)",
           (v.scale, v.width, v.render_width) == (1.25, 1424, 1780),
           repr((v.scale, v.width, v.render_width)))
+    # ------------------------------------- 077 rev 4: the drawn gap
+    # The header gap on the grid (the rig's rule H5: a page is 1:1 only
+    # when its header gap is whole device px). Through the real load
+    # (_loaded) on a view laid out by its phantoms (PhantomView, WView).
+    def set_header(gap, size):
+        V.settings().set("page_gap", gap)
+        V.settings().set("page_title_size", size)
+        return V.header_from_settings()
+
+    class LoadBackend(WidthBackend):
+        """What the real load asks of a backend (window_probe's)."""
+        supports_outline = True
+        supports_links = supports_annotations = supports_stext = False
+
+        def outline(self, pdf, password=None):
+            return []
+
+        def render(self, *args, **kwargs):
+            return {}                   # no rasters: the layout is the row
+
+    def loaded(scale, boxes, cls=PhantomView):
+        SCALE[0] = scale
+        view = cls()
+        v = V.Viewer(view, "/tmp/dpi rows.pdf", LoadBackend())
+        V.VIEWERS[view.id()] = v
+        v._loaded(v.generation, boxes, "", None, False, None, None)
+        sublime.drain()
+        return v, view
+
+    set_header(22, 11)
+    for scale, want in ((1.0, (8, 14)), (1.25, (10, 14)), (1.5, (8, 14)),
+                        (1.75, (10, 14)), (2.0, (8, 14))):
+        v, view = loaded(scale, [PageBox() for _ in range(3)])
+        body = v.html(0)
+        pad = re.search(r"padding-top:(\d+)px; height:(\d+)px", body)
+        got = (int(pad.group(1)), int(pad.group(2))) if pad else None
+        check("H14 gap 22 at %.2f: the page's header is padding %d over a "
+              "%d-px title row (drawn gap %d)" % (scale, want[0], want[1],
+                                                  sum(want)),
+              got == want and v.header()[0] == sum(want), repr(got))
+        v.close()
+        V.VIEWERS.pop(view.id(), None)
+
+    MIXED = [PageBox(), PageBox(841.89, 595.276), PageBox(960.0, 540.0),
+             PageBox(419.53, 595.276), PageBox(612.0, 792.0)] * 8
+    for scale in (1.25, 1.5, 1.75):
+        step = pixel_step(scale)
+        v, view = loaded(scale, MIXED)
+        seeded = [o for o in v.layout.offsets() if o % step]
+        tops = view._tops()
+        lines = [(tops[i + 1] - tops[i]) * scale for i in range(len(MIXED))]
+        check("H18 a tab loaded at %.2f seeds its Layout with the drawn gap "
+              "(%d): every offset on the %d grid" % (scale, v.header()[0],
+                                                     step),
+              v.layout.chrome == v.header()[0] and not seeded,
+              repr((v.layout.chrome, seeded[:3])))
+        check("H15 at %.2f every page line of a mixed document (A4, "
+              "landscape, 16:9, narrow, Letter) is whole device px"
+              % scale, all(x == int(x) for x in lines)
+              and all(t % step == 0 for t in tops[:len(MIXED) + 1]),
+              repr([x for x in lines if x != int(x)][:3]))
+        v.close()
+        V.VIEWERS.pop(view.id(), None)
+
+    # H17: a rescale 1.0 -> 1.25 with the tab open: the gap 22 -> 24, and
+    # the reader stays on its page and offset (the attack's a1 F4: regap's
+    # steps after apply_width moved it). On a view that keeps its top page
+    # line and the px into it across a change of the phantoms, as Sublime
+    # was measured to (window_probe's WView, rig F4/F6).
+    class WView(PhantomView):
+        def __init__(self, buffer=None):
+            PhantomView.__init__(self, buffer)
+            self._anchored = None
+
+        def _page_line(self, line):
+            starts = self.line_starts()
+            store = self.store.phantoms
+            for phantom_id, point in store.at.items():
+                info = store.info.get(phantom_id)
+                if info is not None and 'id="pdfpane"' in info[1] \
+                        and bisect.bisect_right(starts, point) - 1 == line:
+                    return True
+            return False
+
+        def _seen(self):
+            for each in self.store._views:
+                if isinstance(each, WView) and each._anchored is None:
+                    tops = each._tops()
+                    line = max(0, min(len(tops) - 2, bisect.bisect_right(
+                        tops, each.y) - 1))
+                    each._anchored = (line, each.y - tops[line]) \
+                        if each._page_line(line) else "pixel"
+            PhantomView._seen(self)
+
+        def viewport_position(self):
+            if self._anchored is not None:
+                anchored, self._anchored = self._anchored, None
+                if anchored != "pixel":
+                    line, into = anchored
+                    tops = self._tops()
+                    self.y = max(0.0, tops[min(line, len(tops) - 1)] + into)
+            return (self.x, self.y)
+
+        def set_viewport_position(self, p, animate=True):
+            self._anchored = None
+            PhantomView.set_viewport_position(self, p, animate)
+
+        def window_to_layout(self, point):
+            x, y = self.viewport_position()
+            return (point[0] + x, point[1] + y)
+
+    def reading(view):
+        """(page, how far down its line, as a fraction): the reader's place
+        by the fake's own rows -- a fraction, since the page is laid at a
+        new width on the 1.25 grid (811 -> 808) and a new gap."""
+        tops = view._tops()
+        y = view.viewport_position()[1]
+        line = max(0, bisect.bisect_right(tops, y) - 1)
+        return line + 1, (y - tops[line]) / (tops[line + 1] - tops[line])
+
+    def poll(v, n):
+        for _ in range(n):
+            v.last_stat = time.time() + 1e9
+            with contextlib.redirect_stdout(printed):
+                v.poll()
+            drain_for(0.02)
+
+    for n, page, into in ((300, 200, 900), (300, 40, 1500),
+                          (2000, 1500, 700)):
+        v, view = loaded(1.0, [PageBox() for _ in range(n)], WView)
+        poll(v, 6)
+        y = view._tops()[page - 1] + into
+        v.tab_place._scroll_to((view.viewport_position()[0], y))
+        poll(v, 8)
+        before = reading(view)
+        SCALE[0] = 1.25
+        v.last_refit = 0.0
+        poll(v, 12)
+        after = reading(view)
+        span = view._tops()[after[0]] - view._tops()[after[0] - 1]
+        check("H17 1.0 -> 1.25 at p.%d: the gap %d -> %d, the reader on the "
+              "same page, within a unit of the same place in it"
+              % (before[0], 22, v.header()[0]),
+              v.scale == 1.25 and v.header()[0] == 24
+              and after[0] == before[0]
+              and abs(after[1] - before[1]) * span <= 1.0,
+              repr((before, after, span)))
+        v.close()
+        V.VIEWERS.pop(view.id(), None)
+    set_header(22, 11)
 finally:
     V.read_scale = REAL_READ
     V.fit_room = REAL_FIT_ROOM

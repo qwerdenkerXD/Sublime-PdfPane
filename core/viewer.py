@@ -2878,10 +2878,15 @@ def _int_setting(key, default):
 #: read once per change (header_from_settings, at plugin_loaded and at every
 #: change of PdfPane's settings). Viewers read only this, never the settings.
 _HEADER = [(overlay.DEFAULT_PAGE_GAP, overlay.DEFAULT_TITLE_SIZE)]
+#: His two header settings themselves, clamped, the title's size before the
+#: gap shrinks it: what each Viewer draws its own pair from at its display
+#: scale (Viewer.header, overlay.drawn_header; 077 rev 4).
+_HEADER_SET = [(overlay.DEFAULT_PAGE_GAP, overlay.DEFAULT_TITLE_SIZE)]
 
 
 def current_header():
-    """(gap, title size) every page is drawn with now."""
+    """(gap, title size) every page is drawn with at 100 %: a Viewer at a
+    display scale draws its own (Viewer.header)."""
     return _HEADER[0]
 
 
@@ -2920,8 +2925,10 @@ def header_from_settings():
                                         ("page_title_size", (size, drawn[1])))
             if _HEADER_SAID.get(key) != pair}
     _HEADER_SAID.update(news)
+    # The lines name what they describe: the pair at 100 %; a scaled
+    # display draws its own (overlay.drawn_header; the attack's a1 F5).
     if drawn[0] != gap and "page_gap" in news:
-        print("PdfPane: page_gap %d is outside %d-%d px; using %d"
+        print("PdfPane: page_gap %d is outside %d-%d px; using %d at 100 %%"
               % (gap, overlay.PAGE_GAP_MIN, overlay.PAGE_GAP_MAX, drawn[0]))
     if drawn[1] != size and "page_title_size" in news:
         if size > overlay.TITLE_SIZE_MAX and drawn[1] == overlay.TITLE_SIZE_MAX:
@@ -2932,9 +2939,12 @@ def header_from_settings():
             why = "a gap of %d px leaves no room for a title" % drawn[0]
         else:
             why = "shrunk to fit the %d px gap" % drawn[0]
-        print("PdfPane: page_title_size %d is drawn at %d px (%s)"
+        print("PdfPane: page_title_size %d is drawn at %d px at 100 %% (%s)"
               % (size, drawn[1], why))
     _HEADER[0] = drawn
+    _HEADER_SET[0] = (min(max(gap, overlay.PAGE_GAP_MIN),
+                          overlay.PAGE_GAP_MAX),
+                      min(max(size, 0), overlay.TITLE_SIZE_MAX))
     return drawn
 
 
@@ -6127,8 +6137,10 @@ class Viewer:
         want_box(self)
         # The header's height is the chrome (inline pages): the offsets are
         # right before the adoption's first reading (_adopt_geometry),
-        # which reads the rest off the rows.
-        self.layout = Layout(boxes, chrome=current_header()[0])
+        # which reads the rest off the rows. The header as drawn at this
+        # tab's display scale, read first (077 rev 4: on the grid).
+        self._read_scale()
+        self.layout = Layout(boxes, chrome=self.header()[0])
         # Landed: a taken tab's failures are a PdfPane tab's from now on
         # (R-START 2.4).
         self.view.settings().erase(TAKEN)
@@ -6977,15 +6989,27 @@ class Viewer:
         attribute: whoever sets `width` gets it."""
         return render_px(self.width, self.scale)
 
+    def _read_scale(self):
+        """The tab's window's display scale into `scale`, unless it cannot
+        be read now: then the last one read stays (1.0 before any)."""
+        scale = read_scale(self.view)
+        if scale is not None:
+            self.scale = scale
+
+    def header(self):
+        """(gap, title size) this tab's pages are drawn with: his settings
+        at its display scale's pixel step (overlay.drawn_header; at step 1,
+        current_header's pair)."""
+        return overlay.drawn_header(_HEADER_SET[0][0], _HEADER_SET[0][1],
+                                    pixel_step(self.scale))
+
     def apply_width(self):
         # The tab's window's scale (077), read at every refit, zoom, reload
         # and open; the poll reads it each tick for a change. A scale that
         # cannot be read now keeps the last one read (1.0 before any): a
         # refit in a moment without a window renders at the scale the
         # poll would keep, not at 1.0 and back (the review's F4, his Q2).
-        scale = read_scale(self.view)
-        if scale is not None:
-            self.scale = scale
+        self._read_scale()
         self.width = self.target_width()
         self.layout.set_width(self.width, self.scale)
         # The declared width/height in each phantom is derived from this, so
@@ -8179,7 +8203,7 @@ class Viewer:
         # one reading taken mid-zoom cut every title for the rest of the
         # session. Reset here, one bad reading costs one zoom level at most
         # (and one header change, attack-inline A7).
-        header = current_header()
+        header = self.header()
         if self._title_inputs is not None \
                 and (paper, header) != (self._title_inputs[1],
                                         self._title_inputs[4]):
@@ -8555,7 +8579,7 @@ class Viewer:
         """What a composite spacer's sheets are made of besides its height:
         the gap, the placeholder, the pad and the paper's width (the pages'
         sizes follow it)."""
-        return (current_header()[0], self.placeholder, self._pad,
+        return (self.header()[0], self.placeholder, self._pad,
                 self.layout.width)
 
     def _block_sheets(self, k, height):
@@ -8563,7 +8587,7 @@ class Viewer:
         bare header, no title (a title per page cost 8x a page's layout and
         every page's Python, rig F3) -- and its placeholder sheet, at the
         page's size."""
-        gap = current_header()[0]
+        gap = self.header()[0]
         first = k * DRAW_BLOCK
         return overlay.spacer_sheets(
             height, overlay.header(gap, 0), gap, self.placeholder,
@@ -8916,6 +8940,9 @@ class Viewer:
         if self._closed or not self.layout \
                 or self.disk[0] == declined.RELOADING:
             return
+        # This tab's own pair, at its display scale (077 rev 4): `header` is
+        # the one at 100 %.
+        header = self.header()
         drawn = self._title_inputs[4] if self._title_inputs else None
         if drawn == header:
             return
@@ -12779,7 +12806,7 @@ class Viewer:
         w, h = self.layout.page_size(e.page)
         _rows, cut = overlay.bubble_rows(
             text, self._page_px(e.page, rects[0]), w, h,
-            current_header()[1])
+            self.header()[1])
         return cut
 
     def _bubble_moved(self):
@@ -12828,7 +12855,7 @@ class Viewer:
             return ""                   # a re-layout ends it
         rows, _cut = overlay.bubble_rows(
             bubble[2], self._page_px(i, bubble[1]), w, h,
-            current_header()[1], self.bubble_fill, self.bubble_edge, pad)
+            self.header()[1], self.bubble_fill, self.bubble_edge, pad)
         return rows or ""
 
     def _book_flush(self, done, edits, fresh):
@@ -16153,7 +16180,7 @@ class Viewer:
         # Viewer, so a GAP that came during the read is the landing's
         # (_reloaded builds at its height then; a title-only change keeps
         # the calibrated chrome).
-        header_then = current_header()
+        header_then = self.header()
         # The read's count on the bar, as a load's (his decision 2026-11-19),
         # once the rebuild's line is shown (_say_count).
         counted = {}
@@ -16204,8 +16231,8 @@ class Viewer:
                     gen, pages, pages, rebuild=True, final=True, take=show))
             sublime.set_timeout(
                 lambda: self._reloaded(
-                    gen, chrome if current_header()[0] == header_then[0]
-                    else current_header()[0], boxes, warning, error, stamp,
+                    gen, chrome if self.header()[0] == header_then[0]
+                    else self.header()[0], boxes, warning, error, stamp,
                     st, outline=entries, no_eof=no_eof, password=password), 0)
 
         threading.Thread(target=work, daemon=True).start()

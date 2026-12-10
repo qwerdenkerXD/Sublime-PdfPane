@@ -257,6 +257,66 @@ class TestTheHeader(unittest.TestCase):
             self.assertFalse(hasattr(overlay, name), name)
 
 
+class TestTheDrawnHeader(unittest.TestCase):
+    """077 rev 4 (his "this is fine"): at a display scale whose pixel step
+    is above 1 the gap is drawn at the nearest multiple of the step, ties
+    up, so the header is whole device px (the rig's rule H5); the title
+    keeps its size and its place, shrunk only to fit the drawn gap."""
+
+    def test_the_drawn_gap_per_step(self):
+        cases = [
+            # (gap, size, step) -> (drawn gap, title)
+            ((22, 11, 4), (24, 11)),    # 125 / 175 %: the default
+            ((22, 11, 2), (22, 11)),    # 150 %
+            ((22, 11, 1), (22, 11)),    # 100 / 200 %
+            ((23, 11, 4), (24, 11)),
+            ((25, 11, 4), (24, 11)),
+            ((23, 11, 2), (24, 11)),    # 11.5 steps: a tie, up
+            ((2, 11, 4), (4, 1)),       # at least one step; a 1-px title
+            ((14, 11, 4), (16, 11)),    # the 1.0 gap fits the title exactly
+            ((13, 11, 4), (12, 9)),     # rounded down: the title shrinks
+            ((25, 22, 4), (24, 21)),
+            ((22, 11, 5), (20, 11)),    # 120 / 140 / 160 / 180 %: down
+            ((100, 11, 8), (96, 11)),   # never past PAGE_GAP_MAX
+            ((100, 11, 4), (100, 11)),
+            ((250, 11, 4), (100, 11)),  # his gap clamped first
+            ((-5, 11, 2), (2, 0)),      # no room for a title
+        ]
+        for (gap, size, step), want in cases:
+            self.assertEqual(overlay.drawn_header(gap, size, step), want,
+                             (gap, size, step))
+
+    def test_every_drawn_gap_is_on_its_step_and_within_the_range(self):
+        for step in (2, 3, 4, 5, 8):
+            for gap in range(-5, 260):
+                drawn, title = overlay.drawn_header(gap, 11, step)
+                self.assertEqual(drawn % step, 0, (gap, step))
+                self.assertLessEqual(drawn, overlay.PAGE_GAP_MAX)
+                self.assertGreaterEqual(drawn, step)
+                clamped = min(max(gap, overlay.PAGE_GAP_MIN),
+                              overlay.PAGE_GAP_MAX)
+                # Within half a step of his, but at the floor (one step)
+                # and the ceiling (the largest on-grid value <= the max).
+                if step < drawn != step * (overlay.PAGE_GAP_MAX // step):
+                    self.assertLessEqual(abs(drawn - clamped), step / 2.0,
+                                         (gap, step, drawn))
+
+    def test_at_step_one_it_is_the_effective_header(self):
+        """100 % and 200 %: his pair exactly as before 077 rev 4."""
+        for gap in range(-5, 251):
+            for size in range(-3, 41):
+                self.assertEqual(overlay.drawn_header(gap, size, 1),
+                                 overlay.effective_header(gap, size),
+                                 (gap, size))
+
+    def test_the_drawn_header_html_is_the_drawn_gap(self):
+        """22 / 11 at 125 %: padding 10 over the same 14-px title row."""
+        html = overlay.header(*overlay.drawn_header(22, 11, 4),
+                              text="page 1 of 2")
+        self.assertIn("padding-top:10px;", html)
+        self.assertIn("height:14px;", html)
+
+
 class TestEveryTextIsInPx(unittest.TestCase):
     """Row fo11: every text the overlay puts in a PdfPane body sits under a
     px font-size -- the title's px, the bands' font-size:0 -- and the page

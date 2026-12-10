@@ -429,7 +429,7 @@ core/viewer.py:2433	Viewer._hand_on	viewer.bare.self.view	arg of live	T	the keye
 core/viewer.py:2436	Viewer._hand_on	settings.key	pdf_pane_path	B	finds the buffer's keyed view
 core/viewer.py:6944	Viewer.width_at	viewer.bare.self.view	arg of fit_room	T	the pages' width and pad: the tab's viewport and em, on purpose (one set)
 core/viewer.py:6960	Viewer.height_fit	viewer.bare.self.view	arg of fit_room	T	the pages' width at a fit: the tab's fit room, as width_at reads it (one set; 077)
-core/viewer.py:6955	Viewer.apply_width	viewer.bare.self.view	arg of read_scale	T	the rasters' display scale: the tab's window's, on purpose (one raster set; 077 call 6)
+core/viewer.py:6995	Viewer._read_scale	viewer.bare.self.view	arg of read_scale	T	the rasters' display scale: the tab's window's, on purpose (one raster set; 077 call 6)
 core/viewer.py:2474	Viewer.place	id.keyed	self.places.get	P	the places, by view id (2.6b)
 core/viewer.py:2478	Viewer.place	settings.key	pdf_pane_path	T	a keyed twin has its own Viewer: no place here
 core/viewer.py:2480	Viewer.place	id.keyed	self.places[id]	P	the places, by view id (2.6b)
@@ -568,7 +568,7 @@ core/viewer.py:6659	Viewer.restore_anchor	field.on.other	place.restore_anchor	P	
 core/viewer.py:6663	Viewer.set_zoom	settings.key	pdf_pane_zoom	B	document state on the keyed view
 core/viewer.py:6663	Viewer.set_zoom	viewer.self.view	settings	B	document state on the keyed view: zoom, invert, pending, identity
 core/viewer.py:6694	Viewer.reload	field.on.other	place.anchor	P	the place of the view acted in (or each live place)
-core/viewer.py:10058	Viewer.reload	timer.any	lambda: self._reloaded(gen, chrome if current_header()[0] ==	N	not bound to a view (a window, the generation, a job, a search generation)
+core/viewer.py:16233	Viewer.reload	timer.any	lambda: self._reloaded(gen, chrome if self.header()[0] == he	N	not bound to a view (a window, the generation, a job, a search generation)
 core/viewer.py:6731	Viewer._place_left	viewer.self.view	settings	P	pdf_pane_page per view; zoom/invert/pending stay the keyed view's
 core/viewer.py:6738	Viewer._place_left	field.on.other	place.anchor	P	the place of the view acted in (or each live place)
 core/viewer.py:6739	Viewer._place_left	field.on.other	place.h_anchor	P	the place of the view acted in (or each live place)

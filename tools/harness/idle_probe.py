@@ -623,22 +623,30 @@ def true_page(view):
     return bisect.bisect_right(tops, view.y) - 1 + 1
 
 
+def set_header(gap, size):
+    """His two settings, read as a change of them reads them (077 rev 4:
+    each Viewer draws from the settings pair, not from _HEADER)."""
+    V.settings().set("page_gap", gap)
+    V.settings().set("page_title_size", size)
+    return V.header_from_settings()
+
+
 reset()
 (a, a_view), (b, b_view) = tab(338, page=200), tab(30, page=1)
 WINDOW.show(a_view)
 run_tick(3)
 WINDOW.show(b_view)
 run_tick(3)                          # A hidden
-header = V._HEADER[0]
-V._HEADER[0] = (60, header[1])
+header = V._HEADER_SET[0]
+set_header(60, header[1])
 try:
-    a.regap(V._HEADER[0], CLOCK[0])
+    a.regap(V.current_header(), CLOCK[0])
     sublime.drain()
     run_tick(3)
     out = V.carry_out()
     anchor = a_view._s.get("pdf_pane_anchor")
 finally:
-    V._HEADER[0] = header
+    set_header(*header)
 truth = true_page(a_view)
 check("I11 PIN a regap with the tab hidden: carry_out's place is the "
       "reader's", anchor is not None and anchor[0] + 1 == truth

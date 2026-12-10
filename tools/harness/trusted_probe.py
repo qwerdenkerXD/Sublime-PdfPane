@@ -539,18 +539,26 @@ def outline(v):
                    [(1, "2.1 Methods", 3)], None)
 
 
-HEADER = V._HEADER[0]           # (gap, title size) as shipped
+HEADER = V._HEADER_SET[0]       # (gap, title size) as shipped
+
+
+def set_header(gap, size):
+    """His two settings, read as a change of them reads them (077 rev 4:
+    each Viewer draws from the settings pair, not from _HEADER)."""
+    V.settings().set("page_gap", gap)
+    V.settings().set("page_title_size", size)
+    return V.header_from_settings()
 
 
 def regap(v):
     """His title size two smaller (the header is every Viewer's)."""
-    V._HEADER[0] = (HEADER[0], HEADER[1] - 2)
-    v.regap(V._HEADER[0], 0.0)
+    set_header(HEADER[0], HEADER[1] - 2)
+    v.regap(V.current_header(), 0.0)
 
 
 def regap_back(v):
-    V._HEADER[0] = HEADER
-    v.regap(V._HEADER[0], 0.0)
+    set_header(*HEADER)
+    v.regap(V.current_header(), 0.0)
 
 
 def tighten(v):
@@ -686,7 +694,7 @@ check("ap11 a band writer on a placeholder page draws nothing",
       held == [10, 11] and moved == [] and stale == []
       and 10 in v.text_rects and v.links_by_page.get(11),
       "held %s, stale %s, pages redrawn %s" % (held, stale, moved[:6]))
-V._HEADER[0] = HEADER
+set_header(*HEADER)
 v.close()
 
 # -- ap12: what a page shows is master's ------------------------------------
@@ -1084,7 +1092,7 @@ for step, (name, act) in enumerate(SCRIPT):
                                          .splitlines()[-1]))
     if shown(master.view) != shown(build.view):
         differ.append("%d %s" % (step, name))
-V._HEADER[0] = HEADER
+set_header(*HEADER)
 check("ap12 %d steps: after every one the key's phantoms are master's"
       % len(SCRIPT), not differ and not errors,
       "differ at %s; errors %s" % (differ[:4], errors[:3]))

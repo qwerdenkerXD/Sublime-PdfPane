@@ -5642,6 +5642,9 @@ STATE = {
                # His page_gap / page_title_size as drawn: read again at
                # every plugin_loaded (header_from_settings).
                "_HEADER": "restart", "_HEADER_SAID": "restart",
+               # His two settings themselves, clamped, each Viewer's own
+               # pair drawn from them at its scale (077 rev 4).
+               "_HEADER_SET": "restart",
                # The tick's settings as last read (#4's C1): emptied at
                # every change of them, read again at the next use.
                "_TICK_SETTINGS": "restart",

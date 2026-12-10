@@ -37,6 +37,14 @@ def check(label, ok, detail=""):
         FAIL.append(label)
 
 
+def set_header(gap, size):
+    """His two settings, read as a change of them reads them (077 rev 4:
+    each Viewer draws from the settings pair, not from _HEADER)."""
+    V.settings().set("page_gap", gap)
+    V.settings().set("page_title_size", size)
+    return V.header_from_settings()
+
+
 CLOCK = [1000.0]
 
 
@@ -360,19 +368,25 @@ v._reloaded(v.doc_gen, v.layout.chrome, boxes, "", None)
 sublime.drain()
 tick(v, 3)
 steps.append(("T5", extent_is_total(v, view), page_of(v, view)))
-header = V._HEADER[0]
-V._HEADER[0] = (30, header[1])
-v.regap(V._HEADER[0], CLOCK[0])
+header = V._HEADER_SET[0]
+set_header(30, header[1])
+v.regap(V.current_header(), CLOCK[0])
 tick(v, 4)
 steps.append(("gap 30", extent_is_total(v, view), page_of(v, view)))
-V._HEADER[0] = header
-v.regap(V._HEADER[0], CLOCK[0])
+# Not vacuous (077 rev 4: a Viewer draws its settings pair, not _HEADER):
+# the gap step really drew 30 on the page lines.
+drawn_30 = (v.header()[0], 'padding-top:%dpx' % (30 - header[1] - 3)
+            in v.html(700))
+set_header(*header)
+v.regap(V.current_header(), CLOCK[0])
 tick(v, 4)
 view.line_px = 21.0                     # line_padding: the bare lines grow
 tick(v, 4)
 steps.append(("pitch 21", extent_is_total(v, view), page_of(v, view)))
 check("W4 PIN extent == Layout height after open, zoom, T5, gap, pitch",
       all(ok and page == 700 for _s, ok, page in steps), repr(steps))
+check("W4 the gap step drew the 30-px gap (the row is not vacuous)",
+      drawn_30 == (30, True), repr(drawn_30))
 
 # ======================================================================= W5
 # PIN: after each mover, every page in the window of every place holds its
